@@ -70,6 +70,8 @@ dw-fs = { workspace = true }
 dw-message = { workspace = true }
 dw-psbt = { workspace = true }
 dw-units = { workspace = true }
+dw-update-manifest = { workspace = true }
+time = "0.3"
 dw-uri = { workspace = true }
 dw-vault = { workspace = true }
 dw-walletconnect = { workspace = true }

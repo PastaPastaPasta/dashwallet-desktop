@@ -28,11 +28,10 @@ fn candidate_overlay() -> serde_json::Value {
 }
 
 /// The shipped config as a release candidate is built: the candidate
-/// overlay merged, `pubkey` in place of the stable key.
-fn candidate_build(pubkey: &str) -> serde_json::Value {
+/// overlay merged.
+fn candidate_build() -> serde_json::Value {
     let mut merged = shipped();
     merge(&mut merged, &candidate_overlay());
-    merged["plugins"]["updater"]["pubkey"] = json!(pubkey);
     merged
 }
 
@@ -61,13 +60,21 @@ fn merge(base: &mut serde_json::Value, patch: &serde_json::Value) {
     }
 }
 
-/// The shipped config as a build with the signing key has it: the overlay
-/// merged, and `pubkey` in place of the release key.
-fn keyed(pubkey: &str) -> serde_json::Value {
+/// The shipped config as a stable tag is built: the overlay merged.
+fn stable_build() -> serde_json::Value {
     let mut merged = shipped();
     merge(&mut merged, &overlay());
-    merged["plugins"]["updater"]["pubkey"] = json!(pubkey);
     merged
+}
+
+fn with_pubkey(mut config: serde_json::Value, pubkey: &str) -> serde_json::Value {
+    config["plugins"]["updater"]["pubkey"] = json!(pubkey);
+    config
+}
+
+/// The feeds of `config` in a build that pins an owner key.
+fn pinned(config: &serde_json::Value) -> Channels {
+    channels_for(&conf(config), true)
 }
 
 fn installed(bundle: Option<BundleType>) -> Install {
@@ -129,41 +136,58 @@ impl TestKey {
     }
 }
 
-/// The release public key, minisign key ID ED322B963B527B21.
-const RELEASE_KEY_ID: &str = "ED322B963B527B21";
-const RELEASE_KEY: &str = "RWQhe1I7lisy7VSCxCb7l68xDmzM20krIOD6L6lNybwEJAZuzX4aFEFS";
+/// The stable minisign key copies of 0.3.0 trust. Nothing trusts it again.
+const RETIRED_KEY_ID: &str = "ED322B963B527B21";
 
-/// The shipped config carries the release public key but no feed: a build
-/// without the signing key (main, pull requests, rc, dev) has no updater,
-/// whatever the public key.
+/// The shipped config has no feed and no minisign key: a build without the
+/// overlay (main, pull requests, dev) has no updater, pinned key or not.
 #[test]
-fn the_shipped_build_has_no_updater() {
+fn the_shipped_build_has_no_updater_and_no_minisign_key() {
     let shipped = shipped();
-    let pubkey = shipped["plugins"]["updater"]["pubkey"].as_str().unwrap();
-    let decoded = base64::engine::general_purpose::STANDARD
-        .decode(pubkey)
-        .unwrap();
-    let decoded = String::from_utf8(decoded).unwrap();
-    assert_eq!(
-        decoded,
-        format!("untrusted comment: minisign public key: {RELEASE_KEY_ID}\n{RELEASE_KEY}\n")
-    );
-    let key = base64::engine::general_purpose::STANDARD
-        .decode(RELEASE_KEY)
-        .unwrap();
-    assert_eq!((key.len(), &key[..2]), (42, &b"Ed"[..]));
-    let id: String = key[2..10]
-        .iter()
-        .rev()
-        .map(|b| format!("{b:02X}"))
-        .collect();
-    assert_eq!(id, RELEASE_KEY_ID);
+    assert_eq!(shipped["plugins"]["updater"]["pubkey"], json!(""));
     assert_eq!(shipped["plugins"]["updater"]["endpoints"], json!([]));
     assert!(shipped["bundle"].get("createUpdaterArtifacts").is_none());
-    for pubkey in [json!(pubkey), json!(TestKey::new().pubkey())] {
-        let mut c = shipped.clone();
-        c["plugins"]["updater"]["pubkey"] = pubkey;
-        let config = conf(&c);
+    assert_eq!(pinned(&shipped), Channels::default());
+    let config = conf(&shipped);
+    assert!(!build_has_updater(&config));
+    for bundle in EVERY_BUNDLE {
+        assert_eq!(
+            availability(&config, &installed(bundle), STABLE),
+            UpdateAvailability::NotInThisBuild
+        );
+    }
+}
+
+#[test]
+fn the_stable_overlay_adds_the_owner_signed_feed() {
+    let overlay = overlay();
+    assert_eq!(
+        overlay["plugins"]["updater"]["endpoints"],
+        json!([FEED_URL])
+    );
+    assert!(overlay["plugins"]["updater"].get("pubkey").is_none());
+    assert_eq!(
+        FEED_URL,
+        "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/stable-update.json"
+    );
+    assert_eq!(STABLE_SIGNATURE_URL, format!("{FEED_URL}.asc"));
+    assert_eq!(
+        pinned(&stable_build()),
+        Channels {
+            stable: true,
+            candidate: false
+        }
+    );
+}
+
+/// Until the owner key is pinned, a stable build reads no feed: Settings
+/// says it does not update itself and links to the releases page.
+#[test]
+fn until_a_key_is_pinned_stable_updates_are_off() {
+    let config = conf(&stable_build());
+    assert_eq!(channels_for(&config, false), Channels::default());
+    assert_eq!(build_channels(&config).stable, owner_keys().is_ok());
+    if owner_keys().is_err() {
         assert!(!build_has_updater(&config));
         for bundle in EVERY_BUNDLE {
             assert_eq!(
@@ -174,44 +198,122 @@ fn the_shipped_build_has_no_updater() {
     }
 }
 
+const OWNER_ASC: &str = include_str!("../../dw-update-manifest/testdata/keys/owner.asc");
+const OWNER_FPR: &str = include_str!("../../dw-update-manifest/testdata/keys/owner.fpr");
+
+fn identities(owner: &str, ci: &str) -> String {
+    json!({ "schema": 1, "pgp_fingerprint": owner, "ci_pgp_fingerprint": ci }).to_string()
+}
+
+fn owner() -> Vec<OwnerKey> {
+    pin_owner_keys(
+        OWNER_ASC,
+        "",
+        &identities(OWNER_FPR.trim(), &"0".repeat(40)),
+    )
+    .unwrap()
+}
+
+/// 1.0 ships with stable updates on: the build pins the owner's release
+/// key and the offline backup key.
 #[test]
-fn the_key_overlay_adds_the_stable_feed_and_the_artifacts() {
-    let overlay = overlay();
-    assert_eq!(overlay["bundle"]["createUpdaterArtifacts"], true);
+fn the_build_pins_the_owner_keys() {
+    let keys = owner_keys().expect("the owner keys are pinned");
+    let fingerprints: Vec<&str> = keys.iter().map(OwnerKey::fingerprint).collect();
     assert_eq!(
-        overlay["plugins"]["updater"]["endpoints"],
-        json!([FEED_URL])
+        fingerprints,
+        [
+            "29590362EC878A81FD3C202B52527BEDABE87984",
+            "60ACF70BF712645049EE6F15EFEAF16686225F64"
+        ]
     );
-    assert!(overlay["plugins"]["updater"].get("pubkey").is_none());
-    assert!(!build_has_updater(&conf(&keyed(""))));
-    assert!(build_has_updater(&conf(&keyed(&TestKey::new().pubkey()))));
-    let release_key = shipped()["plugins"]["updater"]["pubkey"].clone();
-    assert!(build_has_updater(&conf(&keyed(
-        release_key.as_str().unwrap()
-    ))));
+    assert_eq!(
+        build_channels(&conf(&stable_build())),
+        Channels {
+            stable: true,
+            candidate: false
+        }
+    );
+}
+
+#[test]
+fn the_owner_key_is_pinned_from_the_release_key_files() {
+    assert_eq!(owner()[0].fingerprint(), OWNER_FPR.trim());
+    let refused = |ids: &str| match pin_owner_keys(OWNER_ASC, "", ids) {
+        Err(Rejection::Unpinned(why)) => why,
+        other => panic!("{other:?}"),
+    };
+    // CI's key is never the owner key.
+    let fpr = OWNER_FPR.trim();
+    assert!(refused(&identities(fpr, fpr)).ends_with("is a refused key"));
+    assert_eq!(
+        refused(&identities(
+            "REPLACE_WITH_40_HEX_PRIMARY_PGP_FINGERPRINT",
+            ""
+        )),
+        "no fingerprint is pinned"
+    );
+    assert!(refused("{").starts_with("signing-identities.json"));
+    assert!(refused(&identities(&"A".repeat(40), "")).starts_with("the pinned key is "));
+    // A backup that is named must pin too, and must be another key.
+    let mut ids: serde_json::Value =
+        serde_json::from_str(&identities(OWNER_FPR.trim(), "")).unwrap();
+    ids["pgp_backup_fingerprint"] = json!("B".repeat(40));
+    assert_eq!(refused(&ids.to_string()), "no public key is pinned");
+    ids["pgp_backup_fingerprint"] = json!(OWNER_FPR.trim());
+    let same = pin_owner_keys(OWNER_ASC, OWNER_ASC, &ids.to_string());
+    assert!(matches!(same, Err(Rejection::Unpinned(w)) if w.ends_with("is a refused key")));
+}
+
+/// The stable track trusts only the owner key, and the candidate track
+/// sets its own: any minisign key in the config is a stable key coming
+/// back, and turns every feed off.
+#[test]
+fn a_minisign_key_in_the_config_turns_every_feed_off() {
+    let mut both = stable_build();
+    both["plugins"]["updater"]["endpoints"] = json!([FEED_URL, CANDIDATE_FEED_URL]);
+    for key in [
+        TestKey::new().pubkey(),
+        candidate_pubkey().to_owned(),
+        " ".to_owned(),
+    ] {
+        for config in [stable_build(), candidate_build(), both.clone()] {
+            let config = with_pubkey(config, &key);
+            assert_eq!(pinned(&config), Channels::default());
+            for bundle in EVERY_BUNDLE {
+                for preferred in [STABLE, CANDIDATE] {
+                    assert!(matches!(
+                        availability(&conf(&config), &installed(bundle.clone()), preferred),
+                        UpdateAvailability::NotInThisBuild
+                    ));
+                }
+            }
+        }
+    }
 }
 
 /// The flag the plugin itself reads from the shipped config with the
 /// overlay: signatures must name the version the feed announces.
 #[test]
-fn a_keyed_build_requires_signed_versions() {
-    let keyed = keyed(&TestKey::new().pubkey());
+fn a_stable_build_requires_signed_versions() {
     let config: tauri_plugin_updater::Config =
-        serde_json::from_value(keyed["plugins"]["updater"].clone()).unwrap();
+        serde_json::from_value(stable_build()["plugins"]["updater"].clone()).unwrap();
     assert!(config.require_signed_version);
     assert!(!config.dangerous_insecure_transport_protocol);
     assert_eq!(config.endpoints.len(), 1);
     assert_eq!(config.endpoints[0].as_str(), FEED_URL);
+    assert_eq!(config.pubkey, "");
 }
 
 #[test]
 fn only_the_official_feed_with_signed_versions_counts() {
-    let merged = keyed(&TestKey::new().pubkey());
+    let merged = stable_build();
     let with = |path: &str, value: serde_json::Value| {
         let mut c = merged.clone();
         c["plugins"]["updater"][path] = value;
-        build_has_updater(&conf(&c))
+        pinned(&c).any()
     };
+    assert!(with("endpoints", json!([FEED_URL])));
     assert!(!with(
         "endpoints",
         json!(["https://example.com/latest.json"])
@@ -220,26 +322,31 @@ fn only_the_official_feed_with_signed_versions_counts() {
         "endpoints",
         json!([FEED_URL, "https://example.com/latest.json"])
     ));
+    assert!(!with(
+        "endpoints",
+        json!([
+            "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/latest.json"
+        ])
+    ));
     assert!(!with("requireSignedVersion", json!(false)));
-    assert!(!with("pubkey", json!(" ")));
     let mut dropped = merged.clone();
     dropped["plugins"]["updater"]
         .as_object_mut()
         .unwrap()
         .remove("requireSignedVersion");
-    assert!(!build_has_updater(&conf(&dropped)));
+    assert!(!pinned(&dropped).any());
     let mut no_plugin = merged.clone();
     no_plugin["plugins"]
         .as_object_mut()
         .unwrap()
         .remove("updater");
-    assert!(!build_has_updater(&conf(&no_plugin)));
+    assert!(!pinned(&no_plugin).any());
 }
 
 #[test]
 fn the_install_decides_in_a_build_with_the_updater() {
-    let config = conf(&keyed(&TestKey::new().pubkey()));
-    let of = |install: Install| availability(&config, &install, STABLE);
+    let channels = pinned(&stable_build());
+    let of = |install: Install| availability_on(channels, &install, STABLE);
     use UpdateAvailability as A;
     assert_eq!(of(installed(Some(BundleType::AppImage))), A::Available);
     assert_eq!(of(installed(Some(BundleType::Nsis))), A::Available);
@@ -282,14 +389,14 @@ fn a_mac_app_on_the_disk_image_or_translocated_cannot_replace_itself() {
 
 #[test]
 fn a_flatpak_never_updates_itself() {
-    for config in [conf(&keyed(&TestKey::new().pubkey())), conf(&shipped())] {
+    for channels in [pinned(&stable_build()), pinned(&shipped())] {
         for bundle in EVERY_BUNDLE {
             let install = Install {
                 flatpak: true,
                 ..installed(bundle)
             };
             assert_eq!(
-                availability(&config, &install, STABLE),
+                availability_on(channels, &install, STABLE),
                 UpdateAvailability::Flatpak
             );
         }
@@ -310,21 +417,15 @@ fn only_newer_stable_releases_are_offered() {
     assert!(is_offered(&v("0.7.0-rc.1"), &v("0.7.0")));
 }
 
-/// The candidate public key is pinned, is CI's candidate key, and is
-/// neither the stable key nor a retired one.
+/// The candidate public key is pinned, is CI's candidate key, and is not a
+/// retired one.
 #[test]
 fn the_candidate_key_is_its_own() {
     let raw = include_str!("../dashpay-desktop-rc-updater.pub");
     assert_eq!(raw, raw.trim(), "no whitespace around the pinned key");
     assert_eq!(candidate_pubkey(), raw);
     assert_eq!(key_id(candidate_pubkey()), "62E35E5FD661FA21");
-    let stable = shipped()["plugins"]["updater"]["pubkey"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert_ne!(ed25519_of(&stable), ed25519_of(candidate_pubkey()));
-    assert!(ed25519_of(candidate_pubkey()).is_some());
-    for retired in ["ED322B963B527B21", "7A4629E8E5438F3C", RELEASE_KEY_ID] {
+    for retired in [RETIRED_KEY_ID, "7A4629E8E5438F3C"] {
         assert_ne!(key_id(candidate_pubkey()), retired);
     }
 }
@@ -342,8 +443,7 @@ fn the_candidate_overlay_reads_only_the_candidate_feed() {
     assert_eq!(feed_url(CANDIDATE), CANDIDATE_FEED_URL);
     assert_eq!(feed_url(STABLE), FEED_URL);
     assert_ne!(CANDIDATE_FEED_URL, FEED_URL);
-    let stable = shipped()["plugins"]["updater"]["pubkey"].clone();
-    let build = conf(&candidate_build(stable.as_str().unwrap()));
+    let build = conf(&candidate_build());
     assert_eq!(
         build_channels(&build),
         Channels {
@@ -353,19 +453,19 @@ fn the_candidate_overlay_reads_only_the_candidate_feed() {
     );
     assert!(build_has_updater(&build));
     let config: tauri_plugin_updater::Config =
-        serde_json::from_value(candidate_build("k")["plugins"]["updater"].clone()).unwrap();
+        serde_json::from_value(candidate_build()["plugins"]["updater"].clone()).unwrap();
     assert!(config.require_signed_version);
     assert_eq!(
-        build_channels(&conf(&keyed(stable.as_str().unwrap()))),
+        pinned(&stable_build()),
         Channels {
             stable: true,
             candidate: false
         }
     );
-    let mut both = keyed(stable.as_str().unwrap());
+    let mut both = stable_build();
     both["plugins"]["updater"]["endpoints"] = json!([FEED_URL, CANDIDATE_FEED_URL]);
     assert_eq!(
-        build_channels(&conf(&both)),
+        pinned(&both),
         Channels {
             stable: true,
             candidate: true
@@ -373,37 +473,10 @@ fn the_candidate_overlay_reads_only_the_candidate_feed() {
     );
     both["plugins"]["updater"]["endpoints"] =
         json!([CANDIDATE_FEED_URL, "https://example.com/latest.json"]);
-    assert_eq!(build_channels(&conf(&both)), Channels::default());
-    let mut unversioned = candidate_build(stable.as_str().unwrap());
+    assert_eq!(pinned(&both), Channels::default());
+    let mut unversioned = candidate_build();
     unversioned["plugins"]["updater"]["requireSignedVersion"] = json!(false);
-    assert_eq!(build_channels(&conf(&unversioned)), Channels::default());
-}
-
-/// The stable feed must never trust what CI signs: a stable key that is
-/// the candidate key, however it is labelled, turns every feed off.
-#[test]
-fn a_stable_key_that_is_the_candidate_key_turns_every_feed_off() {
-    let b64 = base64::engine::general_purpose::STANDARD;
-    let text = String::from_utf8(b64.decode(candidate_pubkey()).unwrap()).unwrap();
-    let relabelled = b64.encode(text.replace(
-        "untrusted comment: minisign public key: 62E35E5FD661FA21",
-        "untrusted comment: the stable key",
-    ));
-    for pubkey in [candidate_pubkey().to_owned(), relabelled] {
-        for mut c in [keyed(&pubkey), candidate_build(&pubkey)] {
-            assert_eq!(build_channels(&conf(&c)), Channels::default());
-            c["plugins"]["updater"]["endpoints"] = json!([FEED_URL, CANDIDATE_FEED_URL]);
-            assert_eq!(build_channels(&conf(&c)), Channels::default());
-            for bundle in EVERY_BUNDLE {
-                for preferred in [STABLE, CANDIDATE] {
-                    assert!(matches!(
-                        availability(&conf(&c), &installed(bundle.clone()), preferred),
-                        UpdateAvailability::NotInThisBuild | UpdateAvailability::NotInstalled
-                    ));
-                }
-            }
-        }
-    }
+    assert_eq!(pinned(&unversioned), Channels::default());
 }
 
 /// A release candidate updates itself only on the track the user opted in
@@ -411,9 +484,9 @@ fn a_stable_key_that_is_the_candidate_key_turns_every_feed_off() {
 #[test]
 fn availability_follows_the_chosen_track() {
     use UpdateAvailability as A;
-    let candidate = conf(&candidate_build(&TestKey::new().pubkey()));
-    let stable = conf(&keyed(&TestKey::new().pubkey()));
-    let of = |c: &tauri::Config, bundle, preferred| availability(c, &installed(bundle), preferred);
+    let candidate = pinned(&candidate_build());
+    let stable = pinned(&stable_build());
+    let of = |c: &Channels, bundle, preferred| availability_on(*c, &installed(bundle), preferred);
     for bundle in [BundleType::AppImage, BundleType::Nsis, BundleType::App] {
         assert_eq!(
             of(&candidate, Some(bundle.clone()), STABLE),
@@ -436,9 +509,9 @@ fn availability_follows_the_chosen_track() {
             flatpak: true,
             ..installed(Some(BundleType::AppImage))
         };
-        assert_eq!(availability(&candidate, &flatpak, preferred), A::Flatpak);
+        assert_eq!(availability_on(candidate, &flatpak, preferred), A::Flatpak);
         assert_eq!(
-            of(&conf(&shipped()), Some(BundleType::AppImage), preferred),
+            of(&pinned(&shipped()), Some(BundleType::AppImage), preferred),
             A::NotInThisBuild
         );
     }
@@ -497,23 +570,29 @@ fn updates_compare_with_the_stamped_version() {
 fn each_track_verifies_with_its_own_key() {
     let stable_key = TestKey::new();
     let candidate_key = TestKey::new();
-    let app = app_with_updater(&stable_key.pubkey());
+    let app = app_with_updater("");
     assert_eq!(app.package_info().version.to_string(), "0.1.0");
     let running = Version::parse("0.2.0-rc.1").unwrap();
-    let track = |channel| {
+    let track = |channel, trusted: &TestKey| {
         channel_builder(
             app.updater_builder(),
             channel,
             running.clone(),
-            &candidate_key.pubkey(),
+            &trusted.pubkey(),
         )
         .unwrap()
         .configure_client(|_| panic!("no request in tests"))
         .build()
         .unwrap()
     };
+    // The stable track trusts the one-install key of a hand-off.
     let restore = |channel, version: &str, key: &TestKey| {
-        track(channel)
+        let trusted = if channel == CANDIDATE {
+            &candidate_key
+        } else {
+            &stable_key
+        };
+        track(channel, trusted)
             .restore_update(feed(version, &key.sign(PAYLOAD, version)))
             .unwrap()
     };
@@ -539,15 +618,15 @@ fn each_track_verifies_with_its_own_key() {
     );
 }
 
-/// The app with the updater plugin, configured as the shipped config with
-/// the overlay, the test key in place of the release key.
+/// The app with the updater plugin, configured as the stable build with
+/// `pubkey` as the key the plugin trusts: how the plugin itself checks the
+/// entries the app hands it.
 fn app_with_updater(pubkey: &str) -> tauri::App<MockRuntime> {
     let mut context = mock_context(noop_assets());
     context.config_mut().plugins.0.insert(
         "updater".into(),
-        keyed(pubkey)["plugins"]["updater"].clone(),
+        with_pubkey(stable_build(), pubkey)["plugins"]["updater"].clone(),
     );
-    assert!(build_has_updater(context.config()));
     mock_builder().plugin(plugin()).build(context).expect("app")
 }
 
@@ -1580,4 +1659,240 @@ fn the_saved_choice_picks_the_track_over_ipc() {
         "app.update_state",
     );
     assert_eq!(release.downloads.load(Ordering::SeqCst), 0);
+}
+
+/// The owner-signed fixtures of dw-update-manifest, checked as at
+/// 2026-12-05T18:00:00Z by a copy running 1.0.0.
+fn fixture(name: &str) -> Vec<u8> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../dw-update-manifest/testdata/manifests")
+        .join(name);
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+fn fixture_now() -> time::OffsetDateTime {
+    time::OffsetDateTime::parse(
+        "2026-12-05T18:00:00Z",
+        &time::format_description::well_known::Rfc3339,
+    )
+    .unwrap()
+}
+
+fn local_client() -> reqwest::Client {
+    install_crypto_provider();
+    reqwest::Client::builder().no_proxy().build().unwrap()
+}
+
+/// The stable check against a server with `manifest` and `signature` (each
+/// absent when `None`), as a copy running `running` makes it.
+fn stable_check_of(
+    manifest: Option<Vec<u8>>,
+    signature: Option<Vec<u8>>,
+    running: &str,
+) -> Result<Option<Offer>, AppError> {
+    let base = serve(|_| {
+        let mut files = Vec::new();
+        files.extend(manifest.map(|m| ("/stable-update.json", m)));
+        files.extend(signature.map(|s| ("/stable-update.json.asc", s)));
+        files
+    });
+    run(check_stable(
+        &local_client(),
+        &owner(),
+        (
+            &format!("{base}/stable-update.json"),
+            &format!("{base}/stable-update.json.asc"),
+        ),
+        fixture_now(),
+        &Version::parse(running).unwrap(),
+        &["linux-x86_64-appimage".to_owned()],
+    ))
+}
+
+fn signed(name: &str, signature: &str) -> Result<Option<Offer>, AppError> {
+    stable_check_of(
+        Some(fixture(&format!("{name}.json"))),
+        Some(fixture(signature)),
+        "1.0.0",
+    )
+}
+
+fn code_of(r: Result<Option<Offer>, AppError>) -> &'static str {
+    match r {
+        Err(e) => e.code_str(),
+        Ok(o) => panic!("expected a refusal, got {o:?}"),
+    }
+}
+
+#[test]
+fn the_stable_check_offers_what_the_owner_signed() {
+    let offer = signed("good", "good.json.asc").unwrap().expect("1.0.1");
+    assert_eq!(*offer.version(), Version::new(1, 0, 1));
+    assert_eq!(offer.platform(), "linux-x86_64-appimage");
+    assert!(
+        offer
+            .url()
+            .ends_with("/v1.0.1/dashpay-desktop-1.0.1-linux-x86_64.AppImage")
+    );
+    for running in ["1.0.1", "1.2.0"] {
+        let r = stable_check_of(
+            Some(fixture("good.json")),
+            Some(fixture("good.json.asc")),
+            running,
+        );
+        assert_eq!(r.unwrap(), None, "{running}");
+    }
+}
+
+#[test]
+fn the_stable_check_refuses_what_the_owner_did_not_sign() {
+    assert_eq!(
+        code_of(signed("good", "good.json.other.asc")),
+        "app.update_signature"
+    );
+    assert_eq!(
+        code_of(signed("good", "expired.json.asc")),
+        "app.update_signature"
+    );
+    let r = stable_check_of(Some(fixture("good.json")), Some(Vec::new()), "1.0.0");
+    assert_eq!(code_of(r), "app.update_signature");
+    for name in [
+        "channel-candidate",
+        "url-other-host",
+        "size-huge",
+        "version-prerelease",
+    ] {
+        assert_eq!(
+            code_of(signed(name, &format!("{name}.json.asc"))),
+            "app.update_signature",
+            "{name}"
+        );
+    }
+    // An expired or not yet valid manifest, or none for this platform, is
+    // no update information.
+    for name in ["expired", "not-yet-released", "platform-missing"] {
+        assert_eq!(
+            code_of(signed(name, &format!("{name}.json.asc"))),
+            "app.update_not_published",
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_missing_or_oversized_stable_manifest_is_refused() {
+    let r = stable_check_of(None, Some(fixture("good.json.asc")), "1.0.0");
+    assert_eq!(code_of(r), "app.update_not_published");
+    let r = stable_check_of(Some(fixture("good.json")), None, "1.0.0");
+    assert_eq!(code_of(r), "app.update_not_published");
+    let big = vec![b' '; dw_update_manifest::MAX_MANIFEST + 1];
+    let r = stable_check_of(Some(big), Some(fixture("good.json.asc")), "1.0.0");
+    assert_eq!(code_of(r), "app.update_check");
+    let url = format!(
+        "{}/stable-update.json",
+        serve_or("500 Internal Server Error", |_| vec![])
+    );
+    let r = run(fetch_small(&local_client(), &url, 10));
+    assert_eq!(r.unwrap_err().code_str(), "app.update_check");
+}
+
+fn stable_offer() -> Offer {
+    signed("good", "good.json.asc").unwrap().unwrap()
+}
+
+#[test]
+fn a_stable_download_must_be_the_signed_size_and_hash() {
+    let offer = stable_offer();
+    let base = serve(|_| {
+        vec![
+            ("/good", b"foo".to_vec()),
+            ("/long", b"fooo".to_vec()),
+            ("/short", b"fo".to_vec()),
+            ("/other", b"bar".to_vec()),
+        ]
+    });
+    let get = |path: &str| {
+        let seen = Mutex::new(Vec::new());
+        let progress = |received, total| seen.lock().unwrap().push((received, total));
+        let r = run(download_offer(
+            &local_client(),
+            &offer,
+            &format!("{base}{path}"),
+            &progress,
+        ));
+        (r, seen.into_inner().unwrap())
+    };
+    let (bytes, seen) = get("/good");
+    assert_eq!(bytes.unwrap(), b"foo");
+    assert_eq!(seen.last(), Some(&(3, Some(3))));
+    for path in ["/long", "/short", "/other"] {
+        assert_eq!(
+            get(path).0.unwrap_err().code_str(),
+            "app.update_signature",
+            "{path}"
+        );
+    }
+    assert_eq!(
+        get("/missing").0.unwrap_err().code_str(),
+        "app.update_download"
+    );
+}
+
+/// The plugin installs the checked bytes, verified with the hand-off's
+/// one-install key, and nothing else.
+#[test]
+fn the_install_handoff_verifies_in_the_plugin() {
+    let app = app_with_updater("");
+    let offer = stable_offer();
+    let builder = || {
+        channel_builder(app.updater_builder(), STABLE, Version::new(1, 0, 0), "")
+            .unwrap()
+            .configure_client(|_| panic!("no request in tests"))
+    };
+    let update = handoff_update(builder(), &offer, b"foo").unwrap();
+    assert_eq!(update.version, "1.0.1");
+    assert_eq!(update.download_url.as_str(), offer.url());
+    update.verify(b"foo").expect("the hand-off verifies");
+    assert_eq!(
+        plugin_error(update.verify(b"bar").unwrap_err(), AppCode::UpdateInstall).code_str(),
+        "app.update_signature"
+    );
+    let e = handoff_update(builder(), &offer, b"bar").err().unwrap();
+    assert_eq!(e.code_str(), "app.update_signature");
+    // A copy already on 1.0.1 installs nothing.
+    let current = channel_builder(app.updater_builder(), STABLE, Version::new(1, 0, 1), "")
+        .unwrap()
+        .configure_client(|_| panic!("no request in tests"));
+    assert_eq!(
+        handoff_update(current, &offer, b"foo")
+            .err()
+            .unwrap()
+            .code_str(),
+        "app.update_state"
+    );
+}
+
+#[test]
+fn each_installer_reads_its_own_manifest_entry() {
+    let target = tauri_plugin_updater::target().unwrap();
+    assert_eq!(
+        platform_keys(Some(BundleType::AppImage)),
+        vec![format!("{target}-appimage")]
+    );
+    assert_eq!(
+        platform_keys(Some(BundleType::Nsis)),
+        vec![format!("{target}-nsis")]
+    );
+    assert_eq!(
+        platform_keys(Some(BundleType::App)),
+        vec![format!("{target}-app")]
+    );
+    for other in [
+        None,
+        Some(BundleType::Deb),
+        Some(BundleType::Rpm),
+        Some(BundleType::Msi),
+    ] {
+        assert!(platform_keys(other).is_empty());
+    }
 }

@@ -1,13 +1,16 @@
 //! Opt-in updates from the signed GitHub Releases feeds (PK-03). The build,
 //! the install and the user each have to allow them, and the user picks the
 //! track: stable releases, or release candidates as well
-//! (docs/release/updater.md).
+//! (docs/release/updater.md). Stable releases come from a manifest the
+//! owner signs offline with the OpenPGP key pinned at build time (#1929,
+//! docs/release/STABLE-UPDATES.md); release candidates from CI's minisign
+//! feed.
 
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use semver::Version;
@@ -18,12 +21,57 @@ use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_updater::UpdaterExt;
 use ts_rs::TS;
 
+use dw_update_manifest::{Offer, OwnerKey, Rejection};
+
 use crate::error::{AppCode, AppError};
 
-/// The stable channel's feed: the `latest.json` of the newest full release.
-/// GitHub's "latest" is never a pre-release or a draft.
-pub const FEED_URL: &str =
-    "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/latest.json";
+/// The stable channel's feed: the owner-signed manifest of the newest full
+/// release, with its detached signature at [`STABLE_SIGNATURE_URL`].
+/// GitHub's "latest" is never a pre-release or a draft. A stable release
+/// carries no `latest.json`: copies of 0.3.0 read that one, with a key that
+/// must never sign again.
+pub const FEED_URL: &str = "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/stable-update.json";
+pub const STABLE_SIGNATURE_URL: &str = "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/stable-update.json.asc";
+
+/// The owner's OpenPGP public keys and their fingerprints, pinned at build
+/// time (`ci/release/pin-release-keys.sh`): the release key, which also
+/// signs `SHA256SUMS.asc`, and the offline backup key. A stable manifest
+/// signed by either is accepted. Without them stable updates are off.
+const RELEASE_KEY: &str = include_str!("../../../../docs/release/release-key.asc");
+const RELEASE_BACKUP_KEY: &str = include_str!("../../../../docs/release/release-backup-key.asc");
+const SIGNING_IDENTITIES: &str = include_str!("../../../../docs/release/signing-identities.json");
+
+/// The owner keys in `release` and `backup`, with the fingerprints
+/// `identities` pins (`pgp_fingerprint`, and `pgp_backup_fingerprint` when
+/// set). Every key named must pin, and none may be CI's key
+/// (`ci_pgp_fingerprint`).
+pub(crate) fn pin_owner_keys(
+    release: &str,
+    backup: &str,
+    identities: &str,
+) -> Result<Vec<OwnerKey>, Rejection> {
+    let ids: Value = serde_json::from_str(identities)
+        .map_err(|e| Rejection::Unpinned(format!("signing-identities.json: {e}")))?;
+    let field = |name: &str| ids.get(name).and_then(Value::as_str).unwrap_or_default();
+    let ci = field("ci_pgp_fingerprint");
+    let mut keys = vec![OwnerKey::pinned(release, field("pgp_fingerprint"), &[ci])?];
+    if !field("pgp_backup_fingerprint").is_empty() {
+        keys.push(OwnerKey::pinned(
+            backup,
+            field("pgp_backup_fingerprint"),
+            &[ci, keys[0].fingerprint()],
+        )?);
+    }
+    Ok(keys)
+}
+
+/// The owner keys this build pins, if it pins them.
+pub fn owner_keys() -> Result<&'static [OwnerKey], &'static Rejection> {
+    static KEYS: OnceLock<Result<Vec<OwnerKey>, Rejection>> = OnceLock::new();
+    KEYS.get_or_init(|| pin_owner_keys(RELEASE_KEY, RELEASE_BACKUP_KEY, SIGNING_IDENTITIES))
+        .as_ref()
+        .map(Vec::as_slice)
+}
 
 /// The release-candidate channel's feed: the `latest.json` of the rolling
 /// `dashpay-desktop-rc-feed` prerelease, which CI replaces on every release
@@ -33,7 +81,7 @@ pub const CANDIDATE_FEED_URL: &str = "https://github.com/PastaPastaPasta/dashwal
 /// The candidate updater public key (minisign key ID 62E35E5FD661FA21), as
 /// `tauri signer generate` writes it. Its private key lives only in CI's
 /// `release-signing` environment; it verifies the candidate feed and nothing
-/// else. The stable feed is verified with `plugins.updater.pubkey` only.
+/// else. The stable track never trusts a minisign key.
 const CANDIDATE_PUBKEY: &str = include_str!("../dashpay-desktop-rc-updater.pub");
 
 pub fn candidate_pubkey() -> &'static str {
@@ -60,7 +108,7 @@ const RELEASES_DOWNLOAD: &str =
 #[serde(rename_all = "camelCase")]
 pub enum UpdateAvailability {
     Available,
-    /// Built without the updater signing key: no feed, no public key.
+    /// Built without a feed, or a stable build with no owner key pinned.
     NotInThisBuild,
     /// Installed from a Flatpak bundle, which has no update source: the
     /// next bundle is installed by hand.
@@ -164,24 +212,19 @@ pub fn movable_only(exe: &Path) -> bool {
     path.contains("/AppTranslocation/") || path.starts_with("/Volumes/")
 }
 
-/// The Ed25519 public key of a minisign public key as Tauri stores it.
-fn ed25519_of(pubkey: &str) -> Option<Vec<u8>> {
-    use base64::Engine as _;
-    let b64 = base64::engine::general_purpose::STANDARD;
-    let text = String::from_utf8(b64.decode(pubkey.trim()).ok()?).ok()?;
-    let key = b64.decode(text.lines().nth(1)?.trim()).ok()?;
-    (key.len() == 42 && key.starts_with(b"Ed")).then(|| key[10..].to_vec())
-}
-
 /// The feeds this build reads. Each endpoint of the updater config is a
 /// feed: [`FEED_URL`] the stable one, [`CANDIDATE_FEED_URL`] the candidate
-/// one. The config needs the stable public key and signatures that name
-/// their version, and no other endpoint. The shipped config has the stable
-/// public key and no endpoint; `tauri-build.sh` adds the stable feed on a
-/// stable tag and the candidate feed on a release candidate. A stable key
-/// that is the candidate key turns every feed off: the stable feed would
-/// trust what CI signs.
+/// one. The config needs signatures that name their version, no other
+/// endpoint, and no `pubkey`: the stable track trusts only the owner's
+/// OpenPGP key, and the candidate track sets its own key. The shipped config
+/// has no endpoint; `tauri-build.sh` adds the stable feed on a stable tag
+/// and the candidate feed on a release candidate. The stable feed counts
+/// only while the build pins the owner key ([`owner_keys`]).
 pub fn build_channels(config: &tauri::Config) -> Channels {
+    channels_for(config, owner_keys().is_ok())
+}
+
+pub(crate) fn channels_for(config: &tauri::Config, owner_pinned: bool) -> Channels {
     let Some(updater) = config.plugins.0.get("updater") else {
         return Channels::default();
     };
@@ -195,18 +238,17 @@ pub fn build_channels(config: &tauri::Config) -> Channels {
         .map(Vec::as_slice)
         .unwrap_or_default();
     let has = |url: &str| endpoints.iter().any(|e| e.as_str() == Some(url));
-    let sound = !pubkey.trim().is_empty()
+    let sound = pubkey.is_empty()
         && !endpoints.is_empty()
         && endpoints
             .iter()
             .all(|e| matches!(e.as_str(), Some(FEED_URL | CANDIDATE_FEED_URL)))
-        && updater.get("requireSignedVersion") == Some(&Value::Bool(true))
-        && ed25519_of(pubkey).is_none_or(|stable| Some(stable) != ed25519_of(candidate_pubkey()));
+        && updater.get("requireSignedVersion") == Some(&Value::Bool(true));
     if !sound {
         return Channels::default();
     }
     Channels {
-        stable: has(FEED_URL),
+        stable: has(FEED_URL) && owner_pinned,
         candidate: has(CANDIDATE_FEED_URL),
     }
 }
@@ -222,7 +264,14 @@ pub fn availability(
     install: &Install,
     preferred: UpdateChannel,
 ) -> UpdateAvailability {
-    let channels = build_channels(config);
+    availability_on(build_channels(config), install, preferred)
+}
+
+pub(crate) fn availability_on(
+    channels: Channels,
+    install: &Install,
+    preferred: UpdateChannel,
+) -> UpdateAvailability {
     on_channel(install_availability(channels, install), channels, preferred)
 }
 
@@ -740,7 +789,8 @@ fn state_error(message: String) -> AppError {
     AppError::app(AppCode::UpdateState, message)
 }
 
-/// The feeds as the plugin reads them.
+/// The feeds as the app reads them: the stable manifest itself, the
+/// candidate feed through the plugin.
 struct PluginFeed<R: Runtime> {
     app: AppHandle<R>,
     /// [`running_version`].
@@ -755,47 +805,184 @@ pub fn feed_url(channel: UpdateChannel) -> &'static str {
     }
 }
 
-/// A track's feed, the key that verifies it and what it offers. The stable
-/// track keeps the plugin's configured key; only the candidate track sets
-/// another, `candidate_key` ([`candidate_pubkey`] in the app).
+/// The plugin for a track: its feed, what it offers, and `key`, the only
+/// minisign key it trusts. The candidate track's key is
+/// [`candidate_pubkey`]; the stable track's is the one-install key of a
+/// [`dw_update_manifest::Handoff`], made after the owner's manifest and the
+/// file's SHA-256 were checked.
 pub(crate) fn channel_builder(
     builder: tauri_plugin_updater::UpdaterBuilder,
     channel: UpdateChannel,
     running: Version,
-    candidate_key: &str,
+    key: &str,
 ) -> tauri_plugin_updater::Result<tauri_plugin_updater::UpdaterBuilder> {
-    let builder = builder
+    Ok(builder
         .endpoints(vec![feed_url(channel).parse().expect("a pinned feed URL")])?
-        .version_comparator(move |_, release| is_offered_on(channel, &running, &release.version));
-    Ok(match channel {
-        UpdateChannel::Stable => builder,
-        UpdateChannel::Candidate => builder.pubkey(candidate_key),
-    })
+        .version_comparator(move |_, release| is_offered_on(channel, &running, &release.version))
+        .pubkey(key))
+}
+
+/// The manifest keys of this copy's installer: `{os}-{arch}-{installer}`,
+/// as the plugin names them.
+pub(crate) fn platform_keys(bundle: Option<BundleType>) -> Vec<String> {
+    let installer = match bundle {
+        Some(BundleType::AppImage) => "appimage",
+        Some(BundleType::Nsis) => "nsis",
+        Some(BundleType::App) => "app",
+        _ => return Vec::new(),
+    };
+    tauri_plugin_updater::target()
+        .map(|t| vec![format!("{t}-{installer}")])
+        .unwrap_or_default()
+}
+
+fn http_client() -> Result<reqwest::Client, AppError> {
+    install_crypto_provider();
+    reqwest::Client::builder()
+        .user_agent(concat!("dashpay-desktop/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(CHECK_TIMEOUT)
+        .build()
+        .map_err(|e| AppError::app(AppCode::UpdateCheck, e.to_string()))
+}
+
+/// rustls needs a process-wide provider before a client is built; the
+/// first one installed stays.
+pub(crate) fn install_crypto_provider() {
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
+/// The body at `url`, at most `cap` bytes, within [`CHECK_TIMEOUT`]. A 404
+/// is `app.update_not_published`, any other failure `app.update_check`.
+pub(crate) async fn fetch_small(
+    client: &reqwest::Client,
+    url: &str,
+    cap: usize,
+) -> Result<Vec<u8>, AppError> {
+    let failed = |e: String| AppError::app(AppCode::UpdateCheck, e);
+    let fetch = async {
+        let mut response = client
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| failed(e.to_string()))?;
+        match response.status() {
+            reqwest::StatusCode::NOT_FOUND => {
+                return Err(AppError::app(
+                    AppCode::UpdateNotPublished,
+                    "the stable release has no signed update manifest",
+                ));
+            }
+            s if !s.is_success() => return Err(failed(format!("{url}: {s}"))),
+            _ => {}
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|e| failed(e.to_string()))? {
+            if body.len() + chunk.len() > cap {
+                return Err(failed(format!("{url}: more than {cap} bytes")));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(body)
+    };
+    tokio::time::timeout(CHECK_TIMEOUT, fetch)
+        .await
+        .unwrap_or_else(|_| Err(failed("the update check timed out".into())))
+}
+
+/// A manifest, its signature or a download that is refused. A manifest
+/// that has expired, is not valid yet or has nothing for this copy reads as
+/// no update information published; anything else as a failed signature
+/// check.
+pub(crate) fn rejected(e: Rejection) -> AppError {
+    use Rejection as R;
+    let code = match e {
+        R::Unpinned(_) => AppCode::UpdatesUnavailable,
+        R::Expired(_) | R::NotYetValid(_) | R::Platform(_) => AppCode::UpdateNotPublished,
+        _ => AppCode::UpdateSignature,
+    };
+    AppError::app(code, e.to_string())
+}
+
+/// The stable track's check: the owner-signed manifest at `manifest_url`
+/// and its signature at `signature_url`, checked with `keys` at `now`.
+pub(crate) async fn check_stable(
+    client: &reqwest::Client,
+    keys: &[OwnerKey],
+    (manifest_url, signature_url): (&str, &str),
+    now: time::OffsetDateTime,
+    running: &Version,
+    platforms: &[String],
+) -> Result<Option<Offer>, AppError> {
+    let manifest = fetch_small(client, manifest_url, dw_update_manifest::MAX_MANIFEST).await?;
+    let signature = fetch_small(client, signature_url, dw_update_manifest::MAX_SIGNATURE).await?;
+    let platforms: Vec<&str> = platforms.iter().map(String::as_str).collect();
+    dw_update_manifest::check(keys, &manifest, &signature, now, running, &platforms)
+        .map_err(rejected)
+}
+
+/// Downloads the file of `offer` from `url`: never more than its signed
+/// size, and only bytes with its signed size and SHA-256.
+pub(crate) async fn download_offer(
+    client: &reqwest::Client,
+    offer: &Offer,
+    url: &str,
+    progress: Progress<'_>,
+) -> Result<Vec<u8>, AppError> {
+    let failed = |e: String| AppError::app(AppCode::UpdateDownload, e);
+    let mut response = client
+        .get(url)
+        .header(reqwest::header::ACCEPT, "application/octet-stream")
+        .send()
+        .await
+        .map_err(|e| failed(e.to_string()))?;
+    if !response.status().is_success() {
+        return Err(failed(format!("{url}: {}", response.status())));
+    }
+    if let Some(length) = response.content_length()
+        && length != offer.size()
+    {
+        return Err(rejected(Rejection::SizeMismatch {
+            got: length,
+            want: offer.size(),
+        }));
+    }
+    let mut download = offer.download();
+    progress(0, Some(offer.size()));
+    while let Some(chunk) = response.chunk().await.map_err(|e| failed(e.to_string()))? {
+        download.push(&chunk).map_err(rejected)?;
+        progress(download.received(), Some(offer.size()));
+    }
+    download.finish().map_err(rejected)
+}
+
+/// The engine shuts down before the Windows installer replaces the app.
+fn before_exit<R: Runtime>(app: AppHandle<R>) -> impl Fn() + Send + Sync + 'static {
+    move || {
+        if let Some(state) = app.try_state::<crate::state::AppState>() {
+            state.updates.engine_closed();
+            if let Err(e) = tauri::async_runtime::block_on(state.shutdown_engine()) {
+                eprintln!("dashpay-desktop: engine shutdown before the update: {e}");
+            }
+        }
+        app.cleanup_before_exit();
+    }
 }
 
 impl<R: Runtime> PluginFeed<R> {
     fn updater(
         &self,
         channel: UpdateChannel,
-    ) -> tauri_plugin_updater::Result<tauri_plugin_updater::Updater> {
-        let app = self.app.clone();
-        channel_builder(
+        key: &str,
+    ) -> tauri_plugin_updater::Result<tauri_plugin_updater::UpdaterBuilder> {
+        Ok(channel_builder(
             self.app.updater_builder(),
             channel,
             self.running.clone(),
-            candidate_pubkey(),
+            key,
         )?
         .timeout(CHECK_TIMEOUT)
-        .on_before_exit(move || {
-            if let Some(state) = app.try_state::<crate::state::AppState>() {
-                state.updates.engine_closed();
-                if let Err(e) = tauri::async_runtime::block_on(state.shutdown_engine()) {
-                    eprintln!("dashpay-desktop: engine shutdown before the update: {e}");
-                }
-            }
-            app.cleanup_before_exit();
-        })
-        .build()
+        .on_before_exit(before_exit(self.app.clone())))
     }
 }
 
@@ -805,8 +992,31 @@ impl<R: Runtime> Feed for PluginFeed<R> {
         channel: UpdateChannel,
     ) -> BoxFuture<'_, Result<Option<Arc<dyn Release>>, AppError>> {
         Box::pin(async move {
+            if channel == UpdateChannel::Stable {
+                let keys = owner_keys().map_err(|e| rejected(e.clone()))?;
+                let offer = check_stable(
+                    &http_client()?,
+                    keys,
+                    (FEED_URL, STABLE_SIGNATURE_URL),
+                    time::OffsetDateTime::now_utc(),
+                    &self.running,
+                    &platform_keys(tauri::utils::platform::bundle_type()),
+                )
+                .await?;
+                let feed = PluginFeed {
+                    app: self.app.clone(),
+                    running: self.running.clone(),
+                };
+                return Ok(offer.map(|offer| {
+                    Arc::new(StableRelease {
+                        updater: Box::new(move || feed.updater(UpdateChannel::Stable, "")),
+                        offer,
+                    }) as Arc<dyn Release>
+                }));
+            }
             let updater = self
-                .updater(channel)
+                .updater(channel, candidate_pubkey())
+                .and_then(|b| b.build())
                 .map_err(|e| plugin_error(e, AppCode::UpdateCheck))?;
             let update = check_feed(&updater, feed_url(channel)).await?;
             if let Some(update) = &update {
@@ -822,6 +1032,58 @@ impl<R: Runtime> Feed for PluginFeed<R> {
 
     fn reveal(&self) {
         crate::shell::reveal(&self.app);
+    }
+}
+
+type UpdaterFactory =
+    dyn Fn() -> tauri_plugin_updater::Result<tauri_plugin_updater::UpdaterBuilder> + Send + Sync;
+
+/// A stable release the owner's manifest offers.
+pub(crate) struct StableRelease {
+    /// The stable track's plugin, its key set at install.
+    updater: Box<UpdaterFactory>,
+    offer: Offer,
+}
+
+/// The plugin's update for the checked `bytes` of `offer`, verified with the
+/// one-install key of its [`dw_update_manifest::Handoff`].
+pub(crate) fn handoff_update(
+    builder: tauri_plugin_updater::UpdaterBuilder,
+    offer: &Offer,
+    bytes: &[u8],
+) -> Result<tauri_plugin_updater::Update, AppError> {
+    let handoff = offer.handoff(bytes).map_err(rejected)?;
+    let entry = serde_json::json!({
+        "version": offer.version().to_string(),
+        "platforms": {
+            offer.platform(): { "url": offer.url(), "signature": handoff.signature }
+        }
+    });
+    builder
+        .pubkey(handoff.pubkey)
+        .target(offer.platform())
+        .build()
+        .and_then(|u| u.restore_update(entry))
+        .map_err(|e| plugin_error(e, AppCode::UpdateInstall))?
+        .ok_or_else(|| state_error(format!("{} is no longer an update", offer.version())))
+}
+
+impl Release for StableRelease {
+    fn version(&self) -> String {
+        self.offer.version().to_string()
+    }
+
+    fn download<'a>(&'a self, progress: Progress<'a>) -> BoxFuture<'a, Result<Vec<u8>, AppError>> {
+        Box::pin(async move {
+            download_offer(&http_client()?, &self.offer, self.offer.url(), progress).await
+        })
+    }
+
+    fn install(&self, bytes: &[u8]) -> Result<(), AppError> {
+        let builder = (self.updater)().map_err(|e| plugin_error(e, AppCode::UpdateInstall))?;
+        handoff_update(builder, &self.offer, bytes)?
+            .install(bytes)
+            .map_err(|e| plugin_error(e, AppCode::UpdateInstall))
     }
 }
 

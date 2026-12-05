@@ -5,10 +5,13 @@ Stable releases of DashPay Desktop follow the Dash Core signing model (`dashpay/
 enters GitHub Actions.** (Release candidates differ: CI holds an Apple Developer ID, a PGP key of its own and the
 candidate updater key; see below.) CI builds unsigned artifacts and attests them; the release signer signs locally on macOS using
 Dash Core's existing signing identities (macOS Developer ID keychain identity, YubiKey PIV code-signing
-certificate) plus the DashPay Desktop release PGP key and local stable updater key, stores the small detached
+certificate) plus the DashPay Desktop release PGP key, stores the small detached
 signatures in this repository on the branch `detached-sigs/<tag>` (`ci/release/push-detached-sigs.sh`), and a
 zero-secret verification/attach step (`ci/github/release-attach.sh` / `.github/workflows/release-publish-signed.yml`)
-verifies, re-attaches, attests, and publishes the final release. The signer's copy-paste checklist for 1.0 is
+verifies, re-attaches, attests, and publishes the final release. A stable release carries no `latest.json` and no
+minisign signature. Its stable update manifest is signed with the release key or the backup key on the signer's
+machine, with the other detached signatures, and is published with the release
+([`STABLE-UPDATES.md`](STABLE-UPDATES.md)). The signer's copy-paste checklist for 1.0 is
 [`SIGNER-CHECKLIST-1.0.md`](SIGNER-CHECKLIST-1.0.md).
 
 Release candidates (`vX.Y.Z-rc.N`) are signed in CI by default ([`RC-SIGNING.md`](RC-SIGNING.md), first section).
@@ -160,16 +163,12 @@ The copy-paste version of everything below, with the exact commands, is
    `http://timestamp.sectigo.com`). Single-pass signing of the NSIS installer, as in Dash Core.
 5. **GitHub `release` environment (zero secrets, required reviewer):** restricted to `v*` tags, with Pasta as the
    required reviewer (checklist A4). It must hold **zero secrets** ([Repository settings](#repository-settings)).
-6. **Stable updater key rotation and GitHub secret cleanup (1.0 BLOCKER):** the earlier updater key
-   (`ED322B963B527B21`) was placed in the GitHub `release` environment during PK-03 setup, so it **must never sign a
-   stable feed**. `tauri-build.sh` refuses a stable build with it, and so does `verify-minisign.py`. Pasta deletes
-   `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` from the `release` environment. He generates
-   a fresh local-only key with
-   `pnpm --dir apps/desktop tauri signer generate -w ~/.config/dashpay-desktop-release/stable-updater.key`, and no
-   GitHub secret is set for it. He then pins its public key with
-   `ci/release/pin-release-keys.sh --updater-pub ~/.config/dashpay-desktop-release/stable-updater.key.pub`. That
-   rewrites `plugins.updater.pubkey` in `rust/crates/dw-app/tauri.conf.json` and `RELEASE_KEY_ID` / `RELEASE_KEY` in
-   `rust/crates/dw-app/src/updates_tests.rs` (checklist A2 and A3).
+6. **No stable minisign key:** `ED322B963B527B21` signs nothing, and no stable release carries `latest.json`.
+   `plugins.updater.pubkey` in `tauri.conf.json` is empty, and `tauri-build.sh` refuses a stable build with any
+   minisign key or `TAURI_SIGNING_PRIVATE_KEY`. Stable updates use the stable update manifest, signed with the release
+   key or the backup key, both pinned with `ci/release/pin-release-keys.sh --pgp-fpr … --pgp-backup-fpr …`
+   ([`STABLE-UPDATES.md`](STABLE-UPDATES.md)). The `release` environment holds neither `TAURI_SIGNING_PRIVATE_KEY`
+   nor `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 7. **Required pre-publish rehearsal (`dry_run=true`):** before **every** stable release, once `vX.Y.Z` is
    signed locally and staged on `staging-dmg-vX.Y.Z`, run `release-publish-signed.yml` first with
    `-f dry_run=true`. That executes the **entire** `macos-15` verification and attachment pipeline, including:
@@ -183,7 +182,7 @@ The copy-paste version of everything below, with the exact commands, is
 8. **Fail-closed default:** final stable tags (`vX.Y.Z`) fail closed automatically and wait for detached
    signatures. No repo variable is required to enforce signing. (`DW_ALLOW_UNSIGNED_STABLE=1` is an explicit
    escape hatch only if an unsigned pre-1.0 stable tag is ever needed. When it is set, CI also omits the updater
-   endpoint from all three platform builds, so an unsigned release never trusts a retired updater key.)
+   endpoint from all three platform builds, and the release is never Latest.)
 
 ### Accepted risk (CI verification tooling)
 
@@ -191,8 +190,8 @@ The copy-paste version of everything below, with the exact commands, is
   `macos-15` and logs exact tool versions (`osslsigncode --version`, `gpg --version`), but runs unpinned
   `brew install osslsigncode gnupg` because Homebrew core does not retain older formula bottles without a custom
   tap. Risk is accepted and bounded by pinning all cryptographic trust anchors in the main repository at the tag
-  (`windows_leaf_sha256`, `apple_team_id` + Developer ID OIDs, `plugins.updater.pubkey`, `pgp_fingerprint` +
-  `release-key.asc`), and by `gh attestation verify` on every unsigned input. The `release` environment's
+  (`windows_leaf_sha256`, `apple_team_id` + Developer ID OIDs, `pgp_fingerprint` + `release-key.asc`,
+  `pgp_backup_fingerprint` + `release-backup-key.asc`), and by `gh attestation verify` on every unsigned input. The `release` environment's
   zero-secret and required-reviewer rules are owner settings ([Repository settings](#repository-settings)).
 
 ---
@@ -254,13 +253,9 @@ xcrun notarytool store-credentials "dash-notary" \
 #   Success. Credentials saved to Keychain.
 # (Alternatively, pass --api-key-path / --api-key-id / --api-issuer to sign-macos.sh.)
 
-# Generate the local-only stable updater key (never uploaded to CI), then pin both public keys by PR
-mkdir -p -m 700 ~/.config/dashpay-desktop-release
-pnpm --dir apps/desktop tauri signer generate -w ~/.config/dashpay-desktop-release/stable-updater.key
-chmod 600 ~/.config/dashpay-desktop-release/stable-updater.key
-ci/release/pin-release-keys.sh --pgp-fpr "<40_HEX_PRIMARY_FPR>" \
-  --updater-pub ~/.config/dashpay-desktop-release/stable-updater.key.pub
-# writes release-key.asc, pgp_fingerprint, plugins.updater.pubkey and updates_tests.rs; commit those 4 files
+# Pin the release key and the backup key by PR (already done for 1.0; re-run after extending a key's expiry)
+ci/release/pin-release-keys.sh --pgp-fpr "<40_HEX_RELEASE_KEY_FPR>" --pgp-backup-fpr "<40_HEX_BACKUP_KEY_FPR>"
+# writes release-key.asc, release-backup-key.asc and signing-identities.json; commit those 3 files
 
 # In GitHub Settings -> Environments -> release:
 #   1. Delete ALL secrets (TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD).
@@ -394,27 +389,15 @@ Expected output:
 
 ---
 
-### Step 5 — Copy unchanged Linux/SBOM files and sign the stable updater feed
+### Step 5 — Copy unchanged Linux/SBOM files
 
-**Credential / device:** Local stable updater private key (`~/.config/dashpay-desktop-release/stable-updater.key`,
-never in CI).
+**Credential / device:** none.
 
 ```sh
 for suffix in linux-x86_64.AppImage linux-amd64.deb linux-x86_64.flatpak sbom-rust.cdx.json sbom-npm.cdx.json; do
   cp "$UNSIGNED/dashpay-desktop-${VERSION}-${suffix}" "$OUT/dist/"
 done
-
-ci/release/sign-updater.sh \
-  --version "$VERSION" \
-  --dist-dir "$OUT/dist" \
-  --feed-dir "$OUT/feed" \
-  --sigs-dir "$SIGS" \
-  --key-file "$HOME/.config/dashpay-desktop-release/stable-updater.key" \
-  --repo "$REPO"
 ```
-
-Expected output:
-- `verify-minisign: verified all 4 platform signatures in .../latest.json for version 1.0.0 (key ID ...)`
 
 ---
 
@@ -434,7 +417,19 @@ ci/release/sign-checksums.sh \
 Expected output:
 - `gpg: Good signature from "..."`
 - `Primary key fingerprint: ...` matching `$PGP_FPR`
-- Prints all 9 lines of `SHA256SUMS` (5 bundles + 2 SBOMs + `latest.json` + `.app.tar.gz`).
+- Prints all 8 lines of `SHA256SUMS` (5 bundles + 2 SBOMs + `.app.tar.gz`). A `latest.json` in `$OUT/feed` is refused.
+
+Then sign the stable update manifest from the same final files, into the detached signatures
+([`STABLE-UPDATES.md`](STABLE-UPDATES.md)). The release key signs it; add `--backup` to sign with the backup key's
+YubiKey instead:
+
+```sh
+scripts/sign-stable-release.sh --version "$VERSION" --dir "$OUT/dist" --dir "$OUT/feed" --out "$SIGS/stable"
+```
+
+Expected output ends with `sign-stable-release: done; $SIGS/stable holds stable-update.json and
+stable-update.json.asc`. The manifest is valid for 366 days. A published release is immutable, so a new manifest
+comes with a new release.
 
 ---
 
@@ -452,9 +447,10 @@ osx/DashPay Desktop.app/Contents/MacOS/dashpay-desktop.x86_64.cs
 osx/DashPay Desktop.app/Contents/_CodeSignature/CodeResources
 osx/DashPay Desktop.app/Contents/CodeResources
 win/dashpay-desktop-1.0.0-windows-x64-setup.exe.pem
-updater/latest.json
 SHA256SUMS
 SHA256SUMS.asc
+stable/stable-update.json
+stable/stable-update.json.asc
 ```
 
 `ci/release/push-detached-sigs.sh` checks that `$SIGS` holds only those files (small regular files, no link, nothing
@@ -484,7 +480,7 @@ SIGS_COMMIT=$(ci/release/push-detached-sigs.sh --tag "$TAG" --sigs-dir "$SIGS" -
 2. **(Required before every stable release)** Dispatch `release-publish-signed.yml` with `-f dry_run=true`
    first and wait for it to pass green. This exercises the entire `macos-15` attach/verify pipeline — in
    particular verifying that `macos-15`'s repacked `.app.tar.gz` (zlib/deflate stream) is byte-identical to
-   the locally packed and minisign-signed `.app.tar.gz`, alongside live Windows CA chain + CRL verification
+   the locally packed `.app.tar.gz` listed in `SHA256SUMS`, alongside live Windows CA chain + CRL verification
    and Apple Developer ID + notarization checks — without minting final attestations, publishing, or deleting
    `staging-dmg-${TAG}`:
 
@@ -519,9 +515,10 @@ SIGS_COMMIT=$(ci/release/push-detached-sigs.sh --tag "$TAG" --sigs-dir "$SIGS" -
    `osslsigncode verify` with pinned leaf hash, attaching macOS `osx/` + Developer ID OID/Team ID `codesign -R` /
    `spctl` / `stapler`, verifying the staged `.dmg` Developer ID cert type (`codesign -R` + `spctl --assess --type open --context context:primary-signature`),
    staple, top-level `{DashPay Desktop.app, Applications -> /Applications}` layout, and interior `.app` modes/bytes,
-   verifying `latest.json` exact URLs + minisign signatures, verifying all 9 hashes in `SHA256SUMS`, and verifying
+   refusing any `updater/` directory (no `latest.json`), verifying `stable/stable-update.json` and its signature
+   against the release key and the backup key as the app does, verifying all 8 hashes in `SHA256SUMS`, and verifying
    `SHA256SUMS.asc` with `GOODSIG` + pinned primary fingerprint while rejecting revoked/expired keys), attests all
-   11 final assets with `actions/attest-build-provenance`, publishes the exact attested copies via
+   12 final assets with `actions/attest-build-provenance`, publishes the exact attested copies via
    `ci/github/release-publish.sh`, and then deletes the `staging-dmg-${TAG}` draft.
 
 #### Option B: Local attach, verify, and publish from macOS
@@ -540,7 +537,6 @@ ci/github/release-attach.sh \
   --sigs-dir "$SIGS" \
   --out-dir "$WORK/attached" \
   --signed-dmg "$OUT/dist/dashpay-desktop-${VERSION}-macos-universal.dmg" \
-  --repo "$REPO" \
   --identities-file docs/release/signing-identities.json \
   --pgp-pubkey docs/release/release-key.asc
 # Add `--win-ca-file docs/release/windows-ca.pem` if populated.

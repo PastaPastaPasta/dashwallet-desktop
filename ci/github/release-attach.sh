@@ -10,11 +10,10 @@
 #     --sigs-dir <dir> \
 #     --out-dir <dir> \
 #     --signed-dmg <path> \
-#     [--repo PastaPastaPasta/dashwallet-desktop] \
-#     [--tauri-conf rust/crates/dw-app/tauri.conf.json] \
 #     [--identities-file docs/release/signing-identities.json] \
 #     [--pgp-pubkey docs/release/release-key.asc] \
 #     [--pgp-fingerprint <40-hex>] \
+#     [--pgp-backup-pubkey docs/release/release-backup-key.asc] [--pgp-backup-fingerprint <40-hex>] \
 #     [--ci-signed [--ci-pgp-pubkey docs/release/ci-release-key.asc] [--ci-pgp-fingerprint <40-hex>]] \
 #     [--apple-team-id <10-alnum>] \
 #     [--win-leaf-hash <sha256:64-hex>] \
@@ -49,12 +48,16 @@
 #   unsigned.SHA256SUMS                                    # binds sigs to the exact unsigned CI build
 #   win/dashpay-desktop-<ver>-windows-x64-setup.exe.pem        # osslsigncode detached PEM signature
 #   osx/DashPay Desktop.app/manifest.json (+ .cs, CodeResources) # macos-detached-sig.py payload
-#   updater/latest.json                                    # signed with local stable updater key
-#   SHA256SUMS                                             # final hashes of all 9 release files
+#   SHA256SUMS                                             # final hashes of all 8 release files
 #   SHA256SUMS.asc                                         # detached armored PGP signature over SHA256SUMS
+#   stable/stable-update.json, stable/stable-update.json.asc # the signed stable update manifest (stable only)
 #
-# A release candidate (--version X.Y.Z-rc.N, docs/release/RC-SIGNING.md) has no updater feed: no
-# updater/ directory (refused if present), no .app.tar.gz, and SHA256SUMS lists the 7 bundles and SBOMs.
+# A stable release carries no latest.json and no minisign signature: an updater/ directory is refused. Its macOS
+# app archive (.app.tar.gz, packed here from the signed app) is in SHA256SUMS, and its stable update manifest
+# (scripts/sign-stable-release.sh, docs/release/STABLE-UPDATES.md) is required, verified against the release key and
+# the backup key (--pgp-backup-pubkey, pgp_backup_fingerprint), and goes to the feed with the app archive.
+# A release candidate (--version X.Y.Z-rc.N, docs/release/RC-SIGNING.md) has neither: no .app.tar.gz, no stable/,
+# and SHA256SUMS lists the 7 bundles and SBOMs.
 set -euo pipefail
 umask 022
 
@@ -66,10 +69,10 @@ unsigned_dir=
 sigs_dir=
 out_dir=
 signed_dmg=
-repo=PastaPastaPasta/dashwallet-desktop
-tauri_conf="$repo_root/rust/crates/dw-app/tauri.conf.json"
 identities_file="$repo_root/docs/release/signing-identities.json"
 pgp_pubkey="$repo_root/docs/release/release-key.asc"
+pgp_backup_pubkey="$repo_root/docs/release/release-backup-key.asc"
+pgp_backup_fingerprint=
 pgp_fingerprint=
 ci_signed=0
 ci_pgp_pubkey="$repo_root/docs/release/ci-release-key.asc"
@@ -89,10 +92,10 @@ while (($#)); do
     --sigs-dir) sigs_dir=${2:?}; shift 2 ;;
     --out-dir) out_dir=${2:?}; shift 2 ;;
     --signed-dmg) signed_dmg=${2:?}; shift 2 ;;
-    --repo) repo=${2:?}; shift 2 ;;
-    --tauri-conf) tauri_conf=${2:?}; shift 2 ;;
     --identities-file) identities_file=${2:?}; shift 2 ;;
     --pgp-pubkey) pgp_pubkey=${2:?}; shift 2 ;;
+    --pgp-backup-pubkey) pgp_backup_pubkey=${2:?}; shift 2 ;;
+    --pgp-backup-fingerprint) pgp_backup_fingerprint=${2:?}; shift 2 ;;
     --pgp-fingerprint) pgp_fingerprint=${2:?}; shift 2 ;;
     --ci-signed) ci_signed=1; shift ;;
     --ci-pgp-pubkey) ci_pgp_pubkey=${2:?}; shift 2 ;;
@@ -142,6 +145,7 @@ fi
 if [[ -f "$identities_file" ]]; then
   [[ ! -L "$identities_file" ]] || die "refusing symlink identities file $identities_file"
   [[ -n "$pgp_fingerprint" ]] || pgp_fingerprint=$(jq -r '.pgp_fingerprint // empty' "$identities_file")
+  [[ -n "$pgp_backup_fingerprint" ]] || pgp_backup_fingerprint=$(jq -r '.pgp_backup_fingerprint // empty' "$identities_file")
   [[ -n "$ci_pgp_fingerprint" ]] || ci_pgp_fingerprint=$(jq -r '.ci_pgp_fingerprint // empty' "$identities_file")
   [[ -n "$apple_team_id" ]] || apple_team_id=$(jq -r '.apple_team_id // empty' "$identities_file")
   [[ -n "$win_leaf_hash" ]] || win_leaf_hash=$(jq -r '.windows_leaf_sha256 // empty' "$identities_file")
@@ -234,6 +238,105 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+
+# 0. The stable update manifest (docs/release/STABLE-UPDATES.md): the owner signed it before publication, and it goes
+# on the release with everything else (published releases are immutable). Checked here as the app checks it, before
+# anything is attached: signed by the release key or the backup key, with a signing subkey when the key has one and
+# with its primary key only when it has none (the release key signs with its subkey, the backup with its primary),
+# as one binary SHA-2/SHA-3 signature; exact fields; this version's URLs; current; the payload hashes of the final
+# SHA256SUMS. The sizes and hashes of the attached files are checked again once they exist (step 7).
+# No minisign feed on any release from these signatures: no latest.json (0.3.0 installs trust a compromised key for it).
+if [[ -e "$sigs_dir/updater" ]]; then
+  ((!rc)) || die "$sigs_dir/updater on release candidate $version: a candidate publishes no updater feed"
+  die "$sigs_dir/updater on stable $version: a stable release carries no latest.json; its update manifest is stable/ (scripts/sign-stable-release.sh)"
+fi
+stable_dir="$sigs_dir/stable"
+stable_url="https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/v$version/"
+stable_linux=dashpay-desktop-$version-linux-x86_64.AppImage
+stable_win=dashpay-desktop-$version-windows-x64-setup.exe
+stable_mac=dashpay-desktop-$version-macos-universal.app.tar.gz
+if ((rc)); then
+  [[ ! -e "$stable_dir" ]] || die "$stable_dir on release candidate $version: a candidate carries no stable update manifest"
+else
+  for f in stable-update.json stable-update.json.asc; do
+    [[ -f "$stable_dir/$f" && -s "$stable_dir/$f" ]] ||
+      die "missing $stable_dir/$f: a stable release carries the signed stable update manifest, or installed copies find none (scripts/sign-stable-release.sh)"
+  done
+  [[ -z "$(find "$stable_dir" -mindepth 1 ! -name stable-update.json ! -name stable-update.json.asc -print -quit)" ]] ||
+    die "$stable_dir holds more than stable-update.json and stable-update.json.asc"
+  want_backup=$(norm_fpr "$pgp_backup_fingerprint")
+  [[ "$want_backup" =~ ^[0-9A-F]{40}$ ]] ||
+    die "pinned PGP backup fingerprint must be 40 hex chars (got '${pgp_backup_fingerprint:-<empty>}'; populate pgp_backup_fingerprint in docs/release/signing-identities.json)"
+  [[ "$want_backup" != "$want_fpr" && "$want_backup" != "$ci_fpr" ]] ||
+    die "pgp_backup_fingerprint must be a key of its own, neither the release key nor CI's key"
+  [[ -n "$pgp_backup_pubkey" && -f "$pgp_backup_pubkey" && ! -L "$pgp_backup_pubkey" ]] ||
+    die "pinned PGP backup public key file not found: ${pgp_backup_pubkey:-<empty>}"
+  case "$(cd "$(dirname "$pgp_backup_pubkey")" && pwd -P)/" in
+    "$(cd "$sigs_dir" && pwd -P)/"*) die "refusing PGP backup public key loaded from inside --sigs-dir ($pgp_backup_pubkey)" ;;
+  esac
+  man_home=$(umask 077 && mktemp -d /tmp/dwgpm.XXXXXX)
+  man_keys="$work/stable-keys.gpg"
+  : > "$man_keys"
+  # What the files hold decides nothing: a signature counts only by the pinned fingerprints below.
+  for asc in "$pgp_pubkey" "$pgp_backup_pubkey"; do
+    grep -qx -- '-----BEGIN PGP PUBLIC KEY BLOCK-----' "$asc" || die "$asc holds no armored public key"
+    ! grep -q 'PRIVATE KEY' "$asc" || die "$asc holds a private key"
+    GNUPGHOME=$man_home gpg --batch --quiet --dearmor --output - "$asc" >> "$man_keys" || die "cannot dearmor $asc"
+  done
+  # primary_signs ASC: the key in ASC has no signing subkey, so its primary key signs (as the app decides).
+  primary_signs() {
+    ! GNUPGHOME=$man_home gpg --batch --quiet --with-colons --show-keys "$1" 2>/dev/null |
+      awk -F: '$1 == "sub" && $12 ~ /[sS]/ { found = 1 } END { exit !found }'
+  }
+  release_primary_signs=0
+  backup_primary_signs=0
+  primary_signs "$pgp_pubkey" && release_primary_signs=1
+  primary_signs "$pgp_backup_pubkey" && backup_primary_signs=1
+  GNUPGHOME=$man_home gpgconf --kill all >/dev/null 2>&1 || true
+  rm -rf "$man_home"
+  man_status="$work/stable-gpgv.status"
+  man_rc=0
+  gpgv --keyring "$man_keys" --status-fd 3 "$stable_dir/stable-update.json.asc" "$stable_dir/stable-update.json" \
+    3>"$man_status" >/dev/null 2>"$work/stable-gpgv.err" || man_rc=$?
+  if ((man_rc)) || grep -qE '^\[GNUPG:\] (REVKEYSIG|KEYREVOKED|EXPKEYSIG|EXPSIG|BADSIG|ERRSIG)( |$)' "$man_status" ||
+    ! grep -qE '^\[GNUPG:\] GOODSIG( |$)' "$man_status" || [[ $(grep -cE '^\[GNUPG:\] VALIDSIG ' "$man_status") != 1 ]]; then
+    cat "$work/stable-gpgv.err" "$man_status" >&2 || true
+    die "stable-update.json.asc is not one good signature by the pinned release key or backup key"
+  fi
+  read -r man_signer man_hash man_class man_primary < <(awk '$2 == "VALIDSIG" { print toupper($3), $10, $11, toupper($12) }' "$man_status")
+  [[ "$man_class" == 00 ]] || die "stable-update.json.asc is not a binary signature (class $man_class); the app refuses it"
+  [[ " 8 9 10 12 14 " == *" $man_hash "* ]] || die "stable-update.json.asc uses hash algorithm $man_hash; the app takes SHA-256/384/512 and SHA3-256/512"
+  if [[ "$man_primary" == "$want_fpr" ]] && { [[ "$man_signer" != "$want_fpr" ]] || ((release_primary_signs)); }; then
+    :
+  elif [[ "$man_primary" == "$want_backup" ]] && { [[ "$man_signer" != "$want_backup" ]] || ((backup_primary_signs)); }; then
+    :
+  else
+    die "stable-update.json.asc is signed by $man_signer (primary $man_primary): only a pinned key may sign it, with its signing subkey when it has one"
+  fi
+  sums_hash() { awk -v f="$1" '$2 == f { print $1 }' "$sigs_dir/SHA256SUMS"; }
+  jq -e --arg v "$version" --arg p "$stable_url" --argjson now "$(date -u +%s)" \
+    --arg lu "$stable_linux" --arg ls "$(sums_hash "$stable_linux")" \
+    --arg wu "$stable_win" --arg ws "$(sums_hash "$stable_win")" \
+    --arg mu "$stable_mac" --arg ms "$(sums_hash "$stable_mac")" '
+    def t: type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$");
+    def entry($u; $s): type == "object" and (keys == ["sha256", "size", "url"]) and .url == ($p + $u)
+      and (.sha256 | type == "string" and test("^[0-9a-f]{64}$")) and .sha256 == $s
+      and (.size | type == "number" and . == floor and . > 0 and . <= 1073741824);
+    type == "object"
+    and (keys == ["channel", "expires", "platforms", "product", "released", "schema", "version"])
+    and .schema == 1 and .product == "dashpay-desktop" and .channel == "stable" and .version == $v
+    and (.released | t) and (.expires | t)
+    and (.released | fromdate) <= $now + 3600 and (.expires | fromdate) > $now
+    and (.released | fromdate) < (.expires | fromdate)
+    and (.expires | fromdate) <= (.released | fromdate) + 366 * 86400
+    and (.platforms | type == "object" and keys == ["darwin-aarch64-app", "darwin-x86_64-app", "linux-x86_64-appimage", "windows-x86_64-nsis"])
+    and (.platforms["linux-x86_64-appimage"] | entry($lu; $ls))
+    and (.platforms["windows-x86_64-nsis"] | entry($wu; $ws))
+    and (.platforms["darwin-aarch64-app"] | entry($mu; $ms))
+    and .platforms["darwin-x86_64-app"] == .platforms["darwin-aarch64-app"]' "$stable_dir/stable-update.json" >/dev/null ||
+    die "stable-update.json is not a current manifest of $version whose hashes are SHA256SUMS's (the app would refuse it)"
+  echo "release-attach: verified stable-update.json and its signature (key $man_signer, primary $man_primary)"
+fi
 
 # 1. Verify unsigned CI build matches sigs/unsigned.SHA256SUMS byte-for-byte with CI's copy (N5) and by hash.
 ci_unsigned_sums="$unsigned_dir/unsigned.SHA256SUMS"
@@ -371,22 +474,6 @@ if [[ "$(uname -s)" == Darwin ]]; then
 fi
 cp "$signed_dmg" "$dist_out/$dmg_name"
 
-# 6. Updater feed: verify all 4 exact URLs and minisign signatures against tauri.conf.json pubkey and version.
-latest_src="$sigs_dir/updater/latest.json"
-if ((rc)); then
-  [[ ! -e "$sigs_dir/updater" ]] || die "$sigs_dir/updater on release candidate $version: a candidate publishes no updater feed"
-else
-  [[ -s "$latest_src" ]] || die "missing $latest_src"
-  cp "$latest_src" "$feed_out/latest.json"
-  echo "release-attach: verifying updater latest.json minisign signatures"
-  python3 "$here/verify-minisign.py" \
-    --pubkey-from-tauri "$tauri_conf" \
-    --latest-json "$feed_out/latest.json" \
-    --version "$version" \
-    --files-dir "$dist_out" \
-    --files-dir "$feed_out" \
-    --repo "$repo"
-fi
 
 # 7. Final SHA256SUMS + mandatory pinned PGP SHA256SUMS.asc verification (rejecting revoked/expired keys).
 final_sums="$sigs_dir/SHA256SUMS"
@@ -408,7 +495,6 @@ expected_names+=(
   "dashpay-desktop-$version-sbom-rust.cdx.json"
   "dashpay-desktop-$version-windows-x64-setup.exe"
 )
-((rc)) || expected_names+=("latest.json")
 actual_names=()
 while IFS= read -r fname; do
   [[ -n "$fname" ]] && actual_names+=("$fname")
@@ -432,6 +518,17 @@ while read -r want_hash fname; do
   [[ "$got_hash" == "$want_hash" ]] || die "SHA-256 mismatch for $fname: got $got_hash, expected $want_hash"
 done < "$dist_out/SHA256SUMS"
 echo "release-attach: all ${#expected_names[@]} final release files match SHA256SUMS"
+if ((!rc)); then
+  for pair in "linux-x86_64-appimage:$dist_out/$stable_linux" "windows-x86_64-nsis:$dist_out/$stable_win" "darwin-aarch64-app:$feed_out/$stable_mac"; do
+    plat=${pair%%:*} file=${pair#*:}
+    size=$(wc -c < "$file" | tr -d ' ')
+    jq -e --arg k "$plat" --arg h "$(sha256_of "$file")" --argjson z "$size" \
+      '.platforms[$k].sha256 == $h and .platforms[$k].size == $z' "$stable_dir/stable-update.json" >/dev/null ||
+      die "stable-update.json's $plat entry does not match the attached ${file##*/} (sha256/size)"
+  done
+  cp "$stable_dir/stable-update.json" "$stable_dir/stable-update.json.asc" "$feed_out/"
+  echo "release-attach: stable-update.json names the attached AppImage, installer and app archive exactly"
+fi
 
 command -v gpg >/dev/null 2>&1 || die "gpg is required to verify SHA256SUMS.asc"
 # Short /tmp path keeps gpg-agent/keyboxd sockets well under macOS's 104-byte UNIX_PATH_MAX.
@@ -466,8 +563,10 @@ sig_primary=$(awk '$1 == "[GNUPG:]" && $2 == "VALIDSIG" { print toupper($12); ex
   die "SHA256SUMS.asc signed by primary key $sig_primary, expected $want_fpr"
 echo "release-attach: verified PGP signature SHA256SUMS.asc (GOODSIG + pinned primary key $sig_primary)"
 
-# L4 / H2: Record pinned identities and SHA-256 of ALL published files (11; 9 on a candidate) in signed-manifest.json.
-python3 - "$version" "$sig_primary" "$apple_team_id" "$win_leaf_hash" "$dist_out" "$feed_out" "$out_dir/signed-manifest.json" "$win_signer_org" "$win_signer_eku" "${expected_names[@]}" <<'PY'
+# L4 / H2: Record pinned identities and SHA-256 of ALL published files (12; 9 on a candidate) in signed-manifest.json.
+manifest_names=("${expected_names[@]}")
+((rc)) || manifest_names+=(stable-update.json stable-update.json.asc)
+python3 - "$version" "$sig_primary" "$apple_team_id" "$win_leaf_hash" "$dist_out" "$feed_out" "$out_dir/signed-manifest.json" "$win_signer_org" "$win_signer_eku" "${manifest_names[@]}" <<'PY'
 import hashlib, json, sys
 from pathlib import Path
 

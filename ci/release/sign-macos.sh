@@ -142,7 +142,7 @@ codesign --verify --deep --strict --verbose=2 "$work/roundtrip/DashPay Desktop.a
 spctl --assess --type execute -vv "$work/roundtrip/DashPay Desktop.app"
 xcrun stapler validate "$work/roundtrip/DashPay Desktop.app"
 
-# The updater archive is part of a stable release's feed only; a candidate publishes no feed.
+# The updater archive is a stable release asset that the stable update manifest names; a detached-signed candidate has none.
 app_tar="(none: release candidate, no updater feed)"
 if [[ "$version" != *-rc.* ]]; then
   app_tar="$out_dir/feed/dashpay-desktop-$version-macos-universal.app.tar.gz"

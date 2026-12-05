@@ -187,12 +187,15 @@ codes! {
         /// The update feed could not be reached or read, or did not answer
         /// within 30 s.
         UpdateCheck = "app.update_check",
-        /// The Latest release publishes no update feed (`latest.json`).
+        /// The Latest release publishes no update feed (`stable-update.json`
+        /// on the stable track, `latest.json` on the candidate track), or the
+        /// signed manifest has expired or has nothing for this copy.
         UpdateNotPublished = "app.update_not_published",
         /// The update could not be downloaded, or no data came for 60 s.
         UpdateDownload = "app.update_download",
-        /// The update's signature does not verify against the release key,
-        /// or names another version than the feed announced: nothing was
+        /// The update's signature does not verify against its track's key,
+        /// or names another version than the feed announced; or the stable
+        /// manifest, or the file it names, fails its checks: nothing was
         /// installed.
         UpdateSignature = "app.update_signature",
         /// The verified update could not be put in place.

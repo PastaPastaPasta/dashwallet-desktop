@@ -9,15 +9,19 @@
 # SHA256SUMS.asc on signed tag builds), VERSION (release-version.sh), GITHUB_EVENT_NAME, GITHUB_REF,
 # GITHUB_SHA, GITHUB_REPOSITORY, GITHUB_RUN_NUMBER, GITHUB_RUN_ID, GITHUB_SERVER_URL, GH_TOKEN, and a
 # checkout whose `origin/main` is fetched with full history.
-# FEED (optional) is the update feed (latest.json and the macOS app archive). A stable release tag vX.Y.Z
-# publishes the stable feed; a keyless release candidate vX.Y.Z-rc.N publishes its candidate feed, which must
+# FEED (optional) holds the update files. On a signed stable release tag vX.Y.Z it is exactly the notarized macOS app
+# archive (dashpay-desktop-<version>-macos-universal.app.tar.gz) and the owner-signed stable update manifest
+# (stable-update.json, stable-update.json.asc; scripts/sign-stable-release.sh, docs/release/STABLE-UPDATES.md), which
+# release-attach.sh verified; they are published with the release, as published releases are immutable. A stable
+# release never carries latest.json (0.3.0 installs read it with a compromised key), and one is refused.
+# A keyless release candidate vX.Y.Z-rc.N publishes its candidate feed (latest.json and the app archive), which must
 # verify against the pinned candidate key (rust/crates/dw-app/dashpay-desktop-rc-updater.pub), and then also
 # becomes latest.json of the rolling prerelease `dashpay-desktop-rc-feed`, the candidate channel's fixed URL,
 # unless that already offers a newer candidate (docs/release/updater.md). A feed on any other trigger is refused.
 # Final vX.Y.Z tags fail closed by default: publishing is refused unless verified attached signatures
-# are present (SHA256SUMS.asc, signed-manifest.json from release-attach.sh with pinned identities and
-# all 11 file hashes, and the signed updater feed latest.json). Set DW_ALLOW_UNSIGNED_STABLE=1 only
-# for an explicit unsigned override (DW_SIGNING_REQUIRED=1 still overrides that escape hatch).
+# are present (SHA256SUMS.asc, the macOS app archive and the stable update manifest, and signed-manifest.json from
+# release-attach.sh with pinned identities and all 12 file hashes). Set DW_ALLOW_UNSIGNED_STABLE=1 only for an explicit unsigned override
+# (DW_SIGNING_REQUIRED=1 still overrides that escape hatch); such a release is never Latest.
 # Release candidates (-rc.N) are keyless unless DW_SIGN_RC=1 opts them in (docs/release/RC-SIGNING.md):
 # then a pushed candidate is refused here (release.yml waits instead) and only release-publish-signed.yml
 # publishes it, with SHA256SUMS.asc and a signed-manifest.json of 9 files (no updater feed on a candidate).
@@ -210,10 +214,16 @@ if ((${#feed[@]})); then
   fi
   [[ "$kind" == tag && ( "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || $rc_feed == 1 ) ]] ||
     die "an update feed on $ref: only a stable release tag or a release candidate publishes one"
-  [[ ${#feed[@]} -eq 2 && -f "$FEED/latest.json" && -f "$FEED/dashpay-desktop-$VERSION-macos-universal.app.tar.gz" ]] ||
-    die "the feed must be latest.json and dashpay-desktop-$VERSION-macos-universal.app.tar.gz"
-  pins_release_urls "$FEED/latest.json" || die "$FEED/latest.json does not pin exact release URLs for $tag"
-  if ((rc_feed)); then
+  if ((!rc_feed)); then
+    [[ ! -e "$FEED/latest.json" ]] ||
+      die "latest.json on stable $tag: a stable release never carries one (0.3.0 installs trust a compromised key for it; docs/release/STABLE-UPDATES.md)"
+    [[ ${#feed[@]} -eq 3 && -f "$FEED/dashpay-desktop-$VERSION-macos-universal.app.tar.gz" &&
+      -f "$FEED/stable-update.json" && -f "$FEED/stable-update.json.asc" ]] ||
+      die "the stable feed must be dashpay-desktop-$VERSION-macos-universal.app.tar.gz, stable-update.json and stable-update.json.asc"
+  else
+    [[ ${#feed[@]} -eq 2 && -f "$FEED/latest.json" && -f "$FEED/dashpay-desktop-$VERSION-macos-universal.app.tar.gz" ]] ||
+      die "the feed must be latest.json and dashpay-desktop-$VERSION-macos-universal.app.tar.gz"
+    pins_release_urls "$FEED/latest.json" || die "$FEED/latest.json does not pin exact release URLs for $tag"
     python3 -I "$here/verify-minisign.py" --pubkey "$(cat "$here/../../rust/crates/dw-app/dashpay-desktop-rc-updater.pub")" \
       --distinct-from-tauri "$here/../../rust/crates/dw-app/tauri.conf.json" --latest-json "$FEED/latest.json" \
       --version "$VERSION" --files-dir "$DIST" --files-dir "$FEED" --repo "$repo" >&2 ||
@@ -226,18 +236,26 @@ fi
 # DW_SIGN_RC=1 opted candidates in; main/continuous are never required to be signed.
 require_signed=0
 rc_tag=0
-signed_n=11
+signed_n=12
+stable_tag=0
 if [[ "$kind" == tag && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  stable_tag=1
+  [[ ! -e "$DIST/latest.json" ]] ||
+    die "latest.json in $DIST on stable $tag: a stable release never carries one (docs/release/STABLE-UPDATES.md)"
   if ((signed_dispatch)) || [[ "${DW_ALLOW_UNSIGNED_STABLE:-}" != 1 || "${DW_SIGNING_REQUIRED:-}" == 1 ]]; then
     require_signed=1
   fi
 elif [[ "$kind" == tag ]]; then
-  # A signed candidate has no updater feed (latest.json, .app.tar.gz): 9 files instead of 11.
+  # A signed candidate has no macOS app archive and no stable update manifest: 9 files instead of 12.
   rc_tag=1
   signed_n=9
   if ((signed_dispatch)) || [[ "${DW_SIGN_RC:-}" == 1 ]]; then
     require_signed=1
   fi
+fi
+# The stable update files are verified only on the signed path (release-attach.sh, signed-manifest.json).
+if ((stable_tag && ${#feed[@]} && !require_signed)); then
+  die "$tag: update files on an unsigned stable release: the stable update manifest is published only with verified signatures"
 fi
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -268,7 +286,7 @@ verify_signed_manifest() {
     "dashpay-desktop-$VERSION-sbom-rust.cdx.json"
     "dashpay-desktop-$VERSION-windows-x64-setup.exe"
   )
-  ((rc_tag)) || expected_all+=("dashpay-desktop-$VERSION-macos-universal.app.tar.gz" "latest.json")
+  ((rc_tag)) || expected_all+=("dashpay-desktop-$VERSION-macos-universal.app.tar.gz" stable-update.json stable-update.json.asc)
   local fname want_h src got_h
   for fname in "${expected_all[@]}"; do
     want_h=$(jq -r --arg k "$fname" '.files[$k] // empty' "$manifest")
@@ -286,12 +304,12 @@ verify_signed_manifest() {
   done
 }
 if [[ "$kind" == tag && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "${DW_UPDATER_REQUIRED:-}" == 1 ]] && ((!${#feed[@]})); then
-  die "$tag: DW_UPDATER_REQUIRED=1 is set but no updater feed (latest.json + macos-universal.app.tar.gz) was provided"
+  die "$tag: DW_UPDATER_REQUIRED=1 is set but no update files (the macOS app archive and the stable update manifest) were provided"
 fi
 if ((require_signed)); then
   missing_sigs=()
   ((${#asc[@]})) || missing_sigs+=("SHA256SUMS.asc")
-  ((rc_tag || ${#feed[@]})) || missing_sigs+=("updater feed (latest.json + macos-universal.app.tar.gz)")
+  ((rc_tag || ${#feed[@]})) || missing_sigs+=("update files (macOS app archive and stable update manifest, from release-attach.sh)")
   manifest=${SIGNED_MANIFEST:-$DIST/../signed-manifest.json}
   [[ -f "$manifest" ]] || missing_sigs+=("attached macOS/Windows signatures (signed-manifest.json from release-attach.sh)")
   if ((${#missing_sigs[@]})); then
@@ -434,7 +452,8 @@ publish)
       printf '\n%s\n' "$flatpak_note" >> "$out/release-notes.md"
       notes=(--notes-file "$out/release-notes.md")
     fi
-    if complete_release "$tag" $((n_dist + 1 + ${#asc[@]} + ${#feed[@]})); then
+    want_n=$((n_dist + 1 + ${#asc[@]} + ${#feed[@]}))
+    if complete_release "$tag" "$want_n"; then
       if ((require_signed)); then
         verify_signed_manifest "$out/attest" "" "$manifest"
         IFS=$'\t' read -r _ existing_id _ _ <<<"$ROW"
@@ -494,15 +513,14 @@ publish)
       fi
       attest_files=()
       while IFS= read -r f; do attest_files+=("$f"); done < <(find "$out/attest" -maxdepth 1 -type f | LC_ALL=C sort)
-      want_n=$((n_dist + 1 + ${#asc[@]} + ${#feed[@]}))
       [[ ${#attest_files[@]} -eq $want_n ]] ||
         die "$tag: expected $want_n attested files in $out/attest, found ${#attest_files[@]}"
       flavour=()
       if [[ "$version" == *-rc.* ]]; then
         flavour=(--prerelease --latest=false)
-      elif ((!${#feed[@]})); then
-        # An unsigned stable override (DW_ALLOW_UNSIGNED_STABLE=1 without latest.json) must never
-        # become Latest and displace a signed release's /releases/latest/download/latest.json feed.
+      elif ((!require_signed || !${#feed[@]})); then
+        # An unsigned stable override (DW_ALLOW_UNSIGNED_STABLE=1) must never become Latest and take
+        # /releases/latest/download/stable-update.json away from a signed release.
         flavour=(--latest=false)
       fi
       w gh release create "$tag" "${attest_files[@]}" --repo "$repo" --verify-tag \

@@ -130,6 +130,7 @@ for idx, (name, digest) in enumerate(sorted(m["files"].items()), 101):
         digest = "0" * 64
     print(f"{idx}\t{name}\tsha256:{digest}")
 PY
+          for x in ${FAKE_TAG_EXTRA:-}; do printf '%s\t%s\tsha256:%064d\n' 9$RANDOM "$x" 0; done
         fi
         exit 0 ;;
       "GET releases/42/assets")
@@ -275,11 +276,11 @@ tag_bundles() { # the seven files under version $1, alone in their own dist
   (cd "$work/tagdist" && sha256sum dashpay-desktop-* > SHA256SUMS); }
 tag_bundles 0.1.0; fs_reset
 DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
-check "tag v0.1.0 (DW_ALLOW_UNSIGNED_STABLE=1, no feed): full release, not prerelease, --latest=false so it never displaces a signed updater feed" \
+check "tag v0.1.0 (DW_ALLOW_UNSIGNED_STABLE=1, no app archive): full release, not prerelease, --latest=false so it never displaces a signed stable update manifest" \
   '[[ $status -eq 0 ]] && log_has "release create v0.1.0 " && ! log_has "--prerelease" && log_has "--latest=false"'
 fs_reset
 DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 DW_UPDATER_REQUIRED=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
-refused "DW_UPDATER_REQUIRED=1 refuses unsigned stable override without latest.json"
+refused "DW_UPDATER_REQUIRED=1 refuses unsigned stable override without the update files"
 tag_bundles 0.1.0-rc.1; fs_reset
 DIST=$work/tagdist run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "tag v0.1.0-rc.1: a prerelease, not Latest" \
@@ -557,49 +558,57 @@ fp_double "the Flatpak back over none" seed_nofp "$dist" old-nofp new
 fi
 export DIST=$dist
 
-# --- the update feed (PK-03): release-feed.sh writes it, and only a stable release tag publishes it
-feed_of() { # stage the updater files of version $1 (any of the four names after it), run `feed`; sets $fs
-  local v=$1; shift
-  rm -rf "$work/fin" "$work/fout"; mkdir -p "$work/fin"
-  for f in "$@"; do printf 'c2lnbmF0dXJlIG9mICVz\n' > "$work/fin/dashpay-desktop-$v-$f"; done
-  fs=0; "$here/release-feed.sh" feed "$work/fin" "$work/fout" "$v" o/r > /dev/null 2>&1 || fs=$?
+# --- a stable release's update files: the macOS app archive and the owner-signed stable update manifest, published
+# with the release (immutable releases take no later upload; docs/release/STABLE-UPDATES.md), and only on the signed
+# path, where release-attach.sh verified them. A stable release never carries latest.json.
+app_archive() { # dir version: the app archive alone
+  rm -rf "$1"; mkdir -p "$1"
+  printf 'the notarized app archive of %s\n' "$2" > "$1/dashpay-desktop-$2-macos-universal.app.tar.gz"
 }
-ALL_UPDATER=(linux-x86_64.AppImage.sig windows-x64-setup.exe.sig macos-universal.app.tar.gz macos-universal.app.tar.gz.sig)
-feed_of 0.1.0 "${ALL_UPDATER[@]}"
-check "feed: latest.json with the AppImage, NSIS and macOS app entries, on the tag's download URLs" \
-  '[[ $fs -eq 0 ]] && jq -e ".version == \"0.1.0\" and (.platforms | keys) == [\"darwin-aarch64-app\",\"darwin-x86_64-app\",\"linux-x86_64-appimage\",\"windows-x86_64-nsis\"] and .platforms[\"linux-x86_64-appimage\"].url == \"https://github.com/o/r/releases/download/v0.1.0/dashpay-desktop-0.1.0-linux-x86_64.AppImage\" and .platforms[\"windows-x86_64-nsis\"].signature == \"c2lnbmF0dXJlIG9mICVz\"" "$work/fout/latest.json" > /dev/null && [[ $(ls "$work/fout" | wc -l) -eq 2 ]]'
+stable_feed() { # dir version [other files...]: the app archive, the manifest pair, and the others
+  app_archive "$1" "$2"
+  printf '{"version":"%s"}\n' "$2" > "$1/stable-update.json"
+  printf -- '-----BEGIN PGP SIGNATURE-----\nmanifest\n-----END PGP SIGNATURE-----\n' > "$1/stable-update.json.asc"
+  local f; for f in "${@:3}"; do printf '{}\n' > "$1/$f"; done
+}
+stable_feed "$work/fout" 0.1.0
 tag_bundles 0.1.0; fs_reset
 FEED=$work/fout DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
-check "tag v0.1.0 with the feed: latest.json and the macOS archive are attested and published with the release" \
-  '[[ $status -eq 0 && -f "$OUT/attest/latest.json" && -f "$OUT/attest/dashpay-desktop-0.1.0-macos-universal.app.tar.gz" ]] && log_has "release create v0.1.0 " && log_has "/latest.json" && ! log_has "--prerelease"'
-FEED=$work/fout DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=10 run push refs/tags/v0.1.0 "$c2" 0.1.0
-check "tag v0.1.0 with the feed, rerun: the complete release (10 assets) is left as it is" '[[ $status -eq 0 ]] && ! log_has "release create"'
+refused "an unsigned stable release (DW_ALLOW_UNSIGNED_STABLE=1) with the update files is refused: only the signed path verifies them"
+check "  ... and says why" 'grep -q "only with verified signatures" "$work/prep.out"'
 fs_reset
 FEED=$work/empty-feed DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
-check "tag v0.1.0 without a feed (DW_ALLOW_UNSIGNED_STABLE=1): the release as before" '[[ $status -eq 0 && ! -f "$OUT/attest/latest.json" ]] && ! log_has "latest.json"'
-# L6: misrouted updater URL (darwin pointing to .exe or ../) is refused by release-publish.sh
-cp -R "$work/fout" "$work/fout-badurl"
-jq '.platforms["darwin-aarch64-app"].url = "https://github.com/o/r/releases/download/v0.1.0/dashpay-desktop-0.1.0-windows-x64-setup.exe"' "$work/fout/latest.json" > "$work/fout-badurl/latest.json"
-fs_reset
-FEED=$work/fout-badurl DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
-refused "L6: updater feed with wrong platform filename in URL is refused"
-feed_of 0.1.0-rc.1 "${ALL_UPDATER[@]}"
-check "feed: a release candidate gets none" '[[ $fs -eq 0 && ! -e "$work/fout" ]]'
-feed_of 0.1.0
-check "feed: a build without updater sigs gets none" '[[ $fs -eq 0 && ! -e "$work/fout" ]]'
-feed_of 0.1.0 linux-x86_64.AppImage.sig windows-x64-setup.exe.sig
-check "feed: an OS without its updater files fails" '[[ $fs -ne 0 ]]'
-# a feed that reaches the publish job anyway is refused anywhere but a stable tag
-feed_of 0.1.0-rc.1 "${ALL_UPDATER[@]}"; mkdir -p "$work/fout"; cp "$work/fin/dashpay-desktop-0.1.0-rc.1-macos-universal.app.tar.gz" "$work/fout/"
+check "tag v0.1.0 without update files (DW_ALLOW_UNSIGNED_STABLE=1): the 8 assets, never Latest" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 8 ]] && ! log_has "app.tar.gz" && ! log_has "stable-update" && log_has "--latest=false"'
+stable_feed "$work/fout-latest" 0.1.0 latest.json; fs_reset
+FEED=$work/fout-latest DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0
+refused "a stable release with latest.json (0.3.0 installs trust a compromised key for it) is refused"
+check "  ... and says why" 'grep -q "never carries one" "$work/prep.out"'
+rm -rf "$work/fout-latest-only"; mkdir -p "$work/fout-latest-only"; printf '{}\n' > "$work/fout-latest-only/latest.json"; fs_reset
+FEED=$work/fout-latest-only DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0
+refused "a stable release with latest.json alone is refused"
+cp -R "$work/tagdist" "$work/tagdist-latest"; printf '{}\n' > "$work/tagdist-latest/latest.json"; fs_reset
+FEED=$work/fout DIST=$work/tagdist-latest run push refs/tags/v0.1.0 "$c2" 0.1.0
+refused "a stable release with latest.json in DIST is refused"
+app_archive "$work/fout-noman" 0.1.0; fs_reset
+FEED=$work/fout-noman DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0
+refused "a stable feed without the stable update manifest is refused"
+stable_feed "$work/fout-halfman" 0.1.0; rm "$work/fout-halfman/stable-update.json.asc"; fs_reset
+FEED=$work/fout-halfman DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0
+refused "a stable feed with the manifest but not its signature is refused"
+stable_feed "$work/fout-extra" 0.1.0 other.json; fs_reset
+FEED=$work/fout-extra DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0
+refused "a stable feed with anything beside the app archive and the manifest pair is refused"
+stable_feed "$work/fout-old" 0.0.9; fs_reset
+FEED=$work/fout-old DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0; refused "another version's app archive is refused"
+# a candidate feed that reaches the publish job must pin the candidate's exact platforms and URLs
+app_archive "$work/fout" 0.1.0-rc.1
 jq -n '{version: "0.1.0-rc.1", platforms: {a: {url: "https://github.com/o/r/releases/download/v0.1.0-rc.1/x"}, b: {url: "https://github.com/o/r/releases/download/v0.1.0-rc.1/x"}, c: {url: "https://github.com/o/r/releases/download/v0.1.0-rc.1/x"}, d: {url: "https://github.com/o/r/releases/download/v0.1.0-rc.1/x"}}}' > "$work/fout/latest.json"
 tag_bundles 0.1.0-rc.1; fs_reset
 FEED=$work/fout DIST=$work/tagdist run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1; refused "a release candidate's feed that does not pin the exact platforms and URLs is refused"
 fs_reset; unset FAKE_CONT_RELEASE
 FEED=$work/fout run push refs/heads/main "$c2" "$ver";                              refused "main never publishes a feed"
-feed_of 0.0.9 "${ALL_UPDATER[@]}"
-mv "$work/fout/dashpay-desktop-0.0.9-macos-universal.app.tar.gz" "$work/fout/dashpay-desktop-0.1.0-macos-universal.app.tar.gz"
 tag_bundles 0.1.0; fs_reset
-FEED=$work/fout DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0; refused "another version's feed is refused"
 
 # --- the candidate update feed: sign-rc-feed.sh (minisign-sign.py) signs it with a throwaway candidate key in a copy
 # of the tree (the scripts pin rust/crates/dw-app/dashpay-desktop-rc-updater.pub next to them), and release-publish.sh
@@ -769,8 +778,8 @@ names = [
     f"dashpay-desktop-{v}-sbom-rust.cdx.json",
     f"dashpay-desktop-{v}-windows-x64-setup.exe",
 ]
-if "-rc." not in v:  # a signed candidate has no updater feed
-    names += ["latest.json", f"dashpay-desktop-{v}-macos-universal.app.tar.gz"]
+if "-rc." not in v:  # a signed candidate has no macOS app archive and no stable manifest; no release has latest.json
+    names += [f"dashpay-desktop-{v}-macos-universal.app.tar.gz", "stable-update.json", "stable-update.json.asc"]
 files = {}
 for n in sorted(names):
     p = Path(d) / n
@@ -795,24 +804,32 @@ check "tag v0.1.0 with SHA256SUMS.asc (DW_ALLOW_UNSIGNED_STABLE=1): attested and
 DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=9 run push refs/tags/v0.1.0 "$c2" 0.1.0
 check "tag v0.1.0 with SHA256SUMS.asc, rerun: complete release (9 assets) is left as it is" \
   '[[ $status -eq 0 ]] && ! log_has "release create"'
-feed_of 0.1.0 "${ALL_UPDATER[@]}"
+stable_feed "$work/fout" 0.1.0
 write_manifest 0.1.0 "$work/tagdist" "$work/fout" "$work/signed-manifest.json"
 fs_reset
 SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0
-check "stable tag (fail-closed default): with attached signatures (SHA256SUMS.asc, feed, 11-file manifest) publishes all 11 attested assets" \
-  '[[ $status -eq 0 && -f "$OUT/attest/SHA256SUMS.asc" && -f "$OUT/attest/latest.json" ]] && log_has "/attest/SHA256SUMS.asc" && log_has "/attest/latest.json"'
-SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=11 FAKE_TAG_MANIFEST=$work/signed-manifest.json run push refs/tags/v0.1.0 "$c2" 0.1.0
-check "Blocker #9: rerun of complete 11-asset signed release with matching remote digests is left as it is" \
-  '[[ $status -eq 0 ]] && ! log_has "release create"'
+check "stable tag (fail-closed default): with attached signatures (SHA256SUMS.asc, app archive, stable manifest pair, 12-file manifest) creates the release with all 12 attested assets as Latest" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 12 && -f "$OUT/attest/SHA256SUMS.asc" && ! -e "$OUT/attest/latest.json" ]] && log_has "/attest/SHA256SUMS.asc" && log_has "/attest/dashpay-desktop-0.1.0-macos-universal.app.tar.gz" && log_has "/attest/stable-update.json " && log_has "/attest/stable-update.json.asc" && ! log_has "release upload" && ! log_has "--latest=false"'
+SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=12 FAKE_TAG_MANIFEST=$work/signed-manifest.json run push refs/tags/v0.1.0 "$c2" 0.1.0
+check "Blocker #9: rerun of complete 12-asset signed release with matching remote digests is left as it is" \
+  '[[ $status -eq 0 ]] && ! log_has "release create" && ! log_has "release upload" && grep -qF "all 12 published assets match" "$work/pub.out"'
 fs_reset
-SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=11 FAKE_TAG_MANIFEST=$work/signed-manifest.json FAKE_TAG_DIGEST_MISMATCH=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
-check "Blocker #9: rerun of existing 11-asset signed release with differing remote asset digest fails closed" \
+SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=10 FAKE_TAG_MANIFEST=$work/signed-manifest.json run push refs/tags/v0.1.0 "$c2" 0.1.0
+check "rerun over a signed release without the manifest pair (10 assets) is refused: nothing is added after publication" \
+  '[[ $status -ne 0 && $(writes) -eq 0 ]] && grep -q "not complete" "$work/pub.out"'
+fs_reset
+SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=12 FAKE_TAG_MANIFEST=$work/signed-manifest.json FAKE_TAG_EXTRA="latest.json" run push refs/tags/v0.1.0 "$c2" 0.1.0
+check "rerun of a signed release that carries latest.json fails closed" \
+  '[[ $status -ne 0 && $(writes) -eq 0 ]] && grep -qF "unexpected asset '"'"'latest.json'"'"'" "$work/pub.out"'
+fs_reset
+SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=12 FAKE_TAG_MANIFEST=$work/signed-manifest.json FAKE_TAG_DIGEST_MISMATCH=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
+check "Blocker #9: rerun of existing 12-asset signed release with differing remote asset digest fails closed" \
   '[[ $status -ne 0 && $(writes) -eq 0 ]] && grep -q "from signed-manifest.json" "$work/pub.out"'
 # Blocker #1: real workflow_dispatch with DW_SIGNED_DISPATCH=1 publishes signed tag, refuses unsigned/RC/main
 fs_reset
 SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist DW_SIGNED_DISPATCH=1 DW_SIGNING_REQUIRED=1 run workflow_dispatch refs/tags/v0.1.0 "$c2" 0.1.0
-check "Blocker #1: workflow_dispatch with DW_SIGNED_DISPATCH=1 publishes all 11 attested signed assets" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 11 ]] && log_has "release create v0.1.0 " && log_has "/attest/SHA256SUMS.asc" && log_has "/attest/latest.json"'
+check "Blocker #1: workflow_dispatch with DW_SIGNED_DISPATCH=1 publishes all 12 attested signed assets" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 12 ]] && log_has "release create v0.1.0 " && log_has "/attest/SHA256SUMS.asc" && ! log_has "latest.json"'
 fs_reset
 SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist run workflow_dispatch refs/tags/v0.1.0 "$c2" 0.1.0
 check "Blocker #1: workflow_dispatch WITHOUT DW_SIGNED_DISPATCH=1 publishes nothing" '[[ $status -ne 0 && $(writes) -eq 0 ]]'
@@ -833,18 +850,18 @@ SIGNED_MANIFEST=$work/no-such-manifest.json FEED=$work/fout DIST=$work/tagdist r
 refused "stable tag: final tag without signed-manifest.json fails closed by default"
 check "stable tag: missing-manifest refusal names attached signatures, not CI secrets" \
   'grep -qF "signed-manifest.json" "$work/prep.out" && ! grep -qF "PRIVATE_KEY" "$work/prep.out"'
-# L4: Tampering ANY of the 11 files (e.g., linux .deb, not just .exe) is refused
+# L4: Tampering ANY of the 12 files (e.g., linux .deb, not just .exe) is refused
 echo "tampered" >> "$work/tagdist/dashpay-desktop-0.1.0-linux-amd64.deb"
 fs_reset
 SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0
-refused "L4: final tag with tampered Linux .deb (11-file manifest mismatch) is refused"
+refused "L4: final tag with tampered Linux .deb (12-file manifest mismatch) is refused"
 # Decision 1: Unsigned final tag fails closed by default; DW_ALLOW_UNSIGNED_STABLE=1 allows it; DW_SIGNING_REQUIRED=1 overrides escape hatch
 rm -f "$work/signed-manifest.json"
 tag_bundles 0.1.0; fs_reset
 DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0
 refused "Decision 1: unsigned final tag fails closed by default (no env vars set)"
-check "Decision 1: unsigned final tag refusal names SHA256SUMS.asc, updater feed, and signed-manifest.json" \
-  'grep -qF "SHA256SUMS.asc" "$work/prep.out" && grep -qF "updater feed" "$work/prep.out" && grep -qF "signed-manifest.json" "$work/prep.out" && ! grep -qF "PRIVATE_KEY" "$work/prep.out"'
+check "Decision 1: unsigned final tag refusal names SHA256SUMS.asc, the macOS app archive, and signed-manifest.json" \
+  'grep -qF "SHA256SUMS.asc" "$work/prep.out" && grep -qF "macOS app archive" "$work/prep.out" && grep -qF "signed-manifest.json" "$work/prep.out" && ! grep -qF "PRIVATE_KEY" "$work/prep.out"'
 fs_reset
 DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
 check "Decision 1: unsigned final tag succeeds only with explicit DW_ALLOW_UNSIGNED_STABLE=1" \
@@ -862,8 +879,8 @@ check "keyless release candidate publishes 8 assets unchanged (no .asc, no feed,
 fs_reset
 DIST=$work/tagdist DW_SIGN_RC=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 refused "signed RC: with DW_SIGN_RC=1 a pushed candidate never publishes keyless (release.yml waits for signatures)"
-check "signed RC: the refusal names SHA256SUMS.asc, the manifest and RC-SIGNING.md, not an updater feed" \
-  'grep -qF "SHA256SUMS.asc" "$work/prep.out" && grep -qF "signed-manifest.json" "$work/prep.out" && grep -qF "RC-SIGNING.md" "$work/prep.out" && ! grep -qF "updater feed" "$work/prep.out"'
+check "signed RC: the refusal names SHA256SUMS.asc, the manifest and RC-SIGNING.md, not an app archive" \
+  'grep -qF "SHA256SUMS.asc" "$work/prep.out" && grep -qF "signed-manifest.json" "$work/prep.out" && grep -qF "RC-SIGNING.md" "$work/prep.out" && ! grep -qF "app archive" "$work/prep.out"'
 printf -- '-----BEGIN PGP SIGNATURE-----\nrc\n-----END PGP SIGNATURE-----\n' > "$work/tagdist/SHA256SUMS.asc"
 write_manifest 0.1.0-rc.1 "$work/tagdist" "$work/no-feed" "$work/rc-manifest.json"
 fs_reset
@@ -897,7 +914,8 @@ printf -- '-----BEGIN PGP SIGNATURE-----\nmain\n-----END PGP SIGNATURE-----\n' >
 DIST=$work/maindist run push refs/heads/main "$c2" "$ver"
 refused "main never publishes SHA256SUMS.asc"
 
-# --- tauri-build.sh: DW_ENABLE_UPDATER=1 embeds stable feed URL with zero private keys & rejects retired/small-order/overlay keys
+# --- tauri-build.sh: DW_ENABLE_UPDATER=1 embeds the stable manifest URL with zero private keys and refuses any minisign
+# key (the stable track trusts only the pinned OpenPGP key, docs/release/STABLE-UPDATES.md)
 python3 - "$work" "$here" <<'PY'
 import base64, importlib.util, json, sys
 from pathlib import Path
@@ -939,9 +957,15 @@ make_conf("ED322B963B527B21", wk / "tb-retired/tauri.conf.json")
 make_conf("1122334455667788", wk / "tb-relabelled/tauri.conf.json", retired_ed25519)
 make_conf("1122334455667788", wk / "tb-torsion/tauri.conf.json", torsion_retired_ed25519)
 make_conf("1122334455667788", wk / "tb-ident/tauri.conf.json", ident)
-# L1: valid base tauri.conf.json with a sibling tauri.macos.conf.json attempting a pubkey override
-make_conf("1122334455667788", wk / "tb-overlay/tauri.conf.json")
+for d in ("tb-empty", "tb-overlay", "tb-file"):
+    (wk / d).mkdir(parents=True, exist_ok=True)
+(wk / "tb-empty/tauri.conf.json").write_text(json.dumps({"plugins": {"updater": {"pubkey": "", "endpoints": []}}}))
+(wk / "tb-nokey").mkdir(parents=True, exist_ok=True)
+(wk / "tb-nokey/tauri.conf.json").write_text(json.dumps({"plugins": {"updater": {"endpoints": []}}}))
+# L1: an empty base tauri.conf.json with a sibling tauri.macos.conf.json that sets a pubkey
+(wk / "tb-overlay/tauri.conf.json").write_text((wk / "tb-empty/tauri.conf.json").read_text())
 make_conf("ED322B963B527B21", wk / "tb-overlay/tauri.macos.conf.json")
+make_conf("1122334455667788", wk / "tb-file/extra.json")
 PY
 tb() { # tb ENABLE_UPDATER LOCAL_KEY [TAURI_CONF] [EXTRA_ARGS...]: runs tauri-build.sh with fake pnpm; sets $tbs, $TB
   local env_file=$work/tb-env en=$1 lk=$2 tc=${3:-$work/tb-ok/tauri.conf.json}
@@ -953,33 +977,36 @@ tb() { # tb ENABLE_UPDATER LOCAL_KEY [TAURI_CONF] [EXTRA_ARGS...]: runs tauri-bu
 }
 mkdir -p "$work/tb-bin"
 printf '#!/usr/bin/env bash\necho "pnpm $*"\n' > "$work/tb-bin/pnpm"; chmod +x "$work/tb-bin/pnpm"
-tb 1 "" "$work/tb-ok/tauri.conf.json"
-check "tauri-build: DW_ENABLE_UPDATER=1 merges feed URL with createUpdaterArtifacts=false and no secret" \
+tb 1 "" "$work/tb-empty/tauri.conf.json"
+check "tauri-build: DW_ENABLE_UPDATER=1 with an empty pubkey merges the manifest URL with createUpdaterArtifacts=false and no secret" \
   '[[ $tbs -eq 0 && "$TB" == *"--config ../../rust/crates/dw-app/tauri.updater.conf.json"* && "$TB" == *"createUpdaterArtifacts\":false"* && ! -s "$work/tb-env" ]]'
-tb 1 "" "$work/tb-retired/tauri.conf.json"
-check "Blocker #6: tauri-build refuses DW_ENABLE_UPDATER=1 with retired CI key ED322B963B527B21" \
-  '[[ $tbs -ne 0 && "$TB" == *"ED322B963B527B21"* ]]'
-tb 1 "" "$work/tb-relabelled/tauri.conf.json"
-check "tauri-build refuses DW_ENABLE_UPDATER=1 when retired CI Ed25519 pubkey bytes are relabelled with a new key ID" \
-  '[[ $tbs -ne 0 && "$TB" == *"7821a52f7420d388"* ]]'
-tb 1 "" "$work/tb-torsion/tauri.conf.json"
-check "L2: tauri-build refuses torsion-shifted retired Ed25519 pubkey (A' = A + T8)" \
-  '[[ $tbs -ne 0 && "$TB" == *"non-prime-order"* ]]'
-tb 1 "" "$work/tb-ident/tauri.conf.json"
-check "L2: tauri-build refuses small-order identity Ed25519 pubkey" \
-  '[[ $tbs -ne 0 && "$TB" == *"non-prime-order"* ]]'
+tb 1 "" "$work/tb-nokey/tauri.conf.json"
+check "tauri-build: DW_ENABLE_UPDATER=1 with no pubkey field builds too" '[[ $tbs -eq 0 && "$TB" == *"tauri.updater.conf.json"* ]]'
+for d in tb-ok tb-retired tb-relabelled tb-torsion tb-ident; do
+  tb 1 "" "$work/$d/tauri.conf.json"
+  check "tauri-build: DW_ENABLE_UPDATER=1 refuses any minisign key in tauri.conf.json ($d)" \
+    '[[ $tbs -ne 0 && "$TB" == *"refusing plugins.updater.pubkey in"* && "$TB" != *"pnpm tauri build"* ]]'
+done
 tb 1 "" "$work/tb-overlay/tauri.conf.json"
-check "L1: tauri-build refuses plugins.updater.pubkey override in sibling tauri.macos.conf.json" \
-  '[[ $tbs -ne 0 && "$TB" == *"tauri.macos.conf.json"* ]]'
-tb 1 "" "$work/tb-ok/tauri.conf.json" --config '{"plugins":{"updater":{"pubkey":"evil"}}}'
-check "L1: tauri-build refuses plugins.updater.pubkey override in inline --config JSON" \
-  '[[ $tbs -ne 0 && "$TB" == *"inline --config JSON"* ]]'
+check "L1: tauri-build refuses plugins.updater.pubkey in sibling tauri.macos.conf.json" \
+  '[[ $tbs -ne 0 && "$TB" == *"tauri.macos.conf.json"* && "$TB" != *"pnpm tauri build"* ]]'
+tb 1 "" "$work/tb-empty/tauri.conf.json" --config '{"plugins":{"updater":{"pubkey":"evil"}}}'
+check "L1: tauri-build refuses plugins.updater.pubkey in inline --config JSON" \
+  '[[ $tbs -ne 0 && "$TB" == *"inline --config JSON"* && "$TB" != *"pnpm tauri build"* ]]'
+tb 1 "" "$work/tb-empty/tauri.conf.json" --config="$work/tb-file/extra.json"
+check "L1: tauri-build refuses plugins.updater.pubkey in a --config= file" \
+  '[[ $tbs -ne 0 && "$TB" == *"tb-file/extra.json"* && "$TB" != *"pnpm tauri build"* ]]'
+tb 1 "" "$work/tb-empty/tauri.conf.json" --config "$work/no-such-config.json"
+check "tauri-build: a --config file it cannot read is refused" '[[ $tbs -ne 0 && "$TB" == *"cannot read"* ]]'
+tbs=0; TB=$(cd "$work" && PATH="$work/tb-bin:$PATH" DW_ENABLE_UPDATER=1 TAURI_CONF=$work/tb-empty/tauri.conf.json \
+  TAURI_CONFIG='{"plugins":{"updater":{"pubkey":"evil"}}}' "$here/tauri-build.sh" --bundles appimage 2>&1) || tbs=$?
+check "L1: tauri-build refuses plugins.updater.pubkey in TAURI_CONFIG" '[[ $tbs -ne 0 && "$TB" != *"pnpm tauri build"* ]]'
 tb 0 "" "$work/tb-retired/tauri.conf.json"
-check "tauri-build: plain build without DW_ENABLE_UPDATER adds no updater config (even before key rotation)" \
+check "tauri-build: plain build without DW_ENABLE_UPDATER adds no updater config" \
   '[[ $tbs -eq 0 && "$TB" == *"pnpm tauri build --bundles appimage"* && "$TB" != *config* && ! -s "$work/tb-env" ]]'
 tb 0 local-key
-check "tauri-build: local developer build with TAURI_SIGNING_PRIVATE_KEY still enables UPDATER=1" \
-  '[[ $tbs -eq 0 && "$TB" == *"--config ../../rust/crates/dw-app/tauri.updater.conf.json"* && "$TB" != *"createUpdaterArtifacts\":false"* ]] && grep -qx UPDATER=1 "$work/tb-env"'
+check "tauri-build: TAURI_SIGNING_PRIVATE_KEY is refused (no build makes minisign updater artifacts)" \
+  '[[ $tbs -ne 0 && "$TB" == *"TAURI_SIGNING_PRIVATE_KEY"* && "$TB" != *"pnpm tauri build"* ]]'
 # DW_RC_UPDATER=1: the candidate feed URL only, no key, the pinned candidate key checked against the stable one.
 tbrc() { # tbrc RC ENABLE_UPDATER TAURI_CONF: runs tauri-build.sh with DW_RC_UPDATER; sets $tbs, $TB
   : > "$work/tb-env"
@@ -987,8 +1014,9 @@ tbrc() { # tbrc RC ENABLE_UPDATER TAURI_CONF: runs tauri-build.sh with DW_RC_UPD
   TB=$(cd "$work" && PATH="$work/tb-bin:$PATH" DW_RC_UPDATER=$1 DW_ENABLE_UPDATER=$2 TAURI_SIGNING_PRIVATE_KEY= \
     TAURI_CONF=$3 GITHUB_ENV=$work/tb-env "$here/tauri-build.sh" --bundles appimage 2>&1) || tbs=$?
 }
-for d in tb-rc tb-rc-same tb-rc-retired; do mkdir -p "$work/$d"; done
+for d in tb-rc tb-rc-empty tb-rc-same tb-rc-retired; do mkdir -p "$work/$d"; done
 cp "$here/../../rust/crates/dw-app/tauri.conf.json" "$here/../../rust/crates/dw-app/dashpay-desktop-rc-updater.pub" "$work/tb-rc/"
+cp "$work/tb-empty/tauri.conf.json" "$here/../../rust/crates/dw-app/dashpay-desktop-rc-updater.pub" "$work/tb-rc-empty/"
 cp "$work/tb-ok/tauri.conf.json" "$work/tb-rc-same/"
 jq -r .plugins.updater.pubkey "$work/tb-ok/tauri.conf.json" > "$work/tb-rc-same/dashpay-desktop-rc-updater.pub"
 cp "$work/tb-ok/tauri.conf.json" "$work/tb-rc-retired/"
@@ -996,6 +1024,9 @@ jq -r .plugins.updater.pubkey "$work/tb-retired/tauri.conf.json" > "$work/tb-rc-
 tbrc 1 0 "$work/tb-rc/tauri.conf.json"
 check "tauri-build: DW_RC_UPDATER=1 merges the candidate feed URL with createUpdaterArtifacts=false, no secret, no stable feed" \
   '[[ $tbs -eq 0 && "$TB" == *"--config ../../rust/crates/dw-app/tauri.candidate.conf.json"* && "$TB" == *"createUpdaterArtifacts\":false"* && "$TB" != *"tauri.updater.conf.json"* && "$TB" == *"62E35E5FD661FA21"* && ! -s "$work/tb-env" ]]'
+tbrc 1 0 "$work/tb-rc-empty/tauri.conf.json"
+check "tauri-build: DW_RC_UPDATER=1 builds when tauri.conf.json has no minisign key (the stable track has none)" \
+  '[[ $tbs -eq 0 && "$TB" == *"tauri.candidate.conf.json"* && "$TB" == *"62E35E5FD661FA21"* ]]'
 tbrc 1 1 "$work/tb-rc/tauri.conf.json"
 check "tauri-build: DW_RC_UPDATER=1 with DW_ENABLE_UPDATER=1 is refused (one feed per build)" '[[ $tbs -ne 0 && "$TB" != *"pnpm tauri build"* ]]'
 tbrc 1 0 "$work/tb-rc-same/tauri.conf.json"
@@ -1407,8 +1438,8 @@ got_golden = sha256_file(g_tar)
 want_golden = "1f3ade988cd77b7386e528fec497f306657515253c9416fc703e29134ddea34a"
 assert got_golden == want_golden, f"pack-app golden digest mismatch: got {got_golden}, want {want_golden}"
 
-(sigs / "updater").mkdir(parents=True)
-latest_path = sigs / "updater/latest.json"
+# A validly minisign-signed stable latest.json: no stable release may carry one (release-attach refuses it).
+latest_path = wk / "latest.json"
 base_url = f"https://github.com/o/r/releases/download/v{ver}"
 latest = {
     "version": ver,
@@ -1507,7 +1538,7 @@ latest_badurl = json.loads(latest_path.read_text())
 latest_badurl["platforms"]["darwin-aarch64-app"]["url"] = f"{base_url}/{win_name}"
 (wk / "latest-badurl.json").write_text(json.dumps(latest_badurl, indent=2) + "\n")
 
-# 5. Write final SHA256SUMS over all 9 files and PGP-sign with throwaway key
+# 5. Write final SHA256SUMS over all 8 files and PGP-sign with throwaway key
 final_entries = [
     unsigned / f"dashpay-desktop-{ver}-linux-amd64.deb",
     unsigned / f"dashpay-desktop-{ver}-linux-x86_64.AppImage",
@@ -1517,7 +1548,6 @@ final_entries = [
     unsigned / f"dashpay-desktop-{ver}-sbom-npm.cdx.json",
     unsigned / f"dashpay-desktop-{ver}-sbom-rust.cdx.json",
     win_signed,
-    latest_path,
 ]
 final_entries.sort(key=lambda p: p.name)
 (sigs / "SHA256SUMS").write_text("".join(f"{sha256_file(p)}  {p.name}\n" for p in final_entries))
@@ -1536,16 +1566,57 @@ try:
     subprocess.run(["gpg", "--batch", "--yes", "--armor", "--detach-sign", "--digest-algo", "SHA256", "--local-user", primary_fpr,
                     "--output", str(sigs / "SHA256SUMS.asc"), str(sigs / "SHA256SUMS")], check=True, env=env, capture_output=True)
 
+    # The stable update manifest (docs/release/STABLE-UPDATES.md), signed before publication with the backup key's
+    # primary into sigs/stable/, as the app reads it; variants for release-attach's refusals.
+    subprocess.run(["gpg", "--batch", "--passphrase", "", "--quick-generate-key", "Backup E2E <backup@example.com>", "ed25519", "sign", "never"], check=True, env=env, capture_output=True)
+    keys = subprocess.check_output(["gpg", "--batch", "--with-colons", "--list-keys", "backup@example.com"], env=env, text=True)
+    backup_fpr = [line.split(":")[9] for line in keys.splitlines() if line.startswith("fpr:")][0]
+    (wk / "backup.fpr").write_text(backup_fpr)
+    subprocess.run(["gpg", "--batch", "--armor", "--output", str(wk / "backup-key.asc"), "--export", backup_fpr], check=True, env=env, capture_output=True)
+    import time as _time
+    now = int(_time.time())
+    def iso(t):
+        return _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime(t))
+    def stable_manifest(v=ver, released=now, expires=now + 366 * 86400):
+        base = f"https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/v{v}/"
+        def entry(path, name):
+            return {"url": base + name, "sha256": sha256_file(path), "size": path.stat().st_size}
+        mac = entry(signed_app_tar, f"dashpay-desktop-{v}-macos-universal.app.tar.gz")
+        return {"schema": 1, "product": "dashpay-desktop", "channel": "stable", "version": v,
+                "released": iso(released), "expires": iso(expires), "platforms": {
+                    "linux-x86_64-appimage": entry(unsigned / f"dashpay-desktop-{ver}-linux-x86_64.AppImage", f"dashpay-desktop-{v}-linux-x86_64.AppImage"),
+                    "windows-x86_64-nsis": entry(win_signed, f"dashpay-desktop-{v}-windows-x64-setup.exe"),
+                    "darwin-aarch64-app": mac, "darwin-x86_64-app": dict(mac)}}
+    def write_stable(d, m, key, sign_env=env, extra=()):
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "stable-update.json").write_text(json.dumps(m, indent=2) + "\n")
+        subprocess.run(["gpg", "--batch", "--yes", "--armor", "--detach-sign", "--digest-algo", "SHA256", *extra, "--local-user", key,
+                        "--output", str(d / "stable-update.json.asc"), str(d / "stable-update.json")], check=True, env=sign_env, capture_output=True)
+    write_stable(sigs / "stable", stable_manifest(), backup_fpr + "!")
+    write_stable(wk / "stable-relkey", stable_manifest(), primary_fpr)
+    write_stable(wk / "stable-badver", stable_manifest(v="0.1.1"), backup_fpr + "!")
+    m = stable_manifest(); m["platforms"]["linux-x86_64-appimage"]["sha256"] = "0" * 64
+    write_stable(wk / "stable-badhash", m, backup_fpr + "!")
+    m = stable_manifest(); m["platforms"]["windows-x86_64-nsis"]["size"] += 1
+    write_stable(wk / "stable-badsize", m, backup_fpr + "!")
+    write_stable(wk / "stable-expired", stable_manifest(released=now - 10 * 86400, expires=now - 86400), backup_fpr + "!")
+    write_stable(wk / "stable-future", stable_manifest(released=now + 2 * 3600), backup_fpr + "!")
+    m = stable_manifest(); m["notes"] = "x"
+    write_stable(wk / "stable-extrakey", m, backup_fpr + "!")
+    write_stable(wk / "stable-textmode", stable_manifest(), backup_fpr + "!", extra=("--textmode",))
+
     # Write valid signing-identities.json for the test
     (wk / "identities.json").write_text(json.dumps({
         "schema": 1,
         "pgp_fingerprint": primary_fpr,
+        "pgp_backup_fingerprint": backup_fpr,
         "apple_team_id": "TESTTEAM01",
         "windows_leaf_sha256": win_leaf_sha,
     }, indent=2) + "\n")
     (wk / "identities-signer.json").write_text(json.dumps({
         "schema": 1,
         "pgp_fingerprint": primary_fpr,
+        "pgp_backup_fingerprint": backup_fpr,
         "apple_team_id": "TESTTEAM01",
         "windows_leaf_sha256": "sha256:REPLACE_WITH_64_HEX_WINDOWS_LEAF_CERT_SHA256",
         "windows_signer": {"organization": "Dash Core Test Org, Inc.", "eku": "1.3.6.1.4.1.311.97.11.22.33.44"},
@@ -1586,6 +1657,7 @@ try:
     atk_out = subprocess.check_output(["gpg", "--batch", "--with-colons", "--list-secret-keys"], env=atk_env, text=True)
     atk_fpr = [line.split(":")[9] for line in atk_out.splitlines() if line.startswith("fpr:")][0]
     (wk / "atk.fpr").write_text(atk_fpr)
+    write_stable(wk / "stable-atk", stable_manifest(), atk_fpr, sign_env=atk_env)
     subprocess.run(["gpg", "--batch", "--armor", "--output", str(wk / "atk-key.asc"), "--export", atk_fpr], check=True, env=atk_env, capture_output=True)
     subprocess.run(["gpg", "--batch", "--yes", "--armor", "--detach-sign", "--digest-algo", "SHA256", "--local-user", atk_fpr,
                     "--output", str(wk / "SHA256SUMS.atk.asc"), str(sigs / "SHA256SUMS")], check=True, env=atk_env, capture_output=True)
@@ -1685,10 +1757,9 @@ HD
     --unsigned-dir "$e2e/unsigned"
     --sigs-dir "$e2e/sigs"
     --signed-dmg "$e2e/work/dashpay-desktop-0.1.0-macos-universal.dmg"
-    --repo o/r
-    --tauri-conf "$e2e/work/tauri.conf.json"
     --identities-file "$e2e/work/identities.json"
     --pgp-pubkey "$e2e/work/release-key.asc"
+    --pgp-backup-pubkey "$e2e/work/backup-key.asc"
     --win-ca-file "$e2e/work/win.crt"
     --skip-win-chain-verify
   )
@@ -1698,8 +1769,8 @@ HD
 
   attach_rc=0
   PATH="$attach_path" "$here/release-attach.sh" "${attach_base[@]}" --out-dir "$e2e/attached" > "$e2e/attach.out" 2>&1 || attach_rc=$?
-  check "release-attach: verifies unsigned hashes, attaches Windows+macOS detached sigs, verifies pinned leaf+minisign+PGP+SHA256SUMS" \
-    '[[ $attach_rc -eq 0 && -f "$e2e/attached/signed-manifest.json" ]] && jq -e --arg fpr "$e2e_fpr" --arg leaf "$e2e_leaf" ".pgp_fpr == \$fpr and .apple_team_id == \"TESTTEAM01\" and .windows_leaf_sha256 == \$leaf and (.files | length) == 11" "$e2e/attached/signed-manifest.json" >/dev/null'
+  check "release-attach: verifies unsigned hashes, attaches Windows+macOS detached sigs, verifies pinned leaf+PGP+SHA256SUMS; 10 files, no latest.json" \
+    '[[ $attach_rc -eq 0 && -f "$e2e/attached/signed-manifest.json" ]] && jq -e --arg fpr "$e2e_fpr" --arg leaf "$e2e_leaf" ".pgp_fpr == \$fpr and .apple_team_id == \"TESTTEAM01\" and .windows_leaf_sha256 == \$leaf and (.files | length) == 12 and (.files | has(\"latest.json\") | not) and (.files | has(\"dashpay-desktop-0.1.0-macos-universal.app.tar.gz\")) and (.files | has(\"stable-update.json\")) and (.files | has(\"stable-update.json.asc\"))" "$e2e/attached/signed-manifest.json" >/dev/null && [[ "$(ls "$e2e/attached/feed" | tr "\n" " ")" == "dashpay-desktop-0.1.0-macos-universal.app.tar.gz stable-update.json stable-update.json.asc " ]] && cmp -s "$e2e/sigs/stable/stable-update.json" "$e2e/attached/feed/stable-update.json" && grep -q "verified stable-update.json and its signature" "$e2e/attach.out"'
   if [[ $attach_rc -ne 0 || ! -f "$e2e/attached/signed-manifest.json" ]]; then
     echo "--- release-attach.sh output (rc=$attach_rc) ---" >&2
     cat "$e2e/attach.out" >&2 || true
@@ -1710,8 +1781,8 @@ HD
   fs_reset
   SIGNED_MANIFEST=$e2e/attached/signed-manifest.json FEED=$e2e/attached/feed DIST=$e2e/attached/dist \
     DW_SIGNED_DISPATCH=1 DW_SIGNING_REQUIRED=1 run workflow_dispatch refs/tags/v0.1.0 "$c2" 0.1.0
-  check "Blocker #1: release-attach -> release-publish (real workflow_dispatch + DW_SIGNED_DISPATCH=1): publishes all 11 verified attested assets" \
-    '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 11 ]] && log_has "release create v0.1.0 " && log_has "/attest/SHA256SUMS.asc" && log_has "/attest/latest.json"'
+  check "Blocker #1: release-attach -> release-publish (real workflow_dispatch + DW_SIGNED_DISPATCH=1): creates the release with all 12 verified attested assets, the manifest pair among them" \
+    '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 12 ]] && log_has "release create v0.1.0 " && log_has "/attest/SHA256SUMS.asc" && log_has "/attest/dashpay-desktop-0.1.0-macos-universal.app.tar.gz" && log_has "/attest/stable-update.json " && log_has "/attest/stable-update.json.asc" && ! log_has "latest.json" && ! log_has "release upload"'
   if [[ $status -ne 0 ]]; then
     echo "--- release-publish.sh output (status=$status) ---" >&2
     cat "$work/prep.out" "$work/pub.out" >&2 || true
@@ -1783,20 +1854,17 @@ PY
     "no valid PEM certificate" "$e2e/attach-badca.out" \
     "${attach_base[@]}" --win-ca-file "$e2e/work/windows-ca-placeholder.pem" --out-dir "$e2e/attached-badca"
 
-  expect_attach_fail \
-    "Blocker #6: verify-minisign refuses retired CI updater key ED322B963B527B21" \
-    "refusing retired updater key .*ED322B963B527B21" "$e2e/attach-retired-ms.out" \
-    "${attach_base[@]}" --tauri-conf "$e2e/work/tauri-retired.conf.json" --out-dir "$e2e/attached-retired-ms"
-
-  expect_attach_fail \
-    "verify-minisign refuses retired CI Ed25519 pubkey bytes even when relabelled with a new key ID" \
-    "refusing retired updater key .*7821a52f7420d388" "$e2e/attach-relabelled-ms.out" \
-    "${attach_base[@]}" --tauri-conf "$e2e/work/tauri-relabelled-retired.conf.json" --out-dir "$e2e/attached-relabelled-ms"
-
-  expect_attach_fail \
-    "L2: verify-minisign refuses torsion-shifted retired CI Ed25519 pubkey (A' = A + T8)" \
-    "non-prime-order" "$e2e/attach-torsion-ms.out" \
-    "${attach_base[@]}" --tauri-conf "$e2e/work/tauri-torsion-retired.conf.json" --out-dir "$e2e/attached-torsion-ms"
+  # The retired keys stay refused wherever verify-minisign.py checks a key (the candidate feed).
+  for case_spec in \
+    "tauri-retired:refusing retired updater key .*ED322B963B527B21:Blocker #6: verify-minisign refuses retired CI updater key ED322B963B527B21" \
+    "tauri-relabelled-retired:refusing retired updater key .*7821a52f7420d388:verify-minisign refuses retired CI Ed25519 pubkey bytes even when relabelled with a new key ID" \
+    "tauri-torsion-retired:non-prime-order:L2: verify-minisign refuses torsion-shifted retired CI Ed25519 pubkey (A' = A + T8)"; do
+    IFS=: read -r cconf cpat clabel <<<"$case_spec"
+    vm_rc=0
+    python3 -I "$here/verify-minisign.py" --check-key-only --pubkey "$(jq -r .plugins.updater.pubkey "$e2e/work/$cconf.conf.json")" \
+      > "$e2e/$cconf.out" 2>&1 || vm_rc=$?
+    check "$clabel" '[[ $vm_rc -ne 0 ]] && grep -qE "$cpat" "$e2e/$cconf.out"'
+  done
 
   norepo_rc=0
   python3 "$here/verify-minisign.py" --pubkey "$real_ms_pub" \
@@ -1826,7 +1894,6 @@ PY
       "require macOS|--allow-non-darwin" "$e2e/attach-nondarwin.out" \
       --version 0.1.0 --unsigned-dir "$e2e/unsigned" --sigs-dir "$e2e/sigs" \
       --out-dir "$e2e/attached-nondarwin" --signed-dmg "$e2e/work/dashpay-desktop-0.1.0-macos-universal.dmg" \
-      --repo o/r --tauri-conf "$e2e/work/tauri.conf.json" \
       --identities-file "$e2e/work/identities.json" --pgp-pubkey "$e2e/work/release-key.asc" \
       --win-ca-file "$e2e/work/win.crt" --skip-win-chain-verify
   fi
@@ -1848,7 +1915,7 @@ PY
     --identities-file "$e2e/work/identities-placeholder.json" \
     --out-dir "$e2e/attached-nofpr" --signed-dmg "$e2e/work/dashpay-desktop-0.1.0-macos-universal.dmg" \
     --allow-non-darwin
-  ids_ok='.schema == 1 and ((.pgp_fingerprint | startswith("REPLACE_")) or (.pgp_fingerprint | test("^[0-9a-fA-F]{40}$"))) and ((.apple_team_id | startswith("REPLACE_")) or (.apple_team_id | test("^[A-Z0-9]{10}$"))) and (if has("windows_signer") then ((.windows_leaf_sha256 // "REPLACE_") | contains("REPLACE_")) and (.windows_signer | (.organization | type == "string" and length > 0) and (.eku | test("^1[.]3[.]6[.]1[.]4[.]1[.]311[.]97[.][0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$"))) else ((.windows_leaf_sha256 | contains("REPLACE_")) or (.windows_leaf_sha256 | test("^sha256:[0-9a-fA-F]{64}$"))) end) and ((.ci_pgp_fingerprint // "REPLACE_") | (startswith("REPLACE_") or test("^[0-9a-fA-F]{40}$"))) and (((.ci_pgp_fingerprint // "") | ascii_upcase) != (.pgp_fingerprint | ascii_upcase))'
+  ids_ok='.schema == 1 and ((.pgp_fingerprint | startswith("REPLACE_")) or (.pgp_fingerprint | test("^[0-9a-fA-F]{40}$"))) and ((.apple_team_id | startswith("REPLACE_")) or (.apple_team_id | test("^[A-Z0-9]{10}$"))) and (if has("windows_signer") then ((.windows_leaf_sha256 // "REPLACE_") | contains("REPLACE_")) and (.windows_signer | (.organization | type == "string" and length > 0) and (.eku | test("^1[.]3[.]6[.]1[.]4[.]1[.]311[.]97[.][0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$"))) else ((.windows_leaf_sha256 | contains("REPLACE_")) or (.windows_leaf_sha256 | test("^sha256:[0-9a-fA-F]{64}$"))) end) and ((.ci_pgp_fingerprint // "REPLACE_") | (startswith("REPLACE_") or test("^[0-9a-fA-F]{40}$"))) and (((.ci_pgp_fingerprint // "") | ascii_upcase) != (.pgp_fingerprint | ascii_upcase)) and ((.pgp_backup_fingerprint // "REPLACE_") | (startswith("REPLACE_") or test("^[0-9a-fA-F]{40}$"))) and (((.pgp_backup_fingerprint // "-") | ascii_upcase) as $b | ($b != (.pgp_fingerprint | ascii_upcase) and $b != ((.ci_pgp_fingerprint // "") | ascii_upcase)))'
   check "signing-identities.json: production repo file is valid schema 1 (placeholder or properly formatted real identities)" \
     'jq -e "$ids_ok" "$here/../../docs/release/signing-identities.json" >/dev/null'
   check "signing-identities.json: the shape check takes a windows_signer pin without a leaf hash, and refuses both together" \
@@ -2224,19 +2291,57 @@ PY
   python3 "$here/unpack-signatures.py" "$up/ok.tar" "$up/out-ok" > "$up/again.out" 2>&1 || up_rc=$?
   check "unpack-signatures: refuses a directory that is not empty" '[[ $up_rc -ne 0 ]]'
 
-  # Minisign negative tests (wrong key, wrong version in trusted comment, L6 wrong platform URL)
-  for case_spec in \
-    "badkey:latest-badkey.json:verification failed|key ID" \
-    "badver:latest-badver.json:trusted comment version" \
-    "badurl:latest-badurl.json:!= expected"; do
-    IFS=: read -r cname cfile cpat <<<"$case_spec"
-    cp -R "$e2e/sigs" "$e2e/sigs-$cname"
-    cp "$e2e/work/$cfile" "$e2e/sigs-$cname/updater/latest.json"
+  # A stable release never carries latest.json: release-attach refuses an updater/ directory, even a validly signed
+  # latest.json (0.3.0 installs read it with a retired key) and even an empty directory.
+  for cfile in latest.json latest-badkey.json ""; do
+    cname=${cfile%.json}; cname=${cname:-empty}
+    cp -R "$e2e/sigs" "$e2e/sigs-feed-$cname"
+    mkdir -p "$e2e/sigs-feed-$cname/updater"
+    [[ -z "$cfile" ]] || cp "$e2e/work/$cfile" "$e2e/sigs-feed-$cname/updater/latest.json"
     expect_attach_fail \
-      "verify-minisign ($cname): release-attach refuses invalid updater feed" \
-      "$cpat" "$e2e/attach-$cname.out" \
-      "${attach_base[@]}" --sigs-dir "$e2e/sigs-$cname" --out-dir "$e2e/attached-$cname"
+      "stable: release-attach refuses signatures that carry updater/ ($cname)" \
+      "carries no latest.json" "$e2e/attach-feed-$cname.out" \
+      "${attach_base[@]}" --sigs-dir "$e2e/sigs-feed-$cname" --out-dir "$e2e/attached-feed-$cname"
   done
+  # The stable update manifest: required on a stable release, verified as the app verifies it, refused on a candidate
+  stable_case() { # name [source dir under work/]: sigs-stable-<name> with that pair, or without stable/
+    rm -rf "$e2e/sigs-stable-$1"; cp -R "$e2e/sigs" "$e2e/sigs-stable-$1"; rm -rf "$e2e/sigs-stable-$1/stable"
+    if [[ -n "${2:-}" ]]; then mkdir "$e2e/sigs-stable-$1/stable"; cp "$e2e/work/$2"/stable-update.json* "$e2e/sigs-stable-$1/stable/"; fi
+  }
+  stable_case relkey stable-relkey
+  rel_rc=0
+  PATH="$attach_path" "$here/release-attach.sh" "${attach_base[@]}" --sigs-dir "$e2e/sigs-stable-relkey" --out-dir "$e2e/attached-stable-relkey" > "$e2e/attach-stable-relkey.out" 2>&1 || rel_rc=$?
+  check "stable manifest: a pair signed by the release key (not the backup) is accepted too" \
+    '[[ $rel_rc -eq 0 ]] && grep -q "primary $e2e_fpr" "$e2e/attach-stable-relkey.out" && [[ -s "$e2e/attached-stable-relkey/feed/stable-update.json.asc" ]]'
+  for case_spec in \
+    "missing::missing .*stable-update.json: a stable release carries" \
+    "atk:stable-atk:not one good signature by the pinned release key or backup key" \
+    "badver:stable-badver:not a current manifest of 0.1.0" \
+    "badhash:stable-badhash:not a current manifest of 0.1.0" \
+    "expired:stable-expired:not a current manifest of 0.1.0" \
+    "future:stable-future:not a current manifest of 0.1.0" \
+    "extrakey:stable-extrakey:not a current manifest of 0.1.0" \
+    "textmode:stable-textmode:not a binary signature" \
+    "badsize:stable-badsize:windows-x86_64-nsis entry does not match the attached"; do
+    IFS=: read -r cname csrc cpat <<<"$case_spec"
+    stable_case "$cname" "$csrc"
+    expect_attach_fail "stable manifest ($cname): release-attach refuses it" "$cpat" "$e2e/attach-stable-$cname.out" \
+      "${attach_base[@]}" --sigs-dir "$e2e/sigs-stable-$cname" --out-dir "$e2e/attached-stable-$cname"
+  done
+  check "stable manifest: every refusal but the size check came before anything was attached" \
+    '[[ -z "$(ls -A "$e2e/attached-stable-atk" 2>/dev/null)" && -z "$(ls -A "$e2e/attached-stable-badhash" 2>/dev/null)" && -z "$(ls -A "$e2e/attached-stable-missing" 2>/dev/null)" ]]'
+  stable_case halfpair stable-relkey; rm "$e2e/sigs-stable-halfpair/stable/stable-update.json.asc"
+  expect_attach_fail "stable manifest: a manifest without its signature is refused" "missing .*stable-update.json.asc" \
+    "$e2e/attach-stable-halfpair.out" "${attach_base[@]}" --sigs-dir "$e2e/sigs-stable-halfpair" --out-dir "$e2e/attached-stable-halfpair"
+  expect_attach_fail "stable manifest: refused when the backup key is not pinned" "pinned PGP backup fingerprint must be 40 hex" \
+    "$e2e/attach-stable-nobackup.out" "${attach_base[@]}" --pgp-backup-fingerprint REPLACE_WITH_40_HEX --out-dir "$e2e/attached-stable-nobackup"
+  # Nor a SHA256SUMS that lists latest.json
+  cp -R "$e2e/sigs" "$e2e/sigs-sums-latest"
+  printf '%064d  latest.json\n' 0 >> "$e2e/sigs-sums-latest/SHA256SUMS"
+  expect_attach_fail \
+    "stable: release-attach refuses a SHA256SUMS that lists latest.json" \
+    "SHA256SUMS must list 8 files" "$e2e/attach-sums-latest.out" \
+    "${attach_base[@]}" --sigs-dir "$e2e/sigs-sums-latest" --out-dir "$e2e/attached-sums-latest"
 
   # SHA256SUMS mismatch at attach (validly PGP-signed SHA256SUMS with a tampered asset hash)
   cp -R "$e2e/sigs" "$e2e/sigs-badsums"
@@ -2260,6 +2365,12 @@ PY
     DW_SIGNED_DISPATCH=1 DW_SIGNING_REQUIRED=1 run workflow_dispatch refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
   check "signed RC: release-attach -> release-publish (signed dispatch) publishes the 9 verified assets as a prerelease" \
     '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 ]] && log_has "release create v0.1.0-rc.1 " && log_has "--prerelease" && log_has "/attest/SHA256SUMS.asc" && ! log_has "latest.json"'
+  cp -R "$e2e/rc-sigs" "$e2e/rc-sigs-stable"
+  cp -R "$e2e/sigs/stable" "$e2e/rc-sigs-stable/stable"
+  expect_attach_fail \
+    "signed RC: release-attach refuses a candidate whose signatures carry a stable update manifest" \
+    "carries no stable update manifest" "$e2e/rc-attach-stable.out" \
+    "${rc_attach_base[@]}" --sigs-dir "$e2e/rc-sigs-stable" --out-dir "$e2e/rc-attached-stable"
   cp -R "$e2e/rc-sigs" "$e2e/rc-sigs-feed"
   mkdir -p "$e2e/rc-sigs-feed/updater"
   expect_attach_fail \
@@ -2487,58 +2598,77 @@ PY
   pd_run osxextra "$pd/osxextra"
   check "push-detached-sigs: refuses a file under osx/ that is not a macOS detached signature" \
     '[[ $pd_rc -ne 0 && "$(pd_tip)" == "$pd_third" ]] && grep -q "unexpected file osx/stable-updater.key" "$pd/osxextra.out"'
+  cp -R "$e2e/rc-sigs" "$pd/stable" && cp -R "$e2e/sigs/stable" "$pd/stable/stable"
+  pd_run stable "$pd/stable"
+  check "push-detached-sigs: carries stable/stable-update.json and its signature" \
+    '[[ $pd_rc -eq 0 && "$(pd_tip)" == "$pd_commit" ]] && git -C "$pd/remote.git" ls-tree -r --name-only "$pd_commit" | grep -qx "v0.1.0-rc.1/stable/stable-update.json.asc"'
+  pd_fourth=$(pd_tip)
+  cp -R "$pd/stable" "$pd/stableextra" && printf '{}\n' > "$pd/stableextra/stable/latest.json"
+  pd_run stableextra "$pd/stableextra"
+  check "push-detached-sigs: refuses anything else under stable/" \
+    '[[ $pd_rc -ne 0 && "$(pd_tip)" == "$pd_fourth" ]] && grep -q "unexpected file stable/latest.json" "$pd/stableextra.out"'
 
-  # pin-release-keys.sh: the signer pins his public keys in one pull request; nothing is written unless every
-  # check passes
+  # pin-release-keys.sh: the owner pins the release key and the backup key in one pull request; nothing is written
+  # unless every check passes
   pk=$e2e/pin-keys
   pk_tree() { # pk_tree <dir>: the files the script reads and writes, as at the tag
-    rm -rf "$1" && mkdir -p "$1/docs/release" "$1/rust/crates/dw-app/src" "$1/ci/github" "$1/ci/release"
-    cp "$here/../../docs/release/signing-identities.json" "$here/../../docs/release/release-key.asc" "$here/../../docs/release/ci-release-key.asc" "$1/docs/release/"
-    cp "$here/../../rust/crates/dw-app/tauri.conf.json" "$1/rust/crates/dw-app/"
-    cp "$here/../../rust/crates/dw-app/src/updates_tests.rs" "$1/rust/crates/dw-app/src/"
-    cp "$here/verify-minisign.py" "$1/ci/github/"
+    rm -rf "$1" && mkdir -p "$1/docs/release" "$1/ci/release"
+    cp "$here/../../docs/release/signing-identities.json" "$here/../../docs/release/release-key.asc" \
+      "$here/../../docs/release/release-backup-key.asc" "$here/../../docs/release/ci-release-key.asc" "$1/docs/release/"
     cp "$here/../release/pin-release-keys.sh" "$1/ci/release/"
   }
-  pk_pub() { # pk_pub <key id hex> <ed25519 hex> <file>: a .pub as tauri signer generate writes it
-    python3 -c 'import base64,sys; k=bytes.fromhex(sys.argv[1]); pub=base64.b64encode(b"Ed"+k[::-1]+bytes.fromhex(sys.argv[2])).decode(); print(base64.b64encode(f"untrusted comment: minisign public key: {sys.argv[1]}\n{pub}\n".encode()).decode())' "$1" "$2" > "$3"
-  }
   mkdir -p "$pk"
-  pk_pub 1122334455667788 d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a "$pk/new.pub"
-  pk_pub ED322B963B527B21 5482c426fb97af310e6cccdb492b20e0fa2fa94dc9bc0424066ecd7e1a144152 "$pk/retired.pub"
-  cp "$pk/new.pub" "$pk/stable-updater.key"
   pk_gnupg=$(mktemp -d /tmp/dwpk.XXXXXX) && chmod 700 "$pk_gnupg"
-  GNUPGHOME=$pk_gnupg gpg --batch --passphrase '' --quick-generate-key "DashPay Desktop Release Signing (test) <t@example.com>" ed25519 cert never > /dev/null 2>&1
-  pk_fpr=$(GNUPGHOME=$pk_gnupg gpg --batch --with-colons --list-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+  pk_gen() { # pk_gen <uid> <usage>: prints the new key's fingerprint
+    GNUPGHOME=$pk_gnupg gpg --batch --passphrase '' --quick-generate-key "$1" ed25519 "$2" never > /dev/null 2>&1
+    GNUPGHOME=$pk_gnupg gpg --batch --with-colons --list-keys "$1" 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }'
+  }
+  pk_fpr=$(pk_gen "DashPay Desktop Release Signing (test) <t@example.com>" cert)
   GNUPGHOME=$pk_gnupg gpg --batch --passphrase '' --quick-add-key "$pk_fpr" ed25519 sign 3y > /dev/null 2>&1
+  pk_backup=$(pk_gen "DashPay Desktop Backup (test) <b@example.com>" sign)
+  pk_certonly=$(pk_gen "Certify only (test) <c@example.com>" cert)
   pk_run() { # pk_run <name> <args...>: in a fresh tree $pk/<name>; sets $pk_rc; output in $pk/<name>.out
     local name=$1; shift
     pk_tree "$pk/$name"
     pk_rc=0
     GNUPGHOME=$pk_gnupg "$pk/$name/ci/release/pin-release-keys.sh" "$@" > "$pk/$name.out" 2>&1 || pk_rc=$?
   }
+  pk_same_file() { cmp -s "$pk/$1/docs/release/$2" "$here/../../docs/release/$2"; }
   pk_same() { # pk_same <name>: nothing in the tree changed
-    cmp -s "$pk/$1/docs/release/signing-identities.json" "$here/../../docs/release/signing-identities.json" &&
-      cmp -s "$pk/$1/docs/release/release-key.asc" "$here/../../docs/release/release-key.asc" &&
-      cmp -s "$pk/$1/rust/crates/dw-app/tauri.conf.json" "$here/../../rust/crates/dw-app/tauri.conf.json" &&
-      cmp -s "$pk/$1/rust/crates/dw-app/src/updates_tests.rs" "$here/../../rust/crates/dw-app/src/updates_tests.rs"
+    pk_same_file "$1" signing-identities.json && pk_same_file "$1" release-key.asc && pk_same_file "$1" release-backup-key.asc
   }
-  pk_run good --pgp-fpr "$pk_fpr" --updater-pub "$pk/new.pub"
-  check "pin-release-keys: pins the release PGP key and the stable updater key, in the form the pins and the Rust test read" \
-    '[[ $pk_rc -eq 0 ]] && [[ "$(jq -r .pgp_fingerprint "$pk/good/docs/release/signing-identities.json")" == "$pk_fpr" ]] && gpg --show-keys --with-colons "$pk/good/docs/release/release-key.asc" 2>/dev/null | grep -q "^fpr:*$pk_fpr:" && [[ "$(jq -r .plugins.updater.pubkey "$pk/good/rust/crates/dw-app/tauri.conf.json")" == "$(cat "$pk/new.pub")" ]] && grep -qx "const RELEASE_KEY_ID: &str = \"1122334455667788\";" "$pk/good/rust/crates/dw-app/src/updates_tests.rs" && grep -qx "const RELEASE_KEY: &str = \"$(base64 -d < "$pk/new.pub" | tail -n 1)\";" "$pk/good/rust/crates/dw-app/src/updates_tests.rs" && python3 "$here/verify-minisign.py" --pubkey-from-tauri "$pk/good/rust/crates/dw-app/tauri.conf.json" --check-key-only > /dev/null'
+  pk_holds() { # pk_holds <name> <file> <fpr>: the file holds that key and only that primary key
+    gpg --show-keys --with-colons "$pk/$1/docs/release/$2" 2>/dev/null | awk -F: '$1 == "pub" { n++ } END { exit n != 1 }' &&
+      gpg --show-keys --with-colons "$pk/$1/docs/release/$2" 2>/dev/null | grep -q "^fpr:*$3:"
+  }
+  pk_run good --pgp-fpr "$pk_fpr" --pgp-backup-fpr "$pk_backup"
+  check "pin-release-keys: pins the release key and the backup key, and leaves every other identity as it was" \
+    '[[ $pk_rc -eq 0 ]] && pk_holds good release-key.asc "$pk_fpr" && pk_holds good release-backup-key.asc "$pk_backup" &&
+     jq -e --arg p "$pk_fpr" --arg b "$pk_backup" --slurpfile old "$here/../../docs/release/signing-identities.json" \
+       ".pgp_fingerprint == \$p and .pgp_backup_fingerprint == \$b and (del(.pgp_fingerprint, .pgp_backup_fingerprint) == (\$old[0] | del(.pgp_fingerprint, .pgp_backup_fingerprint)))" \
+       "$pk/good/docs/release/signing-identities.json" > /dev/null && ! grep -q "PRIVATE KEY" "$pk/good/docs/release/release-key.asc" "$pk/good/docs/release/release-backup-key.asc"'
   if [[ $pk_rc -ne 0 ]]; then cat "$pk/good.out" >&2 || true; fi
-  pk_run retired --pgp-fpr "$pk_fpr" --updater-pub "$pk/retired.pub"
-  check "pin-release-keys: refuses the retired updater key ED322B963B527B21, and writes nothing, the PGP pin included" \
-    '[[ $pk_rc -ne 0 ]] && pk_same retired && grep -q "refusing retired updater key" "$pk/retired.out"'
+  pk_run backuponly --pgp-backup-fpr "$pk_backup"
+  check "pin-release-keys: --pgp-backup-fpr alone pins only the backup key" \
+    '[[ $pk_rc -eq 0 ]] && pk_same_file backuponly release-key.asc && pk_holds backuponly release-backup-key.asc "$pk_backup" &&
+     [[ "$(jq -r .pgp_backup_fingerprint "$pk/backuponly/docs/release/signing-identities.json")" == "$pk_backup" ]]'
   pk_run ci --pgp-fpr "$(jq -r .ci_pgp_fingerprint "$here/../../docs/release/signing-identities.json")"
   check "pin-release-keys: refuses CI's candidate PGP key as the release key" \
     '[[ $pk_rc -ne 0 ]] && pk_same ci && grep -q "is CI.s candidate key" "$pk/ci.out"'
-  python3 -c 'import base64,sys; t=base64.b64decode(open(sys.argv[1]).read()); print(base64.b64encode(t.rstrip(b"\n")).decode())' "$pk/new.pub" > "$pk/nonl.pub"
-  pk_run nonl --updater-pub "$pk/nonl.pub"
-  check "pin-release-keys: refuses a .pub whose key text has no final newline, which the Rust test would reject" \
-    '[[ $pk_rc -ne 0 ]] && pk_same nonl && grep -q "is not a minisign public key" "$pk/nonl.out"'
-  pk_run private --updater-pub "$pk/stable-updater.key"
-  check "pin-release-keys: refuses a file that is not the .pub, so a private key never reaches the tree" \
-    '[[ $pk_rc -ne 0 ]] && pk_same private && grep -q "must be the .pub file" "$pk/private.out"'
+  pk_run cibackup --pgp-fpr "$pk_fpr" --pgp-backup-fpr "$(jq -r .ci_pgp_fingerprint "$here/../../docs/release/signing-identities.json")"
+  check "pin-release-keys: refuses CI's candidate PGP key as the backup key, and writes nothing, the release key included" \
+    '[[ $pk_rc -ne 0 ]] && pk_same cibackup && grep -q "is CI.s candidate key" "$pk/cibackup.out"'
+  pk_run samekey --pgp-fpr "$pk_fpr" --pgp-backup-fpr "$pk_fpr"
+  check "pin-release-keys: refuses the release key as its own backup" \
+    '[[ $pk_rc -ne 0 ]] && pk_same samekey && grep -q "a key of its own" "$pk/samekey.out"'
+  pk_run certonly --pgp-backup-fpr "$pk_certonly"
+  check "pin-release-keys: refuses a key that cannot sign" \
+    '[[ $pk_rc -ne 0 ]] && pk_same certonly && grep -q "no usable signing key" "$pk/certonly.out"'
+  pk_run none
+  check "pin-release-keys: refuses a run that pins nothing" '[[ $pk_rc -ne 0 ]] && pk_same none'
+  pk_run updaterpub --updater-pub "$pk/whatever.pub"
+  check "pin-release-keys: no longer pins a minisign updater key (--updater-pub is gone)" \
+    '[[ $pk_rc -ne 0 ]] && pk_same updaterpub && grep -q "unknown option: --updater-pub" "$pk/updaterpub.out"'
   GNUPGHOME=$pk_gnupg gpgconf --kill all 2>/dev/null || true
   rm -rf "$pk_gnupg"
 
@@ -2658,8 +2788,7 @@ FGH
   check "L3: fetch-unsigned.sh refuses world-writable existing --sigs-dir" \
     '[[ $fu_rc -ne 0 && ! -d "$fu/out-ww" ]] && grep -q "group- or world-writable" "$fu/ww.out"'
 
-  # Signed release candidate: fetch-unsigned takes a vX.Y.Z-rc.N tag; sign-checksums signs 7 files without a feed;
-  # sign-updater refuses a candidate (no updater feed)
+  # Signed release candidate: fetch-unsigned takes a vX.Y.Z-rc.N tag; sign-checksums signs 7 files without a feed
   fu_rc=0
   PATH="$fu/bin:$PATH" FU_SRC_DIR="$e2e/rc-unsigned" FU_REMOTE_SHA="$fu_sha" FU_RUN_BRANCH=v0.1.0-rc.1 \
     "$here/../release/fetch-unsigned.sh" --tag v0.1.0-rc.1 --tag-sha "$fu_sha" --run-id 555 --repo o/r \
@@ -2744,11 +2873,8 @@ FGH
   check "ci-signing-keys: cleanup removes the GNUPGHOME and the working directory" \
     '[[ $ck_rc -eq 0 && ! -e "$ck_home" && ! -e "$ck/runner/dw-signing" ]]'
 
-  su_rc=0
-  "$here/../release/sign-updater.sh" --version 0.1.0-rc.1 --dist-dir "$sc/dist" --feed-dir "$sc" --sigs-dir "$sc/sigs" \
-    --key-file "$sc/out" > "$sc/updater.out" 2>&1 || su_rc=$?
-  check "signed RC: sign-updater.sh refuses a candidate (no updater feed)" \
-    '[[ $su_rc -ne 0 && ! -e "$sc/sigs/updater" ]] && grep -qF "publishes no updater feed" "$sc/updater.out"'
+  check "the stable minisign tooling is gone: no sign-updater.sh, no release-feed.sh" \
+    '[[ ! -e "$here/../release/sign-updater.sh" && ! -e "$here/release-feed.sh" ]]'
 
   # L3: Local signing scripts re-verify unsigned inputs against unsigned.SHA256SUMS before signing
   l3=$e2e/l3-tamper
@@ -2810,11 +2936,13 @@ JV
   check "sign-windows --jsign-jar: fails when the signer does not chain to --ca-file" \
     '[[ $js_rc -ne 0 ]] && grep -qE "self[- ]signed|unable to get local issuer" "$js/badca.log"'
 
-  su_rc=0
-  TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" "$here/../release/sign-updater.sh" --version 0.1.0 --dist-dir "$l3/dist" \
-    --feed-dir "$l3/feed" --sigs-dir "$l3/sigs" --key-file "$l3/dummy-key" > "$l3/su.out" 2>&1 || su_rc=$?
-  check "L3: sign-updater.sh refuses Linux AppImage modified since fetch before invoking tauri signer" \
-    '[[ $su_rc -ne 0 ]] && grep -q "changed since fetch" "$l3/su.out"'
+  mkdir -p "$l3/feed-latest"
+  cp "$l3/feed"/* "$l3/feed-latest/" && printf '{}\n' > "$l3/feed-latest/latest.json"
+  sc_rc=0
+  "$here/../release/sign-checksums.sh" --version 0.1.0 --dist-dir "$l3/dist" --feed-dir "$l3/feed-latest" \
+    --sigs-dir "$l3/sigs" --gpg-key "$e2e_fpr" > "$l3/sc-latest.out" 2>&1 || sc_rc=$?
+  check "sign-checksums.sh refuses a stable feed dir that holds latest.json, before signing anything" \
+    '[[ $sc_rc -ne 0 && ! -e "$l3/sigs/SHA256SUMS.asc" ]] && grep -q "carries no latest.json" "$l3/sc-latest.out"'
   sc_rc=0
   "$here/../release/sign-checksums.sh" --version 0.1.0 --dist-dir "$l3/dist" --feed-dir "$l3/feed" \
     --sigs-dir "$l3/sigs" --gpg-key "$e2e_fpr" > "$l3/sc.out" 2>&1 || sc_rc=$?

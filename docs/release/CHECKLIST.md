@@ -59,7 +59,7 @@ first candidate.
 
 Test the commit that will ship: tag a release candidate (section 5) and test its `-rc.N` files, or, for a version
 that skips candidates, the `dist-<os>` artifacts of a release.yml dispatch at the chosen commit (section 1; they
-show the test-build warning, and they leave out the updater feed URL that a signed stable tag build embeds
+show the test-build warning, and they leave out the stable manifest URL that a signed stable tag build embeds
 with `DW_ENABLE_UPDATER=1`, so this test does not exercise the updater; section 7 checks it). The final tag rebuilds the same commit with its own version stamp, so section 7 installs the
 published files once more.
 
@@ -154,31 +154,39 @@ secrets, CI's Apple credentials):
    - **On `vX.Y.Z-rc.N` with `DW_SIGN_RC=1` (signed candidate, [`RC-SIGNING.md`](RC-SIGNING.md)):** like a final
      tag below, attests the unsigned build inputs (including `dashpay-desktop-X.Y.Z-rc.N-macos-unsigned.tar.gz` and
      `unsigned.SHA256SUMS`) and publishes nothing. `release-publish-signed.yml` later publishes the prerelease with
-     9 assets: the 8 above with the `.dmg` and `.exe` signed, plus `SHA256SUMS.asc`; no updater feed.
+     9 assets: the 8 above with the `.dmg` and `.exe` signed, plus `SHA256SUMS.asc`; no macOS app archive.
    - **On final `vX.Y.Z` (fail-closed default):** attests the unsigned build inputs (so the signer and
      `release-publish-signed.yml` can `gh attestation verify` them) and holds back publishing until detached
      signatures are attached. An explicit `DW_ALLOW_UNSIGNED_STABLE=1` repository variable overrides this only
      when an unsigned pre-1.0 stable tag is explicitly intended.
 3. A tag does not touch `continuous` or the per-build releases of `main`.
-4. **Signed stable release publishing ([`SIGNING.md`](SIGNING.md)):** no Apple, Windows, PGP, or stable updater
-   private keys live in GitHub Actions. Pinned signer identities (`docs/release/signing-identities.json` and
-   `docs/release/release-key.asc`) live in this repository at the tag and fail closed until populated. On stable
-   `vX.Y.Z` tags, CI embeds only the public updater feed URL (`DW_ENABLE_UPDATER=1`, `tauri.conf.json` already
-   holds the public key). The release signer signs locally on macOS (Dash Core Developer ID + `notarytool`/`stapler`,
-   YubiKey Authenticode via `osslsigncode`, local stable updater key, and real PGP key), stores the detached
+4. **Signed stable release publishing ([`SIGNING.md`](SIGNING.md)):** no Apple, Windows or PGP private keys live in
+   GitHub Actions. Pinned signer identities (`docs/release/signing-identities.json`, `docs/release/release-key.asc` and
+   `docs/release/release-backup-key.asc`) live in this repository at the tag and fail closed until populated. On
+   stable `vX.Y.Z` tags, CI embeds only the stable update manifest URL (`DW_ENABLE_UPDATER=1`; the two OpenPGP keys
+   are pinned from `docs/release/`). The release signer signs locally on macOS (Dash Core Developer ID +
+   `notarytool`/`stapler`, YubiKey Authenticode via `osslsigncode`, and the release PGP key), stores the detached
    signatures on this repository's branch `detached-sigs/<tag>`, and runs `.github/workflows/release-publish-signed.yml` (on
    `--ref vX.Y.Z` in the secret-less `release` environment). That attaches and verifies every signature against
-   the exact attested unsigned build and publishes all **11** final assets (all attested):
+   the exact attested unsigned build and publishes all **12** final assets (all attested):
    - the 8 base assets above (with signed/notarized macOS `.dmg` and signed Windows `.exe`);
-   - `SHA256SUMS.asc` (conditional ninth asset: detached armored PGP signature over the final `SHA256SUMS`);
-   - `latest.json` and `dashpay-desktop-X.Y.Z-macos-universal.app.tar.gz` (the signed updater feed and signed macOS app
-     archive, both listed in `SHA256SUMS`).
+   - `SHA256SUMS.asc` (detached armored PGP signature over the final `SHA256SUMS`);
+   - `dashpay-desktop-X.Y.Z-macos-universal.app.tar.gz` (the notarized macOS app archive that updates use, listed in
+     `SHA256SUMS`);
+   - `stable-update.json` and `stable-update.json.asc`, the stable update manifest that the owner signs with the other
+     detached signatures (`scripts/sign-stable-release.sh`, [`STABLE-UPDATES.md`](STABLE-UPDATES.md)). Published
+     releases are immutable, so the manifest is on the release from the start; `release-attach.sh` refuses a stable
+     release without it.
+
+   No stable release carries `latest.json` (0.3.0 copies read it with a key that is no longer trusted); every script
+   refuses one.
 
 ### Pinned identities & configuration for stable signing (zero CI secrets)
 
 | Location | Kind | Used by | Purpose | Without it |
 |---|---|---|---|---|
-| `docs/release/signing-identities.json` | repo file (at tag) | `release-attach.sh`, `release-publish-signed.yml` | Pins 40-hex `pgp_fingerprint`, 10-char `apple_team_id`, and `windows_leaf_sha256` (`sha256:<64-hex>`) via reviewed PR | Fails closed (placeholders rejected) |
+| `docs/release/signing-identities.json` | repo file (at tag) | `release-attach.sh`, `release-publish-signed.yml`, stable builds, `sign-stable-release.sh` | Pins 40-hex `pgp_fingerprint` and `pgp_backup_fingerprint`, 10-char `apple_team_id`, and `windows_leaf_sha256` (`sha256:<64-hex>`) via reviewed PR | Fails closed (placeholders rejected) |
+| `docs/release/release-backup-key.asc` | repo file (at tag) | stable builds, `sign-stable-release.sh` | The backup key, which stable apps also accept on an update manifest; never verifies `SHA256SUMS.asc` | Only the release key signs manifests |
 | `docs/release/release-key.asc` | repo file (at tag) | `release-attach.sh`, `release-publish-signed.yml` | Pinned armored PGP release public key (never loaded from `detached-sigs/<tag>`). A candidate signed in CI is checked against `ci_pgp_fingerprint` and `docs/release/ci-release-key.asc` instead, a separate key that never verifies a stable release ([`CI-SIGNING.md`](CI-SIGNING.md)) | Fails closed |
 | `environment: release` | GitHub environment (0 secrets) | `release-publish-signed.yml` | Restricts signed-publish runs to `v*` tags + required reviewers | Manual workflow protection only |
 | `DW_ALLOW_UNSIGNED_STABLE` | repo variable (escape hatch) | `release.yml`, `release-publish.sh` | Set to `1` only when intentionally publishing an unsigned pre-1.0 `vX.Y.Z` tag | Final `vX.Y.Z` tags fail closed and wait for signatures |
@@ -187,11 +195,13 @@ Rollout steps before 1.0 (full commands in [`SIGNING.md`](SIGNING.md)):
 
 The signer's copy-paste version of the first three is [`SIGNER-CHECKLIST-1.0.md`](SIGNER-CHECKLIST-1.0.md).
 
-- [ ] **Rotate the stable updater key off CI (1.0 BLOCKER):** delete `TAURI_SIGNING_*` and all #769 secrets from
-      the GitHub `release` environment (`ED322B963B527B21` must never sign a stable feed), generate a local-only
-      stable updater key pair, and pin its public key with `ci/release/pin-release-keys.sh --updater-pub`.
-- [ ] **Populate pinned identities in the main repo (1.0 BLOCKER):** `pgp_fingerprint` and
-      `docs/release/release-key.asc` via `ci/release/pin-release-keys.sh --pgp-fpr` in a reviewed PR.
+- [ ] **Delete the old updater secrets:** `TAURI_SIGNING_*` and all #769 secrets from the GitHub `release`
+      environment. `ED322B963B527B21` is retired; there is no stable minisign key to replace it.
+- [x] **Pin the release key and the backup key (1.0 BLOCKER):** `pgp_fingerprint`, `pgp_backup_fingerprint`,
+      `docs/release/release-key.asc` and `docs/release/release-backup-key.asc` via
+      `ci/release/pin-release-keys.sh --pgp-fpr … --pgp-backup-fpr …` in a reviewed PR.
+- [ ] **Before 2028-08-16:** extend the release key's expiry, re-pin it, and ship a release built from the refreshed
+      export ([`STABLE-UPDATES.md`](STABLE-UPDATES.md#the-keys)).
 - [ ] **Add required reviewers** on the secret-less `release` environment. The detached signatures need no setup:
       they go to this repository's branch `detached-sigs/<tag>` (`ci/release/push-detached-sigs.sh`).
 - [ ] **Keyless release candidates:** ordinary `-rc.N` tags continue to ship the 8 keyless assets with the keyless
@@ -206,7 +216,7 @@ On a machine with `gh` logged in, in an empty directory:
 ```sh
 sha=$(gh api repos/PastaPastaPasta/dashwallet-desktop/commits/vX.Y.Z --jq .sha)   # the tag's commit
 gh release download vX.Y.Z --repo PastaPastaPasta/dashwallet-desktop
-ls | wc -l                                  # 8 (+1 SHA256SUMS.asc with PGP, +2 with updater)
+ls | wc -l                                  # 8 (12 signed: +SHA256SUMS.asc, +.app.tar.gz, +stable-update.json(.asc))
 sha256sum -c SHA256SUMS                     # every file OK
 for f in *; do
   gh attestation verify "$f" --repo PastaPastaPasta/dashwallet-desktop \
@@ -218,8 +228,9 @@ done
 jq -r '.metadata.component.name, (.components | length)' dashpay-desktop-X.Y.Z-sbom-*.cdx.json
 ```
 
-- [ ] Base assets (8: 5 bundles, 2 SBOMs, `SHA256SUMS`; plus `SHA256SUMS.asc` when PGP-signed and `latest.json` +
-      `.app.tar.gz` when updater-signed), `SHA256SUMS` checks, every file verifies against the tag and its commit.
+- [ ] Base assets (8: 5 bundles, 2 SBOMs, `SHA256SUMS`; on a signed stable release also `SHA256SUMS.asc`, the
+      `.app.tar.gz`, `stable-update.json` and `stable-update.json.asc`, 12 in all; never `latest.json`), `SHA256SUMS`
+      checks, every file verifies against the tag and its commit.
 - [ ] On a signed release: `gpg --verify SHA256SUMS.asc SHA256SUMS` reports `Good signature` for the published primary
       key fingerprint; macOS passes `codesign --verify --deep --strict` and `spctl -a -vv`; Windows passes
       `Get-AuthenticodeSignature` (`Status: Valid`) on the NSIS installer ([`verifying.md`](verifying.md)).
@@ -229,12 +240,13 @@ jq -r '.metadata.component.name, (.components | length)' dashpay-desktop-X.Y.Z-s
       `X.Y.Z-notes.md`, and the final tag is Latest.
 - [ ] Install each bundle once more from the published files (the screenshots of section 4 can be these):
       Settings ▸ About shows `X.Y.Z`, and Tools ▸ Information shows no test-build warning on the final tag.
-- [ ] With the updater key: the release has `latest.json` and the macOS app archive too, and the feed names this
-      release (`gh release download vX.Y.Z -p latest.json -O - | jq '.version, .platforms[].url'`: `X.Y.Z`, and every
-      URL under `/releases/download/vX.Y.Z/`). The feed URL answers with it once the release is Latest:
-      `curl -sL https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/latest.json | jq .version`.
-- [ ] With the updater key: the previous signed release, installed as an AppImage, finds the update in Settings ▸
-      About ▸ Check for updates, installs it and restarts into `X.Y.Z` (and the same on macOS and Windows, by hand).
+- [ ] The stable manifest names this release and verifies: `gh release download vX.Y.Z -p 'stable-update.json*'`,
+      `gpg --verify stable-update.json.asc stable-update.json` (release key or backup key), and
+      `jq '.version, .expires, .platforms[].url' stable-update.json` shows `X.Y.Z`, a future expiry, and every URL under
+      `/releases/download/vX.Y.Z/`. Once the release is Latest:
+      `curl -sL https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/stable-update.json | jq .version`.
+- [ ] The previous stable release (1.0 or later), installed as an AppImage, finds the update in Settings ▸ About ▸
+      Check for updates, installs it and restarts into `X.Y.Z` (and the same on macOS and Windows, by hand).
 - [ ] Update the State column of `docs/PLAN-1.0.md` and the README's tagged-release mention if it names a version.
 
 ## 8. Rollback
@@ -246,11 +258,10 @@ bytes. So:
       --prerelease --latest=false` and a warning at the top of its notes (`--notes-file`). Make the previous release
       Latest again, explicitly: `gh release edit v<previous> --repo PastaPastaPasta/dashwallet-desktop --latest`,
       and check the Releases page. Then ship the fix as `vX.Y.(Z+1)`, with a candidate if time allows.
-- [ ] With the updater key, the bad release is also what the feed offers while it is Latest. Marking it as a
-      prerelease (above) takes it out of the feed at once: the feed is the Latest release's `latest.json`. Copies that
-      already installed it stay on it (no downgrade is ever offered), so the fix ships as a newer version.
-      If the release made Latest again has no `latest.json` (it predates the key), Settings says that no update
-      information is published until the fix is out: ship the fix soon, or make Latest a release that has one.
+- [ ] The bad release is also what stable copies are offered while it is Latest. Marking it as a prerelease (above)
+      takes it out at once: the app reads the Latest release's `stable-update.json`. Copies that already installed it
+      stay on it (no downgrade is ever offered), so the fix ships as a newer version. If the release made Latest again
+      has no manifest, or an expired one, Settings says that no update information is published until the fix is out.
 - [ ] Delete the release (`gh release delete vX.Y.Z --repo PastaPastaPasta/dashwallet-desktop --yes`) only when
       its files must not be downloaded at all (for example, they lose funds). Keep the tag: the version is used and
       is never re-cut with other bytes.
@@ -259,5 +270,5 @@ bytes. So:
       Release run; it rebuilds nothing it already has.
 - [ ] A tag pushed by mistake that has not published (the run is still building): cancel the run, then
       `git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`.
-- [ ] Keep the repository setting "Immutable releases" off (the `continuous` release depends on it, release.yml
-      header).
+- [ ] The repository setting "Immutable releases" stays on ([`SIGNING.md`](SIGNING.md#repository-settings);
+      `settings-drift.py` checks it). A published release cannot be fixed in place: ship the fix as a new version.

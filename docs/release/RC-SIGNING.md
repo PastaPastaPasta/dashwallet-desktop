@@ -27,7 +27,7 @@ there is no `SHA256SUMS.asc`, and the candidate publishes its 8 assets at once.
 - The candidate is also an update for testers who turned on "Get release candidates": `macos-sign` packs the notarized
   app into `dashpay-desktop-X.Y.Z-rc.N-macos-universal.app.tar.gz`, the `dashpay-desktop-rc-feed` job signs it, the
   AppImage and the NSIS installer with CI's candidate updater key (`release-signing` secrets
-  `DASHPAY_DESKTOP_RC_UPDATER_KEY` and `DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD`, key ID `62E35E5FD661FA21`, never the
+  `DASHPAY_DESKTOP_RC_UPDATER_KEY` and `DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD`, key ID `62E35E5FD661FA21`, never a
   stable key), and the release gets `latest.json` and the app archive too: 10 assets. The rolling
   `dashpay-desktop-rc-feed` prerelease then serves the newest candidate. `gh variable set DW_RC_UPDATER --body 0` turns
   it off. See [`updater.md`](updater.md#the-release-candidate-track).
@@ -117,17 +117,12 @@ A signed candidate is a prerelease, never Latest, with 9 assets, all attested by
 The Linux bundles get no signature file of their own, as in Dash Core: one `SHA256SUMS.asc` covers them through
 their hashes in `SHA256SUMS`. The publish flow accepts exactly these 9 files and refuses any other.
 
-**No updater feed (`latest.json`) for a candidate signed on this path, and no minisign step.**
-`ci/release/sign-updater.sh` refuses a candidate version, and `release-publish.sh` refuses a candidate feed with
-`DW_SIGN_RC=1` (the candidate track is fed only by CI's candidate key, first section). There are three reasons:
-
-1. A candidate is a prerelease and never Latest. The stable app reads the feed from
-   `/releases/latest/download/latest.json`, so a candidate's feed would never be served there.
-2. The stable feed's endpoint is passed only for a signed stable tag (`DW_ENABLE_UPDATER=1`), and
-   `plugins.updater.endpoints` is `[]` in `tauri.conf.json`.
-3. `plugins.updater.pubkey` in `tauri.conf.json` is still the retired CI key `ED322B963B527B21`, which must never
-   sign a feed. Rotating it to the offline stable updater key is a 1.0 blocker ([`SIGNING.md`](SIGNING.md) item 6),
-   not an RC step.
+**No update feed (`latest.json`) for a candidate signed on this path, and no minisign step.**
+`release-attach.sh` refuses an `updater/` directory, and `release-publish.sh` refuses a candidate feed with
+`DW_SIGN_RC=1` (the candidate track is fed only by CI's candidate key, first section). A candidate is a prerelease
+and never Latest, so the stable manifest (`/releases/latest/download/stable-update.json`,
+[`STABLE-UPDATES.md`](STABLE-UPDATES.md)) can never be served from it, and the stable endpoint is built in only for a
+signed stable tag (`DW_ENABLE_UPDATER=1`).
 
 ## 1. Before the cut: what must already be on `main` at the candidate's commit
 
@@ -438,11 +433,10 @@ gpg --verify SHA256SUMS.asc SHA256SUMS   # Good signature; Primary key fingerpri
 sha256sum -c SHA256SUMS             # every line OK (macOS: shasum -a 256 -c SHA256SUMS)
 ```
 
-### 4.5 Updater feed: skipped for a candidate
+### 4.5 Update feed: none for a candidate
 
-Don't run `sign-updater.sh`: it refuses `-rc.N`, and the candidate publishes no `latest.json` (see the top of this
-file). `$SIGS` must have no `updater/` directory, even an empty one: `release-attach.sh` refuses a candidate that has
-one.
+There is no updater signing step: the candidate publishes no `latest.json` (see the top of this file). `$SIGS` must
+have no `updater/` directory, even an empty one: `release-attach.sh` refuses one.
 
 ## 5. Store the detached signatures
 
