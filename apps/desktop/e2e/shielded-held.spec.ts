@@ -147,6 +147,9 @@ test.describe("Shielded funds held for a payment that may still go through", () 
     await authorize(page);
     await expect(page.getByTestId("shielded-sheet")).toHaveCount(0);
     await expect(page.locator(".toast")).toHaveText("Sending… Don't send it again: Activity shows it until it's confirmed.");
+    // It may still go through: Pay's form clears, so Review can't send it again as it stood.
+    await expect(page.getByTestId("pay-amount")).toHaveValue("");
+    await expect(page.getByTestId("pay-address")).toHaveValue("");
     await page.getByTestId("sidebar-activity").click();
     const row = page.locator('[data-txid^="shielded:sent:"]').first();
     await expect(row).toContainText("Sending…");

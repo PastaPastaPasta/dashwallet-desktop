@@ -145,6 +145,17 @@ test.describe("a Dash address paid from Shielded", () => {
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0])).toMatchObject({ kind: "withdrawal", counterparty: DASH_ADDRESS, memo: null });
   });
 
+  test("pays one recipient: the others stay on the form and hold Review until removed", async ({ page }) => {
+    await payTo(page, "funded", DASH_ADDRESS, "0.5");
+    await page.getByTestId("pay-add-recipient").click();
+    await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+    await expect(page.getByTestId("pay-more-2")).toBeVisible();
+    await expect(page.getByTestId("pay-add-recipient")).toHaveCount(0);
+    await expect.poll(() => reasonOf(page, "pay-continue")).toBe("Shielded pays one recipient at a time. Remove the other recipients to pay from Shielded.");
+    await page.getByTestId("pay-more-2-remove").click();
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  });
+
   test("a Platform address is not paid from Shielded, and says why", async ({ page }) => {
     await payTo(page, "funded", "tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h");
     await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("Enter a compatible address to pay from Shielded balance.");
