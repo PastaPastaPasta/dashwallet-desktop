@@ -48,7 +48,7 @@ import { Page, Tabs, type Tab } from "../Routes";
 import { MoreMenu, Notice, StatusChip, useNowSecs, VoteBar } from "./common";
 import { CreateProposalSheet } from "./CreateProposalSheet";
 import { MineList } from "./Mine";
-import { MyMasternodes } from "./MyMasternodes";
+import { MyMasternodes, WATCH_ONLY_NOTICE_ID } from "./MyMasternodes";
 import { RegisterSheet } from "./RegisterSheet";
 import type { ProTxOperation } from "../../api/generated/ProTxOperation";
 import { NamesTab } from "./NamesTab";
@@ -179,6 +179,7 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
           data-testid="mn-set-up"
           disabled={wallet.watchOnly}
           why={wallet.watchOnly ? t("masternodes.register.watchOnly") : undefined}
+          whyId={wallet.watchOnly ? WATCH_ONLY_NOTICE_ID : undefined}
           onClick={() => setRegister({})}
         >
           {t("masternodes.register.setUp")}

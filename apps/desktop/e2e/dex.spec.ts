@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fixtureUrl, THEMES } from "./helpers";
@@ -27,12 +27,13 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-sell-flow")).toBeVisible();
     const sellSearch = page.getByLabel("Search by symbol, name, or network");
     await expect(sellSearch).toBeVisible();
-    const sellSearchTopBefore = (await sellSearch.boundingBox())!.y;
+    const sellNext = page.getByTestId("dex-sell-next-dest");
+    const sellNextTopBefore = (await sellNext.boundingBox())!.y;
     await page.getByTestId("dex-sell-amount").fill(".1");
     await expect(page.getByTestId("dex-sell-amount")).toHaveAttribute("aria-invalid", "false");
     await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
-    const sellSearchTopAfter = (await sellSearch.boundingBox())!.y;
-    expect(Math.abs(sellSearchTopAfter - sellSearchTopBefore)).toBeLessThanOrEqual(2);
+    const sellNextTopAfter = (await sellNext.boundingBox())!.y;
+    expect(Math.abs(sellNextTopAfter - sellNextTopBefore)).toBeLessThanOrEqual(2);
     await page.getByTestId("dex-sell-amount").fill("1.5");
     await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
     await expect(page.locator('[data-asset-symbol="BTC"][data-asset-chain="BTC"]').first()).toBeVisible();
@@ -88,11 +89,12 @@ for (const theme of THEMES) {
     const buySearch = page.getByLabel("Search by symbol, name, or network");
     await buySearch.fill("btc");
     await expect(page.getByTestId("dex-asset-BTC.BTC")).toBeVisible();
-    const buySearchTopBefore = (await buySearch.boundingBox())!.y;
+    const buyNext = page.getByTestId("dex-buy-next-refund");
+    const buyNextTopBefore = (await buyNext.boundingBox())!.y;
     await page.getByTestId("dex-buy-amount").fill("0.01");
     await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
-    const buySearchTopAfter = (await buySearch.boundingBox())!.y;
-    expect(Math.abs(buySearchTopAfter - buySearchTopBefore)).toBeLessThanOrEqual(2);
+    const buyNextTopAfter = (await buyNext.boundingBox())!.y;
+    expect(Math.abs(buyNextTopAfter - buyNextTopBefore)).toBeLessThanOrEqual(2);
     await shot(page, `dex-buy-amount-${theme}`);
 
     await page.getByTestId("dex-buy-next-refund").click();
@@ -130,6 +132,36 @@ for (const theme of THEMES) {
     await page.getByTestId("tx-detail-view-swap").click();
     await expect(page.getByTestId("dex-order-detail")).toBeVisible();
     await expect(page.getByTestId("dex-buy-completed")).toBeVisible();
+  });
+
+  test(`A Buy deposit screen stops asking for a deposit once its window closes (${theme})`, async ({ page }) => {
+    await page.clock.install();
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-buy").click();
+    await page.getByLabel("Search by symbol, name, or network").fill("btc");
+    await page.getByTestId("dex-buy-amount").fill("0.01");
+    await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
+    await page.getByTestId("dex-buy-next-refund").click();
+    await page.getByTestId("dex-buy-refund").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-buy-create-order").click();
+    await expect(page.getByTestId("dex-buy-qr")).toBeVisible();
+    // The provider has not reported the window closed: the order on disk still awaits its deposit.
+    await page.evaluate(() => window.__dwFixture!.fail("dex_refresh_order", "none"));
+    await page.clock.fastForward("30:01");
+
+    await expect(page.getByTestId("dex-order-detail")).toHaveAttribute("data-status", "expired");
+    await expect(page.getByTestId("dex-buy-deposit")).toHaveCount(0);
+    await expect(page.getByTestId("dex-buy-qr")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Copy address" })).toHaveCount(0);
+    await expect(page.getByTestId("dex-order-detail")).toContainText("This deposit window expired.");
+    await expect(page.getByTestId("dex-order-detail").getByText("Deposit address", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Refresh status" })).toBeVisible();
+    await shot(page, `dex-buy-deposit-expired-${theme}`);
+
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(page.getByTestId("dex-portal")).toBeVisible();
+    await expect(page.locator(".dex-order-row").first()).toContainText("Expired");
   });
 
   test(`Buy refund field rejects a Bitcoin address with a mistyped character (${theme})`, async ({ page }) => {
@@ -275,6 +307,177 @@ for (const theme of THEMES) {
 }
 
 for (const theme of THEMES) {
+  test(`A swap whose broadcast outcome is unknown leaves Review and offers no new quote (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+    await page.evaluate(() => (window.__dwFixture!.world.send.broadcast = "unknown"));
+
+    await page.getByTestId("dex-sell-confirm").click();
+    const pass = page.getByTestId("pay-confirm-passphrase");
+    if (await pass.isVisible()) await pass.fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(page.getByTestId("pay-result-unknown")).toBeVisible();
+    await page.getByTestId("pay-result-close").click();
+
+    await expect(page.getByTestId("dex-sell-sent-unknown")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-sent-txid")).toHaveText(/^[0-9a-f]{64}$/);
+    await expect(page.getByTestId("dex-sell-review")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Refresh quote" })).toHaveCount(0);
+    await shot(page, `dex-sell-sent-unknown-${theme}`);
+
+    await page.getByTestId("dex-sell-sent-back").click();
+    await expect(page.getByTestId("dex-portal")).toBeVisible();
+  });
+
+  test(`A lock while a swap deposit is broadcasting opens Swap on it after unlock, and no new swap starts (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dex_sell_broadcast"));
+    await page.getByTestId("dex-sell-confirm").click();
+    const pass = page.getByTestId("pay-confirm-passphrase");
+    if (await pass.isVisible()) await pass.fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(page.getByRole("button", { name: "Sending…" })).toBeVisible();
+
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+    await expect(page.getByTestId("lock-field")).toBeVisible();
+    await page.getByTestId("lock-field").fill("demo");
+    await page.getByTestId("lock-field").press("Enter");
+    await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+    await page.getByTestId("sidebar-swap").click();
+    await expect(page.getByTestId("dex-sell-sent-unknown")).toBeVisible();
+    await expect(page.getByTestId("dex-portal")).toHaveCount(0);
+    await expect(page.getByTestId("dex-start-sell")).toHaveCount(0);
+    // While the network has not answered, Back stays shut.
+    await expect(page.getByTestId("dex-sell-sent-in-flight")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-sent-back")).toBeDisabled();
+    await shot(page, `dex-sell-sent-in-flight-${theme}`);
+
+    // The broadcast lands and its order is saved: the swap is listed, and the portal is back.
+    await release.evaluate((r) => r());
+    await expect(page.getByTestId("dex-portal")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-sent-unknown")).toHaveCount(0);
+    await expect(page.locator(".dex-order-row").first()).toContainText("1.5 DASH");
+  });
+
+  test(`A Pay hand-off while a swap's outcome is unread says why it was dropped (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+    await page.evaluate(() => (window.__dwFixture!.world.send.broadcast = "unknown"));
+    await page.getByTestId("dex-sell-confirm").click();
+    const pass = page.getByTestId("pay-confirm-passphrase");
+    if (await pass.isVisible()) await pass.fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(page.getByTestId("pay-result-unknown")).toBeVisible();
+    await page.getByTestId("pay-result-close").click();
+    await expect(page.getByTestId("dex-sell-sent-unknown")).toBeVisible();
+    await page.evaluate(() => (window.__dwFixture!.world.send.broadcast = "ok"));
+
+    await page.getByTestId("sidebar-pay").click();
+    await page.getByTestId("pay-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("pay-amount").fill("0.5");
+    await page.getByTestId("pay-continue-dex").click();
+
+    await expect(page.getByTestId("toast")).toContainText("A swap may have been sent and is not settled yet.");
+    await expect(page.getByTestId("dex-sell-sent-unknown")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-review")).toHaveCount(0);
+    await shot(page, `dex-handoff-dropped-${theme}`);
+  });
+
+  test(`A lock while a swap's unknown outcome is shown still opens Swap on it after unlock (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+    await page.evaluate(() => (window.__dwFixture!.world.send.broadcast = "unknown"));
+    await page.getByTestId("dex-sell-confirm").click();
+    const pass = page.getByTestId("pay-confirm-passphrase");
+    if (await pass.isVisible()) await pass.fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(page.getByTestId("pay-result-unknown")).toBeVisible();
+
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+    await expect(page.getByTestId("lock-field")).toBeVisible();
+    await page.getByTestId("lock-field").fill("demo");
+    await page.getByTestId("lock-field").press("Enter");
+    await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+    await page.getByTestId("sidebar-swap").click();
+
+    await expect(page.getByTestId("dex-sell-sent-unknown")).toBeVisible();
+    await expect(page.getByTestId("dex-portal")).toHaveCount(0);
+    await page.getByTestId("dex-sell-sent-back").click();
+    await expect(page.getByTestId("dex-portal")).toBeVisible();
+  });
+}
+
+for (const theme of THEMES) {
+  test(`Buy below the swap minimum shows it in BTC and keeps Continue off (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-buy").click();
+    await page.getByLabel("Search by symbol, name, or network").fill("btc");
+    await expect(page.getByTestId("dex-asset-BTC.BTC")).toBeVisible();
+
+    await page.getByTestId("dex-buy-amount").fill("0.00001");
+    await expect(page.getByTestId("dex-buy-quote-slot").getByRole("alert")).toHaveText("The minimum for this swap is 0.000083 BTC.");
+    await expect(page.getByTestId("dex-buy-next-refund")).toBeDisabled();
+    await shot(page, `dex-buy-below-min-${theme}`);
+
+    await page.getByTestId("dex-buy-amount").fill("0.0001");
+    await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-next-refund")).toBeEnabled();
+
+    await page.getByTestId("dex-buy-next-refund").click();
+    await page.getByTestId("dex-buy-refund").fill("0x1234");
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByTestId("dex-buy-amount").fill("0.0002");
+    await expect(page.getByTestId("dex-buy-dry-quote")).toContainText("≈ 0.581108 DASH");
+    await expect(page.getByTestId("dex-buy-next-refund")).toBeEnabled();
+  });
+}
+
+for (const theme of THEMES) {
+  test(`Sell keeps Continue off while the quote for the amount fails (${theme})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1360 });
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.evaluate(() => window.__dwFixture!.fail("dex_quote", "none"));
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await expect(page.getByTestId("dex-sell-quote-slot").getByRole("alert")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+    await shot(page, `dex-sell-quote-failed-${theme}`);
+
+    await page.evaluate(() => window.__dwFixture!.fail("dex_quote", null));
+    await page.getByTestId("dex-sell-quote-slot").getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
+  });
+}
+
+for (const theme of THEMES) {
   test(`A failed status refresh clears once a later status check succeeds (${theme})`, async ({ page }) => {
     await page.clock.install();
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
@@ -313,23 +516,23 @@ for (const theme of THEMES) {
     await page.getByTestId("sidebar-swap").click();
     await page.getByTestId("dex-start-sell").click();
     const sellAmount = page.getByTestId("dex-sell-amount");
-    const sellSearch = page.getByLabel("Search by symbol, name, or network");
-    await expect(sellSearch).toBeVisible();
-    const sellSearchTop = (await sellSearch.boundingBox())!.y;
+    const sellNext = page.getByTestId("dex-sell-next-dest");
+    await expect(sellNext).toBeAttached();
+    const sellNextTop = (await sellNext.boundingBox())!.y;
     const sellError = page.getByTestId("dex-sell-flow").locator(".field-error");
 
     await sellAmount.fill("1,5");
     await expect(sellError).toHaveText("Use a dot (.) as the decimal separator, with no commas.");
     await expect(sellAmount).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
-    expect(Math.abs((await sellSearch.boundingBox())!.y - sellSearchTop)).toBeLessThanOrEqual(2);
+    expect(Math.abs((await sellNext.boundingBox())!.y - sellNextTop)).toBeLessThanOrEqual(2);
     await shot(page, `dex-sell-amount-comma-${theme}`);
 
     await sellAmount.fill("0.000000001");
     await expect(sellError).toHaveText("DASH has at most 8 decimal places.");
     await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
     await expect(page.getByTestId("dex-sell-quote-slot")).toBeVisible();
-    expect(Math.abs((await sellSearch.boundingBox())!.y - sellSearchTop)).toBeLessThanOrEqual(2);
+    expect(Math.abs((await sellNext.boundingBox())!.y - sellNextTop)).toBeLessThanOrEqual(2);
     await shot(page, `dex-sell-amount-decimals-${theme}`);
 
     await sellAmount.fill("abc");
@@ -357,6 +560,84 @@ for (const theme of THEMES) {
     await expect(buyError).toHaveCount(0);
     await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
     await expect(page.getByTestId("dex-buy-next-refund")).toBeEnabled();
+  });
+}
+
+const ETH_USDC = "dex-asset-ETH.USDC-0XA0B86991C6218B36C1D19D4A2E9EB0CE3606EB48";
+const ARB_USDC = "dex-asset-ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831";
+const LAUSDC = "dex-asset-ETH.LAUSDC-0x000000000000000000000000000000000000f1c1";
+const BASE_LOOKALIKE = "dex-asset-BASE.USDC-0x000000000000000000000000000000000000f1c2";
+const GTUSDCP = "dex-asset-ETH.GTUSDCP-0x000000000000000000000000000000000000f1c3";
+
+const top = async (l: Locator) => (await l.boundingBox())!.y;
+
+for (const theme of THEMES) {
+  test(`Swap step 1 picks the token first, names the amount by it, and marks lookalike tokens (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-buy").click();
+    const buy = page.getByTestId("dex-buy-flow");
+    const search = page.getByLabel("Search by symbol, name, or network");
+    const buyAmount = page.getByTestId("dex-buy-amount");
+    await expect(page.getByTestId("dex-selected-asset")).toContainText("BTC");
+    await expect(buy.getByText("You send (BTC)", { exact: true })).toBeVisible();
+    expect(await top(search)).toBeLessThan(await top(buyAmount));
+    expect(await top(buyAmount)).toBeLessThan(await top(page.getByTestId("dex-buy-quote-slot")));
+
+    // The picker hides the unpriced lookalike, lists canonical USDC first and marks the rest Unverified.
+    await search.fill("usdc");
+    const rows = page.getByRole("listbox", { name: "Pay with" }).getByRole("option");
+    await expect(rows).toHaveCount(4);
+    expect(await rows.evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")))).toEqual([ETH_USDC, ARB_USDC, LAUSDC, BASE_LOOKALIKE]);
+    for (const id of [ETH_USDC, ARB_USDC]) await expect(page.getByTestId(id).getByTestId("dex-asset-unverified")).toHaveCount(0);
+    for (const id of [LAUSDC, BASE_LOOKALIKE]) await expect(page.getByTestId(id).getByTestId("dex-asset-unverified")).toHaveText("Unverified");
+    await expect(page.getByTestId(GTUSDCP)).toHaveCount(0);
+    await shot(page, `dex-picker-usdc-${theme}`);
+    await page.getByRole("button", { name: "Show 1 asset with a zero or missing price" }).click();
+    await expect(page.getByTestId(GTUSDCP).getByTestId("dex-asset-unverified")).toBeVisible();
+    await expect(rows.last()).toHaveAttribute("data-canonical", "false");
+    await page.getByRole("button", { name: "Hide assets with a zero or missing price" }).click();
+    await expect(page.getByTestId(GTUSDCP)).toHaveCount(0);
+
+    // A lookalike stays marked where the order is placed, with its full contract.
+    await page.getByTestId(LAUSDC).click();
+    await expect(page.getByTestId("dex-selected-asset").getByTestId("dex-asset-unverified")).toBeVisible();
+    await expect(buy.getByText("You send (LAUSDC)", { exact: true })).toBeVisible();
+    await buyAmount.fill("5");
+    await page.getByTestId("dex-buy-next-refund").click();
+    await expect(page.getByTestId("dex-unverified-notice")).toContainText("0x000000000000000000000000000000000000f1c1");
+    await buy.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(buyAmount).toHaveValue("5");
+
+    // A new token clears Buy's amount: the label never names the old token, and no old quote stays.
+    await page.getByTestId(ARB_USDC).click();
+    await expect(buy.getByText("You send (USDC)", { exact: true })).toBeVisible();
+    await buyAmount.fill("5");
+    await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
+    await search.fill("btc");
+    await page.getByTestId("dex-asset-BTC.BTC").click();
+    await expect(buyAmount).toHaveValue("");
+    await expect(buy.getByText("You send (BTC)", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("dex-buy-quote-slot")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-next-refund")).toBeDisabled();
+
+    // Sell: token, then the DASH amount (with Max) named for that token, then the estimate; a new token quotes it again.
+    await buy.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByTestId("dex-start-sell").click();
+    const sell = page.getByTestId("dex-sell-flow");
+    const sellAmount = page.getByTestId("dex-sell-amount");
+    expect(await top(search)).toBeLessThan(await top(sellAmount));
+    expect(await top(sellAmount)).toBeLessThan(await top(page.getByTestId("dex-sell-quote-slot")));
+    await expect(sell.getByRole("button", { name: "Max", exact: true })).toBeVisible();
+    await sellAmount.fill("1.5");
+    await expect(sell.getByText("You send (DASH) for BTC", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("BTC");
+    await search.fill("usdc");
+    await page.getByTestId(ETH_USDC).click();
+    await expect(sellAmount).toHaveValue("1.5");
+    await expect(sell.getByText("You send (DASH) for USDC", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("USDC");
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
   });
 }
 

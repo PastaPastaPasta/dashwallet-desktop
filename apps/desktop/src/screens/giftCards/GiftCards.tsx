@@ -15,6 +15,7 @@ import { useT } from "../../i18n";
 import { Page } from "../Routes";
 import { BitrefillAccountPanel, CtxAccountPanel, PiggyAccountPanel, signedOutProviders } from "./AccountForms";
 import { MerchantLogo } from "./MerchantLogo";
+import { MerchantProviders, ProviderIdentity } from "./ProviderIdentity";
 import {
   chipMoney,
   combineOrders,
@@ -65,6 +66,7 @@ export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; netw
   if (!piggySupported && !ctxEnabled && !bitrefillSupported) {
     return (
       <Page route="explore">
+        <ExploreMarketplaceCard />
         <div className="gift-banner" data-testid="gift-unavailable">
           <p>{t("giftCards.unavailable")}</p>
           <DashButton variant="tintedBlue" size="small" onClick={openGiftCardSettings}>
@@ -77,6 +79,7 @@ export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; netw
 
   return (
     <Page route="explore">
+      <ExploreMarketplaceCard />
       <UnifiedGiftCards
         key={`${network.dirName}:${wallet.walletId}`}
         wallet={wallet}
@@ -86,6 +89,23 @@ export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; netw
         bitrefillSupported={bitrefillSupported}
       />
     </Page>
+  );
+}
+
+function ExploreMarketplaceCard() {
+  const t = useT();
+  return (
+    <section className="explore-marketplace-card card-l1" data-testid="explore-marketplace-card" aria-labelledby="explore-marketplace-title">
+      <div>
+        <h2 className="card-title" id="explore-marketplace-title">{t("routes.marketplace")}</h2>
+        <p className="placeholder-note">{t("marketplace.exploreDescription")}</p>
+      </div>
+      <div className="card-actions">
+        <DashButton variant="filledBlue" data-testid="explore-marketplace-open" onClick={() => navigate("marketplace")}>
+          {t("marketplace.exploreAction")}
+        </DashButton>
+      </div>
+    </section>
   );
 }
 
@@ -641,6 +661,7 @@ function UnifiedGiftCards({
                             />
                             <span className="gift-merchant-info">
                               <span className="gift-merchant-name">{m.name}</span>
+                              <MerchantProviders merchant={m} />
                               {(m.bestDiscountBps > 0 || rangeLabel) && (
                                 <span className="gift-merchant-meta">
                                   {m.bestDiscountBps > 0 && (
@@ -719,6 +740,7 @@ function UnifiedGiftCards({
                               )}
                               <span className="gift-order-row-main">
                                 <span className="gift-order-row-title">{order.merchantName}</span>
+                                <ProviderIdentity provider={order.provider} />
                                 <span className="gift-order-row-sub">
                                   {expired
                                     ? `${t("giftCards.expiredStatus")} · `

@@ -20,6 +20,13 @@ export const components = {
     /** A copy button's name, made from the noun a screen passes ("address"). */
     value: "Copy {label}",
   },
+  review: {
+    fees: "Fees",
+    feesAbout: "Fees, about",
+    feesAtMost: "Fees, at most",
+    destination: "Destination",
+    copyAddress: "Copy address",
+  },
   phrase: {
     preparing: "Preparing…",
     failed: "DashPay Desktop could not keep this window out of screenshots and screen sharing, so it will not show or take a recovery phrase.",
@@ -41,7 +48,7 @@ export const components = {
     status: "Status",
     amount: "Amount ({unit})",
     party: "Address / Label",
-    mixed: "Mixed, {rounds} rounds",
+    mixingRounds: { one: "{count} mixing round", other: "{count} mixing rounds" },
     change: "Change",
     use: "Use {amount} {unit} at {party}",
     useAll: "Use every coin at {address}",

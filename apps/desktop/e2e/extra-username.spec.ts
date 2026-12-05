@@ -40,6 +40,8 @@ test("extra username registration and primary-name chooser: availability, credit
   // Step 1: Add a username (no Pay with / source step).
   await page.getByTestId("profile-add-username").click();
   await expect(page.getByTestId("page-joinDashPay")).toBeVisible();
+  // #1776: the page is Add username, not Join DashPay.
+  await expect(page.getByTestId("page-header").getByRole("heading", { level: 1 })).toHaveText("Add username");
   await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2 · Add a username");
   await expect(page.getByTestId("registration-name").getByRole("heading", { level: 2 })).toHaveText("Add a Dash username");
   const field = page.getByTestId("registration-name-field");
@@ -66,7 +68,7 @@ test("extra username registration and primary-name chooser: availability, credit
   await next.click();
   await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2 · Confirm");
   await expect(page.getByTestId("registration-confirm").getByRole("heading", { level: 2 })).toHaveText("Confirm your new username");
-  await expect(page.getByTestId("registration-cost")).toHaveText("Paid from your identity's Platform balance: up to 0.02 tDASH");
+  await expect(page.getByTestId("registration-cost")).toHaveText("Paid from your identity balance: up to 0.02 tDASH");
   await expect(page.getByTestId("registration-accept")).toHaveCount(0);
 
   // Authorize grant and submit preorder + domain for the current identity.
@@ -168,6 +170,7 @@ test("contested extra username: shows voting notice, contest-fund credit preview
 
   await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "voting");
   await expect(page.getByTestId("registration-screen").getByRole("heading", { level: 2 })).toHaveText("Voting for your username has begun");
+  await expect(page.getByTestId("page-header").getByRole("heading", { level: 1 })).toHaveText("Add username");
   expect(await assetLocks(page)).toBe(locksBefore);
 
   // Done returns to My Profile showing the contest card while @alice stays primary.
@@ -224,7 +227,7 @@ test("the extra-name pair cannot start when the identity can only fund the conte
   await page.getByTestId("registration-next").click();
   await page.getByTestId("instant-offer-create").click();
   await page.getByTestId("registration-next").click();
-  await expect(page.getByTestId("registration-quote-failed")).toHaveText("The identity's Platform balance does not cover this username.");
+  await expect(page.getByTestId("registration-quote-failed")).toHaveText("The identity balance does not cover this username.");
   await page.getByTestId("registration-accept").check();
   await expect(page.getByTestId("registration-pay")).toBeDisabled();
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations)).toEqual([]);

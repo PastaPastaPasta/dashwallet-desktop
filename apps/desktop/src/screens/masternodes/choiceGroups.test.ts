@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const SHEETS = ["RegisterSheet.tsx", "ChangeKeysSheet.tsx"];
+const SHEETS = ["RegisterSheet.tsx", "ChangeKeysSheet.tsx", "SharedSetup.tsx"];
 
 const source = (file: string) => readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
 
@@ -34,8 +34,9 @@ describe("masternode choice groups", () => {
       }
     });
 
-  it("counts the wizard's five groups and Change keys' three", () => {
+  it("counts the wizard's five groups, Change keys' three and the shared setup's four", () => {
     expect(groups(source("RegisterSheet.tsx"))).toHaveLength(5);
     expect(groups(source("ChangeKeysSheet.tsx"))).toHaveLength(3);
+    expect(groups(source("SharedSetup.tsx"))).toHaveLength(4);
   });
 });

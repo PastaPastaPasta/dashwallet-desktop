@@ -5,6 +5,7 @@
 // mobile parts, dash-qt and Core verbatim for the rest (research 02 §9, the Swift app's
 // `L10n+CoinJoin.swift`).
 
+import { armedFor } from "../settings/autoLock";
 import { hasCode } from "../api/backend";
 import type { CoinJoinBalances } from "../api/generated/CoinJoinBalances";
 import type { CoinJoinLimits } from "../api/generated/CoinJoinLimits";
@@ -84,6 +85,8 @@ export const CoinJoinText = {
   },
   minimumBalance: (amount: string) => t("coinjoin.minimumBalance", { amount }),
   mixedOf: (mixed: string, of: string) => t("coinjoin.mixedOf", { mixed, of }),
+  mixedBalance: (mixed: string) => t("coinjoin.mixedBalance", { mixed }),
+  startToward: (target: string) => t("coinjoin.startToward", { target }),
   get levelTitle() {
     return t("coinjoin.levelTitle");
   },
@@ -184,6 +187,9 @@ export const CoinJoinText = {
   // QT-042's tooltip and the panel's rows, for Session details.
   get details() {
     return t("coinjoin.details");
+  },
+  get more() {
+    return t("coinjoin.more");
   },
   get overallProgress() {
     return t("coinjoin.overallProgress");
@@ -439,9 +445,23 @@ export function coinjoinView({ status, readFailed, readError, amount, masked, to
   if (u?.kind === "insufficientFunds")
     return { ...facts, state: "tooLittle", title: CoinJoinText.notStarted, line: CoinJoinText.minimumBalance(amount(u.minDuffs)), action: action("start", true) };
   if (full) return { ...facts, state: "done", title: CoinJoinText.fullyMixed, action: action("start") };
-  // After the user's own Stop the screen says so (0.1.x row 25); before any run, after a restart
-  // and after a Settings turn-off it is Not Started. No line, not on Home: it is not news.
-  return { ...facts, state: "off", title: status.stopReason === "userRequested" ? CoinJoinText.stopped : CoinJoinText.notStarted, action: action("start") };
+  // After the user's own Stop, or once the wallet has mixing progress (a restart or a Settings
+  // turn-off mid-mix), it says Mixing stopped as Home does (0.1.x row 25, issue 1683); before any run it
+  // is Not Started. No line, not on Home: it is not news.
+  const stopped = status.stopReason === "userRequested" || percent > 0;
+  return { ...facts, state: "off", title: stopped ? CoinJoinText.stopped : CoinJoinText.notStarted, action: action("start") };
+}
+
+/** The states in which a run is going: its target is the amount that run mixes toward. */
+const RUNNING: ReadonlySet<ViewState> = new Set<ViewState>(["starting", "mixing", "paused", "finished", "stopping"]);
+
+/** The CoinJoin page's status (the Home card keeps `coinjoinView`'s): progress toward the target
+ * while a run is going or once mixing has made some (stopped by a lock, an error, the user or a
+ * restart); before any, the target is only a setting the user may never have chosen, so the
+ * mixed balance shows alone (`mixed`, with its unit, masked in discreet mode). */
+export function pageFacts(view: CoinJoinView, mixed: string | null): CoinJoinView {
+  if (RUNNING.has(view.state) || view.mixed === null || (view.percent ?? 0) > 0) return view;
+  return { ...view, percent: null, mixed: mixed === null ? null : CoinJoinText.mixedBalance(mixed) };
 }
 
 /** What a screen reader hears when the view changes: the state, and why for a stop or a refusal.
@@ -468,6 +488,14 @@ export function actionFailureText(e: unknown, amount: (duffs: number) => string)
     return min === null ? t("coinjoin.minimumBalanceUnknown") : CoinJoinText.minimumBalance(amount(min));
   }
   return failureText(e);
+}
+
+/** What may stop mixing, said under the CoinJoin page's button (the design's "Lock and
+ * passphrase"), each on its own line: the lock state's line, and whether auto lock is on and
+ * armed, which it is only while an encrypted vault is unlocked, fully or for mixing only
+ * (settings/autoLock.ts): exactly when it would lock the wallet and stop mixing. */
+export function coinjoinCaveats(lock: LockStateName | undefined, encrypted: boolean | undefined, autoLockSecs: number | null): { lock: string | null; autoLock: boolean } {
+  return { lock: lockLine(lock), autoLock: autoLockSecs !== null && armedFor(lock, encrypted) };
 }
 
 /** The lock state's line on the page (the design's "Lock and passphrase"). */

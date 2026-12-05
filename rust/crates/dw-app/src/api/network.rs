@@ -152,7 +152,7 @@ impl From<ChosenNetwork> for NetworkChoice {
 pub struct NetworkChoiceView {
     /// The saved choice; mainnet when none was saved.
     pub chosen: ChosenNetwork,
-    /// A choice was saved (`false`: first run, onboarding may ask).
+    /// A choice was saved.
     pub saved: bool,
     /// The network the window shows (`launchInfo.network`).
     pub active: NetworkInfo,
@@ -160,6 +160,10 @@ pub struct NetworkChoiceView {
     /// one network: [`LaunchOptions::pinned`]): a choice is saved for a
     /// later start without those flags, and the window does not switch.
     pub forced_by_flag: bool,
+    /// No network was chosen yet: no choice saved, the window not pinned,
+    /// and no network's data from an earlier start. Nothing is open or
+    /// syncing until `switchNetwork` makes the choice.
+    pub first_run: bool,
 }
 
 impl NetworkChoiceView {
@@ -170,6 +174,7 @@ impl NetworkChoiceView {
             saved: saved.is_some(),
             active: NetworkInfo::from(&state.window_network()),
             forced_by_flag: state.launch.pinned(),
+            first_run: !network_chosen(state),
         }
     }
 }
@@ -305,7 +310,9 @@ commands! {
     /// is kept and `settings` are ignored. Opening the window's network
     /// starts SPV on mainnet and testnet unless the app was launched with
     /// `--no-sync`, and on another network with `--sync`; a failed start
-    /// leaves the network open, readable offline.
+    /// leaves the network open, readable offline. On a first run, before a
+    /// network was chosen (`getNetworkChoice`'s `saved` and `forcedByFlag`
+    /// both false), SPV does not start: `switchNetwork` starts it.
     #[facade(
         "Engine::open_network",
         "Engine::close_network",
@@ -361,8 +368,9 @@ commands! {
     /// the session, its drafts, the window and the choice stay, and the
     /// paused operations run. Once closed, its vault is locked and its
     /// draft handles dropped, and the chosen one opens with SPV started as
-    /// at launch. A failed open reopens the network it left and leaves the
-    /// choice unsaved. A damaged target returns its `storage_refused` screen;
+    /// at launch; on a first run that opened its network before the choice,
+    /// SPV starts there now. A failed open reopens the network it left (on a
+    /// first run with none open, none) and leaves the choice unsaved. A damaged target returns its `storage_refused` screen;
     /// other failures return `app.network_switch_failed`.
     ///
     /// [`Engine::close_network_unless_busy`]: dw_engine::Engine::close_network_unless_busy
@@ -385,9 +393,18 @@ commands! {
         let engine = engines.wait().await?;
         let mut slot = state.session_slot().await;
         let left = state.window_network();
+        // Read before the choice below is saved: a first run's switch is its choice.
+        let chosen = network_chosen(&state);
         let active = slot.clone();
+        let opened_before = active.is_some();
         let session = match active {
-            Some(s) if *s.network() == target => s,
+            Some(s) if *s.network() == target => {
+                // Opened before any choice (its read failed), so not syncing yet.
+                if !chosen {
+                    start_window_spv(&state, &s, &target).await;
+                }
+                s
+            }
             active => {
                 if let Some(s) = active {
                     let old = s.network().clone();
@@ -423,7 +440,7 @@ commands! {
                         eprintln!("dw-app: the close of {} failed: {e}", left.dir_name());
                     }
                 }
-                match open_window_network(&state, &target, SessionSettings::default()).await {
+                match open_window_network(&state, &target, SessionSettings::default(), true).await {
                     Ok(s) => {
                         *slot = Some(Arc::clone(&s));
                         s
@@ -434,11 +451,18 @@ commands! {
                         if let Some(seam) = &*state.before_rollback.lock().unwrap() {
                             seam();
                         }
-                        let back = open_window_network(&state, &left, SessionSettings::default())
-                            .await
-                            .inspect_err(|e| eprintln!("dw-app: {} did not reopen: {e}", left.dir_name()));
-                        let rolled_back = back.is_ok();
-                        *slot = back.ok();
+                        // A first run with nothing open goes back to no network open:
+                        // nothing to reopen, and no folder made for one never chosen.
+                        let rolled_back = if chosen || opened_before {
+                            let back = open_window_network(&state, &left, SessionSettings::default(), chosen)
+                                .await
+                                .inspect_err(|e| eprintln!("dw-app: {} did not reopen: {e}", left.dir_name()));
+                            let rolled_back = back.is_ok();
+                            *slot = back.ok();
+                            rolled_back
+                        } else {
+                            true
+                        };
                         if matches!(&e.data, Some(ErrorData::StoreRefused { screen, .. })
                             if screen.text_key == dw_engine::store_upgrade::copy::WayOut::Damaged.line().key)
                         {
@@ -726,7 +750,8 @@ async fn open_any_network(
     settings: SessionSettings,
 ) -> Result<Arc<NetworkSession>, AppError> {
     if *network == state.window_network() {
-        return open_window_network(state, network, settings).await;
+        let chosen = network_chosen(state);
+        return open_window_network(state, network, settings, chosen).await;
     }
     let engines = state.engine.clone();
     let s = (engines.wait().await?)
@@ -736,13 +761,24 @@ async fn open_any_network(
     Ok(s)
 }
 
+/// Whether the window's network was chosen: the launch pinned it, a choice
+/// was saved, or an earlier start left a network's data (builds before
+/// #1867 saved no choice for the network they opened unasked). Until then a
+/// first run opens and syncs nothing.
+fn network_chosen(state: &AppState) -> bool {
+    state.launch.pinned()
+        || network_choice::read_network_choice(&state.data_root).is_some()
+        || state.earlier_network_data
+}
+
 /// Opens `network` as the window's: with the launch flags (or, on a
 /// developer network, `settings` over them), and SPV started as the launch
-/// starts it for that network.
+/// starts it for that network once the network was `chosen`.
 async fn open_window_network(
     state: &AppState,
     network: &DashNetwork,
     settings: SessionSettings,
+    chosen: bool,
 ) -> Result<Arc<NetworkSession>, AppError> {
     #[cfg(test)]
     let settings = (state.test_endpoints.lock().unwrap().clone())
@@ -759,14 +795,23 @@ async fn open_window_network(
         .open_network(network.clone(), settings.over(&state.launch))
         .await?;
     crate::shell::sleep::require_beats(&s);
-    if state.launch.starts_spv_on(network) {
-        #[cfg(test)]
-        state.spv_started.lock().unwrap().push(network.clone());
-        if let Err(e) = s.start_spv().await {
-            eprintln!("dw-app: SPV did not start: {e}");
-        }
+    if chosen {
+        start_window_spv(state, &s, network).await;
     }
     Ok(s)
+}
+
+/// Starts SPV on the window's `network` as the launch starts it there; a
+/// failed start leaves the network open, readable offline.
+async fn start_window_spv(state: &AppState, s: &Arc<NetworkSession>, network: &DashNetwork) {
+    if !state.launch.starts_spv_on(network) {
+        return;
+    }
+    #[cfg(test)]
+    state.spv_started.lock().unwrap().push(network.clone());
+    if let Err(e) = s.start_spv().await {
+        eprintln!("dw-app: SPV did not start: {e}");
+    }
 }
 
 /// How long a switch waits for the operations admitted before it to

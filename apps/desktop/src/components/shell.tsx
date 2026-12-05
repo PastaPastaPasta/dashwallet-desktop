@@ -9,11 +9,12 @@ import type { SyncStatus } from "../api/generated/SyncStatus";
 import type { WalletSummary } from "../api/generated/WalletSummary";
 import { useBackend, type WalletDashPayInfo } from "../api/queries";
 import { navigate, switchWallet, ui, useUi, type Route } from "../app/ui";
+import { IS_MAC, isSidebarShortcut, sidebarShortcutLive, toggleSidebar } from "../app/sidebar";
 import { useShownMainName } from "../dashpay/queries";
 import { namesState, type NamesState } from "../dashpay/status";
 import { walletAvatarLetter, walletDisplayName } from "../format/walletName";
 import { useT, type Translate } from "../i18n";
-import { ExperimentalBadge, EyeIcon } from "./basics";
+import { EyeIcon } from "./basics";
 import { WalletName } from "./walletName";
 import { barSync, type SyncItem } from "../format/syncItems";
 import { Avatar } from "../screens/contacts/Avatar";
@@ -79,15 +80,15 @@ const SWAP: SidebarItem = {
   ),
 };
 
-const MARKETPLACE: SidebarItem = {
-  route: "marketplace",
-  icon: <path d="M4 4h12l1 4H3l1-4Zm0 4v8h12V8M7 8v3m6-3v3" />,
-};
-
 /** The sidebar's Contacts entry is Join DashPay until the wallet has an identity; a contested
  * username still has its identity, so it has Contacts (D11). */
 export function sidebarJoins(status: DashPayStatus | undefined): boolean {
   return status?.kind === "noIdentity" || status?.kind === "registering";
+}
+
+export function sidebarItems(joined: boolean, explore: boolean, masternodesShown: boolean): SidebarItem[] {
+  const contacts: SidebarItem = joined ? { route: "contacts", icon: CONTACTS_ICON } : { route: "joinDashPay", icon: CONTACTS_ICON };
+  return [HOME, PAY, RECEIVE, SWAP, contacts, ACTIVITY, COINJOIN, ...(explore ? [EXPLORE] : []), ...(masternodesShown ? [MASTERNODES] : [])];
 }
 
 /** Home, Pay, Receive, Contacts (Join DashPay while there is no identity; a badge for requests
@@ -97,8 +98,20 @@ const badgeText = (n: number) => (n > 99 ? "99+" : String(n));
 export function Sidebar({ joined, requests, masternodes, explore }: { joined: boolean; requests: number; masternodes: { shown: boolean; badge: number }; explore: boolean }) {
   const t = useT();
   const route = useUi((s) => s.route);
-  const contacts: SidebarItem = joined ? { route: "contacts", icon: CONTACTS_ICON } : { route: "joinDashPay", icon: CONTACTS_ICON };
-  const items = [HOME, PAY, RECEIVE, SWAP, contacts, ACTIVITY, COINJOIN, ...(joined ? [MARKETPLACE] : []), ...(explore ? [EXPLORE] : []), ...(masternodes.shown ? [MASTERNODES] : [])];
+  const collapsed = useUi((s) => s.sidebarCollapsed);
+  const navId = useId();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !isSidebarShortcut(e, IS_MAC)) return;
+      e.preventDefault();
+      if (sidebarShortcutLive(e, document)) toggleSidebar();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const shortcut = IS_MAC ? "⌘B" : "Ctrl+B";
+  const toggleLabel = t(collapsed ? "shell.sidebar.expand" : "shell.sidebar.collapse", { shortcut });
+  const items = sidebarItems(joined, explore, masternodes.shown);
   const badges: Partial<Record<Route, number>> = { contacts: requests, masternodes: masternodes.badge };
   const item = (item: SidebarItem) => {
     const current = item.route === route;
@@ -111,6 +124,7 @@ export function Sidebar({ joined, requests, masternodes, explore }: { joined: bo
           className={`sidebar-item ${current ? "is-current" : ""}`}
           data-testid={`sidebar-${item.route}`}
           aria-current={current ? "page" : undefined}
+          title={collapsed ? t(`routes.${item.route}`) : undefined}
           onClick={() => navigate(item.route)}
         >
           <svg className="sidebar-icon" viewBox="0 0 20 20" aria-hidden="true">
@@ -118,8 +132,6 @@ export function Sidebar({ joined, requests, masternodes, explore }: { joined: bo
           </svg>
           <span className="sidebar-title">
             {t(`routes.${item.route}`)}
-            {item.route === "coinJoin" && " "}
-            {item.route === "coinJoin" && <ExperimentalBadge testId="sidebar-coinJoin-experimental" />}
           </span>
           {badge !== null && (
             <span className="sidebar-badge" data-testid={`sidebar-${item.route}-badge`} aria-label={t("shell.sidebar.waiting", { count: badge })}>
@@ -131,13 +143,16 @@ export function Sidebar({ joined, requests, masternodes, explore }: { joined: bo
     );
   };
   return (
-    <nav className="sidebar" aria-label={t("shell.sidebar.label")} data-testid="sidebar">
+    <nav id={navId} className={collapsed ? "sidebar is-collapsed" : "sidebar"} aria-label={t("shell.sidebar.label")} data-testid="sidebar">
       <ul role="list" className="sidebar-list">
         {items.map(item)}
       </ul>
       <ul role="list" className="sidebar-list sidebar-foot">
         {item(SETTINGS)}
       </ul>
+      <button type="button" className="sidebar-toggle" data-testid="sidebar-toggle" aria-label={toggleLabel} title={toggleLabel} aria-expanded={!collapsed} aria-controls={navId} onClick={toggleSidebar}>
+        <span className="sidebar-toggle-chevron" aria-hidden="true" />
+      </button>
     </nav>
   );
 }
@@ -440,6 +455,18 @@ function WalletSwitcher({
               <span>{chipText(t, chip)}</span>
             </button>
           )}
+          <button
+            type="button"
+            role="menuitem"
+            className="wallet-menu-item wallet-menu-action"
+            data-testid="toolbar-menu-marketplace"
+            onClick={() => {
+              close({ refocus: false });
+              navigate("marketplace");
+            }}
+          >
+            <span>{t("routes.marketplace")}</span>
+          </button>
           <button
             type="button"
             role="menuitem"

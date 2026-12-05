@@ -65,10 +65,12 @@ export function Onboarding({
 
   // Each step starts on its first field, else its title, so screen readers hear the step.
   const body = useRef<HTMLElement>(null);
+  const focusStep = () => (body.current?.querySelector<HTMLElement>("[data-autofocus]") ?? body.current?.querySelector<HTMLElement>("h1"))?.focus();
+  useEffect(focusStep, [step, ready, model.file?.step]);
+  // A sheet over the flow (About) that closes with focus nowhere gives it back to the step.
   useEffect(() => {
-    const target = body.current?.querySelector<HTMLElement>("[data-autofocus]") ?? body.current?.querySelector<HTMLElement>("h1");
-    target?.focus();
-  }, [step, ready, model.file?.step]);
+    if (!inert && (document.activeElement === null || document.activeElement === document.body)) focusStep();
+  }, [inert]);
 
   return (
     <div
@@ -86,7 +88,7 @@ export function Onboarding({
         <header className="onboarding-header">
           <span className="onboarding-header-side">
             {ready && BACK_STEPS.has(step) && (
-              <DashButton variant="plainBlue" size="small" data-testid="onboarding-back" disabled={model.busy} onClick={() => model.back()}>
+              <DashButton variant="tintedGray" size="small" data-testid="onboarding-back" disabled={model.busy} onClick={() => model.back()}>
                 {t("onboarding.back")}
               </DashButton>
             )}
@@ -276,7 +278,8 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
   const restoreOnly = useRestored().data === true;
   const picker = useNetworkPicker();
   const showPicker = onCancel === null && (picker.available || picker.loading);
-  const wait = showPicker && (picker.loading || picker.switching !== null);
+  // A first run opens no network until the choice (#1867): neither action goes on before it.
+  const wait = showPicker && (picker.loading || picker.switching !== null || picker.firstRun);
   return (
     <>
       <Title>{onCancel ? t("onboarding.welcome.addTitle") : t("onboarding.welcome.title")}</Title>
@@ -292,7 +295,7 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
           </DashButton>
         )}
         <DashButton
-          variant={restoreOnly ? "filledBlue" : "plainBlue"}
+          variant={restoreOnly ? "filledBlue" : "tintedBlue"}
           size="large"
           fill
           disabled={model.busy || wait}
@@ -302,12 +305,12 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
           {t("onboarding.welcome.restore")}
         </DashButton>
         {model.file && !restoreOnly && (
-          <DashButton variant="plainBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-restore-file" onClick={() => void model.startFileRestore()}>
+          <DashButton variant="tintedBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-restore-file" onClick={() => void model.startFileRestore()}>
             {t("onboarding.welcome.restoreFile")}
           </DashButton>
         )}
         {onCancel && (
-          <DashButton variant="plainBlue" size="large" fill data-testid="onboarding-cancel" onClick={onCancel}>
+          <DashButton variant="tintedGray" size="large" fill data-testid="onboarding-cancel" onClick={onCancel}>
             {t("common.cancel")}
           </DashButton>
         )}
@@ -541,7 +544,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
       <details className="onboarding-advanced">
         <summary>{t("onboarding.advanced")}</summary>
         <p className="onboarding-note">{t("onboarding.passphrase.noPassphrase")}</p>
-        <DashButton variant="plainBlue" disabled={model.busy} data-testid="onboarding-skip-passphrase" onClick={() => void model.skipEncryption()}>
+        <DashButton variant="tintedGray" disabled={model.busy} data-testid="onboarding-skip-passphrase" onClick={() => void model.skipEncryption()}>
           {t("onboarding.passphrase.skip")}
         </DashButton>
       </details>
@@ -621,7 +624,7 @@ export function CreateBip39Passphrase({ model, onUnsaved }: { model: OnboardingM
           {t("onboarding.createPassphrase.added")}
         </p>
         <DashButton
-          variant="plainBlue"
+          variant="tintedGray"
           data-testid="create-bip39-remove"
           onClick={() => {
             setAcknowledged(false);

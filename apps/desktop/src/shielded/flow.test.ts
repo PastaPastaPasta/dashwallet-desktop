@@ -135,11 +135,10 @@ describe("the shielded flow", () => {
     expect(shieldedCanChange(appError("shielded.coins_changed"))).toBe(true);
   });
 
-  it("a Core Max below the smallest amount says what Max can move, and what it leaves out only when something is", () => {
+  it("a Core Max below the smallest amount says what Max can move, and never that it leaves coins out", () => {
     const text = (e: unknown, max: boolean) => shieldedErrorText(e, credits, duffs, "add", false, max);
     const below = (leftDuffs: number) => appError("shielded.below_minimum", { kind: "maxMinimum", min: 10_001, duffs: 3_852, leftDuffs, arrivingDuffs: 0, arrivingClears: false, arrivingBlock: null, otherArrivingDuffs: 0 });
-    expect(text(below(10_000_100), true)).toBe("Max can move only 0.00003852 tDASH, which is less than the smallest amount, 0.00010001 tDASH. Max doesn't include mixed coins, payments from contacts or coins in other accounts.");
-    expect(text(below(0), true)).toBe("Max can move only 0.00003852 tDASH, which is less than the smallest amount, 0.00010001 tDASH.");
+    for (const left of [10_000_100, 0]) expect(text(below(left), true)).toBe("Max can move only 0.00003852 tDASH, which is less than the smallest amount, 0.00010001 tDASH.");
     const typed = appError("shielded.below_minimum", { kind: "number", value: 10_001 });
     expect(text(typed, false)).toBe("Too small to add: the smallest amount is 0.00010001 tDASH.");
     expect(text(typed, true)).toBe(text(typed, false));
@@ -155,12 +154,12 @@ describe("the shielded flow", () => {
     expect(text(refusal(0, null, 200_000))).toBe("Your Dash wallet's coins are still arriving (0.002 tDASH), but Max can't move them as they are, even once they've confirmed.");
   });
 
-  it("a Core Max of nothing says the coins are arriving (and whether Max can move them once they've confirmed), that Max leaves them all out, or that the wallet has nothing to move, never 0.00000000 or the minimum", () => {
+  it("a Core Max of nothing says the coins are arriving (and whether Max can move them once they've confirmed), that CoinJoin funds are kept apart, or that the wallet has nothing to move, never 0.00000000 or the minimum", () => {
     const text = (e: unknown, max: boolean) => shieldedErrorText(e, credits, duffs, "add", false, max);
     const zero = (leftDuffs: number, arrivingDuffs: number, arrivingClears = arrivingDuffs > 0) => appError("shielded.below_minimum", { kind: "maxMinimum", min: 10_001, duffs: 0, leftDuffs, arrivingDuffs, arrivingClears, arrivingBlock: null, otherArrivingDuffs: 0 });
     expect(text(zero(7_000, 200_000), true)).toBe("Your Dash wallet's coins are still arriving (0.002 tDASH). Max can move them once they've confirmed.");
     expect(text(zero(7_000, 5_000, false), true)).toBe("Your Dash wallet's coins are still arriving (0.00005 tDASH), but even once they've confirmed, that's less than the smallest amount this transfer can move.");
-    expect(text(zero(200_000, 0), true)).toBe("Max has nothing to move: it doesn't include mixed coins, payments from contacts or coins in other accounts.");
+    expect(text(zero(200_000, 0), true)).toBe("Max has nothing to move: your CoinJoin funds are kept apart from this transfer.");
     expect(text(zero(0, 0), true)).toBe("There's nothing in your Dash wallet to move.");
     for (const e of [zero(7_000, 200_000), zero(7_000, 5_000, false), zero(200_000, 0), zero(0, 0)]) expect(text(e, true)).not.toMatch(/0\.00000000|Too small/);
   });

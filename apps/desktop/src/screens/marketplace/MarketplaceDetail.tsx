@@ -168,12 +168,12 @@ export function MarketplaceDetail({
 
   return (
     <aside className="marketplace-detail" data-testid="marketplace-detail">
-      <DashButton variant="plainBlue" size="small" className="marketplace-back" onClick={onClose} data-testid="marketplace-back">
+      <DashButton variant="tintedGray" size="small" className="marketplace-back" onClick={onClose} data-testid="marketplace-back">
         {t("marketplace.back")}
       </DashButton>
       <div className="marketplace-detail-head">
         <h2 className="marketplace-detail-label">{name.label}</h2>
-        <DashButton variant="plainBlue" size="small" className="marketplace-close" onClick={onClose} data-testid="marketplace-close">
+        <DashButton variant="tintedGray" size="small" className="marketplace-close" onClick={onClose} data-testid="marketplace-close">
           {t("marketplace.close")}
         </DashButton>
       </div>

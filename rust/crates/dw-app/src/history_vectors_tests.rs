@@ -417,6 +417,7 @@ fn records() -> Vec<TxRecord> {
                 counterparty: None,
                 fiat_then: None,
                 purpose: None,
+                spend_depth: 0,
             }
         })
         .collect();
@@ -717,16 +718,32 @@ fn build() -> Value {
         r(json!({ "categories": ["sent"], "limit": 3, "cursor": &sent_cursor })),
     );
     let fields: Vec<&str> = newest_cursor.split('.').collect();
-    assert_eq!(fields.len(), 5);
-    let (tag, primary, tx, index) = (fields[1], fields[2], fields[3], fields[4]);
-    let with = |t: &str, p: &str, x: &str, i: &str| format!("v1.{t}.{p}.{x}.{i}");
+    assert_eq!(fields.len(), 6);
+    let (tag, primary, depth, tx, index) = (fields[1], fields[2], fields[3], fields[4], fields[5]);
+    let with_depth =
+        |t: &str, p: &str, d: &str, x: &str, i: &str| format!("v2.{t}.{p}.{d}.{x}.{i}");
+    let with = |t: &str, p: &str, x: &str, i: &str| with_depth(t, p, depth, x, i);
     let malformed = [
         ("garbage", "garbage".to_string()),
         ("empty", String::new()),
-        ("v1 only", "v1.".to_string()),
-        ("version 2", format!("v2.{tag}.{primary}.{tx}.{index}")),
-        ("four fields", format!("v1.{tag}.{primary}.{tx}")),
-        ("six fields", format!("{newest_cursor}.0")),
+        ("v2 only", "v2.".to_string()),
+        ("version 1", format!("v1.{tag}.{primary}.{tx}.{index}")),
+        (
+            "version 3",
+            format!("v3.{tag}.{primary}.{depth}.{tx}.{index}"),
+        ),
+        ("five fields", format!("v2.{tag}.{primary}.{tx}.{index}")),
+        ("seven fields", format!("{newest_cursor}.0")),
+        (
+            "depth not a number",
+            with_depth(tag, primary, "x", tx, index),
+        ),
+        ("depth negative", with_depth(tag, primary, "-1", tx, index)),
+        (
+            "depth over u32",
+            with_depth(tag, primary, "4294967296", tx, index),
+        ),
+        ("depth empty", with_depth(tag, primary, "", tx, index)),
         ("index not a number", with(tag, primary, tx, "x")),
         ("index negative", with(tag, primary, tx, "-1")),
         ("index over u32", with(tag, primary, tx, "4294967296")),
@@ -760,6 +777,14 @@ fn build() -> Value {
         ),
         ("tag plus", with(&format!("+{tag}"), primary, tx, index)),
         ("index plus", with(tag, primary, tx, &format!("+{index}"))),
+        (
+            "depth plus",
+            with_depth(tag, primary, &format!("+{depth}"), tx, index),
+        ),
+        (
+            "depth max u32",
+            with_depth(tag, primary, "4294967295", tx, index),
+        ),
         (
             "index leading zeros",
             with(tag, primary, tx, &format!("000{index}")),

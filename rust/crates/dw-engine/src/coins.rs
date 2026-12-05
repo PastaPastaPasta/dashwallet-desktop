@@ -269,6 +269,11 @@ pub(crate) struct CoinSnapshot {
     /// Full exclusion map before unlisted reasons (`ForkKeptLock`,
     /// `RescanHold`, `Defeated`) are pruned from `coins`.
     pub excluded: crate::withhold::Exclusions,
+    /// Excluded coins this wallet signed into a CoinJoin round whose
+    /// transaction the network locked before the wallet saw it
+    /// (`SessionHub::signed_round_inputs`): not in `coins`, counted only in
+    /// the CoinJoin balances, reserved and with no handoff to return.
+    pub in_round: Vec<WalletCoin>,
 }
 
 /// Why a funding-account coin holds a library funding build back (E0-04
@@ -863,6 +868,7 @@ pub(crate) fn read_coins(info: &ManagedWalletInfo) -> CoinSnapshot {
         height: info.last_processed_height(),
         coins,
         excluded: Default::default(),
+        in_round: Vec::new(),
     }
 }
 
@@ -1143,7 +1149,7 @@ impl NetworkSession {
             wallet_id.0,
             "the fence of another wallet"
         );
-        let (mut snapshot, lock_inputs, unseen, applied, mut excluded) = {
+        let (mut snapshot, lock_inputs, unseen, applied, (mut excluded, round_candidates)) = {
             let state = crate::wallet_read::info_of(wallet).await?;
             let snapshot = read_coins(&state.core_wallet);
             let unseen = unseen_collateral_sized(&self.hub.history, wallet_id, &snapshot.coins);
@@ -1157,7 +1163,7 @@ impl NetworkSession {
                     .last_applied_chain_lock
                     .as_ref()
                     .map(|c| (c.block_height, c.block_hash)),
-                self.hub.spend_exclusions(wallet_id, &state.core_wallet)?,
+                (self.hub).spend_exclusions_in_round(wallet_id, &state.core_wallet)?,
             )
         };
         // Coins before the history: a ProRegTx that lands between the two
@@ -1375,6 +1381,25 @@ impl NetworkSession {
                 coin.mixing_held = false;
             }
         }
+        snapshot.in_round = (snapshot.coins.iter())
+            .filter(|c| {
+                let o = c.utxo.outpoint;
+                round_candidates.contains(&o)
+                    && excluded.get(&o) == Some(&crate::withhold::ExclusionReason::ForkKeptLock)
+                    && matches!(
+                        handoffs.get(&o),
+                        Some(crate::coinjoin::CoinJoinHandoff::FinalInputs)
+                    )
+            })
+            .map(|c| WalletCoin {
+                excluded: None,
+                reserved: true,
+                mixing_held: false,
+                coinjoin_handoff: None,
+                lock_input: false,
+                ..c.clone()
+            })
+            .collect();
         snapshot.excluded = excluded;
         // Coins of a payment whose record did not read, and every coin when
         // the sent marks did not: nothing offers them until a restart (#1221).
@@ -2268,6 +2293,7 @@ mod tests {
                 unresolved.clone(),
             ],
             excluded: Default::default(),
+            in_round: Vec::new(),
         };
         let held: Vec<HeldCoin> = snapshot.held_funding_coins().collect();
         let expect = |c: &WalletCoin, hold| HeldCoin {

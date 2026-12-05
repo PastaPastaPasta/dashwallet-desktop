@@ -47,14 +47,15 @@ async function confirm(page: Page, route: Exclude<TransferRoute, "coreToMixing">
   await expect(page.getByTestId(GO[route])).toBeEnabled();
 }
 
-/** A Dash wallet Max through Continue: its confirmation with what it moves and leaves behind. */
+/** A Dash wallet Max through Continue: its confirmation with what it moves and the one note of what stays
+ * (the coins still arriving; the mixed coins beside them are no note). */
 async function maxConfirm(page: Page, route: "coreToShielded" | "coreToPlatform") {
   await openTransfer(page, route);
   await page.getByTestId("transfer-max").click();
   await expect(page.getByTestId("transfer-continue")).toBeEnabled();
   await page.getByTestId("transfer-continue").click();
   await expect(page.getByTestId(BODY[route])).toHaveAttribute("data-step", "confirm");
-  await expect(page.getByTestId("core-max-note")).toHaveCount(2);
+  await expect(page.getByTestId("core-max-note")).toHaveCount(1);
   await expect(page.getByTestId(GO[route])).toBeEnabled();
 }
 
@@ -191,7 +192,6 @@ const STATES: Record<string, State> = {
   "shielded-max-arriving-contact": { scenario: "transfer-max-arriving-contact", routeHeader: true, go: (page) => maxBelow(page, "coreToShielded") },
   "shielded-max-incoming": { scenario: "transfer-max-incoming", routeHeader: true, go: (page) => maxBelow(page, "coreToShielded") },
   "shielded-max-mixed-only": { scenario: "transfer-max-mixed-only", routeHeader: true, go: (page) => maxBelow(page, "coreToShielded", false) },
-  "shielded-max-nothing": { scenario: "transfer-max-nothing", routeHeader: true, go: (page) => maxBelow(page, "coreToShielded", false) },
   "shielded-max-empty": { scenario: "transfer-max-tiny", routeHeader: true, go: (page) => maxBelow(page, "coreToShielded", false) },
   "shielded-max-none": { scenario: "transfer-max-none", routeHeader: true, go: async (page) => { await openTransfer(page, "coreToShielded"); await expect(page.getByTestId("transfer-max")).toBeDisabled(); } },
   "shielded-done": { scenario: "funded", routeHeader: true, go: (page) => run(page, "coreToShielded") },
@@ -228,7 +228,6 @@ const STATES: Record<string, State> = {
   "fund-max-arriving-contact": { scenario: "transfer-max-arriving-contact", routeHeader: true, go: (page) => maxBelow(page, "coreToPlatform") },
   "fund-max-incoming": { scenario: "transfer-max-incoming", routeHeader: true, go: (page) => maxBelow(page, "coreToPlatform") },
   "fund-max-mixed-only": { scenario: "transfer-max-mixed-only", routeHeader: true, go: (page) => maxBelow(page, "coreToPlatform", false) },
-  "fund-max-nothing": { scenario: "transfer-max-nothing", routeHeader: true, go: (page) => maxBelow(page, "coreToPlatform", false) },
   "fund-max-empty": { scenario: "transfer-max-tiny", routeHeader: true, go: (page) => maxBelow(page, "coreToPlatform", false) },
   "fund-max-none": { scenario: "transfer-max-none", routeHeader: true, go: async (page) => { await openTransfer(page, "coreToPlatform"); await expect(page.getByTestId("transfer-max")).toBeDisabled(); } },
   "fund-done": { scenario: "funded", routeHeader: true, go: (page) => run(page, "coreToPlatform") },
@@ -333,6 +332,11 @@ async function lefts(root: Locator, re: RegExp): Promise<[number, number] | null
 /** An amount's first digit and its unit: the digit is drawn first. */
 const AMOUNT_UNIT = /(\p{Nd})[\p{Nd}.,٫٬]* (t?DASH)/u;
 
+/** The review's Fees rows are collapsed; open them to measure their rows. */
+async function openFees(page: Page) {
+  await page.locator('details[data-testid$="-fees"]:not([open]) > summary').click();
+}
+
 async function inOrder(root: Locator, what: string, re: RegExp = AMOUNT_UNIT) {
   await expect(root).toContainText(/\p{Nd}/u);
   const at = await lefts(root, re);
@@ -387,6 +391,7 @@ test.describe("amounts keep their order under ar-XB", () => {
     test(`Platform → Dash wallet's confirm row ${row}`, async ({ page }) => {
       await open(page);
       await confirm(page, "platformToCore");
+      await openFees(page);
       await inOrder(page.getByTestId(`platform-move-quote-${row}`), row);
     });
 
@@ -394,6 +399,7 @@ test.describe("amounts keep their order under ar-XB", () => {
     test(`Dash wallet → Platform's confirm row ${row}`, async ({ page }) => {
       await open(page);
       await confirm(page, "coreToPlatform");
+      await openFees(page);
       await inOrder(page.getByTestId(`platform-fund-confirm-${row}`), row);
     });
 
@@ -401,6 +407,7 @@ test.describe("amounts keep their order under ar-XB", () => {
     test(`Dash wallet → Shielded's quote row ${row}`, async ({ page }) => {
       await open(page);
       await confirm(page, "coreToShielded");
+      await openFees(page);
       await inOrder(page.getByTestId(`shielded-quote-${row}`), row);
     });
 
@@ -408,6 +415,7 @@ test.describe("amounts keep their order under ar-XB", () => {
     test(`Shielded → Dash wallet's quote row ${row}`, async ({ page }) => {
       await open(page);
       await confirm(page, "shieldedToCore");
+      await openFees(page);
       await inOrder(page.getByTestId(`shielded-quote-${row}`), row);
     });
 

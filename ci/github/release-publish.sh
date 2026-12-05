@@ -21,6 +21,9 @@
 # Release candidates (-rc.N) are keyless unless DW_SIGN_RC=1 opts them in (docs/release/RC-SIGNING.md):
 # then a pushed candidate is refused here (release.yml waits instead) and only release-publish-signed.yml
 # publishes it, with SHA256SUMS.asc and a signed-manifest.json of 9 files (no updater feed on a candidate).
+# DW_FLATPAK_MISSING=1 (release.yml: the flatpak job failed) lets a keyless release candidate or a push to main
+# publish four bundles and two SBOMs, the Flatpak alone missing; the release notes then say so. A stable tag, a
+# signed candidate and any other missing file are refused as before.
 # OUT defaults to $DIST/../publish. DRY_RUN=1 runs the reads (release and tag lookups) and prints each
 # write instead of doing it, so the logic can be run by hand against the real repository.
 #
@@ -45,6 +48,11 @@
 #   3. for each name, SHA256SUMS last: rename the old asset <name>.old, then the new one <name>;
 #   4. move the tag and rewrite the notes;
 #   5. only then delete the <name>.old assets and txn.json.
+# A generation without the Flatpak (DW_FLATPAK_MISSING=1) retires the old one's: in step 3 it is renamed
+# <name>.old just before SHA256SUMS, so a rollback restores it and step 5 deletes it. Recovery puts a missing
+# Flatpak back from its .old only while the SHA256SUMS on the release lists it, and after a rollback deletes a
+# Flatpak that the restored SHA256SUMS does not list (one a rolled-back generation added). Such a Flatpak counts
+# as a leftover on its own, so a lost delete is finished by the next run.
 # Any failure in 3 or 4, and SIGINT / SIGTERM (a cancelled run), roll the whole generation back: every
 # canonical name is restored from its .old (a name the old generation lacked is deleted), the tag and the
 # notes go back (also when the API call that failed had in fact taken effect), then txn.json goes. The end state is the old generation, complete.
@@ -129,8 +137,11 @@ complete_release() {
   release_row "$tag"
   [[ -n "$ROW" ]] || return 1
   IFS=$'\t' read -r _ id draft n <<<"$ROW"
+  local hint=
+  [[ "$n" != $((want - 1)) && "$n" != $((want + 1)) ]] ||
+    hint=" (one asset apart: a build with the Flatpak over a release without it, or the reverse, never changes a published release; publish the next build instead)"
   [[ "$draft" == false && "$n" == "$want" ]] ||
-    die "release $tag exists but is not complete (draft=$draft, assets=$n, want false/$want): finish or delete it by hand"
+    die "release $tag exists but is not complete (draft=$draft, assets=$n, want false/$want): finish or delete it by hand$hint"
 }
 
 # A tag that is not a release tag (a dry run such as v0.0.0-rel8) is skipped, not an error: exit 3.
@@ -145,7 +156,20 @@ git merge-base --is-ancestor "$sha" refs/remotes/origin/main || die "$sha is not
 short=${sha:0:7}
 files=("$DIST"/dashpay-desktop-"$VERSION"-*)
 [[ -e "${files[0]}" && -f "$DIST/SHA256SUMS" ]] || die "no bundles or no SHA256SUMS in $DIST"
-[[ ${#files[@]} -eq 7 ]] || die "expected 5 bundles and 2 SBOMs in $DIST, found ${#files[@]}"
+flatpak_missing=0
+if [[ ${#files[@]} -eq 6 && "${DW_FLATPAK_MISSING:-}" == 1 ]]; then
+  for s in macos-universal.dmg windows-x64-setup.exe linux-x86_64.AppImage linux-amd64.deb sbom-rust.cdx.json sbom-npm.cdx.json; do
+    [[ -f "$DIST/dashpay-desktop-$VERSION-$s" ]] ||
+      die "6 files in $DIST without dashpay-desktop-$VERSION-$s: only the Flatpak may be missing"
+  done
+  awk '{print $2}' "$DIST/SHA256SUMS" | LC_ALL=C sort | cmp -s - <(for f in "${files[@]}"; do echo "${f##*/}"; done | LC_ALL=C sort) ||
+    die "$DIST/SHA256SUMS does not list exactly the six files without the Flatpak"
+  flatpak_missing=1
+else
+  [[ ${#files[@]} -eq 7 ]] || die "expected 5 bundles and 2 SBOMs in $DIST, found ${#files[@]}"
+fi
+n_dist=${#files[@]}
+flatpak_note="The Linux Flatpak is missing from this build: its CI job failed, so there is no .flatpak and SHA256SUMS lists the other six files."
 cont_prefix=dashpay-desktop-continuous
 
 if [[ "$kind" == main ]]; then
@@ -279,6 +303,11 @@ if ((require_signed)); then
   fi
   verify_signed_manifest "$DIST" "${FEED:-}" "$manifest"
 fi
+if ((flatpak_missing)); then
+  [[ "$kind" == main ]] || ((rc_tag && !require_signed)) ||
+    die "$tag: the Flatpak is missing; only a keyless release candidate or main publishes without it (a stable tag or a signed candidate needs all seven files)"
+  echo "::warning::$tag publishes without the Linux Flatpak (its job failed): SHA256SUMS lists the other six files, and the release notes say so"
+fi
 run_url=${GITHUB_SERVER_URL:-https://github.com}/$repo/actions/runs/${GITHUB_RUN_ID:-0}
 
 # 0 when version $1 replaces the candidate feed's version $2: newer by semver precedence, or $2 unreadable.
@@ -396,9 +425,16 @@ publish)
   verify_note="Attested by GitHub: \`gh attestation verify <file> --repo $repo\`. See docs/release/verifying.md."
   if [[ "$kind" == tag ]]; then
     version=${tag#v}
+    notes_src="$here/../../docs/release/${version%%-*}-notes.md"
     notes=(--notes "Release $tag. $verify_note")
-    [[ ! -f "$here/../../docs/release/${version%%-*}-notes.md" ]] || notes=(--notes-file "$here/../../docs/release/${version%%-*}-notes.md")
-    if complete_release "$tag" $((8 + ${#asc[@]} + ${#feed[@]})); then
+    [[ ! -f "$notes_src" ]] || notes=(--notes-file "$notes_src")
+    if ((flatpak_missing)); then
+      # The notes file stays as it is; the release gets a copy with the line added.
+      if [[ -f "$notes_src" ]]; then cat "$notes_src"; else echo "Release $tag. $verify_note"; fi > "$out/release-notes.md"
+      printf '\n%s\n' "$flatpak_note" >> "$out/release-notes.md"
+      notes=(--notes-file "$out/release-notes.md")
+    fi
+    if complete_release "$tag" $((n_dist + 1 + ${#asc[@]} + ${#feed[@]})); then
       if ((require_signed)); then
         verify_signed_manifest "$out/attest" "" "$manifest"
         IFS=$'\t' read -r _ existing_id _ _ <<<"$ROW"
@@ -458,7 +494,7 @@ publish)
       fi
       attest_files=()
       while IFS= read -r f; do attest_files+=("$f"); done < <(find "$out/attest" -maxdepth 1 -type f | LC_ALL=C sort)
-      want_n=$((8 + ${#asc[@]} + ${#feed[@]}))
+      want_n=$((n_dist + 1 + ${#asc[@]} + ${#feed[@]}))
       [[ ${#attest_files[@]} -eq $want_n ]] ||
         die "$tag: expected $want_n attested files in $out/attest, found ${#attest_files[@]}"
       flavour=()
@@ -477,9 +513,19 @@ publish)
   fi
 
   cont_notes="Latest build of main: commit $sha ([run ${GITHUB_RUN_NUMBER}]($run_url)), also published as $tag. Ad-hoc signed on macOS, unsigned on Windows and Linux; not for real funds. $verify_note"
+  imm_notes="Automated preview build of commit $sha ([run ${GITHUB_RUN_NUMBER}]($run_url)). Ad-hoc signed on macOS, unsigned on Windows and Linux; not for real funds. $verify_note"
+  if ((flatpak_missing)); then
+    cont_notes+=$'\n\n'"$flatpak_note"
+    imm_notes+=$'\n\n'"$flatpak_note"
+  fi
   cont_files=("$out/continuous"/"$cont_prefix"-* "$out/continuous/SHA256SUMS")
   names=()
   for f in "${cont_files[@]}"; do names+=("${f##*/}"); done # SHA256SUMS last
+  # Every name a generation may hold, SHA256SUMS last: this one's, and the Flatpak when it has none, which
+  # recovery, rollback and cleanup must still cover (see the header).
+  flatpak_cont=$cont_prefix-linux-x86_64.flatpak
+  known=("${names[@]}")
+  ((!flatpak_missing)) || known=("${names[@]:0:${#names[@]}-1}" "$flatpak_cont" SHA256SUMS)
   marker=txn.json # the transaction record of an update (see the header)
 
   # ---- asset helpers (all reads checked; a failed write in a rollback is reported, not fatal)
@@ -506,20 +552,30 @@ publish)
     sums_id=$(aid SHA256SUMS)
     [[ -n "$sums_id" ]] || return 1
     sums=$(asset_body "$sums_id") || die "cannot read the continuous SHA256SUMS"
-    for n in "${names[@]}"; do
+    for n in "${known[@]}"; do
       [[ "$n" != SHA256SUMS ]] || continue
-      [[ -n "$(aid "$n")" ]] || return 1
       want=$(awk -v n="$n" '$2==n{print $1; exit}' <<<"$sums")
+      # A generation without the Flatpak: consistent only without one on the release.
+      if [[ "$n" == "$flatpak_cont" && -z "$want" ]]; then [[ -z "$(aid "$n")" ]] || return 1; continue; fi
+      [[ -n "$(aid "$n")" ]] || return 1
       have=$(asset_sha "$n") || die "cannot hash $n"
       [[ -n "$want" && "$want" == "$have" ]] || return 1
     done
+  }
+  # 0 when the SHA256SUMS on the release lists $1, or there is none to read.
+  sums_lists() {
+    local sums_id sums
+    sums_id=$(aid SHA256SUMS)
+    [[ -n "$sums_id" ]] || return 0
+    sums=$(asset_body "$sums_id") || die "cannot read the continuous SHA256SUMS"
+    awk -v n="$1" '$2==n{f=1} END{exit !f}' <<<"$sums"
   }
   # Put the old generation back: each <name>.old replaces <name> (present or missing); stray <name>.new go.
   # Keeps going after a failed step and returns 1 if any failed.
   restore_olds() {
     local rc=0 n id oid nid
     ASSETS=$(gh api "repos/$repo/releases/$cont_id/assets" --paginate --jq '.[]|[.id,.name,(.digest // "")]|@tsv') || return 1
-    for n in "${names[@]}"; do
+    for n in "${known[@]}"; do
       id=$(aid "$n"); oid=$(aid "$n.old"); nid=$(aid "$n.new")
       if [[ -n "$oid" ]]; then
         if [[ -n "$id" ]]; then delete_asset "$id" || rc=1; fi
@@ -540,33 +596,48 @@ publish)
   recover() {
     local n id oid nid mid txn left=0 want_sums t nn
     load_assets
-    for n in "${names[@]}"; do
+    for n in "${known[@]}"; do
       [[ -z "$(aid "$n.new")$(aid "$n.old")" ]] || left=1
     done
+    # A Flatpak that SHA256SUMS does not list is in no generation: a rollback whose delete of it was lost.
+    if ((!left)) && [[ -n "$(aid "$flatpak_cont")" ]] && ! sums_lists "$flatpak_cont"; then left=1; fi
     mid=$(aid "$marker")
     ((left)) || [[ -n "$mid" ]] || return 0
     echo "release-publish: continuous has leftovers of an interrupted update; recovering"
     if ((left)); then
-      for n in "${names[@]}"; do # a new file that was never promoted is not authoritative
+      for n in "${known[@]}"; do # a new file that was never promoted is not authoritative
         nid=$(aid "$n.new")
         if [[ -n "$nid" ]]; then delete_asset "$nid" || die "recovery: cannot delete $n.new"; fi
       done
       load_assets
-      for n in "${names[@]}"; do # a promotion cut off between its two renames: put the old file back
+      for n in "${known[@]}"; do # a promotion cut off between its two renames: put the old file back
+        [[ "$n" != "$flatpak_cont" ]] || continue
         id=$(aid "$n"); oid=$(aid "$n.old")
         if [[ -z "$id" && -n "$oid" ]]; then rename_asset "$oid" "$n" || die "recovery: cannot restore $n"; fi
       done
+      # The Flatpak last, against SHA256SUMS: a generation without one retired it, and that is not a gap.
+      load_assets
+      id=$(aid "$flatpak_cont"); oid=$(aid "$flatpak_cont.old")
+      if [[ -z "$id" && -n "$oid" ]] && sums_lists "$flatpak_cont"; then
+        rename_asset "$oid" "$flatpak_cont" || die "recovery: cannot restore $flatpak_cont"
+      fi
       if [[ -n "$dry" ]]; then return 0; fi
       load_assets
       if consistent; then
         echo "release-publish: the generation is consistent; dropping the .old copies"
-        for n in "${names[@]}"; do
+        for n in "${known[@]}"; do
           oid=$(aid "$n.old")
           if [[ -n "$oid" ]]; then delete_asset "$oid" || die "recovery: cannot delete $n.old"; fi
         done
       else
         echo "release-publish: binaries and SHA256SUMS disagree; rolling back to the old generation"
         restore_olds || die "recovery: rollback failed; see the repair procedure in release-publish.sh"
+        # A Flatpak the rolled-back generation added is not part of the old one.
+        load_assets
+        id=$(aid "$flatpak_cont")
+        if [[ -n "$id" ]] && ! sums_lists "$flatpak_cont"; then
+          delete_asset "$id" || die "recovery: cannot delete $flatpak_cont, which SHA256SUMS does not list"
+        fi
       fi
     fi
     [[ -z "$dry" ]] || return 0
@@ -589,7 +660,7 @@ publish)
   }
 
   # ---- the reads that decide what to write come first: a failed one stops the script before any write
-  if complete_release "$tag" 8; then imm=1; else imm=0; fi
+  if complete_release "$tag" $((n_dist + 1)); then imm=1; else imm=0; fi
   if probe gh api "repos/$repo/git/ref/tags/continuous" --jq .object.sha; then cur=$PROBE_OUT; else cur=; fi
   release_row continuous
   cont_id=
@@ -604,8 +675,7 @@ publish)
     echo "release-publish: release $tag exists and is complete; immutable, leaving it as it is"
   else
     w gh release create "$tag" "${files[@]}" "$DIST/SHA256SUMS" --repo "$repo" --target "$sha" \
-      --prerelease --latest=false --title "DashPay Desktop preview $VERSION" \
-      --notes "Automated preview build of commit $sha ([run ${GITHUB_RUN_NUMBER}]($run_url)). Ad-hoc signed on macOS, unsigned on Windows and Linux; not for real funds. $verify_note"
+      --prerelease --latest=false --title "DashPay Desktop preview $VERSION" --notes "$imm_notes"
   fi
 
   # main: the rolling prerelease. An interrupted earlier update is repaired first, whichever run this is.
@@ -638,7 +708,7 @@ publish)
     w gh release upload continuous "$stage/$n.new" --repo "$repo" || { restore_olds && drop_marker || true; die "upload of $n.new failed"; }
   done
   if [[ -n "$dry" ]]; then
-    echo "DRY-RUN: then, for each of ${names[*]} (SHA256SUMS last): rename <name> to <name>.old, <name>.new to <name>; move the tag to $sha; edit the notes; delete the .old assets and the record"
+    echo "DRY-RUN: then, for each of ${names[*]} (SHA256SUMS last): rename <name> to <name>.old, <name>.new to <name>$( ((!flatpak_missing)) || echo "; rename $flatpak_cont to $flatpak_cont.old before SHA256SUMS"); move the tag to $sha; edit the notes; delete the .old assets and the record"
     exit 0
   fi
   # Steps 3-5, with rollback on any failure and on a cancel.
@@ -673,8 +743,12 @@ publish)
   for n in "${names[@]}"; do
     [[ -n "$(aid "$n.new")" ]] || fail "$n.new is not on the release"
   done
-  for n in "${names[@]}"; do # SHA256SUMS is last in names
+  for n in "${known[@]}"; do # SHA256SUMS is last in known
     id=$(aid "$n"); nid=$(aid "$n.new")
+    if ((flatpak_missing)) && [[ "$n" == "$flatpak_cont" ]]; then # retired: step 5 deletes it, a rollback restores it
+      if [[ -n "$id" ]]; then rename_asset "$id" "$n.old" || fail "cannot retire $n"; fi
+      continue
+    fi
     if [[ -n "$id" ]]; then rename_asset "$id" "$n.old" || fail "cannot rename $n to $n.old"; else added+=("$n"); fi
     rename_asset "$nid" "$n" || fail "cannot promote $n.new"
   done
@@ -689,7 +763,7 @@ publish)
   trap - INT TERM
   # Step 5: the old generation goes only now; a failure here leaves harmless .old files for the next recovery.
   load_assets
-  for n in "${names[@]}"; do
+  for n in "${known[@]}"; do
     oid=$(aid "$n.old")
     if [[ -n "$oid" ]]; then delete_asset "$oid" || echo "release-publish: warning: could not delete $n.old; the next run removes it" >&2; fi
   done
