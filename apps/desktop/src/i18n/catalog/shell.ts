@@ -1,7 +1,6 @@
 import type { Tree } from "../core";
 
 export const shell = {
-  experimental: "Experimental",
   sidebar: {
     label: "Main",
     waiting: { one: "{count} waiting", other: "{count} waiting" },

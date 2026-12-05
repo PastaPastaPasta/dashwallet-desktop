@@ -5,7 +5,7 @@ export const settings = {
     general: "General",
     security: "Security",
     wallets: "Wallets",
-    coinjoin: "CoinJoin (experimental)",
+    coinjoin: "CoinJoin",
     backups: "Backups",
     advanced: "Advanced",
     about: "About",
@@ -163,7 +163,7 @@ export const settings = {
     join: "Join DashPay",
   },
   coinjoin: {
-    title: "CoinJoin (experimental)",
+    title: "CoinJoin",
     /** The card of the mixing numbers: rounds, target balance, sessions, inputs. */
     mixing: "Mixing",
     restore: "Restore",

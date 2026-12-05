@@ -10,7 +10,7 @@ import { useBackend, useBalance, useLockStatus, usePlainSpendable, useShieldedSt
 import { MIX_AMOUNT_COPY, mixAmountFor, mixCore } from "../../coinjoin/mixAmount";
 import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, showsMoveCard } from "../../coinjoin/move";
 import { navigate, ui, useUi } from "../../app/ui";
-import { DashButton, ExperimentalBadge, Icon } from "../../components/basics";
+import { DashButton, Icon } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
 import { CoinJoinText, LEVELS, levelOf, lockLine, pageFacts, poolMessageText, POOL_STATE_TEXT, settingsFailureText } from "../../coinjoin/model";
 import { useCoinJoinAmount, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useSaveCoinJoinSettings } from "../../coinjoin/queries";
@@ -80,7 +80,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
     </>
   );
   return (
-    <Page route="coinJoin" width="content" badge={<ExperimentalBadge testId="coinjoin-experimental" />}>
+    <Page route="coinJoin" width="content">
       <p className="coinjoin-subtitle">{CoinJoinText.subtitle}</p>
       <DashButton ref={explainerOpener} variant="plainBlue" className="coinjoin-explainer-link" data-testid="coinjoin-explainer-open" onClick={() => setExplainer("help")}>
         {t("coinjoin.explainer.link")}
