@@ -239,7 +239,7 @@ for (const theme of THEMES) {
     await expect(sheet(page)).toHaveAttribute("data-outcome", "done");
     await page.getByTestId("topup-done").click();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "activity" }));
-    const row = page.locator('[data-txid^="platform:toIdentity:"]', { hasText: "Platform top-up" }).first();
+    const row = page.locator('[data-txid^="platform:toIdentity:"]', { hasText: "Identity balance top-up" }).first();
     await expect(row).toBeVisible();
     if (shots) {
       await fontsReady(page);
@@ -298,7 +298,7 @@ for (const theme of THEMES) {
     const quoted = await page.getByTestId("platform-move-quote-duffs").innerText();
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("Moved");
+    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
     await expect(page.getByTestId("platform-move-outcome-text")).toContainText("is on its way to your Dash wallet");
     expect(await page.getByTestId("platform-move-outcome-text").innerText()).toContain(quoted);
     expect(errors).toEqual([]);

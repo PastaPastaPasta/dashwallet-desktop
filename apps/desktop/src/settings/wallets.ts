@@ -5,6 +5,7 @@
 // on it (issue 113).
 
 import { hasCode, type Backend } from "../api/backend";
+import { forgetBip39Restore } from "../app/bip39Restore";
 import type { ShieldedHoldReason } from "../api/generated/ShieldedHoldReason";
 import { withTable } from "../dashpay/status";
 import { hasRefusedNameCharacter } from "../format/walletName";
@@ -52,6 +53,15 @@ export function removeQuestionKey({ watchOnly, hasMnemonic, legacyIssued }: Pick
   if (hasMnemonic && legacyIssued === false) return "settings.wallets.removeQuestion" as const;
   return "settings.wallets.removeBackupQuestion" as const;
 }
+
+const FUNDED_KEY = {
+  "settings.wallets.removeQuestion": "settings.wallets.removeFunded",
+  "settings.wallets.removeBackupQuestion": "settings.wallets.removeFundedBackup",
+  "settings.wallets.removeWatchOnlyQuestion": "settings.wallets.removeFundedWatchOnly",
+} as const;
+
+/** The line that says what a funded wallet holds, worded like its Remove question. */
+export const removeFundedKey = (row: Pick<WalletRow, "watchOnly" | "hasMnemonic" | "legacyIssued">) => FUNDED_KEY[removeQuestionKey(row)];
 
 export interface WalletRow {
   walletId: string;
@@ -329,6 +339,7 @@ export class RemoveWalletModel extends Model {
     this.changed();
     try {
       await this.api.removeWallet(this.walletId, grant);
+      forgetBip39Restore(this.walletId);
       this.step = "done";
     } catch (e) {
       this.api.revokeGrant(grant).catch(() => {});

@@ -58,14 +58,14 @@ export function DroppedNoticeBanner({ walletId, network }: { walletId: string; n
         )}
       </div>
       <div className="protocol-advisory-actions">
-        <button
-          type="button"
-          className="protocol-advisory-link"
+        <DashButton
+          variant="tintedBlue"
+          size="small"
           data-testid="dropped-notice-details"
           onClick={() => (one ? ui.set({ detail: one.txid }) : navigate("activity"))}
         >
           {tr("activity.invalidSource.details")}
-        </button>
+        </DashButton>
         <DashButton variant="tintedGray" size="small" data-testid="dropped-notice-dismiss" disabled={busy} onClick={() => void dismiss()}>
           {tr("activity.invalidSource.dismiss")}
         </DashButton>

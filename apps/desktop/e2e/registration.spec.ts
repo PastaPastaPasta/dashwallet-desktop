@@ -343,7 +343,7 @@ test("IOS-068 contested: I accept before paying, then voting has begun", async (
   await payFromDashWallet(page);
   await chooseName(page, "alice");
   await expect(page.getByTestId("registration-fee")).toHaveText("0.2500226 tDASH");
-  await expect(page.getByTestId("registration-cost")).toContainText("The network votes on this username for about two weeks");
+  await expect(page.getByTestId("registration-cost")).toContainText("The network votes on this username for 1 hour 30 minutes");
   await expect(page.getByTestId("registration-pay")).toBeDisabled();
   await page.getByTestId("registration-accept").check();
   await page.getByTestId("registration-pay").click();
@@ -353,6 +353,12 @@ test("IOS-068 contested: I accept before paying, then voting has begun", async (
   await expect(screen(page).locator("h2")).toHaveText("Voting for your username has begun");
   await page.getByTestId("toolbar-wallet-picker").click();
   await expect(page.getByTestId("toolbar-menu-profile")).toContainText("Pending");
+  await page.keyboard.press("Escape");
+  // #1701: Done goes Home, to the voting card, not back to the Join page.
+  await page.getByTestId("registration-done").click();
+  await expect(page.getByTestId("page-home")).toBeVisible();
+  await expect(page.getByTestId("dashpay-card")).toHaveAttribute("data-state", "voting");
+  await expect(page.getByTestId("page-joinDashPay")).toHaveCount(0);
 });
 
 test("IOS-068 failures: a retryable stop continues the same registration; a refused name keeps the identity and pays the next one from credits", async ({ page }) => {
@@ -374,7 +380,7 @@ test("IOS-068 failures: a retryable stop continues the same registration; a refu
   await expect(page.getByTestId("registration-lines")).toHaveText(`@${LABEL} could not be registered. Username was taken by another user.`);
   await page.getByTestId("registration-another").click();
   await chooseName(page, "alice-78");
-  await expect(page.getByTestId("registration-cost")).toHaveText("Paid from your identity's Platform balance: up to 0.02 tDASH");
+  await expect(page.getByTestId("registration-cost")).toHaveText("Paid from your identity balance: up to 0.02 tDASH");
   await page.getByTestId("registration-pay").click();
   await authorize(page);
   await expect(screen(page)).toHaveAttribute("data-kind", "done");

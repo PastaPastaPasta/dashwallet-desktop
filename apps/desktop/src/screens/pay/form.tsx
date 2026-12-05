@@ -278,8 +278,13 @@ export function useAmountField(shown: Shown, initial: string) {
     staleTime: Infinity,
   });
   const duffs = checked !== "" ? parsed.data : undefined;
-  const error = duffs === null ? shown.invalidAmount : duffs === 0 ? t("pay.error.invalidAmount") : null;
-  return { text, setText, duffs, error, settled: checked === typed };
+  return { text, setText, duffs, error: amountFieldError(duffs, shown.invalidAmount), settled: checked === typed };
+}
+
+/** The engine parses a sign as dash-qt does, so "-1" is a negative amount: refused as zero is. */
+export function amountFieldError(duffs: number | null | undefined, invalid: string): string | null {
+  if (duffs === null) return invalid;
+  return duffs !== undefined && duffs <= 0 ? t("pay.error.invalidAmount") : null;
 }
 
 /** Pay's amount field with its fiat entry (MP-01): the form reads `fiat.error` too, so Review is
@@ -293,6 +298,11 @@ export function usePayAmount(shown: Shown, initial: string) {
  * while it loads or when "Selected coins" has none yet. Under the coin keys, so coin events refresh it,
  * except while `hold` (a sheet is up). */
 export function useAvailable(walletId: string, advanced: Advanced, hold: boolean): number | undefined {
+  return useAvailableRead(walletId, advanced, hold).duffs;
+}
+
+/** `useAvailable`, and whether its read failed (unread and failed both leave `duffs` undefined). */
+export function useAvailableRead(walletId: string, advanced: Advanced, hold: boolean): { duffs: number | undefined; failed: boolean } {
   const b = useBackend();
   const source = coinSource(advanced);
   const none = advanced.coins === "selected" && advanced.selected.length === 0;
@@ -302,7 +312,7 @@ export function useAvailable(walletId: string, advanced: Advanced, hold: boolean
     enabled: !none && !hold,
     retry: false,
   });
-  return none ? undefined : available.data;
+  return { duffs: none ? undefined : available.data, failed: !none && available.isError };
 }
 
 /** The draft's live estimate of `spec` and what its refusal says: on a field, or under the form
@@ -464,6 +474,7 @@ export function AmountFields({
 export function PayFooter({
   problem,
   fee,
+  total = null,
   shown,
   ready,
   incomplete,
@@ -471,8 +482,11 @@ export function PayFooter({
   offer,
   reviewLabel,
   form = "address",
+  hint = null,
 }: {
   reviewLabel?: string;
+  /** Why Review waits when this form cannot pay the recipient itself (a Shielded address), in place of what it still needs. */
+  hint?: string | null;
   /** Which form this is, for what an incomplete one still needs. */
   form?: PayForm;
   problem: string | null;
@@ -482,12 +496,14 @@ export function PayFooter({
   incomplete: boolean;
   /** The estimate's fee, when there is one for the current form. */
   fee: number | null;
+  /** What leaves the wallet in all with that fee (the confirm sheet's total), when known. */
+  total?: number | null;
   shown: Shown;
   ready: boolean;
   reviewRef: Ref<HTMLButtonElement>;
 }) {
   const t = useT();
-  const waiting = incomplete ? incompleteText(form) : t("pay.checking");
+  const waiting = hint ?? (incomplete ? incompleteText(form) : t("pay.checking"));
   return (
     <div className="pay-footer" data-testid="pay-footer">
       <div className="pay-footer-text" aria-live="polite">
@@ -508,8 +524,15 @@ export function PayFooter({
             )}
           </>
         ) : fee !== null ? (
-          <span className="pay-fee-line" id="pay-reason" data-testid="pay-fee-line">
-            {t.rich("pay.form.networkFee", { amount: <AmountText text={shown.full(fee)} unitName={shown.name} glyph={false} /> })}
+          <span className="pay-footer-sum" id="pay-reason">
+            <span className="pay-fee-line" data-testid="pay-fee-line">
+              {t.rich("pay.form.networkFee", { amount: <AmountText text={shown.full(fee)} unitName={shown.name} glyph={false} /> })}
+            </span>
+            {total !== null && (
+              <span className="pay-total-line" data-testid="pay-total">
+                {t.rich("pay.form.total", { amount: <AmountText text={shown.full(total)} unitName={shown.name} glyph={false} /> })}
+              </span>
+            )}
           </span>
         ) : !ready ? (
           <span className="field-hint" id="pay-reason" data-testid="pay-incomplete">

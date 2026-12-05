@@ -114,7 +114,7 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
   const startOff = off && t(`${P}.landing.startOff.${off}`, { network: networkName });
   const joinOff = off && t(`${P}.landing.joinOff.${off}`, { network: networkName });
   const choice = watchOnly ? null : startOff ? "join" : (picked ?? "start");
-  const clickContinue = useOneStepPerClick(step);
+  const oneStepPerClick = useOneStepPerClick(step);
   const choices = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Start's radio had focus and is now off: focus moves to the choice that's checked instead.
@@ -155,7 +155,8 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
       <SharedSetup
         wallet={wallet}
         network={network}
-        onClose={() => setSetup(false)}
+        onClose={onClose}
+        onBack={() => setSetup(false)}
         onCreated={(id) => onOpen({ id, imported: null })}
       />
     );
@@ -177,6 +178,8 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
     );
 
   const index = LANDING.indexOf(step);
+  // Start one leaves for the setup's own steps: until Join is picked, step 1 promises no Terms or Message.
+  const path = step === "choose" && choice !== "join" ? LANDING.slice(0, 1) : LANDING;
   const startBlocked = choice === "start" && !capability.data;
   const readBlocked = busy || wallet.watchOnly || text.trim() === "";
   const next = () => {
@@ -295,7 +298,7 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
       >
         <div className="mg-wizard">
           <ol className="mg-steps" aria-label={t(`${P}.stages.label`)}>
-            {LANDING.map((s, i) => (
+            {path.map((s, i) => (
               <li key={s} data-n={i + 1} className={i < index ? "is-done" : undefined} aria-current={s === step ? "step" : undefined}>
                 {t(`${P}.landing.steps.${s}`)}
               </li>
@@ -309,14 +312,14 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
           </div>
         </div>
         <footer className="mg-sheet-footer mg-sheet-footer-sticky">
-          <span className="mg-sheet-footer-note">{t(`${P}.setup.stepOf`, { step: String(index + 1), total: String(LANDING.length) })}</span>
+          <span className="mg-sheet-footer-note">{path.length > 1 && t(`${P}.setup.stepOf`, { step: String(index + 1), total: String(path.length) })}</span>
           <span className="mg-actions">
             {index > 0 ? (
-              <DashButton variant="tintedGray" size="medium" data-testid="sh-start-back" disabled={busy} onClick={back}>
+              <DashButton variant="tintedGray" size="medium" data-testid="sh-start-back" disabled={busy} onClick={(e) => oneStepPerClick(e) || back()}>
                 {t(`${P}.setup.back`)}
               </DashButton>
             ) : (
-              <DashButton variant="tintedGray" size="medium" data-testid="sh-start-cancel" onClick={onClose}>
+              <DashButton variant="tintedGray" size="medium" data-testid="sh-start-cancel" onClick={(e) => oneStepPerClick(e) || onClose()}>
                 {t(`${P}.setup.cancel`)}
               </DashButton>
             )}
@@ -326,7 +329,7 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
               size="medium"
               data-testid={step === "invitation" ? "sh-read" : "sh-start-continue"}
               disabled={step === "choose" ? choice === null || startBlocked : step === "invitation" && readBlocked}
-              onClick={clickContinue}
+              onClick={oneStepPerClick}
             >
               {t(`${P}.setup.next`)}
             </DashButton>
@@ -576,6 +579,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   const b = useBackend();
   const refresh = useMasternodesRefresh();
   const { dash, networkName } = useSharedText(network);
+  const capability = useSharedCapability(wallet.walletId);
   const query = useSharedSession(wallet.walletId, open.id);
   /** The record a command returned, shown at once; the event re-reads the rest (§3.5). */
   const [latest, setLatest] = useState<SharedSession | null>(open.imported?.session ?? null);
@@ -600,7 +604,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
     ? { ...saved, stage: { kind: "sent" }, next: "wait", discardable: false, txid: sentOperation.txid }
     : saved;
   const debit = s?.debit ?? 0;
-  const credential = useCredential(wallet.walletId, t(`${P}.session.ask`), 0);
+  const credential = useCredential(wallet.walletId, t(`${P}.session.ask`), null);
   const sync = useSyncStatus();
   const nodes = useMasternodes(wallet.walletId, !!s && s.kind !== "registration");
   const ops = useMasternodeOperations(wallet.walletId, s?.kind === "dissolve_together");
@@ -642,6 +646,8 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   const mainnetOff = mainnetHoldsBack(s, network);
   const offSetup = setupOff(network);
   const setupDescribed = offSetup ? setupOffId : undefined;
+  // Join waits for v24, as the landing says (issue 1592): the engine would refuse it before then.
+  const v24Waits = !!capability.data && capability.data.v24 !== "active" ? t(`${P}.landing.joinOff.v24`, { network: networkName }) : null;
   const steps = setupSteps(s, sliceFor(network));
   const showWayOut = wayOutShown(s, v.row);
   const wayOutOpen = wayOut ?? showWayOut === "expanded";
@@ -1004,14 +1010,14 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
         )}
         {showWayOut && (
           <div data-testid="sh-way-out">
-            <DashButton variant="plainBlue" size="small" aria-expanded={wayOutOpen} data-testid="sh-way-out-toggle" onClick={() => setWayOut(!wayOutOpen)}>
+            <DashButton variant="tintedBlue" size="small" aria-expanded={wayOutOpen} data-testid="sh-way-out-toggle" onClick={() => setWayOut(!wayOutOpen)}>
               {t(`${P}.wayOut.title`)}
             </DashButton>
             {wayOutOpen && (
               <p className="mg-muted mg-small" data-testid="sh-way-out-text">
                 {v.row === "abandoning" ? spendBackWayOut(s) : t(`${P}.abandon.ownFirst`)}{" "}
                 <DashButton
-                  variant="plainBlue"
+                  variant="tintedBlue"
                   size="small"
                   data-testid="sh-way-out-activity"
                   onClick={() => {
@@ -1103,7 +1109,8 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
                 size="medium"
                 data-testid="sh-join-button"
                 aria-describedby={setupDescribed}
-                disabled={busy || wallet.watchOnly || !!offSetup || joinShare === null}
+                why={offSetup ? null : v24Waits}
+                disabled={busy || wallet.watchOnly || !!offSetup || !!v24Waits || joinShare === null}
                 onClick={() => void act(() => b.mnSharedJoin(wallet.walletId, s.id, { shareIndex: joinShare, reward: { kind: "refund" } }))}
               >
                 {t(`${P}.row.joinButton`, { amount: dash(joinRow?.amount ?? 0) })}

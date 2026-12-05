@@ -104,7 +104,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
             dustText: MOVE_COPY.card.dust(fmt(creditsToDuffs(pools.platformDust))),
             block: hold.block,
             waitingText: hold.waitingText,
-            mainnet: addressSendsOff(network, addresses) ? mainnetOff(addresses?.credits ?? "0", heldExitOps(hold.activity.data).length, fmt) : undefined,
+            mainnet: addressSendsOff(addresses) ? mainnetOff(addresses?.credits ?? "0", heldExitOps(hold.activity.data).length, fmt) : undefined,
           },
     coreSyncing: sync !== undefined && isSyncing(sync),
     rescanHold,
@@ -205,7 +205,7 @@ function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "t
           <li key={pool}>
             <button type="button" className="transfer-picker-item" data-testid={`transfer-picker-${pool}`} aria-pressed={t[end] === pool} onClick={() => t.pick(end, pool, pools)}>
               <span className="transfer-end-pool">{T.pools[pool]}</span>
-              {pool === "platform" && platformChip(pools, end) && (
+              {pool === "platform" && platformChip(pools, end, t.mainnet) && (
                 <span data-testid="transfer-picker-platform-chip">
                   <Chip>{MAINNET_OFF_COPY.chip}</Chip>
                 </span>
@@ -647,17 +647,18 @@ function RouteHeader({ route }: { route: RouteId }) {
 }
 
 function Steps({ t, route, walletId, network, status, block }: { t: TransferModel; route: RouteId; walletId: string; network: NetworkInfo; status: ShieldedStatus | null; block: MoveBlock | null }) {
+  const another = () => t.chooseRoute();
   switch (route) {
     case "coreToShielded":
     case "shieldedToCore":
     case "shieldedToPlatform":
-      return <ShieldedBody flow={t.flows.shielded} walletId={walletId} network={network} status={status} />;
+      return <ShieldedBody flow={t.flows.shielded} walletId={walletId} network={network} status={status} onAnother={another} />;
     case "coreToPlatform":
-      return <FundBody flow={t.flows.fund} walletId={walletId} network={network} />;
+      return <FundBody flow={t.flows.fund} walletId={walletId} network={network} onAnother={another} />;
     case "platformToCore":
-      return <MoveBody flow={t.flows.move} walletId={walletId} network={network} block={block} />;
+      return <MoveBody flow={t.flows.move} walletId={walletId} network={network} block={block} onAnother={another} />;
     case "platformToShielded":
-      if (t.compoundPhase === "shield") return <ShieldedBody flow={t.flows.shielded} walletId={walletId} network={network} status={status} />;
+      if (t.compoundPhase === "shield") return <ShieldedBody flow={t.flows.shielded} walletId={walletId} network={network} status={status} onAnother={another} />;
       // A move done and not pending has Continue beside Close.
       return <MoveBody flow={t.flows.move} walletId={walletId} network={network} block={block} soleClose={t.flows.move.pending} />;
     case "coreToMixing":
@@ -699,8 +700,8 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
   );
   const mixedMove = (
     <>
-      <MoveMixedSheet flow={moveMixedFor(b, walletId)} network={network} />
-      <ReturnToCoreSheet flow={returnToCoreFor(b, walletId)} network={network} />
+      <MoveMixedSheet flow={moveMixedFor(b, walletId)} network={network} onAnother={() => t.chooseRoute()} />
+      <ReturnToCoreSheet flow={returnToCoreFor(b, walletId)} network={network} onAnother={() => t.chooseRoute()} />
     </>
   );
   if (!t.shown) return <>{grants}{mixedMove}</>;
@@ -732,7 +733,7 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
                   </DashButton>
                 </div>
               )}
-              {(t.flowOf(steps).running || t.flowOf(steps).unseen) && <DashButton variant="plainBlue" data-testid="transfer-choose-route" onClick={() => t.chooseRoute()}>{tr("transfer.another")}</DashButton>}
+              {((t.flowOf(steps).running && stepName !== "confirmedRefreshing") || t.flowOf(steps).unseen) && <DashButton variant="plainBlue" data-testid="transfer-choose-route" onClick={() => t.chooseRoute()}>{tr("transfer.another")}</DashButton>}
             </>
           ) : (
             <TransferForm t={t} pools={pools} network={network} walletId={walletId} status={status} />

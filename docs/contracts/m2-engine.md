@@ -312,7 +312,7 @@ unless noted.
 
 | Event | When | Host reaction | Emitter |
 |---|---|---|---|
-| `NewTransactions { network, wallet_id, txids, catch_up }` | Transactions seen for the first time, batched over 100 ms (dash-qt). Never for status changes. `catch_up` = SPV not caught up (dash-qt shows nothing during initial sync; iOS sends one catch-up summary). | `tx_notices` → notifier: ≥ 100 rows in a batch become one summary ("Received and sent multiple transactions"); CoinJoin-internal rows are hidden unless "show CoinJoin popups" is on | R1 |
+| `NewTransactions { network, wallet_id, txids, catch_up }` | Transactions seen for the first time, batched over 100 ms (dash-qt). Never for status changes, and never for what a wallet's scan finds in an older block (not live) before that scan has reached the tip: a restore, a rescan or the catch-up after a start finds history, not news (#1668). `catch_up` = SPV not caught up (dash-qt shows nothing during initial sync; iOS sends one catch-up summary). | `tx_notices` → notifier: ≥ 100 rows in a batch become one summary ("Received and sent multiple transactions"); CoinJoin-internal rows are hidden unless "show CoinJoin popups" is on | R1 |
 | `WalletLoadChanged { network, wallet_id, loaded }` | `load_wallet` / `unload_wallet` | reload wallet list and load states | R1 |
 
 DashKit maps both. They are lifecycle events (queued, never dropped) because notifications cannot be

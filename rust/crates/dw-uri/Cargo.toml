@@ -13,11 +13,11 @@ description = "dash: URI parsing/writing (dash-qt exact and iOS superset), deep-
 dashcore = { git = "https://github.com/dashpay/rust-dashcore", rev = "4b057d301867334c8d12393575350e1dc138fa34", default-features = false }
 dw-units = { path = "../dw-units" }
 bech32 = { version = "0.11.1", default-features = false, features = ["alloc"] }
-zeroize = "1.8"
+zeroize = "1.9.0"
 # Module matrices only: the image/svg renderers stay off.
 qrcode = { version = "0.14", default-features = false }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 serde_json = "1"
-proptest = "1"
+proptest = "1.11.0"

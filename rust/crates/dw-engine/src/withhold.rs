@@ -70,6 +70,15 @@ impl ExclusionReason {
 /// A wallet's excluded coins, each with its reason.
 pub(crate) type Exclusions = BTreeMap<OutPoint, ExclusionReason>;
 
+/// [`SessionHub::coin_exclusions`]: the excluded coins, the scan start a
+/// fork restore of unknown extent needs, and the coins excluded only by a
+/// verified lock of a transaction the wallet has not seen.
+struct CoinExclusions {
+    coins: Exclusions,
+    unknown: Option<u32>,
+    lock_only: BTreeSet<OutPoint>,
+}
+
 /// What the excluded coins add to key-wallet's balances: the wallet's
 /// buckets and each account's, by key-wallet's own bucket rule, so that
 /// subtracting them leaves the balances without those coins.
@@ -84,6 +93,12 @@ pub(crate) struct Excluded {
     /// Each coin's share, with its account and why it is excluded: a coin
     /// released before the next read leaves at once ([`Self::release_rescan`]).
     pub coins: BTreeMap<OutPoint, (AccountType, WalletCoreBalance, ExclusionReason)>,
+    /// Of `balance`, the coins this wallet signed into a CoinJoin round
+    /// whose transaction the network locked before the wallet saw it
+    /// ([`SessionHub::signed_round_inputs`]). They stay excluded from
+    /// spending but count in the displayed balance until the round's
+    /// transaction replaces them with its outputs (#1682).
+    pub in_round: WalletCoreBalance,
 }
 
 impl Excluded {
@@ -162,6 +177,12 @@ impl Excluded {
         self.balance.total()
     }
 
+    /// What the displayed balance leaves out: the excluded coins but those
+    /// [`Self::in_round`].
+    pub(crate) fn shown_out(&self) -> WalletCoreBalance {
+        Self::subtract(&self.balance, Some(&self.in_round))
+    }
+
     /// `balance` without `share` (`None`: nothing), bucket by bucket. What
     /// a bucket can't cover comes out of the others (locked, unconfirmed,
     /// confirmed, immature): key-wallet's cached buckets may predate
@@ -202,7 +223,7 @@ impl SessionHub {
     /// lock) and the history hold them now. Every surface that counts or
     /// offers coins reads this map and nothing else.
     pub(crate) fn excluded_coins(&self, wallet: WalletId, core: &ManagedWalletInfo) -> Exclusions {
-        self.coin_exclusions(wallet, core).0
+        self.coin_exclusions(wallet, core).coins
     }
 
     pub(crate) fn recovery_exclusions(
@@ -211,7 +232,7 @@ impl SessionHub {
         core: &ManagedWalletInfo,
     ) -> Exclusions {
         self.detect_truncation(wallet, core);
-        self.coin_exclusions(wallet, core).0
+        self.coin_exclusions(wallet, core).coins
     }
 
     pub(crate) fn check_fork_spend(&self, wallet: WalletId) -> Result<(), EngineError> {
@@ -226,15 +247,88 @@ impl SessionHub {
         wallet: WalletId,
         core: &ManagedWalletInfo,
     ) -> Result<Exclusions, EngineError> {
-        let (coins, unknown) = self.coin_exclusions(wallet, core);
-        unknown.map_or(Ok(coins), |start| Err(EngineError::RescanFirst(start)))
+        let read = self.coin_exclusions(wallet, core);
+        read.unknown
+            .map_or(Ok(read.coins), |start| Err(EngineError::RescanFirst(start)))
     }
 
-    fn coin_exclusions(
+    /// [`Self::spend_exclusions`] and the coins [`Self::round_candidates`]
+    /// names, for a caller that reads their handoff records itself.
+    pub(crate) fn spend_exclusions_in_round(
         &self,
         wallet: WalletId,
         core: &ManagedWalletInfo,
-    ) -> (Exclusions, Option<u32>) {
+    ) -> Result<(Exclusions, BTreeSet<OutPoint>), EngineError> {
+        let read = self.coin_exclusions(wallet, core);
+        if let Some(start) = read.unknown {
+            return Err(EngineError::RescanFirst(start));
+        }
+        let candidates = self.round_candidates(wallet, core, &read.lock_only);
+        Ok((read.coins, candidates))
+    }
+
+    /// Of `lock_only` (coins excluded only because a verified lock spends
+    /// them in a transaction the wallet has not seen), the CoinJoin
+    /// account's coins no restore or rebroadcast hold keeps. Those with a
+    /// final-inputs handoff record ([`crate::coinjoin::signed_into_round`])
+    /// count in the displayed balances (#1682): the wallet signed them into
+    /// a round, and that signature commits to the round's outputs, so the
+    /// coin's value comes back in them once the wallet sees the transaction,
+    /// which spends the coin in the same read. The lock is taken as the
+    /// round's: a spend of the same coin by another install of the same
+    /// seed would count too until the wallet sees it. Display only: nothing
+    /// here frees a coin.
+    fn round_candidates(
+        &self,
+        wallet: WalletId,
+        core: &ManagedWalletInfo,
+        lock_only: &BTreeSet<OutPoint>,
+    ) -> BTreeSet<OutPoint> {
+        if lock_only.is_empty() {
+            return BTreeSet::new();
+        }
+        let mut coins: BTreeSet<OutPoint> = (core.accounts.coinjoin_accounts.values())
+            .flat_map(|a| a.utxos.keys())
+            .filter(|o| lock_only.contains(o))
+            .copied()
+            .collect();
+        if coins.is_empty() {
+            return coins;
+        }
+        let (txids, inputs) = self
+            .history
+            .read_wallet(&wallet, |h| h.restore_held_coins());
+        let rebroadcast = self.rebroadcast_held(&wallet);
+        coins.retain(|o| {
+            !inputs.contains(o) && !txids.contains(&o.txid) && !rebroadcast.contains(o)
+        });
+        coins
+    }
+
+    /// [`Self::round_candidates`] with a final-inputs handoff record, read
+    /// from the app database: point reads, only while a round's lock is
+    /// ahead of its transaction.
+    fn signed_round_inputs(
+        &self,
+        wallet: WalletId,
+        core: &ManagedWalletInfo,
+        lock_only: &BTreeSet<OutPoint>,
+    ) -> BTreeSet<OutPoint> {
+        let coins = self.round_candidates(wallet, core, lock_only);
+        if coins.is_empty() {
+            return coins;
+        }
+        let Some(db) = self.appdb.get().and_then(std::sync::Weak::upgrade) else {
+            return BTreeSet::new();
+        };
+        let scope = dw_appdb::local_scope(&wallet.to_string());
+        crate::coinjoin::signed_into_round(&db, &scope, coins).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "could not read CoinJoin handoff records");
+            BTreeSet::new()
+        })
+    }
+
+    fn coin_exclusions(&self, wallet: WalletId, core: &ManagedWalletInfo) -> CoinExclusions {
         self.observe_coins(wallet, core);
         #[cfg(test)]
         let skip = (self.skip_withhold).load(std::sync::atomic::Ordering::SeqCst);
@@ -245,7 +339,7 @@ impl SessionHub {
                 let retired = self.retired_invalid(histories);
                 let mut withheld = pending_invalid_outputs(core, histories, retired);
                 let Some(h) = histories.get(&wallet) else {
-                    return (withheld, BTreeSet::new(), BTreeSet::new(), None);
+                    return (withheld, LockHolds::default(), BTreeSet::new(), None);
                 };
                 if !skip {
                     withheld.extend(pending_unproven(core, h));
@@ -260,13 +354,19 @@ impl SessionHub {
                     unknown,
                 )
             });
+        let rescan = self.rescan_held(&wallet);
+        let lock_only = if unknown.is_some() {
+            BTreeSet::new()
+        } else {
+            let mut only = kept.only_unrecorded();
+            only.retain(|o| !withheld.contains(o) && !rescan.contains(o) && !defeated.contains(o));
+            only
+        };
         let mut out: Exclusions = (withheld.into_iter())
             .map(|o| (o, ExclusionReason::PendingUnproven))
             .collect();
-        out.extend(
-            (self.rescan_held(&wallet).into_iter()).map(|o| (o, ExclusionReason::RescanHold)),
-        );
-        out.extend(kept.into_iter().map(|o| (o, ExclusionReason::ForkKeptLock)));
+        out.extend((rescan.into_iter()).map(|o| (o, ExclusionReason::RescanHold)));
+        out.extend(kept.all().map(|o| (o, ExclusionReason::ForkKeptLock)));
         out.extend(defeated.into_iter().map(|o| (o, ExclusionReason::Defeated)));
         if unknown.is_some() {
             out.extend(
@@ -276,16 +376,25 @@ impl SessionHub {
                     .flat_map(|a| a.utxos.keys().map(|o| (*o, ExclusionReason::ForkKeptLock))),
             );
         }
-        (out, unknown)
+        CoinExclusions {
+            coins: out,
+            unknown,
+            lock_only,
+        }
     }
 
     /// The share of wallet `wallet`'s excluded coins in `core`'s balances.
     pub(crate) fn excluded_share(&self, wallet: WalletId, core: &ManagedWalletInfo) -> Excluded {
-        let (coins, unknown) = self.coin_exclusions(wallet, core);
-        let mut excluded = Excluded::of(core, &coins);
-        if unknown.is_some() {
+        let read = self.coin_exclusions(wallet, core);
+        let mut excluded = Excluded::of(core, &read.coins);
+        if read.unknown.is_some() {
             excluded.pending = excluded.total();
             excluded.fork_restores_unknown = true;
+        }
+        for o in self.signed_round_inputs(wallet, core, &read.lock_only) {
+            if let Some((_, share, _)) = excluded.coins.get(&o) {
+                excluded.in_round += *share;
+            }
         }
         excluded
     }
@@ -526,11 +635,15 @@ fn spends_known_coin(h: &WalletHistory, t: &Txid, e: &TxEntry) -> bool {
 /// longer holds), and, once the lock buffer has evicted evidence, inputs of
 /// any spend the history holds in a block that key-wallet does not record.
 /// Key-wallet recording the spender ends the hold.
+///
+/// Returns the held coins in two sets: those held for any other reason,
+/// and those a verified lock holds whose transaction neither key-wallet
+/// nor the history records ([`LockHolds`]).
 fn fork_kept_inputs(
     core: &ManagedWalletInfo,
     h: &WalletHistory,
     locks: &EarlyInstantLocks,
-) -> BTreeSet<OutPoint> {
+) -> LockHolds {
     if h.fork_kept_locks.is_empty()
         && h.fork_kept_ancestor_inputs.is_empty()
         && h.uncertain_fork_spends.is_empty()
@@ -540,7 +653,7 @@ fn fork_kept_inputs(
         && locks.spends.is_empty()
         && !locks.overflow
     {
-        return BTreeSet::new();
+        return LockHolds::default();
     }
     let accounts = core.accounts.all_accounts();
     let recorded = |t: &Txid| {
@@ -561,22 +674,25 @@ fn fork_kept_inputs(
         .map(inputs);
     let locked = (h.session_locks.iter())
         .filter(|t| !recorded(t))
-        .filter_map(|t| match h.txs.get(t) {
-            Some(e) => (!e.is_abandoned()).then(|| inputs(e)),
-            None => locks.inputs.get(t).cloned(),
-        });
+        .filter_map(|t| h.txs.get(t))
+        .filter(|e| !e.is_abandoned())
+        .map(inputs);
+    let locked_unrecorded = (h.session_locks.iter())
+        .filter(|&t| !recorded(t) && !h.txs.contains_key(t))
+        .filter_map(|t| locks.inputs.get(t).cloned())
+        .flatten();
     let evicted = (h.txs.iter())
         .filter(|_| locks.overflow)
         .filter(|(_, e)| e.context.block_info().is_some() && !e.is_abandoned())
         .filter(|(_, e)| e.tx.input.iter().any(|i| unspent(&i.previous_output)))
         .filter(|(t, _)| !recorded(t))
         .map(|(_, e)| inputs(e));
-    let buffered = {
+    let buffered = |in_history: bool| {
         let spent = move |o: &&OutPoint| {
-            locks
-                .spends
-                .get(*o)
-                .is_some_and(|by| by.iter().any(|t| !recorded(t)))
+            locks.spends.get(*o).is_some_and(|by| {
+                by.iter()
+                    .any(|t| !recorded(t) && h.txs.contains_key(t) == in_history)
+            })
         };
         (funding.iter())
             .flat_map(|a| a.utxos.keys())
@@ -584,16 +700,52 @@ fn fork_kept_inputs(
             .copied()
             .collect::<Vec<_>>()
     };
-    kept.chain(locked)
-        .chain(evicted)
-        .flat_map(|i: Vec<OutPoint>| i)
-        .chain(buffered)
-        .chain(h.fork_kept_ancestor_inputs.values().flatten().copied())
-        .chain(h.uncertain_fork_spends.values().flatten().copied())
-        .chain(h.restored_fork_inputs.iter().copied())
-        .chain(h.fork_restores.held())
-        .filter(unspent)
-        .collect()
+    LockHolds {
+        other: kept
+            .chain(locked)
+            .chain(evicted)
+            .flat_map(|i: Vec<OutPoint>| i)
+            .chain(buffered(true))
+            .chain(h.fork_kept_ancestor_inputs.values().flatten().copied())
+            .chain(h.uncertain_fork_spends.values().flatten().copied())
+            .chain(h.restored_fork_inputs.iter().copied())
+            .chain(h.fork_restores.held())
+            .filter(unspent)
+            .collect(),
+        unrecorded: locked_unrecorded
+            .chain(buffered(false))
+            .filter(unspent)
+            .collect(),
+    }
+}
+
+/// Coins a verified InstantSend lock holds, split by what else the wallet
+/// knows of the locked transaction.
+#[derive(Debug, Default)]
+struct LockHolds {
+    /// Held for a fork, an evicted lock, or a locked transaction the
+    /// history holds but key-wallet does not record.
+    other: BTreeSet<OutPoint>,
+    /// Held by a verified lock whose transaction neither key-wallet nor the
+    /// history has seen yet: the network spent them in a transaction the
+    /// wallet will see in the mempool or a block.
+    unrecorded: BTreeSet<OutPoint>,
+}
+
+impl LockHolds {
+    fn extend(&mut self, more: Self) {
+        self.other.extend(more.other);
+        self.unrecorded.extend(more.unrecorded);
+    }
+
+    fn all(&self) -> impl Iterator<Item = OutPoint> + '_ {
+        self.other.union(&self.unrecorded).copied()
+    }
+
+    /// The coins held only by a lock of an unseen transaction.
+    fn only_unrecorded(&self) -> BTreeSet<OutPoint> {
+        self.unrecorded.difference(&self.other).copied().collect()
+    }
 }
 
 /// The coins of `core` that a verified InstantSend lock stored with no
@@ -604,9 +756,9 @@ fn fork_kept_inputs(
 /// abandon of it the ChainLock exception lets through ends the hold, and so
 /// does the next load once the store no longer holds the lock without a
 /// record.
-fn recordless_lock_inputs(core: &ManagedWalletInfo, h: &WalletHistory) -> BTreeSet<OutPoint> {
+fn recordless_lock_inputs(core: &ManagedWalletInfo, h: &WalletHistory) -> LockHolds {
     if h.lock_inputs.is_empty() {
-        return BTreeSet::new();
+        return LockHolds::default();
     }
     let accounts = core.accounts.all_accounts();
     let recorded = |t: &Txid| {
@@ -619,11 +771,21 @@ fn recordless_lock_inputs(core: &ManagedWalletInfo, h: &WalletHistory) -> BTreeS
     };
     let funding = core.accounts.all_funding_accounts();
     let unspent = |o: &OutPoint| funding.iter().any(|a| a.utxos.contains_key(o));
-    (h.lock_inputs.iter())
-        .filter(|&(t, _)| !recorded(t) && h.txs.get(t).is_none_or(|e| !e.is_abandoned()))
-        .flat_map(|(_, inputs)| inputs.iter().copied())
-        .filter(unspent)
-        .collect()
+    let held = |in_history: bool| {
+        (h.lock_inputs.iter())
+            .filter(|&(t, _)| !recorded(t))
+            .filter(move |&(t, _)| match h.txs.get(t) {
+                Some(e) => in_history && !e.is_abandoned(),
+                None => !in_history,
+            })
+            .flat_map(|(_, inputs)| inputs.iter().copied())
+            .filter(unspent)
+            .collect()
+    };
+    LockHolds {
+        other: held(true),
+        unrecorded: held(false),
+    }
 }
 
 /// The coins of `core` that an unmined payment of a loaded wallet's

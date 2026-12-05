@@ -156,7 +156,7 @@ export function NotificationsPopover({
         )}
         {cut.fresh.length > 0 && <Events title={t("notifications.section.new")} events={cut.fresh} fresh more={cut.moreFresh} nameOf={nameOf} onOpen={(e) => go(() => openEvent(e))} testId="bell-new" />}
       </div>
-      <DashButton variant="plainBlue" size="small" className="bell-all" data-testid="bell-see-all" onClick={() => go(() => navigate("notifications"))}>
+      <DashButton variant="tintedBlue" size="small" className="bell-all" data-testid="bell-see-all" onClick={() => go(() => navigate("notifications"))}>
         {t("notifications.seeAll")}
       </DashButton>
       <GrantSheet grants={actions.grants} />
@@ -215,7 +215,7 @@ function NotificationsView({ walletId, identity, network }: { walletId: string; 
         title={t("notifications.readError")}
         message={errorMessage(feed.error)}
         action={
-          <DashButton variant="plainBlue" onClick={() => void feed.refetch()}>
+          <DashButton variant="tintedBlue" onClick={() => void feed.refetch()}>
             {t("notifications.tryAgain")}
           </DashButton>
         }
@@ -244,7 +244,7 @@ function NotificationsView({ walletId, identity, network }: { walletId: string; 
       {shown.fresh.length > 0 && <Events title={t("notifications.section.new")} events={shown.fresh} fresh more={0} nameOf={nameOf} onOpen={openEvent} testId="notifications-new" />}
       {shown.earlier.length > 0 && <Events title={t("notifications.section.earlier")} events={shown.earlier} fresh={false} more={0} nameOf={nameOf} onOpen={openEvent} testId="notifications-earlier" />}
       {feed.hasNextPage && (
-        <DashButton variant="plainBlue" size="small" data-testid="notifications-more" disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
+        <DashButton variant="tintedBlue" size="small" data-testid="notifications-more" disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
           {feed.isFetchingNextPage ? t("notifications.loading") : t("notifications.showMore")}
         </DashButton>
       )}

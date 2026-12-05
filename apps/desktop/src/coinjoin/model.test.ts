@@ -10,10 +10,12 @@ import {
   announcement,
   checkSettings,
   CoinJoinText,
+  coinjoinCaveats,
   coinjoinView,
   formOf,
   levelOf,
   lockLine,
+  pageFacts,
   settingsFailureText,
   START_WINDOW_MS,
   statusLine,
@@ -202,8 +204,14 @@ describe("coinjoinView", () => {
 
   it("S13 done and S14 off; a stop asked for or by Settings is not news", () => {
     expect(view(status({ progress: { ...status().progress, overallPercent: 100 } }))).toMatchObject({ state: "done", title: CoinJoinText.fullyMixed, onHome: false });
+    const fresh = { ...status().progress, overallPercent: 0, denominatedPercent: 0, partiallyMixedPercent: 0, mixedPercent: 0, averageRounds: 0 };
     for (const stopReason of [null, "disabled"] as const)
-      expect(view(status({ stopReason })), String(stopReason)).toMatchObject({ state: "off", title: CoinJoinText.notStarted, action: { kind: "start" }, onHome: false });
+      expect(view(status({ stopReason, progress: fresh })), String(stopReason)).toMatchObject({ state: "off", title: CoinJoinText.notStarted, action: { kind: "start" }, onHome: false });
+  });
+
+  it("#1683: idle with mixing progress (after a restart or a Settings turn-off) says Mixing stopped, as Home does", () => {
+    for (const stopReason of [null, "disabled"] as const)
+      expect(view(status({ stopReason })), String(stopReason)).toMatchObject({ state: "off", title: CoinJoinText.stopped, line: null, action: { kind: "start" }, onHome: false });
   });
 
   it("0.1.x row 25: after the user's own Stop the title is Mixing stopped, with no line, not on Home, Start offered", () => {
@@ -291,5 +299,50 @@ describe("texts", () => {
     expect(lockLine("unlockedMixingOnly")).toBe(CoinJoinText.mixingOnly);
     expect(lockLine("unlocked")).toBe(CoinJoinText.mixingOnlyHow);
     expect(lockLine("unencrypted")).toBeNull();
+  });
+});
+
+describe("pageFacts (the CoinJoin page's status)", () => {
+  const notStarted = status({ amountAndRounds: { amount: 100_000_000_000, rounds: 4, insufficientInputs: false }, progress: { overallPercent: 0, denominatedPercent: 0, partiallyMixedPercent: 0, mixedPercent: 0, averageRounds: 0 }, balances: { ...status().balances, fullyMixed: 0 } });
+
+  it("shows no target and no bar before a run: the default target is not the user's", () => {
+    const v = view(notStarted);
+    expect(v.mixed).toBe("0.00000000 tDASH of 1000.00000000 tDASH");
+    const page = pageFacts(v, amount(0));
+    expect(page).toMatchObject({ state: "off", percent: null, mixed: "0.00000000 tDASH mixed" });
+    expect(page.action).toEqual(v.action);
+  });
+
+  it("keeps the progress toward the target while a run is going", () => {
+    const mixing = view(status({ state: "mixing", status: { kind: "mixingInProgress" } }));
+    expect(pageFacts(mixing, amount(25_000_000))).toBe(mixing);
+  });
+
+  it("keeps the progress once mixing has made some, after a stop by the user, a lock or an error", () => {
+    const stopped = view(status({ stopReason: "userRequested" }));
+    expect(pageFacts(stopped, amount(25_000_000))).toBe(stopped);
+    expect(pageFacts(stopped, amount(25_000_000))).toMatchObject({ percent: 42, mixed: "0.25000000 tDASH of 1.00000000 tDASH" });
+    const locked = view(status({ stopReason: "vaultLocked" }));
+    expect(pageFacts(locked, amount(25_000_000))).toMatchObject({ state: "locked", percent: 42 });
+  });
+
+  it("says nothing while there is no status", () => {
+    expect(pageFacts(view(undefined), null)).toMatchObject({ state: "loading", mixed: null });
+  });
+});
+
+describe("coinjoinCaveats (what may stop mixing, under the page's button)", () => {
+  it("warns of auto lock while an encrypted wallet is fully unlocked, beside the lock line", () => {
+    expect(coinjoinCaveats("unlocked", true, 300)).toEqual({ lock: CoinJoinText.mixingOnlyHow, autoLock: true });
+  });
+
+  it("warns of auto lock while the wallet is unlocked for mixing only, beside the lock line", () => {
+    expect(coinjoinCaveats("unlockedMixingOnly", true, 60)).toEqual({ lock: CoinJoinText.mixingOnly, autoLock: true });
+  });
+
+  it("says nothing of auto lock where it cannot run: off, locked, or a vault without a passphrase", () => {
+    expect(coinjoinCaveats("unlocked", true, null)).toEqual({ lock: CoinJoinText.mixingOnlyHow, autoLock: false });
+    expect(coinjoinCaveats("locked", true, 300)).toEqual({ lock: null, autoLock: false });
+    expect(coinjoinCaveats("unlocked", false, 300)).toEqual({ lock: CoinJoinText.mixingOnlyHow, autoLock: false });
   });
 });

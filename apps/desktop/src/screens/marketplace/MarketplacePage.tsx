@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { MarketplaceName } from "../../api/generated/MarketplaceName";
 import { creditsToDuffs } from "../../api/pending";
-import { errorMessage } from "../../api/backend";
 import { keys, mainIdentityOf, useBackend } from "../../api/queries";
 import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
@@ -63,7 +62,7 @@ function CheckLine({ state, checked, reached, quiet, onMore }: { state: CheckSta
               : t("marketplace.check.done", { count: checked })}
       </p>
       {state === "paused" && (
-        <DashButton variant="plainBlue" size="small" onClick={onMore} data-testid="marketplace-check-more">
+        <DashButton variant="tintedBlue" size="small" onClick={onMore} data-testid="marketplace-check-more">
           {t("marketplace.check.more")}
         </DashButton>
       )}
@@ -135,7 +134,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
     />
   );
   const showAll = (
-    <DashButton variant="plainBlue" size="small" onClick={() => setView("all")} data-testid="marketplace-show-all">
+    <DashButton variant="tintedBlue" size="small" onClick={() => setView("all")} data-testid="marketplace-show-all">
       {t("marketplace.empty.showAll")}
     </DashButton>
   );
@@ -146,10 +145,10 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
     body = (
       <EmptyState
         title={t("marketplace.error")}
-        message={errorMessage(read.error)}
+        message={t("marketplace.errors.platform")}
         testId="marketplace-error"
         action={
-          <DashButton variant="plainBlue" size="small" onClick={() => read.refetch()}>
+          <DashButton variant="tintedBlue" size="small" onClick={() => read.refetch()}>
             {t("marketplace.retry")}
           </DashButton>
         }
@@ -195,10 +194,10 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
           <EmptyState
             plain
             title={t("marketplace.error")}
-            message={errorMessage(read.error)}
+            message={t("marketplace.errors.platform")}
             testId="marketplace-error"
             action={
-              <DashButton variant="plainBlue" size="small" onClick={() => (nextFailed ? read.fetchNextPage() : read.refetch())}>
+              <DashButton variant="tintedBlue" size="small" onClick={() => (nextFailed ? read.fetchNextPage() : read.refetch())}>
                 {t("marketplace.retry")}
               </DashButton>
             }
