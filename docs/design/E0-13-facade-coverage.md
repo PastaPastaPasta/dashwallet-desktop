@@ -64,6 +64,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `DashPay::platform_send_bind` | dw-engine/src/platform/platform_addresses.rs | `authorize_platform_send` |
 | `DashPay::platform_send_grant` | dw-engine/src/platform/platform_addresses.rs | `authorize_platform_send` |
 | `DashPay::platform_send_quote` | dw-engine/src/platform/platform_addresses.rs | `platform_send_quote` |
+| `DashPay::platform_shield` | dw-engine/src/platform/platform_addresses.rs | `platform_shield` |
 | `DashPay::platform_shield_quote` | dw-engine/src/platform/platform_addresses.rs | `platform_shield_quote` |
 | `DashPay::prepare_avatar` | dw-engine/src/platform/profile.rs | `dashpay_prepare_avatar` |
 | `DashPay::prepare_faucet_lock` | dw-engine/src/platform/registration.rs | `prepare_faucet_lock` |

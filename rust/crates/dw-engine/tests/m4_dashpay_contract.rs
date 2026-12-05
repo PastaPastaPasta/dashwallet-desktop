@@ -163,6 +163,8 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.resume_platform_fund",
     // 1.0 C1a-1: the quote of a move into Shielded.
     "DashPay.platform_shield_quote",
+    // The move itself: one Shield transition from the addresses.
+    "DashPay.platform_shield",
     // 0.1 E1: shielded funds.
     "DashPay.shielded_status",
     "DashPay.shielded_sync_info",
@@ -1772,6 +1774,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.platform_shield_quote(WithdrawAmount::All)
                 .await
                 .map(drop),
+            dp.platform_shield(WithdrawAmount::All, s()).await.map(drop),
         ] {
             assert_eq!(refused.unwrap_err().code(), "wallet_not_found");
         }

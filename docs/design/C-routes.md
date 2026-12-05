@@ -110,6 +110,16 @@ C1b waits for UP-1's keyset entry point and RP-1.
 | C1-10 | **Upstream (UP-1, RP-1).** C1b uses UP-1's `shielded_unshield_to_with_keyset` (F-hook-f3's pattern: the FVK is checked before any build or store write). C1b's `to` is parsed with `PlatformAddress::from_bech32m_string` and checked against the network HRP, as `PW:1496` does. **A follow-up, not UP-1 (candidate UP-2, MG rulings):** `shield_to_with_nonces`, `shield_to` taking `inputs_with_nonce`, which would let C1a sign at the recorded nonces and drop C1-3's one-device residual. C1a does not wait for it. | UP-1 is fork-only (DEC-1302). C1a is ready to build without it. |
 | C1-11 | **Floors and minimums.** The unshield is refused by Platform below the pool's outgoing floor (`minimum_pool_notes_for_outgoing`, 250 notes), mapped as `unshield_to_core` maps it: `shielded.pool_too_small{notes, required}` (m4:826). Its minimum is the unshield's structure minimum at the version, else `shielded.below_minimum{min}`. The shield's minimum is the structure check's (amount > 0 and Σ claims ≥ amount + flat fee) plus the first input clearing the reserve; below that is `credits.send_out_of_range{min}`. | Existing codes; no new floor check before Platform's own (m4:826 "the engine does not check the floor first"). |
 
+**As built (C1a-2).** The shield is a move like the others: `run` plans it with the input-0 planner, records it
+`pending` at the proved nonces + 1 and signs at exactly those nonces. Rather than `shield_to` (C1-3), the engine
+proves the bundle with dpp's `build_shield_transition` at the planned version with placeholder witnesses, runs
+Platform's structure check on it before the grant is redeemed, and then has the restricted signer sign that same
+bundle (`ShieldTransition::try_from_bundle_with_signer`). That closes C1-10's one-device residual, since no call
+fetches nonces itself. The cost is the live `Shield` row: the scan shows the note as received. The record's input
+claims are the shares; the transition adds the pool fee to input 0's claim. Drive debits only the value and the
+metered fee, so the review shows taken = value + pool fee (about), fees = pool fee (about), received = value. The
+move is gated by protocol version only, mainnet included.
+
 ### User-facing copy (new states and refusals)
 
 | State | Copy |

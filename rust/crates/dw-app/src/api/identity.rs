@@ -36,7 +36,7 @@ use self::platform_addresses::{
     MoveToCoreOutcome, MoveToCoreQuote, PendingPlatformFund, PlatformActivity,
     PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PlatformFundOutcome,
     PlatformFundQuote, PlatformReceiveAddress, PlatformSendOutcome, PlatformSendQuote,
-    PlatformShieldQuote,
+    PlatformShieldOutcome, PlatformShieldQuote,
 };
 use self::registration::{
     FaucetLockKey, FinishReport, RegistrationQuote, RegistrationRequest, RegistrationStatus,
@@ -711,6 +711,20 @@ commands! {
     ) -> PlatformShieldQuote {
         let dashpay = state.dashpay(&wallet_id).await?;
         Ok(dashpay.platform_shield_quote(amount.into()).await?.into())
+    }
+
+    /// Moves `amount` of the Platform addresses' credits into the wallet's
+    /// own shielded account in one step under `grant` (the quote's).
+    #[facade("DashPay::platform_shield")]
+    fn platform_shield(
+        state,
+        wallet_id: String,
+        amount: WithdrawAmount,
+        grant: String,
+    ) -> PlatformShieldOutcome {
+        let dashpay = state.dashpay(&wallet_id).await?;
+        let _in_flight = state.broadcasting();
+        Ok(dashpay.platform_shield(amount.into(), grant).await?.into())
     }
 
     /// Moves `amount` of the Platform addresses' credits to `to` (the

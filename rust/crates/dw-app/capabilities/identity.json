@@ -71,6 +71,7 @@
     "allow-platform-cancel-quote",
     "allow-platform-cancel",
     "allow-platform-shield-quote",
+    "allow-platform-shield",
     "allow-platform-fund-quote",
     "allow-platform-fund",
     "allow-pending-platform-funds",
