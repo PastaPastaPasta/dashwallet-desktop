@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 
 // Lane F: the confirm sheet says a normal or selected payment is not private while CoinJoin
 // mixes or the wallet holds fully mixed coins, and only when the payment spends a coin that is
@@ -70,6 +70,7 @@ test("UNMIXED nothing is said in a wallet that does not mix, or for a fully mixe
   await expect(page.getByTestId("pay-confirm-unmixed")).toHaveCount(0);
 
   await setUp(page, "light", "mixing", 2);
+  await openPaySection(page, "pay-more-options");
   await page.getByTestId("pay-advanced").locator("summary").click();
   await page.getByTestId("coin-choice-mixed").check();
   await page.getByTestId("pay-amount").fill("0.05");
@@ -86,6 +87,7 @@ test("UNMIXED selected coins: silent for a mixed denomination alone, said once a
     w.coinjoin.restoredOutpoints = [`${mixed.outpoint.txid}:${mixed.outpoint.vout}`];
   });
   await page.getByTestId("pay-amount").fill("0.05");
+  await openPaySection(page, "pay-more-options");
   await page.getByTestId("pay-advanced").locator("summary").click();
   await page.getByTestId("coin-choice-selected").check();
   await page.getByRole("checkbox", { name: /^Use 0\.100001 / }).check();

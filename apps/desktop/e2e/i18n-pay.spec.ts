@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 import { checkArea, PSEUDO, type AreaCheck } from "./pseudo";
 import { PAYEE } from "./wallet";
 
@@ -98,6 +98,7 @@ const STATES: State[] = [
     data: ADDRESSES,
     open: async (page, theme, lang) => {
       await filled(page, theme, lang);
+      await openPaySection(page, "pay-more-options");
       await page.getByTestId("pay-advanced").locator("summary").click();
       await page.getByTestId("coin-choice-selected").check();
       await page.getByTestId("coin-table").locator("input[type=checkbox]").first().check();
@@ -114,6 +115,7 @@ const STATES: State[] = [
     data: ADDRESSES,
     open: async (page, theme, lang) => {
       await filled(page, theme, lang);
+      await openPaySection(page, "pay-more-options");
       await page.getByTestId("pay-advanced-psbt").locator("summary").click();
       await page.getByTestId("pay-create-psbt").click();
       await expect(page.getByTestId("pay-confirm-unsigned")).toBeVisible();
@@ -144,6 +146,7 @@ const STATES: State[] = [
       })()`);
       await page.getByTestId("pay-address").fill(PAYEE);
       await page.getByTestId("pay-amount").fill("1.05");
+      await openPaySection(page, "pay-more-options");
       await page.getByTestId("pay-advanced").locator("summary").click();
       await page.getByTestId("coin-choice-mixed").check();
       await page.getByTestId("pay-fee-line").waitFor();

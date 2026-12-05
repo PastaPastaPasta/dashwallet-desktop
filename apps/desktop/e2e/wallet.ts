@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { fixtureUrl, fontsReady, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, type Theme, openPaySection } from "./helpers";
 
 // The U-03 screens in a fixed state, for axe (wallet.spec.ts) and the visual baselines.
 
@@ -17,10 +17,12 @@ export async function showWalletView(page: Page, view: WalletView, theme: Theme)
     await page.getByTestId("sidebar-pay").click();
     await page.getByTestId("pay-address").fill(PAYEE);
     await page.getByTestId("pay-amount").fill("0.5");
+    await openPaySection(page, "pay-add-note");
     await page.getByTestId("pay-label").fill("Alice");
     await page.getByTestId("pay-fee-line").waitFor();
   }
   if (view === "payAdvanced") {
+    await openPaySection(page, "pay-more-options");
     await page.getByTestId("pay-advanced").locator("summary").click();
     await page.getByTestId("coin-choice-selected").check();
     await page.getByTestId("coin-table").locator("tbody tr").first().locator("input").check();

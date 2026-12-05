@@ -7,7 +7,7 @@ import type { ShellCommand } from "../src/api/generated/ShellCommand";
 import { FIXTURE_WALLET_ID, SECOND_WALLET_ID } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { seedExplainerDismissed } from "./coinjoin";
-import { artifactPath, fixtureUrl, fontsReady, lateFrames, openProfileFromHeader, selectWallet, THEMES, trackPageErrors } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, lateFrames, openProfileFromHeader, selectWallet, THEMES, trackPageErrors, openPaySection } from "./helpers";
 
 // U-01: every route of the shell (DASHPAY §4) renders in light and dark with 0 serious axe
 // issues; links, menu commands and the toolbar route as dw-app's shell asks. dw-app's routing of
@@ -110,6 +110,7 @@ test("a payment link opens Pay ▸ To an address, prefilled", async ({ page }) =
   // The page's title takes the focus.
   await expect(page.getByTestId("page-pay").locator("h1")).toBeFocused();
   // The same link again starts a fresh form.
+  await openPaySection(page, "pay-add-note");
   await page.getByTestId("pay-label").fill("Edited");
   await deliver(page, [{ kind: "pay", uri: { address: ADDRESS, amount: 150_000_000, label: "Coffee", message: "Thanks" }, username: "bob" }]);
   await expect(page.getByTestId("pay-label")).toHaveValue("Coffee");

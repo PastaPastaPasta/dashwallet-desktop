@@ -469,6 +469,7 @@ export function AmountFields({
 export function PayFooter({
   problem,
   fee,
+  total = null,
   shown,
   ready,
   incomplete,
@@ -490,6 +491,8 @@ export function PayFooter({
   incomplete: boolean;
   /** The estimate's fee, when there is one for the current form. */
   fee: number | null;
+  /** What leaves the wallet in all with that fee (the confirm sheet's total), when known. */
+  total?: number | null;
   shown: Shown;
   ready: boolean;
   reviewRef: Ref<HTMLButtonElement>;
@@ -516,8 +519,15 @@ export function PayFooter({
             )}
           </>
         ) : fee !== null ? (
-          <span className="pay-fee-line" id="pay-reason" data-testid="pay-fee-line">
-            {t.rich("pay.form.networkFee", { amount: <AmountText text={shown.full(fee)} unitName={shown.name} glyph={false} /> })}
+          <span className="pay-footer-sum" id="pay-reason">
+            <span className="pay-fee-line" data-testid="pay-fee-line">
+              {t.rich("pay.form.networkFee", { amount: <AmountText text={shown.full(fee)} unitName={shown.name} glyph={false} /> })}
+            </span>
+            {total !== null && (
+              <span className="pay-total-line" data-testid="pay-total">
+                {t.rich("pay.form.total", { amount: <AmountText text={shown.full(total)} unitName={shown.name} glyph={false} /> })}
+              </span>
+            )}
           </span>
         ) : !ready ? (
           <span className="field-hint" id="pay-reason" data-testid="pay-incomplete">

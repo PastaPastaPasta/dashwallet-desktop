@@ -286,7 +286,7 @@ export function RecipientField({
           )}
         </div>
         <div className="pay-recipient-actions">
-          <DashButton variant="tintedBlue" size="small" data-testid="pay-contacts" disabled={disabled} aria-expanded={open && browsing} aria-controls={hasOptions && browsing ? `${id}-options` : undefined} onClick={() => {
+          <DashButton variant="plainBlue" size="small" data-testid="pay-contacts" disabled={disabled} aria-expanded={open && browsing} aria-controls={hasOptions && browsing ? `${id}-options` : undefined} onClick={() => {
             if (open && browsing) return close();
             scanner.dismiss();
             inputRef.current?.focus();
@@ -295,10 +295,10 @@ export function RecipientField({
           }}>
             {t("pay.recipient.contacts")}
           </DashButton>
-          <DashButton variant="tintedBlue" size="small" data-testid="pay-address-book" disabled={disabled} onClick={() => { close(); onAddressBook(); }}>
+          <DashButton variant="plainBlue" size="small" data-testid="pay-address-book" disabled={disabled} onClick={() => { close(); onAddressBook(); }}>
             {t("pay.toAddress.addressBook")}
           </DashButton>
-          <DashButton variant="tintedBlue" size="small" data-testid="pay-scan-image" disabled={disabled || scanner.busy} onClick={() => { close(); void scanner.openImage(); }}>
+          <DashButton variant="plainBlue" size="small" data-testid="pay-scan-image" disabled={disabled || scanner.busy} onClick={() => { close(); void scanner.openImage(); }}>
             {t("pay.scan.openImage")}
           </DashButton>
           {scanMode.data === "picker" && (scan.kind === "capturing" ? (
