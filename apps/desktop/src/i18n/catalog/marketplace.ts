@@ -1,6 +1,8 @@
 import type { Tree } from "../core";
 
 export const marketplace = {
+  exploreDescription: "Browse and trade Dash usernames.",
+  exploreAction: "Open Username marketplace",
   searchPlaceholder: "Search usernames…",
   loading: "Loading…",
   error: "Could not load names.",
