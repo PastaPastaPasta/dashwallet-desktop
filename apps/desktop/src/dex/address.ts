@@ -57,7 +57,7 @@ const EVM_CHAIN_BY_ID: Record<string, { chain: string; chainName: string; symbol
   "43114": { chain: "AVAX", chainName: "Avalanche", symbol: "AVAX", assetId: "AVAX.AVAX" },
 };
 
-const SPL_TOKENS: Record<string, { symbol: string; assetId: string }> = {
+export const SPL_TOKENS: Record<string, { symbol: string; assetId: string }> = {
   EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: { symbol: "USDC", assetId: "SOL.USDC-EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
   Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: { symbol: "USDT", assetId: "SOL.USDT-Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB" },
 };
