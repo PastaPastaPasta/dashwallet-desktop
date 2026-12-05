@@ -14,6 +14,28 @@ export const components = {
   toast: {
     dismiss: "Dismiss",
   },
+  /** Scan with Camera: the button beside a screen's QR inputs and its live-preview sheet. */
+  camera: {
+    scan: "Scan with Camera",
+    title: "Scan with Camera",
+    preview: "Camera preview",
+    hint: "Hold the QR code in front of the camera.",
+    camera: "Camera",
+    /** A camera the system gives no name. */
+    unnamed: "Camera {n}",
+    starting: "Starting the camera…",
+    tryAgain: "Try Again",
+    denied: "DashPay Desktop is not allowed to use the camera.",
+    deniedMac: "Turn on DashPay Desktop in System Settings ▸ Privacy & Security ▸ Camera, then try again.",
+    deniedWindows: "Turn on camera access for desktop apps in Settings ▸ Privacy & security ▸ Camera, then try again.",
+    deniedLinux: "Allow camera access for DashPay Desktop in your system's privacy settings, then try again.",
+    noCamera: "No camera was found.",
+    noCameraDetail: "Connect a camera and try again, or open or paste an image of the QR code instead.",
+    unavailable: "The camera could not be started.",
+    unavailableDetail: "Another app may be using it. Close that app and try again, or open or paste an image of the QR code instead.",
+    unsupported: "Camera scanning is not available on this system.",
+    unsupportedDetail: "This system's web view has no camera support. Open or paste an image of the QR code instead.",
+  },
   copy: {
     copied: "Copied",
     failed: "Could not copy",

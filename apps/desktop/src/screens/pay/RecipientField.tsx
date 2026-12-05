@@ -5,6 +5,7 @@ import { useBackend } from "../../api/queries";
 import { navigate } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
+import { ScanWithCamera } from "../../components/CameraScanSheet";
 import { initials, NETWORK_DEBOUNCE_MS, networkPrefix, relationTitle, SEARCH_DEBOUNCE_MS } from "../../contacts/model";
 import { useNetworkSearch, useScreenScanMode } from "../../contacts/queries";
 import { shortAddress } from "../../format/tx";
@@ -301,6 +302,7 @@ export function RecipientField({
           <DashButton variant="tintedBlue" size="small" data-testid="pay-scan-image" disabled={disabled || scanner.busy} onClick={() => { close(); void scanner.openImage(); }}>
             {t("pay.scan.openImage")}
           </DashButton>
+          <ScanWithCamera testId="pay-scan-camera" disabled={disabled || scanner.busy} onOpen={() => { close(); scanner.dismiss(); }} onCodes={(texts) => void scanner.codes(texts)} />
           {scanMode.data === "picker" && (scan.kind === "capturing" ? (
             <DashButton key="cancel" variant="tintedBlue" size="small" data-testid="pay-scan-screen-cancel" onClick={() => scanner.cancelScreen()}>{t("pay.scan.cancel")}</DashButton>
           ) : (

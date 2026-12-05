@@ -9415,3 +9415,84 @@ a[href]:hover {
 a[href]:hover {
   text-decoration: underline;
 }
+
+/* Scan with Camera: the preview keeps one size while the camera starts, runs or refuses, so nothing
+   below it moves. The preview is mirrored, as a camera facing the user is; frames go to the decoder
+   unmirrored. */
+.camera-scan-view {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-neutral-tint);
+}
+
+.camera-scan-view.is-live {
+  background: var(--dw-role-hero);
+}
+
+.camera-scan-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.camera-scan-finder {
+  position: absolute;
+  width: 56%;
+  aspect-ratio: 1;
+  border: 3px solid var(--dw-role-text-on-hero);
+  border-radius: var(--dw-radius-card);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.camera-scan-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  max-width: 36ch;
+  padding: var(--dw-space-l);
+  text-align: center;
+}
+
+.camera-scan-message p {
+  margin: 0;
+}
+
+.camera-scan-message-title {
+  font-size: var(--dw-type-headline-size);
+  line-height: var(--dw-type-headline-line);
+  font-weight: var(--dw-type-headline-weight);
+  color: var(--dw-role-text-primary);
+}
+
+.camera-scan-message-detail {
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  color: var(--dw-role-text-secondary);
+}
+
+.camera-scan-glyph {
+  fill: none;
+  stroke: var(--dw-role-text-secondary);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.camera-scan-hint {
+  margin: var(--dw-space-s) 0 var(--dw-space-m);
+  text-align: center;
+}
+
+.claim-qr-camera {
+  margin-bottom: var(--dw-space-m);
+}

@@ -5,6 +5,7 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
+import { ScanWithCamera } from "../../components/CameraScanSheet";
 import { Sheet } from "../../components/sheet";
 import { AddText } from "../../contacts/add";
 import { useScreenScanMode } from "../../contacts/queries";
@@ -128,6 +129,7 @@ export function ConnectAppSheet({
             >
               {t("dashpay.connect.entry.openImage")}
             </DashButton>
+            <ScanWithCamera testId="connect-app-scan-camera" disabled={model.busy} onOpen={() => model.cancelScreen()} onCodes={(texts) => void model.codes(texts)} />
             {scanMode.data === "picker" &&
               (model.scan === "capturing" ? (
                 <DashButton

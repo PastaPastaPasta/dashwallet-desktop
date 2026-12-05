@@ -12,6 +12,7 @@ import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
 import { navigate, ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { ScanWithCamera } from "../../components/CameraScanSheet";
 import { CopyValue } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import { CLAIM_COPY, claimErrorText, claimModel, handleOf, recipientLines, type ClaimActionKind, type ClaimEntry, type InviterCard } from "../../dashpay/claim";
@@ -295,9 +296,9 @@ function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onIn
   const tr = useT();
   const b = useBackend();
   const scanMode = useScreenScanMode();
-  const [busy, setBusy] = useState<"file" | "screen" | null>(null);
+  const [busy, setBusy] = useState<"file" | "screen" | "camera" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const read = async (source: "file" | "screen", get: () => Promise<string[] | null>) => {
+  const read = async (source: "file" | "screen" | "camera", get: () => Promise<string[] | null>) => {
     setBusy(source);
     setProblem(null);
     try {
@@ -325,6 +326,9 @@ function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onIn
     <div className="registration-form" data-testid="claim-qr-scan">
       <p className="sheet-text">{tr("dashpay.claim.paste.qr.description")}</p>
       {problem && <p className="form-problem" role="alert" data-testid="claim-qr-error">{problem}</p>}
+      <div className="claim-qr-camera">
+        <ScanWithCamera testId="claim-qr-camera" variant="tintedBlue" size="large" fill disabled={busy !== null} onCodes={(texts) => void read("camera", () => Promise.resolve(texts))} />
+      </div>
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" onClick={onClose}>{tr("dashpay.claim.paste.qr.back")}</DashButton>
         <DashButton variant="tintedGray" size="large" data-testid="claim-qr-file" disabled={busy !== null} onClick={() => void read("file", () => b.scanQrFile())}>{tr("dashpay.claim.paste.qr.openImage")}</DashButton>

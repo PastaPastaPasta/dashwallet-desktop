@@ -8,6 +8,7 @@ import { useBackend, useQrMatrix } from "../../api/queries";
 import { navigate, ui, type AddContactIntent, type ContactPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { Chip, DashButton, Icon } from "../../components/basics";
+import { ScanWithCamera } from "../../components/CameraScanSheet";
 import { CopyValue } from "../../components/detail";
 import { QrCode, QrPlaceholder } from "../../components/qr";
 import { CopyDashButton } from "../../components/copy";
@@ -444,6 +445,7 @@ function ScanTab({ model, result }: { model: AddContactModel; result: ReactNode 
           <DashButton variant="tintedBlue" size="small" data-testid="add-contact-open-image" disabled={busy} onClick={() => void model.openImage()}>
             {t("contacts.addContact.openImage")}
           </DashButton>
+          <ScanWithCamera testId="add-contact-camera" disabled={busy} onOpen={() => model.cancelScreen()} onCodes={(texts) => void model.codes(texts)} />
           {mode.data === "picker" &&
             (scan.kind === "capturing" ? (
               <DashButton key="cancel" variant="tintedGray" size="small" data-testid="add-contact-screen-cancel" onClick={() => model.cancelScreen()}>

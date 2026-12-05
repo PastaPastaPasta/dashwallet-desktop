@@ -117,6 +117,7 @@
     "macOS": {
       "bundleName": "DashPay Desktop",
       "infoPlist": "Info.plist",
+      "entitlements": "Entitlements.plist",
       "signingIdentity": "-"
     },
     "windows": {

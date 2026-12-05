@@ -18,6 +18,8 @@ umask 022
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 gh_dir=$(cd "$here/../github" && pwd)
+# The hardened runtime's entitlements (the camera, for Scan with Camera); re-signing without them drops them.
+entitlements="$here/../../rust/crates/dw-app/Entitlements.plist"
 
 version=
 unsigned_dir=
@@ -112,8 +114,9 @@ app="$work/signed/DashPay Desktop.app"
 xattr -crs "$app"
 
 echo "sign-macos: codesigning DashPay Desktop.app with $identity"
-codesign --force --options runtime --timestamp --sign "$identity" "$app/Contents/MacOS/dashpay-desktop"
-codesign --force --options runtime --timestamp --sign "$identity" "$app"
+[[ -f "$entitlements" ]] || die "missing $entitlements"
+codesign --force --options runtime --timestamp --entitlements "$entitlements" --sign "$identity" "$app/Contents/MacOS/dashpay-desktop"
+codesign --force --options runtime --timestamp --entitlements "$entitlements" --sign "$identity" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 
 echo "sign-macos: notarizing and stapling DashPay Desktop.app"

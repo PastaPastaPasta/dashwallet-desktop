@@ -1,0 +1,187 @@
+// Scan with Camera: a live preview of the computer's camera whose frames go to the same decoder as a
+// dropped or pasted image (`scan_qr_image`, dw-desktop's rqrr). The camera runs only while the sheet
+// is open: closing it, an error and the first frame with a QR code all stop every track. The codes go
+// back to the screen that opened the sheet, which checks them as it checks an image's: nothing is sent.
+
+import { bytesToBase64 } from "../app/files";
+import { Model } from "../onboarding/model";
+
+/** The decoder gets a frame scaled to at most this many pixels on its longer side. */
+export const FRAME_MAX_SIDE = 1024;
+/** The pause between one frame's decode and the next frame. */
+export const FRAME_INTERVAL_MS = 150;
+
+export type CameraOption = { deviceId: string; label: string };
+
+export type CameraState =
+  | { kind: "starting" }
+  | { kind: "live"; cameras: CameraOption[]; deviceId: string | null }
+  /** No `getUserMedia` in this web view (a WebKitGTK built without media streams). */
+  | { kind: "unsupported" }
+  | { kind: "denied" }
+  | { kind: "noCamera" }
+  /** The camera exists but would not start (another app holds it) or stopped while in use. */
+  | { kind: "unavailable" }
+  | { kind: "closed" };
+
+export type CameraMedia = Pick<MediaDevices, "getUserMedia" | "enumerateDevices">;
+
+export interface CameraEnv {
+  /** `navigator.mediaDevices`; missing where the web view has no camera support. */
+  media: CameraMedia | undefined;
+  /** A frame (a PNG or JPEG, base64) to its QR codes' texts; throws when there are none. */
+  decode: (image: string) => Promise<string[]>;
+  wait?: (ms: number) => Promise<void>;
+}
+
+/** What a `getUserMedia` refusal means to the user. */
+export function cameraFailure(e: unknown): "denied" | "noCamera" | "unavailable" | "unsupported" {
+  const name = e instanceof Error || (typeof e === "object" && e !== null && "name" in e) ? String((e as { name: unknown }).name) : "";
+  switch (name) {
+    case "NotAllowedError":
+    case "PermissionDeniedError":
+    case "SecurityError":
+      return "denied";
+    case "NotFoundError":
+    case "DevicesNotFoundError":
+    case "OverconstrainedError":
+    case "ConstraintNotSatisfiedError":
+      return "noCamera";
+    case "TypeError":
+    case "NotSupportedError":
+      return "unsupported";
+    default:
+      return "unavailable";
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** One open camera sheet. `grab` (the view's) returns the frame on screen now, or `null` before the
+ * video has one. `onCodes` gets the first frame's texts that has a QR code, once. */
+export class CameraScanModel extends Model {
+  state: CameraState = { kind: "starting" };
+  /** The stream the preview shows; `null` unless `live`. */
+  stream: MediaStream | null = null;
+  #seq = 0;
+  #grab: (() => Promise<string | null>) | null = null;
+  readonly #wait: (ms: number) => Promise<void>;
+
+  constructor(
+    private readonly env: CameraEnv,
+    private readonly onCodes: (texts: string[]) => void,
+  ) {
+    super();
+    this.#wait = env.wait ?? sleep;
+  }
+
+  /** Starts the default camera, or `deviceId`. */
+  async start(deviceId: string | null = null): Promise<void> {
+    const seq = this.#release();
+    const media = this.env.media;
+    if (!media?.getUserMedia) return this.#go({ kind: "unsupported" });
+    this.#go({ kind: "starting" });
+    let stream: MediaStream;
+    try {
+      const video: MediaTrackConstraints = { width: { ideal: 1280 }, height: { ideal: 720 } };
+      if (deviceId) video.deviceId = { exact: deviceId };
+      stream = await media.getUserMedia({ video, audio: false });
+    } catch (e) {
+      if (seq === this.#seq) this.#go({ kind: cameraFailure(e) });
+      return;
+    }
+    if (seq !== this.#seq) return stopTracks(stream);
+    let cameras: CameraOption[] = [];
+    try {
+      const devices = await media.enumerateDevices();
+      cameras = devices.filter((d) => d.kind === "videoinput" && d.deviceId).map((d) => ({ deviceId: d.deviceId, label: d.label }));
+    } catch {
+      // The picker needs the list; one camera works without it.
+    }
+    if (seq !== this.#seq) return stopTracks(stream);
+    const track = stream.getVideoTracks()[0];
+    if (!track) {
+      stopTracks(stream);
+      return this.#go({ kind: "noCamera" });
+    }
+    track.addEventListener("ended", () => {
+      if (seq !== this.#seq) return;
+      this.#release();
+      this.#go({ kind: "unavailable" });
+    });
+    this.stream = stream;
+    this.#go({ kind: "live", cameras, deviceId: track.getSettings?.().deviceId ?? deviceId });
+    void this.#scan(seq);
+  }
+
+  /** The view's frame source, set once the preview is mounted. */
+  attach(grab: (() => Promise<string | null>) | null) {
+    this.#grab = grab;
+  }
+
+  /** Another camera from the picker. */
+  pick(deviceId: string): Promise<void> {
+    if (this.state.kind === "live" && this.state.deviceId === deviceId) return Promise.resolve();
+    return this.start(deviceId);
+  }
+
+  /** The sheet closed: the camera stops now and nothing more is decoded. */
+  close() {
+    this.#release();
+    if (this.state.kind !== "closed") this.#go({ kind: "closed" });
+  }
+
+  async #scan(seq: number) {
+    while (seq === this.#seq) {
+      const grab = this.#grab;
+      const frame = grab ? await grab().catch(() => null) : null;
+      if (seq !== this.#seq) return;
+      if (frame) {
+        let texts: string[] = [];
+        try {
+          texts = (await this.env.decode(frame)).filter((text) => text.trim() !== "");
+        } catch {
+          // No QR code in this frame (or one rqrr could not read): try the next.
+        }
+        if (seq !== this.#seq) return;
+        if (texts.length > 0) {
+          this.close();
+          this.onCodes(texts);
+          return;
+        }
+      }
+      await this.#wait(FRAME_INTERVAL_MS);
+    }
+  }
+
+  /** Stops the stream and anything waiting on it. */
+  #release(): number {
+    if (this.stream) stopTracks(this.stream);
+    this.stream = null;
+    return ++this.#seq;
+  }
+
+  #go(state: CameraState) {
+    this.state = state;
+    this.changed();
+  }
+}
+
+function stopTracks(stream: MediaStream) {
+  for (const track of stream.getTracks()) track.stop();
+}
+
+/** The frame `video` shows, scaled to `FRAME_MAX_SIDE`, as a base64 JPEG; `null` before it has one. */
+export async function grabFrame(video: HTMLVideoElement, canvas: HTMLCanvasElement): Promise<string | null> {
+  const { videoWidth: w, videoHeight: h } = video;
+  if (!w || !h || video.readyState < 2) return null;
+  const scale = Math.min(1, FRAME_MAX_SIDE / Math.max(w, h));
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+  if (!blob) return null;
+  return bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
+}
