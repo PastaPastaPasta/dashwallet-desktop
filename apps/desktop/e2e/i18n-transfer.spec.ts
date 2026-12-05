@@ -140,24 +140,6 @@ const STATES: Record<string, State> = {
       await expect(page.getByTestId("transfer-unavailable")).toBeVisible();
     },
   },
-  unsupported: {
-    scenario: "transfer-mainnet",
-    go: async (page) => {
-      await openTransfer(page, "coreToShielded");
-      await page.getByTestId("transfer-to").click();
-      await page.getByTestId("transfer-picker-platform").click();
-      await expect(page.getByTestId("transfer-unavailable")).toBeVisible();
-    },
-  },
-  "unsupported-mainnet": {
-    scenario: "transfer-mainnet",
-    go: async (page) => {
-      await openTransfer(page, "shieldedToCore");
-      await page.getByTestId("transfer-to").click();
-      await page.getByTestId("transfer-picker-platform").click();
-      await expect(page.getByTestId("transfer-unavailable")).toBeVisible();
-    },
-  },
   "form-shieldedToPlatform": { scenario: "funded", go: (page) => typed(page, "shieldedToPlatform", "0.5") },
   "form-platformToShielded": { scenario: "funded", go: (page) => typed(page, "platformToShielded", "0.1") },
   "platform-shield-confirm": { scenario: "funded", routeHeader: true, go: (page) => confirm(page, "platformToShielded") },

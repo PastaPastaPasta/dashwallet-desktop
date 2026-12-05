@@ -15,7 +15,7 @@ import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { canAddUsername, creditsModel, headerModel, holdsTopUp, outcomeRows, pageModel, primaryErrorText, PROFILE_COPY, requestModel, type ContestRef, type CreditsModel } from "../../dashpay/profile";
 import { editProfileFor, type EditProfileModel } from "../../dashpay/editProfile";
-import { useAvatarUploadAvailable, useContactPictures, useContest, useCostTable, useOutcomeEvents, usePendingTopUps, useProfileLimits, useRefreshBalanceOnVisit, useStuckTopUps } from "../../dashpay/profileQueries";
+import { profileAvatarKey, useAvatarUploadAvailable, useContactPictures, useContest, useCostTable, useOutcomeEvents, usePendingTopUps, useProfileLimits, useRefreshBalanceOnVisit, useStuckTopUps } from "../../dashpay/profileQueries";
 import { useStatusInputs } from "../../dashpay/queries";
 import { myQr } from "../../contacts/add";
 import { useMyUserLink } from "../../contacts/queries";
@@ -115,7 +115,7 @@ export function ProfileHeader({
   }, [h.shareable]);
   return (
     <section className="profile-header card-l1" data-testid="profile-header">
-      <Avatar letters={h.initials} size="pane" identity={main.identity} own />
+      <Avatar letters={h.initials} size="pane" identity={main.identity} own avatarKey={profileAvatarKey(main.profile)} />
       <div className="profile-header-text">
         <h2 className="profile-name" data-testid="profile-name">
           {h.title}

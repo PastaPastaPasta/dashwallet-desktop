@@ -26,7 +26,6 @@ const sources = (patch: Partial<SourceInputs>): SourceInputs => ({
   coreDuffs: undefined,
   platform: null,
   hold: null,
-  mainnet: false,
   shieldedDuffs: null,
   amount: fmt,
   discreet: false,

@@ -208,7 +208,7 @@ function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "t
           <li key={pool}>
             <button type="button" className="transfer-picker-item" data-testid={`transfer-picker-${pool}`} aria-pressed={t[end] === pool} onClick={() => t.pick(end, pool, pools)}>
               <span className="transfer-end-pool">{T.pools[pool]}</span>
-              {pool === "platform" && platformChip(pools, end, t.mainnet) && (
+              {pool === "platform" && platformChip(pools, end, t.from, t.mainnet) && (
                 <span data-testid="transfer-picker-platform-chip">
                   <Chip>{MAINNET_OFF_COPY.chip}</Chip>
                 </span>
@@ -581,12 +581,9 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
       {t.from === "mixed" ? (
         <MixedTransfer t={t} pools={pools} walletId={walletId} status={status} />
       ) : route === "unsupported" ? (
-        <>
-          <p className="field-hint" role="status" data-testid="transfer-unavailable">
-            {unsupportedText(t.from, t.to, t.mainnet, pools.shielded?.spendsOff)}
-          </p>
-          {t.from === "core" && t.to === "platform" && <StuckAdds walletId={walletId} network={network} />}
-        </>
+        <p className="field-hint" role="status" data-testid="transfer-unavailable">
+          {unsupportedText(t.from, t.to, pools.shielded?.spendsOff)}
+        </p>
       ) : off ? (
         <p className="field-hint" role="status" data-testid="transfer-mainnet-off">
           {off}
@@ -595,7 +592,7 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
         <WholeBalanceForm t={t} pools={pools} why={why} network={network} walletId={walletId} />
       ) : route === "platformToShielded" && pools.shielded?.spendsOff ? (
         <p className="field-hint" role="status" data-testid="transfer-unavailable">
-          {unsupportedText(t.from, t.to, t.mainnet, true)}
+          {unsupportedText(t.from, t.to, true)}
         </p>
       ) : route === "coreToMixing" ? (
         <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.mixCore ?? null} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={() => t.close()} onCancel={() => t.close()} />
@@ -612,7 +609,7 @@ function MixedTransfer({ t, pools, walletId, status }: { t: TransferModel; pools
   const mixed = pools.mixed;
   const shielded = t.to === "shielded";
   const shieldWait = shielded ? moveShieldWait(status) : null;
-  const reason = t.to === "platform" ? (t.mainnet ? MAINNET_OFF_COPY.add : tr("transfer.mixedToPlatform"))
+  const reason = t.to === "platform" ? tr("transfer.mixedToPlatform")
     : shielded && !pools.shielded?.active ? SHIELDED_COPY.card.inactive
     : shielded && pools.shielded?.spendsOff ? SHIELDED_SPENDS_COPY.shieldIn
     : shieldWait?.why ?? (!mixed || (!mixed.movable && (shielded || !mixed.held)) ? tr("transfer.mixedUnavailable") : null);

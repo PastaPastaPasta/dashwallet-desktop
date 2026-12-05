@@ -37,7 +37,7 @@ The release page also includes Linux `.deb` and Flatpak bundles when published. 
 
 ### Home and balances
 
-View your Dash wallet, Shielded balance and Platform balance together with sync status, fiat equivalents, frequent contacts and recent activity—in dark or light theme. Platform addresses are active on mainnet for receiving, sending to Platform addresses and moving funds back to your Dash wallet (adding directly from your Dash wallet to Platform addresses remains on test networks only in 1.0).
+View your Dash wallet, Shielded balance and Platform balance together with sync status, fiat equivalents, frequent contacts and recent activity—in dark or light theme. Platform addresses are active on mainnet for receiving, adding from your Dash wallet, sending to Platform addresses and moving funds back to your Dash wallet.
 
 <p><img src="docs/screenshots/readme/home-light.png" alt="Home and balances in the light theme" width="900"></p>
 
@@ -55,7 +55,7 @@ Register a username, set your profile and avatar, top up or withdraw your identi
 
 ### Shielded
 
-Move Dash between your Dash wallet and the Shielded pool—including Transfer Max across your Dash wallet and DashPay contact coins—receive privately with a shielded address and send shielded payments on mainnet and testnet. (Moves between Shielded and Platform addresses and shielded-funded username registration remain on testnet only in 1.0.)
+Move Dash between your Dash wallet and the Shielded pool—including Transfer Max across your Dash wallet and DashPay contact coins—receive privately with a shielded address and send shielded payments on mainnet and testnet. Moves between Shielded and Platform addresses work on mainnet and testnet. (Shielded-funded username registration remains on testnet only in 1.0.)
 
 <p><img src="docs/screenshots/readme/shielded-dark.png" alt="Shielded receive address and QR code in the dark theme" width="900"></p>
 
