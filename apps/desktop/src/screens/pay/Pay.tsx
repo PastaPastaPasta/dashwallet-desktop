@@ -351,7 +351,10 @@ export function Pay({
   // waits for them, as for the contact's detail (which can rule Platform out).
   const mixedRead = (coinjoin !== undefined || coinjoinRead.isError) && (typeof mixedDuffs !== "number" || mixedDuffs === 0 || mixedAvailable !== undefined);
   const sourcesRead = walletBalance !== undefined && mixedRead && (contact === null || detail.data !== undefined || detail.isError);
-  const suggested = sourcesRead ? defaultSource(rows, recipientPool, userPick) : null;
+  // The Dash wallet is judged by what the form offers it can pay, its "Available" (`maxSpendable`,
+  // capped as `plainOffer` caps it while the mixer runs), and undecided while that is unread.
+  const startRows = rows.map((r) => (r.source === "core" && advanced.coins === DEFAULT_ADVANCED.coins ? { ...r, duffs: plainOffer(available, advanced.coins, core?.core, coinjoin?.state) } : r));
+  const suggested = sourcesRead ? defaultSource(startRows, recipientPool, userPick) : null;
   useEffect(() => {
     if (started !== null || recipientPool || sheets.held) return;
     const typed = amountOrigin.current === "user" || amountOrigin.current === "coreMax";
