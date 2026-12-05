@@ -15,7 +15,7 @@ import type { ShieldedActivity } from "../api/generated/ShieldedActivity";
 import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
 import { BackendContext, keys } from "../api/queries";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
-import { activityRowTitle, decorateActivityRow, dedupeCoreWithdrawals, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
+import { activityRowTitle, decorateActivityRow, dedupeCoreWithdrawals, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pairedExtra, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { TxTitle, txTitle } from "../format/tx";
 
@@ -535,6 +535,18 @@ describe("merging into Activity", () => {
     // A confirmed move keeps the wider match it had.
     const done = shieldedRow(shield("c", { kind: "withdrawal", direction: "out", credits: "10000000000", counterparty: "Xprobe", status: "confirmed", createdAt: 1000 }));
     expect(ids(mergeActivity([payout("foreign", 1030, 9_500_000)], false, [done]))).toEqual(["foreign"]);
+  });
+
+  it("lets a move outside a filter or past the page cut still claim its own payout", () => {
+    const payout: TxRow = { ...core("p", 1100), txType: "platformTransfer", category: "platform", amount: 9_999_810, address: "Xsame", label: "Unshield" };
+    const move = (id: string, createdAt: number, status: ShieldedActivity["status"], refusal?: ShieldedActivity["refusal"]) =>
+      shieldedRow(shield(id, { kind: "withdrawal", direction: "out", credits: "10000000000", counterparty: "Xsame", status, createdAt, ...(refusal ? { refusal } : {}) }), new Set());
+    // A confirmed 0.10 before the range, a held 0.10 inside it, and the first one's payout inside it.
+    const extra = [move("c", 1000, "confirmed"), move("h", 1010, "failed", "held")];
+    expect(ids(pairedExtra([payout], extra, { dateFrom: 1005 }))).toEqual(["shielded:withdrawal:h:mayland"]);
+    // The oldest loaded Core row falls between the two moves while more pages exist.
+    const older: TxRow = core("other", 1005);
+    expect(ids(mergeActivity([payout, older], true, extra))).toEqual(["p", "shielded:withdrawal:h:mayland", "other"]);
   });
 
   it("pairs a pending move only with a payout left over and not older than it", () => {
