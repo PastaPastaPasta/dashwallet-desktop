@@ -212,8 +212,10 @@ Add `Sources/DesignTokens/Layout.swift` (`DashLayout`):
 
 **Page widths and the content pane (#1885).** The content pane is the window less the sidebar, open or
 collapsed to its icon rail; over onboarding and the lock screen, which have no sidebar, it is the whole window.
-Every page has one column, centred in the pane; its width is the `width` its `Page` names: `content`
-(`contentMaxWidth`) for content pages, `page` (`pageMaxWidth`, the default) for list and pane pages. When the
+Every page has one column, centred in the pane, at the width its `Page` names (`width`) or its route's class
+sets: `contentMaxWidth` for content pages, `pageMaxWidth` (the default) for list and pane pages. A content
+page's column that holds a form-wide card (Join DashPay's registration) narrows to `formMaxWidth`, header
+included, so the card and its title centre in the pane together. When the
 sidebar collapses the pane widens: a list page's column grows with it, and a content page's column stays at
 `contentMaxWidth` and re-centres, so its rows keep their labels near their controls. Sheets, toasts and other
 overlays centre in the pane at every `sheetWidth`; a sheet wider than the pane (the wizard width at a 1024 window
