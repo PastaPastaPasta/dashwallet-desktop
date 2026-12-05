@@ -9210,6 +9210,12 @@ button.hero-amount:hover:not(:disabled) {
   transition: filter var(--dw-motion-hover), background-color var(--dw-motion-hover);
 }
 
+/* filledBlue's label turns white the moment it is enabled, so its background must not fade in from
+   the disabled grey: white on that grey is 1.06:1. Its hover is the brightness filter alone. */
+.dash-button-filledBlue {
+  transition: filter var(--dw-motion-hover);
+}
+
 .dash-button-tintedBlue:hover:not(:disabled):not([aria-disabled="true"]),
 .dash-button-plainBlue:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--dw-role-accent-tint);
