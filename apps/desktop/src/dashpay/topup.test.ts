@@ -138,7 +138,7 @@ describe("the top-up sheet (IOS-069, AND-078)", () => {
     expect(outcomeText(applied, balance)).toEqual({ title: "Funds added", text: "+4950000. Your balance is 189450000000 cr." });
     expect(outcomeText({ txid: "a", state: { kind: "proofWaiting" } }, balance).title).toBe("Payment sent");
     expect(outcomeText({ txid: "a", state: { kind: "notApplied", error: "x" } }, balance).title).toBe("The funds were not added yet");
-    expect(outcomeText({ txid: "a", state: { kind: "consumptionUnknown", balance: null } }, balance).title).toBe("Check your Platform balance");
+    expect(outcomeText({ txid: "a", state: { kind: "consumptionUnknown", balance: null } }, balance).title).toBe("Check your identity balance");
   });
 
   it("D17: refusal copy by code, DP3-04's gate codes included; discreet hides what is available", () => {

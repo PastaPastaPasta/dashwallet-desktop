@@ -3189,15 +3189,17 @@ fn an_unauthenticated_already_consumed_is_never_final_across_a_restart() {
     );
 }
 
-/// The mainnet flag (`platform_address_sends`): on mainnet, at a protocol
-/// with address funds, a new "Add from Dash wallet" is refused, quote and
-/// fund, before the hold, the fund lock, a read, the grant or a lock; a
-/// lock a build before the flag broadcast still finishes ("Check again").
+/// Its own mainnet flag (`platform_address_fund`): on mainnet, at a
+/// protocol with address funds, a new "Add from Dash wallet" is refused,
+/// quote and fund, before the hold, the fund lock, a read, the grant or a
+/// lock, though the Platform addresses' sends are on there; a lock a build
+/// before the flag broadcast still finishes ("Check again").
 #[test]
 fn a_new_fund_is_off_on_mainnet_and_an_earlier_lock_still_finishes() {
+    use super::platform_moves::PLATFORM_ADDRESS_FUND;
     let off = |code: &str, e: CreditsError| match e {
         CreditsError::Platform(PlatformError::FeatureOff { feature })
-            if feature == "platform_address_sends" => {}
+            if feature == PLATFORM_ADDRESS_FUND => {}
         other => panic!("{code}: {other:?}"),
     };
     let fx = Fixture::new(0);

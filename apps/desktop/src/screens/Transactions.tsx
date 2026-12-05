@@ -276,7 +276,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
           title="Could not load transactions"
           message={errorMessage(gaps[0].error)}
           action={
-            <DashButton variant="plainBlue" data-testid="tx-retry" onClick={retryGaps}>
+            <DashButton variant="tintedBlue" data-testid="tx-retry" onClick={retryGaps}>
               Try again
             </DashButton>
           }
@@ -312,7 +312,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
         {isFetchNextPageError && (
           <p className="tx-more-error" role="alert">
             Could not load more transactions: {errorMessage(history.error)}{" "}
-            <DashButton variant="plainBlue" size="small" onClick={() => void fetchNextPage()}>
+            <DashButton variant="tintedBlue" size="small" onClick={() => void fetchNextPage()}>
               Try again
             </DashButton>
           </p>

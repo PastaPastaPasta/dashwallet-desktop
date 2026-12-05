@@ -6,8 +6,14 @@ import { homeCard, type StatusInputs } from "../dashpay/status";
 import { chipState, sidebarItems, sidebarJoins } from "./shell";
 
 describe("sidebar navigation", () => {
-  it("keeps the username marketplace out of the main sidebar", () => {
-    expect(sidebarItems(true, true, true).map((item) => item.route)).not.toContain("marketplace");
+  it("keeps the username marketplace out of the main sidebar across all flag combinations", () => {
+    for (const joined of [false, true]) {
+      for (const explore of [false, true]) {
+        for (const masternodesShown of [false, true]) {
+          expect(sidebarItems(joined, explore, masternodesShown).map((item) => item.route)).not.toContain("marketplace");
+        }
+      }
+    }
   });
 });
 

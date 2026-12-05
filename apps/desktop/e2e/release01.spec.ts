@@ -95,8 +95,8 @@ test.describe("sidebar", () => {
       await open(page, "funded", theme);
       const settings = page.getByTestId("sidebar-settings");
       await expect(settings).toHaveText("Settings");
-      // Last in the order and below the other items.
-      const last = page.getByTestId("sidebar").getByRole("button").last();
+      // Last in the order and below the other items (the collapse toggle under it is no item).
+      const last = page.getByTestId("sidebar").locator("button:not([data-testid=sidebar-toggle])").last();
       await expect(last).toHaveAttribute("data-testid", "sidebar-settings");
       const [a, b] = await Promise.all([page.getByTestId("sidebar-activity").boundingBox(), settings.boundingBox()]);
       expect(b!.y).toBeGreaterThan(a!.y);
@@ -447,7 +447,7 @@ test.describe("network choice", () => {
     await mainnet.click();
     await page.getByTestId("network-switch-confirm").click();
     await expect(page.getByTestId("settings-network-choice-problem")).toHaveText(
-      "Wait for the payment, username registration and Platform top-up to finish, or stop mixing, before switching networks.",
+      "Wait for the payment, username registration and identity balance top-up to finish, or stop mixing, before switching networks.",
     );
     expect(await across()).toEqual(before);
     await expect(page.getByTestId("network-switching")).toHaveCount(0);
@@ -880,26 +880,29 @@ test.describe("Show Masternodes", () => {
   });
 });
 
-test.describe("CoinJoin is experimental", () => {
-  test("is labelled in the sidebar, on its page and in its settings", async ({ page }) => {
+test.describe("CoinJoin carries no Experimental label", () => {
+  test("not in the sidebar, on its page, on Home's card or in its settings", async ({ page }) => {
     await open(page, "funded");
-    await expect(page.getByTestId("sidebar-coinJoin-experimental")).toHaveText("Experimental");
-    await shot(page, "light-sidebar-experimental");
+    await expect(page.getByTestId("sidebar-coinJoin")).toHaveText("CoinJoin");
+    await expect(page.getByTestId("sidebar-coinJoin-experimental")).toHaveCount(0);
+    await shot(page, "light-sidebar-coinjoin");
+    await expect(page.getByTestId("coinjoin-card-experimental")).toHaveCount(0);
     await page.getByTestId("sidebar-coinJoin").click();
-    await expect(page.getByTestId("coinjoin-experimental")).toBeVisible();
-    await shot(page, "light-coinjoin-experimental");
+    await expect(page.getByTestId("page-coinJoin").locator("h1")).toHaveText("CoinJoin");
+    await expect(page.getByTestId("coinjoin-experimental")).toHaveCount(0);
+    await shot(page, "light-coinjoin-page");
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
-    await expect(page.getByTestId("settings-tabs-coinjoin")).toHaveText("CoinJoin (experimental)");
+    await expect(page.getByTestId("settings-tabs-coinjoin")).toHaveText("CoinJoin");
   });
 
   for (const theme of THEMES) {
-    test(`the sidebar label stays readable on the selected CoinJoin item (${theme})`, async ({ page }) => {
+    test(`the CoinJoin item is as tall as the other sidebar items (${theme})`, async ({ page }) => {
       await open(page, "funded", theme);
       await page.getByTestId("sidebar-coinJoin").click();
       await expect(page.getByTestId("sidebar-coinJoin")).toHaveAttribute("aria-current", "page");
-      const badge = page.getByTestId("sidebar-coinJoin-experimental");
-      await expect(badge).toBeVisible();
-      expect(await contrast(badge)).toBeGreaterThanOrEqual(4.5);
+      const height = async (id: string) => (await page.getByTestId(id).boundingBox())!.height;
+      expect(await height("sidebar-coinJoin")).toBe(await height("sidebar-home"));
+      expect(await height("sidebar-coinJoin")).toBe(await height("sidebar-activity"));
     });
   }
 });

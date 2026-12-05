@@ -282,10 +282,10 @@ export function AddressBookTab({ walletId, network }: { walletId: string; networ
               ]}
               testId={`address-book-copy-${e.address}`}
             />
-            <DashButton variant="plainBlue" size="small" data-testid={`address-book-qr-${e.address}`} aria-label={t("tools.addressBook.showQr", { label: model.labelText(e) })} onClick={() => model.showQr(e)}>
+            <DashButton variant="tintedBlue" size="small" data-testid={`address-book-qr-${e.address}`} aria-label={t("tools.addressBook.showQr", { label: model.labelText(e) })} onClick={() => model.showQr(e)}>
               {t("tools.addressBook.qr")}
             </DashButton>
-            <DashButton variant="plainBlue" size="small" data-testid={`address-book-edit-${e.address}`} aria-label={t("tools.addressBook.editEntry", { label: model.labelText(e) })} onClick={() => edit(e)}>
+            <DashButton variant="tintedBlue" size="small" data-testid={`address-book-edit-${e.address}`} aria-label={t("tools.addressBook.editEntry", { label: model.labelText(e) })} onClick={() => edit(e)}>
               {t("tools.addressBook.edit")}
             </DashButton>
             {model.canDelete && (

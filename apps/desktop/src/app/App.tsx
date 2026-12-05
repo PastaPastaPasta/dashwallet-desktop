@@ -96,7 +96,7 @@ function Splash({ error, retrying, onRetry }: { error: OpenFailure | null; retry
             {error.text}
           </p>
           {error.retry && (
-            <DashButton variant="plainBlue" onClick={onRetry}>
+            <DashButton variant="tintedBlue" onClick={onRetry}>
               {tr("app.tryAgain")}
             </DashButton>
           )}
