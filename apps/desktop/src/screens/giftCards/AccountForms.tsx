@@ -98,7 +98,7 @@ export function PiggyAccountPanel({
             if (typeof code === "string") void run(() => b.giftCardVerifyEmail(walletId, code));
           }}
         >
-          <h3>{t("giftCards.piggyName")}</h3>
+          <h3>{compact ? t("giftCards.signInToComplete", { provider: t("giftCards.piggyName") }) : t("giftCards.piggyName")}</h3>
           <p className="field-hint">{t("giftCards.codeSent", { email: status.email })}</p>
           <FormField label={t("giftCards.emailCode")}>
             {(p) => <input {...p} name="code" required inputMode="numeric" pattern="[0-9]{4,12}" maxLength={12} autoComplete="one-time-code" />}
@@ -114,7 +114,7 @@ export function PiggyAccountPanel({
         <>
           <div className="gift-account-head">
             <div>
-              <h3>{t("giftCards.piggyName")}</h3>
+              <h3>{compact ? t("giftCards.signInToComplete", { provider: t("giftCards.piggyName") }) : t("giftCards.piggyName")}</h3>
               <p className="field-hint">{status.email}</p>
             </div>
           </div>
@@ -144,7 +144,7 @@ export function PiggyAccountPanel({
           }}
         >
           <div className="gift-panel" style={{ padding: 0 }}>
-            <h3>{t("giftCards.provider")}</h3>
+            <h3>{compact ? t("giftCards.signInToComplete", { provider: t("giftCards.piggyName") }) : t("giftCards.provider")}</h3>
             {stored.filter((a) => !a.active).length > 0 && (
               <div className="gift-stored">
                 <span className="field-hint">{t("giftCards.storedAccounts")}</span>
@@ -302,7 +302,7 @@ export function CtxAccountPanel({
           }}
         >
           <div className="gift-panel" style={{ padding: 0 }}>
-            <h3>{compact ? t("giftCards.signInToComplete") : t("giftCards.ctxName")}</h3>
+            <h3>{compact ? t("giftCards.signInToComplete", { provider: t("giftCards.ctxName") }) : t("giftCards.ctxName")}</h3>
             <p className="field-hint">{t("giftCards.ctx.codeSent", { email: loginEmail })}</p>
             <FormField label={t("giftCards.ctx.emailCode")}>
               {(p) => <input {...p} name="code" required inputMode="numeric" pattern="[0-9]{4,12}" maxLength={12} autoComplete="one-time-code" />}
@@ -337,8 +337,8 @@ export function CtxAccountPanel({
           }}
         >
           <div className="gift-panel" style={{ padding: 0 }}>
-            <h3>{compact ? t("giftCards.signInToComplete") : t("giftCards.ctxName")}</h3>
-            <p className="field-hint">{compact ? t("giftCards.signInPrompt") : t("giftCards.ctxSignInHint")}</p>
+            <h3>{compact ? t("giftCards.signInToComplete", { provider: t("giftCards.ctxName") }) : t("giftCards.ctxName")}</h3>
+            <p className="field-hint">{compact ? t("giftCards.signInPrompt", { provider: t("giftCards.ctxName") }) : t("giftCards.ctxSignInHint")}</p>
             <FormField label={t("giftCards.ctx.email")}>
               {(p) => <input {...p} name="email" type="email" required maxLength={254} autoComplete="email" />}
             </FormField>
