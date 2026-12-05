@@ -442,7 +442,7 @@ test.describe("Transfer quotes", () => {
     await pick("to", "platform");
     await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "shieldedToPlatform");
     await expect.poll(focused).toBe("transfer-amount");
-    // Platform → Shielded is a compound route: its whole-balance form has Continue.
+    // Platform → Shielded is a direct route: its amount form has Continue.
     await pick("from", "platform");
     await pick("to", "shielded");
     await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "platformToShielded");

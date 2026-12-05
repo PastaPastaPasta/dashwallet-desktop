@@ -30,9 +30,9 @@ async function typed(page: Page, route: Exclude<TransferRoute, "coreToMixing">, 
   await expect(page.getByTestId("transfer-fee")).toContainText(/\p{Nd}/u);
 }
 
-const AMOUNT = { coreToShielded: "0.001", shieldedToCore: "0.5", shieldedToPlatform: "0.5", coreToPlatform: "0.5", platformToCore: "" } as const;
-const GO = { coreToShielded: "shielded-go", shieldedToCore: "shielded-go", shieldedToPlatform: "shielded-go", coreToPlatform: "platform-fund-go", platformToCore: "platform-move-go" } as const;
-const BODY = { coreToShielded: "shielded-body", shieldedToCore: "shielded-body", shieldedToPlatform: "shielded-body", coreToPlatform: "platform-fund-body", platformToCore: "platform-move-body" } as const;
+const AMOUNT = { coreToShielded: "0.001", shieldedToCore: "0.5", shieldedToPlatform: "0.5", coreToPlatform: "0.5", platformToCore: "", platformToShielded: "0.1" } as const;
+const GO = { coreToShielded: "shielded-go", shieldedToCore: "shielded-go", shieldedToPlatform: "shielded-go", coreToPlatform: "platform-fund-go", platformToCore: "platform-move-go", platformToShielded: "platform-shield-go" } as const;
+const BODY = { coreToShielded: "shielded-body", shieldedToCore: "shielded-body", shieldedToPlatform: "shielded-body", coreToPlatform: "platform-fund-body", platformToCore: "platform-move-body", platformToShielded: "platform-shield-body" } as const;
 
 /** Through Continue to the route's own confirmation, its quote read. */
 async function confirm(page: Page, route: Exclude<TransferRoute, "coreToMixing">) {
@@ -143,9 +143,9 @@ const STATES: Record<string, State> = {
   unsupported: {
     scenario: "transfer-mainnet",
     go: async (page) => {
-      await openTransfer(page, "platformToCore");
+      await openTransfer(page, "coreToShielded");
       await page.getByTestId("transfer-to").click();
-      await page.getByTestId("transfer-picker-shielded").click();
+      await page.getByTestId("transfer-picker-platform").click();
       await expect(page.getByTestId("transfer-unavailable")).toBeVisible();
     },
   },
@@ -159,6 +159,9 @@ const STATES: Record<string, State> = {
     },
   },
   "form-shieldedToPlatform": { scenario: "funded", go: (page) => typed(page, "shieldedToPlatform", "0.5") },
+  "form-platformToShielded": { scenario: "funded", go: (page) => typed(page, "platformToShielded", "0.1") },
+  "platform-shield-confirm": { scenario: "funded", routeHeader: true, go: (page) => confirm(page, "platformToShielded") },
+  "platform-shield-done": { scenario: "funded", routeHeader: true, go: (page) => run(page, "platformToShielded") },
   "none-absent": {
     scenario: "pools-absent",
     go: async (page) => {

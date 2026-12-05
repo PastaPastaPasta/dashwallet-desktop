@@ -14,8 +14,9 @@ Who uses this file:
   MG-10, MG-10b: sections 3, 4.25 and 5).
 
 Reference images: `docs/design/ux/home-light.png`, `docs/design/ux/home-dark.png` (a rendered mock of §4.5,
-drawn with the real tokens and the exported icons; sample data). They show the target. The current app
-screenshots are in `docs/screenshots/m1`, `m2` (and `…/linux`).
+drawn with the real tokens and the exported icons; sample data). They show the target. The current app's
+screens are the Tauri app's committed visual baselines, `apps/desktop/e2e/visual.spec.ts-snapshots/`. The earlier
+Swift app screenshots (`docs/screenshots/m1`, `m2` and their `linux/` folders) are in git history before #1914.
 
 Sources read for this spec (all claims below come from these files):
 - dashwallet-iOS: `DashWallet/Sources/UI/Home/Views/HomeView.swift`, `Home Balance View/HomeBalanceView.swift`,
@@ -30,7 +31,8 @@ Sources read for this spec (all claims below come from these files):
 - `Sources/DesignTokens` (+ generator `scripts/gen-tokens.swift`, manifest `scripts/icon-manifest.json`,
   output `Resources/Tokens/tokens.json`, `Resources/Icons`).
 - Current app: `Sources/MacUI/**`, `Sources/DashUIMac/Desktop/**`, `Sources/CrossUI/**`, `Sources/DashUICross/**`,
-  every PNG in `docs/screenshots/m1`, `m2` and their `linux/` folders.
+  every PNG in the Tauri app's visual baselines (`apps/desktop/e2e/visual.spec.ts-snapshots/`); the earlier
+  Swift app screenshots (`docs/screenshots/m1`, `m2`) are in git history before #1914.
 - SwiftCrossUI 0.10.0 sources at the pinned revision `0f3ec39` (capabilities in §3.0), ADR 0002.
 
 ---
