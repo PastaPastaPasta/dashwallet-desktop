@@ -3,11 +3,10 @@
 # and publish the GitHub Release (docs/release/SIGNING.md). A release candidate vX.Y.Z-rc.N built with
 # DW_SIGN_RC=1 publishes the same way as a prerelease, without an updater feed (docs/release/RC-SIGNING.md).
 #
-# Zero signing secrets live in this workflow or in the `release` environment: all signatures are
-# created locally by the release signer and stored in this repository, on the branch detached-sigs/<tag>
-# (ci/release/push-detached-sigs.sh; the layout mirrors dashpay/dash-detached-sigs). The `release`
-# environment holds NO secrets; it exists solely for v* tag deployment restrictions and optional required
-# reviewers configured by the release owner.
+# This workflow reads no signing secret: all signatures are created locally by the release signer and
+# stored in this repository, on the branch detached-sigs/<tag> (ci/release/push-detached-sigs.sh; the
+# layout mirrors dashpay/dash-detached-sigs), or by release-sign.yml's signing job. The job runs in the
+# `release` environment; what that environment requires is in docs/release/SIGNING.md, "Repository settings".
 #
 # release-sign.yml calls this workflow too (workflow_call). Its signing job made the signatures in CI
 # and left them, with the signed .dmg, in the run artifact named by `signed_artifact`; they are read from
@@ -75,9 +74,9 @@ defaults:
 jobs:
   attach-and-publish:
     name: Verify, attach detached signatures, attest, and publish
-    # M1 / N3: `environment: release` carries ZERO secrets and enforces GitHub's v* deployment tag
-    # rule + required reviewers. No job-level `if:` so a wrong-ref dispatch fails loudly in the
-    # ref-guard step below instead of showing skipped/green.
+    # M1 / N3: `environment: release` applies that environment's deployment rules (docs/release/SIGNING.md,
+    # "Repository settings"); this job references no secret. No job-level `if:` so a wrong-ref dispatch
+    # fails loudly in the ref-guard step below instead of showing skipped/green.
     environment: release
     runs-on: macos-15
     timeout-minutes: 30

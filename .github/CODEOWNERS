@@ -1,0 +1,38 @@
+# What builds, signs and publishes a release, and what an installed app trusts for updates (#1929).
+# The owner reviews changes to these paths (docs/release/SIGNING.md, "Repository settings").
+
+# CI, workflows, release and signing scripts.
+/.github/ @PastaPastaPasta
+/ci/ @PastaPastaPasta
+
+# The app's config: bundle identity, updater feeds and keys, signing identity, what each window may call.
+/rust/crates/dw-app/tauri*.json @PastaPastaPasta
+/rust/crates/dw-app/capabilities/ @PastaPastaPasta
+/rust/crates/dw-app/build.rs @PastaPastaPasta
+
+# What every build compiles: the toolchain, the locked dependencies, the packaging.
+/rust/rust-toolchain.toml @PastaPastaPasta
+/rust/.cargo/config.toml @PastaPastaPasta
+/rust/Cargo.lock @PastaPastaPasta
+/apps/desktop/package.json @PastaPastaPasta
+/apps/desktop/pnpm-lock.yaml @PastaPastaPasta
+/apps/desktop/pnpm-workspace.yaml @PastaPastaPasta
+/apps/desktop/.npmrc @PastaPastaPasta
+/.npmrc @PastaPastaPasta
+/packaging/ @PastaPastaPasta
+
+# The in-app updater and the candidate key it pins.
+/rust/crates/dw-app/src/updates.rs @PastaPastaPasta
+/rust/crates/dw-app/src/updates_tests.rs @PastaPastaPasta
+/rust/crates/dw-app/src/api/updates.rs @PastaPastaPasta
+/rust/crates/dw-app/dashpay-desktop-rc-updater.pub @PastaPastaPasta
+
+# Pinned signer identities, release keys and the signing runbooks.
+/docs/release/signing-identities.json @PastaPastaPasta
+/docs/release/*.asc @PastaPastaPasta
+/docs/release/*.pem @PastaPastaPasta
+/docs/release/SIGNING.md @PastaPastaPasta
+/docs/release/CI-SIGNING.md @PastaPastaPasta
+/docs/release/RC-SIGNING.md @PastaPastaPasta
+/docs/release/SIGNER-CHECKLIST-1.0.md @PastaPastaPasta
+/docs/release/updater.md @PastaPastaPasta

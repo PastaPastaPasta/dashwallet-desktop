@@ -77,11 +77,11 @@ export function compareVersions(a: string, b: string): number | null {
 }
 
 /** `updates::is_offered_on`: newer than the running version, without build metadata, and on the track: a
- * stable release, or on the candidate track a release candidate `X.Y.Z-rc.N` too. */
+ * stable release on the stable track, a release candidate `X.Y.Z-rc.N` on the candidate track. */
 export function isOfferedOn(channel: UpdateChannel, current: string, release: string): boolean {
   const m = SEMVER.exec(release);
   if (!m || release.includes("+")) return false;
-  const onTrack = !m[4] || (channel === "candidate" && /^rc\.\d+$/.test(m[4]));
+  const onTrack = channel === "candidate" ? m[4] !== undefined && /^rc\.\d+$/.test(m[4]) : !m[4];
   return onTrack && (compareVersions(release, current) ?? 0) > 0;
 }
 

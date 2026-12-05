@@ -53,9 +53,15 @@ What is checked (`rust/crates/dw-app/src/updates.rs`):
 - The signature, against the public key built into the app. Each artifact is signed by the Tauri CLI, and the
   signature names the version it was signed for (`requireSignedVersion`). A feed that pairs a newer version number
   with an older signed build is refused, and so is a signature that names no version.
-- Only a stable version newer than the running one is offered; on the release-candidate track, a release candidate
-  `X.Y.Z-rc.N` newer than the running one too. Any other pre-release, a version with build metadata, or an older or
-  equal version is not, and nothing can downgrade the app. The running version is the version `release.yml` stamped
+- On the stable track only a stable version newer than the running one is offered; on the release-candidate track
+  only a release candidate `X.Y.Z-rc.N` newer than the running one, never a stable version: the candidate key is
+  CI's, so it must not be able to mint what looks like a stable release (#1929, L1). Any other pre-release, a version
+  with build metadata, or an older or equal version is not offered, and nothing can downgrade the app.
+- On the release-candidate track the package must come from the candidate's own release on this repository,
+  `https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/v<version>/<file>`: the feed's URLs are
+  not signed, so a check that names any other host, tag or path fails (`app.update_check`). On both tracks a download
+  that announces or sends more than 512 MiB (`MAX_DOWNLOAD`, about four times the largest bundle) is given up
+  (`app.update_download`): the package is held in memory until it is verified. The running version is the version `release.yml` stamped
   into the build (`1.0.0-rc.6`) when it has the app's `X.Y.Z`: a candidate's bundles all say `X.Y.Z`, so comparing
   with the bundle's version would never offer it the next candidate, nor `X.Y.Z` itself.
 - The feed is `https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/latest.json`. GitHub's
