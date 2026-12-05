@@ -189,6 +189,7 @@ import type {
   PlatformReceiveAddress,
   PlatformSendOutcome,
   PlatformSendQuote,
+  PlatformShieldOutcome,
   PlatformShieldQuote,
   PreparedTxHandle,
   PreparedTxSummary,
@@ -2241,6 +2242,14 @@ export function platformMoveToCoreQuote(walletId: string, amount: WithdrawAmount
  */
 export function platformShieldQuote(walletId: string, amount: WithdrawAmount): Promise<PlatformShieldQuote> {
   return invoke<PlatformShieldQuote>("platform_shield_quote", { walletId, amount });
+}
+
+/**
+ * Moves `amount` of the Platform addresses' credits into the wallet's
+ * own shielded account in one step under `grant` (the quote's).
+ */
+export function platformShield(walletId: string, amount: WithdrawAmount, grant: string): Promise<PlatformShieldOutcome> {
+  return invoke<PlatformShieldOutcome>("platform_shield", { walletId, amount, grant });
 }
 
 /**
@@ -4536,6 +4545,7 @@ export type CommandArgs = {
   platform_addresses_sync: { walletId: string };
   platform_move_to_core_quote: { walletId: string; amount: WithdrawAmount };
   platform_shield_quote: { walletId: string; amount: WithdrawAmount };
+  platform_shield: { walletId: string; amount: WithdrawAmount; grant: string };
   platform_move_to_core: { walletId: string; amount: WithdrawAmount; to: string; exitOf: string | null; grant: string; progressId: number | null };
   platform_cancel_quote: { walletId: string; of: string };
   platform_cancel: { walletId: string; of: string; to: string; grant: string };
@@ -5022,6 +5032,7 @@ export type CommandResults = {
   platform_addresses_sync: PlatformAddressBalance;
   platform_move_to_core_quote: MoveToCoreQuote;
   platform_shield_quote: PlatformShieldQuote;
+  platform_shield: PlatformShieldOutcome;
   platform_move_to_core: MoveToCoreOutcome;
   platform_cancel_quote: PlatformCancelQuote;
   platform_cancel: PlatformSendOutcome;
@@ -5510,6 +5521,7 @@ export const COMMANDS: Record<CommandName, string> = {
   platform_addresses_sync: "identity",
   platform_move_to_core_quote: "identity",
   platform_shield_quote: "identity",
+  platform_shield: "identity",
   platform_move_to_core: "identity",
   platform_cancel_quote: "identity",
   platform_cancel: "identity",

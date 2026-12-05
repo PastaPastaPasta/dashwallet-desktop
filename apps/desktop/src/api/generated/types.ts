@@ -2736,9 +2736,11 @@ cancels?: string, };
  * (`address`), pending until Platform proves it applied;
  * `registrationRefund`: what Platform returned to this wallet's Platform
  * address (`address`) when it could not create the identity a username
- * paid from the Shielded balance (the payment less a penalty).
+ * paid from the Shielded balance (the payment less a penalty);
+ * `toShielded`: a move of this wallet from its Platform addresses into
+ * its own shielded account (`to`, its payment address), settled as a move.
  */
-export type PlatformActivityKind = "incoming" | "outgoing" | "moveToCore" | "send" | "fromCore" | "toIdentity" | "contactPayment" | "fromShielded" | "recovered" | "registrationRefund";
+export type PlatformActivityKind = "incoming" | "outgoing" | "moveToCore" | "send" | "fromCore" | "toIdentity" | "contactPayment" | "fromShielded" | "recovered" | "registrationRefund" | "toShielded";
 
 /**
  * `pending`: a move whose outcome is not known yet (never retried);
@@ -3005,6 +3007,32 @@ operation: string,
  * nothing more if that one landed meanwhile.
  */
 retryOf: string | null, };
+
+/**
+ * A move from the Platform addresses into Shielded as the call left it.
+ */
+export type PlatformShieldOutcome = {
+/**
+ * Its `toShielded` activity row's id.
+ */
+id: string,
+/**
+ * What the shielded balance gains once a sync sees the note.
+ */
+credits: string,
+/**
+ * Once done, the fee its inputs' proved balances show.
+ */
+feeCredits: string | null,
+/**
+ * `done` only on the inputs' proved nonces; `pending` holds the next
+ * move.
+ */
+state: PlatformActivityState,
+/**
+ * It may still go through: it holds the Platform balance.
+ */
+mayLand: boolean, };
 
 /**
  * What moving credits from the Platform addresses into Shielded takes.
