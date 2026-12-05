@@ -126,9 +126,9 @@ function HeldLine({ text, walletId, awaiting }: { text: string; walletId: string
         <span className="hero-held-text" id={textId} data-testid="hero-held-text">
           {text}
         </span>
-        <button type="button" className="hero-held-link" aria-describedby={textId} data-testid="hero-held-way-out" onClick={() => setOpen(true)}>
+        <DashButton variant="tintedWhite" size="small" aria-describedby={textId} data-testid="hero-held-way-out" onClick={() => setOpen(true)}>
           {tr("home.core.heldWhatCanIDo")}
-        </button>
+        </DashButton>
       </p>
       {open && (
         <Sheet title={tr("home.core.heldWhatCanIDo")} width="small" testId="held-way-out" onClose={() => setOpen(false)}>

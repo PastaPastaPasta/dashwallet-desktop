@@ -85,7 +85,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
     </>
   ));
   return (
-    <Page route="coinJoin" width="content">
+    <Page route="coinJoin">
       <p className="coinjoin-subtitle">{CoinJoinText.subtitle}</p>
       <DashButton ref={explainerOpener} variant="tintedBlue" size="small" className="coinjoin-explainer-link" data-testid="coinjoin-explainer-open" onClick={() => setExplainer("help")}>
         {t("coinjoin.explainer.link")}
