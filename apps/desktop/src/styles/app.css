@@ -1293,7 +1293,7 @@ input[type="radio"]:disabled {
 /* A column holding a form-wide form or card (Pay's form, Join DashPay's registration) that names no
    width of its own narrows to it, header included, so the form centres in the pane as well. */
 .page-column:not(.page-width-content, .page-width-page, .page-fill):has(:is(.pay-form, .registration)) {
-  max-width: calc(var(--dw-layout-form-max-width) + 2 * var(--dw-layout-page-padding-h));
+  max-width: var(--dw-layout-form-max-width);
 }
 
 .top-intro {
