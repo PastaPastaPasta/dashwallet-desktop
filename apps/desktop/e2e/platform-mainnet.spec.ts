@@ -57,6 +57,10 @@ for (const theme of ["light", "dark"] as const) {
       await expect(page.getByTestId("transfer-mainnet-off")).toHaveCount(0);
       await expect(page.getByTestId("transfer-mainnet-exit")).toHaveCount(0);
       await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+      // Every route into Platform stays off on mainnet: the picker still says so.
+      await page.getByTestId("transfer-to").click();
+      await expect(page.getByTestId("transfer-picker-platform-chip")).toHaveText("Test networks only");
+      await page.getByTestId("transfer-to").click();
       await shot(page, `${theme}-transfer-on`);
       await done(page, errors);
     });

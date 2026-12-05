@@ -5493,7 +5493,9 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     Since #1873 the flag is on for mainnet (`ADDRESS_SENDS_ON_MAINNET`): `move_to_core_quote`, `move_to_core`,
     `platform_send_quote`, `platform_send`, `platform_cancel_quote`, `platform_cancel` and `platform_receive_address`
     run on mainnet as on every other network, and `sends_off` is `None`. Below the address-funds protocol version
-    each is refused on every network, as before (`platform.feature_off{feature: "platform_addresses"}`). The other
+    the receive address and the sends are refused on every network (`platform.feature_off{feature:
+    "platform_addresses"}`); `move_to_core_quote` and `move_to_core` now check that version too, after the flag and
+    before any read, grant or write. The other
     paths of the list above keep a mainnet flag of their own, checked first: `platform_fund_quote` and
     `platform_fund` (`platform_address_fund`), `withdraw_to_platform_quote` and `withdraw_to_platform`
     (`identity_to_platform_addresses`, until #1068) and `platform_shield_quote` (`platform_shield`).

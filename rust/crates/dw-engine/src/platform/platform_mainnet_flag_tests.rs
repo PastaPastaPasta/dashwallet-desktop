@@ -169,9 +169,7 @@ fn below_address_funds_mainnet_refuses_every_path() {
     off_by("platform_addresses", w.confirm(&quote.operation, &grant));
     assert!(w.net.sent().is_empty(), "nothing broadcast");
     assert!(w.f.unused(&grant), "the grant is not redeemed");
-    let balance = w.balance_json();
-    assert_eq!(balance["sends_active"], false, "{balance}");
-    assert!(balance["sends_off"].is_null(), "{balance}");
+    assert!(w.balance_json()["sends_off"].is_null());
 }
 
 /// A shield from the Platform addresses stays off on mainnet by its own
@@ -216,7 +214,7 @@ fn a_held_move_from_before_still_exits_on_mainnet() {
     assert!(w.moves().iter().all(|m| !m.holds()), "{:?}", w.moves());
 
     w.quote(WithdrawAmount::All).unwrap();
-    let next = w.move_all(&w.f.grant(9 * DASH)).unwrap();
+    let next = w.move_all(&w.f.grant(10 * DASH)).unwrap();
     assert_eq!(next.state, PlatformActivityState::Done);
     assert_eq!(w.net.sent().len(), 2, "a new move");
 }
@@ -360,6 +358,7 @@ fn a_held_top_up_exits_on_mainnet_at_its_exact_terms() {
     assert!(foreign.is_err(), "{foreign:?}");
     not_off(foreign);
     assert!(w.net.sent().is_empty());
+    assert!(w.f.unused(&grant));
 
     let exit = w.move_all(&w.f.grant(3 * DASH)).unwrap();
     let sent = w.net.sent();

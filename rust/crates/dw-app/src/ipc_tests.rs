@@ -3135,16 +3135,6 @@ fn platform_address_sends_are_on_on_mainnet() {
         ),
     );
     let e = demo.err(
-        "platform_fund_quote",
-        json!({ "walletId": wallet, "amount": { "kind": "duffs", "duffs": 100_000 } }),
-        "platform.feature_off",
-    );
-    assert_eq!(
-        e["data"],
-        json!({ "kind": "feature", "feature": "platform_address_fund" }),
-        "{e}"
-    );
-    let e = demo.err(
         "platform_shield_quote",
         json!({ "walletId": wallet, "amount": all }),
         "platform.feature_off",

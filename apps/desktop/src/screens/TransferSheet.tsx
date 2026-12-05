@@ -205,7 +205,7 @@ function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "t
           <li key={pool}>
             <button type="button" className="transfer-picker-item" data-testid={`transfer-picker-${pool}`} aria-pressed={t[end] === pool} onClick={() => t.pick(end, pool, pools)}>
               <span className="transfer-end-pool">{T.pools[pool]}</span>
-              {pool === "platform" && platformChip(pools, end) && (
+              {pool === "platform" && platformChip(pools, end, t.mainnet) && (
                 <span data-testid="transfer-picker-platform-chip">
                   <Chip>{MAINNET_OFF_COPY.chip}</Chip>
                 </span>

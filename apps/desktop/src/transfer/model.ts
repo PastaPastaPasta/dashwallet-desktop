@@ -69,10 +69,12 @@ export function platformToCoreOff(pools: Pools): string | null {
   return off && !off.held && pools.platform?.block !== "pending" ? off.text : null;
 }
 
-/** The picker's Platform row says it can't be reached from this end on this network. */
-export function platformChip(pools: Pools, end: "from" | "to"): boolean {
+/** The picker's Platform row says it can't be reached from this end on this network. On `mainnet`
+ * every route into Platform is off (`OFF_ON_MAINNET`), whatever the addresses' own flag. */
+export function platformChip(pools: Pools, end: "from" | "to", mainnet = false): boolean {
   const off = pools.platform?.mainnet;
-  return !!off && (end === "to" || !off.held);
+  if (off) return end === "to" || !off.held;
+  return mainnet && end === "to";
 }
 
 export const TRANSFER_COPY = {

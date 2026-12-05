@@ -3861,6 +3861,7 @@ pub(crate) async fn quote(
     let network = session.vault.network();
     let moves = Store::of(session, wallet_id)?.moves().await?;
     held_exit_open(network, &moves)?;
+    sends_active(net.sends_version().await)?;
     let pool = pool(wallet).await?;
     let seen = read(session, net, covered(&pool, &moves), true).await?;
     if !(moves.iter()).any(|m| m.holds() && !m.reached(&seen)) {
@@ -4504,6 +4505,7 @@ pub(crate) async fn move_to_core(
     grant: &str,
 ) -> Result<MoveToCoreOutcome, CreditsError> {
     held_exit_open(session.vault.network(), &records(session, wallet_id).await?)?;
+    sends_active(net.sends_version().await)?;
     let (record, _) = run(
         net,
         session,

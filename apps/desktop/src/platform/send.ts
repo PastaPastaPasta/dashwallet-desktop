@@ -450,8 +450,8 @@ export class PlatformSendFlow extends Model {
           else this.noRetry = true;
           break;
         } catch (e) {
-          // Activity cannot tell Max from an exact amount: the next ask is Max. On mainnet the flag
-          // answers an ask that is not the held send's exact terms.
+          // Activity cannot tell Max from an exact amount: the next ask is Max. Where the build keeps
+          // sends off, the flag answers an ask that is not the held send's exact terms.
           if (i < asks.length - 1 && (hasCode(e, "invalid_argument") || isAddressSendsOff(e))) continue;
           throw e;
         }
