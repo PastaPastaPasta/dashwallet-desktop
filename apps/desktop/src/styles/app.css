@@ -4,6 +4,19 @@
 
 /* ------------------------------------------------------------------ base */
 
+/* Stacking: every z-index in the app comes from this scale. A page's own layers (a sticky bar, a
+   tooltip, a menu or a popover) stay under the window's overlays (a sheet's scrim, onboarding, the
+   lock screen), so a sheet covers all of the page; toasts stay above sheets. Overlays on one level
+   stack in document order. */
+:root {
+  --z-raised: 1; /* over its siblings inside one scroller: a sheet's sticky footer */
+  --z-sticky: 2; /* a page's sticky bar */
+  --z-popover: 10; /* a tooltip, menu or popover: over the sticky bars */
+  --z-menu: 20; /* the toolbar's menus: over the page's popovers */
+  --z-overlay: 100; /* a full-window layer: a sheet's scrim, onboarding, the lock screen */
+  --z-toast: 200; /* toasts, over every sheet */
+}
+
 /* A page title focused after a link, a menu or the unlock opened its page (shellBridge.ts
    focusPage), or a sheet focused because nothing in it can be pressed, shows no ring: it is not a
    control. */
@@ -277,7 +290,7 @@ input[type="radio"]:disabled {
   position: absolute;
   top: calc(100% + var(--dw-space-xs));
   inset-inline-start: 0;
-  z-index: 30;
+  z-index: var(--z-menu);
   min-width: 220px;
   max-width: 300px;
   padding: var(--dw-space-xxs);
@@ -1785,7 +1798,7 @@ input[type="radio"]:disabled {
   position: absolute;
   inset-block-start: 100%;
   inset-inline-start: 0;
-  z-index: 2;
+  z-index: var(--z-popover);
   inline-size: max-content;
   max-inline-size: min(280px, 100%);
   padding: var(--dw-space-s);
@@ -2330,6 +2343,7 @@ input[type="radio"]:disabled {
 .sheet-scrim {
   position: fixed;
   inset: 0;
+  z-index: var(--z-overlay);
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
@@ -2889,7 +2903,7 @@ input[type="radio"]:disabled {
   position: absolute;
   inset-block-start: calc(100% + var(--dw-space-xxs));
   inset-inline: 0;
-  z-index: 4;
+  z-index: var(--z-popover);
   max-height: min(18rem, 45vh);
   overflow: auto;
   overscroll-behavior: contain;
@@ -3227,7 +3241,7 @@ input[type="radio"]:disabled {
 .pay-panel > .pay-footer {
   position: sticky;
   bottom: 0;
-  z-index: 2;
+  z-index: var(--z-sticky);
   flex-wrap: wrap;
   justify-content: flex-end;
   margin-inline: calc(-1 * var(--dw-space-xl));
@@ -3783,6 +3797,7 @@ input[type="radio"]:disabled {
 .lock-screen {
   position: fixed;
   inset: 0;
+  z-index: var(--z-overlay);
   display: grid;
   place-items: center;
   background: var(--dw-role-hero);
@@ -3879,6 +3894,7 @@ input[type="radio"]:disabled {
 
 .toast-stack {
   position: fixed;
+  z-index: var(--z-toast);
   bottom: calc(var(--dw-layout-status-bar-height) + var(--dw-space-xxl));
   /* Across the content pane, beside the sidebar: toasts centre in it. */
   inset-inline: var(--shell-content-left) 0;
@@ -3947,6 +3963,7 @@ input[type="radio"]:disabled {
 .onboarding {
   position: fixed;
   inset: 0;
+  z-index: var(--z-overlay);
   display: grid;
   place-items: center;
   padding: var(--dw-space-xxxl) var(--dw-space-l);
@@ -4962,7 +4979,7 @@ input[type="radio"]:disabled {
 .row-menu-items {
   position: absolute;
   inset-inline-end: 0;
-  z-index: 10;
+  z-index: var(--z-popover);
   display: flex;
   flex-direction: column;
   min-width: 18em;
@@ -5120,7 +5137,7 @@ input[type="radio"]:disabled {
   position: absolute;
   top: calc(100% + var(--dw-space-xs));
   inset-inline-end: 0;
-  z-index: 10;
+  z-index: var(--z-menu);
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-s);
@@ -6846,7 +6863,7 @@ details[open]:not(.row-menu) > summary::before,
   position: absolute;
   inset-block-start: calc(100% + var(--dw-space-xs));
   inset-inline-start: 0;
-  z-index: 2;
+  z-index: var(--z-popover);
   inline-size: max-content;
   max-inline-size: min(320px, calc(100vw - 48px));
   padding: var(--dw-space-s);
@@ -7901,7 +7918,7 @@ details[open]:not(.row-menu) > summary::before,
 .sheet .mg-sheet-footer-sticky {
   position: sticky;
   bottom: 0;
-  z-index: 1;
+  z-index: var(--z-raised);
   flex-wrap: wrap;
   background: var(--dw-role-card);
 }
@@ -8026,7 +8043,7 @@ details[open]:not(.row-menu) > summary::before,
   position: absolute;
   top: calc(100% + var(--dw-space-xxs));
   inset-inline-end: 0;
-  z-index: 2;
+  z-index: var(--z-popover);
   min-width: 248px;
   margin: 0;
   padding: var(--dw-space-xxs);
