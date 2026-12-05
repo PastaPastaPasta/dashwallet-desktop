@@ -1,4 +1,6 @@
 #!/usr/bin/env swift
+// RETIRED, not run: it wrote Sources/DesignTokens and Apps/macOS, removed with the Swift apps (#1916). Kept because
+// the design docs cite it as the origin of Resources/Tokens/tokens.json and Resources/Icons.
 // gen-tokens.swift — generates the DesignTokens sources, tokens.json and the exported icon set.
 //
 // Usage:

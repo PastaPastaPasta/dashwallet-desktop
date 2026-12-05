@@ -947,6 +947,7 @@ commands! {
     /// as in D3); `lockProgress` events report it too.
     #[facade("NetworkSession::lock_vault")]
     fn lock(state) -> LockOutcome {
+        state.walletconnect.on_vault_locked().await;
         let result: Result<_, AppError> = async {
             Ok(state.session().await?.lock_vault().await?)
         }

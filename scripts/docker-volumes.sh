@@ -1,13 +1,11 @@
-# Sourced by scripts/linux-docker-test.sh, scripts/crossui-linux-demo.sh and
-# apps/desktop/scripts/atspi-walk-docker.sh (expects ROOT): names the Docker
-# volumes holding the Linux cargo target dir and the SwiftPM scratch dir, and
-# the screen-reader check's target dir and pnpm cache.
+# Sourced by apps/desktop/scripts/atspi-walk-docker.sh (expects ROOT): names the
+# Docker volumes holding the screen-reader check's target dir and pnpm cache.
 #
 # On macOS every checkout shares one pair, like the dev Mac's single shared
 # target dir (DESIGN.md R3). Elsewhere each checkout gets its own pair, keyed by
 # a hash of its path, so worktrees that build at the same time on one host
-# (agentbox) never share a target or .build dir. DWD_DOCKER_VOLUME_TAG
-# overrides the key; set it to "" for the shared pair.
+# (agentbox) never share a target dir. DWD_DOCKER_VOLUME_TAG overrides the key;
+# set it to "" for the shared pair.
 # The cargo registry and git volumes are always shared (cargo locks them).
 : "${ROOT:?set ROOT to the checkout before sourcing docker-volumes.sh}"
 if [[ -z "${DWD_DOCKER_VOLUME_TAG+set}" ]]; then
@@ -19,8 +17,6 @@ if [[ -z "${DWD_DOCKER_VOLUME_TAG+set}" ]]; then
     DWD_DOCKER_VOLUME_TAG="$(printf '%s' "$ROOT" | shasum -a 256 | cut -c1-12)"
   fi
 fi
-DWD_VOLUME_TARGET="dwd-linux-swift-target${DWD_DOCKER_VOLUME_TAG:+-$DWD_DOCKER_VOLUME_TAG}"
-DWD_VOLUME_SWIFTPM="dwd-linux-swiftpm${DWD_DOCKER_VOLUME_TAG:+-$DWD_DOCKER_VOLUME_TAG}"
 # The screen-reader check builds in Ubuntu 24.04 (ci/linux/Dockerfile.atspi): a target of its own.
 DWD_VOLUME_ATSPI_TARGET="dwd-atspi-target${DWD_DOCKER_VOLUME_TAG:+-$DWD_DOCKER_VOLUME_TAG}"
 DWD_VOLUME_ATSPI_CACHE="dwd-atspi-cache${DWD_DOCKER_VOLUME_TAG:+-$DWD_DOCKER_VOLUME_TAG}"

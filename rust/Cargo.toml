@@ -75,6 +75,7 @@ dw-testutil = { path = "crates/dw-testutil" }
 dw-units = { path = "crates/dw-units" }
 dw-uri = { path = "crates/dw-uri" }
 dw-vault = { path = "crates/dw-vault" }
+dw-walletconnect = { path = "crates/dw-walletconnect" }
 
 # ---- third party ----
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
@@ -83,6 +84,9 @@ tracing = "0.1"
 hex = "0.4"
 zeroize = "1.9.0"
 tempfile = "3"
+x25519-dalek = "2"
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+futures-util = "0.3"
 
 [profile.dev]
 debug = "line-tables-only"

@@ -12,7 +12,7 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 # QR codes in images (IOS-043): rqrr finds and decodes the grids on a
 # greyscale image; `image` decodes PNG/JPEG/BMP only.
-rqrr = { version = "0.9", default-features = false }
+rqrr = { version = "0.11", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
 # Log export (IOS-112): deflate through flate2's pure-Rust backend.
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
@@ -42,7 +42,7 @@ windows-sys = { version = "0.59", features = [
 ] }
 
 [dev-dependencies]
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 tempfile = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

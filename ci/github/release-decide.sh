@@ -33,7 +33,7 @@
 #                the dashpay-desktop-rc-feed job, in the `release-signing` environment, signs the candidate's latest.json
 #                with CI's candidate updater key (docs/release/updater.md). A rehearsal tag signs it and publishes nothing.
 # build       always, except a branch push or pull request that changes only documentation and files no
-#             release bundle is built from (docs, *.md, the Swift trees, the unrelated workflows). Main,
+#             release bundle is built from (docs, *.md, the unrelated workflows). Main,
 #             tags and dispatch always build.
 set -euo pipefail
 
@@ -69,7 +69,7 @@ elif [[ "$event" == pull_request ]]; then
 fi
 if [[ "$ref" != refs/heads/main && "$ref" != refs/tags/* ]] && [[ -n "$base" ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
   changed=$(git diff --no-renames --name-only "$base" "$sha")
-  other=$(grep -vE '^(docs/|(Sources|Tests|Apps|Vendor)/|Package\.(swift|resolved)$|\.github/workflows/(ci|gate|nightly|tauri-selftest)\.yml$)|\.md$' <<<"$changed" || true)
+  other=$(grep -vE '^(docs/|\.github/workflows/(ci|gate|nightly|tauri-selftest)\.yml$)|\.md$' <<<"$changed" || true)
   if [[ -n "$changed" && -z "$other" ]]; then
     build=false
     echo "decide: only documentation and unrelated files changed; no build"

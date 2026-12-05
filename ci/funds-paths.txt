@@ -175,16 +175,3 @@ apps/desktop/src/screens/masternodes/SharedSetup.tsx
 apps/desktop/src/screens/masternodes/ChangeKeysSheet.tsx
 apps/desktop/src/screens/masternodes/KeysSheet.tsx
 apps/desktop/src/screens/masternodes/credential.tsx
-
-# Swift app: every source except the demo ledger and the localization strings, its package manifest and
-# pins, the vendored SwiftCrossUI it builds as a local package, and the macOS app shell (not its UI tests).
-# It is frozen, so any change to it is rare and gets a funds review.
-Package.swift
-Package.resolved
-Apps/macOS/project.yml
-Apps/macOS/DashWallet/**
-Vendor/PATCHES.md
-Vendor/swift-cross-ui/**
-Sources/**
-!Sources/WalletDemo/**
-!Sources/WalletFeatures/Localization/**

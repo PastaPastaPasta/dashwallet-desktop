@@ -30,6 +30,7 @@ import { shell } from "./catalog/shell";
 import { storeUpgrade } from "./catalog/storeUpgrade";
 import { tools } from "./catalog/tools";
 import { transfer } from "./catalog/transfer";
+import { walletconnect } from "./catalog/walletconnect";
 
 export const en = {
   common,
@@ -45,6 +46,7 @@ export const en = {
   onboarding,
   dex,
   giftCards,
+  walletconnect,
   home,
   activity,
   receive,
