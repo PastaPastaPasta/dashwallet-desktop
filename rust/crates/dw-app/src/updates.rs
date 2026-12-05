@@ -899,6 +899,10 @@ pub(crate) async fn download_capped(
 ) -> Result<Vec<u8>, AppError> {
     use reqwest::header::{ACCEPT, HeaderValue};
     let failed = |e: reqwest::Error| AppError::app(AppCode::UpdateDownload, e.to_string());
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
     let mut client = reqwest::Client::builder().user_agent(DOWNLOAD_USER_AGENT);
     if let Some(timeout) = update.timeout {
         client = client.timeout(timeout);
