@@ -44,7 +44,7 @@ export function coreMaxRefusal(e: unknown, max: boolean, duffs: (d: number) => s
       return max && data?.kind === "number" ? t("transfer.maxTooMany", { count: String(data.value) }) : null;
     case "below_minimum":
       if (!max || data?.kind !== "maxMinimum") return null;
-      if (data.duffs > 0) return t(data.leftDuffs > 0 ? "transfer.maxBelowMinimum" : "transfer.maxBelowMinimumAll", { amount: duffs(data.duffs), min: duffs(data.min) });
+      if (data.duffs > 0) return t("transfer.maxBelowMinimum", { amount: duffs(data.duffs), min: duffs(data.min) });
       if (data.arrivingBlock === "held") return t("transfer.maxLocked");
       if (data.arrivingDuffs > 0) {
         const key = data.arrivingClears ? "transfer.maxAllArriving" : data.arrivingBlock === "inputCap" ? "transfer.maxArrivingCantMove" : "transfer.maxArrivingTooSmall";

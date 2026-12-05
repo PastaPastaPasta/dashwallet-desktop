@@ -632,11 +632,9 @@ export type CoreRouteId = "coreToShielded" | "coreToPlatform";
 
 export const isCoreRoute = (route: RouteId): route is CoreRouteId => route === "coreToShielded" || route === "coreToPlatform";
 
-/** What a Core Max leaves in the Dash wallet, each with its amount: the other accounts' coins, and the
- * coins still arriving. */
+/** What a Core Max leaves in the Dash wallet, with its amount: the coins still arriving. */
 export function coreMaxNotes(max: CoreMax | null | undefined, fmt: (d: number) => string): string[] {
   const notes: string[] = [];
-  if (max && max.leftDuffs > 0) notes.push(t("transfer.maxLeft", { left: fmt(max.leftDuffs) }));
   if (max && max.arrivingDuffs > 0) notes.push(t("transfer.maxArriving", { arriving: fmt(max.arrivingDuffs) }));
   return notes;
 }

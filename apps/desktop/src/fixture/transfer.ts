@@ -22,11 +22,10 @@ function smallCoins(w: World, n: number): World {
 }
 
 /** The main balance as these coins only (`amount`, then anything else that differs from a confirmed
- * coin of account 0); `other` names the ones of another funding account. */
-function maxCoins(w: World, coins: Array<Partial<Utxo> & { amount: number }>, other: number[] = []): World {
+ * coin of account 0). */
+function maxCoins(w: World, coins: Array<Partial<Utxo> & { amount: number }>): World {
   const main = w.wallets[0];
   main.coins = coins.map((extra, vout): Utxo => ({ ...main.coins[0], outpoint: { txid: "d5".repeat(32), vout }, label: null, isChange: false, reserved: false, userLocked: false, ...extra }));
-  main.otherAccounts = other.map((vout) => `${"d5".repeat(32)}:${vout}`);
   const sum = (f: (u: Utxo) => boolean) => main.coins.filter(f).reduce((s, u) => s + u.amount, 0);
   const confirmed = sum((u) => u.confirmations > 0);
   const unconfirmed = sum((u) => u.confirmations === 0);
@@ -67,8 +66,8 @@ export function transferScenarios(base: Base) {
     },
     "transfer-max-arriving-cap": (t: ThemeName | null) =>
       maxCoins(base(t), Array.from({ length: 51 }, () => ({ ...ARRIVING, amount: 200_000 }))),
-    "transfer-max-arriving-contact": (t: ThemeName | null) =>
-      maxCoins(base(t), [{ ...ARRIVING, amount: 200_000, isChange: false, spendable: false }], [0]),
+    /** The Dash wallet's only coin, 0.002 DASH from a contact, is still arriving: Max moves it once it has confirmed. */
+    "transfer-max-arriving-contact": (t: ThemeName | null) => maxCoins(base(t), [{ ...ARRIVING, amount: 200_000, isChange: false, spendable: false }]),
     /** The Dash wallet's only coin is an incoming payment of 0.002 DASH not confirmed yet, which a payment can't
      * spend: Max is still offered, and says the coins are arriving. */
     "transfer-max-incoming": (t: ThemeName | null) => maxCoins(base(t), [{ ...ARRIVING, amount: 200_000, isChange: false, spendable: false }]),
@@ -79,8 +78,8 @@ export function transferScenarios(base: Base) {
       const w = base(t);
       return maxCoins(w, [{ amount: 10_000_100, coinjoinDenominated: true, coinjoinRounds: w.coinjoin.settings.rounds }]);
     },
-    /** Max from the Dash wallet has nothing to move: its one coin of 0.002 DASH is another account's. */
-    "transfer-max-nothing": (t: ThemeName | null) => maxCoins(base(t), [{ amount: 200_000 }], [0]),
+    /** The Dash wallet's one coin, 0.002 DASH, came from a contact: Max moves all of it. */
+    "transfer-max-contact": (t: ThemeName | null) => maxCoins(base(t), [{ amount: 200_000, isChange: false }]),
     /** Max from the Dash wallet moves nothing, its one coin of 500 duffs being less than the fee, and
      * nothing is arriving or left out. */
     "transfer-max-tiny": (t: ThemeName | null) => maxCoins(base(t), [{ amount: 500 }]),

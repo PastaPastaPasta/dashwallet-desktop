@@ -47,14 +47,15 @@ async function confirm(page: Page, route: Exclude<TransferRoute, "coreToMixing">
   await expect(page.getByTestId(GO[route])).toBeEnabled();
 }
 
-/** A Dash wallet Max through Continue: its confirmation with what it moves and leaves behind. */
+/** A Dash wallet Max through Continue: its confirmation with what it moves and the one note of what stays
+ * (the coins still arriving; the mixed coins beside them are no note). */
 async function maxConfirm(page: Page, route: "coreToShielded" | "coreToPlatform") {
   await openTransfer(page, route);
   await page.getByTestId("transfer-max").click();
   await expect(page.getByTestId("transfer-continue")).toBeEnabled();
   await page.getByTestId("transfer-continue").click();
   await expect(page.getByTestId(BODY[route])).toHaveAttribute("data-step", "confirm");
-  await expect(page.getByTestId("core-max-note")).toHaveCount(2);
+  await expect(page.getByTestId("core-max-note")).toHaveCount(1);
   await expect(page.getByTestId(GO[route])).toBeEnabled();
 }
 
@@ -194,7 +195,6 @@ const STATES: Record<string, State> = {
   "shielded-max-arriving-contact": { scenario: "transfer-max-arriving-contact", routeHeader: true, go: (page) => maxBelow(page, "coreToShielded") },
   "shielded-max-incoming": { scenario: "transfer-max-incoming", routeHeader: true, go: (page) => maxBelow(page, "coreToShielded") },
   "shielded-max-mixed-only": { scenario: "transfer-max-mixed-only", routeHeader: true, go: (page) => maxBelow(page, "coreToShielded", false) },
-  "shielded-max-nothing": { scenario: "transfer-max-nothing", routeHeader: true, go: (page) => maxBelow(page, "coreToShielded", false) },
   "shielded-max-empty": { scenario: "transfer-max-tiny", routeHeader: true, go: (page) => maxBelow(page, "coreToShielded", false) },
   "shielded-max-none": { scenario: "transfer-max-none", routeHeader: true, go: async (page) => { await openTransfer(page, "coreToShielded"); await expect(page.getByTestId("transfer-max")).toBeDisabled(); } },
   "shielded-done": { scenario: "funded", routeHeader: true, go: (page) => run(page, "coreToShielded") },
@@ -231,7 +231,6 @@ const STATES: Record<string, State> = {
   "fund-max-arriving-contact": { scenario: "transfer-max-arriving-contact", routeHeader: true, go: (page) => maxBelow(page, "coreToPlatform") },
   "fund-max-incoming": { scenario: "transfer-max-incoming", routeHeader: true, go: (page) => maxBelow(page, "coreToPlatform") },
   "fund-max-mixed-only": { scenario: "transfer-max-mixed-only", routeHeader: true, go: (page) => maxBelow(page, "coreToPlatform", false) },
-  "fund-max-nothing": { scenario: "transfer-max-nothing", routeHeader: true, go: (page) => maxBelow(page, "coreToPlatform", false) },
   "fund-max-empty": { scenario: "transfer-max-tiny", routeHeader: true, go: (page) => maxBelow(page, "coreToPlatform", false) },
   "fund-max-none": { scenario: "transfer-max-none", routeHeader: true, go: async (page) => { await openTransfer(page, "coreToPlatform"); await expect(page.getByTestId("transfer-max")).toBeDisabled(); } },
   "fund-done": { scenario: "funded", routeHeader: true, go: (page) => run(page, "coreToPlatform") },

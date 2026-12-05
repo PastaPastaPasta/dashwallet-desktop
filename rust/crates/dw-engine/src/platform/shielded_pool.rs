@@ -565,13 +565,13 @@ pub(crate) trait ShieldedLib: Send + Sync {
         minimum_lock_duffs: u64,
         permit: &CallPermit,
     ) -> impl Future<Output = Result<OutPoint, FundError>> + Send;
-    /// A Core Max: BIP44 account 0 read under `fence` (`core_max.rs`).
+    /// A Core Max: the funding accounts read under `fence` (`core_max.rs`).
     fn core_coins(
         &self,
         fence: &crate::coins::CoinFence,
     ) -> impl Future<Output = Result<CoreCoins, PlatformError>> + Send;
-    /// Drains BIP44 account 0 into one shield lock, as [`Self::fund_drain`]
-    /// does CoinJoin account 0 (`core_max::fund`).
+    /// One shield lock of `coins` worth `total_duffs`, signed under
+    /// `permit` (`core_max::fund`).
     fn fund_core_max(
         &self,
         coins: &[DrainCoin],
@@ -2260,8 +2260,8 @@ async fn shield_max_gate(
     Ok(pool_fee)
 }
 
-/// What a Core Max into the pool of `pool_fee` takes and buys, BIP44
-/// account 0 read under `fence` (`core_max.rs`).
+/// What a Core Max into the pool of `pool_fee` takes and buys, the funding
+/// accounts read under `fence` (`core_max.rs`).
 async fn shield_max_plan(
     lib: &impl ShieldedLib,
     pool_fee: u64,
