@@ -43,7 +43,7 @@ export function MoreRecipient({
   number: number;
   network: NetworkInfo;
   shown: Shown;
-  /** The wallet can send from Shielded: a Shielded address is pointed there. */
+  /** The wallet can send from Shielded: a Shielded address is paid on its own from the Shielded balance. */
   shieldedRoute: boolean;
   fieldError: (f: "address" | "amount") => string | null;
   onChange: (recipient: Recipient | null, amount: number | null, settled: boolean) => void;

@@ -124,7 +124,7 @@ export const pay = {
     remove: "Remove",
     clearAll: "Clear All",
     platform: "A Dash Platform address can't be added to a payment. Pay it on its own.",
-    shielded: "A shielded address can't be one of several recipients. Pay it on its own with Send from Shielded.",
+    shielded: "A shielded address can't be one of several recipients. Pay it on its own from your Shielded balance.",
   },
   duplicate: {
     title: "Duplicate address",
