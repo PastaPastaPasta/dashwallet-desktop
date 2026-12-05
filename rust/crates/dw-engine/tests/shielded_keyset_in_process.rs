@@ -1,6 +1,6 @@
 //! K2: a shielded spend's Orchard key set is derived in this process,
 //! from the wallet's own seed inside the vault, for one library call. It
-//! never crosses IPC or the FFI and never comes from the renderer. The
+//! never crosses IPC and never comes from the renderer. The
 //! engine binds it to one local for that call; the line checks below are a
 //! tripwire for a change that keeps one longer, not a proof that none does.
 
@@ -30,13 +30,12 @@ fn crates() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-/// The host-facing sources: the Tauri commands, the FFI, the desktop shell,
-/// the console and the CLI.
+/// The host-facing sources: the Tauri commands, the desktop shell, the
+/// console and the CLI.
 fn host_sources() -> Vec<PathBuf> {
     let mut out = Vec::new();
     for src in [
         crates().join("dw-app/src"),
-        crates().join("dw-ffi/src"),
         crates().join("dw-desktop/src"),
         crates().join("dw-console/src"),
         crates().join("../bin/dwcli/src"),

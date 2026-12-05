@@ -12,7 +12,7 @@
 //! - single-use, expiring [`AuthGrant`]s checked here, so a buggy view
 //!   cannot sign, reveal or wipe without one (the one grant-less signer,
 //!   [`Vault::dashpay_crypto_signer`], signs nothing and is engine-only:
-//!   dw-ffi's clippy configuration forbids calling it);
+//!   dw-engine's `engine_only_vault_calls` test keeps it out of the hosts);
 //! - [`VaultSigner`] implements key_wallet's [`key_wallet::Signer`] over the
 //!   stored seed; a mixing-only unlock signs CoinJoin-account paths only;
 //! - Platform signers are scoped ([`SignerScope`], DASHPAY §3.3): identity
