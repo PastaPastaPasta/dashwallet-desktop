@@ -62,15 +62,28 @@ pub struct TokenInfo {
     pub source: TokenSource,
 }
 
+/// Why a token on the watch list could not be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenUnreadable {
+    /// Platform proved it has no such token, or no configuration at the
+    /// token's contract position (`invalid_argument`).
+    NotFound,
+    /// The answer did not verify: a proof failed, or the proved contract
+    /// and position do not derive the token's id (`proof_invalid`).
+    Unverified,
+}
+
 /// A token on the watch list with an identity's balance of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenBalance {
     pub token_id: String,
     pub source: TokenSource,
-    /// The token as its contract configures it; `None` when Platform has
-    /// no such token or its contract and position do not derive its id.
-    /// The row stays, so the user can still remove a token they added.
+    /// The token as its contract configures it; `None` when it is
+    /// unreadable (`unreadable` says why). The row stays, so the user can
+    /// still remove a token they added.
     pub token: Option<TokenInfo>,
+    /// Why `token` is `None`; `None` when the token was read.
+    pub unreadable: Option<TokenUnreadable>,
     /// In the token's smallest unit: `None` when the token is unreadable
     /// or Platform gave no proved answer for it.
     pub balance: Option<u64>,
@@ -207,15 +220,17 @@ pub(crate) async fn resolve(
 }
 
 /// [`resolve`]'s answer for one row of a list: a token Platform refuses
-/// (`invalid_argument`: none with this id, or no configuration at its
-/// position; `proof_invalid`: its contract and position do not derive it)
-/// is an unreadable row, any other failure fails the read.
+/// is an unreadable row (`invalid_argument`: none with this id, or no
+/// configuration at its position; `proof_invalid`: an answer that did not
+/// verify, or a contract and position that do not derive it), any other
+/// failure fails the read.
 fn readable(
     resolved: Result<TokenInfo, PlatformError>,
-) -> Result<Option<TokenInfo>, PlatformError> {
+) -> Result<Result<TokenInfo, TokenUnreadable>, PlatformError> {
     match resolved {
-        Ok(info) => Ok(Some(info)),
-        Err(PlatformError::InvalidArgument { .. } | PlatformError::ProofInvalid) => Ok(None),
+        Ok(info) => Ok(Ok(info)),
+        Err(PlatformError::InvalidArgument { .. }) => Ok(Err(TokenUnreadable::NotFound)),
+        Err(PlatformError::ProofInvalid) => Ok(Err(TokenUnreadable::Unverified)),
         Err(e) => Err(e),
     }
 }
@@ -230,7 +245,7 @@ pub(crate) async fn balances(
     if list.is_empty() {
         return Ok(Vec::new());
     }
-    let infos: Vec<Option<TokenInfo>> = stream::iter(list.iter().copied())
+    let infos: Vec<Result<TokenInfo, TokenUnreadable>> = stream::iter(list.iter().copied())
         .map(|(token, source)| async move { readable(resolve(net, token, source).await) })
         .buffered(RESOLVE_AT_ONCE)
         .collect::<Vec<_>>()
@@ -238,7 +253,7 @@ pub(crate) async fn balances(
         .into_iter()
         .collect::<Result<_, _>>()?;
     let ids: Vec<Identifier> = (list.iter().zip(&infos))
-        .filter(|(_, info)| info.is_some())
+        .filter(|(_, info)| info.is_ok())
         .map(|((token, _), _)| *token)
         .collect();
     let found = if ids.is_empty() {
@@ -254,9 +269,11 @@ pub(crate) async fn balances(
             source: *source,
             balance: info
                 .as_ref()
+                .ok()
                 .and_then(|_| found.get(token))
                 .map(|b| b.unwrap_or(0)),
-            token: info,
+            unreadable: info.as_ref().err().copied(),
+            token: info.ok(),
         })
         .collect())
 }

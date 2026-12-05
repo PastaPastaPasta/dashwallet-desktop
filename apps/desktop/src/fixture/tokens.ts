@@ -2,7 +2,8 @@
 // The fixture's Platform tokens (tokens.rs): the wallet's token list (this build's shortlist, then
 // the user's), each token as its contract configures it, the identity's balances and the token's
 // transfers. Platform here knows the tokens in `known`; adding another is the engine's
-// `invalid_argument`, and a listed token it does not know is an unreadable row (`token: null`).
+// `invalid_argument`, and a listed token it does not know is an unreadable row (`token: null`,
+// `unreadable: "notFound"`); one in `unverified` is a row whose answer did not verify.
 // Balances are per identity; a missing one is a proved absence (0), and a token in `unproved` is
 // one Platform gave no proved answer for.
 
@@ -10,6 +11,7 @@ import type { AppError } from "../api/generated/commands";
 import type { TokenBalance } from "../api/generated/TokenBalance";
 import type { TokenInfo } from "../api/generated/TokenInfo";
 import type { TokenTransfer } from "../api/generated/TokenTransfer";
+import type { TokenUnreadableName } from "../api/generated/TokenUnreadableName";
 import { IDENTITY } from "./dashpay";
 import type { Handlers } from "./handlers";
 import type { World } from "./scenarios";
@@ -26,6 +28,8 @@ export const TOKEN = {
   unnamed: "UNNaMEDtokenFixture111111111111111111111111",
   /** On no network: an added token Platform has no record of. */
   gone: "GoNEtokenFixture111111111111111111111111111",
+  /** An added token whose proof does not verify. */
+  forged: "FoRGEDtokenFixture11111111111111111111111111",
 } as const;
 
 type Known = Omit<TokenInfo, "source">;
@@ -40,6 +44,8 @@ export interface TokenWorld {
   balances: Record<string, Record<string, string>>;
   /** Tokens Platform gives no proved balance for. */
   unproved: string[];
+  /** Tokens whose answer does not verify (`proof_invalid`): unreadable rows. */
+  unverified: string[];
   /** `${identity} ${token}` → transfers, newest first. */
   history: Record<string, TokenTransfer[]>;
   /** The next balance or history read fails as Platform being unavailable. */
@@ -86,6 +92,7 @@ export function tokenWorld(): TokenWorld {
     added: {},
     balances: {},
     unproved: [],
+    unverified: [],
     history: {},
   };
 }
@@ -113,8 +120,9 @@ function tokens(w: World): TokenWorld {
 interface Listed {
   tokenId: string;
   source: TokenInfo["source"];
-  /** `null` when Platform has no such token. */
+  /** `null` when the token is unreadable. */
   info: TokenInfo | null;
+  unreadable: TokenUnreadableName | null;
 }
 
 function list(w: World, walletId: string): Listed[] {
@@ -122,8 +130,9 @@ function list(w: World, walletId: string): Listed[] {
   const out: Listed[] = [];
   const push = (tokenId: string, source: TokenInfo["source"]) => {
     if (out.some((x) => x.tokenId === tokenId)) return;
-    const known = t.known[tokenId];
-    out.push({ tokenId, source, info: known ? { ...known, source } : null });
+    const known = t.unverified.includes(tokenId) ? undefined : t.known[tokenId];
+    const unreadable = known ? null : t.unverified.includes(tokenId) ? "unverified" : "notFound";
+    out.push({ tokenId, source, info: known ? { ...known, source } : null, unreadable });
   };
   for (const id of t.defaults) push(id, "default");
   for (const id of t.added[walletId] ?? []) push(id, "added");
@@ -145,10 +154,11 @@ export function tokenHandlers(d: Deps): Handlers {
       const t = tokens(world);
       if (t.failBalances) throw unavailable();
       return list(world, walletId).map(
-        ({ tokenId, source, info }): TokenBalance => ({
+        ({ tokenId, source, info, unreadable }): TokenBalance => ({
           tokenId,
           source,
           token: info,
+          unreadable,
           balance: info === null || t.unproved.includes(tokenId) ? null : (t.balances[identity]?.[tokenId] ?? "0"),
         }),
       );
@@ -173,6 +183,7 @@ export function tokenHandlers(d: Deps): Handlers {
       if (listed?.info) return listed.info;
       if (listed) throw d.fail("invalid_argument", "Platform has no token with this id");
       const t = tokens(world);
+      if (t.unverified.includes(id)) throw d.fail("platform.proof_invalid", "fixture: the token's proof does not verify");
       const found = t.known[id];
       if (!found) throw d.fail("invalid_argument", "Platform has no token with this id");
       t.added[walletId] = [...(t.added[walletId] ?? []), id];

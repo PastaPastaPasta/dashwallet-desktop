@@ -1138,6 +1138,13 @@ for (const theme of THEMES) {
     await page.mouse.move(0, 0);
     await shoot(page, "profile-token-sheet-unreadable", theme);
   });
+  test(`visual profile-token-sheet-unverified ${theme}`, async ({ page }) => {
+    await openProfile(page, "dashpay-tokens-unverified", theme);
+    await page.getByTestId("tokens-row").last().click();
+    await expect(page.getByTestId("token-unreadable")).toHaveAttribute("data-reason", "unverified");
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-token-sheet-unverified", theme);
+  });
   test(`visual profile-token-add ${theme}`, async ({ page }) => {
     await openProfile(page, "dashpay-tokens", theme);
     await page.getByTestId("tokens-add").click();

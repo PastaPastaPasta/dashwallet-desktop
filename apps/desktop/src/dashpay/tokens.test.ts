@@ -20,9 +20,9 @@ const info = (over: Partial<TokenInfo> = {}): TokenInfo => ({
 });
 const row = (balance: string | null, over: Partial<TokenInfo> = {}): TokenBalance => {
   const token = info(over);
-  return { tokenId: token.tokenId, source: token.source, token, balance };
+  return { tokenId: token.tokenId, source: token.source, token, unreadable: null, balance };
 };
-const unreadable = (source: TokenInfo["source"] = "added"): TokenBalance => ({ tokenId: ID, source, token: null, balance: null });
+const unreadable = (source: TokenInfo["source"] = "added"): TokenBalance => ({ tokenId: ID, source, token: null, unreadable: "notFound", balance: null });
 
 describe("formatTokenAmount", () => {
   it("places the point by the decimals and drops trailing fractional zeros", () => {

@@ -30,7 +30,7 @@ const info = (tokenId: string, over: Partial<TokenInfo> = {}): TokenInfo => ({
   ...over,
 });
 
-const bal = (token: TokenInfo, balance: string | null): TokenBalance => ({ tokenId: token.tokenId, source: token.source, token, balance });
+const bal = (token: TokenInfo, balance: string | null): TokenBalance => ({ tokenId: token.tokenId, source: token.source, token, unreadable: null, balance });
 
 const render = (current: Read, discreet = false) => {
   read.current = current;
@@ -66,7 +66,7 @@ describe("Tokens card", () => {
         bal(info("G"), "1250000000000"),
         bal(info("L", { name: "Loyalty point", decimals: 2, source: "added" }), "4250"),
         bal(info("T", { name: "Ticket", decimals: 0 }), null),
-        { tokenId: "X", source: "added", token: null, balance: null },
+        { tokenId: "X", source: "added", token: null, unreadable: "notFound", balance: null },
       ]),
     );
     expect(html.match(/data-testid="tokens-row"/g)).toHaveLength(4);

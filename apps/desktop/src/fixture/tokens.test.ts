@@ -41,12 +41,19 @@ describe("fixture tokens", () => {
 
   it("keeps a token Platform has no record of as an unreadable row, and fails a read Platform does not answer", async () => {
     install("dashpay-tokens-unreadable");
-    expect((await cmd.tokenBalances(W, ME)).find((r) => r.tokenId === TOKEN.gone)).toEqual({ tokenId: TOKEN.gone, source: "added", token: null, balance: null });
+    expect((await cmd.tokenBalances(W, ME)).find((r) => r.tokenId === TOKEN.gone)).toEqual({ tokenId: TOKEN.gone, source: "added", token: null, unreadable: "notFound", balance: null });
     expect(await codeOf(cmd.tokenHistory(W, ME, TOKEN.gone))).toBe("invalid_argument");
     await cmd.tokenRemove(W, TOKEN.gone);
     expect((await cmd.tokenBalances(W, ME)).map((r) => r.tokenId)).not.toContain(TOKEN.gone);
     install("dashpay-tokens-error");
     expect(await codeOf(cmd.tokenBalances(W, ME))).toBe("platform.unavailable");
+  });
+
+  it("keeps a token whose proof does not verify as an unverified row, and refuses to add it", async () => {
+    install("dashpay-tokens-unverified");
+    expect((await cmd.tokenBalances(W, ME)).find((r) => r.tokenId === TOKEN.forged)).toEqual({ tokenId: TOKEN.forged, source: "added", token: null, unreadable: "unverified", balance: null });
+    await cmd.tokenRemove(W, TOKEN.forged);
+    expect(await codeOf(cmd.tokenAdd(W, TOKEN.forged))).toBe("platform.proof_invalid");
   });
 
   it("returns a token's transfers newest first, or kept: false without a history", async () => {

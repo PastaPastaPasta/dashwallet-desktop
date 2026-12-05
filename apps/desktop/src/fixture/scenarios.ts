@@ -2381,6 +2381,14 @@ const SCENARIOS = {
     w.tokens!.added[wallet] = [...(w.tokens!.added[wallet] ?? []), TOKEN.gone];
     return w;
   },
+  /** The same list with an added token whose proof does not verify: a row the user can remove. */
+  "dashpay-tokens-unverified": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    const wallet = w.wallets[0].summary.walletId;
+    w.tokens!.added[wallet] = [...(w.tokens!.added[wallet] ?? []), TOKEN.forged];
+    w.tokens!.unverified = [TOKEN.forged];
+    return w;
+  },
   /** Platform does not answer the balance read. */
   "dashpay-tokens-error": (t) => {
     const w = withTokens(withAlice(base(t), {}));

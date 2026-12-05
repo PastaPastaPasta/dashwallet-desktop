@@ -63,14 +63,35 @@ impl From<engine::TokenInfo> for TokenInfo {
     }
 }
 
+/// Why a listed token could not be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum TokenUnreadableName {
+    /// Platform proved it has no such token.
+    NotFound,
+    /// Platform's answer did not verify.
+    Unverified,
+}
+
+impl From<engine::TokenUnreadable> for TokenUnreadableName {
+    fn from(u: engine::TokenUnreadable) -> Self {
+        match u {
+            engine::TokenUnreadable::NotFound => Self::NotFound,
+            engine::TokenUnreadable::Unverified => Self::Unverified,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct TokenBalance {
     pub token_id: String,
     pub source: TokenSourceName,
-    /// The token as its contract configures it; `null` when Platform has
-    /// no such token (the row stays so the user can remove it).
+    /// The token as its contract configures it; `null` when it is
+    /// unreadable (the row stays so the user can remove it).
     pub token: Option<TokenInfo>,
+    /// Why `token` is `null`; `null` when the token was read.
+    pub unreadable: Option<TokenUnreadableName>,
     /// Proved, in the token's smallest unit; `null` when the token is
     /// unreadable or Platform gave no proved answer.
     pub balance: Option<String>,
@@ -82,6 +103,7 @@ impl From<engine::TokenBalance> for TokenBalance {
             token_id: b.token_id,
             source: b.source.into(),
             token: b.token.map(Into::into),
+            unreadable: b.unreadable.map(Into::into),
             balance: b.balance.map(|v| v.to_string()),
         }
     }

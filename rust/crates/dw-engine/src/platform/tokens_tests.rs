@@ -18,8 +18,8 @@ use dpp::tokens::calculate_token_id;
 use super::errors::PlatformError;
 use super::registration_flow::b58;
 use super::tokens::{
-    ADDED_PREFIX, MAX_TOKEN_TRANSFERS, TokenDirection, TokenSource, balances, cap_refused, history,
-    resolve, watch_list,
+    ADDED_PREFIX, MAX_TOKEN_TRANSFERS, TokenDirection, TokenSource, TokenUnreadable, balances,
+    cap_refused, history, resolve, watch_list,
 };
 use super::tokens_net::{RawTransfer, TokenConfig, TokenNet, config_of};
 
@@ -47,6 +47,8 @@ struct FakeNet {
     balances: BTreeMap<Identifier, Option<u64>>,
     transfers: Vec<RawTransfer>,
     unavailable: bool,
+    /// Tokens whose contract-info answer fails proof verification.
+    bad_proofs: Vec<Identifier>,
     asked_balances: Mutex<Vec<Vec<Identifier>>>,
     asked_transfers: Mutex<Vec<bool>>,
 }
@@ -67,6 +69,9 @@ impl TokenNet for FakeNet {
     ) -> Result<Option<(Identifier, u16)>, PlatformError> {
         if self.unavailable {
             return Err(PlatformError::Unavailable);
+        }
+        if self.bad_proofs.contains(&token) {
+            return Err(PlatformError::ProofInvalid);
         }
         Ok(self.infos.get(&token).copied())
     }
@@ -234,25 +239,35 @@ async fn a_token_platform_refuses_is_an_unreadable_row_and_asked_no_balance() {
     let mut net = FakeNet::default()
         .with_token(c1, 0, config(2, true))
         .with_token(c2, 3, config(0, false));
-    let mismatched = id(8);
+    let (mismatched, unverified) = (id(8), id(7));
     net.infos.insert(mismatched, (c2, 3));
+    net.bad_proofs.push(unverified);
     net.balances.insert(t1, Some(7));
     let list = vec![
         (missing, TokenSource::Added),
         (t1, TokenSource::Default),
         (mismatched, TokenSource::Added),
+        (unverified, TokenSource::Added),
     ];
     let rows = balances(&net, id(50), &list).await.unwrap();
     let got: Vec<_> = rows
         .iter()
-        .map(|r| (r.token_id.clone(), r.source, r.token.is_some(), r.balance))
+        .map(|r| {
+            let read = r.token.is_some();
+            (r.token_id.clone(), r.source, read, r.unreadable, r.balance)
+        })
         .collect();
+    let (not_found, bad) = (
+        Some(TokenUnreadable::NotFound),
+        Some(TokenUnreadable::Unverified),
+    );
     assert_eq!(
         got,
         vec![
-            (b58(&missing), TokenSource::Added, false, None),
-            (b58(&t1), TokenSource::Default, true, Some(7)),
-            (b58(&mismatched), TokenSource::Added, false, None),
+            (b58(&missing), TokenSource::Added, false, not_found, None),
+            (b58(&t1), TokenSource::Default, true, None, Some(7)),
+            (b58(&mismatched), TokenSource::Added, false, bad, None),
+            (b58(&unverified), TokenSource::Added, false, bad, None),
         ]
     );
     assert_eq!(*net.asked_balances.lock().unwrap(), vec![vec![t1]]);

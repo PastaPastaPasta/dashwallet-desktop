@@ -184,8 +184,8 @@ function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: stri
         </DetailRow>
       </dl>
       {token ? <TokenTransfers history={history} decimals={token.decimals} show={show} /> : (
-        <p className="profile-credits-line" role="status" data-testid="token-unreadable">
-          {t("tokens.detail.unreadable")}
+        <p className="profile-credits-line" role="status" data-testid="token-unreadable" data-reason={row.unreadable ?? undefined}>
+          {row.unreadable === "notFound" ? t("tokens.detail.unreadable") : t("tokens.detail.unverified")}
         </p>
       )}
       {remove.isError && (

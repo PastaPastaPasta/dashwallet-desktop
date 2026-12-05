@@ -51,11 +51,18 @@ test("tokens: a token Platform has no record of stays removable, a failed read o
   await expect(row(page, TOKEN.gone)).toContainText("Unknown token");
   await expect(row(page, TOKEN.gone).getByTestId("tokens-row-balance")).toHaveText("Can't read");
   await row(page, TOKEN.gone).click();
-  await expect(page.getByTestId("token-unreadable")).toBeVisible();
+  await expect(page.getByTestId("token-unreadable")).toContainText("no token with this ID");
   await expect(page.getByTestId("token-history")).toHaveCount(0);
   await page.getByTestId("token-remove").click();
   await expect(row(page, TOKEN.gone)).toHaveCount(0);
   await expect(page.getByTestId("tokens-row")).toHaveCount(3);
+
+  await openProfile(page, "dashpay-tokens-unverified");
+  await expect(row(page, TOKEN.forged).getByTestId("tokens-row-balance")).toHaveText("Can't read");
+  await row(page, TOKEN.forged).click();
+  await expect(page.getByTestId("token-unreadable")).toHaveText("Couldn't verify this token's balance. Try again later.");
+  await expect(page.getByTestId("token-remove")).toBeVisible();
+  await page.getByTestId("token-close").click();
 
   await openProfile(page, "dashpay-tokens-error");
   await expect(page.getByTestId("profile-tokens")).toHaveAttribute("data-state", "error");

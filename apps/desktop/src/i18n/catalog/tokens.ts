@@ -43,6 +43,7 @@ export const tokens = {
     historyError: "Couldn't read this token's transfers from Dash Platform.",
     historyNone: "No transfers yet",
     unreadable: "The wallet couldn't read this token on Dash Platform, so it shows no balance. There may be no token with this ID on this network. If you added it by mistake, remove it.",
+    unverified: "Couldn't verify this token's balance. Try again later.",
     historyNotKept: "This token doesn't keep a history of transfers on Dash Platform.",
     historyLimit: { one: "Showing the latest {count} transfer.", other: "Showing the latest {count} transfers." },
     received: "Received",

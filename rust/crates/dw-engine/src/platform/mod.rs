@@ -235,6 +235,7 @@ pub use startup_status::{DashPayStartup, PlatformCadence, SpvState};
 pub use status::PlatformStatus;
 pub use tokens::{
     TokenBalance, TokenDirection, TokenHistory, TokenInfo, TokenSource, TokenTransfer,
+    TokenUnreadable,
 };
 pub use unfinished::{
     LockFinish, LockKindId, LockOrigin, RecoverQuote, TransfersReport, UnfinishedLock,
