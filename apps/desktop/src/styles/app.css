@@ -3185,7 +3185,8 @@ input[type="radio"]:disabled {
 }
 
 /* The address and its actions sit centred under the centred QR code. */
-.receive-columns > .receive-card > .address-full {
+.receive-columns > .receive-card > :is(.address-full, .withdraw-to) {
+  align-self: center;
   text-align: center;
 }
 
