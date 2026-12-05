@@ -3,7 +3,7 @@ import type { ShieldedSpendOutcome, ContactPayQuoteInfo, PlatformActivity } from
 import { resetShielded, shieldedEstimate, shieldedFor } from "../../shielded/flow";
 import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { fakeVault } from "../../tools/testApi";
-import { chosenReason, ContactPayFlow, coreRowDuffs, fromErrorText, fromRows, liveSources, outcomeText, plainOffer, totalText, type FromInputs } from "./fromBalance";
+import { chosenReason, ContactPayFlow, coreRowDuffs, fromErrorText, fromRows, liveSources, outcomeText, plainOffer, sourceLabel, totalText, type FromInputs } from "./fromBalance";
 
 const amount = (d: number) => `${d / 1e8} tDASH`;
 const credits = (c: string) => amount(Number(BigInt(c) / 1000n));
@@ -53,6 +53,13 @@ describe("the From step (C-funding P16)", () => {
     expect(rows.map((r) => r.reason)).toEqual([null, "No fully mixed funds available to send.", "Not available in this version", "Not available on this network yet."]);
     expect(chosenReason(rows, "platform")).toBe("Not available on this network yet.");
     expect(fromRows({ ...base, live: liveSources("testnet") }).find((r) => r.source === "platform")?.reason).toBeNull();
+  });
+
+  it("offers Platform on mainnet for a pasted Platform address: the engine sends address to address there", () => {
+    const rows = fromRows({ ...base, live: liveSources("mainnet"), directAddress: true, recipientPool: "platform" });
+    expect(rows.find((r) => r.source === "platform")?.reason).toBeNull();
+    expect(chosenReason(rows, "platform")).toBeNull();
+    expect(fromRows({ ...base, live: liveSources("mainnet"), directAddress: true, recipientPool: "shielded" }).find((r) => r.source === "platform")?.reason).toBe(`Enter a compatible address to pay from ${sourceLabel("platform")}.`);
   });
 
   it("leaves Accept and pay to the Dash wallet", () => {
