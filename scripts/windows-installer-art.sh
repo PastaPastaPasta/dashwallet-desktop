@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rebuilds the Windows installer's art (tauri.conf.json bundle.windows.nsis) from the app icon and the
-# Inter font in the repo:
+# Inter font in packaging/windows/fonts (SIL Open Font License, OFL.txt there):
 #   installer-sidebar.bmp  164x314, the Welcome and Finish pages' side panel
 #   installer-header.bmp   150x57, the other pages' header (left of the title)
 # NSIS takes 24-bit BMPs at these sizes. Needs ImageMagick 7 (`magick`).
@@ -10,8 +10,8 @@ set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 icon="$root/rust/crates/dw-app/icons/icon.png"
-font_bold="$root/Sources/DashUICross/Resources/Fonts/Inter-Bold.ttf"
-font_medium="$root/Sources/DashUICross/Resources/Fonts/Inter-Medium.ttf"
+font_bold="$root/packaging/windows/fonts/Inter-Bold.ttf"
+font_medium="$root/packaging/windows/fonts/Inter-Medium.ttf"
 out="$root/rust/crates/dw-app/windows"
 blue='#008DE4'
 deep='#0063B1'
