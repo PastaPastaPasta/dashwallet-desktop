@@ -764,9 +764,8 @@ fn a_candidate_downloads_only_from_its_own_release() {
             "https://github.com:8443/PastaPastaPasta/dashwallet-desktop/releases/download/v{rc}/payload"
         ),
         format!("https://github.com/someone/dashwallet-desktop/releases/download/v{rc}/payload"),
-        format!(
-            "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/payload"
-        ),
+        "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/payload"
+            .to_string(),
     ] {
         assert_eq!(
             ok(CANDIDATE, rc, &url),
@@ -777,8 +776,10 @@ fn a_candidate_downloads_only_from_its_own_release() {
     assert_eq!(ok(STABLE, "1.0.1", "https://example.com/x"), Ok(()));
 }
 
-/// The package is held in memory: a response that says or sends more than
-/// the cap is given up before it is read to the end.
+/// The package is held in memory: a response that says more than the cap
+/// is refused before its body is read, and one that sends more is given up
+/// before the chunk past the cap is kept. What is kept is verified as the
+/// plugin verifies it.
 #[test]
 fn a_download_larger_than_the_cap_is_refused() {
     let key = TestKey::new();
@@ -809,6 +810,30 @@ fn a_download_larger_than_the_cap_is_refused() {
         );
     }
     assert_eq!(MAX_DOWNLOAD, 512 * 1024 * 1024);
+
+    let signed_as = |signature: String| {
+        let entry = feed_at("0.2.0", &signature, &format!("{base}/payload"));
+        let update = app
+            .updater_builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .restore_update(entry)
+            .unwrap()
+            .expect("0.2.0 is offered");
+        run(download_capped(&update, 4096, &|_, _| {})).map_err(|e| e.code_str().to_string())
+    };
+    for signature in [
+        key.sign(b"other bytes", "0.2.0"),
+        key.sign(&payload, "0.1.0"),
+        key.sign_as(&payload, None),
+        TestKey::new().sign(&payload, "0.2.0"),
+    ] {
+        assert_eq!(
+            signed_as(signature),
+            Err("app.update_signature".to_string())
+        );
+    }
 }
 
 /// A Latest release without `latest.json` answers 404: "not published".

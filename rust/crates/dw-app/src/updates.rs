@@ -48,6 +48,8 @@ const DOWNLOAD_IDLE: Duration = Duration::from_secs(60);
 /// bundle (the 127 MiB AppImage). The download is held in memory.
 pub const MAX_DOWNLOAD: u64 = 512 * 1024 * 1024;
 
+const DOWNLOAD_USER_AGENT: &str = concat!("dashpay-desktop/", env!("CARGO_PKG_VERSION"));
+
 /// Where a candidate's packages come from: its own release on this
 /// repository, `…/releases/download/v<version>/<file>`.
 const RELEASES_DOWNLOAD: &str =
@@ -885,33 +887,61 @@ pub(crate) fn check_download_url(
     }
 }
 
-/// [`tauri_plugin_updater::Update::download`], given up once the response
-/// says or sends more than `max` bytes: `app.update_download`.
+/// The update's package, as [`tauri_plugin_updater::Update::download`]
+/// fetches it (its proxy, timeout and headers), refused before it is read
+/// when the response announces more than `max` bytes, and before a chunk
+/// that would take it past `max` is kept: `app.update_download`. The bytes
+/// are then verified as the plugin verifies them (`app.update_signature`).
 pub(crate) async fn download_capped(
     update: &tauri_plugin_updater::Update,
     max: u64,
     progress: Progress<'_>,
 ) -> Result<Vec<u8>, AppError> {
-    let over = tokio::sync::Notify::new();
-    let mut received = 0u64;
-    let download = update.download(
-        |chunk, total| {
-            received += chunk as u64;
-            if received > max || total.is_some_and(|t| t > max) {
-                over.notify_one();
-            }
-            progress(received, total);
-        },
-        || {},
-    );
-    tokio::select! {
-        biased;
-        _ = over.notified() => Err(too_large(max)),
-        done = download => match done {
-            Ok(bytes) if bytes.len() as u64 > max => Err(too_large(max)),
-            done => done.map_err(|e| plugin_error(e, AppCode::UpdateDownload)),
-        },
+    use reqwest::header::{ACCEPT, HeaderValue};
+    let failed = |e: reqwest::Error| AppError::app(AppCode::UpdateDownload, e.to_string());
+    let mut client = reqwest::Client::builder().user_agent(DOWNLOAD_USER_AGENT);
+    if let Some(timeout) = update.timeout {
+        client = client.timeout(timeout);
     }
+    if update.no_proxy {
+        client = client.no_proxy();
+    } else if let Some(proxy) = &update.proxy {
+        client = client.proxy(reqwest::Proxy::all(proxy.as_str()).map_err(failed)?);
+    }
+    let mut headers = update.headers.clone();
+    headers
+        .entry(ACCEPT)
+        .or_insert(HeaderValue::from_static("application/octet-stream"));
+    let mut response = client
+        .build()
+        .map_err(failed)?
+        .get(update.download_url.clone())
+        .headers(headers)
+        .send()
+        .await
+        .map_err(failed)?;
+    if !response.status().is_success() {
+        return Err(AppError::app(
+            AppCode::UpdateDownload,
+            format!("the download answered {}", response.status()),
+        ));
+    }
+    let total = response.content_length();
+    if total.is_some_and(|t| t > max) {
+        return Err(too_large(max));
+    }
+    let mut bytes = Vec::with_capacity(total.unwrap_or(0) as usize);
+    while let Some(chunk) = response.chunk().await.map_err(failed)? {
+        if (bytes.len() + chunk.len()) as u64 > max {
+            return Err(too_large(max));
+        }
+        bytes.extend_from_slice(&chunk);
+        progress(bytes.len() as u64, total);
+    }
+    update
+        .verify(&bytes)
+        .map_err(|e| plugin_error(e, AppCode::UpdateDownload))?;
+    Ok(bytes)
 }
 
 fn too_large(max: u64) -> AppError {
