@@ -63,11 +63,14 @@ export function MerchantProviders({ merchant, context }: { merchant: UnifiedMerc
   );
 }
 
-function denominations(catalog: ProviderCatalog, currency: string): string {
-  const shown = catalog.fixedValues.slice(0, 5).map((v) => formatMoney(v, currency));
-  if (catalog.fixedValues.length > 5) shown.push("…");
-  if (catalog.range) shown.push(`${formatMoney(catalog.range.min, currency)}–${formatMoney(catalog.range.max, currency)}`);
-  return shown.join(", ");
+function useDenominations(): (catalog: ProviderCatalog, currency: string) => string {
+  const t = useT();
+  return (catalog, currency) => {
+    const shown = catalog.fixedValues.slice(0, 5).map((v) => formatMoney(v, currency));
+    if (catalog.fixedValues.length > 5) shown.push(t("giftCards.moreValues", { count: catalog.fixedValues.length - 5 }));
+    if (catalog.range) shown.push(t("giftCards.range", { min: formatMoney(catalog.range.min, currency), max: formatMoney(catalog.range.max, currency) }));
+    return shown.join(t("common.listSeparator"));
+  };
 }
 
 /** Every provider that sells this merchant, side by side; picking one re-quotes with it. An offer
@@ -83,6 +86,7 @@ export function ProviderOfferPicker({ catalogs, offers, selected, cents, currenc
 }) {
   const t = useT();
   const group = useId();
+  const denominations = useDenominations();
   return (
     <fieldset className="gift-offers" data-testid="gift-provider-offers">
       <legend className="detail-label">{t("giftCards.providerOffers")}</legend>
@@ -90,6 +94,7 @@ export function ProviderOfferPicker({ catalogs, offers, selected, cents, currenc
         const offer = cents === null ? null : offers.find((o) => o.provider === catalog.provider) ?? null;
         const unavailable = cents !== null && offer === null;
         const discountBps = offer ? offer.discountBps : catalog.discountBps;
+        const upTo = offer === null && catalog.discountVaries;
         return (
           <label
             key={catalog.provider}
@@ -110,7 +115,9 @@ export function ProviderOfferPicker({ catalogs, offers, selected, cents, currenc
               <ProviderIdentity provider={catalog.provider} />
               {discountBps !== null && (
                 <span className="gift-offer-discount">
-                  {discountBps > 0 ? t("giftCards.saveBadge", { percent: formatDiscountBps(discountBps) }) : t("giftCards.noDiscount")}
+                  {discountBps > 0
+                    ? t(upTo ? "giftCards.saveUpTo" : "giftCards.saveBadge", { percent: formatDiscountBps(discountBps) })
+                    : t("giftCards.noDiscount")}
                 </span>
               )}
               <span className="gift-offer-values">{denominations(catalog, currency)}</span>

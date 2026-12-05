@@ -16,7 +16,7 @@ import { useT } from "../../i18n";
 import { FormField } from "../pay/form";
 import { CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
 import { MerchantLogo } from "./MerchantLogo";
-import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow } from "./ProviderIdentity";
+import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow, useProviderName } from "./ProviderIdentity";
 import {
   amountProblem,
   chipMoney,
@@ -275,7 +275,9 @@ export function PurchasePane({
 
   const bestOffer = offers[0] ?? null;
   const chosen = chooseOffer(offers, preferredProvider);
-  const pickedProvider = chosen?.provider ?? preferredProvider ?? catalogs[0]?.provider ?? null;
+  const pickedProvider =
+    chosen?.provider ?? catalogs.find((c) => c.provider === preferredProvider)?.provider ?? catalogs[0]?.provider ?? null;
+  const providerName = useProviderName();
   const pickProvider = (provider: ProviderId | null) => {
     setPreferredChoice(provider === null ? null : { key: merchant.key, provider });
     setAuthNeeded(null);
@@ -626,6 +628,11 @@ export function PurchasePane({
                   <ProviderIdentity provider={chosen.provider} />
                   <p>{t("giftCards.bestRateSelected")}</p>
                 </div>
+              )}
+              {preferredProvider !== null && chosen.provider !== preferredProvider && (
+                <p className="field-hint" role="status" data-testid="gift-preferred-unavailable">
+                  {t("giftCards.preferredUnavailable", { preferred: providerName(preferredProvider), provider: providerName(chosen.provider) })}
+                </p>
               )}
               {comparisonIncomplete && (
                 <p className="field-hint" role="status" data-testid="gift-comparison-incomplete">

@@ -572,13 +572,32 @@ export function pickOffersForAmount(
 
 export interface ProviderCatalog {
   provider: ProviderId;
+  /** The best discount any of its listings gives; `null` when unknown. */
   discountBps: number | null;
+  /** Whether its listings give different discounts, so `discountBps` is only "up to". */
+  discountVaries: boolean;
   fixedValues: number[];
   range: { min: number; max: number } | null;
 }
 
-function widen(range: { min: number; max: number } | null, min: number, max: number) {
-  return range ? { min: Math.min(range.min, min), max: Math.max(range.max, max) } : { min, max };
+function catalogOf(
+  provider: ProviderId,
+  listings: readonly { discountBps: number | null; values: readonly number[]; min: number | null; max: number | null }[],
+): ProviderCatalog {
+  const known = listings.flatMap((l) => (l.discountBps === null ? [] : [l.discountBps]));
+  let range: { min: number; max: number } | null = null;
+  for (const l of listings) {
+    if (l.min !== null && l.max !== null) {
+      range = range ? { min: Math.min(range.min, l.min), max: Math.max(range.max, l.max) } : { min: l.min, max: l.max };
+    }
+  }
+  return {
+    provider,
+    discountBps: known.length > 0 ? Math.max(...known) : null,
+    discountVaries: new Set(known).size > 1,
+    fixedValues: Array.from(new Set(listings.flatMap((l) => l.values))).sort((a, b) => a - b),
+    range,
+  };
 }
 
 /** Each provider's offer for a merchant, built only from the listings already loaded: best
@@ -590,36 +609,20 @@ export function providerCatalogs(
 ): ProviderCatalog[] {
   const out: ProviderCatalog[] = [];
   const ctx = ctxList(ctxOffers);
-  if (ctx.length > 0) {
-    const entry: ProviderCatalog = { provider: "ctx", discountBps: 0, fixedValues: [], range: null };
-    for (const c of ctx) {
-      entry.discountBps = Math.max(entry.discountBps ?? 0, c.discountBps);
-      entry.fixedValues.push(...c.values);
-      if (c.min !== null && c.max !== null) entry.range = widen(entry.range, c.min, c.max);
-    }
-    out.push(entry);
-  }
-  if (piggyProducts && piggyProducts.length > 0) {
-    const entry: ProviderCatalog = { provider: "piggy", discountBps: 0, fixedValues: [], range: null };
-    for (const p of piggyProducts) {
-      entry.discountBps = Math.max(entry.discountBps ?? 0, p.discountBps);
-      entry.fixedValues.push(...p.values);
-      if (p.min !== null && p.max !== null) entry.range = widen(entry.range, p.min, p.max);
-    }
-    out.push(entry);
-  }
+  if (ctx.length > 0) out.push(catalogOf("ctx", ctx));
+  if (piggyProducts && piggyProducts.length > 0) out.push(catalogOf("piggy", piggyProducts));
   if (bitrefill && bitrefill.inStock && bitrefill.supportsDash) {
-    const known = bitrefill.packages.flatMap((p) =>
-      p.faceMinor > 0 && p.paymentMinor !== null ? [Math.round(((p.faceMinor - p.paymentMinor) / p.faceMinor) * 10_000)] : [],
-    );
-    out.push({
-      provider: "bitrefill",
-      discountBps: known.length > 0 ? Math.max(...known) : null,
-      fixedValues: bitrefill.packages.map((p) => p.faceMinor),
-      range: bitrefill.minMinor !== null && bitrefill.maxMinor !== null ? { min: bitrefill.minMinor, max: bitrefill.maxMinor } : null,
-    });
+    const packages = bitrefill.packages.map((p) => ({
+      discountBps: p.faceMinor > 0 && p.paymentMinor !== null ? Math.round(((p.faceMinor - p.paymentMinor) / p.faceMinor) * 10_000) : null,
+      values: [p.faceMinor],
+      min: null,
+      max: null,
+    }));
+    const range = bitrefill.minMinor !== null && bitrefill.maxMinor !== null
+      ? [{ discountBps: null, values: [], min: bitrefill.minMinor, max: bitrefill.maxMinor }]
+      : [];
+    out.push(catalogOf("bitrefill", [...packages, ...range]));
   }
-  for (const entry of out) entry.fixedValues = Array.from(new Set(entry.fixedValues)).sort((a, b) => a - b);
   return out.sort((a, b) => {
     if ((a.discountBps === null) !== (b.discountBps === null)) return a.discountBps === null ? 1 : -1;
     if (a.discountBps !== null && b.discountBps !== null && a.discountBps !== b.discountBps) return b.discountBps - a.discountBps;

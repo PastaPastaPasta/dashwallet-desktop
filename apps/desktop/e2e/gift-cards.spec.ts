@@ -136,7 +136,7 @@ for (const theme of THEMES) {
 
     const offers = page.getByTestId("gift-provider-offers");
     await expect(offers.getByTestId("gift-offer-ctx")).toContainText("Save 5%");
-    await expect(offers.getByTestId("gift-offer-ctx")).toContainText("$5.00–$250.00");
+    await expect(offers.getByTestId("gift-offer-ctx")).toContainText("From $5.00 to $250.00");
     await expect(offers.getByTestId("gift-offer-piggy")).toContainText("Save 3.5%");
     await expect(offers.getByTestId("gift-offer-piggy")).toContainText("$25.00, $50.00, $100.00");
     await expect(offers.getByRole("radio", { name: /CTX/ })).toBeChecked();
@@ -148,7 +148,7 @@ for (const theme of THEMES) {
 
     await offers.getByRole("radio", { name: /PiggyCards/ }).check();
     await expect(page.getByTestId("gift-summary-provider")).toHaveAttribute("data-provider", "piggy");
-    await expect(page.getByTestId("gift-summary")).toContainText("Paid to");
+    await expect(page.getByTestId("gift-summary")).toContainText("Pay to");
     await expect(page.getByTestId("gift-summary")).toContainText("$24.13 USD");
 
     await page.getByTestId("gift-quote-submit").click();

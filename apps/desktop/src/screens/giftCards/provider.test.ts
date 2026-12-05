@@ -110,8 +110,18 @@ describe("gift card provider offers", () => {
     const shown = text(html);
     expect(shown).toContain("Save 5%");
     expect(shown).toContain("Save 3.5%");
-    expect(shown).toContain("$5.00–$250.00");
+    expect(shown).toContain("From $5.00 to $250.00");
     expect(shown).toContain("$10.00, $25.00, $50.00");
+  });
+
+  it("says \"up to\" when a provider's listings give different discounts", () => {
+    const catalogs = providerCatalogs([...CTX, { ...CTX[0], id: "ctx-2", min: null, max: null, values: [1000], discountBps: 200 }], PIGGY, null);
+    expect(catalogs[0]).toMatchObject({ provider: "ctx", discountBps: 500, discountVaries: true, fixedValues: [1000] });
+    const html = render(createElement(ProviderOfferPicker, {
+      catalogs, offers: [], selected: "ctx", cents: null, currency: "USD", onSelect: () => undefined,
+    }));
+    expect(text(html)).toContain("Up to 5% off");
+    expect(text(html)).toContain("Save 3.5%");
   });
 
   it("preselects the better offer for the chosen amount", () => {
@@ -132,7 +142,7 @@ describe("gift card provider offers", () => {
     expect(switched).toMatchObject({ provider: "piggy", productId: 21, paymentCents: 2413 });
     const quote = render(createElement("dl", null, createElement(QuoteProviderRow, { offer: switched! })));
     expect(quote).toContain('data-provider="piggy"');
-    expect(text(quote)).toContain("Paid to PiggyCards");
+    expect(text(quote)).toContain("Pay to PiggyCards");
 
     const onlyCtx = pickOffersForAmount(700, CTX, "45", PIGGY, SIGNED_IN);
     expect(chooseOffer(onlyCtx, "piggy")?.provider).toBe("ctx");
