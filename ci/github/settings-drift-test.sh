@@ -145,6 +145,13 @@ a["/rulesets/7"]["bypass_actors"] = None
 a["/branches/main"]["protection"]["required_status_checks"]["checks"][0]["app_id"] = 1'
 check "a required check's app changed, read with the workflow's token" fail "main/required_checks" \
   "$work/tokenchecks.json" --baseline "$work/baseline.json"
+variant nopolicy 'del a["/environments/release-signing/deployment-branch-policies?per_page=100"]'
+check "an unreadable branch policy fails the comparison" fail "public settings must be readable" \
+  "$work/nopolicy.json" --baseline "$work/baseline.json" --require-admin
+check "... and --write" fail "public settings must be readable" "$work/nopolicy.json" --write "$work/nopolicy-base.json"
+[[ ! -e "$work/nopolicy-base.json" ]] || { echo "FAIL: --write recorded an unreadable setting"; fail=1; }
+check "--write --require-admin needs the admin settings readable" fail "require-admin: not readable" \
+  "$work/token.json" --write "$work/partial.json" --require-admin
 variant norule 'del a["/rulesets/7"]'
 check "an unreadable ruleset fails" fail "must be readable" "$work/norule.json" --baseline "$work/baseline.json"
 

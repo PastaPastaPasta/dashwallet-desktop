@@ -251,8 +251,16 @@ def main() -> int:
     except Unreadable as e:
         print(f"::error::settings-drift: the environments, rulesets and main branch must be readable: {e}")
         return 1
+    public_unreadable = unreadable_paths(public)
+    if public_unreadable:
+        print("::error::settings-drift: the public settings must be readable; not readable: "
+              + ", ".join(public_unreadable))
+        return 1
     unreadable = unreadable_paths(admin)
     if args.write:
+        if args.require_admin and unreadable:
+            print(f"::error::settings-drift: --require-admin: not readable: {', '.join(unreadable)}")
+            return 1
         args.write.write_text(json.dumps(public, indent=2, sort_keys=True) + "\n")
         print(f"settings-drift: wrote {args.write}")
         return 0

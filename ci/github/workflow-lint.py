@@ -93,6 +93,9 @@ def guarded(condition: str) -> bool:
     expr = condition.strip()
     if expr.startswith("${{") and expr.endswith("}}"):
         expr = expr[3:-2].strip()
+    # Text mixed with an embedded `${{ }}` becomes a format() string, which is always true.
+    if "${{" in expr or "}}" in expr:
+        return False
     if "||" in expr or "(" in expr or ")" in expr or re.search(r"!(?!=)", expr):
         return False
     return any(GUARD.match(term.strip()) for term in expr.split("&&"))

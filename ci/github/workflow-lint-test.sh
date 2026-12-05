@@ -100,6 +100,8 @@ expect pass "the guard and more conditions" "$act" "    - if: inputs.cache == 't
   "      uses: actions/cache/save@$sha" "      with: {path: x, key: y}"
 expect fail "a negated guard" "$act" "    - if: \"!(inputs.cache == 'true')\"" \
   "      uses: actions/cache/save@$sha" "      with: {path: x, key: y}"
+expect fail "the guard mixed with an embedded expression" "$act" \
+  "    - if: inputs.cache == 'true' && \${{ true }}" "      uses: actions/cache/save@$sha" "      with: {path: x, key: y}"
 expect pass "the guard in expression syntax" "$act" "    - if: \${{ inputs.cache == 'true' }}" \
   "      uses: actions/cache/save@$sha" "      with: {path: x, key: y}"
 expect fail "a missing local workflow a release workflow calls" "$rel" "  c:" "    uses: ./.github/workflows/sub.yml"
