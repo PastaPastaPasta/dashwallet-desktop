@@ -297,6 +297,23 @@ describe("Scan with Camera", () => {
     expect(getUserMedia).toHaveBeenCalledTimes(2);
   });
 
+  it("a restart the user did not ask for keeps the camera they picked, or falls back when it is gone", async () => {
+    const { model, getUserMedia, tracks } = setup();
+    await model.start();
+    await model.pick("usb");
+    model.pause();
+    await model.resume();
+    expect(getUserMedia).toHaveBeenLastCalledWith(expect.objectContaining({ video: expect.objectContaining({ deviceId: { exact: "usb" } }) }));
+    expect(model.state).toMatchObject({ kind: "live", deviceId: "usb" });
+    // The USB camera unplugged: asked again, it is gone, so the default camera takes over.
+    getUserMedia.mockRejectedValueOnce(domError("OverconstrainedError"));
+    tracks.at(-1)!.end();
+    await settle();
+    expect(getUserMedia.mock.calls.at(-1)![0]).toEqual({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    expect(model.state).toMatchObject({ kind: "live", deviceId: "front" });
+    model.close();
+  });
+
   it("offers the camera only where the web view has getUserMedia", () => {
     expect(cameraSupported(undefined)).toBe(false);
     expect(cameraSupported({})).toBe(false);

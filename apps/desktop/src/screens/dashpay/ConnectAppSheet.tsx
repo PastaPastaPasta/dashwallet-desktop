@@ -120,6 +120,7 @@ export function ConnectAppSheet({
           <p className="field-hint">{t("dashpay.connect.entry.scanLabel")}</p>
           <QrSources
             testIds={{ camera: "connect-app-scan-camera", screen: "connect-app-scan-screen", screenCancel: "connect-app-scan-cancel", image: "connect-app-scan-image" }}
+            fill
             disabled={model.busy}
             onCodes={(texts) => void model.codes(texts)}
             onImage={() => void model.openImage()}

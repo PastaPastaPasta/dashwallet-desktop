@@ -9545,6 +9545,11 @@ a[href]:hover {
   margin-top: var(--dw-space-s);
 }
 
+/* Pay to: the sources keep the row's own spacing, as its other buttons do. */
+.pay-recipient-actions .qr-sources {
+  gap: var(--dw-space-xs);
+}
+
 /* Join's invitation scan: Back is the sheet's footer, apart from the scan sources. */
 .claim-qr-footer {
   margin-top: var(--dw-space-m);

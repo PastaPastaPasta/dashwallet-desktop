@@ -5,7 +5,7 @@
 // is dashpay/claim.ts.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { errorMessage, hasCode } from "../../api/backend";
 import type { NetworkKind } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
@@ -301,12 +301,15 @@ function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onIn
   const scanMode = useScreenScanMode();
   const [busy, setBusy] = useState<QrSource | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // Bumped by each read and by Cancel: a read that is no longer the latest changes nothing.
+  const latest = useRef(0);
   const read = async (source: QrSource, get: () => Promise<string[] | null>) => {
+    const mine = ++latest.current;
     setBusy(source);
     setProblem(null);
     try {
       const texts = await get();
-      if (texts === null) return;
+      if (texts === null || mine !== latest.current) return;
       for (const text of texts) {
         if (!text.trim()) continue;
         try {
@@ -319,10 +322,15 @@ function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onIn
       }
       setProblem(tr("dashpay.claim.paste.qr.invalid"));
     } catch {
-      setProblem(tr("dashpay.claim.paste.qr.unreadable"));
+      if (mine === latest.current) setProblem(tr("dashpay.claim.paste.qr.unreadable"));
     } finally {
-      setBusy(null);
+      if (mine === latest.current) setBusy(null);
     }
+  };
+  const cancelScreen = () => {
+    latest.current++;
+    setBusy(null);
+    void b.cancelScreenScan().catch(() => undefined);
   };
   useEffect(() => () => { if (busy === "screen") void b.cancelScreenScan().catch(() => undefined); }, [b, busy]);
   const picker = scanMode.data === "picker";
@@ -341,7 +349,7 @@ function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onIn
         disabled={busy !== null}
         onCodes={(texts) => void read("camera", () => Promise.resolve(texts))}
         onImage={() => void read("file", () => b.scanQrFile())}
-        screen={picker ? { capturing: busy === "screen", onScan: () => void read("screen", () => b.scanQrScreen()), onCancel: () => void b.cancelScreenScan().catch(() => undefined) } : null}
+        screen={picker ? { capturing: busy === "screen", onScan: () => void read("screen", () => b.scanQrScreen()), onCancel: cancelScreen } : null}
       />
       {scanMode.data === "copyShortcut" && <p className="placeholder-note" data-testid="claim-qr-screen-shortcut">{tr("dashpay.claim.paste.qr.screenShortcut")}</p>}
       {problem && <p className="form-problem" role="alert" data-testid="claim-qr-error">{problem}</p>}

@@ -74,6 +74,8 @@ export class CameraScanModel extends Model {
   readonly #wait: (ms: number) => Promise<void>;
   /** The camera stopped on its own once: the start that followed it says why if it fails. */
   #rechecked = false;
+  /** The camera last running: a restart the user did not ask for (resume, recheck) keeps it. */
+  #device: string | null = null;
   #watching = false;
   readonly #devicesChanged = () => void this.#refreshCameras();
 
@@ -91,7 +93,8 @@ export class CameraScanModel extends Model {
     return this.#start(deviceId);
   }
 
-  async #start(deviceId: string | null): Promise<void> {
+  /** `fallback`: a `deviceId` no longer there falls back to the default camera. */
+  async #start(deviceId: string | null, fallback = false): Promise<void> {
     const seq = this.#release();
     const media = this.env.media;
     if (!media?.getUserMedia) return this.#go({ kind: "unsupported" });
@@ -102,7 +105,10 @@ export class CameraScanModel extends Model {
       if (deviceId) video.deviceId = { exact: deviceId };
       stream = await media.getUserMedia({ video, audio: false });
     } catch (e) {
-      if (seq === this.#seq) this.#go({ kind: cameraFailure(e) });
+      if (seq !== this.#seq) return;
+      const failure = cameraFailure(e);
+      if (fallback && deviceId && failure === "noCamera") return this.#start(null);
+      this.#go({ kind: failure });
       return;
     }
     if (seq !== this.#seq) return stopTracks(stream);
@@ -122,7 +128,7 @@ export class CameraScanModel extends Model {
         return this.#go({ kind: "unavailable" });
       }
       this.#rechecked = true;
-      void this.#start(null);
+      void this.#start(this.#device, true);
     });
     let cameras: CameraOption[] = [];
     try {
@@ -131,7 +137,9 @@ export class CameraScanModel extends Model {
       // The picker needs the list; one camera works without it.
     }
     if (seq !== this.#seq) return;
-    this.#go({ kind: "live", cameras, deviceId: track.getSettings?.().deviceId ?? deviceId });
+    const live = track.getSettings?.().deviceId ?? deviceId;
+    this.#device = live;
+    this.#go({ kind: "live", cameras, deviceId: live });
     if (!this.#watching && media.addEventListener) {
       media.addEventListener("devicechange", this.#devicesChanged);
       this.#watching = true;
@@ -173,7 +181,9 @@ export class CameraScanModel extends Model {
 
   /** The window is in view again: a camera paused for it starts again. */
   resume(): Promise<void> {
-    return this.state.kind === "paused" ? this.start() : Promise.resolve();
+    if (this.state.kind !== "paused") return Promise.resolve();
+    this.#rechecked = false;
+    return this.#start(this.#device, true);
   }
 
   /** The sheet closed: the camera stops now and nothing more is decoded. */

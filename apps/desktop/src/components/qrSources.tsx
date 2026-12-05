@@ -25,19 +25,20 @@ export type QrSourcesProps = {
   screen: { capturing: boolean; onScan: () => void; onCancel: () => void } | null;
 };
 
-/** Whether the system lists a camera; `true` until it answers, and when it cannot say. */
-function useCameraPresent(): boolean {
+/** Whether the system lists a camera (asked only when `ask`); `true` until it answers, and when it
+ * cannot say. */
+function useCameraPresent(ask: boolean): boolean {
   const [present, setPresent] = useState(true);
   useEffect(() => {
     const media = navigator.mediaDevices;
-    if (!media?.enumerateDevices) return;
+    if (!ask || !media?.enumerateDevices) return;
     let current = true;
     media.enumerateDevices().then(
       (devices) => current && setPresent(devices.some((d) => d.kind === "videoinput")),
       () => undefined,
     );
     return () => void (current = false);
-  }, []);
+  }, [ask]);
   return present;
 }
 
@@ -45,7 +46,7 @@ export function QrSources({ testIds, primary = false, size = "small", fill = fal
   const t = useT();
   const [camera, setCamera] = useState(false);
   const supported = cameraSupported();
-  const present = useCameraPresent();
+  const present = useCameraPresent(primary && supported);
   const source = (testId: string, icon: ReactNode, label: string, onClick: () => void, filled = false, enabled = !disabled) => (
     <DashButton type="button" variant={filled ? "filledBlue" : "tintedBlue"} size={size} data-testid={testId} disabled={!enabled} onClick={onClick}>
       {icon}

@@ -274,6 +274,28 @@ test("Join ▸ Have an invitation? ▸ Scan: the camera's invitation link opens 
   expect(await tracksLive(page)).toBe(0);
 });
 
+test("Join's invitation scan: a screen pick under way is cancelled at once; Back is the footer", async ({ page }) => {
+  await stubCamera(page, "live");
+  await page.goto(fixtureUrl("dashpay-no-identity", "light"));
+  await page.locator("[data-testid=onboarding], [data-testid=toolbar]").first().waitFor();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
+  await page.getByTestId("join-invitation").click();
+  await page.getByTestId("claim-paste-scan").click();
+  const scan = page.getByTestId("claim-qr-scan");
+  await expect(scan.locator(".sheet-text")).toHaveText("Scan the invitation's QR code with your camera, from your screen or from an image.");
+  await expect(scan.getByRole("group", { name: "Scan a QR code" }).getByRole("button")).toHaveText(["Camera", "Screen", "Image"]);
+  await expect(scan.locator(".sheet-actions").getByRole("button")).toHaveText(["Back"]);
+  await page.evaluate(() => (window.__dwFixture!.world.scan.holdScreen = true));
+  await page.getByTestId("claim-qr-screen").click();
+  await expect(page.getByTestId("claim-qr-camera")).toBeDisabled();
+  await page.getByTestId("claim-qr-screen-cancel").click();
+  await expect(page.getByTestId("claim-qr-screen")).toBeEnabled();
+  await expect(page.getByTestId("claim-qr-camera")).toBeEnabled();
+  await expect(page.getByTestId("claim-qr-error")).toHaveCount(0);
+  await page.getByTestId("claim-qr-back").click();
+  await expect(page.getByTestId("claim-paste-field")).toBeVisible();
+});
+
 // PR artifacts (DW_WRITE_SCREENSHOTS=1): each sheet state and each screen's QR buttons, light and dark.
 for (const theme of THEMES) {
   test(`screenshots ${theme}`, async ({ browser }, info) => {
