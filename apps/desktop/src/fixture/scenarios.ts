@@ -114,6 +114,9 @@ export interface World {
   openRestore?: StoreRestoreData;
   /** `open_network` stops on the machine while it upgrades the store, every time. */
   openRetry?: boolean;
+  /** A build that keeps the Platform addresses' funds paths off on mainnet (the engine's
+   * `ADDRESS_SENDS_ON_MAINNET` turned off): `sendsOff` and the flag's refusals there. */
+  addressSendsOff?: boolean;
   /** The store upgrade's notice every `open_network` carries (`OpenedNetwork.notice`). */
   upgradeNotice?: StoreLine;
   /** A verified snapshot is there (`restore_available`); `request_restore` refuses without one. */

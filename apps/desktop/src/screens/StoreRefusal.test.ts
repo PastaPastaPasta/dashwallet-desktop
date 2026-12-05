@@ -586,7 +586,7 @@ describe("the restore screens", () => {
     expect(heldNotStarted("shieldedSpendCarriedOver")).toContain(
       `Check that DashPay Desktop can read and write ${FOLDER} and that no other program is using it, then restart DashPay Desktop. If you see this again, choose Cancel restore. You can then choose Set up from recovery phrase instead. If something was in progress, choose Report a problem first.`,
     );
-    const next = `To use your wallets again, choose Set up from recovery phrase: you set up your wallets again in a new data folder, each from its own recovery phrase, and DashPay Desktop leaves ${FOLDER} as it is. If a payment, a username or identity registration, a Platform top-up or a governance proposal was in progress, or you don't have a recovery phrase, choose Report a problem first.`;
+    const next = `To use your wallets again, choose Set up from recovery phrase: you set up your wallets again in a new data folder, each from its own recovery phrase, and DashPay Desktop leaves ${FOLDER} as it is. If a payment, a username or identity registration, an identity balance top-up or a governance proposal was in progress, or you don't have a recovery phrase, choose Report a problem first.`;
     expect(HELD.inFlight).toBe(
       `Nothing was restored. DashPay Desktop doesn't know yet whether a Shielded payment from one of your wallets went through, and restoring earlier data would lose track of it. That payment was still in progress, and DashPay Desktop can check it only once it can open your current wallet data. ${next}`,
     );
@@ -1205,7 +1205,7 @@ describe("Set up from recovery phrase (Q107 C1)", () => {
       expect(buttonKeys(html)).toEqual([RECOVER, "storeUpgrade.refused.report", "storeUpgrade.refused.quit"]);
       const recover = button(html, recoverButton);
       expect(recover?.label).toBe("Set up from recovery phrase");
-      expect(recover?.tag).toContain("dash-button-plainBlue");
+      expect(recover?.tag).toContain("dash-button-tintedBlue");
       expect(recover?.tag).not.toContain("autofocus");
       expect(html).not.toContain("autofocus");
       expect(html).toContain(`data-testid="store-refused-text">${escaped(damaged.screen.text)}</p>`);

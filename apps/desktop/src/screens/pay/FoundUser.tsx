@@ -82,7 +82,7 @@ export function FoundUser({
       break;
     case "retry":
       button = (
-        <DashButton key="retry" variant="plainBlue" size="small" onClick={() => void eligibility.refetch()}>
+        <DashButton key="retry" variant="tintedBlue" size="small" onClick={() => void eligibility.refetch()}>
           {t("pay.contact.retry")}
         </DashButton>
       );

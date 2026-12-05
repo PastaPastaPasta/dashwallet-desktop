@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { MARKER_SCRIPT } from "../e2e-tauri/atspi-marker";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl } from "./helpers";
+import { fixtureUrl, openPaySection } from "./helpers";
 
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 
@@ -42,6 +42,7 @@ test("keyboard suggestions lead to the contact send, with no layout shift", asyn
   await field.press("Enter");
   await expect(page.getByTestId("pay-recipient-chip")).toContainText("Bob Builder");
   await amount.fill("0.01");
+  await openPaySection(page, "pay-add-note");
   await page.getByTestId("pay-note").fill("Lunch");
   await page.getByTestId("pay-continue").click();
   await expect(page.getByTestId("pay-confirm-contact")).toContainText("Bob Builder");
@@ -381,6 +382,7 @@ test("link-derived amount, label and message clear when the recipient changes, w
   await expect(page.getByTestId("pay-label")).toHaveValue("Rent");
   await expect(page.getByTestId("pay-message")).toHaveValue("June");
 
+  await openPaySection(page, "pay-add-note");
   await page.getByTestId("pay-message").fill("Personal");
   await field.fill(next);
   await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();

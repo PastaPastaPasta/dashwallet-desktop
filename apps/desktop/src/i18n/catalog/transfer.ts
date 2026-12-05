@@ -72,7 +72,7 @@ export const transfer = {
       text: "This move and another payment or move from the same Platform addresses couldn't both go through, and only one did. DashPay Desktop can't tell which. Check your Platform balance and Dash wallet before moving again.",
     },
   },
-  /** What this version keeps off on mainnet, each in place of its controls; `mainnetOffChip` beside the pool it can't reach. */
+  /** What a build keeps off on mainnet, each in place of its controls; `mainnetOffChip` beside the pool it can't reach. */
   platform: {
     mainnetOff: "This version can move and send from Platform addresses on test networks only.",
     mainnetOffAdd: "This version can add Dash to Platform on test networks only.",

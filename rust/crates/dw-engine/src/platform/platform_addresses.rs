@@ -702,7 +702,9 @@ impl DashPay {
     ) -> Result<PlatformShieldQuote, CreditsError> {
         let wallet_id = self.wallet_id;
         self.on_wallet(move |session, manager, wallet| async move {
-            platform_moves::address_sends_open(session.vault.network())?;
+            let network = session.vault.network();
+            platform_moves::off_on_mainnet(network, platform_moves::PLATFORM_SHIELD)?;
+            platform_moves::address_sends_open(network)?;
             shielded_pool::session_keyset_closed(&session)?;
             let lib = shielded_pool::PwShielded::open(&session, wallet_id).await?;
             let version = shielded_pool::platform_shield_gate(&lib).await?;

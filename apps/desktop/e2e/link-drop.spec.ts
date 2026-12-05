@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fixtureUrl, trackPageErrors } from "./helpers";
+import { fixtureUrl, trackPageErrors, openPaySection } from "./helpers";
 import { PAYEE } from "./wallet";
 
 // QT-019: a `dash:` link dropped on the window opens Pay filled in, as File ▸ Open URI… would; a link
@@ -54,6 +54,7 @@ test("a contact or invitation link dropped on the window is not routed (it could
 test("a link dropped into a text field is typed there, not opened", async ({ page }) => {
   await open(page);
   await page.getByTestId("sidebar-pay").click();
+  await openPaySection(page, "pay-add-note");
   await page.getByTestId("pay-message").fill("");
   const before = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "route_link").length);
   await dropLink(page, '[data-testid="pay-message"]', `dash:${PAYEE}`);

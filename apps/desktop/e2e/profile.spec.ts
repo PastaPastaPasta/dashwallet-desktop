@@ -58,6 +58,22 @@ for (const theme of THEMES) {
     });
   }
 
+  test(`My Profile identity balance tooltip ${theme}: opens on hover and focus, dismisses on Escape`, async ({ page }) => {
+    const errors = await openProfile(page, "dashpay-registered", theme);
+    await expect(credits(page)).toContainText("Identity balance");
+    const trigger = page.getByTestId("profile-credits-tip-trigger");
+    const tip = page.getByTestId("profile-credits-tooltip");
+    await expect(tip).toBeHidden();
+    await trigger.hover();
+    await expect(tip).toBeVisible();
+    await expect(tip).toHaveText("Your identity balance pays Dash Platform fees for your username, profile and contacts. It's separate from your Platform address funds.");
+    await trigger.focus();
+    await expect(tip).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tip).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+
   test(`IOS-069 / AND-078 top-up sheet ${theme}: amount, confirm, outcome; 0 serious axe issues`, async ({ page }) => {
     const errors = await openProfile(page, "dashpay-registered", theme);
     await page.getByTestId("profile-top-up").click();
@@ -340,7 +356,7 @@ test("D16: a stuck top-up funding routes to Tools ▸ Repair, which resolves it"
   await page.getByTestId("profile-stuck-repair").click();
   await expect(page.getByTestId("tools-repair")).toBeVisible();
   const row = page.getByTestId("repair-stuck-topup/0-1/funding");
-  await expect(row).toContainText("A top-up of @alice's Platform balance");
+  await expect(row).toContainText("A top-up of @alice's identity balance");
   await page.getByTestId("repair-resolve-topup/0-1/funding").click();
   await expect(page.getByTestId("repair-confirm")).toContainText("Whether the top-up's payment reached the network");
   await page.getByTestId("repair-confirm-ok").click();
@@ -369,7 +385,7 @@ test("T8 / D16 / D22: a funding left unknown at pay routes to Repair, which list
   await expect(page.getByTestId("topup-refused-back")).toHaveCount(0);
   await page.getByTestId("topup-repair").click();
   await expect(page.getByTestId("tools-repair")).toBeVisible();
-  await expect(page.getByTestId("repair-stuck-topup/0-1/funding")).toContainText("A top-up of @alice's Platform balance");
+  await expect(page.getByTestId("repair-stuck-topup/0-1/funding")).toContainText("A top-up of @alice's identity balance");
   // No Platform signal followed the refusal; the page read the stuck funding again anyway.
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
   await expect(page.getByTestId("profile-stuck")).toBeVisible();
@@ -477,7 +493,7 @@ test("the request card: a temporary name that failed offers Try again prefilled;
   await expect(page.getByTestId("registration-name-field")).toHaveValue("alice2");
 
   await openProfile(page, "dashpay-contest-instant-short");
-  await expect(request(page)).toContainText("Your Platform balance cannot cover an instant username.");
+  await expect(request(page)).toContainText("Your identity balance cannot cover an instant username.");
   await page.getByTestId("profile-instant-top-up").click();
   await expect(sheet(page)).toBeVisible();
 });

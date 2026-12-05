@@ -72,6 +72,8 @@ export interface FromRow {
   label: string;
   /** The balance with its unit; `null` while unread or in discreet mode. */
   balance: string | null;
+  /** The balance in duffs; `undefined` while unread. */
+  duffs?: number;
   /** Why this source cannot pay now; `null` when it can. */
   reason: string | null;
   detail?: string;
@@ -109,15 +111,15 @@ export function fromRows(i: FromInputs): FromRow[] {
   };
   const pool = (source: "shielded" | "platform", reading: PoolReading): FromRow => {
     const duffs = typeof reading === "number" ? reading : reading === "absent" ? 0 : undefined;
-    return { source, label: LABEL[source], balance: shown(duffs), reason: poolReason(source, duffs) };
+    return { source, label: LABEL[source], balance: shown(duffs), duffs, reason: poolReason(source, duffs) };
   };
   const mixedReason = i.coreReason ?? (i.mixedDuffs === undefined ? null : !i.mixedAvailable ? t("pay.contact.from.mixedEmpty") : null);
   const mixedDetail = !mixedReason && !i.discreet && i.mixedAvailable !== undefined && i.mixedAvailable !== i.mixedDuffs
     ? t("pay.contact.from.mixedAvailable", { amount: i.amount(i.mixedAvailable) })
     : undefined;
   return [
-    { source: "core", label: LABEL.core, balance: shown(i.coreDuffs), reason: i.coreReason ?? null },
-    ...(i.mixedDuffs === undefined ? [] : [{ source: "mixed" as const, label: LABEL.mixed, balance: shown(i.mixedDuffs), reason: mixedReason, detail: mixedDetail }]),
+    { source: "core", label: LABEL.core, balance: shown(i.coreDuffs), duffs: i.coreDuffs, reason: i.coreReason ?? null },
+    ...(i.mixedDuffs === undefined ? [] : [{ source: "mixed" as const, label: LABEL.mixed, balance: shown(i.mixedDuffs), duffs: i.mixedAvailable, reason: mixedReason, detail: mixedDetail }]),
     pool("shielded", i.shielded),
     pool("platform", i.platform),
   ];

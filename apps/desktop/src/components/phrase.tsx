@@ -39,7 +39,7 @@ export function ProtectionPending({
   const t = useT();
   // Cancel either way: a protection that never answers must not trap Add Wallet.
   const cancel = onCancel && (
-    <DashButton variant="plainBlue" data-testid="protection-cancel" onClick={onCancel}>
+    <DashButton variant="tintedGray" data-testid="protection-cancel" onClick={onCancel}>
       {t("common.cancel")}
     </DashButton>
   );
