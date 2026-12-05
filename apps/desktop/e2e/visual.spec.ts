@@ -121,7 +121,7 @@ const LATER: Record<string, { scenario: string; go: (page: Page) => Promise<void
       await page.getByTestId("transfer-amount").fill("0.5");
       await page.getByTestId("transfer-continue").click();
       await page.getByTestId("platform-fund-confirm").waitFor();
-      await expect(page.getByTestId("platform-fund-confirm")).toContainText("You receive about");
+      await expect(page.getByTestId("platform-fund-confirm")).toContainText(/You’ll receive (about|at least)/);
     },
   },
   // Every sync the user waits on: the bar while Shielded's first scan runs, Sync progress then and

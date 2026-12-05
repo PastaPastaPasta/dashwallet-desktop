@@ -195,7 +195,7 @@ test.describe("item 9: a lock that may already be applied is 'Checking'", () => 
     await page.getByTestId("transfer-continue").click();
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     await expect(row).toBeVisible();
   });
@@ -204,7 +204,7 @@ test.describe("item 9: a lock that may already be applied is 'Checking'", () => 
     await open(page, "shielded-checking");
     await page.getByTestId("shielded-finish").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     await expect(page.getByTestId("shielded-checking")).toHaveCount(0);
   });
@@ -241,7 +241,7 @@ test.describe("item 10: a wallet with an unrecorded spend asks before it sends (
     await page.getByTestId("shielded-go").click();
     await page.getByTestId("shielded-unrecorded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/tDASH sent/);
   });
 
   test("a move to the Dash wallet asks the same, and its button says Move anyway", async ({ page }) => {
@@ -261,6 +261,6 @@ test.describe("item 10: a wallet with an unrecorded spend asks before it sends (
     await page.getByTestId("shielded-go").click();
     await expect(page.getByTestId("shielded-unrecorded-dialog")).toHaveCount(0);
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
   });
 });

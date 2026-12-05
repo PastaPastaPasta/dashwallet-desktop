@@ -27,6 +27,11 @@ fault-inject = ["dw-appdb/fault-inject"]
 # `platform::fuzzing`: the avatar decoder and the invitation parser for
 # dw-fuzz's libFuzzer targets (H-02), enabled only by its `engine` feature.
 fuzzing = []
+# Drive's own storage, for the test that meters what an asset lock's
+# address funding is charged (`cargo test -p dw-engine --lib --features
+# fee-meter single_output_asset_lock_funding_fee`). It builds RocksDB, so
+# no default build has it.
+fee-meter = ["drive/full"]
 
 [dependencies]
 platform-wallet = { workspace = true }
