@@ -377,7 +377,7 @@ export function PurchasePane({
 
   return (
     <aside className="gift-detail-pane" aria-label={merchant.name} data-testid="gift-purchase-pane">
-      <DashButton variant="plainBlue" size="small" className="gift-back" onClick={onClose} data-testid="gift-back">
+      <DashButton variant="tintedGray" size="small" className="gift-back" onClick={onClose} data-testid="gift-back">
         ← {t("giftCards.backToMerchants")}
       </DashButton>
       <div className="gift-detail-head">
@@ -506,7 +506,7 @@ export function PurchasePane({
                     </div>
                     {!showAllFixed && options.fixedValues.length > 24 && (
                       <DashButton
-                        variant="plainBlue"
+                        variant="tintedBlue"
                         size="small"
                         onClick={() => setShowAllFixed(true)}
                       >
@@ -671,7 +671,7 @@ export function PurchasePane({
                       </div>
                     ) : (
                       <DashButton
-                        variant="plainBlue"
+                        variant="tintedBlue"
                         size="small"
                         className="gift-inline-signin-btn"
                         disabled={bitrefillAuth.busy}
@@ -729,7 +729,7 @@ export function PurchasePane({
           )}
           {canSwitchBackToBest && !busy && (
             <DashButton
-              variant="plainBlue"
+              variant="tintedBlue"
               size="small"
               className="gift-inline-signin-btn"
               data-testid="gift-switch-best-offer"

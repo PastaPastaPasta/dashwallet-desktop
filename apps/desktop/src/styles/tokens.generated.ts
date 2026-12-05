@@ -184,7 +184,7 @@ export const radius = {
 export const layout = {
   "pagePaddingH": 24,
   "pagePaddingTop": 20,
-  "pageMaxWidth": 1440,
+  "pageMaxWidth": 960,
   "contentMaxWidth": 760,
   "formMaxWidth": 640,
   "sectionGap": 24,
