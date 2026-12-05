@@ -208,6 +208,17 @@ test.describe("Shielded spends off", () => {
     expect(errors).toEqual([]);
   });
 
+  test("a shield Platform still refuses to finish says so, not that it was added", async ({ page }) => {
+    const errors = await open(page, "shielded-spends-off-pending", "light");
+    await page.evaluate(() => (window.__dwFixture!.world.pending.shielded!.shield = "notApplied"));
+    await page.getByTestId("shielded-finish").click();
+    await authorize(page);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Locked, not applied");
+    await expect(page.getByTestId("shielded-body")).not.toContainText("refreshing in the background");
+    expect(await callsOf(page, "resume_shield")).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
   test("Join DashPay pay-with step uses Pay for your username and omits the Shielded recommendation", async ({ page }) => {
     const errors = await open(page, "shielded-spends-off", "light");
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
