@@ -2917,6 +2917,40 @@ fn a_first_run_choice_of_the_launch_network_starts_its_sync() {
     assert!(!demo.data_root().join("testnet").exists());
 }
 
+/// #1867: a first run's switch that fails reopens nothing: no network was
+/// open or chosen, so none opens, syncs or gets a folder.
+#[test]
+fn a_failed_first_run_switch_opens_no_other_network() {
+    let demo = launched_on_mainnet_with_sync(None);
+    let started = || demo.state().spv_started.lock().unwrap().clone();
+    std::fs::write(demo.data_root().join("testnet"), b"").unwrap();
+    let e = demo.err(
+        "switch_network",
+        json!({ "network": "testnet" }),
+        "app.network_switch_failed",
+    );
+    assert_eq!(e["data"]["rolledBack"], true, "{e}");
+    assert_eq!(demo.ok("active_network", json!({})), Value::Null);
+    assert!(!demo.data_root().join("mainnet").exists());
+    assert_eq!(started(), [] as [DashNetwork; 0]);
+    assert_eq!(demo.ok("get_network_choice", json!({}))["saved"], false);
+}
+
+/// #1867: a network opened before the first run's choice (the renderer
+/// could not read it) starts syncing once a switch chooses it.
+#[test]
+fn a_first_run_choice_of_the_open_network_starts_its_sync() {
+    let demo = launched_on_mainnet_with_sync(None);
+    let started = || demo.state().spv_started.lock().unwrap().clone();
+    demo.ok("open_network", json!({}));
+    assert_eq!(started(), [] as [DashNetwork; 0]);
+    let switched = demo.ok("switch_network", json!({ "network": "mainnet" }));
+    assert_eq!(switched["choice"]["saved"], true, "{switched}");
+    assert_eq!(started(), [DashNetwork::Mainnet]);
+    demo.ok("switch_network", json!({ "network": "mainnet" }));
+    assert_eq!(started(), [DashNetwork::Mainnet]);
+}
+
 /// Row 74 r1: `recentNotices` reads the window network's notices and
 /// those of none; a network the window left keeps its notices out.
 #[test]

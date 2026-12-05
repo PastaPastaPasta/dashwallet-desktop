@@ -363,8 +363,9 @@ commands! {
     /// the session, its drafts, the window and the choice stay, and the
     /// paused operations run. Once closed, its vault is locked and its
     /// draft handles dropped, and the chosen one opens with SPV started as
-    /// at launch. A failed open reopens the network it left and leaves the
-    /// choice unsaved. A damaged target returns its `storage_refused` screen;
+    /// at launch; on a first run that opened its network before the choice,
+    /// SPV starts there now. A failed open reopens the network it left (on a
+    /// first run with none open, none) and leaves the choice unsaved. A damaged target returns its `storage_refused` screen;
     /// other failures return `app.network_switch_failed`.
     ///
     /// [`Engine::close_network_unless_busy`]: dw_engine::Engine::close_network_unless_busy
@@ -387,9 +388,18 @@ commands! {
         let engine = engines.wait().await?;
         let mut slot = state.session_slot().await;
         let left = state.window_network();
+        // Read before the choice below is saved: a first run's switch is its choice.
+        let chosen = network_chosen(&state);
         let active = slot.clone();
+        let opened_before = active.is_some();
         let session = match active {
-            Some(s) if *s.network() == target => s,
+            Some(s) if *s.network() == target => {
+                // Opened before any choice (its read failed), so not syncing yet.
+                if !chosen {
+                    start_window_spv(&state, &s, &target).await;
+                }
+                s
+            }
             active => {
                 if let Some(s) = active {
                     let old = s.network().clone();
@@ -436,11 +446,18 @@ commands! {
                         if let Some(seam) = &*state.before_rollback.lock().unwrap() {
                             seam();
                         }
-                        let back = open_window_network(&state, &left, SessionSettings::default(), network_chosen(&state))
-                            .await
-                            .inspect_err(|e| eprintln!("dw-app: {} did not reopen: {e}", left.dir_name()));
-                        let rolled_back = back.is_ok();
-                        *slot = back.ok();
+                        // A first run with nothing open goes back to no network open:
+                        // nothing to reopen, and no folder made for one never chosen.
+                        let rolled_back = if chosen || opened_before {
+                            let back = open_window_network(&state, &left, SessionSettings::default(), chosen)
+                                .await
+                                .inspect_err(|e| eprintln!("dw-app: {} did not reopen: {e}", left.dir_name()));
+                            let rolled_back = back.is_ok();
+                            *slot = back.ok();
+                            rolled_back
+                        } else {
+                            true
+                        };
                         if matches!(&e.data, Some(ErrorData::StoreRefused { screen, .. })
                             if screen.text_key == dw_engine::store_upgrade::copy::WayOut::Damaged.line().key)
                         {
@@ -769,14 +786,23 @@ async fn open_window_network(
         .open_network(network.clone(), settings.over(&state.launch))
         .await?;
     crate::shell::sleep::require_beats(&s);
-    if chosen && state.launch.starts_spv_on(network) {
-        #[cfg(test)]
-        state.spv_started.lock().unwrap().push(network.clone());
-        if let Err(e) = s.start_spv().await {
-            eprintln!("dw-app: SPV did not start: {e}");
-        }
+    if chosen {
+        start_window_spv(state, &s, network).await;
     }
     Ok(s)
+}
+
+/// Starts SPV on the window's `network` as the launch starts it there; a
+/// failed start leaves the network open, readable offline.
+async fn start_window_spv(state: &AppState, s: &NetworkSession, network: &DashNetwork) {
+    if !state.launch.starts_spv_on(network) {
+        return;
+    }
+    #[cfg(test)]
+    state.spv_started.lock().unwrap().push(network.clone());
+    if let Err(e) = s.start_spv().await {
+        eprintln!("dw-app: SPV did not start: {e}");
+    }
 }
 
 /// How long a switch waits for the operations admitted before it to

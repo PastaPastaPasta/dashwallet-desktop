@@ -835,7 +835,9 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
       keepWorlds(world);
       return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
     }
+    // A first run's choice of the window's own network (#1867): saved, and kept through the boot that follows.
     world.pending.networkChoice = { chosen: network, saved: true };
+    keepWorlds(world);
     return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
   },
   ...SHIELDED_HANDLERS,

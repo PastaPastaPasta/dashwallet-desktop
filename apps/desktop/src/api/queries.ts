@@ -154,10 +154,17 @@ export const keys = {
   events: (walletId: string, identity: string) => ["dashpay", "events", walletId, identity] as const,
 };
 
-/** Whether the launch network may be opened. */
-export function networkChoiceAllowsOpen(choice: NetworkChoiceView | null | undefined): boolean {
-  return choice === null || choice?.saved === true || choice?.forcedByFlag === true;
-}
+/** The network choice as read at boot: `data` is `null` when dw-app has no such command. */
+export type ChoiceRead = { status: "pending" | "error" | "success"; data?: NetworkChoiceView | null };
+
+/** A first run before Welcome's choice (#1867): no choice saved and no flag pinning the launch
+ * network. Nothing is opened, so nothing syncs. */
+export const isFirstRun = (choice: ChoiceRead): boolean =>
+  choice.status === "success" && !!choice.data && !choice.data.saved && !choice.data.forcedByFlag;
+
+/** Whether the launch network may be opened: once the choice is read, unless this is a first run. A
+ * choice that could not be read opens it as before. */
+export const networkOpenAllowed = (choice: ChoiceRead): boolean => choice.status !== "pending" && !isFirstRun(choice);
 
 /** Opens the network; its lock status seeds `lockStatus`, so the shell never renders
  * one frame unlocked before the lock state is known. Resolves to the lock status. */
