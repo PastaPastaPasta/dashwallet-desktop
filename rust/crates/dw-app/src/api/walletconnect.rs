@@ -1021,32 +1021,39 @@ fn collect_public_identities(
     out
 }
 
+/// The answer to send for the App Connect request `link_id`: what its inbox
+/// entry answers within `wait`; past it, an entry with no approval started
+/// is declined, and a started approval is waited for until `deadline`, the
+/// dapp's own, after which the request has expired.
 async fn await_app_connect_outcome(
     inbox: &Inbox,
     link_id: &str,
     mut rx: tokio::sync::oneshot::Receiver<ConnectOutcome>,
-    timeout: Duration,
+    wait: Duration,
+    deadline: Duration,
 ) -> ConnectOutcome {
-    match tokio::time::timeout(timeout, &mut rx).await {
+    let deadline = tokio::time::Instant::now() + deadline;
+    let rejected = || ConnectOutcome::Rejected {
+        code: WC_ERR_USER_REJECTED,
+        message: "User rejected".into(),
+    };
+    match tokio::time::timeout(wait, &mut rx).await {
         Ok(Ok(outcome)) => outcome,
-        Ok(Err(_)) => ConnectOutcome::Rejected {
-            code: WC_ERR_USER_REJECTED,
-            message: "User rejected".into(),
-        },
+        Ok(Err(_)) => rejected(),
         Err(_) => {
             // Decline only unstarted, unanswered entries so a running approval
             // or "Retry sending" keeps its inbox entry intact.
             if inbox.connect.decline(link_id) {
                 inbox.drop_pre_routed(link_id);
-                ConnectOutcome::Rejected {
-                    code: WC_ERR_USER_REJECTED,
-                    message: "User rejected".into(),
-                }
+                rejected()
             } else {
-                rx.await.unwrap_or_else(|_| ConnectOutcome::Rejected {
-                    code: WC_ERR_USER_REJECTED,
-                    message: "User rejected".into(),
-                })
+                match tokio::time::timeout_at(deadline, rx).await {
+                    Ok(outcome) => outcome.unwrap_or_else(|_| rejected()),
+                    Err(_) => ConnectOutcome::Rejected {
+                        code: WC_ERR_EXPIRED,
+                        message: "Request expired".into(),
+                    },
+                }
             }
         }
     }
@@ -1118,8 +1125,9 @@ async fn handle_session_request(
                     .await;
                 return;
             }
-            let Some(wait) = app_connect_wait(req.expires_at, dw_walletconnect::unix_seconds())
-            else {
+            let now_secs = dw_walletconnect::unix_seconds();
+            let deadline = Duration::from_secs(req.expires_at.saturating_sub(now_secs));
+            let Some(wait) = app_connect_wait(req.expires_at, now_secs) else {
                 let _ = client
                     .respond_request_err(&req.topic, req.id, WC_ERR_EXPIRED, "Request expired")
                     .await;
@@ -1187,6 +1195,7 @@ async fn handle_session_request(
                     &link_id,
                     rx,
                     wait,
+                    deadline,
                 )
                 .await
                 {
@@ -1652,6 +1661,7 @@ mod tests {
                 &id_unstarted,
                 rx_unstarted,
                 Duration::from_millis(25),
+                Duration::from_secs(60),
             )
             .await;
             assert_eq!(
@@ -1691,6 +1701,7 @@ mod tests {
                     &id_wait,
                     rx_started,
                     Duration::from_millis(25),
+                    Duration::from_secs(60),
                 )
                 .await
             });
@@ -1712,6 +1723,44 @@ mod tests {
                 }
             );
         });
+    }
+
+    #[test]
+    fn a_started_approval_that_never_answers_expires_at_the_request_deadline() {
+        let inbox = Inbox::default();
+        let (id, rx) = inbox
+            .deliver_walletconnect_app_connect(
+                &sample_testnet_connect_uri(),
+                "https://dapp.example",
+                "Dapp",
+                "sess-stuck".into(),
+                3,
+                TEST_WC_WALLET.into(),
+            )
+            .unwrap();
+        assert!(inbox.connect.start(&id).is_some());
+        let outcome = tauri::async_runtime::block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(10),
+                await_app_connect_outcome(
+                    &inbox,
+                    &id,
+                    rx,
+                    Duration::from_millis(25),
+                    Duration::from_millis(100),
+                ),
+            )
+            .await
+            .expect("the waiter gives up at the request's deadline")
+        });
+        assert_eq!(
+            outcome,
+            ConnectOutcome::Rejected {
+                code: WC_ERR_EXPIRED,
+                message: "Request expired".into(),
+            }
+        );
+        assert!(inbox.connect.started(&id).is_some());
     }
 
     #[test]
@@ -2453,6 +2502,7 @@ mod tests {
                 &link_id,
                 rx,
                 Duration::from_secs(5),
+                Duration::from_secs(60),
             )
             .await;
             assert!(matches!(

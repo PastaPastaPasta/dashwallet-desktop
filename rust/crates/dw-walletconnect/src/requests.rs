@@ -18,6 +18,7 @@
 //! | `Pending` (attached)    | `detach_topics` (wallet closed)| gone, untold                          |
 //! | `Reserved`/`Answered`   | `detach_topics` (wallet closed)| same stage, detached                  |
 //! | any                     | `expire`, `drop_undeliverable`| gone                                   |
+//! | detached, not sending   | `expire_detached`             | gone                                   |
 //! | attached                | `drop_topic`, `clear_attached`| gone                                   |
 //! | attached, not answered  | `clear_unanswered`            | gone                                   |
 //!
@@ -347,6 +348,25 @@ impl Requests {
         unanswered
     }
 
+    /// Drops every detached entry past its deadline at `now`, with its
+    /// session key, unless a send of its reply is under way; the end of that
+    /// send drops it.
+    pub(crate) fn expire_detached(&mut self, now: u64) {
+        self.0.retain(|_, e| {
+            e.detached.is_none()
+                || e.request.expires_at > now
+                || matches!(e.stage, Stage::Answered { sending: true, .. })
+        });
+    }
+
+    /// The earliest deadline of a detached entry.
+    pub(crate) fn next_detached_deadline(&self) -> Option<u64> {
+        (self.0.values())
+            .filter(|e| e.detached.is_some())
+            .map(|e| e.request.expires_at)
+            .min()
+    }
+
     /// Drops what can no longer be delivered at `now`: replies waiting to be
     /// resent past their deadline or, when attached, whose session `live`
     /// no longer holds, and detached requests past their deadline.
@@ -445,6 +465,31 @@ mod tests {
             }
         }
         r
+    }
+
+    #[test]
+    fn a_detached_entry_goes_with_its_key_at_its_deadline_unless_sending() {
+        let mut r = with(&[(1, "reserved"), (2, "sending"), (3, "pending")]);
+        assert!(r.admit(request(4, 200)));
+        assert!(r.reserve(&key(4), 0));
+        assert_eq!(r.next_detached_deadline(), None);
+        r.detach(&ok(), |_| Some(Zeroizing::new([7u8; 32])));
+        assert_eq!(r.next_detached_deadline(), Some(100));
+        r.expire_detached(99);
+        assert_eq!(r.len(), 4);
+        r.expire_detached(100);
+        assert_eq!(stage(&r, 1), None);
+        assert_eq!(stage(&r, 3), None);
+        assert!(stage(&r, 2).is_some());
+        assert_eq!(stage(&r, 4), Some(Stage::Reserved));
+        assert_eq!(r.next_detached_deadline(), Some(100));
+        assert_eq!(r.finish_send(&key(2), true, false), Some(Route::Detached));
+        r.expire_detached(100);
+        assert_eq!(stage(&r, 2), None);
+        assert_eq!(r.next_detached_deadline(), Some(200));
+        r.expire_detached(200);
+        assert!(r.is_empty());
+        assert_eq!(r.next_detached_deadline(), None);
     }
 
     #[test]

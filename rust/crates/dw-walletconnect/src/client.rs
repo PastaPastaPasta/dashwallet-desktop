@@ -150,6 +150,9 @@ struct Inner {
     outbox_retry: Option<tokio::task::AbortHandle>,
     /// Resends detached replies; unlike `outbox_retry` it outlives teardown.
     detached_retry: Option<tokio::task::AbortHandle>,
+    /// Drops each detached request, with its session key, at its deadline;
+    /// it outlives teardown too.
+    detached_expiry: Option<tokio::task::AbortHandle>,
 }
 
 struct ProvisionalPairing {
@@ -316,6 +319,7 @@ impl WalletConnectClient {
             epoch: 0,
             outbox_retry: None,
             detached_retry: None,
+            detached_expiry: None,
         };
         Ok((
             Self {
@@ -463,6 +467,7 @@ impl WalletConnectClient {
             if inner.requests.has_queued(Route::Detached) {
                 self.schedule_detached_retry(&mut inner, Duration::ZERO);
             }
+            self.schedule_detached_expiry(&mut inner);
             let dropped: Vec<_> = (topics.iter())
                 .map(|topic| (topic.clone(), inner.forget_session(topic)))
                 .collect();
@@ -545,6 +550,7 @@ impl WalletConnectClient {
             if inner.requests.has_queued(Route::Detached) {
                 self.schedule_detached_retry(&mut inner, Duration::ZERO);
             }
+            self.schedule_detached_expiry(&mut inner);
             (relay, batch)
         };
         let Some(relay) = relay else {
@@ -807,6 +813,39 @@ impl WalletConnectClient {
         let this = self.clone();
         let task = tokio::spawn(async move { this.retry_detached(first).await });
         inner.detached_retry = Some(task.abort_handle());
+    }
+
+    /// Starts the one task that drops each detached request at its
+    /// deadline, unless it runs or none is detached. Like the detached retry
+    /// it outlives teardown, so a request whose reply never comes, as when
+    /// its approval failed, still gives up its session key on time.
+    fn schedule_detached_expiry(&self, inner: &mut Inner) {
+        if inner.requests.next_detached_deadline().is_none()
+            || (inner.detached_expiry.as_ref()).is_some_and(|t| !t.is_finished())
+        {
+            return;
+        }
+        let this = self.clone();
+        let task = tokio::spawn(async move { this.expire_detached().await });
+        inner.detached_expiry = Some(task.abort_handle());
+    }
+
+    /// Drops detached requests as their deadlines pass, until none is left;
+    /// it gives up its slot under the same lock it finds none under.
+    async fn expire_detached(&self) {
+        loop {
+            let wait = {
+                let mut inner = self.inner.lock().await;
+                let now = unix_seconds();
+                inner.requests.expire_detached(now);
+                let Some(deadline) = inner.requests.next_detached_deadline() else {
+                    inner.detached_expiry = None;
+                    return;
+                };
+                Duration::from_secs(deadline.saturating_sub(now).max(1))
+            };
+            tokio::time::sleep(wait).await;
+        }
     }
 
     /// Resends detached replies with backoff, each round over one relay
@@ -4790,6 +4829,49 @@ mod tests {
         .await
         .expect("the reply is delivered");
         published_replies(published, sym_key, id)
+    }
+
+    #[tokio::test]
+    async fn a_detached_reservation_never_answered_goes_with_its_key_at_its_deadline() {
+        let topic = "aa".repeat(32);
+        let sym_key = Zeroizing::new([1u8; 32]);
+        let now = unix_seconds();
+        let state = one_session_state(&topic, &sym_key, now + 3600);
+        let (client, _events) =
+            WalletConnectClient::new(test_client_config("ws://127.0.0.1:1".into()), Some(state))
+                .unwrap();
+        (client.inner.lock().await.requests).admit(pending_request(&topic, 7, now + 2));
+        assert!(
+            client
+                .reserve_live_request(&topic, 7, 0, || Some(()))
+                .await
+                .is_some_and(|r| r.is_some())
+        );
+        client
+            .decline_pending_requests(
+                WC_ERR_USER_REJECTED,
+                "User rejected",
+                Duration::from_secs(1),
+            )
+            .await;
+        client.clear_memory().await;
+        assert!(
+            (client
+                .inner
+                .lock()
+                .await
+                .requests
+                .entry(&(topic.clone(), 7)))
+            .is_some_and(|e| e.detached.is_some())
+        );
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !client.inner.lock().await.requests.is_empty() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the detached request is dropped at its deadline");
+        assert!(unix_seconds() >= now + 2);
     }
 
     #[tokio::test]
