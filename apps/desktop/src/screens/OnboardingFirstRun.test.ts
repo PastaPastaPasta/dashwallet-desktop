@@ -17,7 +17,7 @@ vi.mock("react", async (importOriginal) => {
   return { ...real, default: { ...real, useSyncExternalStore }, useSyncExternalStore };
 });
 
-const choice = (saved: boolean): NetworkChoiceView => ({ chosen: "mainnet", saved, active: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" }, forcedByFlag: false });
+const choice = (saved: boolean): NetworkChoiceView => ({ chosen: "mainnet", saved, active: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" }, forcedByFlag: false, firstRun: !saved });
 
 function renderWelcome(saved: boolean): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });

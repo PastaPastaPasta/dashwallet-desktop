@@ -152,7 +152,7 @@ impl From<ChosenNetwork> for NetworkChoice {
 pub struct NetworkChoiceView {
     /// The saved choice; mainnet when none was saved.
     pub chosen: ChosenNetwork,
-    /// A choice was saved (`false`: first run, onboarding may ask).
+    /// A choice was saved.
     pub saved: bool,
     /// The network the window shows (`launchInfo.network`).
     pub active: NetworkInfo,
@@ -160,6 +160,10 @@ pub struct NetworkChoiceView {
     /// one network: [`LaunchOptions::pinned`]): a choice is saved for a
     /// later start without those flags, and the window does not switch.
     pub forced_by_flag: bool,
+    /// No network was chosen yet: no choice saved, the window not pinned,
+    /// and no network's data from an earlier start. Nothing is open or
+    /// syncing until `switchNetwork` makes the choice.
+    pub first_run: bool,
 }
 
 impl NetworkChoiceView {
@@ -170,6 +174,7 @@ impl NetworkChoiceView {
             saved: saved.is_some(),
             active: NetworkInfo::from(&state.window_network()),
             forced_by_flag: state.launch.pinned(),
+            first_run: !network_chosen(state),
         }
     }
 }
@@ -756,10 +761,14 @@ async fn open_any_network(
     Ok(s)
 }
 
-/// Whether the window's network was chosen: the launch pinned it, or a
-/// choice was saved. Until then a first run syncs nothing.
+/// Whether the window's network was chosen: the launch pinned it, a choice
+/// was saved, or an earlier start left a network's data (builds before
+/// #1867 saved no choice for the network they opened unasked). Until then a
+/// first run opens and syncs nothing.
 fn network_chosen(state: &AppState) -> bool {
-    state.launch.pinned() || network_choice::read_network_choice(&state.data_root).is_some()
+    state.launch.pinned()
+        || network_choice::read_network_choice(&state.data_root).is_some()
+        || state.earlier_network_data
 }
 
 /// Opens `network` as the window's: with the launch flags (or, on a
@@ -794,7 +803,7 @@ async fn open_window_network(
 
 /// Starts SPV on the window's `network` as the launch starts it there; a
 /// failed start leaves the network open, readable offline.
-async fn start_window_spv(state: &AppState, s: &NetworkSession, network: &DashNetwork) {
+async fn start_window_spv(state: &AppState, s: &Arc<NetworkSession>, network: &DashNetwork) {
     if !state.launch.starts_spv_on(network) {
         return;
     }

@@ -179,7 +179,8 @@ export function preCheck(p: PlatformWorld, refusal = p.preCheck) {
 
 export interface PendingWorld {
   /** The network choice: the saved one and whether one was saved; `null`: the command is absent. */
-  networkChoice: { chosen: ChosenNetwork; saved: boolean } | null;
+  /** `earlierData`: a network's data from an earlier start, on a build that saved no choice (#1867). */
+  networkChoice: { chosen: ChosenNetwork; saved: boolean; earlierData?: boolean } | null;
   /** The shielded pool (fixture/shielded.ts); `null`: its commands are absent. */
   shielded: ShieldedWorld | null;
   /** The Platform addresses; `null`: the commands are absent. */
@@ -236,7 +237,8 @@ const forced = (kind: string) => kind !== "mainnet" && kind !== "testnet";
 function networkView(world: Ctx["world"]): NetworkChoiceView {
   const saved = world.pending.networkChoice!;
   const active = world.launch.network;
-  return { chosen: saved.chosen, saved: saved.saved, active, forcedByFlag: world.networkForced ?? forced(active.kind) };
+  const forcedByFlag = world.networkForced ?? forced(active.kind);
+  return { chosen: saved.chosen, saved: saved.saved, active, forcedByFlag, firstRun: !saved.saved && !forcedByFlag && !saved.earlierData };
 }
 
 const networkInfo = (choice: ChosenNetwork): NetworkInfo => ({ kind: choice, dirName: choice, unitName: choice === "mainnet" ? "DASH" : "tDASH" });

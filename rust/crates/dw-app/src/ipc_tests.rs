@@ -2892,7 +2892,9 @@ fn a_first_run_syncs_nothing_before_the_network_choice() {
     let demo = launched_on_mainnet_with_sync(None);
     let started = || demo.state().spv_started.lock().unwrap().clone();
     let folder = |dir: &str| demo.data_root().join(dir).exists();
-    assert_eq!(demo.ok("get_network_choice", json!({}))["saved"], false);
+    let choice = demo.ok("get_network_choice", json!({}));
+    assert_eq!(choice["saved"], false, "{choice}");
+    assert_eq!(choice["firstRun"], true, "{choice}");
     assert!(!folder("mainnet") && !folder("testnet"));
     demo.ok("open_network", json!({}));
     assert_eq!(started(), [] as [DashNetwork; 0]);
@@ -2915,6 +2917,33 @@ fn a_first_run_choice_of_the_launch_network_starts_its_sync() {
     demo.ok("switch_network", json!({ "network": "mainnet" }));
     assert_eq!(started(), [DashNetwork::Mainnet]);
     assert!(!demo.data_root().join("testnet").exists());
+}
+
+/// #1867: a returning user from a build that saved no choice (its network
+/// opened unasked) is no first run: the network opens and syncs as before.
+#[test]
+fn a_returning_user_without_a_saved_choice_syncs_as_before() {
+    let demo = Demo::launched(|launch, dir| {
+        launch.network = DashNetwork::Mainnet;
+        launch.network_given = false;
+        launch.sync = None;
+        let root = dir.join("data");
+        dw_fs::create_private_dir(&root).unwrap();
+        dw_fs::create_owned_dir(&root, std::path::Path::new("mainnet")).unwrap();
+    });
+    *demo.state().test_endpoints.lock().unwrap() = Some(crate::api::network::SessionSettings {
+        dapi_addresses: vec!["https://127.0.0.1:1".into()],
+        quorum_url: Some("https://127.0.0.1:1".into()),
+        spv_peers: vec!["127.0.0.1:1".into()],
+        no_platform: true,
+        ..Default::default()
+    });
+    let started = || demo.state().spv_started.lock().unwrap().clone();
+    let choice = demo.ok("get_network_choice", json!({}));
+    assert_eq!(choice["saved"], false, "{choice}");
+    assert_eq!(choice["firstRun"], false, "{choice}");
+    demo.ok("open_network", json!({}));
+    assert_eq!(started(), [DashNetwork::Mainnet]);
 }
 
 /// #1867: a first run's switch that fails reopens nothing: no network was

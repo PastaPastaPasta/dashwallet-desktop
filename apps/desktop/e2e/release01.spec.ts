@@ -374,6 +374,14 @@ test.describe("network choice", () => {
     await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
   });
 
+  test("a returning user whose build saved no choice opens the network as before (#1867)", async ({ page }) => {
+    const errors = await open(page, "returning-no-choice-mainnet");
+    await expect(page.getByTestId("lock-screen").or(page.getByTestId("hero"))).toBeVisible();
+    await expect(page.getByTestId("onboarding-welcome")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "open_network").length)).toBeGreaterThan(0);
+    expect(errors).toEqual([]);
+  });
+
   test("measures a switch from the choice to Create enabled", async ({ page }, info) => {
     await open(page, "no-wallet-mainnet");
     await expect(page.getByTestId("onboarding-create")).toBeDisabled();

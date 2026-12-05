@@ -46,7 +46,13 @@ describe("platformActivityRefetchMs", () => {
 
 
 describe("network launch gating (#1867)", () => {
-  const view = (saved: boolean, forcedByFlag = false): NetworkChoiceView => ({ chosen: "mainnet", saved, active: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" }, forcedByFlag });
+  const view = (saved: boolean, forcedByFlag = false, earlierData = false): NetworkChoiceView => ({
+    chosen: "mainnet",
+    saved,
+    active: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" },
+    forcedByFlag,
+    firstRun: !saved && !forcedByFlag && !earlierData,
+  });
   it("opens no network on a first run until its choice is saved", () => {
     expect(isFirstRun({ status: "success", data: view(false) })).toBe(true);
     expect(networkOpenAllowed({ status: "success", data: view(false) })).toBe(false);
@@ -57,6 +63,10 @@ describe("network launch gating (#1867)", () => {
     expect(networkOpenAllowed({ status: "success", data: view(false, true) })).toBe(true);
     expect(networkOpenAllowed({ status: "success", data: null })).toBe(true);
     expect(isFirstRun({ status: "success", data: view(false, true) })).toBe(false);
+  });
+  it("opens the network as before for a returning user whose build saved no choice", () => {
+    expect(isFirstRun({ status: "success", data: view(false, false, true) })).toBe(false);
+    expect(networkOpenAllowed({ status: "success", data: view(false, false, true) })).toBe(true);
   });
   it("opens the network as before when the choice could not be read", () => {
     expect(networkOpenAllowed({ status: "error" })).toBe(true);

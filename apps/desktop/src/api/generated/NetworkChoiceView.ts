@@ -11,7 +11,7 @@ export type NetworkChoiceView = {
  */
 chosen: ChosenNetwork,
 /**
- * A choice was saved (`false`: first run, onboarding may ask).
+ * A choice was saved.
  */
 saved: boolean,
 /**
@@ -23,4 +23,10 @@ active: NetworkInfo,
  * one network: [`LaunchOptions::pinned`]): a choice is saved for a
  * later start without those flags, and the window does not switch.
  */
-forcedByFlag: boolean, };
+forcedByFlag: boolean, 
+/**
+ * No network was chosen yet: no choice saved, the window not pinned,
+ * and no network's data from an earlier start. Nothing is open or
+ * syncing until `switchNetwork` makes the choice.
+ */
+firstRun: boolean, };

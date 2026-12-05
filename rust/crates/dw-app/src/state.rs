@@ -84,6 +84,9 @@ pub struct AppState {
     /// The data root (`--datadir` or the platform default), where
     /// `settings.json` lives (U-04 D2).
     pub data_root: PathBuf,
+    /// A network's data was there at launch: an earlier start opened one,
+    /// on a build that saved no choice for a network opened unasked.
+    pub(crate) earlier_network_data: bool,
     pub(crate) gift_cards: crate::api::gift_cards::GiftCards,
     pub(crate) dex: crate::api::dex::Dex,
     /// Gives the main window an appearance (`None`: the system's).
@@ -582,6 +585,10 @@ impl AppState {
         // The network onboarding or Settings chose, unless `--network`
         // named one (release 0.1).
         launch.apply_network_choice(&data_root);
+        // Read before anything opens a network here (#1867).
+        let earlier_network_data = [DashNetwork::Mainnet, DashNetwork::Testnet]
+            .iter()
+            .any(|n| data_root.join(n.dir_name()).exists());
         // The lock before the engine: a second process on this root stops
         // here, before it opens any wallet database.
         let instance = match app.try_state::<InstanceLock>() {
@@ -625,6 +632,7 @@ impl AppState {
             engine,
             engine_build,
             data_root,
+            earlier_network_data,
             gift_cards: Default::default(),
             dex: Default::default(),
             apply_theme: Box::new(move |theme| {

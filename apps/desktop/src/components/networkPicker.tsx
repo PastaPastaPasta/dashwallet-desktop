@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { ChosenNetwork } from "../api/generated/ChosenNetwork";
 import type { NetworkChoiceView } from "../api/generated/NetworkChoiceView";
+import { errorMessage } from "../api/backend";
 import { keys, useBackend, useLockStatus, useNetworkChoice, useWallets } from "../api/queries";
 import { ui, useUi } from "../app/ui";
 import { NETWORK_CHOICES, NetworkText } from "../network/choice";
@@ -34,7 +35,7 @@ export function useNetworkPicker() {
   const client = useQueryClient();
   const query = useNetworkChoice();
   // A first run (#1867): no network is open until this choice opens one.
-  const firstRun = query.data?.saved === false && !query.data.forcedByFlag;
+  const firstRun = query.data?.firstRun === true;
   const wallets = useWallets(!firstRun);
   const lock = useLockStatus(!firstRun);
   const [confirming, setConfirming] = useState<ChosenNetwork | null>(null);
@@ -77,7 +78,12 @@ export function useNetworkPicker() {
       client.setQueryData(keys.networkChoice, result.choice);
     },
     onError: (e, to) => {
-      const outcome = switchOutcome(e, to, current ?? (view ? selectedNetwork(view) : null) ?? to, lock.data?.encrypted === true);
+      const outcome = switchOutcome(e, to, current ?? to, lock.data?.encrypted === true);
+      // A first run had nothing open, and still has not: it says so where the choice is.
+      if ("reboot" in outcome && firstRun) {
+        ui.set({ switching: null });
+        return setProblem(NetworkText.notSwitchedBecause(errorMessage(e)));
+      }
       if ("reboot" in outcome) return void bootAgain(outcome.reboot);
       if ("recovery" in outcome) return void ui.set({ switching: null, switchRefusal: { network: to, refusal: outcome.recovery } });
       ui.set({ switching: null });
