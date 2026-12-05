@@ -123,8 +123,12 @@ pub struct PrivateCacheDir {
 
 impl PrivateCacheDir {
     /// Opens an existing owner-only cache directory (or creates the leaf
-    /// directory with mode `0700` when `create` is true) without following a
-    /// symlink at the leaf or accepting an insecure ancestor.
+    /// directory with mode `0700` when `create` is true, syncing its parent
+    /// so the new entry survives a crash, and removing it again when that
+    /// sync fails) without following a symlink at the leaf or accepting an
+    /// insecure ancestor. A directory another caller created is taken as it
+    /// is: callers that create the same directory concurrently must
+    /// serialize their opens.
     pub fn open(dir: &Path, create: bool) -> io::Result<Self> {
         #[cfg(unix)]
         return unix_impl::open(dir, create);
@@ -370,7 +374,13 @@ mod unix_impl {
             Ok(fd) => fd,
             Err(Errno::NOENT) if create => {
                 match mkdirat(&parent_fd, leaf, mode_0700()) {
-                    Ok(()) | Err(Errno::EXIST) => {}
+                    Ok(()) => {
+                        if let Err(e) = sync_dir(&parent_fd) {
+                            let _ = unlinkat(&parent_fd, leaf, AtFlags::REMOVEDIR);
+                            return Err(e);
+                        }
+                    }
+                    Err(Errno::EXIST) => {}
                     Err(e) => return Err(e.into()),
                 }
                 openat(&parent_fd, leaf, DIR_FLAGS, Mode::empty())?
@@ -760,6 +770,19 @@ mod tests {
             std::fs::write(dir.join("tmp"), b"in the way").unwrap();
             assert!(cache.replace_file("tmp", "state", b"three").is_err());
             assert_eq!(std::fs::read(dir.join("state")).unwrap(), b"two");
+        }
+
+        #[test]
+        fn a_created_directory_is_kept_only_once_its_entry_is_synced() {
+            let tmp = dw_testutil::private_tempdir();
+            let dir = tmp.path().join("cache");
+            unix_impl::FAIL_DIR_SYNC.set(true);
+            let opened = PrivateCacheDir::open(&dir, true);
+            unix_impl::FAIL_DIR_SYNC.set(false);
+            assert!(opened.is_err());
+            assert!(!dir.exists());
+            assert!(PrivateCacheDir::open(&dir, true).is_ok());
+            assert!(dir.is_dir());
         }
 
         #[test]
