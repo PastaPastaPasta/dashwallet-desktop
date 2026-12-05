@@ -512,7 +512,7 @@ test("while mixing, Stop stays beside the amount's Start, and Enter on a level s
   await expect(status(page)).toHaveAttribute("data-state", "mixing");
   await page.getByTestId("mix-amount-amount").fill("2.5");
   await expect(page.getByTestId("coinjoin-action")).toHaveText("Stop mixing");
-  await expect(page.getByTestId("mix-amount-start")).toBeVisible();
+  await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
   await page.getByTestId("coinjoin-level-advanced").locator("input").focus();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("coinjoin-explainer")).toHaveCount(0);

@@ -45,8 +45,8 @@ export function MixAmountForm({
   /** The mixing level, chosen before Start (the CoinJoin page). */
   level?: ReactNode;
   /** The page's own action (Start, Stop, Try again), shown in Start's place while no amount is
-   * typed, so the page has one primary button. */
-  idleAction?: ReactNode;
+   * typed, so the page has one primary button. Told whether an amount's Start is running. */
+  idleAction?: (busy: boolean) => ReactNode;
   /** Keep the page's action beside Start even with an amount typed (Stop, while mixing). */
   keepIdleAction?: boolean;
   /** Under the page's action while it stands in for Start (what an empty Start does). */
@@ -99,10 +99,10 @@ export function MixAmountForm({
   };
   const showStart = !idleAction || text !== "" || flow.busy;
   return (
-    <>
+    <div className="topup-form">
     <form
       id={`${id}-form`}
-      className="topup-form"
+      className="mix-amount-fields"
       onSubmit={(e) => {
         e.preventDefault();
         if (!ready) return;
@@ -166,7 +166,7 @@ export function MixAmountForm({
             {T.cancel}
           </DashButton>
         )}
-        {idleAction && (keepIdleAction || !showStart) && idleAction}
+        {idleAction && (keepIdleAction || !showStart) && idleAction(flow.busy)}
         {showStart && (
           <DashButton ref={startButton} variant="filledBlue" size="large" type="submit" form={`${id}-form`} data-testid="mix-amount-start" disabled={!ready} why={problem ?? (amount == null ? T.why.amount : null)} whyId={problem ? `${id}-line` : undefined}>
             {MIX_AMOUNT_COPY.start}
@@ -175,6 +175,6 @@ export function MixAmountForm({
       </div>
       {!showStart && idleNote}
       {caveat}
-    </>
+    </div>
   );
 }

@@ -6484,6 +6484,10 @@ details[open]:not(.row-menu) > summary::before,
   gap: var(--dw-space-m);
 }
 
+.mix-amount-fields {
+  display: contents;
+}
+
 .topup-choices {
   display: flex;
   flex-direction: column;
