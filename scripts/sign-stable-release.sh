@@ -1,25 +1,27 @@
 #!/usr/bin/env bash
-# Sign the stable update manifest of a published release with one of the owner's OpenPGP keys
-# (docs/release/STABLE-UPDATES.md). The owner runs it on their own machine, after release vX.Y.Z is published with
-# its final signed assets. Stable builds read stable-update.json and stable-update.json.asc from the Latest release
-# and trust only the two keys pinned at build time: the release key (docs/release/release-key.asc, pgp_fingerprint)
-# and the backup key (docs/release/release-backup-key.asc, pgp_backup_fingerprint).
+# Sign the stable update manifest of release vX.Y.Z with one of the owner's OpenPGP keys, before the release is
+# published (docs/release/STABLE-UPDATES.md, docs/release/SIGNING.md Step 6). The owner runs it on their own machine
+# right after ci/release/sign-checksums.sh, from the final files on that machine; the pair goes into the detached
+# signatures (<sigs>/stable/) and release-attach.sh puts it on the release with everything else. Published releases
+# are immutable, so nothing is uploaded afterwards. Stable builds read stable-update.json and stable-update.json.asc
+# from the Latest release and trust only the two keys pinned at build time: the release key
+# (docs/release/release-key.asc, pgp_fingerprint) and the backup key (docs/release/release-backup-key.asc,
+# pgp_backup_fingerprint).
 #
-#   scripts/sign-stable-release.sh --version X.Y.Z [--backup] [--repo PastaPastaPasta/dashwallet-desktop] [--dir DIR]
-#     [--expires-days N] [--no-upload] [--out DIR]
+#   scripts/sign-stable-release.sh --version X.Y.Z --dir DIR [--dir DIR ...] --out DIR [--backup] [--expires-days N]
+#     [--repo PastaPastaPasta/dashwallet-desktop]
 #
-# --backup        sign with the backup key (pgp_backup_fingerprint, docs/release/release-backup-key.asc) instead of
-#                 the release key (pgp_fingerprint); the app accepts either
-# --dir           read the payloads, SHA256SUMS and SHA256SUMS.asc from DIR instead of downloading them
-# --expires-days  days until the manifest expires, 1 to 366 (default 180); a re-run with the same version
-#                 signs a fresh manifest and so refreshes the expiry
-# --no-upload     sign and verify only; do not upload to the release
-# --out           where to keep stable-update.json and stable-update.json.asc (default: a new temp dir)
+# --dir           where the final AppImage, NSIS installer, macOS app archive, SHA256SUMS and SHA256SUMS.asc are
+#                 (each file is taken from the first --dir that has it): $OUT/dist and $OUT/feed of the signing runbook
+# --out           where to write stable-update.json and stable-update.json.asc: $SIGS/stable
+# --backup        sign with the backup key (pgp_backup_fingerprint) instead of the release key (pgp_fingerprint);
+#                 the app accepts either
+# --expires-days  days until the manifest expires, 1 to 366 (default 366, the most the app takes): a published
+#                 release cannot change, so a new manifest needs a new (point) release
 #
-# Steps: check the pinned keys; get the AppImage, the NSIS installer, the macOS app archive, SHA256SUMS and
-# SHA256SUMS.asc; verify SHA256SUMS.asc with gpgv against the release key alone (as release-attach.sh does) and
-# each payload against SHA256SUMS; write the manifest; sign it from the local GnuPG keyring; verify it against the two
-# pinned keys as the app does; upload both files with --clobber and compare what the release then serves byte for byte.
+# Steps: check the pinned keys; verify SHA256SUMS.asc with gpgv against the release key alone (as release-attach.sh
+# does) and each payload against SHA256SUMS; write the manifest; sign it from the local GnuPG keyring; verify it
+# against the two pinned keys as the app does. No network.
 # DW_RELEASE_KEY_ASC, DW_RELEASE_BACKUP_KEY_ASC and DW_SIGNING_IDENTITIES replace the pinned files, for
 # scripts/sign-stable-release-test.sh.
 set -euo pipefail
@@ -27,18 +29,16 @@ umask 022
 
 version=
 repo=PastaPastaPasta/dashwallet-desktop
-dir=
-expires_days=180
-upload=1
+dirs=()
+expires_days=366
 out=
 backup=0
 while (($#)); do
   case "$1" in
     --version) version=${2:?}; shift 2 ;;
     --repo) repo=${2:?}; shift 2 ;;
-    --dir) dir=${2:?}; shift 2 ;;
+    --dir) dirs+=("${2:?}"); shift 2 ;;
     --expires-days) expires_days=${2:?}; shift 2 ;;
-    --no-upload) upload=0; shift ;;
     --backup) backup=1; shift ;;
     --out) out=${2:?}; shift 2 ;;
     *) echo "sign-stable-release: unknown option: $1" >&2; exit 1 ;;
@@ -55,9 +55,10 @@ ids=${DW_SIGNING_IDENTITIES:-$root/docs/release/signing-identities.json}
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "--version must be a stable X.Y.Z: ${version:-<unset>}"
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "--repo must be owner/name"
 if [[ ! "$expires_days" =~ ^[1-9][0-9]{0,2}$ ]] || ((expires_days > 366)); then die "--expires-days must be 1 to 366"; fi
-[[ -z "$dir" || ( -d "$dir" && ! -L "$dir" ) ]] || die "--dir is not a directory: $dir"
+((${#dirs[@]})) || die "--dir is required: the final files of the release, before it is published"
+for d in "${dirs[@]}"; do [[ -d "$d" && ! -L "$d" ]] || die "--dir is not a directory: $d"; done
+[[ -n "$out" ]] || die "--out is required: the detached signatures' stable/ directory"
 for tool in gpg gpgv jq; do command -v "$tool" >/dev/null 2>&1 || die "$tool is required"; done
-if ((upload)) || [[ -z "$dir" ]]; then command -v gh >/dev/null 2>&1 || die "gh is required"; fi
 
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'; else shasum -a 256 "$1" | awk '{print $1}'; fi
@@ -123,6 +124,15 @@ verify_pinned() {
   if ((strict)); then
     awk '$2 == "VALIDSIG" && $11 == "00" && ($10 == "8" || $10 == "9" || $10 == "10" || $10 == "12" || $10 == "14") { ok = 1 }
       END { exit !ok }' "$status" || { echo "sign-stable-release: not a binary SHA-2/SHA-3 signature: $(grep VALIDSIG "$status")" >&2; return 1; }
+    # As the app: a key with a signing subkey signs with it, never with its primary key.
+    local sig_key colons
+    sig_key=$(awk '$2 == "VALIDSIG" { print toupper($3) }' "$status")
+    colons="$work/pgp_fingerprint.colons"
+    [[ "$sig_primary" != "$backup_fpr" ]] || colons="$work/pgp_backup_fingerprint.colons"
+    if [[ "$sig_key" == "$sig_primary" ]] && awk -F: '$1 == "sub" && $12 ~ /[sS]/ { f = 1 } END { exit !f }' "$colons"; then
+      echo "sign-stable-release: $sig_primary signed with its primary key, but it has a signing subkey; the app takes only the subkey's signature" >&2
+      return 1
+    fi
   fi
   for p in "$@"; do
     [[ "$sig_primary" != "$p" ]] || { echo "$sig_primary"; return 0; }
@@ -139,53 +149,34 @@ payloads=("$linux" "$windows" "$macos")
 names=("${payloads[@]}" SHA256SUMS SHA256SUMS.asc)
 [[ "$repo" == PastaPastaPasta/dashwallet-desktop ]] ||
   echo "sign-stable-release: WARNING: --repo $repo: the app accepts only URLs on PastaPastaPasta/dashwallet-desktop" >&2
-# The release as GitHub serves it: published, not a prerelease, without latest.json. Checked whenever the script
-# downloads from it or uploads to it.
-if ((upload)) || [[ -z "$dir" ]]; then
-  state=$(gh release view "$tag" --repo "$repo" --json isDraft,isPrerelease,assets \
-    --jq '"\(.isDraft) \(.isPrerelease) \([.assets[].name] | index("latest.json") != null)"') ||
-    die "cannot read release $tag of $repo"
-  [[ "$state" == "false false false" ]] ||
-    die "release $tag is a draft, a prerelease or carries latest.json (draft prerelease latest.json: $state); a stable release is none of these"
-  latest=$(gh api "repos/$repo/releases/latest" --jq .tag_name) || latest=
-  [[ "$latest" == "$tag" ]] ||
-    echo "sign-stable-release: WARNING: $tag is not the Latest release (${latest:-unknown} is): installed copies read only the Latest release's manifest" >&2
-fi
-if [[ -n "$dir" ]]; then
-  src=$dir
-else
-  src="$work/release"
-  mkdir "$src"
-  pattern_args=()
-  for n in "${names[@]}"; do pattern_args+=(--pattern "$n"); done
-  echo "sign-stable-release: downloading ${#names[@]} files of $tag from $repo"
-  gh release download "$tag" --repo "$repo" --dir "$src" "${pattern_args[@]}" || die "cannot download the files of $tag"
-fi
+# src_of NAME: the file in the first --dir that has it.
+src_of() {
+  local d
+  for d in "${dirs[@]}"; do
+    if [[ -e "$d/$1" || -L "$d/$1" ]]; then echo "$d/$1"; return 0; fi
+  done
+  return 1
+}
 for n in "${names[@]}"; do
-  [[ -f "$src/$n" && ! -L "$src/$n" && -s "$src/$n" ]] || die "missing, empty or symlinked $src/$n"
+  f=$(src_of "$n") || die "$n is in no --dir (${dirs[*]})"
+  [[ -f "$f" && ! -L "$f" && -s "$f" ]] || die "empty or symlinked $f"
 done
+sums=$(src_of SHA256SUMS)
 
 # 3. SHA256SUMS: signed by the pinned key, and each payload listed once with its hash.
-verify_pinned "$src/SHA256SUMS.asc" "$src/SHA256SUMS" "$work/pgp_fingerprint.gpg" 0 "$fpr" >/dev/null ||
+verify_pinned "$(src_of SHA256SUMS.asc)" "$sums" "$work/pgp_fingerprint.gpg" 0 "$fpr" >/dev/null ||
   die "SHA256SUMS.asc does not verify against the pinned release key $fpr alone"
-if [[ -n "$dir" ]] && ((upload)); then
-  # Local files go up only when they are the release's: its own SHA256SUMS must be the one here.
-  mkdir "$work/published"
-  gh release download "$tag" --repo "$repo" --dir "$work/published" --pattern SHA256SUMS ||
-    die "cannot download SHA256SUMS of $tag to compare with $dir"
-  cmp -s "$work/published/SHA256SUMS" "$src/SHA256SUMS" ||
-    die "$dir/SHA256SUMS is not the SHA256SUMS that $tag publishes; sign from the release's own files (drop --dir)"
-fi
 # Bash 3.2 (macOS) has no associative arrays: shas[i] and sizes[i] belong to payloads[i].
 shas=()
 sizes=()
 max_size=1073741824
 for n in "${payloads[@]}"; do
-  want=$(awk -v f="$n" '$2 == f || $2 == "*" f { print $1 }' "$src/SHA256SUMS")
+  f=$(src_of "$n")
+  want=$(awk -v f="$n" '$2 == f || $2 == "*" f { print $1 }' "$sums")
   [[ "$want" =~ ^[0-9a-f]{64}$ ]] || die "SHA256SUMS must list $n exactly once with a lowercase SHA-256"
-  got=$(sha256_of "$src/$n")
+  got=$(sha256_of "$f")
   [[ "$got" == "$want" ]] || die "$n has SHA-256 $got, but SHA256SUMS says $want"
-  s=$(wc -c < "$src/$n" | tr -d ' ')
+  s=$(wc -c < "$f" | tr -d ' ')
   ((s > 0 && s <= max_size)) || die "$n is $s bytes; the app takes 1 byte to 1 GiB"
   shas+=("$got")
   sizes+=("$s")
@@ -193,11 +184,7 @@ done
 echo "sign-stable-release: SHA256SUMS.asc verifies against the release key $fpr and the 3 payloads match it"
 
 # 4. The manifest.
-if [[ -n "$out" ]]; then
-  mkdir -p "$out"
-else
-  out=$(mktemp -d)
-fi
+mkdir -p "$out"
 out=$(cd "$out" && pwd)
 manifest="$out/stable-update.json"
 asc="$out/stable-update.json.asc"
@@ -254,16 +241,4 @@ if [[ -n "$key_expires" ]] && ((key_expires < $(jq '.expires | fromdate' "$manif
   echo "sign-stable-release: WARNING: the pinned export of $signer expires $(jq -rn --argjson t "$key_expires" '$t | todate'), before the manifest does: installed copies stop accepting it then (docs/release/STABLE-UPDATES.md, the keys)" >&2
 fi
 
-# 7. Upload, then read both files back from the release.
-if ((upload)); then
-  echo "sign-stable-release: uploading stable-update.json and stable-update.json.asc to $tag"
-  gh release upload "$tag" "$manifest" "$asc" --repo "$repo" --clobber || die "upload to $tag failed"
-  mkdir "$work/back"
-  gh release download "$tag" --repo "$repo" --dir "$work/back" --pattern stable-update.json --pattern stable-update.json.asc ||
-    die "cannot download the uploaded files back from $tag"
-  for f in stable-update.json stable-update.json.asc; do
-    cmp -s "$out/$f" "$work/back/$f" || die "$tag serves another $f than was uploaded"
-  done
-  echo "sign-stable-release: $tag serves the signed manifest"
-fi
-echo "sign-stable-release: done; files in $out"
+echo "sign-stable-release: done; $out holds stable-update.json and stable-update.json.asc for the detached signatures"

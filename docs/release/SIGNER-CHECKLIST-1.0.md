@@ -237,7 +237,8 @@ Paste the whole block. Prompts appear in this order:
 
 1. macOS may ask to let `codesign` use the Developer ID key: choose Always Allow.
 2. osslsigncode asks for `Password`: that is the **PIV PIN**.
-3. pinentry asks for the **OpenPGP card PIN**. Touch the key if asked.
+3. pinentry asks for the **OpenPGP card PIN**, for `SHA256SUMS` and then for the stable update manifest. Touch the
+   key if asked.
 
 ```sh
 export WORK="$HOME/dashpay-desktop-release-work/$TAG"
@@ -259,6 +260,7 @@ for s in linux-x86_64.AppImage linux-amd64.deb linux-x86_64.flatpak sbom-rust.cd
 done &&
 ci/release/sign-checksums.sh --version "$VERSION" --dist-dir "$OUT/dist" --feed-dir "$OUT/feed" --sigs-dir "$SIGS" \
   --gpg-key "$PGP_FPR" &&
+scripts/sign-stable-release.sh --version "$VERSION" --dir "$OUT/dist" --dir "$OUT/feed" --out "$SIGS/stable" &&
 SIGS_COMMIT=$(ci/release/push-detached-sigs.sh --tag "$TAG" --sigs-dir "$SIGS" --gpg-key "$PGP_FPR") &&
 export SIGS_COMMIT && echo "SIGS_COMMIT=$SIGS_COMMIT"
 ```
@@ -270,6 +272,9 @@ What to expect, in order:
 - `Signature verification: ok`, `Succeeded` and `sign-windows: done`. If the PIV certificate is in slot 9a, not 9c,
   use `id=%01` in both URIs;
 - `gpg: Good signature` with `Primary key fingerprint` = `PGP_FPR`, and 8 lines of `SHA256SUMS`;
+- `sign-stable-release: verified …/stable-update.json and its signature` and `… done; … holds stable-update.json and
+  stable-update.json.asc`. Without the release key's card at hand, sign the manifest with the backup YubiKey: add
+  `--backup` to that line;
 - `push-detached-sigs: pushed … files to detached-sigs/v1.0.0`, and `SIGS_COMMIT=<40 hex>`.
 
 The `&&` chain stops at the first failure. The failing script prints why. Fix that, then paste the block again: it
@@ -294,18 +299,10 @@ gh workflow run release-publish-signed.yml --repo "$R" --ref "$TAG" \
 ```
 
 The workflow holds no secret. It re-attaches every signature to CI's own bytes and checks each one against the keys
-pinned at the tag. It then attests the 10 files and publishes `v1.0.0` as Latest.
-
-### B4. Sign the stable update manifest (1 min)
-
-```sh
-scripts/sign-stable-release.sh --version "$VERSION"     # the release key; card PIN
-# expect, last: "sign-stable-release: v1.0.0 serves the signed manifest"
-```
-
-If the release key is not at hand, sign with the backup YubiKey instead: add `--backup`. Post "1.0 published" in the
-PM thread; agents run the verification in [`verifying.md`](verifying.md) and [`CHECKLIST.md`](CHECKLIST.md) §7. Re-run
-this step before the manifest expires (180 days) to keep 1.0 offered to installed copies.
+pinned at the tag, the stable update manifest included. It then attests the 12 files and publishes `v1.0.0` as Latest.
+Post "1.0 published" in the PM thread; agents run the verification in [`verifying.md`](verifying.md) and
+[`CHECKLIST.md`](CHECKLIST.md) §7. Releases are immutable: the manifest is valid for 366 days, and a new one comes only
+with a new release, so ship 1.0.1 or later before then.
 
 If any run fails, nothing is published. The staging draft and `detached-sigs/v1.0.0` stay. Post the failing run's
 link in the PM thread.
@@ -353,6 +350,6 @@ details.
 | PGP primary secret key, revocation certificate | offline backup drive only | **secret** |
 | PGP signing subkey | YubiKey OpenPGP applet (or this Mac, passphrase-protected) | **secret** |
 | Backup key fingerprint and public key | `pgp_backup_fingerprint`, `docs/release/release-backup-key.asc`, through `pin-release-keys.sh` (A3) | public |
-| `stable-update.json` and `.asc` | the release, through `sign-stable-release.sh` (B4) | public |
+| `stable-update.json` and `.asc` | `$SIGS/stable/`, through `sign-stable-release.sh` (B2), then the release | public |
 | Detached signatures | branch `detached-sigs/<tag>` of this repository, through `push-detached-sigs.sh` | public |
 | Signed `.dmg` | draft release `staging-dmg-<tag>`, deleted after publishing | public |

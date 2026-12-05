@@ -49,6 +49,7 @@ while IFS= read -r -d '' f; do
   rel=${f#"$sigs_dir"/}
   case "$rel" in
     unsigned.SHA256SUMS | SHA256SUMS | SHA256SUMS.asc) ;;
+    stable/stable-update.json | stable/stable-update.json.asc) ;;
     win/*-"$version-windows-x64-setup.exe.pem") ;;
     osx/*/manifest.json | osx/*/Contents/_CodeSignature/CodeResources | osx/*/Contents/CodeResources) ;;
     osx/*.cs) ;;

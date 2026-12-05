@@ -2,8 +2,9 @@
 # pinned identities committed in this repository at the tag, attest the final signed assets,
 # and publish the GitHub Release (docs/release/SIGNING.md). A release candidate vX.Y.Z-rc.N built with
 # DW_SIGN_RC=1 publishes the same way as a prerelease, without the macOS app archive (docs/release/RC-SIGNING.md). A
-# stable release carries no latest.json; the owner signs its stable update manifest after publication
-# (scripts/sign-stable-release.sh, docs/release/STABLE-UPDATES.md).
+# stable release carries no latest.json; its stable update manifest, signed by the owner with the other detached
+# signatures (stable/ in the signatures; scripts/sign-stable-release.sh, docs/release/STABLE-UPDATES.md), is verified by
+# release-attach.sh and published with the release.
 #
 # This workflow reads no signing secret: all signatures are created locally by the release signer and
 # stored in this repository, on the branch detached-sigs/<tag> (ci/release/push-detached-sigs.sh; the
@@ -295,6 +296,7 @@ jobs:
             --signed-dmg "$SIGNED_DMG"
             --identities-file docs/release/signing-identities.json
             --pgp-pubkey docs/release/release-key.asc
+            --pgp-backup-pubkey docs/release/release-backup-key.asc
           )
           # N2 / Blocker #4: Pass pinned Windows CA bundle only when it contains an actual PEM certificate line.
           if [[ -f docs/release/windows-ca.pem ]] && grep -qx -- '-----BEGIN CERTIFICATE-----' docs/release/windows-ca.pem; then

@@ -168,15 +168,18 @@ secrets, CI's Apple credentials):
    `notarytool`/`stapler`, YubiKey Authenticode via `osslsigncode`, and the release PGP key), stores the detached
    signatures on this repository's branch `detached-sigs/<tag>`, and runs `.github/workflows/release-publish-signed.yml` (on
    `--ref vX.Y.Z` in the secret-less `release` environment). That attaches and verifies every signature against
-   the exact attested unsigned build and publishes all **10** final assets (all attested):
+   the exact attested unsigned build and publishes all **12** final assets (all attested):
    - the 8 base assets above (with signed/notarized macOS `.dmg` and signed Windows `.exe`);
    - `SHA256SUMS.asc` (detached armored PGP signature over the final `SHA256SUMS`);
    - `dashpay-desktop-X.Y.Z-macos-universal.app.tar.gz` (the notarized macOS app archive that updates use, listed in
-     `SHA256SUMS`).
+     `SHA256SUMS`);
+   - `stable-update.json` and `stable-update.json.asc`, the stable update manifest that the owner signs with the other
+     detached signatures (`scripts/sign-stable-release.sh`, [`STABLE-UPDATES.md`](STABLE-UPDATES.md)). Published
+     releases are immutable, so the manifest is on the release from the start; `release-attach.sh` refuses a stable
+     release without it.
 
-   No stable release carries `latest.json` (0.3.0 copies read it with a retired key); every script refuses one.
-   After publication the owner runs `scripts/sign-stable-release.sh --version X.Y.Z`, which adds
-   `stable-update.json` and `stable-update.json.asc` ([`STABLE-UPDATES.md`](STABLE-UPDATES.md)).
+   No stable release carries `latest.json` (0.3.0 copies read it with a key that is no longer trusted); every script
+   refuses one.
 
 ### Pinned identities & configuration for stable signing (zero CI secrets)
 
@@ -213,7 +216,7 @@ On a machine with `gh` logged in, in an empty directory:
 ```sh
 sha=$(gh api repos/PastaPastaPasta/dashwallet-desktop/commits/vX.Y.Z --jq .sha)   # the tag's commit
 gh release download vX.Y.Z --repo PastaPastaPasta/dashwallet-desktop
-ls | wc -l                                  # 8 (10 signed: +SHA256SUMS.asc, +.app.tar.gz; 12 with the stable manifest)
+ls | wc -l                                  # 8 (12 signed: +SHA256SUMS.asc, +.app.tar.gz, +stable-update.json(.asc))
 sha256sum -c SHA256SUMS                     # every file OK
 for f in *; do
   gh attestation verify "$f" --repo PastaPastaPasta/dashwallet-desktop \
@@ -225,9 +228,9 @@ done
 jq -r '.metadata.component.name, (.components | length)' dashpay-desktop-X.Y.Z-sbom-*.cdx.json
 ```
 
-- [ ] Base assets (8: 5 bundles, 2 SBOMs, `SHA256SUMS`; plus `SHA256SUMS.asc` and `.app.tar.gz` when signed, and
-      `stable-update.json` + `.asc` once the owner signed the manifest; never `latest.json`), `SHA256SUMS` checks, every
-      file but the manifest pair verifies against the tag and its commit.
+- [ ] Base assets (8: 5 bundles, 2 SBOMs, `SHA256SUMS`; on a signed stable release also `SHA256SUMS.asc`, the
+      `.app.tar.gz`, `stable-update.json` and `stable-update.json.asc`, 12 in all; never `latest.json`), `SHA256SUMS`
+      checks, every file verifies against the tag and its commit.
 - [ ] On a signed release: `gpg --verify SHA256SUMS.asc SHA256SUMS` reports `Good signature` for the published primary
       key fingerprint; macOS passes `codesign --verify --deep --strict` and `spctl -a -vv`; Windows passes
       `Get-AuthenticodeSignature` (`Status: Valid`) on the NSIS installer ([`verifying.md`](verifying.md)).
@@ -267,5 +270,5 @@ bytes. So:
       Release run; it rebuilds nothing it already has.
 - [ ] A tag pushed by mistake that has not published (the run is still building): cancel the run, then
       `git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`.
-- [ ] Keep the repository setting "Immutable releases" off (the `continuous` release depends on it, release.yml
-      header).
+- [ ] The repository setting "Immutable releases" stays on ([`SIGNING.md`](SIGNING.md#repository-settings);
+      `settings-drift.py` checks it). A published release cannot be fixed in place: ship the fix as a new version.

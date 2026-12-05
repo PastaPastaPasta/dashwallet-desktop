@@ -67,10 +67,11 @@ What is checked (`rust/crates/dw-app/src/updates.rs`):
   into the build (`1.0.0-rc.6`) when it has the app's `X.Y.Z`: a candidate's bundles all say `X.Y.Z`, so comparing
   with the bundle's version would never offer it the next candidate, nor `X.Y.Z` itself.
 - The stable feed is `https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/stable-update.json`
-  and its `.asc`. GitHub's "latest" is the newest full release, never a pre-release. The owner uploads both after
-  publishing a release (`scripts/sign-stable-release.sh`). No stable release carries `latest.json`: `sign-checksums.sh`,
-  `release-attach.sh` and `release-publish.sh` refuse one. When the manifest answers 404 (the Latest release has none
-  yet), the app says that no update information is published. Any other failed answer (a 403, a 5xx,
+  and its `.asc`. GitHub's "latest" is the newest full release, never a pre-release. The owner signs both with the
+  other detached signatures (`scripts/sign-stable-release.sh`), and the release is published with them: releases are
+  immutable, so nothing is added later. No stable release carries `latest.json`: `sign-checksums.sh`,
+  `release-attach.sh` and `release-publish.sh` refuse one. When the manifest answers 404 (a Latest release without
+  one), the app says that no update information is published. Any other failed answer (a 403, a 5xx,
   a proxy's refusal) says that the update server could not be reached. The plugin reports both the same way, so the
   app asks the feed URL once more for its status in that case only.
 - The check gives up after 30 s and a download after 60 s without data, so a stalled connection never blocks the
@@ -86,12 +87,13 @@ What is checked (`rust/crates/dw-app/src/updates.rs`):
 - The old stable minisign key `ED322B963B527B21` (and the dead `7A4629E8E5438F3C`) is retired: it was once a GitHub
   secret. 0.3.0 and older read `latest.json` with it; no stable release carries `latest.json` again, so those copies
   are never offered an update and their users install 1.0 by hand. `verify-minisign.py` still refuses both keys.
-- A signed stable release has 10 assets: the five bundles, the two SBOMs, the notarized
-  `dashpay-desktop-X.Y.Z-macos-universal.app.tar.gz` (in `SHA256SUMS`), `SHA256SUMS` and `SHA256SUMS.asc`. The owner
-  then adds `stable-update.json` and `stable-update.json.asc`.
+- A signed stable release has 12 assets: the five bundles, the two SBOMs, the notarized
+  `dashpay-desktop-X.Y.Z-macos-universal.app.tar.gz` (in `SHA256SUMS`), `SHA256SUMS`, `SHA256SUMS.asc`,
+  `stable-update.json` and `stable-update.json.asc`. A manifest is valid for up to 366 days; a new one comes with a new
+  release.
 - Final stable tags (`vX.Y.Z`) fail closed automatically: `release.yml` holds back unsigned binaries and
   `release-publish.sh` refuses any final `vX.Y.Z` release missing verified attached signatures (`SHA256SUMS.asc`, the
-  app archive, and `signed-manifest.json` with all 10 hashes and pinned identities) unless `DW_ALLOW_UNSIGNED_STABLE=1`
+  app archive, the stable update manifest, and `signed-manifest.json` with all 12 hashes and pinned identities) unless `DW_ALLOW_UNSIGNED_STABLE=1`
   is explicitly set, and then the release is never Latest. Release candidates (`vX.Y.Z-rc.N`) never touch the stable
   track; their own feed is signed by a different key, below.
 

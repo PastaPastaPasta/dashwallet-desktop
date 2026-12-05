@@ -102,9 +102,10 @@ The other fingerprint is not a pass: the publish workflow refuses it too. `docs/
 
 ## Check the stable update manifest
 
-A stable release (1.0 and later) also has `stable-update.json` and `stable-update.json.asc`, which the owner adds
-after publishing. It is what installed copies update from ([`STABLE-UPDATES.md`](STABLE-UPDATES.md)). It is not
-attested; its OpenPGP signature is what counts. It must verify against the release key (`pgp_fingerprint`) or the
+A stable release (1.0 and later) also has `stable-update.json` and `stable-update.json.asc`, signed by the owner with
+the other detached signatures and published with the release. It is what installed copies update from
+([`STABLE-UPDATES.md`](STABLE-UPDATES.md)). Both files are attested like the rest, but its OpenPGP signature is what
+the app checks. It must verify against the release key (`pgp_fingerprint`) or the
 backup key (`pgp_backup_fingerprint`), and name only this release's files with their hashes:
 
 ```sh

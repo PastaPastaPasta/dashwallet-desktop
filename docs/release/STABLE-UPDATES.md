@@ -84,45 +84,54 @@ that cannot sign, and a backup that is the release key. Builds from that commit 
 
 ## Every stable release
 
-1. Publish `vX.Y.Z` as usual ([`SIGNING.md`](SIGNING.md)). The release carries the bundles, the SBOMs, the notarized
-   `dashpay-desktop-X.Y.Z-macos-universal.app.tar.gz`, `SHA256SUMS` and `SHA256SUMS.asc`. It carries no `latest.json`:
-   `sign-checksums.sh`, `release-attach.sh` and `release-publish.sh` all refuse one on a stable release.
-2. On the owner's machine, from a checkout of the tag:
+The manifest is signed before the release exists and is published with it. The repository has "Immutable releases"
+on ([`SIGNING.md`](SIGNING.md#repository-settings)), so nothing can be added to a release, or replaced on it, once it
+is published.
+
+1. Sign the release as usual on the owner's machine ([`SIGNING.md`](SIGNING.md) Steps 3 to 6). After
+   `sign-checksums.sh` the final files are in `$OUT/dist` (the AppImage, the NSIS installer, `SHA256SUMS`,
+   `SHA256SUMS.asc`) and `$OUT/feed` (the notarized app archive).
+2. Make and sign the manifest from those files, into the detached signatures:
 
    ```sh
-   scripts/sign-stable-release.sh --version X.Y.Z            # signs with the release key
-   scripts/sign-stable-release.sh --version X.Y.Z --backup   # or with the backup key
+   scripts/sign-stable-release.sh --version X.Y.Z --dir "$OUT/dist" --dir "$OUT/feed" --out "$SIGS/stable"
+   # or, to sign with the backup key: add --backup
    ```
 
-   The script:
+   The script uses no network. It:
    - checks the pinned keys;
-   - refuses a release that is a draft, a prerelease or carries `latest.json`, and warns when it is not Latest;
-   - downloads the three payloads, `SHA256SUMS` and `SHA256SUMS.asc`;
    - verifies `SHA256SUMS.asc` with `gpgv` against the release key alone, and each payload against `SHA256SUMS`;
-   - writes the manifest (180 days to expiry by default, `--expires-days N` for up to 366) and signs it, as a binary
-     SHA-256 signature whatever the local `gpg.conf` says;
-   - verifies the result against the two pinned keys as the app does, warns when the signing key's pinned export
-     expires before the manifest, uploads `stable-update.json` and `stable-update.json.asc` with
-     `--clobber`, and reads both back.
+   - writes the manifest, with `expires` 366 days after `released` unless `--expires-days N` says less;
+   - signs it as a binary SHA-256 signature, whatever the local `gpg.conf` says;
+   - verifies the result against the two pinned keys as the app does;
+   - warns when the signing key's pinned export expires before the manifest does.
 
-   Add `--dir DIR` to use files you already have (when uploading, its `SHA256SUMS` must be the release's own),
-   `--no-upload` to only sign, and `--out DIR` to keep the pair. The manifest's `released` is this machine's clock:
-   check that it is right, as copies refuse a manifest released more than an hour in their future.
-3. Check that the Latest release now lists both files.
+   The manifest's `released` comes from this machine's clock. Check that the clock is right: copies refuse a manifest
+   released more than an hour in their future.
+3. `push-detached-sigs.sh` stores `stable/stable-update.json` and `stable/stable-update.json.asc` with the other
+   detached signatures.
+4. `release-publish-signed.yml` publishes. `release-attach.sh` does these checks before it attaches anything:
+   - the pair is required on a stable release and refused on a candidate;
+   - the signature must be one binary SHA-2 or SHA-3 signature by the release key (primary or signing subkey) or by
+     the backup key's primary;
+   - the manifest must have exactly the fields above, this version's URLs, and the payload hashes of the signed
+     `SHA256SUMS`;
+   - the manifest must be current.
 
-Until step 2 runs, installed copies find no manifest on the Latest release and report that no update information is
-published. They do not fall back to anything else. 0.3.0 and older copies read `latest.json` with a retired minisign
-key. No stable release carries one again, so those copies are never offered an update and must install 1.0 by hand.
+   Once the files are attached, it checks each payload's hash and size against the manifest again.
+   `release-publish.sh` then creates the release with 12 assets: the eight base files, `SHA256SUMS.asc`, the app
+   archive, `stable-update.json` and `stable-update.json.asc`. No stable release carries `latest.json`: `sign-checksums.sh`,
+   `release-attach.sh` and `release-publish.sh` refuse one.
 
-## Refreshing before expiry
+0.3.0 and older copies read `latest.json` with a key that is no longer trusted. No stable release carries `latest.json`,
+so those copies are never offered an update and their users install 1.0 by hand.
 
-An expired manifest offers nothing, so refresh it before `expires`. Re-run step 2 with the same version: the new
-manifest has a new `released`, a new `expires` and a new signature, and replaces the old pair on the release.
+## Expiry and refresh
 
-This works only while the repository setting "Immutable releases" stays off (the `continuous` release also needs it
-off, see [`CHECKLIST.md`](CHECKLIST.md)). If it is ever turned on, a published release's assets cannot be added to or
-replaced. The manifest then has to be on the release before it is published, and a refresh needs a point release.
-Choose `--expires-days` with that in mind.
+An expired manifest offers nothing. A published release cannot change, so a manifest is never replaced: the only
+refresh is a new release (a point release `X.Y.(Z+1)`) with a new manifest. This is why the default expiry is 366 days,
+the most the app accepts. Ship a point release before the Latest release's manifest expires. Otherwise installed
+copies report that no update information is published, and they keep running the version they have.
 
 ## Key loss or rotation
 

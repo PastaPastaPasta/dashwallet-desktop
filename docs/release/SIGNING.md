@@ -9,8 +9,9 @@ certificate) plus the DashPay Desktop release PGP key, stores the small detached
 signatures in this repository on the branch `detached-sigs/<tag>` (`ci/release/push-detached-sigs.sh`), and a
 zero-secret verification/attach step (`ci/github/release-attach.sh` / `.github/workflows/release-publish-signed.yml`)
 verifies, re-attaches, attests, and publishes the final release. A stable release carries no `latest.json` and no
-minisign signature: after publication the owner signs its stable update manifest with the release key or the backup
-key ([`STABLE-UPDATES.md`](STABLE-UPDATES.md)). The signer's copy-paste checklist for 1.0 is
+minisign signature. Its stable update manifest is signed with the release key or the backup key on the signer's
+machine, with the other detached signatures, and is published with the release
+([`STABLE-UPDATES.md`](STABLE-UPDATES.md)). The signer's copy-paste checklist for 1.0 is
 [`SIGNER-CHECKLIST-1.0.md`](SIGNER-CHECKLIST-1.0.md).
 
 Release candidates (`vX.Y.Z-rc.N`) are signed in CI by default ([`RC-SIGNING.md`](RC-SIGNING.md), first section).
@@ -390,8 +391,7 @@ Expected output:
 
 ### Step 5 — Copy unchanged Linux/SBOM files
 
-**Credential / device:** none. There is no updater signing step here: the stable update manifest is signed after
-publication (Step 9).
+**Credential / device:** none.
 
 ```sh
 for suffix in linux-x86_64.AppImage linux-amd64.deb linux-x86_64.flatpak sbom-rust.cdx.json sbom-npm.cdx.json; do
@@ -419,6 +419,18 @@ Expected output:
 - `Primary key fingerprint: ...` matching `$PGP_FPR`
 - Prints all 8 lines of `SHA256SUMS` (5 bundles + 2 SBOMs + `.app.tar.gz`). A `latest.json` in `$OUT/feed` is refused.
 
+Then sign the stable update manifest from the same final files, into the detached signatures
+([`STABLE-UPDATES.md`](STABLE-UPDATES.md)). The release key signs it; add `--backup` to sign with the backup key's
+YubiKey instead:
+
+```sh
+scripts/sign-stable-release.sh --version "$VERSION" --dir "$OUT/dist" --dir "$OUT/feed" --out "$SIGS/stable"
+```
+
+Expected output ends with `sign-stable-release: done; $SIGS/stable holds stable-update.json and
+stable-update.json.asc`. The manifest is valid for 366 days. A published release is immutable, so a new manifest
+comes with a new release.
+
 ---
 
 ### Step 7 — Store detached signatures on `detached-sigs/$TAG` in this repository
@@ -437,6 +449,8 @@ osx/DashPay Desktop.app/Contents/CodeResources
 win/dashpay-desktop-1.0.0-windows-x64-setup.exe.pem
 SHA256SUMS
 SHA256SUMS.asc
+stable/stable-update.json
+stable/stable-update.json.asc
 ```
 
 `ci/release/push-detached-sigs.sh` checks that `$SIGS` holds only those files (small regular files, no link, nothing
@@ -501,9 +515,10 @@ SIGS_COMMIT=$(ci/release/push-detached-sigs.sh --tag "$TAG" --sigs-dir "$SIGS" -
    `osslsigncode verify` with pinned leaf hash, attaching macOS `osx/` + Developer ID OID/Team ID `codesign -R` /
    `spctl` / `stapler`, verifying the staged `.dmg` Developer ID cert type (`codesign -R` + `spctl --assess --type open --context context:primary-signature`),
    staple, top-level `{DashPay Desktop.app, Applications -> /Applications}` layout, and interior `.app` modes/bytes,
-   refusing any `updater/` directory (no `latest.json`), verifying all 8 hashes in `SHA256SUMS`, and verifying
+   refusing any `updater/` directory (no `latest.json`), verifying `stable/stable-update.json` and its signature
+   against the release key and the backup key as the app does, verifying all 8 hashes in `SHA256SUMS`, and verifying
    `SHA256SUMS.asc` with `GOODSIG` + pinned primary fingerprint while rejecting revoked/expired keys), attests all
-   10 final assets with `actions/attest-build-provenance`, publishes the exact attested copies via
+   12 final assets with `actions/attest-build-provenance`, publishes the exact attested copies via
    `ci/github/release-publish.sh`, and then deletes the `staging-dmg-${TAG}` draft.
 
 #### Option B: Local attach, verify, and publish from macOS
@@ -536,19 +551,3 @@ DW_SIGNING_REQUIRED=1 GH_TOKEN="$(gh auth token)" \
 ```
 
 Then run the verification checklist in [`CHECKLIST.md`](CHECKLIST.md) §7 and [`verifying.md`](verifying.md).
-
----
-
-### Step 9 — Sign the stable update manifest
-
-**Credential / device:** the release key (`$PGP_FPR`), or the backup key on its YubiKey (`--backup`).
-
-Once `$TAG` is published (and is Latest), sign and upload `stable-update.json` and its `.asc`
-([`STABLE-UPDATES.md`](STABLE-UPDATES.md)):
-
-```sh
-scripts/sign-stable-release.sh --version "$VERSION"
-```
-
-Expected output ends with `sign-stable-release: $TAG serves the signed manifest`. Installed stable copies find the
-update from then on. Re-run it before the manifest's `expires` to keep the release offered.

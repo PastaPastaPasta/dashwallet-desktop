@@ -280,7 +280,7 @@ check "tag v0.1.0 (DW_ALLOW_UNSIGNED_STABLE=1, no app archive): full release, no
   '[[ $status -eq 0 ]] && log_has "release create v0.1.0 " && ! log_has "--prerelease" && log_has "--latest=false"'
 fs_reset
 DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 DW_UPDATER_REQUIRED=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
-refused "DW_UPDATER_REQUIRED=1 refuses unsigned stable override without the macOS app archive"
+refused "DW_UPDATER_REQUIRED=1 refuses unsigned stable override without the update files"
 tag_bundles 0.1.0-rc.1; fs_reset
 DIST=$work/tagdist run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "tag v0.1.0-rc.1: a prerelease, not Latest" \
@@ -558,45 +558,51 @@ fp_double "the Flatpak back over none" seed_nofp "$dist" old-nofp new
 fi
 export DIST=$dist
 
-# --- a stable release's update files: only the macOS app archive, which the stable update manifest names (the owner
-# signs that after publication, docs/release/STABLE-UPDATES.md). A stable release never carries latest.json.
-stable_feed() { # dir version [other files...]
+# --- a stable release's update files: the macOS app archive and the owner-signed stable update manifest, published
+# with the release (immutable releases take no later upload; docs/release/STABLE-UPDATES.md), and only on the signed
+# path, where release-attach.sh verified them. A stable release never carries latest.json.
+app_archive() { # dir version: the app archive alone
   rm -rf "$1"; mkdir -p "$1"
   printf 'the notarized app archive of %s\n' "$2" > "$1/dashpay-desktop-$2-macos-universal.app.tar.gz"
+}
+stable_feed() { # dir version [other files...]: the app archive, the manifest pair, and the others
+  app_archive "$1" "$2"
+  printf '{"version":"%s"}\n' "$2" > "$1/stable-update.json"
+  printf -- '-----BEGIN PGP SIGNATURE-----\nmanifest\n-----END PGP SIGNATURE-----\n' > "$1/stable-update.json.asc"
   local f; for f in "${@:3}"; do printf '{}\n' > "$1/$f"; done
 }
 stable_feed "$work/fout" 0.1.0
 tag_bundles 0.1.0; fs_reset
 FEED=$work/fout DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
-check "tag v0.1.0 with the app archive: attested and published with the release, no latest.json, never Latest unsigned" \
-  '[[ $status -eq 0 && -f "$OUT/attest/dashpay-desktop-0.1.0-macos-universal.app.tar.gz" && ! -e "$OUT/attest/latest.json" ]] && log_has "release create v0.1.0 " && ! log_has "latest.json" && ! log_has "--prerelease" && log_has "--latest=false"'
-FEED=$work/fout DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=9 run push refs/tags/v0.1.0 "$c2" 0.1.0
-check "tag v0.1.0 with the app archive, rerun: the complete release (9 assets) is left as it is" '[[ $status -eq 0 ]] && ! log_has "release create"'
-FEED=$work/fout DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=11 run push refs/tags/v0.1.0 "$c2" 0.1.0
-check "unsigned tag v0.1.0, rerun over 11 assets: refused (only a signed release, whose asset names are checked, takes the manifest pair)" \
-  '[[ $status -ne 0 ]] && ! log_has "release create" && grep -q "not complete" "$work/pub.out"'
-FEED=$work/fout DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=10 run push refs/tags/v0.1.0 "$c2" 0.1.0
-check "tag v0.1.0, rerun over a release with one asset too many: refused" '[[ $status -ne 0 ]] && ! log_has "release create" && grep -q "not complete" "$work/pub.out"'
+refused "an unsigned stable release (DW_ALLOW_UNSIGNED_STABLE=1) with the update files is refused: only the signed path verifies them"
+check "  ... and says why" 'grep -q "only with verified signatures" "$work/prep.out"'
 fs_reset
 FEED=$work/empty-feed DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
-check "tag v0.1.0 without the app archive (DW_ALLOW_UNSIGNED_STABLE=1): the release as before" '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 8 ]] && ! log_has "app.tar.gz"'
+check "tag v0.1.0 without update files (DW_ALLOW_UNSIGNED_STABLE=1): the 8 assets, never Latest" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 8 ]] && ! log_has "app.tar.gz" && ! log_has "stable-update" && log_has "--latest=false"'
 stable_feed "$work/fout-latest" 0.1.0 latest.json; fs_reset
-FEED=$work/fout-latest DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
-refused "a stable release with latest.json (0.3.0 installs trust a retired key for it) is refused"
+FEED=$work/fout-latest DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0
+refused "a stable release with latest.json (0.3.0 installs trust a compromised key for it) is refused"
 check "  ... and says why" 'grep -q "never carries one" "$work/prep.out"'
 rm -rf "$work/fout-latest-only"; mkdir -p "$work/fout-latest-only"; printf '{}\n' > "$work/fout-latest-only/latest.json"; fs_reset
-FEED=$work/fout-latest-only DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
+FEED=$work/fout-latest-only DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0
 refused "a stable release with latest.json alone is refused"
 cp -R "$work/tagdist" "$work/tagdist-latest"; printf '{}\n' > "$work/tagdist-latest/latest.json"; fs_reset
-FEED=$work/fout DIST=$work/tagdist-latest DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
+FEED=$work/fout DIST=$work/tagdist-latest run push refs/tags/v0.1.0 "$c2" 0.1.0
 refused "a stable release with latest.json in DIST is refused"
-stable_feed "$work/fout-extra" 0.1.0 stable-update.json; fs_reset
-FEED=$work/fout-extra DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
-refused "a stable feed with anything beside the app archive is refused (the owner uploads the manifest after publication)"
+app_archive "$work/fout-noman" 0.1.0; fs_reset
+FEED=$work/fout-noman DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0
+refused "a stable feed without the stable update manifest is refused"
+stable_feed "$work/fout-halfman" 0.1.0; rm "$work/fout-halfman/stable-update.json.asc"; fs_reset
+FEED=$work/fout-halfman DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0
+refused "a stable feed with the manifest but not its signature is refused"
+stable_feed "$work/fout-extra" 0.1.0 other.json; fs_reset
+FEED=$work/fout-extra DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0
+refused "a stable feed with anything beside the app archive and the manifest pair is refused"
 stable_feed "$work/fout-old" 0.0.9; fs_reset
-FEED=$work/fout-old DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0; refused "another version's app archive is refused"
+FEED=$work/fout-old DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0; refused "another version's app archive is refused"
 # a candidate feed that reaches the publish job must pin the candidate's exact platforms and URLs
-stable_feed "$work/fout" 0.1.0-rc.1
+app_archive "$work/fout" 0.1.0-rc.1
 jq -n '{version: "0.1.0-rc.1", platforms: {a: {url: "https://github.com/o/r/releases/download/v0.1.0-rc.1/x"}, b: {url: "https://github.com/o/r/releases/download/v0.1.0-rc.1/x"}, c: {url: "https://github.com/o/r/releases/download/v0.1.0-rc.1/x"}, d: {url: "https://github.com/o/r/releases/download/v0.1.0-rc.1/x"}}}' > "$work/fout/latest.json"
 tag_bundles 0.1.0-rc.1; fs_reset
 FEED=$work/fout DIST=$work/tagdist run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1; refused "a release candidate's feed that does not pin the exact platforms and URLs is refused"
@@ -772,8 +778,8 @@ names = [
     f"dashpay-desktop-{v}-sbom-rust.cdx.json",
     f"dashpay-desktop-{v}-windows-x64-setup.exe",
 ]
-if "-rc." not in v:  # a signed candidate has no macOS app archive; no release carries latest.json
-    names += [f"dashpay-desktop-{v}-macos-universal.app.tar.gz"]
+if "-rc." not in v:  # a signed candidate has no macOS app archive and no stable manifest; no release has latest.json
+    names += [f"dashpay-desktop-{v}-macos-universal.app.tar.gz", "stable-update.json", "stable-update.json.asc"]
 files = {}
 for n in sorted(names):
     p = Path(d) / n
@@ -802,27 +808,28 @@ stable_feed "$work/fout" 0.1.0
 write_manifest 0.1.0 "$work/tagdist" "$work/fout" "$work/signed-manifest.json"
 fs_reset
 SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0
-check "stable tag (fail-closed default): with attached signatures (SHA256SUMS.asc, app archive, 10-file manifest) publishes all 10 attested assets as Latest" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 10 && -f "$OUT/attest/SHA256SUMS.asc" && ! -e "$OUT/attest/latest.json" ]] && log_has "/attest/SHA256SUMS.asc" && log_has "/attest/dashpay-desktop-0.1.0-macos-universal.app.tar.gz" && ! log_has "--latest=false"'
-SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=10 FAKE_TAG_MANIFEST=$work/signed-manifest.json run push refs/tags/v0.1.0 "$c2" 0.1.0
-check "Blocker #9: rerun of complete 10-asset signed release with matching remote digests is left as it is" \
-  '[[ $status -eq 0 ]] && ! log_has "release create"'
-SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=12 FAKE_TAG_MANIFEST=$work/signed-manifest.json FAKE_TAG_EXTRA="stable-update.json stable-update.json.asc" run push refs/tags/v0.1.0 "$c2" 0.1.0
-check "rerun of a signed release after the owner added stable-update.json and its .asc (12 assets) is left as it is" \
-  '[[ $status -eq 0 ]] && ! log_has "release create" && ! log_has "release upload" && grep -qF "all 10 published assets match" "$work/pub.out"'
+check "stable tag (fail-closed default): with attached signatures (SHA256SUMS.asc, app archive, stable manifest pair, 12-file manifest) creates the release with all 12 attested assets as Latest" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 12 && -f "$OUT/attest/SHA256SUMS.asc" && ! -e "$OUT/attest/latest.json" ]] && log_has "/attest/SHA256SUMS.asc" && log_has "/attest/dashpay-desktop-0.1.0-macos-universal.app.tar.gz" && log_has "/attest/stable-update.json " && log_has "/attest/stable-update.json.asc" && ! log_has "release upload" && ! log_has "--latest=false"'
+SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=12 FAKE_TAG_MANIFEST=$work/signed-manifest.json run push refs/tags/v0.1.0 "$c2" 0.1.0
+check "Blocker #9: rerun of complete 12-asset signed release with matching remote digests is left as it is" \
+  '[[ $status -eq 0 ]] && ! log_has "release create" && ! log_has "release upload" && grep -qF "all 12 published assets match" "$work/pub.out"'
 fs_reset
-SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=12 FAKE_TAG_MANIFEST=$work/signed-manifest.json FAKE_TAG_EXTRA="latest.json stable-update.json" run push refs/tags/v0.1.0 "$c2" 0.1.0
+SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=10 FAKE_TAG_MANIFEST=$work/signed-manifest.json run push refs/tags/v0.1.0 "$c2" 0.1.0
+check "rerun over a signed release without the manifest pair (10 assets) is refused: nothing is added after publication" \
+  '[[ $status -ne 0 && $(writes) -eq 0 ]] && grep -q "not complete" "$work/pub.out"'
+fs_reset
+SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=12 FAKE_TAG_MANIFEST=$work/signed-manifest.json FAKE_TAG_EXTRA="latest.json" run push refs/tags/v0.1.0 "$c2" 0.1.0
 check "rerun of a signed release that carries latest.json fails closed" \
   '[[ $status -ne 0 && $(writes) -eq 0 ]] && grep -qF "unexpected asset '"'"'latest.json'"'"'" "$work/pub.out"'
 fs_reset
-SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=10 FAKE_TAG_MANIFEST=$work/signed-manifest.json FAKE_TAG_DIGEST_MISMATCH=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
-check "Blocker #9: rerun of existing 10-asset signed release with differing remote asset digest fails closed" \
+SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=12 FAKE_TAG_MANIFEST=$work/signed-manifest.json FAKE_TAG_DIGEST_MISMATCH=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
+check "Blocker #9: rerun of existing 12-asset signed release with differing remote asset digest fails closed" \
   '[[ $status -ne 0 && $(writes) -eq 0 ]] && grep -q "from signed-manifest.json" "$work/pub.out"'
 # Blocker #1: real workflow_dispatch with DW_SIGNED_DISPATCH=1 publishes signed tag, refuses unsigned/RC/main
 fs_reset
 SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist DW_SIGNED_DISPATCH=1 DW_SIGNING_REQUIRED=1 run workflow_dispatch refs/tags/v0.1.0 "$c2" 0.1.0
-check "Blocker #1: workflow_dispatch with DW_SIGNED_DISPATCH=1 publishes all 10 attested signed assets" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 10 ]] && log_has "release create v0.1.0 " && log_has "/attest/SHA256SUMS.asc" && ! log_has "latest.json"'
+check "Blocker #1: workflow_dispatch with DW_SIGNED_DISPATCH=1 publishes all 12 attested signed assets" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 12 ]] && log_has "release create v0.1.0 " && log_has "/attest/SHA256SUMS.asc" && ! log_has "latest.json"'
 fs_reset
 SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist run workflow_dispatch refs/tags/v0.1.0 "$c2" 0.1.0
 check "Blocker #1: workflow_dispatch WITHOUT DW_SIGNED_DISPATCH=1 publishes nothing" '[[ $status -ne 0 && $(writes) -eq 0 ]]'
@@ -843,11 +850,11 @@ SIGNED_MANIFEST=$work/no-such-manifest.json FEED=$work/fout DIST=$work/tagdist r
 refused "stable tag: final tag without signed-manifest.json fails closed by default"
 check "stable tag: missing-manifest refusal names attached signatures, not CI secrets" \
   'grep -qF "signed-manifest.json" "$work/prep.out" && ! grep -qF "PRIVATE_KEY" "$work/prep.out"'
-# L4: Tampering ANY of the 10 files (e.g., linux .deb, not just .exe) is refused
+# L4: Tampering ANY of the 12 files (e.g., linux .deb, not just .exe) is refused
 echo "tampered" >> "$work/tagdist/dashpay-desktop-0.1.0-linux-amd64.deb"
 fs_reset
 SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0
-refused "L4: final tag with tampered Linux .deb (10-file manifest mismatch) is refused"
+refused "L4: final tag with tampered Linux .deb (12-file manifest mismatch) is refused"
 # Decision 1: Unsigned final tag fails closed by default; DW_ALLOW_UNSIGNED_STABLE=1 allows it; DW_SIGNING_REQUIRED=1 overrides escape hatch
 rm -f "$work/signed-manifest.json"
 tag_bundles 0.1.0; fs_reset
@@ -1559,16 +1566,57 @@ try:
     subprocess.run(["gpg", "--batch", "--yes", "--armor", "--detach-sign", "--digest-algo", "SHA256", "--local-user", primary_fpr,
                     "--output", str(sigs / "SHA256SUMS.asc"), str(sigs / "SHA256SUMS")], check=True, env=env, capture_output=True)
 
+    # The stable update manifest (docs/release/STABLE-UPDATES.md), signed before publication with the backup key's
+    # primary into sigs/stable/, as the app reads it; variants for release-attach's refusals.
+    subprocess.run(["gpg", "--batch", "--passphrase", "", "--quick-generate-key", "Backup E2E <backup@example.com>", "ed25519", "sign", "never"], check=True, env=env, capture_output=True)
+    keys = subprocess.check_output(["gpg", "--batch", "--with-colons", "--list-keys", "backup@example.com"], env=env, text=True)
+    backup_fpr = [line.split(":")[9] for line in keys.splitlines() if line.startswith("fpr:")][0]
+    (wk / "backup.fpr").write_text(backup_fpr)
+    subprocess.run(["gpg", "--batch", "--armor", "--output", str(wk / "backup-key.asc"), "--export", backup_fpr], check=True, env=env, capture_output=True)
+    import time as _time
+    now = int(_time.time())
+    def iso(t):
+        return _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime(t))
+    def stable_manifest(v=ver, released=now, expires=now + 366 * 86400):
+        base = f"https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/v{v}/"
+        def entry(path, name):
+            return {"url": base + name, "sha256": sha256_file(path), "size": path.stat().st_size}
+        mac = entry(signed_app_tar, f"dashpay-desktop-{v}-macos-universal.app.tar.gz")
+        return {"schema": 1, "product": "dashpay-desktop", "channel": "stable", "version": v,
+                "released": iso(released), "expires": iso(expires), "platforms": {
+                    "linux-x86_64-appimage": entry(unsigned / f"dashpay-desktop-{ver}-linux-x86_64.AppImage", f"dashpay-desktop-{v}-linux-x86_64.AppImage"),
+                    "windows-x86_64-nsis": entry(win_signed, f"dashpay-desktop-{v}-windows-x64-setup.exe"),
+                    "darwin-aarch64-app": mac, "darwin-x86_64-app": dict(mac)}}
+    def write_stable(d, m, key, sign_env=env, extra=()):
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "stable-update.json").write_text(json.dumps(m, indent=2) + "\n")
+        subprocess.run(["gpg", "--batch", "--yes", "--armor", "--detach-sign", "--digest-algo", "SHA256", *extra, "--local-user", key,
+                        "--output", str(d / "stable-update.json.asc"), str(d / "stable-update.json")], check=True, env=sign_env, capture_output=True)
+    write_stable(sigs / "stable", stable_manifest(), backup_fpr + "!")
+    write_stable(wk / "stable-relkey", stable_manifest(), primary_fpr)
+    write_stable(wk / "stable-badver", stable_manifest(v="0.1.1"), backup_fpr + "!")
+    m = stable_manifest(); m["platforms"]["linux-x86_64-appimage"]["sha256"] = "0" * 64
+    write_stable(wk / "stable-badhash", m, backup_fpr + "!")
+    m = stable_manifest(); m["platforms"]["windows-x86_64-nsis"]["size"] += 1
+    write_stable(wk / "stable-badsize", m, backup_fpr + "!")
+    write_stable(wk / "stable-expired", stable_manifest(released=now - 10 * 86400, expires=now - 86400), backup_fpr + "!")
+    write_stable(wk / "stable-future", stable_manifest(released=now + 2 * 3600), backup_fpr + "!")
+    m = stable_manifest(); m["notes"] = "x"
+    write_stable(wk / "stable-extrakey", m, backup_fpr + "!")
+    write_stable(wk / "stable-textmode", stable_manifest(), backup_fpr + "!", extra=("--textmode",))
+
     # Write valid signing-identities.json for the test
     (wk / "identities.json").write_text(json.dumps({
         "schema": 1,
         "pgp_fingerprint": primary_fpr,
+        "pgp_backup_fingerprint": backup_fpr,
         "apple_team_id": "TESTTEAM01",
         "windows_leaf_sha256": win_leaf_sha,
     }, indent=2) + "\n")
     (wk / "identities-signer.json").write_text(json.dumps({
         "schema": 1,
         "pgp_fingerprint": primary_fpr,
+        "pgp_backup_fingerprint": backup_fpr,
         "apple_team_id": "TESTTEAM01",
         "windows_leaf_sha256": "sha256:REPLACE_WITH_64_HEX_WINDOWS_LEAF_CERT_SHA256",
         "windows_signer": {"organization": "Dash Core Test Org, Inc.", "eku": "1.3.6.1.4.1.311.97.11.22.33.44"},
@@ -1609,6 +1657,7 @@ try:
     atk_out = subprocess.check_output(["gpg", "--batch", "--with-colons", "--list-secret-keys"], env=atk_env, text=True)
     atk_fpr = [line.split(":")[9] for line in atk_out.splitlines() if line.startswith("fpr:")][0]
     (wk / "atk.fpr").write_text(atk_fpr)
+    write_stable(wk / "stable-atk", stable_manifest(), atk_fpr, sign_env=atk_env)
     subprocess.run(["gpg", "--batch", "--armor", "--output", str(wk / "atk-key.asc"), "--export", atk_fpr], check=True, env=atk_env, capture_output=True)
     subprocess.run(["gpg", "--batch", "--yes", "--armor", "--detach-sign", "--digest-algo", "SHA256", "--local-user", atk_fpr,
                     "--output", str(wk / "SHA256SUMS.atk.asc"), str(sigs / "SHA256SUMS")], check=True, env=atk_env, capture_output=True)
@@ -1709,6 +1758,7 @@ HD
     --signed-dmg "$e2e/work/dashpay-desktop-0.1.0-macos-universal.dmg"
     --identities-file "$e2e/work/identities.json"
     --pgp-pubkey "$e2e/work/release-key.asc"
+    --pgp-backup-pubkey "$e2e/work/backup-key.asc"
     --win-ca-file "$e2e/work/win.crt"
     --skip-win-chain-verify
   )
@@ -1719,7 +1769,7 @@ HD
   attach_rc=0
   PATH="$attach_path" "$here/release-attach.sh" "${attach_base[@]}" --out-dir "$e2e/attached" > "$e2e/attach.out" 2>&1 || attach_rc=$?
   check "release-attach: verifies unsigned hashes, attaches Windows+macOS detached sigs, verifies pinned leaf+PGP+SHA256SUMS; 10 files, no latest.json" \
-    '[[ $attach_rc -eq 0 && -f "$e2e/attached/signed-manifest.json" ]] && jq -e --arg fpr "$e2e_fpr" --arg leaf "$e2e_leaf" ".pgp_fpr == \$fpr and .apple_team_id == \"TESTTEAM01\" and .windows_leaf_sha256 == \$leaf and (.files | length) == 10 and (.files | has(\"latest.json\") | not) and (.files | has(\"dashpay-desktop-0.1.0-macos-universal.app.tar.gz\"))" "$e2e/attached/signed-manifest.json" >/dev/null && [[ "$(ls "$e2e/attached/feed")" == dashpay-desktop-0.1.0-macos-universal.app.tar.gz ]]'
+    '[[ $attach_rc -eq 0 && -f "$e2e/attached/signed-manifest.json" ]] && jq -e --arg fpr "$e2e_fpr" --arg leaf "$e2e_leaf" ".pgp_fpr == \$fpr and .apple_team_id == \"TESTTEAM01\" and .windows_leaf_sha256 == \$leaf and (.files | length) == 12 and (.files | has(\"latest.json\") | not) and (.files | has(\"dashpay-desktop-0.1.0-macos-universal.app.tar.gz\")) and (.files | has(\"stable-update.json\")) and (.files | has(\"stable-update.json.asc\"))" "$e2e/attached/signed-manifest.json" >/dev/null && [[ "$(ls "$e2e/attached/feed" | tr "\n" " ")" == "dashpay-desktop-0.1.0-macos-universal.app.tar.gz stable-update.json stable-update.json.asc " ]] && cmp -s "$e2e/sigs/stable/stable-update.json" "$e2e/attached/feed/stable-update.json" && grep -q "verified stable-update.json and its signature" "$e2e/attach.out"'
   if [[ $attach_rc -ne 0 || ! -f "$e2e/attached/signed-manifest.json" ]]; then
     echo "--- release-attach.sh output (rc=$attach_rc) ---" >&2
     cat "$e2e/attach.out" >&2 || true
@@ -1730,8 +1780,8 @@ HD
   fs_reset
   SIGNED_MANIFEST=$e2e/attached/signed-manifest.json FEED=$e2e/attached/feed DIST=$e2e/attached/dist \
     DW_SIGNED_DISPATCH=1 DW_SIGNING_REQUIRED=1 run workflow_dispatch refs/tags/v0.1.0 "$c2" 0.1.0
-  check "Blocker #1: release-attach -> release-publish (real workflow_dispatch + DW_SIGNED_DISPATCH=1): publishes all 10 verified attested assets" \
-    '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 10 ]] && log_has "release create v0.1.0 " && log_has "/attest/SHA256SUMS.asc" && log_has "/attest/dashpay-desktop-0.1.0-macos-universal.app.tar.gz" && ! log_has "latest.json"'
+  check "Blocker #1: release-attach -> release-publish (real workflow_dispatch + DW_SIGNED_DISPATCH=1): creates the release with all 12 verified attested assets, the manifest pair among them" \
+    '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 12 ]] && log_has "release create v0.1.0 " && log_has "/attest/SHA256SUMS.asc" && log_has "/attest/dashpay-desktop-0.1.0-macos-universal.app.tar.gz" && log_has "/attest/stable-update.json " && log_has "/attest/stable-update.json.asc" && ! log_has "latest.json" && ! log_has "release upload"'
   if [[ $status -ne 0 ]]; then
     echo "--- release-publish.sh output (status=$status) ---" >&2
     cat "$work/prep.out" "$work/pub.out" >&2 || true
@@ -2252,6 +2302,38 @@ PY
       "carries no latest.json" "$e2e/attach-feed-$cname.out" \
       "${attach_base[@]}" --sigs-dir "$e2e/sigs-feed-$cname" --out-dir "$e2e/attached-feed-$cname"
   done
+  # The stable update manifest: required on a stable release, verified as the app verifies it, refused on a candidate
+  stable_case() { # name [source dir under work/]: sigs-stable-<name> with that pair, or without stable/
+    rm -rf "$e2e/sigs-stable-$1"; cp -R "$e2e/sigs" "$e2e/sigs-stable-$1"; rm -rf "$e2e/sigs-stable-$1/stable"
+    if [[ -n "${2:-}" ]]; then mkdir "$e2e/sigs-stable-$1/stable"; cp "$e2e/work/$2"/stable-update.json* "$e2e/sigs-stable-$1/stable/"; fi
+  }
+  stable_case relkey stable-relkey
+  rel_rc=0
+  PATH="$attach_path" "$here/release-attach.sh" "${attach_base[@]}" --sigs-dir "$e2e/sigs-stable-relkey" --out-dir "$e2e/attached-stable-relkey" > "$e2e/attach-stable-relkey.out" 2>&1 || rel_rc=$?
+  check "stable manifest: a pair signed by the release key (not the backup) is accepted too" \
+    '[[ $rel_rc -eq 0 ]] && grep -q "primary $e2e_fpr" "$e2e/attach-stable-relkey.out" && [[ -s "$e2e/attached-stable-relkey/feed/stable-update.json.asc" ]]'
+  for case_spec in \
+    "missing::missing .*stable-update.json: a stable release carries" \
+    "atk:stable-atk:not one good signature by the pinned release key or backup key" \
+    "badver:stable-badver:not a current manifest of 0.1.0" \
+    "badhash:stable-badhash:not a current manifest of 0.1.0" \
+    "expired:stable-expired:not a current manifest of 0.1.0" \
+    "future:stable-future:not a current manifest of 0.1.0" \
+    "extrakey:stable-extrakey:not a current manifest of 0.1.0" \
+    "textmode:stable-textmode:not a binary signature" \
+    "badsize:stable-badsize:windows-x86_64-nsis entry does not match the attached"; do
+    IFS=: read -r cname csrc cpat <<<"$case_spec"
+    stable_case "$cname" "$csrc"
+    expect_attach_fail "stable manifest ($cname): release-attach refuses it" "$cpat" "$e2e/attach-stable-$cname.out" \
+      "${attach_base[@]}" --sigs-dir "$e2e/sigs-stable-$cname" --out-dir "$e2e/attached-stable-$cname"
+  done
+  check "stable manifest: every refusal but the size check came before anything was attached" \
+    '[[ -z "$(ls -A "$e2e/attached-stable-atk" 2>/dev/null)" && -z "$(ls -A "$e2e/attached-stable-badhash" 2>/dev/null)" && -z "$(ls -A "$e2e/attached-stable-missing" 2>/dev/null)" ]]'
+  stable_case halfpair stable-relkey; rm "$e2e/sigs-stable-halfpair/stable/stable-update.json.asc"
+  expect_attach_fail "stable manifest: a manifest without its signature is refused" "missing .*stable-update.json.asc" \
+    "$e2e/attach-stable-halfpair.out" "${attach_base[@]}" --sigs-dir "$e2e/sigs-stable-halfpair" --out-dir "$e2e/attached-stable-halfpair"
+  expect_attach_fail "stable manifest: refused when the backup key is not pinned" "pinned PGP backup fingerprint must be 40 hex" \
+    "$e2e/attach-stable-nobackup.out" "${attach_base[@]}" --pgp-backup-fingerprint REPLACE_WITH_40_HEX --out-dir "$e2e/attached-stable-nobackup"
   # Nor a SHA256SUMS that lists latest.json
   cp -R "$e2e/sigs" "$e2e/sigs-sums-latest"
   printf '%064d  latest.json\n' 0 >> "$e2e/sigs-sums-latest/SHA256SUMS"
@@ -2282,6 +2364,12 @@ PY
     DW_SIGNED_DISPATCH=1 DW_SIGNING_REQUIRED=1 run workflow_dispatch refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
   check "signed RC: release-attach -> release-publish (signed dispatch) publishes the 9 verified assets as a prerelease" \
     '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 ]] && log_has "release create v0.1.0-rc.1 " && log_has "--prerelease" && log_has "/attest/SHA256SUMS.asc" && ! log_has "latest.json"'
+  cp -R "$e2e/rc-sigs" "$e2e/rc-sigs-stable"
+  cp -R "$e2e/sigs/stable" "$e2e/rc-sigs-stable/stable"
+  expect_attach_fail \
+    "signed RC: release-attach refuses a candidate whose signatures carry a stable update manifest" \
+    "carries no stable update manifest" "$e2e/rc-attach-stable.out" \
+    "${rc_attach_base[@]}" --sigs-dir "$e2e/rc-sigs-stable" --out-dir "$e2e/rc-attached-stable"
   cp -R "$e2e/rc-sigs" "$e2e/rc-sigs-feed"
   mkdir -p "$e2e/rc-sigs-feed/updater"
   expect_attach_fail \
@@ -2509,6 +2597,15 @@ PY
   pd_run osxextra "$pd/osxextra"
   check "push-detached-sigs: refuses a file under osx/ that is not a macOS detached signature" \
     '[[ $pd_rc -ne 0 && "$(pd_tip)" == "$pd_third" ]] && grep -q "unexpected file osx/stable-updater.key" "$pd/osxextra.out"'
+  cp -R "$e2e/rc-sigs" "$pd/stable" && cp -R "$e2e/sigs/stable" "$pd/stable/stable"
+  pd_run stable "$pd/stable"
+  check "push-detached-sigs: carries stable/stable-update.json and its signature" \
+    '[[ $pd_rc -eq 0 && "$(pd_tip)" == "$pd_commit" ]] && git -C "$pd/remote.git" ls-tree -r --name-only "$pd_commit" | grep -qx "v0.1.0-rc.1/stable/stable-update.json.asc"'
+  pd_fourth=$(pd_tip)
+  cp -R "$pd/stable" "$pd/stableextra" && printf '{}\n' > "$pd/stableextra/stable/latest.json"
+  pd_run stableextra "$pd/stableextra"
+  check "push-detached-sigs: refuses anything else under stable/" \
+    '[[ $pd_rc -ne 0 && "$(pd_tip)" == "$pd_fourth" ]] && grep -q "unexpected file stable/latest.json" "$pd/stableextra.out"'
 
   # pin-release-keys.sh: the owner pins the release key and the backup key in one pull request; nothing is written
   # unless every check passes

@@ -51,9 +51,9 @@
 # the compiled app embeds the stable update manifest URL (public config only; no private keys in CI).
 # For a stable tag, macOS Developer ID + notarization, Windows Authenticode and PGP SHA256SUMS.asc are all
 # signed locally by the release signer and re-attached via ci/github/release-attach.sh /
-# .github/workflows/release-publish-signed.yml. A stable release never carries latest.json; after it is
-# published, the owner signs and uploads stable-update.json with the offline release key
-# (scripts/sign-stable-release.sh, docs/release/STABLE-UPDATES.md).
+# .github/workflows/release-publish-signed.yml. A stable release never carries latest.json; its stable update
+# manifest (stable-update.json and .asc), signed offline by the owner with the other detached signatures, is published
+# with it (scripts/sign-stable-release.sh, docs/release/STABLE-UPDATES.md).
 #
 # A release candidate opts in to the same detached signing when the repository variable DW_SIGN_RC=1
 # is set before its tag is pushed (decide: signed_rc, docs/release/RC-SIGNING.md): the run packs the
