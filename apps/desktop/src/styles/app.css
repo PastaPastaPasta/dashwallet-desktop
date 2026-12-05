@@ -6157,6 +6157,65 @@ details[open]:not(.row-menu) > summary::before,
   border-radius: var(--dw-radius-card);
 }
 
+/* The CoinJoin page in the shell's content column: status, then one card with the amount, the
+   level and the one Start or Stop, then the move card, then the secondary area. */
+.page-coinJoin .coinjoin-status {
+  grid-template-columns: auto 1fr;
+}
+
+.page-coinJoin .coinjoin-mix-amount {
+  gap: var(--dw-space-m);
+}
+
+.page-coinJoin .coinjoin-mix-amount .sheet-actions {
+  justify-content: flex-start;
+}
+
+.coinjoin-levels {
+  margin: 0;
+  padding: 0;
+}
+
+.coinjoin-levels-title {
+  margin: 0;
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: var(--dw-type-subhead-medium-line);
+}
+
+.coinjoin-caveat {
+  margin: 0;
+}
+
+.coinjoin-more {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+  margin-bottom: var(--dw-space-l);
+  padding: var(--dw-layout-card-padding);
+  border-radius: var(--dw-radius-card);
+}
+
+.coinjoin-more > p {
+  margin: 0;
+}
+
+.coinjoin-more > .coinjoin-details {
+  align-self: stretch;
+  border: 1px solid var(--dw-role-separator);
+}
+
+/* Inside the secondary card the session table has less room: its cells wrap rather than scroll. */
+.coinjoin-more .coinjoin-sessions {
+  padding-inline: var(--dw-space-s);
+}
+
+.coinjoin-more .coinjoin-sessions :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .coinjoin-notes p {
   margin: 0;
   color: var(--dw-role-text-secondary);

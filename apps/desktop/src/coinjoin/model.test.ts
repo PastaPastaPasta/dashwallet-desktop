@@ -14,6 +14,7 @@ import {
   formOf,
   levelOf,
   lockLine,
+  pageFacts,
   settingsFailureText,
   START_WINDOW_MS,
   statusLine,
@@ -297,5 +298,28 @@ describe("texts", () => {
     expect(lockLine("unlockedMixingOnly")).toBe(CoinJoinText.mixingOnly);
     expect(lockLine("unlocked")).toBe(CoinJoinText.mixingOnlyHow);
     expect(lockLine("unencrypted")).toBeNull();
+  });
+});
+
+describe("pageFacts (the CoinJoin page's status)", () => {
+  const notStarted = status({ amountAndRounds: { amount: 100_000_000_000, rounds: 4, insufficientInputs: false }, progress: { overallPercent: 0, denominatedPercent: 0, partiallyMixedPercent: 0, mixedPercent: 0, averageRounds: 0 }, balances: { ...status().balances, fullyMixed: 0 } });
+
+  it("shows no target and no bar before a run: the default target is not the user's", () => {
+    const v = view(notStarted);
+    expect(v.mixed).toBe("0.00000000 tDASH of 1000.00000000 tDASH");
+    const page = pageFacts(v, amount(0));
+    expect(page).toMatchObject({ state: "off", percent: null, mixed: "0.00000000 tDASH mixed" });
+    expect(page.action).toEqual(v.action);
+  });
+
+  it("keeps the progress toward the target while a run is going", () => {
+    const mixing = view(status({ state: "mixing", status: { kind: "mixingInProgress" } }));
+    expect(pageFacts(mixing, amount(25_000_000))).toBe(mixing);
+  });
+
+  it("says the mixed balance alone once a run stopped, and nothing while there is no status", () => {
+    expect(pageFacts(view(status({ stopReason: "userRequested" })), amount(25_000_000))).toMatchObject({ percent: null, mixed: "0.25000000 tDASH mixed" });
+    expect(pageFacts(view(status({ stopReason: "userRequested" })), null)).toMatchObject({ percent: null, mixed: null });
+    expect(pageFacts(view(undefined), null)).toMatchObject({ state: "loading", mixed: null });
   });
 });

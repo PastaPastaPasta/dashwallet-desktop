@@ -29,6 +29,10 @@ export const coinjoin = {
   minimumBalance: "CoinJoin requires at least {amount} to use.",
   minimumBalanceUnknown: "CoinJoin requires at least the minimum balance to use.",
   mixedOf: "{mixed} of {of}",
+  /** The CoinJoin page while no run is going: the mixed balance alone, with its unit. */
+  mixedBalance: "{mixed} mixed",
+  /** The heading of the page's secondary area: the session's details and the CoinJoin settings. */
+  more: "Session details and settings",
   announcement: "{title}. {line}",
   levelTitle: "Select mixing level",
   levelSubtitle: "You can change or stop the mixing level at any time",

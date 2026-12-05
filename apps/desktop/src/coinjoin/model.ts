@@ -84,6 +84,7 @@ export const CoinJoinText = {
   },
   minimumBalance: (amount: string) => t("coinjoin.minimumBalance", { amount }),
   mixedOf: (mixed: string, of: string) => t("coinjoin.mixedOf", { mixed, of }),
+  mixedBalance: (mixed: string) => t("coinjoin.mixedBalance", { mixed }),
   get levelTitle() {
     return t("coinjoin.levelTitle");
   },
@@ -184,6 +185,9 @@ export const CoinJoinText = {
   // QT-042's tooltip and the panel's rows, for Session details.
   get details() {
     return t("coinjoin.details");
+  },
+  get more() {
+    return t("coinjoin.more");
   },
   get overallProgress() {
     return t("coinjoin.overallProgress");
@@ -444,6 +448,17 @@ export function coinjoinView({ status, readFailed, readError, amount, masked, to
   // is Not Started. No line, not on Home: it is not news.
   const stopped = status.stopReason === "userRequested" || percent > 0;
   return { ...facts, state: "off", title: stopped ? CoinJoinText.stopped : CoinJoinText.notStarted, action: action("start") };
+}
+
+/** The states in which a run is going: its target is the amount that run mixes toward. */
+const RUNNING: ReadonlySet<ViewState> = new Set<ViewState>(["starting", "mixing", "paused", "finished", "stopping"]);
+
+/** The CoinJoin page's status (the Home card keeps `coinjoinView`'s): progress toward the target
+ * only while a run is going, since before one the target is a setting the user may never have
+ * chosen; otherwise the mixed balance alone (`mixed`, with its unit, masked in discreet mode). */
+export function pageFacts(view: CoinJoinView, mixed: string | null): CoinJoinView {
+  if (RUNNING.has(view.state) || view.mixed === null) return view;
+  return { ...view, percent: null, mixed: mixed === null ? null : CoinJoinText.mixedBalance(mixed) };
 }
 
 /** What a screen reader hears when the view changes: the state, and why for a stop or a refusal.

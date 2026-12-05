@@ -4,7 +4,7 @@
 // mixing sets the target to cover the amount and starts the mixer,
 // after the first-use explainer when the wallet has not seen it.
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { keys, useBackend } from "../../api/queries";
@@ -28,6 +28,9 @@ export function MixAmountForm({
   intro,
   onStarted,
   onCancel,
+  level,
+  idleAction,
+  caveat,
 }: {
   flow: MixAmountFlow;
   walletId: string;
@@ -37,6 +40,13 @@ export function MixAmountForm({
   intro: string;
   onStarted?: () => void;
   onCancel?: () => void;
+  /** The mixing level, chosen before Start (the CoinJoin page). */
+  level?: ReactNode;
+  /** The page's own action (Start, Stop, Try again), shown in Start's place while no amount is
+   * typed, so the page has one primary button. */
+  idleAction?: ReactNode;
+  /** One line under the button: what stops mixing, when it applies. */
+  caveat?: ReactNode;
 }) {
   const tr = useT();
   const b = useBackend();
@@ -138,16 +148,22 @@ export function MixAmountForm({
           {T.loading}
         </span>
       )}
+      {level}
       <div className="sheet-actions">
         {onCancel && (
           <DashButton variant="tintedGray" size="large" type="button" data-testid="mix-amount-cancel" disabled={flow.busy} onClick={onCancel}>
             {T.cancel}
           </DashButton>
         )}
-        <DashButton ref={startButton} variant="filledBlue" size="large" type="submit" data-testid="mix-amount-start" disabled={!ready} why={problem ?? (amount == null ? T.why.amount : null)} whyId={problem ? `${id}-line` : undefined}>
-          {MIX_AMOUNT_COPY.start}
-        </DashButton>
+        {idleAction && text === "" && !flow.busy ? (
+          idleAction
+        ) : (
+          <DashButton ref={startButton} variant="filledBlue" size="large" type="submit" data-testid="mix-amount-start" disabled={!ready} why={problem ?? (amount == null ? T.why.amount : null)} whyId={problem ? `${id}-line` : undefined}>
+            {MIX_AMOUNT_COPY.start}
+          </DashButton>
+        )}
       </div>
+      {caveat}
     </form>
   );
 }

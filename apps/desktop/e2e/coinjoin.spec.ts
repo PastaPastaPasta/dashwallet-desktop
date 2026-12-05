@@ -449,7 +449,9 @@ for (const theme of THEMES) {
     expect(await page.evaluate(() => window.__dwFixture!.world.coinjoin.settings.targetAmountDash)).toBe(3);
     expect(await calls(page)).toEqual(["start_mixing"]);
     await expect(page.getByTestId("mix-amount-amount")).toHaveValue("");
-    await expect(page.getByTestId("mix-amount-start")).toBeDisabled();
+    // With the form empty again, its one button is the page's own: Stop mixing.
+    await expect(page.getByTestId("mix-amount-start")).toHaveCount(0);
+    await expect(page.getByTestId("coinjoin-action")).toHaveText("Stop mixing");
     await navigate(page, "home");
     await expect(page.getByTestId("breakdown-mixing")).toBeVisible();
     await fontsReady(page);
