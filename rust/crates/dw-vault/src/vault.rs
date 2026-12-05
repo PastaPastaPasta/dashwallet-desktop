@@ -2970,8 +2970,8 @@ impl Vault {
     /// spend nor sign a state transition; the one key it exports is a
     /// DIP-15 auto-accept key. Stops working when the vault locks, changes
     /// unlock scope or changes its passphrase (the vault stays unlocked
-    /// then, and the engine issues a new one). Engine-only: dw-ffi's clippy configuration forbids
-    /// calling it, so no view reaches key material without a grant.
+    /// then, and the engine issues a new one). Engine-only: dw-engine's `engine_only_vault_calls`
+    /// test keeps it out of the hosts, so no view reaches key material without a grant.
     pub fn dashpay_crypto_signer(&self, wallet: &WalletId) -> Result<VaultSigner, VaultError> {
         self.prompt_free_signer(wallet, SignerScope::DashPayCrypto)
     }
