@@ -63,6 +63,25 @@ for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
   }
 }
 
+for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
+  for (const collapsed of [false, true]) {
+    test(`Join DashPay's registration card centres in the content pane at the ${name} width, sidebar ${collapsed ? "collapsed" : "open"}`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.goto(fixtureUrl("funded", "light"));
+      await page.getByTestId("toolbar").waitFor();
+      await setCollapsed(page, collapsed);
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
+      await page.getByTestId("join-create").click();
+      await page.locator('[data-testid="page-joinDashPay"] .registration').first().waitFor();
+      const f = await placement(page, '[data-testid="page-joinDashPay"] .registration');
+      expect(Math.abs(f.centre - f.paneCentre), `registration at ${name}`).toBeLessThanOrEqual(1);
+      const card = (await page.locator('[data-testid="page-joinDashPay"] .registration').first().boundingBox())!;
+      const h1 = (await page.locator('[data-testid="page-joinDashPay"] .page-column h1').first().boundingBox())!;
+      expect(Math.abs(h1.x - card.x), `title and card share a left edge at ${name}`).toBeLessThanOrEqual(1);
+    });
+  }
+}
+
 test("the sidebar collapses to an icon rail by its button or Ctrl+B, keeps each item's name, and stays so after a restart", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light"));
   await page.getByTestId("toolbar").waitFor();
