@@ -298,7 +298,7 @@ for (const theme of THEMES) {
     const quoted = await page.getByTestId("platform-move-quote-duffs").innerText();
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("Moved");
+    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
     await expect(page.getByTestId("platform-move-outcome-text")).toContainText("is on its way to your Dash wallet");
     expect(await page.getByTestId("platform-move-outcome-text").innerText()).toContain(quoted);
     expect(errors).toEqual([]);

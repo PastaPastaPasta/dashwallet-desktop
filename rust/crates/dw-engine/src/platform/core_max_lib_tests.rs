@@ -569,3 +569,169 @@ fn mixing_refuses_max() {
     w.session.coinjoin.set_mixing_for_test(w.wallet, false);
     assert!(max_plan(&w, Route::Shield).is_ok());
 }
+
+/// Adds a DashPay receiving account for a contact, derived from the fixture
+/// wallet's seed on the keys and the managed side as platform-wallet's
+/// `register_contact_account` adds one, and credits a confirmed coin of
+/// `value` from the contact to its first address.
+fn credit_contact(w: &Wallet, seed: u8, value: u64) -> OutPoint {
+    use key_wallet::account::AccountType;
+    use key_wallet::account::account_collection::DashpayAccountKey;
+    use key_wallet::bip32::{ExtendedPrivKey, ExtendedPubKey};
+    use key_wallet::managed_account::ManagedCoreFundsAccount;
+    use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
+    let network = dashcore::Network::Regtest;
+    let (user, friend) = ([0x11; 32], [0x22; 32]);
+    let account_type = AccountType::DashpayReceivingFunds {
+        index: 0,
+        user_identity_id: user,
+        friend_identity_id: friend,
+    };
+    let phrase = super::super::lease::session_tests::PHRASE;
+    let bip39_seed = key_wallet::Mnemonic::from_phrase(phrase)
+        .unwrap()
+        .to_seed("");
+    let master = ExtendedPrivKey::new_master(network, &bip39_seed[..]).unwrap();
+    let path = account_type.derivation_path(network).unwrap();
+    let xpub = ExtendedPubKey::from_priv(&master.derive_priv(&path).unwrap());
+    let (id, manager) = (w.wallet, w.session.manager().unwrap());
+    w.engine.block_on(async move {
+        let wm = manager.wallet_manager_arc();
+        let mut wm = wm.write().await;
+        let (wallet, info) = wm.get_wallet_mut_and_info_mut(&id.0).unwrap();
+        wallet.add_account(account_type, Some(xpub)).unwrap();
+        let mut managed = ManagedCoreFundsAccount::from_account(&key_wallet::Account {
+            parent_wallet_id: Some(id.0),
+            account_type,
+            network,
+            account_xpub: xpub,
+            is_watch_only: false,
+        })
+        .unwrap();
+        let address = (managed.managed_account_type().address_pools().into_iter())
+            .flat_map(|pool| pool.addresses().values())
+            .map(|info| info.address.clone())
+            .next()
+            .expect("a receiving address");
+        let outpoint = OutPoint::new(dashcore::Txid::from_byte_array([seed; 32]), 0);
+        let txout = dashcore::TxOut {
+            value,
+            script_pubkey: address.script_pubkey(),
+        };
+        let mut utxo = key_wallet::Utxo::new(outpoint, txout, address, 1, false);
+        utxo.is_confirmed = true;
+        managed.utxos.insert(outpoint, utxo);
+        (info.core_wallet.accounts)
+            .insert_funds_bearing_account(managed)
+            .unwrap();
+        let key = DashpayAccountKey {
+            index: 0,
+            user_identity_id: user,
+            friend_identity_id: friend,
+        };
+        assert!(
+            (info.core_wallet.accounts.dashpay_receival_accounts).contains_key(&key),
+            "the contact's receiving account"
+        );
+        outpoint
+    })
+}
+
+/// The Transfer sheet's From figure for the Dash wallet: the coins an asset
+/// lock may spend (`Utxo::asset_lock_spendable`, the renderer's
+/// `assetLockBalance`).
+fn from_balance(w: &Wallet) -> u64 {
+    let (s, wallet) = (Arc::clone(&w.session), w.wallet);
+    w.engine.block_on(async move {
+        let fence = s.coin_fence(wallet).await.unwrap();
+        let pw = s.wallet(&wallet).await.unwrap();
+        let snapshot = s.coin_snapshot(&fence, &pw).await.unwrap();
+        let height = snapshot.height;
+        (snapshot.coins.iter())
+            .filter(|c| c.asset_lock_selectable(height))
+            .map(|c| c.utxo.value())
+            .sum()
+    })
+}
+
+/// #1872: a wallet whose only coin came from a DashPay contact. Max plans
+/// that coin, its total is the From figure, and the library's pooled lock of
+/// it is signed (one signature, the contact coin's), stopping at the
+/// broadcast.
+#[test]
+fn a_payment_from_a_contact_is_planned_signed_and_equals_from() {
+    let w = wallet_fixture(false);
+    let contact = credit_contact(&w, 0x91, COIN / 20);
+    let r = read(&w);
+    let planned: Vec<OutPoint> = r.coins.iter().map(|c| c.outpoint).collect();
+    assert_eq!(planned, [contact], "{r:?}");
+    assert!(r.coins.iter().all(|c| !c.held), "{r:?}");
+    assert_eq!(r.left_duffs, 0);
+    let plan = max_plan(&w, Route::Shield).unwrap();
+    assert_eq!(plan.total_duffs, COIN / 20);
+    assert_eq!(plan.total_duffs, from_balance(&w), "Max is the From figure");
+    let (result, signatures, outcome, _) = fund(&w, &plan.coins);
+    let Err(FundError::NotSent(e)) = &result else {
+        panic!("{result:?}");
+    };
+    assert!(e.to_string().contains("client not started"), "{e}");
+    assert_eq!(signatures, 1, "the contact's coin signed");
+    assert_eq!(outcome, FlowOutcome::MaybeSent);
+}
+
+/// BIP44 coins and a contact's coin are one plan, the From figure, all of
+/// them signed into one pooled lock; on both routes the plan is the same.
+#[test]
+fn bip44_and_contact_coins_are_one_max() {
+    let w = wallet_fixture(false);
+    w.credit(0x81, COIN);
+    w.credit(0x82, COIN / 2);
+    let contact = credit_contact(&w, 0x92, COIN / 20);
+    for route in [Route::Shield, Route::Fund] {
+        let plan = max_plan(&w, route).unwrap();
+        assert_eq!(plan.total_duffs, COIN + COIN / 2 + COIN / 20, "{route:?}");
+        assert_eq!(plan.max.inputs, 3);
+        assert!(plan.coins.iter().any(|c| c.outpoint == contact));
+        assert_eq!(plan.total_duffs, from_balance(&w), "{route:?}");
+    }
+    let plan = max_plan(&w, Route::Shield).unwrap();
+    let (result, signatures, outcome, _) = fund(&w, &plan.coins);
+    assert!(matches!(result, Err(FundError::NotSent(_))), "{result:?}");
+    assert_eq!(signatures, 3, "every planned coin signed");
+    assert_eq!(outcome, FlowOutcome::MaybeSent);
+}
+
+/// Mixed coins stay out of Max and out of From alike (the CoinJoin account
+/// is no funding source; Transfer moves it from its own Mixed pool): Max is
+/// still the From figure, the mixed coin is reported left.
+#[test]
+fn mixed_coins_stay_out_of_max_and_from_alike() {
+    let w = wallet_with_coins();
+    credit_contact(&w, 0x93, COIN / 20);
+    let plan = max_plan(&w, Route::Shield).unwrap();
+    assert_eq!(plan.total_duffs, COIN + COIN / 2 + COIN / 20);
+    assert_eq!(plan.total_duffs, from_balance(&w), "Max is the From figure");
+    assert_eq!(plan.max.left_duffs, COIN / 10 + 100, "the mixed coin");
+}
+
+/// A coin credited to BIP44 after a plan that spans a contact's coin: the
+/// pooled build never signs a coin outside the plan. Either it takes only
+/// planned coins, or it is refused unsigned as `CoinsChanged`.
+#[test]
+fn a_pooled_max_signs_only_planned_coins() {
+    let w = wallet_fixture(false);
+    w.credit(0x81, COIN / 2);
+    credit_contact(&w, 0x94, COIN / 20);
+    let plan = max_plan(&w, Route::Shield).unwrap();
+    w.credit(0x95, 3 * COIN);
+    let (result, signatures, outcome, (before, after)) = fund(&w, &plan.coins);
+    match result {
+        Err(FundError::CoinsChanged) => {
+            assert_eq!(signatures, 0);
+            assert_eq!(outcome, FlowOutcome::Cancelled);
+            assert_eq!(before, after, "the charge refunded");
+        }
+        Err(FundError::NotSent(_)) => assert!(signatures <= 2, "{signatures}"),
+        other => panic!("{other:?}"),
+    }
+}

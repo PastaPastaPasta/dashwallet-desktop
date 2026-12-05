@@ -1,0 +1,81 @@
+import { useId, useState, type ReactNode } from "react";
+import type { NetworkKind } from "../api/generated/NetworkKind";
+import { useBackend } from "../api/queries";
+import { explorerUrl } from "../format/explorer";
+import { useT } from "../i18n";
+import { DashButton } from "./basics";
+import { CopyValue } from "./detail";
+import { SummaryDisclosure } from "./ReviewSummary";
+
+export function TransferOutcome({
+  title, text, balance, refreshing, success = false, details, identifiers = [],
+  kind, prefix, onDone, onAnother, focusDone = true, doneId, progressTextId, currentStep, detailsOpen = false,
+}: {
+  title: ReactNode;
+  text?: ReactNode;
+  balance?: string;
+  /** The balance refreshes in the background; a string says what was moved meanwhile. */
+  refreshing?: boolean | string;
+  success?: boolean;
+  details?: ReactNode;
+  identifiers?: readonly { value: string; transaction?: boolean }[];
+  kind: NetworkKind;
+  prefix: string;
+  focusDone?: boolean;
+  doneId?: string;
+  progressTextId?: string;
+  currentStep?: string;
+  detailsOpen?: boolean;
+  onDone?: () => void;
+  onAnother?: () => void;
+}) {
+  const t = useT();
+  const id = useId();
+  const backend = useBackend();
+  const [explorerFailed, setExplorerFailed] = useState<string | null>(null);
+
+  return (
+    <section className="transfer-outcome">
+      <div className="transfer-outcome-hero" role="status">
+        <div className="transfer-outcome-mark" data-success={success} aria-hidden="true">
+          {success ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="m5 12 4 4 10-9" /></svg> : <span className="spinner" />}
+        </div>
+        <p className="review-summary-receive" id={`${id}-title`} data-testid={success ? `${prefix}-outcome-title` : undefined}>{title}</p>
+        <div className="transfer-outcome-secondary" id={`${id}-text`}>
+          {balance && <p>{t.rich("transfer.outcome.balance", { balance: <bdi dir="ltr">{balance}</bdi> })}</p>}
+          {currentStep && <p>{currentStep}</p>}
+          {text && <p data-testid={success ? `${prefix}-outcome-text` : progressTextId}>{text}</p>}
+          {refreshing && <p data-testid={`${prefix}-refreshing`}>{typeof refreshing === "string" ? refreshing : t("transfer.outcome.refreshing")}</p>}
+        </div>
+      </div>
+      {details || identifiers.length > 0 ? (
+        <SummaryDisclosure open={detailsOpen} testId={`${prefix}-details`} summary={t("transfer.outcome.details")}>
+          <div className="transfer-outcome-details">
+            {details}
+            {identifiers.map(({ value, transaction }) => (
+              <div className="transfer-outcome-id" key={value}>
+                <span className="detail-label">{t(transaction ? "transfer.outcome.txid" : "transfer.outcome.reference")}</span>
+                <CopyValue value={value} action={t(transaction ? "transfer.outcome.copyTxid" : "transfer.outcome.copyReference")} truncate mono />
+                {transaction && explorerUrl(kind, value) && (
+                  <DashButton variant="plainBlue" size="small" onClick={() => {
+                    setExplorerFailed(null);
+                    void backend.openTxInExplorer(value).catch(() => setExplorerFailed(value));
+                  }}>{t("transfer.outcome.explorer")}</DashButton>
+                )}
+                {explorerFailed === value && <p className="form-problem" role="alert">{t("transfer.outcome.explorerFailed")}</p>}
+              </div>
+            ))}
+          </div>
+        </SummaryDisclosure>
+      ) : null}
+      <div className="sheet-actions sheet-actions-fit transfer-outcome-actions" aria-hidden={!onDone || undefined}>
+        {onDone && (
+          <>
+            {onAnother && <DashButton variant="tintedGray" size="medium" data-testid="transfer-choose-route" onClick={onAnother}>{t("transfer.another")}</DashButton>}
+            <DashButton variant="filledBlue" size="medium" data-testid={doneId ?? `${prefix}-done`} data-result-action={focusDone ? "" : undefined} aria-describedby={`${id}-title ${id}-text`} onClick={onDone}>{t("transfer.outcome.done")}</DashButton>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

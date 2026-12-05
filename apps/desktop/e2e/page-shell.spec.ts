@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Route } from "../src/api/generated/Route";
-import { fixtureUrl, SHELL_WIDTHS } from "./helpers";
+import { FIXTURE_NOW } from "../src/fixture/wallet";
+import { seedExplainerDismissed } from "./coinjoin";
+import { fixtureUrl, openPaySection, SHELL_WIDTHS } from "./helpers";
 
 // The page shell: at a narrow, the default and a wide window, with the sidebar open and collapsed,
 // every page's column (its header included) and every sheet are centred in the content pane, the
@@ -81,6 +83,72 @@ for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
     });
   }
 }
+
+// A large sheet is wider than the pane at a 1024 window: it narrows to the pane and centres in it,
+// as the smaller sizes do, rather than starting at the pane's edge.
+for (const collapsed of [false, true]) {
+  test(`a large sheet centres in the content pane at a 1024 window, sidebar ${collapsed ? "collapsed" : "open"}`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.setViewportSize({ width: 1024, height: 700 });
+    await page.goto(fixtureUrl("mn-list", "light"));
+    await page.getByTestId("toolbar").waitFor();
+    await setCollapsed(page, collapsed);
+    await page.getByTestId("sidebar-masternodes").click();
+    await page.getByTestId("mn-facts").waitFor();
+    await page.getByTestId("mn-page-more").click();
+    await page.getByRole("menuitem", { name: "Masternode keys…" }).click();
+    await page.getByTestId("mn-keys").waitFor();
+    const sheet = page.locator("[role=dialog]");
+    await expect(sheet).toHaveClass(/\bsheet-large\b/);
+    const box = (await sheet.boundingBox())!;
+    const sidebar = (await page.getByTestId("sidebar").boundingBox())!;
+    const paneLeft = sidebar.x + sidebar.width;
+    const paneCentre = (paneLeft + 1024) / 2;
+    expect(Math.abs(box.x + box.width / 2 - paneCentre), "large sheet centre").toBeLessThanOrEqual(1);
+    expect(box.x, "the sheet stays in the pane").toBeGreaterThanOrEqual(paneLeft);
+    expect(box.x + box.width).toBeLessThanOrEqual(1024);
+  });
+}
+
+/** Left and right edges of the first match, in px. */
+async function edges(page: Page, selector: string) {
+  const b = (await page.locator(selector).first().boundingBox())!;
+  return { left: Math.round(b.x), right: Math.round(b.x + b.width) };
+}
+
+// Pay's folded sections and CoinJoin's session details line up with the rows around them: their
+// hairlines span the card as the footer's does, and their label and rows sit on the rows' edge.
+test("Pay's Add a note and More options line up with the card's rows and footer", async ({ page }) => {
+  await page.setViewportSize(SHELL_WIDTHS.default);
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await openPaySection(page, "pay-add-note");
+  await openPaySection(page, "pay-more-options");
+  const footer = await edges(page, "[data-testid=pay-footer]");
+  const row = await edges(page, "[data-testid=pay-recipient]");
+  for (const id of ["pay-add-note", "pay-more-options"]) {
+    expect(await edges(page, `[data-testid=${id}]`), `${id}: its hairline spans the card, as the footer's does`).toEqual(footer);
+    expect((await edges(page, `[data-testid=${id}] > summary`)).left, `${id}: its label on the rows' edge`).toBe(row.left);
+    expect((await edges(page, `[data-testid=${id}] > .pay-disclosure-body`)).left, `${id}: its fields on the rows' edge`).toBe(row.left);
+  }
+});
+
+test("CoinJoin's session details line up with the rows of their card", async ({ page }) => {
+  await seedExplainerDismissed(page);
+  await page.setViewportSize(SHELL_WIDTHS.default);
+  await page.goto(fixtureUrl("coinjoin-mixing", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
+  await page.getByTestId("coinjoin-details").locator("summary").click();
+  await page.getByTestId("coinjoin-sessions").waitFor();
+  const card = await edges(page, "[data-testid=coinjoin-more]");
+  const title = await edges(page, "[data-testid=coinjoin-more] > h2");
+  expect(await edges(page, "[data-testid=coinjoin-details]"), "its hairlines span the card").toEqual(card);
+  expect((await edges(page, "[data-testid=coinjoin-details] > summary")).left, "its label on the rows' edge").toBe(title.left);
+  expect((await edges(page, "[data-testid=coinjoin-detail-progress]")).left, "its rows on the rows' edge").toBe(title.left);
+  expect(await edges(page, "[data-testid=coinjoin-sessions]"), "its table on the rows' edges").toEqual(await edges(page, "[data-testid=coinjoin-keep-open]"));
+});
 
 test("the sidebar collapses to an icon rail by its button or Ctrl+B, keeps each item's name, and stays so after a restart", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light"));

@@ -25,25 +25,63 @@ export const transfer = {
   preparing: "Preparing the transfer…",
   /** A network switch refused while a transfer waits for its wallet's start-up. */
   preparingBlocksClose: "A transfer in one of your wallets is still being prepared. Try again when it's done.",
+  outcome: {
+    addedPlatform: "+{amount} added to Platform",
+    toWallet: "{amount} sent to your Dash wallet",
+    onItsWay: "About {amount} on its way to your Dash wallet",
+    sent: "{amount} sent",
+    balance: "New balance {balance}",
+    refreshing: "Updating your balance in the background.",
+    details: "Details",
+    done: "Done",
+    txid: "Transaction ID",
+    reference: "Transfer reference",
+    copyTxid: "Copy transaction ID",
+    copyReference: "Copy transfer reference",
+    explorer: "View in explorer",
+    explorerFailed: "Could not open the explorer.",
+  },
+  review: {
+    receive: {
+      core: "You’ll receive about {amount} in your Dash wallet",
+      shielded: "You’ll receive about {amount} in Shielded",
+      platform: "You’ll receive about {amount} on Platform",
+      platformMinimum: "You’ll receive at least {amount} on Platform",
+      shieldedMinimum: "You’ll receive at least {amount} in Shielded",
+      recipient: "The recipient will receive {amount}",
+    },
+    leaves: {
+      core: "{amount} leaves your Dash wallet",
+      platform: "About {amount} leaves your Platform balance",
+      shielded: "{amount} leaves your Shielded balance",
+      mixed: "{amount} leaves your CoinJoin balance",
+    },
+    takenFromAmount: "{fee}, taken from the amount",
+    recipient: "Recipient",
+    networkFee: "Network fee",
+    networkFeeAbout: "Network fee, about",
+    platformFee: "Platform fee",
+    platformFeeAbout: "Platform fee, about",
+    platformFeeAtMost: "Platform fee, at most",
+    poolFee: "Platform pool fee",
+  },
   feeOnNextStep: "Fee shown on the next step",
   invalidAmount: "Enter an amount.",
   notEnoughSpendable: "Not enough spendable Dash: {amount} available.",
   why: { amount: "Enter an amount first.", max: "Working out the most you can move…" },
-  /** Max from the Dash wallet (one lock of every coin in its main account, the fee out of it): what it
-   * leaves there, before Confirm. */
-  maxLeft: "{left} stays in your Dash wallet, because Max doesn't include mixed coins, payments from contacts or coins in other accounts.",
+  /** Max from the Dash wallet (one lock of every coin it can spend, payments from contacts included, the fee out
+   * of it): what it leaves there, before Confirm. */
   maxArriving: "{arriving} still arriving stays in your Dash wallet. Move it once it confirms.",
   /** Why Max from the Dash wallet can't run. */
   maxLocked: "Max can't run: some coins in your Dash wallet are locked. Enter an amount instead.",
-  /** `count` is how many coins the wallet's main account holds. */
+  /** `count` is how many coins Max would spend. */
   maxTooMany: "Max needs at most 50 coins; this wallet has {count}. Enter an amount instead.",
   maxMixing: "Max can't run while mixing. Stop mixing first, or enter an amount.",
   maxMoveRunning: "Another move of your coins is running. Try Max again when it's done.",
   maxChanged: "Your Dash wallet changed since this was worked out. Review the amount again.",
   /** Max from the Dash wallet below the smallest amount: `amount` is what Max can move, `min` the
-   * smallest amount. `maxBelowMinimumAll` when nothing in the wallet's other accounts stays. */
-  maxBelowMinimum: "Max can move only {amount}, which is less than the smallest amount, {min}. Max doesn't include mixed coins, payments from contacts or coins in other accounts.",
-  maxBelowMinimumAll: "Max can move only {amount}, which is less than the smallest amount, {min}.",
+   * smallest amount. */
+  maxBelowMinimum: "Max can move only {amount}, which is less than the smallest amount, {min}.",
   /** Max from the Dash wallet can move nothing yet: its coins are still arriving (`arriving`, as `maxArriving`'s), and
    * once they've confirmed they would clear this route's smallest amount and the fee. */
   maxAllArriving: "Your Dash wallet's coins are still arriving ({arriving}). Max can move them once they've confirmed.",
@@ -51,8 +89,8 @@ export const transfer = {
    * fee. */
   maxArrivingTooSmall: "Your Dash wallet's coins are still arriving ({arriving}), but even once they've confirmed, that's less than the smallest amount this transfer can move.",
   maxArrivingCantMove: "Your Dash wallet's coins are still arriving ({arriving}), but Max can't move them as they are, even once they've confirmed.",
-  /** Max from the Dash wallet can move nothing, nothing is arriving, and every coin is one Max leaves out. */
-  maxNothing: "Max has nothing to move: it doesn't include mixed coins, payments from contacts or coins in other accounts.",
+  /** Max from the Dash wallet can move nothing, nothing is arriving, and every coin is a CoinJoin coin (as `mixedCore`). */
+  maxNothing: "Max has nothing to move: your CoinJoin funds are kept apart from this transfer.",
   /** Max from the Dash wallet can move nothing, and nothing is arriving or left out. */
   maxEmpty: "There's nothing in your Dash wallet to move.",
   continue: "Continue",

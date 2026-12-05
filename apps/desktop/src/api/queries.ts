@@ -25,6 +25,7 @@ import type { HistoryRequest } from "./generated/HistoryRequest";
 import type { IdentitySummary } from "./generated/IdentitySummary";
 import type { PlatformActivity } from "./generated/PlatformActivity";
 import type { LockOutcome } from "./generated/LockOutcome";
+import type { NetworkChoiceView } from "./generated/NetworkChoiceView";
 import type { LockProgress } from "./generated/LockProgress";
 import { hasPendingMove, isPendingPlatformCredit } from "../platform/move";
 import { heroQuietEnds, heroSync, newHeroWatch, watchHero, type HeroReading, type HeroSync, type HeroWatch, type PoolReading } from "../format/homeBalance";
@@ -153,13 +154,25 @@ export const keys = {
   events: (walletId: string, identity: string) => ["dashpay", "events", walletId, identity] as const,
 };
 
+/** The network choice as read at boot: `data` is `null` when dw-app has no such command. */
+export type ChoiceRead = { status: "pending" | "error" | "success"; data?: NetworkChoiceView | null };
+
+/** A first run before Welcome's choice (#1867): no choice saved, no flag pinning the launch network
+ * and no network's data from an earlier start. Nothing is opened, so nothing syncs. */
+export const isFirstRun = (choice: ChoiceRead): boolean => choice.status === "success" && choice.data?.firstRun === true;
+
+/** Whether the launch network may be opened: once the choice is read, unless this is a first run. A
+ * choice that could not be read opens it as before. */
+export const networkOpenAllowed = (choice: ChoiceRead): boolean => choice.status !== "pending" && !isFirstRun(choice);
+
 /** Opens the network; its lock status seeds `lockStatus`, so the shell never renders
  * one frame unlocked before the lock state is known. Resolves to the lock status. */
-export function useOpenNetwork() {
+export function useOpenNetwork(enabled = true) {
   const b = useBackend();
   const client = useQueryClient();
   return useQuery({
     queryKey: keys.network,
+    enabled,
     queryFn: async () => {
       const since = lockGeneration();
       const { network, lock, notice } = await b.openNetwork();

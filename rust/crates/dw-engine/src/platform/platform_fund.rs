@@ -179,13 +179,13 @@ pub(crate) trait FundLib: Send + Sync {
     /// A sync pass of the wallet's Platform addresses, so the balance takes
     /// in an apply.
     fn sync_now(&self) -> impl Future<Output = ()> + Send;
-    /// A Core Max: BIP44 account 0 read under `fence` (`core_max.rs`).
+    /// A Core Max: the funding accounts read under `fence` (`core_max.rs`).
     fn core_coins(
         &self,
         fence: &CoinFence,
     ) -> impl Future<Output = Result<CoreCoins, PlatformError>> + Send;
-    /// Drains BIP44 account 0 into one fund lock signed by `permit`'s
-    /// drain signer for `coins` worth `total_duffs` (`core_max::fund`).
+    /// One fund lock of `coins` worth `total_duffs`, signed under
+    /// `permit` (`core_max::fund`).
     fn fund_core_max(
         &self,
         coins: &[DrainCoin],
@@ -393,8 +393,8 @@ async fn max_gate(
     Ok((rules, lib.receive_address().await?))
 }
 
-/// What a Core Max to the Platform address takes and adds, BIP44 account 0
-/// read under `fence` (`core_max.rs`).
+/// What a Core Max to the Platform address takes and adds, the funding
+/// accounts read under `fence` (`core_max.rs`).
 async fn max_plan(
     lib: &impl FundLib,
     (rules, to): (&'static PlatformVersion, PlatformAddress),

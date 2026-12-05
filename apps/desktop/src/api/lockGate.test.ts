@@ -107,6 +107,17 @@ describe("the lock gate", () => {
     expect(refusedWhileLocked({ code: "vault.locked", message: "", data: null })).toBe(false);
   });
 
+  it("lets a first run read and make its network choice through a gate that never opened (#1867)", async () => {
+    resetWalletGate(true);
+    const asked: string[] = [];
+    const ask = (name: string) => async () => (asked.push(name), name);
+    const backend = guardWhileLocked({ networkChoice: ask("networkChoice"), switchNetwork: ask("switchNetwork"), listWallets: ask("listWallets") } as unknown as Backend);
+    expect(await backend.networkChoice()).toBe("networkChoice");
+    expect(await backend.switchNetwork("testnet")).toBe("switchNetwork");
+    await expect(backend.listWallets()).rejects.toMatchObject({ code: "vault.locked" });
+    expect(asked).toEqual(["networkChoice", "switchNetwork"]);
+  });
+
   it("lets Quit and Restart through a gate that never opened, as on a refused or held store", async () => {
     resetWalletGate(true);
     const asked: string[] = [];

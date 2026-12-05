@@ -43,7 +43,8 @@ test.describe("a Shielded address in Pay to", () => {
     await page.getByTestId("pay-shielded-route").click();
     expect(await ligatures("shielded-to")).toContain("no-contextual");
     await page.getByTestId("shielded-next").click();
-    await expect(page.getByTestId("shielded-quote-to")).toHaveText(SHIELDED_ADDRESS);
+    await expect(page.getByTestId("shielded-quote-to").locator("bdi")).toHaveAttribute("title", SHIELDED_ADDRESS);
+    await expect(page.getByTestId("shielded-quote-to").getByRole("button", { name: "Copy address" })).toBeVisible();
     expect(await ligatures("shielded-quote-to")).toContain("no-contextual");
   });
 
