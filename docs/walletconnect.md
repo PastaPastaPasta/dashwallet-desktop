@@ -85,11 +85,13 @@ unsupported method returns WalletConnect error `5101`.
   delivered yet (the latter also outlive closing the approving wallet). Each
   keeps its session's symmetric key in memory, and the wallet opens a relay
   connection of its own (with a fresh relay auth key) to send that one
-  reply, after the lock or with the setting off, retrying until it is
-  delivered or the request's deadline passes, at most 900 seconds (the
-  WalletConnect request TTL) after the request arrived; the key is then
-  dropped. A reply whose relay stays unreachable until then is never
-  delivered. An approval that fails after teardown sends the dapp
+  reply, after the lock or with the setting off. A send that fails or gets
+  no acknowledgement is retried until the reply is delivered or the
+  request's deadline passes, at most 900 seconds (the WalletConnect request
+  TTL) after the request arrived; a reply the relay refuses with a JSON-RPC
+  error is dropped, not retried. At the deadline the request and its key are
+  dropped, including one whose approval never produced a reply. A reply
+  whose relay stays unreachable until then is never delivered. An approval that fails after teardown sends the dapp
   `User rejected` (`5000`) on that path instead of reopening the request.
 - To verify wire-level compatibility offline against Reown's pinned JS SDK
   (`@walletconnect/sign-client@2.26.1`, `@walletconnect/utils`,

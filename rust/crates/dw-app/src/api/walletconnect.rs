@@ -930,8 +930,9 @@ fn session_dto(s: &SessionSummary) -> WalletConnectSession {
     }
 }
 
-/// Off on Windows, where the state folder is checked by path and its ACLs are
-/// not, so another account could redirect the saved-session files.
+/// Off on Windows: the saved-session store works only through an open,
+/// owner-only directory handle, which the app does not provide there, so
+/// WalletConnect is unavailable rather than saving sessions any other way.
 const PLATFORM_SUPPORTED: bool = cfg!(not(windows));
 
 fn is_flag_enabled(data_root: &Path) -> bool {
