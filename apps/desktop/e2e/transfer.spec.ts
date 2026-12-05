@@ -217,9 +217,20 @@ test.describe("Live transfer steps", () => {
       await page.getByTestId("shielded-done").click();
       await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
       const shielded = page.getByTestId("breakdown-shielded");
+      const amount = shielded.locator(".breakdown-amount");
       await expect(shielded).toContainText("Syncing, balance may change");
+      // While the refresh runs the engine's balance lacks the move's note (the fixture reads 0 or
+      // the balance before an add); Home shows the estimate, which the refreshed figure then equals.
+      const during = await amount.textContent();
+      const unseen = await page.evaluate(() => {
+        const s = window.__dwFixture!.world.pending.shielded!;
+        return (s.refreshUntil ?? 0) > Date.now() ? s.unseenCredits : null;
+      });
+      expect(unseen).not.toBeNull();
+      expect(BigInt(unseen!)).toBeGreaterThan(0n);
       // The background refresh ends (the fixture's runs 8 s): the hint goes with the next read.
       await expect(shielded).not.toContainText("Syncing", { timeout: 20_000 });
+      expect(await amount.textContent()).toBe(during);
       await expect(page.getByTestId("shielded-unseen")).toHaveCount(0);
     });
   }
@@ -591,7 +602,8 @@ test.describe("Transfer quotes", () => {
     await expect(page.getByTestId("shielded-finish")).toBeEnabled();
     expect(await callsOf(page, "resume_shield")).toBe(0);
     await page.getByTestId("sidebar-pay").click();
-    await expect(page.getByTestId("shielded-send")).toBeEnabled();
+    // The move's change is spendable once the background refresh has found it (the fixture's runs 8 s).
+    await expect(page.getByTestId("shielded-send")).toBeEnabled({ timeout: 20_000 });
   });
 });
 

@@ -7,8 +7,9 @@ import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome
 import type { ShieldOutcome } from "../api/generated/ShieldOutcome";
 import type { FundAmount } from "../api/generated/FundAmount";
 import { appError, WALLET_A } from "../onboarding/testWorld";
+import { moveRefreshEnded } from "../api/queries";
 import { fakeVault } from "../tools/testApi";
-import { onShieldedSettled, resetShielded, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow } from "./flow";
+import { applyOptimisticShielded, endShieldedRefresh, onShieldedSettled, optimisticShieldedMove, resetShielded, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow } from "./flow";
 
 const duffsOf = (a: FundAmount) => (a.kind === "duffs" ? a.duffs : 0);
 
@@ -437,6 +438,38 @@ describe("a move ends on Platform's confirmation; the balance refreshes after it
       stop();
     });
   }
+
+  it("keeps the estimated balance after a confirmed move until the pass after it ends", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    // One 1.0 note; 0.1 out. The move's ledger balance lacks the 0.9 change until the pass finds it.
+    api.unshieldToCore.mockImplementation(async () => (await answered, { ...SPEND, balance: "0" }));
+    flow.begin("out");
+    flow.next({ kind: "out", credits: "10000000000" });
+    const going = flow.run(GRANT, false, undefined, { deltaDuffs: -10_000_000, amountCredits: "10000000000", baselineDuffs: 100_000_000 });
+    await vi.waitFor(() => expect(api.unshieldToCore).toHaveBeenCalled());
+    const progressId = api.unshieldToCore.mock.calls[0].at(-1) as number;
+    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "done" } });
+    answer();
+    await going;
+    expect(flow.displayStep).toBe("done");
+    const move = optimisticShieldedMove(WALLET_A);
+    expect(move?.settledAt).toBeTypeOf("number");
+    // Home reads the ledger's 0 meanwhile; it shows 1.0 - 0.1, never 0.
+    expect(applyOptimisticShielded(0, move)).toBe(90_000_000);
+    endShieldedRefresh(WALLET_A);
+    expect(optimisticShieldedMove(WALLET_A)).toBeNull();
+  });
+
+  it("hands over from the estimate only on a sync read taken after the move that says its pass ended", () => {
+    const at = 1_000;
+    expect(moveRefreshEnded(undefined, [{ dataUpdatedAt: 2_000, data: { syncing: false } }])).toBe(false);
+    expect(moveRefreshEnded(at, [{ dataUpdatedAt: 900, data: { syncing: false } }])).toBe(false);
+    expect(moveRefreshEnded(at, [{ dataUpdatedAt: 2_000, data: { syncing: true } }])).toBe(false);
+    expect(moveRefreshEnded(at, [{ dataUpdatedAt: 2_000, data: null }, { dataUpdatedAt: 2_000, data: { syncing: false } }])).toBe(true);
+  });
 
   it("does not emit a balance cache hint for send (no progressId)", async () => {
     const { api } = setup();

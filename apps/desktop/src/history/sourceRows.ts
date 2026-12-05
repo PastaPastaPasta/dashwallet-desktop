@@ -260,18 +260,26 @@ export function dedupeCoreWithdrawals(coreRows: readonly TxRow[], extra: TxRow[]
   return dedupeCoreShields(coreRows, dedupePayouts(coreRows, extra));
 }
 
-/** One closest-in-time pairing of `extra` rows with Core rows: drops each paired extra row. */
-function dropPaired(extra: TxRow[], pairs: { extraIdx: number; coreIdx: number; delta: number }[]): TxRow[] {
-  if (pairs.length === 0) return extra;
+type Pair = { extraIdx: number; coreIdx: number; delta: number };
+
+/** One closest-in-time pairing of `extra` rows with Core rows: the indexes paired on each side. */
+function pairClosest(pairs: Pair[]): { extra: Set<number>; core: Set<number> } {
   pairs.sort((a, b) => a.delta - b.delta || a.extraIdx - b.extraIdx || a.coreIdx - b.coreIdx);
-  const matchedExtra = new Set<number>();
-  const matchedCore = new Set<number>();
+  const extra = new Set<number>();
+  const core = new Set<number>();
   for (const p of pairs) {
-    if (matchedExtra.has(p.extraIdx) || matchedCore.has(p.coreIdx)) continue;
-    matchedExtra.add(p.extraIdx);
-    matchedCore.add(p.coreIdx);
+    if (extra.has(p.extraIdx) || core.has(p.coreIdx)) continue;
+    extra.add(p.extraIdx);
+    core.add(p.coreIdx);
   }
-  return matchedExtra.size === 0 ? extra : extra.filter((_, idx) => !matchedExtra.has(idx));
+  return { extra, core };
+}
+
+const dropIndexes = (rows: TxRow[], drop: ReadonlySet<number>): TxRow[] => (drop.size === 0 ? rows : rows.filter((_, idx) => !drop.has(idx)));
+
+/** One closest-in-time pairing of `extra` rows with Core rows: drops each paired extra row. */
+function dropPaired(extra: TxRow[], pairs: Pair[]): TxRow[] {
+  return pairs.length === 0 ? extra : dropIndexes(extra, pairClosest(pairs).extra);
 }
 
 /** The most a Shielded add's Core asset lock pays beyond the amount added: the fixed pool fee and the lock's own fee. */
@@ -303,12 +311,17 @@ function dedupeCoreShields(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] 
   return dropPaired(extra, pairs);
 }
 
-const PAYOUT_PAIRABLE: ReadonlySet<TxRow["status"]["kind"]> = new Set(["confirmed", "unconfirmed"]);
+/** The most a withdrawal's Core payout carries less than the amount withdrawn: the asset unlock's fee. */
+const PAYOUT_FEE_MAX = 1_000;
 /** A pending move's payout comes after it: at most this much earlier by the clocks. */
 const PENDING_PAYOUT_SKEW_SECS = 60;
-/** Ranks every pending pairing after every confirmed one. */
-const PENDING_AFTER = 1e12;
 
+/** Drops each synthetic withdrawal row whose Core payout is listed. A confirmed move pairs with the
+ * closest payout at its address worth 90% to 100% of it. A move whose outcome is not known yet
+ * (pending, or held as "may still go through") pairs only on evidence tight to it, after every
+ * confirmed move has paired: the one payout left at its address that is within the withdrawal fee of
+ * its amount and not older than it, when no other such move claims that payout. Otherwise it keeps
+ * its own row. */
 function dedupePayouts(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
   if (extra.length === 0 || coreRows.length === 0) return extra;
   const byAddress = new Map<string, { idx: number; amount: number; timestamp: number | null }[]>();
@@ -321,25 +334,42 @@ function dedupePayouts(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
     }
   }
   if (byAddress.size === 0) return extra;
-  const pairs: { extraIdx: number; coreIdx: number; delta: number }[] = [];
-  for (let ei = 0; ei < extra.length; ei++) {
-    const r = extra[ei];
-    // The payout proves the withdrawal went through, whatever the synthetic row still says; one Platform did not accept is no payout's.
-    if (!isSyntheticWithdrawal(r) || !PAYOUT_PAIRABLE.has(r.status.kind) || !r.address) continue;
-    const pending = r.status.kind !== "confirmed";
-    const candidates = byAddress.get(r.address);
-    if (!candidates) continue;
+  const payoutsOf = (r: TxRow) => (isSyntheticWithdrawal(r) && r.address ? byAddress.get(r.address) : undefined);
+  const confirmed: Pair[] = [];
+  extra.forEach((r, extraIdx) => {
+    const candidates = r.status.kind === "confirmed" ? payoutsOf(r) : undefined;
+    if (!candidates) return;
     const expected = Math.abs(r.amount);
     const min = Math.min(Math.floor(expected * 0.9), Math.max(0, expected - 20_000));
     for (const c of candidates) {
       if (c.amount > expected || c.amount < min) continue;
-      if (c.timestamp !== null && r.timestamp !== null && c.timestamp < r.timestamp - (pending ? PENDING_PAYOUT_SKEW_SECS : 600)) continue;
+      if (c.timestamp !== null && r.timestamp !== null && c.timestamp < r.timestamp - 600) continue;
       const delta = c.timestamp !== null && r.timestamp !== null ? Math.abs(c.timestamp - r.timestamp) : 0;
-      // Confirmed moves take their payouts first; a pending one only a payout left over.
-      pairs.push({ extraIdx: ei, coreIdx: c.idx, delta: pending ? PENDING_AFTER + delta : delta });
+      confirmed.push({ extraIdx, coreIdx: c.idx, delta });
     }
+  });
+  const paired = pairClosest(confirmed);
+  // Platform has not confirmed it, or its outcome is held: only its own payout may stand for it.
+  const claims = new Map<number, number[]>();
+  const claimants = new Map<number, number>();
+  extra.forEach((r, extraIdx) => {
+    const candidates = r.status.kind === "unconfirmed" ? payoutsOf(r) : undefined;
+    if (!candidates) return;
+    const expected = Math.abs(r.amount);
+    const own = candidates.filter(
+      (c) =>
+        !paired.core.has(c.idx) &&
+        c.amount <= expected &&
+        c.amount >= expected - PAYOUT_FEE_MAX &&
+        !(c.timestamp !== null && r.timestamp !== null && c.timestamp < r.timestamp - PENDING_PAYOUT_SKEW_SECS),
+    );
+    claims.set(extraIdx, own.map((c) => c.idx));
+    for (const c of own) claimants.set(c.idx, (claimants.get(c.idx) ?? 0) + 1);
+  });
+  for (const [extraIdx, own] of claims) {
+    if (own.length === 1 && claimants.get(own[0]) === 1) paired.extra.add(extraIdx);
   }
-  return dropPaired(extra, pairs);
+  return dropIndexes(extra, paired.extra);
 }
 
 /** Core's `rows` (newest first, `more`: further pages exist) with the other sources' `extra` rows

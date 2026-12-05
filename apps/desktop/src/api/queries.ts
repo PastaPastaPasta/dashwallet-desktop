@@ -19,7 +19,7 @@ import { freshLockStatus, lockGeneration, seedLockStatus } from "./lockGate";
 import { creditsToDuffs, fundAmount } from "./pending";
 import { isRestored } from "./storeOpen";
 import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncDisplay";
-import { applyOptimisticShielded, onOptimisticShieldedChange, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
+import { applyOptimisticShielded, endShieldedRefresh, onOptimisticShieldedChange, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
 import type { DashPayStatus } from "./generated/DashPayStatus";
 import type { HistoryRequest } from "./generated/HistoryRequest";
 import type { IdentitySummary } from "./generated/IdentitySummary";
@@ -489,12 +489,26 @@ export function useOptimisticShieldedMove(walletId: string): OptimisticShieldedM
   );
 }
 
+/** Whether a sync read taken after a move's confirmation at `settledAt` (ms) says the pass after it ended. */
+export function moveRefreshEnded(settledAt: number | undefined, reads: readonly { dataUpdatedAt: number; data?: { syncing: boolean } | null }[]): boolean {
+  return settledAt !== undefined && reads.some((q) => q.dataUpdatedAt > settledAt && q.data?.syncing === false);
+}
+
 /** The shielded and Platform balances in duffs, or why there is none (`PoolReading`). */
 export function usePoolBalances(walletId: string) {
+  const client = useQueryClient();
   const shielded = useShieldedStatus(walletId);
+  const syncInfo = useShieldedSyncInfo(walletId);
   const platform = usePlatformAddresses(walletId);
   const optimisticMove = useOptimisticShieldedMove(walletId);
   const baseShielded = poolReading(shielded, shieldedReading);
+  // A confirmed move's estimate holds until a sync read taken after it says its pass ended.
+  const settledAt = optimisticMove?.settledAt;
+  const refreshed = moveRefreshEnded(settledAt, [syncInfo, shielded]);
+  useEffect(() => {
+    if (!refreshed) return;
+    void client.refetchQueries({ queryKey: keys.shieldedStatus(walletId) }).finally(() => endShieldedRefresh(walletId));
+  }, [client, refreshed, walletId]);
   const shieldedDisplay: PoolReading =
     typeof baseShielded === "number" && optimisticMove !== null
       ? applyOptimisticShielded(baseShielded, optimisticMove)

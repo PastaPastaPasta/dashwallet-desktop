@@ -518,6 +518,25 @@ describe("merging into Activity", () => {
     expect(ids(mergeActivity([stored.core], false, [shieldedRow(stored.move)]))).toEqual(["core-unshield"]);
   });
 
+  it("keeps a move whose outcome is unknown beside a payout that is not tight to it", () => {
+    const payout = (txid: string, t: number, amount = 9_999_810): TxRow => ({ ...core(txid, t), txType: "platformTransfer", category: "platform", amount, address: "Xprobe", label: "Unshield" });
+    const held = (id: string, createdAt: number) =>
+      shieldedRow(shield(id, { kind: "withdrawal", direction: "out", credits: "10000000000", counterparty: "Xprobe", status: "failed", refusal: "held", createdAt }), new Set());
+    const pending = (id: string, createdAt: number) =>
+      shieldedRow(shield(id, { kind: "withdrawal", direction: "out", credits: "10000000000", counterparty: "Xprobe", status: "pending", createdAt }), new Set());
+    // A held 0.10 next to an unrelated 0.095 payout at the same (next unused) address: both stay.
+    expect(ids(mergeActivity([payout("foreign", 1030, 9_500_000)], false, [held("wu", 1000)]))).toEqual(["foreign", "shielded:withdrawal:wu:mayland"]);
+    // Within the fee, alone at its address: one row.
+    expect(ids(mergeActivity([payout("own", 1030)], false, [held("wu", 1000)]))).toEqual(["own"]);
+    // Two such moves and one payout fitting both: neither folds.
+    expect(ids(mergeActivity([payout("one", 1100)], false, [pending("a", 1000), pending("b", 1010)]))).toEqual(["one", "shielded:withdrawal:b", "shielded:withdrawal:a"]);
+    // Two payouts fitting one move: it keeps its row.
+    expect(ids(mergeActivity([payout("p2", 1100), payout("p1", 1050)], false, [pending("a", 1000)]))).toEqual(["p2", "p1", "shielded:withdrawal:a"]);
+    // A confirmed move keeps the wider match it had.
+    const done = shieldedRow(shield("c", { kind: "withdrawal", direction: "out", credits: "10000000000", counterparty: "Xprobe", status: "confirmed", createdAt: 1000 }));
+    expect(ids(mergeActivity([payout("foreign", 1030, 9_500_000)], false, [done]))).toEqual(["foreign"]);
+  });
+
   it("pairs a pending move only with a payout left over and not older than it", () => {
     const payout = (txid: string, timestamp: number): TxRow => ({ ...core(txid, timestamp), txType: "platformTransfer", category: "platform", amount: 9_999_810, address: "XreusedAddr", label: "Unshield" });
     const move = (id: string, status: ShieldedActivity["status"], createdAt: number) =>

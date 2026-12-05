@@ -446,6 +446,8 @@ export interface OptimisticShieldedMove {
   /** Pre-move Shielded balance in duffs captured before broadcast; prevents double-counting when
    * `shieldedStatus` refetches mid-refresh while spent notes are already excluded. */
   baselineDuffs?: number;
+  /** When Platform confirmed the move (ms); from then on the estimate holds until a sync read says the pass after it ended. */
+  settledAt?: number;
 }
 
 export interface ShieldedSettledHint {
@@ -536,6 +538,8 @@ export class ShieldedFlow extends Model {
   private optimisticMove: OptimisticShieldedMove | null = null;
   private dismissedWhileRefreshing = false;
   private awaitingFinalProgress = false;
+  /** Platform confirmed the move; the engine's pass that finds its change or new note runs in the background. */
+  private refreshAfterMove = false;
 
   constructor(
     private readonly api: ShieldedApi,
@@ -554,12 +558,25 @@ export class ShieldedFlow extends Model {
     return this.awaitingFinalProgress && !this.progressInterrupted && this.progress.status.kind === "running";
   }
 
+  private get holdsEstimate(): boolean {
+    return this.refreshingInBackground || this.refreshAfterMove;
+  }
+
   get activeOptimisticMove(): OptimisticShieldedMove | null {
-    return this.refreshingInBackground ? this.optimisticMove : null;
+    return this.holdsEstimate ? this.optimisticMove : null;
   }
 
   get optimisticDeltaDuffs(): number {
-    return this.refreshingInBackground ? (this.optimisticMove?.deltaDuffs ?? 0) : 0;
+    return this.holdsEstimate ? (this.optimisticMove?.deltaDuffs ?? 0) : 0;
+  }
+
+  /** The pass after the move ended: the status's balance counts its note now. */
+  refreshEnded() {
+    if (!this.refreshAfterMove) return;
+    this.refreshAfterMove = false;
+    this.optimisticMove = null;
+    notifyOptimistic();
+    this.changed();
   }
 
   get optimisticAmountCredits(): string | null {
@@ -570,6 +587,7 @@ export class ShieldedFlow extends Model {
     const had = this.optimisticMove !== null || this.awaitingFinalProgress;
     if (!had) return false;
     this.awaitingFinalProgress = false;
+    this.refreshAfterMove = false;
     this.dismissedWhileRefreshing = false;
     this.optimisticMove = null;
     this.changed();
@@ -763,6 +781,7 @@ export class ShieldedFlow extends Model {
     this.progress = null;
     this.progressInterrupted = false;
     this.optimisticMove = optimistic !== undefined ? optimistic : defaultOptimisticMove(request);
+    this.refreshAfterMove = false;
     this.dismissedWhileRefreshing = false;
     this.awaitingFinalProgress = false;
     this.changed();
@@ -813,8 +832,11 @@ export class ShieldedFlow extends Model {
         }
         this.dismissedWhileRefreshing = false;
         if (ran) shieldedSettled(verifiedBalance !== undefined ? { walletId: this.walletId, balance: verifiedBalance } : undefined);
-        if (hadOptimistic && verifiedBalance !== undefined) {
-          this.clearOptimisticAfterSettle(move);
+        if (verifiedBalance !== undefined && move && move.deltaDuffs !== 0) {
+          // The confirmed balance lacks the move's change or new note until the background pass finds it.
+          this.optimisticMove = { ...move, settledAt: Date.now() };
+          this.refreshAfterMove = true;
+          notifyOptimistic();
         } else {
           this.optimisticMove = null;
           if (hadOptimistic) notifyOptimistic();
@@ -872,6 +894,11 @@ export function shieldedFor(api: ShieldedApi, walletId: string): ShieldedFlow {
 }
 
 /** Tests: forget every flow (a fresh app). */
+/** A sync read after `wallet`'s confirmed move says its background pass ended. */
+export function endShieldedRefresh(walletId: string) {
+  flows.get(walletId)?.refreshEnded();
+}
+
 export function resetShielded() {
   flows.clear();
   notifyOptimistic();
