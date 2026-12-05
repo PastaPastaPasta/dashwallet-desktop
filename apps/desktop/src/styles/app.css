@@ -419,8 +419,25 @@ input[type="radio"]:disabled {
   min-height: 0;
 }
 
+/* The sidebar's width, and where the content pane starts: overlays and toasts centre in the pane,
+   so they follow the sidebar as it collapses (app/sidebar.ts). Without a sidebar (lock screen), or
+   under onboarding, which covers it, the pane is the whole window. */
+:root {
+  --shell-sidebar-width: var(--dw-layout-sidebar-ideal-width);
+  --shell-content-left: 0px;
+}
+
+/* The collapsed rail: the icon (20) inside the item's padding and the sidebar's own. */
+:root:has(.sidebar.is-collapsed) {
+  --shell-sidebar-width: 64px;
+}
+
+:root:has(.app-body > .sidebar):not(:has(.onboarding)) {
+  --shell-content-left: var(--shell-sidebar-width);
+}
+
 .sidebar {
-  width: var(--dw-layout-sidebar-ideal-width);
+  width: var(--shell-sidebar-width);
   padding: var(--dw-space-sm);
   border-inline-end: 1px solid var(--dw-role-separator);
   background: var(--dw-role-canvas);
@@ -461,6 +478,68 @@ input[type="radio"]:disabled {
 
 .sidebar-title {
   flex: 1;
+}
+
+/* Collapsed: icons only, each name kept for screen readers and shown as the item's tooltip. */
+.sidebar.is-collapsed .sidebar-item {
+  position: relative;
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.sidebar.is-collapsed .sidebar-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sidebar.is-collapsed .sidebar-badge {
+  position: absolute;
+  top: 0;
+  inset-inline-end: var(--dw-space-xxs);
+}
+
+.sidebar-toggle {
+  display: grid;
+  place-items: center;
+  align-self: flex-end;
+  width: 28px; /* the toolbar's icon buttons */
+  height: 28px;
+  margin-top: var(--dw-space-xs);
+  padding: 0;
+  border: 0;
+  border-radius: var(--dw-radius-small);
+  background: transparent;
+  color: var(--dw-role-text-secondary);
+}
+
+.sidebar.is-collapsed .sidebar-toggle {
+  align-self: center;
+}
+
+.sidebar-toggle:hover {
+  background: var(--dw-role-field-fill);
+}
+
+.sidebar-toggle-chevron {
+  width: 12px;
+  height: 12px;
+  background-color: currentColor;
+  -webkit-mask: var(--disclosure-chevron) center / contain no-repeat;
+  mask: var(--disclosure-chevron) center / contain no-repeat;
+  transform: rotate(90deg);
+}
+
+.sidebar.is-collapsed .sidebar-toggle-chevron,
+[dir="rtl"] .sidebar-toggle-chevron {
+  transform: rotate(-90deg);
+}
+
+[dir="rtl"] .sidebar.is-collapsed .sidebar-toggle-chevron {
+  transform: rotate(90deg);
 }
 
 .sidebar-item .sidebar-icon {
@@ -1211,6 +1290,12 @@ input[type="radio"]:disabled {
   max-width: var(--dw-layout-content-max-width);
 }
 
+/* A column holding a form-wide form or card (Pay's form, Join DashPay's registration) that names no
+   width of its own narrows to it, header included, so the form centres in the pane as well. */
+.page-column:not(.page-width-content, .page-width-page, .page-fill):has(:is(.pay-form, .registration)) {
+  max-width: var(--dw-layout-form-max-width);
+}
+
 .top-intro {
   display: flex;
   flex-wrap: wrap;
@@ -1598,6 +1683,7 @@ input[type="radio"]:disabled {
 .hero-breakdown {
   display: flex;
   width: 100%;
+  /* Home's one column: the strip, the action bar and the history share the content width. */
   max-width: var(--dw-layout-content-max-width);
   margin-top: var(--dw-space-l);
   border-radius: var(--dw-radius-standard);
@@ -1802,8 +1888,8 @@ input[type="radio"]:disabled {
   scrollbar-gutter: stable;
 }
 
-/* The card's lower half (icon frame + caption + paddings ≈ 92 / 2) plus the section gap. Home's
-   balance strip, shortcut card and history share one width, so they line up on both edges. */
+/* The card's lower half (icon frame + caption + paddings ≈ 92 / 2) plus the section gap. Under
+   the hero, Home's cards and history keep the strip's and the action bar's content width. */
 .page-overview .page-column {
   max-width: var(--dw-layout-content-max-width);
   padding-top: calc(var(--dw-layout-shortcut-icon-size) + var(--dw-layout-section-gap));
@@ -2216,12 +2302,14 @@ input[type="radio"]:disabled {
 
 /* ------------------------------------------------------------------ sheet (C23) and detail (§4.9) */
 
+/* The scrim covers the whole window; its sheet centres in the content pane, beside the sidebar. */
 .sheet-scrim {
   position: fixed;
   inset: 0;
   display: grid;
   place-items: center;
   padding: var(--dw-space-xxxl);
+  padding-inline-start: calc(var(--dw-space-xxxl) + var(--shell-content-left));
   background: var(--dw-role-overlay);
 }
 
@@ -3765,8 +3853,8 @@ input[type="radio"]:disabled {
 .toast-stack {
   position: fixed;
   bottom: calc(var(--dw-layout-status-bar-height) + var(--dw-space-xxl));
-  left: 50%;
-  transform: translateX(-50%);
+  /* Across the content pane, beside the sidebar: toasts centre in it. */
+  inset-inline: var(--shell-content-left) 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -5973,7 +6061,7 @@ button.bell-row-open:focus-visible {
 /* Every disclosure, a <details> summary or a disclosure button, draws the same chevron before its
    label (the wallet menu's): to the side while closed, down while open. */
 :root {
-  --disclosure-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5l3-3' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --disclosure-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.25 4.25 6 8l3.75-3.75' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 details:not(.row-menu) > summary {
@@ -5987,8 +6075,8 @@ details:not(.row-menu) > summary::-webkit-details-marker {
 details:not(.row-menu) > summary::before,
 .disclosure-toggle::before {
   display: inline-block;
-  width: 0.75em;
-  height: 0.75em;
+  width: max(1em, 12px);
+  height: max(1em, 12px);
   margin-inline-end: var(--dw-space-xs);
   background-color: currentColor;
   content: "";
@@ -6007,6 +6095,16 @@ details:not(.row-menu) > summary::before,
 details[open]:not(.row-menu) > summary::before,
 .disclosure-toggle[aria-expanded="true"]::before {
   transform: none;
+}
+
+/* High contrast forces backgrounds to the canvas colour: the masked chevron is drawn in the
+   text colour instead, as the copy icon is. */
+@media (forced-colors: active) {
+  details:not(.row-menu) > summary::before,
+  .disclosure-toggle::before,
+  .sidebar-toggle-chevron {
+    background-color: ButtonText;
+  }
 }
 
 .disclosure-toggle:disabled {

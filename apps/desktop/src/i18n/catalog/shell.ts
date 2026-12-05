@@ -3,6 +3,9 @@ import type { Tree } from "../core";
 export const shell = {
   sidebar: {
     label: "Main",
+    /** The sidebar's toggle; `shortcut` is Ctrl+B or ⌘B. */
+    collapse: "Collapse sidebar ({shortcut})",
+    expand: "Expand sidebar ({shortcut})",
     waiting: { one: "{count} waiting", other: "{count} waiting" },
   },
   toolbar: {

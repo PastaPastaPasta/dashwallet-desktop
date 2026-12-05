@@ -9,6 +9,7 @@ import type { SyncStatus } from "../api/generated/SyncStatus";
 import type { WalletSummary } from "../api/generated/WalletSummary";
 import { useBackend, type WalletDashPayInfo } from "../api/queries";
 import { navigate, switchWallet, ui, useUi, type Route } from "../app/ui";
+import { IS_MAC, isSidebarShortcut, sidebarShortcutLive, toggleSidebar } from "../app/sidebar";
 import { useShownMainName } from "../dashpay/queries";
 import { namesState, type NamesState } from "../dashpay/status";
 import { walletAvatarLetter, walletDisplayName } from "../format/walletName";
@@ -97,6 +98,19 @@ const badgeText = (n: number) => (n > 99 ? "99+" : String(n));
 export function Sidebar({ joined, requests, masternodes, explore }: { joined: boolean; requests: number; masternodes: { shown: boolean; badge: number }; explore: boolean }) {
   const t = useT();
   const route = useUi((s) => s.route);
+  const collapsed = useUi((s) => s.sidebarCollapsed);
+  const navId = useId();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !isSidebarShortcut(e, IS_MAC)) return;
+      e.preventDefault();
+      if (sidebarShortcutLive(e, document)) toggleSidebar();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const shortcut = IS_MAC ? "⌘B" : "Ctrl+B";
+  const toggleLabel = t(collapsed ? "shell.sidebar.expand" : "shell.sidebar.collapse", { shortcut });
   const items = sidebarItems(joined, explore, masternodes.shown);
   const badges: Partial<Record<Route, number>> = { contacts: requests, masternodes: masternodes.badge };
   const item = (item: SidebarItem) => {
@@ -110,6 +124,7 @@ export function Sidebar({ joined, requests, masternodes, explore }: { joined: bo
           className={`sidebar-item ${current ? "is-current" : ""}`}
           data-testid={`sidebar-${item.route}`}
           aria-current={current ? "page" : undefined}
+          title={collapsed ? t(`routes.${item.route}`) : undefined}
           onClick={() => navigate(item.route)}
         >
           <svg className="sidebar-icon" viewBox="0 0 20 20" aria-hidden="true">
@@ -128,13 +143,16 @@ export function Sidebar({ joined, requests, masternodes, explore }: { joined: bo
     );
   };
   return (
-    <nav className="sidebar" aria-label={t("shell.sidebar.label")} data-testid="sidebar">
+    <nav id={navId} className={collapsed ? "sidebar is-collapsed" : "sidebar"} aria-label={t("shell.sidebar.label")} data-testid="sidebar">
       <ul role="list" className="sidebar-list">
         {items.map(item)}
       </ul>
       <ul role="list" className="sidebar-list sidebar-foot">
         {item(SETTINGS)}
       </ul>
+      <button type="button" className="sidebar-toggle" data-testid="sidebar-toggle" aria-label={toggleLabel} title={toggleLabel} aria-expanded={!collapsed} aria-controls={navId} onClick={toggleSidebar}>
+        <span className="sidebar-toggle-chevron" aria-hidden="true" />
+      </button>
     </nav>
   );
 }
