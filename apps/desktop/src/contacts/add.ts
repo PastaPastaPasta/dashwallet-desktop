@@ -353,6 +353,11 @@ export class AddContactModel extends Model {
     });
   }
 
+  /** The codes the camera read (Scan with Camera), verified as an image's. */
+  codes(texts: string[]): Promise<void> {
+    return this.#image("reading", () => Promise.resolve(texts));
+  }
+
   /** Scan a Screen Region (D10); the user's cancel changes nothing. */
   screen(): Promise<void> {
     return this.#image("capturing", () => this.api.scanQrScreen());

@@ -155,11 +155,8 @@ export const pay = {
     messageHint: "Kept with the transaction in this wallet; not sent to the payee.",
     reviewPsbt: "Review PSBT",
   },
-  /** Pay ▸ To an address: a QR code from an image or the screen (IOS-043 on a desktop without a camera). */
+  /** Pay ▸ To an address: a QR code from the camera, the screen or an image (IOS-043; the buttons are components.qrSources). */
   scan: {
-    openImage: "Open QR Code Image…",
-    screen: "Scan a Screen Region",
-    cancel: "Cancel",
     hint: "You can also paste or drop a QR code image into Pay to.",
     reading: "Reading the image…",
     capturing: "Select a region of the screen…",

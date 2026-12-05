@@ -521,6 +521,37 @@ describe("a move ends on Platform's confirmation; the balance refreshes after it
     }
   });
 
+  it("ends the estimate when each status read starts the hand-over again", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    await confirmed(flow, api, "out", "10000000000", 150_000_000);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let reads = 0;
+    let armed = false;
+    let stop = () => {};
+    // As usePoolBalances: a status read moves the latest sync read's time, so its effect stops the
+    // hand-over and starts it again, while the read's answer is still on its way to the cache.
+    const restart = () => {
+      stop();
+      stop = handOverEstimate(client, WALLET_A, Date.now());
+    };
+    const queryFn = async () => {
+      reads += 1;
+      await new Promise((r) => setTimeout(r, 1));
+      if (armed && reads < 50) restart();
+      return { balance: "0" };
+    };
+    await client.prefetchQuery({ queryKey: keys.shieldedStatus(WALLET_A), queryFn, staleTime: Infinity });
+    reads = 0;
+    armed = true;
+    await new Promise((r) => setTimeout(r, 2));
+    restart();
+    for (let i = 0; i < 100 && shieldedEstimate(WALLET_A) !== null; i++) await new Promise((r) => setTimeout(r, 2));
+    stop();
+    expect(shieldedEstimate(WALLET_A)).toBeNull();
+    expect(reads).toBeLessThanOrEqual(2);
+  });
+
   it("hands over from the estimate only on a read taken after the last move that says its pass ended", () => {
     const at = 1_000;
     const read = (takenAt: number, syncing: boolean, lastPassFailed = false) => ({ takenAt, syncing, lastPassFailed });

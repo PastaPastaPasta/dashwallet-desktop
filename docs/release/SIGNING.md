@@ -209,7 +209,7 @@ The release path relies on these GitHub settings, which only the owner can chang
 | `main` branch protection | the required checks, and code-owner review, so `.github/CODEOWNERS` gates the workflows, `ci/`, the build inputs, the Tauri configs, the updater and the signing material |
 | Actions | only the actions the workflows use; SHA pinning required (#1929, L2) |
 | Default workflow token | read-only; cannot approve pull requests |
-| `settings-audit` environment | deployment branches: `main` only; secrets `SETTINGS_AUDIT_TOKEN` (a fine-grained token for this repository, read-only Administration and Webhooks) and `SETTINGS_ADMIN_BASELINE` |
+| `settings-audit` environment | deployment branches: `main` only; secrets `SETTINGS_AUDIT_TOKEN` (a fine-grained token for this repository, read-only Administration and Webhooks) and `SETTINGS_ADMIN_BASELINE`; then the repository variable `SETTINGS_AUDIT_ENABLED` set to `true`, which turns on the admin comparison |
 
 `.github/workflows/settings-drift.yml` compares them every day (`ci/github/settings-drift.py`), and a difference
 fails the run until it is undone or recorded:

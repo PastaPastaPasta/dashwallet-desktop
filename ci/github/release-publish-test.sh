@@ -1722,6 +1722,7 @@ PY
     cat > "$mac_bin/codesign" <<'CS'
 #!/usr/bin/env bash
 case "$*" in
+  -d\ --entitlements\ -\ --xml\ *) echo '<plist><dict><key>com.apple.security.device.camera</key><true/></dict></plist>'; exit 0 ;;
   *subject.OU*TESTTEAM01*1.2.840.113635.100.6.1.13*|*1.2.840.113635.100.6.1.13*subject.OU*TESTTEAM01*) exit 0 ;;
   *) echo "stub codesign: missing Developer ID OID + Team ID requirement: $*" >&2; exit 1 ;;
 esac

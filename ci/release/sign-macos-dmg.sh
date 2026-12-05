@@ -9,6 +9,10 @@
 set -euo pipefail
 umask 022
 
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# The hardened runtime's entitlements (the camera, for Scan with Camera); re-signing without them drops them.
+entitlements="$here/../../rust/crates/dw-app/Entitlements.plist"
+
 dmg=
 identity=
 api_key_path=
@@ -28,6 +32,7 @@ done
 die() { echo "::error::sign-macos-dmg: $*" >&2; exit 1; }
 
 [[ "$(uname -s)" == Darwin ]] || die "must run on macOS"
+[[ -f "$entitlements" ]] || die "missing $entitlements"
 [[ -f "$dmg" && ! -L "$dmg" && "$dmg" == *.dmg ]] || die "--dmg is not a .dmg file: ${dmg:-<unset>}"
 [[ "$identity" == "Developer ID Application: "* ]] || die "--identity must be a Developer ID Application identity"
 [[ -f "$api_key_path" && -n "$api_key_id" && -n "$api_issuer" ]] ||
@@ -59,6 +64,13 @@ assess_app() {
   xcrun stapler validate "$app"
 }
 
+# The signed app's entitlements grant the camera (Scan with Camera): the key, set to <true/>.
+has_camera_entitlement() {
+  local ents re='<key>com\.apple\.security\.device\.camera</key>[[:space:]]*<true/>'
+  ents=$(codesign -d --entitlements - --xml "$1" 2>/dev/null) || return 1
+  [[ $ents =~ $re ]]
+}
+
 work=$(mktemp -d)
 mnt="$work/mnt"
 cleanup() {
@@ -84,9 +96,10 @@ while IFS= read -r -d '' f; do
     codesign --force --options runtime --timestamp --sign "$identity" "$f"
   fi
 done < <(find "$app/Contents" -type f ! -path "$main_exe" -print0)
-codesign --force --options runtime --timestamp --sign "$identity" "$main_exe"
-codesign --force --options runtime --timestamp --sign "$identity" "$app"
+codesign --force --options runtime --timestamp --entitlements "$entitlements" --sign "$identity" "$main_exe"
+codesign --force --options runtime --timestamp --entitlements "$entitlements" --sign "$identity" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
+has_camera_entitlement "$app" || die "the signed app lacks the camera entitlement"
 
 echo "sign-macos-dmg: notarizing and stapling DashPay Desktop.app"
 ditto -c -k --keepParent "$app" "$work/dashpay-desktop-app.zip"

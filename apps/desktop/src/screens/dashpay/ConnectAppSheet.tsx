@@ -5,6 +5,7 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
+import { QrSources } from "../../components/qrSources";
 import { Sheet } from "../../components/sheet";
 import { AddText } from "../../contacts/add";
 import { useScreenScanMode } from "../../contacts/queries";
@@ -117,43 +118,14 @@ export function ConnectAppSheet({
         )}
         <div className="connect-entry-scan" data-testid="connect-app-scan">
           <p className="field-hint">{t("dashpay.connect.entry.scanLabel")}</p>
-          <div className="connect-entry-scan-actions">
-            <DashButton
-              variant="tintedBlue"
-              size="small"
-              type="button"
-              data-testid="connect-app-scan-image"
-              disabled={model.busy}
-              onClick={() => void model.openImage()}
-            >
-              {t("dashpay.connect.entry.openImage")}
-            </DashButton>
-            {scanMode.data === "picker" &&
-              (model.scan === "capturing" ? (
-                <DashButton
-                  key="cancel"
-                  variant="tintedGray"
-                  size="small"
-                  type="button"
-                  data-testid="connect-app-scan-cancel"
-                  onClick={() => model.cancelScreen()}
-                >
-                  {t("dashpay.connect.entry.cancelScan")}
-                </DashButton>
-              ) : (
-                <DashButton
-                  key="screen"
-                  variant="tintedBlue"
-                  size="small"
-                  type="button"
-                  data-testid="connect-app-scan-screen"
-                  disabled={model.busy}
-                  onClick={() => void model.screen()}
-                >
-                  {t("dashpay.connect.entry.scanScreen")}
-                </DashButton>
-              ))}
-          </div>
+          <QrSources
+            testIds={{ camera: "connect-app-scan-camera", screen: "connect-app-scan-screen", screenCancel: "connect-app-scan-cancel", image: "connect-app-scan-image" }}
+            fill
+            disabled={model.busy}
+            onCodes={(texts) => void model.codes(texts)}
+            onImage={() => void model.openImage()}
+            screen={scanMode.data === "picker" ? { capturing: model.scan === "capturing", onScan: () => void model.screen(), onCancel: () => model.cancelScreen() } : null}
+          />
           {scanMode.data === "copyShortcut" && (
             <p className="field-hint" data-testid="connect-app-scan-shortcut">
               {AddText.screenShortcut}

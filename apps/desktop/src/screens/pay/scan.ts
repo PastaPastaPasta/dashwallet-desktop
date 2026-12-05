@@ -1,5 +1,5 @@
-// Pay ▸ To an address ▸ Scan QR (IOS-043 on the desktop: no camera). An image file, a pasted or
-// dropped image, or a screen region is decoded, and its codes are read in order. A `dash:` or
+// Pay ▸ To an address ▸ Scan QR (IOS-043). An image file, a pasted or dropped image, a screen region
+// or the camera's preview is decoded, and its codes are read in order. A `dash:` or
 // `pay:` link goes through the link router; a bare code is classified as a typed address is
 // (Core or Platform). The first that pays fills the open form in place: address, and a link's
 // amount, label and message. Other codes are skipped without side effects (an invitation is not
@@ -59,6 +59,11 @@ export class PayScanModel extends Model {
       if (buffer.byteLength > MAX_IMAGE_BYTES) throw new TooLarge(t("contacts.scan.imageTooLarge"));
       return this.api.scanQrImage(bytesToBase64(new Uint8Array(buffer)));
     });
+  }
+
+  /** The codes the camera read (Scan with Camera), checked as an image's. */
+  codes(texts: string[]): Promise<void> {
+    return this.#read("reading", () => Promise.resolve(texts));
   }
 
   /** Scan a screen region; the user's cancel changes nothing. */
