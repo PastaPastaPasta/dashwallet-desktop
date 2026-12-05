@@ -5,21 +5,16 @@
 The developer works on this machine while agents build and test. These rules override any task prompt.
 
 - Do not open windows, apps, panels or prompts on the host. That rules out:
-  - `open`, `osascript` and `swift run` of a GUI target;
-  - running `DashWallet.app` or `DashWalletCross` with the AppKit backend;
-  - running XCUITests (`xcodebuild test` of `DashWalletUITests`), Simulator, or Codex computer use;
+  - `open`, `osascript`, and launching the desktop app (`pnpm tauri dev`, `DashPay Desktop.app`) with a visible window;
+  - running Simulator or Codex computer use;
   - anything that triggers Touch ID, Keychain, notification-permission or file-panel dialogs.
-- You may write XCUITests and build them (`xcodebuild build-for-testing`), but do not run them. Report the exact command for a later run in an isolated GUI session.
-- Do macOS visual QA offscreen only:
-  - SwiftUI `ImageRenderer`, or the `ScreenTests.capture` helper, which runs as an accessory app with no Dock icon or activation and draws into a borderless window placed off screen;
-  - write PNGs with `DWD_WRITE_SCREENSHOTS=1` and look at them with the Read tool.
-- New test helpers that need AppKit must set `NSApplication.shared.setActivationPolicy(.accessory)` first and must never call `activate`, `makeKeyAndOrderFront` or `runModal`. Any window they create must be `.borderless`; AppKit moves a titled window back onto the screen.
-- Tests that touch the real Keychain, Touch ID or notifications must be opt-in behind an environment variable (for example `DWD_BIOMETRIC_TEST=1`) and must not run by default.
-- Do Linux and CrossUI visual QA in Docker (Xvfb/GTK) with `scripts/crossui-linux-demo.sh`; nothing appears on the host.
+- Do visual QA offscreen only: Playwright on the fixture backend in the pinned Playwright image (`apps/desktop/scripts/e2e-docker.sh`; `DW_VISUAL=1` for the visual spec). Write PNGs with `DW_WRITE_SCREENSHOTS=1` and look at them with the Read tool.
+- Tests that touch the real Keychain, Touch ID or notifications must be opt-in behind an environment variable and must not run by default.
+- Do Linux GUI checks of the real app under Xvfb or in Docker (`apps/desktop/scripts/e2e-tauri.sh` under `xvfb-run`, `apps/desktop/scripts/atspi-walk-docker.sh`); nothing appears on the host.
 
 ## UI artifacts on every UI pull request
 
-Every pull request that changes anything a user sees (the renderer, Swift or CrossUI views, styles, icons, copy) carries its UI artifacts on the PR itself, in the description or a PR comment:
+Every pull request that changes anything a user sees (the renderer, styles, icons, copy) carries its UI artifacts on the PR itself, in the description or a PR comment:
 
 - screenshots or a short recording of every changed state, in light **and** dark;
 - before and after for any state that changed: "before" from the exact base revision, "after" from the PR head;

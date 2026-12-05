@@ -280,6 +280,10 @@ import type { VerifyMessageResult } from "./VerifyMessageResult";
 import type { VoteCast } from "./VoteCast";
 import type { VoteOutcomeName } from "./VoteOutcomeName";
 import type { VotingMasternode } from "./VotingMasternode";
+import type { WalletConnectPairing } from "./WalletConnectPairing";
+import type { WalletConnectProposal } from "./WalletConnectProposal";
+import type { WalletConnectSession } from "./WalletConnectSession";
+import type { WalletConnectStatus } from "./WalletConnectStatus";
 import type { WalletFileInfo } from "./WalletFileInfo";
 import type { WalletHistoryGap } from "./WalletHistoryGap";
 import type { WalletLoadStatus } from "./WalletLoadStatus";
@@ -2884,6 +2888,8 @@ export function appConnectQuote(walletId: string, linkId: string, choice: Connec
 /**
  * Approves `choice` under `grant` (an `appConnect` grant from this
  * request's quote): adds the keys and sends the app its response.
+ * `app.connect_expired_granted` when the request expired while it ran
+ * and the keys were added all the same.
  */
 export function appConnectApprove(walletId: string, linkId: string, choice: ConnectChoice, grant: string): Promise<ConnectDone> {
   return invoke<ConnectDone>("app_connect_approve", { walletId, linkId, choice, grant });
@@ -2891,7 +2897,9 @@ export function appConnectApprove(walletId: string, linkId: string, choice: Conn
 
 /**
  * Sends the response an approval of `link_id` could not send; a
- * request with no approval started has none (`invalid_argument`).
+ * request with no approval started has none (`invalid_argument`), and
+ * one whose approval or another resend still runs is refused
+ * unanswered (`connect.answered`).
  */
 export function appConnectRetrySend(walletId: string, linkId: string): Promise<ConnectDone> {
   return invoke<ConnectDone>("app_connect_retry_send", { walletId, linkId });
@@ -4194,6 +4202,76 @@ export function dexOpenExplorer(url: string): Promise<null> {
 }
 
 /**
+ * Reports whether WalletConnect is supported on the window's network,
+ * enabled in Settings, and configured with `DW_WALLETCONNECT_PROJECT_ID`.
+ * Never opens a relay connection.
+ */
+export function walletconnectStatus(): Promise<WalletConnectStatus> {
+  return invoke<WalletConnectStatus>("walletconnect_status");
+}
+
+/**
+ * Pairs the wallet with a WalletConnect v2 `wc:` URI on testnet.
+ */
+export function walletconnectPair(uri: string): Promise<WalletConnectPairing> {
+  return invoke<WalletConnectPairing>("walletconnect_pair", { uri });
+}
+
+/**
+ * Lists validated pending session proposals held in the Rust inbox.
+ */
+export function walletconnectProposals(): Promise<Array<WalletConnectProposal>> {
+  return invoke<Array<WalletConnectProposal>>("walletconnect_proposals");
+}
+
+/**
+ * Approves the pending proposal with the wallet-issued `proposal_handle`, using the wallet's
+ * public testnet identity ids (no keys, no signatures).
+ */
+export function walletconnectApproveProposal(proposalHandle: string, walletId: string): Promise<WalletConnectSession> {
+  return invoke<WalletConnectSession>("walletconnect_approve_proposal", { proposalHandle, walletId });
+}
+
+/**
+ * Rejects the pending proposal with the wallet-issued `proposal_handle` (error 5000).
+ */
+export function walletconnectRejectProposal(proposalHandle: string): Promise<null> {
+  return invoke<null>("walletconnect_reject_proposal", { proposalHandle });
+}
+
+/**
+ * Lists active WalletConnect sessions for the testnet window and ensures
+ * the relay connection is running while the flag is enabled.
+ */
+export function walletconnectSessions(): Promise<Array<WalletConnectSession>> {
+  return invoke<Array<WalletConnectSession>>("walletconnect_sessions");
+}
+
+/**
+ * Disconnects a WalletConnect session and removes its pending requests.
+ */
+export function walletconnectDisconnect(topic: string): Promise<null> {
+  return invoke<null>("walletconnect_disconnect", { topic });
+}
+
+/**
+ * Saves the current WalletConnect sessions again after a failed save,
+ * so a disconnected app cannot come back after a restart.
+ */
+export function walletconnectRetrySave(): Promise<null> {
+  return invoke<null>("walletconnect_retry_save");
+}
+
+/**
+ * Deletes the saved WalletConnect state files that could not be read,
+ * and clears the persistence block so their wallets' sessions can be
+ * saved again. Readable files, of open or closed wallets, are kept.
+ */
+export function walletconnectResetSavedSessions(): Promise<null> {
+  return invoke<null>("walletconnect_reset_saved_sessions");
+}
+
+/**
  * Whether this copy can update itself, on which track, and where this
  * run is in finding and installing an update. Fetches nothing.
  */
@@ -4787,6 +4865,15 @@ export type CommandArgs = {
   dex_sell_broadcast: { draft: number; prepared: number };
   dex_record_sell_order: { walletId: string; input: DexRecordSellInput };
   dex_open_explorer: { url: string };
+  walletconnect_status: {  };
+  walletconnect_pair: { uri: string };
+  walletconnect_proposals: {  };
+  walletconnect_approve_proposal: { proposalHandle: string; walletId: string };
+  walletconnect_reject_proposal: { proposalHandle: string };
+  walletconnect_sessions: {  };
+  walletconnect_disconnect: { topic: string };
+  walletconnect_retry_save: {  };
+  walletconnect_reset_saved_sessions: {  };
   update_status: {  };
   check_for_update: {  };
   install_update: { version: string };
@@ -5274,6 +5361,15 @@ export type CommandResults = {
   dex_sell_broadcast: BroadcastOutcome;
   dex_record_sell_order: DexOrder;
   dex_open_explorer: null;
+  walletconnect_status: WalletConnectStatus;
+  walletconnect_pair: WalletConnectPairing;
+  walletconnect_proposals: Array<WalletConnectProposal>;
+  walletconnect_approve_proposal: WalletConnectSession;
+  walletconnect_reject_proposal: null;
+  walletconnect_sessions: Array<WalletConnectSession>;
+  walletconnect_disconnect: null;
+  walletconnect_retry_save: null;
+  walletconnect_reset_saved_sessions: null;
   update_status: UpdateStatus;
   check_for_update: UpdateStatus;
   install_update: UpdateStatus;
@@ -5763,6 +5859,15 @@ export const COMMANDS: Record<CommandName, string> = {
   dex_sell_broadcast: "dex",
   dex_record_sell_order: "dex",
   dex_open_explorer: "dex",
+  walletconnect_status: "walletconnect",
+  walletconnect_pair: "walletconnect",
+  walletconnect_proposals: "walletconnect",
+  walletconnect_approve_proposal: "walletconnect",
+  walletconnect_reject_proposal: "walletconnect",
+  walletconnect_sessions: "walletconnect",
+  walletconnect_disconnect: "walletconnect",
+  walletconnect_retry_save: "walletconnect",
+  walletconnect_reset_saved_sessions: "walletconnect",
   update_status: "updates",
   check_for_update: "updates",
   install_update: "updates",
@@ -5799,6 +5904,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "app.network_switch_failed",
   "app.explorer_open",
   "app.browser_open",
+  "app.connect_expired_granted",
   "app.backup_folder_missing",
   "app.folder_open",
   "app.updates_unavailable",

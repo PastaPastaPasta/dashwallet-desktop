@@ -86,6 +86,8 @@ pub struct UiSettings {
     /// Networks on which the user enabled experimental Bitrefill gift cards.
     /// Bitrefill spends wallet funds and remains opt-in independently.
     pub bitrefill_gift_cards_networks: Vec<String>,
+    /// Networks on which the user enabled experimental WalletConnect.
+    pub wallet_connect_networks: Vec<String>,
 }
 
 impl Default for UiSettings {
@@ -106,6 +108,7 @@ impl Default for UiSettings {
             gift_cards_networks: Vec::new(),
             ctx_gift_cards_networks: Vec::new(),
             bitrefill_gift_cards_networks: Vec::new(),
+            wallet_connect_networks: Vec::new(),
         }
     }
 }
@@ -218,6 +221,8 @@ impl UiSettings {
         {
             self.language = defaults.language;
         }
+        // WalletConnect is testnet-only: drop mainnet even if edited by hand.
+        self.wallet_connect_networks.retain(|n| n == "testnet");
         self
     }
 }
@@ -309,6 +314,7 @@ mod tests {
             gift_cards_networks: vec!["mainnet".into()],
             ctx_gift_cards_networks: vec!["mainnet".into()],
             bitrefill_gift_cards_networks: vec!["mainnet".into()],
+            wallet_connect_networks: vec!["testnet".into()],
         };
         write(dir.path(), &s).unwrap();
         assert_eq!(read(dir.path()), s);

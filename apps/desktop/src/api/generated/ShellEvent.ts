@@ -4,4 +4,4 @@ import type { ShellCommand } from "./ShellCommand";
 /**
  * What the shell tells the renderer.
  */
-export type ShellEvent = { "kind": "linksPending" } | { "kind": "command", command: ShellCommand, };
+export type ShellEvent = { "kind": "linksPending" } | { "kind": "command", command: ShellCommand, } | { "kind": "walletConnectChanged" };

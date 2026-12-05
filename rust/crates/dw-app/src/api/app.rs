@@ -104,10 +104,13 @@ commands! {
     /// window the chosen appearance unless `--theme` forced one (U-04 D3).
     #[facade()]
     fn set_ui_settings(state, settings: UiSettings) -> UiSettings {
+        let mut settings = settings;
+        settings.wallet_connect_networks.retain(|n| n == "testnet");
         settings::write(&state.data_root, &settings)?;
         if state.launch.theme.is_none() {
             (state.apply_theme)(settings.theme);
         }
+        state.walletconnect.sync_settings(&state).await;
         Ok(settings)
     }
 

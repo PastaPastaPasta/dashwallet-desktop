@@ -95,6 +95,7 @@ pub struct AppState {
     pub(crate) earlier_network_data: bool,
     pub(crate) gift_cards: crate::api::gift_cards::GiftCards,
     pub(crate) dex: crate::api::dex::Dex,
+    pub(crate) walletconnect: Arc<crate::api::walletconnect::WalletConnectHost>,
     /// Gives the main window an appearance (`None`: the system's).
     pub apply_theme: Box<dyn Fn(Option<ThemeName>) + Send + Sync>,
     /// Titles the main window.
@@ -626,10 +627,34 @@ impl AppState {
             worker_threads: None,
             vault,
         };
+        let shell = crate::shell::shell(app)
+            .unwrap_or_else(|| Arc::new(Shell::new(launch.selftest_link_trace.clone())));
+        let wc_emit_app = app.clone();
+        let wc_reveal_app = app.clone();
+        let walletconnect = Arc::new(crate::api::walletconnect::WalletConnectHost::new(
+            Arc::clone(&shell),
+            Arc::new(move |event| crate::shell::emit(&wc_emit_app, event)),
+            Arc::new(move || crate::shell::reveal(&wc_reveal_app)),
+        ));
+        let wc_resume_app = app.clone();
+        walletconnect.set_resume_hook(Arc::new(move || {
+            let app = wc_resume_app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.walletconnect.resume(&state).await;
+                }
+            });
+        }));
         let sink_app = app.clone();
         let sink_memory = Arc::clone(&memory);
+        let sink_wc = Arc::clone(&walletconnect);
         let engine_build: EngineBuild = std::sync::Arc::new(move || {
-            let sink = Arc::new(TauriSink::new(sink_app.clone(), Arc::clone(&sink_memory))?);
+            let wc = Arc::clone(&sink_wc);
+            let sink = Arc::new(TauriSink::new_with_observer(
+                sink_app.clone(),
+                Arc::clone(&sink_memory),
+                Some(Arc::new(move |event| wc.observe_engine_event(event))),
+            )?);
             Engine::new(config.clone(), sink).map_err(AppError::from)
         });
         let handle = app.clone();
@@ -637,8 +662,6 @@ impl AppState {
         let window = app.clone();
         let titled = app.clone();
         let window_network = StdMutex::new(launch.network.clone());
-        let shell = crate::shell::shell(app)
-            .unwrap_or_else(|| Arc::new(Shell::new(launch.selftest_link_trace.clone())));
         let engine = EngineHandle::pending();
         // Before any engine work: the caller shows the window, then starts
         // the build. The mark is this instant, not the paint.
@@ -653,6 +676,7 @@ impl AppState {
             earlier_network_data,
             gift_cards: Default::default(),
             dex: Default::default(),
+            walletconnect,
             apply_theme: Box::new(move |theme| {
                 if let Some(w) = window.get_webview_window("main") {
                     let _ = w.set_theme(theme.map(Into::into));

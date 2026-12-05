@@ -14,10 +14,12 @@ Who uses this file:
   MG-10, MG-10b: sections 3, 4.25 and 5).
 
 Reference images: `docs/design/ux/home-light.png`, `docs/design/ux/home-dark.png` (a rendered mock of §4.5,
-drawn with the real tokens and the exported icons; sample data). They show the target. The current app
-screenshots are in `docs/screenshots/m1`, `m2` (and `…/linux`).
+drawn with the real tokens and the exported icons; sample data). They show the target. The current app's
+screens are the Tauri app's committed visual baselines, `apps/desktop/e2e/visual.spec.ts-snapshots/`. The earlier
+Swift app screenshots (`docs/screenshots/m1`, `m2` and their `linux/` folders) are in git history before #1914.
 
 Sources read for this spec (all claims below come from these files):
+- The Swift sources named here (`Sources/…`, `Tests/…`, `Apps/…`, the vendored SwiftCrossUI) are retired; they are in git history before #1916.
 - dashwallet-iOS: `DashWallet/Sources/UI/Home/Views/HomeView.swift`, `Home Balance View/HomeBalanceView.swift`,
   `Shortcuts/ShortcutsBarView.swift`, `ShortcutItemView.swift`, `Models/ShortcutAction.swift`,
   `Cells/SyncingHeaderView.swift`, `SwiftUI Components/{Color,Font}+DWStyle.swift`, `MenuItem.swift`,
@@ -30,7 +32,8 @@ Sources read for this spec (all claims below come from these files):
 - `Sources/DesignTokens` (+ generator `scripts/gen-tokens.swift`, manifest `scripts/icon-manifest.json`,
   output `Resources/Tokens/tokens.json`, `Resources/Icons`).
 - Current app: `Sources/MacUI/**`, `Sources/DashUIMac/Desktop/**`, `Sources/CrossUI/**`, `Sources/DashUICross/**`,
-  every PNG in `docs/screenshots/m1`, `m2` and their `linux/` folders.
+  every PNG in the Tauri app's visual baselines (`apps/desktop/e2e/visual.spec.ts-snapshots/`); the earlier
+  Swift app screenshots (`docs/screenshots/m1`, `m2`) are in git history before #1914.
 - SwiftCrossUI 0.10.0 sources at the pinned revision `0f3ec39` (capabilities in §3.0), ADR 0002.
 
 ---
@@ -1968,11 +1971,11 @@ authors and reviewers.
 
 ## Appendix B — implementation notes for the restyle
 
-- macOS offscreen visual QA only (repo `CLAUDE.md`): `ScreenTests.capture` / `ImageRenderer`,
-  `DWD_WRITE_SCREENSHOTS=1`; Linux via `scripts/crossui-linux-demo.sh` in Docker.
-- Re-record `DashUIMacSnapshotTests` only for intended changes; add gallery entries
-  (`DashUIMacGallery.swift`, `DashUICross/Gallery.swift`) for every new component in §3 (C4–C8, C10, C12,
-  C15, C17, C19–C30) in light and dark.
+- Visual QA follows the current rules in `AGENTS.md` ("No visible UI on the developer's Mac"): Playwright on the
+  fixture backend in the pinned image (`apps/desktop/scripts/e2e-docker.sh`, `DW_VISUAL=1`), screenshots with
+  `DW_WRITE_SCREENSHOTS=1`. Re-record the visual baselines only for intended changes. The Swift-era rules this
+  appendix first listed (`ScreenTests.capture`, `DashUIMacSnapshotTests`, the CrossUI Linux demo and its
+  galleries) are retired with the Swift apps.
 - Reference mock generator: the PNGs in `docs/design/ux/` were drawn from `tokens.json` and
   `Resources/Icons` with a throwaway PIL script; they are illustrations, not snapshot baselines.
 - Order of work that keeps the app shippable: tokens (§2.8) → AmountText + TransactionRow + MenuCard →
