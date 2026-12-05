@@ -474,7 +474,7 @@ export function useShieldedQuote(walletId: string, request: ShieldedRequest | nu
           return { kind: "spend", quote: await b.shieldedSendQuote(walletId, request.to, request.credits) };
         }
         case "out": {
-          return { kind: "spend", quote: await b.unshieldQuote(walletId, request.credits, null) };
+          return { kind: "spend", quote: await b.unshieldQuote(walletId, request.credits, request.to ?? null) };
         }
         case "toPlatform": {
           return { kind: "spend", quote: await b.unshieldToPlatformQuote(walletId, request.credits, null) };

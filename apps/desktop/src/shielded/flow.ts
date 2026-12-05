@@ -1,10 +1,10 @@
 // Shielded funds (0.1 release plan; lane E1's contract v41 §2.13): the moves in and out of the
-// wallet's shielded pool. Add to Shielded (Core → Shielded), Send (Shielded → Shielded) and Move to
-// Dash wallet (Shielded → Core) share one flow: an amount (and for a send an address and a memo),
-// the quote's confirm step, the call under the quote's `platformOp` grant (U-05's GrantModel), its
-// progress (proving a spend takes a while) and its outcome. A lock that was not applied is finished
-// with `resume`. One flow per wallet, kept while the app runs, so the sheet can close while the call
-// runs and reopen to its result (as withdraw does).
+// wallet's shielded pool. Add to Shielded (Core → Shielded), Move to Dash wallet (Shielded → Core),
+// and Pay's sends from Shielded (to a Shielded address, or out to a Dash address) share one flow:
+// the request, the quote's confirm step, the call under the quote's `platformOp` grant (U-05's
+// GrantModel), its progress (proving a spend takes a while) and its outcome. A lock that was not
+// applied is finished with `resume`. One flow per wallet, kept while the app runs, so the sheet can
+// close while the call runs and reopen to its result (as withdraw does).
 
 import { isAppError, type Backend } from "../api/backend";
 import type { AuthGrant, GrantRequest, ShieldedPendingReason, ShieldedSpendOutcome, ShieldOutcome, MoveStage } from "../api/generated/types";
@@ -27,8 +27,8 @@ export type ShieldedApi = Pick<
   "shieldFromCore" | "resumeShield" | "shieldedSend" | "unshieldToCore" | "unshieldToPlatform" | "platformAddressesSync" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly"
 >;
 
-/** What a sheet is for: the moves, and finishing a lock that was not applied. `toPlatform` moves to the
- * wallet's own Platform receive address. */
+/** What a sheet is for: the moves, Pay's send from Shielded (`send`), and finishing a lock that was not
+ * applied. `toPlatform` moves to the wallet's own Platform receive address. */
 export type ShieldedKind = "add" | "send" | "out" | "toPlatform" | "resume";
 
 /** What the confirm step quotes and sends. Credits are decimal strings, a duff is 1000 of them. */
@@ -37,7 +37,8 @@ export type ShieldedRequest =
    * is what its quote said the lock would be). */
   | { kind: "add"; duffs: number; all?: boolean }
   | { kind: "send"; credits: string; to: string; memo: string | null }
-  | { kind: "out"; credits: string }
+  /** `to`: the Dash address Pay sends to; without it, the wallet's next receive address (Transfer). */
+  | { kind: "out"; credits: string; to?: string }
   | { kind: "toPlatform"; credits: string }
   | { kind: "resume"; txid: string };
 
@@ -86,55 +87,20 @@ export const SHIELDED_COPY = {
     get add() {
       return t("transfer.shielded.titles.add");
     },
-    get send() {
-      return t("transfer.shielded.titles.send");
-    },
     get receive() {
       return t("transfer.shielded.titles.receive");
     },
   },
+  /** Transfer's route lines. */
   form: {
-    why: {
-      get amount() {
-        return t("transfer.shielded.form.why.amount");
-      },
-      get to() {
-        return t("transfer.shielded.form.why.to");
-      },
-      get memo() {
-        return t("transfer.shielded.form.why.memo");
-      },
-    },
     get add() {
       return t("transfer.shielded.form.add");
-    },
-    get send() {
-      return t("transfer.shielded.form.send");
     },
     get out() {
       return t("transfer.shielded.form.out");
     },
     get toPlatform() {
       return t("transfer.shielded.form.toPlatform");
-    },
-    get to() {
-      return t("transfer.shielded.form.to");
-    },
-    get memo() {
-      return t("transfer.shielded.form.memo");
-    },
-    get memoHint() {
-      return t("transfer.shielded.form.memoHint");
-    },
-    available: (amount: string) => t("transfer.shielded.form.available", { amount }),
-    get invalidAmount() {
-      return t("transfer.shielded.form.invalidAmount");
-    },
-    get next() {
-      return t("transfer.shielded.form.next");
-    },
-    get cancel() {
-      return t("common.cancel");
     },
   },
   confirm: {
@@ -520,12 +486,8 @@ export class ShieldedFlow extends Model {
   open = false;
   kind: ShieldedKind = "add";
   step: ShieldedStep = "form";
-  /** The form's fields as typed (the amount in the display unit). */
+  /** Transfer's amount as typed, in the display unit. */
   text = "";
-  to = "";
-  memo = "";
-  /** The Shielded address and amount Pay shows, if any: the page's Send from Shielded link opens with them (#1720). */
-  payTo: { to: string; text: string } | null = null;
   request: ShieldedRequest | null = null;
   result: ShieldedResult | null = null;
   error: unknown = null;
@@ -664,8 +626,6 @@ export class ShieldedFlow extends Model {
       this.kind = kind;
       this.step = "form";
       this.text = "";
-      this.to = "";
-      this.memo = "";
       this.request = null;
       this.result = null;
       this.error = null;
@@ -673,31 +633,16 @@ export class ShieldedFlow extends Model {
     this.changed();
   }
 
-  offerPayTo(payTo: { to: string; text: string } | null) {
-    this.payTo = payTo;
-  }
-
-  /** Opens a fresh send to `to` for `text` (Pay's Shielded address); a running or unseen call shows instead. */
-  sendTo(to: string, text: string) {
+  /** Pay's Review of a send from Shielded: the sheet opens at the confirm step of `request`. A running
+   * or unseen call shows instead. */
+  pay(request: Extract<ShieldedRequest, { kind: "send" | "out" }>) {
     this.begin("send");
     if (this.running || this.step !== "form") return;
-    this.to = to;
-    this.text = text;
-    this.changed();
+    this.next(request);
   }
 
   setText(text: string) {
     this.text = text;
-    this.changed();
-  }
-
-  setTo(to: string) {
-    this.to = to;
-    this.changed();
-  }
-
-  setMemo(memo: string) {
-    this.memo = memo;
     this.changed();
   }
 
@@ -709,8 +654,10 @@ export class ShieldedFlow extends Model {
     this.changed();
   }
 
+  /** Back to the form; Pay's form is the page's, so a send's sheet closes. */
   back() {
     if (this.running) return;
+    if (this.kind === "send") this.open = false;
     this.step = "form";
     this.error = null;
     this.grants.cancel();
@@ -857,7 +804,7 @@ export class ShieldedFlow extends Model {
       case "send":
         return { kind: "spend", outcome: await this.api.shieldedSend(this.walletId, r.to, r.credits, r.memo, grant, confirmUnrecorded) };
       case "out":
-        return { kind: "spend", outcome: await this.api.unshieldToCore(this.walletId, r.credits, null, grant, confirmUnrecorded, this.progressId) };
+        return { kind: "spend", outcome: await this.api.unshieldToCore(this.walletId, r.credits, r.to ?? null, grant, confirmUnrecorded, this.progressId) };
       case "toPlatform":
         return { kind: "spend", outcome: await this.api.unshieldToPlatform(this.walletId, r.credits, null, grant, confirmUnrecorded, this.progressId) };
     }

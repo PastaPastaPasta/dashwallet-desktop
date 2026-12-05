@@ -23,8 +23,14 @@ describe("defaultSource", () => {
   });
 
   it("never starts on a funded source that cannot pay this recipient", () => {
-    // A Dash address: Shielded and Platform cannot pay it, however much they hold.
-    expect(defaultSource(fromRows({ ...address, coreDuffs: 0, shielded: 19.4e8, platform: 4e7 }), undefined, null)).toEqual({ source: "core", by: "fallback" });
+    // A Dash address: Platform cannot pay it, however much it holds.
+    expect(defaultSource(fromRows({ ...address, coreDuffs: 0, shielded: 0, platform: 4e7 }), undefined, null)).toEqual({ source: "core", by: "fallback" });
+    // A Platform address: Shielded cannot pay it.
+    expect(defaultSource(fromRows({ ...address, coreDuffs: 0, shielded: 19.4e8, platform: 0, recipientPool: "platform" }), "platform", null)).toEqual({ source: "platform", by: "recipient" });
+  });
+
+  it("starts on Shielded for a Dash address when only Shielded holds funds: it unshields to the address", () => {
+    expect(defaultSource(fromRows({ ...address, coreDuffs: 0, shielded: 19.4e8, platform: 4e7 }), undefined, null)).toEqual({ source: "shielded", by: "funded" });
   });
 
   it("starts on Shielded for an address that takes a shielded payment", () => {

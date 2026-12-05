@@ -66,16 +66,29 @@ export function FromStep({ rows, source, onChange, chosenForYou = false }: { row
   );
 }
 
-/** The amount from a balance: what leaves it (P13), with no Max and no "subtract fee". */
-export function BalanceAmount({ shown, amount, inputRef }: { shown: Shown; amount: ReturnType<typeof usePayAmount>; inputRef?: Ref<HTMLInputElement> }) {
+/** The amount from a balance: what leaves it (P13), with no "subtract fee". A contact's payment has
+ * no Max; a send from Shielded passes its `max` (PayFromShielded.tsx) and its refusal as `error`. */
+export function BalanceAmount({ shown, amount, inputRef, max, error = null }: {
+  shown: Shown;
+  amount: ReturnType<typeof usePayAmount>;
+  inputRef?: Ref<HTMLInputElement>;
+  /** `why`: the tooltip while it waits (the footer says why too). */
+  max?: { run: () => void; disabled: boolean; busy: boolean; why: string | null };
+  error?: string | null;
+}) {
   const t = useT();
   const { fiat } = amount;
   return (
-    <FormField label={t("pay.form.amount", { unit: fiat.unitName })} error={fiat.error ?? amount.error} hint={fiat.toggle.shown ? <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" /> : undefined}>
+    <FormField label={t("pay.form.amount", { unit: fiat.unitName })} error={fiat.error ?? amount.error ?? error} hint={fiat.toggle.shown ? <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" /> : undefined}>
       {(p) => (
         <span className="amount-entry">
           <input {...p} ref={inputRef} data-testid="pay-amount" value={fiat.value} inputMode="decimal" autoComplete="off" placeholder={fiat.placeholder} onChange={(e) => fiat.onChange(e.target.value)} />
           <FiatToggle entry={fiat} shown={shown} testId="pay-amount-toggle" />
+          {max && (
+            <DashButton variant="tintedBlue" size="small" data-testid="pay-max" aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
+              {t("pay.form.max")}
+            </DashButton>
+          )}
         </span>
       )}
     </FormField>
