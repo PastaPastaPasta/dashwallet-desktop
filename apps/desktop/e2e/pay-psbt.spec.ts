@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 import { PAYEE } from "./wallet";
 
 // P15 on the fixture backend: Pay ▸ To an address holds Advanced: unsigned transaction (PSBT),
@@ -63,6 +63,7 @@ for (const theme of THEMES) {
     const advanced = page.getByTestId("pay-advanced-psbt");
     await expect(advanced).not.toHaveAttribute("open");
     await expect(page.getByTestId("pay-continue")).toHaveText("Review");
+    await openPaySection(page, "pay-more-options");
     await advanced.locator("summary").click();
     await expect(advanced).toHaveAttribute("open", "");
     const create = page.getByTestId("pay-create-psbt");
@@ -119,6 +120,7 @@ for (const theme of THEMES) {
 
 test("P15: after Advanced's unsigned review is cancelled, Review confirms a payment to send again", async ({ page }) => {
   await open(page, "funded", "light");
+  await openPaySection(page, "pay-more-options");
   await page.getByTestId("pay-advanced-psbt").locator("summary").click();
   await enter(page);
   await page.getByTestId("pay-create-psbt").click();
@@ -133,6 +135,7 @@ test("P15: after Advanced's unsigned review is cancelled, Review confirms a paym
 
 test("P15: a PSBT that arrives after the user left Pay is neither copied nor opened in Tools", async ({ page }) => {
   await open(page, "funded", "light");
+  await openPaySection(page, "pay-more-options");
   await page.getByTestId("pay-advanced-psbt").locator("summary").click();
   await enter(page);
   await page.getByTestId("pay-create-psbt").click();
@@ -151,6 +154,7 @@ test("P15: a PSBT that arrives after the user left Pay is neither copied nor ope
 
 test("P15: closing the unsigned review gives the focus back to Advanced, and Return does not start a payment", async ({ page }) => {
   await open(page, "funded", "light");
+  await openPaySection(page, "pay-more-options");
   await page.getByTestId("pay-advanced-psbt").locator("summary").click();
   await enter(page);
   await page.getByTestId("pay-create-psbt").focus();
@@ -173,6 +177,7 @@ test("P15: closing the unsigned review gives the focus back to Advanced, and Ret
 for (const theme of THEMES) {
   test(`P15 ${theme}: with an address of another network, Create unsigned names the address's problem`, async ({ page }) => {
     await open(page, "funded", theme);
+    await openPaySection(page, "pay-more-options");
     await page.getByTestId("pay-advanced-psbt").locator("summary").click();
     await page.getByTestId("pay-address").fill(MAINNET_PAYEE);
     await page.getByTestId("pay-amount").fill("0.5");

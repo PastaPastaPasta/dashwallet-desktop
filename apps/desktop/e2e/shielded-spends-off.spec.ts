@@ -199,7 +199,7 @@ test.describe("Shielded spends off", () => {
     await expect(page.getByTestId("shielded-finish")).toBeEnabled();
     await page.getByTestId("shielded-finish").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     expect(await callsOf(page, "resume_shield")).toBe(1);
     expect(await spendCalls(page)).toBe(0);
     expect(errors).toEqual([]);

@@ -347,6 +347,18 @@ test.describe("Wallets", () => {
     }
   });
 
+  test("the Remove wallet sheet says what a funded wallet holds, and nothing for an empty one", async ({ page }) => {
+    await settings(page, "wallets", "two-wallets");
+    await page.getByTestId(`${A}-remove`).click();
+    await expect(page.getByTestId("settings-remove-funded")).toContainText(/ holds \d[\d.,\s]*tDASH\. Once it is removed, only its recovery phrase/);
+    await page.getByTestId("settings-remove-sheet").getByRole("button", { name: "Close" }).click();
+    await page.getByTestId(`${B}-remove`).click();
+    await expect(page.getByTestId("settings-remove-passphrase-field")).toBeVisible();
+    const balanceRead = (id: string) => (JSON.parse(window.__dwCachedText!())[0] as [unknown[], unknown][]).some(([key, data]) => key[0] === "balance" && key[1] === id && data != null);
+    await expect.poll(() => page.evaluate(balanceRead, SECOND_WALLET_ID)).toBe(true);
+    await expect(page.getByTestId("settings-remove-funded")).toHaveCount(0);
+  });
+
   for (const [reason, text] of [
     ["inFlight", "A Shielded payment from this wallet may still be going through, so nothing was removed. Try again once it has confirmed."],
     [
@@ -651,10 +663,10 @@ test.describe("Backups", () => {
     await settings(page, "backups");
     await page.getByTestId("settings-import-keys").click();
     await page.getByTestId("settings-keys-hdSeed").click();
-    await page.getByTestId("settings-keys-text").fill("abc");
-    await page.getByTestId("settings-keys-import").click();
-    await expect(page.getByTestId("settings-keys-error")).toBeVisible();
     await page.getByTestId("settings-keys-text").fill("0f".repeat(32));
+    await page.getByTestId("settings-keys-import").click();
+    await expect(page.getByTestId("settings-keys-error")).toHaveText("Enter a 64-byte HD seed (128 hexadecimal digits).");
+    await page.getByTestId("settings-keys-text").fill("0f".repeat(64));
     await page.getByTestId("settings-keys-import").click();
     await expect(page.getByTestId("settings-import-done-0")).toBeVisible();
   });
@@ -709,6 +721,24 @@ test.describe("About", () => {
     await expect(page.getByTestId("settings-link-failed")).toHaveText(/^The browser couldn't be opened\. Copy the link instead: https:\/\/www\.dash\.org/);
     await page.getByTestId("settings-link-issues").click();
     await expect(page.getByTestId("settings-link-failed")).toContainText("https://github.com/PastaPastaPasta/dashwallet-desktop/issues");
+  });
+
+  test("a Flatpak bundle offers the releases page, and says when the browser can't open it", async ({ page }) => {
+    for (const fail of ["", "&fail=open_releases_page:link"]) {
+      const errors = trackPageErrors(page);
+      await page.goto(fixtureUrl("funded", "light", `&updates=flatpak${fail}`));
+      await page.getByTestId("toolbar").waitFor();
+      await command(page, { kind: "navigate", route: "settings" });
+      await page.getByTestId("settings-tabs-about").click();
+      await expect(page.getByTestId("settings-updates-unavailable-flatpak")).toContainText("does not update itself");
+      await page.getByTestId("settings-updates-releases").click();
+      if (fail) await expect(page.getByTestId("settings-updates-problem")).toHaveText("The browser could not be opened.");
+      else {
+        await expect.poll(() => world(page, (w) => w.releasesOpened ?? 0)).toBe(1);
+        await expect(page.getByTestId("settings-updates-problem")).toHaveCount(0);
+      }
+      expect(errors).toEqual([]);
+    }
   });
 });
 

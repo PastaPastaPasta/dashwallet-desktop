@@ -1535,6 +1535,7 @@ pub(super) async fn bitrefill_draft(
     state.gift_cards.open_quote(&key)?;
     check_bitrefill_enabled(state, &context.session)?;
     let draft = context.session.new_tx_draft(context.store.wallet())?;
+    draft.keep_out_of_address_book();
     let id = state
         .sends
         .insert_send_draft(context.epoch, draft, Some(key))?;

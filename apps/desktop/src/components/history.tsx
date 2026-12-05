@@ -329,7 +329,7 @@ export function TxTable({
                     {date ? detailDate(date, ctx.locale) : t("components.history.undated")}
                   </button>
                 </td>
-                <td>{tableTypeTitle(row.txType)}</td>
+                <td className="tx-table-type">{tableTypeTitle(row.txType)}</td>
                 <td className="tx-table-party" title={row.address ?? undefined}>
                   {rowParty(row)}
                 </td>
@@ -355,12 +355,34 @@ export function focusWhenIdle(el: { readonly current: { focus(): void } | null }
   requestAnimationFrame(() => el.current?.focus());
 }
 
-export function EmptyState({ title, message, action, testId, art, plain }: { title: string; message?: string; action?: ReactNode; testId: string; art?: EmptyArtId; /** Inside a card already: no second card chrome. */ plain?: boolean }) {
+export function EmptyState({
+  title,
+  message,
+  note,
+  action,
+  testId,
+  art,
+  plain,
+}: {
+  title: string;
+  message?: string;
+  /** A boxed line below the message, for what the empty list may mean. */
+  note?: { text: string; testId: string };
+  action?: ReactNode;
+  testId: string;
+  art?: EmptyArtId;
+  /** Inside a card already: no second card chrome. */ plain?: boolean;
+}) {
   return (
     <div className={plain ? "empty-state" : "empty-state card-l1"} data-testid={testId} data-art={art}>
       {art ? <EmptyArt id={art} /> : <Icon id="txAll" size={60} className="empty-state-icon" />}
       <h3 className="empty-state-title">{title}</h3>
       {message && <p className="empty-state-message">{message}</p>}
+      {note && (
+        <p className="empty-state-note" role="note" data-testid={note.testId}>
+          {note.text}
+        </p>
+      )}
       {action}
     </div>
   );

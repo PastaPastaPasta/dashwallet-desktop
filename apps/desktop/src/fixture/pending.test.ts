@@ -725,32 +725,43 @@ describe("fixture Platform address funds on mainnet", () => {
   const passphrase = { kind: "passphrase" as const, passphrase: FIXTURE_PASSPHRASE };
   const opGrant = (maxCredits: string) => backend.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits }, W, passphrase);
   const off = { code: "platform.feature_off", data: { kind: "feature", feature: "platform_address_sends" } };
-  const onMainnet = (scenario: Parameters<typeof installFixture>[0]["scenario"]) => {
-    fixture = installFixture({ scenario });
+  const fundOff = { code: "platform.feature_off", data: { kind: "feature", feature: "platform_address_fund" } };
+  /** `sendsOff`: a build that keeps the addresses' funds paths off on mainnet. */
+  const onMainnet = (scenario: Parameters<typeof installFixture>[0]["scenario"], sendsOff = false) => {
+    fixture = installFixture({ scenario, addressSendsOff: sendsOff });
     fixture.world.launch.network = { kind: "mainnet", dirName: "mainnet", unitName: "DASH" };
     backend = new IpcBackend("fixture");
   };
 
-  it("keeps every new move, send, add and receive address off, and says so on the balance", async () => {
+  it("opens the receive address, a move and a send, and keeps Add from Dash wallet off by its own flag", async () => {
     onMainnet("funded");
+    expect(await backend.platformAddresses(W)).toMatchObject({ sendsOff: null, sendsActive: true });
+    expect((await backend.platformReceiveAddress(W)).address).toBe(fixture.world.pending.platform!.receive.address);
+    expect(await backend.platformMoveToCoreQuote(W, { kind: "all" })).toMatchObject({ exitOf: null });
+    await expect(backend.platformFundQuote(W, { kind: "duffs", duffs: 1_000_000 })).rejects.toMatchObject(fundOff);
+    await expect(backend.platformFundQuote(W, { kind: "all" })).rejects.toMatchObject(fundOff);
+  });
+
+  it("keeps every new move, send, add and receive address off in a build with the flag off, and says so on the balance", async () => {
+    onMainnet("funded", true);
     expect(await backend.platformAddresses(W)).toMatchObject({ sendsOff: "platform_address_sends", sendsActive: false });
     await expect(backend.platformMoveToCoreQuote(W, { kind: "all" })).rejects.toMatchObject(off);
     await expect(backend.platformSendQuote(W, PLATFORM_PAYEE, { kind: "credits", credits: "1000000000" }, null)).rejects.toMatchObject(off);
     await expect(backend.platformSend(W, "op-none", "grant-none")).rejects.toMatchObject(off);
     await expect(backend.platformReceiveAddress(W)).rejects.toMatchObject(off);
-    await expect(backend.platformFundQuote(W, { kind: "duffs", duffs: 1_000_000 })).rejects.toMatchObject(off);
+    await expect(backend.platformFundQuote(W, { kind: "duffs", duffs: 1_000_000 })).rejects.toMatchObject(fundOff);
     expect(fixture.world.pending.platform!.activity.every((a) => a.kind !== "moveToCore" && a.kind !== "send")).toBe(true);
   });
 
   it("still exits a held move, and falls back once it settles", async () => {
-    onMainnet("platform-move-failed-may-land");
+    onMainnet("platform-move-failed-may-land", true);
     const quote = await backend.platformMoveToCoreQuote(W, { kind: "all" });
     expect(await backend.platformMoveToCore(W, { kind: "all" }, quote.to, quote.exitOf, (await opGrant(quote.grant.maxCredits)).id)).toMatchObject({ state: "done" });
     await expect(backend.platformMoveToCoreQuote(W, { kind: "all" })).rejects.toMatchObject(off);
   });
 
   it("takes only a held send's exact retry past the flag", async () => {
-    onMainnet("platform-send-failed-may-land");
+    onMainnet("platform-send-failed-may-land", true);
     await expect(backend.platformSendQuote(W, PLATFORM_PAYEE, { kind: "credits", credits: "2000000000" }, "ps-held")).rejects.toMatchObject(off);
     await expect(backend.platformSendQuote(W, PLATFORM_PAYEE, { kind: "credits", credits: "1000000000" }, null)).rejects.toMatchObject(off);
     // The exact retry passes the flag; this fixture's payee is a testnet address, so the recipient check answers next.

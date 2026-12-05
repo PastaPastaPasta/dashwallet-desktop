@@ -398,7 +398,9 @@ export function probeUnlisted(): Promise<string> {
  * is kept and `settings` are ignored. Opening the window's network
  * starts SPV on mainnet and testnet unless the app was launched with
  * `--no-sync`, and on another network with `--sync`; a failed start
- * leaves the network open, readable offline.
+ * leaves the network open, readable offline. On a first run, before a
+ * network was chosen (`getNetworkChoice`'s `saved` and `forcedByFlag`
+ * both false), SPV does not start: `switchNetwork` starts it.
  */
 export function openNetwork(network: string | null, settings: SessionSettings | null): Promise<OpenedNetwork> {
   return invoke<OpenedNetwork>("open_network", { network, settings });
@@ -421,8 +423,9 @@ export function openNetwork(network: string | null, settings: SessionSettings | 
  * the session, its drafts, the window and the choice stay, and the
  * paused operations run. Once closed, its vault is locked and its
  * draft handles dropped, and the chosen one opens with SPV started as
- * at launch. A failed open reopens the network it left and leaves the
- * choice unsaved. A damaged target returns its `storage_refused` screen;
+ * at launch; on a first run that opened its network before the choice,
+ * SPV starts there now. A failed open reopens the network it left (on a
+ * first run with none open, none) and leaves the choice unsaved. A damaged target returns its `storage_refused` screen;
  * other failures return `app.network_switch_failed`.
  *
  * [`Engine::close_network_unless_busy`]: dw_engine::Engine::close_network_unless_busy
@@ -4158,7 +4161,8 @@ export function dexPrepareSellDraft(walletId: string, depositAddress: string, am
 /**
  * Broadcasts a Sell deposit draft, at most one transaction per reviewed
  * quote: the engine records the quote's payment before the hand-off and
- * refuses a second transaction for it.
+ * refuses a second transaction for it, and hands it off only before the
+ * quote expires.
  */
 export function dexSellBroadcast(draft: number, prepared: number): Promise<BroadcastOutcome> {
   return invoke<BroadcastOutcome>("dex_sell_broadcast", { draft, prepared });

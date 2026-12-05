@@ -159,6 +159,15 @@ case "$os" in
       grep -qE "^MimeType=(.*;)?x-scheme-handler/$scheme(;|$)" "$desktop" || fail "$desktop does not claim x-scheme-handler/$scheme"
     done
     grep -q '^Exec=.* %u$' "$desktop" || fail "$desktop does not pass the link (%u): $(grep '^Exec=' "$desktop")"
+    # Software centres show the AppStream metainfo's name, developer, license and icon (launchable).
+    metainfo="$root/usr/share/metainfo/org.dash.wallet.desktop.metainfo.xml"
+    [[ -f $metainfo ]] || fail "no AppStream metainfo in $bundle"
+    grep -qF "<launchable type=\"desktop-id\">$(basename "$desktop")</launchable>" "$metainfo" || fail "the metainfo launches $(grep '<launchable' "$metainfo")"
+    if command -v appstreamcli > /dev/null; then
+      appstreamcli validate-tree --no-net "$root" || fail "appstreamcli rejects the .deb's metainfo"
+    else
+      echo "::warning::deep-links: appstreamcli is not installed; the .deb's metainfo was not validated"
+    fi
     export XDG_DATA_HOME="$work/share" XDG_CONFIG_HOME="$work/config" HOME="$work/home"
     mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME" "$HOME"
     # Register the extracted desktop entry in the isolated XDG profile.
@@ -315,6 +324,10 @@ if [[ "$os" == linux ]]; then
   cp "$entry" "$out/"
   grep -qxF "Exec=$XDG_DATA_HOME/applications/.dashpay-desktop.AppImage %u" "$entry" || fail "the entry does not run the AppImage's link: $(grep '^Exec=' "$entry")"
   grep -qxF "MimeType=x-scheme-handler/dashwallet;x-scheme-handler/dashpay;x-scheme-handler/dash-key;" "$entry" || fail "the entry claims $(grep '^MimeType=' "$entry")"
+  icon="$XDG_DATA_HOME/icons/hicolor/256x256/apps/dashpay-desktop-appimage.png"
+  grep -qxF "Icon=$icon" "$entry" || fail "the entry shows $(grep '^Icon=' "$entry")"
+  [[ -s $icon ]] || fail "the AppImage did not write its icon"
+  grep -qxF "StartupWMClass=dashpay-desktop" "$entry" || fail "the entry matches $(grep '^StartupWMClass=' "$entry")"
   [[ $(xdg-mime query default x-scheme-handler/dashwallet) == dashpay-desktop-appimage.desktop ]] || fail "the AppImage did not claim dashwallet:"
   [[ $(xdg-mime query default x-scheme-handler/dash-key) == dashpay-desktop-appimage.desktop ]] || fail "the AppImage did not claim dash-key:"
   [[ $(xdg-mime query default x-scheme-handler/pay) == other-wallet.desktop ]] || fail "the AppImage took pay: from the user's handler"

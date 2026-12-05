@@ -254,6 +254,9 @@ pub(crate) struct PlatformRuntime {
     pub(crate) fund_holds: super::platform_moves::FundHolds,
     /// Each wallet's unshield to a Platform address about to sign
     /// (`shielded_pool::UnshieldIntent`).
+    /// The activities of the Shielded spends the dispatch hook is answering
+    /// now: a saved record of one has no artifact yet and is not held (#1716).
+    pub(crate) shielded_dispatching: std::sync::Mutex<std::collections::HashSet<[u8; 32]>>,
     pub(crate) unshield_intents:
         std::sync::Mutex<std::collections::HashMap<WalletId, super::shielded_pool::UnshieldIntent>>,
     /// Each wallet's Shielded-funded registration create about to sign
@@ -634,6 +637,7 @@ impl PlatformRuntime {
             shielded_calls: std::sync::Mutex::default(),
             fund_holds: Arc::default(),
             unshield_intents: std::sync::Mutex::default(),
+            shielded_dispatching: std::sync::Mutex::default(),
             registration_intents: std::sync::Mutex::default(),
             #[cfg(test)]
             registration_faults: std::sync::Mutex::default(),

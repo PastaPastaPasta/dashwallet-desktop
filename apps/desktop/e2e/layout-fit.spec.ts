@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Route } from "../src/api/generated/Route";
-import { EXPLORE_NETWORK, fixtureUrl, fontsReady, openExplore, THEMES, type Theme } from "./helpers";
+import { EXPLORE_NETWORK, fixtureUrl, fontsReady, openExplore, THEMES, type Theme, openPaySection } from "./helpers";
 
 // Every page, and the panes and sheets that open inside one, fits the window from 1024 px up in
 // both appearances: nothing scrolls sideways, and nothing pokes out of the main pane. Checkboxes
@@ -90,6 +90,7 @@ const PANES: { name: string; route: Route; open: (page: Page) => Promise<void> }
     name: "Pay to an address with Advanced open",
     route: "pay",
     open: async (page) => {
+      await openPaySection(page, "pay-more-options");
       await page.getByTestId("pay-advanced").locator("summary").click();
       await expect(page.getByTestId("pay-advanced")).toHaveAttribute("open", "");
     },

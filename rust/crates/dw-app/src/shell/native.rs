@@ -181,6 +181,7 @@ pub fn show_refusal(dialog: crate::instance::RefusalDialog) {
         if !gtk::is_initialized_main_thread() && gtk::init().is_err() {
             return;
         }
+        crate::shell::appimage::pin_gtk_theme();
         let message = gtk::MessageDialog::new(
             None::<&gtk::Window>,
             gtk::DialogFlags::MODAL,
@@ -276,6 +277,20 @@ mod tests {
         let overlay = windows(include_str!("../../tauri.windows.conf.json"));
         base[0]["create"] = false.into();
         assert_eq!(overlay, base);
+    }
+
+    /// On a display smaller than 1280×820 the first window shrinks to the
+    /// work area before `center` places it, so its title bar and sidebar
+    /// stay on screen. Tauri leaves the title bar out of the height on macOS
+    /// and Linux: 56 physical pixels is 28 points at a 2× scale.
+    #[test]
+    fn the_main_window_fits_a_small_display() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        assert_eq!(
+            config["app"]["windows"][0]["preventOverflow"],
+            serde_json::json!({ "width": 0, "height": 56 })
+        );
     }
 
     /// The queued links as `take_links` routes them without a session.

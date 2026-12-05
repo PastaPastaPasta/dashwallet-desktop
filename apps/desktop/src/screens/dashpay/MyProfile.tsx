@@ -260,13 +260,37 @@ function Credits({
 }) {
   useT();
   const id = useId();
+  const [tipDismissed, setTipDismissed] = useState(false);
   const C = PROFILE_COPY.credits;
   const result = flow.rowResult;
   return (
     <section className="card-l1 profile-credits" data-testid="profile-credits" data-level={model.level} aria-labelledby={`${id}-title`}>
-      <h2 className="card-title" id={`${id}-title`}>
-        {model.figure === null ? C.unknown : C.title}
-      </h2>
+      <div className="profile-credits-head">
+        <h2 className="card-title" id={`${id}-title`}>
+          {model.figure === null ? C.unknown : C.title}
+        </h2>
+        <span className="info-tip" data-dismissed={tipDismissed || undefined} onPointerEnter={() => setTipDismissed(false)}>
+          <button
+            type="button"
+            className="info-tip-trigger"
+            data-testid="profile-credits-tip-trigger"
+            aria-label={C.tooltipLabel}
+            aria-describedby={`${id}-tip`}
+            onFocus={() => setTipDismissed(false)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setTipDismissed(true);
+            }}
+          >
+            <svg className="info-tip-icon" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+              <circle cx="8" cy="4.75" r="1" fill="currentColor" />
+              <path d="M8 7.25v4.25" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+          </button>
+          <span className="info-tip-bubble" role="tooltip" id={`${id}-tip`} data-testid="profile-credits-tooltip">
+            {C.tooltip}
+          </span>
+        </span>
+      </div>
       {model.figure === null ? (
         <p className="profile-credits-line">{C.unknownLine}</p>
       ) : (
@@ -389,7 +413,7 @@ function RequestCard({ walletId, main, contest, inputs }: { walletId: string; ma
       {m.readFailed && (
         <p className="form-problem" role="alert" data-testid="profile-request-failed">
           {PROFILE_COPY.request.readFailed}{" "}
-          <DashButton variant="plainBlue" size="small" data-testid="profile-request-retry" onClick={() => void read.refetch()}>
+          <DashButton variant="tintedBlue" size="small" data-testid="profile-request-retry" onClick={() => void read.refetch()}>
             {PROFILE_COPY.request.retry}
           </DashButton>
         </p>
@@ -413,7 +437,7 @@ function RequestCard({ walletId, main, contest, inputs }: { walletId: string; ma
             {INSTANT_COPY.retry}
           </DashButton>
         )}
-        <DashButton variant="plainBlue" size="small" data-testid="profile-voting-info" onClick={() => setVotingInfo(true)}>
+        <DashButton variant="tintedBlue" size="small" data-testid="profile-voting-info" onClick={() => setVotingInfo(true)}>
           {PROFILE_COPY.request.votingLink}
         </DashButton>
       </div>

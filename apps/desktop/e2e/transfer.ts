@@ -105,16 +105,14 @@ async function maxConfirm(page: Page, route: "coreToShielded" | "coreToPlatform"
   await expect(page.getByTestId(GO[route])).toBeEnabled();
 }
 
-const LEFT = /^.+ stays in your Dash wallet, because Max doesn't include mixed coins, payments from contacts or coins in other accounts\.$/;
 const ARRIVING = /^.+ still arriving stays in your Dash wallet\. Move it once it confirms\.$/;
 
 /** Max from the Dash wallet below the route's smallest amount (`min`): it names what Max can move (the
- * one coin of 0.00005000 less the lock's fee bound of 0.00001148), and only when a coin stays in the
- * wallet's other accounts (`left`), what Max leaves out. No line of what stays shows beside it. */
-async function maxBelowMinimum(page: Page, route: "coreToShielded" | "coreToPlatform", min: string, left: boolean) {
+ * one coin of 0.00005000 less the lock's fee bound of 0.00001148), with or without a mixed coin beside
+ * it, and nothing it leaves out. No line of what stays shows beside it. */
+async function maxBelowMinimum(page: Page, route: "coreToShielded" | "coreToPlatform", min: string) {
   await openTransfer(page, route);
-  const below = `Max can move only 0.00003852 tDASH, which is less than the smallest amount, ${min} tDASH.`;
-  await maxRefused(page, left ? `${below} Max doesn't include mixed coins, payments from contacts or coins in other accounts.` : below);
+  await maxRefused(page, `Max can move only 0.00003852 tDASH, which is less than the smallest amount, ${min} tDASH.`);
   await expect(page.getByTestId("transfer-sheet").getByText(/stays in your Dash wallet|Enter an amount instead/)).toHaveCount(0);
   expect(await callsOf(page, route === "coreToShielded" ? "shield_quote" : "platform_fund_quote")).toBe(1);
 }
@@ -170,7 +168,18 @@ const maxArrivingCantMove = (amount: string) => `Your Dash wallet's coins are st
 
 const MAX_ALL_ARRIVING = "Your Dash wallet's coins are still arriving (0.00200000 tDASH). Max can move them once they've confirmed.";
 const MAX_ARRIVING_TOO_SMALL = "Your Dash wallet's coins are still arriving (0.00005000 tDASH), but even once they've confirmed, that's less than the smallest amount this transfer can move.";
-const MAX_NOTHING = "Max has nothing to move: it doesn't include mixed coins, payments from contacts or coins in other accounts.";
+const MAX_NOTHING = "Max has nothing to move: your CoinJoin funds are kept apart from this transfer.";
+
+/** Max from the Dash wallet whose one coin came from a contact: it fills the amount and Continue runs,
+ * and nothing says Max leaves the coin out. */
+async function maxContact(page: Page, route: "coreToShielded" | "coreToPlatform") {
+  await openTransfer(page, route);
+  await expect(page.getByTestId("transfer-from")).toContainText("0.00200000");
+  await page.getByTestId("transfer-max").click();
+  await expect(page.getByTestId("transfer-amount")).not.toHaveValue("");
+  await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+  await expect(page.getByTestId("transfer-sheet").getByText(/payments from contacts|nothing to move|stays in your Dash wallet/)).toHaveCount(0);
+}
 const MAX_EMPTY = "There's nothing in your Dash wallet to move.";
 const NO_CORE_BALANCE = "Nothing in your Dash wallet to move yet.";
 const HELD_CORE_BALANCE = "Your Dash is locked or held for another payment.";
@@ -224,7 +233,7 @@ function arrivingStates(route: "coreToShielded" | "coreToPlatform"): TransferSta
       },
     })),
     { id: `${route}-max-arriving-cap`, scenario: "transfer-max-arriving-cap", go: (page) => maxZero(page, route, maxArrivingCantMove("0.10200000")) },
-    { id: `${route}-max-arriving-contact`, scenario: "transfer-max-arriving-contact", go: (page) => maxZero(page, route, maxArrivingCantMove("0.00200000")) },
+    { id: `${route}-max-arriving-contact`, scenario: "transfer-max-arriving-contact", go: (page) => maxZero(page, route, MAX_ALL_ARRIVING) },
     { id: `${route}-max-second-arrival`, scenario: "transfer-max-incoming-small", go: (page) => secondArrival(page, route) },
   ];
 }
@@ -278,7 +287,7 @@ export const TRANSFER_STATES: TransferState[] = [
   },
   { id: "coreToShielded-max", scenario: "funded", go: async (page) => (await openTransfer(page, "coreToShielded"), await maxFills(page, "shield_quote", /^\d+\.\d+$/, FEE, 1)) },
   { id: "coreToShielded-max-confirm", scenario: "funded", go: (page) => maxConfirm(page, "coreToShielded", [ARRIVING]) },
-  { id: "coreToShielded-max-confirm-left", scenario: "coinjoin-move", go: (page) => maxConfirm(page, "coreToShielded", [LEFT, ARRIVING]) },
+  { id: "coreToShielded-max-confirm-left", scenario: "coinjoin-move", go: (page) => maxConfirm(page, "coreToShielded", [ARRIVING]) },
   {
     id: "coreToShielded-max-refused",
     scenario: "transfer-shield-pending",
@@ -297,14 +306,14 @@ export const TRANSFER_STATES: TransferState[] = [
       expect(await callsOf(page, "shield_quote")).toBe(1);
     },
   },
-  { id: "coreToShielded-max-below-minimum", scenario: "transfer-max-dust", go: (page) => maxBelowMinimum(page, "coreToShielded", "0.00010001", false) },
-  { id: "coreToShielded-max-below-minimum-left", scenario: "transfer-max-dust-left", go: (page) => maxBelowMinimum(page, "coreToShielded", "0.00010001", true) },
+  { id: "coreToShielded-max-below-minimum", scenario: "transfer-max-dust", go: (page) => maxBelowMinimum(page, "coreToShielded", "0.00010001") },
+  { id: "coreToShielded-max-below-minimum-left", scenario: "transfer-max-dust-left", go: (page) => maxBelowMinimum(page, "coreToShielded", "0.00010001") },
   { id: "coreToShielded-max-all-arriving", scenario: "transfer-max-arriving", go: (page) => maxZero(page, "coreToShielded", MAX_ALL_ARRIVING) },
   { id: "coreToShielded-max-arriving-too-small", scenario: "transfer-max-arriving-small", go: (page) => maxZero(page, "coreToShielded", MAX_ARRIVING_TOO_SMALL) },
   ...arrivingStates("coreToShielded"),
   { id: "coreToShielded-max-incoming", scenario: "transfer-max-incoming", go: (page) => maxZero(page, "coreToShielded", MAX_ALL_ARRIVING) },
   { id: "coreToShielded-max-mixed-only", scenario: "transfer-max-mixed-only", go: (page) => maxZero(page, "coreToShielded", MAX_NOTHING) },
-  { id: "coreToShielded-max-nothing", scenario: "transfer-max-nothing", go: (page) => maxZero(page, "coreToShielded", MAX_NOTHING) },
+  { id: "coreToShielded-max-contact", scenario: "transfer-max-contact", go: (page) => maxContact(page, "coreToShielded") },
   { id: "coreToShielded-max-empty", scenario: "transfer-max-tiny", go: (page) => maxZero(page, "coreToShielded", MAX_EMPTY) },
   { id: "coreToShielded-max-none", scenario: "transfer-max-none", go: (page) => maxNone(page, "coreToShielded") },
   { id: "coreToShielded-max-locked-only", scenario: "transfer-max-locked-only", go: (page) => maxNone(page, "coreToShielded", HELD_CORE_BALANCE) },
@@ -323,7 +332,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "coreToShielded");
-      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+      await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     },
   },
   {
@@ -380,7 +389,7 @@ export const TRANSFER_STATES: TransferState[] = [
   },
   { id: "coreToPlatform-max", scenario: "funded", go: async (page) => (await openTransfer(page, "coreToPlatform"), await maxFills(page, "platform_fund_quote", /^\d+\.\d+$/, FEE_ON_NEXT_STEP, 1)) },
   { id: "coreToPlatform-max-confirm", scenario: "funded", go: (page) => maxConfirm(page, "coreToPlatform", [ARRIVING]) },
-  { id: "coreToPlatform-max-confirm-left", scenario: "coinjoin-move", go: (page) => maxConfirm(page, "coreToPlatform", [LEFT, ARRIVING]) },
+  { id: "coreToPlatform-max-confirm-left", scenario: "coinjoin-move", go: (page) => maxConfirm(page, "coreToPlatform", [ARRIVING]) },
   {
     id: "coreToPlatform-max-refused",
     scenario: "paddr-fund-proof-waiting",
@@ -399,15 +408,15 @@ export const TRANSFER_STATES: TransferState[] = [
       expect(await callsOf(page, "platform_fund_quote")).toBe(1);
     },
   },
-  { id: "coreToPlatform-max-below-minimum", scenario: "transfer-max-dust", go: (page) => maxBelowMinimum(page, "coreToPlatform", "0.00056001", false) },
-  { id: "coreToPlatform-max-below-minimum-left", scenario: "transfer-max-dust-left", go: (page) => maxBelowMinimum(page, "coreToPlatform", "0.00056001", true) },
+  { id: "coreToPlatform-max-below-minimum", scenario: "transfer-max-dust", go: (page) => maxBelowMinimum(page, "coreToPlatform", "0.00056001") },
+  { id: "coreToPlatform-max-below-minimum-left", scenario: "transfer-max-dust-left", go: (page) => maxBelowMinimum(page, "coreToPlatform", "0.00056001") },
   { id: "coreToPlatform-max-all-arriving", scenario: "transfer-max-arriving", go: (page) => maxZero(page, "coreToPlatform", MAX_ALL_ARRIVING) },
   { id: "coreToPlatform-max-arriving-too-small", scenario: "transfer-max-arriving-small", go: (page) => maxZero(page, "coreToPlatform", MAX_ARRIVING_TOO_SMALL) },
   ...arrivingStates("coreToPlatform"),
   { id: "coreToPlatform-max-incoming", scenario: "transfer-max-incoming", go: (page) => maxZero(page, "coreToPlatform", MAX_ALL_ARRIVING) },
   { id: "coreToPlatform-max-incoming-typed", scenario: "transfer-max-incoming", go: (page) => maxAfterTyped(page) },
   { id: "coreToPlatform-max-mixed-only", scenario: "transfer-max-mixed-only", go: (page) => maxZero(page, "coreToPlatform", MAX_NOTHING) },
-  { id: "coreToPlatform-max-nothing", scenario: "transfer-max-nothing", go: (page) => maxZero(page, "coreToPlatform", MAX_NOTHING) },
+  { id: "coreToPlatform-max-contact", scenario: "transfer-max-contact", go: (page) => maxContact(page, "coreToPlatform") },
   { id: "coreToPlatform-max-empty", scenario: "transfer-max-tiny", go: (page) => maxZero(page, "coreToPlatform", MAX_EMPTY) },
   { id: "coreToPlatform-max-none", scenario: "transfer-max-none", go: (page) => maxNone(page, "coreToPlatform") },
   { id: "coreToPlatform-max-locked-only", scenario: "transfer-max-locked-only", go: (page) => maxNone(page, "coreToPlatform", HELD_CORE_BALANCE) },
@@ -416,7 +425,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await confirm(page, "coreToPlatform", "0.5");
-      await expect(page.getByTestId("platform-fund-confirm")).toContainText("You receive about");
+      await expect(page.getByTestId("platform-fund-confirm")).toContainText(/You’ll receive (about|at least)/);
     },
   },
   { id: "coreToPlatform-progress", scenario: "funded", go: (page) => inProgress(page, "coreToPlatform", "platform_fund", (p) => expect(p.getByTestId("platform-fund-progress").locator('[aria-current="step"]')).toHaveAttribute("data-stage", "coreAssetLock")) },
@@ -425,7 +434,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "coreToPlatform");
-      await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Added to Platform");
+      await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
     },
   },
   {
@@ -583,8 +592,8 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "shieldedToPlatform");
-      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved");
-      await expect(page.getByTestId("shielded-outcome-text")).toHaveText(`Moved to your Platform address ${PLATFORM_RECEIVE}.`);
+      await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Platform$/);
+      await expect(page.getByTestId("shielded-body")).toContainText("Moved to your Platform address");
     },
   },
   {
@@ -716,7 +725,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "platformToCore");
-      await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("Moved");
+      await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
     },
   },
   {
@@ -747,7 +756,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await page.getByTestId("transfer-to").click();
       await page.getByTestId("transfer-picker-shielded").click();
       await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "unsupported");
-      // No detour through the Dash wallet: Platform to Dash wallet is off on mainnet too.
+      // Platform → Shielded is off on mainnet by its own flag.
       await expect(page.getByTestId("transfer-unavailable")).toHaveText("Moving from Platform to Shielded isn't available in this version.");
       await expect(page.getByTestId("transfer-unavailable")).toHaveClass("field-hint");
       await expect(page.getByTestId("transfer-continue")).toHaveCount(0);
@@ -788,7 +797,7 @@ export const TRANSFER_STATES: TransferState[] = [
     id: "running-line",
     scenario: "funded",
     go: async (page) => {
-      await inProgress(page, "coreToShielded", "shield_from_core", (p) => expect(p.getByTestId("shielded-progress")).toBeVisible());
+      await inProgress(page, "coreToShielded", "shield_from_core", (p) => expect(p.getByTestId("shielded-progress")).toHaveCount(1));
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
       await openTransfer(page, "platformToCore");

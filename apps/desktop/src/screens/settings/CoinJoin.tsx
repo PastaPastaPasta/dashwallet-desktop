@@ -221,7 +221,7 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
             </DashButton>
             {edited && (
               <DashButton
-                variant="plainBlue"
+                variant="tintedGray"
                 data-testid="settings-coinjoin-revert"
                 onClick={() => {
                   setEdits({});
@@ -234,7 +234,7 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
             )}
           </div>
         </form>
-        <DashButton variant="plainBlue" data-testid="settings-coinjoin-restore" disabled={saving} onClick={() => setRestoring(true)}>
+        <DashButton variant="tintedGray" data-testid="settings-coinjoin-restore" disabled={saving} onClick={() => setRestoring(true)}>
           {CoinJoinText.restoreDefaults}
         </DashButton>
       </SettingsCard>

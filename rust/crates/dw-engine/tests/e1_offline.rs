@@ -652,7 +652,7 @@ fn empty_history_and_query_errors() {
         Err(EngineError::InvalidQuery(_))
     ));
     let stale = HistoryQuery {
-        cursor: Some("v1.0.0.x.0".into()),
+        cursor: Some("v2.0.0.0.x.0".into()),
         ..query.clone()
     };
     assert!(matches!(

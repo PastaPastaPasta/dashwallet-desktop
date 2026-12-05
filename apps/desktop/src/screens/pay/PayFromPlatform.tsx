@@ -230,8 +230,8 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
   const asked = sendAmount(max, amount.settled ? amount.duffs : undefined);
   // Nothing is quoted behind a result: the send's own events would check its amount against what it left.
   const showing = flow.step === "done";
-  // On mainnet this version sends nothing new from Platform: only a held payment's retry is offered.
-  const off = addressSendsOff(network, balance.data);
+  // Where the build keeps sends off (the balance's `sendsOff`), only a held payment's retry is offered.
+  const off = addressSendsOff(balance.data);
   const quote = usePlatformSendQuote(walletId, to, off || waiting || showing ? null : asked, recipientRevision);
   const empty = balance.data === null || (balance.data !== undefined && BigInt(balance.data.credits) === 0n);
   const sheetOpen = confirmed !== null || flow.running || flow.step !== "confirm";
@@ -372,7 +372,7 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
               {waiting && (
                 <>
                   {" "}
-                  <DashButton variant="plainBlue" size="small" data-testid="platform-send-waiting-view" onClick={() => navigate("activity")}>
+                  <DashButton variant="tintedBlue" size="small" data-testid="platform-send-waiting-view" onClick={() => navigate("activity")}>
                     {C.view}
                   </DashButton>
                 </>
