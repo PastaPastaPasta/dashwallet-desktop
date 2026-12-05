@@ -2886,7 +2886,9 @@ export function appConnectApprove(walletId: string, linkId: string, choice: Conn
 
 /**
  * Sends the response an approval of `link_id` could not send; a
- * request with no approval started has none (`invalid_argument`).
+ * request with no approval started has none (`invalid_argument`), and
+ * one whose approval still runs is refused unanswered
+ * (`connect.answered`).
  */
 export function appConnectRetrySend(walletId: string, linkId: string): Promise<ConnectDone> {
   return invoke<ConnectDone>("app_connect_retry_send", { walletId, linkId });

@@ -323,6 +323,15 @@ pub enum ConnectReturnChannel {
 #[derive(Default)]
 pub struct ConnectLinks(Mutex<VecDeque<(String, ConnectLink)>>);
 
+/// What "Retry sending" finds for a started request.
+#[derive(Debug)]
+pub enum Resend {
+    /// Its approval returned: a resend's outcome answers the request.
+    Ready(Box<ConnectLink>),
+    /// Its approval is still running and answers the request itself.
+    Approving,
+}
+
 /// The most App Connect requests kept.
 pub const MAX_CONNECT_LINKS: usize = 8;
 
@@ -336,6 +345,9 @@ pub struct ConnectLink {
     pub answer: Option<dw_uri::connect::Status>,
     /// An approval started: Deny no longer answers it.
     pub started: bool,
+    /// The approval that started is still running: only its outcome may
+    /// answer the request until it returns, so "Retry sending" waits.
+    pub approving: bool,
     /// Its sheet is the one the window shows: the last one read.
     pub shown: bool,
 }
@@ -533,23 +545,45 @@ impl ConnectLinks {
         }
     }
 
-    /// Marks an approval of `id` started: the link, unless it is answered
-    /// or started already.
+    /// Marks an approval of `id` started and running: the link, unless it
+    /// is answered or started already.
     pub fn start(&self, id: &str) -> Option<ConnectLink> {
         self.with(id, |l| {
             (l.answer.is_none() && !l.started).then(|| {
                 l.started = true;
+                l.approving = true;
                 l.clone()
             })
         })
         .flatten()
     }
 
+    /// The approval of `id` returned, its outcome recorded: "Retry sending"
+    /// may now answer the request.
+    pub fn finish(&self, id: &str) {
+        self.with(id, |l| l.approving = false);
+    }
+
+    /// What "Retry sending" may do with `id`: `None` when no approval of it
+    /// started.
+    pub fn resend(&self, id: &str) -> Option<Resend> {
+        self.started(id).map(|l| {
+            if l.approving {
+                Resend::Approving
+            } else {
+                Resend::Ready(Box::new(l))
+            }
+        })
+    }
+
     /// An approval ended in a refusal that keeps the request open
     /// (`ConnectError::keeps_open`): Approve and Deny answer again. Keys may
     /// already be on the identity.
     pub fn unstart(&self, id: &str) {
-        self.with(id, |l| l.started = false);
+        self.with(id, |l| {
+            l.started = false;
+            l.approving = false;
+        });
     }
 
     /// Answers `id` declined, unless an approval started or it is answered.
@@ -782,6 +816,7 @@ impl Inbox {
             return_channel: ConnectReturnChannel::WalletConnect(reply),
             answer: None,
             started: false,
+            approving: false,
             shown: false,
         };
         let link_id = self.connect.put_walletconnect(link)?;
@@ -1053,6 +1088,7 @@ impl Inbox {
                     return_channel: ConnectReturnChannel::DeepLink,
                     answer: None,
                     started: false,
+                    approving: false,
                     shown: false,
                 };
                 let returns_to = link.returns_to();

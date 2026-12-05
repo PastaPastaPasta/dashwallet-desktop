@@ -515,6 +515,32 @@ fn answered<T>(
     Err(e)
 }
 
+/// Holds the approval of a started request as running until the approve
+/// command returns, its outcome recorded, however it returns.
+struct Approving<'a> {
+    links: &'a crate::shell::links::ConnectLinks,
+    link_id: &'a str,
+}
+
+impl Drop for Approving<'_> {
+    fn drop(&mut self) {
+        self.links.finish(self.link_id);
+    }
+}
+
+/// The started request "Retry sending" may resend: refused, unanswered,
+/// while its approval still runs (`connect.answered`), since that approval's
+/// outcome answers the app.
+fn resendable(
+    links: &crate::shell::links::ConnectLinks,
+    link_id: &str,
+) -> Result<ConnectLink, AppError> {
+    match links.resend(link_id).ok_or_else(unknown_link)? {
+        crate::shell::links::Resend::Ready(link) => Ok(*link),
+        crate::shell::links::Resend::Approving => Err(engine::ConnectError::Answered.into()),
+    }
+}
+
 commands! {
     /// The approval sheet of the App Connect request `link_id` for the
     /// wallet `wallet_id`, which the inbox then keeps as the one on screen.
@@ -598,6 +624,10 @@ commands! {
             return Err(engine::ConnectError::Stale.into());
         };
         let link = reserved.ok_or(engine::ConnectError::Answered)?;
+        let _approving = Approving {
+            links,
+            link_id: &link_id,
+        };
         let done = dashpay.app_connect_approve(link.uri.clone(), choice.into(), grant).await;
         if done.as_ref().is_err_and(engine::ConnectError::keeps_open) {
             match &link.return_channel {
@@ -618,11 +648,13 @@ commands! {
     }
 
     /// Sends the response an approval of `link_id` could not send; a
-    /// request with no approval started has none (`invalid_argument`).
+    /// request with no approval started has none (`invalid_argument`), and
+    /// one whose approval still runs is refused unanswered
+    /// (`connect.answered`).
     #[facade("DashPay::app_connect_retry_send")]
     fn app_connect_retry_send(state, wallet_id: String, link_id: String) -> ConnectDone {
         let links = &state.shell.inbox.connect;
-        let link = links.started(&link_id).ok_or_else(unknown_link)?;
+        let link = resendable(links, &link_id)?;
         wallet_scope(&link, &wallet_id)?;
         let dashpay = state.dashpay(&wallet_id).await?;
         let done = dashpay.app_connect_retry_send(link.uri.clone()).await;

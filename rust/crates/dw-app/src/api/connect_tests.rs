@@ -818,6 +818,7 @@ fn walletconnect_sign_in_is_scoped_to_the_session_wallet() {
         return_channel: crate::shell::links::ConnectReturnChannel::DeepLink,
         answer: None,
         started: false,
+        approving: false,
         shown: false,
     };
     assert!(super::wallet_scope(&deep, other).is_ok());
@@ -857,3 +858,51 @@ fn a_read_refusal_leaves_a_started_approval_to_answer_the_dapp() {
     assert!(matches!(rx.try_recv().unwrap(), ConnectOutcome::Rejected { code: -32000, .. }));
 }
 
+
+/// "Retry sending" while the approval it would resend for still runs is
+/// refused without answering the request: the approval's own outcome is
+/// what the dapp gets. Once the approval returned, a resend's terminal
+/// refusal answers as before.
+#[test]
+fn a_resend_waits_for_the_running_approval_to_answer() {
+    use crate::shell::links::ConnectOutcome;
+
+    let nothing_to_send = || ConnectError::Failed {
+        failure: ConnectFailure::NothingToSend,
+    };
+    let inbox = Inbox::default();
+    let (id, mut rx) = inbox
+        .deliver_walletconnect_app_connect(&connect_uri(false), "https://a.example", "A", "sess-a".into(), 1, TEST_WC_WALLET.into())
+        .unwrap();
+    inbox.connect.start(&id).unwrap();
+    let approving = super::Approving {
+        links: &inbox.connect,
+        link_id: &id,
+    };
+    let err = super::resendable(&inbox.connect, &id).unwrap_err();
+    assert_eq!(err.code_str(), "connect.answered");
+    assert_eq!(inbox.connect.get(&id).unwrap().answer, None);
+    assert!(rx.try_recv().is_err());
+
+    inbox.connect.complete(&id, "identity".into(), vec![1]);
+    drop(approving);
+    assert_eq!(
+        rx.try_recv().unwrap(),
+        ConnectOutcome::Approved {
+            identity: "identity".into(),
+            keys_added: vec![1],
+        }
+    );
+
+    let deep = link_id(&take(&inbox, &connect_uri(true), LinkOrigin::Os));
+    inbox.connect.start(&deep).unwrap();
+    let approving = super::Approving {
+        links: &inbox.connect,
+        link_id: &deep,
+    };
+    assert_eq!(super::resendable(&inbox.connect, &deep).unwrap_err().code_str(), "connect.answered");
+    drop(approving);
+    let link = super::resendable(&inbox.connect, &deep).unwrap();
+    assert!(super::answered::<()>(&inbox.connect, &deep, &link, super::Refused::ByApproval, Err(nothing_to_send())).is_err());
+    assert_eq!(inbox.connect.get(&deep).unwrap().answer, Some(Status::Failed));
+}
