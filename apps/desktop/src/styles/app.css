@@ -2611,7 +2611,10 @@ input[type="radio"]:disabled {
   margin-inline-start: 0;
 }
 
+/* Relative, so screen-reader-only labels in a wide table scroll with it instead of widening the
+   window. */
 .table-card {
+  position: relative;
   overflow-x: auto;
   border-radius: var(--dw-radius-card);
 }
