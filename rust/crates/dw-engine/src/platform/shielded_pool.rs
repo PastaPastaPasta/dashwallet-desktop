@@ -687,11 +687,18 @@ pub(super) async fn platform_shield_gate(
     Ok(version)
 }
 
-/// The flat fee platform-wallet's `shield_to` adds to input 0's claim:
-/// the minimum shielded fee of a one-output bundle, which Orchard pads to
-/// two actions.
-pub(super) fn platform_shield_fee(version: &PlatformVersion) -> Result<u64, ShieldedError> {
-    compute_minimum_shielded_fee(MIN_ACTIONS, version).map_err(internal)
+/// The account's own payment address (raw Orchard bytes), once its keys
+/// are bound: what a shield from the Platform addresses pays.
+pub(super) async fn own_payment_address(lib: &impl ShieldedLib) -> Result<[u8; 43], ShieldedError> {
+    (lib.address().await).ok_or(ShieldedError::not_synced(Wait::Account))
+}
+
+/// The flat fee a shield from the Platform addresses claims on input 0
+/// besides its share: the minimum shielded fee of a one-output bundle,
+/// which Orchard pads to two actions.
+pub(super) fn platform_shield_fee(version: &PlatformVersion) -> Result<u64, PlatformError> {
+    compute_minimum_shielded_fee(MIN_ACTIONS, version)
+        .map_err(|e| PlatformError::from(PlatformWalletError::Sdk(e.into())))
 }
 
 pub(crate) fn active(protocol_version: u32) -> Result<u32, ShieldedError> {

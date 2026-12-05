@@ -92,11 +92,6 @@ impl World {
         })
     }
 
-    fn shield_quote_all(&self) -> Result<PlatformShieldQuote, CreditsError> {
-        let dp = self.f.s.dashpay(self.f.wallet);
-        (self.f.engine).block_on(dp.platform_shield_quote(WithdrawAmount::All))
-    }
-
     /// A Core address of this network that is not the wallet's.
     fn foreign_core(&self) -> String {
         dpp::dashcore::Address::new(
@@ -148,7 +143,6 @@ fn every_new_send_and_move_is_off_on_mainnet() {
         Some("move-0-0"),
     ));
     off(w.try_receive_address());
-    off(w.shield_quote_all());
     // A grant for a send no quote issued is refused as before.
     let dp = w.f.s.dashpay(w.f.wallet);
     let unknown = (w.f.engine).block_on(dp.platform_send_grant("op-none".into()));

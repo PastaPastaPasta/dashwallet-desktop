@@ -108,7 +108,9 @@ impl From<PlatformAddressRow> for engine::PlatformAddressRow {
 /// (`address`), pending until Platform proves it applied;
 /// `registrationRefund`: what Platform returned to this wallet's Platform
 /// address (`address`) when it could not create the identity a username
-/// paid from the Shielded balance (the payment less a penalty).
+/// paid from the Shielded balance (the payment less a penalty);
+/// `toShielded`: a move of this wallet from its Platform addresses into
+/// its own shielded account (`to`, its payment address), settled as a move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum PlatformActivityKind {
@@ -122,11 +124,12 @@ pub enum PlatformActivityKind {
     FromShielded,
     Recovered,
     RegistrationRefund,
+    ToShielded,
 }
 
 mirror_enum!(engine::PlatformActivityKind => PlatformActivityKind {
     Incoming, Outgoing, MoveToCore, Send, FromCore, ToIdentity, ContactPayment, FromShielded, Recovered,
-    RegistrationRefund
+    RegistrationRefund, ToShielded
 });
 
 /// `pending`: a move whose outcome is not known yet (never retried);
@@ -332,6 +335,46 @@ pub struct PlatformShieldQuote {
     /// The addresses taken from with their claims; the first pays the fee.
     pub inputs: Vec<PlatformAddressRow>,
     pub grant: GrantRequest,
+}
+
+/// A move from the Platform addresses into Shielded as the call left it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformShieldOutcome {
+    /// Its `toShielded` activity row's id.
+    pub id: String,
+    /// What the shielded balance gains once a sync sees the note.
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub credits: u64,
+    /// Once done, the fee its inputs' proved balances show.
+    #[ts(type = "string | null")]
+    #[serde(with = "crate::dto::credits::option")]
+    pub fee_credits: Option<u64>,
+    /// `done` only on the inputs' proved nonces; `pending` holds the next
+    /// move.
+    pub state: PlatformActivityState,
+    /// It may still go through: it holds the Platform balance.
+    pub may_land: bool,
+}
+
+impl From<engine::PlatformShieldOutcome> for PlatformShieldOutcome {
+    fn from(o: engine::PlatformShieldOutcome) -> Self {
+        let engine::PlatformShieldOutcome {
+            id,
+            credits,
+            fee_credits,
+            state,
+            may_land,
+        } = o;
+        PlatformShieldOutcome {
+            id,
+            credits,
+            fee_credits,
+            state: state.into(),
+            may_land,
+        }
+    }
 }
 
 impl From<engine::PlatformShieldQuote> for PlatformShieldQuote {
