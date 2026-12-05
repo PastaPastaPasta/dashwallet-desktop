@@ -293,7 +293,7 @@ test.describe("network choice", () => {
   for (const theme of THEMES) {
     test(`a damaged switch target offers recovery for that network (${theme})`, async ({ page }) => {
       const errors = await open(page, "no-wallet-mainnet", theme);
-      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "false");
       await setKnobs(page, { damaged: "testnet" });
       const testnet = page.getByTestId("onboarding-network-testnet");
       await testnet.click();
@@ -304,7 +304,9 @@ test.describe("network choice", () => {
       await shot(page, `${theme}-damaged-switch`);
 
       await refusal.getByRole("button", { name: "Back", exact: true }).click();
-      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "true");
+      // Still a first run: nothing was chosen, so no network is pressed or open.
+      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "false");
+      await expect(page.getByTestId("onboarding-create")).toBeDisabled();
       await testnet.click();
       await refusal.getByRole("button", { name: "Set up from recovery phrase" }).click();
       await expect(page.getByTestId("recover-confirm")).toContainText("/home/user/.local/share/dashwallet/testnet");
@@ -340,10 +342,17 @@ test.describe("network choice", () => {
     await expect(page.getByTestId("settings-network-choice-pinned")).toHaveText("Testnet is in use for this session. Mainnet will be used the next time DashPay Desktop starts normally.");
   });
 
-  test("Welcome on a first run: choosing Testnet switches the window at once, and Create goes on", async ({ page }, info) => {
+  test("Welcome on a first run: no network opens before the choice; choosing Testnet opens it at once, and Create goes on", async ({ page }, info) => {
     await open(page, "no-wallet-mainnet");
-    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+    // #1867: nothing is open, so nothing syncs, until a network is chosen; no segment is pressed and
+    // neither way to add a wallet goes on.
+    await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
+    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("onboarding-create")).toBeDisabled();
+    await expect(page.getByTestId("onboarding-restore")).toBeDisabled();
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "open_network").length)).toBe(0);
+    await shot(page, "light-onboarding-first-run");
     // The switch is held: the blocking card is up and neither action may go on.
     const release = await page.evaluateHandle(() => window.__dwFixture!.hold("switch_network"));
     const started = Date.now();
@@ -365,9 +374,17 @@ test.describe("network choice", () => {
     await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
   });
 
+  test("a returning user whose build saved no choice opens the network as before (#1867)", async ({ page }) => {
+    const errors = await open(page, "returning-no-choice-mainnet");
+    await expect(page.getByTestId("lock-screen").or(page.getByTestId("hero"))).toBeVisible();
+    await expect(page.getByTestId("onboarding-welcome")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "open_network").length)).toBeGreaterThan(0);
+    expect(errors).toEqual([]);
+  });
+
   test("measures a switch from the choice to Create enabled", async ({ page }, info) => {
     await open(page, "no-wallet-mainnet");
-    await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+    await expect(page.getByTestId("onboarding-create")).toBeDisabled();
     const started = Date.now();
     await page.getByTestId("onboarding-network-testnet").click();
     await expect.poll(() => activeNetwork(page), { intervals: [20] }).toBe("testnet");

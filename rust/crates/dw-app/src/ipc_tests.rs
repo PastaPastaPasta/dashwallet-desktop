@@ -2874,10 +2874,142 @@ fn a_switch_refuses_while_a_wallet_mixes() {
 fn a_switch_starts_spv_on_the_network_it_opens() {
     let demo = launched_on_mainnet_with_sync(Some(true));
     let started = || demo.state().spv_started.lock().unwrap().clone();
+    dw_engine::network_choice::write_network_choice(
+        &demo.data_root(),
+        dw_engine::network_choice::NetworkChoice::Mainnet,
+    )
+    .unwrap();
     demo.ok("open_network", json!({}));
     assert_eq!(started(), [DashNetwork::Mainnet]);
     demo.ok("switch_network", json!({ "network": "testnet" }));
     assert_eq!(started(), [DashNetwork::Mainnet, DashNetwork::Testnet]);
+}
+
+/// #1867: a first run syncs nothing and creates no network folder until
+/// Welcome's choice; then only the chosen network opens and syncs.
+#[test]
+fn a_first_run_syncs_nothing_before_the_network_choice() {
+    let demo = launched_on_mainnet_with_sync(None);
+    let started = || demo.state().spv_started.lock().unwrap().clone();
+    let folder = |dir: &str| demo.data_root().join(dir).exists();
+    let choice = demo.ok("get_network_choice", json!({}));
+    assert_eq!(choice["saved"], false, "{choice}");
+    assert_eq!(choice["firstRun"], true, "{choice}");
+    assert!(
+        demo.data_root()
+            .join(crate::state::NETWORK_ASKED_MARKER)
+            .exists()
+    );
+    assert!(!folder("mainnet") && !folder("testnet"));
+    demo.ok("open_network", json!({}));
+    assert_eq!(started(), [] as [DashNetwork; 0]);
+    let switched = demo.ok("switch_network", json!({ "network": "testnet" }));
+    assert_eq!(switched["choice"]["saved"], true, "{switched}");
+    assert_eq!(started(), [DashNetwork::Testnet]);
+    assert!(folder("testnet"));
+    assert_eq!(
+        demo.ok("open_network", json!({}))["network"]["dirName"],
+        "testnet"
+    );
+    assert_eq!(started(), [DashNetwork::Testnet]);
+}
+
+/// A first run that picks the launch network on Welcome starts its sync.
+#[test]
+fn a_first_run_choice_of_the_launch_network_starts_its_sync() {
+    let demo = launched_on_mainnet_with_sync(None);
+    let started = || demo.state().spv_started.lock().unwrap().clone();
+    demo.ok("switch_network", json!({ "network": "mainnet" }));
+    assert_eq!(started(), [DashNetwork::Mainnet]);
+    assert!(!demo.data_root().join("testnet").exists());
+}
+
+/// #1867: a returning user from a build that saved no choice (its network
+/// opened unasked) is no first run: the network opens and syncs as before.
+#[test]
+fn a_returning_user_without_a_saved_choice_syncs_as_before() {
+    let demo = Demo::launched(|launch, dir| {
+        launch.network = DashNetwork::Mainnet;
+        launch.network_given = false;
+        launch.sync = None;
+        let root = dir.join("data");
+        dw_fs::create_private_dir(&root).unwrap();
+        dw_fs::create_owned_dir(&root, std::path::Path::new("mainnet")).unwrap();
+    });
+    *demo.state().test_endpoints.lock().unwrap() = Some(crate::api::network::SessionSettings {
+        dapi_addresses: vec!["https://127.0.0.1:1".into()],
+        quorum_url: Some("https://127.0.0.1:1".into()),
+        spv_peers: vec!["127.0.0.1:1".into()],
+        no_platform: true,
+        ..Default::default()
+    });
+    let started = || demo.state().spv_started.lock().unwrap().clone();
+    let choice = demo.ok("get_network_choice", json!({}));
+    assert_eq!(choice["saved"], false, "{choice}");
+    assert_eq!(choice["firstRun"], false, "{choice}");
+    demo.ok("open_network", json!({}));
+    assert_eq!(started(), [DashNetwork::Mainnet]);
+}
+
+/// #1867: a first run left unfinished (here a network opened while the
+/// choice could not be read) still asks at the next start: its folder is
+/// not an earlier build's data.
+#[test]
+fn an_unfinished_first_run_still_asks() {
+    let demo = Demo::launched(|launch, dir| {
+        launch.network = DashNetwork::Mainnet;
+        launch.network_given = false;
+        launch.sync = None;
+        let root = dir.join("data");
+        dw_fs::create_private_dir(&root).unwrap();
+        std::fs::write(root.join(crate::state::NETWORK_ASKED_MARKER), b"").unwrap();
+        dw_fs::create_owned_dir(&root, std::path::Path::new("mainnet")).unwrap();
+    });
+    *demo.state().test_endpoints.lock().unwrap() = Some(crate::api::network::SessionSettings {
+        dapi_addresses: vec!["https://127.0.0.1:1".into()],
+        quorum_url: Some("https://127.0.0.1:1".into()),
+        spv_peers: vec!["127.0.0.1:1".into()],
+        no_platform: true,
+        ..Default::default()
+    });
+    let started = || demo.state().spv_started.lock().unwrap().clone();
+    assert_eq!(demo.ok("get_network_choice", json!({}))["firstRun"], true);
+    demo.ok("open_network", json!({}));
+    assert_eq!(started(), [] as [DashNetwork; 0]);
+}
+
+/// #1867: a first run's switch that fails reopens nothing: no network was
+/// open or chosen, so none opens, syncs or gets a folder.
+#[test]
+fn a_failed_first_run_switch_opens_no_other_network() {
+    let demo = launched_on_mainnet_with_sync(None);
+    let started = || demo.state().spv_started.lock().unwrap().clone();
+    std::fs::write(demo.data_root().join("testnet"), b"").unwrap();
+    let e = demo.err(
+        "switch_network",
+        json!({ "network": "testnet" }),
+        "app.network_switch_failed",
+    );
+    assert_eq!(e["data"]["rolledBack"], true, "{e}");
+    assert_eq!(demo.ok("active_network", json!({})), Value::Null);
+    assert!(!demo.data_root().join("mainnet").exists());
+    assert_eq!(started(), [] as [DashNetwork; 0]);
+    assert_eq!(demo.ok("get_network_choice", json!({}))["saved"], false);
+}
+
+/// #1867: a network opened before the first run's choice (the renderer
+/// could not read it) starts syncing once a switch chooses it.
+#[test]
+fn a_first_run_choice_of_the_open_network_starts_its_sync() {
+    let demo = launched_on_mainnet_with_sync(None);
+    let started = || demo.state().spv_started.lock().unwrap().clone();
+    demo.ok("open_network", json!({}));
+    assert_eq!(started(), [] as [DashNetwork; 0]);
+    let switched = demo.ok("switch_network", json!({ "network": "mainnet" }));
+    assert_eq!(switched["choice"]["saved"], true, "{switched}");
+    assert_eq!(started(), [DashNetwork::Mainnet]);
+    demo.ok("switch_network", json!({ "network": "mainnet" }));
+    assert_eq!(started(), [DashNetwork::Mainnet]);
 }
 
 /// Row 74 r1: `recentNotices` reads the window network's notices and
