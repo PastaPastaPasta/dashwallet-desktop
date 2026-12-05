@@ -3,14 +3,14 @@
 
 import { useEffect, useId } from "react";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import { creditsToDuffs } from "../api/pending";
-import { useBalance, usePlatformActivity, usePlatformMoveQuote } from "../api/queries";
+import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
+import { usePlatformActivity, usePlatformMoveQuote } from "../api/queries";
 import { navigate, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { useT } from "../i18n";
 import { DetailRow } from "../components/detail";
 import { TransferOutcome } from "../components/TransferOutcome";
-import { ReviewSummary } from "../components/ReviewSummary";
+import { payoutFeeCredits, ReviewSummary } from "../components/ReviewSummary";
 import { MoveSteps } from "../components/MoveSteps";
 import { useDisplay } from "../format/display";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
@@ -74,8 +74,12 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
           destination={tr("transfer.pools.core")}
           address={q.to}
           addressId="platform-move-quote-to"
-          feeTotal={credits(q.feeCredits)}
-          fees={[{ label: tr("transfer.review.platformFee"), value: credits(q.feeCredits), fromAmount: q.exitOf === null, testId: "platform-move-quote-fee" }]}
+          feeTotal={credits(String(BigInt(q.credits) - BigInt(q.expectedDuffs) * CREDITS_PER_DUFF))}
+          feeBound="about"
+          fees={[
+            { label: tr("transfer.review.platformFeeAbout"), value: credits(q.feeCredits), testId: "platform-move-quote-fee" },
+            { label: tr("transfer.review.networkFeeAbout"), value: credits(payoutFeeCredits(plannedWithdrawalCredits(q), q.expectedDuffs)), fromAmount: true, testId: "platform-move-quote-core-fee" },
+          ]}
         >
           <DetailRow label={tr("transfer.fund.confirm.rows.amount")}><bdi dir="ltr" data-testid="platform-move-quote-credits">{credits(plannedWithdrawalCredits(q))}</bdi></DetailRow>
         </ReviewSummary>
@@ -116,7 +120,6 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
 export function MoveBody({ flow, walletId, network, block, soleClose = true, onAnother }: { flow: PlatformMoveFlow; walletId: string; network: NetworkInfo; block: MoveBlock | null; soleClose?: boolean; onAnother?: () => void }) {
   useModel(flow);
   const tr = useT();
-  const balance = useBalance(walletId);
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const activity = usePlatformActivity(walletId);
@@ -150,11 +153,10 @@ export function MoveBody({ flow, walletId, network, block, soleClose = true, onA
           success={step === "done"}
           detailsOpen={step === "running"}
           title={step === "done" && outcome?.expectedDuffs != null
-            ? tr.rich("transfer.outcome.toWallet", { amount: <bdi dir="ltr">{amount(outcome.expectedDuffs)}</bdi> })
+            ? tr.rich("transfer.outcome.onItsWay", { amount: <bdi dir="ltr">{amount(outcome.expectedDuffs)}</bdi> })
             : C.running.title}
           currentStep={stage && tr(`transfer.shielded.progress.stage.${stage}`)}
           text={step === "done" ? copy?.text : C.running.text}
-          balance={step === "done" && balance.data && !balance.isFetching && !balance.data.catchingUp ? amount(balance.data.total) : undefined}
           details={<MoveSteps steps={steps} testId="platform-move-progress" />}
           identifiers={step === "done" && outcome ? [{ value: outcome.id }] : undefined}
           onDone={step === "done" ? () => flow.close() : undefined}

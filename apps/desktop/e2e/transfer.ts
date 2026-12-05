@@ -584,7 +584,7 @@ export const TRANSFER_STATES: TransferState[] = [
     go: async (page) => {
       await run(page, "shieldedToPlatform");
       await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Platform$/);
-      await expect(page.getByTestId("shielded-body")).toContainText("New balance");
+      await expect(page.getByTestId("shielded-body")).toContainText("Moved to your Platform address");
     },
   },
   {
@@ -716,7 +716,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "platformToCore");
-      await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/sent to your Dash wallet/);
+      await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
     },
   },
   {

@@ -24,7 +24,7 @@ import {
 } from "../../coinjoin/move";
 import { useCoinJoinAmount, useMaskedAmount } from "../../coinjoin/queries";
 import { useT } from "../../i18n";
-import { useBalance, useShieldedHistory, useShieldedStatus } from "../../api/queries";
+import { useShieldedStatus } from "../../api/queries";
 import { shieldedWait } from "../../shielded/syncing";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
@@ -42,8 +42,6 @@ function Row({ label, value, testId, total }: { label: string; value: string; te
 
 export function MoveMixedSheet({ flow, network, onAnother }: { flow: MoveMixedFlow; network: NetworkInfo; onAnother?: () => void }) {
   const t = useT();
-  const balance = useBalance(flow.walletId);
-  const history = useShieldedHistory(flow.walletId);
   useModel(flow);
   const shieldedStatus = useShieldedStatus(flow.walletId).data;
   const plain = useCoinJoinAmount(network);
@@ -65,7 +63,6 @@ export function MoveMixedSheet({ flow, network, onAnother }: { flow: MoveMixedFl
             : null;
   const shield = flow.shielded;
   const shieldApplied = shield?.state.kind === "applied" ? shield.state : null;
-  const shieldAmount = shieldApplied && history.data?.find((row) => row.coreTxid === shield?.txid && row.kind === "shieldFromCore" && row.status === "confirmed");
   const swept = step === "done" && result && !flow.combined && result.failureCode === null ? result : null;
   const replanned = flow.replanned && (
     <p className="form-problem" role="alert" data-testid="move-mixed-replanned">
@@ -125,6 +122,7 @@ export function MoveMixedSheet({ flow, network, onAnother }: { flow: MoveMixedFl
                 testId="move-mixed-plan"
                 receive={t.rich("transfer.review.receive.core", { amount: <bdi dir="ltr" data-testid="move-mixed-receive">{amount(planReceives(plan))}</bdi> })}
                 source="mixed"
+                totalId="move-mixed-total"
                 total={amount(plan.total)}
                 destination={t("transfer.pools.core")}
                 feeTotal={amount(planFee(plan))}
@@ -146,8 +144,9 @@ export function MoveMixedSheet({ flow, network, onAnother }: { flow: MoveMixedFl
               <p className="sheet-text">{MOVE_COPY.shielded.message}</p>
               <ReviewSummary
                 testId="move-mixed-plan"
-                receive={t.rich("transfer.review.receive.shielded", { amount: <bdi dir="ltr" data-testid="move-mixed-receive">{credits(quote.credits)}</bdi> })}
+                receive={t.rich("transfer.review.receive.shieldedMinimum", { amount: <bdi dir="ltr" data-testid="move-mixed-receive">{credits(quote.credits)}</bdi> })}
                 source="mixed"
+                totalId="move-mixed-total"
                 total={amount(quote.totalDuffs)}
                 destination={t("transfer.pools.shielded")}
                 feeTotal={credits(String(BigInt(quote.feeDuffs) * CREDITS_PER_DUFF + BigInt(quote.poolFeeCredits)))}
@@ -192,11 +191,11 @@ export function MoveMixedSheet({ flow, network, onAnother }: { flow: MoveMixedFl
             <TransferOutcome kind={network.kind} prefix="move-mixed" detailsOpen={step === "running"} success={step === "done"}
               title={swept
                 ? t.rich("transfer.outcome.toWallet", { amount: <bdi dir="ltr">{amount(swept.received)}</bdi> })
-                : shieldAmount
-                ? t.rich("transfer.outcome.addedShielded", { amount: <bdi dir="ltr">{credits(shieldAmount.credits)}</bdi> })
+                : shieldApplied && quote
+                ? t.rich("transfer.outcome.addedShieldedMinimum", { amount: <bdi dir="ltr">{credits(quote.credits)}</bdi> })
                 : step === "done" ? outcome?.title : MOVE_COPY.running.title}
               text={step === "done" ? outcome?.text : MOVE_COPY.running.text}
-              balance={shieldApplied ? credits(shieldApplied.balance) : swept && balance.data && !balance.isFetching && !balance.data.catchingUp ? amount(balance.data.total) : undefined}
+              balance={shieldApplied ? credits(shieldApplied.balance) : undefined}
               identifiers={swept ? swept.txids.map((value) => ({ value, transaction: true })) : shield ? [{ value: shield.txid, transaction: true }] : undefined}
               doneId="move-mixed-close" onDone={step === "done" ? () => flow.close() : undefined} onAnother={onAnother && (() => { flow.close(); onAnother(); })}
             />

@@ -65,7 +65,7 @@ for (const theme of THEMES) {
       await expect(page.getByTestId("unfinished-card").getByTestId(`${prefix}-unseen`)).toBeVisible();
       for (const id of POOL_CARDS) await expect(page.getByTestId(id)).toHaveCount(0);
       await page.getByTestId(`${prefix}-show`).click();
-      await expect(page.getByTestId(`${prefix}-outcome-title`)).toHaveText(pool === "shielded" ? "Added to Shielded" : "Added to Platform");
+      await expect(page.getByTestId(`${prefix}-outcome-title`)).toHaveText(pool === "shielded" ? /added to Shielded/i : /added to Platform/i);
     });
   }
 }

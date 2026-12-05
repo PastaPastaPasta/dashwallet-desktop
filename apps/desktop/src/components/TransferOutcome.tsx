@@ -14,7 +14,8 @@ export function TransferOutcome({
   title: ReactNode;
   text?: ReactNode;
   balance?: string;
-  refreshing?: boolean;
+  /** The balance refreshes in the background; a string says what was moved meanwhile. */
+  refreshing?: boolean | string;
   success?: boolean;
   details?: ReactNode;
   identifiers?: readonly { value: string; transaction?: boolean }[];
@@ -31,7 +32,7 @@ export function TransferOutcome({
   const t = useT();
   const id = useId();
   const backend = useBackend();
-  const [explorerFailed, setExplorerFailed] = useState(false);
+  const [explorerFailed, setExplorerFailed] = useState<string | null>(null);
 
   return (
     <section className="transfer-outcome">
@@ -44,7 +45,7 @@ export function TransferOutcome({
           {balance && <p>{t.rich("transfer.outcome.balance", { balance: <bdi dir="ltr">{balance}</bdi> })}</p>}
           {currentStep && <p>{currentStep}</p>}
           {text && <p data-testid={success ? `${prefix}-outcome-text` : progressTextId}>{text}</p>}
-          {refreshing && <p data-testid={`${prefix}-refreshing`}>{t("transfer.outcome.refreshing")}</p>}
+          {refreshing && <p data-testid={`${prefix}-refreshing`}>{typeof refreshing === "string" ? refreshing : t("transfer.outcome.refreshing")}</p>}
         </div>
       </div>
       {details || identifiers.length > 0 ? (
@@ -57,11 +58,11 @@ export function TransferOutcome({
                 <CopyValue value={value} action={t(transaction ? "transfer.outcome.copyTxid" : "transfer.outcome.copyReference")} truncate mono />
                 {transaction && explorerUrl(kind, value) && (
                   <DashButton variant="plainBlue" size="small" onClick={() => {
-                    setExplorerFailed(false);
-                    void backend.openTxInExplorer(value).catch(() => setExplorerFailed(true));
+                    setExplorerFailed(null);
+                    void backend.openTxInExplorer(value).catch(() => setExplorerFailed(value));
                   }}>{t("transfer.outcome.explorer")}</DashButton>
                 )}
-                {explorerFailed && <p className="form-problem" role="alert">{t("transfer.outcome.explorerFailed")}</p>}
+                {explorerFailed === value && <p className="form-problem" role="alert">{t("transfer.outcome.explorerFailed")}</p>}
               </div>
             ))}
           </div>

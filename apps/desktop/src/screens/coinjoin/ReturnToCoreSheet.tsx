@@ -6,7 +6,6 @@ import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { DashButton } from "../../components/basics";
 import { ReviewSummary } from "../../components/ReviewSummary";
 import { TransferOutcome } from "../../components/TransferOutcome";
-import { useBalance } from "../../api/queries";
 import { Sheet } from "../../components/sheet";
 import {
   canRetry,
@@ -25,7 +24,6 @@ import { GrantSheet } from "../tools/common";
 
 export function ReturnToCoreSheet({ flow, network, onAnother }: { flow: ReturnToCoreFlow; network: NetworkInfo; onAnother?: () => void }) {
   const t = useT();
-  const balance = useBalance(flow.walletId);
   useModel(flow);
   const plain = useCoinJoinAmount(network);
   const masked = useMaskedAmount(network);
@@ -112,7 +110,6 @@ export function ReturnToCoreSheet({ flow, network, onAnother }: { flow: ReturnTo
                 ? t.rich("transfer.outcome.toWallet", { amount: <bdi dir="ltr">{amount(result.received)}</bdi> })
                 : RETURN_COPY.running.title}
               text={outcome?.text ?? MOVE_COPY.running.text}
-              balance={outcome?.kind === "done" && balance.data && !balance.isFetching && !balance.data.catchingUp ? amount(balance.data.total) : undefined}
               identifiers={result?.txids.map((value) => ({ value, transaction: true }))}
               doneId="return-to-core-close" onDone={outcome?.kind === "done" ? () => flow.close() : undefined} onAnother={onAnother && (() => { flow.close(); onAnother(); })}
             />

@@ -359,7 +359,7 @@ test.describe("Pay from Platform", () => {
     await page.getByTestId("transfer-continue").click();
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/sent to your Dash wallet/);
+    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
   });
 
   test("a held send has no Home card, and the move Transfer offers is its exit", async ({ page }) => {

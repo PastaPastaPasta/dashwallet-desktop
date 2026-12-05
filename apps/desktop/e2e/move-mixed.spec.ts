@@ -71,7 +71,7 @@ for (const theme of THEMES) {
     await page.getByTestId("move-mixed-plan-fees").locator("summary").click();
     await expect(page.getByTestId("move-mixed-pool-fee")).toBeVisible();
     await expect(page.getByTestId("move-mixed-plan")).toContainText("Network fee, at most");
-    await expect(page.getByTestId("move-mixed-plan")).toContainText("Added to Shielded, at least");
+    await expect(page.getByTestId("move-mixed-plan")).toContainText("You’ll receive at least");
     await expect(page.getByTestId("move-mixed-combined")).toBeVisible();
     await fontsReady(page);
     expect(await seriousAxeViolations(page)).toEqual([]);

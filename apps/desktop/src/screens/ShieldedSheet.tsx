@@ -6,13 +6,13 @@ import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending";
-import { keys, shieldedDuffs, shieldedHold, useBackend, useBalance, usePlatformAddresses, useShieldedHistory, useShieldedBind, useRereadWhenBound, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo, type ShieldedQuoteView } from "../api/queries";
+import { keys, shieldedDuffs, shieldedHold, useBackend, useShieldedBind, useRereadWhenBound, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo, type ShieldedQuoteView } from "../api/queries";
 import { useDebounced } from "../app/useDebounced";
 import { ui, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { MoveSteps } from "../components/MoveSteps";
 import { TransferOutcome } from "../components/TransferOutcome";
-import { ReviewSummary } from "../components/ReviewSummary";
+import { payoutFeeCredits, ReviewSummary } from "../components/ReviewSummary";
 import { CopyValue, DetailRow } from "../components/detail";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
@@ -233,11 +233,11 @@ export function ShieldedReview({ quote: q, request, fmt }: {
         feeTotal={credits(String(BigInt(quote.feeDuffs) * CREDITS_PER_DUFF + BigInt(quote.poolFeeCredits)))}
         fees={[
           { label: t("transfer.review.networkFee"), value: duffs(quote.feeDuffs), fromAmount: !!quote.max, testId: "shielded-quote-fee" },
-          { label: C.confirm.poolFee, value: credits(quote.poolFeeCredits), fromAmount: true, testId: "shielded-quote-pool-fee" },
+          { label: t("transfer.review.poolFee"), value: credits(quote.poolFeeCredits), fromAmount: true, testId: "shielded-quote-pool-fee" },
         ]}
+        note={<p className="field-hint shielded-pool-fee-note" data-testid="shielded-pool-fee-note">{C.confirm.poolFeeFixed(credits(quote.poolFeeCredits))}</p>}
       >
         <DetailRow label={C.confirm.lock}><bdi dir="ltr" data-testid="shielded-quote-amount">{duffs(quote.duffs)}</bdi></DetailRow>
-        <div><dd><p className="field-hint shielded-pool-fee-note" data-testid="shielded-pool-fee-note">{C.confirm.poolFeeFixed(credits(quote.poolFeeCredits))}</p></dd></div>
       </ReviewSummary>
     );
   }
@@ -259,11 +259,15 @@ export function ShieldedReview({ quote: q, request, fmt }: {
       destination={send ? t("transfer.review.recipient") : t(`transfer.pools.${pool}`)}
       address={send?.to}
       addressId="shielded-quote-to"
-      feeTotal={credits(quote.feeCredits)}
-      fees={[{ label: C.confirm.fee, value: credits(quote.feeCredits), testId: "shielded-quote-fee" }]}
+      rows={send?.memo && <DetailRow label={C.confirm.memo}><bdi data-testid="shielded-quote-memo">{send.memo}</bdi></DetailRow>}
+      feeTotal={credits(quote.expectedDuffs === null ? quote.feeCredits : String(BigInt(quote.feeCredits) + BigInt(payoutFeeCredits(quote.credits, quote.expectedDuffs))))}
+      feeBound={quote.expectedDuffs === null ? "exact" : "about"}
+      fees={[
+        { label: C.confirm.fee, value: credits(quote.feeCredits), testId: "shielded-quote-fee" },
+        ...(quote.expectedDuffs === null ? [] : [{ label: t("transfer.review.networkFeeAbout"), value: credits(payoutFeeCredits(quote.credits, quote.expectedDuffs)), fromAmount: true, testId: "shielded-quote-core-fee" }]),
+      ]}
     >
       {quote.expectedDuffs !== null && <DetailRow label={C.confirm.amount}><bdi dir="ltr" data-testid="shielded-quote-amount">{credits(quote.credits)}</bdi></DetailRow>}
-      {send?.memo && <DetailRow label={C.confirm.memo} testId="shielded-quote-memo"><bdi>{send.memo}</bdi></DetailRow>}
     </ReviewSummary>
   );
 }
@@ -409,9 +413,6 @@ function ShieldedTransferOutcome({ flow, fmt, network, onAnother }: {
   onAnother?: () => void;
 }) {
   const t = useT();
-  const core = useBalance(flow.walletId);
-  const platform = usePlatformAddresses(flow.walletId);
-  const history = useShieldedHistory(flow.walletId);
   const result = flow.result;
   const running = flow.displayStep === "running";
   const refreshing = flow.displayStep === "confirmedRefreshing";
@@ -422,43 +423,40 @@ function ShieldedTransferOutcome({ flow, fmt, network, onAnother }: {
   if (running) {
     return <TransferOutcome {...common} detailsOpen title={C.running.title}
       currentStep={stage && t(`transfer.shielded.progress.stage.${stage}`)}
-      text={flow.kind === "resume" ? C.running.lock : C.running.prove}
+      text={flow.kind === "resume" ? C.running.lock : flow.kind === "send" ? C.running.prove : undefined}
       progressTextId={steps.length ? undefined : "shielded-progress"} />;
   }
 
-  const sendAgain = flow.kind === "send" ? () => {
-    flow.close();
-    flow.begin("send");
-  } : onAnother;
-  const actions = { onDone: () => flow.close(), onAnother: sendAgain };
+  const actions = { onDone: () => flow.close(), onAnother: flow.kind === "send" ? undefined : onAnother };
+  const moved = flow.optimisticAmountCredits && fmt.credits(flow.optimisticAmountCredits);
+  const refreshText = !moved
+    ? t("transfer.shielded.done.backgroundRefresh")
+    : t(flow.kind === "add" ? "transfer.shielded.done.backgroundAdd" : flow.kind === "toPlatform" ? "transfer.shielded.done.backgroundToPlatform" : "transfer.shielded.done.backgroundOut", { amount: moved });
+  const refreshLine = refreshing && refreshText;
   if (result?.kind === "shield" && result.outcome.state.kind === "applied") {
     const { txid, state } = result.outcome;
-    const matched = history.data?.find((row) => row.coreTxid === txid && row.kind === "shieldFromCore" && row.status === "confirmed");
-    return <TransferOutcome {...common} {...actions} success refreshing={refreshing}
-      title={matched
-        ? t.rich("transfer.outcome.addedShielded", { amount: <bdi dir="ltr">{fmt.credits(matched.credits)}</bdi> })
-        : C.done.add.title}
+    return <TransferOutcome {...common} {...actions} success refreshing={refreshLine}
+      title={C.done.add.title}
       balance={refreshing ? undefined : fmt.credits(state.balance)} identifiers={[{ value: txid, transaction: true }]} />;
   }
   if (result?.kind === "spend" && result.outcome.state === "done") {
     const { outcome } = result;
     if (flow.kind === "toPlatform") {
-      return <TransferOutcome {...common} {...actions} success refreshing={refreshing}
+      return <TransferOutcome {...common} {...actions} success refreshing={refreshLine}
         title={t.rich("transfer.outcome.addedPlatform", { amount: <bdi dir="ltr">{fmt.credits(outcome.credits)}</bdi> })}
-        balance={platform.data && !platform.isFetching ? fmt.credits(platform.data.credits) : undefined}
+        text={C.done.toPlatform.text(outcome.to)}
         identifiers={"record" in outcome && typeof outcome.record === "string" ? [{ value: outcome.record }] : undefined} />;
     }
     if (flow.kind === "send") {
       return <TransferOutcome {...common} {...actions} success
         title={t.rich("transfer.outcome.sent", { amount: <bdi dir="ltr">{fmt.credits(outcome.credits)}</bdi> })} />;
     }
-    return <TransferOutcome {...common} {...actions} success refreshing={refreshing}
-      title={C.done.out.title} text={C.done.out.text(fmt.credits(outcome.credits))}
-      balance={core.data && !core.isFetching && !core.data.catchingUp ? fmt.duffs(core.data.total) : undefined} />;
+    return <TransferOutcome {...common} {...actions} success refreshing={refreshLine}
+      title={C.done.out.title} text={C.done.out.text(fmt.credits(outcome.credits))} />;
   }
   if (refreshing) {
     const title = flow.kind === "add" ? C.done.add.title : flow.kind === "toPlatform" ? C.done.toPlatform.title : C.done.out.title;
-    return <TransferOutcome {...common} {...actions} success refreshing title={title} />;
+    return <TransferOutcome {...common} {...actions} success refreshing={refreshText} title={title} />;
   }
   return <Outcome flow={flow} fmt={fmt} steps={flow.moveSteps} />;
 }

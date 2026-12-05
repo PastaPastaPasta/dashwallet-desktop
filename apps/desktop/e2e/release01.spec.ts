@@ -909,7 +909,7 @@ test.describe("Move to Dash wallet", () => {
     await page.getByTestId("platform-move-go").click();
     await expect(page.getByTestId("grant-sheet")).toBeVisible();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/sent to your Dash wallet/);
+    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
     await shot(page, "light-platform-move-done");
     await page.getByTestId("platform-move-done").click();
     await expect(page.getByTestId("platform-card-amount")).toHaveCount(0);

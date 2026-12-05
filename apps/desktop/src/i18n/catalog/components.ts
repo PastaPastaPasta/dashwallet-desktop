@@ -22,6 +22,8 @@ export const components = {
   },
   review: {
     fees: "Fees",
+    feesAbout: "Fees, about",
+    feesAtMost: "Fees, at most",
     destination: "Destination",
     copyAddress: "Copy address",
   },

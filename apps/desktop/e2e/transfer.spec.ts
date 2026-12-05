@@ -324,7 +324,7 @@ test.describe("Transfer grants", () => {
     await open(page, "funded");
     await openTransfer(page, "platformToCore");
     expect(await grantOf(page, "platform-move-go")).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "40000000000" });
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/sent to your Dash wallet/);
+    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
   });
 
   test("a card's Finish opens Transfer at its route, with the one-duff grant", async ({ page }) => {
@@ -556,7 +556,7 @@ test.describe("Transfer quotes", () => {
     await expect(page.getByTestId("platform-move-unseen")).toBeVisible();
     await page.getByTestId("platform-move-show").click();
     await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "platformToCore");
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/sent to your Dash wallet/);
+    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
   });
 
   test("an unseen Shielded → Platform result holds the card's Finish and Pay's Send until it is seen", async ({ page }) => {

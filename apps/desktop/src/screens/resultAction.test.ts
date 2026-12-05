@@ -288,7 +288,7 @@ describe("Platform to Dash wallet", () => {
 
   it("Close is marked and reads the outcome, except where Transfer's Continue is beside it", () => {
     const move = (soleClose?: boolean) => render(inSheet(createElement(MoveBody, { flow: moveFlow(moveDone("done")), walletId: WALLET, network, block: null, soleClose })));
-    soleResult(move(), "platform-move-done", "0.39990000 tDASH sent to your Dash wallet");
+    soleResult(move(), "platform-move-done", "About 0.39990000 tDASH on its way to your Dash wallet");
     expect(marked(move(false))).toEqual([]);
   });
 

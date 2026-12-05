@@ -445,7 +445,7 @@ function shieldEnd(s: ShieldedWorld, txid: string, duffs: number): ShieldOutcome
   }
   s.pendingShields = s.pendingShields.filter((p) => p.txid !== txid);
   s.balance = String(BigInt(s.balance) + credits);
-  addRow(s, { kind: "shieldFromCore", direction: "selfTransfer", credits: String(credits), feeCredits: String(POOL_FEE_CREDITS), counterparty: null, memo: null, status: "confirmed", coreTxid: txid });
+  addRow(s, { kind: "shieldFromCore", direction: "selfTransfer", credits: String(credits), feeCredits: String(POOL_FEE_CREDITS), counterparty: null, memo: null, status: "confirmed" });
   return { txid, state: { kind: "applied", balance: s.balance } };
 }
 
