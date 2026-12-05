@@ -91,8 +91,9 @@ unsupported method returns WalletConnect error `5101`.
   TTL) after the request arrived; a reply the relay refuses with a JSON-RPC
   error is dropped, not retried. At the deadline the request and its key are
   dropped, including one whose approval never produced a reply. A reply
-  whose relay stays unreachable until then is never delivered. An approval that fails after teardown sends the dapp
-  `User rejected` (`5000`) on that path instead of reopening the request.
+  whose relay stays unreachable until then is never delivered. An approval
+  that fails after teardown sends the dapp `User rejected` (`5000`) on that
+  path instead of reopening the request.
 - To verify wire-level compatibility offline against Reown's pinned JS SDK
   (`@walletconnect/sign-client@2.26.1`, `@walletconnect/utils`,
   `@walletconnect/relay-auth`, `@walletconnect/core`) — both primitive

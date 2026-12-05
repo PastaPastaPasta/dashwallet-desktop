@@ -815,14 +815,18 @@ impl WalletConnectClient {
         inner.detached_retry = Some(task.abort_handle());
     }
 
-    /// Starts the one task that drops each detached request at its
-    /// deadline, unless it runs or none is detached. Like the detached retry
-    /// it outlives teardown, so a request whose reply never comes, as when
-    /// its approval failed, still gives up its session key on time.
+    /// (Re)starts the one task that drops each detached request at its
+    /// deadline, so it wakes for the earliest one, also one just detached;
+    /// none when none is detached. Like the detached retry it outlives
+    /// teardown, so a request whose reply never comes, as when its approval
+    /// failed, still gives up its session key on time. The task changes
+    /// state only under `inner`, which the caller holds, so aborting it
+    /// loses nothing.
     fn schedule_detached_expiry(&self, inner: &mut Inner) {
-        if inner.requests.next_detached_deadline().is_none()
-            || (inner.detached_expiry.as_ref()).is_some_and(|t| !t.is_finished())
-        {
+        if let Some(task) = inner.detached_expiry.take() {
+            task.abort();
+        }
+        if inner.requests.next_detached_deadline().is_none() {
             return;
         }
         let this = self.clone();
@@ -4872,6 +4876,56 @@ mod tests {
         .await
         .expect("the detached request is dropped at its deadline");
         assert!(unix_seconds() >= now + 2);
+    }
+
+    #[tokio::test]
+    async fn a_request_detached_later_with_an_earlier_deadline_goes_at_its_own() {
+        let topic = "aa".repeat(32);
+        let now = unix_seconds();
+        let (client, _events) =
+            WalletConnectClient::new(test_client_config("ws://127.0.0.1:1".into()), None).unwrap();
+        let detach = |inner: &mut Inner, id: u64, expires_at: u64| {
+            assert!(
+                inner
+                    .requests
+                    .admit(pending_request(&topic, id, expires_at))
+            );
+            assert!(inner.requests.reserve(&(topic.clone(), id), 0));
+            inner.requests.detach(
+                &Reply::Err {
+                    code: WC_ERR_USER_REJECTED,
+                    message: "User rejected".into(),
+                },
+                |_| Some(Zeroizing::new([1u8; 32])),
+            );
+        };
+        {
+            let mut inner = client.inner.lock().await;
+            detach(&mut inner, 1, now + 300);
+            client.schedule_detached_expiry(&mut inner);
+        }
+        tokio::task::yield_now().await;
+        {
+            let mut inner = client.inner.lock().await;
+            detach(&mut inner, 2, now + 2);
+            client.schedule_detached_expiry(&mut inner);
+        }
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while client.inner.lock().await.requests.len() > 1 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the earlier deadline is kept");
+        assert!(
+            client
+                .inner
+                .lock()
+                .await
+                .requests
+                .entry(&(topic.clone(), 1))
+                .is_some()
+        );
     }
 
     #[tokio::test]

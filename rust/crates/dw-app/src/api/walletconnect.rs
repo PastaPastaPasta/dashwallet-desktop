@@ -722,9 +722,10 @@ impl WalletConnectHost {
     }
 
     /// Deletes the saved sessions of `wallet` once it is removed, and
-    /// disconnects its live ones without waiting for the relay. A file that
-    /// cannot be deleted retires the wallet: it is never loaded again, the
-    /// save is reported failed, and every later save retries the deletion.
+    /// disconnects its live ones without waiting for the relay. A file is
+    /// deleted only once the removal is recorded durably; until both are
+    /// done the wallet is retired: it is never loaded again, the save is
+    /// reported failed, and every later save retries.
     pub(crate) async fn wallet_removed(&self, session: &Arc<NetworkSession>, wallet: WalletId) {
         if !PLATFORM_SUPPORTED {
             return;
@@ -1031,9 +1032,8 @@ async fn await_app_connect_outcome(
     link_id: &str,
     mut rx: tokio::sync::oneshot::Receiver<ConnectOutcome>,
     wait: Duration,
-    deadline: Duration,
+    deadline: tokio::time::Instant,
 ) -> ConnectOutcome {
-    let deadline = tokio::time::Instant::now() + deadline;
     let rejected = || ConnectOutcome::Rejected {
         code: WC_ERR_USER_REJECTED,
         message: "User rejected".into(),
@@ -1127,7 +1127,8 @@ async fn handle_session_request(
                 return;
             }
             let now_secs = dw_walletconnect::unix_seconds();
-            let deadline = Duration::from_secs(req.expires_at.saturating_sub(now_secs));
+            let deadline = tokio::time::Instant::now()
+                + Duration::from_secs(req.expires_at.saturating_sub(now_secs));
             let Some(wait) = app_connect_wait(req.expires_at, now_secs) else {
                 let _ = client
                     .respond_request_err(&req.topic, req.id, WC_ERR_EXPIRED, "Request expired")
@@ -1662,7 +1663,7 @@ mod tests {
                 &id_unstarted,
                 rx_unstarted,
                 Duration::from_millis(25),
-                Duration::from_secs(60),
+                tokio::time::Instant::now() + Duration::from_secs(60),
             )
             .await;
             assert_eq!(
@@ -1702,7 +1703,7 @@ mod tests {
                     &id_wait,
                     rx_started,
                     Duration::from_millis(25),
-                    Duration::from_secs(60),
+                    tokio::time::Instant::now() + Duration::from_secs(60),
                 )
                 .await
             });
@@ -1748,7 +1749,7 @@ mod tests {
                     &id,
                     rx,
                     Duration::from_millis(25),
-                    Duration::from_millis(100),
+                    tokio::time::Instant::now() + Duration::from_millis(100),
                 ),
             )
             .await
@@ -2503,7 +2504,7 @@ mod tests {
                 &link_id,
                 rx,
                 Duration::from_secs(5),
-                Duration::from_secs(60),
+                tokio::time::Instant::now() + Duration::from_secs(60),
             )
             .await;
             assert!(matches!(
