@@ -43,10 +43,10 @@ for (const theme of THEMES) {
     await expect(groceries).toBeVisible();
     await expect(books).toHaveCount(0);
     await page.getByLabel("Search merchants").fill("");
-    const logo = groceries.locator("img");
+    const logo = groceries.locator("img:not(.gift-provider-logo)");
     await expect(logo).toHaveAttribute("src", /^data:image\/png;base64,/);
     await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBeGreaterThan(0);
-    await expect(books.locator("img")).toHaveCount(0);
+    await expect(books.locator("img:not(.gift-provider-logo)")).toHaveCount(0);
     const calls = await page.evaluate(() => window.__dwFixture!.calls);
     expect(calls.filter((c) => c === "gift_card_logo")).toHaveLength(2);
     const noStock = page.getByText("This merchant has no gift cards in stock right now.");
@@ -101,7 +101,7 @@ for (const theme of THEMES) {
 
     // Custom amount mode also works cleanly and transitions straight into fulfillment without a blocking ResultSheet.
     await page.getByTestId("gift-mode-custom").click();
-    await expect(page.getByText("From $5.00 to $250.00", { exact: true })).toBeVisible();
+    await expect(page.locator(".field-hint", { hasText: /^From \$5\.00 to \$250\.00$/ })).toBeVisible();
     await page.getByTestId("gift-custom-input").fill("3");
     await expect(page.getByText("The smallest amount is $5.00.", { exact: true })).toBeVisible();
     await page.getByTestId("gift-custom-input").fill("12.345");
@@ -118,6 +118,48 @@ for (const theme of THEMES) {
     // Unified My gift cards tab shows the CTX order cleanly.
     await page.getByTestId("gift-tab-orders").click();
     await expect(page.getByTestId("gift-order-ctx-order-1")).toBeVisible();
+  });
+}
+
+for (const theme of THEMES) {
+  test(`both providers' offers sit side by side, and the quote, order and confirmation name the provider paid (${theme})`, async ({ page }) => {
+    await signIn(page, theme);
+    await page.getByTestId("sidebar-settings").click();
+    await ctxToggle(page).check({ timeout: 3000 });
+    await page.getByTestId("sidebar-explore").click();
+
+    const row = page.getByTestId("gift-merchant-fixture groceries");
+    await expect(row.getByTestId("gift-provider-ctx")).toContainText("CTX");
+    await expect(row.getByTestId("gift-provider-piggy")).toContainText("PiggyCards");
+    await row.click();
+    await expect(page.getByTestId("gift-purchase-pane").getByTestId("gift-merchant-providers")).toContainText("Sold by CTX");
+
+    const offers = page.getByTestId("gift-provider-offers");
+    await expect(offers.getByTestId("gift-offer-ctx")).toContainText("Save 5%");
+    await expect(offers.getByTestId("gift-offer-ctx")).toContainText("From $5.00 to $250.00");
+    await expect(offers.getByTestId("gift-offer-piggy")).toContainText("Save 3.5%");
+    await expect(offers.getByTestId("gift-offer-piggy")).toContainText("$25.00, $50.00, $100.00");
+    await expect(offers.getByRole("radio", { name: /CTX/ })).toBeChecked();
+
+    await page.getByTestId("gift-mode-fixed").click();
+    await page.getByTestId("gift-amount-2500").click();
+    await expect(page.getByTestId("gift-summary-provider")).toHaveAttribute("data-provider", "ctx");
+    await expect(page.getByTestId("gift-summary")).toContainText("$23.75 USD");
+
+    await offers.getByRole("radio", { name: /PiggyCards/ }).check();
+    await expect(page.getByTestId("gift-summary-provider")).toHaveAttribute("data-provider", "piggy");
+    await expect(page.getByTestId("gift-summary")).toContainText("Pay to");
+    await expect(page.getByTestId("gift-summary")).toContainText("$24.13 USD");
+
+    await page.getByTestId("gift-quote-submit").click();
+    const order = page.getByTestId("gift-order-pane");
+    await expect(order).toContainText("Sold by PiggyCards");
+    await expect(order).toContainText("Payment goes to PiggyCards");
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await expect(page.getByTestId("pay-confirm-address")).toContainText("PiggyCards");
+    const calls = await page.evaluate(() => window.__dwFixture!.calls);
+    expect(calls).toContain("gift_card_create_order");
+    expect(calls).not.toContain("ctx_gift_card_purchase");
   });
 }
 
