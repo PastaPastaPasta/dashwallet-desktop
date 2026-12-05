@@ -6,7 +6,7 @@ import type { Backend } from "./backend";
 import type { Balances } from "./generated/Balances";
 import type { PlatformActivity } from "./generated/PlatformActivity";
 import type { ShieldedStatus } from "./generated/ShieldedStatus";
-import { keys, PENDING_MOVE_REFETCH_MS, platformActivityRefetchMs, poolReading, restoredQuery, seedRestored, settledBalance, shieldedHold, shieldedReading } from "./queries";
+import { keys, networkChoiceAllowsOpen, PENDING_MOVE_REFETCH_MS, platformActivityRefetchMs, poolReading, restoredQuery, seedRestored, settledBalance, shieldedHold, shieldedReading } from "./queries";
 
 const row = (over: Partial<PlatformActivity>): PlatformActivity => ({
   id: "r",
@@ -40,6 +40,16 @@ describe("platformActivityRefetchMs", () => {
     expect(platformActivityRefetchMs([])).toBe(false);
     expect(platformActivityRefetchMs(null)).toBe(false);
     expect(platformActivityRefetchMs(undefined)).toBe(false);
+  });
+});
+
+
+describe("network launch gating", () => {
+  it("keeps every network closed until a first-run choice is saved", () => {
+    expect(networkChoiceAllowsOpen({ chosen: "mainnet", saved: false, active: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" }, forcedByFlag: false })).toBe(false);
+    expect(networkChoiceAllowsOpen({ chosen: "testnet", saved: true, active: { kind: "testnet", dirName: "testnet", unitName: "tDASH" }, forcedByFlag: false })).toBe(true);
+    expect(networkChoiceAllowsOpen({ chosen: "mainnet", saved: false, active: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" }, forcedByFlag: true })).toBe(true);
+    expect(networkChoiceAllowsOpen(null)).toBe(true);
   });
 });
 

@@ -25,6 +25,7 @@ import type { HistoryRequest } from "./generated/HistoryRequest";
 import type { IdentitySummary } from "./generated/IdentitySummary";
 import type { PlatformActivity } from "./generated/PlatformActivity";
 import type { LockOutcome } from "./generated/LockOutcome";
+import type { NetworkChoiceView } from "./generated/NetworkChoiceView";
 import type { LockProgress } from "./generated/LockProgress";
 import { hasPendingMove, isPendingPlatformCredit } from "../platform/move";
 import { heroQuietEnds, heroSync, newHeroWatch, watchHero, type HeroReading, type HeroSync, type HeroWatch, type PoolReading } from "../format/homeBalance";
@@ -153,13 +154,19 @@ export const keys = {
   events: (walletId: string, identity: string) => ["dashpay", "events", walletId, identity] as const,
 };
 
+/** Whether the launch network may be opened. */
+export function networkChoiceAllowsOpen(choice: NetworkChoiceView | null | undefined): boolean {
+  return choice === null || choice?.saved === true || choice?.forcedByFlag === true;
+}
+
 /** Opens the network; its lock status seeds `lockStatus`, so the shell never renders
  * one frame unlocked before the lock state is known. Resolves to the lock status. */
-export function useOpenNetwork() {
+export function useOpenNetwork(enabled = true) {
   const b = useBackend();
   const client = useQueryClient();
   return useQuery({
     queryKey: keys.network,
+    enabled,
     queryFn: async () => {
       const since = lockGeneration();
       const { network, lock, notice } = await b.openNetwork();

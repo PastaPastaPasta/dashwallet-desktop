@@ -2874,10 +2874,47 @@ fn a_switch_refuses_while_a_wallet_mixes() {
 fn a_switch_starts_spv_on_the_network_it_opens() {
     let demo = launched_on_mainnet_with_sync(Some(true));
     let started = || demo.state().spv_started.lock().unwrap().clone();
+    dw_engine::network_choice::write_network_choice(
+        &demo.data_root(),
+        dw_engine::network_choice::NetworkChoice::Mainnet,
+    )
+    .unwrap();
     demo.ok("open_network", json!({}));
     assert_eq!(started(), [DashNetwork::Mainnet]);
     demo.ok("switch_network", json!({ "network": "testnet" }));
     assert_eq!(started(), [DashNetwork::Mainnet, DashNetwork::Testnet]);
+}
+
+/// #1867: a first run syncs nothing and creates no network folder until
+/// Welcome's choice; then only the chosen network opens and syncs.
+#[test]
+fn a_first_run_syncs_nothing_before_the_network_choice() {
+    let demo = launched_on_mainnet_with_sync(None);
+    let started = || demo.state().spv_started.lock().unwrap().clone();
+    let folder = |dir: &str| demo.data_root().join(dir).exists();
+    assert_eq!(demo.ok("get_network_choice", json!({}))["saved"], false);
+    assert!(!folder("mainnet") && !folder("testnet"));
+    demo.ok("open_network", json!({}));
+    assert_eq!(started(), [] as [DashNetwork; 0]);
+    let switched = demo.ok("switch_network", json!({ "network": "testnet" }));
+    assert_eq!(switched["choice"]["saved"], true, "{switched}");
+    assert_eq!(started(), [DashNetwork::Testnet]);
+    assert!(folder("testnet"));
+    assert_eq!(
+        demo.ok("open_network", json!({}))["network"]["dirName"],
+        "testnet"
+    );
+    assert_eq!(started(), [DashNetwork::Testnet]);
+}
+
+/// A first run that picks the launch network on Welcome starts its sync.
+#[test]
+fn a_first_run_choice_of_the_launch_network_starts_its_sync() {
+    let demo = launched_on_mainnet_with_sync(None);
+    let started = || demo.state().spv_started.lock().unwrap().clone();
+    demo.ok("switch_network", json!({ "network": "mainnet" }));
+    assert_eq!(started(), [DashNetwork::Mainnet]);
+    assert!(!demo.data_root().join("testnet").exists());
 }
 
 /// Row 74 r1: `recentNotices` reads the window network's notices and

@@ -3,10 +3,11 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { errorMessage, hasCode, type Backend } from "../api/backend";
 import type { LockStatus } from "../api/generated/LockStatus";
 import type { LaunchInfo } from "../api/generated/LaunchInfo";
+import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import type { TxRow } from "../api/generated/TxRow";
 import type { WalletSummary } from "../api/generated/WalletSummary";
 import { closeWalletGate, forgetWalletContent, lockGeneration, useWalletGateClosed } from "../api/lockGate";
-import { useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
+import { networkChoiceAllowsOpen, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
 import { useSyncItems } from "../api/syncItems";
 import { DashButton, DashLogo } from "../components/basics";
 import { EMPTY, walletListGate, walletReadyToOpen } from "../components/emptyStates";
@@ -483,13 +484,38 @@ function Shell() {
   );
 }
 
+function FirstLaunch({ network }: { network: NetworkInfo }) {
+  const backend = useBackend();
+  const launch = useLaunch();
+  const [noticeClosed, setNoticeClosed] = useState(false);
+  const noticeSaved = useUi((s) => s.prefs.preReleaseNoticeDismissed);
+  const notice = !noticeSaved && !noticeClosed;
+  return (
+    <div className="app" data-testid="app-shell">
+      <Onboarding network={network} inert={notice} onCancel={null} onDone={() => undefined} />
+      {notice && (
+        <PreReleaseNotice
+          onDismiss={() => {
+            setNoticeClosed(true);
+            void savePrefs(backend, launch, { preReleaseNoticeDismissed: true }).catch(() => undefined);
+          }}
+        />
+      )}
+      <ToastHost />
+    </div>
+  );
+}
+
 export function App() {
   useThemeAttribute();
   // The whole tree renders again in a new language: the screens' text and the formats that read
   // the locale (`Backend.locale`).
   useLanguageAttributes();
-  // Opening the network loads the wallet database; the splash is up meanwhile.
-  const network = useOpenNetwork();
+  const launch = useLaunch();
+  const choice = useNetworkChoice();
+  // Opening the network loads the wallet database; the splash is up meanwhile. A fresh data root
+  // stays on Welcome until its Mainnet/Testnet choice has been saved.
+  const network = useOpenNetwork(networkChoiceAllowsOpen(choice.data));
   useEffect(() => mark("shell"), []);
   const backend = useBackend();
   useAutomaticUpdateCheck(backend);
@@ -503,6 +529,8 @@ export function App() {
   // or the switch is refused; what is under its card takes no input (row 74).
   const switching = useUi((s) => s.switching) !== null;
   const switchRefusal = useUi((s) => s.switchRefusal);
+  const firstLaunch = choice.isSuccess && choice.data !== null && !choice.data.saved && !choice.data.forcedByFlag;
+  if (firstLaunch) return <FirstLaunch network={launch.network} />;
   return (
     <div className="app" data-testid="app-shell">
       <div className="app-under-switch" inert={switching || restartRequired}>

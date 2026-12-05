@@ -33,8 +33,9 @@ export function useNetworkPicker() {
   const backend = useBackend();
   const client = useQueryClient();
   const query = useNetworkChoice();
-  const wallets = useWallets();
-  const lock = useLockStatus();
+  const initialChoice = query.data?.saved === false && !query.data.forcedByFlag;
+  const wallets = useWallets(!initialChoice);
+  const lock = useLockStatus(!initialChoice);
   const [confirming, setConfirming] = useState<ChosenNetwork | null>(null);
   // Each question reads afresh: one asked again does not go by the answer to the last.
   const [attempt, setAttempt] = useState(0);
@@ -48,7 +49,7 @@ export function useNetworkPicker() {
   const nextStart = view ? nextStartNetwork(view) : null;
   const walletIds = wallets.data?.map((w) => w.walletId) ?? [];
   // Asks unless the network is known to have no wallet (the list may still be loading, or failed).
-  const noWallet = wallets.isSuccess && walletIds.length === 0;
+  const noWallet = initialChoice || (wallets.isSuccess && walletIds.length === 0);
   // While the question is up: whether a wallet has a transfer or a lock to finish, read for this
   // question, and again when the wallet list arrives or changes. A list or a read that failed
   // counts as one.
@@ -85,6 +86,7 @@ export function useNetworkPicker() {
     if (switching) return;
     // A pinned window cannot switch, but the next start's choice can still be saved.
     if (pinned) return to === view?.chosen ? undefined : run.mutate(to);
+    if (initialChoice) return run.mutate(to);
     if (to === current) return;
     if (noWallet) return run.mutate(to);
     setAttempt((n) => n + 1);
