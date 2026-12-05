@@ -415,7 +415,6 @@ function ShieldedTransferOutcome({ flow, fmt, network, onAnother }: {
   const t = useT();
   const result = flow.result;
   const running = flow.displayStep === "running";
-  // The confirmed move's note is the engine's once the background refresh finds it: no "New balance" before.
   const estimating = useShieldedEstimate(flow.walletId) !== null;
   const refreshing = flow.displayStep === "confirmedRefreshing" || (flow.displayStep === "done" && estimating);
   const steps = flow.moveSteps;
@@ -436,12 +435,10 @@ function ShieldedTransferOutcome({ flow, fmt, network, onAnother }: {
     : t(flow.kind === "add" ? "transfer.shielded.done.backgroundAdd" : flow.kind === "toPlatform" ? "transfer.shielded.done.backgroundToPlatform" : "transfer.shielded.done.backgroundOut", { amount: moved });
   const refreshLine = refreshing && refreshText;
   if (result?.kind === "shield" && result.outcome.state.kind === "applied") {
-    const { txid, state } = result.outcome;
-    // A resumed lock has no estimate, and no sync has found its note yet.
-    const unsynced = refreshing || flow.kind === "resume";
-    return <TransferOutcome {...common} {...actions} success refreshing={unsynced && refreshText}
-      title={C.done.add.title}
-      balance={unsynced ? undefined : fmt.credits(state.balance)} identifiers={[{ value: txid, transaction: true }]} />;
+    // The engine read its balance before any pass found the new note: never a "New balance". A resumed
+    // lock has no estimate to end its refreshing line.
+    return <TransferOutcome {...common} {...actions} success refreshing={(refreshing || flow.kind === "resume") && refreshText}
+      title={C.done.add.title} identifiers={[{ value: result.outcome.txid, transaction: true }]} />;
   }
   if (result?.kind === "spend" && result.outcome.state === "done") {
     const { outcome } = result;

@@ -537,6 +537,28 @@ export function useShieldedEstimate(walletId: string): ShieldedEstimate | null {
   return useSyncExternalStore(onOptimisticShieldedChange, () => shieldedEstimate(walletId), () => null);
 }
 
+const HANDOVER_RETRY_MS = 5_000;
+
+/** Reads the wallet's Shielded status again and ends the estimate once a read comes back: only such
+ * a read counts the moves' notes. A failed read is tried again `retries` times, so the estimate and
+ * its "Syncing" hint don't stick. Returns a stop. */
+export function handOverEstimate(client: QueryClient, walletId: string, endedAt: number, retries = 3): () => void {
+  const key = keys.shieldedStatus(walletId);
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const read = (left: number) =>
+    void client.refetchQueries({ queryKey: key }).then(() => {
+      if (stopped) return;
+      if (!client.getQueryState(key)?.error) endShieldedRefresh(walletId, endedAt);
+      else if (left > 0) timer = setTimeout(() => read(left - 1), HANDOVER_RETRY_MS);
+    });
+  read(retries);
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}
+
 /** The shielded and Platform balances in duffs, or why there is none (`PoolReading`). */
 export function usePoolBalances(walletId: string) {
   const client = useQueryClient();
@@ -549,14 +571,7 @@ export function usePoolBalances(walletId: string) {
   // Confirmed moves' estimate holds until a sync read taken after the last of them says its pass ended.
   const estimate = useShieldedEstimate(walletId);
   const endedAt = moveRefreshEndedAt(estimate?.settledAt, [useSyncRead(`info:${walletId}`), useSyncRead(`status:${walletId}`)]);
-  useEffect(() => {
-    if (endedAt === null) return;
-    const key = keys.shieldedStatus(walletId);
-    void client.refetchQueries({ queryKey: key }).then(() => {
-      // Only a status read that came back counts the moves' notes.
-      if (!client.getQueryState(key)?.error) endShieldedRefresh(walletId, endedAt);
-    });
-  }, [client, endedAt, walletId]);
+  useEffect(() => (endedAt === null ? undefined : handOverEstimate(client, walletId, endedAt)), [client, endedAt, walletId]);
   const shieldedDisplay: PoolReading =
     typeof baseShielded === "number" && estimate !== null
       ? estimate.duffs

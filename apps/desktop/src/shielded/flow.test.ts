@@ -7,7 +7,7 @@ import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome
 import type { ShieldOutcome } from "../api/generated/ShieldOutcome";
 import type { FundAmount } from "../api/generated/FundAmount";
 import { appError, WALLET_A } from "../onboarding/testWorld";
-import { latestSyncRead, moveRefreshEndedAt, takenRead } from "../api/queries";
+import { handOverEstimate, keys, latestSyncRead, moveRefreshEndedAt, takenRead } from "../api/queries";
 import { QueryClient } from "@tanstack/react-query";
 import { fakeVault } from "../tools/testApi";
 import { endShieldedRefresh, onShieldedSettled, resetShielded, shieldedEstimate, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow } from "./flow";
@@ -494,6 +494,33 @@ describe("a move ends on Platform's confirmation; the balance refreshes after it
     await flow.run(GRANT, false, undefined, { deltaDuffs: -10_000_000, amountCredits: "10000000000", baselineDuffs: 50_000_000 });
     expect(api.shieldedSend).toHaveBeenCalledTimes(1);
     expect(shieldedEstimate(WALLET_A)).toBeNull();
+  });
+
+  it("reads the status again when the hand-over read fails, then ends the estimate", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    await confirmed(flow, api, "out", "10000000000", 150_000_000);
+    const endedAt = shieldedEstimate(WALLET_A)!.settledAt + 1;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let reads = 0;
+    const queryFn = async () => {
+      reads += 1;
+      if (reads === 1) throw new Error("status unavailable");
+      return { balance: "0" };
+    };
+    await client.prefetchQuery({ queryKey: keys.shieldedStatus(WALLET_A), queryFn, staleTime: Infinity });
+    vi.useFakeTimers();
+    try {
+      reads = 0;
+      const stop = handOverEstimate(client, WALLET_A, endedAt);
+      await vi.advanceTimersByTimeAsync(0);
+      expect([reads, shieldedEstimate(WALLET_A) !== null]).toEqual([1, true]);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect([reads, shieldedEstimate(WALLET_A)]).toEqual([2, null]);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("hands over from the estimate only on a read taken after the last move that says its pass ended", () => {
