@@ -6,20 +6,21 @@ read-only Dash Core testnet chain `bip122:00000bafbc94add76cb75e2ec9289483` with
 no methods). Enable it per network in Settings, then paste a `wc:` v2 pairing
 URI.
 
-WalletConnect is unavailable on Windows. There the app checks the
-`walletconnect` folder by path, not through an open directory handle, and does
-not check its ACLs, so another account could redirect the saved-session
-files. On Windows the Settings toggle is hidden, the status reports the
-feature unsupported, no relay client is ever built and every WalletConnect
-command refuses.
+WalletConnect is unavailable on Windows. The saved-session store works only
+through an open, owner-only directory handle, which the app does not provide
+on Windows, so no saved-session file is ever read, written or deleted there.
+On Windows the Settings toggle is hidden, `walletconnect_status` still answers
+and reports the feature unsupported, no relay client is ever built, and every
+other WalletConnect command refuses.
 
 ## Configuration
 
 - The relay project ID is read at runtime from `DW_WALLETCONNECT_PROJECT_ID`.
   If unset or empty, the wallet reports "WalletConnect is not configured" and
   never opens a relay connection.
-- While the experimental testnet setting is off, no relay connection opens and
-  every WalletConnect command refuses.
+- While the experimental testnet setting is off, no relay connection opens,
+  `walletconnect_status` still answers (reporting the setting off), and every
+  other WalletConnect command refuses.
 - Mainnet (`dashevo:evo1`, `bip122:00000ffd590b1485b3caadc19b22e637`) is never
   accepted: proposals requiring mainnet are rejected with WalletConnect error
   `5100`.
@@ -40,7 +41,11 @@ Only two methods are supported on `dashevo:dash-testnet-51`:
     document to Dash Platform as usual and the wallet returns
     `{ "status": "ok", "identity": "<base58>", "keysAdded": [..] }` as the
     JSON-RPC result.
-  - Deny, dismissal, or expiry returns JSON-RPC error `5000` (`User rejected`).
+  - Deny, dismissal, or a prompt that times out unanswered returns JSON-RPC
+    error `5000` (`User rejected`).
+  - A request that arrives with 30 seconds or less left before its deadline
+    is refused before any prompt opens with error `8000` (`Request expired`),
+    so the dapp can tell it from a denial.
 
 ## Intentionally Unsupported Methods
 
@@ -69,17 +74,22 @@ unsupported method returns WalletConnect error `5101`.
   retried on the next sync, never offered for reset, and reported as a
   failed save until it is read.
 - Locking the vault, closing or switching the network, or turning off the
-  experimental setting immediately closes the relay connection, declines
-  every request no approval started, and drops pending proposals and the
-  session keys of every session.
-- One exception outlives that teardown, and closing the approving wallet:
-  a request whose App Connect approval already started, or whose reply was
-  not delivered yet, keeps its session's symmetric key in memory, and the
-  wallet opens a relay connection of its own (with a fresh relay auth key)
-  to send that one reply, after the lock or with the setting off. The key
-  is dropped once the reply is delivered or the request's deadline passes,
-  at most 900 seconds (the WalletConnect request TTL) after the request
-  arrived. An approval that fails after teardown sends the dapp
+  experimental setting first stops taking requests and answers every request
+  no approval started with `User rejected` (`5000`). While the relay
+  connection is open it gets at most 2 seconds to take those denials; then
+  the connection closes, and pending proposals and the session keys of every
+  session are dropped.
+- Some replies outlive that teardown: a denial the relay did not take in
+  those 2 seconds, or that found no relay connection, and the reply of a
+  request whose App Connect approval already started or whose reply was not
+  delivered yet (the latter also outlive closing the approving wallet). Each
+  keeps its session's symmetric key in memory, and the wallet opens a relay
+  connection of its own (with a fresh relay auth key) to send that one
+  reply, after the lock or with the setting off, retrying until it is
+  delivered or the request's deadline passes, at most 900 seconds (the
+  WalletConnect request TTL) after the request arrived; the key is then
+  dropped. A reply whose relay stays unreachable until then is never
+  delivered. An approval that fails after teardown sends the dapp
   `User rejected` (`5000`) on that path instead of reopening the request.
 - To verify wire-level compatibility offline against Reown's pinned JS SDK
   (`@walletconnect/sign-client@2.26.1`, `@walletconnect/utils`,
