@@ -1111,6 +1111,40 @@ fn a_consumed_claim_of_our_identity_is_adopted_without_a_resend() {
     assert!(!stashed(&f, &link_id));
 }
 
+/// A claim whose answer was lost, reported by the library's pre-broadcast
+/// lookup as claimed: the identity the engine finds there with our keys is
+/// recorded in the wallet at the row's index, where `holds_claim` and the
+/// name step read it. Recording it again changes nothing, and another
+/// identity already at an index keeps it.
+#[test]
+fn a_recovered_claim_is_recorded_at_its_index() {
+    use crate::platform::registration_flow::{PwLib, RegistrationLib, b58};
+    use dpp::identity::accessors::IdentityGettersV0;
+    let f = crate::platform::topup_tests::fixture(false);
+    let (s, wallet) = (Arc::clone(&f.session), f.wallet);
+    let identity = landed(&our_keys()).unwrap();
+    let id = b58(&identity.id());
+    let other = Identity::V0(IdentityV0 {
+        id: dpp::prelude::Identifier::new([5; 32]),
+        public_keys: BTreeMap::from([(0, key(0, 9))]),
+        balance: 0,
+        revision: 0,
+    });
+    let other_id = b58(&other.id());
+    f.engine.block_on(async move {
+        let (_, lib) = PwLib::open(&s, wallet).await.unwrap();
+        assert!(lib.identities().await.unwrap().is_empty());
+        lib.record_claimed(other, 7).await;
+        lib.record_claimed(identity.clone(), 7).await;
+        assert_eq!(lib.identities().await.unwrap(), vec![(7, other_id.clone())]);
+        lib.record_claimed(identity.clone(), 9).await;
+        lib.record_claimed(identity, 9).await;
+        let mut held = lib.identities().await.unwrap();
+        held.sort();
+        assert_eq!(held, vec![(7, other_id), (9, id)]);
+    });
+}
+
 /// Review m4 and r2 n7 (D26): another identity the seed made at the row's
 /// index (on another device, during the claim) is not adopted: its credits
 /// are not spent and the link is kept. It holds the claim's keys, which

@@ -3619,21 +3619,81 @@ pub(crate) struct PwLib {
 }
 
 impl PwLib {
-    /// [`consumed_lookup`] on Platform, at the lock's identity id.
+    /// [`consumed_lookup`] on Platform, at the lock's identity id. Our
+    /// claim found there is recorded at `identity_index`
+    /// ([`Self::record_claimed`]).
     async fn consumed_claim(
         &self,
         outpoint: OutPoint,
         keys: &BTreeMap<KeyID, IdentityPublicKey>,
         seen: bool,
+        identity_index: u32,
     ) -> Result<String, ClaimError> {
         use dash_sdk::platform::Fetch;
         let id = identity_for(outpoint);
+        let last = Mutex::new(None);
         let fetch = || async {
-            Identity::fetch(&self.sdk, id)
+            let found = Identity::fetch(&self.sdk, id)
                 .await
-                .map_err(PlatformError::from)
+                .map_err(PlatformError::from)?;
+            *last.lock().unwrap_or_else(PoisonError::into_inner) = found.clone();
+            Ok(found)
         };
-        consumed_lookup(fetch, keys, seen).await
+        let ours = consumed_lookup(fetch, keys, seen).await?;
+        let found = last.into_inner().unwrap_or_else(PoisonError::into_inner);
+        if let Some(identity) = found {
+            self.record_claimed(identity, identity_index).await;
+        }
+        Ok(ours)
+    }
+
+    /// Records our claim's identity, found at its consumed lock after the
+    /// claim's answer was lost, in this wallet at `identity_index`, keys
+    /// with their derivation breadcrumbs, as the library records a claim it
+    /// answers. The library's pre-broadcast lookup reports such a claim as
+    /// claimed and records nothing, and the name step needs the identity in
+    /// the wallet. Best effort, as the library's: a wallet removed or
+    /// re-created since this handle was taken, as seen just before the
+    /// write, receives nothing, and another identity at the index is kept.
+    pub(crate) async fn record_claimed(&self, identity: Identity, identity_index: u32) {
+        let id = identity.id();
+        if !self.wallet.core().is_current_generation().await {
+            tracing::warn!(%id, "a recovered claim's wallet was replaced; not recorded");
+            return;
+        }
+        let wallet_id = self.wallet_id.0;
+        let persister = self.wallet.persister();
+        let mut state = match crate::wallet_read::info_mut_of(&self.wallet).await {
+            Ok(state) => state,
+            Err(e) => {
+                tracing::warn!(%id, "recording a recovered claim's identity: {e}");
+                return;
+            }
+        };
+        let manager = &mut state.identity_manager;
+        let taken = (manager.wallet_managed_identities(&wallet_id))
+            .any(|m| m.identity_index == Some(identity_index) && m.identity.id() != id);
+        if taken {
+            tracing::warn!(%id, identity_index, "another identity holds a recovered claim's index");
+            return;
+        }
+        if let Err(e) = manager.add_identity(identity, identity_index, wallet_id, persister) {
+            if manager.identity_index(&id) != Some(identity_index) {
+                tracing::warn!(%id, identity_index, "recording a recovered claim's identity: {e}");
+            }
+            return;
+        }
+        let Some(managed) = manager.managed_identity_mut(&id) else {
+            return;
+        };
+        let keys: Vec<IdentityPublicKey> =
+            managed.identity.public_keys().values().cloned().collect();
+        for key in keys {
+            let breadcrumb = Some((wallet_id, identity_index, key.id()));
+            if let Err(e) = managed.add_key(key, breadcrumb, persister) {
+                tracing::warn!(%id, "a recovered claim's key breadcrumb was not stored: {e}");
+            }
+        }
     }
 
     /// The library of wallet `wallet_id`, with the manager holding it.
@@ -3988,7 +4048,8 @@ impl RegistrationLib for PwLib {
         match claimed.map_err(|e| claim_refusal(e, &outpoint)) {
             Ok(identity) => Ok(b58(&identity.id())),
             Err(ClaimRefusal::Consumed { seen }) => {
-                self.consumed_claim(outpoint, &keys, seen).await
+                self.consumed_claim(outpoint, &keys, seen, identity_index)
+                    .await
             }
             Err(ClaimRefusal::Error(e)) => Err(e),
         }

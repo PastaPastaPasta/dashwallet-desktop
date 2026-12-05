@@ -678,6 +678,22 @@ impl Fake {
         self.w.lock().unwrap()
     }
 
+    /// `PwLib::record_claimed`: our identity the engine's lookup found at a
+    /// consumed lock, in the wallet at `index` unless another one is there.
+    fn record_claimed(
+        &self,
+        index: u32,
+        found: Result<String, flow::ClaimError>,
+    ) -> Result<String, flow::ClaimError> {
+        if let Ok(id) = &found {
+            let mut w = self.w();
+            if !w.identities.iter().any(|(i, _)| *i == index) {
+                w.identities.push((index, id.clone()));
+            }
+        }
+        found
+    }
+
     /// Fundings and identity creations so far.
     /// Platform's IdentityCreate from the lock at `outpoint`: the identity
     /// at `index`, the lock consumed. Never twice for one lock.
@@ -1258,7 +1274,9 @@ impl RegistrationLib for Fake {
                 self.w().identity_creates += 1;
                 let keys = invitation::our_keys();
                 let landed = invitation::landed(&keys);
-                return flow::consumed_lookup(|| async { Ok(landed.clone()) }, &keys, false).await;
+                let found =
+                    flow::consumed_lookup(|| async { Ok(landed.clone()) }, &keys, false).await;
+                return self.record_claimed(index, found);
             }
             Some(ClaimScript::Refused(refusal)) => {
                 use dpp::identity::accessors::IdentityGettersV0 as _;
@@ -1272,7 +1290,10 @@ impl RegistrationLib for Fake {
                 }
                 return match flow::claim_refusal(error, &invitation::outpoint()) {
                     flow::ClaimRefusal::Consumed { seen } => {
-                        flow::consumed_lookup(|| async { Ok(at_lock.clone()) }, &keys, seen).await
+                        let found =
+                            flow::consumed_lookup(|| async { Ok(at_lock.clone()) }, &keys, seen)
+                                .await;
+                        self.record_claimed(index, found)
                     }
                     flow::ClaimRefusal::Error(e) => Err(e),
                 };
