@@ -57,7 +57,8 @@ export function useShieldedPay({
   const estimating = useShieldedEstimate(walletId) !== null;
   const fmt = useFormats(network);
   const spendsOff = shieldedSpendsOff(status);
-  const why = !active ? null : (blocked ?? (status ? shieldedPayWhy(flow, status, estimating) : null));
+  // As the old link said it: spends off, then the sync, a move running or unseen, an empty balance; the row's reason last.
+  const why = !active ? null : spendsOff ? blocked : ((status ? shieldedPayWhy(flow, status, estimating) : null) ?? blocked);
   const memoText = to?.route === "shielded" ? memo.trim() : "";
   const longMemo = memoTooLong(memoText);
   const credits = active && to !== null && settled && typeof duffs === "number" && duffs > 0 ? String(BigInt(duffs) * CREDITS_PER_DUFF) : null;
