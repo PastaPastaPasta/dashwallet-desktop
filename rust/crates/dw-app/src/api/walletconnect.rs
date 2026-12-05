@@ -2257,6 +2257,19 @@ mod tests {
         std::sync::mpsc::Receiver<Value>,
         std::sync::mpsc::Sender<()>,
     ) {
+        spawn_holding_relay_with(topic, sym_key, serde_json::json!({ "uri": "dashpay://connect" }))
+    }
+
+    /// [`spawn_holding_relay`], with request 5 carrying `params`.
+    fn spawn_holding_relay_with(
+        topic: String,
+        sym_key: [u8; 32],
+        params: Value,
+    ) -> (
+        String,
+        std::sync::mpsc::Receiver<Value>,
+        std::sync::mpsc::Sender<()>,
+    ) {
         use tokio_tungstenite::tungstenite::{Message, accept};
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2296,7 +2309,7 @@ mod tests {
                         dw_walletconnect::SessionRequestParams {
                             request: dw_walletconnect::SessionRequestPayload {
                                 method: METHOD_APP_CONNECT.into(),
-                                params: serde_json::json!({ "uri": "dashpay://connect" }),
+                                params: params.clone(),
                                 expiry_timestamp: None,
                             },
                             chain_id: dw_walletconnect::DASHEVO_TESTNET_CHAIN.into(),
@@ -3823,9 +3836,11 @@ mod tests {
         (demo, session, wallet, accepted)
     }
 
+    /// Turns the setting on the way a hand-edited or older settings file
+    /// could, with a mainnet entry beside the testnet one.
     fn enable_flag(data_root: &Path) {
         let mut ui = settings::read(data_root);
-        ui.wallet_connect_networks = vec!["testnet".into()];
+        ui.wallet_connect_networks = vec!["mainnet".into(), "testnet".into()];
         settings::write(data_root, &ui).unwrap();
     }
 
@@ -3896,6 +3911,7 @@ mod tests {
         enable_flag(&state.data_root);
         assert!(is_flag_enabled(&state.data_root));
         assert!(client_config(&state.data_root).is_configured());
+        assert!(is_vault_open(&session));
         seed_file(&session, &wallet, &[1]);
         let saved_before = std::fs::read(state_path(&session, &parse_wallet_id(&wallet).unwrap())).unwrap();
 
@@ -3971,15 +3987,21 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn a_request_on_a_mainnet_session_is_rejected_before_it_reaches_the_inbox() {
-        let (demo, session, wallet, _accepted) = launch_on(DashNetwork::Mainnet);
         use tauri::Manager as _;
+
+        let (demo, session, wallet, _accepted) = launch_on(DashNetwork::Mainnet);
         let state = demo.handle().state::<AppState>();
         enable_flag(&state.data_root);
         assert!(is_vault_open(&session));
 
         let topic = hex::encode([7u8; 32]);
         let sym_key = [9u8; 32];
-        let (url, published, release) = spawn_holding_relay(topic.clone(), sym_key);
+        // A request the inbox would take, so only the network gate keeps it out.
+        let (url, published, release) = spawn_holding_relay_with(
+            topic.clone(),
+            sym_key,
+            serde_json::json!({ "uri": sample_testnet_connect_uri() }),
+        );
         let shell = Arc::new(Shell::new(None));
         let reveals = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let reveals_hook = Arc::clone(&reveals);
@@ -4045,5 +4067,68 @@ mod tests {
         assert_eq!(shell.inbox.decline_walletconnect(None), 0, "no App Connect link was kept");
         assert_eq!(reveals.load(Ordering::SeqCst), 0);
         assert_eq!(emitted.load(Ordering::SeqCst), 0);
+    }
+
+    /// The window and the session can disagree while a network switch runs;
+    /// each network check refuses on its own.
+    fn assert_refused_without_a_relay(
+        demo: &crate::ipc_tests::Demo,
+        session: &Arc<NetworkSession>,
+        wallet: &str,
+        accepted: &std::sync::atomic::AtomicUsize,
+    ) {
+        use tauri::Manager as _;
+
+        let state = demo.handle().state::<AppState>();
+        enable_flag(&state.data_root);
+        assert!(is_vault_open(session));
+        assert!(client_config(&state.data_root).is_configured());
+        seed_file(session, wallet, &[1]);
+        for (command, err) in command_errors(demo, wallet) {
+            assert_eq!(
+                err["message"], "WalletConnect is available on testnet only.",
+                "{command}"
+            );
+        }
+        tauri::async_runtime::block_on(state.walletconnect.resume(&state));
+        let err = tauri::async_runtime::block_on(state.walletconnect.ensure_client(&state, session))
+            .err()
+            .expect("refused while the networks disagree");
+        assert_eq!(err.message, "WalletConnect is not available right now.");
+        assert!(tauri::async_runtime::block_on(state.walletconnect.live.lock()).is_none());
+        settle_connects();
+        assert_eq!(accepted.load(Ordering::SeqCst), 0, "no relay socket");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_mainnet_session_under_a_testnet_window_never_connects() {
+        use tauri::Manager as _;
+
+        let (demo, session, wallet, accepted) = launch_on(DashNetwork::Mainnet);
+        demo.handle()
+            .state::<AppState>()
+            .set_window_network(DashNetwork::Testnet);
+        assert_refused_without_a_relay(&demo, &session, &wallet, &accepted);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_testnet_session_under_a_mainnet_window_never_connects() {
+        use tauri::Manager as _;
+
+        let (demo, session, wallet, accepted) = launch_on(DashNetwork::Testnet);
+        let state = demo.handle().state::<AppState>();
+        state.set_window_network(DashNetwork::Mainnet);
+        assert_refused_without_a_relay(&demo, &session, &wallet, &accepted);
+
+        let host = test_host();
+        let resumes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let resumes_hook = Arc::clone(&resumes);
+        host.set_resume_hook(Arc::new(move || {
+            resumes_hook.fetch_add(1, Ordering::SeqCst);
+        }));
+        tauri::async_runtime::block_on(host.sync_settings(&state));
+        assert_eq!(resumes.load(Ordering::SeqCst), 0);
     }
 }
