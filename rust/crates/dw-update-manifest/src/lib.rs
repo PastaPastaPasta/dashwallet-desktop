@@ -172,13 +172,7 @@ impl OwnerKey {
             .chain(&key.details.direct_signatures)
             .collect();
         let primary_expires = expiry(key.primary_key.created_at(), self_sigs.iter().copied());
-        if self_sigs.iter().any(|s| s.key_flags().sign()) {
-            signers.push(Signer {
-                expires: primary_expires,
-                fingerprint: primary.clone(),
-                key: SignerKey::Primary(key.primary_key.clone()),
-            });
-        }
+        let mut signing_subkey = false;
         for sub in &key.public_subkeys {
             let sub_fpr = hex::encode_upper(sub.key.fingerprint().as_bytes());
             if refused.contains(&sub_fpr) {
@@ -195,7 +189,11 @@ impl OwnerKey {
             let newest = bindings
                 .clone()
                 .max_by_key(|s| s.created().map(Timestamp::as_secs));
-            if revoked || !newest.is_some_and(|s| s.key_flags().sign()) {
+            if !newest.is_some_and(|s| s.key_flags().sign()) {
+                continue;
+            }
+            signing_subkey = true;
+            if revoked {
                 continue;
             }
             // A subkey expires with its primary key at the latest.
@@ -207,6 +205,18 @@ impl OwnerKey {
                 expires,
                 fingerprint: sub_fpr,
                 key: SignerKey::Subkey(sub.key.clone()),
+            });
+        }
+        // The primary key signs only for a key with no signing subkey, revoked
+        // or expired ones included: a key with one signs with its subkeys.
+        let newest_self = self_sigs
+            .iter()
+            .max_by_key(|s| s.created().map(Timestamp::as_secs));
+        if !signing_subkey && newest_self.is_some_and(|s| s.key_flags().sign()) {
+            signers.push(Signer {
+                expires: primary_expires,
+                fingerprint: primary.clone(),
+                key: SignerKey::Primary(key.primary_key.clone()),
             });
         }
         if signers.is_empty() {
@@ -326,13 +336,13 @@ struct Entry {
 /// A newer stable release, from a manifest that passed every check.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Offer {
-    pub version: Version,
+    version: Version,
     /// The manifest's platform key this copy installs.
-    pub platform: String,
-    pub url: String,
-    pub sha256: [u8; 32],
-    pub size: u64,
-    pub expires: OffsetDateTime,
+    platform: String,
+    url: String,
+    sha256: [u8; 32],
+    size: u64,
+    expires: OffsetDateTime,
 }
 
 /// `YYYY-MM-DDTHH:MM:SSZ`, nothing else.
@@ -476,6 +486,31 @@ pub struct Handoff {
 }
 
 impl Offer {
+    pub fn version(&self) -> &Version {
+        &self.version
+    }
+
+    /// The manifest's platform key this copy installs.
+    pub fn platform(&self) -> &str {
+        &self.platform
+    }
+
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    pub fn sha256(&self) -> &[u8; 32] {
+        &self.sha256
+    }
+
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    pub fn expires(&self) -> OffsetDateTime {
+        self.expires
+    }
+
     pub fn download(&self) -> Download<'_> {
         Download {
             offer: self,

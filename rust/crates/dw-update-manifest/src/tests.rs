@@ -63,15 +63,15 @@ fn sig_refused(r: Result<Option<Offer>, Rejection>) -> String {
 #[test]
 fn a_good_manifest_offers_the_platforms_file() {
     let offer = check_named("good").unwrap().unwrap();
-    assert_eq!(offer.version, Version::new(1, 0, 1));
-    assert_eq!(offer.platform, "linux-x86_64-appimage");
+    assert_eq!(*offer.version(), Version::new(1, 0, 1));
+    assert_eq!(offer.platform(), "linux-x86_64-appimage");
     assert_eq!(
-        offer.url,
+        offer.url(),
         "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/v1.0.1/dashpay-desktop-1.0.1-linux-x86_64.AppImage"
     );
-    assert_eq!(offer.size, 3);
-    assert_eq!(offer.sha256.as_slice(), Sha256::digest(b"foo").as_slice());
-    assert_eq!(offer.expires, utc("2027-06-03T17:00:00Z").unwrap());
+    assert_eq!(offer.size(), 3);
+    assert_eq!(offer.sha256().as_slice(), Sha256::digest(b"foo").as_slice());
+    assert_eq!(offer.expires(), utc("2027-06-03T17:00:00Z").unwrap());
 }
 
 #[test]
@@ -84,14 +84,16 @@ fn each_platform_gets_its_own_entry() {
         pick(&["windows-x86_64-nsis", "windows-x86_64"])
             .unwrap()
             .unwrap()
-            .platform,
+            .platform()
+            .to_owned(),
         "windows-x86_64-nsis"
     );
     assert_eq!(
         pick(&["darwin-aarch64-app", "darwin-aarch64"])
             .unwrap()
             .unwrap()
-            .platform,
+            .platform()
+            .to_owned(),
         "darwin-aarch64-app"
     );
     assert_eq!(
@@ -383,12 +385,10 @@ fn the_repositorys_owner_keys_pin_their_signers() {
         "60ACF70BF712645049EE6F15EFEAF16686225F64"
     );
     let at = |t: &str| utc(t).unwrap().unix_timestamp() as u64;
+    // The release key signs only with its signing subkey.
     assert_eq!(
         primary.signers(at("2026-12-05T18:00:00Z")),
-        [
-            "29590362EC878A81FD3C202B52527BEDABE87984",
-            "D7E6BFBF42F2156438576D82B5675DB01F917CFA"
-        ]
+        ["D7E6BFBF42F2156438576D82B5675DB01F917CFA"]
     );
     assert!(primary.signers(at("2028-08-17T00:00:00Z")).is_empty());
     assert_eq!(
@@ -406,6 +406,20 @@ fn the_repositorys_owner_keys_pin_their_signers() {
         PLATFORMS,
     );
     assert_eq!(sig_refused(r), "not made by a pinned owner key");
+}
+
+/// A key with a signing subkey signs with it, never with its primary key,
+/// even when the primary key may sign.
+#[test]
+fn a_key_with_a_signing_subkey_never_signs_with_its_primary() {
+    let both = key("both");
+    assert_eq!(both.signers(0).len(), 1);
+    assert_ne!(both.signers(0)[0], fpr("both"));
+    assert!(check_signed(&both, "good", "good.json.both-subkey.asc").is_ok_and(|o| o.is_some()));
+    let why = sig_refused(check_signed(&both, "good", "good.json.both-primary.asc"));
+    assert_eq!(why, "not made by a pinned owner key");
+    // A key without one signs with its primary key.
+    assert_eq!(key("rsa").signers(0), [fpr("rsa")]);
 }
 
 #[test]

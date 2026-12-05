@@ -1727,11 +1727,11 @@ fn code_of(r: Result<Option<Offer>, AppError>) -> &'static str {
 #[test]
 fn the_stable_check_offers_what_the_owner_signed() {
     let offer = signed("good", "good.json.asc").unwrap().expect("1.0.1");
-    assert_eq!(offer.version, Version::new(1, 0, 1));
-    assert_eq!(offer.platform, "linux-x86_64-appimage");
+    assert_eq!(*offer.version(), Version::new(1, 0, 1));
+    assert_eq!(offer.platform(), "linux-x86_64-appimage");
     assert!(
         offer
-            .url
+            .url()
             .ends_with("/v1.0.1/dashpay-desktop-1.0.1-linux-x86_64.AppImage")
     );
     for running in ["1.0.1", "1.2.0"] {
@@ -1851,7 +1851,7 @@ fn the_install_handoff_verifies_in_the_plugin() {
     };
     let update = handoff_update(builder(), &offer, b"foo").unwrap();
     assert_eq!(update.version, "1.0.1");
-    assert_eq!(update.download_url.as_str(), offer.url);
+    assert_eq!(update.download_url.as_str(), offer.url());
     update.verify(b"foo").expect("the hand-off verifies");
     assert_eq!(
         plugin_error(update.verify(b"bar").unwrap_err(), AppCode::UpdateInstall).code_str(),

@@ -20,6 +20,10 @@ g --quick-add-key "$owner" ed25519 sign never
 # rsa: an RSA-3072 primary key that signs itself (GnuPG's older default).
 g --quick-gen-key 'Test RSA <rsa@test.invalid>' rsa3072 sign,cert never
 rsa=$(fpr_of rsa@test.invalid)
+# both: a primary key that may sign and a signing subkey (the release key's layout): only the subkey counts.
+g --quick-gen-key 'Test Both <both@test.invalid>' ed25519 sign,cert never
+both=$(fpr_of both@test.invalid)
+g --quick-add-key "$both" ed25519 sign never
 # other: any other key.
 g --quick-gen-key 'Test Other <other@test.invalid>' ed25519 sign,cert never
 other=$(fpr_of other@test.invalid)
@@ -33,7 +37,7 @@ g --faked-system-time "$p!" --quick-gen-key 'Test Expired <expired@test.invalid>
 expired=$(fpr_of expired@test.invalid)
 g --faked-system-time "$p!" --quick-add-key "$expired" ed25519 sign never
 
-for k in owner rsa other revoked expired; do
+for k in owner rsa other revoked expired both; do
   echo "${!k}" > "keys/$k.fpr"
 done
 
@@ -93,6 +97,8 @@ g --local-user "$sub!" --digest-algo SHA1 --armor --detach-sign --output "$m.sha
 g --local-user "$sub!" --textmode --armor --detach-sign --output "$m.text.asc" "$m"
 g --local-user "$sub!" --local-user "$other!" --armor --detach-sign --output "$m.two.asc" "$m"
 g --local-user "$sub!" --armor --clearsign --output "$m.clearsigned.asc" "$m"
+g --local-user "$both!" --armor --detach-sign --output "$m.both-primary.asc" "$m"
+g --local-user "$(sub_of "$both")!" --armor --detach-sign --output "$m.both-subkey.asc" "$m"
 rsub=$(sub_of "$revoked")
 g --local-user "$rsub!" --armor --detach-sign --output "$m.revoked.asc" "$m"
 esub=$(sub_of "$expired")
@@ -104,7 +110,7 @@ printf 'key 1\nrevkey\ny\n1\n\ny\nsave\n' |
   gpg --batch --yes --pinentry-mode loopback --passphrase '' --command-fd 0 --status-fd 2 --edit-key "$revoked" 2>/dev/null
 g --faked-system-time "$((p + 10))!" --quick-set-expire "$expired" seconds=90 "$esub"
 
-for k in owner rsa other revoked; do
+for k in owner rsa other revoked both; do
   gpg --armor --export-options export-minimal --export "${!k}" > "keys/$k.asc"
 done
 # export-minimal drops an expired subkey.

@@ -940,18 +940,18 @@ pub(crate) async fn download_offer(
         return Err(failed(format!("{url}: {}", response.status())));
     }
     if let Some(length) = response.content_length()
-        && length != offer.size
+        && length != offer.size()
     {
         return Err(rejected(Rejection::SizeMismatch {
             got: length,
-            want: offer.size,
+            want: offer.size(),
         }));
     }
     let mut download = offer.download();
-    progress(0, Some(offer.size));
+    progress(0, Some(offer.size()));
     while let Some(chunk) = response.chunk().await.map_err(|e| failed(e.to_string()))? {
         download.push(&chunk).map_err(rejected)?;
-        progress(download.received(), Some(offer.size));
+        progress(download.received(), Some(offer.size()));
     }
     download.finish().map_err(rejected)
 }
@@ -1054,28 +1054,28 @@ pub(crate) fn handoff_update(
 ) -> Result<tauri_plugin_updater::Update, AppError> {
     let handoff = offer.handoff(bytes).map_err(rejected)?;
     let entry = serde_json::json!({
-        "version": offer.version.to_string(),
+        "version": offer.version().to_string(),
         "platforms": {
-            offer.platform.as_str(): { "url": offer.url, "signature": handoff.signature }
+            offer.platform(): { "url": offer.url(), "signature": handoff.signature }
         }
     });
     builder
         .pubkey(handoff.pubkey)
-        .target(offer.platform.clone())
+        .target(offer.platform())
         .build()
         .and_then(|u| u.restore_update(entry))
         .map_err(|e| plugin_error(e, AppCode::UpdateInstall))?
-        .ok_or_else(|| state_error(format!("{} is no longer an update", offer.version)))
+        .ok_or_else(|| state_error(format!("{} is no longer an update", offer.version())))
 }
 
 impl Release for StableRelease {
     fn version(&self) -> String {
-        self.offer.version.to_string()
+        self.offer.version().to_string()
     }
 
     fn download<'a>(&'a self, progress: Progress<'a>) -> BoxFuture<'a, Result<Vec<u8>, AppError>> {
         Box::pin(async move {
-            download_offer(&http_client()?, &self.offer, &self.offer.url, progress).await
+            download_offer(&http_client()?, &self.offer, self.offer.url(), progress).await
         })
     }
 
