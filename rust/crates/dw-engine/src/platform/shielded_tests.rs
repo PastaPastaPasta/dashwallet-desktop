@@ -4454,13 +4454,14 @@ fn the_spends_off_refusals_wait_for_no_pass() {
             refused!(dp.shield_quote(FundAmount::All)),
             refused!(dp.shield_mixed_quote()),
             refused!(dp.platform_shield_quote(super::WithdrawAmount::All)),
+            refused!(dp.platform_shield(super::WithdrawAmount::All, String::new())),
             refused!(dp.shielded_send(String::new(), 1, None, String::new(), true)),
             refused!(dp.unshield_to_core(1, None, String::new(), true, None)),
             refused!(dp.unshield_to_platform(1, None, String::new(), true, None)),
             refused!(dp.shield_from_core(one, String::new(), None)),
             refused!(dp.shield_mixed_coins(String::new())),
         ];
-        assert_eq!(codes, ["platform.unavailable"; 12]);
+        assert_eq!(codes, ["platform.unavailable"; 13]);
 
         s.keyset_spends_off.store(false, Ordering::SeqCst);
         let quote = dp.shielded_send_quote(String::new(), 1);

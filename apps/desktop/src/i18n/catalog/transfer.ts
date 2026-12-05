@@ -48,6 +48,7 @@ export const transfer = {
       platform: "You’ll receive about {amount} on Platform",
       platformMinimum: "You’ll receive at least {amount} on Platform",
       shieldedMinimum: "You’ll receive at least {amount} in Shielded",
+      shieldedExact: "You’ll receive {amount} in Shielded",
       recipient: "The recipient will receive {amount}",
     },
     leaves: {
@@ -94,13 +95,12 @@ export const transfer = {
   /** Max from the Dash wallet can move nothing, and nothing is arriving or left out. */
   maxEmpty: "There's nothing in your Dash wallet to move.",
   continue: "Continue",
-  unsupported: "Moving from Platform to Shielded isn't available on desktop yet. Move the funds to your Dash wallet first, then to Shielded.",
+  unsupported: "This move isn't available on desktop yet. Move the funds to your Dash wallet first.",
   /** Shielded → Platform on a network where it is off. */
   offOnNetwork: "Moving from Shielded to Platform isn't available on this network yet. Move the funds to your Dash wallet first, then to Platform.",
   /** The off routes on mainnet, where Dash wallet → Platform is off too: no detour through it. */
   offOnMainnet: {
     shieldedToPlatform: "This version can't move from Shielded to a Platform address on this network.",
-    platformToShielded: "Moving from Platform to Shielded isn't available in this version.",
   },
   /** An Activity row whose group settled with no evidence of which payment or move went through. */
   status: {
@@ -153,11 +153,19 @@ export const transfer = {
     platformToCore: "Move from Platform to Dash wallet",
     platformToShielded: "Move from Platform to Shielded",
   },
-  compound: {
-    intro: "Your Platform balance moves to Shielded in two steps: first to your Dash wallet, then shielded.",
-    advance: "Continue to Shield",
-    moveStep: "Step 1 of 2: Moving to Dash wallet",
-    shieldStep: "Step 2 of 2: Shielding",
+  /** Platform → Shielded in one step (platform/shield.ts). */
+  platformShield: {
+    intro: "Moves an amount from your Platform balance into Shielded in one step. Dash Platform takes its fee from your Platform balance.",
+    feeNote: "Dash Platform takes the fee it measures, about this, and keeps a small reserve for it on your Platform balance.",
+    quoting: "Working out the fee…",
+    back: "Back",
+    go: "Confirm & move",
+    running: { title: "Moving…", text: "Dash Platform confirms the move. You can close this: Activity shows it." },
+    done: { title: "Moved to Shielded", text: "{amount} is in your Shielded balance after its next sync." },
+    pending: { title: "Waiting for Dash Platform", text: "This move may still go through. We'll check again; don't move this balance again until it shows as done." },
+    refused: "Nothing was moved.",
+    belowMinimum: "The least you can move to Shielded is {min}.",
+    close: "Close",
   },
 
   /** Platform → Dash wallet (platform/move.ts). */

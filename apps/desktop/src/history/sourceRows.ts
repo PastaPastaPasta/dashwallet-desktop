@@ -36,6 +36,8 @@ export const SourceRowText = {
   fromCore: "Moved from Dash wallet",
   /** An unshield to this wallet's own Platform address, seen from the address (C-routes D-C1). */
   fromShielded: "From Shielded",
+  /** A move of the Platform addresses' credits into this wallet's own Shielded balance. */
+  toShielded: "Moved to Shielded",
   /** The value left on a transfer to Shielded that Platform refused, recovered to the Platform balance. */
   recovered: "Recovered from an unfinished transfer",
   /** What Platform returned to this wallet's Platform address when it could not create the
@@ -126,6 +128,8 @@ function rowKind(a: PlatformActivity, all: readonly PlatformActivity[] | null | 
  * the activity the row is in, which names what a cancel cancels. */
 export function platformRow(a: PlatformActivity, all?: readonly PlatformActivity[] | null): ActivityRow {
   const move = a.kind === "moveToCore";
+  // A move into the wallet's own Shielded balance is internal too: no sign.
+  const internal = move || a.kind === "toShielded";
   const unknown = a.winnerKnown === false;
   const replaced = a.state === "replaced" && !unknown;
   // What a fund, an unshield, a recover or a registration refund adds to the Platform addresses reads as a receipt there.
@@ -134,13 +138,13 @@ export function platformRow(a: PlatformActivity, all?: readonly PlatformActivity
   const amount = replaced || (unknown && a.state !== "done") ? 0 : move ? (a.expectedDuffs ?? creditsToDuffs(a.credits)) : creditsToDuffs(a.credits);
   const topUp = a.kind === "toIdentity";
   const paid = a.kind === "outgoing" || a.kind === "send" || a.kind === "contactPayment" || topUp;
-  const mayLand = !unknown && a.state === "failed" && a.mayLand && (move || a.kind === "send" || a.kind === "contactPayment" || topUp);
+  const mayLand = !unknown && a.state === "failed" && a.mayLand && (internal || a.kind === "send" || a.kind === "contactPayment" || topUp);
   const kind = a.state === "done" || replaced || unknown ? "confirmed" : a.state === "pending" || mayLand ? "unconfirmed" : "notAccepted";
   return {
     ...base(`platform:${rowKind(a, all)}:${a.id}${unknown ? SETTLED_UNKNOWN : replaced ? REPLACED : mayLand ? MAY_LAND : ""}`, statusOf(kind), a.at, paid && amount !== 0 ? -amount : amount),
-    txType: move ? "platformTransfer" : received ? "recvWithAddress" : "sendToAddress",
-    category: move ? "platform" : received ? "received" : "sent",
-    address: move || a.kind === "send" || a.kind === "contactPayment" ? a.to : a.address,
+    txType: internal ? "platformTransfer" : received ? "recvWithAddress" : "sendToAddress",
+    category: internal ? "platform" : received ? "received" : "sent",
+    address: internal || a.kind === "send" || a.kind === "contactPayment" ? a.to : a.address,
     ...(a.state === "pending" && !unknown && (move || a.kind === "fromCore" || a.kind === "fromShielded") ? { pendingDispatch: a.pendingDispatch ?? "queued" } : {}),
     ...(a.contact ? { counterparty: a.contact } : {}),
   };
@@ -209,7 +213,7 @@ export function activityRowTitle(row: ActivityRow): string {
 export function sourceRowTitle(row: TxRow): string {
   const kind = row.txid.split(":")[1];
   if (rowSource(row) === "platform")
-    return isSettledUnknownRow(row) ? settledUnknownText(row).title : kind === "moveToCore" ? SourceRowText.moveToCore : kind === "contactPayment" ? SourceRowText.contactPayment : kind === "cancelMove" ? SourceRowText.cancelMove : kind === "cancelPayment" ? SourceRowText.cancelPayment : kind === "send" ? SourceRowText.platformSend : kind === "toIdentity" ? SourceRowText.toIdentity : kind === "fromCore" ? SourceRowText.fromCore : kind === "recovered" ? SourceRowText.recovered : kind === "fromShielded" ? SourceRowText.fromShielded : kind === "registrationRefund" ? SourceRowText.registrationRefund : kind === "incoming" ? SourceRowText.platformIncoming : SourceRowText.platformOutgoing;
+    return isSettledUnknownRow(row) ? settledUnknownText(row).title : kind === "moveToCore" ? SourceRowText.moveToCore : kind === "contactPayment" ? SourceRowText.contactPayment : kind === "cancelMove" ? SourceRowText.cancelMove : kind === "cancelPayment" ? SourceRowText.cancelPayment : kind === "send" ? SourceRowText.platformSend : kind === "toIdentity" ? SourceRowText.toIdentity : kind === "fromCore" ? SourceRowText.fromCore : kind === "recovered" ? SourceRowText.recovered : kind === "fromShielded" ? SourceRowText.fromShielded : kind === "toShielded" ? SourceRowText.toShielded : kind === "registrationRefund" ? SourceRowText.registrationRefund : kind === "incoming" ? SourceRowText.platformIncoming : SourceRowText.platformOutgoing;
   switch (kind) {
     case "shield":
     case "shieldFromCore":
