@@ -354,7 +354,10 @@ Names are the same in `DashUIMac` and `DashUICross`. "Port" = vendored DashUIKit
 ### 3.2 Interaction rules shared by all components
 
 - **Hover**: rows and items get `accentTint` (selected rows keep it stronger: `blueAlpha20`); buttons
-  darken 4 %. Cursor stays the arrow (no pointing hand except on links).
+  darken 4 % (tinted and plain variants strengthen their token fills so hover is clear in light and
+  dark). Every enabled interactive control uses `cursor: pointer`; disabled controls use `not-allowed`
+  (or `default` / `progress` where specific); non-interactive elements keep the arrow. Hover and
+  focus states never shift layout.
 - **Focus**: keyboard focus ring = `accent` 2 pt, offset 2, radius = component radius (macOS default
   focus ring with `.tint` gives this). Full keyboard access: Tab order follows reading order; Return =
   default action; Escape = cancel/close sheet; ⌘C copies the selected row's primary value; arrow keys

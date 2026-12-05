@@ -220,7 +220,6 @@ input[type="radio"]:disabled {
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);
   white-space: nowrap;
-  cursor: default;
 }
 
 .identity-chip:hover {
@@ -250,7 +249,6 @@ input[type="radio"]:disabled {
 
 .toolbar-wallet-trigger {
   max-width: var(--dw-layout-sidebar-ideal-width);
-  cursor: pointer;
 }
 
 .toolbar-wallet-name {
@@ -307,7 +305,6 @@ input[type="radio"]:disabled {
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);
   text-align: start;
-  cursor: pointer;
 }
 
 .wallet-menu-item .identity-chip-avatar {
@@ -390,7 +387,6 @@ input[type="radio"]:disabled {
   border-radius: var(--dw-radius-small);
   background: transparent;
   color: var(--dw-role-text-secondary);
-  cursor: default;
 }
 
 .toolbar-button:hover:not(:disabled) {
@@ -455,7 +451,6 @@ input[type="radio"]:disabled {
   background: transparent;
   color: var(--dw-role-text-primary);
   text-align: start;
-  cursor: default;
   transition: background-color var(--dw-motion-hover);
 }
 
@@ -526,7 +521,6 @@ input[type="radio"]:disabled {
   background: transparent;
   color: inherit;
   font: inherit;
-  cursor: pointer;
 }
 
 .status-sync-trigger:hover {
@@ -583,7 +577,6 @@ input[type="radio"]:disabled {
   font-size: var(--dw-type-footnote-medium-size);
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);
-  cursor: default;
 }
 
 .tab[aria-selected="true"] {
@@ -1182,6 +1175,16 @@ input[type="radio"]:disabled {
   padding-bottom: var(--dw-layout-page-padding-top);
 }
 
+/* A filling page that also names a width keeps it: the fill column is border-box, so its cap
+   counts the side padding. */
+.page-column.page-fill.page-width-form {
+  max-width: calc(var(--dw-layout-form-max-width) + 2 * var(--dw-layout-page-padding-h));
+}
+
+.page-column.page-fill.page-width-content {
+  max-width: calc(var(--dw-layout-content-max-width) + 2 * var(--dw-layout-page-padding-h));
+}
+
 .page-fill-body {
   display: flex;
   flex: 1 1 auto;
@@ -1193,11 +1196,11 @@ input[type="radio"]:disabled {
   max-width: var(--dw-layout-form-max-width);
 }
 
-/* Pages of label-and-control rows keep each control near its label: their content stops at the
-   content width, start-aligned under the header. No specificity, so a narrower cap of the
-   component's own (registration's form width) still wins. */
-:where(.page-settings, .page-coinJoin, .page-profile, .page-notifications, .page-joinDashPay)
-  :where(.page-column > :not(.top-intro)) {
+/* Pages of label-and-control rows keep each control near its label: the whole column, header
+   included, stops at the content width and centres in the content area (the window less the
+   sidebar), as every page's column does. A page that names its own `width` keeps it. */
+:is(.page-settings, .page-coinJoin, .page-profile, .page-notifications, .page-joinDashPay)
+  > .page-column:not(.page-width-form, .page-width-content, .page-fill) {
   max-width: var(--dw-layout-content-max-width);
 }
 
@@ -1324,7 +1327,6 @@ input[type="radio"]:disabled {
   justify-content: center;
   border: 0;
   font-family: inherit;
-  cursor: default;
   transition: filter var(--dw-motion-hover);
 }
 
@@ -1431,7 +1433,7 @@ input[type="radio"]:disabled {
 
 /* A disabled button stays readable in both themes (DEC-1058): the generated disabled tokens are
  * 40 % ink, and in the dark theme dark ink on a dark card. Text takes the tertiary role colour
- * (AA on both surfaces) on a neutral tint, whatever the style, and the cursor says "not here". */
+ * (AA on both surfaces) on a neutral tint, whatever the style. */
 .dash-button:disabled:not(.dash-button-plainBlue):not(.dash-button-plainRed):not(.dash-button-plainWhite) {
   background: var(--dw-c-button-tinted-gray-background);
   color: var(--dw-role-text-tertiary);
@@ -1440,10 +1442,6 @@ input[type="radio"]:disabled {
 .dash-button-plainBlue:disabled,
 .dash-button-plainRed:disabled {
   color: var(--dw-role-text-tertiary);
-}
-
-.dash-button:disabled {
-  cursor: not-allowed;
 }
 
 .dash-button-plainWhite {
@@ -1500,7 +1498,6 @@ input[type="radio"]:disabled {
   font-size: var(--dw-type-large-title-size);
   font-weight: var(--dw-type-large-title-weight);
   line-height: var(--dw-type-large-title-line);
-  cursor: default;
 }
 
 /* The decimals past the second, smaller, as the mobile wallets draw them; still exact. */
@@ -1558,7 +1555,6 @@ input[type="radio"]:disabled {
   font-weight: var(--dw-type-footnote-medium-weight);
   text-decoration: underline;
   text-underline-offset: 2px;
-  cursor: pointer;
 }
 
 .hero-fiat {
@@ -1675,10 +1671,6 @@ input[type="radio"]:disabled {
   opacity: var(--dw-opacity-hero-secondary-text);
 }
 
-.breakdown-cell[aria-describedby] {
-  cursor: help;
-}
-
 .breakdown-tooltip {
   display: none;
   position: absolute;
@@ -1769,7 +1761,6 @@ input[type="radio"]:disabled {
   border-radius: var(--dw-radius-text-field);
   background: transparent;
   color: var(--dw-role-text-primary);
-  cursor: default;
   transition: background-color var(--dw-motion-hover);
 }
 
@@ -1945,7 +1936,6 @@ input[type="radio"]:disabled {
   border-radius: var(--dw-radius-group);
   background: transparent;
   text-align: start;
-  cursor: default;
   transition: background-color var(--dw-motion-hover);
 }
 
@@ -2195,7 +2185,6 @@ input[type="radio"]:disabled {
   color: var(--dw-role-text-primary);
   font-size: var(--dw-type-footnote-medium-size);
   font-weight: var(--dw-type-footnote-medium-weight);
-  cursor: default;
 }
 
 .filter-chip.is-selected {
@@ -2394,7 +2383,6 @@ input[type="radio"]:disabled {
   line-height: var(--dw-type-subhead-medium-line);
   text-decoration: underline;
   text-underline-offset: 0.15em;
-  cursor: pointer;
 }
 
 .tx-detail-explorer:disabled {
@@ -2623,7 +2611,10 @@ input[type="radio"]:disabled {
   margin-inline-start: 0;
 }
 
+/* Relative, so screen-reader-only labels in a wide table scroll with it instead of widening the
+   window. */
 .table-card {
+  position: relative;
   overflow-x: auto;
   border-radius: var(--dw-radius-card);
 }
@@ -2800,7 +2791,6 @@ input[type="radio"]:disabled {
   gap: var(--dw-space-s);
   padding: var(--dw-space-xs) var(--dw-space-s);
   border-radius: var(--dw-radius-text-field);
-  cursor: pointer;
 }
 
 .pay-recipient-popover [role="option"]:is(:hover, [aria-selected="true"]) {
@@ -3282,7 +3272,6 @@ input[type="radio"]:disabled {
   font-size: var(--dw-type-footnote-medium-size);
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);
-  cursor: default;
 }
 
 .segment[aria-pressed="true"] {
@@ -3354,7 +3343,6 @@ input[type="radio"]:disabled {
   background: transparent;
   color: inherit;
   font: inherit;
-  cursor: default;
 }
 
 .sort-button {
@@ -3570,7 +3558,6 @@ input[type="radio"]:disabled {
   font: inherit;
   font-weight: var(--dw-type-callout-medium-weight);
   text-decoration: underline;
-  cursor: pointer;
 }
 
 .toast,
@@ -3726,7 +3713,6 @@ input[type="radio"]:disabled {
 
 .onboarding-advanced > summary {
   color: var(--dw-role-text-link);
-  cursor: default;
 }
 
 .onboarding-advanced[open] > summary {
@@ -4495,7 +4481,6 @@ input[type="radio"]:disabled {
 }
 
 .peers-table .table-open {
-  cursor: pointer;
   text-align: start;
 }
 
@@ -4562,7 +4547,6 @@ input[type="radio"]:disabled {
   background: none;
   color: inherit;
   font: inherit;
-  cursor: default;
 }
 
 .coin-table-detail th,
@@ -4594,7 +4578,6 @@ input[type="radio"]:disabled {
   font-size: var(--dw-button-small-font);
   font-weight: var(--dw-type-footnote-medium-weight);
   list-style: none;
-  cursor: default;
 }
 
 .row-menu > summary::-webkit-details-marker {
@@ -5007,7 +4990,6 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-link);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
-  cursor: pointer;
 }
 
 .dashpay-card-note:hover {
@@ -5340,7 +5322,6 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-primary);
   font: inherit;
   text-align: start;
-  cursor: default;
   transition: background-color var(--dw-motion-hover);
 }
 
@@ -5457,7 +5438,6 @@ button.bell-row-open:focus-visible {
 }
 
 .about-dashpay-question summary {
-  cursor: pointer;
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);
@@ -5540,7 +5520,6 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-primary);
   font: inherit;
   text-align: start;
-  cursor: pointer;
 }
 
 .card-transfer::after {
@@ -5609,7 +5588,6 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-primary);
   font: inherit;
   text-align: start;
-  cursor: pointer;
 }
 
 .transfer-end[aria-expanded="true"],
@@ -5648,12 +5626,10 @@ button.bell-row-open:focus-visible {
   border: 0;
   border-radius: 50%;
   background: transparent;
-  cursor: pointer;
 }
 
 .transfer-swap:disabled {
   opacity: 0.4;
-  cursor: default;
 }
 
 .transfer-picker {
@@ -5705,22 +5681,49 @@ button.bell-row-open:focus-visible {
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
   text-align: start;
-  cursor: pointer;
 }
 
+/* Every disclosure, a <details> summary or a disclosure button, draws the same chevron before its
+   label (the wallet menu's): to the side while closed, down while open. */
+:root {
+  --disclosure-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5l3-3' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+details:not(.row-menu) > summary {
+  list-style: none;
+}
+
+details:not(.row-menu) > summary::-webkit-details-marker {
+  display: none;
+}
+
+details:not(.row-menu) > summary::before,
 .disclosure-toggle::before {
   display: inline-block;
-  width: 1em;
-  content: "▸";
+  width: 0.75em;
+  height: 0.75em;
+  margin-inline-end: var(--dw-space-xs);
+  background-color: currentColor;
+  content: "";
+  vertical-align: -0.05em;
+  -webkit-mask: var(--disclosure-chevron) center / contain no-repeat;
+  mask: var(--disclosure-chevron) center / contain no-repeat;
+  transform: rotate(-90deg);
+  transition: transform 0.12s ease;
 }
 
+[dir="rtl"] details:not(.row-menu) > summary::before,
+[dir="rtl"] .disclosure-toggle::before {
+  transform: rotate(90deg);
+}
+
+details[open]:not(.row-menu) > summary::before,
 .disclosure-toggle[aria-expanded="true"]::before {
-  content: "▾";
+  transform: none;
 }
 
 .disclosure-toggle:disabled {
   color: var(--dw-role-text-secondary);
-  cursor: default;
 }
 
 .disclosure-why {
@@ -5780,7 +5783,6 @@ button.bell-row-open:focus-visible {
 
 .pay-unit-segmented .segment:disabled {
   opacity: 0.45;
-  cursor: not-allowed;
 }
 
 .pay-external-feedback {
@@ -5849,7 +5851,6 @@ button.bell-row-open:focus-visible {
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);
   text-decoration: underline;
-  cursor: pointer;
 }
 
 .protocol-advisory-link:disabled {
@@ -5953,16 +5954,11 @@ button.bell-row-open:focus-visible {
   font: inherit;
   font-size: var(--dw-type-subhead-size);
   text-align: start;
-  cursor: pointer;
 }
 
 .currency-row[aria-pressed="true"] {
   background: var(--dw-role-accent-tint);
   font-weight: var(--dw-type-subhead-medium-weight);
-}
-
-.currency-row:disabled {
-  cursor: default;
 }
 
 .currency-code {
@@ -6023,7 +6019,6 @@ button.bell-row-open:focus-visible {
   color: inherit;
   font: inherit;
   text-align: start;
-  cursor: pointer;
 }
 
 .coinjoin-card-open:hover {
@@ -6142,7 +6137,6 @@ button.bell-row-open:focus-visible {
   align-items: start;
   gap: var(--dw-space-sm);
   padding: var(--dw-space-sm) 0;
-  cursor: pointer;
 }
 
 .coinjoin-level + .coinjoin-level {
@@ -6425,16 +6419,10 @@ button.bell-row-open:focus-visible {
   padding: var(--dw-space-s) var(--dw-space-m);
   border: 1px solid var(--dw-role-separator);
   border-radius: var(--dw-radius-card);
-  cursor: pointer;
 }
 
 .topup-choice:has(input:checked) {
   border-color: var(--dw-role-text-link);
-}
-
-/* "Pay with": a source that cannot pay says why under it. */
-.topup-choice[data-disabled] {
-  cursor: default;
 }
 
 .topup-sources {
@@ -6455,11 +6443,6 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
-}
-
-/* C-funding F19: a source that cannot pay shows why and cannot be chosen. */
-.pay-with-source[data-disabled] {
-  cursor: default;
 }
 
 .pay-with-source[data-disabled] .topup-choice-amount {
@@ -7392,7 +7375,6 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-primary);
   font: inherit;
   text-align: start;
-  cursor: pointer;
 }
 
 .mg-menu button:hover,
@@ -7404,7 +7386,6 @@ button.bell-row-open:focus-visible {
 
 .mg-menu button[aria-disabled="true"] {
   color: var(--dw-role-text-secondary);
-  cursor: default;
 }
 
 .mg-menu button[aria-disabled="true"]:hover,
@@ -8381,7 +8362,6 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-primary);
   font: inherit;
   text-align: start;
-  cursor: pointer;
 }
 
 .marketplace-card.is-unpriced {
@@ -8572,4 +8552,159 @@ button.bell-row-open:focus-visible {
   .marketplace-detail {
     position: static;
   }
+}
+/* ------------------------------------------------------------------ shared interaction affordances
+
+   Shared cursor, hover, and focus-visible rules for interactive controls across screens.
+   Component rules above own resting surfaces; this block ensures every clickable control uses a
+   pointer cursor, disabled controls show not-allowed, and interactive tiles, buttons, rows, and
+   cards expose visible hover and keyboard focus states without shifting layout. */
+
+:where(
+  button,
+  a[href],
+  [role="button"],
+  [role="link"],
+  [role="tab"],
+  [role="option"],
+  [role="menuitem"],
+  [role="menuitemcheckbox"],
+  [role="menuitemradio"],
+  [role="switch"],
+  [role="radio"],
+  [role="checkbox"],
+  input[type="button"],
+  input[type="submit"],
+  input[type="reset"],
+  input[type="checkbox"],
+  input[type="radio"],
+  select,
+  summary
+):not(:disabled):not([aria-disabled="true"]):not([data-disabled]),
+label:has(input[type="checkbox"]:not(:disabled):not([aria-disabled="true"]), input[type="radio"]:not(:disabled):not([aria-disabled="true"])):not([data-disabled]),
+input[type="checkbox"]:not(:disabled):not([aria-disabled="true"]) + label[for],
+input[type="radio"]:not(:disabled):not([aria-disabled="true"]) + label[for],
+.tx-table tbody tr {
+  cursor: pointer;
+}
+
+:where(
+  button,
+  a[href],
+  [role="button"],
+  [role="link"],
+  [role="tab"],
+  [role="option"],
+  [role="menuitem"],
+  [role="menuitemcheckbox"],
+  [role="menuitemradio"],
+  [role="switch"],
+  [role="radio"],
+  [role="checkbox"],
+  input[type="button"],
+  input[type="submit"],
+  input[type="reset"],
+  input[type="checkbox"],
+  input[type="radio"],
+  select,
+  summary
+):is(:disabled, [aria-disabled="true"], [data-disabled]),
+label:has(input[type="checkbox"]:is(:disabled, [aria-disabled="true"]), input[type="radio"]:is(:disabled, [aria-disabled="true"])),
+input[type="checkbox"]:is(:disabled, [aria-disabled="true"]) + label[for],
+input[type="radio"]:is(:disabled, [aria-disabled="true"]) + label[for],
+label[data-disabled] {
+  cursor: not-allowed;
+}
+
+/* Home hero balance tiles and balance toggle sit on the blue hero surface, so hover uses the
+   hero's translucent white token and rounded corners match the enclosing strip without layout shift. */
+.breakdown-cell {
+  border-radius: var(--dw-radius-standard);
+  transition: background-color var(--dw-motion-hover);
+}
+
+button.hero-amount {
+  transition: background-color var(--dw-motion-hover);
+}
+
+.breakdown-cell:hover:not([aria-disabled="true"]),
+button.hero-amount:hover:not(:disabled) {
+  background: var(--dw-c-white-alpha15);
+}
+
+/* Shared DashButton variants (filledBlue uses the existing 4% brightness darken on .dash-button;
+   tinted and plain variants strengthen their token fills so hover is clear in light and dark). */
+.dash-button {
+  transition: filter var(--dw-motion-hover), background-color var(--dw-motion-hover);
+}
+
+.dash-button-tintedBlue:hover:not(:disabled):not([aria-disabled="true"]),
+.dash-button-plainBlue:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--dw-role-accent-tint);
+}
+
+.dash-button-tintedGray:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--dw-role-neutral-tint);
+}
+
+.dash-button-plainRed:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--dw-role-danger-tint);
+}
+
+.dash-button-plainWhite:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--dw-c-white-alpha15);
+}
+
+/* Shared hover states for tabs, segments, filter chips, pickers, rows, cards, disclosures and links. */
+:where(
+  .tab,
+  .segment,
+  .filter-chip,
+  .transfer-end,
+  .transfer-picker-item,
+  .transfer-swap,
+  .currency-row,
+  .marketplace-card,
+  .topup-choice,
+  .coinjoin-level,
+  .disclosure-toggle,
+  .tx-table tbody tr
+) {
+  transition: background-color var(--dw-motion-hover), color var(--dw-motion-hover);
+}
+
+.tab:hover:not(:disabled):not([aria-selected="true"]),
+.segment:hover:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-checked="true"]),
+.transfer-end:hover:not(:disabled),
+.transfer-picker-item:hover:not(:disabled),
+.transfer-swap:hover:not(:disabled),
+.currency-row:hover:not(:disabled),
+.topup-choice:hover:not([data-disabled]):not(:has(input:disabled)):not(:has(input[aria-disabled="true"])),
+.coinjoin-level:hover:not([data-disabled]):not(:has(input:disabled)):not(:has(input[aria-disabled="true"])),
+.tx-table tbody tr:hover {
+  background: var(--dw-role-accent-tint);
+}
+
+.marketplace-card:hover:not(:disabled) {
+  background: linear-gradient(var(--dw-role-accent-tint), var(--dw-role-accent-tint)), var(--dw-role-card);
+}
+
+.filter-chip:hover:not(:disabled):not(.is-selected) {
+  background: var(--dw-role-neutral-tint);
+}
+
+.filter-chip.is-selected:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.sort-button:hover:not(:disabled),
+.sort-header:hover:not(:disabled),
+.disclosure-toggle:hover:not(:disabled),
+details > summary:hover,
+a[href]:hover {
+  color: var(--dw-role-text-link);
+}
+
+a[href]:hover {
+  text-decoration: underline;
 }

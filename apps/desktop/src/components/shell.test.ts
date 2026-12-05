@@ -3,7 +3,19 @@ import type { IdentitySummary } from "../api/generated/IdentitySummary";
 import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
 import type { DashPayStatus } from "../api/generated/DashPayStatus";
 import { homeCard, type StatusInputs } from "../dashpay/status";
-import { chipState, sidebarJoins } from "./shell";
+import { chipState, sidebarItems, sidebarJoins } from "./shell";
+
+describe("sidebar navigation", () => {
+  it("keeps the username marketplace out of the main sidebar across all flag combinations", () => {
+    for (const joined of [false, true]) {
+      for (const explore of [false, true]) {
+        for (const masternodesShown of [false, true]) {
+          expect(sidebarItems(joined, explore, masternodesShown).map((item) => item.route)).not.toContain("marketplace");
+        }
+      }
+    }
+  });
+});
 
 const alice = (mainName: string | null, namesUpdating = false, namesCheck: IdentitySummary["namesCheck"] = null) =>
   ({ identity: "A", mainName, namesUpdating, namesCheck }) as IdentitySummary;
