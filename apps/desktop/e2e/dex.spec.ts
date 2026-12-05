@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fixtureUrl, THEMES } from "./helpers";
@@ -558,6 +558,74 @@ for (const theme of THEMES) {
     await expect(buyError).toHaveCount(0);
     await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
     await expect(page.getByTestId("dex-buy-next-refund")).toBeEnabled();
+  });
+}
+
+const ETH_USDC = "dex-asset-ETH.USDC-0XA0B86991C6218B36C1D19D4A2E9EB0CE3606EB48";
+const ARB_USDC = "dex-asset-ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831";
+const LAUSDC = "dex-asset-ETH.LAUSDC-0x000000000000000000000000000000000000f1c1";
+const BASE_LOOKALIKE = "dex-asset-BASE.USDC-0x000000000000000000000000000000000000f1c2";
+const GTUSDCP = "dex-asset-ETH.GTUSDCP-0x000000000000000000000000000000000000f1c3";
+
+const top = async (l: Locator) => (await l.boundingBox())!.y;
+
+for (const theme of THEMES) {
+  test(`Swap step 1 picks the token first, names the amount by it, and marks lookalike tokens (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-buy").click();
+    const buy = page.getByTestId("dex-buy-flow");
+    const search = page.getByLabel("Search by symbol, name, or network");
+    const buyAmount = page.getByTestId("dex-buy-amount");
+    await expect(page.getByTestId("dex-selected-asset")).toContainText("BTC");
+    await expect(buy.getByText("You send (BTC)", { exact: true })).toBeVisible();
+    expect(await top(search)).toBeLessThan(await top(buyAmount));
+    expect(await top(buyAmount)).toBeLessThan(await top(page.getByTestId("dex-buy-quote-slot")));
+
+    // The picker hides the unpriced lookalike, lists canonical USDC first and marks the rest Unverified.
+    await search.fill("usdc");
+    const rows = page.getByRole("listbox", { name: "Pay with" }).getByRole("option");
+    await expect(rows).toHaveCount(4);
+    expect(await rows.evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")))).toEqual([ETH_USDC, ARB_USDC, LAUSDC, BASE_LOOKALIKE]);
+    for (const id of [ETH_USDC, ARB_USDC]) await expect(page.getByTestId(id).getByTestId("dex-asset-unverified")).toHaveCount(0);
+    for (const id of [LAUSDC, BASE_LOOKALIKE]) await expect(page.getByTestId(id).getByTestId("dex-asset-unverified")).toHaveText("Unverified");
+    await expect(page.getByTestId(GTUSDCP)).toHaveCount(0);
+    await shot(page, `dex-picker-usdc-${theme}`);
+    await page.getByRole("button", { name: "Show 1 asset with no price" }).click();
+    await expect(page.getByTestId(GTUSDCP).getByTestId("dex-asset-unverified")).toBeVisible();
+    await expect(rows.last()).toHaveAttribute("data-canonical", "false");
+    await page.getByRole("button", { name: "Hide assets with no price" }).click();
+    await expect(page.getByTestId(GTUSDCP)).toHaveCount(0);
+
+    // A new token clears Buy's amount: the label never names the old token, and no old quote stays.
+    await page.getByTestId(ARB_USDC).click();
+    await expect(buy.getByText("You send (USDC)", { exact: true })).toBeVisible();
+    await buyAmount.fill("5");
+    await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
+    await search.fill("btc");
+    await page.getByTestId("dex-asset-BTC.BTC").click();
+    await expect(buyAmount).toHaveValue("");
+    await expect(buy.getByText("You send (BTC)", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("dex-buy-quote-slot")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-next-refund")).toBeDisabled();
+
+    // Sell: token, then the DASH amount (with Max) named for that token, then the estimate; a new token quotes it again.
+    await buy.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByTestId("dex-start-sell").click();
+    const sell = page.getByTestId("dex-sell-flow");
+    const sellAmount = page.getByTestId("dex-sell-amount");
+    expect(await top(search)).toBeLessThan(await top(sellAmount));
+    expect(await top(sellAmount)).toBeLessThan(await top(page.getByTestId("dex-sell-quote-slot")));
+    await expect(sell.getByRole("button", { name: "Max", exact: true })).toBeVisible();
+    await sellAmount.fill("1.5");
+    await expect(sell.getByText("You send (DASH) for BTC", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("BTC");
+    await search.fill("usdc");
+    await page.getByTestId(ETH_USDC).click();
+    await expect(sellAmount).toHaveValue("1.5");
+    await expect(sell.getByText("You send (DASH) for USDC", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("USDC");
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
   });
 }
 

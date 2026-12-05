@@ -330,6 +330,25 @@
   color: var(--dw-role-danger);
 }
 
+.dex-route-tag.is-unverified {
+  background: var(--dw-role-warning-tint);
+  color: var(--dw-role-warning);
+  flex-shrink: 0;
+}
+
+.dex-asset-contract {
+  font-size: var(--dw-type-caption2-size);
+  color: var(--dw-role-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dex-picker-more {
+  display: flex;
+  justify-content: flex-start;
+}
+
 .dex-quote-box {
   display: grid;
   gap: var(--dw-space-xs);

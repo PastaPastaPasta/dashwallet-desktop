@@ -27,6 +27,12 @@ export const dex = {
     nearDesc: "Standard Dash transaction to the swap deposit address.",
     mayaDesc: "Maya Protocol deposit with an OP_RETURN swap memo and change returned to your input address.",
   },
+  picker: {
+    unverified: "Unverified",
+    unverifiedHint: "This wallet doesn't know this token's contract. It may be a lookalike: check the contract before you swap.",
+    showUnpriced: { one: "Show {count} asset with no price", other: "Show {count} assets with no price" },
+    hideUnpriced: "Hide assets with no price",
+  },
   amount: {
     notNumber: "Enter a number.",
     comma: "Use a dot (.) as the decimal separator, with no commas.",
@@ -35,10 +41,11 @@ export const dex = {
   },
   sell: {
     title: "Sell Dash",
-    stepAmount: "Amount & asset",
+    stepAmount: "Asset & amount",
     stepDestination: "Destination",
     stepReview: "Review & send",
     youSend: "You send (DASH)",
+    youSendFor: "You send (DASH) for {symbol}",
     youReceive: "Estimated receive",
     selectAsset: "Receive asset",
     searchAssets: "Search by symbol, name, or network",
