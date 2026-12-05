@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending";
-import { keys, shieldedDuffs, shieldedHold, useBackend, useShieldedBind, useRereadWhenBound, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo, type ShieldedQuoteView } from "../api/queries";
+import { keys, shieldedDuffs, shieldedHold, useBackend, useShieldedBind, useRereadWhenBound, useShieldedEstimate, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo, type ShieldedQuoteView } from "../api/queries";
 import { useDebounced } from "../app/useDebounced";
 import { ui, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
@@ -610,7 +610,7 @@ export function ShieldedSendLink({ walletId, network }: { walletId: string; netw
   const status = useShieldedStatus(walletId, flow.open).data ?? null;
   const sheet = <ShieldedSheet flow={flow} walletId={walletId} network={network} status={status} />;
   if (!status?.active) return sheet;
-  const why = sendWhy(flow, status);
+  const why = sendWhy(flow, status, useShieldedEstimate(walletId) !== null);
   return (
     <>
       <p className="pay-shielded" data-testid="pay-shielded">
@@ -625,9 +625,10 @@ export function ShieldedSendLink({ walletId, network }: { walletId: string; netw
 
 /** Why Send from Shielded waits: this build cannot spend from Shielded, syncing, a call running, another kind's result not yet seen (a
  * Transfer move, opened from Transfer), or nothing to send; `null` when it can open. */
-function sendWhy(flow: ShieldedFlow, status: ShieldedStatus): string | null {
+/** `estimating`: a confirmed move's change or new note is not the engine's yet (`useShieldedEstimate`). */
+function sendWhy(flow: ShieldedFlow, status: ShieldedStatus, estimating: boolean): string | null {
   if (shieldedSpendsOff(status) && !(flow.kind === "send" && (flow.running || flow.unseen))) return SHIELDED_SPENDS_COPY.unavailable;
-  return shieldedWaitText(status) ?? (flow.running ? C.card.why.busy : flow.unseen && flow.kind !== "send" ? C.unseenSend : !shieldedDuffs(status) ? C.card.why.empty : null);
+  return shieldedWaitText(status) ?? (flow.running ? C.card.why.busy : flow.unseen && flow.kind !== "send" ? C.unseenSend : !shieldedDuffs(status) ? (estimating ? C.card.why.refreshing : C.card.why.empty) : null);
 }
 
 /** Pay's Shielded address: Send from Shielded, opened with the address and amount typed in Pay (the
@@ -635,7 +636,7 @@ function sendWhy(flow: ShieldedFlow, status: ShieldedStatus): string | null {
 export function ShieldedPayButton({ walletId, status, to, text }: { walletId: string; status: ShieldedStatus; to: string; text: string }) {
   const flow = shieldedFor(useBackend(), walletId);
   useModel(flow);
-  const why = sendWhy(flow, status);
+  const why = sendWhy(flow, status, useShieldedEstimate(walletId) !== null);
   return (
     <DashButton variant="tintedBlue" size="small" data-testid="pay-shielded-route" disabled={why !== null} why={why} onClick={() => flow.sendTo(to, text)}>
       {C.titles.send}

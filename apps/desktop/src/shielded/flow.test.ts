@@ -7,9 +7,9 @@ import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome
 import type { ShieldOutcome } from "../api/generated/ShieldOutcome";
 import type { FundAmount } from "../api/generated/FundAmount";
 import { appError, WALLET_A } from "../onboarding/testWorld";
-import { moveRefreshEnded } from "../api/queries";
+import { moveRefreshEndedAt } from "../api/queries";
 import { fakeVault } from "../tools/testApi";
-import { applyOptimisticShielded, endShieldedRefresh, onShieldedSettled, optimisticShieldedMove, resetShielded, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow } from "./flow";
+import { endShieldedRefresh, onShieldedSettled, resetShielded, shieldedEstimate, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow } from "./flow";
 
 const duffsOf = (a: FundAmount) => (a.kind === "duffs" ? a.duffs : 0);
 
@@ -439,36 +439,59 @@ describe("a move ends on Platform's confirmation; the balance refreshes after it
     });
   }
 
-  it("keeps the estimated balance after a confirmed move until the pass after it ends", async () => {
-    const { api } = setup();
-    const flow = shieldedFor(api, WALLET_A);
+  async function confirmed(flow: ShieldedFlow, api: ReturnType<typeof setup>["api"], kind: "out" | "send", credits: string, baselineDuffs: number) {
+    const call = kind === "out" ? api.unshieldToCore : api.shieldedSend;
     let answer!: () => void;
     const answered = new Promise<void>((resolve) => (answer = resolve));
-    // One 1.0 note; 0.1 out. The move's ledger balance lacks the 0.9 change until the pass finds it.
-    api.unshieldToCore.mockImplementation(async () => (await answered, { ...SPEND, balance: "0" }));
-    flow.begin("out");
-    flow.next({ kind: "out", credits: "10000000000" });
-    const going = flow.run(GRANT, false, undefined, { deltaDuffs: -10_000_000, amountCredits: "10000000000", baselineDuffs: 100_000_000 });
-    await vi.waitFor(() => expect(api.unshieldToCore).toHaveBeenCalled());
-    const progressId = api.unshieldToCore.mock.calls[0].at(-1) as number;
-    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "done" } });
+    call.mockImplementationOnce(async () => (await answered, { ...SPEND, balance: "0" }));
+    flow.begin(kind);
+    flow.next(kind === "out" ? { kind, credits } : { kind, credits, to: TO, memo: null });
+    const deltaDuffs = -Number(BigInt(credits) / 1000n);
+    const before = call.mock.calls.length;
+    const going = flow.run(GRANT, false, undefined, { deltaDuffs, amountCredits: credits, baselineDuffs });
+    await vi.waitFor(() => expect(call.mock.calls.length).toBe(before + 1));
+    if (kind === "out") {
+      const progressId = call.mock.calls.at(-1)!.at(-1) as number;
+      flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "done" } });
+    }
     answer();
     await going;
     expect(flow.displayStep).toBe("done");
-    const move = optimisticShieldedMove(WALLET_A);
-    expect(move?.settledAt).toBeTypeOf("number");
-    // Home reads the ledger's 0 meanwhile; it shows 1.0 - 0.1, never 0.
-    expect(applyOptimisticShielded(0, move)).toBe(90_000_000);
-    endShieldedRefresh(WALLET_A);
-    expect(optimisticShieldedMove(WALLET_A)).toBeNull();
+    flow.close();
+  }
+
+  it("stacks confirmed moves' estimates, sends included, until a read after the last one says its pass ended", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    // Notes of 1.0 and 0.5; the engine's figure lacks each move's change until the pass finds it.
+    await confirmed(flow, api, "out", "10000000000", 150_000_000);
+    const first = shieldedEstimate(WALLET_A)!;
+    expect(first.duffs).toBe(140_000_000);
+    // The second move reads the engine's low 0.5 as its baseline; the estimate stacks on the first.
+    await confirmed(flow, api, "out", "20000000000", 50_000_000);
+    const second = shieldedEstimate(WALLET_A)!;
+    expect(second.duffs).toBe(120_000_000);
+    expect(second.settledAt).toBeGreaterThanOrEqual(first.settledAt);
+    // A send has no progress events; its result confirms it.
+    await confirmed(flow, api, "send", "10000000000", 0);
+    expect(shieldedEstimate(WALLET_A)!.duffs).toBe(110_000_000);
+    // A read taken before the last move ends nothing; one taken after it does.
+    const last = shieldedEstimate(WALLET_A)!.settledAt;
+    endShieldedRefresh(WALLET_A, last);
+    expect(shieldedEstimate(WALLET_A)).not.toBeNull();
+    endShieldedRefresh(WALLET_A, last + 1);
+    expect(shieldedEstimate(WALLET_A)).toBeNull();
   });
 
-  it("hands over from the estimate only on a sync read taken after the move that says its pass ended", () => {
+  it("hands over from the estimate only on a read taken after the last move that says its pass ended without failing", () => {
     const at = 1_000;
-    expect(moveRefreshEnded(undefined, [{ dataUpdatedAt: 2_000, data: { syncing: false } }])).toBe(false);
-    expect(moveRefreshEnded(at, [{ dataUpdatedAt: 900, data: { syncing: false } }])).toBe(false);
-    expect(moveRefreshEnded(at, [{ dataUpdatedAt: 2_000, data: { syncing: true } }])).toBe(false);
-    expect(moveRefreshEnded(at, [{ dataUpdatedAt: 2_000, data: null }, { dataUpdatedAt: 2_000, data: { syncing: false } }])).toBe(true);
+    const done = { syncing: false, lastPassFailed: false };
+    expect(moveRefreshEndedAt(undefined, [{ takenAt: 2_000, data: done }])).toBeNull();
+    expect(moveRefreshEndedAt(at, [{ takenAt: 900, data: done }])).toBeNull();
+    expect(moveRefreshEndedAt(at, [{ takenAt: undefined, data: done }])).toBeNull();
+    expect(moveRefreshEndedAt(at, [{ takenAt: 2_000, data: { syncing: true, lastPassFailed: false } }])).toBeNull();
+    expect(moveRefreshEndedAt(at, [{ takenAt: 2_000, data: { syncing: false, lastPassFailed: true } }])).toBeNull();
+    expect(moveRefreshEndedAt(at, [{ takenAt: 2_000, data: null }, { takenAt: 1_500, data: done }])).toBe(1_500);
   });
 
   it("does not emit a balance cache hint for send (no progressId)", async () => {

@@ -19,7 +19,7 @@ import { freshLockStatus, lockGeneration, seedLockStatus } from "./lockGate";
 import { creditsToDuffs, fundAmount } from "./pending";
 import { isRestored } from "./storeOpen";
 import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncDisplay";
-import { applyOptimisticShielded, endShieldedRefresh, onOptimisticShieldedChange, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
+import { applyOptimisticShielded, endShieldedRefresh, onOptimisticShieldedChange, shieldedEstimate, type ShieldedEstimate, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
 import type { DashPayStatus } from "./generated/DashPayStatus";
 import type { HistoryRequest } from "./generated/HistoryRequest";
 import type { IdentitySummary } from "./generated/IdentitySummary";
@@ -350,11 +350,21 @@ export function useShieldedStatus(walletId: string, pollWhileSyncing = false, en
   const b = useBackend();
   return useQuery({
     queryKey: keys.shieldedStatus(walletId),
-    queryFn: () => b.shieldedStatus(walletId),
+    queryFn: () => takenRead(() => b.shieldedStatus(walletId)),
     enabled,
     retry: false,
     refetchInterval: pollWhileSyncing ? (q) => (q.state.status === "error" ? SHIELDED_SCAN_POLL_MS : shieldedStatusRefetchMs(q.state.data)) : false,
   });
+}
+
+/** When each Shielded sync read was taken (ms): a read answered after a move may have been taken before it. */
+const readsTakenAt = new WeakMap<object, number>();
+
+async function takenRead<T>(read: () => Promise<T>): Promise<T> {
+  const takenAt = Date.now();
+  const value = await read();
+  if (value !== null && typeof value === "object") readsTakenAt.set(value, takenAt);
+  return value;
 }
 
 /** While a pass runs, the account is not established and nothing but time holds it, or its last
@@ -371,7 +381,7 @@ export function useShieldedSyncInfo(walletId: string, enabled = true) {
   const b = useBackend();
   return useQuery({
     queryKey: keys.shieldedSyncInfo(walletId),
-    queryFn: () => b.shieldedSyncInfo(walletId),
+    queryFn: () => takenRead(() => b.shieldedSyncInfo(walletId)),
     enabled,
     retry: false,
     refetchInterval: (q) => shieldedSyncInfoRefetchMs(q.state.data, q.state.status === "error"),
@@ -489,9 +499,18 @@ export function useOptimisticShieldedMove(walletId: string): OptimisticShieldedM
   );
 }
 
-/** Whether a sync read taken after a move's confirmation at `settledAt` (ms) says the pass after it ended. */
-export function moveRefreshEnded(settledAt: number | undefined, reads: readonly { dataUpdatedAt: number; data?: { syncing: boolean } | null }[]): boolean {
-  return settledAt !== undefined && reads.some((q) => q.dataUpdatedAt > settledAt && q.data?.syncing === false);
+type SyncRead = { syncing: boolean; lastPassFailed: boolean } | null | undefined;
+
+/** When a sync read taken after the wallet's last confirmed move (`settledAt`, ms) says its pass ended
+ * without failing: the latest such read's time, else `null`. */
+export function moveRefreshEndedAt(settledAt: number | undefined, reads: readonly { takenAt: number | undefined; data: SyncRead }[]): number | null {
+  if (settledAt === undefined) return null;
+  const ended = reads.filter((r) => r.takenAt !== undefined && r.takenAt > settledAt && r.data?.syncing === false && !r.data.lastPassFailed);
+  return ended.length === 0 ? null : Math.max(...ended.map((r) => r.takenAt!));
+}
+
+export function useShieldedEstimate(walletId: string): ShieldedEstimate | null {
+  return useSyncExternalStore(onOptimisticShieldedChange, () => shieldedEstimate(walletId), () => null);
 }
 
 /** The shielded and Platform balances in duffs, or why there is none (`PoolReading`). */
@@ -502,20 +521,28 @@ export function usePoolBalances(walletId: string) {
   const platform = usePlatformAddresses(walletId);
   const optimisticMove = useOptimisticShieldedMove(walletId);
   const baseShielded = poolReading(shielded, shieldedReading);
-  // A confirmed move's estimate holds until a sync read taken after it says its pass ended.
-  const settledAt = optimisticMove?.settledAt;
-  const refreshed = moveRefreshEnded(settledAt, [syncInfo, shielded]);
+  // Confirmed moves' estimate holds until a sync read taken after the last of them says its pass ended.
+  const estimate = useShieldedEstimate(walletId);
+  const takenAt = (data: object | null | undefined) => (data ? readsTakenAt.get(data) : undefined);
+  const endedAt = moveRefreshEndedAt(estimate?.settledAt, [
+    { takenAt: takenAt(syncInfo.data), data: syncInfo.data },
+    { takenAt: takenAt(shielded.data), data: shielded.data },
+  ]);
   useEffect(() => {
-    if (!refreshed) return;
-    void client.refetchQueries({ queryKey: keys.shieldedStatus(walletId) }).finally(() => endShieldedRefresh(walletId));
-  }, [client, refreshed, walletId]);
+    if (endedAt === null) return;
+    void client.refetchQueries({ queryKey: keys.shieldedStatus(walletId) }).finally(() => endShieldedRefresh(walletId, endedAt));
+  }, [client, endedAt, walletId]);
   const shieldedDisplay: PoolReading =
-    typeof baseShielded === "number" && optimisticMove !== null
-      ? applyOptimisticShielded(baseShielded, optimisticMove)
-      : baseShielded;
+    typeof baseShielded === "number" && estimate !== null
+      ? estimate.duffs
+      : typeof baseShielded === "number" && optimisticMove !== null
+        ? applyOptimisticShielded(baseShielded, optimisticMove)
+        : baseShielded;
   return {
     shielded: baseShielded,
     shieldedDisplay,
+    /** Confirmed moves' estimate is shown: the engine's figure still lacks their change or new notes. */
+    shieldedEstimating: estimate !== null,
     // Amount of pending activity in both directions. Open shield locks have their own journal.
     shieldedPendingCredits: shielded.data?.active ? shielded.data.pending : "0",
     shieldedHold: shieldedHold(shielded.data),

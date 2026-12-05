@@ -499,7 +499,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             shielded={pools.shieldedDisplay ?? pools.shielded}
             shieldedPendingCredits={pools.shieldedPendingCredits}
             shieldedHold={pools.shieldedHold}
-            shieldedSyncing={shieldedSyncing}
+            shieldedSyncing={shieldedSyncing || pools.shieldedEstimating}
             platform={pools.platform}
             platformHold={platformHold}
             coinjoin={coinjoin}

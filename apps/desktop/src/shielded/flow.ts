@@ -79,6 +79,9 @@ export const SHIELDED_COPY = {
       get busy() {
         return t("transfer.shielded.card.why.busy");
       },
+      get refreshing() {
+        return t("transfer.shielded.card.why.refreshing");
+      },
     },
     unfinished: (amount: string) => t("transfer.shielded.card.unfinished", { amount }),
   },
@@ -446,8 +449,6 @@ export interface OptimisticShieldedMove {
   /** Pre-move Shielded balance in duffs captured before broadcast; prevents double-counting when
    * `shieldedStatus` refetches mid-refresh while spent notes are already excluded. */
   baselineDuffs?: number;
-  /** When Platform confirmed the move (ms); from then on the estimate holds until a sync read says the pass after it ended. */
-  settledAt?: number;
 }
 
 export interface ShieldedSettledHint {
@@ -485,7 +486,8 @@ export function applyOptimisticShielded(liveDuffs: number, move: OptimisticShiel
 
 /** Clears any optimistic balance or pending-progress hold across flows (e.g. on network switch). */
 export function clearOptimisticShielded() {
-  let changed = false;
+  let changed = estimates.size > 0;
+  estimates.clear();
   for (const flow of flows.values()) {
     if (flow.clearBackgroundRefresh()) changed = true;
   }
@@ -538,8 +540,6 @@ export class ShieldedFlow extends Model {
   private optimisticMove: OptimisticShieldedMove | null = null;
   private dismissedWhileRefreshing = false;
   private awaitingFinalProgress = false;
-  /** Platform confirmed the move; the engine's pass that finds its change or new note runs in the background. */
-  private refreshAfterMove = false;
 
   constructor(
     private readonly api: ShieldedApi,
@@ -558,25 +558,12 @@ export class ShieldedFlow extends Model {
     return this.awaitingFinalProgress && !this.progressInterrupted && this.progress.status.kind === "running";
   }
 
-  private get holdsEstimate(): boolean {
-    return this.refreshingInBackground || this.refreshAfterMove;
-  }
-
   get activeOptimisticMove(): OptimisticShieldedMove | null {
-    return this.holdsEstimate ? this.optimisticMove : null;
+    return this.refreshingInBackground ? this.optimisticMove : null;
   }
 
   get optimisticDeltaDuffs(): number {
-    return this.holdsEstimate ? (this.optimisticMove?.deltaDuffs ?? 0) : 0;
-  }
-
-  /** The pass after the move ended: the status's balance counts its note now. */
-  refreshEnded() {
-    if (!this.refreshAfterMove) return;
-    this.refreshAfterMove = false;
-    this.optimisticMove = null;
-    notifyOptimistic();
-    this.changed();
+    return this.refreshingInBackground ? (this.optimisticMove?.deltaDuffs ?? 0) : 0;
   }
 
   get optimisticAmountCredits(): string | null {
@@ -587,7 +574,6 @@ export class ShieldedFlow extends Model {
     const had = this.optimisticMove !== null || this.awaitingFinalProgress;
     if (!had) return false;
     this.awaitingFinalProgress = false;
-    this.refreshAfterMove = false;
     this.dismissedWhileRefreshing = false;
     this.optimisticMove = null;
     this.changed();
@@ -781,7 +767,6 @@ export class ShieldedFlow extends Model {
     this.progress = null;
     this.progressInterrupted = false;
     this.optimisticMove = optimistic !== undefined ? optimistic : defaultOptimisticMove(request);
-    this.refreshAfterMove = false;
     this.dismissedWhileRefreshing = false;
     this.awaitingFinalProgress = false;
     this.changed();
@@ -819,6 +804,8 @@ export class ShieldedFlow extends Model {
         latestProgress?.stage === "refreshShielded" &&
         latestProgress.status.kind === "running";
       const progressSettled = this.progressId !== undefined && latestProgress?.status.kind === "done";
+      // Confirmed: by its progress, or (a send, which has none) by its result.
+      if (confirmedBalance !== undefined && (this.progressId === undefined || progressSettled)) stackEstimate(this.walletId, move);
       this.running = false;
       if (waitingOnRefreshEvent) {
         this.awaitingFinalProgress = true;
@@ -832,11 +819,8 @@ export class ShieldedFlow extends Model {
         }
         this.dismissedWhileRefreshing = false;
         if (ran) shieldedSettled(verifiedBalance !== undefined ? { walletId: this.walletId, balance: verifiedBalance } : undefined);
-        if (verifiedBalance !== undefined && move && move.deltaDuffs !== 0) {
-          // The confirmed balance lacks the move's change or new note until the background pass finds it.
-          this.optimisticMove = { ...move, settledAt: Date.now() };
-          this.refreshAfterMove = true;
-          notifyOptimistic();
+        if (hadOptimistic && verifiedBalance !== undefined) {
+          this.clearOptimisticAfterSettle(move);
         } else {
           this.optimisticMove = null;
           if (hadOptimistic) notifyOptimistic();
@@ -893,13 +877,39 @@ export function shieldedFor(api: ShieldedApi, walletId: string): ShieldedFlow {
   return f;
 }
 
-/** Tests: forget every flow (a fresh app). */
-/** A sync read after `wallet`'s confirmed move says its background pass ended. */
-export function endShieldedRefresh(walletId: string) {
-  flows.get(walletId)?.refreshEnded();
+/** The Shielded balance a wallet's confirmed moves leave, while the engine's figure lacks their change
+ * or new notes: each move stacks its delta on the one before, and `settledAt` (ms) is the last move's. */
+export interface ShieldedEstimate {
+  duffs: number;
+  settledAt: number;
 }
 
+const estimates = new Map<string, ShieldedEstimate>();
+
+export function shieldedEstimate(walletId: string): ShieldedEstimate | null {
+  return estimates.get(walletId) ?? null;
+}
+
+/** A confirmed `move`: the estimate from before it (or its own baseline) plus its delta. */
+function stackEstimate(walletId: string, move: OptimisticShieldedMove | null) {
+  if (!move || move.deltaDuffs === 0) return;
+  const base = estimates.get(walletId)?.duffs ?? move.baselineDuffs;
+  if (base === undefined) return;
+  estimates.set(walletId, { duffs: Math.max(0, base + move.deltaDuffs), settledAt: Date.now() });
+  notifyOptimistic();
+}
+
+/** A sync read taken at `takenAt` (ms) says the pass after the wallet's last move ended. */
+export function endShieldedRefresh(walletId: string, takenAt: number) {
+  const estimate = estimates.get(walletId);
+  if (!estimate || takenAt <= estimate.settledAt) return;
+  estimates.delete(walletId);
+  notifyOptimistic();
+}
+
+/** Tests: forget every flow (a fresh app). */
 export function resetShielded() {
   flows.clear();
+  estimates.clear();
   notifyOptimistic();
 }

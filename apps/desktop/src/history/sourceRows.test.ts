@@ -549,6 +549,78 @@ describe("merging into Activity", () => {
     expect(ids(mergeActivity([payout, older], true, extra))).toEqual(["p", "shielded:withdrawal:h:mayland", "other"]);
   });
 
+  it("never folds a held move into a payout a confirmed move could take", () => {
+    const payout = (txid: string, t: number, amount: number): TxRow => ({ ...core(txid, t), txType: "platformTransfer", category: "platform", amount, address: "Xabh", label: "Unshield" });
+    const move = (id: string, credits: string, createdAt: number, status: ShieldedActivity["status"], refusal?: ShieldedActivity["refusal"]) =>
+      shieldedRow(shield(id, { kind: "withdrawal", direction: "out", credits, counterparty: "Xabh", status, createdAt, ...(refusal ? { refusal } : {}) }), new Set());
+    // A (0.095, t=0) pays out at t=101; B (0.10, t=100) pays out at t=300; H (0.10, t=250) is held.
+    // B is closest to A's payout and takes it, freeing B's own payout, which H must not take.
+    const rows = mergeActivity(
+      [payout("pB", 300, 9_999_810), payout("pA", 101, 9_499_810)],
+      false,
+      [move("H", "10000000000", 250, "failed", "held"), move("B", "10000000000", 100, "confirmed"), move("A", "9500000000", 0, "confirmed")],
+    );
+    expect(ids(rows)).toContain("shielded:withdrawal:H:mayland");
+  });
+
+  it("over random sets, folds a not-confirmed move only into a payout no confirmed move lists, and leaves confirmed folds alone", () => {
+    let seed = 1877;
+    const rand = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)];
+    const addresses = ["Xone", "Xtwo"];
+    const amounts = [10_000_000, 9_500_000, 2_000_000];
+    const statuses = ["confirmed", "pending", "held"] as const;
+    const expectedOf = (r: TxRow) => Math.abs(r.amount);
+    const confirmedLists = (r: TxRow, p: TxRow) => {
+      const x = expectedOf(r);
+      const min = Math.min(Math.floor(x * 0.9), Math.max(0, x - 20_000));
+      return r.address === p.address && p.amount <= x && p.amount >= min && !(p.timestamp! < r.timestamp! - 600);
+    };
+    const tight = (r: TxRow, p: TxRow) => r.address === p.address && p.amount <= expectedOf(r) && p.amount >= expectedOf(r) - 1_000 && !(p.timestamp! < r.timestamp! - 60);
+    let folded = 0;
+    for (let round = 0; round < 3000; round++) {
+      const moves: TxRow[] = [];
+      const payouts: TxRow[] = [];
+      for (let i = 0, n = 1 + Math.floor(rand() * 5); i < n; i++) {
+        const status = pick(statuses);
+        const credits = String(BigInt(pick(amounts)) * 1000n);
+        const a = shield(`m${round}-${i}`, {
+          kind: "withdrawal",
+          direction: "out",
+          credits,
+          counterparty: pick(addresses),
+          createdAt: Math.floor(rand() * 1000),
+          status: status === "confirmed" ? "confirmed" : status === "pending" ? "pending" : "failed",
+          ...(status === "held" ? { refusal: "held" as const } : {}),
+        });
+        moves.push(shieldedRow(a, new Set()));
+      }
+      for (let i = 0, n = Math.floor(rand() * 5); i < n; i++) {
+        const amount = pick(amounts) - pick([0, 190, 900, 1_500, 300_000]);
+        payouts.push({ ...core(`p${round}-${i}`, Math.floor(rand() * 1200)), txType: "platformTransfer", category: "platform", amount, address: pick(addresses), label: "Unshield" });
+      }
+      const kept = new Set(ids(dedupeCoreWithdrawals(payouts, moves)));
+      const confirmed = moves.filter((m) => m.status.kind === "confirmed");
+      for (const m of moves) {
+        if (m.status.kind === "confirmed" || kept.has(m.txid)) continue;
+        folded++;
+        const own = payouts.filter((p) => tight(m, p));
+        expect(own).toHaveLength(1);
+        expect(confirmed.some((c) => confirmedLists(c, own[0]))).toBe(false);
+      }
+      // The confirmed moves fold as they do with no unconfirmed move beside them.
+      const alone = new Set(ids(dedupeCoreWithdrawals(payouts, confirmed)));
+      for (const c of confirmed) expect(kept.has(c.txid)).toBe(alone.has(c.txid));
+    }
+    // The sets exercise the fold, not only the refusals.
+    expect(folded).toBeGreaterThan(5);
+  });
+
   it("pairs a pending move only with a payout left over and not older than it", () => {
     const payout = (txid: string, timestamp: number): TxRow => ({ ...core(txid, timestamp), txType: "platformTransfer", category: "platform", amount: 9_999_810, address: "XreusedAddr", label: "Unshield" });
     const move = (id: string, status: ShieldedActivity["status"], createdAt: number) =>

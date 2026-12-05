@@ -318,10 +318,10 @@ const PENDING_PAYOUT_SKEW_SECS = 60;
 
 /** Drops each synthetic withdrawal row whose Core payout is listed. A confirmed move pairs with the
  * closest payout at its address worth 90% to 100% of it. A move whose outcome is not known yet
- * (pending, or held as "may still go through") pairs only on evidence tight to it, after every
- * confirmed move has paired: the one payout left at its address that is within the withdrawal fee of
- * its amount and not older than it, when no other such move claims that payout. Otherwise it keeps
- * its own row. */
+ * (pending, or held as "may still go through") folds only on evidence tight to it: exactly one payout
+ * at its address is within the withdrawal fee of its amount and not older than it, no confirmed move
+ * lists that payout as a candidate (taken or not), and no other such move claims it. Otherwise it
+ * keeps its own row. */
 function dedupePayouts(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
   if (extra.length === 0 || coreRows.length === 0) return extra;
   const byAddress = new Map<string, { idx: number; amount: number; timestamp: number | null }[]>();
@@ -349,7 +349,9 @@ function dedupePayouts(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
     }
   });
   const paired = pairClosest(confirmed);
-  // Platform has not confirmed it, or its outcome is held: only its own payout may stand for it.
+  // Platform has not confirmed it, or its outcome is held: only a payout that can be no other move's
+  // may stand for it.
+  const confirmedCandidates = new Set(confirmed.map((p) => p.coreIdx));
   const claims = new Map<number, number[]>();
   const claimants = new Map<number, number>();
   extra.forEach((r, extraIdx) => {
@@ -358,7 +360,6 @@ function dedupePayouts(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
     const expected = Math.abs(r.amount);
     const own = candidates.filter(
       (c) =>
-        !paired.core.has(c.idx) &&
         c.amount <= expected &&
         c.amount >= expected - PAYOUT_FEE_MAX &&
         !(c.timestamp !== null && r.timestamp !== null && c.timestamp < r.timestamp - PENDING_PAYOUT_SKEW_SECS),
@@ -367,7 +368,7 @@ function dedupePayouts(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
     for (const c of own) claimants.set(c.idx, (claimants.get(c.idx) ?? 0) + 1);
   });
   for (const [extraIdx, own] of claims) {
-    if (own.length === 1 && claimants.get(own[0]) === 1) paired.extra.add(extraIdx);
+    if (own.length === 1 && !confirmedCandidates.has(own[0]) && claimants.get(own[0]) === 1) paired.extra.add(extraIdx);
   }
   return dropIndexes(extra, paired.extra);
 }
