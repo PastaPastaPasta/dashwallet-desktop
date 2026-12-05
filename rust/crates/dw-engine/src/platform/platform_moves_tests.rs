@@ -487,6 +487,12 @@ pub(crate) struct FakeMoves {
     documents_down: AtomicBool,
     /// What executed top-ups added to the identity.
     topped_up: AtomicU64,
+    /// What executed shields gave the shielded pool.
+    pub(crate) shielded_in: AtomicU64,
+    /// Platform's structure check refuses the next shield's bundle.
+    pub(crate) shield_refused: AtomicBool,
+    /// The shields proved, as (note value, claims).
+    pub(crate) proved: Mutex<Vec<(u64, Claims)>>,
     pub(crate) read_entered: tokio::sync::Notify,
     pub(crate) read_release: tokio::sync::Notify,
     /// How far below the address proofs' height a document read's proof is.
@@ -529,6 +535,9 @@ impl FakeMoves {
             create_fails: AtomicBool::new(false),
             documents_down: AtomicBool::new(false),
             topped_up: AtomicU64::new(0),
+            shielded_in: AtomicU64::new(0),
+            shield_refused: AtomicBool::new(false),
+            proved: Mutex::new(Vec::new()),
             read_entered: tokio::sync::Notify::new(),
             read_release: tokio::sync::Notify::new(),
             document_lag: AtomicU64::new(0),
@@ -689,6 +698,16 @@ impl FakeMoves {
             Effect::TopUp => {
                 let claims: u64 = inputs.values().map(|(_, c)| *c).sum();
                 self.topped_up.fetch_add(claims, Ordering::SeqCst);
+            }
+            Effect::Shield(credits) => {
+                // Drive debits the value only: what the claims hold above
+                // it stays on input 0.
+                let claims: u64 = inputs.values().map(|(_, c)| *c).sum();
+                let (first, _) = inputs.first_key_value().unwrap();
+                let mut state = self.state.lock().unwrap();
+                state.get_mut(first).unwrap().1 += claims - credits;
+                drop(state);
+                self.shielded_in.fetch_add(*credits, Ordering::SeqCst);
             }
             Effect::Register(id) => {
                 if !self.create_fails.load(Ordering::SeqCst) {
@@ -939,6 +958,60 @@ impl MoveNet for FakeMoves {
         Ok(self.topped_up.load(Ordering::SeqCst))
     }
 
+    async fn prove_shield(
+        &self,
+        _to: [u8; 43],
+        credits: u64,
+        inputs: BTreeMap<PlatformAddress, (u32, u64)>,
+        _version: &'static PlatformVersion,
+    ) -> Result<StateTransition, dash_sdk::dash_platform_queries::Error> {
+        use dpp::state_transition::shield_transition::ShieldTransition;
+        use dpp::state_transition::shield_transition::v0::ShieldTransitionV0;
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.proved.lock().unwrap().push((credits, inputs.clone()));
+        if self.shield_refused.swap(false, Ordering::SeqCst) {
+            use dpp::consensus::basic::state_transition::TransitionNoInputsError;
+            let refused: dpp::ProtocolError =
+                ConsensusError::from(TransitionNoInputsError::new()).into();
+            return Err(dash_sdk::dash_platform_queries::Error::Protocol(refused));
+        }
+        Ok(StateTransition::Shield(ShieldTransition::V0(
+            ShieldTransitionV0 {
+                inputs,
+                actions: Vec::new(),
+                amount: credits,
+                anchor: [0; 32],
+                proof: Vec::new(),
+                binding_signature: [0; 64],
+                fee_strategy: vec![AddressFundsFeeStrategyStep::DeductFromInput(0)],
+                user_fee_increase: 0,
+                input_witnesses: Vec::new(),
+            },
+        )))
+    }
+
+    async fn shield(
+        &self,
+        proved: StateTransition,
+        signing: (&VaultPlatformAddressSigner, &'static PlatformVersion),
+    ) -> Result<(), PlatformWalletError> {
+        use dpp::state_transition::shield_transition::ShieldTransition;
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let StateTransition::Shield(ShieldTransition::V0(v0)) = proved else {
+            panic!("a shield signs the bundle it proved");
+        };
+        let strategy = v0.fee_strategy.clone();
+        (self
+            .broadcast(
+                v0.inputs,
+                None,
+                (strategy, Effect::Shield(v0.amount)),
+                signing,
+            )
+            .await)
+            .map_err(|e| *e)
+    }
+
     async fn withdrawal_document(&self, id: Identifier) -> Result<(bool, u64), PlatformError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if self.documents_down.load(Ordering::SeqCst) {
@@ -987,6 +1060,9 @@ impl MoveNet for FakeMoves {
     }
 }
 
+/// A transition's inputs: each address at its nonce, with its claim.
+pub(crate) type Claims = BTreeMap<PlatformAddress, (u32, u64)>;
+
 /// What a sent transition does besides moving its inputs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Effect {
@@ -998,6 +1074,8 @@ pub(crate) enum Effect {
     TopUp,
     /// A registration's create of the identity with this id.
     Register(Identifier),
+    /// A shield of this value into the pool.
+    Shield(u64),
 }
 
 /// A session with a wallet, its Platform payment addresses and `net`.
