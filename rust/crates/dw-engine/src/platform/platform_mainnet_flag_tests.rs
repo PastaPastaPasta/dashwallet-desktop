@@ -1,20 +1,30 @@
-//! The mainnet flag of the Platform addresses' funds paths: on mainnet, at
-//! a protocol version with address funds, every new send, move, quote and
-//! receive address is `platform.feature_off{platform_address_sends}`
-//! before anything is read, stored, redeemed or signed; a move signed
-//! before (a held one) still settles, exits or is retried; every other
-//! network is as before.
+//! The mainnet flag of the Platform addresses' funds paths, on since #1873:
+//! on mainnet, at a protocol version with address funds, the receive
+//! address, a move to the Dash wallet and a send run as on every other
+//! network, and none of them is `platform.feature_off{platform_address_sends}`;
+//! below that version each is refused on mainnet too. A move signed before
+//! (a held one) still settles, exits or is retried. The paths beside them
+//! that stay off on mainnet answer their own flags.
 
 use super::*;
 use crate::DashNetwork;
 
 const OFF: &str = "platform_address_sends";
 
+/// Whatever `r` is, it is not the mainnet flag's refusal.
 #[track_caller]
-fn off<T: std::fmt::Debug>(r: Result<T, CreditsError>) {
+fn not_off<T: std::fmt::Debug>(r: Result<T, CreditsError>) {
+    if let Err(CreditsError::Platform(PlatformError::FeatureOff { feature })) = &r {
+        assert_ne!(feature, OFF, "the mainnet flag refused: {r:?}");
+    }
+}
+
+/// `r` is `platform.feature_off{feature}`.
+#[track_caller]
+fn off_by<T: std::fmt::Debug>(feature: &str, r: Result<T, CreditsError>) {
     match r {
-        Err(CreditsError::Platform(PlatformError::FeatureOff { feature })) if feature == OFF => {}
-        other => panic!("expected feature_off{{{OFF}}}, got {other:?}"),
+        Err(CreditsError::Platform(PlatformError::FeatureOff { feature: f })) if f == feature => {}
+        other => panic!("expected feature_off{{{feature}}}, got {other:?}"),
     }
 }
 
@@ -66,26 +76,6 @@ impl World {
         self.commit(vec![move_write(record).unwrap()]);
     }
 
-    /// A quoted new send, as a quote before the flag issued it.
-    fn issued(&self, to: &str, credits: u64) -> String {
-        let a = self.address(0);
-        self.f.s.platform.send_ops.issue(SendOp {
-            wallet: self.f.wallet,
-            to: to.into(),
-            amount: WithdrawAmount::Credits { credits },
-            retry_of: None,
-            credits,
-            grant: None,
-            plan: Plan {
-                inputs: BTreeMap::from([(a, credits)]),
-                fee_source: a,
-                fee: 0,
-                reserve: 0,
-                fee_from_output: false,
-            },
-        })
-    }
-
     fn try_receive_address(&self) -> Result<PlatformReceiveAddress, CreditsError> {
         self.call(|net, s, w, _| async move {
             Ok(receive_address(&*net, &s, &w, s.vault.network()).await?)
@@ -126,60 +116,26 @@ impl World {
 
 use dpp::version::feature_initial_protocol_versions::ADDRESS_FUNDS_INITIAL_PROTOCOL_VERSION as ADDRESS_FUNDS;
 
-/// Fail-first: on mainnet at a protocol with address funds, each path is
-/// refused with the flag's feature, and nothing is read, stored, redeemed,
-/// signed or broadcast.
+/// Fail-first: on mainnet, at a protocol with address funds, the receive
+/// address, a move to the Dash wallet and a send run as on a test network,
+/// and the balance says the sends are active; testnet and regtest are as
+/// before.
 #[test]
-fn every_new_send_and_move_is_off_on_mainnet() {
-    let w = World::mainnet();
-    let a = w.address(0);
-    w.net.fund(a, 3 * DASH);
-    let (_, theirs) = w.theirs(9);
-    let grant = w.f.grant(3 * DASH);
-
-    off(w.quote(WithdrawAmount::All));
-    off(w.move_all(&grant));
-    off(w.send_quote(WithdrawAmount::Credits { credits: DASH }, &theirs));
-    let op = w.issued(&theirs, DASH);
-    off(w.confirm(&op, &grant));
-    off(w.retry_quote(
-        WithdrawAmount::Credits { credits: DASH },
-        &theirs,
-        Some("move-0-0"),
-    ));
-    off(w.try_receive_address());
-    off(w.shield_quote_all());
-    // A grant for a send no quote issued is refused as before.
-    let dp = w.f.s.dashpay(w.f.wallet);
-    let unknown = (w.f.engine).block_on(dp.platform_send_grant("op-none".into()));
-    assert_eq!(unknown.unwrap_err().code(), "invalid_argument");
-
-    w.untouched();
-    assert!(w.f.unused(&grant), "the grant is not redeemed");
-    // The refused send stays quoted: it was not taken.
-    assert!((w.f.s.platform.send_ops).cap(&op, w.f.wallet).is_ok());
-    // Reads of the balance and its activity still work.
-    let balance = w.balance_json();
-    assert_eq!(balance["sends_active"], false, "{balance}");
-    assert_eq!(balance["sends_off"], OFF, "{balance}");
-    assert!(
-        w.activity()
-            .iter()
-            .all(|r| r.kind == PlatformActivityKind::Incoming)
-    );
-}
-
-/// The same calls on a test network behave as before the flag.
-#[test]
-fn test_networks_send_and_move_as_before() {
-    for network in [DashNetwork::Testnet, DashNetwork::Regtest] {
+fn receive_move_and_send_run_on_mainnet_as_on_test_networks() {
+    for network in [
+        DashNetwork::Mainnet,
+        DashNetwork::Testnet,
+        DashNetwork::Regtest,
+    ] {
         let w = World::on(network.clone());
+        assert!(PlatformVersion::latest().protocol_version >= ADDRESS_FUNDS);
         let a = w.address(0);
         w.net.fund(a, 5 * DASH);
         let (_, theirs) = w.theirs(9);
         assert!(w.try_receive_address().is_ok(), "{network:?}");
         w.quote(WithdrawAmount::Credits { credits: DASH }).unwrap();
         let one = WithdrawAmount::Credits { credits: DASH };
+        w.send_quote(one, &theirs).unwrap();
         let moved = w.move_to(one, &w.to.clone(), &w.f.grant(2 * DASH)).unwrap();
         assert_eq!(moved.state, PlatformActivityState::Done, "{network:?}");
         let sent = w.send(one, &theirs, &w.f.grant(5 * DASH)).unwrap();
@@ -191,10 +147,47 @@ fn test_networks_send_and_move_as_before() {
     }
 }
 
+/// Below the protocol version with address funds, mainnet refuses the
+/// receive address, a move's quote and the move, a send's quote and its
+/// confirm as every network does (`platform_addresses`), with nothing
+/// signed or broadcast.
+#[test]
+fn below_address_funds_mainnet_refuses_every_path() {
+    let w = World::mainnet();
+    let a = w.address(0);
+    w.net.fund(a, 3 * DASH);
+    let (_, theirs) = w.theirs(9);
+    let one = WithdrawAmount::Credits { credits: DASH };
+    let quote = w.send_quote(one, &theirs).unwrap();
+    w.net
+        .set_version(PlatformVersion::get(ADDRESS_FUNDS - 1).unwrap());
+    let grant = w.f.grant(3 * DASH);
+    off_by("platform_addresses", w.try_receive_address());
+    off_by("platform_addresses", w.quote(one));
+    off_by("platform_addresses", w.move_all(&grant));
+    off_by("platform_addresses", w.send_quote(one, &theirs));
+    off_by("platform_addresses", w.confirm(&quote.operation, &grant));
+    assert!(w.net.sent().is_empty(), "nothing broadcast");
+    assert!(w.f.unused(&grant), "the grant is not redeemed");
+    let balance = w.balance_json();
+    assert_eq!(balance["sends_active"], false, "{balance}");
+    assert!(balance["sends_off"].is_null(), "{balance}");
+}
+
+/// A shield from the Platform addresses stays off on mainnet by its own
+/// flag, before anything is read, stored or signed.
+#[test]
+fn a_shield_from_the_platform_addresses_stays_off_on_mainnet() {
+    let w = World::mainnet();
+    w.net.fund(w.address(0), 3 * DASH);
+    off_by(PLATFORM_SHIELD, w.shield_quote_all());
+    w.untouched();
+}
+
 /// A "Move to Dash wallet" a build before the flag signed and that may
 /// still execute: on mainnet its exit runs, at its very inputs and nonce,
 /// even with a larger address funded since; once nothing holds, the next
-/// move is off again.
+/// move is a new one.
 #[test]
 fn a_held_move_from_before_still_exits_on_mainnet() {
     let w = World::mainnet();
@@ -222,16 +215,15 @@ fn a_held_move_from_before_still_exits_on_mainnet() {
     assert_eq!(sent[0][&a].0, 1, "at its nonce");
     assert!(w.moves().iter().all(|m| !m.holds()), "{:?}", w.moves());
 
-    let grant = w.f.grant(3 * DASH);
-    off(w.quote(WithdrawAmount::All));
-    off(w.move_all(&grant));
-    assert!(w.f.unused(&grant));
-    assert_eq!(w.net.sent().len(), 1, "nothing more signed");
+    w.quote(WithdrawAmount::All).unwrap();
+    let next = w.move_all(&w.f.grant(9 * DASH)).unwrap();
+    assert_eq!(next.state, PlatformActivityState::Done);
+    assert_eq!(w.net.sent().len(), 2, "a new move");
 }
 
 /// A send a build before the flag signed and that may still execute: on
 /// mainnet its exact retry ("Retry this payment") re-signs its terms; a
-/// new send is still off.
+/// new send is not refused by the flag.
 #[test]
 fn a_held_send_from_before_is_retried_on_mainnet() {
     let w = World::mainnet();
@@ -247,7 +239,7 @@ fn a_held_send_from_before_is_retried_on_mainnet() {
     ));
 
     let one = WithdrawAmount::Credits { credits: DASH };
-    off(w.send_quote(one, &theirs));
+    not_off(w.send_quote(one, &theirs));
     let quote = w.retry_quote(one, &theirs, Some("move-1-0")).unwrap();
     assert_eq!(quote.retry_of.as_deref(), Some("move-1-0"));
     let retried = w
@@ -259,13 +251,14 @@ fn a_held_send_from_before_is_retried_on_mainnet() {
     assert_eq!(sent[0][&a], (1, DASH), "its very input, nonce and claim");
     assert_eq!(w.net.credits(them), DASH);
 
-    off(w.send_quote(one, &theirs));
+    not_off(w.send_quote(one, &theirs));
     assert_eq!(w.net.sent().len(), 1);
 }
 
 /// Pay retries a held send from its Activity row, which does not say
 /// whether it was Max: its credits first, then Max. On mainnet the credits
-/// ask of a held Max send answers the flag, and the Max ask is its retry.
+/// ask of a held Max send is not the flag's refusal, and the Max ask is its
+/// retry.
 #[test]
 fn a_held_max_send_is_retried_on_mainnet_as_max() {
     let w = World::mainnet();
@@ -290,7 +283,7 @@ fn a_held_max_send_is_retried_on_mainnet_as_max() {
     let credits = WithdrawAmount::Credits {
         credits: row.credits,
     };
-    off(w.retry_quote(credits, &theirs, Some("move-1-0")));
+    not_off(w.retry_quote(credits, &theirs, Some("move-1-0")));
     let quote = (w.retry_quote(WithdrawAmount::All, &theirs, Some("move-1-0"))).unwrap();
     assert_eq!(quote.retry_of.as_deref(), Some("move-1-0"));
     let retried = w
@@ -345,11 +338,10 @@ fn identity_b58() -> String {
 
 /// A top-up from Platform a build before the flag signed and that may
 /// still execute: on mainnet its exit ("Move to Dash wallet") runs at its
-/// very inputs and nonce to the wallet's own address; the same exit to an
-/// address outside the wallet, or a move at another nonce than the
-/// record's, is the flag's refusal, with nothing signed and the grant kept.
+/// very inputs and nonce to the wallet's own address; a move to an address
+/// outside the wallet beside it is not the flag's refusal.
 #[test]
-fn a_held_top_up_exits_on_mainnet_on_its_exact_terms_only() {
+fn a_held_top_up_exits_on_mainnet_at_its_exact_terms() {
     let w = World::mainnet();
     let a = w.address(0);
     w.net.fund(a, 3 * DASH);
@@ -364,9 +356,10 @@ fn a_held_top_up_exits_on_mainnet_on_its_exact_terms_only() {
     w.seed(&top_up);
 
     let grant = w.f.grant(3 * DASH);
-    off(w.move_to(WithdrawAmount::All, &w.foreign_core(), &grant));
+    let foreign = w.move_to(WithdrawAmount::All, &w.foreign_core(), &grant);
+    assert!(foreign.is_err(), "{foreign:?}");
+    not_off(foreign);
     assert!(w.net.sent().is_empty());
-    assert!(w.f.unused(&grant));
 
     let exit = w.move_all(&w.f.grant(3 * DASH)).unwrap();
     let sent = w.net.sent();
@@ -377,10 +370,9 @@ fn a_held_top_up_exits_on_mainnet_on_its_exact_terms_only() {
 }
 
 /// A held record whose nonce is not the one a move would sign at now
-/// (another key): on mainnet the move is refused by the flag, not planned
-/// anew.
+/// (another key): on mainnet the move is not the flag's refusal.
 #[test]
-fn a_move_beside_a_held_record_of_another_key_is_off_on_mainnet() {
+fn a_move_beside_a_held_record_of_another_key_passes_the_flag_on_mainnet() {
     let w = World::mainnet();
     let a = w.address(0);
     w.net.fund(a, 3 * DASH);
@@ -391,16 +383,14 @@ fn a_move_beside_a_held_record_of_another_key_is_off_on_mainnet() {
         (&address, 5, 2 * DASH, 3 * DASH),
         &identity_b58(),
     ));
-    let grant = w.f.grant(3 * DASH);
-    off(w.move_all(&grant));
-    assert!(w.net.sent().is_empty());
-    assert!(w.f.unused(&grant));
+    not_off(w.move_all(&w.f.grant(3 * DASH)));
 }
 
 /// The retry of a held send on mainnet with another recipient or amount,
-/// or of a send that settled, is the flag's refusal, with nothing signed.
+/// or of a send that settled, is not the flag's refusal, and a quote signs
+/// nothing.
 #[test]
-fn a_retry_on_other_terms_or_of_a_settled_send_is_off_on_mainnet() {
+fn a_retry_on_other_terms_or_of_a_settled_send_passes_the_flag_on_mainnet() {
     let w = World::mainnet();
     let a = w.address(0);
     w.net.fund(a, 3 * DASH);
@@ -423,23 +413,21 @@ fn a_retry_on_other_terms_or_of_a_settled_send_is_off_on_mainnet() {
     w.seed(&done);
 
     let one = WithdrawAmount::Credits { credits: DASH };
-    off(w.retry_quote(one, &other, Some("move-1-0")));
-    off(w.retry_quote(
+    not_off(w.retry_quote(one, &other, Some("move-1-0")));
+    not_off(w.retry_quote(
         WithdrawAmount::Credits { credits: 2 * DASH },
         &theirs,
         Some("move-1-0"),
     ));
-    off(w.retry_quote(WithdrawAmount::All, &theirs, Some("move-1-0")));
-    off(w.retry_quote(one, &theirs, Some("move-2-1")));
-    assert_eq!(w.net.calls(), 0, "refused from the store alone");
+    not_off(w.retry_quote(WithdrawAmount::All, &theirs, Some("move-1-0")));
+    not_off(w.retry_quote(one, &theirs, Some("move-2-1")));
     assert!(w.net.sent().is_empty());
 }
 
 /// A hold that settles in the move's own read (its nonce taken since): on
-/// mainnet the quote and the move are then the flag's refusal, never a new
-/// move, with nothing signed.
+/// mainnet the quote and the move are not the flag's refusal.
 #[test]
-fn a_hold_that_settles_during_the_read_is_off_on_mainnet() {
+fn a_hold_that_settles_during_the_read_passes_the_flag_on_mainnet() {
     let w = World::mainnet();
     let a = w.address(0);
     w.net.fund(a, 3 * DASH);
@@ -452,15 +440,12 @@ fn a_hold_that_settles_during_the_read_is_off_on_mainnet() {
     ));
     // Another device took the record's nonce: the read shows it.
     w.net.take_nonce(a);
-    off(w.quote(WithdrawAmount::All));
-    let grant = w.f.grant(3 * DASH);
-    off(w.move_all(&grant));
-    assert!(w.net.sent().is_empty());
-    assert!(w.f.unused(&grant));
+    not_off(w.quote(WithdrawAmount::All));
+    not_off(w.move_all(&w.f.grant(3 * DASH)));
 }
 
 #[test]
-fn an_exit_whose_inputs_differ_from_the_held_record_is_off_on_mainnet() {
+fn an_exit_whose_inputs_differ_from_the_held_record_passes_the_flag_on_mainnet() {
     let w = World::mainnet();
     let (a, b) = (w.address(0), w.address(1));
     w.net.fund(a, 3 * DASH);
@@ -480,14 +465,11 @@ fn an_exit_whose_inputs_differ_from_the_held_record_is_off_on_mainnet() {
     });
     top_up.expected_duffs = 0;
     w.seed(&top_up);
-    let grant = w.f.grant(3 * DASH);
-    off(w.move_all(&grant));
-    assert!(w.net.sent().is_empty());
-    assert!(w.f.unused(&grant));
+    not_off(w.move_all(&w.f.grant(3 * DASH)));
 }
 
 #[test]
-fn a_smaller_exit_on_part_of_the_held_inputs_is_off_on_mainnet() {
+fn a_smaller_exit_on_part_of_the_held_inputs_passes_the_flag_on_mainnet() {
     let w = World::mainnet();
     let (a, b) = (w.address(0), w.address(1));
     w.net.fund(a, 3 * DASH);
@@ -507,15 +489,11 @@ fn a_smaller_exit_on_part_of_the_held_inputs_is_off_on_mainnet() {
         unseen: 0,
     });
     w.seed(&moved);
-    let grant = w.f.grant(6 * DASH);
-    off(w.move_to(
+    not_off(w.move_to(
         WithdrawAmount::Credits { credits: DASH },
         &w.to.clone(),
-        &grant,
+        &w.f.grant(6 * DASH),
     ));
-    assert!(w.net.sent().is_empty());
-    assert!(w.net.recorded_before_signing.lock().unwrap().is_empty());
-    assert!(w.f.unused(&grant));
 }
 
 #[test]
@@ -576,10 +554,9 @@ impl World {
 
 /// A held top-up's exit named by its quote: on mainnet each way it no
 /// longer stands (the top-up settled since the quote, the plan is not at
-/// its nonces, another record holds beside it) answers the flag, with
-/// nothing signed or recorded and the grant kept.
+/// its nonces, another record holds beside it) is not the flag's refusal.
 #[test]
-fn a_named_top_up_exit_that_no_longer_stands_is_off_on_mainnet() {
+fn a_named_top_up_exit_that_no_longer_stands_passes_the_flag_on_mainnet() {
     let setup = || {
         let w = World::mainnet();
         let a = w.address(0);
@@ -596,24 +573,17 @@ fn a_named_top_up_exit_that_no_longer_stands_is_off_on_mainnet() {
         assert_eq!(q.exit_of.as_deref(), Some("move-1-0"));
         (w, top_up, q)
     };
-    let refused = |w: &World, q: &MoveToCoreQuote, records: usize| {
-        let grant = w.f.grant(q.credits);
-        off(w.named_exit(q, &grant));
-        assert!(w.net.sent().is_empty(), "nothing broadcast");
-        assert!(w.net.recorded_before_signing.lock().unwrap().is_empty());
-        assert!(w.f.unused(&grant), "the grant kept");
-        assert_eq!(w.moves().len(), records, "nothing recorded");
-    };
+    let named = |w: &World, q: &MoveToCoreQuote| not_off(w.named_exit(q, &w.f.grant(q.credits)));
 
     let (w, mut top_up, q) = setup();
     (top_up.state, top_up.can_land) = (PlatformActivityState::Done, false);
     w.seed(&top_up);
-    refused(&w, &q, 1);
+    named(&w, &q);
 
     let (w, mut top_up, q) = setup();
     top_up.inputs[0].nonce = 3;
     w.seed(&top_up);
-    refused(&w, &q, 1);
+    named(&w, &q);
 
     let (w, _, q) = setup();
     let b = w.address(1);
@@ -625,7 +595,7 @@ fn a_named_top_up_exit_that_no_longer_stands_is_off_on_mainnet() {
         &w.to.clone(),
     );
     w.seed(&other);
-    refused(&w, &q, 2);
+    named(&w, &q);
 
     let (w, mut top_up, q) = setup();
     (top_up.state, top_up.can_land) = (PlatformActivityState::Done, false);
@@ -638,5 +608,5 @@ fn a_named_top_up_exit_that_no_longer_stands_is_off_on_mainnet() {
         (&bech32m(&b, Network::Mainnet), 1, DASH, DASH),
         &w.to.clone(),
     ));
-    refused(&w, &q, 2);
+    named(&w, &q);
 }

@@ -133,7 +133,7 @@ export function CancelPanel({ flow, record, kind, activity, network, onMove }: {
 function HeldActions({ record, walletId, network }: { record: PlatformActivity; walletId: string; network: NetworkInfo }) {
   const backend = useBackend();
   const activity = usePlatformActivity(walletId).data;
-  const sendsOff = addressSendsOff(network, usePlatformAddresses(walletId).data);
+  const sendsOff = addressSendsOff(usePlatformAddresses(walletId).data);
   const flow = cancelFor(backend, walletId);
   useModel(flow);
   const kind = cancelOf(record, activity, sendsOff);

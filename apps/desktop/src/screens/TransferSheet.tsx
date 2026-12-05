@@ -104,7 +104,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
             dustText: MOVE_COPY.card.dust(fmt(creditsToDuffs(pools.platformDust))),
             block: hold.block,
             waitingText: hold.waitingText,
-            mainnet: addressSendsOff(network, addresses) ? mainnetOff(addresses?.credits ?? "0", heldExitOps(hold.activity.data).length, fmt) : undefined,
+            mainnet: addressSendsOff(addresses) ? mainnetOff(addresses?.credits ?? "0", heldExitOps(hold.activity.data).length, fmt) : undefined,
           },
     coreSyncing: sync !== undefined && isSyncing(sync),
     rescanHold,

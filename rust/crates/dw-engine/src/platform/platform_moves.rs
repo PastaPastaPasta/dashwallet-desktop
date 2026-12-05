@@ -4287,23 +4287,49 @@ fn top_up_open(network: Network) -> Result<(), PlatformError> {
     Ok(())
 }
 
-/// The mainnet flag of the Platform addresses' own funds paths: a send, a
-/// move to the Dash wallet, "Add from Dash wallet", a transfer of an
-/// identity's credits to them and their receive address. Off on mainnet
-/// until a release after their mainnet canary, whatever Platform's
-/// protocol version; on every other network.
+/// The mainnet flag of the Platform addresses' own funds paths: their
+/// receive address, a send from them and a move to the Dash wallet. On
+/// every network; below the protocol version with address funds
+/// ([`sends_active`]) each is refused on every network all the same. The
+/// paths beside them that stay off on mainnet have flags of their own
+/// ([`off_on_mainnet`]).
 pub(crate) const PLATFORM_ADDRESS_SENDS: &str = "platform_address_sends";
 
-/// Whether [`PLATFORM_ADDRESS_SENDS`] is on for mainnet in this build.
-///
-/// Keep it off until #1068 is fixed. An App Connect approval that ends
-/// `NotConfirmed` keeps no reservation of the nonce it signed at, so a credit
+/// Whether [`PLATFORM_ADDRESS_SENDS`] is on for mainnet in this build (on
+/// since #1873). Turned off, every new send, move and receive address is
+/// refused on mainnet again, and only what settles, exits or retries a move
+/// signed before runs there.
+pub(crate) const ADDRESS_SENDS_ON_MAINNET: bool = true;
+
+/// "Add from Dash wallet": the Dash wallet's coins locked into the Platform
+/// addresses. Off on mainnet, on every other network.
+pub(crate) const PLATFORM_ADDRESS_FUND: &str = "platform_address_fund";
+
+/// A transfer of an identity's credits to the Platform addresses. Off on
+/// mainnet until #1068 is fixed: an App Connect approval that ends
+/// `NotConfirmed` keeps no reservation of the nonce it signed at, so a
 /// transfer from the same identity can sign at that nonce and be reported
-/// landed when the approval took it (`withdrawal::executed`). This flag is
-/// what keeps that transfer off on mainnet; the App Connect test
+/// landed when the approval took it (`withdrawal::executed`). The App
+/// Connect test
 /// `mainnet_transfer_after_an_unconfirmed_approval_stays_off_until_1068`
 /// fails if it is turned on.
-pub(crate) const ADDRESS_SENDS_ON_MAINNET: bool = false;
+pub(crate) const IDENTITY_TO_PLATFORM_ADDRESSES: &str = "identity_to_platform_addresses";
+
+/// A shield from the Platform addresses into the wallet's shielded account.
+/// Off on mainnet, on every other network.
+pub(crate) const PLATFORM_SHIELD: &str = "platform_shield";
+
+/// Refused with `feature` on mainnet, before anything is read, written or
+/// redeemed: a path of the Platform addresses that stays off there with
+/// [`PLATFORM_ADDRESS_SENDS`] on.
+pub(crate) fn off_on_mainnet(network: Network, feature: &str) -> Result<(), PlatformError> {
+    if network == Network::Mainnet {
+        return Err(PlatformError::FeatureOff {
+            feature: feature.into(),
+        });
+    }
+    Ok(())
+}
 
 /// Refused on mainnet while [`PLATFORM_ADDRESS_SENDS`] is off, before
 /// anything is read, written or redeemed. What settles, finishes or exits

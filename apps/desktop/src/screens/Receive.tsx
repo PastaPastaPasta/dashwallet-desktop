@@ -153,8 +153,9 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   };
 }
 
-/** The selected Platform address uses a bare QR; Dash payment URIs cannot carry it. `off`: this version
- * keeps the address off on this network (mainnet), so the line takes its place and nothing is read. */
+/** The selected Platform address uses a bare QR; Dash payment URIs cannot carry it. `off`: the build
+ * keeps the address off on this network (the balance's `sendsOff`), so the line takes its place and
+ * nothing is read. */
 function usePlatformReceiveContent(walletId: string, enabled: boolean, off: boolean) {
   const t = useT();
   const b = useBackend();
@@ -511,7 +512,7 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
     </div>
   );
   const dashContent = useDashReceiveContent(walletId, network);
-  const platformOff = addressSendsOff(network, platform.data);
+  const platformOff = addressSendsOff(platform.data);
   const platformContent = usePlatformReceiveContent(walletId, pool === "platform", platformOff);
   const shieldedContent = useShieldedReceiveContent(walletId, network, pool === "shielded");
   const content = pool === "dash" ? dashContent : pool === "platform" ? platformContent : {
