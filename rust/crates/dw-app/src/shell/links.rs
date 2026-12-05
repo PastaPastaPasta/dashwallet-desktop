@@ -331,6 +331,8 @@ pub enum Resend {
     Ready(Box<ConnectLink>),
     /// Its approval, or another resend, still runs and answers the request.
     Approving,
+    /// It is answered already, with this status: there is nothing to resend.
+    Answered(dw_uri::connect::Status),
 }
 
 /// The most App Connect requests kept.
@@ -585,12 +587,14 @@ impl ConnectLinks {
 
     /// Claims `id` for a "Retry sending", as [`Self::start`] does for an
     /// approval, until [`Self::finish`]: `None` when no approval of it
-    /// started, [`Resend::Approving`] while its approval or another resend
-    /// still runs.
+    /// started, [`Resend::Answered`] once it is answered, such as expired,
+    /// [`Resend::Approving`] while its approval or another resend still runs.
     pub fn resend(&self, id: &str) -> Option<Resend> {
         self.with(id, |l| {
             l.started.then(|| {
-                if l.approving {
+                if let Some(answer) = l.answer {
+                    Resend::Answered(answer)
+                } else if l.approving {
                     Resend::Approving
                 } else {
                     l.approving = true;

@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, Weak};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dw_engine::{DashNetwork, NetworkSession, WalletId};
 use dw_vault::LockState;
@@ -1086,6 +1086,15 @@ async fn await_app_connect_outcome(
     }
 }
 
+/// When the waiter answers an App Connect request expired: a second before
+/// `expires_at`, the moment the client expires the request itself, so the
+/// inbox entry is answered expired before the dapp can hear so from the
+/// client and a late approval cannot record success.
+fn app_connect_deadline(expires_at: u64, now: SystemTime) -> tokio::time::Instant {
+    let expiry = UNIX_EPOCH + Duration::from_secs(expires_at.saturating_sub(1));
+    tokio::time::Instant::now() + expiry.duration_since(now).unwrap_or_default()
+}
+
 /// How long an App Connect request may wait for the user: the usual timeout,
 /// cut short so an approval cannot start within the margin of the dapp's
 /// deadline. `None` when that time is already up.
@@ -1153,8 +1162,7 @@ async fn handle_session_request(
                 return;
             }
             let now_secs = dw_walletconnect::unix_seconds();
-            let deadline = tokio::time::Instant::now()
-                + Duration::from_secs(req.expires_at.saturating_sub(now_secs));
+            let deadline = app_connect_deadline(req.expires_at, SystemTime::now());
             let Some(wait) = app_connect_wait(req.expires_at, now_secs) else {
                 let _ = client
                     .respond_request_err(&req.topic, req.id, WC_ERR_EXPIRED, "Request expired")
@@ -1754,6 +1762,17 @@ mod tests {
     }
 
     #[test]
+    fn the_waiter_expires_a_request_a_second_before_the_client_does() {
+        let now = UNIX_EPOCH + Duration::from_millis(1_000_900);
+        let start = tokio::time::Instant::now();
+        let deadline = app_connect_deadline(1_010, now);
+        let left = deadline - start;
+        assert!(left <= Duration::from_millis(8_200), "{left:?}");
+        assert!(left >= Duration::from_millis(8_100), "{left:?}");
+        assert!(app_connect_deadline(1_000, now) - tokio::time::Instant::now() < Duration::from_millis(50));
+    }
+
+    #[test]
     fn a_started_approval_that_never_answers_expires_at_the_request_deadline() {
         let inbox = Inbox::default();
         let (id, rx) = inbox
@@ -1798,6 +1817,11 @@ mod tests {
             inbox.connect.get(&id).unwrap().answer,
             Some(dw_uri::connect::Status::Stale)
         );
+        inbox.connect.finish(&id);
+        assert!(matches!(
+            inbox.connect.resend(&id),
+            Some(crate::shell::links::Resend::Answered(dw_uri::connect::Status::Stale))
+        ));
     }
 
     #[test]
@@ -2820,10 +2844,7 @@ mod tests {
         demo.open();
         demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
         let ids = (0..wallets).map(|_| new_wallet(&demo)).collect();
-        let session = demo
-            .handle()
-            .state::<AppState>()
-            .session_now()
+        let session = tauri::async_runtime::block_on(demo.handle().state::<AppState>().session())
             .expect("session open");
         (demo, session, ids)
     }
@@ -3831,7 +3852,7 @@ mod tests {
         let wallet = new_wallet(&demo);
         let state = demo.handle().state::<AppState>();
         state.set_window_network(network.clone());
-        let session = state.session_now().expect("session open");
+        let session = tauri::async_runtime::block_on(state.session()).expect("session open");
         assert_eq!(session.network(), &network);
         let (url, accepted) = spawn_counting_relay();
         configure_relay(&state.data_root, url);

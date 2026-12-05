@@ -549,7 +549,9 @@ impl Drop for Approving<'_> {
 
 /// Claims the started request "Retry sending" may resend: refused,
 /// unanswered, while its approval or another resend still runs
-/// (`connect.answered`), since that one's outcome answers the app.
+/// (`connect.answered`), since that one's outcome answers the app, and
+/// once the request is answered (`connect.stale` when it expired, so no
+/// response goes out after the app was told so).
 fn resendable<'a>(
     links: &'a crate::shell::links::ConnectLinks,
     link_id: &'a str,
@@ -557,6 +559,10 @@ fn resendable<'a>(
     match links.resend(link_id).ok_or_else(unknown_link)? {
         crate::shell::links::Resend::Ready(link) => Ok((*link, Approving::new(links, link_id))),
         crate::shell::links::Resend::Approving => Err(engine::ConnectError::Answered.into()),
+        crate::shell::links::Resend::Answered(dw_uri::connect::Status::Stale) => {
+            Err(engine::ConnectError::Stale.into())
+        }
+        crate::shell::links::Resend::Answered(_) => Err(engine::ConnectError::Answered.into()),
     }
 }
 
