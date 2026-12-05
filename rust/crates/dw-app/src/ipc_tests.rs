@@ -3093,48 +3093,56 @@ fn the_open_network_says_whether_its_data_was_restored() {
     );
 }
 
-/// The Platform addresses' mainnet flag crosses as its own feature: on
-/// mainnet the balance says `sendsOff: "platform_address_sends"` (and
-/// `sendsActive: false`), and a move's or a send's quote is
-/// `platform.feature_off` with that feature, not `platform_addresses`'s
-/// protocol refusal; regtest has neither.
+/// The Platform addresses' mainnet flag is on (#1873): on mainnet the
+/// balance has no `sendsOff`, and a move's, a send's or a cancel's quote
+/// is not `platform.feature_off{platform_address_sends}`. The paths beside
+/// them that stay off on mainnet cross as their own features.
 #[test]
-fn platform_address_sends_are_off_on_mainnet_as_their_own_feature() {
-    let off = json!({ "kind": "feature", "feature": "platform_address_sends" });
+fn platform_address_sends_are_on_on_mainnet() {
+    let flag = json!({ "kind": "feature", "feature": "platform_address_sends" });
+    let not_off = |cmd: &str, r: Result<Value, Value>| {
+        if let Err(e) = r {
+            assert_app_error(&e);
+            assert_ne!(e["data"], flag, "{cmd}: {e}");
+        }
+    };
     let demo = launched_on_mainnet();
     demo.ok("open_network", json!({}));
     demo.ok("create_vault", json!({ "passphrase": null }));
     let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
     let balance = demo.ok("platform_addresses", json!({ "walletId": wallet }));
-    assert_eq!(balance["sendsActive"], false, "{balance}");
-    assert_eq!(balance["sendsOff"], "platform_address_sends", "{balance}");
+    assert!(balance["sendsOff"].is_null(), "{balance}");
     let all = json!({ "kind": "all" });
-    let e = demo.err(
+    not_off(
         "platform_move_to_core_quote",
+        demo.call(
+            "platform_move_to_core_quote",
+            json!({ "walletId": wallet, "amount": all }),
+        ),
+    );
+    not_off(
+        "platform_send_quote",
+        demo.call(
+            "platform_send_quote",
+            json!({ "walletId": wallet, "to": "checked after the flag", "amount": all, "retryOf": null }),
+        ),
+    );
+    not_off(
+        "platform_cancel_quote",
+        demo.call(
+            "platform_cancel_quote",
+            json!({ "walletId": wallet, "of": "no-such-move" }),
+        ),
+    );
+    let e = demo.err(
+        "platform_shield_quote",
         json!({ "walletId": wallet, "amount": all }),
         "platform.feature_off",
     );
-    assert_eq!(e["data"], off, "{e}");
-    let e = demo.err(
-        "platform_send_quote",
-        json!({ "walletId": wallet, "to": "checked after the flag", "amount": all, "retryOf": null }),
-        "platform.feature_off",
-    );
-    assert_eq!(e["data"], off, "{e}");
-    // A cancel pays only the wallet, so it passes the flag beside a held
-    // record only: with nothing held its quote is off too. The cancel
-    // itself, as a move or a send, meets this session's lack of Platform
-    // first (C7).
-    let e = demo.err(
-        "platform_cancel_quote",
-        json!({ "walletId": wallet, "of": "no-such-move" }),
-        "platform.feature_off",
-    );
-    assert_eq!(e["data"], off, "{e}");
-    demo.err(
-        "platform_cancel",
-        json!({ "walletId": wallet, "of": "no-such-move", "to": "checked after the flag", "grant": "g" }),
-        "platform.unavailable",
+    assert_eq!(
+        e["data"],
+        json!({ "kind": "feature", "feature": "platform_shield" }),
+        "{e}"
     );
 
     let demo = Demo::new();
