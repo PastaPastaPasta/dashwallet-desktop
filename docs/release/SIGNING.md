@@ -199,37 +199,33 @@ The copy-paste version of everything below, with the exact commands, is
 
 ## Repository settings
 
-The release path relies on GitHub settings that only the owner can change. `.github/workflows/settings-drift.yml`
-compares them every day with two baselines (`ci/github/settings-drift.py`); a difference fails the run until it
-is undone or recorded:
+The release path relies on these GitHub settings, which only the owner can change:
 
-- the committed `ci/github/settings-baseline.json` holds only what the public API shows (the environments, the
-  rulesets without bypass actors, main's required checks). Record a change with
+| Setting | Required |
+|---|---|
+| `release` environment | `v*` tags only; no secret; the owner as required reviewer; no admin bypass |
+| `release-signing` environment | `v*` tags only; required reviewers as the owner decides ([`CI-SIGNING.md`](CI-SIGNING.md)) |
+| `release-tags` ruleset | creation, update and deletion of tags (every tag, or at least `v*`) for the owner only; release creation restricted (#1929, M1) |
+| Immutable releases | on (#1929, M1). The candidate feed must not need to replace assets: every candidate replaces `latest.json` on the rolling `dashpay-desktop-rc-feed` prerelease (`release-publish.sh`, `gh release upload --clobber`), which an immutable release refuses |
+| `main` branch protection | the required checks, and code-owner review, so `.github/CODEOWNERS` gates the workflows, `ci/`, the build inputs, the Tauri configs, the updater and the signing material |
+| Actions | only the actions the workflows use; SHA pinning required (#1929, L2) |
+| Default workflow token | read-only; cannot approve pull requests |
+| `settings-audit` environment | deployment branches: `main` only; secrets `SETTINGS_AUDIT_TOKEN` (a fine-grained token for this repository, read-only Administration and Webhooks) and `SETTINGS_ADMIN_BASELINE` |
+
+`.github/workflows/settings-drift.yml` compares them every day (`ci/github/settings-drift.py`), and a difference
+fails the run until it is undone or recorded:
+
+- the committed `ci/github/settings-baseline.json` holds what the public API shows (the environments other than
+  `settings-audit`, the rulesets without bypass actors, main's required checks). Record a change with
   `python3 -I ci/github/settings-drift.py --repo PastaPastaPasta/dashwallet-desktop --write ci/github/settings-baseline.json`
   in a reviewed pull request;
 - the admin-only settings (ruleset bypass actors, main's branch protection, Actions settings, immutable releases,
-  the OIDC subject template, deploy keys, webhooks, collaborators per role) are compared with the repository
-  secret `SETTINGS_ADMIN_BASELINE`, which the owner sets from
-  `python3 -I ci/github/settings-drift.py --repo PastaPastaPasta/dashwallet-desktop --print-admin`, and read with
-  the repository secret `SETTINGS_AUDIT_TOKEN` (a fine-grained token for this repository, read-only Administration
-  and Webhooks). A difference there is reported by path only. Until both are set, the run warns that it did not
-  check them. Nothing about secrets or variables is read.
+  the OIDC subject template, deploy keys, webhooks, collaborators per role) are compared with
+  `SETTINGS_ADMIN_BASELINE`, the output of
+  `python3 -I ci/github/settings-drift.py --repo PastaPastaPasta/dashwallet-desktop --print-admin`. Its log says
+  only whether they match; `--admin --explain` on the owner's machine says what differs.
 
-### Deferred owner follow-ups (productionization)
-
-The owner deferred these settings to productionization (ruling of 2026-12-05). None blocks a release candidate.
-When one is applied, re-record the baseline as above.
-
-| Setting | Follow-up |
-|---|---|
-| `release` environment | `v*` tags only; no secret (items 5 and 6); the owner as required reviewer; no admin bypass |
-| `release-signing` environment | `v*` tags only; required reviewers as the owner decides ([`CI-SIGNING.md`](CI-SIGNING.md)) |
-| `release-tags` ruleset | every tag (`~ALL`), or release creation restricted (#1929, M1) |
-| Immutable releases | on (#1929, M1), once the candidate feed has moved: every candidate replaces `latest.json` on the rolling `dashpay-desktop-rc-feed` prerelease (`release-publish.sh`, `gh release upload --clobber`), which an immutable release refuses |
-| `main` branch protection | code-owner review, so `.github/CODEOWNERS` gates the workflows, `ci/`, the Tauri configs, the updater and the signing material |
-| Actions | only the actions the workflows use; SHA pinning required (#1929, L2) |
-| Drift check | `SETTINGS_AUDIT_TOKEN` and `SETTINGS_ADMIN_BASELINE`; better as secrets of an environment only `main` can deploy to, which the drift job then names |
-| Default workflow token | stays read-only and cannot approve pull requests |
+Nothing about secrets or variables is read.
 
 ---
 

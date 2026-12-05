@@ -74,14 +74,8 @@ PY
 }
 
 run "$work/admin.json" --write "$work/baseline.json" > /dev/null
-check "without the admin baseline, a warning" pass "::warning::.*SETTINGS_ADMIN_BASELINE is not set" \
-  "$work/admin.json" --baseline "$work/baseline.json"
-check "... and an error under --require-admin" fail "::error::.*SETTINGS_ADMIN_BASELINE is not set" \
-  "$work/admin.json" --baseline "$work/baseline.json" --require-admin
-SETTINGS_ADMIN_BASELINE=$(run "$work/admin.json" --print-admin)
-export SETTINGS_ADMIN_BASELINE
-check "the same settings" pass "admin-only settings match too" "$work/admin.json" --baseline "$work/baseline.json" \
-  --require-admin
+check "the same public settings" pass "public settings .* match" "$work/admin.json" --baseline "$work/baseline.json"
+if grep -qi 'admin' "$work/out"; then echo "FAIL: the public comparison mentions the admin settings"; fail=1; fi
 if python3 -I - "$work/baseline.json" <<'PY'
 import json, sys
 b = json.load(open(sys.argv[1]))
@@ -90,6 +84,11 @@ assert all("bypass_actors" not in r for r in b["rulesets"].values()), b
 PY
 then echo "ok: the committed baseline holds public settings only"; else echo "FAIL: public baseline"; fail=1; fi
 
+# Public settings, read with the workflow's own token (admin-only answers 404, no bypass actors).
+variant token 'for k in admin_only: del a[k]
+a["/rulesets/7"]["bypass_actors"] = None'
+check "the public comparison needs only the workflow's token" pass "public settings .* match" "$work/token.json" \
+  --baseline "$work/baseline.json"
 variant reviewer 'a["/environments?per_page=100"]["environments"][0]["protection_rules"] = [{"type": "branch_policy"}]'
 check "a required reviewer removed" fail "required_reviewers" "$work/reviewer.json" --baseline "$work/baseline.json"
 variant bypass 'a["/environments?per_page=100"]["environments"][0]["can_admins_bypass"] = True'
@@ -98,43 +97,13 @@ variant policy 'a["/environments/release-signing/deployment-branch-policies?per_
 check "a branch allowed to deploy" fail "branch_policies" "$work/policy.json" --baseline "$work/baseline.json"
 variant newenv 'a["/environments?per_page=100"]["environments"].append({"name": "x", "protection_rules": []})'
 check "a new environment" fail "/environments/x: new" "$work/newenv.json" --baseline "$work/baseline.json"
+variant auditenv 'a["/environments?per_page=100"]["environments"].append({"name": "settings-audit", "protection_rules": []})'
+check "the audit environment is not part of the baseline" pass "match" "$work/auditenv.json" \
+  --baseline "$work/baseline.json"
 variant rules 'a["/rulesets/7"]["rules"] = [{"type": "deletion"}]'
 check "a ruleset rule removed" fail "rulesets/tags/rules" "$work/rules.json" --baseline "$work/baseline.json"
-variant actor 'a["/rulesets/7"]["bypass_actors"] = [{"actor_id": 5, "actor_type": "Team", "bypass_mode": "always"}]'
-check "a bypass actor added" fail "bypass_actors" "$work/actor.json" --baseline "$work/baseline.json"
 variant gone 'a["/rulesets?per_page=100&includes_parents=true"] = []'
 check "a ruleset deleted" fail "rulesets/tags: in the baseline, gone now" "$work/gone.json" --baseline "$work/baseline.json"
-variant immutable 'a["/immutable-releases"]["enabled"] = False'
-check "immutable releases off" fail "/admin/immutable_releases: differs from the admin baseline" \
-  "$work/immutable.json" --baseline "$work/baseline.json"
-if grep -qE 'immutable_releases.*(true|false)' "$work/out"; then
-  echo "FAIL: an admin-only difference printed its values"; fail=1
-fi
-variant pinning 'a["/actions/permissions"]["sha_pinning_required"] = False'
-check "SHA pinning off" fail "sha_pinning_required" "$work/pinning.json" --baseline "$work/baseline.json"
-variant codeowners 'a["/branches/main/protection"]["required_pull_request_reviews"]["require_code_owner_reviews"] = False'
-check "code-owner review off" fail "require_code_owner_reviews" "$work/codeowners.json" --baseline "$work/baseline.json"
-variant collab 'a["/collaborators?per_page=100"].append({"login": "x", "role_name": "write"})'
-check "a collaborator added" fail "collaborators_by_role" "$work/collab.json" --baseline "$work/baseline.json"
-variant key 'a["/keys?per_page=100"].append({"id": 9, "read_only": False, "title": "x"})'
-check "a deploy key added" fail "deploy_keys" "$work/key.json" --baseline "$work/baseline.json"
-variant hook 'a["/hooks?per_page=100"].append({"id": 3, "active": True, "events": ["push"], "config": {"url": "https://x"}})'
-check "a webhook added" fail "webhooks" "$work/hook.json" --baseline "$work/baseline.json"
-variant oidc 'a["/actions/oidc/customization/sub"] = {"use_default": False, "include_claim_keys": ["repo"]}'
-check "the OIDC subject changed" fail "oidc_subject" "$work/oidc.json" --baseline "$work/baseline.json"
-
-# The workflow's own token: the admin-only answers are 404 and rulesets say no bypass actors (null).
-variant token 'for k in admin_only: del a[k]
-a["/rulesets/7"]["bypass_actors"] = None'
-check "admin-only settings are not checked, with a warning" pass "::warning::.*not checked:.*/immutable_releases" \
-  "$work/token.json" --baseline "$work/baseline.json"
-check "... and fail under --require-admin" fail "::error::.*not checked" "$work/token.json" \
-  --baseline "$work/baseline.json" --require-admin
-check "--print-admin refuses what it cannot read" fail "needs a token that reads every setting" "$work/token.json" \
-  --print-admin
-check "--write records the public settings with the workflow's token" pass "wrote" "$work/token.json" \
-  --write "$work/public.json"
-cmp -s "$work/public.json" "$work/baseline.json" || { echo "FAIL: the public baseline depends on the token"; fail=1; }
 variant tokendrift 'for k in admin_only: del a[k]
 a["/rulesets/7"]["bypass_actors"] = None
 a["/environments?per_page=100"]["environments"][0]["protection_rules"] = [{"type": "branch_policy"}]'
@@ -147,13 +116,45 @@ check "a required check's app changed, read with the workflow's token" fail "mai
   "$work/tokenchecks.json" --baseline "$work/baseline.json"
 variant nopolicy 'del a["/environments/release-signing/deployment-branch-policies?per_page=100"]'
 check "an unreadable branch policy fails the comparison" fail "public settings must be readable" \
-  "$work/nopolicy.json" --baseline "$work/baseline.json" --require-admin
+  "$work/nopolicy.json" --baseline "$work/baseline.json"
 check "... and --write" fail "public settings must be readable" "$work/nopolicy.json" --write "$work/nopolicy-base.json"
 [[ ! -e "$work/nopolicy-base.json" ]] || { echo "FAIL: --write recorded an unreadable setting"; fail=1; }
 check "--write --require-admin needs the admin settings readable" fail "require-admin: not readable" \
   "$work/token.json" --write "$work/partial.json" --require-admin
+check "--write records the public settings with the workflow's token" pass "wrote" "$work/token.json" \
+  --write "$work/public.json"
+cmp -s "$work/public.json" "$work/baseline.json" || { echo "FAIL: the public baseline depends on the token"; fail=1; }
+check "--print-admin refuses what it cannot read" fail "needs a token that reads every setting" "$work/token.json" \
+  --print-admin
 variant norule 'del a["/rulesets/7"]'
 check "an unreadable ruleset fails" fail "must be readable" "$work/norule.json" --baseline "$work/baseline.json"
+
+# Admin-only settings: one outcome line, the same whatever failed.
+admin_baseline=$(run "$work/admin.json" --print-admin)
+generic='^::error::settings-drift: the admin-only settings could not be verified'
+SETTINGS_ADMIN_BASELINE=$admin_baseline check "the same admin settings" pass "admin-only settings match" \
+  "$work/admin.json" --admin
+SETTINGS_ADMIN_BASELINE='' check "no admin baseline" fail "$generic" "$work/admin.json" --admin
+cp "$work/out" "$work/unset.out"
+SETTINGS_ADMIN_BASELINE=$admin_baseline check "admin settings the token cannot read" fail "$generic" "$work/token.json" --admin
+cmp -s "$work/out" "$work/unset.out" || { echo "FAIL: an unreadable setting logs differently from no baseline"; fail=1; }
+SETTINGS_ADMIN_BASELINE='not json' check "an admin baseline that is not JSON" fail "$generic" "$work/admin.json" --admin
+cmp -s "$work/out" "$work/unset.out" || { echo "FAIL: a bad baseline logs differently from no baseline"; fail=1; }
+for edit in 'a["/rulesets/7"]["bypass_actors"] = [{"actor_id": 5, "actor_type": "Team", "bypass_mode": "always"}]' \
+  'a["/immutable-releases"]["enabled"] = False' \
+  'a["/actions/permissions"]["sha_pinning_required"] = False' \
+  'a["/branches/main/protection"]["required_pull_request_reviews"]["require_code_owner_reviews"] = False' \
+  'a["/collaborators?per_page=100"].append({"login": "x", "role_name": "write"})' \
+  'a["/keys?per_page=100"].append({"id": 9, "read_only": False, "title": "x"})' \
+  'a["/hooks?per_page=100"].append({"id": 3, "active": True, "events": ["push"], "config": {"url": "https://x"}})' \
+  'a["/actions/oidc/customization/sub"] = {"use_default": False, "include_claim_keys": ["repo"]}'; do
+  variant adm "$edit"
+  SETTINGS_ADMIN_BASELINE=$admin_baseline check "admin drift: ${edit:0:60}" fail "$generic" "$work/adm.json" --admin
+  cmp -s "$work/out" "$work/unset.out" || { echo "FAIL: admin drift logs differently from no baseline: $edit"; fail=1; }
+done
+variant adm 'a["/immutable-releases"]["enabled"] = False'
+SETTINGS_ADMIN_BASELINE=$admin_baseline check "--explain names the path" fail "/admin/immutable_releases" \
+  "$work/adm.json" --admin --explain
 
 if python3 -I -B - "$drift" <<'PY'
 import importlib.util, sys

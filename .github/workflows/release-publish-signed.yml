@@ -5,9 +5,8 @@
 #
 # This workflow reads no signing secret: all signatures are created locally by the release signer and
 # stored in this repository, on the branch detached-sigs/<tag> (ci/release/push-detached-sigs.sh; the
-# layout mirrors dashpay/dash-detached-sigs), or by release-sign.yml's signing job. The `release`
-# environment exists for its v* tag deployment rule and a required reviewer, and must hold no secret
-# (docs/release/SIGNING.md, "Repository settings").
+# layout mirrors dashpay/dash-detached-sigs), or by release-sign.yml's signing job. The job runs in the
+# `release` environment; what that environment requires is in docs/release/SIGNING.md, "Repository settings".
 #
 # release-sign.yml calls this workflow too (workflow_call). Its signing job made the signatures in CI
 # and left them, with the signed .dmg, in the run artifact named by `signed_artifact`; they are read from
@@ -75,8 +74,8 @@ defaults:
 jobs:
   attach-and-publish:
     name: Verify, attach detached signatures, attest, and publish
-    # M1 / N3: `environment: release` enforces GitHub's v* deployment tag rule and its required reviewer;
-    # this job references no secret. No job-level `if:` so a wrong-ref dispatch
+    # M1 / N3: `environment: release` applies that environment's deployment rules (docs/release/SIGNING.md,
+    # "Repository settings"); this job references no secret. No job-level `if:` so a wrong-ref dispatch
     # fails loudly in the ref-guard step below instead of showing skipped/green.
     environment: release
     runs-on: macos-15

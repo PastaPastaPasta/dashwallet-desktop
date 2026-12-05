@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
-"""The repository settings the release path relies on, compared with a reviewed baseline (#1929).
+"""The repository settings the release path relies on, compared with reviewed baselines (#1929).
 
   python3 -I ci/github/settings-drift.py --repo OWNER/NAME --baseline ci/github/settings-baseline.json
-      compare; with SETTINGS_ADMIN_BASELINE set (JSON), the admin-only settings too
-      [--require-admin]   the admin-only settings must be checked (an admin read token and that baseline)
+      the public settings against the committed baseline
+  python3 -I ci/github/settings-drift.py --repo OWNER/NAME --admin [--explain]
+      the admin-only settings against SETTINGS_ADMIN_BASELINE (JSON, from the environment), read with an
+      admin's token; every failure prints one message (--explain, for the owner's own machine, lists paths)
   python3 -I ci/github/settings-drift.py --repo OWNER/NAME --write ci/github/settings-baseline.json
       record the public settings as the new committed baseline (review the diff)
   python3 -I ci/github/settings-drift.py --repo OWNER/NAME --print-admin
-      print the admin-only settings, for the owner to store as the SETTINGS_ADMIN_BASELINE secret
+      print the admin-only settings, the value of SETTINGS_ADMIN_BASELINE
 
-.github/workflows/settings-drift.yml runs the comparison every day. It reads the GitHub API through
-`gh api` (GH_TOKEN), every page of every list.
+.github/workflows/settings-drift.yml runs both comparisons every day. Settings are read through `gh api`
+(GH_TOKEN), every page of every list.
 
-The committed baseline holds only what anyone can read through the public API: the environments
-(reviewers, branch and tag policies, admin bypass), the rulesets (without bypass actors) and main's
-required checks. The admin-only settings (ruleset bypass actors, main's branch protection, Actions
-settings, the OIDC subject template, immutable releases, deploy keys, webhooks, collaborators per role)
-are compared with SETTINGS_ADMIN_BASELINE, a secret, and a difference there is reported by path only:
-the logs are public. Nothing about secrets or variables is read. Exits 1 on any difference.
+The committed baseline holds only what the public API shows: the environments (reviewers, branch and tag
+policies, admin bypass) except settings-audit, which holds this check's own secrets; the rulesets without
+bypass actors; main's required checks. The admin-only settings are ruleset bypass actors, main's branch
+protection, Actions settings, the OIDC subject template, immutable releases, deploy keys, webhooks and
+collaborators per role. Nothing about secrets or variables is read.
 
 Standard library only.
 """
@@ -32,6 +33,8 @@ import sys
 from typing import Any, Callable
 
 UNREADABLE = "<unreadable>"
+# The environment that holds this check's own secrets.
+AUDIT_ENVIRONMENT = "settings-audit"
 Get = Callable[[str], Any]
 
 
@@ -153,7 +156,7 @@ def protection(b: dict) -> dict:
 
 def snapshots(get: Get) -> tuple[dict, dict]:
     """(public settings, admin-only settings). Unreadable public settings raise Unreadable."""
-    envs = get("/environments?per_page=100").get("environments", [])
+    envs = [e for e in get("/environments?per_page=100").get("environments", []) if e["name"] != AUDIT_ENVIRONMENT]
     rulesets, bypass = {}, {}
     for r in get("/rulesets?per_page=100&includes_parents=true"):
         detail = get(f"/rulesets/{r['id']}")
@@ -225,14 +228,20 @@ def compare(baseline: Any, live: Any, path: str = "", show: bool = True) -> list
     return []
 
 
+ADMIN_FAILED = ("::error::settings-drift: the admin-only settings could not be verified against "
+                "SETTINGS_ADMIN_BASELINE (docs/release/SIGNING.md, \"Repository settings\")")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", required=True)
     group = ap.add_mutually_exclusive_group(required=True)
     group.add_argument("--baseline", type=pathlib.Path)
+    group.add_argument("--admin", action="store_true")
     group.add_argument("--write", type=pathlib.Path)
     group.add_argument("--print-admin", action="store_true")
-    ap.add_argument("--require-admin", action="store_true")
+    ap.add_argument("--require-admin", action="store_true", help="--write: the admin settings must be readable too")
+    ap.add_argument("--explain", action="store_true", help="--admin: list what failed (not for public logs)")
     ap.add_argument("--fixtures", type=pathlib.Path, help=argparse.SUPPRESS)
     args = ap.parse_args()
 
@@ -245,6 +254,24 @@ def main() -> int:
             return answers[path]
     else:
         get = gh_get(args.repo)
+
+    if args.admin:
+        # One outcome line either way: the public logs must not tell an unset secret from a difference.
+        try:
+            _, admin = snapshots(get)
+            reasons = [f"not readable: {p}" for p in unreadable_paths(admin)]
+            expected = os.environ.get("SETTINGS_ADMIN_BASELINE", "").strip()
+            if not reasons:
+                reasons = compare(json.loads(expected), admin, "/admin", show=False) if expected else ["no baseline"]
+        except Exception as e:  # noqa: BLE001 (any failure reads the same)
+            reasons = [f"{type(e).__name__}: {e}"]
+        if reasons:
+            print(ADMIN_FAILED)
+            if args.explain:
+                print("\n".join(reasons), file=sys.stderr)
+            return 1
+        print("settings-drift: the admin-only settings match SETTINGS_ADMIN_BASELINE")
+        return 0
 
     try:
         public, admin = snapshots(get)
@@ -273,34 +300,14 @@ def main() -> int:
         return 0
 
     drift = compare(json.loads(args.baseline.read_text()), public)
-    admin_baseline = os.environ.get("SETTINGS_ADMIN_BASELINE", "").strip()
-    problems = []
-    if not admin_baseline:
-        problems.append("SETTINGS_ADMIN_BASELINE is not set: the admin-only settings are not checked")
-    elif unreadable:
-        problems.append(f"not readable with this token, not checked: {', '.join(unreadable)}")
-    else:
-        try:
-            drift += compare(json.loads(admin_baseline), admin, "/admin", show=False)
-        except json.JSONDecodeError:
-            problems.append("SETTINGS_ADMIN_BASELINE is not JSON")
-    level = "error" if args.require_admin else "warning"
-    for p in problems:
-        print(f"::{level}::settings-drift: {p}")
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with open(summary, "a", encoding="utf-8") as f:
-            f.write(f"### Settings drift\n\n{len(drift)} difference(s) from the baselines.\n\n")
-            f.write("".join(f"- {p}\n" for p in problems))
     for d in drift:
         print(f"::error::settings-drift: {d}")
-    if drift or (problems and args.require_admin):
-        print(f"settings-drift: the live settings of {args.repo} differ from the baselines. Either undo the "
-              "change, or record it (--write for the committed baseline, --print-admin for the "
-              "SETTINGS_ADMIN_BASELINE secret; docs/release/SIGNING.md).", file=sys.stderr)
+    if drift:
+        print(f"settings-drift: the public settings of {args.repo} differ from {args.baseline}. Either undo the "
+              "change, or record it with --write in a reviewed pull request (docs/release/SIGNING.md).",
+              file=sys.stderr)
         return 1
-    print(f"settings-drift: {args.repo} matches {args.baseline}"
-          + ("; the admin-only settings match too" if not problems else "; admin-only settings NOT checked"))
+    print(f"settings-drift: the public settings of {args.repo} match {args.baseline}")
     return 0
 
 

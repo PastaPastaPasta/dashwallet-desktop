@@ -1,6 +1,5 @@
 # What builds, signs and publishes a release, and what an installed app trusts for updates (#1929).
-# A change here needs the owner's review once the main branch rule requires code-owner review
-# (docs/release/SIGNING.md, "Repository settings").
+# The owner reviews changes to these paths (docs/release/SIGNING.md, "Repository settings").
 
 # CI, workflows, release and signing scripts.
 /.github/ @PastaPastaPasta
