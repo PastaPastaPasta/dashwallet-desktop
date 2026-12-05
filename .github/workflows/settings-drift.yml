@@ -8,9 +8,11 @@
 #
 # `admin` compares the admin-only settings with the SETTINGS_ADMIN_BASELINE secret, read with the
 # SETTINGS_AUDIT_TOKEN secret (a fine-grained token for this repository, read-only Administration and
-# Webhooks). Both are secrets of the `settings-audit` environment, whose deployment branches are meant to
-# be main only; the job runs only on main's scheduled or dispatched runs. It prints one line either way,
-# so its log does not say why a check failed.
+# Webhooks). Both are secrets of the `settings-audit` environment, whose deployment branches must be main
+# only; the job runs only on main's scheduled or dispatched runs. Each secret falls back to the workflow's
+# own token, so the step's env in the log shows both masked (`***`) whether or not they are set, and the
+# script prints the same single line for every failure: a missing secret, an unreadable setting, a bad
+# baseline or a difference. The log does not say which; whether the job passed is public.
 name: Settings drift
 
 on:
@@ -62,6 +64,6 @@ jobs:
           persist-credentials: false
       - name: Compare the admin-only settings with SETTINGS_ADMIN_BASELINE
         env:
-          GH_TOKEN: ${{ secrets.SETTINGS_AUDIT_TOKEN }}
-          SETTINGS_ADMIN_BASELINE: ${{ secrets.SETTINGS_ADMIN_BASELINE }}
+          GH_TOKEN: ${{ secrets.SETTINGS_AUDIT_TOKEN || github.token }}
+          SETTINGS_ADMIN_BASELINE: ${{ secrets.SETTINGS_ADMIN_BASELINE || github.token }}
         run: python3 -I ci/github/settings-drift.py --repo "$GITHUB_REPOSITORY" --admin

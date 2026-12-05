@@ -140,6 +140,14 @@ SETTINGS_ADMIN_BASELINE=$admin_baseline check "admin settings the token cannot r
 cmp -s "$work/out" "$work/unset.out" || { echo "FAIL: an unreadable setting logs differently from no baseline"; fail=1; }
 SETTINGS_ADMIN_BASELINE='not json' check "an admin baseline that is not JSON" fail "$generic" "$work/admin.json" --admin
 cmp -s "$work/out" "$work/unset.out" || { echo "FAIL: a bad baseline logs differently from no baseline"; fail=1; }
+# settings-drift.yml passes the workflow's token in place of an unset secret, for the baseline and for GH_TOKEN.
+SETTINGS_ADMIN_BASELINE="ghs_$(printf '%036d' 0)" check "the workflow token as the admin baseline" fail "$generic" \
+  "$work/admin.json" --admin
+cmp -s "$work/out" "$work/unset.out" || { echo "FAIL: the token fallback logs differently from no baseline"; fail=1; }
+SETTINGS_ADMIN_BASELINE="ghs_$(printf '%036d' 0)" check "... with the workflow token reading the settings" fail \
+  "$generic" "$work/token.json" --admin
+cmp -s "$work/out" "$work/unset.out" || { echo "FAIL: both fallbacks log differently from no baseline"; fail=1; }
+if grep -q 'ghs_' "$work/out"; then echo "FAIL: the admin check printed the baseline"; fail=1; fi
 for edit in 'a["/rulesets/7"]["bypass_actors"] = [{"actor_id": 5, "actor_type": "Team", "bypass_mode": "always"}]' \
   'a["/immutable-releases"]["enabled"] = False' \
   'a["/actions/permissions"]["sha_pinning_required"] = False' \
