@@ -9,7 +9,7 @@ import { freshLockStatus, lockGeneration, seedLockStatus } from "./lockGate";
 import { creditsToDuffs, fundAmount } from "./pending";
 import { isRestored } from "./storeOpen";
 import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncDisplay";
-import { applyOptimisticShielded, onOptimisticShieldedChange, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
+import { applyOptimisticShielded, endShieldedRefresh, onOptimisticShieldedChange, shieldedEstimate, type ShieldedEstimate, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
 import { hasPendingMove, isPendingPlatformCredit } from "../platform/move";
 import { heroQuietEnds, heroSync, newHeroWatch, watchHero, type HeroReading, type HeroSync, type HeroWatch, type PoolReading } from "../format/homeBalance";
 import { reconcileLockReport } from "./lockReport";
@@ -346,12 +346,34 @@ export function useShieldedStatus(walletId: string, pollWhileSyncing = false, en
   const b = useBackend();
   return useQuery({
     queryKey: keys.shieldedStatus(walletId),
-    queryFn: () => b.shieldedStatus(walletId),
+    queryFn: () => takenRead(`status:${walletId}`, () => b.shieldedStatus(walletId)),
     enabled,
     retry: false,
     refetchInterval: pollWhileSyncing ? (q) => (q.state.status === "error" ? SHIELDED_SCAN_POLL_MS : shieldedStatusRefetchMs(q.state.data)) : false,
   });
 }
+
+/** The latest Shielded sync read of each kind and wallet, with when it was taken (ms): a read answered
+ * after a move may have been taken before it. Kept beside the query data, which TanStack shares. */
+export type SyncReadAt = { takenAt: number; syncing: boolean; lastPassFailed: boolean };
+const syncReads = new Map<string, SyncReadAt>();
+const syncReadListeners = new Set<() => void>();
+const onSyncRead = (f: () => void) => (syncReadListeners.add(f), () => void syncReadListeners.delete(f));
+
+export async function takenRead<T extends { syncing: boolean; lastPassFailed: boolean } | null>(key: string, read: () => Promise<T>): Promise<T> {
+  const takenAt = Date.now();
+  const value = await read();
+  const prev = syncReads.get(key);
+  if (value && (!prev || prev.takenAt <= takenAt)) {
+    syncReads.set(key, { takenAt, syncing: value.syncing, lastPassFailed: value.lastPassFailed });
+    for (const f of syncReadListeners) f();
+  }
+  return value;
+}
+
+export const latestSyncRead = (key: string): SyncReadAt | undefined => syncReads.get(key);
+
+const useSyncRead = (key: string) => useSyncExternalStore(onSyncRead, () => latestSyncRead(key), () => undefined);
 
 /** While a pass runs, the account is not established and nothing but time holds it, or its last
  * pass failed (the retry's start comes with no event); a failed read is tried again. */
@@ -367,7 +389,7 @@ export function useShieldedSyncInfo(walletId: string, enabled = true) {
   const b = useBackend();
   return useQuery({
     queryKey: keys.shieldedSyncInfo(walletId),
-    queryFn: () => b.shieldedSyncInfo(walletId),
+    queryFn: () => takenRead(`info:${walletId}`, () => b.shieldedSyncInfo(walletId)),
     enabled,
     retry: false,
     refetchInterval: (q) => shieldedSyncInfoRefetchMs(q.state.data, q.state.status === "error"),
@@ -485,19 +507,65 @@ export function useOptimisticShieldedMove(walletId: string): OptimisticShieldedM
   );
 }
 
+/** When a sync read taken after the wallet's last confirmed move (`settledAt`, ms) says its pass ended:
+ * the latest such read's time, else `null`. A failed pass ends it too; Home then says the balance may be
+ * out of date. */
+export function moveRefreshEndedAt(settledAt: number | undefined, reads: readonly (SyncReadAt | undefined)[]): number | null {
+  if (settledAt === undefined) return null;
+  const ended = reads.filter((r): r is SyncReadAt => r !== undefined && r.takenAt > settledAt && !r.syncing);
+  return ended.length === 0 ? null : Math.max(...ended.map((r) => r.takenAt));
+}
+
+export function useShieldedEstimate(walletId: string): ShieldedEstimate | null {
+  return useSyncExternalStore(onOptimisticShieldedChange, () => shieldedEstimate(walletId), () => null);
+}
+
+const HANDOVER_RETRY_MS = 5_000;
+
+/** Reads the wallet's Shielded status again and ends the estimate once a read comes back: only such
+ * a read counts the moves' notes. A failed read is tried again `retries` times, so the estimate and
+ * its "Syncing" hint don't stick. Returns a stop of the retries. */
+export function handOverEstimate(client: QueryClient, walletId: string, endedAt: number, retries = 3): () => void {
+  const key = keys.shieldedStatus(walletId);
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const read = (left: number) =>
+    void client.refetchQueries({ queryKey: key }).then(() => {
+      // A read that came back ends it even after a stop: a newer read restarting the hand-over must not drop it.
+      if (!client.getQueryState(key)?.error) endShieldedRefresh(walletId, endedAt);
+      else if (!stopped && left > 0) timer = setTimeout(() => read(left - 1), HANDOVER_RETRY_MS);
+    });
+  read(retries);
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}
+
 /** The shielded and Platform balances in duffs, or why there is none (`PoolReading`). */
 export function usePoolBalances(walletId: string) {
+  const client = useQueryClient();
   const shielded = useShieldedStatus(walletId);
+  // Mounted so it polls while a pass runs: its reads end the estimate.
+  useShieldedSyncInfo(walletId);
   const platform = usePlatformAddresses(walletId);
   const optimisticMove = useOptimisticShieldedMove(walletId);
   const baseShielded = poolReading(shielded, shieldedReading);
+  // Confirmed moves' estimate holds until a sync read taken after the last of them says its pass ended.
+  const estimate = useShieldedEstimate(walletId);
+  const endedAt = moveRefreshEndedAt(estimate?.settledAt, [useSyncRead(`info:${walletId}`), useSyncRead(`status:${walletId}`)]);
+  useEffect(() => (endedAt === null ? undefined : handOverEstimate(client, walletId, endedAt)), [client, endedAt, walletId]);
   const shieldedDisplay: PoolReading =
-    typeof baseShielded === "number" && optimisticMove !== null
-      ? applyOptimisticShielded(baseShielded, optimisticMove)
-      : baseShielded;
+    typeof baseShielded === "number" && estimate !== null
+      ? estimate.duffs
+      : typeof baseShielded === "number" && optimisticMove !== null
+        ? applyOptimisticShielded(baseShielded, optimisticMove)
+        : baseShielded;
   return {
     shielded: baseShielded,
     shieldedDisplay,
+    /** Confirmed moves' estimate is shown: the engine's figure still lacks their change or new notes. */
+    shieldedEstimating: estimate !== null,
     // Amount of pending activity in both directions. Open shield locks have their own journal.
     shieldedPendingCredits: shielded.data?.active ? shielded.data.pending : "0",
     shieldedHold: shieldedHold(shielded.data),

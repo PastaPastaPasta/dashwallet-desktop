@@ -39,6 +39,10 @@ export interface ShieldedWorld {
   ready: boolean;
   /** A sync pass is running on a ready account. */
   scanning?: boolean;
+  /** A confirmed move's background refresh runs until this time (ms): the sync reads say syncing. */
+  refreshUntil?: number;
+  /** The move's change or new note the refresh has not found yet: the ledger's balance lacks it until then. */
+  unseenCredits?: string;
   /** Where the viewing key stands; unset: bound. Not bound, nothing scans and no address reads. */
   account?: ShieldedAccount;
   /** The running first scan's progress through the pool's tree. */
@@ -72,6 +76,8 @@ export interface ShieldedWorld {
   /** How a shield ends: applied, the lock waiting for its proof, proved with its apply unknown
    * (`checking`), or locked and refused by Platform (`notApplied`). */
   shield: "applied" | "proofWaiting" | "checking" | "notApplied";
+  /** Platform still refuses to apply a resumed lock. */
+  resumeNotApplied?: boolean;
   /** The pool has too few notes to withdraw from (`shielded.pool_too_small`). */
   poolTooSmall: boolean;
   /** A hooked unshield refused for the pool's note floor whose signed spend and notes stay held. */
@@ -133,13 +139,32 @@ function shieldedOf(ctx: Ctx, walletId: string, call: string, gated = true): Shi
   return s;
 }
 
+/** How long the fixture's background refresh after a confirmed move runs. */
+export const FIXTURE_REFRESH_MS = 8_000;
+
+/** As the engine after a confirmed move: the refresh runs in the background, after the move ends, and
+ * until it finds the move's `unseen` note the ledger's balance lacks it. */
+function refreshLater(s: ShieldedWorld, unseen: bigint) {
+  s.refreshUntil = Date.now() + FIXTURE_REFRESH_MS;
+  s.unseenCredits = String(unseen);
+}
+
+const refreshing = (s: ShieldedWorld) => s.refreshUntil !== undefined && Date.now() < s.refreshUntil;
+
+/** The ledger's spendable balance: without the note a running refresh has not found yet. */
+function ledgerBalance(s: ShieldedWorld): string {
+  const unseen = refreshing(s) ? BigInt(s.unseenCredits ?? "0") : 0n;
+  const balance = BigInt(s.balance) - unseen;
+  return String(balance > 0n ? balance : 0n);
+}
+
 function status(s: ShieldedWorld): ShieldedStatus {
   if (!s.active) return { active: false, protocolVersion: 11, activationVersion: 12, ready: false, balance: "0", pending: "0", pendingShields: [], unresolvedSpends: [], heldSpends: [], held: "0", unrecordedSpends: [], syncedIndex: null, lastSyncAt: null, syncing: false, proverReady: false, spendsAvailable: s.spendsAvailable ?? true, account: null, scan: null, lastPassFailed: false };
   const pending = s.activity.filter((a) => a.status === "pending").reduce((n, a) => n + BigInt(a.credits), 0n);
   const account = s.account ?? "bound";
   const established = s.ready && account === "bound";
-  const syncing = account === "bound" && (s.scanning ?? (!established && !s.lastPassFailed));
-  return { active: true, protocolVersion: 13, activationVersion: 12, ready: established, balance: s.balance, pending: String(pending), pendingShields: s.pendingShields, unresolvedSpends: s.unresolved, heldSpends: s.held ?? [], held: s.heldCredits ?? "0", unrecordedSpends: s.unrecorded, syncedIndex: established ? 4096 : null, lastSyncAt: established ? (s.lastSyncAt ?? NOW - 20) : null, syncing, proverReady: s.proverReady, spendsAvailable: s.spendsAvailable ?? true, account, scan: syncing ? (s.scan ?? null) : null, lastPassFailed: !!s.lastPassFailed };
+  const syncing = account === "bound" && ((s.scanning ?? (!established && !s.lastPassFailed)) || refreshing(s));
+  return { active: true, protocolVersion: 13, activationVersion: 12, ready: established, balance: ledgerBalance(s), pending: String(pending), pendingShields: s.pendingShields, unresolvedSpends: s.unresolved, heldSpends: s.held ?? [], held: s.heldCredits ?? "0", unrecordedSpends: s.unrecorded, syncedIndex: established ? 4096 : null, lastSyncAt: established ? (s.lastSyncAt ?? NOW - 20) : null, syncing, proverReady: s.proverReady, spendsAvailable: s.spendsAvailable ?? true, account, scan: syncing ? (s.scan ?? null) : null, lastPassFailed: !!s.lastPassFailed };
 }
 
 const ready = (s: ShieldedWorld) => {
@@ -470,8 +495,9 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const outcome = shieldEnd(s, `lock${(s.activity.length + 1).toString(16).padStart(8, "0")}`, duffs);
     if (outcome.state.kind !== "proofWaiting") ctx.moveStage?.("shieldedProof");
     if (outcome.state.kind === "applied" || outcome.state.kind === "consumptionUnknown") ctx.moveStage?.("platformSubmission");
-    if (outcome.state.kind === "applied") ctx.moveStage?.("refreshShielded");
-    return outcome;
+    if (outcome.state.kind !== "applied") return outcome;
+    refreshLater(s, BigInt(duffs) * CREDITS_PER_DUFF - POOL_FEE_CREDITS);
+    return { ...outcome, state: { kind: "applied", balance: ledgerBalance(s) } };
   },
   resume_shield: ({ walletId, txid, grant }: { walletId: string; txid: string; grant: string }, ctx: Ctx): ShieldOutcome => {
     const s = shieldedOf(ctx, walletId, "resume_shield");
@@ -480,7 +506,7 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const g = checkGrant(ctx.world, grant, walletId, ["platformOp"]);
     if (g?.grant.purpose.kind !== "platformOp" || g.grant.purpose.maxDuffs < 1) return raise("platform.grant_invalid", "grant invalid");
     useGrant(ctx.world, grant);
-    s.shield = "applied";
+    s.shield = s.resumeNotApplied ? "notApplied" : "applied";
     return shieldEnd(s, txid, pending.duffs);
   },
   shield_mixed_quote: ({ walletId }: { walletId: string }, ctx: Ctx): MixedShieldQuote => {
@@ -550,8 +576,8 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     ctx.moveStage?.("platformSubmission");
     const reason: ShieldedPendingReason | null = s.poolTooSmallHeld ? { kind: "poolTooSmall", notes: 120, required: 250 } : null;
     const end = endSpend(s, BigInt(q.totalCredits), { kind: "withdrawal", direction: "out", credits, feeCredits: q.feeCredits, counterparty: to, memo: null }, reason);
-    if (end.state === "done") ctx.moveStage?.("refreshShielded");
-    return { credits, balance: s.balance, to, ...end };
+    if (end.state === "done") refreshLater(s, BigInt(s.balance));
+    return { credits, balance: ledgerBalance(s), to, ...end };
   },
   unshield_to_platform_quote: ({ walletId, credits, to }: { walletId: string; credits: string; to: string | null }, ctx: Ctx) => {
     refuseOnMainnet(ctx);
@@ -573,8 +599,8 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const end = endSpend(s, BigInt(q.totalCredits), { kind: "unshield", direction: "out", credits, feeCredits: q.feeCredits, counterparty: address, memo: null }, reason);
     // Until the From Shielded attribution lands, the address's rise reads as an incoming row.
     if (end.state === "done") creditPlatform(p, address, BigInt(credits));
-    if (end.state === "done") ctx.moveStage?.("refreshShielded");
-    return { credits, balance: s.balance, to: address, ...end };
+    if (end.state === "done") refreshLater(s, BigInt(s.balance));
+    return { credits, balance: ledgerBalance(s), to: address, ...end };
   },
   shielded_history: ({ walletId, offset, limit }: { walletId: string; offset: number; limit: number }, ctx: Ctx) => {
     const s = shieldedOf(ctx, walletId, "shielded_history");

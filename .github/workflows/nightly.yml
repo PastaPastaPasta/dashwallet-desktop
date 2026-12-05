@@ -2,8 +2,6 @@
 # - regtest: the dashd v24 regtest suites of regtest/README.md against a host-built dwcli, and
 #   dwcli's tests with each of its debug features (`invitation-create-test`, `platform-addr-fund`,
 #   `mix-shield-test`);
-# - crossui-linux: scripts/crossui-linux-demo.sh (the SwiftCrossUI app driven through AT-SPI under
-#   Xvfb in Docker, M1 and M2 flows);
 # - shielded: the Orchard prover warm-up in a cold process (E0-12); the pool itself is built and
 #   tested by PR CI since 0.1 turned it on;
 # - release-check: the release legs of dw-engine's tests/mg04b_release_check.rs (MG-04b D71) and
@@ -355,7 +353,7 @@ jobs:
 
   # While a scheduled run is red, one open issue labelled nightly-failure names its failed jobs;
   # the next green run closes it. A cancelled job counts as red: a job that runs out of time may
-  # be reported so. crossui-linux is non-blocking and is left out.
+  # be reported so.
   report:
     name: Report the nightly's result
     if: ${{ always() && github.event_name == 'schedule' }}
@@ -397,34 +395,9 @@ jobs:
           case " $RESULTS " in
             *" failure "* | *" cancelled "*)
               failed=$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
-                --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | select(.name | startswith("SwiftCrossUI") | not) | "- [\(.name)](\(.html_url))"') ||
+                --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | "- [\(.name)](\(.html_url))"') ||
                 failed="(the failed jobs could not be listed)"
               ci/github/nightly-issue.sh failed "GitHub Actions" "$what failed: $RUN_URL"$'\n\n'"$failed"
               ;;
             *) ci/github/nightly-issue.sh green "GitHub Actions" "$what passed: $RUN_URL" ;;
           esac
-
-  # Non-blocking: on the runner the demo fails 4 AT-SPI checks, two of them known-intermittent
-  # (docs/ci.md, "Known gaps"). A red X here does not turn the nightly red; the regtest job does.
-  crossui-linux:
-    name: SwiftCrossUI AT-SPI demo (GUI, Linux; non-blocking)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Free disk space
-        run: ci/github/linux-free-disk.sh
-      - name: scripts/crossui-linux-demo.sh (M1 and M2 flows)
-        env:
-          DWD_CROSSUI_SUITE: m2
-          DWD_LINUX_JOBS: "4"
-        run: scripts/crossui-linux-demo.sh "$RUNNER_TEMP/crossui"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: crossui-linux-demo
-          path: ${{ runner.temp }}/crossui/
-          if-no-files-found: warn

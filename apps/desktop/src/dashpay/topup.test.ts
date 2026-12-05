@@ -8,6 +8,7 @@ import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
 import { amountCanChange, FINISH_GRANT, identityShortfall, minTopUp, onTopUpSettled, outcomeText, resetTopUps, routesToRepair, topUpCredits, topUpDuffs, topUpErrorText, topUpFor, TopUpFlow, unshieldCreditsFor } from "./topup";
 import { fromPlatformErrorText } from "./topupSource";
+import { outsideShieldedSpend, resetShielded, shieldedEstimate, shieldedFor } from "../shielded/flow";
 
 it("prefills enough to cover a proved shortfall and the Platform fee, rounded up", () => {
   const costs = { creditsPerDuff: 1_000, topUpFee: "50000000", topUpMinDuffs: 1_000_000 };
@@ -414,4 +415,123 @@ describe("the top-up from Shielded (#735)", () => {
     flow.chooseSource("core");
     expect([flow.shieldedPhase, flow.unshieldOutcome]).toEqual([null, null]);
   });
+});
+
+describe("the Shielded estimate beside a top-up from Shielded", () => {
+  afterEach(() => resetShielded());
+
+  /** A sheet move of `kind` from a baseline of 1.0 (the engine's figure) whose call waits until `answer`. */
+  function heldSheetMove(api: ReturnType<typeof setup>["api"], kind: "send" | "add", baselineReadAt?: number) {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const sheetApi = {
+      ...api,
+      shieldedSend: vi.fn(async (): Promise<ShieldedSpendOutcome> => (await answered, { credits: "20000000000", balance: "0", to: "tdash1to", state: "done", unresolved: null, pendingReason: null })),
+      shieldFromCore: vi.fn(async () => (await answered, { txid: "lock", state: { kind: "applied" as const, balance: "0" } })),
+    };
+    const sheet = shieldedFor(sheetApi as never, WALLET_A);
+    sheet.begin(kind);
+    if (kind === "send") sheet.next({ kind: "send", credits: "20000000000", to: "tdash1to", memo: null });
+    else sheet.next({ kind: "add", duffs: 50_000_000 });
+    const delta = kind === "send" ? -20_000_000 : 50_000_000;
+    const going = sheet.run({ maxDuffs: kind === "add" ? 50_100_000 : 0, maxCredits: kind === "send" ? "20000000000" : "0" }, false, undefined, { deltaDuffs: delta, amountCredits: String(Math.abs(delta) * 1000), baselineDuffs: 100_000_000, baselineReadAt });
+    const call = kind === "send" ? sheetApi.shieldedSend : sheetApi.shieldFromCore;
+    return { call, finish: async () => (answer(), await going) };
+  }
+
+  async function topUp(api: ReturnType<typeof setup>["api"], flow: TopUpFlow) {
+    api.unshieldToPlatform.mockResolvedValueOnce({ credits: "30004000000", balance: "0", to: "tdash1recv", state: "done", unresolved: null, pendingReason: null });
+    flow.begin("A");
+    flow.chooseSource("shielded");
+    flow.next(30_000_000);
+    await flow.payFromShielded({ maxDuffs: 0, maxCredits: "30004500000" });
+    expect(api.unshieldToPlatform).toHaveBeenCalledTimes(1);
+  }
+
+  for (const kind of ["send", "add"] as const) {
+    it(`a sheet ${kind} that confirms after a top-up from Shielded began does not rebuild the estimate`, async () => {
+      // 1.0 Shielded; a sheet ${kind} is running (hidden) when a 0.3 top-up from Shielded starts.
+      const { flow, api } = setup();
+      const sheet = heldSheetMove(api, kind);
+      await vi.waitFor(() => expect(sheet.call).toHaveBeenCalledTimes(1));
+      await topUp(api, flow);
+      await sheet.finish();
+      // Stacked on its 1.0 baseline it would read 0.8 (or 1.5) with the top-up's 0.3 already gone.
+      expect(shieldedEstimate(WALLET_A)).toBeNull();
+    });
+  }
+
+  it("a sheet move that starts while a top-up from Shielded runs drops instead of stacking; one after it stacks", async () => {
+    const { flow, api } = setup();
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    api.unshieldToPlatform.mockImplementationOnce(async () => (await answered, { credits: "30004000000", balance: "0", to: "tdash1recv", state: "done", unresolved: null, pendingReason: null }));
+    flow.begin("A");
+    flow.chooseSource("shielded");
+    flow.next(30_000_000);
+    const paying = flow.payFromShielded({ maxDuffs: 0, maxCredits: "30004500000" });
+    await vi.waitFor(() => expect(api.unshieldToPlatform).toHaveBeenCalledTimes(1));
+    const during = heldSheetMove(api, "send");
+    await vi.waitFor(() => expect(during.call).toHaveBeenCalledTimes(1));
+    answer();
+    await paying;
+    await during.finish();
+    expect(shieldedEstimate(WALLET_A)).toBeNull();
+    // A status read taken after the top-up ended counts its spend: a move on it stacks.
+    await new Promise((r) => setTimeout(r, 2));
+    const after = heldSheetMove(api, "send", Date.now());
+    await after.finish();
+    expect(shieldedEstimate(WALLET_A)?.duffs).toBe(80_000_000);
+  });
+
+  const tick = () => new Promise((r) => setTimeout(r, 2));
+
+  it("a sheet move on a status read before a top-up from Shielded ended drops instead of stacking", async () => {
+    const { flow, api } = setup();
+    const readAt = Date.now();
+    await tick();
+    await topUp(api, flow);
+    // Go pressed on the cached status from before the top-up: its 1.0 still counts the 0.3 spent.
+    await heldSheetMove(api, "send", readAt).finish();
+    expect(shieldedEstimate(WALLET_A)).toBeNull();
+  });
+
+  it("a sheet move on a status read after a top-up from Shielded ended stacks", async () => {
+    const { flow, api } = setup();
+    await topUp(api, flow);
+    await tick();
+    await heldSheetMove(api, "send", Date.now()).finish();
+    expect(shieldedEstimate(WALLET_A)?.duffs).toBe(80_000_000);
+  });
+
+  it("an outside spend that throws at once still ends: a later sheet move stacks", async () => {
+    const { api } = setup();
+    await expect((async () => outsideShieldedSpend(WALLET_A, () => {
+      throw new Error("refused before any call");
+    }))()).rejects.toThrow("refused before any call");
+    await tick();
+    await heldSheetMove(api, "send", Date.now()).finish();
+    expect(shieldedEstimate(WALLET_A)?.duffs).toBe(80_000_000);
+  });
+
+  for (const state of ["done", "pending"] as const) {
+    it(`drops the estimate once a top-up from Shielded runs, ending ${state}`, async () => {
+      const { flow, api } = setup();
+      // 1.0 in Shielded, then 0.5 added and confirmed: the estimate reads 1.5 until a pass ends.
+      const sheetApi = { ...api, shieldedSend: vi.fn(async (): Promise<ShieldedSpendOutcome> => ({ credits: "50000000000", balance: "0", to: "tdash1to", state: "done", unresolved: null, pendingReason: null })) };
+      const sheet = shieldedFor(sheetApi as never, WALLET_A);
+      sheet.begin("send");
+      sheet.next({ kind: "send", credits: "50000000000", to: "tdash1to", memo: null });
+      await sheet.run({ maxDuffs: 0, maxCredits: "50000000000" }, false, undefined, { deltaDuffs: 50_000_000, amountCredits: "50000000000", baselineDuffs: 100_000_000 });
+      expect(shieldedEstimate(WALLET_A)?.duffs).toBe(150_000_000);
+      // A 0.3 top-up from Shielded is in no estimate: Home must not keep showing 1.5.
+      api.unshieldToPlatform.mockResolvedValueOnce({ credits: "30004000000", balance: "70000000000", to: "tdash1recv", state, unresolved: null, pendingReason: null });
+      flow.begin("A");
+      flow.chooseSource("shielded");
+      flow.next(30_000_000);
+      await flow.payFromShielded({ maxDuffs: 0, maxCredits: "30004500000" });
+      expect(api.unshieldToPlatform).toHaveBeenCalledTimes(1);
+      expect(shieldedEstimate(WALLET_A)).toBeNull();
+    });
+  }
 });

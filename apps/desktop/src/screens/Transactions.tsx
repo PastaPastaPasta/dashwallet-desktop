@@ -18,7 +18,7 @@ import { clearAlert, showAlert, showToast } from "../components/toast";
 import { UNIT_LABEL, useDisplay } from "../format/display";
 import { exportHistory } from "../history/exportCsv";
 import { dexOrdersByTxid } from "../dex/link";
-import { decorateActivityRow, dedupeCoreWithdrawals, filterExtra, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
+import { decorateActivityRow, heldActivities, mergeActivity, pairedExtra, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
 import { DATE_CHOICES, dateRange, type DateChoice } from "../format/tx";
 import { Page } from "./Routes";
 
@@ -95,7 +95,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   }, [platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError]);
   const withExtra = mode === "list" && category.id === "all" && !text && !routeFilter;
   const extraShown = useMemo(
-    () => (withExtra ? dedupeCoreWithdrawals(coreRows, filterExtra(extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount })) : []),
+    () => (withExtra ? pairedExtra(coreRows, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }) : []),
     [withExtra, coreRows, extra, range.dateFrom, range.dateTo, minAmount],
   );
   const rows = useMemo(() => mergeActivity(coreRows, !!history.hasNextPage, extraShown, false), [coreRows, history.hasNextPage, extraShown]);

@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
-import type { ContactPayQuoteInfo } from "../../api/generated/types";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ShieldedSpendOutcome, ContactPayQuoteInfo, PlatformActivity } from "../../api/generated/types";
+import { resetShielded, shieldedEstimate, shieldedFor } from "../../shielded/flow";
 import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { fakeVault } from "../../tools/testApi";
-import type { PlatformActivity } from "../../api/generated/types";
 import { chosenReason, ContactPayFlow, coreRowDuffs, fromErrorText, fromRows, liveSources, outcomeText, plainOffer, totalText, type FromInputs } from "./fromBalance";
 
 const amount = (d: number) => `${d / 1e8} tDASH`;
@@ -262,5 +262,27 @@ describe("what Pay offers from any coins", () => {
     expect(plainOffer(10 * COIN, "selected", 6 * COIN, "mixing")).toBe(10 * COIN);
     expect(plainOffer(10 * COIN, "any", undefined, "mixing")).toBe(10 * COIN);
     expect(plainOffer(undefined, "any", 6 * COIN, "mixing")).toBeUndefined();
+  });
+});
+
+describe("the Shielded estimate beside a contact payment", () => {
+  afterEach(() => resetShielded());
+
+  async function estimated() {
+    const vault = fakeVault({ encrypted: false });
+    const shieldedSend = vi.fn(async (): Promise<ShieldedSpendOutcome> => ({ credits: "50000000000", balance: "0", to: "tdash1to", state: "done", unresolved: null, pendingReason: null }));
+    const sheet = shieldedFor({ ...vault.api, shieldedSend } as never, WALLET_A);
+    sheet.begin("send");
+    sheet.next({ kind: "send", credits: "50000000000", to: "tdash1to", memo: null });
+    await sheet.run({ maxDuffs: 0, maxCredits: "50000000000" }, false, undefined, { deltaDuffs: 50_000_000, amountCredits: "50000000000", baselineDuffs: 100_000_000 });
+    expect(shieldedEstimate(WALLET_A)?.duffs).toBe(150_000_000);
+  }
+
+  it("drops it once a payment from Shielded runs; a payment from Platform keeps it", async () => {
+    await estimated();
+    await payFlow(() => Promise.resolve({} as never)).pay(QUOTE, null);
+    expect(shieldedEstimate(WALLET_A)?.duffs).toBe(150_000_000);
+    await payFlow(() => Promise.resolve({} as never)).pay({ ...QUOTE, source: "shielded" }, null);
+    expect(shieldedEstimate(WALLET_A)).toBeNull();
   });
 });

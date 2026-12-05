@@ -34,6 +34,7 @@ import { restarted } from "./registration";
 import { buildWorld, DEFAULT_SCENARIO, FIXTURE_WALLET_ID, isScenario, type ScenarioName, type World } from "./scenarios";
 import { withPrices } from "./rates";
 import { receivePayment, type PaymentSource } from "./send";
+import { replaceWalletConnectProposals } from "./walletconnect";
 import { FIXTURE_NOW } from "./wallet";
 import { ui } from "../app/ui";
 import { isLanguage } from "../i18n";
@@ -97,6 +98,10 @@ export interface FixtureOptions {
    * fresh USD prices, 1.0.0 version label, and mainnet-shaped seeded addresses and masternode ports
    * on the initial fixture world). */
   mainnetLook?: boolean;
+  /** `wcConfigured=yes|no`: whether DW_WALLETCONNECT_PROJECT_ID is configured in the fixture world. */
+  wcConfigured?: boolean;
+  /** `wcPersistenceBlocked=yes|no`: simulate an unreadable saved WalletConnect state file. */
+  wcPersistenceBlocked?: boolean;
 }
 
 export interface FixtureHandle {
@@ -114,6 +119,8 @@ export interface FixtureHandle {
   deliverLinks(routes: LinkRoute[]): void;
   /** A native menu or tray command. */
   shellCommand(command: ShellCommand): void;
+  /** Every pending WalletConnect proposal goes away and a different dapp proposes. */
+  replaceWalletConnectProposals(): void;
   /** The app's language as Settings ▸ General sets it, with no navigation: what is open stays open. */
   setLanguage(tag: string | null): void;
   /** Makes `command` reject with a sample of `cls` from now on (`null` clears it). */
@@ -277,6 +284,10 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   if (!carried && opts.upgradeNotice) world.upgradeNotice = UPGRADE_NOTICES[opts.upgradeNotice];
   if (!carried && opts.restoreAvailable !== undefined) world.restoreAvailable = opts.restoreAvailable;
   if (!carried && opts.restored) world.restored = true;
+  if (opts.wcConfigured !== undefined) world.walletConnect = { ...world.walletConnect, configured: opts.wcConfigured };
+  if (opts.wcPersistenceBlocked !== undefined) {
+    world.walletConnect = { ...world.walletConnect, persistenceBlocked: opts.wcPersistenceBlocked };
+  }
   const failures = new Map(Object.entries(opts.failures ?? {}) as [CommandName, ErrorClass][]);
   const calls: string[] = [];
   let heldSettlement: Promise<void> | null = null;
@@ -363,9 +374,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       }
       if (progress) {
         for (const stage of stages) progress(stage, { kind: "running" });
-        const status: MoveProgressStatus = last === "refreshShielded" && world.pending.shielded?.lastPassFailed
-          ? { kind: "pending" }
-          : moveOutcome(answer);
+        const status: MoveProgressStatus = moveOutcome(answer);
         if (status.kind === "done" && heldSettlement) {
           void heldSettlement.then(() => progress(last, status));
           heldSettlement = null;
@@ -388,6 +397,10 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       void emit(SHELL_EVENT, { kind: "linksPending" } satisfies ShellEvent);
     },
     shellCommand: (command) => void emit(SHELL_EVENT, { kind: "command", command } satisfies ShellEvent),
+    replaceWalletConnectProposals: () => {
+      replaceWalletConnectProposals(world);
+      void emit(SHELL_EVENT, { kind: "walletConnectChanged" } satisfies ShellEvent);
+    },
     setLanguage: (language) => ui.set({ prefs: { ...ui.get().prefs, language } }),
     fail: (command, cls) => (cls ? failures.set(command, cls) : failures.delete(command)),
     hold: startHold,
@@ -462,6 +475,8 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
   const upgradeNotice = oneOf(p, "upgradeNotice", UPGRADE_NOTICE_NAMES);
   const restored = oneOf(p, "restored", ["yes"] as const) === "yes" || undefined;
   const mainnetLook = oneOf(p, "mainnetLook", ["1", "yes"] as const) !== undefined || undefined;
+  const wcCfg = oneOf(p, "wcConfigured", ["yes", "no"] as const);
+  const wcBlocked = oneOf(p, "wcPersistenceBlocked", ["yes", "no"] as const);
   return {
     scenario,
     theme,
@@ -487,6 +502,8 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     restoreAvailable: available === undefined ? undefined : available === "yes",
     restored,
     mainnetLook,
+    wcConfigured: wcCfg === undefined ? undefined : wcCfg === "yes",
+    wcPersistenceBlocked: wcBlocked === undefined ? undefined : wcBlocked === "yes",
   };
 
 }

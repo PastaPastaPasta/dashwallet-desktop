@@ -3,11 +3,6 @@
 
 [advisories]
 ignore = [
-    # proc-macro-error 1.0.4 is unmaintained (no safe upgrade exists). It is a build-time
-    # proc-macro of glib-macros 0.18, reached only through the gtk3 stack of tauri/wry on
-    # Linux (gtk, libappindicator, tray-icon), so it never runs in the app. Drop this entry
-    # when tauri moves to gtk4 or a glib that no longer uses it.
-    { id = "RUSTSEC-2024-0370", reason = "unmaintained build-time proc-macro in the gtk3/tauri stack, no safe upgrade" },
     # zvariant, zbus_names and zvariant_derive are unmaintained because zbus 6 absorbed them.
     # They come in with zbus 5, which dw-app and dw-desktop use for the session bus and the
     # screen-capture portal on Linux, and which tauri-plugin-single-instance requires (^5.9,
@@ -17,10 +12,6 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "unmaintained, merged into zbus 6; tauri-plugin-single-instance still requires zbus 5" },
     { id = "RUSTSEC-2026-0371", reason = "unmaintained, merged into zbus 6; tauri-plugin-single-instance still requires zbus 5" },
     { id = "RUSTSEC-2026-0372", reason = "unmaintained, merged into zbus 6; tauri-plugin-single-instance still requires zbus 5" },
-    # basic-toml is unmaintained. It is a build-time dependency of askama_derive 0.16 (the latest),
-    # reached through uniffi_bindgen 0.32 (the latest) when dw-ffi and bin/uniffi-bindgen generate
-    # the Swift bindings, so it never runs in the app. Drop this when askama moves to `toml`.
-    { id = "RUSTSEC-2026-0374", reason = "unmaintained build-time dependency of askama (uniffi bindgen), no safe upgrade" },
     # chrono and chrono-tz are unmaintained (added 2026-11-17; no safe upgrade).
     # None of our crates uses them. chrono comes in through the platform pin (dpp, dash-sdk,
     # platform-wallet-storage, rs-dapi-client), tenderdash-proto, the rust-dashcore pin (dash-spv,

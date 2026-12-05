@@ -75,22 +75,32 @@ const SWAP: SidebarItem = {
   ),
 };
 
+const WALLETCONNECT: SidebarItem = {
+  route: "walletConnect",
+  icon: (
+    <>
+      <path d="M5.5 7.5a6.5 6.5 0 0 1 9 0" />
+      <path d="M3 10.5l2.5 2.5 2.5-2.5 2 2 2-2 2.5 2.5 2.5-2.5" />
+    </>
+  ),
+};
+
 /** The sidebar's Contacts entry is Join DashPay until the wallet has an identity; a contested
  * username still has its identity, so it has Contacts (D11). */
 export function sidebarJoins(status: DashPayStatus | undefined): boolean {
   return status?.kind === "noIdentity" || status?.kind === "registering";
 }
 
-export function sidebarItems(joined: boolean, explore: boolean, masternodesShown: boolean): SidebarItem[] {
+export function sidebarItems(joined: boolean, explore: boolean, masternodesShown: boolean, walletConnect = false): SidebarItem[] {
   const contacts: SidebarItem = joined ? { route: "contacts", icon: CONTACTS_ICON } : { route: "joinDashPay", icon: CONTACTS_ICON };
-  return [HOME, PAY, RECEIVE, SWAP, contacts, ACTIVITY, COINJOIN, ...(explore ? [EXPLORE] : []), ...(masternodesShown ? [MASTERNODES] : [])];
+  return [HOME, PAY, RECEIVE, SWAP, contacts, ACTIVITY, COINJOIN, ...(explore ? [EXPLORE] : []), ...(walletConnect ? [WALLETCONNECT] : []), ...(masternodesShown ? [MASTERNODES] : [])];
 }
 
 /** Home, Pay, Receive, Contacts (Join DashPay while there is no identity; a badge for requests
  * waiting), Activity, CoinJoin and Explore when enabled (DASHPAY §4). */
 const badgeText = (n: number) => (n > 99 ? "99+" : String(n));
 
-export function Sidebar({ joined, requests, masternodes, explore }: { joined: boolean; requests: number; masternodes: { shown: boolean; badge: number }; explore: boolean }) {
+export function Sidebar({ joined, requests, masternodes, explore, walletConnect }: { joined: boolean; requests: number; masternodes: { shown: boolean; badge: number }; explore: boolean; walletConnect?: boolean }) {
   const t = useT();
   const route = useUi((s) => s.route);
   const collapsed = useUi((s) => s.sidebarCollapsed);
@@ -106,7 +116,7 @@ export function Sidebar({ joined, requests, masternodes, explore }: { joined: bo
   }, []);
   const shortcut = IS_MAC ? "⌘B" : "Ctrl+B";
   const toggleLabel = t(collapsed ? "shell.sidebar.expand" : "shell.sidebar.collapse", { shortcut });
-  const items = sidebarItems(joined, explore, masternodes.shown);
+  const items = sidebarItems(joined, explore, masternodes.shown, walletConnect);
   const badges: Partial<Record<Route, number>> = { contacts: requests, masternodes: masternodes.badge };
   const item = (item: SidebarItem) => {
     const current = item.route === route;

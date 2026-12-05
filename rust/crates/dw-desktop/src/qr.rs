@@ -69,19 +69,42 @@ pub fn decode(image: &[u8]) -> Result<Vec<String>, DesktopError> {
     let (w, h) = (luma.width() as usize, luma.height() as usize);
     // rqrr asserts on some crafted images (#209): a refusal, not a crash.
     let mut found: Vec<((i32, i32), String)> = catch_unwind(AssertUnwindSafe(|| {
-        let mut prepared = rqrr::PreparedImage::prepare_from_greyscale(w, h, |x, y| {
-            luma.get_pixel(x as u32, y as u32)[0]
-        });
-        prepared
-            .detect_grids()
-            .into_iter()
-            .filter_map(|grid| {
-                let corner = grid.bounds[0];
-                grid.decode()
-                    .ok()
-                    .map(|(_, text)| ((corner.y, corner.x), text))
-            })
-            .collect()
+        let pixel = |x, y| luma.get_pixel(x as u32, y as u32)[0];
+        let scan = |remove_specks: bool| -> (bool, Vec<_>) {
+            let mut prepared = rqrr::PreparedImage::prepare_from_greyscale(w, h, |x, y| {
+                let center = pixel(x, y);
+                if !remove_specks || x == 0 || y == 0 || x + 1 == w || y + 1 == h {
+                    return center;
+                }
+                let left = pixel(x - 1, y);
+                let right = pixel(x + 1, y);
+                let above = pixel(x, y - 1);
+                let below = pixel(x, y + 1);
+                center.clamp(
+                    left.min(right).min(above).min(below),
+                    left.max(right).max(above).max(below),
+                )
+            });
+            let grids = prepared.detect_grids();
+            let detected = !grids.is_empty();
+            let decoded = grids
+                .into_iter()
+                .filter_map(|grid| {
+                    let corner = grid.bounds[0];
+                    grid.decode()
+                        .ok()
+                        .map(|(_, text)| ((corner.y, corner.x), text))
+                })
+                .collect();
+            (detected, decoded)
+        };
+        let (detected, found) = scan(false);
+        if detected && found.is_empty() {
+            // A single bright or dark pixel can add two timing-line transitions.
+            scan(true).1
+        } else {
+            found
+        }
     }))
     .map_err(|_| DesktopError::ImageUnreadable("its QR codes could not be read".into()))?;
     if found.is_empty() {
@@ -105,15 +128,22 @@ mod tests {
     use image::{GrayImage, Luma};
     use qrcode::QrCode;
 
+    const PAYMENT_URI: &str = "dash:XpESxaUmonkq8RaLLp46Brx2K39ggQe226";
+    const SCALE: u32 = 8;
+    const QUIET: u32 = 4;
+
     /// `texts` as QR codes side by side (8 px modules, 4-module quiet zone),
     /// encoded as `format`.
     fn render(texts: &[&str], format: ImageFormat) -> Vec<u8> {
+        encode(&render_codes(texts), format)
+    }
+
+    fn render_codes(texts: &[&str]) -> GrayImage {
         let codes: Vec<QrCode> = texts
             .iter()
             .map(|t| QrCode::new(t.as_bytes()).unwrap())
             .collect();
-        let scale = 8u32;
-        let quiet = 4u32;
+        let (scale, quiet) = (SCALE, QUIET);
         let sizes: Vec<u32> = codes.iter().map(|c| c.width() as u32).collect();
         let width: u32 = sizes.iter().map(|s| (s + 2 * quiet) * scale).sum();
         let height = sizes.iter().map(|s| (s + 2 * quiet) * scale).max().unwrap();
@@ -137,9 +167,35 @@ mod tests {
             }
             x0 += (size + 2 * quiet) * scale;
         }
+        img
+    }
+
+    fn encode(img: &GrayImage, format: ImageFormat) -> Vec<u8> {
         let mut out = Cursor::new(Vec::new());
         img.write_to(&mut out, format).unwrap();
         out.into_inner()
+    }
+
+    #[test]
+    fn a_speck_on_the_timing_line_keeps_the_payment_readable() {
+        let mut img = render_codes(&[PAYMENT_URI]);
+        let x = (QUIET + 10) * SCALE + SCALE / 2;
+        let y = (QUIET + 6) * SCALE + SCALE / 2 - 1;
+        assert_eq!(img.get_pixel(x, y)[0], 0);
+        img.put_pixel(x, y, Luma([255]));
+        assert_eq!(
+            decode(&encode(&img, ImageFormat::Png)).unwrap(),
+            [PAYMENT_URI]
+        );
+    }
+
+    #[test]
+    fn a_mirrored_payment_qr_decodes() {
+        let img = image::imageops::flip_horizontal(&render_codes(&[PAYMENT_URI]));
+        assert_eq!(
+            decode(&encode(&img, ImageFormat::Png)).unwrap(),
+            [PAYMENT_URI]
+        );
     }
 
     #[test]

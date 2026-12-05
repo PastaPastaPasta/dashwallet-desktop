@@ -60,13 +60,12 @@ rust/crates/dw-desktop/src/qr.rs
 # The console: sendtoaddress, walletpassphrase and the other RPC-style wallet commands.
 rust/crates/dw-console/**
 rust/crates/dw-app/src/api/console.rs
-rust/crates/dw-ffi/src/api/console.rs
 
 # app.sqlite records of holds, barriers, withdrawals, registrations and shared-masternode sessions.
 rust/crates/dw-appdb/**
 !rust/crates/dw-appdb/src/avatar.rs
 
-# Bridges that carry sends, keys, backups and Platform money to the UI (Tauri commands, Swift FFI).
+# Bridges that carry sends, keys, backups and Platform money to the UI (Tauri commands).
 rust/crates/dw-app/src/api/send.rs
 rust/crates/dw-app/src/api/send/**
 rust/crates/dw-app/src/api/vault.rs
@@ -93,28 +92,6 @@ rust/crates/dw-app/src/state.rs
 rust/crates/dw-app/src/dto/masternodes*.rs
 rust/crates/dw-app/src/dto/protx.rs
 rust/crates/dw-app/capabilities/*.json
-rust/crates/dw-ffi/src/api/send*.rs
-rust/crates/dw-ffi/src/api/psbt.rs
-rust/crates/dw-ffi/src/api/vault*.rs
-rust/crates/dw-ffi/src/api/coins.rs
-rust/crates/dw-ffi/src/api/fees.rs
-rust/crates/dw-ffi/src/api/backup.rs
-rust/crates/dw-ffi/src/api/coinjoin.rs
-rust/crates/dw-ffi/src/api/compat.rs
-rust/crates/dw-ffi/src/api/masternode_keys.rs
-rust/crates/dw-ffi/src/api/multiwallet.rs
-rust/crates/dw-ffi/src/api/wallet.rs
-rust/crates/dw-ffi/src/api/tx_actions.rs
-rust/crates/dw-ffi/src/api/units.rs
-rust/crates/dw-ffi/src/api/uri.rs
-rust/crates/dw-ffi/src/api/message.rs
-rust/crates/dw-ffi/src/api/receive.rs
-rust/crates/dw-ffi/src/api/sync.rs
-rust/crates/dw-ffi/src/api/tools.rs
-rust/crates/dw-ffi/src/api/history.rs
-rust/crates/dw-ffi/src/api/labels.rs
-rust/crates/dw-ffi/src/api/session.rs
-rust/crates/dw-ffi/src/api/engine.rs
 
 # Renderer logic that turns what the user typed into amounts and send requests.
 apps/desktop/src/format/amount*
@@ -198,16 +175,3 @@ apps/desktop/src/screens/masternodes/SharedSetup.tsx
 apps/desktop/src/screens/masternodes/ChangeKeysSheet.tsx
 apps/desktop/src/screens/masternodes/KeysSheet.tsx
 apps/desktop/src/screens/masternodes/credential.tsx
-
-# Swift app: every source except the demo ledger and the localization strings, its package manifest and
-# pins, the vendored SwiftCrossUI it builds as a local package, and the macOS app shell (not its UI tests).
-# It is frozen, so any change to it is rare and gets a funds review.
-Package.swift
-Package.resolved
-Apps/macOS/project.yml
-Apps/macOS/DashWallet/**
-Vendor/PATCHES.md
-Vendor/swift-cross-ui/**
-Sources/**
-!Sources/WalletDemo/**
-!Sources/WalletFeatures/Localization/**

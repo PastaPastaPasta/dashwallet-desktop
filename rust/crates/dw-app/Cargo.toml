@@ -25,16 +25,16 @@ path = "src/main.rs"
 selftest = []
 
 [build-dependencies]
-tauri-build = { version = "2.6", features = [] }
+tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
 # `tray-icon`: the tray companion (U-01, src/shell/tray.rs).
-tauri = { version = "2.12", features = ["tray-icon"] }
+tauri = { version = "2.13", features = ["tray-icon"] }
 # U-01: the main window's size and position, saved and restored.
-tauri-plugin-window-state = "2.5"
+tauri-plugin-window-state = "2.5.1"
 # U-05 D2: the OS's open and save dialogs, through the Rust API only (no
 # capability grants the plugin's commands: shell/files.rs).
-tauri-plugin-dialog = "2.8"
+tauri-plugin-dialog = "2.9"
 # PK-03: the signed update feed, registered only in a build that has one
 # (src/updates.rs); no capability grants the plugin's own commands. Without
 # `zip`: the feed carries v2 artifacts only.
@@ -45,7 +45,7 @@ reqwest = { version = "0.13", default-features = false, features = ["json"] }
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std"] }
 semver = "1"
 # Byte payloads (avatars, raw transactions) cross IPC as base64 strings.
-base64 = "0.22"
+base64 = { version = "0.23", default-features = false, features = ["std"] }
 # Gift card merchant logos, decoded and re-encoded to PNG (api/gift_cards/logo.rs).
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
 # The default data root, as Tauri's `app_data_dir` finds it, before the app is built.
@@ -72,6 +72,7 @@ dw-psbt = { workspace = true }
 dw-units = { workspace = true }
 dw-uri = { workspace = true }
 dw-vault = { workspace = true }
+dw-walletconnect = { workspace = true }
 getrandom = "=0.2.17"
 hex = { workspace = true }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -93,20 +94,20 @@ tempfile = { workspace = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 # Tauri's own GTK: the windows hidden at exit and the dialog of a launch the
 # instance lock refuses, both on the main thread (shell/quit.rs, shell/native.rs).
-gtk = "0.18"
+gtk = "0.19"
 # The tray's AppIndicator probe: libappindicator-sys aborts without one.
-libloading = "0.8"
+libloading = "0.9"
 # The session-bus probe before the single-instance plugin, which panics on a
 # malformed bus address (shell/native.rs).
 zbus = "5"
 # The main web view's web-process-terminated signal (shell/webview_health.rs):
 # wry's own WebKitGTK binding.
-webkit2gtk = { version = "2.0", features = ["v2_20"] }
+webkit2gtk = { version = "3.1", features = ["v2_20"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 # The dialog of a launch the instance lock refuses (issue 399), shown before
 # the event loop: the dialog plugin's own backend, with its features.
-rfd = { version = "0.16", default-features = false, features = ["common-controls-v6"] }
+rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 # U-01: a second launch hands its links to the running app and exits (not on
@@ -116,8 +117,8 @@ tauri-plugin-single-instance = "2.5"
 [dev-dependencies]
 # PK-03: a throwaway key pair made at test time signs the test feed entries.
 minisign = "0.10"
-tauri = { version = "2.12", features = ["test", "tray-icon"] }
-qrcode = { version = "0.14", default-features = false }
+tauri = { version = "2.13", features = ["test", "tray-icon"] }
+qrcode = { version = "0.15", default-features = false }
 # Cheap Argon2id parameters for test vaults (debug builds only, never mainnet/testnet).
 dw-vault = { workspace = true, features = ["insecure-test-kdf"] }
 # NetworkSession::quote_send_for_test: a quoted send with no network, for authorize_platform_send's tests.
@@ -126,3 +127,5 @@ dw-engine = { workspace = true, features = ["test-support"] }
 dw-testutil = { workspace = true }
 # A real between-state store for openNetwork's upgrade notice.
 dw-store-upgrade = { workspace = true, features = ["test-support"] }
+# A local WalletConnect relay for the host's teardown tests.
+tokio-tungstenite = { workspace = true }

@@ -28,8 +28,10 @@ import { routes } from "./catalog/routes";
 import { settings } from "./catalog/settings";
 import { shell } from "./catalog/shell";
 import { storeUpgrade } from "./catalog/storeUpgrade";
+import { tokens } from "./catalog/tokens";
 import { tools } from "./catalog/tools";
 import { transfer } from "./catalog/transfer";
+import { walletconnect } from "./catalog/walletconnect";
 
 export const en = {
   common,
@@ -45,6 +47,7 @@ export const en = {
   onboarding,
   dex,
   giftCards,
+  walletconnect,
   home,
   activity,
   receive,
@@ -56,6 +59,7 @@ export const en = {
   coinjoin,
   notifications,
   marketplace,
+  tokens,
   masternodes,
   tools,
   transfer,

@@ -4,17 +4,15 @@
 // `installFixture({ scenario })` (vitest).
 
 import type { MarketplaceWorld } from "./marketplace";
-import type { AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo } from "../api/generated/types";
+import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
+import type { AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
-import type { StoreLine, LinkRoute, ConnectedApp } from "../api/generated/types";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
 import { sampleConnectedApps } from "./connect";
 import { stashRoute, type FixtureStashedLink } from "./links";
-import type { Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxRow, WalletSummary } from "../api/generated/types";
 import { contestedRow, coreActivity, IDENTITY, noIdentity, registered, registering, type DashPayWorld } from "./dashpay";
 import { identitiesWorld } from "./identities";
 import { newCreditsWorld, topUpStep, withdrawalId, withdrawPayout, type CreditsWorld } from "./topup";
-import type { Utxo, RestoreStatus, Withdrawal } from "../api/generated/types";
 import { buildCoins, newReceiveWorld, newSendWorld, type ReceiveWorld, type SendWorld } from "./send";
 import { newToolsWorld, type ToolsWorld } from "./tools";
 import { newSettingsWorld, withAutomaticBackups, withRestoreBackup, type SettingsWorld } from "./settings";
@@ -32,6 +30,7 @@ import { transferScenarios } from "./transfer";
 import { MAIN_PHRASE, SECOND_PHRASE, throttleWaitSecs } from "./vault";
 import { COIN } from "../format/amount";
 import { buildRows, caughtUp, FIXTURE_NOW, FUNDED_BALANCES, makeIds, prng, secs, XSS_PAYLOADS, ZERO_BALANCES, type HistoryVariant } from "./wallet";
+import type { WalletConnectWorld } from "./walletconnect";
 
 export const FIXTURE_PASSPHRASE = "demo";
 export const FIXTURE_WALLET_ID = "a1".repeat(32);
@@ -56,7 +55,10 @@ export const AVATAR_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQ
 export interface World {
   /** The username marketplace; seeded on first read when a scenario leaves it unset. */
   marketplace?: MarketplaceWorld;
+  /** Platform tokens and the wallet's token list; seeded empty on first read when unset. */
+  tokens?: TokenWorld;
   networkForced?: boolean;
+  walletConnect?: WalletConnectWorld;
   /** Row 74: what the next `switch_network` to the other network does instead of switching: refuse
    * (`busy`, or close's own refusal `closeRefused`), or fail after the close (`fail`; when it did
    * not roll back, every `open_network` fails too until `restart_app`, `reopenFails`). */
@@ -706,6 +708,12 @@ function contestPending(w: World, endsAt: number | null): World {
     status: { kind: "contestPending", identity: IDENTITY.alice, label: "alice", endsAt, votePollMs: w.launch.network.kind === "mainnet" ? 1_209_600_000 : 5_400_000 },
     identities: world.identities.map((i) => ({ ...i, names: ["alice007"], mainName: "alice007" })),
   };
+  return w;
+}
+
+/** The main identity's tokens (tokens.ts `heldTokens`). */
+function withTokens(w: World): World {
+  w.tokens = heldTokens(w.dashpay.identities[0].identity, w.wallets[0].summary.walletId);
   return w;
 }
 
@@ -2334,6 +2342,29 @@ const SCENARIOS = {
     const w = buildWorld("dashpay-connected-apps", t);
     w.dashpay.identities[0].balance = "4000000";
     w.dashpay.identities[0].creditLevel = "empty";
+    return w;
+  },
+  // My Profile's Tokens card: a shortlist of two, a token the user added and Gem's transfers.
+  "dashpay-tokens": (t) => withTokens(withAlice(base(t), {})),
+  /** The same list with an added token Platform has no record of: a row the user can remove. */
+  "dashpay-tokens-unreadable": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    const wallet = w.wallets[0].summary.walletId;
+    w.tokens!.added[wallet] = [...(w.tokens!.added[wallet] ?? []), TOKEN.gone];
+    return w;
+  },
+  /** The same list with an added token whose proof does not verify: a row the user can remove. */
+  "dashpay-tokens-unverified": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    const wallet = w.wallets[0].summary.walletId;
+    w.tokens!.added[wallet] = [...(w.tokens!.added[wallet] ?? []), TOKEN.forged];
+    w.tokens!.unverified = [TOKEN.forged];
+    return w;
+  },
+  /** Platform does not answer the balance read. */
+  "dashpay-tokens-error": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    w.tokens!.failBalances = true;
     return w;
   },
   // DP1-10: My Profile's credits block, top-ups and the request card.

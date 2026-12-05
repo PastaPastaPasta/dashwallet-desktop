@@ -113,6 +113,9 @@ const BY_CODE: Partial<Record<ErrorCode, string>> = {
   get "connect.send_failed"() {
     return t("dashpay.connect.sendFailed");
   },
+  get "app.connect_expired_granted"() {
+    return t("dashpay.connect.err.expiredGranted");
+  },
 };
 
 /** What a refusal says, for the window's network `network` (a directory name). */
@@ -133,8 +136,11 @@ export function connectErrorText(e: unknown, network: string, amount: (duffs: nu
 /** A Platform error that may pass: a read of the request that failed with one keeps the sheet. */
 const temporary = (e: unknown) => hasCode(e, "platform.timeout") || hasCode(e, "platform.unavailable");
 
-/** A `connect.*` refusal answered the request, except a credit shortfall: the sheet stays open. */
-const ends = (e: unknown) => isAppError(e) && e.code.startsWith("connect.") && e.code !== "connect.credits" && !(e.code === "connect.failed" && failureName(e.data) === "notConfirmed");
+/** A `connect.*` refusal answered the request, except a credit shortfall: the sheet stays open. An
+ * approval that finished after its WalletConnect request expired ends it too. */
+const ends = (e: unknown) =>
+  isAppError(e) &&
+  ((e.code.startsWith("connect.") && e.code !== "connect.credits" && !(e.code === "connect.failed" && failureName(e.data) === "notConfirmed")) || e.code === "app.connect_expired_granted");
 
 /** What a binding's row says. */
 export function bindingText(b: Pick<ConnectBinding, "scope">): string {

@@ -10,7 +10,7 @@ import { navigate, openPayForm, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
-import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
+import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, Icon, NetworkCapsule, VisuallyHidden } from "../components/basics";
 import { historyEmptyCopy, listDisplay, optionalHistorySource, type ListArrival } from "../components/emptyStates";
@@ -143,7 +143,7 @@ function HeldLine({ text, walletId, awaiting }: { text: string; walletId: string
   );
 }
 
-function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shieldedHold, platform, platformHold, coinjoin, network, hero }: { walletId: string; balances: Balances | null; shielded: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync }) {
+function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shieldedHold, shieldedSyncing, shieldedStale, platform, platformHold, coinjoin, network, hero }: { walletId: string; balances: Balances | null; shielded: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; shieldedSyncing: boolean; shieldedStale: boolean; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync }) {
   const tr = useT();
   const discreet = useUi((s) => s.discreet);
   const shown = useDisplay(network);
@@ -191,6 +191,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
               detail = coreDetails(balances, fmt);
             }
             if (row.pool === "mixing" && coinjoin && coinjoin.state === "idle") subtitle = tr("coinjoin.stopped");
+            if (row.pool === "shielded" && known(reading)) subtitle = shieldedSyncing ? tr("home.shielded.syncing") : shieldedStale ? tr("home.shielded.stale") : subtitle;
             if (!discreet && row.pool === "shielded") detail = shieldedDetails(shieldedHold, (duffs) => `${fmt(duffs)} ${unit}`, shieldedPendingCredits);
             if (!discreet && row.pool === "platform" && known(reading)) {
               const status = platformHold.activity.isError ? "failed" : platformHold.block;
@@ -422,6 +423,10 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const platform = usePlatformActivity(walletId);
   const shielded = useShieldedHistory(walletId);
   const shieldedStatus = useShieldedStatus(walletId);
+  // A pass is running on a ready account, such as the refresh after a confirmed move: the balance may still change.
+  const shieldedSync = useShieldedSyncInfo(walletId).data;
+  const shieldedSyncing = !!shieldedSync?.active && shieldedSync.established && shieldedSync.syncing;
+  const shieldedStale = !!shieldedSync?.active && shieldedSync.established && !shieldedSync.syncing && shieldedSync.lastPassFailed;
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const pendingShields = useMemo(
@@ -492,6 +497,8 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             shielded={pools.shieldedDisplay ?? pools.shielded}
             shieldedPendingCredits={pools.shieldedPendingCredits}
             shieldedHold={pools.shieldedHold}
+            shieldedSyncing={shieldedSyncing || pools.shieldedEstimating}
+            shieldedStale={shieldedStale}
             platform={pools.platform}
             platformHold={platformHold}
             coinjoin={coinjoin}

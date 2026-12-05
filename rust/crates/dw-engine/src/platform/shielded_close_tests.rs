@@ -1937,6 +1937,187 @@ mod idle_tests {
         );
     }
 
+    /// #1877: a confirmed move's background refresh scans even while the
+    /// count says the pool is unchanged, where a periodic pass skips.
+    #[test]
+    fn a_moves_refresh_scans_where_a_periodic_pass_would_skip() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, wallet) = first_launch(&engine);
+        scanned(&engine, &session, wallet, 3, 3);
+        assert!(!periodic(&engine, &session, Some(3)), "unchanged: no fetch");
+        *session.platform.notes_count.lock().unwrap() = Some(Some(3));
+        let (s, m) = (Arc::clone(&session), session.manager().unwrap());
+        let before = session.platform.passes_run.load(Ordering::SeqCst);
+        assert!(engine.block_on(pool::refresh_pass(s, m, |_| true)));
+        session.hub.forget_shielded_failures();
+        assert!(
+            session.platform.passes_run.load(Ordering::SeqCst) > before,
+            "the refresh reached the library's scan"
+        );
+    }
+
+    /// #1877: from a move's ask for a refresh on, both sync reads (the
+    /// status's and Home's sync info) say syncing, before any pass starts.
+    /// An ask no supervisor takes ends at once (the next start's first pass
+    /// refreshes), and a stop ends one still queued.
+    #[test]
+    fn a_refresh_ask_reads_syncing_until_it_ends() {
+        use pool::ShieldedLib as _;
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, wallet) = first_launch(&engine);
+        let lib = engine
+            .block_on(pool::PwShielded::open(&session, wallet))
+            .unwrap();
+        // An inactive pool reads nothing past `active`.
+        let info = || {
+            let info = (engine.block_on(session.dashpay(wallet).shielded_sync_info())).unwrap();
+            !info.active || info.syncing
+        };
+        let refreshes = &session.platform.shielded_refreshes;
+        let queued = refreshes.ask();
+        assert!(lib.sync_state().syncing, "asked: the status syncs");
+        assert!(info(), "asked: the sync info syncs");
+
+        engine.block_on(session.platform.deactivate(false));
+        assert!(!refreshes.active(), "a stop ends a queued ask");
+        let later = refreshes.ask();
+        refreshes.end(queued);
+        assert!(
+            refreshes.active(),
+            "an ask from before the stop ends no later one"
+        );
+        refreshes.end(later);
+
+        session.platform.refresh_shielded();
+        assert!(
+            !refreshes.active(),
+            "no supervisor took it: it ends at once"
+        );
+    }
+
+    /// #1877: overlapping refreshes keep syncing until the last one ends;
+    /// each ends once.
+    #[test]
+    fn overlapping_refresh_asks_keep_syncing_until_the_last_ends() {
+        let refreshes = super::super::runtime::ShieldedRefreshes::default();
+        let (first, second) = (refreshes.ask(), refreshes.ask());
+        refreshes.end(first);
+        assert!(refreshes.active(), "the second still runs");
+        refreshes.end(first);
+        assert!(refreshes.active(), "an ask ends once");
+        refreshes.end(second);
+        assert!(!refreshes.active());
+        refreshes.end(second);
+        let third = refreshes.ask();
+        assert!(refreshes.active(), "no ask ends below zero");
+        refreshes.end(third);
+        assert!(!refreshes.active());
+    }
+
+    /// Waits up to `secs` for `done`.
+    fn eventually(secs: u64, done: impl Fn() -> bool) -> bool {
+        let deadline = std::time::Instant::now() + Duration::from_secs(secs);
+        while !done() {
+            if std::time::Instant::now() > deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
+    /// #1877: a refresh's task ends its ask however it ends: here before any
+    /// pass, the loops that would run it being stopped.
+    #[test]
+    fn a_refresh_task_ends_its_ask_when_the_loops_do_not_run() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, _) = first_launch(&engine);
+        let before = session.platform.passes_run.load(Ordering::SeqCst);
+        let ask = session.platform.shielded_refreshes.ask();
+        session.kick_shielded_refresh(&session.manager().unwrap(), 0, ask);
+        assert!(
+            eventually(30, || !session.platform.shielded_refreshes.active()),
+            "the ask never ended"
+        );
+        assert_eq!(session.platform.passes_run.load(Ordering::SeqCst), before);
+    }
+
+    /// #1877: a confirmed move's refresh, kicked as the supervisor does on
+    /// its signal, runs a forced pass in the background that reaches the
+    /// library's scan with the pool unchanged, then ends its ask.
+    #[test]
+    fn a_kicked_refresh_runs_its_pass_in_the_background_and_ends_its_ask() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, wallet) = first_launch(&engine);
+        scanned(&engine, &session, wallet, 3, 3);
+        *session.platform.notes_count.lock().unwrap() = Some(Some(3));
+        let epoch = loops_started(&session);
+        let before = session.platform.passes_run.load(Ordering::SeqCst);
+        let ask = session.platform.shielded_refreshes.ask();
+        session.kick_shielded_refresh(&session.manager().unwrap(), epoch, ask);
+        assert!(
+            eventually(60, || !session.platform.shielded_refreshes.active()),
+            "the ask never ended"
+        );
+        assert!(session.platform.passes_run.load(Ordering::SeqCst) > before);
+        let phases = session.platform.last_pass_phases.lock().unwrap().take();
+        eprintln!("PASS_PHASES kicked refresh: {phases:?}");
+        assert!(phases.is_some(), "the pass logged its phases");
+        session.hub.forget_shielded_failures();
+    }
+
+    /// #1877: a refresh whose library pass scanned nothing (another pass
+    /// held the library's slot) tries once more; one held back or stopped
+    /// does not; one that scanned is done.
+    #[test]
+    fn a_refresh_retries_only_when_the_library_scanned_nothing() {
+        use platform_wallet::manager::shielded_sync::{
+            ShieldedSyncPassSummary, WalletShieldedOutcome,
+        };
+        use pool::{PassRun, RefreshNext, refresh_next};
+        let empty = ShieldedSyncPassSummary::default();
+        let mut scanned = ShieldedSyncPassSummary::default();
+        (scanned.wallet_results).insert([1; 32], WalletShieldedOutcome::Ok(Default::default()));
+        assert_eq!(refresh_next(&PassRun::Ran(Some(empty))), RefreshNext::Retry);
+        assert_eq!(refresh_next(&PassRun::Ran(None)), RefreshNext::Retry);
+        assert_eq!(
+            refresh_next(&PassRun::Ran(Some(scanned))),
+            RefreshNext::Scanned
+        );
+        assert_eq!(refresh_next(&PassRun::HeldImports), RefreshNext::Stop);
+        assert_eq!(refresh_next(&PassRun::Stopped), RefreshNext::Stop);
+        // With no pass in flight (or no manager) the retry waits for nothing.
+        let started = std::time::Instant::now();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(pool::wait_for_running_pass(&std::sync::Weak::new()));
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    /// #1877: the per-phase timings of a pass (the background refresh's
+    /// figures for where its time goes), on the fixture's store.
+    #[test]
+    fn a_forced_pass_logs_its_phases() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, wallet) = first_launch(&engine);
+        scanned(&engine, &session, wallet, 3, 3);
+        for round in 0..3 {
+            let (s, m) = (Arc::clone(&session), session.manager().unwrap());
+            let _ = engine.block_on(pool::refresh_pass(s, m, |_| true));
+            session.hub.forget_shielded_failures();
+            let phases = session.platform.last_pass_phases.lock().unwrap().take();
+            eprintln!("PASS_PHASES round {round}: {phases:?}");
+            assert!(phases.is_some_and(|p| p.total_ms >= p.library_sync_ms));
+        }
+    }
+
     /// The first pass after the start, and after a wallet's bind, scans even
     /// with the count unchanged.
     #[test]

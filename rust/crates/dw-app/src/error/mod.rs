@@ -171,6 +171,10 @@ codes! {
         ExplorerOpen = "app.explorer_open",
         /// The system browser could not be opened (`open_releases_page`).
         BrowserOpen = "app.browser_open",
+        /// An App Connect approval or resend added the keys and sent the
+        /// response, but the WalletConnect request had expired first: the
+        /// app was told so, and may still read the keys from Platform.
+        ConnectExpiredGranted = "app.connect_expired_granted",
         /// No automatic backup has made the backup folder yet
         /// (`open_backup_directory`).
         BackupFolderMissing = "app.backup_folder_missing",

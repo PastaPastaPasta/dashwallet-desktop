@@ -340,10 +340,13 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     if (confirmed) {
       void client.cancelQueries({ queryKey: keys.shieldedStatus(confirmed.walletId) });
       client.setQueryData<ShieldedStatus | null>(keys.shieldedStatus(confirmed.walletId), (prev) =>
-        prev && prev.active && prev.ready ? { ...prev, balance: confirmed.balance } : prev,
+        // The engine has asked for the pass that finds the move's note: the status syncs until it ends.
+        prev && prev.active && prev.ready ? { ...prev, balance: confirmed.balance, syncing: true } : prev,
       );
     }
     void client.invalidateQueries({ queryKey: keys.dashpayAll });
+    // A quote read before the call may count notes it spent.
+    void client.invalidateQueries({ queryKey: ["shieldedQuote"] });
   });
   // A finished transfer leaves the unfinished list and joins the Shielded balance.
   const stopRecovery = onRecoverySettled(() => void client.invalidateQueries({ queryKey: keys.dashpayAll }));

@@ -5,8 +5,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ShieldedSpendOutcome, ShieldOutcome, FundAmount } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
+import { handOverEstimate, keys, latestSyncRead, moveRefreshEndedAt, takenRead } from "../api/queries";
+import { QueryClient } from "@tanstack/react-query";
 import { fakeVault } from "../tools/testApi";
-import { applyOptimisticShielded, clearOptimisticShielded, onOptimisticShieldedChange, onShieldedSettled, optimisticShieldedDelta, optimisticShieldedMove, resetShielded, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow } from "./flow";
+import { endShieldedRefresh, onShieldedSettled, resetShielded, shieldedEstimate, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow } from "./flow";
 
 const duffsOf = (a: FundAmount) => (a.kind === "duffs" ? a.duffs : 0);
 
@@ -56,11 +58,11 @@ describe("the shielded flow", () => {
     flow.recordProgress({ progressId: progressId + 1, stage: "shieldedProof", status: { kind: "running" } });
     expect(flow.moveSteps).toEqual([]);
     flow.recordProgress({ progressId, stage: "coreAssetLock", status: { kind: "running" } });
-    expect(flow.moveSteps.map((row) => row.state)).toEqual(["done", "current", "upcoming", "upcoming", "upcoming"]);
+    expect(flow.moveSteps.map((row) => row.state)).toEqual(["done", "current", "upcoming", "upcoming"]);
     flow.recordProgress({ progressId, stage: "shieldedProof", status: { kind: "failed", code: "platform.unavailable" } });
     refuse(appError("platform.unavailable"));
     await going;
-    expect(flow.moveSteps.map((row) => row.state)).toEqual(["done", "done", "failed", "upcoming", "upcoming"]);
+    expect(flow.moveSteps.map((row) => row.state)).toEqual(["done", "done", "failed", "upcoming"]);
   });
 
   it("reveals a successful outcome only after the settled event, even when the command answers first", async () => {
@@ -69,11 +71,11 @@ describe("the shielded flow", () => {
     flow.next({ kind: "add", duffs: 100_000 });
     await flow.run({ maxDuffs: 101_000, maxCredits: "0" });
     const progressId = api.shieldFromCore.mock.calls[0][3]!;
-    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
+    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "running" } });
     expect(flow.displayStep).toBe("running");
     flow.moveEventsOverflowed();
     expect(flow.displayStep).toBe("checkActivity");
-    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "done" } });
+    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "done" } });
     expect(flow.displayStep).toBe("done");
     expect(flow.moveSteps.every((row) => row.state === "done")).toBe(true);
   });
@@ -84,12 +86,12 @@ describe("the shielded flow", () => {
     flow.next({ kind: "add", duffs: 100_000 });
     await flow.run({ maxDuffs: 101_000, maxCredits: "0" });
     const progressId = api.shieldFromCore.mock.calls[0][3]!;
-    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
+    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "running" } });
     flow.close();
     flow.begin("add");
     expect(flow.displayStep).toBe("running");
     flow.close();
-    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "done" } });
+    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "done" } });
     expect(flow.unseen).toBe(true);
     flow.begin("add");
     expect(flow.displayStep).toBe("done");
@@ -402,204 +404,153 @@ describe("DEC-1057: an unrecorded spend", () => {
   });
 });
 
-describe("background Shielded balance refresh and optimistic UI", () => {
-  it("enters confirmedRefreshing with optimistic delta once Platform confirms, then clears cleanly on settle", async () => {
-    const { api } = setup();
-    const flow = shieldedFor(api, WALLET_A);
-    let finish!: (outcome: ShieldOutcome) => void;
-    api.shieldFromCore.mockImplementation(() => new Promise<ShieldOutcome>((resolve) => (finish = resolve)));
-    const optimisticEvents = vi.fn();
-    const stopOpt = onOptimisticShieldedChange(optimisticEvents);
-    const settled = vi.fn();
-    const stopSettled = onShieldedSettled(settled);
-
-    flow.begin("add");
-    flow.next({ kind: "add", duffs: 100_000 });
-    const going = flow.run({ maxDuffs: 101_000, maxCredits: "0" }, false, undefined, { deltaDuffs: 90_000, amountCredits: "90000000" });
-    await vi.waitFor(() => expect(api.shieldFromCore).toHaveBeenCalled());
-    const progressId = api.shieldFromCore.mock.calls[0][3]!;
-
-    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "running" } });
-    expect(flow.displayStep).toBe("running");
-    expect(optimisticShieldedDelta(WALLET_A)).toBe(0);
-
-    // Platform confirms -> refreshShielded starts running in the background
-    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
-    expect(flow.refreshingInBackground).toBe(true);
-    expect(flow.displayStep).toBe("confirmedRefreshing");
-    expect(optimisticShieldedDelta(WALLET_A)).toBe(90_000);
-    expect(flow.optimisticAmountCredits).toBe("90000000");
-    expect(optimisticEvents).toHaveBeenCalledTimes(1);
-
-    // Final scan finishes -> transitions to done, clears optimistic delta, passes confirmed balance hint
-    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "done" } });
-    finish(APPLIED);
-    await going;
-    await Promise.resolve();
-    expect(flow.displayStep).toBe("done");
-    expect(optimisticShieldedDelta(WALLET_A)).toBe(0);
-    expect(settled).toHaveBeenCalledWith({ walletId: WALLET_A, balance: APPLIED.state.kind === "applied" ? APPLIED.state.balance : "" });
-
-    stopOpt();
-    stopSettled();
-  });
-
-  it("closing during confirmedRefreshing lets refresh finish silently in background without leaving an unseen badge", async () => {
-    const { api } = setup();
-    const flow = shieldedFor(api, WALLET_A);
-    let finish!: (outcome: ShieldOutcome) => void;
-    api.shieldFromCore.mockImplementation(() => new Promise<ShieldOutcome>((resolve) => (finish = resolve)));
-
-    flow.begin("add");
-    flow.next({ kind: "add", duffs: 100_000 });
-    const going = flow.run({ maxDuffs: 101_000, maxCredits: "0" }, false, undefined, { deltaDuffs: 90_000, amountCredits: "90000000" });
-    await vi.waitFor(() => expect(api.shieldFromCore).toHaveBeenCalled());
-    const progressId = api.shieldFromCore.mock.calls[0][3]!;
-
-    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
-    expect(flow.displayStep).toBe("confirmedRefreshing");
-    flow.close();
-    expect(flow.open).toBe(false);
-    // Optimistic balance remains active until the background refresh actually finishes
-    expect(optimisticShieldedDelta(WALLET_A)).toBe(90_000);
-
-    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "done" } });
-    finish(APPLIED);
-    await going;
-    await Promise.resolve();
-    expect(flow.unseen).toBe(false);
-    expect(flow.step).toBe("form");
-    expect(optimisticShieldedDelta(WALLET_A)).toBe(0);
-  });
-
-  it("handles command reply arriving before MoveProgress(refreshShielded, pending) without corrupting balance or swallowing balanceUnavailable", async () => {
-    const { api } = setup();
-    const flow = shieldedFor(api, WALLET_A);
-    let finish!: (outcome: ShieldOutcome) => void;
-    api.shieldFromCore.mockImplementation(() => new Promise<ShieldOutcome>((resolve) => (finish = resolve)));
-    const settled = vi.fn();
-    const stopSettled = onShieldedSettled(settled);
-
-    flow.begin("add");
-    flow.next({ kind: "add", duffs: 100_000 });
-    const going = flow.run({ maxDuffs: 101_000, maxCredits: "0" }, false, undefined, { deltaDuffs: 90_000, amountCredits: "90000000" });
-    await vi.waitFor(() => expect(api.shieldFromCore).toHaveBeenCalled());
-    const progressId = api.shieldFromCore.mock.calls[0][3]!;
-
-    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
-    flow.close();
-
-    // Command resolves with balance "0" BEFORE MoveProgress(pending) arrives
-    finish({ txid: "lock1", state: { kind: "applied", balance: "0" } });
-    await going;
-    await Promise.resolve();
-    expect(flow.displayStep).toBe("confirmedRefreshing");
-    expect(settled).toHaveBeenCalledWith(undefined);
-
-    // MoveProgress(pending) arrives -> reveals balanceUnavailable, never patches "0", clears optimistic delta
-    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "pending" } });
-    expect(flow.displayStep).toBe("balanceUnavailable");
-    expect(flow.unseen).toBe(true);
-    expect(optimisticShieldedDelta(WALLET_A)).toBe(0);
-    stopSettled();
-  });
-
-  it("keeps confirmedRefreshing and optimistic delta active when MoveProgress(refreshShielded, done) arrives before command reply", async () => {
-    const { api } = setup();
-    const flow = shieldedFor(api, WALLET_A);
-    let finish!: (outcome: ShieldOutcome) => void;
-    api.shieldFromCore.mockImplementation(() => new Promise<ShieldOutcome>((resolve) => (finish = resolve)));
-    const order: string[] = [];
-    const stopSettled = onShieldedSettled((hint) => order.push(`settled:${hint?.balance ?? "none"}`));
-    const stopOpt = onOptimisticShieldedChange(() => order.push(`delta:${optimisticShieldedDelta(WALLET_A)}`));
-
-    flow.begin("add");
-    flow.next({ kind: "add", duffs: 100_000 });
-    const going = flow.run({ maxDuffs: 101_000, maxCredits: "0" }, false, undefined, { deltaDuffs: 90_000, amountCredits: "90000000" });
-    await vi.waitFor(() => expect(api.shieldFromCore).toHaveBeenCalled());
-    const progressId = api.shieldFromCore.mock.calls[0][3]!;
-
-    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
-    // Done event arrives before command reply
-    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "done" } });
-    expect(flow.displayStep).toBe("confirmedRefreshing");
-    expect(optimisticShieldedDelta(WALLET_A)).toBe(90_000);
-
-    finish(APPLIED);
-    await going;
-    await Promise.resolve();
-    expect(flow.displayStep).toBe("done");
-    expect(optimisticShieldedDelta(WALLET_A)).toBe(0);
-    // Cache patch (settled) must run BEFORE optimistic delta drops to 0
-    expect(order).toEqual(["delta:90000", "settled:130000000000", "delta:0"]);
-
-    stopSettled();
-    stopOpt();
-  });
-
-  it("uses pre-move baseline for out and toPlatform so mid-refresh status refetches never double-subtract", async () => {
-    for (const kind of ["out", "toPlatform"] as const) {
-      resetShielded();
+describe("a move ends on Platform's confirmation; the balance refreshes after it", () => {
+  for (const kind of ["add", "out", "toPlatform"] as const) {
+    it(`${kind}: done with every step complete once Platform confirms, with no refresh step`, async () => {
       const { api } = setup();
       const flow = shieldedFor(api, WALLET_A);
-      let finish!: (outcome: ShieldedSpendOutcome) => void;
-      if (kind === "out") {
-        api.unshieldToCore.mockImplementation(() => new Promise<ShieldedSpendOutcome>((resolve) => (finish = resolve)));
-      } else {
-        api.unshieldToPlatform.mockImplementation(() => new Promise<ShieldedSpendOutcome>((resolve) => (finish = resolve)));
-      }
-
-      const baselineDuffs = 1_000_000_000; // 10 DASH single input note
-      const moveTotalDuffs = 100_000_000; // 1 DASH move + fee
+      const settled = vi.fn();
+      const stop = onShieldedSettled(settled);
       flow.begin(kind);
-      flow.next({ kind, credits: "100000000000" });
-      const going = flow.run(GRANT, false, undefined, {
-        deltaDuffs: -moveTotalDuffs,
-        amountCredits: "100000000000",
-        baselineDuffs,
-      });
-      await vi.waitFor(() => expect(kind === "out" ? api.unshieldToCore : api.unshieldToPlatform).toHaveBeenCalled());
-      const progressId = (kind === "out" ? api.unshieldToCore.mock.calls[0][5] : api.unshieldToPlatform.mock.calls[0][5])!;
-
-      flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
-      const active = optimisticShieldedMove(WALLET_A);
-      expect(active).toEqual({ deltaDuffs: -moveTotalDuffs, amountCredits: "100000000000", baselineDuffs });
-      // Even when a mid-refresh status refetch drops spendable to 0 (10 DASH input spent, change not scanned yet),
-      // the displayed balance stays at 9 DASH instead of clamping to 0.
-      expect(applyOptimisticShielded(0, active)).toBe(900_000_000);
-      expect(applyOptimisticShielded(baselineDuffs, active)).toBe(900_000_000);
-
-      finish({ ...SPEND, state: "done", balance: "900000000000" });
-      flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "done" } });
+      if (kind === "add") flow.next({ kind, duffs: 100_000 });
+      else flow.next({ kind, credits: "100000000" });
+      let answer!: () => void;
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      if (kind === "add") api.shieldFromCore.mockImplementation(async () => (await answered, APPLIED));
+      else (kind === "out" ? api.unshieldToCore : api.unshieldToPlatform).mockImplementation(async () => (await answered, SPEND));
+      const going = flow.run(kind === "add" ? { maxDuffs: 101_000, maxCredits: "0" } : GRANT);
+      const called = kind === "add" ? api.shieldFromCore : kind === "out" ? api.unshieldToCore : api.unshieldToPlatform;
+      await vi.waitFor(() => expect(called).toHaveBeenCalled());
+      const progressId = called.mock.calls[0].at(-1) as number;
+      flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "running" } });
+      expect(flow.moveSteps.map((row) => row.stage)).not.toContain("refreshShielded");
+      flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "done" } });
+      answer();
       await going;
+      expect(flow.displayStep).toBe("done");
+      expect(flow.moveSteps.every((row) => row.state === "done")).toBe(true);
+      expect(flow.moveSteps.map((row) => row.stage)).not.toContain("refreshShielded");
       await Promise.resolve();
-      expect(optimisticShieldedMove(WALLET_A)).toBeNull();
+      const balance = kind === "add" ? (APPLIED.state.kind === "applied" ? APPLIED.state.balance : undefined) : SPEND.balance;
+      expect(settled).toHaveBeenCalledWith({ walletId: WALLET_A, balance });
+      stop();
+    });
+  }
+
+  async function confirmed(flow: ShieldedFlow, api: ReturnType<typeof setup>["api"], kind: "out" | "send", credits: string, baselineDuffs: number) {
+    const call = kind === "out" ? api.unshieldToCore : api.shieldedSend;
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    call.mockImplementationOnce(async () => (await answered, { ...SPEND, balance: "0" }));
+    flow.begin(kind);
+    flow.next(kind === "out" ? { kind, credits } : { kind, credits, to: TO, memo: null });
+    const deltaDuffs = -Number(BigInt(credits) / 1000n);
+    const before = call.mock.calls.length;
+    const going = flow.run(GRANT, false, undefined, { deltaDuffs, amountCredits: credits, baselineDuffs });
+    await vi.waitFor(() => expect(call.mock.calls.length).toBe(before + 1));
+    if (kind === "out") {
+      const progressId = call.mock.calls.at(-1)!.at(-1) as number;
+      flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "done" } });
+    }
+    answer();
+    await going;
+    expect(flow.displayStep).toBe("done");
+    flow.close();
+  }
+
+  it("stacks confirmed moves' estimates, sends included, until a read after the last one says its pass ended", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    // Notes of 1.0 and 0.5; the engine's figure lacks each move's change until the pass finds it.
+    await confirmed(flow, api, "out", "10000000000", 150_000_000);
+    const first = shieldedEstimate(WALLET_A)!;
+    expect(first.duffs).toBe(140_000_000);
+    // The second move reads the engine's low 0.5 as its baseline; the estimate stacks on the first.
+    await confirmed(flow, api, "out", "20000000000", 50_000_000);
+    const second = shieldedEstimate(WALLET_A)!;
+    expect(second.duffs).toBe(120_000_000);
+    expect(second.settledAt).toBeGreaterThanOrEqual(first.settledAt);
+    // A send has no progress events; its result confirms it.
+    await confirmed(flow, api, "send", "10000000000", 0);
+    expect(shieldedEstimate(WALLET_A)!.duffs).toBe(110_000_000);
+    // A read taken before the last move ends nothing; one taken after it does.
+    const last = shieldedEstimate(WALLET_A)!.settledAt;
+    endShieldedRefresh(WALLET_A, last);
+    expect(shieldedEstimate(WALLET_A)).not.toBeNull();
+    endShieldedRefresh(WALLET_A, last + 1);
+    expect(shieldedEstimate(WALLET_A)).toBeNull();
+  });
+
+  it("drops the estimate when a later move runs and ends without Platform's confirmation", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    await confirmed(flow, api, "out", "10000000000", 150_000_000);
+    expect(shieldedEstimate(WALLET_A)!.duffs).toBe(140_000_000);
+    api.shieldedSend.mockResolvedValueOnce({ ...SPEND, state: "pending" });
+    flow.begin("send");
+    flow.next({ kind: "send", credits: "10000000000", to: TO, memo: null });
+    await flow.run(GRANT, false, undefined, { deltaDuffs: -10_000_000, amountCredits: "10000000000", baselineDuffs: 50_000_000 });
+    expect(api.shieldedSend).toHaveBeenCalledTimes(1);
+    expect(shieldedEstimate(WALLET_A)).toBeNull();
+  });
+
+  it("reads the status again when the hand-over read fails, then ends the estimate", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    await confirmed(flow, api, "out", "10000000000", 150_000_000);
+    const endedAt = shieldedEstimate(WALLET_A)!.settledAt + 1;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let reads = 0;
+    const queryFn = async () => {
+      reads += 1;
+      if (reads === 1) throw new Error("status unavailable");
+      return { balance: "0" };
+    };
+    await client.prefetchQuery({ queryKey: keys.shieldedStatus(WALLET_A), queryFn, staleTime: Infinity });
+    vi.useFakeTimers();
+    try {
+      reads = 0;
+      const stop = handOverEstimate(client, WALLET_A, endedAt);
+      await vi.advanceTimersByTimeAsync(0);
+      expect([reads, shieldedEstimate(WALLET_A) !== null]).toEqual([1, true]);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect([reads, shieldedEstimate(WALLET_A)]).toEqual([2, null]);
+      stop();
+    } finally {
+      vi.useRealTimers();
     }
   });
 
-  it("clears background refresh holds on clearOptimisticShielded (e.g. network switch)", async () => {
-    const { api } = setup();
-    const flow = shieldedFor(api, WALLET_A);
-    let finish!: (outcome: ShieldOutcome) => void;
-    api.shieldFromCore.mockImplementation(() => new Promise<ShieldOutcome>((resolve) => (finish = resolve)));
+  it("hands over from the estimate only on a read taken after the last move that says its pass ended", () => {
+    const at = 1_000;
+    const read = (takenAt: number, syncing: boolean, lastPassFailed = false) => ({ takenAt, syncing, lastPassFailed });
+    expect(moveRefreshEndedAt(undefined, [read(2_000, false)])).toBeNull();
+    expect(moveRefreshEndedAt(at, [read(900, false)])).toBeNull();
+    expect(moveRefreshEndedAt(at, [undefined])).toBeNull();
+    expect(moveRefreshEndedAt(at, [read(2_000, true)])).toBeNull();
+    // A failed pass ends it too (Home then says the balance may be out of date).
+    expect(moveRefreshEndedAt(at, [read(2_000, false, true)])).toBe(2_000);
+    expect(moveRefreshEndedAt(at, [read(2_000, true), read(1_500, false)])).toBe(1_500);
+  });
 
-    flow.begin("add");
-    flow.next({ kind: "add", duffs: 100_000 });
-    const going = flow.run({ maxDuffs: 101_000, maxCredits: "0" }, false, undefined, {
-      deltaDuffs: 90_000,
-      amountCredits: "90000000",
-      baselineDuffs: 500_000,
-    });
-    await vi.waitFor(() => expect(api.shieldFromCore).toHaveBeenCalled());
-    const progressId = api.shieldFromCore.mock.calls[0][3]!;
-    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
-    finish(APPLIED);
-    await going;
-    expect(optimisticShieldedMove(WALLET_A)).not.toBeNull();
-
-    clearOptimisticShielded();
-    expect(optimisticShieldedMove(WALLET_A)).toBeNull();
-    expect(flow.refreshingInBackground).toBe(false);
+  it("records each sync read's time through the query cache, which shares equal data", async () => {
+    const client = new QueryClient();
+    const key = ["syncInfo", "w-taken"];
+    let answer = { syncing: true, lastPassFailed: false };
+    const fetch = () => client.fetchQuery({ queryKey: key, queryFn: () => takenRead("info:w-taken", async () => answer), staleTime: 0 });
+    await fetch();
+    const first = latestSyncRead("info:w-taken")!;
+    expect(first.syncing).toBe(true);
+    const settledAt = first.takenAt;
+    await new Promise((r) => setTimeout(r, 5));
+    answer = { syncing: false, lastPassFailed: false };
+    await fetch();
+    await new Promise((r) => setTimeout(r, 5));
+    // The same data again: TanStack keeps the earlier object, the read's time still moves on.
+    await fetch();
+    const last = latestSyncRead("info:w-taken")!;
+    expect(last.syncing).toBe(false);
+    expect(moveRefreshEndedAt(settledAt, [last])).toBe(last.takenAt);
   });
 
   it("does not emit a balance cache hint for send (no progressId)", async () => {
@@ -617,33 +568,4 @@ describe("background Shielded balance refresh and optimistic UI", () => {
     stop();
   });
 
-  it("preserves a dismissed background refresh outcome if refreshShielded finishes pending", async () => {
-    const { api } = setup();
-    const flow = shieldedFor(api, WALLET_A);
-    let finish!: (outcome: ShieldOutcome) => void;
-    api.shieldFromCore.mockImplementation(() => new Promise<ShieldOutcome>((resolve) => (finish = resolve)));
-
-    flow.begin("add");
-    flow.next({ kind: "add", duffs: 100_000 });
-    const going = flow.run({ maxDuffs: 101_000, maxCredits: "0" }, false, undefined, {
-      deltaDuffs: 90_000,
-      amountCredits: "90000000",
-      baselineDuffs: 500_000,
-    });
-    await vi.waitFor(() => expect(api.shieldFromCore).toHaveBeenCalled());
-    const progressId = api.shieldFromCore.mock.calls[0][3]!;
-    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
-    finish(APPLIED);
-    await going;
-    // Close between command reply and final refreshShielded event.
-    flow.close();
-    expect(flow.unseen).toBe(false);
-    expect(flow.refreshingInBackground).toBe(true);
-
-    // Late refresh failure surfaces balanceUnavailable + unseen indicator.
-    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "pending" } });
-    expect(flow.refreshingInBackground).toBe(false);
-    expect(flow.displayStep).toBe("balanceUnavailable");
-    expect(flow.unseen).toBe(true);
-  });
 });

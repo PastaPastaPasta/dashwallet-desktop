@@ -18,6 +18,7 @@ import { AvailabilityChecker, needsAvailability, suggest } from "./instantName";
 import { canShowName, contestRow, voteDuration, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
 import { QUOTE_REQUEST, READINESS_FAILED, type StatusInputs } from "./status";
 import { coreRequest, existingIdentityRequest, invitationRequest, platformRequest, shieldedRequest } from "./wizard";
+import { noteShieldedRegistrations } from "../shielded/flow";
 
 export const dashpayKeys = {
   registrationsAll: ["dashpay", "registrations"] as const,
@@ -58,7 +59,12 @@ export function useRegistrations(walletId: string, enabled = true) {
   const b = useBackend();
   return useQuery({
     queryKey: dashpayKeys.registrations(walletId),
-    queryFn: () => b.registrations(walletId),
+    queryFn: async () => {
+      const takenAt = Date.now();
+      const rows = await b.registrations(walletId);
+      noteShieldedRegistrations(walletId, rows, takenAt);
+      return rows;
+    },
     enabled,
     refetchInterval: (q) => (q.state.data?.some(isRunning) ? REGISTRATION_POLL_MS : false),
   });

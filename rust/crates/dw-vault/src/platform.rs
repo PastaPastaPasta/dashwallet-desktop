@@ -477,8 +477,8 @@ impl Vault {
     /// passphrase grant on a locked or mixing-only vault carries its own key
     /// and issues the scan key only through its hold
     /// ([`Vault::scan_key_held`]); here it is `InvalidArgument`. Lifetime
-    /// rules are those of [`Vault::platform_signer`]. Engine-only: dw-ffi's
-    /// clippy configuration forbids calling it.
+    /// rules are those of [`Vault::platform_signer`]. Engine-only: dw-engine's
+    /// `engine_only_vault_calls` test keeps it out of the hosts.
     pub fn scan_key(
         &self,
         wallet: &WalletId,

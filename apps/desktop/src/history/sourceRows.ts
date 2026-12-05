@@ -332,6 +332,12 @@ function dedupePayouts(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
   return dropPaired(extra, pairs);
 }
 
+/** `extra` paired with `coreRows`' payouts and locks, then filtered: a move outside the filter still
+ * claims its own payout, so no other move takes it. */
+export function pairedExtra(coreRows: readonly TxRow[], extra: TxRow[], filter: Parameters<typeof filterExtra>[1]): TxRow[] {
+  return filterExtra(dedupeCoreWithdrawals(coreRows, extra), filter);
+}
+
 /** Core's `rows` (newest first, `more`: further pages exist) with the other sources' `extra` rows
  * (already filtered: `filterExtra`) among them by date. While Core has further pages, extra rows
  * older than the oldest loaded Core row wait for them, so a row never appears above where a later
@@ -339,8 +345,9 @@ function dedupePayouts(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
  * `dedupeCoreWithdrawals` for the same `rows`. */
 export function mergeActivity(rows: TxRow[], more: boolean, extra: TxRow[], dedupeWithdrawals = true): TxRow[] {
   const oldest = more ? (rows.at(-1)?.timestamp ?? null) : null;
-  const inRange = oldest === null ? extra : extra.filter((r) => at(r) >= oldest);
-  const shown = dedupeWithdrawals ? dedupeCoreWithdrawals(rows, inRange) : inRange;
+  // Paired before the page cut: a move past it still claims its own payout.
+  const paired = dedupeWithdrawals ? dedupeCoreWithdrawals(rows, extra) : extra;
+  const shown = oldest === null ? paired : paired.filter((r) => at(r) >= oldest);
   // Stable: on a tie the Core row stays first.
   return shown.length === 0 ? rows : [...rows, ...shown].sort(newestFirst);
 }

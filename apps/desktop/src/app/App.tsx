@@ -30,6 +30,8 @@ import { PayPage } from "../screens/Routes";
 import { ContactsPage } from "../screens/contacts/ContactsPage";
 import { DexPage } from "../screens/dex/DexPage";
 import { GiftCardsPage } from "../screens/giftCards/GiftCards";
+import { WalletConnectPage } from "../walletconnect/WalletConnectPage";
+import { walletConnectPlatformSupported } from "../walletconnect/model";
 import { AppConnectSheet } from "../screens/dashpay/AppConnectSheet";
 import { JoinDashPayPage } from "../screens/dashpay/JoinDashPay";
 import { MyProfilePage } from "../screens/dashpay/MyProfile";
@@ -171,6 +173,7 @@ function WalletChrome({
     || s.prefs.ctxGiftCardsNetworks.includes(network.dirName)
     || s.prefs.bitrefillGiftCardsNetworks.includes(network.dirName),
   );
+  const walletConnect = useUi((s) => walletConnectPlatformSupported() && network.kind === "testnet" && s.prefs.walletConnectNetworks.includes("testnet"));
   const detail = useUi((s) => s.detail);
   const lock = useLockStatus();
   const sync = useSyncStatus();
@@ -188,6 +191,9 @@ function WalletChrome({
   useEffect(() => {
     if (route === "explore" && !explore) navigate("home");
   }, [route, explore]);
+  useEffect(() => {
+    if (route === "walletConnect" && !walletConnect) navigate("home");
+  }, [route, walletConnect]);
 
   const walletsBlocked =
     walletsLoading ??
@@ -197,7 +203,7 @@ function WalletChrome({
       </main>
     ));
   let content;
-  if (route === "home" || route === "activity" || route === "pay" || route === "receive" || route === "swap" || route === "contacts" || route === "notifications" || route === "joinDashPay" || route === "profile" || route === "coinJoin" || route === "masternodes" || route === "explore" || route === "marketplace") {
+  if (route === "home" || route === "activity" || route === "pay" || route === "receive" || route === "swap" || route === "contacts" || route === "notifications" || route === "joinDashPay" || route === "profile" || route === "coinJoin" || route === "masternodes" || route === "explore" || route === "marketplace" || route === "walletConnect") {
     if (walletsBlocked) content = walletsBlocked;
     else if (!wallet)
       content = (
@@ -219,6 +225,7 @@ function WalletChrome({
     else if (route === "profile") content = <MyProfilePage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
     else if (route === "explore") content = explore ? <GiftCardsPage key={`${network.dirName}:${wallet.walletId}`} wallet={wallet} network={network} /> : null;
     else if (route === "marketplace") content = <MarketplacePage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
+    else if (route === "walletConnect") content = walletConnect ? <WalletConnectPage key={`${network.dirName}:${wallet.walletId}`} wallet={wallet} network={network} /> : null;
     else if (route === "coinJoin") content = <CoinJoinPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
     // Hidden while Show Masternodes is Off, or Auto finds nothing (MG-00 D1, D2): the effect above
     // sends a link or a menu that opened it home. The page stays while Auto has no answer yet.
@@ -258,7 +265,7 @@ function WalletChrome({
             bellOwner={bellOwner}
           />
           <div className="app-body">
-            <Sidebar joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} />
+            <Sidebar joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} walletConnect={walletConnect} />
             {content}
           </div>
           <StatusBar
@@ -391,7 +398,15 @@ function Shell() {
   // A sign-in request waits while locked, during onboarding and behind the notice; it opens once
   // a wallet is open.
   const connect = useUi((s) => s.appConnect);
-  const connectWallet = connect && wallet && !locked && !onboarding && !notice ? wallet : null;
+  // A request that came over WalletConnect opens only for the wallet its session was approved for.
+  const connectScope = connect?.walletConnect?.walletId;
+  const connectTarget = connectScope ? wallets.data?.find((w) => w.walletId === connectScope) : wallet;
+  const connectWallet = connect && connectTarget && !locked && !onboarding && !notice ? connectTarget : null;
+  const connectOrphaned = !!connect && !!connectScope && !locked && !!wallets.data && !connectTarget;
+  useEffect(() => {
+    if (!connect || !connectOrphaned) return;
+    void backend.appConnectDeny(connect.linkId).catch(() => undefined).finally(closeConnect);
+  }, [backend, connect, connectOrphaned]);
   const savedLinks = useSavedLinksOffer(backend, {
     hasWallet: !!wallet,
     locked,
@@ -430,6 +445,7 @@ function Shell() {
           linkId={connect.linkId}
           returnsTo={connect.returnsTo}
           network={network}
+          walletConnect={connect.walletConnect}
           onClose={closeConnect}
         />
       )}

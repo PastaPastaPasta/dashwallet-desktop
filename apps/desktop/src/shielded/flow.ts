@@ -45,8 +45,9 @@ export type ShieldedStep = "form" | "confirm" | "running" | "done" | "refused";
 
 export type ShieldedResult = { kind: "shield"; outcome: ShieldOutcome } | { kind: "spend"; outcome: ShieldedSpendOutcome };
 
-const SPEND_STAGES: readonly MoveStage[] = ["checkTransfer", "shieldedProof", "platformSubmission", "refreshShielded"];
-const SHIELD_STAGES: readonly MoveStage[] = ["checkTransfer", "coreAssetLock", "shieldedProof", "platformSubmission", "refreshShielded"];
+// A move ends on Platform's confirmation: the Shielded balance refreshes after it, in the background (Home's Shielded row says so).
+const SPEND_STAGES: readonly MoveStage[] = ["checkTransfer", "shieldedProof", "platformSubmission"];
+const SHIELD_STAGES: readonly MoveStage[] = ["checkTransfer", "coreAssetLock", "shieldedProof", "platformSubmission"];
 
 function moveStages(kind: ShieldedKind): readonly MoveStage[] {
   if (kind === "add") return SHIELD_STAGES;
@@ -72,6 +73,9 @@ export const SHIELDED_COPY = {
       },
       get busy() {
         return t("transfer.shielded.card.why.busy");
+      },
+      get refreshing() {
+        return t("transfer.shielded.card.why.refreshing");
       },
     },
     unfinished: (amount: string) => t("transfer.shielded.card.unfinished", { amount }),
@@ -440,6 +444,8 @@ export interface OptimisticShieldedMove {
   /** Pre-move Shielded balance in duffs captured before broadcast; prevents double-counting when
    * `shieldedStatus` refetches mid-refresh while spent notes are already excluded. */
   baselineDuffs?: number;
+  /** When the status read `baselineDuffs` came from was taken (ms). */
+  baselineReadAt?: number;
 }
 
 export interface ShieldedSettledHint {
@@ -477,7 +483,8 @@ export function applyOptimisticShielded(liveDuffs: number, move: OptimisticShiel
 
 /** Clears any optimistic balance or pending-progress hold across flows (e.g. on network switch). */
 export function clearOptimisticShielded() {
-  let changed = false;
+  let changed = estimates.size > 0;
+  estimates.clear();
   for (const flow of flows.values()) {
     if (flow.clearBackgroundRefresh()) changed = true;
   }
@@ -751,6 +758,9 @@ export class ShieldedFlow extends Model {
     const request = this.request;
     if (this.running || request === null) return;
     let ran = false;
+    const atStart = outsideOf(this.walletId);
+    const generationAtStart = atStart.generation;
+    const outsideAtStart = outsideBusy(atStart);
     this.running = true;
     this.error = null;
     this.progressId = undefined;
@@ -794,6 +804,15 @@ export class ShieldedFlow extends Model {
         latestProgress?.stage === "refreshShielded" &&
         latestProgress.status.kind === "running";
       const progressSettled = this.progressId !== undefined && latestProgress?.status.kind === "done";
+      // A done or applied result is Platform's confirmation, whichever of it and its progress came first.
+      // A spend outside the sheet that began or ended since, runs now, ran when this move began, or
+      // ended after its baseline was read is not in that baseline.
+      const outside = outsideOf(this.walletId);
+      const baseFresh = estimates.has(this.walletId) || outside.endedAt === 0 || (move?.baselineReadAt ?? 0) > outside.endedAt;
+      if (confirmedBalance !== undefined && !outsideAtStart && !outsideBusy(outside) && outside.generation === generationAtStart && baseFresh) stackEstimate(this.walletId, move);
+      else if (confirmedBalance !== undefined) dropEstimate(this.walletId);
+      // A move that ran but is not confirmed may land later: no estimate can say what it did.
+      else if (ran) dropEstimate(this.walletId);
       this.running = false;
       if (waitingOnRefreshEvent) {
         this.awaitingFinalProgress = true;
@@ -865,8 +884,129 @@ export function shieldedFor(api: ShieldedApi, walletId: string): ShieldedFlow {
   return f;
 }
 
+/** The Shielded balance a wallet's confirmed moves leave, while the engine's figure lacks their change
+ * or new notes: each move stacks its delta on the one before, and `settledAt` (ms) is the last move's. */
+export interface ShieldedEstimate {
+  duffs: number;
+  settledAt: number;
+}
+
+const estimates = new Map<string, ShieldedEstimate>();
+
+export function shieldedEstimate(walletId: string): ShieldedEstimate | null {
+  return estimates.get(walletId) ?? null;
+}
+
+/** A confirmed `move`: the estimate from before it (or its own baseline) plus its delta. */
+function stackEstimate(walletId: string, move: OptimisticShieldedMove | null) {
+  if (!move || move.deltaDuffs === 0) return;
+  const base = estimates.get(walletId)?.duffs ?? move.baselineDuffs;
+  if (base === undefined) return;
+  estimates.set(walletId, { duffs: Math.max(0, base + move.deltaDuffs), settledAt: Date.now() });
+  notifyOptimistic();
+}
+
+function dropEstimate(walletId: string) {
+  if (estimates.delete(walletId)) notifyOptimistic();
+}
+
+/** Per wallet: how many Shielded spends outside the sheet's flow began or ended (`generation`), how
+ * many calls are still running (`running`), when the last one ended (`endedAt`, ms), and the
+ * registrations paid from Shielded whose funding has not spent yet (`registrations`: draft → when
+ * it was first known). */
+interface OutsideSpends {
+  generation: number;
+  running: number;
+  endedAt: number;
+  registrations: Map<string, number>;
+}
+const outsideSpends = new Map<string, OutsideSpends>();
+
+function outsideOf(walletId: string): OutsideSpends {
+  let o = outsideSpends.get(walletId);
+  if (!o) outsideSpends.set(walletId, (o = { generation: 0, running: 0, endedAt: 0, registrations: new Map() }));
+  return o;
+}
+
+const outsideBusy = (o: OutsideSpends) => o.running > 0 || o.registrations.size > 0;
+
+function outsideEnded(walletId: string, o: OutsideSpends) {
+  o.generation += 1;
+  o.endedAt = Date.now();
+  // Its quotes and status read before it: read again.
+  shieldedSettled();
+  dropEstimate(walletId);
+}
+
+/** A registration paid from Shielded spends in its background run, after its start or resume
+ * returned: it counts as an outside spend until a read of its row shows the funding past. */
+export function shieldedRegistrationStarted(walletId: string, draft: string) {
+  const o = outsideOf(walletId);
+  if (!o.registrations.has(draft)) o.registrations.set(draft, Date.now());
+  o.generation += 1;
+  dropEstimate(walletId);
+}
+
+/** The wallet's registration rows as read at `takenAt` (ms): a Shielded-funded row before its
+ * funding spent (an engine re-run's too) counts as an outside spend; one past it, or gone from a
+ * read taken after it was known, no longer does. */
+export function noteShieldedRegistrations(
+  walletId: string,
+  rows: readonly { draft: string; fromShielded: boolean; fundsCommitted: boolean; phase: string }[],
+  takenAt: number,
+) {
+  const o = outsideOf(walletId);
+  let ended = false;
+  const seen = new Set<string>();
+  for (const r of rows) {
+    seen.add(r.draft);
+    const unspent = r.fromShielded && !r.fundsCommitted && r.phase !== "done" && r.phase !== "failed";
+    if (unspent && !o.registrations.has(r.draft)) {
+      o.registrations.set(r.draft, takenAt);
+      o.generation += 1;
+      dropEstimate(walletId);
+    } else if (!unspent && o.registrations.delete(r.draft)) ended = true;
+  }
+  for (const [draft, knownAt] of o.registrations) {
+    if (!seen.has(draft) && takenAt > knownAt && o.registrations.delete(draft)) ended = true;
+  }
+  if (ended) outsideEnded(walletId, o);
+}
+
+/** A Shielded spend made outside the sheet's flow (a top-up, a contact payment, a registration paid from
+ * Shielded) is in no estimate: it drops the wallet's estimate, and a sheet move running beside it or
+ * started while it runs drops instead of stacking on a baseline that still counts its notes. Home then
+ * shows the engine's figure, which never over-reports. Returns its end, for when the spend's call returns. */
+export function startOutsideShieldedSpend(walletId: string): () => void {
+  const o = outsideOf(walletId);
+  o.generation += 1;
+  o.running += 1;
+  dropEstimate(walletId);
+  let ended = false;
+  return () => {
+    if (ended) return;
+    ended = true;
+    o.running -= 1;
+    outsideEnded(walletId, o);
+  };
+}
+
+/** `fn`, as a Shielded spend outside the sheet's flow. */
+export function outsideShieldedSpend<T>(walletId: string, fn: () => Promise<T>): Promise<T> {
+  const end = startOutsideShieldedSpend(walletId);
+  return Promise.resolve().then(fn).finally(end);
+}
+
+/** A sync read taken at `takenAt` (ms) says the pass after the wallet's last move ended. */
+export function endShieldedRefresh(walletId: string, takenAt: number) {
+  const estimate = estimates.get(walletId);
+  if (estimate && takenAt > estimate.settledAt) dropEstimate(walletId);
+}
+
 /** Tests: forget every flow (a fresh app). */
 export function resetShielded() {
   flows.clear();
+  estimates.clear();
+  outsideSpends.clear();
   notifyOptimistic();
 }

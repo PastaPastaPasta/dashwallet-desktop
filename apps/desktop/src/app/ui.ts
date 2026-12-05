@@ -3,7 +3,7 @@
 // self-test and the shell bridge can drive it.
 
 import { useEffect, useSyncExternalStore } from "react";
-import type { ChosenNetwork, ContactSortName, MasternodeKeyRoleName, Route, ThemeName, ToolsTab, UiSettings } from "../api/generated/types";
+import type { ChosenNetwork, ContactSortName, MasternodeKeyRoleName, Route, ThemeName, ToolsTab, UiSettings, WalletConnectOrigin } from "../api/generated/types";
 import type { StoreRefusedData } from "../api/storeOpen";
 
 export type { Route, ToolsTab };
@@ -90,9 +90,9 @@ export interface UiState {
   invitation: { linkId: string; entry: "welcome" | "join" } | null;
   /** The App Connect request "Sign in to an app" shows: its inbox id, and the host its return
    * link opens (`null`: none, or a request typed, pasted or scanned); `null`: none. */
-  appConnect: { linkId: string; returnsTo: string | null } | null;
+  appConnect: { linkId: string; returnsTo: string | null; walletConnect?: WalletConnectOrigin } | null;
   /** Requests that arrived while one was shown, in order: never swapped in under the user. */
-  appConnectQueue: { linkId: string; returnsTo: string | null }[];
+  appConnectQueue: { linkId: string; returnsTo: string | null; walletConnect?: WalletConnectOrigin }[];
   /** The wallet the window shows; `null` = the first. */
   walletId: string | null;
   /** Txid whose detail sheet is open. */
@@ -157,6 +157,7 @@ export const DEFAULT_PREFS: UiSettings = {
   giftCardsNetworks: [],
   ctxGiftCardsNetworks: [],
   bitrefillGiftCardsNetworks: [],
+  walletConnectNetworks: [],
 };
 
 /** Where the sidebar's collapsed state is kept (app/sidebar.ts toggles it). */

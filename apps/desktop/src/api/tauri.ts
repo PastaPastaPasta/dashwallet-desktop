@@ -314,6 +314,10 @@ export class IpcBackend implements Backend {
   marketplaceDelist = cmd.marketplaceDelist;
   marketplacePurchase = cmd.marketplacePurchase;
   marketplaceTransfer = cmd.marketplaceTransfer;
+  tokenBalances = cmd.tokenBalances;
+  tokenHistory = cmd.tokenHistory;
+  tokenAdd = cmd.tokenAdd;
+  tokenRemove = cmd.tokenRemove;
   dashpayContact = cmd.dashpayContact;
   contactActivity = cmd.contactActivity;
   frequentContacts = cmd.frequentContacts;
@@ -501,6 +505,15 @@ export class IpcBackend implements Backend {
   mnSharedStartKeyChange = cmd.mnSharedStartKeyChange;
   mnSharedApproveMaintenance = cmd.mnSharedApproveMaintenance;
   mnSharedSendMaintenance = cmd.mnSharedSendMaintenance;
+  walletconnectStatus = cmd.walletconnectStatus;
+  walletconnectPair = cmd.walletconnectPair;
+  walletconnectProposals = cmd.walletconnectProposals;
+  walletconnectApproveProposal = cmd.walletconnectApproveProposal;
+  walletconnectRejectProposal = cmd.walletconnectRejectProposal;
+  walletconnectSessions = cmd.walletconnectSessions;
+  walletconnectDisconnect = cmd.walletconnectDisconnect;
+  walletconnectResetSavedSessions = cmd.walletconnectResetSavedSessions;
+  walletconnectRetrySave = cmd.walletconnectRetrySave;
   onEvent = (listener: (e: AppEvent) => void) => tracked(listen<AppEvent>(cmd.ENGINE_EVENT, (e) => listener(e.payload)));
   onShellEvent = (listener: (e: ShellEvent) => void) => tracked(listen<ShellEvent>(cmd.SHELL_EVENT, (e) => listener(e.payload)));
   now = () => this.clock();

@@ -35,7 +35,7 @@ import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
 import { IdentityTopUp } from "./TopUpSheet";
 
-function AppHeader({ flow }: { flow: ConnectFlow }) {
+function AppHeader({ flow, walletConnect }: { flow: ConnectFlow; walletConnect?: { host: string; verified: boolean } }) {
   const t = useT();
   const { sheet, returnsTo } = flow;
   const backend = useBackend();
@@ -81,7 +81,11 @@ function AppHeader({ flow }: { flow: ConnectFlow }) {
           </div>
         </>
       )}
-      {returnsTo !== null && (
+      {walletConnect ? (
+        <p className="field-hint" data-testid="connect-walletconnect-origin">
+          {t("dashpay.connect.walletConnectOrigin", { host: walletConnect.host })}
+        </p>
+      ) : returnsTo !== null && (
         <p className="field-hint" data-testid="connect-returns-to">
           {t("dashpay.connect.returnsTo", { host: returnsTo })}
         </p>
@@ -350,7 +354,7 @@ export function ConnectSteps({ steps }: { steps: ConnectStepsState }) {
 }
 
 /** Return to the app (when the request came with a return link, and it has an answer to carry) and Close. */
-function EndActions({ flow, primary, noReturn }: { flow: ConnectFlow; primary?: ReactNode; noReturn?: boolean }) {
+function EndActions({ flow, primary, noReturn, walletConnect }: { flow: ConnectFlow; primary?: ReactNode; noReturn?: boolean; walletConnect?: { host: string; verified: boolean } }) {
   const t = useT();
   return (
     <div className="sheet-actions">
@@ -358,7 +362,7 @@ function EndActions({ flow, primary, noReturn }: { flow: ConnectFlow; primary?: 
         {t("dashpay.connect.close")}
       </DashButton>
       {primary}
-      {flow.returnsTo !== null && !noReturn && (
+      {flow.returnsTo !== null && !noReturn && !walletConnect && (
         <DashButton variant="filledBlue" size="large" data-testid="connect-return" disabled={flow.busy} onClick={() => void flow.returnToApp()}>
           {t("dashpay.connect.return", { host: flow.returnsTo })}
         </DashButton>
@@ -367,7 +371,7 @@ function EndActions({ flow, primary, noReturn }: { flow: ConnectFlow; primary?: 
   );
 }
 
-function Body({ flow, network }: { flow: ConnectFlow; network: NetworkInfo }) {
+function Body({ flow, network, walletConnect }: { flow: ConnectFlow; network: NetworkInfo; walletConnect?: { host: string; verified: boolean } }) {
   const t = useT();
   const shown = useDisplay(network);
   const amount = (duffs: number) => `${shown.compact(duffs)} ${shown.name}`;
@@ -390,8 +394,8 @@ function Body({ flow, network }: { flow: ConnectFlow; network: NetworkInfo }) {
           <p className="form-problem" role="alert" data-testid="connect-refusal">
             {connectErrorText(flow.error, network.dirName, amount)}
           </p>
-          {returnFailed}
-          <EndActions flow={flow} noReturn={hasCode(flow.error, "connect.answered")} />
+          {!walletConnect && returnFailed}
+          <EndActions flow={flow} walletConnect={walletConnect} noReturn={hasCode(flow.error, "connect.answered")} />
         </>
       );
     case "sheet":
@@ -407,6 +411,7 @@ function Body({ flow, network }: { flow: ConnectFlow; network: NetworkInfo }) {
           </p>
           <EndActions
             flow={flow}
+            walletConnect={walletConnect}
             noReturn
             primary={
               <DashButton variant="filledBlue" size="large" data-testid="connect-retry" onClick={() => void flow.retrySend()}>
@@ -422,8 +427,8 @@ function Body({ flow, network }: { flow: ConnectFlow; network: NetworkInfo }) {
           <p className="topup-title" role="status" data-testid="connect-done">
             {t("dashpay.connect.done", { label: flow.sheet?.label ?? "" })}
           </p>
-          {returnFailed}
-          <EndActions flow={flow} />
+          {!walletConnect && returnFailed}
+          <EndActions flow={flow} walletConnect={walletConnect} />
         </>
       );
     case "denied":
@@ -432,15 +437,15 @@ function Body({ flow, network }: { flow: ConnectFlow; network: NetworkInfo }) {
           <p className="sheet-text" role="status" data-testid="connect-denied">
             {t(flow.attempted ? "dashpay.connect.deniedAfterApprove" : "dashpay.connect.denied")}
           </p>
-          {returnFailed}
-          <EndActions flow={flow} />
+          {!walletConnect && returnFailed}
+          <EndActions flow={flow} walletConnect={walletConnect} />
         </>
       );
   }
 }
 
 /** The sheet of the request `linkId`, for the wallet `walletId`; `onClose` once it closed. */
-export function AppConnectSheet({ walletId, linkId, returnsTo, network, onClose }: { walletId: string; linkId: string; returnsTo: string | null; network: NetworkInfo; onClose: () => void }) {
+export function AppConnectSheet({ walletId, linkId, returnsTo, walletConnect, network, onClose }: { walletId: string; linkId: string; returnsTo: string | null; walletConnect?: { host: string; verified: boolean }; network: NetworkInfo; onClose: () => void }) {
   const t = useT();
   const backend = useBackend();
   const [flow] = useState(() => new ConnectFlow(backend, walletId, linkId, returnsTo, onClose));
@@ -454,8 +459,8 @@ export function AppConnectSheet({ walletId, linkId, returnsTo, network, onClose 
     <>
       <Sheet title={t("dashpay.connect.title")} width="medium" testId="connect-sheet" closable={flow.closable} onClose={() => flow.close()}>
         <div className="connect-body" data-testid="connect-body" data-phase={flow.phase}>
-          <AppHeader flow={flow} />
-          <Body flow={flow} network={network} />
+          <AppHeader flow={flow} walletConnect={walletConnect} />
+          <Body flow={flow} network={network} walletConnect={walletConnect} />
         </div>
       </Sheet>
       <GrantSheet grants={flow.grants} />

@@ -112,7 +112,7 @@ export type AmountStyle = { "kind": "plain", plusSign: boolean, separators: Sepa
 /**
  * The binding's own refusals (`app.*`).
  */
-export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported";
+export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported";
 
 /**
  * Error returned by every command.
@@ -1925,7 +1925,7 @@ export type LinkRejected = { "kind": "notALink" } | { "kind": "tooLong" } | { "k
 /**
  * Where a link sends the window.
  */
-export type LinkRoute = { "kind": "pay", uri: PaymentUri, username: string | null, } | { "kind": "scanQr" } | { "kind": "addContact", identity: string, username: string, } | { "kind": "invitation", linkId: string, } | { "kind": "appConnect", linkId: string, returnsTo: string | null, } | { "kind": "saved", link: StashedLinkInfo, } | { "kind": "unsupported", what: UnsupportedLink, } | { "kind": "rejected", reason: LinkRejected, };
+export type LinkRoute = { "kind": "pay", uri: PaymentUri, username: string | null, } | { "kind": "scanQr" } | { "kind": "addContact", identity: string, username: string, } | { "kind": "invitation", linkId: string, } | { "kind": "appConnect", linkId: string, returnsTo: string | null, walletConnect?: WalletConnectOrigin, } | { "kind": "saved", link: StashedLinkInfo, } | { "kind": "unsupported", what: UnsupportedLink, } | { "kind": "rejected", reason: LinkRejected, };
 
 export type ListFacts = { kind: MasternodeTypeName, valid: boolean, service: string | null, operatorPublicKey: string, votingAddress: string, platformNodeId: string | null, platformHttpPort: number | null, };
 
@@ -3721,7 +3721,7 @@ export type RewardUpdate = { operation: string, address: string, confirmedHeight
 /**
  * A top-level page of the window (DASHPAY §4 information architecture).
  */
-export type Route = "home" | "pay" | "receive" | "contacts" | "activity" | "coinJoin" | "swap" | "explore" | "marketplace" | "masternodes" | "notifications" | "profile" | "settings" | "tools" | "joinDashPay";
+export type Route = "home" | "pay" | "receive" | "contacts" | "activity" | "coinJoin" | "swap" | "explore" | "marketplace" | "walletConnect" | "masternodes" | "notifications" | "profile" | "settings" | "tools" | "joinDashPay";
 
 /**
  * The kind of a scanned code (m4 §2.4).
@@ -4026,7 +4026,7 @@ export type ShellCommand = { "kind": "navigate", route: Route, } | { "kind": "to
 /**
  * What the shell tells the renderer.
  */
-export type ShellEvent = { "kind": "linksPending" } | { "kind": "command", command: ShellCommand, };
+export type ShellEvent = { "kind": "linksPending" } | { "kind": "command", command: ShellCommand, } | { "kind": "walletConnectChanged" };
 
 /**
  * What the native menus mirror from the renderer.
@@ -4571,6 +4571,49 @@ export type ThemeName = "light" | "dark";
  */
 export type TimedHistoryRows = { engineMicros: number, page: HistoryRows, };
 
+export type TokenBalance = { tokenId: string, source: TokenSourceName,
+/**
+ * The token as its contract configures it; `null` when it is
+ * unreadable (the row stays so the user can remove it).
+ */
+token: TokenInfo | null,
+/**
+ * Why `token` is `null`; `null` when the token was read.
+ */
+unreadable: TokenUnreadableName | null,
+/**
+ * Proved, in the token's smallest unit; `null` when the token is
+ * unreadable or Platform gave no proved answer.
+ */
+balance: string | null, };
+
+export type TokenDirectionName = "received" | "sent";
+
+export type TokenHistory = { token: TokenInfo,
+/**
+ * Whether Platform keeps this token's transfer history.
+ */
+kept: boolean, transfers: Array<TokenTransfer>, };
+
+export type TokenInfo = { tokenId: string, contractId: string, position: number,
+/**
+ * The contract's English singular name; empty when it has none.
+ */
+name: string, pluralName: string, decimals: number, keepsTransferHistory: boolean, source: TokenSourceName, };
+
+export type TokenSourceName = "default" | "added";
+
+export type TokenTransfer = { id: string, direction: TokenDirectionName,
+/**
+ * The recipient of a send, the sender of a receipt.
+ */
+counterparty: string, amount: string, createdAtMs: number | null, publicNote: string | null, };
+
+/**
+ * Why a listed token could not be read.
+ */
+export type TokenUnreadableName = "notFound" | "unverified";
+
 /**
  * A tab of Tools.
  */
@@ -4930,7 +4973,11 @@ ctxGiftCardsNetworks: Array<string>,
  * Networks on which the user enabled experimental Bitrefill gift cards.
  * Bitrefill spends wallet funds and remains opt-in independently.
  */
-bitrefillGiftCardsNetworks: Array<string>, };
+bitrefillGiftCardsNetworks: Array<string>,
+/**
+ * Networks on which the user enabled experimental WalletConnect.
+ */
+walletConnectNetworks: Array<string>, };
 
 export type UnfinishedLock = { txid: string, vout: number, kind: LockKind,
 /**
@@ -5311,6 +5358,28 @@ keyLastVote: VoteOutcomeName | null, keyLastVoteTime: number | null, };
  * P2PKH address.
  */
 export type VotingUpdate = { "kind": "keep" } | { "kind": "keychain", index: number, } | { "kind": "address", address: string, } | { "kind": "next_unused" };
+
+export type WalletConnectOrigin = { host: string, verified: boolean,
+/**
+ * The wallet the session was approved for: the only one the sheet may
+ * open with.
+ */
+walletId: string, };
+
+export type WalletConnectPairing = { topic: string, relayProtocol: string, };
+
+export type WalletConnectProposal = { handle: string, id: string, pairingTopic: string, name: string, description: string, url: string, icon: string | null, verifyStatus: WalletConnectVerifyStatus, chains: Array<string>, methods: Array<string>, expiresAt: number, };
+
+export type WalletConnectSession = { topic: string, name: string, description: string, url: string, icon: string | null, expiry: number, chains: Array<string>, methods: Array<string>, };
+
+export type WalletConnectStatus = { enabled: boolean, configured: boolean, networkSupported: boolean, active: boolean, persistenceBlocked: boolean,
+/**
+ * The last change could not be saved: a disconnected dapp may come back
+ * after a restart until a save succeeds.
+ */
+saveFailed: boolean, };
+
+export type WalletConnectVerifyStatus = "unverified" | "verified" | "domainMismatch" | "scam";
 
 /**
  * What a user-chosen file is, detected from its content.
