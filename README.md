@@ -123,7 +123,6 @@ rust/                     Cargo workspace (members = crates/*, bin/*)
 docs/                     design, contracts, ADRs, research; docs/release holds the release notes
 regtest/                  Dash Core regtest harness (docker compose, pytest, functional tests)
 ci/, .github/workflows/   CI, the nightly run and the release workflow
-Sources/, Package.swift   the earlier Swift apps (see "The earlier Swift apps")
 ```
 
 ## The engine from the command line
@@ -204,13 +203,13 @@ app, dwcli and the tests never rely on the umask:
 - Files written outside the data root are created 0600 too: CSV exports (transactions, address book),
   saved PSBTs and the log-export zip. Saving over an existing file replaces it with a new 0600 one.
 - What the app owns loses group and other access when it already has it (an older build created it with
-  the umask's mode): the default data root (the Swift app logs it on stderr), and the network
+  the umask's mode): the default data root, and the network
   directories, `backups/`, `backups/auto/`, `avatars/`, `spv/`, the vault directory and `app.sqlite` (the engine
   logs a warning). The settings files are replaced by 0600 ones on their next write. `avatars/` is a
   disposable cache: when it cannot be created (a stray file of that name), the engine logs a warning and
   disables avatars for the session instead of failing to open the network.
 - Modes are changed through a descriptor, never by path: each directory is opened with
-  `O_NOFOLLOW` relative to its parent (`rust/crates/dw-fs`, `PrivateFileSystem.swift`; `O_PATH` on
+  `O_NOFOLLOW` relative to its parent (`rust/crates/dw-fs`; `O_PATH` on
   Linux, so a search-only parent such as a 0711 `/home` is fine), so a symlink swapped in after the
   check is not followed. A symlink in place of one of the app's directories is followed but nothing
   behind it changes, and nothing changes below a directory another user can write; both are logged.
@@ -224,11 +223,11 @@ app, dwcli and the tests never rely on the umask:
 
 ## The earlier Swift apps
 
-The repository still holds the first two UIs over the same engine: a SwiftUI macOS app and a SwiftCrossUI
-app (`Sources/`, `Apps/macOS`, `Package.swift`, built with `scripts/build-core.sh`). The Tauri app replaces
-them and they are retired after the `swift-final` tag (roadmap U-08). They are not part of a release.
-Their build, test and demo instructions are in this file's history before the 0.1 rewrite
-(`git log -p -- README.md`), and `scripts/linux-docker-test.sh` still runs their Linux tests in CI.
+The first two UIs over the same engine, a SwiftUI macOS app and a SwiftCrossUI app, are retired (roadmap
+U-08): the Tauri app replaced them, and they were never part of a release. Their sources, the vendored
+SwiftCrossUI and their CI jobs are in the history before the commit that removed them
+(`git log --diff-filter=D -- Package.swift`); their build, test and demo instructions are in this file's
+history before the 0.1 rewrite (`git log -p -- README.md`).
 
 ## Parity
 

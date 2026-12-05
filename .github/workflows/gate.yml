@@ -18,7 +18,7 @@ on:
       candidate:
         description: Gate candidate
         type: choice
-        options: [tauri, swiftcrossui]
+        options: [tauri]
         required: true
       os:
         description: Runners
@@ -105,19 +105,6 @@ jobs:
         if: ${{ inputs.candidate == 'tauri' }}
         working-directory: apps/desktop
         run: pnpm install --frozen-lockfile
-
-      # SwiftCrossUI: Swift 6.3.3 (Linux), Xcode's Swift (macOS), the Windows toolchain.
-      - name: Swift (Linux, swiftly)
-        if: ${{ inputs.candidate == 'swiftcrossui' && matrix.os == 'linux' }}
-        run: ci/github/linux-swiftly.sh 6.3.3
-      - uses: compnerd/gha-setup-swift@bbae8ce86bac5a3449f3992b3d88bc4ca25f2057 # v0.5.0
-        if: ${{ inputs.candidate == 'swiftcrossui' && matrix.os == 'windows' }}
-        with:
-          swift-version: swift-6.3.3-release
-          swift-build: 6.3.3-RELEASE
-      - name: Swift version
-        if: ${{ inputs.candidate == 'swiftcrossui' }}
-        run: swift --version
 
       - name: ci/gate/${{ inputs.candidate }}.sh
         run: |

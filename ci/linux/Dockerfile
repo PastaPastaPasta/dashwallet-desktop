@@ -1,4 +1,4 @@
-# Linux builder for the Rust engine + Swift app (headless CI and local OrbStack builds).
+# Linux builder for the Rust engine (local Docker and OrbStack builds).
 # The WebKitGTK development packages are what `cargo build --workspace` needs for the Tauri crate
 # rust/crates/dw-app (G-01; the list in apps/desktop/README.md).
 FROM rust:1.98.1-bookworm
