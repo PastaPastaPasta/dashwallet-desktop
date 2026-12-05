@@ -4,9 +4,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { hasCode } from "../api/backend";
-import type { RegistrationQuote } from "../api/generated/RegistrationQuote";
-import type { RegistrationRequest } from "../api/generated/RegistrationRequest";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
+import type { RegistrationQuote, RegistrationRequest, RegistrationStatus } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
 import { CLAIM_COPY, CLAIM_KEPT, claimErrorText } from "./claim";

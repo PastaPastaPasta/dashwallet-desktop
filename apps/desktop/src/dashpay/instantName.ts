@@ -5,8 +5,7 @@
 // Mobile: iOS `CreateUsernameViewModel.swift` (suggestion, checks), `CreateInstantUsernameSheet.swift`
 // (offer); Android `strings` (same-name line).
 
-import type { NameAvailability } from "../api/generated/NameAvailability";
-import type { UsernameCheck } from "../api/generated/UsernameCheck";
+import type { NameAvailability, UsernameCheck } from "../api/generated/types";
 import { Model } from "../onboarding/model";
 import { homographSafe, INSTANT_COPY } from "./instantOffer";
 import { AVAILABILITY_DEBOUNCE_MS, availabilityLine, MAX_LABEL, RULE_TEXT, type AvailabilityLine } from "./registration";

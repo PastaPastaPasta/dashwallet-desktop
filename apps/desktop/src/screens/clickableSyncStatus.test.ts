@@ -1,11 +1,7 @@
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { NameAvailability } from "../api/generated/NameAvailability";
-import type { RegistrationQuote } from "../api/generated/RegistrationQuote";
-import type { ShieldedReadiness } from "../api/generated/ShieldedReadiness";
-import type { SyncStatus } from "../api/generated/SyncStatus";
-import type { UsernameCheck } from "../api/generated/UsernameCheck";
+import type { NameAvailability, RegistrationQuote, ShieldedReadiness, SyncStatus, UsernameCheck } from "../api/generated/types";
 import { ui } from "../app/ui";
 import { StatusBar } from "../components/shell";
 import { homeCard, type StatusInputs } from "../dashpay/status";

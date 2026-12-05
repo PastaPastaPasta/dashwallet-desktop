@@ -7,9 +7,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { errorMessage, hasCode } from "../api/backend";
-import type { AddressInfo } from "../api/generated/AddressInfo";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { ReceiveRequest } from "../api/generated/ReceiveRequest";
+import type { AddressInfo, NetworkInfo, ReceiveRequest } from "../api/generated/types";
 import { keys, useBackend, usePlatformAddresses, usePlatformReceiveAddress, useQrMatrix, useShieldedSyncInfo, useReceiveAddress, useReceiveRequests, useReceiveUsername, useUsernameAllowed } from "../api/queries";
 import { withoutUsername } from "../api/username";
 import { useDebounced } from "../app/useDebounced";

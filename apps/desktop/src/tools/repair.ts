@@ -7,13 +7,7 @@
 
 import { hasCode, isAppError, type Backend } from "../api/backend";
 import { startSpvPastLock } from "../api/lockGate";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
-import type { RescanStart } from "../api/generated/RescanStart";
-import type { RescanStatus } from "../api/generated/RescanStatus";
-import type { ShieldRepairBlocked } from "../api/generated/ShieldRepairBlocked";
-import type { StuckFundingRefusalName } from "../api/generated/StuckFundingRefusalName";
-import type { StuckShieldFunding } from "../api/generated/StuckShieldFunding";
-import type { StuckTopUpFunding } from "../api/generated/StuckTopUpFunding";
+import type { RegistrationStatus, RescanStart, RescanStatus, ShieldRepairBlocked, StuckFundingRefusalName, StuckShieldFunding, StuckTopUpFunding } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
 import { failureText, Model } from "../onboarding/model";
 import { REG_COPY } from "../dashpay/registration";

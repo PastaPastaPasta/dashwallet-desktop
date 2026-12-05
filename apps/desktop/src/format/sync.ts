@@ -1,4 +1,4 @@
-import type { SyncStatus } from "../api/generated/SyncStatus";
+import type { SyncStatus } from "../api/generated/types";
 import { formatLocale, t } from "../i18n";
 
 /** Overall sync progress, 0–100, as the mean of the phases that report a target. `null`

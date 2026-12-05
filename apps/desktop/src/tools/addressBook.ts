@@ -4,8 +4,7 @@
 // In selection mode (the pickers in Pay and Sign, QT-097) choosing an entry hands it back.
 
 import { hasCode, isAppError, type Backend } from "../api/backend";
-import type { AddressBookEntry } from "../api/generated/AddressBookEntry";
-import type { AddressPurposeName } from "../api/generated/AddressPurposeName";
+import type { AddressBookEntry, AddressPurposeName } from "../api/generated/types";
 import { t } from "../i18n";
 import { failureText, Model } from "../onboarding/model";
 

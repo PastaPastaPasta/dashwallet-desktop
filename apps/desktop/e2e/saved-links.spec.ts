@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { LinkRoute } from "../src/api/generated/LinkRoute";
+import type { LinkRoute } from "../src/api/generated/types";
 import type { World } from "../src/fixture/scenarios";
 import { MAIN_PHRASE } from "../src/fixture/vault";
 import { seriousAxeViolations } from "./axe";

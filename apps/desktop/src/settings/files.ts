@@ -4,14 +4,7 @@
 // what the file is (D21). Passphrases and key material stay in the call that uses them.
 
 import { hasCode, type Backend } from "../api/backend";
-import type { BackupSummary } from "../api/generated/BackupSummary";
-import type { CoreExportFormatName } from "../api/generated/CoreExportFormatName";
-import type { CoreExportReport } from "../api/generated/CoreExportReport";
-import type { CoreExportWarningName } from "../api/generated/CoreExportWarningName";
-import type { CoreImportReport } from "../api/generated/CoreImportReport";
-import type { ImportOptions } from "../api/generated/ImportOptions";
-import type { KeyMaterialInput } from "../api/generated/KeyMaterialInput";
-import type { WalletFileInfo } from "../api/generated/WalletFileInfo";
+import type { BackupSummary, CoreExportFormatName, CoreExportReport, CoreExportWarningName, CoreImportReport, ImportOptions, KeyMaterialInput, WalletFileInfo } from "../api/generated/types";
 import { LockModel } from "../onboarding/lock";
 import { failureText, Model } from "../onboarding/model";
 import { passphraseProblem } from "../onboarding/passphrase";

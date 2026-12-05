@@ -3,9 +3,7 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { Backend } from "./backend";
-import type { Balances } from "./generated/Balances";
-import type { PlatformActivity } from "./generated/PlatformActivity";
-import type { ShieldedStatus } from "./generated/ShieldedStatus";
+import type { Balances, PlatformActivity, ShieldedStatus } from "./generated/types";
 import { keys, PENDING_MOVE_REFETCH_MS, platformActivityRefetchMs, poolReading, restoredQuery, seedRestored, settledBalance, shieldedHold, shieldedReading } from "./queries";
 
 const row = (over: Partial<PlatformActivity>): PlatformActivity => ({

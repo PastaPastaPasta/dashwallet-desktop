@@ -4,10 +4,7 @@
 
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { hasCode } from "../../api/backend";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { PlatformActivity } from "../../api/generated/PlatformActivity";
-import type { PlatformSendQuote } from "../../api/generated/PlatformSendQuote";
-import type { WithdrawAmount } from "../../api/generated/WithdrawAmount";
+import type { NetworkInfo, PlatformActivity, PlatformSendQuote, WithdrawAmount } from "../../api/generated/types";
 import { creditsToDuffs } from "../../api/pending";
 import { useBackend, usePlatformActivity, usePlatformAddresses, usePlatformSendQuote } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";

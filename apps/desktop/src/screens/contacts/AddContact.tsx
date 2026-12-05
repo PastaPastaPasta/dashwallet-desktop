@@ -3,7 +3,7 @@
 // `ContactActions.send` (D5); its other next steps select the contact, where DP2-09's pane acts.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type ReactNode, type RefObject } from "react";
-import type { ContactSummaryInfo } from "../../api/generated/ContactSummaryInfo";
+import type { ContactSummaryInfo } from "../../api/generated/types";
 import { useBackend, useQrMatrix } from "../../api/queries";
 import { navigate, ui, type AddContactIntent, type ContactPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";

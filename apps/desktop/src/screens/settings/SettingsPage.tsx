@@ -1,7 +1,7 @@
 // Settings (U-04 D1): one route, seven tabs (CoinJoin: U-06; Advanced: DP6-01). Each tab is a page of cards; what the engine or the
 // shell cannot do yet is listed with the task that brings it (D7).
 
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../../api/generated/types";
 import { ui, useUi, type SettingsTab } from "../../app/ui";
 import { useT } from "../../i18n";
 import { Page, Tabs, type Tab } from "../Routes";

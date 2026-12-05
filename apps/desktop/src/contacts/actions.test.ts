@@ -2,7 +2,7 @@
 // the vault through the grant model, says its outcome, and holds one action at a time.
 
 import { describe, expect, it, vi } from "vitest";
-import type { GrantAction } from "../api/generated/GrantAction";
+import type { GrantAction } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { GrantModel } from "../tools/grant";
 import { fakeVault } from "../tools/testApi";

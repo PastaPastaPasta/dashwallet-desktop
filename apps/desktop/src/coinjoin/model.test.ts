@@ -3,8 +3,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import type { AppError } from "../api/generated/commands";
-import type { CoinJoinLimits } from "../api/generated/CoinJoinLimits";
-import type { CoinJoinStatus } from "../api/generated/CoinJoinStatus";
+import type { CoinJoinLimits, CoinJoinStatus } from "../api/generated/types";
 import {
   actionFailureText,
   announcement,

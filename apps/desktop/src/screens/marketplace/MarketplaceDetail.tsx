@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { MarketplaceName } from "../../api/generated/MarketplaceName";
-import type { MarketplaceHistoryEvent } from "../../api/generated/MarketplaceHistoryEvent";
+import type { NetworkInfo, MarketplaceName, MarketplaceHistoryEvent } from "../../api/generated/types";
 import { creditsToDuffs, creditsToDuffsUp } from "../../api/pending";
 import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";

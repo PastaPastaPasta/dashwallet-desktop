@@ -1,8 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import type { BitrefillOrderDetails } from "../../api/generated/BitrefillOrderDetails";
-import type { GiftInvoice } from "../../api/generated/GiftInvoice";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { BitrefillOrderDetails, GiftInvoice, NetworkInfo } from "../../api/generated/types";
 import { useLockStatus } from "../../api/queries";
 import { AmountText, DashButton } from "../../components/basics";
 import { useRateCurrencies, useRates } from "../../fiat/rates";

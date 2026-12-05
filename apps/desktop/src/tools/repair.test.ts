@@ -2,14 +2,7 @@
 // Repair (E0-04 C9).
 
 import { describe, expect, it, vi } from "vitest";
-import type { FeePolicy } from "../api/generated/FeePolicy";
-import type { IdentitySummary } from "../api/generated/IdentitySummary";
-import type { RegistrationQuote } from "../api/generated/RegistrationQuote";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
-import type { RescanStart } from "../api/generated/RescanStart";
-import type { RescanStatus } from "../api/generated/RescanStatus";
-import type { StuckShieldFunding } from "../api/generated/StuckShieldFunding";
-import type { StuckTopUpFunding } from "../api/generated/StuckTopUpFunding";
+import type { FeePolicy, IdentitySummary, RegistrationQuote, RegistrationStatus, RescanStart, RescanStatus, StuckShieldFunding, StuckTopUpFunding } from "../api/generated/types";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { appError, summary, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "./testApi";

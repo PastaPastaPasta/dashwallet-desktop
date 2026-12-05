@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { MarketplaceName } from "../../api/generated/MarketplaceName";
+import type { NetworkInfo, MarketplaceName } from "../../api/generated/types";
 import { creditsToDuffs } from "../../api/pending";
 import { keys, mainIdentityOf, useBackend } from "../../api/queries";
 import { DashButton, Icon } from "../../components/basics";

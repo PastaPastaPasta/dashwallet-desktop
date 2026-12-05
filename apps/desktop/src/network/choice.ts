@@ -4,8 +4,7 @@
 // `--network` (or a flag of one network) stays where it is and only saves it (`forcedByFlag`).
 // This file holds the words.
 
-import type { ChosenNetwork } from "../api/generated/ChosenNetwork";
-import type { FlowKindName } from "../api/generated/FlowKindName";
+import type { ChosenNetwork, FlowKindName } from "../api/generated/types";
 import { t } from "../i18n";
 
 export const NETWORK_CHOICES: { choice: ChosenNetwork; readonly label: string }[] = (["mainnet", "testnet"] as const).map((choice) => ({

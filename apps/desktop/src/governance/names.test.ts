@@ -4,11 +4,7 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { AppError } from "../api/generated/AppError";
-import type { ContestedName } from "../api/generated/ContestedName";
-import type { ContestedNames } from "../api/generated/ContestedNames";
-import type { NameRejectionName } from "../api/generated/NameRejectionName";
-import type { NameVoteCast } from "../api/generated/NameVoteCast";
+import type { AppError, ContestedName, ContestedNames, NameRejectionName, NameVoteCast } from "../api/generated/types";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { FIXTURE_NAMES, ID_1, ID_2, VOTER_A, VOTER_B, VOTER_C } from "../fixture/names";
 import { LANGUAGES, type Language } from "../i18n";

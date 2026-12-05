@@ -3,9 +3,7 @@
 // their words.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PendingPlatformFund } from "../api/generated/PendingPlatformFund";
-import type { PlatformFundOutcome } from "../api/generated/PlatformFundOutcome";
-import type { FundAmount } from "../api/generated/FundAmount";
+import type { PendingPlatformFund, PlatformFundOutcome, FundAmount } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
 import { endedBeforeApply, finishAfter, fundCanChange, fundErrorText, fundFor, fundRowView, PlatformFundFlow, resetPlatformFunds } from "./fund";

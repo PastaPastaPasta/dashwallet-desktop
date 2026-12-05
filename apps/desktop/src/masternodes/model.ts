@@ -2,16 +2,7 @@
 // summary, the pane's role and payout lines, credits, and the errors as sentences.
 
 import { isAppError } from "../api/backend";
-import type { AttachedKeyRoleName } from "../api/generated/AttachedKeyRoleName";
-import type { KeyCheckName } from "../api/generated/KeyCheckName";
-import type { LockStateName } from "../api/generated/LockStateName";
-import type { MasternodeDetail } from "../api/generated/MasternodeDetail";
-import type { MasternodeOverview } from "../api/generated/MasternodeOverview";
-import type { MasternodePayout } from "../api/generated/MasternodePayout";
-import type { MasternodeRow } from "../api/generated/MasternodeRow";
-import type { MasternodeStatusName } from "../api/generated/MasternodeStatusName";
-import type { MasternodeTypeName } from "../api/generated/MasternodeTypeName";
-import type { ProTxOperation } from "../api/generated/ProTxOperation";
+import type { AttachedKeyRoleName, KeyCheckName, LockStateName, MasternodeDetail, MasternodeOverview, MasternodePayout, MasternodeRow, MasternodeStatusName, MasternodeTypeName, ProTxOperation } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
 import { withTable } from "../dashpay/status";
 import { shortDate, shortHash, type ChipView, type NodeNames } from "../governance/model";

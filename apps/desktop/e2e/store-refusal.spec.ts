@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { ShellCommand } from "../src/api/generated/ShellCommand";
+import type { ShellCommand } from "../src/api/generated/types";
 import { MAIN_PHRASE, SECOND_PHRASE } from "../src/fixture/vault";
 import { fixtureUrl, THEMES, trackPageErrors } from "./helpers";
 

@@ -6,8 +6,7 @@
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
 import { noteBip39Restore } from "../app/bip39Restore";
-import type { LockStateName } from "../api/generated/LockStateName";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
+import type { LockStateName, NetworkInfo } from "../api/generated/types";
 import { t } from "../i18n";
 import { ImportFileModel, type ImportApi } from "../settings/files";
 import { birthHeightFor } from "./birthHeight";

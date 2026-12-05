@@ -4,8 +4,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
-import type { CoreExportFormatName } from "../../api/generated/CoreExportFormatName";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { CoreExportFormatName, WalletSummary } from "../../api/generated/types";
 import { keys, useAutomaticBackupFailures, useAutomaticBackups, useBackend, useBackupDirectory, useBackupPolicy, useLockStatus, useRestored, useWallets } from "../../api/queries";
 import { useLaunch } from "../../app/App";
 import { chooseFilePath, fileErrorText } from "../../app/files";

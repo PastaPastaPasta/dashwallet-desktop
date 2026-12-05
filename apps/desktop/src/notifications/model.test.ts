@@ -1,9 +1,7 @@
 // The bell's rules (DP2-09 D11–D13), by parity ID.
 
 import { afterEach, describe, expect, it } from "vitest";
-import type { ContactList } from "../api/generated/ContactList";
-import type { DashPayEventInfo } from "../api/generated/DashPayEventInfo";
-import type { DashPayEventPage } from "../api/generated/DashPayEventPage";
+import type { ContactList, DashPayEventInfo, DashPayEventPage } from "../api/generated/types";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { eventLink, eventText, feedOf, namesFrom, newestId, popoverCut } from "./model";
 

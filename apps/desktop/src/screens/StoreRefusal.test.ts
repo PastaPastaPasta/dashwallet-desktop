@@ -55,7 +55,7 @@ import {
 } from "./StoreRefusal";
 import { RestoredBanner } from "./RestoredBanner";
 import { UpgradeNoticeBanner } from "./UpgradeNoticeBanner";
-import type { StoreLine } from "../api/generated/StoreLine";
+import type { StoreLine } from "../api/generated/types";
 
 // Server rendering needs a snapshot for every external store the app reads; the client's stands in.
 vi.mock("react", async (importOriginal) => {

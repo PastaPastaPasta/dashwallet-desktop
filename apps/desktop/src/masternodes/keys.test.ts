@@ -2,10 +2,7 @@
 // behind the RevealSecret gate, which follows Show Recovery Phrase's lock policy.
 
 import { describe, expect, it } from "vitest";
-import type { MasternodeDetail } from "../api/generated/MasternodeDetail";
-import type { MasternodeKeyInfo } from "../api/generated/MasternodeKeyInfo";
-import type { MasternodeKeyRoleName } from "../api/generated/MasternodeKeyRoleName";
-import type { RevealedMasternodeKey } from "../api/generated/RevealedMasternodeKey";
+import type { MasternodeDetail, MasternodeKeyInfo, MasternodeKeyRoleName, RevealedMasternodeKey } from "../api/generated/types";
 import { appError, FakeWorld, status, WALLET_A } from "../onboarding/testWorld";
 import { canCopySecret, KeyRevealModel, keyMatches, keysErrorText, knownMatches, type ReadState } from "./keys";
 

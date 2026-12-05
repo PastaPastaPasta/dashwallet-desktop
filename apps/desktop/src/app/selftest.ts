@@ -6,7 +6,7 @@
 
 import type { QueryClient } from "@tanstack/react-query";
 import { errorMessage, isAppError, type Backend } from "../api/backend";
-import type { LockStateName } from "../api/generated/LockStateName";
+import type { LockStateName } from "../api/generated/types";
 import { keys } from "../api/queries";
 import { SELFTEST_LOCKED } from "./selftestText";
 import { tauriTools } from "../api/tauri";

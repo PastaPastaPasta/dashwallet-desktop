@@ -5,8 +5,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { RatesSettings } from "../api/generated/RatesSettings";
+import type { NetworkInfo, RatesSettings } from "../api/generated/types";
 import { keys, useBackend } from "../api/queries";
 import { DashButton } from "../components/basics";
 import { currencyName, firstCurrency } from "../format/fiat";

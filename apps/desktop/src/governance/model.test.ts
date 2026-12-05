@@ -5,12 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { LANGUAGES, type Language } from "../i18n";
-import type { GovernanceInfo } from "../api/generated/GovernanceInfo";
-import type { MyProposal } from "../api/generated/MyProposal";
-import type { MyProposalState } from "../api/generated/MyProposalState";
-import type { ProposalRow } from "../api/generated/ProposalRow";
-import type { SuperblockDate } from "../api/generated/SuperblockDate";
-import type { VotingMasternode } from "../api/generated/VotingMasternode";
+import type { GovernanceInfo, MyProposal, MyProposalState, ProposalRow, SuperblockDate, VotingMasternode } from "../api/generated/types";
 import { FIXTURE_PROPOSALS, governanceInfo, syncedGovernance, newGovernanceWorld } from "../fixture/governance";
 import { FIXTURE_NOW, secs } from "../fixture/wallet";
 import {

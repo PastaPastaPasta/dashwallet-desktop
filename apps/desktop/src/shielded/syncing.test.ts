@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
-import type { ShieldedSyncInfo } from "../api/generated/ShieldedSyncInfo";
+import type { ShieldedStatus, ShieldedSyncInfo } from "../api/generated/types";
 import { SHIELDED_SCAN_POLL_MS, shieldedBindable, shieldedStatusRefetchMs, shieldedSyncInfoRefetchMs } from "../api/queries";
 import { scanShare, shieldedReceiveGate, shieldedSyncing, shieldedSyncText, shieldedWait, shieldedWaitText, syncingRefusal } from "./syncing";
 import { shieldedErrorText } from "./flow";

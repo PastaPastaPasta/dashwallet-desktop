@@ -7,9 +7,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Backend } from "../../api/backend";
-import type { IdentitySummary } from "../../api/generated/IdentitySummary";
-import type { PendingTopUp } from "../../api/generated/PendingTopUp";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { IdentitySummary, PendingTopUp, NetworkInfo } from "../../api/generated/types";
 import { mainIdentityOf, useBackend, useDashPayShell, useWallets } from "../../api/queries";
 import { navigate, setLeaveGuard, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";

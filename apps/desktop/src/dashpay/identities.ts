@@ -4,13 +4,7 @@
 // one action at a time (design note "UI").
 
 import { hasCode, isAppError, type Backend } from "../api/backend";
-import type { FoundIdentity } from "../api/generated/FoundIdentity";
-import type { IdentityKeyInfo } from "../api/generated/IdentityKeyInfo";
-import type { IdentityRefresh } from "../api/generated/IdentityRefresh";
-import type { IdentitySummary } from "../api/generated/IdentitySummary";
-import type { KeyPurposeName } from "../api/generated/KeyPurposeName";
-import type { KeyTypeName } from "../api/generated/KeyTypeName";
-import type { SecurityLevelName } from "../api/generated/SecurityLevelName";
+import type { FoundIdentity, IdentityKeyInfo, IdentityRefresh, IdentitySummary, KeyPurposeName, KeyTypeName, SecurityLevelName } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
 import { Model } from "../onboarding/model";
 import { GrantModel } from "../tools/grant";

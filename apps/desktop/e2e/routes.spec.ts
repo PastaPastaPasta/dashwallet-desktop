@@ -1,9 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import type { LinkRoute } from "../src/api/generated/LinkRoute";
-import type { Route } from "../src/api/generated/Route";
-import type { ShellCommand } from "../src/api/generated/ShellCommand";
+import type { LinkRoute, Route, ShellCommand } from "../src/api/generated/types";
 import { FIXTURE_WALLET_ID, SECOND_WALLET_ID } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { seedExplainerDismissed } from "./coinjoin";

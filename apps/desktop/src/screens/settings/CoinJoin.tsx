@@ -3,9 +3,7 @@
 // first), Restore defaults after a confirmation. The ranges and defaults are the engine's.
 
 import { useEffect, useId, useState, type FormEvent } from "react";
-import type { CoinJoinLimits } from "../../api/generated/CoinJoinLimits";
-import type { CoinJoinSettings } from "../../api/generated/CoinJoinSettings";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { CoinJoinLimits, CoinJoinSettings, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useWallets } from "../../api/queries";
 import { useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";

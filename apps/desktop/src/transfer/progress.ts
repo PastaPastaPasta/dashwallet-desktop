@@ -1,6 +1,4 @@
-import type { AppEvent } from "../api/generated/AppEvent";
-import type { MoveProgressStatus } from "../api/generated/MoveProgressStatus";
-import type { MoveStage } from "../api/generated/MoveStage";
+import type { AppEvent, MoveProgressStatus, MoveStage } from "../api/generated/types";
 
 export type MoveProgressEvent = Extract<AppEvent, { kind: "moveProgress" }>;
 export type MoveProgressUpdate = Pick<MoveProgressEvent, "progressId" | "stage" | "status">;

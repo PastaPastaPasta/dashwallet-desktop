@@ -3,9 +3,7 @@
 // their words.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome";
-import type { ShieldOutcome } from "../api/generated/ShieldOutcome";
-import type { FundAmount } from "../api/generated/FundAmount";
+import type { ShieldedSpendOutcome, ShieldOutcome, FundAmount } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
 import { applyOptimisticShielded, clearOptimisticShielded, onOptimisticShieldedChange, onShieldedSettled, optimisticShieldedDelta, optimisticShieldedMove, resetShielded, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow } from "./flow";

@@ -5,8 +5,7 @@
 
 import { useEffect, useId, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
+import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
 import { assetLockBalance, shieldedDuffs, useBackend, useBalance, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
 import { heldForRescan } from "../app/rescanHold";

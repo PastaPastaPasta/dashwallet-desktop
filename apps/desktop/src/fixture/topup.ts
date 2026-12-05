@@ -8,23 +8,14 @@
 // the fee in reserve.
 
 import type { AppError } from "../api/generated/commands";
-import type { ContestStatus } from "../api/generated/ContestStatus";
-import type { CostTable } from "../api/generated/CostTable";
-import type { PendingTopUp } from "../api/generated/PendingTopUp";
-import type { StuckTopUpFunding } from "../api/generated/StuckTopUpFunding";
-import type { TopUpOutcome } from "../api/generated/TopUpOutcome";
-import type { TopUpState } from "../api/generated/TopUpState";
-import type { WithdrawAmount } from "../api/generated/WithdrawAmount";
-import type { Withdrawal } from "../api/generated/Withdrawal";
-import type { WithdrawOutcome } from "../api/generated/WithdrawOutcome";
+import type { ContestStatus, CostTable, PendingTopUp, StuckTopUpFunding, TopUpOutcome, TopUpState, WithdrawAmount, Withdrawal, WithdrawOutcome } from "../api/generated/types";
 import { FIXTURE_NOW } from "./wallet";
 import { classifyAddress } from "./send";
 import { IDENTITY, type DashPayWorld } from "./dashpay";
 import type { Ctx, Handlers } from "./handlers";
 import { fundable } from "./registration";
 import type { FixtureGrant, FixtureWallet, World } from "./scenarios";
-import type { PlatformAddressRow } from "../api/generated/PlatformAddressRow";
-import type { TopUpFromPlatformOutcome } from "../api/generated/TopUpFromPlatformOutcome";
+import type { PlatformAddressRow, TopUpFromPlatformOutcome } from "../api/generated/types";
 import { preCheck, type PlatformWorld } from "./pending";
 import { isHeldOp } from "../platform/move";
 import { TOP_UP_FROM_PLATFORM } from "../dashpay/topupSource";

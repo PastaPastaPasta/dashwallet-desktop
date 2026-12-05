@@ -18,7 +18,7 @@ import { sendErrorText } from "../platform/send";
 import { acceptFailedText } from "../screens/pay/contact";
 import { fromErrorText } from "../screens/pay/fromBalance";
 import { shieldedErrorText } from "../shielded/flow";
-import type { RestoreStatus } from "./generated/RestoreStatus";
+import type { RestoreStatus } from "./generated/types";
 import { platformHoldText, readPlatformOffFrom } from "./platformHold";
 import { cachedPlatformOff, keys } from "./queries";
 

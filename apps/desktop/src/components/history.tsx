@@ -3,10 +3,9 @@
 // under it, and the table a value column; discreet mode leaves them out.
 
 import { useId, useState, type ReactNode } from "react";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { TxRow } from "../api/generated/TxRow";
+import type { NetworkInfo, TxRow } from "../api/generated/types";
 import { useBackend } from "../api/queries";
-import type { HistorySortName } from "../api/generated/HistorySortName";
+import type { HistorySortName } from "../api/generated/types";
 import { FiatLine, useFiat, type Fiat } from "../fiat/rates";
 import { useDisplay, type Display } from "../format/display";
 import { useUi } from "../app/ui";

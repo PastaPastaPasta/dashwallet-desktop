@@ -3,7 +3,7 @@
 // today), every line stays what it was.
 
 import { describe, expect, it } from "vitest";
-import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
+import type { ShieldedStatus } from "../api/generated/types";
 import { appError } from "../onboarding/testWorld";
 import { fromRows } from "../screens/pay/fromBalance";
 import { shieldedErrorText } from "./flow";

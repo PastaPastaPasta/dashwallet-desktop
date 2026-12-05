@@ -3,10 +3,7 @@
 // private details), else a prompt to pick one.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { ActivityFilterName } from "../../api/generated/ActivityFilterName";
-import type { ContactDetailInfo } from "../../api/generated/ContactDetailInfo";
-import type { ContactSummaryInfo } from "../../api/generated/ContactSummaryInfo";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { ActivityFilterName, ContactDetailInfo, ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
 import { errorMessage } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { AmountText, DashButton, Icon } from "../../components/basics";

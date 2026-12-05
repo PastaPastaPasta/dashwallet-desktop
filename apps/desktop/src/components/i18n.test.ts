@@ -11,7 +11,7 @@ import { en } from "../i18n/en";
 import { LANGUAGES, type Language } from "../i18n";
 import { NetworkText } from "../network/choice";
 import { detailDate } from "../format/tx";
-import type { Utxo } from "../api/generated/Utxo";
+import type { Utxo } from "../api/generated/types";
 import { display } from "../format/display";
 import { groupCoins } from "../tools/coins";
 import { CoinTable } from "./coins";

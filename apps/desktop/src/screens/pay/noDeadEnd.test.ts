@@ -2,9 +2,7 @@
 // matches", and the card of a user that search found.
 
 import { describe, expect, it } from "vitest";
-import type { ContactList } from "../../api/generated/ContactList";
-import type { ContactSummaryInfo } from "../../api/generated/ContactSummaryInfo";
-import type { UserHit } from "../../api/generated/UserHit";
+import type { ContactList, ContactSummaryInfo, UserHit } from "../../api/generated/types";
 import { foundLine, pickerGroups, pickerHits, pickerListing, pickerNetworkState, pickerView, searchAnnouncement } from "./contact";
 
 const BOB = "8GopLQQPjKr2gXjNEt9G8k2PzRZrdbBqQBNTCXV2DYiN";

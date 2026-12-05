@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
-import type { MarketplaceName } from "../api/generated/MarketplaceName";
+import type { MarketplaceName } from "../api/generated/types";
 import { keys, useBackend } from "../api/queries";
 import { useDebounced } from "../app/useDebounced";
 import { GrantModel } from "../tools/grant";

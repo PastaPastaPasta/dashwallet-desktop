@@ -2,12 +2,7 @@
 // steps against a fake backend, and the contact branch of U-03's promise check and refusals.
 
 import { describe, expect, it, vi } from "vitest";
-import type { AppError } from "../../api/generated/AppError";
-import type { ContactDetailInfo } from "../../api/generated/ContactDetailInfo";
-import type { ContactRecipient } from "../../api/generated/ContactRecipient";
-import type { ContactSummaryInfo } from "../../api/generated/ContactSummaryInfo";
-import type { GrantPurposeSpec } from "../../api/generated/GrantPurposeSpec";
-import type { PreparedTxSummary } from "../../api/generated/PreparedTxSummary";
+import type { AppError, ContactDetailInfo, ContactRecipient, ContactSummaryInfo, GrantPurposeSpec, PreparedTxSummary } from "../../api/generated/types";
 import { AcceptFailed, acceptsToo, acceptUnderLease, blocks, noOwner, PAYMENT_LOCK_TEXT, payBanner, payeeOf, pickerGroups, resolveText, type AcceptApi, type BannerInput } from "./contact";
 import { DEFAULT_PREFS, ui } from "../../app/ui";
 import { broadcastFailure, confirmedOf, isContact, keepsPromise, sendErrorText, subtractsFee, unsignedKeepsPromise } from "./model";

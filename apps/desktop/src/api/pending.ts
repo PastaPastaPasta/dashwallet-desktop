@@ -4,9 +4,7 @@
 // dw-app's (`generated/commands.ts`): lane E2's network choice and Platform addresses (contract
 // m4-dashpay-engine §2.12, §8) and lane E1's shielded funds (§2.13), integrated at m4 v47.
 
-import type { ErrorData } from "./generated/ErrorData";
-import type { FundAmount } from "./generated/FundAmount";
-import type { ShieldedCode } from "./generated/ShieldedCode";
+import type { ErrorData, FundAmount, ShieldedCode } from "./generated/types";
 import { t } from "../i18n";
 
 /** Platform's credits per duff (dpp's `CREDITS_PER_DUFF`): what `PlatformAddressBalance.duffs` and

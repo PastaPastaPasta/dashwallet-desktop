@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { DexAsset } from "../api/generated/DexAsset";
-import type { DexOrder } from "../api/generated/DexOrder";
-import type { DexQuote } from "../api/generated/DexQuote";
-import type { DexRecordSellInput } from "../api/generated/DexRecordSellInput";
+import type { DexAsset, DexOrder, DexQuote, DexRecordSellInput } from "../api/generated/types";
 import { acknowledgeSell, modeAfterResult, modeAfterSend, pinReviewed, reviewSell, SellDeposit, unsettledSell, type SellSent } from "./sell";
 
 const DEST = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";

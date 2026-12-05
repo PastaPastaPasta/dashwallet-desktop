@@ -6,11 +6,7 @@
 
 import type { Backend } from "../api/backend";
 import { hasCode, isAppError } from "../api/backend";
-import type { AuthGrant } from "../api/generated/AuthGrant";
-import type { PlatformActivity } from "../api/generated/PlatformActivity";
-import type { PlatformSendOutcome } from "../api/generated/PlatformSendOutcome";
-import type { PlatformSendQuote } from "../api/generated/PlatformSendQuote";
-import type { WithdrawAmount } from "../api/generated/WithdrawAmount";
+import type { AuthGrant, PlatformActivity, PlatformSendOutcome, PlatformSendQuote, WithdrawAmount } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { failureText, Model } from "../onboarding/model";
 import { t } from "../i18n";

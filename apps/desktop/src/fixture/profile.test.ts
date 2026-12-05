@@ -5,8 +5,7 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as cmd from "../api/generated/commands";
-import type { DashPayProfile } from "../api/generated/DashPayProfile";
-import type { ProfileEditArgs } from "../api/generated/ProfileEditArgs";
+import type { DashPayProfile, ProfileEditArgs } from "../api/generated/types";
 import { bytesToBase64 } from "../app/files";
 import { IDENTITY } from "./dashpay";
 import { installFixture } from "./index";

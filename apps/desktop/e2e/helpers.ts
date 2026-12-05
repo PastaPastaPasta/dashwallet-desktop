@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { expect, type Page, type TestInfo } from "@playwright/test";
-import type { ToolsTab } from "../src/api/generated/ToolsTab";
+import type { ToolsTab } from "../src/api/generated/types";
 
 export type Theme = "light" | "dark";
 export const THEMES: Theme[] = ["light", "dark"];

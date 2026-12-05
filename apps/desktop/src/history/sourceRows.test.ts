@@ -8,11 +8,7 @@ vi.mock("../onboarding/model", async (importOriginal) => {
   return { ...actual, useModel: <M,>(model: M) => model };
 });
 import type { Backend } from "../api/backend";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { TxRow } from "../api/generated/TxRow";
-import type { PlatformActivity } from "../api/generated/PlatformActivity";
-import type { ShieldedActivity } from "../api/generated/ShieldedActivity";
-import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
+import type { NetworkInfo, TxRow, PlatformActivity, ShieldedActivity, ShieldedStatus } from "../api/generated/types";
 import { BackendContext, keys } from "../api/queries";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
 import { activityRowTitle, decorateActivityRow, dedupeCoreWithdrawals, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";

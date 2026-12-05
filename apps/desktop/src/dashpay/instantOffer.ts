@@ -3,10 +3,7 @@
 // asked for, and what the voting card and the request's details offer. Imports nothing of
 // status.ts or registration.ts, which import it. The form's checks are instantName.ts.
 
-import type { IdentitySummary } from "../api/generated/IdentitySummary";
-import type { NameAvailability } from "../api/generated/NameAvailability";
-import type { NetworkKind } from "../api/generated/NetworkKind";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
+import type { IdentitySummary, NameAvailability, NetworkKind, RegistrationStatus } from "../api/generated/types";
 import { spanLong } from "../governance/model";
 import { messageTable, t } from "../i18n";
 

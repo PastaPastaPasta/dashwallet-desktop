@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ReceiveRequest } from "./generated/ReceiveRequest";
+import type { ReceiveRequest } from "./generated/types";
 import { changingUsernameInRequests, isChangingUsernameInRequests, withoutUsername } from "./username";
 
 const request = (uri: string, username: string | null): ReceiveRequest => ({

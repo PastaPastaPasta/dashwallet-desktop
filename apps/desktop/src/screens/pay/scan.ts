@@ -6,7 +6,7 @@
 // stashed). Nothing is sent: Review and Confirm still run.
 
 import type { Backend } from "../../api/backend";
-import type { PaymentUri } from "../../api/generated/PaymentUri";
+import type { PaymentUri } from "../../api/generated/types";
 import { imageError, MAX_IMAGE_BYTES } from "../../contacts/add";
 import { bytesToBase64 } from "../../app/files";
 import { detectExternalCrypto } from "../../dex/address";

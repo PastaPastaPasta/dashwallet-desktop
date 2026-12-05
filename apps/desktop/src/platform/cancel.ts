@@ -6,10 +6,7 @@
 // sheet can close while the call runs and reopen to its result.
 
 import type { Backend } from "../api/backend";
-import type { AuthGrant } from "../api/generated/AuthGrant";
-import type { PlatformActivity } from "../api/generated/PlatformActivity";
-import type { PlatformCancelQuote } from "../api/generated/PlatformCancelQuote";
-import type { PlatformSendOutcome } from "../api/generated/PlatformSendOutcome";
+import type { AuthGrant, PlatformActivity, PlatformCancelQuote, PlatformSendOutcome } from "../api/generated/types";
 import { platformOp } from "../dashpay/topup";
 import { t } from "../i18n";
 import { Model } from "../onboarding/model";

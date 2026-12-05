@@ -3,9 +3,7 @@
 // refusals' texts.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PlatformActivity } from "../api/generated/PlatformActivity";
-import type { PlatformSendOutcome } from "../api/generated/PlatformSendOutcome";
-import type { PlatformSendQuote } from "../api/generated/PlatformSendQuote";
+import type { PlatformActivity, PlatformSendOutcome, PlatformSendQuote } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
 import { onMoveSettled } from "./move";

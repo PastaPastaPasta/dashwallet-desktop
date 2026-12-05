@@ -3,12 +3,7 @@
 // result lists each masternode's cast, a refusal in the engine's words as a sentence.
 
 import { useMemo, useRef, useState } from "react";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { ProposalRow } from "../../api/generated/ProposalRow";
-import type { VoteCast } from "../../api/generated/VoteCast";
-import type { VoteOutcomeName } from "../../api/generated/VoteOutcomeName";
-import type { VotingMasternode } from "../../api/generated/VotingMasternode";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { NetworkInfo, ProposalRow, VoteCast, VoteOutcomeName, VotingMasternode, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { AmountText, DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";

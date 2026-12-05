@@ -5,7 +5,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ChangeEvent, type FormEvent } from "react";
-import type { LockStatus } from "../../api/generated/LockStatus";
+import type { LockStatus } from "../../api/generated/types";
 import { keys, useBackend, useBackupDirectory, useLockStatus } from "../../api/queries";
 import { navigate, ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";

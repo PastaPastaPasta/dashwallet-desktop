@@ -6,10 +6,7 @@
 import { useEffect, useEffectEvent } from "react";
 import type { Backend } from "../api/backend";
 import { errorMessage } from "../api/backend";
-import type { ConnectRejected } from "../api/generated/ConnectRejected";
-import type { LinkRoute } from "../api/generated/LinkRoute";
-import type { ShellCommand } from "../api/generated/ShellCommand";
-import type { UriRejected } from "../api/generated/UriRejected";
+import type { ConnectRejected, LinkRoute, ShellCommand, UriRejected } from "../api/generated/types";
 import { inTauri, tauriTools } from "../api/tauri";
 import { messageTable, t } from "../i18n";
 import { showShellToast } from "../components/toast";

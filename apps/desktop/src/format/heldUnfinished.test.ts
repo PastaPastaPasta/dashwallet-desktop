@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Balances } from "../api/generated/Balances";
+import type { Balances } from "../api/generated/types";
 import { summary } from "../onboarding/testWorld";
 import { heldLine, heldWayOutText } from "./heldUnfinished";
 

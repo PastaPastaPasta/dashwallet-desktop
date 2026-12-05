@@ -1,8 +1,7 @@
 // Governance numbers… (QT-134, MG-00 D20, §4.25.3): this cycle's heights and dates, the voting
 // weight, the funding line and the budget, from `info` (the counts once synced).
 
-import type { GovernanceInfo } from "../../api/generated/GovernanceInfo";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { GovernanceInfo, NetworkInfo } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";

@@ -2,9 +2,7 @@
 // Sends nothing, so no grant. Lock it again is the pane's own action (EP 1's `collateralReleased`).
 
 import { useState } from "react";
-import type { MasternodeRow } from "../../api/generated/MasternodeRow";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { MasternodeRow, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { isAppError } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";

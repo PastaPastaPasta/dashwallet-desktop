@@ -1,7 +1,7 @@
 // A confirmed shared masternode's pane lines (shared.ts, MG-10 §2.4, §2.8 Shown and Validity).
 
 import { describe, expect, it } from "vitest";
-import type { ShareFact } from "../api/generated/ShareFact";
+import type { ShareFact } from "../api/generated/types";
 import { confirmedCoordinator, sharedShares, SH_MN, SH_REGISTERED, standbyPair } from "../fixture/shared";
 import {
   attemptLine,

@@ -6,14 +6,7 @@
 // `L10n+CoinJoin.swift`).
 
 import { hasCode } from "../api/backend";
-import type { CoinJoinBalances } from "../api/generated/CoinJoinBalances";
-import type { CoinJoinLimits } from "../api/generated/CoinJoinLimits";
-import type { CoinJoinPoolMessage } from "../api/generated/CoinJoinPoolMessage";
-import type { CoinJoinPoolState } from "../api/generated/CoinJoinPoolState";
-import type { CoinJoinSettings } from "../api/generated/CoinJoinSettings";
-import type { CoinJoinStatus } from "../api/generated/CoinJoinStatus";
-import type { CoinJoinStatusCode } from "../api/generated/CoinJoinStatusCode";
-import type { LockStateName } from "../api/generated/LockStateName";
+import type { CoinJoinBalances, CoinJoinLimits, CoinJoinPoolMessage, CoinJoinPoolState, CoinJoinSettings, CoinJoinStatus, CoinJoinStatusCode, LockStateName } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
 import { en } from "../i18n/en";
 import { failureText } from "../onboarding/model";

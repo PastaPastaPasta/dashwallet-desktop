@@ -5,7 +5,7 @@
 // and reopen to its result.
 
 import { useId } from "react";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { creditsToDuffs } from "../../api/pending";

@@ -1,9 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DashPayStatus } from "../../api/generated/DashPayStatus";
-import type { NetworkKind } from "../../api/generated/NetworkKind";
-import type { ShieldedReadiness } from "../../api/generated/ShieldedReadiness";
+import type { DashPayStatus, NetworkKind, ShieldedReadiness } from "../../api/generated/types";
 import type { usePoolBalances } from "../../api/queries";
 import { ui } from "../../app/ui";
 import { JOIN_COPY, type StatusInputs } from "../../dashpay/status";

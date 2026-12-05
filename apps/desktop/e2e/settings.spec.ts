@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { CommandName } from "../src/api/generated/commands";
-import type { ShellCommand } from "../src/api/generated/ShellCommand";
+import type { ShellCommand } from "../src/api/generated/types";
 import { FIXTURE_PASSPHRASE as PASS, FIXTURE_WALLET_ID, SECOND_WALLET_ID } from "../src/fixture/scenarios";
 import { FIXTURE_BACKUP_DIR, FIXTURE_FILES } from "../src/fixture/settings";
 import { SecurityText } from "../src/settings/security";

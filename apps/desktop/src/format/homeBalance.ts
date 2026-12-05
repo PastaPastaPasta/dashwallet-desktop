@@ -2,9 +2,7 @@
 // funds. The breakdown keeps supported pools visible through zero balances, loading and failed
 // reads. Pending Core funds stay out of spendable balances in `corePools`.
 
-import type { PlatformActivity } from "../api/generated/PlatformActivity";
-import type { Balances } from "../api/generated/Balances";
-import type { CoinJoinStatus } from "../api/generated/CoinJoinStatus";
+import type { PlatformActivity, Balances, CoinJoinStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import type { ShieldedHold } from "../api/queries";
 import type { ListArrival } from "../components/emptyStates";

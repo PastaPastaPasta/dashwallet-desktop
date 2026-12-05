@@ -2,8 +2,7 @@
 // bell's Payments section (popover and page). The rows are payments/received.ts's.
 
 import { useEffect, useId, useMemo, useState } from "react";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useWalletGateClosed } from "../../api/lockGate";
 import { useBackend } from "../../api/queries";
 import { useUi } from "../../app/ui";

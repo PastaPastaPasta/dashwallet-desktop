@@ -2,12 +2,7 @@
 // what Auto tests, so a change to `autoShowsMasternodes` must change this file and the hint together.
 
 import { describe, expect, it } from "vitest";
-import type { CollateralCoin } from "../api/generated/CollateralCoin";
-import type { MasternodeOverview } from "../api/generated/MasternodeOverview";
-import type { MasternodeRow } from "../api/generated/MasternodeRow";
-import type { MyProposal } from "../api/generated/MyProposal";
-import type { MyProposalState } from "../api/generated/MyProposalState";
-import type { ProTxOperation } from "../api/generated/ProTxOperation";
+import type { CollateralCoin, MasternodeOverview, MasternodeRow, MyProposal, MyProposalState, ProTxOperation } from "../api/generated/types";
 import { settings } from "../i18n/catalog/settings";
 import { autoShowsMasternodes } from "./queries";
 

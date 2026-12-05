@@ -4,8 +4,7 @@
 // Shielded balance cannot pay. The screen is screens/dashpay/Registration.tsx.
 
 import { hasCode } from "../api/backend";
-import type { RegistrationQuote } from "../api/generated/RegistrationQuote";
-import type { ShieldedReadiness } from "../api/generated/ShieldedReadiness";
+import type { RegistrationQuote, ShieldedReadiness } from "../api/generated/types";
 import { creditsToDuffs, creditsToDuffsUp, CREDITS_PER_DUFF } from "../api/pending";
 import type { ShieldedHold } from "../api/queries";
 import { messageTable, t } from "../i18n";

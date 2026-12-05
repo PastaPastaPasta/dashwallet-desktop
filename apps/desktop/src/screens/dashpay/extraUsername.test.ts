@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Backend } from "../../api/backend";
-import type { IdentitySummary } from "../../api/generated/IdentitySummary";
+import type { IdentitySummary } from "../../api/generated/types";
 import { BackendContext } from "../../api/queries";
 import { ui } from "../../app/ui";
 import { canAddUsername, primaryErrorText, PROFILE_COPY } from "../../dashpay/profile";

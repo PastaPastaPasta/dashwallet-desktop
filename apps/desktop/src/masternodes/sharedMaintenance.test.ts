@@ -2,7 +2,7 @@
 // the final stages (F4), the grant caps, and the mainnet ruling's slice and copy.
 
 import { describe, expect, it } from "vitest";
-import type { SharedSession } from "../api/generated/SharedSession";
+import type { SharedSession } from "../api/generated/types";
 import { keyChangeSession, participantSession, sharedShares, standbyPair, togetherSession } from "../fixture/shared";
 import { t } from "../i18n";
 import {

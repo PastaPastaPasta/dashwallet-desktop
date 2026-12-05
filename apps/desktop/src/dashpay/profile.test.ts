@@ -3,11 +3,7 @@
 // deadline and temporary name, the contest outcomes; Android's AND-071).
 
 import { describe, expect, it } from "vitest";
-import type { ContestStatus } from "../api/generated/ContestStatus";
-import type { CostTable } from "../api/generated/CostTable";
-import type { DashPayEventInfo } from "../api/generated/DashPayEventInfo";
-import type { IdentitySummary } from "../api/generated/IdentitySummary";
-import type { PendingTopUp } from "../api/generated/PendingTopUp";
+import type { ContestStatus, CostTable, DashPayEventInfo, IdentitySummary, PendingTopUp } from "../api/generated/types";
 import { creditBalance, creditsModel, estimateText, headerModel, holdsTopUp, outcomeRows, pageModel, PROFILE_COPY, requestModel, tallyRows, type CreditsInputs } from "./profile";
 import { homeCard, joinModel, type StatusInputs } from "./status";
 import { outcomeText } from "./topup";

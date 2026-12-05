@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { TxDropInfo } from "../api/generated/TxDropInfo";
+import type { TxDropInfo } from "../api/generated/types";
 import { droppedLine, invalidSourceDetail, recipientOf } from "./dropped";
 
 const drop = (state: TxDropInfo["state"], cause: TxDropInfo["cause"] = "invalidSource"): TxDropInfo => ({ cause, state });

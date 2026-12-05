@@ -4,9 +4,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { CoinJoinSettings } from "../api/generated/CoinJoinSettings";
-import type { CoinJoinStatus } from "../api/generated/CoinJoinStatus";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
+import type { CoinJoinSettings, CoinJoinStatus, NetworkInfo } from "../api/generated/types";
 import { keys, settledBalance, useBackend, useBalance } from "../api/queries";
 import { useUi } from "../app/ui";
 import { useDisplay } from "../format/display";

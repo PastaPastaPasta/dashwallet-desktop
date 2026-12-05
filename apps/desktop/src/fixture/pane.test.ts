@@ -5,7 +5,7 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as cmd from "../api/generated/commands";
-import type { PrivateContactDetails } from "../api/generated/PrivateContactDetails";
+import type { PrivateContactDetails } from "../api/generated/types";
 import { ACTIVITY_PAGE, IDENTITY } from "./dashpay";
 import { installFixture, type FixtureHandle } from "./index";
 import { FIXTURE_WALLET_ID as W, type ScenarioName } from "./scenarios";

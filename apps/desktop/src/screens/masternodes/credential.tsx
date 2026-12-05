@@ -6,9 +6,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { isAppError } from "../../api/backend";
-import type { AuthGrant } from "../../api/generated/AuthGrant";
-import type { CredentialSpec } from "../../api/generated/CredentialSpec";
-import type { GrantPurposeSpec } from "../../api/generated/GrantPurposeSpec";
+import type { AuthGrant, CredentialSpec, GrantPurposeSpec } from "../../api/generated/types";
 import { useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy } from "../../api/queries";
 import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt } from "../pay/model";

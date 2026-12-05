@@ -2,7 +2,7 @@
 // weighted vote bar and a More button's menu.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { VoteTally } from "../../api/generated/VoteTally";
+import type { VoteTally } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import { GovText, voteBar, type ChipView } from "../../governance/model";
 import { useT } from "../../i18n";

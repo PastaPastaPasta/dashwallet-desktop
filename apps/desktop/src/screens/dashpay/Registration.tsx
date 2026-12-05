@@ -5,7 +5,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import type { RegistrationQuote } from "../../api/generated/RegistrationQuote";
+import type { RegistrationQuote } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
 import { myQr } from "../../contacts/add";
 import { useMyUserLink } from "../../contacts/queries";
@@ -19,8 +19,7 @@ import { known } from "../../format/homeBalance";
 import { useInstantChecks, useLabelQuote, useNameChecks, useNameCredits, usePlatformSource, useShieldedReadiness, useUsernameCheck, useUsernameQuote, useVoteFor } from "../../dashpay/queries";
 import { instantCheck, suggest } from "../../dashpay/instantName";
 import { INSTANT_COPY, voteDuration } from "../../dashpay/instantOffer";
-import type { NetworkKind } from "../../api/generated/NetworkKind";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { NetworkKind, NetworkInfo } from "../../api/generated/types";
 import { identityShortfall, TOPUP_COPY } from "../../dashpay/topup";
 import {
   availabilityLine,

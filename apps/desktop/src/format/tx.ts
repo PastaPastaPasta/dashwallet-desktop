@@ -2,12 +2,7 @@
 // Sources/WalletFeatures/Common/Presentation.swift so both stacks title, chip and group
 // transactions the same way.
 
-import type { TxCategoryName } from "../api/generated/TxCategoryName";
-import type { TxCounterparty } from "../api/generated/TxCounterparty";
-import type { TxPurpose } from "../api/generated/TxPurpose";
-import type { TxRow } from "../api/generated/TxRow";
-import type { TxStatusInfo } from "../api/generated/TxStatusInfo";
-import type { TxTypeName } from "../api/generated/TxTypeName";
+import type { TxCategoryName, TxCounterparty, TxPurpose, TxRow, TxStatusInfo, TxTypeName } from "../api/generated/types";
 import { initials } from "../contacts/model";
 import { t } from "../i18n";
 

@@ -24,8 +24,7 @@ import { spawnSync, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { AuthGrant } from "../src/api/generated/AuthGrant";
-import type { WalletSummary } from "../src/api/generated/WalletSummary";
+import type { AuthGrant, WalletSummary } from "../src/api/generated/types";
 import { APP, CHAIN, driverGone, DWCLI, env, leaks, poll, startDriver, stopDriver, tid, TIMEOUT_MS, WebDriver } from "./driver.ts";
 
 const REGTEST = resolve(env("DW_REGTEST_SH"));

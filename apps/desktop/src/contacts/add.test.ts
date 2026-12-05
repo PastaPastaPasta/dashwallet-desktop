@@ -1,7 +1,7 @@
 // Add Contact's view model (DP2-08 D4, D6–D10, D12–D14, D16).
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ScannedContactInfo } from "../api/generated/ScannedContactInfo";
+import type { ScannedContactInfo } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import {
   AddText,

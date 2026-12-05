@@ -8,12 +8,7 @@
 // where this network sends; a key change never sends in this version (D14, MG's ruling).
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { ProTxOperation } from "../../api/generated/ProTxOperation";
-import type { SharedImport } from "../../api/generated/SharedImport";
-import type { SharedSession } from "../../api/generated/SharedSession";
-import type { UnreadableSession } from "../../api/generated/UnreadableSession";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { NetworkInfo, ProTxOperation, SharedImport, SharedSession, UnreadableSession, WalletSummary } from "../../api/generated/types";
 import { useBackend, useSyncStatus } from "../../api/queries";
 import { saveText } from "../../app/files";
 import { navigate } from "../../app/ui";

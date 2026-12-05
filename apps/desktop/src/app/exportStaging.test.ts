@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { RecentNotice } from "../api/generated/RecentNotice";
+import type { RecentNotice } from "../api/generated/types";
 
 const toasts: string[] = [];
 vi.mock("../components/toast", () => ({ showShellToast: (text: string) => toasts.push(text) }));

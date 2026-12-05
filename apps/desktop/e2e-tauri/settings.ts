@@ -25,10 +25,7 @@ import { spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { LockStatus } from "../src/api/generated/LockStatus";
-import type { UiSettings } from "../src/api/generated/UiSettings";
-import type { WalletLoadStatus } from "../src/api/generated/WalletLoadStatus";
-import type { WalletSummary } from "../src/api/generated/WalletSummary";
+import type { LockStatus, UiSettings, WalletLoadStatus, WalletSummary } from "../src/api/generated/types";
 import { APP, CHAIN, driverGone, DWCLI, env, poll, startDriver, stopDriver, tid, TIMEOUT_MS, WebDriver } from "./driver.ts";
 
 const REGTEST = resolve(env("DW_REGTEST_SH"));

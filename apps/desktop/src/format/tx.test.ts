@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { TxStatusInfo } from "../api/generated/TxStatusInfo";
+import type { TxStatusInfo } from "../api/generated/types";
 import { contactAside, contactLetters, contactName, dateRange, dayTitle, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
 import { mergeActivity } from "../history/sourceRows";
 

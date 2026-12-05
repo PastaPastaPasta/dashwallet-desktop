@@ -2,7 +2,7 @@
 // Forgot passphrase share it.
 
 import type { Backend } from "../api/backend";
-import type { MnemonicCheck } from "../api/generated/MnemonicCheck";
+import type { MnemonicCheck } from "../api/generated/types";
 import { t } from "../i18n";
 import { failureText, listed } from "./model";
 import { normalizePhrase, partialWord, RESTORE_COUNTS, suggestions } from "./words";

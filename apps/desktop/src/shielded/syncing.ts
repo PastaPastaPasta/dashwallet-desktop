@@ -9,8 +9,7 @@
 // maps that case to `shielded.not_synced`, a platform refusal while the status says not ready is
 // shown as syncing (`syncingRefusal`).
 
-import type { ShieldedScanProgress } from "../api/generated/ShieldedScanProgress";
-import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
+import type { ShieldedScanProgress, ShieldedStatus } from "../api/generated/types";
 import { SHIELDED_CODES } from "../api/pending";
 import { ago } from "../governance/model";
 import { MAX_SYNCING_PERCENT } from "../format/sync";

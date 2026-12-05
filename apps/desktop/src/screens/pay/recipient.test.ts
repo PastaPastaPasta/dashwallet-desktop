@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ContactList } from "../../api/generated/ContactList";
-import type { ContactSummaryInfo } from "../../api/generated/ContactSummaryInfo";
-import type { UserHit } from "../../api/generated/UserHit";
+import type { ContactList, ContactSummaryInfo, UserHit } from "../../api/generated/types";
 import { bareSolanaAllowed, editRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, savedMatches, type RecipientApi } from "./recipient";
 
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";

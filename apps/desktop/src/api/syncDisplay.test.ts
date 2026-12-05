@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NEWS_MS, SETTLE_MS } from "../format/sync";
-import type { SyncStatus } from "./generated/SyncStatus";
+import type { SyncStatus } from "./generated/types";
 import { announceable, feedSync, rawSync, readTicket, resetSync, shownSync, watchSync } from "./syncDisplay";
 
 const owner = {};

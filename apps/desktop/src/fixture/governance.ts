@@ -9,24 +9,9 @@
 
 import type { AppError } from "../api/generated/commands";
 import { BANNED_REJECTION, COLLATERAL_UNRESOLVED, inProgress } from "../governance/model";
-import type { GovernanceInfo } from "../api/generated/GovernanceInfo";
-import type { GovernanceSyncState } from "../api/generated/GovernanceSyncState";
-import type { MyProposal } from "../api/generated/MyProposal";
-import type { MyProposalState } from "../api/generated/MyProposalState";
-import type { ProposalDetail } from "../api/generated/ProposalDetail";
-import type { ProposalDraft } from "../api/generated/ProposalDraft";
-import type { ProposalFieldName } from "../api/generated/ProposalFieldName";
-import type { ProposalRow } from "../api/generated/ProposalRow";
-import type { ProposalStatusName } from "../api/generated/ProposalStatusName";
-import type { SuperblockDate } from "../api/generated/SuperblockDate";
-import type { ThemeName } from "../api/generated/ThemeName";
-import type { VoteCast } from "../api/generated/VoteCast";
-import type { VoteOutcomeName } from "../api/generated/VoteOutcomeName";
-import type { VoteTally } from "../api/generated/VoteTally";
-import type { VotingMasternode } from "../api/generated/VotingMasternode";
-import type { WeightRange } from "../api/generated/WeightRange";
+import type { GovernanceInfo, GovernanceSyncState, MyProposal, MyProposalState, ProposalDetail, ProposalDraft, ProposalFieldName, ProposalRow, ProposalStatusName, SuperblockDate, ThemeName, VoteCast, VoteOutcomeName, VoteTally, VotingMasternode, WeightRange } from "../api/generated/types";
 import type { Ctx, Handlers } from "./handlers";
-import type { ListFacts } from "../api/generated/ListFacts";
+import type { ListFacts } from "../api/generated/types";
 import type { MasternodesWorld } from "./masternodes";
 
 /** masternodes.ts's `addedVoters` and `staleAddedVoter`, passed in by handlers.ts (a value import would close a

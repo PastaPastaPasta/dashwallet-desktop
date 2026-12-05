@@ -5,12 +5,7 @@
 
 import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { KeyChangeRequest } from "../../api/generated/KeyChangeRequest";
-import type { SharedSession } from "../../api/generated/SharedSession";
-import type { SharedShares } from "../../api/generated/SharedShares";
-import type { Standby } from "../../api/generated/Standby";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { NetworkInfo, KeyChangeRequest, SharedSession, SharedShares, Standby, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";

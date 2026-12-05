@@ -5,10 +5,7 @@
 // and each standby's Save a copy… and send. On mainnet no send shows; MG's line takes its place.
 
 import { useState, type ReactNode } from "react";
-import type { MasternodeRow } from "../../api/generated/MasternodeRow";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { ShareFact } from "../../api/generated/ShareFact";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { MasternodeRow, NetworkInfo, ShareFact, WalletSummary } from "../../api/generated/types";
 import { isAppError } from "../../api/backend";
 import { DashButton } from "../../components/basics";
 import type { Display } from "../../format/display";

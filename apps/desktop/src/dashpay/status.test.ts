@@ -2,14 +2,9 @@
 // banner states, the intro, the voting info; Android's AND-024 Home banner and AND-069–071 voting).
 
 import { describe, expect, it } from "vitest";
-import type { DashPayStatus } from "../api/generated/DashPayStatus";
-import type { IdentitySummary } from "../api/generated/IdentitySummary";
-import type { RegistrationFailure } from "../api/generated/RegistrationFailure";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
-import type { StartupStatus } from "../api/generated/StartupStatus";
+import type { DashPayStatus, IdentitySummary, RegistrationFailure, RegistrationStatus, StartupStatus } from "../api/generated/types";
 import { CLAIM_REFUSAL, COPY, FAQ, failureText, homeCard, JOIN_COPY, heldWithBoth, joinModel, namesState, QUOTE_LABEL, READINESS_FAILED, roundedCost, shieldedFunds, stepOf, VOTING_INFO, WAITS, type StatusInputs } from "./status";
-import type { ShieldedCheckName } from "../api/generated/ShieldedCheckName";
-import type { ShieldedReadiness } from "../api/generated/ShieldedReadiness";
+import type { ShieldedCheckName, ShieldedReadiness } from "../api/generated/types";
 import { t } from "../i18n";
 import { INSTANT_COPY, VOTE_COPY, type InstantInputs } from "./instantOffer";
 

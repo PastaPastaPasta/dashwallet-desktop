@@ -3,7 +3,7 @@
 // dispatch and the stop confirmation are shared with the page.
 
 import { useId, useState } from "react";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../../api/generated/types";
 import { navigate } from "../../app/ui";
 import { DashButton, ExperimentalBadge, Icon } from "../../components/basics";
 import { QuestionSheet } from "../../components/sheet";

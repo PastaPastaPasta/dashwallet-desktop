@@ -3,29 +3,7 @@
 // registered identity with contacts in every relation and channel state, pending requests in
 // both directions, and a notification journal.
 
-import type { ActivityFilterName } from "../api/generated/ActivityFilterName";
-import type { ChannelStateName } from "../api/generated/ChannelStateName";
-import type { ContactActivityItem } from "../api/generated/ContactActivityItem";
-import type { ContactActivityPage } from "../api/generated/ContactActivityPage";
-import type { ContactDetailInfo } from "../api/generated/ContactDetailInfo";
-import type { ContactList } from "../api/generated/ContactList";
-import type { ContactQueryArgs } from "../api/generated/ContactQueryArgs";
-import type { ContactSectionName } from "../api/generated/ContactSectionName";
-import type { ContactSortName } from "../api/generated/ContactSortName";
-import type { ContactSummaryInfo } from "../api/generated/ContactSummaryInfo";
-import type { AvatarSourceArgs } from "../api/generated/AvatarSourceArgs";
-import type { DashPayProfile } from "../api/generated/DashPayProfile";
-import type { DashPayStartupInfo } from "../api/generated/DashPayStartupInfo";
-import type { DashPayEventInfo } from "../api/generated/DashPayEventInfo";
-import type { DashPayStatus } from "../api/generated/DashPayStatus";
-import type { EventKindName } from "../api/generated/EventKindName";
-import type { IdentitySummary } from "../api/generated/IdentitySummary";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
-import type { SyncLoopStatus } from "../api/generated/SyncLoopStatus";
-import type { SyncPassReport } from "../api/generated/SyncPassReport";
-import type { AddressSync } from "../api/generated/AddressSync";
-import type { UserHit } from "../api/generated/UserHit";
-import type { UserRelation } from "../api/generated/UserRelation";
+import type { ActivityFilterName, ChannelStateName, ContactActivityItem, ContactActivityPage, ContactDetailInfo, ContactList, ContactQueryArgs, ContactSectionName, ContactSortName, ContactSummaryInfo, AvatarSourceArgs, DashPayProfile, DashPayStartupInfo, DashPayEventInfo, DashPayStatus, EventKindName, IdentitySummary, RegistrationStatus, SyncLoopStatus, SyncPassReport, AddressSync, UserHit, UserRelation } from "../api/generated/types";
 import type { IdentitiesWorld } from "./identities";
 import type { PlatformCreateOutcome, PlatformRegisterPlan, ShieldedCreateOutcome } from "./registration";
 import type { CreditsWorld } from "./topup";

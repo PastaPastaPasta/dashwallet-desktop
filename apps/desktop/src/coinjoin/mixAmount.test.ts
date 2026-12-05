@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Balances } from "../api/generated/Balances";
-import type { CoinJoinLimits } from "../api/generated/CoinJoinLimits";
-import type { CoinJoinSettings } from "../api/generated/CoinJoinSettings";
-import type { CoinJoinStatus } from "../api/generated/CoinJoinStatus";
-import type { WalletSummary } from "../api/generated/WalletSummary";
+import type { Balances, CoinJoinLimits, CoinJoinSettings, CoinJoinStatus, WalletSummary } from "../api/generated/types";
 import { MixAmountFlow, mixableCore, mixAmountCheck, mixCore, type MixAmountApi } from "./mixAmount";
 import { appError } from "../onboarding/testWorld";
 import { actionFailureText, CoinJoinText } from "./model";

@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
-import type { ContactDetailInfo } from "../../api/generated/ContactDetailInfo";
-import type { ContactRecipient } from "../../api/generated/ContactRecipient";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { ContactDetailInfo, ContactRecipient, NetworkInfo } from "../../api/generated/types";
 import { keys, useBackend, useBalance, useDexAssets, useLockStatus, usePlatformActivity, usePlainSpendable, usePoolBalances, useShieldedStatus, useWallets } from "../../api/queries";
 import { heldForRescan } from "../../app/rescanHold";
 import { RescanHoldAction } from "../RescanHoldAction";

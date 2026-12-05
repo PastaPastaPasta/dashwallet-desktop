@@ -1,8 +1,7 @@
 // The contact pane's rules (DP2-09 D2, D7, D8, D9, D10, D14), by parity ID.
 
 import { describe, expect, it } from "vitest";
-import type { ContactSummaryInfo } from "../api/generated/ContactSummaryInfo";
-import type { CostTable } from "../api/generated/CostTable";
+import type { ContactSummaryInfo, CostTable } from "../api/generated/types";
 import { activityRow, creditsToDuffs, detailsChanged, detailsForm, detailsOf, enableBanner, paneActions, selectionAnnouncement } from "./pane";
 
 const row = (patch: Partial<ContactSummaryInfo>): ContactSummaryInfo => ({

@@ -5,7 +5,7 @@
 
 import type { Backend } from "../api/backend";
 import { errorMessage, isAppError } from "../api/backend";
-import type { ChosenNetwork } from "../api/generated/ChosenNetwork";
+import type { ChosenNetwork } from "../api/generated/types";
 import { storeRefusal, type StoreRefusedData } from "../api/storeOpen";
 import { releaseListeners } from "../api/tauri";
 import { linksTaken } from "../app/shellBridge";

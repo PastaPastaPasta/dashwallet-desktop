@@ -1,8 +1,7 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFixture, type FixtureHandle } from "../fixture";
-import type { FlowLockReport } from "./generated/FlowLockReport";
-import type { LockOutcome } from "./generated/LockOutcome";
+import type { FlowLockReport, LockOutcome } from "./generated/types";
 import { isCheckable, lockAccountsFor, reconcileLockReport, reportsAnything, summarizeLockReport } from "./lockReport";
 import { IpcBackend } from "./tauri";
 

@@ -7,10 +7,7 @@
 
 import type { Backend } from "../api/backend";
 import { isAppError } from "../api/backend";
-import type { AuthGrant } from "../api/generated/AuthGrant";
-import type { GrantRequest } from "../api/generated/GrantRequest";
-import type { PendingPlatformFund } from "../api/generated/PendingPlatformFund";
-import type { PlatformFundOutcome } from "../api/generated/PlatformFundOutcome";
+import type { AuthGrant, GrantRequest, PendingPlatformFund, PlatformFundOutcome } from "../api/generated/types";
 import { coreMaxRefusal, fundAmount } from "../api/pending";
 import { platformOp } from "../dashpay/topup";
 import { t } from "../i18n";

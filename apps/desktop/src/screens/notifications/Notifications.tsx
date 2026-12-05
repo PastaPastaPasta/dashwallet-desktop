@@ -3,9 +3,7 @@
 // identity's events: New (unread when the view opened) and, on the page, Earlier.
 
 import { useEffect, useId, useRef, type RefObject } from "react";
-import type { ContactSummaryInfo } from "../../api/generated/ContactSummaryInfo";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { DashPayEventInfo } from "../../api/generated/DashPayEventInfo";
+import type { ContactSummaryInfo, NetworkInfo, DashPayEventInfo } from "../../api/generated/types";
 import { errorMessage } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { navigate, ui, useUi } from "../../app/ui";

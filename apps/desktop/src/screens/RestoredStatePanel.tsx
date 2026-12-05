@@ -1,11 +1,10 @@
 import { useId } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { errorMessage, isAppError, type Backend } from "../api/backend";
-import type { LockStatus } from "../api/generated/LockStatus";
+import type { LockStatus } from "../api/generated/types";
 import { keys, useBackend, useRestored, useRestoreStatus, useWallets } from "../api/queries";
 import { setRestoreFinishing } from "../api/restoreGate";
-import type { RestoreStatus } from "../api/generated/RestoreStatus";
-import type { RestoreWait } from "../api/generated/RestoreWait";
+import type { RestoreStatus, RestoreWait } from "../api/generated/types";
 import { DashButton } from "../components/basics";
 import { walletNamePart } from "../components/walletName";
 import { walletDisplayName } from "../format/walletName";

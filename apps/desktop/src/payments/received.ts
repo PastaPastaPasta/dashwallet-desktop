@@ -6,7 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { Backend } from "../api/backend";
-import type { TxNoticeRow } from "../api/generated/TxNoticeRow";
+import type { TxNoticeRow } from "../api/generated/types";
 
 export interface ReceivedPayment {
   /** `txid:recordIndex`. */

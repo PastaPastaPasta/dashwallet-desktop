@@ -5,11 +5,7 @@
 // the sheet is screens/dashpay/EditProfileSheet.tsx.
 
 import { errorMessage, hasCode, type Backend } from "../api/backend";
-import type { AvatarCandidateInfo } from "../api/generated/AvatarCandidateInfo";
-import type { AvatarSourceArgs } from "../api/generated/AvatarSourceArgs";
-import type { DashPayProfile } from "../api/generated/DashPayProfile";
-import type { DashPayProfileLimits } from "../api/generated/DashPayProfileLimits";
-import type { ProfileEditArgs } from "../api/generated/ProfileEditArgs";
+import type { AvatarCandidateInfo, AvatarSourceArgs, DashPayProfile, DashPayProfileLimits, ProfileEditArgs } from "../api/generated/types";
 import { base64ToBytes, bytesToBase64 } from "../app/files";
 import { messageTable, t } from "../i18n";
 import { Model } from "../onboarding/model";

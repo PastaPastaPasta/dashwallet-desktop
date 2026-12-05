@@ -6,8 +6,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
-import type { LockOutcome } from "../api/generated/LockOutcome";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
+import type { LockOutcome, NetworkInfo } from "../api/generated/types";
 import { FLOW_NAME, OUTCOME_LINE, reportsAnything, summarizeLockReport } from "../api/lockReport";
 import { keys, useBackend, useLastLockReport, useLockDrain, useLockReconcile } from "../api/queries";
 import { DashButton, DashLogo, NetworkCapsule } from "../components/basics";

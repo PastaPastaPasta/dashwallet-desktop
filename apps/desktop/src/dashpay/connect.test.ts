@@ -9,9 +9,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bridgeEvents } from "../api/events";
-import type { AppError } from "../api/generated/AppError";
-import type { ConnectFailureName } from "../api/generated/ConnectFailureName";
-import type { LockStatus } from "../api/generated/LockStatus";
+import type { AppError, ConnectFailureName, LockStatus } from "../api/generated/types";
 import { IpcBackend } from "../api/tauri";
 import { CONNECT_LINKS, type ConnectOutcome } from "../fixture/connect";
 import { installFixture } from "../fixture/index";
@@ -44,7 +42,7 @@ import {
   tokenCostText,
   validLimit,
 } from "./connect";
-import type { ConnectBinding } from "../api/generated/ConnectBinding";
+import type { ConnectBinding } from "../api/generated/types";
 
 const err = (code: AppError["code"], data: AppError["data"] = null, message = "a message the engine wrote"): AppError => ({ code, message, data });
 

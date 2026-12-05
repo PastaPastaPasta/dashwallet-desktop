@@ -5,12 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import type { MasternodeDetail } from "../../api/generated/MasternodeDetail";
-import type { MasternodeRow } from "../../api/generated/MasternodeRow";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { ProTxOperation } from "../../api/generated/ProTxOperation";
-import type { UpdateRegistrarRequest } from "../../api/generated/UpdateRegistrarRequest";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { MasternodeDetail, MasternodeRow, NetworkInfo, ProTxOperation, UpdateRegistrarRequest, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { AmountText, DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";

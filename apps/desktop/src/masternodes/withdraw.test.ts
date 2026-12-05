@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AppError } from "../api/generated/AppError";
+import type { AppError } from "../api/generated/types";
 import { destinationNote, payoutUnconfirmedRefusal, withdrawDestinationText, withdrawUnverifiedText, type WithdrawDestination } from "./withdraw";
 
 const err = (code: AppError["code"]): AppError => ({ code, message: code, data: null });

@@ -13,17 +13,11 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { hasCode } from "../../api/backend";
-import type { BroadcastOutcome } from "../../api/generated/BroadcastOutcome";
-import type { ChangePolicy } from "../../api/generated/ChangePolicy";
-import type { CoinSource } from "../../api/generated/CoinSource";
-import type { FeeMode } from "../../api/generated/FeeMode";
-import type { PreparedTxHandle } from "../../api/generated/PreparedTxHandle";
-import type { AppError } from "../../api/generated/AppError";
-import type { TxEstimate } from "../../api/generated/TxEstimate";
+import type { BroadcastOutcome, ChangePolicy, CoinSource, FeeMode, PreparedTxHandle, AppError, TxEstimate } from "../../api/generated/types";
 import { closeSendDraft } from "../../api/send";
 import { useBackend } from "../../api/queries";
 import { showToast } from "../../components/toast";
-import type { Recipient } from "../../api/generated/Recipient";
+import type { Recipient } from "../../api/generated/types";
 import { isContact, type PayRecipient } from "./model";
 
 export interface DraftSpec {

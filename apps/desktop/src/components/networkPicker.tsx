@@ -7,8 +7,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import type { ChosenNetwork } from "../api/generated/ChosenNetwork";
-import type { NetworkChoiceView } from "../api/generated/NetworkChoiceView";
+import type { ChosenNetwork, NetworkChoiceView } from "../api/generated/types";
 import { keys, useBackend, useLockStatus, useNetworkChoice, useWallets } from "../api/queries";
 import { ui, useUi } from "../app/ui";
 import { NETWORK_CHOICES, NetworkText } from "../network/choice";

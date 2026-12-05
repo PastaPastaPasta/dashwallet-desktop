@@ -2,8 +2,7 @@
 // so the sheet shows its own activity record, from the reads Activity already holds.
 
 import { useId } from "react";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { PlatformActivity } from "../api/generated/PlatformActivity";
+import type { NetworkInfo, PlatformActivity } from "../api/generated/types";
 import { errorMessage, hasCode } from "../api/backend";
 import { creditsToDuffs } from "../api/pending";
 import { useBackend, usePlatformActivity, usePlatformAddresses, useShieldedHistory, useShieldedStatus } from "../api/queries";

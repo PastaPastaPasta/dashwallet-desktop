@@ -3,7 +3,7 @@
 
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { UpdatePhase } from "../api/generated/UpdatePhase";
+import type { UpdatePhase } from "../api/generated/types";
 import { IpcBackend } from "../api/tauri";
 import { DEFAULT_PREFS } from "../app/ui";
 import { installFixture, type FixtureHandle } from "../fixture";

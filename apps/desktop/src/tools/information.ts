@@ -3,12 +3,7 @@
 // shows "—", the memory pool with "Requires full-node data source" (U-05 D4).
 
 import type { Backend } from "../api/backend";
-import type { LaunchInfo } from "../api/generated/LaunchInfo";
-import type { MasternodeCounts } from "../api/generated/MasternodeCounts";
-import type { NodeSummary } from "../api/generated/NodeSummary";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { NodeWarning } from "../api/generated/NodeWarning";
-import type { WarningCodeName } from "../api/generated/WarningCodeName";
+import type { LaunchInfo, MasternodeCounts, NodeSummary, NetworkInfo, NodeWarning, WarningCodeName } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
 import { failureText, Model } from "../onboarding/model";
 

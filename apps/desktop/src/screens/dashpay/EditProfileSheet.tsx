@@ -11,7 +11,7 @@ import { charCount, EDIT_COPY, type EditProfileModel } from "../../dashpay/editP
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { Avatar } from "../contacts/Avatar";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../../api/generated/types";
 import { GrantSheet } from "../tools/common";
 import { IdentityTopUp } from "./TopUpSheet";
 

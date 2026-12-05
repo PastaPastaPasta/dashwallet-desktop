@@ -3,8 +3,7 @@
 // its ChainLock, the connected peers, and how long the sync has gone without progress.
 
 import { useEffect, useState } from "react";
-import type { SyncPhaseStatus } from "../api/generated/SyncPhaseStatus";
-import type { SyncStatus } from "../api/generated/SyncStatus";
+import type { SyncPhaseStatus, SyncStatus } from "../api/generated/types";
 import { useBackend, useSyncStatus } from "../api/queries";
 import { useSyncItems } from "../api/syncItems";
 import { DetailRow } from "../components/detail";

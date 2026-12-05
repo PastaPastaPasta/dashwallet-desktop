@@ -4,9 +4,7 @@
 // only; the other units' names come from `unitName` here, as dash-qt's `BitcoinUnits::name`.
 
 import { useMemo } from "react";
-import type { DisplayUnit } from "../api/generated/DisplayUnit";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { UiSettings } from "../api/generated/UiSettings";
+import type { DisplayUnit, NetworkInfo, UiSettings } from "../api/generated/types";
 import { useUi } from "../app/ui";
 import { t } from "../i18n";
 import { compact, formatWithUnit, full, masked, unitName, type Chain, type Unit } from "./amount";

@@ -4,7 +4,7 @@
 
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PlatformActivity } from "../api/generated/PlatformActivity";
+import type { PlatformActivity } from "../api/generated/types";
 import { IpcBackend } from "../api/tauri";
 import { IDENTITY } from "../fixture/dashpay";
 import { installFixture } from "../fixture/index";

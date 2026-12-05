@@ -7,7 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as cmd from "../api/generated/commands";
 import type { AppEvent } from "../api/generated/commands";
-import type { Recipient } from "../api/generated/Recipient";
+import type { Recipient } from "../api/generated/types";
 import { installFixture, type FixtureHandle } from "./index";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID as W } from "./scenarios";
 import { registered } from "./dashpay";

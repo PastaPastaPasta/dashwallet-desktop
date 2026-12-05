@@ -8,14 +8,7 @@
 import { hasCode, isAppError } from "../api/backend";
 import { FLOW_NAME } from "../api/lockReport";
 import { creditsToDuffs, creditsToDuffsUp } from "../api/pending";
-import type { NameAvailability } from "../api/generated/NameAvailability";
-import type { FinishReport } from "../api/generated/FinishReport";
-import type { LockKind } from "../api/generated/LockKind";
-import type { NameOutcome } from "../api/generated/NameOutcome";
-import type { RegistrationQuote } from "../api/generated/RegistrationQuote";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
-import type { UsernameCheck } from "../api/generated/UsernameCheck";
-import type { UsernameRuleName } from "../api/generated/UsernameRuleName";
+import type { NameAvailability, FinishReport, LockKind, NameOutcome, RegistrationQuote, RegistrationStatus, UsernameCheck, UsernameRuleName } from "../api/generated/types";
 import { waitText } from "../onboarding/model";
 import { messageTable, t } from "../i18n";
 import { listed } from "../network/choice";

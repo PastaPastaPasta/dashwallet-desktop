@@ -5,7 +5,7 @@
 // hosts the Shielded send and passphrase sheets and settles a pending move, whatever it shows.
 
 import { useEffect, useState } from "react";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../api/generated/types";
 import { useBackend, usePendingPlatformFunds, usePoolBalances, useShieldedStatus, useUnfinishedTransfers } from "../api/queries";
 import { DashButton } from "../components/basics";
 import { CopyValue } from "../components/detail";

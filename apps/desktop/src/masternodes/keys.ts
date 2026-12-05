@@ -4,10 +4,7 @@
 // single-use `revealSecret` grant, through the lock screen's policy as Show Recovery Phrase does.
 
 import type { Backend } from "../api/backend";
-import type { MasternodeDetail } from "../api/generated/MasternodeDetail";
-import type { MasternodeKeyInfo } from "../api/generated/MasternodeKeyInfo";
-import type { MasternodeKeyRoleName } from "../api/generated/MasternodeKeyRoleName";
-import type { RevealedMasternodeKey } from "../api/generated/RevealedMasternodeKey";
+import type { MasternodeDetail, MasternodeKeyInfo, MasternodeKeyRoleName, RevealedMasternodeKey } from "../api/generated/types";
 import { LockModel } from "../onboarding/lock";
 import { isAppError } from "../api/backend";
 import { failureText, Model } from "../onboarding/model";

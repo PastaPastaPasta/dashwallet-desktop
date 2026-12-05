@@ -3,9 +3,7 @@
 // once Activity shows it.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PlatformActivity } from "../api/generated/PlatformActivity";
-import type { PlatformCancelQuote } from "../api/generated/PlatformCancelQuote";
-import type { PlatformSendOutcome } from "../api/generated/PlatformSendOutcome";
+import type { PlatformActivity, PlatformCancelQuote, PlatformSendOutcome } from "../api/generated/types";
 import { platformRow, sourceRowTitle } from "../history/sourceRows";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";

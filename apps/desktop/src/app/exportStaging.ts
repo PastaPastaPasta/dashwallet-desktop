@@ -5,8 +5,7 @@
 // renderer, and a file still there comes back at the next start.
 
 import { useSyncExternalStore } from "react";
-import type { NoticeCodeName } from "../api/generated/NoticeCodeName";
-import type { RecentNotice } from "../api/generated/RecentNotice";
+import type { NoticeCodeName, RecentNotice } from "../api/generated/types";
 import { showShellToast } from "../components/toast";
 import { t } from "../i18n";
 

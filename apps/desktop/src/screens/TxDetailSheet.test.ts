@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { TxStatusInfo } from "../api/generated/TxStatusInfo";
+import type { TxStatusInfo } from "../api/generated/types";
 import { abandonQuestion, actionProblem, confirmationDetail, statusText } from "./TxDetailSheet";
 import { summary, WALLET_A } from "../onboarding/testWorld";
 

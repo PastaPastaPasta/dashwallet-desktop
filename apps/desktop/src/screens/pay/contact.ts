@@ -4,18 +4,7 @@
 // confirm, check and result logic is U-03's (model.ts) with its contact branch.
 
 import { hasCode, type Backend } from "../../api/backend";
-import type { AppError } from "../../api/generated/AppError";
-import type { AuthGrant } from "../../api/generated/AuthGrant";
-import type { ContactDetailInfo } from "../../api/generated/ContactDetailInfo";
-import type { ContactList } from "../../api/generated/ContactList";
-import type { ContactSummaryInfo } from "../../api/generated/ContactSummaryInfo";
-import type { CredentialSpec } from "../../api/generated/CredentialSpec";
-import type { EligibilityName } from "../../api/generated/EligibilityName";
-import type { LockResolutionName } from "../../api/generated/LockResolutionName";
-import type { LockStateName } from "../../api/generated/LockStateName";
-import type { PaymentSourceName } from "../../api/generated/PaymentSourceName";
-import type { UserHit } from "../../api/generated/UserHit";
-import type { UserRelation } from "../../api/generated/UserRelation";
+import type { AppError, AuthGrant, ContactDetailInfo, ContactList, ContactSummaryInfo, CredentialSpec, EligibilityName, LockResolutionName, LockStateName, PaymentSourceName, UserHit, UserRelation } from "../../api/generated/types";
 import { actionError } from "../../contacts/actions";
 import { cardLine } from "../../contacts/add";
 import { avatarLetters, networkHits, shownName, subtitle, type ContactsOwner } from "../../contacts/model";

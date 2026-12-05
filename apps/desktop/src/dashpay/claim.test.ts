@@ -1,9 +1,7 @@
 // The claim screen's view model (DP5-03), by the design's states C1–C12 and D-rows.
 
 import { describe, expect, it } from "vitest";
-import type { InvitationInviter } from "../api/generated/InvitationInviter";
-import type { InvitationStatus } from "../api/generated/InvitationStatus";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
+import type { InvitationInviter, InvitationStatus, RegistrationStatus } from "../api/generated/types";
 import { appError } from "../onboarding/testWorld";
 import { CLAIM_COPY, CLAIM_KEPT, claimErrorText, claimFoundIdentity, claimHasIdentity, claimModel, claimRow, handleOf, inviterCard, recipientLines, type ClaimInputs } from "./claim";
 import { REG_COPY, requestNote, screenModel, type ScreenInputs } from "./registration";

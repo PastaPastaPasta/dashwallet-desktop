@@ -1,4 +1,4 @@
-import type { Balances } from "../api/generated/Balances";
+import type { Balances } from "../api/generated/types";
 import type { ListDisplay, ListSource } from "../components/emptyStates";
 import type { PoolReading } from "../format/homeBalance";
 

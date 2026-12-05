@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { IdentitySummary } from "../api/generated/IdentitySummary";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
-import type { DashPayStatus } from "../api/generated/DashPayStatus";
+import type { IdentitySummary, RegistrationStatus, DashPayStatus } from "../api/generated/types";
 import { homeCard, type StatusInputs } from "../dashpay/status";
 import { chipState, sidebarJoins } from "./shell";
 

@@ -9,8 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as cmd from "../api/generated/commands";
 import type { AppEvent } from "../api/generated/commands";
 import { installFixture } from "./index";
-import type { UpdateRegistrarRequest } from "../api/generated/UpdateRegistrarRequest";
-import type { MnRegistrationRequest } from "../api/generated/MnRegistrationRequest";
+import type { UpdateRegistrarRequest, MnRegistrationRequest } from "../api/generated/types";
 import {
   CLUB,
   DISSOLVE_PENALTY,
@@ -104,11 +103,13 @@ async function events() {
   return seen;
 }
 
+const typesSource = readFileSync(new URL("../api/generated/types.ts", import.meta.url), "utf8").replace(/\/\*\*[\s\S]*?\*\//g, "");
+
 /** The field names of a generated object type (`export type X = { a: …, b: … };`). */
 function fieldsOf(name: string): string[] {
-  const text = readFileSync(new URL(`../api/generated/${name}.ts`, import.meta.url), "utf8").replace(/\/\*\*[\s\S]*?\*\//g, "");
-  const body = text.slice(text.indexOf("= {") + 3, text.lastIndexOf("}"));
-  return [...body.matchAll(/(?:^|,)\s*(\w+):/g)].map((m) => m[1]).sort();
+  const m = new RegExp(`export type ${name} = \\{([\\s\\S]*?)\\};`).exec(typesSource);
+  if (!m) throw new Error(`missing generated type ${name}`);
+  return [...m[1].matchAll(/(?:^|,)\s*(\w+):/g)].map((hit) => hit[1]).sort();
 }
 
 const fields = (v: object) => Object.keys(v).sort();

@@ -3,7 +3,7 @@
 // change re-reads it too (as DP1-10 D18).
 
 import { useQuery } from "@tanstack/react-query";
-import type { WithdrawAmount } from "../api/generated/WithdrawAmount";
+import type { WithdrawAmount } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { dashpayKeys } from "./queries";
 import { amountKey, pollWhilePending } from "./withdraw";

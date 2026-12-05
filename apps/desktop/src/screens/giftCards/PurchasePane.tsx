@@ -1,14 +1,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { isAppError } from "../../api/backend";
-import type { BitrefillAccount } from "../../api/generated/BitrefillAccount";
-import type { BitrefillOrder } from "../../api/generated/BitrefillOrder";
-import type { CtxAccount } from "../../api/generated/CtxAccount";
-import type { CtxOrder } from "../../api/generated/CtxOrder";
-import type { GiftAccount } from "../../api/generated/GiftAccount";
-import type { GiftOrder } from "../../api/generated/GiftOrder";
-import type { GiftStoredAccount } from "../../api/generated/GiftStoredAccount";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { BitrefillAccount, BitrefillOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";

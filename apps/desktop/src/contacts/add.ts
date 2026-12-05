@@ -6,10 +6,7 @@
 // again; it never enters a query key or the shell's store.
 
 import { hasCode, isAppError, type Backend } from "../api/backend";
-import type { EligibilityName } from "../api/generated/EligibilityName";
-import type { ScannedContactInfo } from "../api/generated/ScannedContactInfo";
-import type { UserHit } from "../api/generated/UserHit";
-import type { UserRelation } from "../api/generated/UserRelation";
+import type { EligibilityName, ScannedContactInfo, UserHit, UserRelation } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
 import { Model } from "../onboarding/model";
 import { bytesToBase64, fileErrorText } from "../app/files";

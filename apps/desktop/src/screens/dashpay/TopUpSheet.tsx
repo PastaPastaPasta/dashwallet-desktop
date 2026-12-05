@@ -6,10 +6,7 @@
 import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { hasCode } from "../../api/backend";
-import type { CostTable } from "../../api/generated/CostTable";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { ShieldedSpendQuote } from "../../api/generated/ShieldedSpendQuote";
-import type { TopUpFromPlatformQuote } from "../../api/generated/TopUpFromPlatformQuote";
+import type { CostTable, NetworkInfo, ShieldedSpendQuote, TopUpFromPlatformQuote } from "../../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
 import { assetLockBalance, useBackend, usePlatformActivity, usePlatformAddresses, usePoolBalances, useUtxos } from "../../api/queries";
 import { heldForRescan } from "../../app/rescanHold";

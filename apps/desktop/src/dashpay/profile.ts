@@ -7,14 +7,7 @@
 
 import { hasCode } from "../api/backend";
 import { creditsToDuffsUp } from "../api/pending";
-import type { ContestStatus } from "../api/generated/ContestStatus";
-import type { CostTable } from "../api/generated/CostTable";
-import type { CreditLevelName } from "../api/generated/CreditLevelName";
-import type { DashPayEventInfo } from "../api/generated/DashPayEventInfo";
-import type { DashPayEventPage } from "../api/generated/DashPayEventPage";
-import type { IdentitySummary } from "../api/generated/IdentitySummary";
-import type { PendingTopUp } from "../api/generated/PendingTopUp";
-import type { StuckTopUpFunding } from "../api/generated/StuckTopUpFunding";
+import type { ContestStatus, CostTable, CreditLevelName, DashPayEventInfo, DashPayEventPage, IdentitySummary, PendingTopUp, StuckTopUpFunding } from "../api/generated/types";
 import { formatLocale, messageTable, t } from "../i18n";
 import { INSTANT_COPY, instantOffer, temporaryForDisplay, VOTE_COPY, type InstantInputs } from "./instantOffer";
 import { REG_COPY } from "./registration";

@@ -3,7 +3,7 @@
 // (after its EXIF orientation, as the browser draws it and the engine crops it). The engine gets
 // that square as a pixel rectangle and re-encodes only it (DP4-02 D18).
 
-import type { CropArgs } from "../api/generated/CropArgs";
+import type { CropArgs } from "../api/generated/types";
 
 export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 4;

@@ -2,8 +2,7 @@
 // from the cause and the state the engine gives (never worked out here), and who a dropped payment
 // was to.
 
-import type { TxCounterparty } from "../api/generated/TxCounterparty";
-import type { TxDropInfo } from "../api/generated/TxDropInfo";
+import type { TxCounterparty, TxDropInfo } from "../api/generated/types";
 import { contactName } from "../format/tx";
 import { t } from "../i18n";
 

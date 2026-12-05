@@ -5,9 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { Backend } from "../api/backend";
 import type { AppError } from "../api/generated/commands";
-import type { CollateralCoin } from "../api/generated/CollateralCoin";
-import type { MnRegistrationPreview } from "../api/generated/MnRegistrationPreview";
-import type { ProTxKeys } from "../api/generated/ProTxKeys";
+import type { CollateralCoin, MnRegistrationPreview, ProTxKeys } from "../api/generated/types";
 import { t } from "../i18n";
 import { collateralNote, HELD_CALLS, registrationSends, SENDING_CALLS, buildRequest, registrationCalls, coinsFor, finalAction, newDraft, normalOutpoint, notPublic, refusalOf, registerCap, samePreview, serviceError, shareBasisPoints, stepErrors, type Ports, type RegDraft } from "./registration";
 

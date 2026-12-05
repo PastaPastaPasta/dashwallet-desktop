@@ -3,19 +3,7 @@
 // docs/design/MG-09-governance-ui.md's unless they say "MG-00" or "MG-06".
 
 import { isAppError } from "../api/backend";
-import type { GovernanceInfo } from "../api/generated/GovernanceInfo";
-import type { GovernanceSyncState } from "../api/generated/GovernanceSyncState";
-import type { MyProposal } from "../api/generated/MyProposal";
-import type { ProposalDraft } from "../api/generated/ProposalDraft";
-import type { ProposalFieldName } from "../api/generated/ProposalFieldName";
-import type { ProposalPreview } from "../api/generated/ProposalPreview";
-import type { ProposalRow } from "../api/generated/ProposalRow";
-import type { ProposalStatusName } from "../api/generated/ProposalStatusName";
-import type { SuperblockDate } from "../api/generated/SuperblockDate";
-import type { VoteCast } from "../api/generated/VoteCast";
-import type { VoteOutcomeName } from "../api/generated/VoteOutcomeName";
-import type { VoteTally } from "../api/generated/VoteTally";
-import type { VotingMasternode } from "../api/generated/VotingMasternode";
+import type { GovernanceInfo, GovernanceSyncState, MyProposal, ProposalDraft, ProposalFieldName, ProposalPreview, ProposalRow, ProposalStatusName, SuperblockDate, VoteCast, VoteOutcomeName, VoteTally, VotingMasternode } from "../api/generated/types";
 import { formatLocale, messageTable, t } from "../i18n";
 import { numberFormat } from "../i18n/core";
 import { masternodes } from "../i18n/catalog/masternodes";
