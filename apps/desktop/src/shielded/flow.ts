@@ -554,11 +554,17 @@ export class ShieldedFlow extends Model {
     return this.progressInterrupted ? "checkActivity" : "running";
   }
 
+  /** The stages of the call: its request's, so Pay's unshield to a Dash address (`send`, an `out`
+   * request) reports the steps of Transfer's move to the Dash wallet. */
+  private get stages(): readonly MoveStage[] {
+    return moveStages(this.request?.kind ?? this.kind);
+  }
+
   get moveSteps(): MoveStep[] {
     if (this.step === "form" || this.step === "confirm" || !this.progress) return [];
     const { stage, status } = this.progress;
     if (status.kind === "running" && this.displayStep === "done") return [];
-    return moveSteps(moveStages(this.kind), stage, status);
+    return moveSteps(this.stages, stage, status);
   }
 
   private confirmedBalanceOf(result: ShieldedResult | null): string | undefined {
@@ -578,7 +584,7 @@ export class ShieldedFlow extends Model {
   }
 
   recordProgress(progress: MoveProgressUpdate) {
-    if (progress.progressId !== this.progressId || !moveStages(this.kind).includes(progress.stage)) return;
+    if (progress.progressId !== this.progressId || !this.stages.includes(progress.stage)) return;
     const wasRefreshing = this.refreshingInBackground;
     this.progress = progress;
     if (this.awaitingFinalProgress && progress.stage === "refreshShielded" && (progress.status.kind === "done" || progress.status.kind === "pending")) {

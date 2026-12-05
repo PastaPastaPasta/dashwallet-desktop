@@ -324,6 +324,18 @@ describe("the shielded flow", () => {
     expect(calls).toEqual(["out 10000000000 yPayee grant-1", "out 10000000000 null grant-2"]);
   });
 
+  it("Pay's send to a Dash address shows the move's steps and its result once Platform confirms it", async () => {
+    const { flow, api } = setup();
+    flow.pay({ kind: "out", credits: "10000000000", to: "yPayee" });
+    await flow.run(GRANT);
+    const progressId = api.unshieldToCore.mock.calls[0][5]!;
+    expect(progressId).toEqual(expect.any(Number));
+    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "running" } });
+    expect([flow.displayStep, flow.moveSteps.map((row) => row.state)]).toEqual(["running", ["done", "done", "current"]]);
+    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "done" } });
+    expect(flow.displayStep).toBe("done");
+  });
+
   it("keeps one flow per wallet while the app runs", () => {
     const { api } = setup();
     expect(shieldedFor(api, WALLET_A)).toBe(shieldedFor(api, WALLET_A));
