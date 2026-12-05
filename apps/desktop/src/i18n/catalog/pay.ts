@@ -390,6 +390,7 @@ export const pay = {
     memo: "Memo (optional)",
     memoHint: "Up to 36 bytes, visible to the recipient only.",
     memoTooLong: "The memo is too long.",
+    oneRecipient: "Shielded pays one recipient at a time. Remove the other recipients to pay from Shielded.",
   },
   platform: {
     title: "Pay from Platform",

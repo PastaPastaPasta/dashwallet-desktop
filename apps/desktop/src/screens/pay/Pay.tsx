@@ -16,6 +16,7 @@ import { shortId } from "../../contacts/model";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
+import { shieldedCanChange } from "../../shielded/flow";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../../shielded/spends";
 import { ShieldedSheet } from "../ShieldedSheet";
 import { AddressBookPicker } from "../tools/AddressBook";
@@ -384,22 +385,27 @@ export function Pay({
   const shielded = useShieldedPay({
     walletId, network, active: shieldedActive, to: shieldedPayTo, text: amount.text, duffs, memo, setAmount: (text) => setAmountFrom("user", text),
     settled: amount.settled && !amount.fiat.error && !scanner.busy,
-    blocked: spendsOff ? SHIELDED_SPENDS_COPY.unavailable : chosenReason(rows, "shielded"),
+    blocked: spendsOff ? SHIELDED_SPENDS_COPY.unavailable : multi && more.length > 0 ? t("pay.shielded.oneRecipient") : chosenReason(rows, "shielded"),
   });
   const shieldedFlow = shielded.flow;
-  // A send that went, or may have, clears the form once its result is seen, if the form still pays that address.
+  // A send that went out, or may have (a pending result is toasted and dropped at once), clears the form
+  // once its sheet is gone, if the form still pays that address. A refusal Back can change keeps it.
   const shieldedSentTo = useRef<string | null>(null);
+  const { kind: sentKind, step: sentStep, open: sentOpen, request: sentRequest, error: sentError } = shieldedFlow;
   useEffect(() => {
-    const r = shieldedFlow.request;
-    if (shieldedFlow.kind === "send" && shieldedFlow.step === "done" && (r?.kind === "send" || r?.kind === "out")) shieldedSentTo.current = r.to ?? null;
-    else if (shieldedFlow.step === "form" && !shieldedFlow.open && shieldedSentTo.current !== null) {
+    if (sentKind !== "send") return;
+    if (sentStep === "running" || sentStep === "done") {
+      if (sentRequest?.kind === "send" || sentRequest?.kind === "out") shieldedSentTo.current = sentRequest.to ?? null;
+    } else if (sentStep === "confirm" || (sentStep === "refused" && shieldedCanChange(sentError))) shieldedSentTo.current = null;
+    else if (sentStep === "form" && !sentOpen && shieldedSentTo.current !== null) {
       if (entryNow.current.address?.address === shieldedSentTo.current) {
         clearAddressForm();
         setAmountFrom("none", "");
       }
       shieldedSentTo.current = null;
     }
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sentKind, sentStep, sentOpen, sentRequest, sentError]);
   const balanceOpen = flow !== null && (balance.confirmed !== null || flow.step !== "confirm" || flow.running);
   const lost = !!flow?.unresolved;
   const currentFlow = useRef(flow);
@@ -698,7 +704,7 @@ export function Pay({
               </details>
             )}
             {!external && multi && more.map((row, i) => (
-              <div key={row.id} hidden={platform || shieldedActive}>
+              <div key={row.id} hidden={platform}>
                 <MoreRecipient
                   row={row}
                   number={i + 2}

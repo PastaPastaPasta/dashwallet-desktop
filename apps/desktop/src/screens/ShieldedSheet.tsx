@@ -85,7 +85,7 @@ export function ShieldedReview({ quote: q, request, fmt }: {
     <ReviewSummary
       testId="shielded-quote"
       receive={send
-        ? t.rich("transfer.review.receive.recipient", { amount })
+        ? t.rich(quote.expectedDuffs === null ? "transfer.review.receive.recipient" : "transfer.review.receive.recipientAbout", { amount })
         : t.rich(`transfer.review.receive.${pool}`, { amount })}
       source="shielded"
       total={credits(quote.totalCredits)}

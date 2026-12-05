@@ -8,7 +8,6 @@ import type { NetworkInfo } from "../../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
 import { platformHoldText } from "../../api/platformHold";
 import { shieldedDuffs, shieldedHold, useBackend, useShieldedEstimate, useShieldedQuote, useShieldedStatus } from "../../api/queries";
-import { payoutFeeCredits } from "../../components/ReviewSummary";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { SHIELDED_COPY as C, shieldedErrorText, shieldedFor, type ShieldedRequest } from "../../shielded/flow";
@@ -88,7 +87,9 @@ export function useShieldedPay({
     problem,
     incomplete: active && credits === null && why === null,
     ready: active && q !== null && !quote.isFetching && problem === null,
-    fee: q ? creditsToDuffs(q.expectedDuffs === null ? q.feeCredits : String(BigInt(q.feeCredits) + BigInt(payoutFeeCredits(q.credits, q.expectedDuffs)))) : null,
+    // What leaves Shielded on top of the amount, so the amount and fee add up to the total. An unshield's
+    // Core payout fee comes out of the amount: Review says what the recipient gets, about.
+    fee: q ? creditsToDuffs(q.feeCredits) : null,
     total: q ? creditsToDuffs(q.totalCredits) : null,
     held: hold ? C.held(fmt.duffs(hold.duffs), hold.count) : null,
     maxError: line.state.kind === "refused" ? errorText(line.state.error) : null,

@@ -50,6 +50,8 @@ export const transfer = {
       shieldedMinimum: "You’ll receive at least {amount} in Shielded",
       shieldedExact: "You’ll receive {amount} in Shielded",
       recipient: "The recipient will receive {amount}",
+      /** Pay's unshield to a Dash address: the Core payout fee comes out of the amount. */
+      recipientAbout: "The recipient will receive about {amount}",
     },
     leaves: {
       core: "{amount} leaves your Dash wallet",
