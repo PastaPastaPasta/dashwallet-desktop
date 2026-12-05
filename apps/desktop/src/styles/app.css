@@ -1153,6 +1153,42 @@ input[type="radio"]:disabled {
   padding: 0 var(--dw-layout-page-padding-h) var(--dw-layout-section-gap);
 }
 
+/* The shared page shell: a page names how wide its column grows (Page's `width`), and the
+   column, header included, centres in the window at that width. */
+.page-column.page-width-form {
+  max-width: var(--dw-layout-form-max-width);
+}
+
+.page-column.page-width-content {
+  max-width: var(--dw-layout-content-max-width);
+}
+
+/* Page's `fill`: the content under the header takes exactly the rest of the window's height, so
+   list and detail panes reach the status bar instead of stopping at their content, and a long list
+   scrolls inside its pane. A pane sets its own min-height; below it the page scrolls as usual. */
+.page.page-filled {
+  display: flex;
+  flex-direction: column;
+}
+
+.page-column.page-fill {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  max-width: calc(var(--dw-layout-page-max-width) + 2 * var(--dw-layout-page-padding-h));
+  padding-bottom: var(--dw-layout-page-padding-top);
+}
+
+.page-fill-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .page-column :where(.placeholder-note, .settings-hint, .dashpay-card-note) {
   max-width: var(--dw-layout-form-max-width);
 }
