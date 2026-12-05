@@ -72,6 +72,7 @@ dw-psbt = { workspace = true }
 dw-units = { workspace = true }
 dw-uri = { workspace = true }
 dw-vault = { workspace = true }
+dw-walletconnect = { workspace = true }
 getrandom = "=0.2.17"
 hex = { workspace = true }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -126,3 +127,5 @@ dw-engine = { workspace = true, features = ["test-support"] }
 dw-testutil = { workspace = true }
 # A real between-state store for openNetwork's upgrade notice.
 dw-store-upgrade = { workspace = true, features = ["test-support"] }
+# A local WalletConnect relay for the host's teardown tests.
+tokio-tungstenite = { workspace = true }

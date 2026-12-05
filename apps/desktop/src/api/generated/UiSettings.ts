@@ -84,4 +84,8 @@ ctxGiftCardsNetworks: Array<string>,
  * Networks on which the user enabled experimental Bitrefill gift cards.
  * Bitrefill spends wallet funds and remains opt-in independently.
  */
-bitrefillGiftCardsNetworks: Array<string>, };
+bitrefillGiftCardsNetworks: Array<string>,
+/**
+ * Networks on which the user enabled experimental WalletConnect.
+ */
+walletConnectNetworks: Array<string>, };
