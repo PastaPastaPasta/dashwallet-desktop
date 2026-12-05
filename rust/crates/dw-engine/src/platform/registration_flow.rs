@@ -472,9 +472,10 @@ pub(crate) enum ClaimError {
     Invalid,
     /// A stale islock, and the funding block is not chain-locked yet.
     NotChainLocked,
-    /// Platform refused the claim's keys as already in state (DP5-03 D13):
-    /// another identity of this seed holds the claim's index. Platform
-    /// charged the voucher for the refusal, so it is never sent again.
+    /// The claim's keys are another identity's (DP5-03 D13): another
+    /// identity of this seed holds the claim's index. Platform refuses such
+    /// a claim and charges the voucher, so it is never sent again, whether
+    /// the library's lookup found the keys first or Platform refused them.
     DuplicateKeys,
     Failed(PlatformError),
 }
@@ -537,6 +538,48 @@ pub(crate) fn claim_refused_for_keys(e: &dash_sdk::Error, outpoint: &OutPoint) -
     is_duplicate_keys(e) || is_claim_replay(e, outpoint)
 }
 
+/// How the library's refusal of a claim reads (DP5-02 §3).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ClaimRefusal {
+    /// An identity is at the lock's id (`seen`: the library found it), or
+    /// Platform refused the lock as consumed: only the engine's own lookup
+    /// ([`consumed_lookup`]) says whether it is our claim's (D26). The
+    /// library's pre-broadcast check reports our own earlier claim whose
+    /// answer was lost the same way as another device's.
+    Consumed {
+        seen: bool,
+    },
+    Error(ClaimError),
+}
+
+/// The library's refusal of the claim of `outpoint`, as the flow reads it.
+/// Platform's refusals the library does not read itself still arrive as
+/// `Sdk`: a consumed lock whose identity its lookup did not find, and a
+/// replay of a refusal (D24).
+pub(crate) fn claim_refusal(
+    e: platform_wallet::PlatformWalletError,
+    outpoint: &OutPoint,
+) -> ClaimRefusal {
+    use platform_wallet::PlatformWalletError as E;
+    use platform_wallet::error::is_asset_lock_already_consumed;
+    ClaimRefusal::Error(match e {
+        E::InvitationAlreadyClaimed { .. } | E::InvitationClaimedByThisWallet { .. } => {
+            return ClaimRefusal::Consumed { seen: true };
+        }
+        E::Sdk(e) if is_asset_lock_already_consumed(&e, outpoint) => {
+            return ClaimRefusal::Consumed { seen: false };
+        }
+        E::InvitationNetworkMismatch { .. } => ClaimError::Invalid,
+        E::AssetLockNotChainLocked(_) => ClaimError::NotChainLocked,
+        E::InvitationKeysAlreadyRegistered { .. } => ClaimError::DuplicateKeys,
+        E::Sdk(e) if claim_refused_for_keys(&e, outpoint) => ClaimError::DuplicateKeys,
+        // Nothing was broadcast: the trusted quorum source cannot vouch for
+        // the lookups yet.
+        E::InvitationNotReady(_) => ClaimError::Failed(PlatformError::ContextUnavailable),
+        other => ClaimError::Failed(other.into()),
+    })
+}
+
 /// The outpoint a claim spends, from its link's funding, or why the claim
 /// cannot run now. A link without an islock waits for its funding's
 /// ChainLock (D21): the library's claim would refuse its proof as invalid
@@ -582,10 +625,13 @@ pub(crate) fn consumed_verdict(
 /// The identity at a consumed lock's id by `fetch`, looked up again
 /// [`NETWORK_RETRY_MIN`] apart while none is found (up to
 /// [`CONSUMED_LOOKUPS`]), read by [`consumed_verdict`]. A failed lookup is
-/// not repeated here: the row waits and claims again.
+/// not repeated here: the row waits and claims again, as it does when none
+/// is found at an id the library `seen` an identity at (a node behind the
+/// library's answered).
 pub(crate) async fn consumed_lookup<F, Fut>(
     mut fetch: F,
     keys: &BTreeMap<KeyID, IdentityPublicKey>,
+    seen: bool,
 ) -> Result<String, ClaimError>
 where
     F: FnMut() -> Fut,
@@ -600,6 +646,9 @@ where
         if !matches!(found, Ok(None)) {
             break;
         }
+    }
+    if seen && matches!(found, Ok(None)) {
+        return Err(ClaimError::Failed(PlatformError::Unavailable));
     }
     consumed_verdict(found, keys)
 }
@@ -2707,14 +2756,15 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             ClaimError::Claimed => Step::Fail(InvitationError::Claimed.code(), false),
             ClaimError::Invalid => Step::Fail(InvitationError::Invalid.code(), false),
             ClaimError::NotChainLocked => Step::Wait(RegistrationWait::ChainLock),
-            // D26's verdict, found by Platform after the discovery missed
-            // the other identity (DP5-02 F11): the voucher is charged per
-            // refusal, so the row stops, its link kept.
+            // D26's verdict, found by the library's lookup or by Platform
+            // after the discovery missed the other identity (DP5-02 F11):
+            // Platform charges the voucher per refusal, so the row stops,
+            // its link kept.
             ClaimError::DuplicateKeys => {
                 tracing::warn!(
                     draft = self.draft(),
                     index,
-                    "Platform refused the claim's keys: another identity of the seed holds them"
+                    "the claim's keys are taken: another identity of the seed holds them"
                 );
                 Step::Fail(InvitationError::AlreadyHasIdentity.code(), false)
             }
@@ -3569,20 +3619,81 @@ pub(crate) struct PwLib {
 }
 
 impl PwLib {
-    /// [`consumed_lookup`] on Platform, at the lock's identity id.
+    /// [`consumed_lookup`] on Platform, at the lock's identity id. Our
+    /// claim found there is recorded at `identity_index`
+    /// ([`Self::record_claimed`]).
     async fn consumed_claim(
         &self,
         outpoint: OutPoint,
         keys: &BTreeMap<KeyID, IdentityPublicKey>,
+        seen: bool,
+        identity_index: u32,
     ) -> Result<String, ClaimError> {
         use dash_sdk::platform::Fetch;
         let id = identity_for(outpoint);
+        let last = Mutex::new(None);
         let fetch = || async {
-            Identity::fetch(&self.sdk, id)
+            let found = Identity::fetch(&self.sdk, id)
                 .await
-                .map_err(PlatformError::from)
+                .map_err(PlatformError::from)?;
+            *last.lock().unwrap_or_else(PoisonError::into_inner) = found.clone();
+            Ok(found)
         };
-        consumed_lookup(fetch, keys).await
+        let ours = consumed_lookup(fetch, keys, seen).await?;
+        let found = last.into_inner().unwrap_or_else(PoisonError::into_inner);
+        if let Some(identity) = found {
+            self.record_claimed(identity, identity_index).await;
+        }
+        Ok(ours)
+    }
+
+    /// Records our claim's identity, found at its consumed lock after the
+    /// claim's answer was lost, in this wallet at `identity_index`, keys
+    /// with their derivation breadcrumbs, as the library records a claim it
+    /// answers. The library's pre-broadcast lookup reports such a claim as
+    /// claimed and records nothing, and the name step needs the identity in
+    /// the wallet. Best effort, as the library's: a wallet removed or
+    /// re-created since this handle was taken, as seen just before the
+    /// write, receives nothing, and another identity at the index is kept.
+    pub(crate) async fn record_claimed(&self, identity: Identity, identity_index: u32) {
+        let id = identity.id();
+        if !self.wallet.core().is_current_generation().await {
+            tracing::warn!(%id, "a recovered claim's wallet was replaced; not recorded");
+            return;
+        }
+        let wallet_id = self.wallet_id.0;
+        let persister = self.wallet.persister();
+        let mut state = match crate::wallet_read::info_mut_of(&self.wallet).await {
+            Ok(state) => state,
+            Err(e) => {
+                tracing::warn!(%id, "recording a recovered claim's identity: {e}");
+                return;
+            }
+        };
+        let manager = &mut state.identity_manager;
+        let taken = (manager.wallet_managed_identities(&wallet_id))
+            .any(|m| m.identity_index == Some(identity_index) && m.identity.id() != id);
+        if taken {
+            tracing::warn!(%id, identity_index, "another identity holds a recovered claim's index");
+            return;
+        }
+        if let Err(e) = manager.add_identity(identity, identity_index, wallet_id, persister) {
+            if manager.identity_index(&id) != Some(identity_index) {
+                tracing::warn!(%id, identity_index, "recording a recovered claim's identity: {e}");
+            }
+            return;
+        }
+        let Some(managed) = manager.managed_identity_mut(&id) else {
+            return;
+        };
+        let keys: Vec<IdentityPublicKey> =
+            managed.identity.public_keys().values().cloned().collect();
+        for key in keys {
+            let breadcrumb = Some((wallet_id, identity_index, key.id()));
+            if let Err(e) = managed.add_key(key, breadcrumb, persister) {
+                tracing::warn!(%id, "a recovered claim's key breadcrumb was not stored: {e}");
+            }
+        }
     }
 
     /// The library of wallet `wallet_id`, with the manager holding it.
@@ -3915,8 +4026,6 @@ impl RegistrationLib for PwLib {
         identity_index: u32,
         permit: &CallPermit,
     ) -> Result<String, ClaimError> {
-        use platform_wallet::PlatformWalletError as E;
-        use platform_wallet::error::is_asset_lock_already_consumed;
         let Some(parsed) = super::invitation_check::parse(link) else {
             return Err(ClaimError::Invalid);
         };
@@ -3936,17 +4045,13 @@ impl RegistrationLib for PwLib {
             .identity()
             .claim_invitation(parsed, identity_index, keys.clone(), &identity_signer, None)
             .await;
-        match claimed {
+        match claimed.map_err(|e| claim_refusal(e, &outpoint)) {
             Ok(identity) => Ok(b58(&identity.id())),
-            Err(E::InvitationNetworkMismatch { .. }) => Err(ClaimError::Invalid),
-            Err(E::AssetLockNotChainLocked(_)) => Err(ClaimError::NotChainLocked),
-            Err(E::Sdk(e)) if is_asset_lock_already_consumed(&e, &outpoint) => {
-                self.consumed_claim(outpoint, &keys).await
+            Err(ClaimRefusal::Consumed { seen }) => {
+                self.consumed_claim(outpoint, &keys, seen, identity_index)
+                    .await
             }
-            Err(E::Sdk(e)) if claim_refused_for_keys(&e, &outpoint) => {
-                Err(ClaimError::DuplicateKeys)
-            }
-            Err(e) => Err(ClaimError::Failed(e.into())),
+            Err(ClaimRefusal::Error(e)) => Err(e),
         }
     }
 
