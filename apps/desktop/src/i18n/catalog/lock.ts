@@ -73,7 +73,7 @@ export const lock = {
     shieldedSpend: "Shielded payment",
     shieldDrain: "Moving mixed coins to Shielded",
     contactPayFromBalance: "Contact payment",
-    marketplaceTrade: "Marketplace trade",
+    marketplaceTrade: "Username marketplace trade",
     appConnect: "App sign-in",
     appDisconnect: "Disconnecting an app",
   },
