@@ -95,6 +95,9 @@ export interface FixtureOptions {
   openRestore?: string;
   /** `openRetry=yes`: `open_network` stops on the machine while it upgrades the store (a fresh world only). */
   openRetry?: boolean;
+  /** `addressSendsOff=yes`: a build that keeps the Platform addresses' funds paths off on mainnet (a fresh
+   * world only). */
+  addressSendsOff?: boolean;
   /** `upgradeNotice=<name>`: `open_network` carries the store upgrade's notice (a fresh world only). */
   upgradeNotice?: UpgradeNoticeName;
   /** `restoreAvailable=yes|no`: whether a verified snapshot is there to restore (a fresh world only). */
@@ -224,6 +227,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   if (!carried && opts.storageInUse) world.storageHeld = { retryable: opts.storageInUse === "retry" };
   if (!carried && opts.openRestore) world.openRestore = restoreFailure(opts.openRestore, dataDir);
   if (!carried && opts.openRetry) world.openRetry = true;
+  if (!carried && opts.addressSendsOff) world.addressSendsOff = true;
   if (!carried && opts.upgradeNotice) world.upgradeNotice = UPGRADE_NOTICES[opts.upgradeNotice];
   if (!carried && opts.restoreAvailable !== undefined) world.restoreAvailable = opts.restoreAvailable;
   if (!carried && opts.restored) world.restored = true;
@@ -406,6 +410,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
   const openRestore = oneOf(p, "openRestore", RESTORE_FAILURE_NAMES);
   const available = oneOf(p, "restoreAvailable", ["yes", "no"] as const);
   const openRetry = oneOf(p, "openRetry", ["yes"] as const) === "yes" || undefined;
+  const addressSendsOff = oneOf(p, "addressSendsOff", ["yes"] as const) === "yes" || undefined;
   const upgradeNotice = oneOf(p, "upgradeNotice", UPGRADE_NOTICE_NAMES);
   const restored = oneOf(p, "restored", ["yes"] as const) === "yes" || undefined;
   return {
@@ -428,6 +433,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     storageInUse,
     openRestore,
     openRetry,
+    addressSendsOff,
     upgradeNotice,
     restoreAvailable: available === undefined ? undefined : available === "yes",
     restored,

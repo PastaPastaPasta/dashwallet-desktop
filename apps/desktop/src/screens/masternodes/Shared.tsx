@@ -1010,14 +1010,14 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
         )}
         {showWayOut && (
           <div data-testid="sh-way-out">
-            <DashButton variant="plainBlue" size="small" aria-expanded={wayOutOpen} data-testid="sh-way-out-toggle" onClick={() => setWayOut(!wayOutOpen)}>
+            <DashButton variant="tintedBlue" size="small" aria-expanded={wayOutOpen} data-testid="sh-way-out-toggle" onClick={() => setWayOut(!wayOutOpen)}>
               {t(`${P}.wayOut.title`)}
             </DashButton>
             {wayOutOpen && (
               <p className="mg-muted mg-small" data-testid="sh-way-out-text">
                 {v.row === "abandoning" ? spendBackWayOut(s) : t(`${P}.abandon.ownFirst`)}{" "}
                 <DashButton
-                  variant="plainBlue"
+                  variant="tintedBlue"
                   size="small"
                   data-testid="sh-way-out-activity"
                   onClick={() => {

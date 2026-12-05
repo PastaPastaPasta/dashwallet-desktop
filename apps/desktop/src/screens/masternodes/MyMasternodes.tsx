@@ -238,7 +238,7 @@ function MyMasternodesBody({
                 {amount(s.unattributed)}
               </span>
               <span className="mg-summary-note">{t("masternodes.myMasternodes.summary.unattributedNote", { note: s.unattributedNote ?? "" })}</span>
-              <DashButton variant="plainBlue" size="small" data-testid="mn-summary-activity" onClick={() => navigate("activity", { activityFilter: { kind: "generated" } })}>
+              <DashButton variant="tintedBlue" size="small" data-testid="mn-summary-activity" onClick={() => navigate("activity", { activityFilter: { kind: "generated" } })}>
                 {MnText.seeInActivity}
               </DashButton>
             </>
@@ -537,7 +537,7 @@ function Payouts({ payouts, row, rows, name, shown }: { payouts: ReturnType<type
           <p className="mg-small">
             {t.rich("masternodes.myMasternodes.payoutsIn", { amount: <AmountText text={shown.compact(g.total)} unitName={shown.name} />, count: g.count })} ·{" "}
             <DashButton
-              variant="plainBlue"
+              variant="tintedBlue"
               size="small"
               data-testid={g.flagged ? "mn-flagged-activity" : "mn-payouts-activity"}
               onClick={() => navigate("activity", { activityFilter: { kind: "txids", title: activityChip(name, g.flagged), txids: g.txids } })}

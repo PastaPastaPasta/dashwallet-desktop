@@ -1224,17 +1224,16 @@ fn a_new_send_with_no_possible_exit_is_refused() {
     assert_eq!(w.sent_count(), 2);
 }
 
-/// The mainnet flag (#758) stays off for new sends, moves and cancels; the
-/// exit of a held send and the re-send of a held cancel finish a record
-/// signed before, so they pass. Elsewhere a held withdrawal's cancel is
+/// The mainnet flag (#758) is on since #1873: new sends and cancels are not
+/// its refusal; the exit of a held send and the re-send of a held cancel
+/// finish a record signed before. Elsewhere a held withdrawal's cancel is
 /// offered.
 #[test]
 fn the_exit_and_a_held_cancel_pass_the_mainnet_flag() {
-    let off = |r: Result<(), CreditsError>| match r {
-        Err(CreditsError::Platform(PlatformError::FeatureOff { feature })) => {
-            assert_eq!(feature, PLATFORM_ADDRESS_SENDS)
+    let not_off = |r: Result<(), CreditsError>| {
+        if let Err(CreditsError::Platform(PlatformError::FeatureOff { feature })) = &r {
+            assert_ne!(feature, PLATFORM_ADDRESS_SENDS, "{r:?}");
         }
-        other => panic!("{other:?}"),
     };
     let w = World::on(DashNetwork::Mainnet);
     assert_eq!(w.network(), Network::Mainnet);
@@ -1250,30 +1249,25 @@ fn the_exit_and_a_held_cancel_pass_the_mainnet_flag() {
     send.state = PlatformActivityState::Failed;
     send.seen_at = Some(1);
     w.store(&[send]);
-    off(w.send_quote(one(), &w.theirs(8).1).map(drop));
+    not_off(w.send_quote(one(), &w.theirs(8).1).map(drop));
     let exit = w.exit_held().unwrap();
     assert_eq!(exit.state, PlatformActivityState::Done);
     assert_eq!(w.net.credits(them), 0);
     assert!(w.moves().iter().all(|m| !m.holds()));
-    off(w.cancel_quote_of("move-1-0").map(drop));
-    off(w
-        .cancel_as(
+    not_off(w.cancel_quote_of("move-1-0").map(drop));
+    not_off(
+        w.cancel_as(
             "move-1-0",
             &bech32m(&w.address(3), Network::Mainnet),
             &w.f.grant(DASH),
         )
-        .map(drop));
+        .map(drop),
+    );
 
-    // A new cancel is neither offered nor signed: the withdrawal waits for
-    // its document. A held cancel is still sent again on its own terms.
+    // A held cancel is sent again on its own terms.
     let w = World::on(DashNetwork::Mainnet);
     let moved = held_withdrawal(&w);
     let own = bech32m(&w.address(3), Network::Mainnet);
-    off(w.cancel_quote_of("move-1-0").map(drop));
-    off(w.cancel_as("move-1-0", &own, &w.f.grant(DASH)).map(drop));
-    assert_eq!(w.sent_count(), 0);
-    assert_eq!(w.moves().len(), 1);
-    assert!(w.record("move-1-0").holds());
     let mut c = moved;
     c.id = "cancel-of-move-1-0-at-1-0".into();
     c.kind = MoveKind::Transfer;
@@ -1309,10 +1303,9 @@ fn the_exit_and_a_held_cancel_pass_the_mainnet_flag() {
 
 /// The restore's Platform hold refuses a cancel unsigned, its grant
 /// unredeemed and the record held; once the restore's check clears the
-/// wallet's row the exact same call is Done, and on mainnet with sends off
-/// a new cancel still meets residual 5's refusal. `gated_cancel` composes
-/// the facade's gate and the cancel; that the facade calls the gate is
-/// `restore_holds_tests`' row.
+/// wallet's row the exact same call is Done, on mainnet as elsewhere.
+/// `gated_cancel` composes the facade's gate and the cancel; that the
+/// facade calls the gate is `restore_holds_tests`' row.
 #[test]
 fn a_cancel_the_restore_hold_refused_goes_through_once_the_hold_clears() {
     for mainnet in [false, true] {
@@ -1321,14 +1314,8 @@ fn a_cancel_the_restore_hold_refused_goes_through_once_the_hold_clears() {
             false => World::new(),
         };
         held_withdrawal(&w);
-        // A new cancel on mainnet has no quote: residual 5 refuses it.
-        let (to, credits) = match mainnet {
-            true => (bech32m(&w.address(3), w.network()), DASH),
-            false => {
-                let q = w.cancel_quote_of("move-1-0").unwrap();
-                (q.to, q.credits)
-            }
-        };
+        let q = w.cancel_quote_of("move-1-0").unwrap();
+        let (to, credits) = (q.to, q.credits);
         let grant = w.f.grant(credits);
         w.restore_row(true);
         match w.gated_cancel("move-1-0", &to, &grant) {
@@ -1342,18 +1329,9 @@ fn a_cancel_the_restore_hold_refused_goes_through_once_the_hold_clears() {
         assert_eq!(w.moves().len(), 1);
         assert!(w.record("move-1-0").holds());
         w.restore_row(false);
-        match (mainnet, w.gated_cancel("move-1-0", &to, &grant)) {
-            (false, Ok(out)) => {
-                assert_eq!(out.state, PlatformActivityState::Done);
-                assert!(w.moves().iter().all(|m| !m.holds()));
-            }
-            (true, Err(CreditsError::Platform(PlatformError::FeatureOff { feature }))) => {
-                assert_eq!(feature, PLATFORM_ADDRESS_SENDS);
-                assert_eq!(w.sent_count(), 0);
-                assert!(w.record("move-1-0").holds());
-            }
-            (_, other) => panic!("{other:?}"),
-        }
+        let out = w.gated_cancel("move-1-0", &to, &grant).unwrap();
+        assert_eq!(out.state, PlatformActivityState::Done, "mainnet {mainnet}");
+        assert!(w.moves().iter().all(|m| !m.holds()));
     }
 }
 

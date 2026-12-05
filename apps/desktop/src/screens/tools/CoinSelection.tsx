@@ -84,7 +84,7 @@ export function CoinSelectionTab({ model, walletId, network }: { model: CoinSele
     return (
       <>
         <Outcome ok={false} text={t("tools.coins.loadFailed", { error: errorMessage(utxos.error) })} testId="coins-error" />
-        <DashButton variant="plainBlue" data-testid="coins-retry" onClick={() => void utxos.refetch()}>
+        <DashButton variant="tintedBlue" data-testid="coins-retry" onClick={() => void utxos.refetch()}>
           {t("tools.common.tryAgain")}
         </DashButton>
       </>

@@ -277,7 +277,7 @@ function Buttons({ id, testId, buttons, hint, busy, onAction }: { id: string; te
         {buttons.map((b) => (
           <DashButton
             key={b.key}
-            variant={b.destructive ? "plainRed" : b.defaultFocus ? "filledBlue" : "plainBlue"}
+            variant={b.destructive ? "plainRed" : b.defaultFocus ? "filledBlue" : b.action === "report" ? "plainBlue" : b.action === "quit" || b.action === "back" ? "tintedGray" : "tintedBlue"}
             size="large"
             fill
             autoFocus={b.defaultFocus}
@@ -622,7 +622,7 @@ export function StorageInUseView({ retryable, retrying, problem, onRetry, onRest
             {tr("app.storageInUse.tryAgain")}
           </DashButton>
         )}
-        <DashButton variant={retryable ? "plainBlue" : "filledBlue"} size="large" fill autoFocus={!retryable} data-testid="storage-in-use-restart" onClick={onRestart}>
+        <DashButton variant={retryable ? "tintedBlue" : "filledBlue"} size="large" fill autoFocus={!retryable} data-testid="storage-in-use-restart" onClick={onRestart}>
           {tr("app.storageInUse.restart")}
         </DashButton>
       </div>

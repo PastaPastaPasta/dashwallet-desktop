@@ -4,7 +4,7 @@
 // mixing sets the target to cover the amount and starts the mixer,
 // after the first-use explainer when the wallet has not seen it.
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { keys, useBackend } from "../../api/queries";
@@ -28,6 +28,11 @@ export function MixAmountForm({
   intro,
   onStarted,
   onCancel,
+  level,
+  idleAction,
+  keepIdleAction = false,
+  idleNote,
+  caveat,
 }: {
   flow: MixAmountFlow;
   walletId: string;
@@ -37,6 +42,17 @@ export function MixAmountForm({
   intro: string;
   onStarted?: () => void;
   onCancel?: () => void;
+  /** The mixing level, chosen before Start (the CoinJoin page). */
+  level?: ReactNode;
+  /** The page's own action (Start, Stop, Try again), shown in Start's place while no amount is
+   * typed, so the page has one primary button. Told whether an amount's Start is running. */
+  idleAction?: (busy: boolean) => ReactNode;
+  /** Keep the page's action beside Start even with an amount typed (Stop, while mixing). */
+  keepIdleAction?: boolean;
+  /** Under the page's action while it stands in for Start (what an empty Start does). */
+  idleNote?: ReactNode;
+  /** One line under the button: what stops mixing, when it applies. */
+  caveat?: ReactNode;
 }) {
   const tr = useT();
   const b = useBackend();
@@ -81,9 +97,12 @@ export function MixAmountForm({
       if (ok && flow.started) onStarted?.();
     });
   };
+  const showStart = !idleAction || text !== "" || flow.busy;
   return (
+    <div className="topup-form">
     <form
-      className="topup-form"
+      id={`${id}-form`}
+      className="mix-amount-fields"
       onSubmit={(e) => {
         e.preventDefault();
         if (!ready) return;
@@ -138,16 +157,24 @@ export function MixAmountForm({
           {T.loading}
         </span>
       )}
+    </form>
+      {/* Outside the form, so Enter on a level never submits it; Start submits it by `form`. */}
+      {level}
       <div className="sheet-actions">
         {onCancel && (
           <DashButton variant="tintedGray" size="large" type="button" data-testid="mix-amount-cancel" disabled={flow.busy} onClick={onCancel}>
             {T.cancel}
           </DashButton>
         )}
-        <DashButton ref={startButton} variant="filledBlue" size="large" type="submit" data-testid="mix-amount-start" disabled={!ready} why={problem ?? (amount == null ? T.why.amount : null)} whyId={problem ? `${id}-line` : undefined}>
-          {MIX_AMOUNT_COPY.start}
-        </DashButton>
+        {idleAction && (keepIdleAction || !showStart) && idleAction(flow.busy)}
+        {showStart && (
+          <DashButton ref={startButton} variant="filledBlue" size="large" type="submit" form={`${id}-form`} data-testid="mix-amount-start" disabled={!ready} why={problem ?? (amount == null ? T.why.amount : null)} whyId={problem ? `${id}-line` : undefined}>
+            {MIX_AMOUNT_COPY.start}
+          </DashButton>
+        )}
       </div>
-    </form>
+      {!showStart && idleNote}
+      {caveat}
+    </div>
   );
 }

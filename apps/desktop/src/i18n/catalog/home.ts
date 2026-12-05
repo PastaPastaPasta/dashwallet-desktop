@@ -44,7 +44,7 @@ export const home = {
     },
     platform: {
       title: "Platform addresses",
-      text: "Dash held at this wallet's Platform addresses. It can top up the Platform balance of your DashPay username, or be moved back to the Dash wallet or into Shielded when the network allows it. The Platform balance that pays for contacts and profile changes is in My Profile.",
+      text: "Dash held at this wallet's Platform addresses. It can top up the identity balance of your DashPay username, or be moved back to the Dash wallet or into Shielded when the network allows it. The identity balance that pays for contacts and profile changes is in My Profile.",
     },
   },
   /** The Core row's subtitle: what is still arriving, and what is held. Parts joined by `separator`. */

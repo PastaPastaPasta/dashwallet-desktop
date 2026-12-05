@@ -239,7 +239,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
         {check?.contested && !refused && (
           <div className="registration-contested" data-testid="registration-contested">
             <p className="registration-line">{REG_COPY.name.contested}</p>
-            <DashButton variant="plainBlue" size="small" data-testid="registration-voting-info" onClick={() => setVotingInfo(true)}>
+            <DashButton variant="tintedBlue" size="small" data-testid="registration-voting-info" onClick={() => setVotingInfo(true)}>
               {REG_COPY.name.votingLink}
             </DashButton>
           </div>
@@ -673,7 +673,7 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
           </fieldset>
         )}
         {step.platform !== null && !advanced && (
-          <DashButton variant="plainBlue" size="small" data-testid="privacy-advanced" onClick={() => setAdvanced(true)}>
+          <DashButton variant="tintedBlue" size="small" data-testid="privacy-advanced" onClick={() => setAdvanced(true)}>
             {PRIVACY_COPY.advanced}
           </DashButton>
         )}
@@ -873,7 +873,7 @@ export function RegistrationScreen({
         {model.actions.map((a, i) => (
           <DashButton
             key={a.kind}
-            variant={i === 0 && !welcome ? "filledBlue" : "plainBlue"}
+            variant={i === 0 && !welcome ? "filledBlue" : "tintedBlue"}
             data-testid={`registration-${a.kind}`}
             disabled={wiz.running !== null}
             onClick={() => (a.kind === "votingInfo" ? setVotingInfo(true) : onAction(a.kind))}

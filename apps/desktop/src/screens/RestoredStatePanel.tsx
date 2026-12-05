@@ -223,7 +223,7 @@ export function RestoredStateView({
         )}
         {finish && (
           <DashButton
-            variant="plainBlue"
+            variant="tintedGray"
             size="small"
             data-testid="restored-finish-without-platform"
             aria-describedby={meaningId}

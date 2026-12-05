@@ -128,7 +128,7 @@ export function DashPayCard({ card, onAction }: { card: CardModel; onAction: (ki
       {action && (
         <div className="dashpay-card-actions">
           <DashButton
-            variant={action.kind === "votingInfo" ? "plainBlue" : "filledBlue"}
+            variant={action.kind === "votingInfo" ? "tintedBlue" : "filledBlue"}
             size="small"
             className="dashpay-card-action"
             data-testid="dashpay-card-action"
@@ -140,7 +140,7 @@ export function DashPayCard({ card, onAction }: { card: CardModel; onAction: (ki
           </DashButton>
           {secondary && (
             <DashButton
-              variant={secondary.kind === "votingInfo" ? "plainBlue" : "tintedBlue"}
+              variant="tintedBlue"
               size="small"
               className="dashpay-card-action"
               data-testid="dashpay-card-secondary"
