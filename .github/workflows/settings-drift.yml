@@ -1,0 +1,50 @@
+# The repository settings the release path relies on (#1929), compared every day with the reviewed
+# baseline ci/github/settings-baseline.json by ci/github/settings-drift.py: the `release` and
+# `release-signing` environments (required reviewers, admin bypass, the branches and tags that may
+# deploy, secret and variable names as a count and digest), every ruleset, main's branch protection,
+# the Actions settings, immutable releases and the collaborators. A difference fails the run, which
+# GitHub reports to whoever last changed the schedule. docs/release/SIGNING.md, "Repository settings".
+#
+# The workflow's own token reads the environments, rulesets and main's required checks. The rest is
+# admin-only: with the optional repository secret SETTINGS_AUDIT_TOKEN (a fine-grained token, this
+# repository only, read-only Administration, Environments, Secrets and Variables) every setting is
+# checked and an unreadable one fails the run; without it those are listed as not checked.
+name: Settings drift
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/settings-drift.yml
+      - ci/github/settings-drift.py
+      - ci/github/settings-drift-test.sh
+      - ci/github/settings-baseline.json
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: settings-drift-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  drift:
+    name: Release settings match the baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/github/settings-drift-test.sh
+      - name: Compare the live settings with ci/github/settings-baseline.json
+        env:
+          GH_TOKEN: ${{ secrets.SETTINGS_AUDIT_TOKEN || github.token }}
+          ADMIN: ${{ secrets.SETTINGS_AUDIT_TOKEN != '' && '--require-admin' || '' }}
+        run: python3 -I ci/github/settings-drift.py --repo "$GITHUB_REPOSITORY" --baseline ci/github/settings-baseline.json $ADMIN

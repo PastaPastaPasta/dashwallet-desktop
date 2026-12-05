@@ -44,6 +44,15 @@ pub fn candidate_pubkey() -> &'static str {
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_IDLE: Duration = Duration::from_secs(60);
 
+/// The largest update package downloaded: about four times the largest
+/// bundle (the 127 MiB AppImage). The download is held in memory.
+pub const MAX_DOWNLOAD: u64 = 512 * 1024 * 1024;
+
+/// Where a candidate's packages come from: its own release on this
+/// repository, `…/releases/download/v<version>/<file>`.
+const RELEASES_DOWNLOAD: &str =
+    "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/";
+
 /// Whether this copy of the app can update itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -252,11 +261,14 @@ pub fn is_offered(current: &Version, release: &Version) -> bool {
 }
 
 /// A release is offered on `channel` when it is newer than this build and
-/// on that track: a stable release, or on the candidate track a release
-/// candidate `X.Y.Z-rc.N` too. Nothing older or equal is ever offered.
+/// on that track: a stable release on the stable track, a release candidate
+/// `X.Y.Z-rc.N` on the candidate track. The candidate key is CI's, so it
+/// never offers a stable version. Nothing older or equal is ever offered.
 pub fn is_offered_on(channel: UpdateChannel, current: &Version, release: &Version) -> bool {
-    let on_track =
-        release.pre.is_empty() || (channel == UpdateChannel::Candidate && is_rc(&release.pre));
+    let on_track = match channel {
+        UpdateChannel::Stable => release.pre.is_empty(),
+        UpdateChannel::Candidate => is_rc(&release.pre),
+    };
     on_track && release.build.is_empty() && release > current
 }
 
@@ -795,6 +807,9 @@ impl<R: Runtime> Feed for PluginFeed<R> {
                 .updater(channel)
                 .map_err(|e| plugin_error(e, AppCode::UpdateCheck))?;
             let update = check_feed(&updater, feed_url(channel)).await?;
+            if let Some(update) = &update {
+                check_download_url(channel, &update.version, &update.download_url)?;
+            }
             Ok(update.map(|u| Arc::new(u) as Arc<dyn Release>))
         })
     }
@@ -837,6 +852,75 @@ pub(crate) async fn check_feed(
     }
 }
 
+/// On the candidate track, the package must be a file of the candidate's
+/// own release on this repository: the feed's URL is not signed.
+/// `app.update_check` otherwise.
+pub(crate) fn check_download_url(
+    channel: UpdateChannel,
+    version: &str,
+    url: &tauri::Url,
+) -> Result<(), AppError> {
+    if channel == UpdateChannel::Stable {
+        return Ok(());
+    }
+    let pinned = url
+        .as_str()
+        .strip_prefix(RELEASES_DOWNLOAD)
+        .and_then(|rest| rest.strip_prefix('v'))
+        .and_then(|rest| rest.strip_prefix(version))
+        .and_then(|rest| rest.strip_prefix('/'))
+        .is_some_and(|file| {
+            !file.is_empty()
+                && file
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        });
+    if pinned {
+        Ok(())
+    } else {
+        Err(AppError::app(
+            AppCode::UpdateCheck,
+            format!("the candidate feed's download URL is not the v{version} release's: {url}"),
+        ))
+    }
+}
+
+/// [`tauri_plugin_updater::Update::download`], given up once the response
+/// says or sends more than `max` bytes: `app.update_download`.
+pub(crate) async fn download_capped(
+    update: &tauri_plugin_updater::Update,
+    max: u64,
+    progress: Progress<'_>,
+) -> Result<Vec<u8>, AppError> {
+    let over = tokio::sync::Notify::new();
+    let mut received = 0u64;
+    let download = update.download(
+        |chunk, total| {
+            received += chunk as u64;
+            if received > max || total.is_some_and(|t| t > max) {
+                over.notify_one();
+            }
+            progress(received, total);
+        },
+        || {},
+    );
+    tokio::select! {
+        biased;
+        _ = over.notified() => Err(too_large(max)),
+        done = download => match done {
+            Ok(bytes) if bytes.len() as u64 > max => Err(too_large(max)),
+            done => done.map_err(|e| plugin_error(e, AppCode::UpdateDownload)),
+        },
+    }
+}
+
+fn too_large(max: u64) -> AppError {
+    AppError::app(
+        AppCode::UpdateDownload,
+        format!("the update is larger than {max} bytes"),
+    )
+}
+
 /// A signature that does not verify, or names another version or none, is
 /// `app.update_signature`; anything else is `otherwise`.
 pub(crate) fn plugin_error(e: tauri_plugin_updater::Error, otherwise: AppCode) -> AppError {
@@ -858,19 +942,7 @@ impl Release for tauri_plugin_updater::Update {
     }
 
     fn download<'a>(&'a self, progress: Progress<'a>) -> BoxFuture<'a, Result<Vec<u8>, AppError>> {
-        Box::pin(async move {
-            let mut received = 0u64;
-            tauri_plugin_updater::Update::download(
-                self,
-                |chunk, total| {
-                    received += chunk as u64;
-                    progress(received, total);
-                },
-                || {},
-            )
-            .await
-            .map_err(|e| plugin_error(e, AppCode::UpdateDownload))
-        })
+        Box::pin(download_capped(self, MAX_DOWNLOAD, progress))
     }
 
     fn install(&self, bytes: &[u8]) -> Result<(), AppError> {
