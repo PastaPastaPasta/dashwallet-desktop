@@ -1017,6 +1017,8 @@ export const dashpay = {
       /** A new request while every request kept is on screen or being approved. */
       busy: "DashPay Desktop already has too many sign-in requests in progress. Finish or close one, then start signing in again from the app.",
       stale: "This sign-in request has expired. Ask the app for a new one.",
+      /** An approval that added the keys after the app's WalletConnect request had expired. */
+      expiredGranted: "The keys were added to your identity, but the app's request expired before it got them, so the app may still have access. Review or disconnect it in Settings ▸ Advanced ▸ Connected apps.",
       protocol: "This network doesn't support app sign-in yet.",
       noIdentity: "You need a DashPay username to sign in to apps. Create one in DashPay first.",
       hint: "This sign-in is for an identity that isn't in this wallet.",

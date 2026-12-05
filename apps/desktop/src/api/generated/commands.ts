@@ -2879,8 +2879,8 @@ export function appConnectQuote(walletId: string, linkId: string, choice: Connec
 /**
  * Approves `choice` under `grant` (an `appConnect` grant from this
  * request's quote): adds the keys and sends the app its response.
- * `connect.stale` when the request expired while it ran, though the
- * keys may be on the identity.
+ * `app.connect_expired_granted` when the request expired while it ran
+ * and the keys were added all the same.
  */
 export function appConnectApprove(walletId: string, linkId: string, choice: ConnectChoice, grant: string): Promise<ConnectDone> {
   return invoke<ConnectDone>("app_connect_approve", { walletId, linkId, choice, grant });
@@ -5892,6 +5892,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "app.network_switch_failed",
   "app.explorer_open",
   "app.browser_open",
+  "app.connect_expired_granted",
   "app.backup_folder_missing",
   "app.folder_open",
   "app.updates_unavailable",

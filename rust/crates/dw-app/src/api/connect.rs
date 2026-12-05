@@ -462,6 +462,15 @@ impl From<engine::DisconnectDone> for DisconnectDone {
     }
 }
 
+/// An approval or resend finished after its WalletConnect request was
+/// answered expired: the keys are on the identity all the same.
+fn expired_granted() -> AppError {
+    AppError::app(
+        AppCode::ConnectExpiredGranted,
+        "the request expired before the app got its response; the keys were added",
+    )
+}
+
 fn unknown_link() -> AppError {
     AppError::invalid_argument("no such sign-in request")
 }
@@ -617,8 +626,8 @@ commands! {
 
     /// Approves `choice` under `grant` (an `appConnect` grant from this
     /// request's quote): adds the keys and sends the app its response.
-    /// `connect.stale` when the request expired while it ran, though the
-    /// keys may be on the identity.
+    /// `app.connect_expired_granted` when the request expired while it ran
+    /// and the keys were added all the same.
     #[facade("DashPay::app_connect_approve")]
     fn app_connect_approve(
         state,
@@ -669,7 +678,7 @@ commands! {
         }
         let done = answered(links, &link_id, &link, Refused::ByApproval, done)?;
         if !links.complete(&link_id, done.identity.clone(), done.keys_added.clone()) {
-            return Err(engine::ConnectError::Stale.into());
+            return Err(expired_granted());
         }
         Ok(done.into())
     }
@@ -687,7 +696,7 @@ commands! {
         let done = dashpay.app_connect_retry_send(link.uri.clone()).await;
         let done = answered(links, &link_id, &link, Refused::ByApproval, done)?;
         if !links.complete(&link_id, done.identity.clone(), done.keys_added.clone()) {
-            return Err(engine::ConnectError::Stale.into());
+            return Err(expired_granted());
         }
         Ok(done.into())
     }
