@@ -17,6 +17,7 @@ import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { fundFor, fundRowView, FUND_COPY as F } from "../platform/fund";
 import { moveFor, MOVE_COPY as M } from "../platform/move";
+import { platformShieldFor } from "../platform/shield";
 import {
   cardView,
   lockKey,
@@ -79,6 +80,10 @@ export function UnfinishedTransfersCard({ walletId, network }: { walletId: strin
   // Activity settles a retained `pending` move: when it changes, when a move turns pending (the rows
   // read may already have shown it settled) and when the sheet closes.
   useEffect(() => move.settle(activity.data), [move, activity.data, move.pending, move.open]);
+  // The same for a retained `pending` move into Shielded.
+  const platformShield = platformShieldFor(backend, walletId);
+  useModel(platformShield);
+  useEffect(() => platformShield.settle(activity.data), [platformShield, activity.data, platformShield.pending, platformShield.open]);
   const platformKnown = known(usePoolBalances(walletId).platform);
   const s = status.data ?? null;
   const shields = s?.pendingShields ?? [];

@@ -49,8 +49,8 @@ async function confirm(page: Page, route: Exclude<TransferRoute, "coreToMixing">
   await view(page, route, "steps");
 }
 
-const GO = { coreToShielded: "shielded-go", shieldedToCore: "shielded-go", shieldedToPlatform: "shielded-go", coreToPlatform: "platform-fund-go", platformToCore: "platform-move-go" } as const;
-const AMOUNT = { coreToShielded: "0.001", shieldedToCore: "0.5", shieldedToPlatform: "0.5", coreToPlatform: "0.5", platformToCore: "" } as const;
+const GO = { coreToShielded: "shielded-go", shieldedToCore: "shielded-go", shieldedToPlatform: "shielded-go", coreToPlatform: "platform-fund-go", platformToCore: "platform-move-go", platformToShielded: "platform-shield-go" } as const;
+const AMOUNT = { coreToShielded: "0.001", shieldedToCore: "0.5", shieldedToPlatform: "0.5", coreToPlatform: "0.5", platformToCore: "", platformToShielded: "0.1" } as const;
 
 /** The fixture's Platform receive address, where Shielded → Platform pays. */
 export const PLATFORM_RECEIVE = "tdash1k9w4v7d2n8x3c5m0q6z8r2t4y6u8p0s2a4d6f8h0";
@@ -534,7 +534,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await expect(page.getByTestId("transfer-to")).toHaveAttribute("data-pool", "platform");
       await expect(page.getByTestId("transfer-body")).toContainText("Move Shielded funds to your Platform address.");
       await expect(page.getByTestId("transfer-unavailable")).toHaveCount(0);
-      // Platform → Shielded is a compound route (testnet): swap works.
+      // Platform → Shielded is a direct route: swap works.
       await expect(page.getByTestId("transfer-swap")).toBeEnabled();
     },
   },
@@ -678,7 +678,7 @@ export const TRANSFER_STATES: TransferState[] = [
     go: async (page) => {
       await openTransfer(page, "platformToCore");
       // Max is the whole balance, fixed on; the amount is the quote's.
-      await expect(page.getByTestId("transfer-amount")).toHaveValue("0.39998000");
+      await expect(page.getByTestId("transfer-amount")).toHaveValue("0.40000000");
       await expect(page.getByTestId("transfer-max")).toHaveAttribute("aria-pressed", "true");
     },
   },
@@ -746,25 +746,73 @@ export const TRANSFER_STATES: TransferState[] = [
       await page.getByTestId("transfer-picker-platform").click();
       await page.getByTestId("transfer-to").click();
       await page.getByTestId("transfer-picker-shielded").click();
-      await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "unsupported");
-      // No detour through the Dash wallet: Platform to Dash wallet is off on mainnet too.
-      await expect(page.getByTestId("transfer-unavailable")).toHaveText("Moving from Platform to Shielded isn't available in this version.");
-      await expect(page.getByTestId("transfer-unavailable")).toHaveClass("field-hint");
-      await expect(page.getByTestId("transfer-continue")).toHaveCount(0);
+      // Gated by Platform's protocol version only: the direct route, with no detour through the Dash wallet.
+      await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "platformToShielded");
+      await expect(page.getByTestId("transfer-body")).not.toContainText("isn't available");
+      await expect(page.getByTestId("transfer-amount")).toBeVisible();
     },
   },
 
   // The sheet's own rows.
+  // Platform → Shielded: one Shield transition from the Platform balance, no hop through the Dash wallet.
   {
-    id: "platformShielded-compound",
+    id: "platformToShielded-idle",
     scenario: "funded",
     go: async (page) => {
-      await openTransfer(page, "platformToCore");
-      await page.getByTestId("transfer-to").click();
-      await page.getByTestId("transfer-picker-shielded").click();
-      await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "platformToShielded");
-      await expect(page.getByTestId("transfer-body")).toContainText("two steps");
-      await expect(page.getByTestId("transfer-continue")).toBeVisible();
+      await openTransfer(page, "platformToShielded");
+      await view(page, "platformToShielded", "form");
+      await expect(page.getByTestId("platform-shield-intro")).toContainText("in one step");
+      await expect(page.getByTestId("transfer-body")).not.toContainText("Dash wallet");
+      await expect(page.getByTestId("transfer-max")).toBeEnabled();
+      await page.getByTestId("transfer-amount").fill("0.1");
+      await expect(page.getByTestId("transfer-fee")).toHaveText(/^Fee about 0\.00002.* · You receive about 0\.1/);
+      await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+    },
+  },
+  {
+    id: "platformToShielded-max",
+    scenario: "funded",
+    go: async (page) => {
+      await openTransfer(page, "platformToShielded");
+      await page.getByTestId("transfer-max").click();
+      // The movable balance less the reserve input 0 keeps for the fee.
+      await expect(page.getByTestId("transfer-amount")).toHaveValue("0.39996000");
+      await expect(page.getByTestId("transfer-fee")).toHaveText(FEE);
+      expect(await callsOf(page, "platform_shield_quote")).toBe(1);
+    },
+  },
+  {
+    id: "platformToShielded-confirm",
+    scenario: "funded",
+    go: async (page) => {
+      await openTransfer(page, "platformToShielded");
+      await page.getByTestId("transfer-amount").fill("0.1");
+      await expect(page.getByTestId("transfer-fee")).toHaveText(FEE);
+      await page.getByTestId("transfer-continue").click();
+      await view(page, "platformToShielded", "steps");
+      // Taken less the fees is what arrives, exactly.
+      await expect(page.getByTestId("platform-shield-quote-taken")).toHaveText("0.10002000 tDASH");
+      await expect(page.getByTestId("platform-shield-quote-fee")).toHaveText("0.00002000 tDASH");
+      await expect(page.getByTestId("platform-shield-quote-receive")).toHaveText("0.10000000 tDASH");
+      await expect(page.getByTestId("platform-shield-go")).toBeEnabled();
+    },
+  },
+  {
+    id: "platformToShielded-done",
+    scenario: "funded",
+    go: async (page) => {
+      await openTransfer(page, "platformToShielded");
+      await page.getByTestId("transfer-amount").fill("0.1");
+      await expect(page.getByTestId("transfer-fee")).toHaveText(FEE);
+      await page.getByTestId("transfer-continue").click();
+      await page.getByTestId("platform-shield-go").click();
+      await authorize(page);
+      await expect(page.getByTestId("platform-shield-outcome-title")).toHaveText("Moved to Shielded");
+      await expect(page.getByTestId("platform-shield-outcome-text")).toHaveText("0.10000000 tDASH is in your Shielded balance after its next sync.");
+      expect(await callsOf(page, "platform_shield")).toBe(1);
+      expect(await callsOf(page, "platform_move_to_core")).toBe(0);
+      expect(await callsOf(page, "shield_from_core")).toBe(0);
+      expect(await lastGrant(page)).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "10006000000" });
     },
   },
   {

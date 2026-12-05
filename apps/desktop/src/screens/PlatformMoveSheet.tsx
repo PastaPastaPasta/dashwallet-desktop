@@ -11,7 +11,7 @@ import { MoveSteps } from "../components/MoveSteps";
 import { useDisplay } from "../format/display";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
 import { useModel } from "../onboarding/model";
-import { exitUnresolved, hasUnansweredOp, moveBlock, moveExit, moveExitLine, sendHolds, moveCanRetry, moveErrorText, moveOutcomeCopy, plannedWithdrawalCredits, MOVE_COPY as C, type MoveBlock, type PlatformMoveFlow } from "../platform/move";
+import { exitUnresolved, hasUnansweredOp, moveBlock, moveExit, moveExitLine, sendHolds, moveCanRetry, moveErrorText, moveOutcomeCopy, moveReviewRows, plannedWithdrawalCredits, MOVE_COPY as C, type MoveBlock, type PlatformMoveFlow } from "../platform/move";
 import { platformHoldText } from "../api/platformHold";
 import { toastTransferFailure } from "../transfer/dispatch";
 
@@ -64,13 +64,13 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
           <div className="detail-row">
             <dt className="detail-label">{C.rows.taken}</dt>
             <dd className="detail-value detail-amount" data-testid="platform-move-quote-credits">
-              <bdi dir="ltr">{credits(plannedWithdrawalCredits(q))}</bdi>
+              <bdi dir="ltr">{credits(moveReviewRows(q).taken)}</bdi>
             </dd>
           </div>
           <div className="detail-row">
             <dt className="detail-label">{C.rows.fee}</dt>
             <dd className="detail-value detail-amount" data-testid="platform-move-quote-fee">
-              <bdi dir="ltr">{credits(q.feeCredits)}</bdi>
+              <bdi dir="ltr">{credits(moveReviewRows(q).fees)}</bdi>
             </dd>
           </div>
           <div className="detail-row topup-total">
