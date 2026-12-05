@@ -2934,6 +2934,227 @@ input[type="radio"]:disabled {
   margin: 0;
 }
 
+/* Pay as one focused card in the page shell's content column: the recipient, then the amount with
+   its source beside it, the note and the advanced options folded away, and a footer with the fee,
+   the total and Review that stays in view while the form scrolls. */
+.pay-form.pay-panel {
+  container: pay-panel / inline-size;
+  gap: var(--dw-space-l);
+  max-width: none;
+  padding: var(--dw-space-xl) var(--dw-space-xl) 0;
+  border-radius: var(--dw-radius-card);
+}
+
+/* Without the footer that closes it (Pay from Platform, a held contact, a found user) the card
+   keeps its own bottom padding. */
+.pay-form.pay-panel:not(:has(> .pay-footer)) {
+  padding-bottom: var(--dw-space-xl);
+}
+
+.pay-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+  min-width: 0;
+}
+
+/* The recipient: one field, its contact, address book and QR actions inside it. */
+.pay-panel .pay-recipient-entry {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-xxs);
+  padding: var(--dw-space-xxs);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-role-card);
+}
+
+.pay-panel .pay-recipient-entry:focus-within {
+  outline: 2px solid var(--dw-role-accent);
+  outline-offset: 1px;
+}
+
+.pay-panel .pay-recipient-control {
+  flex: 1 1 16rem;
+}
+
+.pay-panel .pay-recipient-control > input,
+.pay-panel .pay-recipient-control.is-picked {
+  border-color: transparent;
+  background: transparent;
+}
+
+.pay-panel .pay-recipient-control > input:focus-visible {
+  outline: none;
+}
+
+.pay-panel .pay-recipient-actions {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  gap: var(--dw-space-xs);
+  padding: var(--dw-space-xxs);
+}
+
+/* The amount, large, with the source picker beside it; stacked when the card is narrow. */
+.pay-amount-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 18rem);
+  gap: var(--dw-space-l);
+  align-items: start;
+}
+
+@container pay-panel (inline-size < 600px) {
+  .pay-amount-section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.pay-amount-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+  min-width: 0;
+}
+
+.pay-amount-main .amount-entry input {
+  padding-block: var(--dw-space-s);
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-title2-weight);
+  line-height: var(--dw-type-title2-line);
+  font-variant-numeric: tabular-nums;
+}
+
+.pay-from {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pay-from > legend {
+  padding: 0;
+  margin-bottom: var(--dw-space-xxs);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-medium-line);
+}
+
+.pay-from-list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-role-card);
+}
+
+.pay-from-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: var(--dw-space-s);
+  align-items: center;
+  padding: var(--dw-space-xs) var(--dw-space-sm);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.pay-from-row + .pay-from-row {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.pay-from-row:has(input:checked) {
+  box-shadow: inset 3px 0 0 var(--dw-role-accent);
+}
+
+.pay-from-row input {
+  margin: 0;
+}
+
+.pay-from-name {
+  overflow-wrap: anywhere;
+  font-weight: var(--dw-type-footnote-medium-weight);
+}
+
+.pay-from-balance {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.pay-from-note {
+  grid-column: 2 / -1;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-caption1-size);
+  line-height: var(--dw-type-caption1-line);
+}
+
+.pay-from-row[data-disabled] :is(.pay-from-name, .pay-from-balance) {
+  color: var(--dw-role-text-secondary);
+}
+
+.pay-from-chosen {
+  margin: 0;
+}
+
+/* "Add note" and "Advanced": folded sections of the card, a hairline above each. */
+.pay-disclosure {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.pay-disclosure > summary {
+  padding-block: var(--dw-space-m) 0;
+  color: var(--dw-role-text-link);
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+.pay-disclosure-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+  padding-top: var(--dw-space-m);
+}
+
+.pay-disclosure-body > .disclosure {
+  border: 1px solid var(--dw-role-separator);
+  box-shadow: none;
+}
+
+/* The footer: the fee and total, or why Review waits, right beside Review. */
+.pay-panel > .pay-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-inline: calc(-1 * var(--dw-space-xl));
+  padding: var(--dw-space-m) var(--dw-space-xl);
+  border-top: 1px solid var(--dw-role-separator);
+  border-radius: 0 0 var(--dw-radius-card) var(--dw-radius-card);
+  background: var(--dw-role-card);
+}
+
+.pay-panel > .pay-footer .pay-footer-text {
+  flex: 1 1 12rem;
+  text-align: end;
+}
+
+.pay-footer-sum {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--dw-space-xxs) var(--dw-space-m);
+}
+
+.pay-total-line {
+  font-weight: var(--dw-type-subhead-medium-weight);
+}
+
 /* Pay ▸ To a contact (DP3-06): the frequent strip, the payee card and the confirm sheet's payee. */
 /* The chooser is a column: the search field keeps its 32 px height instead of growing. */
 .pay-contact-chooser .search-field {
@@ -3033,12 +3254,6 @@ input[type="radio"]:disabled {
 .pay-found-name {
   font-size: inherit;
   line-height: inherit;
-}
-
-/* Flush with the card's edge, as the picker's line under the search. */
-.pay-found-address > .dash-button-plainBlue {
-  padding-inline-start: 0;
-  padding-inline-end: 0;
 }
 
 .pay-banner {
@@ -5770,8 +5985,23 @@ details[open]:not(.row-menu) > summary::before,
   padding: 0 var(--dw-layout-card-padding) var(--dw-space-m);
 }
 
+/* Send from Shielded under the Pay card: an inline notice the card's width, its button first and,
+   while it waits, why on the rest of the row (or the next one). */
 .pay-shielded {
-  margin: var(--dw-space-m) 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-xs) var(--dw-space-m);
+  margin: var(--dw-space-l) 0 0;
+  padding: var(--dw-space-s) var(--dw-layout-card-padding);
+  border: 1px solid var(--dw-role-separator);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+}
+
+.pay-shielded > .dash-button-why {
+  flex: 1 1 16rem;
+  min-width: 0;
 }
 
 .pay-shielded-route {

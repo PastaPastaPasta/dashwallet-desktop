@@ -182,5 +182,13 @@ export async function platformMoveWhy(page: Page): Promise<string | null> {
   return why;
 }
 
+/** Pay: opens one of the form's folded sections, "Add note" (`pay-add-note`) or "Advanced"
+ * (`pay-more-options`), unless it is already open. */
+export async function openPaySection(page: Page, section: "pay-add-note" | "pay-more-options") {
+  const details = page.getByTestId(section);
+  await details.waitFor();
+  if (!(await details.evaluate((d) => (d as HTMLDetailsElement).open))) await details.locator(":scope > summary").click();
+}
+
 /** The page shell's checks: a narrow (the smallest window), the default and a wide window. */
 export const SHELL_WIDTHS = { narrow: { width: 920, height: 600 }, default: { width: 1280, height: 820 }, wide: { width: 1920, height: 1080 } } as const;

@@ -21,39 +21,49 @@ import { contactPayFor, fromErrorText, outcomeText, sourceLabel, totalText, type
 import { contactsUpdatingNotice } from "./model";
 import { platformHoldText } from "../../api/platformHold";
 
-/** The sources, each with its balance and, when it cannot pay, its reason (P16). */
-export function FromStep({ rows, source, onChange }: { rows: readonly FromRow[]; source: PaySource; onChange: (s: PaySource) => void }) {
+/** The sources, each on one compact line with its balance and, when it cannot pay, its reason
+ * (P16). `chosenForYou`: the form started on this source because it is the one with funds that can
+ * pay, said under the list so the choice is never a silent one. */
+export function FromStep({ rows, source, onChange, chosenForYou = false }: { rows: readonly FromRow[]; source: PaySource; onChange: (s: PaySource) => void; chosenForYou?: boolean }) {
   const t = useT();
   const id = useId();
+  const chosen = rows.find((r) => r.source === source);
   return (
-    <fieldset className="topup-choices pay-with-sources" data-testid="pay-from" aria-labelledby={`${id}-title`}>
+    <fieldset className="pay-from" data-testid="pay-from" aria-labelledby={`${id}-title`} aria-describedby={chosenForYou ? `${id}-chosen` : undefined}>
       <legend className="field-label" id={`${id}-title`}>
         {t("pay.contact.from.title")}
       </legend>
-      {rows.map((r) => (
-        <label key={r.source} className="topup-choice pay-with-source" data-testid={`pay-from-${r.source}`} data-disabled={r.reason !== null || undefined}>
-          <input
-            type="radio"
-            name={`${id}-source`}
-            checked={source === r.source}
-            disabled={r.reason !== null}
-            aria-describedby={r.reason !== null ? `${id}-${r.source}-reason` : undefined}
-            onChange={() => onChange(r.source)}
-          />
-          <span className="topup-choice-amount">{r.label}</span>
-          {r.balance !== null && (
-            <span className="topup-choice-buys" data-testid={`pay-from-${r.source}-balance`}>
-              <bdi dir="ltr">{r.balance}</bdi>
-            </span>
-          )}
-          {r.detail && <span className="topup-choice-buys">{r.detail}</span>}
-          {r.reason !== null && (
-            <span className="topup-choice-buys pay-with-reason" id={`${id}-${r.source}-reason`} data-testid={`pay-from-${r.source}-reason`}>
-              {r.reason}
-            </span>
-          )}
-        </label>
-      ))}
+      <div className="pay-from-list">
+        {rows.map((r) => (
+          <label key={r.source} className="pay-from-row" data-testid={`pay-from-${r.source}`} data-disabled={r.reason !== null || undefined}>
+            <input
+              type="radio"
+              name={`${id}-source`}
+              checked={source === r.source}
+              disabled={r.reason !== null}
+              aria-describedby={r.reason !== null ? `${id}-${r.source}-reason` : undefined}
+              onChange={() => onChange(r.source)}
+            />
+            <span className="pay-from-name">{r.label}</span>
+            {r.balance !== null && (
+              <span className="pay-from-balance" data-testid={`pay-from-${r.source}-balance`}>
+                <bdi dir="ltr">{r.balance}</bdi>
+              </span>
+            )}
+            {r.detail && <span className="pay-from-note">{r.detail}</span>}
+            {r.reason !== null && (
+              <span className="pay-from-note pay-with-reason" id={`${id}-${r.source}-reason`} data-testid={`pay-from-${r.source}-reason`}>
+                {r.reason}
+              </span>
+            )}
+          </label>
+        ))}
+      </div>
+      {chosenForYou && chosen && (
+        <p className="field-hint pay-from-chosen" id={`${id}-chosen`} data-testid="pay-from-chosen">
+          {t("pay.contact.from.chosenForYou", { source: chosen.label })}
+        </p>
+      )}
     </fieldset>
   );
 }
