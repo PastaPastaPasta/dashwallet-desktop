@@ -326,9 +326,10 @@ pub struct ConnectLinks(Mutex<VecDeque<(String, ConnectLink)>>);
 /// What "Retry sending" finds for a started request.
 #[derive(Debug)]
 pub enum Resend {
-    /// Its approval returned: a resend's outcome answers the request.
+    /// Its approval returned, and this resend now holds it: its outcome
+    /// answers the request.
     Ready(Box<ConnectLink>),
-    /// Its approval is still running and answers the request itself.
+    /// Its approval, or another resend, still runs and answers the request.
     Approving,
 }
 
@@ -345,8 +346,9 @@ pub struct ConnectLink {
     pub answer: Option<dw_uri::connect::Status>,
     /// An approval started: Deny no longer answers it.
     pub started: bool,
-    /// The approval that started is still running: only its outcome may
-    /// answer the request until it returns, so "Retry sending" waits.
+    /// The approval that started, or a resend of its response, is still
+    /// running: only its outcome may answer the request until it returns,
+    /// so another "Retry sending" waits.
     pub approving: bool,
     /// Its sheet is the one the window shows: the last one read.
     pub shown: bool,
@@ -558,22 +560,28 @@ impl ConnectLinks {
         .flatten()
     }
 
-    /// The approval of `id` returned, its outcome recorded: "Retry sending"
-    /// may now answer the request.
+    /// The approval or resend of `id` returned, its outcome recorded:
+    /// "Retry sending" may now answer the request.
     pub fn finish(&self, id: &str) {
         self.with(id, |l| l.approving = false);
     }
 
-    /// What "Retry sending" may do with `id`: `None` when no approval of it
-    /// started.
+    /// Claims `id` for a "Retry sending", as [`Self::start`] does for an
+    /// approval, until [`Self::finish`]: `None` when no approval of it
+    /// started, [`Resend::Approving`] while its approval or another resend
+    /// still runs.
     pub fn resend(&self, id: &str) -> Option<Resend> {
-        self.started(id).map(|l| {
-            if l.approving {
-                Resend::Approving
-            } else {
-                Resend::Ready(Box::new(l))
-            }
+        self.with(id, |l| {
+            l.started.then(|| {
+                if l.approving {
+                    Resend::Approving
+                } else {
+                    l.approving = true;
+                    Resend::Ready(Box::new(l.clone()))
+                }
+            })
         })
+        .flatten()
     }
 
     /// An approval ended in a refusal that keeps the request open

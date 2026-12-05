@@ -515,28 +515,47 @@ fn answered<T>(
     Err(e)
 }
 
-/// Holds the approval of a started request as running until the approve
-/// command returns, its outcome recorded, however it returns.
+/// Holds a started request as approving while its approval or a resend
+/// runs, until the command returns with its outcome recorded, however it
+/// returns, unless an approval that left the request open disarmed it.
 struct Approving<'a> {
     links: &'a crate::shell::links::ConnectLinks,
     link_id: &'a str,
+    armed: bool,
+}
+
+impl<'a> Approving<'a> {
+    fn new(links: &'a crate::shell::links::ConnectLinks, link_id: &'a str) -> Self {
+        Self {
+            links,
+            link_id,
+            armed: true,
+        }
+    }
+
+    /// The request reopened: a later approval owns it now.
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
 }
 
 impl Drop for Approving<'_> {
     fn drop(&mut self) {
-        self.links.finish(self.link_id);
+        if self.armed {
+            self.links.finish(self.link_id);
+        }
     }
 }
 
-/// The started request "Retry sending" may resend: refused, unanswered,
-/// while its approval still runs (`connect.answered`), since that approval's
-/// outcome answers the app.
-fn resendable(
-    links: &crate::shell::links::ConnectLinks,
-    link_id: &str,
-) -> Result<ConnectLink, AppError> {
+/// Claims the started request "Retry sending" may resend: refused,
+/// unanswered, while its approval or another resend still runs
+/// (`connect.answered`), since that one's outcome answers the app.
+fn resendable<'a>(
+    links: &'a crate::shell::links::ConnectLinks,
+    link_id: &'a str,
+) -> Result<(ConnectLink, Approving<'a>), AppError> {
     match links.resend(link_id).ok_or_else(unknown_link)? {
-        crate::shell::links::Resend::Ready(link) => Ok(*link),
+        crate::shell::links::Resend::Ready(link) => Ok((*link, Approving::new(links, link_id))),
         crate::shell::links::Resend::Approving => Err(engine::ConnectError::Answered.into()),
     }
 }
@@ -624,10 +643,7 @@ commands! {
             return Err(engine::ConnectError::Stale.into());
         };
         let link = reserved.ok_or(engine::ConnectError::Answered)?;
-        let _approving = Approving {
-            links,
-            link_id: &link_id,
-        };
+        let mut approving = Approving::new(links, &link_id);
         let done = dashpay.app_connect_approve(link.uri.clone(), choice.into(), grant).await;
         if done.as_ref().is_err_and(engine::ConnectError::keeps_open) {
             match &link.return_channel {
@@ -641,6 +657,7 @@ commands! {
                 }
                 crate::shell::links::ConnectReturnChannel::DeepLink => links.unstart(&link_id),
             }
+            approving.disarm();
         }
         let done = answered(links, &link_id, &link, Refused::ByApproval, done)?;
         links.complete(&link_id, done.identity.clone(), done.keys_added.clone());
@@ -649,12 +666,12 @@ commands! {
 
     /// Sends the response an approval of `link_id` could not send; a
     /// request with no approval started has none (`invalid_argument`), and
-    /// one whose approval still runs is refused unanswered
-    /// (`connect.answered`).
+    /// one whose approval or another resend still runs is refused
+    /// unanswered (`connect.answered`).
     #[facade("DashPay::app_connect_retry_send")]
     fn app_connect_retry_send(state, wallet_id: String, link_id: String) -> ConnectDone {
         let links = &state.shell.inbox.connect;
-        let link = resendable(links, &link_id)?;
+        let (link, _resending) = resendable(links, &link_id)?;
         wallet_scope(&link, &wallet_id)?;
         let dashpay = state.dashpay(&wallet_id).await?;
         let done = dashpay.app_connect_retry_send(link.uri.clone()).await;

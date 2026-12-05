@@ -859,10 +859,10 @@ fn a_read_refusal_leaves_a_started_approval_to_answer_the_dapp() {
 }
 
 
-/// "Retry sending" while the approval it would resend for still runs is
-/// refused without answering the request: the approval's own outcome is
-/// what the dapp gets. Once the approval returned, a resend's terminal
-/// refusal answers as before.
+/// "Retry sending" while the approval it would resend for, or another
+/// resend, still runs is refused without answering the request: the running
+/// one's outcome is what the dapp gets. Once it returned, a resend's
+/// terminal refusal answers as before.
 #[test]
 fn a_resend_waits_for_the_running_approval_to_answer() {
     use crate::shell::links::ConnectOutcome;
@@ -875,11 +875,8 @@ fn a_resend_waits_for_the_running_approval_to_answer() {
         .deliver_walletconnect_app_connect(&connect_uri(false), "https://a.example", "A", "sess-a".into(), 1, TEST_WC_WALLET.into())
         .unwrap();
     inbox.connect.start(&id).unwrap();
-    let approving = super::Approving {
-        links: &inbox.connect,
-        link_id: &id,
-    };
-    let err = super::resendable(&inbox.connect, &id).unwrap_err();
+    let approving = super::Approving::new(&inbox.connect, &id);
+    let err = super::resendable(&inbox.connect, &id).err().unwrap();
     assert_eq!(err.code_str(), "connect.answered");
     assert_eq!(inbox.connect.get(&id).unwrap().answer, None);
     assert!(rx.try_recv().is_err());
@@ -896,13 +893,28 @@ fn a_resend_waits_for_the_running_approval_to_answer() {
 
     let deep = link_id(&take(&inbox, &connect_uri(true), LinkOrigin::Os));
     inbox.connect.start(&deep).unwrap();
-    let approving = super::Approving {
-        links: &inbox.connect,
-        link_id: &deep,
-    };
-    assert_eq!(super::resendable(&inbox.connect, &deep).unwrap_err().code_str(), "connect.answered");
+    let approving = super::Approving::new(&inbox.connect, &deep);
+    assert_eq!(super::resendable(&inbox.connect, &deep).err().unwrap().code_str(), "connect.answered");
     drop(approving);
-    let link = super::resendable(&inbox.connect, &deep).unwrap();
+    let (link, resending) = super::resendable(&inbox.connect, &deep).unwrap();
+    assert_eq!(super::resendable(&inbox.connect, &deep).err().unwrap().code_str(), "connect.answered");
+    assert_eq!(inbox.connect.get(&deep).unwrap().answer, None);
     assert!(super::answered::<()>(&inbox.connect, &deep, &link, super::Refused::ByApproval, Err(nothing_to_send())).is_err());
+    drop(resending);
     assert_eq!(inbox.connect.get(&deep).unwrap().answer, Some(Status::Failed));
+}
+
+/// An approval that left its request open hands it to the next approval:
+/// its own return never clears the next one's hold.
+#[test]
+fn a_reopened_request_belongs_to_the_next_approval() {
+    let inbox = Inbox::default();
+    let id = link_id(&take(&inbox, &connect_uri(true), LinkOrigin::Os));
+    inbox.connect.start(&id).unwrap();
+    let mut first = super::Approving::new(&inbox.connect, &id);
+    inbox.connect.unstart(&id);
+    first.disarm();
+    inbox.connect.start(&id).unwrap();
+    drop(first);
+    assert_eq!(super::resendable(&inbox.connect, &id).err().unwrap().code_str(), "connect.answered");
 }
