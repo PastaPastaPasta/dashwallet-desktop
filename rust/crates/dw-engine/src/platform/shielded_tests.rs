@@ -7166,3 +7166,34 @@ fn history_rebuilds_a_rescanned_round_trip_from_its_core_legs() {
         (1, ShieldedActivityKind::Spend, None)
     );
 }
+
+/// #1877: a spend waits for a pass in flight; while a confirmed move's
+/// background refresh is asked for, it waits past the usual 60 s for that
+/// pass instead of being refused, and without one it is still refused.
+#[test]
+fn a_spend_waits_out_a_moves_background_refresh_instead_of_refusing() {
+    let fx = Fixture::new(0);
+    let s = Arc::clone(&fx.s);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .unwrap();
+    rt.block_on(async move {
+        let pass = s.platform.shielded_spends.read().await;
+        let refused = pool::hold_passes(&s).await.map(drop);
+        assert_eq!(refused.unwrap_err().code(), "platform.unavailable");
+
+        let ask = s.platform.shielded_refreshes.ask();
+        let started = tokio::time::Instant::now();
+        let release = async {
+            tokio::time::sleep(Duration::from_secs(120)).await;
+            drop(pass);
+        };
+        let (held, ()) = tokio::join!(pool::hold_passes(&s), release);
+        assert!(held.is_ok(), "the spend waited out the refresh's pass");
+        assert!(started.elapsed() >= Duration::from_secs(120));
+        drop(held);
+        s.platform.shielded_refreshes.end(ask);
+    });
+}

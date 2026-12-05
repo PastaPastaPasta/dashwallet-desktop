@@ -4232,7 +4232,7 @@ pub(crate) async fn sync_info(pw: &PwLib) -> ShieldedSyncInfo {
     info.syncing = session
         .manager()
         .is_ok_and(|m| m.shielded_sync().is_syncing())
-        || session.platform.shielded_refreshing.load(Ordering::Acquire);
+        || session.platform.shielded_refreshes.active();
     info.scan = hub.shielded_scan().filter(|_| info.syncing);
     info.last_pass_failed = hub.shielded_pass_failed(pw.wallet_id);
     info.last_pass_failure_reason = hub
@@ -4522,7 +4522,7 @@ impl ShieldedLib for PwShielded {
         let platform = &self.pw.session.platform;
         let checked = (platform.shielded_checked_at).load(Ordering::Acquire);
         SyncState {
-            syncing: sync.is_syncing() || platform.shielded_refreshing.load(Ordering::Acquire),
+            syncing: sync.is_syncing() || platform.shielded_refreshes.active(),
             last_sync_at: (sync.last_sync_unix_seconds()).max((checked != 0).then_some(checked)),
             scan: self.pw.session.hub.shielded_scan(),
             last_pass_failed: self.pw.session.hub.shielded_pass_failed(self.pw.wallet_id),
@@ -6344,15 +6344,27 @@ const SPEND_PASS_WAIT: Duration = Duration::from_secs(60);
 /// "not bound yet" (`PwShielded::bind`).
 const BIND_PASS_WAIT: Duration = Duration::from_secs(5);
 
+/// How long in all a spend waits for passes in flight while a move's
+/// background refresh is asked for and not ended: that refresh is the
+/// earlier move's own pass, which the spend waits out.
+const REFRESH_PASS_WAIT: Duration = Duration::from_secs(300);
+
 /// Holds the shielded passes off, from a spend's library call until the
 /// library's call has returned and its outcome is read; `platform.unavailable`
-/// (retry) when a pass in flight
-/// does not end within [`SPEND_PASS_WAIT`].
+/// (retry) when a pass in flight does not end within [`SPEND_PASS_WAIT`], or
+/// [`REFRESH_PASS_WAIT`] while a move's background refresh is asked for.
 pub(super) async fn hold_passes(
     session: &NetworkSession,
 ) -> Result<tokio::sync::RwLockWriteGuard<'_, ()>, ShieldedError> {
     let spends = session.platform.shielded_spends.write();
-    (tokio::time::timeout(SPEND_PASS_WAIT, spends).await)
+    tokio::pin!(spends);
+    if let Ok(held) = tokio::time::timeout(SPEND_PASS_WAIT, &mut spends).await {
+        return Ok(held);
+    }
+    if !session.platform.shielded_refreshes.active() {
+        return Err(PlatformError::Unavailable.into());
+    }
+    (tokio::time::timeout(REFRESH_PASS_WAIT - SPEND_PASS_WAIT, spends).await)
         .map_err(|_| PlatformError::Unavailable.into())
 }
 
@@ -6367,10 +6379,30 @@ pub(crate) enum PassOutcome {
     Stopped,
 }
 
-enum PassRun {
+pub(crate) enum PassRun {
     Ran(Option<ShieldedSyncPassSummary>),
     HeldImports,
     Stopped,
+}
+
+/// What a refresh does after one of its passes.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RefreshNext {
+    /// The library scanned: the refresh is done.
+    Scanned,
+    /// The library scanned nothing (another pass held its slot): once more
+    /// after that pass ends.
+    Retry,
+    /// Held back or stopped: no more.
+    Stop,
+}
+
+pub(crate) fn refresh_next(run: &PassRun) -> RefreshNext {
+    match run {
+        PassRun::Ran(Some(summary)) if !summary.wallet_results.is_empty() => RefreshNext::Scanned,
+        PassRun::Ran(_) => RefreshNext::Retry,
+        PassRun::HeldImports | PassRun::Stopped => RefreshNext::Stop,
+    }
 }
 
 /// One shielded sync pass, the only way the engine runs one: after
@@ -6472,10 +6504,10 @@ pub(crate) async fn refresh_pass(
             bind_new_tip_accounts(&session, &manager).await;
         }
         let runs = |s: &NetworkSession| runs(s) && s.try_enter().is_ok();
-        match pass(&session, &manager, true, None, &runs).await {
-            PassRun::Ran(Some(summary)) if !summary.wallet_results.is_empty() => return true,
-            PassRun::Ran(_) => {}
-            PassRun::HeldImports | PassRun::Stopped => return false,
+        match refresh_next(&pass(&session, &manager, true, None, &runs).await) {
+            RefreshNext::Scanned => return true,
+            RefreshNext::Retry => {}
+            RefreshNext::Stop => return false,
         }
         drop((session, manager));
         wait_for_running_pass(&weak_manager).await;
@@ -6484,7 +6516,7 @@ pub(crate) async fn refresh_pass(
 }
 
 /// Until the library's pass in flight ends, or [`SPEND_PASS_WAIT`].
-async fn wait_for_running_pass(manager: &std::sync::Weak<Manager>) {
+pub(crate) async fn wait_for_running_pass(manager: &std::sync::Weak<Manager>) {
     let deadline = tokio::time::Instant::now() + SPEND_PASS_WAIT;
     while tokio::time::Instant::now() < deadline {
         match manager.upgrade() {
@@ -6525,6 +6557,60 @@ fn log_tip_bind_error(session: &NetworkSession, wallet: WalletId, error: &Platfo
 /// spends' history rows cannot be kept and the library holds a spend with
 /// no row ([`keep_spend_rows`]); a periodic one's proved note `count`,
 /// with the time it was proved at, may skip it.
+/// The milliseconds a pass that reached the library's pass spent in each
+/// of its phases, logged once at its end.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct PassPhases {
+    pub(crate) locks_ms: u64,
+    pub(crate) admit_ms: u64,
+    pub(crate) keep_rows_ms: u64,
+    pub(crate) orphans_ms: u64,
+    pub(crate) library_sync_ms: u64,
+    pub(crate) settle_outcomes_ms: u64,
+    pub(crate) spent_marks_ms: u64,
+    pub(crate) payouts_ms: u64,
+    pub(crate) drained_holds_ms: u64,
+    pub(crate) observe_rest_ms: u64,
+    pub(crate) releases_ms: u64,
+    pub(crate) total_ms: u64,
+}
+
+/// The time since its last lap, in milliseconds.
+struct Lap(std::time::Instant);
+
+impl Lap {
+    fn next(&mut self) -> u64 {
+        let now = std::time::Instant::now();
+        let ms = now.duration_since(self.0).as_millis() as u64;
+        self.0 = now;
+        ms
+    }
+}
+
+fn log_pass_phases(session: &NetworkSession, p: PassPhases) {
+    tracing::info!(
+        locks_ms = p.locks_ms,
+        admit_ms = p.admit_ms,
+        keep_rows_ms = p.keep_rows_ms,
+        orphans_ms = p.orphans_ms,
+        library_sync_ms = p.library_sync_ms,
+        settle_outcomes_ms = p.settle_outcomes_ms,
+        spent_marks_ms = p.spent_marks_ms,
+        payouts_ms = p.payouts_ms,
+        drained_holds_ms = p.drained_holds_ms,
+        observe_rest_ms = p.observe_rest_ms,
+        releases_ms = p.releases_ms,
+        total_ms = p.total_ms,
+        "a shielded sync pass's phases"
+    );
+    #[cfg(test)]
+    {
+        *super::runtime::guard(&session.platform.last_pass_phases) = Some(p);
+    }
+    #[cfg(not(test))]
+    let _ = session;
+}
+
 async fn pass(
     session: &Arc<NetworkSession>,
     manager: &Manager,
@@ -6536,9 +6622,13 @@ async fn pass(
     if let Some(queued) = session.platform.spends_queued.lock().unwrap().take() {
         let _ = queued.send(());
     }
+    let started = std::time::Instant::now();
+    let mut lap = Lap(started);
+    let mut phases = PassPhases::default();
     // A spend's hold first, then the drain's lock (always in this order).
     let _spends = session.platform.shielded_spends.read().await;
     let _pass = session.platform.shielded_passes.read().await;
+    phases.locks_ms = lap.next();
     if !runs(session) {
         return PassRun::Stopped;
     }
@@ -6563,6 +6653,7 @@ async fn pass(
             let _ = pause.resume.await;
         }
     }
+    phases.admit_ms = lap.next();
     let wallets = pass_wallets(manager, &coordinator).await;
     let mut kept = true;
     for &wallet in &wallets {
@@ -6578,6 +6669,7 @@ async fn pass(
         );
         return PassRun::HeldImports;
     }
+    phases.keep_rows_ms = lap.next();
     let orphaned = orphaned_dispatches(session, &coordinator, &wallets).await;
     let heightless = orphaned
         .iter()
@@ -6608,9 +6700,11 @@ async fn pass(
         return PassRun::Stopped;
     }
     prepare_drained_pass(session, &coordinator, !orphaned.is_empty()).await;
+    phases.orphans_ms = lap.next();
     #[cfg(test)]
     session.platform.passes_run.fetch_add(1, Ordering::SeqCst);
     let summary = manager.shielded_sync().sync_now(force).await;
+    phases.library_sync_ms = lap.next();
     if summary.error_count() > 0 {
         tracing::info!(
             errors = summary.error_count(),
@@ -6618,11 +6712,15 @@ async fn pass(
         );
     }
     let wallets = pass_wallets(manager, &coordinator).await;
+    lap.next();
     for &wallet in &wallets {
         settle_outcomes(session, &coordinator, WalletId(wallet)).await;
+        phases.settle_outcomes_ms += lap.next();
         note_store_spent_marks(&session.leases, &coordinator, WalletId(wallet)).await;
+        phases.spent_marks_ms += lap.next();
         // A contact payout settles on its artifact's status (C-funding P7).
         session.settle_shielded_payouts(WalletId(wallet)).await;
+        phases.payouts_ms += lap.next();
     }
     // After the scan: a note it read spent is lifted, and a hold the
     // library's resolutions cleared is back before any spend.
@@ -6631,6 +6729,7 @@ async fn pass(
         // The holds taken stand; each spend's dispatch checks the journal.
         tracing::warn!(error = %e, "the drained shielded holds were not synced after the pass");
     }
+    phases.drained_holds_ms = lap.next();
     for (&id, outcome) in &summary.wallet_results {
         let WalletShieldedOutcome::Ok(scan) = outcome else {
             continue;
@@ -6642,6 +6741,7 @@ async fn pass(
             tracing::warn!(wallet_id = %wallet, error = %e, "the shielded rest clock was not recorded");
         }
     }
+    phases.observe_rest_ms = lap.next();
     if let Some(evidence) = &summary.evidence {
         // Settled with no pass running (Q110 110-3, E3), and only while no
         // lock or close has drained the passes since this one: a drain
@@ -6677,6 +6777,9 @@ async fn pass(
             }
         }
     }
+    phases.releases_ms = lap.next();
+    phases.total_ms = started.elapsed().as_millis() as u64;
+    log_pass_phases(session, phases);
     PassRun::Ran(Some(summary))
 }
 
