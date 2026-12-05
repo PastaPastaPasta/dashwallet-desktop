@@ -3194,6 +3194,11 @@ input[type="radio"]:disabled {
   justify-content: center;
 }
 
+.receive-columns > .receive-card > .shielded-receive-scan {
+  align-items: center;
+  text-align: center;
+}
+
 .request-form .placeholder-note,
 .receive-card .form-problem {
   margin: 0;
