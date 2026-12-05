@@ -258,6 +258,80 @@ pub(crate) async fn top_up<S: Signer<PlatformAddress>>(
     }
 }
 
+/// dpp's shield of `credits` to the Orchard address `to` from the claims
+/// `inputs` (input 0 also claiming the flat fee, which it pays), its
+/// bundle proved and its witnesses placeholders, then Platform's structure
+/// check at `version`. Nothing is signed: [`shield`] signs this very
+/// bundle. No outgoing viewing key of the wallet's encrypts the note, so
+/// the account's scan sees it as received.
+pub(crate) async fn prove_shield(
+    to: [u8; 43],
+    credits: u64,
+    inputs: BTreeMap<PlatformAddress, (u32, u64)>,
+    version: &PlatformVersion,
+) -> Result<StateTransition, dash_sdk::dash_platform_queries::Error> {
+    use dash_sdk::dash_platform_queries::Error;
+    use dpp::address_funds::OrchardAddress;
+    use dpp::shielded::builder::build_shield_transition;
+    use platform_wallet::wallet::shielded::CachedOrchardProver;
+    let recipient = OrchardAddress::from_raw_bytes(&to).map_err(Error::Protocol)?;
+    let strategy = vec![dpp::address_funds::AddressFundsFeeStrategyStep::DeductFromInput(0)];
+    let cached = CachedOrchardProver::new();
+    let prover = &cached;
+    let proved = build_shield_transition(
+        &recipient,
+        credits,
+        inputs,
+        strategy,
+        &Placeholder,
+        0,
+        &prover,
+        [0; 36],
+        None,
+        version,
+    )
+    .await
+    .map_err(Error::Protocol)?;
+    check(&proved, version)?;
+    Ok(proved)
+}
+
+/// The shield [`prove_shield`] built, its inputs signed by `signer` over
+/// that same bundle at `version` (dpp's own witness construction), then
+/// broadcast. Platform's answer is a snapshot of the inputs, not evidence
+/// that this shield executed.
+pub(crate) async fn shield<S: Signer<PlatformAddress>>(
+    sdk: &Sdk,
+    proved: StateTransition,
+    signer: &S,
+    version: &PlatformVersion,
+) -> Result<(), dash_sdk::Error> {
+    use dpp::state_transition::shield_transition::ShieldTransition;
+    use dpp::state_transition::shield_transition::methods::ShieldTransitionMethodsV0;
+    let StateTransition::Shield(ShieldTransition::V0(v0)) = proved else {
+        return Err(dash_sdk::Error::Generic("not a shield".into()));
+    };
+    let signed = ShieldTransition::try_from_bundle_with_signer(
+        v0.inputs,
+        v0.actions,
+        v0.amount,
+        v0.anchor,
+        v0.proof,
+        v0.binding_signature,
+        v0.fee_strategy,
+        signer,
+        v0.user_fee_increase,
+        version,
+    )
+    .await?;
+    signed
+        .broadcast_and_wait_for_affected_state_with_metadata::<StateTransitionProofResult>(
+            sdk, None,
+        )
+        .await?;
+    Ok(())
+}
+
 fn unexpected(what: &str, result: &StateTransitionProofResult) -> dash_sdk::Error {
     dash_sdk::Error::InvalidProvedResponse(format!(
         "the proof of {what} was expected, not {result:?}"

@@ -100,6 +100,10 @@ pub enum PlatformActivityKind {
     /// (`address`) when it could not create the identity a Shielded-funded
     /// registration paid for (C-funding F13): the payment less a penalty.
     RegistrationRefund,
+    /// A move of this wallet's from its Platform addresses into its own
+    /// shielded account (C-routes C1-8): `to` is the account's payment
+    /// address. Settled as a move, by its inputs' proved nonces.
+    ToShielded,
 }
 
 /// Where an activity row stands.
@@ -381,12 +385,31 @@ pub struct PlatformShieldQuote {
     pub debit_credits: u64,
     /// The addresses the shield takes from and what each is claimed for,
     /// in `PlatformAddress` order: input 0, the address the fee comes from,
-    /// first, its claim with the pool fee. A later input's claim may exceed
-    /// its share by up to Platform's input minimum; Drive leaves the excess
-    /// there.
+    /// first, its claim with the pool fee. The claims less the pool fee
+    /// total `credits`; Drive debits the value and the fee it meters, and
+    /// leaves the pool fee's claim on input 0.
     pub inputs: Vec<PlatformAddressRow>,
     /// What to authorize: no duffs, `debit_credits` credits.
     pub grant: GrantRequest,
+}
+
+/// A move from the Platform addresses into Shielded (C-routes C1a): its
+/// `toShielded` activity row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlatformShieldOutcome {
+    /// Its `toShielded` activity row's id.
+    pub id: String,
+    /// The note's value: what the shielded balance gains once the scan
+    /// sees it.
+    pub credits: u64,
+    /// The fee its inputs' balances show it took, once done; `None` before
+    /// (the quote's `pool_fee_credits` is the estimate).
+    pub fee_credits: Option<u64>,
+    /// `Done` once a proved read shows every input at its signed nonce;
+    /// `Pending` until then (Platform's answer is no such proof).
+    pub state: PlatformActivityState,
+    /// It may still execute: nothing else moves these credits meanwhile.
+    pub may_land: bool,
 }
 
 /// What "Add from Dash wallet" of `duffs` costs and adds, at the network's
@@ -702,9 +725,6 @@ impl DashPay {
     ) -> Result<PlatformShieldQuote, CreditsError> {
         let wallet_id = self.wallet_id;
         self.on_wallet(move |session, manager, wallet| async move {
-            let network = session.vault.network();
-            platform_moves::off_on_mainnet(network, platform_moves::PLATFORM_SHIELD)?;
-            platform_moves::address_sends_open(network)?;
             shielded_pool::session_keyset_closed(&session)?;
             let lib = shielded_pool::PwShielded::open(&session, wallet_id).await?;
             let version = shielded_pool::platform_shield_gate(&lib).await?;
@@ -714,6 +734,33 @@ impl DashPay {
             };
             let ask = (version, amount);
             platform_moves::shield_quote(&net, &session, &wallet, wallet_id, ask).await
+        })
+        .await
+    }
+
+    /// Moves `amount` of the Platform addresses' credits into the wallet's
+    /// own shielded account in one Shield transition, under a
+    /// `PlatformAddressMove` lease begun from `grant`: the pool's gates
+    /// first (by protocol version only, on every network), then the move's
+    /// read, hold, plan, record before signing and settlement by the
+    /// inputs' proved nonces.
+    pub async fn platform_shield(
+        &self,
+        amount: WithdrawAmount,
+        grant: String,
+    ) -> Result<PlatformShieldOutcome, CreditsError> {
+        let wallet_id = self.wallet_id;
+        self.on_wallet(move |session, manager, wallet| async move {
+            shielded_pool::session_keyset_closed(&session)?;
+            let lib = shielded_pool::PwShielded::open(&session, wallet_id).await?;
+            shielded_pool::platform_shield_gate(&lib).await?;
+            let to = shielded_pool::own_payment_address(&lib).await?;
+            let net = platform_moves::SdkMoves {
+                sdk: manager.sdk_arc(),
+                wallet: Arc::clone(&wallet),
+            };
+            let ask = (amount, to);
+            platform_moves::shield(&net, &session, &wallet, wallet_id, ask, &grant).await
         })
         .await
     }
