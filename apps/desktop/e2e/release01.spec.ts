@@ -95,8 +95,8 @@ test.describe("sidebar", () => {
       await open(page, "funded", theme);
       const settings = page.getByTestId("sidebar-settings");
       await expect(settings).toHaveText("Settings");
-      // Last in the order and below the other items.
-      const last = page.getByTestId("sidebar").getByRole("button").last();
+      // Last in the order and below the other items (the collapse toggle under it is no item).
+      const last = page.getByTestId("sidebar").locator("button:not([data-testid=sidebar-toggle])").last();
       await expect(last).toHaveAttribute("data-testid", "sidebar-settings");
       const [a, b] = await Promise.all([page.getByTestId("sidebar-activity").boundingBox(), settings.boundingBox()]);
       expect(b!.y).toBeGreaterThan(a!.y);
