@@ -136,6 +136,8 @@ export interface UiState {
   /** Bumped by Try again after `failed`: the shell asks for the protection again. */
   protectionTries: number;
   discreet: boolean;
+  /** The sidebar shows as an icon rail (app/sidebar.ts). */
+  sidebarCollapsed: boolean;
   /** A forced appearance; `null` follows the system. `--theme`, else the saved one (U-04 D3). */
   theme: ThemeChoice;
   /** The saved display settings (settings/prefs.ts, U-04 D2). */
@@ -162,6 +164,18 @@ export const DEFAULT_PREFS: UiSettings = {
   ctxGiftCardsNetworks: [],
   bitrefillGiftCardsNetworks: [],
 };
+
+/** Where the sidebar's collapsed state is kept (app/sidebar.ts toggles it). */
+export const SIDEBAR_KEY = "dashpay.sidebar.collapsed";
+
+/** Whether the sidebar was left collapsed; open when nothing (or no storage) says otherwise. */
+function savedSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 let state: UiState = {
   route: "home",
@@ -196,6 +210,7 @@ let state: UiState = {
   contactSort: "displayName",
   protectionTries: 0,
   discreet: false,
+  sidebarCollapsed: savedSidebarCollapsed(),
   theme: null,
   prefs: DEFAULT_PREFS,
   system: "light",

@@ -419,8 +419,25 @@ input[type="radio"]:disabled {
   min-height: 0;
 }
 
+/* The sidebar's width, and where the content pane starts: overlays and toasts centre in the pane,
+   so they follow the sidebar as it collapses (app/sidebar.ts). Without a sidebar (lock screen,
+   onboarding) the pane is the whole window. */
+:root {
+  --shell-sidebar-width: var(--dw-layout-sidebar-ideal-width);
+  --shell-content-left: 0px;
+}
+
+/* The collapsed rail: the icon (20) inside the item's padding and the sidebar's own. */
+:root:has(.sidebar.is-collapsed) {
+  --shell-sidebar-width: 64px;
+}
+
+:root:has(.app-body > .sidebar) {
+  --shell-content-left: var(--shell-sidebar-width);
+}
+
 .sidebar {
-  width: var(--dw-layout-sidebar-ideal-width);
+  width: var(--shell-sidebar-width);
   padding: var(--dw-space-sm);
   border-inline-end: 1px solid var(--dw-role-separator);
   background: var(--dw-role-canvas);
@@ -461,6 +478,68 @@ input[type="radio"]:disabled {
 
 .sidebar-title {
   flex: 1;
+}
+
+/* Collapsed: icons only, each name kept for screen readers and shown as the item's tooltip. */
+.sidebar.is-collapsed .sidebar-item {
+  position: relative;
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.sidebar.is-collapsed .sidebar-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sidebar.is-collapsed .sidebar-badge {
+  position: absolute;
+  top: 0;
+  inset-inline-end: var(--dw-space-xxs);
+}
+
+.sidebar-toggle {
+  display: grid;
+  place-items: center;
+  align-self: flex-end;
+  width: 28px; /* the toolbar's icon buttons */
+  height: 28px;
+  margin-top: var(--dw-space-xs);
+  padding: 0;
+  border: 0;
+  border-radius: var(--dw-radius-small);
+  background: transparent;
+  color: var(--dw-role-text-secondary);
+}
+
+.sidebar.is-collapsed .sidebar-toggle {
+  align-self: center;
+}
+
+.sidebar-toggle:hover {
+  background: var(--dw-role-field-fill);
+}
+
+.sidebar-toggle-chevron {
+  width: 12px;
+  height: 12px;
+  background-color: currentColor;
+  -webkit-mask: var(--disclosure-chevron) center / contain no-repeat;
+  mask: var(--disclosure-chevron) center / contain no-repeat;
+  transform: rotate(90deg);
+}
+
+.sidebar.is-collapsed .sidebar-toggle-chevron,
+[dir="rtl"] .sidebar-toggle-chevron {
+  transform: rotate(-90deg);
+}
+
+[dir="rtl"] .sidebar.is-collapsed .sidebar-toggle-chevron {
+  transform: rotate(90deg);
 }
 
 .sidebar-item .sidebar-icon {
@@ -1618,7 +1697,8 @@ input[type="radio"]:disabled {
 .hero-breakdown {
   display: flex;
   width: 100%;
-  max-width: var(--dw-layout-hero-strip-max-width);
+  /* Home's one column: the strip, the action bar and the history share the content width. */
+  max-width: var(--dw-layout-content-max-width);
   margin-top: var(--dw-space-l);
   border-radius: var(--dw-radius-standard);
   background: color-mix(in srgb, var(--dw-role-hero-card) calc(var(--dw-opacity-hero-card) * 100%), transparent);
@@ -1760,7 +1840,7 @@ input[type="radio"]:disabled {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   width: calc(100% - 2 * var(--dw-layout-page-padding-h));
-  max-width: var(--dw-layout-shortcut-card-max-width);
+  max-width: var(--dw-layout-content-max-width);
   padding: var(--dw-space-xxs);
   border: var(--dw-border-floating);
   border-radius: var(--dw-radius-card);
@@ -1822,8 +1902,10 @@ input[type="radio"]:disabled {
   scrollbar-gutter: stable;
 }
 
-/* The card's lower half (icon frame + caption + paddings ≈ 92 / 2) plus the section gap. */
+/* The card's lower half (icon frame + caption + paddings ≈ 92 / 2) plus the section gap. Under
+   the hero, Home's cards and history keep the strip's and the action bar's content width. */
 .page-overview .page-column {
+  max-width: var(--dw-layout-content-max-width);
   padding-top: calc(var(--dw-layout-shortcut-icon-size) + var(--dw-layout-section-gap));
 }
 
@@ -2235,12 +2317,14 @@ input[type="radio"]:disabled {
 
 /* ------------------------------------------------------------------ sheet (C23) and detail (§4.9) */
 
+/* The scrim covers the whole window; its sheet centres in the content pane, beside the sidebar. */
 .sheet-scrim {
   position: fixed;
   inset: 0;
   display: grid;
   place-items: center;
   padding: var(--dw-space-xxxl);
+  padding-inline-start: calc(var(--dw-space-xxxl) + var(--shell-content-left));
   background: var(--dw-role-overlay);
 }
 
@@ -3541,10 +3625,15 @@ input[type="radio"]:disabled {
 
 /* ------------------------------------------------------------------ toast (C21) */
 
+[dir="rtl"] .toast-stack {
+  left: calc(50% - var(--shell-content-left) / 2);
+}
+
 .toast-stack {
   position: fixed;
   bottom: calc(var(--dw-layout-status-bar-height) + var(--dw-space-xxl));
-  left: 50%;
+  /* The centre of the content pane, beside the sidebar. */
+  left: calc(50% + var(--shell-content-left) / 2);
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;

@@ -2,34 +2,78 @@ import { expect, test, type Page } from "@playwright/test";
 import type { Route } from "../src/api/generated/Route";
 import { fixtureUrl, SHELL_WIDTHS } from "./helpers";
 
-// The page shell: at a narrow, the default and a wide window, every page's column (its header
-// included) is centred in the content area, the window less the sidebar, and never wider than it.
+// The page shell: at a narrow, the default and a wide window, with the sidebar open and collapsed,
+// every page's column (its header included) and every sheet are centred in the content pane, the
+// window less the sidebar, and never wider than it.
 
-const ROUTES: Route[] = ["settings", "coinJoin", "activity", "receive", "contacts", "pay"];
+const ROUTES: Route[] = ["home", "settings", "coinJoin", "activity", "receive", "contacts", "pay"];
 
-/** The column's and the content area's horizontal centres and widths, in CSS pixels. */
-async function placement(page: Page, route: Route) {
-  return page.getByTestId(`page-${route}`).evaluate((main) => {
-    const area = main.getBoundingClientRect();
-    const column = main.querySelector(":scope > .page-column")!.getBoundingClientRect();
-    // The content area is the page's client box: the scrollbar gutter on the end side is not part of it.
-    const inner = { left: area.left, width: (main as HTMLElement).clientWidth };
-    return { areaCentre: inner.left + inner.width / 2, columnCentre: column.left + column.width / 2, areaWidth: inner.width, columnWidth: column.width, sidebarRight: document.querySelector(".sidebar")!.getBoundingClientRect().right };
+/** The content pane's centre and width as `el` sees it: its scroller's client box (no scrollbar
+ * gutter), and where the sidebar ends. */
+async function placement(page: Page, selector: string) {
+  return page.locator(selector).first().evaluate((el) => {
+    let scroller: Element | null = el.parentElement;
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    const area = (scroller ?? document.querySelector(".app-body > main")!) as HTMLElement;
+    const a = area.getBoundingClientRect();
+    const b = el.getBoundingClientRect();
+    return { paneLeft: a.left, paneCentre: a.left + area.clientWidth / 2, paneWidth: area.clientWidth, centre: b.left + b.width / 2, width: b.width, sidebarRight: document.querySelector(".sidebar")!.getBoundingClientRect().right };
   });
+}
+
+async function setCollapsed(page: Page, collapsed: boolean) {
+  const toggle = page.getByTestId("sidebar-toggle");
+  if ((await toggle.getAttribute("aria-expanded")) === String(collapsed)) await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", String(!collapsed));
 }
 
 for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
-  test(`the page column is centred in the content area at the ${name} width`, async ({ page }) => {
-    await page.setViewportSize(size);
-    await page.goto(fixtureUrl("dashpay-registered", "light"));
-    await page.getByTestId("toolbar").waitFor();
-    for (const route of ROUTES) {
-      await page.evaluate((r) => window.__dwFixture!.shellCommand({ kind: "navigate", route: r }), route);
-      await page.getByTestId(`page-${route}`).locator("h1").waitFor();
-      const p = await placement(page, route);
-      expect(p.sidebarRight, `${route}: the content area starts after the sidebar`).toBeLessThanOrEqual(p.areaCentre - p.areaWidth / 2 + 1);
-      expect(Math.abs(p.columnCentre - p.areaCentre), `${route} at ${name}: column centre ${p.columnCentre} vs area ${p.areaCentre}`).toBeLessThanOrEqual(1);
-      expect(p.columnWidth, `${route} at ${name}`).toBeLessThanOrEqual(p.areaWidth + 0.5);
-    }
-  });
+  for (const collapsed of [false, true]) {
+    test(`the column and sheets are centred in the content pane at the ${name} width, sidebar ${collapsed ? "collapsed" : "open"}`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.goto(fixtureUrl("dashpay-registered", "light"));
+      await page.getByTestId("toolbar").waitFor();
+      await setCollapsed(page, collapsed);
+      for (const route of ROUTES) {
+        await page.evaluate((r) => window.__dwFixture!.shellCommand({ kind: "navigate", route: r }), route);
+        await page.getByTestId(`page-${route}`).locator(".page-column").first().waitFor();
+        const c = await placement(page, `[data-testid="page-${route}"] .page-column`);
+        expect(c.sidebarRight, `${route}: the pane starts after the sidebar`).toBeLessThanOrEqual(c.paneLeft + 1);
+        expect(Math.abs(c.centre - c.paneCentre), `${route} at ${name}: column centre`).toBeLessThanOrEqual(1);
+        expect(c.width, `${route} at ${name}`).toBeLessThanOrEqual(c.paneWidth + 0.5);
+      }
+      // A sheet centres in the pane too (the scrim still covers the window).
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
+      await page.getByTestId("shortcut-transfer").click();
+      const sheet = page.getByTestId("transfer-sheet");
+      await sheet.waitFor();
+      // The scrim spans the window; the pane is the window less the sidebar.
+      const box = (await sheet.boundingBox())!;
+      const sidebarRight = (await page.getByTestId("sidebar").boundingBox())!;
+      const paneCentre = (sidebarRight.x + sidebarRight.width + size.width) / 2;
+      expect(Math.abs(box.x + box.width / 2 - paneCentre), `transfer sheet at ${name}`).toBeLessThanOrEqual(1);
+    });
+  }
 }
+
+test("the sidebar collapses to an icon rail by its button or Ctrl+B, keeps each item's name, and stays so after a restart", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  const toggle = page.getByTestId("sidebar-toggle");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle).toHaveAccessibleName(/^Collapse sidebar \((Ctrl\+B|⌘B)\)$/);
+  const before = (await page.getByTestId("sidebar").boundingBox())!.width;
+  await page.keyboard.press("ControlOrMeta+b");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toHaveAccessibleName(/^Expand sidebar/);
+  const rail = (await page.getByTestId("sidebar").boundingBox())!.width;
+  expect(rail).toBeLessThan(before / 2);
+  await expect(page.getByTestId("sidebar-pay")).toHaveAccessibleName("Pay");
+  await expect(page.getByTestId("sidebar-pay")).toHaveAttribute("title", "Pay");
+  await page.reload();
+  await page.getByTestId("toolbar").waitFor();
+  await expect(page.getByTestId("sidebar-toggle")).toHaveAttribute("aria-expanded", "false");
+  await page.getByTestId("sidebar-toggle").click();
+  await expect(page.getByTestId("sidebar-toggle")).toHaveAttribute("aria-expanded", "true");
+  expect((await page.getByTestId("sidebar").boundingBox())!.width).toBe(before);
+});
