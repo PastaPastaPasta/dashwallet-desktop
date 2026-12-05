@@ -483,6 +483,19 @@ describe("a move ends on Platform's confirmation; the balance refreshes after it
     expect(shieldedEstimate(WALLET_A)).toBeNull();
   });
 
+  it("drops the estimate when a later move runs and ends without Platform's confirmation", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    await confirmed(flow, api, "out", "10000000000", 150_000_000);
+    expect(shieldedEstimate(WALLET_A)!.duffs).toBe(140_000_000);
+    api.shieldedSend.mockResolvedValueOnce({ ...SPEND, state: "pending" });
+    flow.begin("send");
+    flow.next({ kind: "send", credits: "10000000000", to: TO, memo: null });
+    await flow.run(GRANT, false, undefined, { deltaDuffs: -10_000_000, amountCredits: "10000000000", baselineDuffs: 50_000_000 });
+    expect(api.shieldedSend).toHaveBeenCalledTimes(1);
+    expect(shieldedEstimate(WALLET_A)).toBeNull();
+  });
+
   it("hands over from the estimate only on a read taken after the last move that says its pass ended", () => {
     const at = 1_000;
     const read = (takenAt: number, syncing: boolean, lastPassFailed = false) => ({ takenAt, syncing, lastPassFailed });

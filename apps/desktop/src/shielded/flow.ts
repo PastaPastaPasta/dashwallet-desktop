@@ -806,6 +806,8 @@ export class ShieldedFlow extends Model {
       const progressSettled = this.progressId !== undefined && latestProgress?.status.kind === "done";
       // A done or applied result is Platform's confirmation, whichever of it and its progress came first.
       if (confirmedBalance !== undefined) stackEstimate(this.walletId, move);
+      // A move that ran but is not confirmed may land later: no estimate can say what it did.
+      else if (ran) dropEstimate(this.walletId);
       this.running = false;
       if (waitingOnRefreshEvent) {
         this.awaitingFinalProgress = true;
@@ -899,12 +901,14 @@ function stackEstimate(walletId: string, move: OptimisticShieldedMove | null) {
   notifyOptimistic();
 }
 
+function dropEstimate(walletId: string) {
+  if (estimates.delete(walletId)) notifyOptimistic();
+}
+
 /** A sync read taken at `takenAt` (ms) says the pass after the wallet's last move ended. */
 export function endShieldedRefresh(walletId: string, takenAt: number) {
   const estimate = estimates.get(walletId);
-  if (!estimate || takenAt <= estimate.settledAt) return;
-  estimates.delete(walletId);
-  notifyOptimistic();
+  if (estimate && takenAt > estimate.settledAt) dropEstimate(walletId);
 }
 
 /** Tests: forget every flow (a fresh app). */

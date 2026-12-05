@@ -15,7 +15,7 @@ import type { ShieldedActivity } from "../api/generated/ShieldedActivity";
 import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
 import { BackendContext, keys } from "../api/queries";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
-import { activityRowTitle, decorateActivityRow, dedupeCoreWithdrawals, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pairedExtra, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
+import { activityRowTitle, decorateActivityRow, dedupeCoreWithdrawals, filterExtra, pairedExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { TxTitle, txTitle } from "../format/tx";
 
@@ -479,82 +479,11 @@ describe("merging into Activity", () => {
     expect(mergeActivity(rows, false, [])).toBe(rows);
   });
 
-  it("collapses a confirmed synthetic Shielded withdrawal into the matching Core Unshield payout", () => {
-    const coreUnshield: TxRow = { ...core("core-unshield", 2000), txType: "platformTransfer", category: "platform", amount: 99_999_810, address: "XunshieldAddr", label: "Unshield" };
-    const synthetic = shieldedRow(shield("w1", { kind: "withdrawal", direction: "out", credits: "100000000000", counterparty: "XunshieldAddr", status: "confirmed", createdAt: 2000 }));
-    expect(ids(mergeActivity([coreUnshield], false, [synthetic]))).toEqual(["core-unshield"]);
-    // Still shows the synthetic row while the Core payout has not arrived yet.
-    expect(ids(mergeActivity([], false, [synthetic]))).toEqual(["shielded:withdrawal:w1"]);
-  });
-
-  it("lists one row per unshield through each status: the move until its payout arrives, then the payout, pending and confirmed", () => {
-    const out = (status: ShieldedActivity["status"], refusal?: ShieldedActivity["refusal"]) =>
-      shield("u1", { kind: "withdrawal", direction: "out", credits: "10000000000", feeCredits: "190000", counterparty: "XunshieldAddr", status, createdAt: 2000, ...(refusal ? { refusal } : {}) });
-    const payout = (status: "unconfirmed" | "confirmed"): TxRow => ({
-      ...core("core-unshield", 2010),
-      status: { kind: status, confirmations: status === "confirmed" ? 1 : 0, instantLocked: false, chainLocked: false, maturesIn: null },
-      txType: "platformTransfer",
-      category: "platform",
-      // 0.10 sent; 0.0999981 lands in the Dash wallet after the withdrawal fee.
-      amount: 9_999_810,
-      address: "XunshieldAddr",
-      label: "Unshield",
-    });
-    const rows = (status: ShieldedActivity["status"], core: TxRow[], held?: ReadonlySet<string>, refusal?: ShieldedActivity["refusal"]) => mergeActivity(core, false, [shieldedRow(out(status, refusal), held)]);
-    // Platform confirmed, no payout yet: the move alone, pending.
-    expect(rows("pending", []).map((r) => [r.txid, r.status.kind])).toEqual([["shielded:withdrawal:u1", "unconfirmed"]]);
-    // Held ("may still go through") with its payout already in Core: the payout alone, pending.
-    expect(rows("pending", [payout("unconfirmed")], new Set(["u1"])).map((r) => [r.txid, r.status.kind])).toEqual([["core-unshield", "unconfirmed"]]);
-    expect(rows("failed", [payout("unconfirmed")], undefined, "held").map((r) => [r.txid, r.status.kind])).toEqual([["core-unshield", "unconfirmed"]]);
-    // Pending or confirmed with the payout confirmed: the payout alone, at the amount that landed.
-    for (const status of ["pending", "confirmed"] as const) {
-      const shown = rows(status, [payout("confirmed")]);
-      expect(shown.map((r) => [r.txid, r.status.kind, r.amount])).toEqual([["core-unshield", "confirmed", 9_999_810]]);
-    }
-    // A withdrawal Platform did not accept is no payout's, whatever Core lists at that address.
-    expect(ids(rows("failed", [payout("confirmed")], new Set()))).toEqual(["core-unshield", "shielded:withdrawal:u1"]);
-    // After a restart the rows come from the stored records again: one row still.
-    const stored = JSON.parse(JSON.stringify({ move: out("pending"), core: payout("unconfirmed") })) as { move: ShieldedActivity; core: TxRow };
-    expect(ids(mergeActivity([stored.core], false, [shieldedRow(stored.move)]))).toEqual(["core-unshield"]);
-  });
-
-  it("keeps a move whose outcome is unknown beside a payout that is not tight to it", () => {
-    const payout = (txid: string, t: number, amount = 9_999_810): TxRow => ({ ...core(txid, t), txType: "platformTransfer", category: "platform", amount, address: "Xprobe", label: "Unshield" });
-    const held = (id: string, createdAt: number) =>
-      shieldedRow(shield(id, { kind: "withdrawal", direction: "out", credits: "10000000000", counterparty: "Xprobe", status: "failed", refusal: "held", createdAt }), new Set());
-    const pending = (id: string, createdAt: number) =>
-      shieldedRow(shield(id, { kind: "withdrawal", direction: "out", credits: "10000000000", counterparty: "Xprobe", status: "pending", createdAt }), new Set());
-    // A held 0.10 next to an unrelated 0.095 payout at the same (next unused) address: both stay.
-    expect(ids(mergeActivity([payout("foreign", 1030, 9_500_000)], false, [held("wu", 1000)]))).toEqual(["foreign", "shielded:withdrawal:wu:mayland"]);
-    // Within the fee, alone at its address: one row.
-    expect(ids(mergeActivity([payout("own", 1030)], false, [held("wu", 1000)]))).toEqual(["own"]);
-    // Two such moves and one payout fitting both: neither folds.
-    expect(ids(mergeActivity([payout("one", 1100)], false, [pending("a", 1000), pending("b", 1010)]))).toEqual(["one", "shielded:withdrawal:b", "shielded:withdrawal:a"]);
-    // Two payouts fitting one move: it keeps its row.
-    expect(ids(mergeActivity([payout("p2", 1100), payout("p1", 1050)], false, [pending("a", 1000)]))).toEqual(["p2", "p1", "shielded:withdrawal:a"]);
-    // A confirmed move keeps the wider match it had.
-    const done = shieldedRow(shield("c", { kind: "withdrawal", direction: "out", credits: "10000000000", counterparty: "Xprobe", status: "confirmed", createdAt: 1000 }));
-    expect(ids(mergeActivity([payout("foreign", 1030, 9_500_000)], false, [done]))).toEqual(["foreign"]);
-  });
-
-  it("lets a move outside a filter or past the page cut still claim its own payout", () => {
-    const payout: TxRow = { ...core("p", 1100), txType: "platformTransfer", category: "platform", amount: 9_999_810, address: "Xsame", label: "Unshield" };
-    const move = (id: string, createdAt: number, status: ShieldedActivity["status"], refusal?: ShieldedActivity["refusal"]) =>
-      shieldedRow(shield(id, { kind: "withdrawal", direction: "out", credits: "10000000000", counterparty: "Xsame", status, createdAt, ...(refusal ? { refusal } : {}) }), new Set());
-    // A confirmed 0.10 before the range, a held 0.10 inside it, and the first one's payout inside it.
-    const extra = [move("c", 1000, "confirmed"), move("h", 1010, "failed", "held")];
-    expect(ids(pairedExtra([payout], extra, { dateFrom: 1005 }))).toEqual(["shielded:withdrawal:h:mayland"]);
-    // The oldest loaded Core row falls between the two moves while more pages exist.
-    const older: TxRow = core("other", 1005);
-    expect(ids(mergeActivity([payout, older], true, extra))).toEqual(["p", "shielded:withdrawal:h:mayland", "other"]);
-  });
-
-  it("never folds a held move into a payout a confirmed move could take", () => {
+  it("never folds a held move: next to a confirmed move that takes another move's payout", () => {
     const payout = (txid: string, t: number, amount: number): TxRow => ({ ...core(txid, t), txType: "platformTransfer", category: "platform", amount, address: "Xabh", label: "Unshield" });
     const move = (id: string, credits: string, createdAt: number, status: ShieldedActivity["status"], refusal?: ShieldedActivity["refusal"]) =>
       shieldedRow(shield(id, { kind: "withdrawal", direction: "out", credits, counterparty: "Xabh", status, createdAt, ...(refusal ? { refusal } : {}) }), new Set());
     // A (0.095, t=0) pays out at t=101; B (0.10, t=100) pays out at t=300; H (0.10, t=250) is held.
-    // B is closest to A's payout and takes it, freeing B's own payout, which H must not take.
     const rows = mergeActivity(
       [payout("pB", 300, 9_999_810), payout("pA", 101, 9_499_810)],
       false,
@@ -563,7 +492,31 @@ describe("merging into Activity", () => {
     expect(ids(rows)).toContain("shielded:withdrawal:H:mayland");
   });
 
-  it("over random sets, folds a not-confirmed move only into a payout no confirmed move lists, and leaves confirmed folds alone", () => {
+  it("never folds a held move: next to a Platform move and its cancel whose outcome is unknown", () => {
+    const addr = "Xcancel";
+    const payout: TxRow = { ...core("p", 1100), txType: "platformTransfer", category: "platform", amount: 9_999_810, address: addr, label: null };
+    const all = [
+      act("m", { kind: "moveToCore", state: "failed", winnerKnown: false, to: addr, expectedDuffs: 10_000_000, credits: "10000000000", at: 1000 }),
+      act("c", { kind: "send", state: "done", winnerKnown: false, cancels: "m", to: addr, credits: "10000000000", at: 1010 }),
+    ];
+    const held = shieldedRow(shield("h", { kind: "withdrawal", direction: "out", credits: "10000000000", counterparty: addr, status: "failed", refusal: "held", createdAt: 1020 }), new Set());
+    const pending = shieldedRow(shield("q", { kind: "withdrawal", direction: "out", credits: "10000000000", counterparty: addr, status: "pending", createdAt: 1030 }), new Set());
+    const extra = [...all.map((a) => platformRow(a, all)), held, pending];
+    const shown = ids(mergeActivity([payout], false, extra));
+    expect(shown).toContain(held.txid);
+    expect(shown).toContain(pending.txid);
+  });
+
+  it("lets a move outside a filter or past the page cut still claim its own payout, and keeps every not-confirmed row", () => {
+    const payout: TxRow = { ...core("p", 1100), txType: "platformTransfer", category: "platform", amount: 9_999_810, address: "Xsame", label: "Unshield" };
+    const move = (id: string, createdAt: number, status: ShieldedActivity["status"], refusal?: ShieldedActivity["refusal"]) =>
+      shieldedRow(shield(id, { kind: "withdrawal", direction: "out", credits: "10000000000", counterparty: "Xsame", status, createdAt, ...(refusal ? { refusal } : {}) }), new Set());
+    const extra = [move("c", 1000, "confirmed"), move("h", 1010, "failed", "held")];
+    expect(ids(pairedExtra([payout], extra, { dateFrom: 1005 }))).toEqual(["shielded:withdrawal:h:mayland"]);
+    expect(ids(mergeActivity([payout, core("other", 1005)], true, extra))).toEqual(["p", "shielded:withdrawal:h:mayland", "other"]);
+  });
+
+  it("over random sets, keeps every not-confirmed row as main does, through filters and page cuts", () => {
     let seed = 1877;
     const rand = () => {
       seed = (seed + 0x6d2b79f5) | 0;
@@ -573,63 +526,57 @@ describe("merging into Activity", () => {
     };
     const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)];
     const addresses = ["Xone", "Xtwo"];
-    const amounts = [10_000_000, 9_500_000, 2_000_000];
-    const statuses = ["confirmed", "pending", "held"] as const;
-    const expectedOf = (r: TxRow) => Math.abs(r.amount);
-    const confirmedLists = (r: TxRow, p: TxRow) => {
-      const x = expectedOf(r);
-      const min = Math.min(Math.floor(x * 0.9), Math.max(0, x - 20_000));
-      return r.address === p.address && p.amount <= x && p.amount >= min && !(p.timestamp! < r.timestamp! - 600);
-    };
-    const tight = (r: TxRow, p: TxRow) => r.address === p.address && p.amount <= expectedOf(r) && p.amount >= expectedOf(r) - 1_000 && !(p.timestamp! < r.timestamp! - 60);
-    let folded = 0;
-    for (let round = 0; round < 3000; round++) {
-      const moves: TxRow[] = [];
-      const payouts: TxRow[] = [];
+    const duffs = [10_000_000, 9_500_000, 2_000_000];
+    let checked = 0;
+    for (let round = 0; round < 2000; round++) {
+      const extra: TxRow[] = [];
+      const platform: PlatformActivity[] = [];
       for (let i = 0, n = 1 + Math.floor(rand() * 5); i < n; i++) {
-        const status = pick(statuses);
-        const credits = String(BigInt(pick(amounts)) * 1000n);
-        const a = shield(`m${round}-${i}`, {
-          kind: "withdrawal",
-          direction: "out",
-          credits,
-          counterparty: pick(addresses),
-          createdAt: Math.floor(rand() * 1000),
-          status: status === "confirmed" ? "confirmed" : status === "pending" ? "pending" : "failed",
-          ...(status === "held" ? { refusal: "held" as const } : {}),
-        });
-        moves.push(shieldedRow(a, new Set()));
+        const credits = String(BigInt(pick(duffs)) * 1000n);
+        const to = pick(addresses);
+        const at = Math.floor(rand() * 1000);
+        if (rand() < 0.5) {
+          const status = pick(["confirmed", "pending", "held", "failed"] as const);
+          const a = shield(`s${round}-${i}`, { kind: "withdrawal", direction: "out", credits, counterparty: to, createdAt: at, status: status === "held" ? "failed" : status, ...(status === "held" ? { refusal: "held" as const } : {}) });
+          extra.push(shieldedRow(a, new Set()));
+        } else {
+          const id = `m${round}-${i}`;
+          const state = pick(["done", "pending", "failed", "replaced"] as const);
+          platform.push(act(id, { kind: "moveToCore", state, to, expectedDuffs: Number(BigInt(credits) / 1000n), credits, at, mayLand: rand() < 0.5, winnerKnown: rand() < 0.2 ? false : undefined }));
+          if (rand() < 0.3) platform.push(act(`${id}-c`, { kind: "send", state: pick(["done", "pending"] as const), cancels: id, to, credits, at: at + 5, winnerKnown: rand() < 0.5 ? false : undefined }));
+        }
       }
+      extra.push(...platform.map((a) => platformRow(a, platform)));
+      const payouts: TxRow[] = [];
       for (let i = 0, n = Math.floor(rand() * 5); i < n; i++) {
-        const amount = pick(amounts) - pick([0, 190, 900, 1_500, 300_000]);
-        payouts.push({ ...core(`p${round}-${i}`, Math.floor(rand() * 1200)), txType: "platformTransfer", category: "platform", amount, address: pick(addresses), label: "Unshield" });
+        const t = rand() < 0.2 ? null : Math.floor(rand() * 1200);
+        payouts.push({ ...core(`p${round}-${i}`, t ?? 0), timestamp: t, txType: "platformTransfer", category: "platform", amount: pick(duffs) - pick([0, 190, 900, 300_000]), address: pick(addresses), label: "Unshield" });
       }
-      const kept = new Set(ids(dedupeCoreWithdrawals(payouts, moves)));
-      const confirmed = moves.filter((m) => m.status.kind === "confirmed");
-      for (const m of moves) {
-        if (m.status.kind === "confirmed" || kept.has(m.txid)) continue;
-        folded++;
-        const own = payouts.filter((p) => tight(m, p));
-        expect(own).toHaveLength(1);
-        expect(confirmed.some((c) => confirmedLists(c, own[0]))).toBe(false);
-        expect(moves.some((o) => o !== m && o.status.kind !== "confirmed" && tight(o, own[0]))).toBe(false);
+      const notConfirmed = extra.filter((r) => r.status.kind !== "confirmed");
+      const filter = rand() < 0.5 ? {} : { dateFrom: Math.floor(rand() * 1000), minAmount: rand() < 0.5 ? undefined : 5_000_000 };
+      const filtered = new Set(ids(filterExtra(notConfirmed, filter)));
+      const kept = new Set(ids(pairedExtra(payouts, extra, filter)));
+      for (const id of filtered) expect(kept.has(id)).toBe(true);
+      const cut = payouts.length > 0 && rand() < 0.5;
+      const oldest = cut ? (payouts.at(-1)?.timestamp ?? null) : null;
+      const merged = new Set(ids(mergeActivity(payouts, cut, extra)));
+      for (const r of notConfirmed) {
+        if (oldest !== null && (r.timestamp ?? Number.POSITIVE_INFINITY) < oldest) continue;
+        expect(merged.has(r.txid)).toBe(true);
+        checked++;
       }
-      // The confirmed moves fold as they do with no unconfirmed move beside them.
-      const alone = new Set(ids(dedupeCoreWithdrawals(payouts, confirmed)));
-      for (const c of confirmed) expect(kept.has(c.txid)).toBe(alone.has(c.txid));
     }
-    // The sets exercise the fold, not only the refusals.
-    expect(folded).toBeGreaterThan(5);
+    expect(checked).toBeGreaterThan(1000);
   });
 
-  it("pairs a pending move only with a payout left over and not older than it", () => {
-    const payout = (txid: string, timestamp: number): TxRow => ({ ...core(txid, timestamp), txType: "platformTransfer", category: "platform", amount: 9_999_810, address: "XreusedAddr", label: "Unshield" });
-    const move = (id: string, status: ShieldedActivity["status"], createdAt: number) =>
-      shieldedRow(shield(id, { kind: "withdrawal", direction: "out", credits: "10000000000", counterparty: "XreusedAddr", status, createdAt }), new Set());
-    // Two moves to one address minutes apart, one payout so far (the first's): the confirmed move takes it, the pending one stays.
-    expect(ids(mergeActivity([payout("p1", 1010)], false, [move("second", "pending", 1200), move("first", "confirmed", 1000)]))).toEqual(["shielded:withdrawal:second", "p1"]);
-    // A payout from before the pending move is not its.
-    expect(ids(mergeActivity([payout("old", 1000)], false, [move("late", "pending", 1300)]))).toEqual(["shielded:withdrawal:late", "old"]);
+  it("collapses a confirmed synthetic Shielded withdrawal into the matching Core Unshield payout", () => {
+    const coreUnshield: TxRow = { ...core("core-unshield", 2000), txType: "platformTransfer", category: "platform", amount: 99_999_810, address: "XunshieldAddr", label: "Unshield" };
+    const synthetic = shieldedRow(shield("w1", { kind: "withdrawal", direction: "out", credits: "100000000000", counterparty: "XunshieldAddr", status: "confirmed", createdAt: 2000 }));
+    expect(ids(mergeActivity([coreUnshield], false, [synthetic]))).toEqual(["core-unshield"]);
+    // Still shows the synthetic row when Core payout has not arrived yet or withdrawal is not confirmed.
+    expect(ids(mergeActivity([], false, [synthetic]))).toEqual(["shielded:withdrawal:w1"]);
+    const pending = shieldedRow(shield("w2", { kind: "withdrawal", direction: "out", credits: "100000000000", counterparty: "XunshieldAddr", status: "pending", createdAt: 2001 }));
+    expect(ids(mergeActivity([coreUnshield], false, [pending]))).toEqual(["shielded:withdrawal:w2", "core-unshield"]);
   });
 
   it("collapses confirmed Platform moveToCore and small Unshield withdrawals without letting an older payout hide a newer move", () => {

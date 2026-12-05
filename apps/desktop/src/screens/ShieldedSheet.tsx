@@ -416,8 +416,9 @@ function ShieldedTransferOutcome({ flow, fmt, network, onAnother }: {
   const result = flow.result;
   const running = flow.displayStep === "running";
   // The confirmed move's note is the engine's once the background refresh finds it: no "New balance" before.
+  // A resumed lock has no estimate, and no sync has confirmed its note yet.
   const estimating = useShieldedEstimate(flow.walletId) !== null;
-  const refreshing = flow.displayStep === "confirmedRefreshing" || (flow.displayStep === "done" && estimating);
+  const refreshing = flow.displayStep === "confirmedRefreshing" || (flow.displayStep === "done" && (estimating || flow.kind === "resume"));
   const steps = flow.moveSteps;
   const stage = steps.find((item) => item.state === "current")?.stage;
   const progress = steps.length > 0 && <MoveSteps steps={steps} testId="shielded-progress" />;
