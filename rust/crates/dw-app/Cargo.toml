@@ -100,9 +100,10 @@ libloading = "0.9"
 # The session-bus probe before the single-instance plugin, which panics on a
 # malformed bus address (shell/native.rs).
 zbus = "5"
-# The main web view's web-process-terminated signal (shell/webview_health.rs):
+# The main web view's web-process-terminated signal (shell/webview_health.rs)
+# and its camera settings (shell/camera.rs):
 # wry's own WebKitGTK binding.
-webkit2gtk = { version = "3.1", features = ["v2_20"] }
+webkit2gtk = { version = "3.1", features = ["v2_24"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 # The dialog of a launch the instance lock refuses (issue 399), shown before

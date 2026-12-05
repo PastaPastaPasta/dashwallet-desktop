@@ -129,7 +129,7 @@ export function ConnectAppSheet({
             >
               {t("dashpay.connect.entry.openImage")}
             </DashButton>
-            <ScanWithCamera testId="connect-app-scan-camera" disabled={model.busy} onOpen={() => model.cancelScreen()} onCodes={(texts) => void model.codes(texts)} />
+            <ScanWithCamera testId="connect-app-scan-camera" disabled={model.busy} onCodes={(texts) => void model.codes(texts)} />
             {scanMode.data === "picker" &&
               (model.scan === "capturing" ? (
                 <DashButton

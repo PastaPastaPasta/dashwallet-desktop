@@ -118,6 +118,7 @@ echo "sign-macos: codesigning DashPay Desktop.app with $identity"
 codesign --force --options runtime --timestamp --entitlements "$entitlements" --sign "$identity" "$app/Contents/MacOS/dashpay-desktop"
 codesign --force --options runtime --timestamp --entitlements "$entitlements" --sign "$identity" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
+codesign -d --entitlements - --xml "$app" 2>/dev/null | grep -q com.apple.security.device.camera || die "the signed app lacks the camera entitlement"
 
 echo "sign-macos: notarizing and stapling DashPay Desktop.app"
 ditto -c -k --keepParent "$app" "$work/dashpay-desktop-app.zip"

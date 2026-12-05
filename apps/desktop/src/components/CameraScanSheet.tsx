@@ -1,7 +1,7 @@
 // Scan with Camera's button and sheet (cameraScan.ts): the camera's live preview, a picker when there
 // are several cameras, and what to do when there is none or the app may not use it.
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useBackend } from "../api/queries";
 import { IS_MAC } from "../app/sidebar";
 import { useT } from "../i18n";
@@ -62,22 +62,27 @@ export function CameraScanSheet({ testId, onClose, onCodes, env }: { testId: str
   const id = useId();
   const done = useRef({ onClose, onCodes });
   done.current = { onClose, onCodes };
-  const model = useModel(
-    useMemo(
-      () =>
-        new CameraScanModel(env ?? { media: typeof navigator === "undefined" ? undefined : navigator.mediaDevices, decode: (image) => b.scanQrImage(image) }, (texts) => {
-          done.current.onClose();
-          done.current.onCodes(texts);
-        }),
-      [b, env],
-    ),
+  // One model per open sheet: `env` and the backend are read once.
+  const [created] = useState(
+    () =>
+      new CameraScanModel(env ?? { media: typeof navigator === "undefined" ? undefined : navigator.mediaDevices, decode: (image) => b.scanQrImage(image) }, (texts) => {
+        done.current.onClose();
+        done.current.onCodes(texts);
+      }),
   );
+  const model = useModel(created);
   const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const canvas = document.createElement("canvas");
     model.attach(() => (video.current ? grabFrame(video.current, canvas) : Promise.resolve(null)));
     void model.start();
+    // A hidden or minimized window keeps no camera on.
+    const hidden = () => {
+      if (document.visibilityState === "hidden") model.pause();
+    };
+    document.addEventListener("visibilitychange", hidden);
     return () => {
+      document.removeEventListener("visibilitychange", hidden);
       model.attach(null);
       model.close();
     };
@@ -118,7 +123,7 @@ export function CameraScanSheet({ testId, onClose, onCodes, env }: { testId: str
         <DashButton type="button" variant="tintedGray" data-testid={`${testId}-cancel`} onClick={onClose}>
           {t("common.cancel")}
         </DashButton>
-        {(state.kind === "denied" || state.kind === "noCamera" || state.kind === "unavailable") && (
+        {(state.kind === "denied" || state.kind === "noCamera" || state.kind === "unavailable" || state.kind === "paused") && (
           <DashButton type="button" variant="filledBlue" data-testid={`${testId}-retry`} data-autofocus onClick={() => void model.start()}>
             {t("components.camera.tryAgain")}
           </DashButton>
@@ -149,13 +154,17 @@ function CameraMessage({ state, testId }: { state: CameraState; testId: string }
       title = t("components.camera.unsupported");
       detail = t("components.camera.unsupportedDetail");
       break;
+    case "paused":
+      title = t("components.camera.paused");
+      detail = t("components.camera.pausedDetail");
+      break;
     default:
       title = t("components.camera.starting");
   }
-  const problem = state.kind !== "starting" && state.kind !== "closed";
+  const problem = state.kind !== "starting" && state.kind !== "closed" && state.kind !== "paused";
   return (
     <div className="camera-scan-message" role={problem ? "alert" : "status"} data-testid={`${testId}-${state.kind}`}>
-      <CameraGlyph off={problem} />
+      <CameraGlyph off={problem || state.kind === "paused"} />
       <p className="camera-scan-message-title">{title}</p>
       {detail && <p className="camera-scan-message-detail">{detail}</p>}
     </div>

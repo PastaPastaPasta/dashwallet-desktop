@@ -30,20 +30,42 @@ pub fn on_permission_request<R: Runtime>(
     permission(kind, app_page)
 }
 
-/// WebKitGTK leaves `getUserMedia` off: it is turned on as each web view is
-/// created, on the main thread, before its page's first script can look for
-/// `navigator.mediaDevices`. A WebKitGTK built without media streams or
-/// without GStreamer's camera source still has none; the sheet says so.
+/// Older WebKitGTK leaves `getUserMedia` off: it is turned on as each
+/// web view is created, on the main thread before the event loop serves the
+/// page, so before its first script looks for `navigator.mediaDevices`. A
+/// WebKitGTK without media streams or without GStreamer's camera source
+/// still has none; the sheet says so. The camera list (`enumerateDevices`)
+/// needs WebKitGTK's device-info permission, which wry passes on as
+/// `PermissionKind::Other`: it is granted to the app's own page here.
 pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
     tauri::plugin::Builder::new("camera")
         .on_webview_ready(|webview| {
             #[cfg(all(target_os = "linux", not(test)))]
             {
-                use webkit2gtk::{SettingsExt, WebViewExt};
+                use gtk::prelude::ObjectExt;
+                use webkit2gtk::{
+                    DeviceInfoPermissionRequest, PermissionRequestExt, SettingsExt, WebViewExt,
+                };
                 let set = webview.with_webview(|webview| {
-                    if let Some(settings) = WebViewExt::settings(&webview.inner()) {
+                    let view = webview.inner();
+                    if let Some(settings) = WebViewExt::settings(&view) {
                         settings.set_enable_media_stream(true);
                     }
+                    view.connect_permission_request(|view, request| {
+                        if !request.is::<DeviceInfoPermissionRequest>() {
+                            return false;
+                        }
+                        let app_page = view
+                            .uri()
+                            .and_then(|uri| tauri::Url::parse(&uri).ok())
+                            .is_some_and(|url| crate::is_app_url(&url));
+                        if app_page {
+                            request.allow();
+                        } else {
+                            request.deny();
+                        }
+                        true
+                    });
                 });
                 if let Err(e) = set {
                     eprintln!("dw-app: could not turn on the camera for the web view: {e}");

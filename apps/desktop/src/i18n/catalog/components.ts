@@ -35,6 +35,8 @@ export const components = {
     unavailableDetail: "Another app may be using it. Close that app and try again, or open or paste an image of the QR code instead.",
     unsupported: "Camera scanning is not available on this system.",
     unsupportedDetail: "This system's web view has no camera support. Open or paste an image of the QR code instead.",
+    paused: "The camera is off.",
+    pausedDetail: "It turned off when DashPay Desktop went into the background.",
   },
   copy: {
     copied: "Copied",

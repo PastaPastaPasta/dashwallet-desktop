@@ -134,6 +134,62 @@ describe("Scan with Camera", () => {
     expect(slow.model.state).toEqual({ kind: "closed" });
   });
 
+  it("a frame's codes that arrive after close or a camera switch are dropped", async () => {
+    let answer!: (texts: string[]) => void;
+    const decode = vi.fn<CameraEnv["decode"]>(() => new Promise<string[]>((r) => (answer = r)));
+    const closed = setup({ decode });
+    closed.model.attach(async () => "frame");
+    await closed.model.start();
+    await settle();
+    expect(decode).toHaveBeenCalledTimes(1);
+    closed.model.close();
+    answer(["dash:late"]);
+    await settle();
+    expect(closed.onCodes).not.toHaveBeenCalled();
+
+    const switched = setup({ decode });
+    switched.model.attach(async () => "frame");
+    await switched.model.start();
+    await settle();
+    const first = answer;
+    await switched.model.pick("usb");
+    first(["dash:from-the-old-camera"]);
+    await settle();
+    expect(switched.onCodes).not.toHaveBeenCalled();
+    expect(switched.tracks[0].stopped).toBe(true);
+    switched.model.close();
+  });
+
+  it("a camera list still pending at close leaves no stream running", async () => {
+    const { model, enumerateDevices, tracks } = setup();
+    let list!: (d: MediaDeviceInfo[]) => void;
+    enumerateDevices.mockImplementationOnce(() => new Promise<MediaDeviceInfo[]>((r) => (list = r)));
+    const starting = model.start();
+    await settle();
+    model.close();
+    list([]);
+    await starting;
+    expect(tracks[0].stopped).toBe(true);
+    expect(model.stream).toBeNull();
+    expect(model.state).toEqual({ kind: "closed" });
+  });
+
+  it("a hidden window stops the camera; Try Again starts it", async () => {
+    const { model, tracks, getUserMedia } = setup();
+    await model.start();
+    model.pause();
+    expect(tracks[0].stopped).toBe(true);
+    expect(model.state).toEqual({ kind: "paused" });
+    model.pause();
+    expect(model.state).toEqual({ kind: "paused" });
+    await model.start();
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(model.state.kind).toBe("live");
+    model.close();
+    model.pause();
+    expect(model.state).toEqual({ kind: "closed" });
+  });
+
   it("a denied permission says so and Try Again asks again", async () => {
     const getUserMedia = vi.fn<CameraMedia["getUserMedia"]>().mockRejectedValueOnce(domError("NotAllowedError"));
     const { model, onCodes } = setup({ getUserMedia });

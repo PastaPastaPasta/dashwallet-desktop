@@ -335,6 +335,8 @@ apple_req="anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6
 if [[ "$(uname -s)" == Darwin ]]; then
   echo "release-attach: verifying macOS codesign (Developer ID, Team ID $apple_team_id), Gatekeeper (spctl), and notarization staple"
   codesign --verify --deep --strict --verbose=2 -R="$apple_req" "$work/mac-signed/DashPay Desktop.app"
+  codesign -d --entitlements - --xml "$work/mac-signed/DashPay Desktop.app" 2>/dev/null | grep -q com.apple.security.device.camera ||
+    die "the signed DashPay Desktop.app lacks the camera entitlement"
   spctl --assess --type execute -vv "$work/mac-signed/DashPay Desktop.app"
   xcrun stapler validate "$work/mac-signed/DashPay Desktop.app"
 else

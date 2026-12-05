@@ -152,6 +152,47 @@ test("Pay: a code that pays nothing is refused as an image's is; Cancel and Esca
   expect(await tracksLive(page)).toBe(0);
 });
 
+test("a hidden window turns the camera off; Try Again turns it back on", async ({ page }) => {
+  await openPay(page, "live");
+  await page.getByTestId("pay-scan-camera").click();
+  await expect(view(page)).toHaveAttribute("data-state", "live");
+  const visibility = (state: "hidden" | "visible") =>
+    page.evaluate((v) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => v });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+  await visibility("hidden");
+  await expect(view(page)).toHaveAttribute("data-state", "paused");
+  expect(await tracksLive(page)).toBe(0);
+  await visibility("visible");
+  await expect(view(page)).toHaveAttribute("data-state", "paused");
+  await sheet(page).getByTestId("pay-scan-camera-sheet-retry").click();
+  await expect(view(page)).toHaveAttribute("data-state", "live");
+  expect(await tracksLive(page)).toBe(1);
+});
+
+test("Connect an app: Escape closes only the camera sheet; the camera's connect link opens the sign-in", async ({ page }) => {
+  await stubCamera(page, "live");
+  await page.goto(fixtureUrl("dashpay-connected-apps", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
+  await page.getByTestId("settings-tabs-advanced").click();
+  await page.getByTestId("connected-apps-connect").click();
+  const entry = page.getByTestId("connect-app-sheet");
+  await entry.getByTestId("connect-app-scan-camera").click();
+  await expect(view(page, "connect-app-scan-camera")).toHaveAttribute("data-state", "live");
+  await page.keyboard.press("Escape");
+  await expect(sheet(page, "connect-app-scan-camera")).toHaveCount(0);
+  await expect(entry).toBeVisible();
+  expect(await tracksLive(page)).toBe(0);
+  await entry.getByTestId("connect-app-scan-camera").click();
+  await expect(view(page, "connect-app-scan-camera")).toHaveAttribute("data-state", "live");
+  await show(page, ["dashpay://connect?v=2&fixture=1"]);
+  await expect(entry).toHaveCount(0);
+  await page.locator("[data-testid=connect-body][data-phase=sheet]").waitFor();
+  expect(await tracksLive(page)).toBe(0);
+});
+
 test("several cameras: a picker switches between them, stopping the one before", async ({ page }) => {
   await openPay(page, "two");
   await page.getByTestId("pay-scan-camera").click();
@@ -237,7 +278,7 @@ for (const theme of THEMES) {
       await stubCamera(page, camera);
       return page;
     };
-    for (const [camera, name] of [["two", "live"], ["denied", "denied"], ["none", "no-camera"], ["busy", "unavailable"], ["unsupported", "unsupported"]] as const) {
+    for (const [camera, name] of [["two", "live"], ["denied", "denied"], ["none", "no-camera"], ["busy", "unavailable"], ["unsupported", "unsupported"], ["live", "paused"]] as const) {
       const page = await fresh(camera);
       await page.goto(fixtureUrl("funded", theme));
       await page.getByTestId("hero").waitFor();
@@ -246,6 +287,13 @@ for (const theme of THEMES) {
       if (name === "live") await shot(page, "pay-buttons");
       await page.getByTestId("pay-scan-camera").click();
       await expect(view(page)).not.toHaveAttribute("data-state", "starting");
+      if (name === "paused") {
+        await page.evaluate(() => {
+          Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+        await expect(view(page)).toHaveAttribute("data-state", "paused");
+      }
       await shot(page, `sheet-${name}`);
       await page.close();
     }

@@ -22,6 +22,8 @@ export type CameraState =
   | { kind: "noCamera" }
   /** The camera exists but would not start (another app holds it) or stopped while in use. */
   | { kind: "unavailable" }
+  /** The window was hidden or minimized: the camera stopped until the user starts it again. */
+  | { kind: "paused" }
   | { kind: "closed" };
 
 export type CameraMedia = Pick<MediaDevices, "getUserMedia" | "enumerateDevices">;
@@ -123,6 +125,13 @@ export class CameraScanModel extends Model {
   pick(deviceId: string): Promise<void> {
     if (this.state.kind === "live" && this.state.deviceId === deviceId) return Promise.resolve();
     return this.start(deviceId);
+  }
+
+  /** The window went out of view: the camera stops, and Try Again starts it. */
+  pause() {
+    if (this.state.kind !== "starting" && this.state.kind !== "live") return;
+    this.#release();
+    this.#go({ kind: "paused" });
   }
 
   /** The sheet closed: the camera stops now and nothing more is decoded. */

@@ -445,7 +445,7 @@ function ScanTab({ model, result }: { model: AddContactModel; result: ReactNode 
           <DashButton variant="tintedBlue" size="small" data-testid="add-contact-open-image" disabled={busy} onClick={() => void model.openImage()}>
             {t("contacts.addContact.openImage")}
           </DashButton>
-          <ScanWithCamera testId="add-contact-camera" disabled={busy} onOpen={() => model.cancelScreen()} onCodes={(texts) => void model.codes(texts)} />
+          <ScanWithCamera testId="add-contact-camera" disabled={busy} onCodes={(texts) => void model.codes(texts)} />
           {mode.data === "picker" &&
             (scan.kind === "capturing" ? (
               <DashButton key="cancel" variant="tintedGray" size="small" data-testid="add-contact-screen-cancel" onClick={() => model.cancelScreen()}>
