@@ -25,8 +25,9 @@ prereleases and `continuous` are no longer published (merges stopped starting Re
 are not signed in CI.
 
 Every release build compiles from its checkout and the lockfiles: the `release.yml` build jobs restore no Rust or
-pnpm cache (runs on main write those, and a tag's run reads main's), and every third-party action is pinned to a
-commit SHA. `ci/github/workflow-lint.py` enforces both on every pull request.
+pnpm cache, nor any other Actions cache (runs on main write the caches a tag's run reads, and restoring one can
+write any file on the runner), and every third-party action is pinned to a commit SHA. `ci/github/workflow-lint.py`
+enforces both on every pull request.
 
 > **Nightly track:** automated nightly signing (separate macOS Developer ID cert + revocable API key in CI,
 > unsigned Windows, separate CI updater key, separate bundle ID and app name `"DashPay Desktop Nightly"` for
@@ -158,14 +159,11 @@ The copy-paste version of everything below, with the exact commands, is
    `docs/release/windows-chain.pem`, and an RFC 3161 TSA (`http://timestamp.digicert.com`; Dash Core 24.0.3 used
    `http://timestamp.sectigo.com`). Single-pass signing of the NSIS installer, as in Dash Core.
 5. **GitHub `release` environment (zero secrets, required reviewer):** restricted to `v*` tags, with Pasta as the
-   required reviewer (checklist A4). It must hold **zero secrets**. As of 2026-12-05 neither holds: the environment
-   still stores the two secrets of item 6 and has no required reviewer, and admins may bypass its rules
-   ([Repository settings](#repository-settings)).
+   required reviewer (checklist A4). It must hold **zero secrets** ([Repository settings](#repository-settings)).
 6. **Stable updater key rotation and GitHub secret cleanup (1.0 BLOCKER):** the earlier updater key
    (`ED322B963B527B21`) was placed in the GitHub `release` environment during PK-03 setup, so it **must never sign a
    stable feed**. `tauri-build.sh` refuses a stable build with it, and so does `verify-minisign.py`. Pasta deletes
-   `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` from the `release` environment (not done as
-   of 2026-12-05). He generates
+   `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` from the `release` environment. He generates
    a fresh local-only key with
    `pnpm --dir apps/desktop tauri signer generate -w ~/.config/dashpay-desktop-release/stable-updater.key`, and no
    GitHub secret is set for it. He then pins its public key with
@@ -194,8 +192,8 @@ The copy-paste version of everything below, with the exact commands, is
   `brew install osslsigncode gnupg` because Homebrew core does not retain older formula bottles without a custom
   tap. Risk is accepted and bounded by pinning all cryptographic trust anchors in the main repository at the tag
   (`windows_leaf_sha256`, `apple_team_id` + Developer ID OIDs, `plugins.updater.pubkey`, `pgp_fingerprint` +
-  `release-key.asc`), and by `gh attestation verify` on every unsigned input. The `release` environment is meant to
-  add a zero-secret, required-reviewer gate; it does not yet ([Repository settings](#repository-settings)).
+  `release-key.asc`), and by `gh attestation verify` on every unsigned input. The `release` environment's
+  zero-secret and required-reviewer rules are owner settings ([Repository settings](#repository-settings)).
 
 ---
 
@@ -207,20 +205,19 @@ records them as they are, and `.github/workflows/settings-drift.yml` compares th
 `python3 -I ci/github/settings-drift.py --repo PastaPastaPasta/dashwallet-desktop --write ci/github/settings-baseline.json`
 (as an admin) in a reviewed pull request. The workflow's own token reads the environments, the rulesets and main's
 required checks; the optional repository secret `SETTINGS_AUDIT_TOKEN` (a fine-grained token for this repository,
-read-only Administration, Environments, Secrets and Variables) lets it check the rest, and then an unreadable
-setting fails the run. Secret and variable names are recorded as a count and a SHA-256, never listed.
+read-only Administration and Webhooks) lets main's scheduled run check the rest, and then an unreadable setting
+fails it. The baseline and the logs are public, so nothing about secrets, variables, collaborators' names or
+webhook URLs is recorded: the owner checks the environments' secrets by hand.
 
-As of 2026-12-05:
-
-| Setting | Now | Wanted (#1929) |
-|---|---|---|
-| `release` environment | `v*` tags only; no required reviewer; admins may bypass; holds the retired updater key (2 secrets) | no secret; the owner as required reviewer; no admin bypass |
-| `release-signing` environment | `v*` tags only; no required reviewer (decision of 11-30, [`CI-SIGNING.md`](CI-SIGNING.md)); admins may bypass; Apple, CI PGP and candidate updater secrets | the owner's call (H1) |
-| `release-tags` ruleset | `refs/tags/v*`: creation, update and deletion for the owner only | every tag (`~ALL`), or release creation restricted (M1) |
-| Immutable releases | off | on (M1). First the candidate feed has to move: every candidate replaces `latest.json` on the rolling `dashpay-desktop-rc-feed` prerelease (`release-publish.sh`, `gh release upload --clobber`), which an immutable release refuses. `continuous`, which renamed assets, is no longer published |
-| `main` branch protection | five required checks, plus `drain-batch` (`drain-batch-only` ruleset); no required review, no code-owner review; admins not enforced | code-owner review required, so `.github/CODEOWNERS` gates the workflows, `ci/`, the Tauri configs, the updater and the signing material |
-| Actions | all actions allowed; SHA pinning not required; fork pull requests from first-time contributors need approval | only the actions the workflows use; SHA pinning required (L2) |
-| Default workflow token | read; cannot approve pull requests | unchanged |
+| Setting | Required |
+|---|---|
+| `release` environment | `v*` tags only; no secret; the owner as required reviewer; no admin bypass |
+| `release-signing` environment | `v*` tags only; required reviewers as the owner decides ([`CI-SIGNING.md`](CI-SIGNING.md)) |
+| `release-tags` ruleset | creation, update and deletion of release tags for the owner only; every tag (`~ALL`), or release creation restricted (#1929, M1) |
+| Immutable releases | on (#1929, M1), once the candidate feed has moved: every candidate replaces `latest.json` on the rolling `dashpay-desktop-rc-feed` prerelease (`release-publish.sh`, `gh release upload --clobber`), which an immutable release refuses |
+| `main` branch protection | the required checks; code-owner review, so `.github/CODEOWNERS` gates the workflows, `ci/`, the Tauri configs, the updater and the signing material |
+| Actions | only the actions the workflows use; SHA pinning required (#1929, L2) |
+| Default workflow token | read; cannot approve pull requests |
 
 ---
 

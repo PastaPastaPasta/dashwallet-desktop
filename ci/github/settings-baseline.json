@@ -4,16 +4,11 @@
     "enabled": true,
     "sha_pinning_required": false
   },
-  "collaborators": [
-    {
-      "login": "PastaPastaPasta",
-      "role": "admin"
-    },
-    {
-      "login": "thepastaclaw",
-      "role": "write"
-    }
-  ],
+  "collaborators_by_role": {
+    "admin": 1,
+    "write": 1
+  },
+  "deploy_keys": [],
   "environments": {
     "release": {
       "branch_policies": [
@@ -29,14 +24,6 @@
       },
       "prevent_self_review": null,
       "required_reviewers": [],
-      "secrets": {
-        "count": 2,
-        "names_sha256": "3ea66f3da78fe265131c438df06c2644bd33abb7bf3ee1030a9a48d98096ef6c"
-      },
-      "variables": {
-        "count": 0,
-        "names_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-      },
       "wait_timer": 0
     },
     "release-signing": {
@@ -53,14 +40,6 @@
       },
       "prevent_self_review": null,
       "required_reviewers": [],
-      "secrets": {
-        "count": 7,
-        "names_sha256": "c1fb577dc3cce7207cf927ba780541d294b6616b810fef847fc8fe120543d603"
-      },
-      "variables": {
-        "count": 2,
-        "names_sha256": "be7f836be7352ad896bfcdfe9be296f1f3503ee253f37c413190d6d2750d85ef"
-      },
       "wait_timer": 0
     }
   },
@@ -75,23 +54,56 @@
       "required_pull_request_reviews": null,
       "required_signatures": false,
       "required_status_checks": [
-        "Rust lint (fmt, clippy)",
-        "Rust tests (Linux)",
-        "Tauri renderer (tokens, tsc, vitest)",
-        "UI tests (Playwright, axe)",
-        "What this pull request changes"
+        {
+          "app_id": 15368,
+          "context": "Rust lint (fmt, clippy)"
+        },
+        {
+          "app_id": 15368,
+          "context": "Rust tests (Linux)"
+        },
+        {
+          "app_id": 15368,
+          "context": "Tauri renderer (tokens, tsc, vitest)"
+        },
+        {
+          "app_id": 15368,
+          "context": "UI tests (Playwright, axe)"
+        },
+        {
+          "app_id": 15368,
+          "context": "What this pull request changes"
+        }
       ],
       "restrictions": null,
       "strict": false
-    }
+    },
+    "required_checks": [
+      {
+        "app_id": 15368,
+        "context": "Rust lint (fmt, clippy)"
+      },
+      {
+        "app_id": 15368,
+        "context": "Rust tests (Linux)"
+      },
+      {
+        "app_id": 15368,
+        "context": "Tauri renderer (tokens, tsc, vitest)"
+      },
+      {
+        "app_id": 15368,
+        "context": "UI tests (Playwright, axe)"
+      },
+      {
+        "app_id": 15368,
+        "context": "What this pull request changes"
+      }
+    ]
   },
-  "repository_secrets": {
-    "count": 0,
-    "names_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-  },
-  "repository_variables": {
-    "count": 0,
-    "names_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  "oidc_subject": {
+    "include_claim_keys": null,
+    "use_default": true
   },
   "rulesets": {
     "drain-batch-only": {
@@ -155,6 +167,7 @@
       "target": "tag"
     }
   },
+  "webhooks": [],
   "workflow_permissions": {
     "can_approve_pull_request_reviews": false,
     "default_workflow_permissions": "read"

@@ -7,8 +7,9 @@
 #
 # The workflow's own token reads the environments, rulesets and main's required checks. The rest is
 # admin-only: with the optional repository secret SETTINGS_AUDIT_TOKEN (a fine-grained token, this
-# repository only, read-only Administration, Environments, Secrets and Variables) every setting is
-# checked and an unreadable one fails the run; without it those are listed as not checked.
+# repository only, read-only Administration and Webhooks) every setting is checked and an unreadable one
+# fails the run; without it each is reported as a warning and in the job summary. The token is used only
+# on main's scheduled or dispatched runs, never by a pull request's code.
 name: Settings drift
 
 on:
@@ -45,6 +46,6 @@ jobs:
       - run: ci/github/settings-drift-test.sh
       - name: Compare the live settings with ci/github/settings-baseline.json
         env:
-          GH_TOKEN: ${{ secrets.SETTINGS_AUDIT_TOKEN || github.token }}
-          ADMIN: ${{ secrets.SETTINGS_AUDIT_TOKEN != '' && '--require-admin' || '' }}
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.SETTINGS_AUDIT_TOKEN || github.token }}
+          ADMIN: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.SETTINGS_AUDIT_TOKEN != '' && '--require-admin' || '' }}
         run: python3 -I ci/github/settings-drift.py --repo "$GITHUB_REPOSITORY" --baseline ci/github/settings-baseline.json $ADMIN

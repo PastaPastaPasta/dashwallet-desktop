@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests ci/github/settings-drift.py against canned API answers: a match, each kind of drift, settings the
-# token cannot read, and --require-admin.
+# token cannot read, --require-admin, --write, and joining pages.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -21,16 +21,16 @@ cat > "$work/admin.json" <<'EOF'
        {"type": "branch_policy"}]}]},
   "/environments/release-signing/deployment-branch-policies?per_page=100":
     {"branch_policies": [{"name": "v*", "type": "tag"}]},
-  "/environments/release-signing/secrets?per_page=100": {"secrets": [{"name": "B"}, {"name": "A"}]},
-  "/environments/release-signing/variables?per_page=100": {"variables": []},
   "/rulesets?per_page=100&includes_parents=true": [{"id": 7, "name": "tags"}],
   "/rulesets/7": {"target": "tag", "enforcement": "active",
     "conditions": {"ref_name": {"include": ["~ALL"], "exclude": []}},
     "rules": [{"type": "update"}, {"type": "deletion"}],
     "bypass_actors": []},
-  "/branches/main": {"protected": true},
+  "/branches/main": {"protected": true, "protection": {"enabled": true, "required_status_checks": {
+    "contexts": ["b", "a"], "checks": [{"context": "b", "app_id": 15368}, {"context": "a", "app_id": 15368}]}}},
   "/branches/main/protection": {
-    "required_status_checks": {"strict": false, "contexts": ["b", "a"]},
+    "required_status_checks": {"strict": false, "contexts": ["b", "a"],
+      "checks": [{"context": "b", "app_id": 15368}, {"context": "a", "app_id": 15368}]},
     "enforce_admins": {"enabled": true},
     "required_pull_request_reviews": {"require_code_owner_reviews": true, "required_approving_review_count": 1,
                                       "dismiss_stale_reviews": true, "require_last_push_approval": true},
@@ -43,36 +43,39 @@ cat > "$work/admin.json" <<'EOF'
                                              "patterns_allowed": ["pnpm/action-setup@*"]},
   "/actions/permissions/workflow": {"default_workflow_permissions": "read", "can_approve_pull_request_reviews": false},
   "/actions/permissions/fork-pr-contributor-approval": {"approval_policy": "all_external_contributors"},
-  "/actions/secrets?per_page=100": {"secrets": []},
-  "/actions/variables?per_page=100": {"variables": []},
+  "/actions/oidc/customization/sub": {"use_default": true},
+  "/keys?per_page=100": [],
+  "/hooks?per_page=100": [],
   "/collaborators?per_page=100": [{"login": "owner", "role_name": "admin"}]
 }
 EOF
+admin_only='"/branches/main/protection", "/immutable-releases", "/keys?per_page=100", "/hooks?per_page=100", "/collaborators?per_page=100"'
 
 run() { python3 -I "$drift" --repo o/r --fixtures "$@"; }
-check() { # check <name> <pass|fail> <grep pattern or -> <args...>
+check() { # check <name> <pass|fail> <extended regex the output must match> <args...>
   local name=$1 want=$2 pattern=$3
   shift 3
   if run "$@" > "$work/out" 2>&1; then got=pass; else got=fail; fi
-  if [[ $got != "$want" ]] || { [[ $pattern != - ]] && ! grep -qE -- "$pattern" "$work/out"; }; then
-    echo "FAIL: $name: expected $want${pattern:+ matching $pattern}, got $got"; cat "$work/out"; fail=1
+  if [[ $got != "$want" ]] || ! grep -qE -- "$pattern" "$work/out"; then
+    echo "FAIL: $name: expected $want matching $pattern, got $got"; cat "$work/out"; fail=1
   else
     echo "ok: $name"
   fi
 }
-# variant <name> <python expression editing `a`, the answers>
+# variant <name> <python editing `a`, the answers; admin_only lists the admin-only paths>
 variant() {
-  python3 -I -c 'import json, sys
+  python3 -I - "$work/admin.json" "$2" "$work/$1.json" <<PY
+import json, sys
 a = json.load(open(sys.argv[1]))
+admin_only = [k for k in a if k.startswith("/actions/") or k in ($admin_only)]
 exec(sys.argv[2])
-json.dump(a, open(sys.argv[3], "w"))' "$work/admin.json" "$2" "$work/$1.json"
+json.dump(a, open(sys.argv[3], "w"))
+PY
 }
 
 run "$work/admin.json" --write "$work/baseline.json" > /dev/null
-if ! grep -q '"names_sha256"' "$work/baseline.json" || grep -q '"A"' "$work/baseline.json"; then
-  echo "FAIL: the baseline lists secret names"; fail=1
-fi
 check "the same settings" pass "matches" "$work/admin.json" --baseline "$work/baseline.json" --require-admin
+if grep -q '"login"' "$work/baseline.json"; then echo "FAIL: the baseline names a collaborator"; fail=1; fi
 
 variant reviewer 'a["/environments?per_page=100"]["environments"][0]["protection_rules"] = [{"type": "branch_policy"}]'
 check "a required reviewer removed" fail "required_reviewers" "$work/reviewer.json" --baseline "$work/baseline.json"
@@ -80,8 +83,6 @@ variant bypass 'a["/environments?per_page=100"]["environments"][0]["can_admins_b
 check "admin bypass turned on" fail "can_admins_bypass" "$work/bypass.json" --baseline "$work/baseline.json"
 variant policy 'a["/environments/release-signing/deployment-branch-policies?per_page=100"]["branch_policies"].append({"name": "main", "type": "branch"})'
 check "a branch allowed to deploy" fail "branch_policies" "$work/policy.json" --baseline "$work/baseline.json"
-variant secret 'a["/environments/release-signing/secrets?per_page=100"]["secrets"].append({"name": "C"})'
-check "a secret added" fail "secrets" "$work/secret.json" --baseline "$work/baseline.json"
 variant newenv 'a["/environments?per_page=100"]["environments"].append({"name": "x", "protection_rules": []})'
 check "a new environment" fail "/environments/x: new" "$work/newenv.json" --baseline "$work/baseline.json"
 variant rules 'a["/rulesets/7"]["rules"] = [{"type": "deletion"}]'
@@ -97,33 +98,58 @@ check "SHA pinning off" fail "sha_pinning_required" "$work/pinning.json" --basel
 variant codeowners 'a["/branches/main/protection"]["required_pull_request_reviews"]["require_code_owner_reviews"] = False'
 check "code-owner review off" fail "require_code_owner_reviews" "$work/codeowners.json" --baseline "$work/baseline.json"
 variant collab 'a["/collaborators?per_page=100"].append({"login": "x", "role_name": "write"})'
-check "a collaborator added" fail "collaborators" "$work/collab.json" --baseline "$work/baseline.json"
+check "a collaborator added" fail "collaborators_by_role" "$work/collab.json" --baseline "$work/baseline.json"
+variant key 'a["/keys?per_page=100"].append({"id": 9, "read_only": False, "title": "x"})'
+check "a deploy key added" fail "deploy_keys" "$work/key.json" --baseline "$work/baseline.json"
+variant hook 'a["/hooks?per_page=100"].append({"id": 3, "active": True, "events": ["push"], "config": {"url": "https://x"}})'
+check "a webhook added" fail "webhooks" "$work/hook.json" --baseline "$work/baseline.json"
+variant oidc 'a["/actions/oidc/customization/sub"] = {"use_default": False, "include_claim_keys": ["repo"]}'
+check "the OIDC subject changed" fail "oidc_subject" "$work/oidc.json" --baseline "$work/baseline.json"
 
 # The workflow's own token: the admin-only answers are 404 and rulesets say no bypass actors (null).
-variant token 'for k in [k for k in a if "secrets" in k or "variables" in k or k.startswith("/actions/") or k in ("/immutable-releases", "/branches/main/protection", "/collaborators?per_page=100")]: del a[k]
+variant token 'for k in admin_only: del a[k]
 a["/rulesets/7"]["bypass_actors"] = None'
-check "admin-only settings are not checked" pass "not checked: /immutable_releases" "$work/token.json" --baseline "$work/baseline.json"
-check "... and fail under --require-admin" fail "::error::.*not checked" "$work/token.json" --baseline "$work/baseline.json" --require-admin
-variant tokendrift "$(cat <<'PY'
-for k in [k for k in a if "secrets" in k or "variables" in k or k.startswith("/actions/") or k in ("/immutable-releases", "/branches/main/protection", "/collaborators?per_page=100")]: del a[k]
-del a["/rulesets/7"]["bypass_actors"]
-a["/environments?per_page=100"]["environments"][0]["protection_rules"] = [{"type": "branch_policy"}]
-PY
-)"
-check "drift in what the token reads still fails" fail "required_reviewers" "$work/tokendrift.json" --baseline "$work/baseline.json"
+check "admin-only settings are not checked, with a warning" pass "::warning::.*not checked: /immutable_releases" \
+  "$work/token.json" --baseline "$work/baseline.json"
+check "... and fail under --require-admin" fail "::error::.*not checked" "$work/token.json" \
+  --baseline "$work/baseline.json" --require-admin
+check "--write refuses what it cannot read" fail "needs a token that reads every setting" "$work/token.json" \
+  --write "$work/partial.json"
+[[ ! -e "$work/partial.json" ]] || { echo "FAIL: --write wrote a partial baseline"; fail=1; }
+variant tokendrift 'for k in admin_only: del a[k]
+a["/rulesets/7"]["bypass_actors"] = None
+a["/environments?per_page=100"]["environments"][0]["protection_rules"] = [{"type": "branch_policy"}]'
+check "drift in what the token reads still fails" fail "required_reviewers" "$work/tokendrift.json" \
+  --baseline "$work/baseline.json"
+variant tokenchecks 'for k in admin_only: del a[k]
+a["/rulesets/7"]["bypass_actors"] = None
+a["/branches/main"]["protection"]["required_status_checks"]["checks"][0]["app_id"] = 1'
+check "a required check's app changed, read with the workflow's token" fail "main/required_checks" \
+  "$work/tokenchecks.json" --baseline "$work/baseline.json"
 variant public 'del a["/rulesets/7"]'
 check "an unreadable ruleset fails" fail "must be readable" "$work/public.json" --baseline "$work/baseline.json"
 
-# The committed baseline is one this script wrote.
-if python3 -I -c 'import json, sys
+if python3 -I -B - "$drift" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("drift", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+assert m.merge_pages([[1, 2], [3]]) == [1, 2, 3]
+assert m.merge_pages([{"total_count": 3, "environments": [1, 2]}, {"total_count": 3, "environments": [3]}]) == \
+    {"total_count": 3, "environments": [1, 2, 3]}
+assert m.merge_pages([{"enabled": True}]) == {"enabled": True}
+PY
+then echo "ok: pages are joined"; else echo "FAIL: pages are joined"; fail=1; fi
+
+# The committed baseline is one this script wrote, with every setting read.
+if python3 -I - "$here/settings-baseline.json" <<'PY'
+import json, sys
 b = json.load(open(sys.argv[1]))
 assert set(b) == {"environments", "rulesets", "main", "immutable_releases", "actions", "workflow_permissions",
-                  "fork_pr_approval", "repository_secrets", "repository_variables", "collaborators"}, sorted(b)
-assert {"release", "release-signing"} <= set(b["environments"]), sorted(b["environments"])' \
-  "$here/settings-baseline.json"; then
-  echo "ok: the committed baseline"
-else
-  echo "FAIL: the committed baseline"; fail=1
-fi
+                  "fork_pr_approval", "oidc_subject", "deploy_keys", "webhooks", "collaborators_by_role"}, sorted(b)
+assert {"release", "release-signing"} <= set(b["environments"]), sorted(b["environments"])
+assert "<unreadable>" not in json.dumps(b)
+PY
+then echo "ok: the committed baseline"; else echo "FAIL: the committed baseline"; fail=1; fi
 
 exit "$fail"

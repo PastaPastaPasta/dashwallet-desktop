@@ -7,18 +7,20 @@
       record the live settings as the new baseline (run it as an admin, then review the diff)
 
 .github/workflows/settings-drift.yml runs the comparison every day. It reads the GitHub API through
-`gh api` (GH_TOKEN). It covers the `release` and `release-signing` environments (reviewers, branch and
-tag policies, admin bypass, secret and variable names), every ruleset, main's branch protection, the
-Actions settings, immutable releases and the collaborators. Values of secrets and variables are never
-read, and their names only as a count and a SHA-256 (the logs and the baseline are public). With the workflow's own token, the admin-only settings answer 403 or 404: they are listed as not
-checked, and fail the run only under --require-admin. Exits 1 on any difference.
+`gh api` (GH_TOKEN), every page of every list. It covers the environments (reviewers, branch and tag
+policies, admin bypass), every ruleset, main's required checks and branch protection, the Actions
+settings, the OIDC subject template, immutable releases, deploy keys, webhooks and how many
+collaborators hold each role. The baseline and the logs are public, so nothing about secrets,
+variables, collaborators' names or webhook URLs is recorded. With the workflow's own token the
+admin-only settings answer 401, 403 or 404: they are reported as not checked, and fail the run under
+--require-admin. --write refuses to record a setting it could not read. Exits 1 on any difference.
 
 Standard library only.
 """
 
 import argparse
-import hashlib
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -36,10 +38,10 @@ class Unreadable(Exception):
 def gh_get(repo: str) -> Get:
     def get(path: str) -> Any:
         url = f"repos/{repo}{path}"
-        r = subprocess.run(["gh", "api", "-H", "X-GitHub-Api-Version: 2022-11-28", url],
+        r = subprocess.run(["gh", "api", "--paginate", "--slurp", "-H", "X-GitHub-Api-Version: 2022-11-28", url],
                            capture_output=True, text=True)
         if r.returncode == 0:
-            return json.loads(r.stdout or "null")
+            return merge_pages(json.loads(r.stdout or "[]"))
         status = re.search(r"HTTP (\d{3})", r.stderr)
         if status and status[1] in ("401", "403", "404"):
             raise Unreadable(f"{url}: HTTP {status[1]}")
@@ -47,19 +49,25 @@ def gh_get(repo: str) -> Get:
     return get
 
 
+def merge_pages(pages: list) -> Any:
+    """`gh api --paginate --slurp` gives a list of pages: one list, or one object whose lists are joined."""
+    if not pages:
+        return None
+    if all(isinstance(p, list) for p in pages):
+        return [item for p in pages for item in p]
+    merged = dict(pages[0])
+    for page in pages[1:]:
+        for key, value in page.items():
+            if isinstance(value, list) and isinstance(merged.get(key), list):
+                merged[key] = merged[key] + value
+    return merged
+
+
 def readable(get: Get, path: str, shape: Callable[[Any], Any]) -> Any:
     try:
         return shape(get(path))
     except Unreadable:
         return UNREADABLE
-
-
-def names(key: str) -> Callable[[Any], Any]:
-    """How many, and a digest of the sorted names: the logs and the baseline are public, the names not."""
-    def shape(body: Any) -> dict:
-        listed = sorted(item["name"] for item in body.get(key, []))
-        return {"count": len(listed), "names_sha256": hashlib.sha256("\n".join(listed).encode()).hexdigest()}
-    return shape
 
 
 def actor(a: dict) -> dict:
@@ -88,8 +96,6 @@ def environment(get: Get, env: dict) -> dict:
             get, f"/environments/{name}/deployment-branch-policies?per_page=100",
             lambda b: sorted(({"name": p["name"], "type": p.get("type", "branch")}
                               for p in b.get("branch_policies", [])), key=lambda p: (p["type"], p["name"])))
-    out["secrets"] = readable(get, f"/environments/{name}/secrets?per_page=100", names("secrets"))
-    out["variables"] = readable(get, f"/environments/{name}/variables?per_page=100", names("variables"))
     return out
 
 
@@ -107,12 +113,20 @@ def ruleset(body: dict) -> dict:
     }
 
 
+def checks(required: Any) -> list:
+    """Required checks by name and the GitHub App that must report them."""
+    required = required or {}
+    listed = required.get("checks") or [{"context": c, "app_id": None} for c in required.get("contexts", [])]
+    return sorted(({"context": c["context"], "app_id": c.get("app_id")} for c in listed),
+                  key=lambda c: (c["context"], c["app_id"] or 0))
+
+
 def protection(b: dict) -> dict:
     enabled = lambda key: (b.get(key) or {}).get("enabled")
     reviews = b.get("required_pull_request_reviews")
     restrictions = b.get("restrictions")
     return {
-        "required_status_checks": sorted((b.get("required_status_checks") or {}).get("contexts", [])),
+        "required_status_checks": checks(b.get("required_status_checks")),
         "strict": (b.get("required_status_checks") or {}).get("strict"),
         "enforce_admins": enabled("enforce_admins"),
         "required_pull_request_reviews": None if reviews is None else {
@@ -147,6 +161,7 @@ def snapshot(get: Get) -> dict:
         "rulesets": rulesets,
         "main": {
             "protected": main.get("protected"),
+            "required_checks": checks((main.get("protection") or {}).get("required_status_checks")),
             "protection": readable(get, "/branches/main/protection", protection),
         },
         "immutable_releases": readable(get, "/immutable-releases", lambda b: b.get("enabled")),
@@ -155,11 +170,25 @@ def snapshot(get: Get) -> dict:
             k: b.get(k) for k in ("default_workflow_permissions", "can_approve_pull_request_reviews")}),
         "fork_pr_approval": readable(get, "/actions/permissions/fork-pr-contributor-approval",
                                      lambda b: b.get("approval_policy")),
-        "repository_secrets": readable(get, "/actions/secrets?per_page=100", names("secrets")),
-        "repository_variables": readable(get, "/actions/variables?per_page=100", names("variables")),
-        "collaborators": readable(get, "/collaborators?per_page=100", lambda b: sorted(
-            ({"login": c["login"], "role": c.get("role_name")} for c in b), key=lambda c: c["login"])),
+        "oidc_subject": readable(get, "/actions/oidc/customization/sub", lambda b: {
+            "use_default": b.get("use_default"), "include_claim_keys": b.get("include_claim_keys")}),
+        "deploy_keys": readable(get, "/keys?per_page=100", lambda b: sorted(
+            ({"id": k["id"], "read_only": k.get("read_only")} for k in b), key=lambda k: k["id"])),
+        "webhooks": readable(get, "/hooks?per_page=100", lambda b: sorted(
+            ({"id": h["id"], "active": h.get("active"), "events": sorted(h.get("events", []))} for h in b),
+            key=lambda h: h["id"])),
+        "collaborators_by_role": readable(get, "/collaborators?per_page=100", lambda b: {
+            role: sum(1 for c in b if c.get("role_name") == role)
+            for role in sorted({c.get("role_name") for c in b})}),
     }
+
+
+def unreadable_paths(node: Any, path: str = "") -> list[str]:
+    if node == UNREADABLE:
+        return [path or "/"]
+    if isinstance(node, dict):
+        return [p for k, v in node.items() for p in unreadable_paths(v, f"{path}/{k}")]
+    return []
 
 
 def compare(baseline: Any, live: Any, path: str = "") -> tuple[list[str], list[str]]:
@@ -209,15 +238,29 @@ def main() -> int:
     except Unreadable as e:
         print(f"::error::settings-drift: the environments, rulesets and main branch must be readable: {e}")
         return 1
+    unreadable = unreadable_paths(live)
     if args.write:
+        if unreadable:
+            for path in unreadable:
+                print(f"::error::settings-drift: not readable with this token: {path}")
+            print("settings-drift: --write needs a token that reads every setting (an admin's)", file=sys.stderr)
+            return 1
         args.write.write_text(json.dumps(live, indent=2, sort_keys=True) + "\n")
         print(f"settings-drift: wrote {args.write}")
         return 0
 
-    drift, unchecked = compare(json.loads(args.baseline.read_text()), live)
+    drift, _ = compare(json.loads(args.baseline.read_text()), live)
+    unchecked = unreadable
     for path in unchecked:
-        print(f"::{'error' if args.require_admin else 'notice'}::settings-drift: not readable with this token, "
+        print(f"::{'error' if args.require_admin else 'warning'}::settings-drift: not readable with this token, "
               f"not checked: {path}")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as f:
+            f.write(f"### Settings drift\n\n{len(drift)} difference(s) from the baseline.\n\n")
+            if unchecked:
+                f.write("Not checked (admin-only; set SETTINGS_AUDIT_TOKEN, docs/release/SIGNING.md):\n\n")
+                f.write("".join(f"- `{p}`\n" for p in unchecked))
     for d in drift:
         print(f"::error::settings-drift: {d}")
     if drift or (unchecked and args.require_admin):
@@ -225,7 +268,8 @@ def main() -> int:
               "change, or record it with --write in a reviewed pull request (docs/release/SIGNING.md).",
               file=sys.stderr)
         return 1
-    print(f"settings-drift: {args.repo} matches {args.baseline} ({len(unchecked)} admin-only paths not checked)")
+    print(f"settings-drift: {args.repo} matches {args.baseline}"
+          + (f"; {len(unchecked)} admin-only settings NOT checked" if unchecked else ""))
     return 0
 
 
