@@ -4784,12 +4784,16 @@ input[type="radio"]:disabled {
   box-shadow: var(--dw-shadow-floating);
 }
 
+/* The scroll box reaches into the popover's padding, so a new event's dot and a row's focus ring
+   aren't clipped at its edge. */
 .bell-content {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-s);
   flex: 1;
   overflow: auto;
+  margin-inline: calc(-1 * var(--dw-space-s));
+  padding-inline: var(--dw-space-s);
 }
 
 .bell-title {
@@ -4838,6 +4842,7 @@ input[type="radio"]:disabled {
 }
 
 .bell-row-open {
+  position: relative;
   display: flex;
   flex: 1;
   align-items: center;
@@ -4884,12 +4889,21 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-footnote-line);
 }
 
+/* A new event's dot sits in the row's leading gutter, so its avatar and text line up with the
+   rows above and below. */
 .bell-dot {
-  flex: none;
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: calc(-1 * var(--dw-space-xxxs));
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--dw-role-accent);
+  transform: translateY(-50%);
+}
+
+.bell-popover .bell-dot {
+  inset-inline-start: calc(-1 * var(--dw-space-s));
 }
 
 .bell-all {
@@ -6270,6 +6284,11 @@ details[open]:not(.row-menu) > summary::before,
 .profile-outcomes {
   padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
+}
+
+/* The card already pads its rows: the list adds none, so its labels line up with the other cards. */
+.profile-details > .detail-list {
+  padding-inline: 0;
 }
 
 .profile-header {
