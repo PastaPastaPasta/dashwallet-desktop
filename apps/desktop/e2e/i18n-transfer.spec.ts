@@ -47,14 +47,15 @@ async function confirm(page: Page, route: Exclude<TransferRoute, "coreToMixing">
   await expect(page.getByTestId(GO[route])).toBeEnabled();
 }
 
-/** A Dash wallet Max through Continue: its confirmation with what it moves and leaves behind. */
+/** A Dash wallet Max through Continue: its confirmation with what it moves and the one note of what stays
+ * (the coins still arriving; the mixed coins beside them are no note). */
 async function maxConfirm(page: Page, route: "coreToShielded" | "coreToPlatform") {
   await openTransfer(page, route);
   await page.getByTestId("transfer-max").click();
   await expect(page.getByTestId("transfer-continue")).toBeEnabled();
   await page.getByTestId("transfer-continue").click();
   await expect(page.getByTestId(BODY[route])).toHaveAttribute("data-step", "confirm");
-  await expect(page.getByTestId("core-max-note")).toHaveCount(2);
+  await expect(page.getByTestId("core-max-note")).toHaveCount(1);
   await expect(page.getByTestId(GO[route])).toBeEnabled();
 }
 
