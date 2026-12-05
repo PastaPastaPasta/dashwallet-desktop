@@ -2,18 +2,22 @@
 """The repository settings the release path relies on, compared with a reviewed baseline (#1929).
 
   python3 -I ci/github/settings-drift.py --repo OWNER/NAME --baseline ci/github/settings-baseline.json
-      [--require-admin]                 every setting must be readable (an admin read token is set)
+      compare; with SETTINGS_ADMIN_BASELINE set (JSON), the admin-only settings too
+      [--require-admin]   the admin-only settings must be checked (an admin read token and that baseline)
   python3 -I ci/github/settings-drift.py --repo OWNER/NAME --write ci/github/settings-baseline.json
-      record the live settings as the new baseline (run it as an admin, then review the diff)
+      record the public settings as the new committed baseline (review the diff)
+  python3 -I ci/github/settings-drift.py --repo OWNER/NAME --print-admin
+      print the admin-only settings, for the owner to store as the SETTINGS_ADMIN_BASELINE secret
 
 .github/workflows/settings-drift.yml runs the comparison every day. It reads the GitHub API through
-`gh api` (GH_TOKEN), every page of every list. It covers the environments (reviewers, branch and tag
-policies, admin bypass), every ruleset, main's required checks and branch protection, the Actions
-settings, the OIDC subject template, immutable releases, deploy keys, webhooks and how many
-collaborators hold each role. The baseline and the logs are public, so nothing about secrets,
-variables, collaborators' names or webhook URLs is recorded. With the workflow's own token the
-admin-only settings answer 401, 403 or 404: they are reported as not checked, and fail the run under
---require-admin. --write refuses to record a setting it could not read. Exits 1 on any difference.
+`gh api` (GH_TOKEN), every page of every list.
+
+The committed baseline holds only what anyone can read through the public API: the environments
+(reviewers, branch and tag policies, admin bypass), the rulesets (without bypass actors) and main's
+required checks. The admin-only settings (ruleset bypass actors, main's branch protection, Actions
+settings, the OIDC subject template, immutable releases, deploy keys, webhooks, collaborators per role)
+are compared with SETTINGS_ADMIN_BASELINE, a secret, and a difference there is reported by path only:
+the logs are public. Nothing about secrets or variables is read. Exits 1 on any difference.
 
 Standard library only.
 """
@@ -106,11 +110,15 @@ def ruleset(body: dict) -> dict:
         "conditions": body.get("conditions"),
         "rules": sorted(({"type": r["type"], "parameters": r.get("parameters")} for r in body.get("rules", [])),
                         key=lambda r: json.dumps(r, sort_keys=True)),
-        "bypass_actors": sorted(({"actor_id": a.get("actor_id"), "actor_type": a.get("actor_type"),
-                                  "bypass_mode": a.get("bypass_mode")} for a in body["bypass_actors"]),
-                                key=lambda a: json.dumps(a, sort_keys=True))
-        if body.get("bypass_actors") is not None else UNREADABLE,
     }
+
+
+def bypass_actors(body: dict) -> Any:
+    if body.get("bypass_actors") is None:
+        return UNREADABLE
+    return sorted(({"actor_id": a.get("actor_id"), "actor_type": a.get("actor_type"),
+                    "bypass_mode": a.get("bypass_mode")} for a in body["bypass_actors"]),
+                  key=lambda a: json.dumps(a, sort_keys=True))
 
 
 def checks(required: Any) -> list:
@@ -143,12 +151,23 @@ def protection(b: dict) -> dict:
     }
 
 
-def snapshot(get: Get) -> dict:
+def snapshots(get: Get) -> tuple[dict, dict]:
+    """(public settings, admin-only settings). Unreadable public settings raise Unreadable."""
     envs = get("/environments?per_page=100").get("environments", [])
-    rulesets = {}
+    rulesets, bypass = {}, {}
     for r in get("/rulesets?per_page=100&includes_parents=true"):
-        rulesets[r["name"]] = ruleset(get(f"/rulesets/{r['id']}"))
+        detail = get(f"/rulesets/{r['id']}")
+        rulesets[r["name"]] = ruleset(detail)
+        bypass[r["name"]] = bypass_actors(detail)
     main = get("/branches/main")
+    public = {
+        "environments": {e["name"]: environment(get, e) for e in envs},
+        "rulesets": rulesets,
+        "main": {
+            "protected": main.get("protected"),
+            "required_checks": checks((main.get("protection") or {}).get("required_status_checks")),
+        },
+    }
     actions = readable(get, "/actions/permissions", lambda b: {
         k: b.get(k) for k in ("enabled", "allowed_actions", "sha_pinning_required")})
     if isinstance(actions, dict) and actions.get("allowed_actions") == "selected":
@@ -156,14 +175,9 @@ def snapshot(get: Get) -> dict:
             "github_owned_allowed": b.get("github_owned_allowed"),
             "verified_allowed": b.get("verified_allowed"),
             "patterns_allowed": sorted(b.get("patterns_allowed", []))})
-    return {
-        "environments": {e["name"]: environment(get, e) for e in envs},
-        "rulesets": rulesets,
-        "main": {
-            "protected": main.get("protected"),
-            "required_checks": checks((main.get("protection") or {}).get("required_status_checks")),
-            "protection": readable(get, "/branches/main/protection", protection),
-        },
+    admin = {
+        "ruleset_bypass_actors": bypass,
+        "main_protection": readable(get, "/branches/main/protection", protection),
         "immutable_releases": readable(get, "/immutable-releases", lambda b: b.get("enabled")),
         "actions": actions,
         "workflow_permissions": readable(get, "/actions/permissions/workflow", lambda b: {
@@ -181,6 +195,7 @@ def snapshot(get: Get) -> dict:
             role: sum(1 for c in b if c.get("role_name") == role)
             for role in sorted({c.get("role_name") for c in b})}),
     }
+    return public, admin
 
 
 def unreadable_paths(node: Any, path: str = "") -> list[str]:
@@ -191,26 +206,23 @@ def unreadable_paths(node: Any, path: str = "") -> list[str]:
     return []
 
 
-def compare(baseline: Any, live: Any, path: str = "") -> tuple[list[str], list[str]]:
-    """(differences, paths not checked)."""
-    if live == UNREADABLE and baseline != UNREADABLE:
-        return [], [path or "/"]
+def compare(baseline: Any, live: Any, path: str = "", show: bool = True) -> list[str]:
+    """The paths where `live` differs from `baseline`, with both values when `show`."""
     if isinstance(baseline, dict) and isinstance(live, dict):
-        drift, unchecked = [], []
+        drift = []
         for key in sorted(set(baseline) | set(live)):
             sub = f"{path}/{key}"
             if key not in live:
                 drift.append(f"{sub}: in the baseline, gone now")
             elif key not in baseline:
-                drift.append(f"{sub}: new: {json.dumps(live[key], sort_keys=True)}")
+                drift.append(f"{sub}: new" + (f": {json.dumps(live[key], sort_keys=True)}" if show else ""))
             else:
-                d, u = compare(baseline[key], live[key], sub)
-                drift += d
-                unchecked += u
-        return drift, unchecked
+                drift += compare(baseline[key], live[key], sub, show)
+        return drift
     if baseline != live:
-        return [f"{path}: baseline {json.dumps(baseline, sort_keys=True)}, now {json.dumps(live, sort_keys=True)}"], []
-    return [], []
+        return [f"{path}: " + (f"baseline {json.dumps(baseline, sort_keys=True)}, now "
+                               f"{json.dumps(live, sort_keys=True)}" if show else "differs from the admin baseline")]
+    return []
 
 
 def main() -> int:
@@ -219,6 +231,7 @@ def main() -> int:
     group = ap.add_mutually_exclusive_group(required=True)
     group.add_argument("--baseline", type=pathlib.Path)
     group.add_argument("--write", type=pathlib.Path)
+    group.add_argument("--print-admin", action="store_true")
     ap.add_argument("--require-admin", action="store_true")
     ap.add_argument("--fixtures", type=pathlib.Path, help=argparse.SUPPRESS)
     args = ap.parse_args()
@@ -234,42 +247,52 @@ def main() -> int:
         get = gh_get(args.repo)
 
     try:
-        live = snapshot(get)
+        public, admin = snapshots(get)
     except Unreadable as e:
         print(f"::error::settings-drift: the environments, rulesets and main branch must be readable: {e}")
         return 1
-    unreadable = unreadable_paths(live)
+    unreadable = unreadable_paths(admin)
     if args.write:
-        if unreadable:
-            for path in unreadable:
-                print(f"::error::settings-drift: not readable with this token: {path}")
-            print("settings-drift: --write needs a token that reads every setting (an admin's)", file=sys.stderr)
-            return 1
-        args.write.write_text(json.dumps(live, indent=2, sort_keys=True) + "\n")
+        args.write.write_text(json.dumps(public, indent=2, sort_keys=True) + "\n")
         print(f"settings-drift: wrote {args.write}")
         return 0
+    if args.print_admin:
+        if unreadable:
+            print("settings-drift: --print-admin needs a token that reads every setting (an admin's); not "
+                  f"readable: {', '.join(unreadable)}", file=sys.stderr)
+            return 1
+        print(json.dumps(admin, sort_keys=True))
+        return 0
 
-    drift, _ = compare(json.loads(args.baseline.read_text()), live)
-    unchecked = unreadable
-    for path in unchecked:
-        print(f"::{'error' if args.require_admin else 'warning'}::settings-drift: not readable with this token, "
-              f"not checked: {path}")
+    drift = compare(json.loads(args.baseline.read_text()), public)
+    admin_baseline = os.environ.get("SETTINGS_ADMIN_BASELINE", "").strip()
+    problems = []
+    if not admin_baseline:
+        problems.append("SETTINGS_ADMIN_BASELINE is not set: the admin-only settings are not checked")
+    elif unreadable:
+        problems.append(f"not readable with this token, not checked: {', '.join(unreadable)}")
+    else:
+        try:
+            drift += compare(json.loads(admin_baseline), admin, "/admin", show=False)
+        except json.JSONDecodeError:
+            problems.append("SETTINGS_ADMIN_BASELINE is not JSON")
+    level = "error" if args.require_admin else "warning"
+    for p in problems:
+        print(f"::{level}::settings-drift: {p}")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
-            f.write(f"### Settings drift\n\n{len(drift)} difference(s) from the baseline.\n\n")
-            if unchecked:
-                f.write("Not checked (admin-only; set SETTINGS_AUDIT_TOKEN, docs/release/SIGNING.md):\n\n")
-                f.write("".join(f"- `{p}`\n" for p in unchecked))
+            f.write(f"### Settings drift\n\n{len(drift)} difference(s) from the baselines.\n\n")
+            f.write("".join(f"- {p}\n" for p in problems))
     for d in drift:
         print(f"::error::settings-drift: {d}")
-    if drift or (unchecked and args.require_admin):
-        print(f"settings-drift: the live settings of {args.repo} differ from {args.baseline}. Either undo the "
-              "change, or record it with --write in a reviewed pull request (docs/release/SIGNING.md).",
-              file=sys.stderr)
+    if drift or (problems and args.require_admin):
+        print(f"settings-drift: the live settings of {args.repo} differ from the baselines. Either undo the "
+              "change, or record it (--write for the committed baseline, --print-admin for the "
+              "SETTINGS_ADMIN_BASELINE secret; docs/release/SIGNING.md).", file=sys.stderr)
         return 1
     print(f"settings-drift: {args.repo} matches {args.baseline}"
-          + (f"; {len(unchecked)} admin-only settings NOT checked" if unchecked else ""))
+          + ("; the admin-only settings match too" if not problems else "; admin-only settings NOT checked"))
     return 0
 
 

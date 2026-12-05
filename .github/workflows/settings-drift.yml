@@ -1,15 +1,14 @@
-# The repository settings the release path relies on (#1929), compared every day with the reviewed
-# baseline ci/github/settings-baseline.json by ci/github/settings-drift.py: the `release` and
-# `release-signing` environments (required reviewers, admin bypass, the branches and tags that may
-# deploy, secret and variable names as a count and digest), every ruleset, main's branch protection,
-# the Actions settings, immutable releases and the collaborators. A difference fails the run, which
-# GitHub reports to whoever last changed the schedule. docs/release/SIGNING.md, "Repository settings".
+# The repository settings the release path relies on (#1929), compared every day by
+# ci/github/settings-drift.py. A difference fails the run, which GitHub reports to whoever last changed
+# the schedule. docs/release/SIGNING.md, "Repository settings".
 #
-# The workflow's own token reads the environments, rulesets and main's required checks. The rest is
-# admin-only: with the optional repository secret SETTINGS_AUDIT_TOKEN (a fine-grained token, this
-# repository only, read-only Administration and Webhooks) every setting is checked and an unreadable one
-# fails the run; without it each is reported as a warning and in the job summary. The token is used only
-# on main's scheduled or dispatched runs, never by a pull request's code.
+# The committed baseline ci/github/settings-baseline.json holds only what the public API shows: the
+# environments, the rulesets (without bypass actors) and main's required checks; the workflow's own
+# token reads those. The admin-only settings are compared only when the owner has set two repository
+# secrets: SETTINGS_AUDIT_TOKEN (a fine-grained token, this repository only, read-only Administration
+# and Webhooks) and SETTINGS_ADMIN_BASELINE (the output of `settings-drift.py --print-admin`). Then any
+# unreadable or differing admin setting fails the run, reported by path only. Both secrets reach only
+# main's scheduled or dispatched runs, never a pull request's code.
 name: Settings drift
 
 on:
@@ -47,5 +46,6 @@ jobs:
       - name: Compare the live settings with ci/github/settings-baseline.json
         env:
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.SETTINGS_AUDIT_TOKEN || github.token }}
+          SETTINGS_ADMIN_BASELINE: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.SETTINGS_ADMIN_BASELINE || '' }}
           ADMIN: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.SETTINGS_AUDIT_TOKEN != '' && '--require-admin' || '' }}
         run: python3 -I ci/github/settings-drift.py --repo "$GITHUB_REPOSITORY" --baseline ci/github/settings-baseline.json $ADMIN

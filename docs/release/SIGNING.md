@@ -199,15 +199,21 @@ The copy-paste version of everything below, with the exact commands, is
 
 ## Repository settings
 
-The release path relies on GitHub settings that only the owner can change. `ci/github/settings-baseline.json`
-records them as they are, and `.github/workflows/settings-drift.yml` compares the live settings with it every day
-(`ci/github/settings-drift.py`): a change fails the run until it is undone, or recorded with
-`python3 -I ci/github/settings-drift.py --repo PastaPastaPasta/dashwallet-desktop --write ci/github/settings-baseline.json`
-(as an admin) in a reviewed pull request. The workflow's own token reads the environments, the rulesets and main's
-required checks; the optional repository secret `SETTINGS_AUDIT_TOKEN` (a fine-grained token for this repository,
-read-only Administration and Webhooks) lets main's scheduled run check the rest, and then an unreadable setting
-fails it. The baseline and the logs are public, so nothing about secrets, variables, collaborators' names or
-webhook URLs is recorded: the owner checks the environments' secrets by hand.
+The release path relies on GitHub settings that only the owner can change. `.github/workflows/settings-drift.yml`
+compares them every day with two baselines (`ci/github/settings-drift.py`); a difference fails the run until it
+is undone or recorded:
+
+- the committed `ci/github/settings-baseline.json` holds only what the public API shows (the environments, the
+  rulesets without bypass actors, main's required checks). Record a change with
+  `python3 -I ci/github/settings-drift.py --repo PastaPastaPasta/dashwallet-desktop --write ci/github/settings-baseline.json`
+  in a reviewed pull request;
+- the admin-only settings (ruleset bypass actors, main's branch protection, Actions settings, immutable releases,
+  the OIDC subject template, deploy keys, webhooks, collaborators per role) are compared with the repository
+  secret `SETTINGS_ADMIN_BASELINE`, which the owner sets from
+  `python3 -I ci/github/settings-drift.py --repo PastaPastaPasta/dashwallet-desktop --print-admin`, and read with
+  the repository secret `SETTINGS_AUDIT_TOKEN` (a fine-grained token for this repository, read-only Administration
+  and Webhooks). A difference there is reported by path only. Until both are set, the run warns that it did not
+  check them. Nothing about secrets or variables is read.
 
 ### Deferred owner follow-ups (productionization)
 
@@ -216,13 +222,13 @@ When one is applied, re-record the baseline as above.
 
 | Setting | Follow-up |
 |---|---|
-| `release` environment | `v*` tags only; no secret (item 6: rotate and remove the earlier updater key); the owner as required reviewer; no admin bypass |
+| `release` environment | `v*` tags only; no secret (items 5 and 6); the owner as required reviewer; no admin bypass |
 | `release-signing` environment | `v*` tags only; required reviewers as the owner decides ([`CI-SIGNING.md`](CI-SIGNING.md)) |
 | `release-tags` ruleset | every tag (`~ALL`), or release creation restricted (#1929, M1) |
 | Immutable releases | on (#1929, M1), once the candidate feed has moved: every candidate replaces `latest.json` on the rolling `dashpay-desktop-rc-feed` prerelease (`release-publish.sh`, `gh release upload --clobber`), which an immutable release refuses |
 | `main` branch protection | code-owner review, so `.github/CODEOWNERS` gates the workflows, `ci/`, the Tauri configs, the updater and the signing material |
 | Actions | only the actions the workflows use; SHA pinning required (#1929, L2) |
-| Drift check | the optional `SETTINGS_AUDIT_TOKEN`; better as the secret of an environment only `main` can deploy to, which the drift job then names |
+| Drift check | `SETTINGS_AUDIT_TOKEN` and `SETTINGS_ADMIN_BASELINE`; better as secrets of an environment only `main` can deploy to, which the drift job then names |
 | Default workflow token | stays read-only and cannot approve pull requests |
 
 ---
