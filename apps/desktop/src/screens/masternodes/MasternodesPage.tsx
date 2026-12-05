@@ -435,25 +435,27 @@ function ProposalsView({
             }}
           />
         </label>
-        <div className="segmented" role="group" aria-label={t("masternodes.governance.page.show")} data-testid="governance-filter">
-          {FILTERS.map((f) => (
-            <button key={f.id} type="button" className="segment" aria-pressed={filter === f.id} data-testid={`governance-filter-${f.id}`} onClick={() => setFilter(f.id)}>
-              {t(f.key)} {count[f.id]}
-            </button>
-          ))}
+        <div className="mg-toolbar-controls">
+          <div className="segmented" role="group" aria-label={t("masternodes.governance.page.show")} data-testid="governance-filter">
+            {FILTERS.map((f) => (
+              <button key={f.id} type="button" className="segment" aria-pressed={filter === f.id} data-testid={`governance-filter-${f.id}`} onClick={() => setFilter(f.id)}>
+                {t(f.key)} {count[f.id]}
+              </button>
+            ))}
+          </div>
+          {filter !== "mine" && (
+            <label className="filter-select">
+              <span>{GovText.sortBy}</span>
+              <select data-testid="governance-sort" value={sort} onChange={(e) => setSort(e.target.value as SortOrder)}>
+                {SORTS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
-        {filter !== "mine" && (
-          <label className="filter-select">
-            <span>{GovText.sortBy}</span>
-            <select data-testid="governance-sort" value={sort} onChange={(e) => setSort(e.target.value as SortOrder)}>
-              {SORTS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.title}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
       </div>
       {list}
     </>

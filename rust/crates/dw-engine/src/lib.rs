@@ -15,6 +15,11 @@
 //! join handle, so callers may poll these futures from any executor (UniFFI's
 //! foreign executor, `block_on`, another tokio runtime).
 
+// The `Send` proof of CoinJoin's `ready_to_mix` future overflows the default
+// limit of 128 on newer compilers (rust-lang/rust#159228). On the fuzz job's
+// pinned nightly, that overflow took dw-engine's rustc past 11 GB.
+#![recursion_limit = "256"]
+
 pub mod backup;
 pub mod coinjoin;
 mod coins;
