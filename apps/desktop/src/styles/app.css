@@ -1598,7 +1598,7 @@ input[type="radio"]:disabled {
 .hero-breakdown {
   display: flex;
   width: 100%;
-  max-width: var(--dw-layout-hero-strip-max-width);
+  max-width: var(--dw-layout-content-max-width);
   margin-top: var(--dw-space-l);
   border-radius: var(--dw-radius-standard);
   background: color-mix(in srgb, var(--dw-role-hero-card) calc(var(--dw-opacity-hero-card) * 100%), transparent);
@@ -1740,7 +1740,7 @@ input[type="radio"]:disabled {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   width: calc(100% - 2 * var(--dw-layout-page-padding-h));
-  max-width: var(--dw-layout-shortcut-card-max-width);
+  max-width: var(--dw-layout-content-max-width);
   padding: var(--dw-space-xxs);
   border: var(--dw-border-floating);
   border-radius: var(--dw-radius-card);
@@ -1802,8 +1802,10 @@ input[type="radio"]:disabled {
   scrollbar-gutter: stable;
 }
 
-/* The card's lower half (icon frame + caption + paddings ≈ 92 / 2) plus the section gap. */
+/* The card's lower half (icon frame + caption + paddings ≈ 92 / 2) plus the section gap. Home's
+   balance strip, shortcut card and history share one width, so they line up on both edges. */
 .page-overview .page-column {
+  max-width: var(--dw-layout-content-max-width);
   padding-top: calc(var(--dw-layout-shortcut-icon-size) + var(--dw-layout-section-gap));
 }
 
@@ -1856,7 +1858,6 @@ input[type="radio"]:disabled {
 }
 
 .history-title {
-  padding-inline-start: var(--dw-space-xxs);
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-subhead-size);
   font-weight: var(--dw-type-subhead-weight);
@@ -3391,6 +3392,21 @@ input[type="radio"]:disabled {
   align-self: center;
 }
 
+/* The address and its actions sit centred under the centred QR code. */
+.receive-columns > .receive-card > :is(.address-full, .withdraw-to) {
+  align-self: center;
+  text-align: center;
+}
+
+.receive-columns > .receive-card > .card-actions {
+  justify-content: center;
+}
+
+.receive-columns > .receive-card > .shielded-receive-scan {
+  align-items: center;
+  text-align: center;
+}
+
 .request-form .placeholder-note,
 .receive-card .form-problem {
   margin: 0;
@@ -3548,8 +3564,15 @@ input[type="radio"]:disabled {
   color: var(--dw-role-danger);
 }
 
+.tx-table-type {
+  white-space: nowrap;
+}
+
+/* The address takes the table's spare width and is the one column cut short, so a narrow window
+   still shows every amount. */
 .tx-table-party {
-  max-width: 360px;
+  width: 100%;
+  max-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
