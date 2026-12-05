@@ -43,10 +43,10 @@ for (const theme of THEMES) {
     await expect(groceries).toBeVisible();
     await expect(books).toHaveCount(0);
     await page.getByLabel("Search merchants").fill("");
-    const logo = groceries.locator("img");
+    const logo = groceries.locator("img:not(.gift-provider-logo)");
     await expect(logo).toHaveAttribute("src", /^data:image\/png;base64,/);
     await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBeGreaterThan(0);
-    await expect(books.locator("img")).toHaveCount(0);
+    await expect(books.locator("img:not(.gift-provider-logo)")).toHaveCount(0);
     const calls = await page.evaluate(() => window.__dwFixture!.calls);
     expect(calls.filter((c) => c === "gift_card_logo")).toHaveLength(2);
     const noStock = page.getByText("This merchant has no gift cards in stock right now.");
@@ -101,7 +101,7 @@ for (const theme of THEMES) {
 
     // Custom amount mode also works cleanly and transitions straight into fulfillment without a blocking ResultSheet.
     await page.getByTestId("gift-mode-custom").click();
-    await expect(page.getByText("From $5.00 to $250.00", { exact: true })).toBeVisible();
+    await expect(page.locator(".field-hint", { hasText: /^From \$5\.00 to \$250\.00$/ })).toBeVisible();
     await page.getByTestId("gift-custom-input").fill("3");
     await expect(page.getByText("The smallest amount is $5.00.", { exact: true })).toBeVisible();
     await page.getByTestId("gift-custom-input").fill("12.345");
