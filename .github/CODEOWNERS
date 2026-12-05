@@ -13,7 +13,9 @@
 # What every build compiles: the toolchain, the locked dependencies, the packaging.
 /rust/rust-toolchain.toml @PastaPastaPasta
 /rust/.cargo/config.toml @PastaPastaPasta
+/rust/Cargo.toml @PastaPastaPasta
 /rust/Cargo.lock @PastaPastaPasta
+/rust/crates/dw-app/Cargo.toml @PastaPastaPasta
 /apps/desktop/package.json @PastaPastaPasta
 /apps/desktop/pnpm-lock.yaml @PastaPastaPasta
 /apps/desktop/pnpm-workspace.yaml @PastaPastaPasta
@@ -40,3 +42,5 @@
 /docs/release/SIGNER-CHECKLIST-1.0.md @PastaPastaPasta
 /docs/release/updater.md @PastaPastaPasta
 /docs/release/STABLE-UPDATES.md @PastaPastaPasta
+/docs/release/verifying.md @PastaPastaPasta
+/docs/release/CHECKLIST.md @PastaPastaPasta
