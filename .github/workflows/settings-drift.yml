@@ -12,7 +12,9 @@
 # only; the job runs only on main's scheduled or dispatched runs. Each secret falls back to the workflow's
 # own token, so the step's env in the log shows both masked (`***`) whether or not they are set, and the
 # script prints the same single line for every failure: a missing secret, an unreadable setting, a bad
-# baseline or a difference. The log does not say which; whether the job passed is public.
+# baseline or a difference. The log does not say which; whether the job passed is public. The job runs only
+# when the repository variable SETTINGS_AUDIT_ENABLED is `true`, so the environment is set up before its first
+# run rather than created by it.
 name: Settings drift
 
 on:
@@ -54,7 +56,7 @@ jobs:
 
   admin:
     name: Admin-only settings match their baseline
-    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    if: ${{ vars.SETTINGS_AUDIT_ENABLED == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     environment: settings-audit
     runs-on: ubuntu-24.04
     timeout-minutes: 10
