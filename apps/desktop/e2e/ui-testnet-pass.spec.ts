@@ -12,7 +12,8 @@ for (const theme of ["light", "dark"] as const) {
     await openTransfer(page, "platformToCore");
     await expect(page.getByTestId("transfer-amount")).toHaveValue("0.40000000");
     await page.getByTestId("transfer-continue").click();
-    await expect(page.getByTestId("platform-move-quote-credits")).toContainText("0.40000000");
+    await expect(page.getByTestId("platform-move-quote-total")).toContainText("0.40000000");
+    await expect(page.getByTestId("platform-move-quote-credits")).toContainText("0.39998");
     await page.keyboard.press("Escape");
     await openTransfer(page, "coreToPlatform");
     const field = page.getByTestId("transfer-amount");
