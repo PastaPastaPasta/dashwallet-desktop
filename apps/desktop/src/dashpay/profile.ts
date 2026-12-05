@@ -49,7 +49,7 @@ export const PROFILE_COPY = withTable(
     setPrimaryFor: (label: string) => t("dashpay.profile.setPrimaryFor", { username: at(label) }),
     /** The requested name while its vote runs and no other name is held (as the chip says it). */
     contested: (label: string) => t("dashpay.profile.contested", { username: at(label) }),
-    credits: withTable(cr("", ["title", "unknown", "unknownLine", "updating", "topUp", "toppingUp", "pendingFirst", "unseen", "showResult"]), {
+    credits: withTable(cr("", ["title", "tooltip", "tooltipLabel", "unknown", "unknownLine", "updating", "topUp", "toppingUp", "pendingFirst", "unseen", "showResult"]), {
       /** m3: the balance while the cost table, which turns it into Dash, is not read. */
       creditsOnly: (amount: string) => t("dashpay.credits.only", { amount }),
       /** A count, or the mask or "—" in its place. */

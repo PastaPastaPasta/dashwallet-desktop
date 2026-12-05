@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { qrPath } from "../src/components/qr";
 import { qrMatrix } from "../src/fixture/send";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, selectWallet, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 import { PAYEE, WALLET_VIEWS, showWalletView } from "./wallet";
 
 // U-03: Home's shortcuts, Pay ▸ To an address (estimate, refusals, coin control, confirm with
@@ -233,6 +233,7 @@ test.describe("Pay", () => {
   test("sends with the passphrase, shows the result and the transaction", async ({ page }) => {
     const errors = await open(page);
     await fillPayment(page, PAYEE, "0.5");
+    await openPaySection(page, "pay-add-note");
     await page.getByTestId("pay-label").fill("Alice");
     await review(page);
     await expect(page.getByTestId("pay-confirm-address")).toContainText("Alice");
@@ -432,6 +433,7 @@ test.describe("Pay", () => {
   test("coin control: selected coins, mixed funds, a custom fee rate, a change address", async ({ page }) => {
     await open(page);
     await fillPayment(page, PAYEE, "0.5");
+    await openPaySection(page, "pay-more-options");
     await page.getByTestId("pay-advanced").locator("summary").click();
 
     await page.getByTestId("coin-choice-mixed").check();
@@ -479,6 +481,7 @@ test.describe("Pay", () => {
       w.wallets[0].coins.push(...[91, 92].map((vout) => ({ ...c, outpoint: { ...c.outpoint, vout }, amount: 10_000_100, coinjoinRounds: 4 })));
     });
     await fillPayment(page, PAYEE, "0.1");
+    await openPaySection(page, "pay-more-options");
     await page.getByTestId("pay-advanced").locator("summary").click();
     await page.getByTestId("coin-choice-mixed").check();
     await expect(page.getByTestId("pay-problem")).toHaveText(
@@ -546,6 +549,7 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("pay-continue")).toHaveAccessibleDescription(reason);
     expect(await seriousAxeViolations(page)).toEqual([]);
 
+    await openPaySection(page, "pay-more-options");
     await page.getByTestId("pay-advanced").locator("summary").click();
     await page.getByTestId("coin-choice-mixed").check();
     await expect(page.getByTestId("pay-problem")).toHaveText("Not enough fully mixed funds: 0.10000100 tDASH available.");
@@ -570,6 +574,7 @@ test.describe("Pay", () => {
     await open(page);
     await seedMixing(page);
     await fillPayment(page, PAYEE, "0.2");
+    await openPaySection(page, "pay-more-options");
     await page.getByTestId("pay-advanced").locator("summary").click();
     // 0.5 of normal coins covers 0.2, so the status stays cached with its hints.
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
@@ -606,6 +611,7 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("pay-problem")).toHaveText(reason);
     expect(await seriousAxeViolations(page)).toEqual([]);
 
+    await openPaySection(page, "pay-more-options");
     await page.getByTestId("pay-advanced").locator("summary").click();
     await page.getByTestId("coin-choice-selected").check();
     await page.getByRole("checkbox", { name: /^Use 0\.100001 / }).check();
@@ -616,6 +622,7 @@ test.describe("Pay", () => {
   test("an empty custom change address holds the payment", async ({ page }) => {
     await open(page);
     await fillPayment(page, PAYEE, "0.5");
+    await openPaySection(page, "pay-more-options");
     await page.getByTestId("pay-advanced").locator("summary").click();
     await page.getByTestId("change-custom").check();
     await expect(page.getByTestId("pay-problem")).toHaveText("Enter the custom change address.");
@@ -988,7 +995,7 @@ test.describe("Activity", () => {
     await page.getByTestId("tx-abandon").click();
     await page.getByTestId("tx-abandon-confirm").click();
     await expect(page.getByTestId("tx-action-note")).toHaveText(
-      "This payment can't be abandoned, because it pays for a Platform transfer, Platform top-up or username registration that hasn't finished. DashPay Desktop sends it again until that finishes.",
+      "This payment can't be abandoned, because it pays for a Platform transfer, identity balance top-up or username registration that hasn't finished. DashPay Desktop sends it again until that finishes.",
     );
     await expect(page.getByTestId("tx-detail")).not.toContainText("Abandoned");
     expect(errors).toEqual([]);

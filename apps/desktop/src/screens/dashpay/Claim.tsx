@@ -131,7 +131,7 @@ export function ClaimScreen({
       )}
       <div className="registration-actions">
         {model.actions.map((a, i) => (
-          <DashButton key={a.kind} variant={i === 0 ? "filledBlue" : "plainBlue"} data-testid={`claim-${a.kind}`} disabled={busy} onClick={() => void onAction(a.kind)}>
+          <DashButton key={a.kind} variant={i === 0 ? "filledBlue" : "tintedBlue"} data-testid={`claim-${a.kind}`} disabled={busy} onClick={() => void onAction(a.kind)}>
             {a.label}
           </DashButton>
         ))}

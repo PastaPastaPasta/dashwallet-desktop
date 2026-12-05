@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 
 // Pay ▸ To an address ▸ Scan QR (IOS-043 on a desktop without a camera): Open Image…, a pasted or
 // dropped image, and a screen region (the fixture's picker; nothing is captured on the host). A
@@ -41,6 +41,7 @@ test("IOS-043 Scan QR on Pay: an image's payment link prefills Pay; a bare addre
   // A scan gives Pay to the focus a frame later: typing before that would land in Pay to.
   await expect(page.getByTestId("pay-address")).toBeFocused();
   // A typed message stays when the link carries none; the link's label and amount fill theirs.
+  await openPaySection(page, "pay-add-note");
   await page.getByTestId("pay-message").fill("my note");
   await page.getByTestId("pay-scan-image").click();
   await expect(page.getByTestId("pay-message")).toHaveValue("my note");

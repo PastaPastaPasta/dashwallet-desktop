@@ -197,7 +197,7 @@ Add `Sources/DesignTokens/Layout.swift` (`DashLayout`):
 | `pagePaddingH` | 24 | horizontal page inset inside the detail column |
 | `pagePaddingTop` | 20 | top inset under the toolbar |
 | `pageMaxWidth` | 1440 | every page's column (header, lists, tables): centred, grows with the window up to this width |
-| `contentMaxWidth` | 760 | pages of label-and-control rows (Settings, CoinJoin, Profile, Notifications, Join DashPay): content start-aligned under the header, at most this width; Home's hero and notices |
+| `contentMaxWidth` | 760 | pages of label-and-control rows (Settings, CoinJoin, Profile, Notifications, Join DashPay): content start-aligned under the header, at most this width; Home's one column (hero, breakdown strip, shortcut card, History) and notices |
 | `formMaxWidth` | 640 | Send, Sign/Verify, forms, wizards |
 | `tableMaxWidth` | ∞ | technical tables fill the column |
 | `sectionGap` | 24 | between cards/sections |
@@ -321,8 +321,8 @@ Names are the same in `DashUIMac` and `DashUICross`. "Port" = vendored DashUIKit
 | C2 | `MainToolbar` | iOS nav bar | leading: none; trailing: wallet picker (≥2 wallets), discreet toggle, lock | — | system | `ToolbarItemGroup`; **no network/demo badges** (§4.1) | header row above the page (icon+text buttons) |
 | C3 | `WalletStatusBar` | dash-qt status bar | left: sync text + 120 pt progress bar; right: unit menu, HD, lock, proxy, peers, gov clock, sync | syncing / synced / stalled / offline | 28 | `DashUIMac/Desktop/StatusBar` restyled: `caption1`, 14 pt symbols, tooltips verbatim from research 02 §2.3 | text items only (A1), same order; network/demo text **removed** (shown elsewhere) |
 | C4 | `BalanceHero` | `HomeBalanceView` | network capsule · syncing caption · amount (`largeTitle`, glyph ×0.7) · fiat (`subhead`) · "Known balance"/hint · breakdown strip | shown, hidden (discreet), syncing, unknown ("—" + "Balance unavailable"), partial | band 236 / 180 | New (replaces `BalanceHeader`) | same; pulse → static caption |
-| C5 | `BalanceBreakdownStrip` | `HomeBalanceView.breakdownCard` | cells: icon? + title `footnoteMedium` + sub `caption2` @70% + amount right (`footnote` medium) separated by `heroDivider` | a pool's cell shows "…" (read "loading") while its balance loads and "—" (read "not available") when it cannot be read, so the hero, which adds only known amounts, is never short without saying why; a pool the wallet does not have, or one known to be empty, has no cell; when Core would be the only cell there is no strip, and a line under the hero says what is pending, immature or locked; discreet mode shows Core and every pool the wallet has, masked, even when empty | max 600 wide; cells equal | New | same (no translucency issue: `Color.opacity` exists) |
-| C6 | `ShortcutCard` / `ShortcutItem` | `ShortcutsBarView`, `ShortcutItemView` | one card r20, padding 4, 4 equal items; item = 46 pt icon + `caption2` semibold 2 lines | normal, hover (tint), pressed (0.93), disabled (40 %) | card ≤ 520 wide, straddles the hero edge | New (replace 4 separate cards in `HomeShortcuts.swift`) | items as `Button` with image+text, hover tint |
+| C5 | `BalanceBreakdownStrip` | `HomeBalanceView.breakdownCard` | cells: icon? + title `footnoteMedium` + sub `caption2` @70% + amount right (`footnote` medium) separated by `heroDivider` | a pool's cell shows "…" (read "loading") while its balance loads and "—" (read "not available") when it cannot be read, so the hero, which adds only known amounts, is never short without saying why; a pool the wallet does not have, or one known to be empty, has no cell; when Core would be the only cell there is no strip, and a line under the hero says what is pending, immature or locked; discreet mode shows Core and every pool the wallet has, masked, even when empty | as wide as Home's content column (`contentMaxWidth`); cells equal | New | same (no translucency issue: `Color.opacity` exists) |
+| C6 | `ShortcutCard` / `ShortcutItem` | `ShortcutsBarView`, `ShortcutItemView` | one card r20, padding 4, 4 equal items; item = 46 pt icon + `caption2` semibold 2 lines | normal, hover (tint), pressed (0.93), disabled (40 %) | card as wide as Home's content column (`contentMaxWidth`), straddles the hero edge | New (replace 4 separate cards in `HomeShortcuts.swift`) | items as `Button` with image+text, hover tint |
 | C7 | `HistoryHeader` | `SyncingHeaderView` | "History" `subhead` secondary · spacer · "Syncing 47.0%" (button → sync overlay) · "Filter" plain blue small button + filter icon | synced / syncing | full content width | New | same |
 | C8 | `TransactionGroupCard` | `HomeView` section | header (day `footnoteMedium` left, weekday `footnote` tertiary right, height 38) + rows; card r10, `card` fill, shadow L1 | — | content width | New | border instead of shadow |
 | C9 | `TransactionRow` | DashUIKit `TransactionView` (port) | 30 pt icon (+14 pt badge), title `footnoteMedium`, subtitle time `footnote` secondary + detail chip (`caption1Medium`, `blueText` on `blueAlpha10`, r7), trailing: status text (orange `caption1Medium`) + `AmountText` + fiat `footnote` | normal, hover (`accentTint` bg), selected, pending (chip "Pending"), conflicted/abandoned (title secondary + chip `danger`) | min height 62 | **use the vendored `TransactionView`** (exists, unused) | port in `DashUICross/TransactionView.swift`: replace +/- tiles by tx icons |
@@ -546,8 +546,8 @@ background; we use the hero blue instead of iOS's photo background `image_bg`).
   under the hero.
 - Errors / stalled: `SystemMessage` above History ("No connection to the Dash network" + [Change peers]
   after 45 s stall, IOS-023 strings).
-- Width: History in the page column (`pageMaxWidth` 1440) centred; the hero band spans the pane, its hero at
-  most `contentMaxWidth` centred; at window widths
+- Width: one centred column of at most `contentMaxWidth`: the hero, its breakdown strip, the shortcut card and
+  History share both edges; the hero band spans the pane; at window widths
   < 980 the breakdown strip stacks its cells vertically (iOS layout).
 
 ### 4.6 Sync overlay and sync details

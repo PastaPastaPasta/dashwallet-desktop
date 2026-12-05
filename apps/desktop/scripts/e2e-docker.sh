@@ -27,6 +27,15 @@ if [[ -n "${DW_ROUTE_SHOTS:-}" ]]; then
   mkdir -p "$DW_ROUTE_SHOTS"
   shots=(-e "DW_ROUTE_SHOTS=$DW_ROUTE_SHOTS" -v "$DW_ROUTE_SHOTS:$DW_ROUTE_SHOTS")
 fi
+# DW_SWEEP_DIR=<dir>: e2e/layout-sweep.spec.ts writes its shots and metrics there (scripts/layout-sweep.sh).
+if [[ -n "${DW_SWEEP_DIR:-}" ]]; then
+  [[ "$DW_SWEEP_DIR" == /* ]] || { echo "DW_SWEEP_DIR must be an absolute path" >&2; exit 2; }
+  mkdir -p "$DW_SWEEP_DIR"
+  shots+=(-e "DW_SWEEP_DIR=$DW_SWEEP_DIR" -v "$DW_SWEEP_DIR:$DW_SWEEP_DIR")
+  for var in DW_SWEEP_SIZES DW_SWEEP_SIDEBAR DW_SWEEP_ONLY; do
+    [[ -n "${!var:-}" ]] && shots+=(-e "$var=${!var}")
+  done
+fi
 
 docker run --rm --init --ipc=host --ulimit core=0 --user "$(id -u):$(id -g)" \
   -e CI=1 -e HOME=/cache/home -e npm_config_cache=/cache/npm -e DW_VISUAL="${DW_VISUAL:-}" "${shots[@]}" \

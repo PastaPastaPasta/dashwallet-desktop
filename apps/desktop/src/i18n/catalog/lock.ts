@@ -49,8 +49,8 @@ export const lock = {
   },
   flow: {
     registration: "Username registration",
-    topUp: "Platform top-up",
-    withdraw: "Platform withdrawal",
+    topUp: "Identity balance top-up",
+    withdraw: "Identity balance withdrawal",
     nameRegistration: "Name registration",
     profileEdit: "Profile update",
     contactRequest: "Contact request",
