@@ -26,8 +26,8 @@ for (const s of shots) {
     const sheetCentre = (s.sheet.left + s.sheet.right) / 2;
     if (Math.abs(paneCentre - sheetCentre) > 2) lines.push(`${at}: ${s.sheet.name} centre ${sheetCentre} vs pane centre ${paneCentre}`);
   }
-  // Home has no page header: its column is the edge.
-  const edge = s.header ?? s.column;
+  // Home has no page header: its column's content box is the edge.
+  const edge = s.header ?? s.content ?? s.column;
   if (!edge) continue;
   const { left, right } = edge;
   for (const b of s.blocks) {
