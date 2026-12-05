@@ -3,6 +3,7 @@ import type { Route } from "../src/api/generated/types";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seedExplainerDismissed } from "./coinjoin";
 import { fixtureUrl, openPaySection, SHELL_WIDTHS } from "./helpers";
+import { PAYEE } from "./wallet";
 
 // The page shell: at a narrow, the default and a wide window, with the sidebar open and collapsed,
 // every page's column (its header included) and every sheet are centred in the content pane, the
@@ -93,7 +94,7 @@ for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
 
 for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
   for (const collapsed of [false, true]) {
-    test(`Join DashPay's registration card centres in the content pane at the ${name} width, sidebar ${collapsed ? "collapsed" : "open"}`, async ({ page }) => {
+    test(`Join DashPay's registration card centres at formMaxWidth inside the shared column at the ${name} width, sidebar ${collapsed ? "collapsed" : "open"}`, async ({ page }) => {
       await page.setViewportSize(size);
       await page.goto(fixtureUrl("funded", "light"));
       await page.getByTestId("toolbar").waitFor();
@@ -101,11 +102,42 @@ for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
       await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
       await page.getByTestId("join-create").click();
       await page.locator('[data-testid="page-joinDashPay"] .registration').first().waitFor();
+      const col = await placement(page, '[data-testid="page-joinDashPay"] .page-column');
       const f = await placement(page, '[data-testid="page-joinDashPay"] .registration');
-      expect(Math.abs(f.centre - f.paneCentre), `registration at ${name}`).toBeLessThanOrEqual(1);
-      const card = (await page.locator('[data-testid="page-joinDashPay"] .registration').first().boundingBox())!;
-      const h1 = (await page.locator('[data-testid="page-joinDashPay"] .page-column h1').first().boundingBox())!;
-      expect(Math.abs(h1.x - card.x), `title and card share a left edge at ${name}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(col.centre - col.paneCentre), `registration column at ${name}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(f.centre - f.paneCentre), `registration card centre at ${name}`).toBeLessThanOrEqual(1);
+      expect(f.width, `registration card stays within formMaxWidth at ${name}`).toBeLessThanOrEqual(640 + 1);
+      expect(f.width, `registration card stays within its column at ${name}`).toBeLessThanOrEqual(col.contentWidth + 1);
+    });
+  }
+}
+
+for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
+  for (const collapsed of [false, true]) {
+    test(`Pay shows a full 34-character recipient address without clipping at the ${name} width, sidebar ${collapsed ? "collapsed" : "open"}`, async ({ page }) => {
+      expect(PAYEE).toHaveLength(34);
+      await page.setViewportSize(size);
+      await page.goto(fixtureUrl("funded", "light"));
+      await page.getByTestId("toolbar").waitFor();
+      await setCollapsed(page, collapsed);
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+      const address = page.getByTestId("pay-address");
+      await address.fill(PAYEE);
+      await expect(address).toHaveValue(PAYEE);
+      await page.getByTestId("pay-recipient-clear").waitFor();
+      const form = await placement(page, '[data-testid="page-pay"] .pay-form.pay-panel');
+      expect(Math.abs(form.centre - form.paneCentre), `pay form centre at ${name}`).toBeLessThanOrEqual(1);
+      expect(form.width, `pay form stays within contentMaxWidth at ${name}`).toBeLessThanOrEqual(760 + 1);
+      const fit = await address.evaluate((el: HTMLInputElement) => {
+        const s = getComputedStyle(el);
+        const contentWidth = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+        const canvas = document.createElement("canvas").getContext("2d")!;
+        canvas.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+        const textWidth = canvas.measureText(el.value).width;
+        return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, contentWidth, textWidth };
+      });
+      expect(fit.scrollWidth, `pay address does not overflow horizontally at ${name}`).toBeLessThanOrEqual(fit.clientWidth + 1);
+      expect(fit.textWidth, `all 34 characters fit inside the pay address input at ${name}`).toBeLessThanOrEqual(fit.contentWidth);
     });
   }
 }

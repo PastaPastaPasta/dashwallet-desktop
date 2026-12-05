@@ -185,7 +185,7 @@ export const layout = {
   "pagePaddingH": 24,
   "pagePaddingTop": 20,
   "pageMaxWidth": 960,
-  "contentMaxWidth": 960,
+  "contentMaxWidth": 760,
   "formMaxWidth": 640,
   "sectionGap": 24,
   "cardPadding": 16,

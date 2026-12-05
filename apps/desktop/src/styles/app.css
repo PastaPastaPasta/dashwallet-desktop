@@ -1331,13 +1331,6 @@ input[type="radio"]:disabled {
   max-width: var(--dw-layout-form-max-width);
 }
 
-/* Every page shares one centred content column at the unified page/content max-width, header
-   included, in both sidebar states. A page that explicitly names its own `width` keeps it. */
-:is(.page-settings, .page-coinJoin, .page-profile, .page-notifications, .page-joinDashPay)
-  > .page-column:not(.page-width-form, .page-width-content, .page-fill) {
-  max-width: var(--dw-layout-content-max-width);
-}
-
 .top-intro {
   display: flex;
   flex-wrap: wrap;
@@ -1587,7 +1580,7 @@ input[type="radio"]:disabled {
   flex-direction: column;
   align-items: center;
   width: 100%;
-  max-width: var(--dw-layout-content-max-width);
+  max-width: var(--dw-layout-page-max-width);
 }
 
 .hero :focus-visible,
@@ -1718,8 +1711,8 @@ input[type="radio"]:disabled {
 .hero-breakdown {
   display: flex;
   width: 100%;
-  /* Home's one column: the strip, the action bar and the history share the content width. */
-  max-width: var(--dw-layout-content-max-width);
+  /* Home's one column: the strip, the action bar and the history share the page column width. */
+  max-width: var(--dw-layout-page-max-width);
   margin-top: var(--dw-space-l);
   border-radius: var(--dw-radius-standard);
   background: color-mix(in srgb, var(--dw-role-hero-card) calc(var(--dw-opacity-hero-card) * 100%), transparent);
@@ -1857,7 +1850,7 @@ input[type="radio"]:disabled {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   width: calc(100% - 2 * var(--dw-layout-page-padding-h));
-  max-width: var(--dw-layout-content-max-width);
+  max-width: var(--dw-layout-page-max-width);
   padding: var(--dw-space-xxs);
   border: var(--dw-border-floating);
   border-radius: var(--dw-radius-card);
@@ -1919,9 +1912,9 @@ input[type="radio"]:disabled {
 }
 
 /* The card's lower half (icon frame + caption + paddings ≈ 92 / 2) plus the section gap. Under
-   the hero, Home's cards and history keep the strip's and the action bar's content width. */
+   the hero, Home's cards and history keep the strip's and the action bar's page column width. */
 .page-overview .page-column {
-  max-width: var(--dw-layout-content-max-width);
+  max-width: var(--dw-layout-page-max-width);
   padding-top: calc(var(--dw-layout-shortcut-icon-size) + var(--dw-layout-section-gap));
 }
 
@@ -1936,7 +1929,7 @@ input[type="radio"]:disabled {
 }
 
 .page-overview .home-notices > * {
-  max-width: var(--dw-layout-content-max-width);
+  max-width: var(--dw-layout-page-max-width);
   margin-inline: auto;
   margin-block-end: 0;
 }
@@ -3039,9 +3032,14 @@ input[type="radio"]:disabled {
 .pay-form.pay-panel {
   container: pay-panel / inline-size;
   gap: var(--dw-space-l);
-  max-width: none;
+  max-width: var(--dw-layout-content-max-width);
+  margin-inline: auto;
   padding: var(--dw-space-xl) var(--dw-space-xl) 0;
   border-radius: var(--dw-radius-card);
+}
+
+.page-pay .pay-form.pay-found {
+  margin-inline: auto;
 }
 
 /* Without the footer that closes it (Pay from Platform, a held contact, a found user) the card
@@ -3071,10 +3069,6 @@ input[type="radio"]:disabled {
 .pay-panel .pay-recipient-entry:focus-within {
   outline: 2px solid var(--dw-role-accent);
   outline-offset: 1px;
-}
-
-.pay-panel .pay-recipient-control {
-  flex: 1 1 16rem;
 }
 
 .pay-panel .pay-recipient-control > input,
@@ -4365,6 +4359,7 @@ input[type="radio"]:disabled {
   justify-content: space-between;
   gap: var(--dw-space-s) var(--dw-space-m);
   width: 100%;
+  max-width: var(--dw-layout-form-max-width);
   margin: 0;
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
@@ -4389,6 +4384,7 @@ input[type="radio"]:disabled {
   flex-direction: column;
   align-items: flex-start;
   gap: var(--dw-space-xxxs);
+  max-width: none;
 }
 
 .settings-not-yet + .settings-not-yet {
@@ -5528,6 +5524,8 @@ button.bell-row-open:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-m);
+  max-width: var(--dw-layout-form-max-width);
+  margin-inline: auto;
   margin-bottom: var(--dw-layout-section-gap);
   padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
@@ -6147,7 +6145,8 @@ details[open]:not(.row-menu) > summary::before,
   flex-wrap: wrap;
   align-items: center;
   gap: var(--dw-space-xs) var(--dw-space-m);
-  margin: var(--dw-space-l) 0 0;
+  max-width: var(--dw-layout-content-max-width);
+  margin: var(--dw-space-l) auto 0;
   padding: var(--dw-space-s) var(--dw-layout-card-padding);
   border: 1px solid var(--dw-role-separator);
   border-radius: var(--dw-radius-card);
@@ -8112,16 +8111,51 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* MG-09's own: the toolbar, the list, the pane's parts and the syncing card. */
+/* The search spans the list below it; the filters start over the detail pane. */
 .mg-toolbar {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
-  gap: var(--dw-space-m);
+  gap: var(--dw-space-m) var(--dw-space-l);
   margin-bottom: var(--dw-space-l);
 }
 
 .mg-toolbar .search-field {
-  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.mg-toolbar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-xs) var(--dw-space-s);
+  min-width: 0;
+}
+
+.mg-toolbar > .filter-select {
+  justify-self: start;
+}
+
+.mg-toolbar .segment {
+  padding-inline: var(--dw-space-s);
+}
+
+.mg-toolbar .filter-select {
+  gap: var(--dw-space-xs);
+  min-width: 0;
+}
+
+.mg-toolbar .filter-select select {
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: var(--dw-space-s);
+}
+
+@media (max-width: 900px) {
+  .mg-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .mg-list {

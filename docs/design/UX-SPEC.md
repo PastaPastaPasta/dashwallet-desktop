@@ -199,9 +199,9 @@ Add `Sources/DesignTokens/Layout.swift` (`DashLayout`):
 |---|---|---|
 | `pagePaddingH` | 24 | horizontal page inset inside the detail column |
 | `pagePaddingTop` | 20 | top inset under the toolbar |
-| `pageMaxWidth` | 960 | every page's shared content column (header, cards, lists, tables, split panes): centred in the content pane, grows with the pane up to this width |
-| `contentMaxWidth` | 960 | alias of the shared content column width (Home hero, breakdown strip, shortcut card, History, notices, and content pages) |
-| `formMaxWidth` | 640 | prose notes, Sign/Verify forms and wizards inside a page's column |
+| `pageMaxWidth` | 960 | every page's shared content column (header, cards, lists, tables, split panes, Home hero, breakdown strip, shortcut card, History, notices): centred in the content pane, grows with the pane up to this width |
+| `contentMaxWidth` | 760 | focused form panels centred inside a page's 960 px column (Pay's form card and Shielded send bar) |
+| `formMaxWidth` | 640 | prose notes, Settings label-and-control rows, Sign/Verify forms, and wizards centred inside a page's column (Join DashPay registration and claim cards) |
 | `tableMaxWidth` | ∞ | technical tables fill the column |
 | `sectionGap` | 24 | between cards/sections |
 | `cardPadding` | 16 | inside cards (menu cards use `menuCardInner` 6 + row padding 10) |
@@ -215,9 +215,13 @@ Add `Sources/DesignTokens/Layout.swift` (`DashLayout`):
 
 **Page widths and the content pane (#1885).** The content pane is the window less the sidebar, open or
 collapsed to its icon rail; over onboarding and the lock screen, which have no sidebar, it is the whole window.
-Every page uses one shared content column centred in the pane with a single max-width (`960 px`,
-`pageMaxWidth = contentMaxWidth`), header included, across Home, Pay, Receive, Activity, Contacts, CoinJoin,
-Masternodes, Tools, Explore, Marketplace, Swap, Profile, Notifications, Settings and Join DashPay. When the
+Every page uses one shared outer content column centred in the pane with a single max-width (`960 px`,
+`pageMaxWidth`), header included, across Home, Pay, Receive, Activity, Contacts, CoinJoin,
+Masternodes, Tools, Explore, Marketplace, Swap, Profile, Notifications, Settings and Join DashPay. Inside that
+column, focused forms and wizards keep a tighter inner measure centred on the same centre — Pay's form card
+and Shielded send bar cap at `contentMaxWidth` (`760 px`), Join DashPay's registration and claim cards cap at
+`formMaxWidth` (`640 px`), and Settings keeps its cards at `960 px` while capping horizontal label-and-control
+rows at `formMaxWidth` (`640 px`, aligned with the hints) so controls stay near their labels. When the
 sidebar collapses the pane widens and every page's column re-centres at the same width and centre. Sheets,
 toasts and other overlays centre in the pane at every `sheetWidth`; a sheet wider than the pane (the wizard
 width at a 1024 window with the sidebar open) narrows to the pane rather than overhanging it. Inside a card,
