@@ -13,7 +13,7 @@ import { useShownMainName } from "../dashpay/queries";
 import { namesState, type NamesState } from "../dashpay/status";
 import { walletAvatarLetter, walletDisplayName } from "../format/walletName";
 import { useT, type Translate } from "../i18n";
-import { ExperimentalBadge, EyeIcon } from "./basics";
+import { EyeIcon } from "./basics";
 import { WalletName } from "./walletName";
 import { barSync, type SyncItem } from "../format/syncItems";
 import { Avatar } from "../screens/contacts/Avatar";
@@ -117,8 +117,6 @@ export function Sidebar({ joined, requests, masternodes, explore }: { joined: bo
           </svg>
           <span className="sidebar-title">
             {t(`routes.${item.route}`)}
-            {item.route === "coinJoin" && " "}
-            {item.route === "coinJoin" && <ExperimentalBadge testId="sidebar-coinJoin-experimental" />}
           </span>
           {badge !== null && (
             <span className="sidebar-badge" data-testid={`sidebar-${item.route}-badge`} aria-label={t("shell.sidebar.waiting", { count: badge })}>

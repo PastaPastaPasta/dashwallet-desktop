@@ -449,7 +449,9 @@ for (const theme of THEMES) {
     expect(await page.evaluate(() => window.__dwFixture!.world.coinjoin.settings.targetAmountDash)).toBe(3);
     expect(await calls(page)).toEqual(["start_mixing"]);
     await expect(page.getByTestId("mix-amount-amount")).toHaveValue("");
-    await expect(page.getByTestId("mix-amount-start")).toBeDisabled();
+    // With the form empty again, its one button is the page's own: Stop mixing.
+    await expect(page.getByTestId("mix-amount-start")).toHaveCount(0);
+    await expect(page.getByTestId("coinjoin-action")).toHaveText("Stop mixing");
     await navigate(page, "home");
     await expect(page.getByTestId("breakdown-mixing")).toBeVisible();
     await fontsReady(page);
@@ -481,5 +483,58 @@ test("mix an amount says plainly what the mixer cannot take, and starts nothing"
   await page.getByTestId("mix-amount-amount").fill("100000");
   await expect(page.getByTestId("mix-amount-line")).toContainText("available to mix");
   expect(await calls(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("with auto lock on, the page warns of it whether the wallet is fully unlocked or unlocked for mixing only", async ({ page }) => {
+  const errors = await openSettings(page, "funded");
+  await page.getByTestId("settings-tabs-security").click();
+  await page.getByTestId("settings-auto-lock").selectOption("300");
+  await navigate(page, "coinJoin");
+  const autoLock = page.getByTestId("coinjoin-auto-lock");
+  // (a) Fully unlocked: both what the mixing-only unlock offers and that auto lock stops mixing.
+  await expect(page.getByTestId("coinjoin-lock-line")).toHaveText("To mix while sending stays locked, lock the wallet and unlock it with “For mixing only”.");
+  await expect(autoLock).toHaveText("Auto lock is on (5 minutes): when it locks the wallet, mixing stops.");
+  // (b) Unlocked for mixing only: auto lock still runs, so the warning stays.
+  await page.getByTestId("toolbar-lock").click();
+  await page.getByTestId("lock-field").fill("demo");
+  await page.getByTestId("lock-mixing-only").check();
+  await page.getByTestId("lock-submit").click();
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await navigate(page, "coinJoin");
+  await expect(page.getByTestId("coinjoin-lock-line")).toHaveText("Unlocked for mixing only: mixing runs, sending stays locked.");
+  await expect(autoLock).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("while mixing, Stop stays beside the amount's Start once an amount is typed", async ({ page }) => {
+  const errors = await openPage(page, "coinjoin-mixing");
+  await expect(status(page)).toHaveAttribute("data-state", "mixing");
+  await page.getByTestId("mix-amount-amount").fill("2.5");
+  await expect(page.getByTestId("coinjoin-action")).toHaveText("Stop mixing");
+  await expect(page.getByTestId("coinjoin-action")).toBeEnabled();
+  await expect(page.getByTestId("mix-amount-start")).toBeVisible();
+  expect(await calls(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("Enter on a mixing level starts nothing, even with an amount Start would take", async ({ page }) => {
+  const errors = await openPage(page, "funded");
+  await page.getByTestId("mix-amount-amount").fill("2.5");
+  await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
+  await page.getByTestId("coinjoin-level-advanced").locator("input").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("coinjoin-explainer")).toHaveCount(0);
+  expect(await calls(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("with no amount typed, the page says which target Start mixes toward, and not once an amount is typed", async ({ page }) => {
+  const errors = await openPage(page, "funded");
+  const line = page.getByTestId("coinjoin-start-toward");
+  // The settings' 1,000 DASH target, capped at what this wallet can mix.
+  await expect(line).toHaveText(/^Start mixing works toward 30\.19698287 tDASH: the target in Settings ▸ CoinJoin, or what your Dash wallet can mix if that is less\./);
+  await page.getByTestId("mix-amount-amount").fill("2.5");
+  await expect(line).toHaveCount(0);
   expect(errors).toEqual([]);
 });

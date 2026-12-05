@@ -19,7 +19,6 @@ export type PageWidth = "form" | "content" | "page";
 export function Page({
   route,
   title,
-  badge,
   actions,
   actionsTestId,
   width = "page",
@@ -28,7 +27,6 @@ export function Page({
 }: {
   route: Route;
   title?: string;
-  badge?: ReactNode;
   actions?: ReactNode;
   actionsTestId?: string;
   width?: PageWidth;
@@ -44,8 +42,6 @@ export function Page({
         <header className="top-intro" data-testid="page-header">
           <h1 className="top-intro-title">
             {title ?? t(`routes.${route}`)}
-            {badge && " "}
-            {badge}
           </h1>
           {actions && <div className="top-intro-actions" data-testid={actionsTestId}>{actions}</div>}
         </header>

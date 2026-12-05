@@ -1303,26 +1303,6 @@ input[type="radio"]:disabled {
   letter-spacing: 1.2px; /* UX-SPEC §2.2: tracking 1.2 */
 }
 
-.experimental-badge {
-  display: inline-block;
-  margin-inline-start: var(--dw-space-xs);
-  padding: 0 var(--dw-space-xs);
-  border-radius: var(--dw-radius-capsule);
-  background: var(--dw-role-warning-tint);
-  color: var(--dw-role-warning);
-  font-size: var(--dw-type-caption2-size);
-  font-weight: 700;
-  line-height: var(--dw-type-caption2-line);
-  vertical-align: middle;
-  white-space: nowrap;
-}
-
-/* The selected item's accent fill sits under the badge in both themes, so it gets its own fixed pair. */
-.sidebar-item.is-current .experimental-badge {
-  background: var(--dw-c-white);
-  color: var(--dw-c-black);
-}
-
 .network-capsule-slot {
   display: block;
   height: 19px; /* capsule height, so the hero never jumps on mainnet */
@@ -6378,7 +6358,6 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
-.coinjoin-notes,
 .coinjoin-levels,
 .coinjoin-mix-amount,
 .coinjoin-move {
@@ -6390,11 +6369,69 @@ details[open]:not(.row-menu) > summary::before,
   border-radius: var(--dw-radius-card);
 }
 
-.coinjoin-notes p {
+/* The CoinJoin page in the shell's content column: status, then one card with the amount, the
+   level and the one Start or Stop, then the move card, then the secondary area. */
+.page-coinJoin .coinjoin-status {
+  grid-template-columns: auto 1fr;
+}
+
+.page-coinJoin .coinjoin-mix-amount {
+  gap: var(--dw-space-m);
+}
+
+.page-coinJoin .coinjoin-mix-amount .sheet-actions {
+  justify-content: flex-start;
+}
+
+.coinjoin-levels {
   margin: 0;
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
+  padding: 0;
+}
+
+.coinjoin-levels-title {
+  margin: 0;
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: var(--dw-type-subhead-medium-line);
+}
+
+.coinjoin-caveats {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+}
+
+.coinjoin-caveat {
+  margin: 0;
+}
+
+.coinjoin-more {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+  margin-bottom: var(--dw-space-l);
+  padding: var(--dw-layout-card-padding);
+  border-radius: var(--dw-radius-card);
+}
+
+.coinjoin-more > p {
+  margin: 0;
+}
+
+.coinjoin-more > .coinjoin-details {
+  align-self: stretch;
+  border: 1px solid var(--dw-role-separator);
+}
+
+/* Inside the secondary card the session table has less room: its cells wrap rather than scroll. */
+.coinjoin-more .coinjoin-sessions {
+  padding-inline: var(--dw-space-s);
+}
+
+.coinjoin-more .coinjoin-sessions :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .coinjoin-move-actions {
@@ -6678,6 +6715,10 @@ details[open]:not(.row-menu) > summary::before,
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-m);
+}
+
+.mix-amount-fields {
+  display: contents;
 }
 
 .topup-choices {
