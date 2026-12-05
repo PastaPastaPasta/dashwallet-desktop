@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DexAsset } from "../api/generated/DexAsset";
+import type { DexAsset } from "../api/generated/types";
 import { amountAfterAssetChange, assetContract, defaultBuyAsset, isCanonicalAsset, isPricedAsset, pickerRows, rankAssets } from "./picker";
 
 const asset = (id: string, over: Partial<DexAsset> = {}): DexAsset => {

@@ -3,8 +3,7 @@
 // and My Profile's recent withdrawals with their status and polling.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Withdrawal } from "../api/generated/Withdrawal";
-import type { WithdrawOutcome } from "../api/generated/WithdrawOutcome";
+import type { Withdrawal, WithdrawOutcome } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
 import {

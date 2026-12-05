@@ -6,8 +6,7 @@
 
 import { useId } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { CostTable } from "../../api/generated/CostTable";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { CostTable, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useReceiveAddress } from "../../api/queries";
 import { useDebounced } from "../../app/useDebounced";
 import { useUi } from "../../app/ui";

@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AppError } from "../../api/generated/AppError";
-import type { CoinJoinStatus } from "../../api/generated/CoinJoinStatus";
-import type { Utxo } from "../../api/generated/Utxo";
-import type { LockStatus } from "../../api/generated/LockStatus";
-import type { PreparedTxSummary } from "../../api/generated/PreparedTxSummary";
-import type { PsbtAnalysis } from "../../api/generated/PsbtAnalysis";
+import type { AppError, CoinJoinStatus, Utxo, LockStatus, PreparedTxSummary, PsbtAnalysis } from "../../api/generated/types";
 import {
   acceptAndPayValue,
   addressProblem,

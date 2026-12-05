@@ -6,7 +6,7 @@
 
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../../api/generated/types";
 import { keys, useBackend } from "../../api/queries";
 import { useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";

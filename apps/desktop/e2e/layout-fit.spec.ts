@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { Route } from "../src/api/generated/Route";
+import type { Route } from "../src/api/generated/types";
 import { EXPLORE_NETWORK, fixtureUrl, fontsReady, openExplore, THEMES, type Theme, openPaySection } from "./helpers";
 
 // Every page, and the panes and sheets that open inside one, fits the window from 1024 px up in

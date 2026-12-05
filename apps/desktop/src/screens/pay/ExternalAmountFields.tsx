@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { errorMessage } from "../../api/backend";
-import type { DexAsset } from "../../api/generated/DexAsset";
-import type { DexCatalog } from "../../api/generated/DexCatalog";
+import type { DexAsset, DexCatalog } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { useDebounced } from "../../app/useDebounced";
 import { DashButton } from "../../components/basics";

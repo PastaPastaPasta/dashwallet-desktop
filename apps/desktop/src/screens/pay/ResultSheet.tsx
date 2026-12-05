@@ -3,7 +3,7 @@
 // payment never becomes "not sent": a retry's failure stays unknown.
 
 import { useEffect, useRef, useState } from "react";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../../api/generated/types";
 import { AmountText, DashButton, Icon } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import type { UsedIcon } from "../../components/icons";

@@ -4,21 +4,7 @@
 // comparable across engines and runs.
 
 import { COIN } from "../format/amount";
-import type { Balances } from "../api/generated/Balances";
-import type { AppError } from "../api/generated/AppError";
-import type { CsvUnitName } from "../api/generated/CsvUnitName";
-import type { HistoryRequest } from "../api/generated/HistoryRequest";
-import type { HistoryRows } from "../api/generated/HistoryRows";
-import type { HistorySortName } from "../api/generated/HistorySortName";
-import type { SyncStatus } from "../api/generated/SyncStatus";
-import type { TxCategoryName } from "../api/generated/TxCategoryName";
-import type { TxDetails } from "../api/generated/TxDetails";
-import type { TxRow } from "../api/generated/TxRow";
-import type { TxPurpose } from "../api/generated/TxPurpose";
-import type { TxStatusInfo } from "../api/generated/TxStatusInfo";
-import type { TxStatusKindName } from "../api/generated/TxStatusKindName";
-import type { TxTypeName } from "../api/generated/TxTypeName";
-import type { WatchOnlyFilterName } from "../api/generated/WatchOnlyFilterName";
+import type { Balances, AppError, CsvUnitName, HistoryRequest, HistoryRows, HistorySortName, SyncStatus, TxCategoryName, TxDetails, TxRow, TxPurpose, TxStatusInfo, TxStatusKindName, TxTypeName, WatchOnlyFilterName } from "../api/generated/types";
 
 /** `default`: the reference wallet; `xss`: hostile labels and names (U6); `empty`: no history;
  * `large`: 10,000 transactions (paging and render cost). */

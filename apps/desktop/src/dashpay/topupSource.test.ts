@@ -3,9 +3,7 @@
 // hold it keeps on the Platform addresses.
 
 import { describe, expect, it } from "vitest";
-import type { PlatformActivity } from "../api/generated/PlatformActivity";
-import type { PlatformAddressBalance } from "../api/generated/PlatformAddressBalance";
-import type { TopUpFromPlatformOutcome } from "../api/generated/TopUpFromPlatformOutcome";
+import type { PlatformActivity, PlatformAddressBalance, TopUpFromPlatformOutcome } from "../api/generated/types";
 import { platformActivityRefetchMs, PENDING_MOVE_REFETCH_MS } from "../api/queries";
 import { isMayLandRow, platformRow, sourceRowTitle, SourceRowText } from "../history/sourceRows";
 import { appError } from "../onboarding/testWorld";

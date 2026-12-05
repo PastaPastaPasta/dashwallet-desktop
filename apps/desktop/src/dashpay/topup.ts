@@ -6,15 +6,7 @@
 import type { Backend } from "../api/backend";
 import { hasCode, isAppError } from "../api/backend";
 import { RESCAN_TEXT } from "../app/rescan";
-import type { AuthGrant } from "../api/generated/AuthGrant";
-import type { CostTable } from "../api/generated/CostTable";
-import type { GrantRequest } from "../api/generated/GrantRequest";
-import type { PendingTopUp } from "../api/generated/PendingTopUp";
-import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome";
-import type { TopUpFromPlatformOutcome } from "../api/generated/TopUpFromPlatformOutcome";
-import type { TopUpFromPlatformQuote } from "../api/generated/TopUpFromPlatformQuote";
-import type { TopUpOutcome } from "../api/generated/TopUpOutcome";
-import type { WithdrawAmount } from "../api/generated/WithdrawAmount";
+import type { AuthGrant, CostTable, GrantRequest, PendingTopUp, ShieldedSpendOutcome, TopUpFromPlatformOutcome, TopUpFromPlatformQuote, TopUpOutcome, WithdrawAmount } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { failureText, Model } from "../onboarding/model";
 import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";

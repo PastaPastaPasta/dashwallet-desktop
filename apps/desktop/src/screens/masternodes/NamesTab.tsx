@@ -5,10 +5,7 @@
 
 import { useState } from "react";
 import { errorMessage } from "../../api/backend";
-import type { ContestedName } from "../../api/generated/ContestedName";
-import type { ContestedNames } from "../../api/generated/ContestedNames";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { ContestedName, ContestedNames, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
 import { CopyIconButton } from "../../components/copy";

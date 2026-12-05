@@ -2,7 +2,7 @@
 // unless the setting is known to be on when the URI is shown. A change under way, a failed
 // read and a setting not read yet all count as off.
 
-import type { ReceiveRequest } from "./generated/ReceiveRequest";
+import type { ReceiveRequest } from "./generated/types";
 
 /** Changes under way per wallet: its setting reads off until all are done. A count, as a card
  * remounted mid-change can start another before the first is done. */

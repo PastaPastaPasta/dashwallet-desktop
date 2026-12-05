@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../../api/generated/types";
 import { display } from "../../format/display";
 import type { ReceivedPayment } from "../../payments/received";
 import { receivedToast } from "./Received";

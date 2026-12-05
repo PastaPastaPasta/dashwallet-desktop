@@ -3,10 +3,7 @@
 // public key the operator gives, or this wallet's keychain key, never a secret.
 
 import { isAppError } from "../api/backend";
-import type { MasternodeDetail } from "../api/generated/MasternodeDetail";
-import type { ProTxOperation } from "../api/generated/ProTxOperation";
-import type { UpdateRegistrarPreview } from "../api/generated/UpdateRegistrarPreview";
-import type { UpdateRegistrarRequest } from "../api/generated/UpdateRegistrarRequest";
+import type { MasternodeDetail, ProTxOperation, UpdateRegistrarPreview, UpdateRegistrarRequest } from "../api/generated/types";
 import { t } from "../i18n";
 import { mnErrorText } from "./model";
 import { DUP_KEY, PAYEE_REUSE, PENDING_DUP } from "./protxReasons";

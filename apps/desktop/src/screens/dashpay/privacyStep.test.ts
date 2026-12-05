@@ -1,8 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { ShieldedCheckName } from "../../api/generated/ShieldedCheckName";
-import type { ShieldedReadiness } from "../../api/generated/ShieldedReadiness";
+import type { ShieldedCheckName, ShieldedReadiness } from "../../api/generated/types";
 import type { usePoolBalances } from "../../api/queries";
 import type { PayWithInputs } from "../../dashpay/payWith";
 import { READINESS_FAILED, type StatusInputs } from "../../dashpay/status";

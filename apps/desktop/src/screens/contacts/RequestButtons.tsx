@@ -1,7 +1,7 @@
 // A contact request's Accept and Ignore beside its row (DP2-09 D15), in the Contacts list and in
 // the bell; `testPrefix` names them (`<prefix>-accept`, `<prefix>-ignore`).
 
-import type { ContactSummaryInfo } from "../../api/generated/ContactSummaryInfo";
+import type { ContactSummaryInfo } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
 import { shownName } from "../../contacts/model";

@@ -6,10 +6,7 @@
 // read `running` to disable their buttons and show the outcome where the action was (D4).
 
 import { hasCode, isAppError, type Backend } from "../api/backend";
-import type { AuthGrant } from "../api/generated/AuthGrant";
-import type { GrantAction } from "../api/generated/GrantAction";
-import type { PrivateContactDetails } from "../api/generated/PrivateContactDetails";
-import type { PublishStateName } from "../api/generated/PublishStateName";
+import type { AuthGrant, GrantAction, PrivateContactDetails, PublishStateName } from "../api/generated/types";
 import { t } from "../i18n";
 import { identityShortfall } from "../dashpay/topup";
 import { Model } from "../onboarding/model";

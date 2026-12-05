@@ -6,8 +6,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { navigate, useUi, type ToolsTab } from "../../app/ui";
 import { useT } from "../../i18n";

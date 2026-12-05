@@ -1,6 +1,4 @@
-import type { DexAsset } from "../../api/generated/DexAsset";
-import type { DexCatalog } from "../../api/generated/DexCatalog";
-import type { DisplayUnit } from "../../api/generated/DisplayUnit";
+import type { DexAsset, DexCatalog, DisplayUnit } from "../../api/generated/types";
 import type { Fiat } from "../../fiat/rates";
 import { unitDecimals } from "../../format/amount";
 import { UNIT_OF, type Display } from "../../format/display";

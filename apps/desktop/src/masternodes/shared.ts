@@ -5,17 +5,7 @@
 // every exit and every validity; nothing here infers one.
 
 import { isAppError } from "../api/backend";
-import type { DissolvePreview } from "../api/generated/DissolvePreview";
-import type { MasternodeRow } from "../api/generated/MasternodeRow";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { ShareFact } from "../api/generated/ShareFact";
-import type { ShareTermsView } from "../api/generated/ShareTermsView";
-import type { SharedEligibilityName } from "../api/generated/SharedEligibilityName";
-import type { SharedSession } from "../api/generated/SharedSession";
-import type { SharedShares } from "../api/generated/SharedShares";
-import type { SharedWarning } from "../api/generated/SharedWarning";
-import type { Standby } from "../api/generated/Standby";
-import type { UnreadableSession } from "../api/generated/UnreadableSession";
+import type { DissolvePreview, MasternodeRow, NetworkInfo, ShareFact, ShareTermsView, SharedEligibilityName, SharedSession, SharedShares, SharedWarning, Standby, UnreadableSession } from "../api/generated/types";
 import { t } from "../i18n";
 import { serviceError, type Ports } from "./registration";
 

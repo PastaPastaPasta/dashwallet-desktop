@@ -6,9 +6,7 @@
 // The fee is the whole reserve here; Platform charges what it meters.
 
 import type { AppError } from "../api/generated/commands";
-import type { FlowKindName } from "../api/generated/FlowKindName";
-import type { MarketplaceHistoryEvent } from "../api/generated/MarketplaceHistoryEvent";
-import type { MarketplaceName } from "../api/generated/MarketplaceName";
+import type { FlowKindName, MarketplaceHistoryEvent, MarketplaceName } from "../api/generated/types";
 import { IDENTITY } from "./dashpay";
 import type { Ctx, Handlers } from "./handlers";
 import type { World } from "./scenarios";

@@ -1,8 +1,7 @@
 // In progress (operations.ts, MG-10 §1.10).
 
 import { describe, expect, it } from "vitest";
-import type { ProTxOperation } from "../api/generated/ProTxOperation";
-import type { ProTxOperationStateName } from "../api/generated/ProTxOperationStateName";
+import type { ProTxOperation, ProTxOperationStateName } from "../api/generated/types";
 import { t } from "../i18n";
 import { conflicted, handoffRefusedText, togetherOperation, inProgress, lastErrorText, opRow, proTxSends, resendCap, resendConfirmText, actsOn } from "./operations";
 import { registrarUpdateSends } from "./changeKeys";

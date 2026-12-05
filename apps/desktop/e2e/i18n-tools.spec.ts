@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { ToolsTab } from "../src/api/generated/ToolsTab";
+import type { ToolsTab } from "../src/api/generated/types";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { authorize, fixtureUrl, openToolsTab, THEMES, trackPageErrors, type Theme } from "./helpers";
 import { checkArea, counted, PSEUDO, readFirst } from "./pseudo";

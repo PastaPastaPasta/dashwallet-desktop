@@ -2,7 +2,7 @@
 // a search or the "All names" view; the reads go on by themselves up to a step; each empty state.
 
 import { describe, expect, it } from "vitest";
-import type { MarketplaceName } from "../api/generated/MarketplaceName";
+import type { MarketplaceName } from "../api/generated/types";
 import { budgetOf, byPrice, CHECK_STEP, checkMore, checkState, marketplaceList, readsOn } from "./marketplaceList";
 
 const DASH = 100_000_000_000n;

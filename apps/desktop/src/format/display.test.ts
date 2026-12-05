@@ -2,7 +2,7 @@
 // QT-020/QT-036's decimal digits on the hero and breakdown.
 
 import { describe, expect, it } from "vitest";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../api/generated/types";
 import { THIN_SP as T } from "./amount";
 import { display } from "./display";
 

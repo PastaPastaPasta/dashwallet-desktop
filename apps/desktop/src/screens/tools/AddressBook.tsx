@@ -6,9 +6,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage, hasCode } from "../../api/backend";
-import type { AddressBookEntry } from "../../api/generated/AddressBookEntry";
-import type { AddressPurposeName } from "../../api/generated/AddressPurposeName";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { AddressBookEntry, AddressPurposeName, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useQrMatrix } from "../../api/queries";
 import { fileErrorText, saveText } from "../../app/files";
 import { navigate } from "../../app/ui";

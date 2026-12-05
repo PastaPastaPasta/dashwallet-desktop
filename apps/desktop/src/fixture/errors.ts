@@ -4,9 +4,7 @@
 // added on the Rust side fails `tsc` here until it has a sample. `null` data (most codes) is
 // the `none` class.
 
-import type { AppError } from "../api/generated/AppError";
-import type { ErrorData } from "../api/generated/ErrorData";
-import type { StoreLine } from "../api/generated/StoreLine";
+import type { AppError, ErrorData, StoreLine } from "../api/generated/types";
 import { storeUpgrade } from "../i18n/catalog/storeUpgrade";
 import { en } from "../i18n/en";
 import { RESTORE_CAUSES, type NotPrivateData, type NotPrivateReason, type RestoreState, type StoreOpenError, type StoreRefusedData, type StoreRestoreData } from "../api/storeOpen";

@@ -5,7 +5,7 @@
 // can arrive a moment after the new address does.
 
 import { useEffect, useState } from "react";
-import type { AddressInfo } from "../api/generated/AddressInfo";
+import type { AddressInfo } from "../api/generated/types";
 import type { ReceivedPayment } from "./received";
 
 export const RECEIVED_HOLD_MS = 4000;

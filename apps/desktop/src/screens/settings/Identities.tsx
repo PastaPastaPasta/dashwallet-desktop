@@ -3,7 +3,7 @@
 // Find my identities and the read-only look-up. The view models are dashpay/identities.ts.
 
 import { useId, useState } from "react";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../../api/generated/types";
 import { mainIdentityOf, useBackend, useDashPayShell, useWallets } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";

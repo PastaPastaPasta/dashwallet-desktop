@@ -1,8 +1,5 @@
 import type { Backend } from "../../api/backend";
-import type { AddressBookEntry } from "../../api/generated/AddressBookEntry";
-import type { ContactList } from "../../api/generated/ContactList";
-import type { PaymentUri } from "../../api/generated/PaymentUri";
-import type { UserHit } from "../../api/generated/UserHit";
+import type { AddressBookEntry, ContactList, PaymentUri, UserHit } from "../../api/generated/types";
 import { linkProblem } from "../../app/shellBridge";
 import { detectExternalCrypto, type ExternalCryptoMatch } from "../../dex/address";
 import { t } from "../../i18n";

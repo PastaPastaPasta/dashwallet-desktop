@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Backend } from "../api/backend";
-import type { NetworkChoiceView } from "../api/generated/NetworkChoiceView";
+import type { NetworkChoiceView } from "../api/generated/types";
 import { BackendContext, keys } from "../api/queries";
 import { OnboardingModel } from "../onboarding/onboarding";
 import { Welcome } from "./Onboarding";

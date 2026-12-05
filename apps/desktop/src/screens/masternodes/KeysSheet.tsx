@@ -6,9 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
-import type { MasternodeDetail } from "../../api/generated/MasternodeDetail";
-import type { MasternodeKeyInfo } from "../../api/generated/MasternodeKeyInfo";
-import type { MasternodeKeyRoleName } from "../../api/generated/MasternodeKeyRoleName";
+import type { MasternodeDetail, MasternodeKeyInfo, MasternodeKeyRoleName } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
 import { useBackend, useLockStatus } from "../../api/queries";
 import { useSecretScreen } from "../../app/ui";

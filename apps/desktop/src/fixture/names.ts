@@ -8,12 +8,7 @@
 // `votesAllowed` votes). A scenario changes values in that record, never its shape.
 
 import type { AppError } from "../api/generated/commands";
-import type { ContestedName } from "../api/generated/ContestedName";
-import type { ContestedNames } from "../api/generated/ContestedNames";
-import type { NameChoice } from "../api/generated/NameChoice";
-import type { NameRejectionName } from "../api/generated/NameRejectionName";
-import type { NameVoteCast } from "../api/generated/NameVoteCast";
-import type { ThemeName } from "../api/generated/ThemeName";
+import type { ContestedName, ContestedNames, NameChoice, NameRejectionName, NameVoteCast, ThemeName } from "../api/generated/types";
 import { sameChoice } from "../governance/names";
 import type { Handlers } from "./handlers";
 import type { FixtureGrant, FixtureWallet, World } from "./scenarios";

@@ -1,9 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import type { Route } from "../src/api/generated/Route";
-import type { ShellCommand } from "../src/api/generated/ShellCommand";
-import type { ToolsTab } from "../src/api/generated/ToolsTab";
+import type { Route, ShellCommand, ToolsTab } from "../src/api/generated/types";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
 import { seedExplainerDismissed } from "./coinjoin";

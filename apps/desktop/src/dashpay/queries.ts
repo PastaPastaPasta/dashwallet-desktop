@@ -5,12 +5,7 @@
 import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
-import type { DashPayStatus } from "../api/generated/DashPayStatus";
-import type { NameAvailability } from "../api/generated/NameAvailability";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { NetworkKind } from "../api/generated/NetworkKind";
-import type { RegistrationQuote } from "../api/generated/RegistrationQuote";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
+import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
 import { useDebounced } from "../app/useDebounced";
 import { keys, mainIdentityOf, mainSummaryOf, useBackend, useLockStatus, useSyncStatus, useWallets } from "../api/queries";
 import { useUi } from "../app/ui";

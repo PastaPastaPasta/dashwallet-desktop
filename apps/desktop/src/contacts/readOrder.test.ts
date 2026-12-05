@@ -4,10 +4,7 @@
 
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ContactList } from "../api/generated/ContactList";
-import type { ContactSummaryInfo } from "../api/generated/ContactSummaryInfo";
-import type { UserHit } from "../api/generated/UserHit";
-import type { UserRelation } from "../api/generated/UserRelation";
+import type { ContactList, ContactSummaryInfo, UserHit, UserRelation } from "../api/generated/types";
 import { WALLET_A } from "../onboarding/testWorld";
 import { candidateOfHit, cardLine, currentRelation, listedNow } from "./add";
 import { contactListQuery, networkSearchQuery, refreshAfter } from "./queries";

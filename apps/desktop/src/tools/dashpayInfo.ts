@@ -3,13 +3,7 @@
 // waiting to be built, the Platform loops, the quorum source) and BL-153's `dashpay_status`, which says whether
 // the wallet has an identity. Plain TypeScript, no React; the screen is screens/tools/DashPayInfo.tsx.
 
-import type { DashPayStatus } from "../api/generated/DashPayStatus";
-import type { DashPaySyncStatus } from "../api/generated/DashPaySyncStatus";
-import type { QuorumSource } from "../api/generated/QuorumSource";
-import type { StartupStatus } from "../api/generated/StartupStatus";
-import type { SyncLoop } from "../api/generated/SyncLoop";
-import type { SyncLoopStatus } from "../api/generated/SyncLoopStatus";
-import type { SyncPassReport } from "../api/generated/SyncPassReport";
+import type { DashPayStatus, DashPaySyncStatus, QuorumSource, StartupStatus, SyncLoop, SyncLoopStatus, SyncPassReport } from "../api/generated/types";
 import { COPY } from "../dashpay/status";
 import { messageTable, t } from "../i18n";
 import { dateText, NONE, type InfoRow } from "./information";

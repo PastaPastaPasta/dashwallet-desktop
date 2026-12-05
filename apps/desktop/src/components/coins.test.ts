@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { Utxo } from "../api/generated/Utxo";
+import type { Utxo } from "../api/generated/types";
 import { display } from "../format/display";
 import { CoinTable } from "./coins";
 

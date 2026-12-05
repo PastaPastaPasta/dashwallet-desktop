@@ -4,10 +4,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import type { ConnectedApp } from "../../api/generated/ConnectedApp";
-import type { ConnectedAppKey } from "../../api/generated/ConnectedAppKey";
-import type { IdentitySummary } from "../../api/generated/IdentitySummary";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { ConnectedApp, ConnectedAppKey, IdentitySummary, NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";

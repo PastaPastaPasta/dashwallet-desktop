@@ -6,12 +6,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
 import { isAppError } from "../api/backend";
-import type { ConnectBinding } from "../api/generated/ConnectBinding";
-import type { ConnectFailureName } from "../api/generated/ConnectFailureName";
-import type { ConnectedApp } from "../api/generated/ConnectedApp";
-import type { ConnectedAppKey } from "../api/generated/ConnectedAppKey";
-import type { DisconnectDone } from "../api/generated/DisconnectDone";
-import type { DisconnectQuote } from "../api/generated/DisconnectQuote";
+import type { ConnectBinding, ConnectFailureName, ConnectedApp, ConnectedAppKey, DisconnectDone, DisconnectQuote } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { t } from "../i18n";
 import { Model } from "../onboarding/model";

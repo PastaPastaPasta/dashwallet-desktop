@@ -5,14 +5,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
-import type { NetworkKind } from "../api/generated/NetworkKind";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { TxCounterparty } from "../api/generated/TxCounterparty";
-import type { TxDetailExtrasInfo } from "../api/generated/TxDetailExtrasInfo";
-import type { TxDetails } from "../api/generated/TxDetails";
-import type { TxStatusInfo } from "../api/generated/TxStatusInfo";
-import type { WalletSummary } from "../api/generated/WalletSummary";
-import type { TxFiat } from "../api/generated/TxFiat";
+import type { NetworkKind, NetworkInfo, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxStatusInfo, WalletSummary, TxFiat } from "../api/generated/types";
 import { keys, useBackend, useDexOrders, useTxDetail, useTxDetailExtras } from "../api/queries";
 import { useRestoredGate } from "../api/restoreGate";
 import { navigate, ui, useUi } from "../app/ui";

@@ -6,7 +6,7 @@ import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Backend } from "../../api/backend";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../../api/generated/types";
 import { BackendContext, keys } from "../../api/queries";
 import { BackupsTab } from "./Backups";
 import { WalletsTab } from "./Wallets";

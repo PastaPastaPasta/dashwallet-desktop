@@ -2,8 +2,7 @@
 // (`CreateUsernameViewModel.swift` 1915-2000) and the debounced availability lookup.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { NameAvailability } from "../api/generated/NameAvailability";
-import type { UsernameCheck } from "../api/generated/UsernameCheck";
+import type { NameAvailability, UsernameCheck } from "../api/generated/types";
 import { checkUsername } from "../fixture/registration";
 import { AvailabilityChecker, instantCheck, suggest } from "./instantName";
 import { INSTANT_COPY } from "./instantOffer";

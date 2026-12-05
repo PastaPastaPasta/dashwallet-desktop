@@ -4,8 +4,7 @@
 // locks, copy, and the selection's summary. "Pay with these coins" hands the selection to Pay.
 
 import { hasCode, type Backend } from "../api/backend";
-import type { CoinSelectionSummary } from "../api/generated/CoinSelectionSummary";
-import type { Utxo } from "../api/generated/Utxo";
+import type { CoinSelectionSummary, Utxo } from "../api/generated/types";
 import { format, type Unit } from "../format/amount";
 import { t } from "../i18n";
 import { failureText, Model } from "../onboarding/model";

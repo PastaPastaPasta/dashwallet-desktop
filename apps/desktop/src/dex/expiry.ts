@@ -1,4 +1,4 @@
-import type { DexOrderStatus } from "../api/generated/DexOrderStatus";
+import type { DexOrderStatus } from "../api/generated/types";
 
 /** A swap quote is live only while its provider-stated expiry (seconds) is still ahead. */
 export function quoteLive(expiresAt: number | null | undefined, nowMs: number): boolean {

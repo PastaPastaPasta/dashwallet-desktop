@@ -4,11 +4,7 @@
 // `identity_reads.rs` and `identity.rs` answer them; scenario `dashpay-identities`.
 
 import type { AppError } from "../api/generated/commands";
-import type { FoundIdentity } from "../api/generated/FoundIdentity";
-import type { GrantPurposeSpec } from "../api/generated/GrantPurposeSpec";
-import type { IdentityDetail } from "../api/generated/IdentityDetail";
-import type { IdentityKeyInfo } from "../api/generated/IdentityKeyInfo";
-import type { IdentitySummary } from "../api/generated/IdentitySummary";
+import type { FoundIdentity, GrantPurposeSpec, IdentityDetail, IdentityKeyInfo, IdentitySummary } from "../api/generated/types";
 import { BASE58_ID, DASHPAY_CONTRACT_ID } from "../dashpay/identities";
 import { IDENTITY, registered, type DashPayWorld } from "./dashpay";
 import type { Ctx, Handlers } from "./handlers";

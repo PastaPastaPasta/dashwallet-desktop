@@ -4,10 +4,7 @@
 // link parsers) and is tested there; this only tells the cases apart well enough to drive
 // every route and every message.
 
-import type { LinkRoute } from "../api/generated/LinkRoute";
-import type { StashedLinkInfo } from "../api/generated/StashedLinkInfo";
-import type { StashedLinkKindName } from "../api/generated/StashedLinkKindName";
-import type { UriRejected } from "../api/generated/UriRejected";
+import type { LinkRoute, StashedLinkInfo, StashedLinkKindName, UriRejected } from "../api/generated/types";
 
 /** A Base58 testnet address (P2PKH `y`, P2SH `8`). */
 const TESTNET_ADDRESS = /^[y8][1-9A-HJ-NP-Za-km-z]{25,34}$/;

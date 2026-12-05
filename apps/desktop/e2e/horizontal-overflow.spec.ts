@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import type { Route } from "../src/api/generated/Route";
-import type { ToolsTab } from "../src/api/generated/ToolsTab";
+import type { Route, ToolsTab } from "../src/api/generated/types";
 import { EXPLORE_NETWORK, fixtureUrl, fontsReady, openExplore } from "./helpers";
 
 const config = JSON.parse(readFileSync(new URL("../../../rust/crates/dw-app/tauri.conf.json", import.meta.url), "utf8")) as {
@@ -13,7 +12,7 @@ const { minWidth, minHeight } = mainWindow;
 const widths = [...new Set([minWidth, 900, 1100, 1440])];
 
 // The shell's generated route contract includes routes that are not in the sidebar.
-const routeSource = readFileSync(new URL("../src/api/generated/Route.ts", import.meta.url), "utf8");
+const routeSource = readFileSync(new URL("../src/api/generated/types.ts", import.meta.url), "utf8");
 const routeUnion = /^export type Route\s*=\s*("[\w-]+"(?:\s*\|\s*"[\w-]+")*)\s*;/m.exec(routeSource)?.[1];
 if (!routeUnion) throw new Error("Expected Route to be a union of string literals");
 const routes = routeUnion.split("|").map((literal) => JSON.parse(literal) as Route);

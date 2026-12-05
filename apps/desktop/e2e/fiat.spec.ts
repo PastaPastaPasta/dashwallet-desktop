@@ -3,11 +3,11 @@ import type { World } from "../src/fixture/scenarios";
 import { fiatText } from "../src/format/fiat";
 import { homeBalance } from "../src/format/homeBalance";
 import { shieldedReading } from "../src/api/queries";
-import type { ShieldedStatus } from "../src/api/generated/ShieldedStatus";
+import type { ShieldedStatus } from "../src/api/generated/types";
 import { MAIN_PHRASE } from "../src/fixture/vault";
 import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
-import type { TxRow } from "../src/api/generated/TxRow";
+import type { TxRow } from "../src/api/generated/types";
 
 // MP-01 on the fixture backend (src/fixture/rates.ts): the Home hero and breakdown in fiat, the
 // stale, volatile and unavailable lines, discreet mode, the one-time disclosure (Home card,

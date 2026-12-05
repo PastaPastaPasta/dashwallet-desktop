@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { ProtocolCompatibility } from "../api/generated/ProtocolCompatibility";
+import type { ProtocolCompatibility } from "../api/generated/types";
 import { messageTable } from "../i18n";
 
 export const PROTOCOL_ADVISORY_COPY = messageTable("home.advisory", ["label", "text", "link", "dismiss", "openFailed"] as const);

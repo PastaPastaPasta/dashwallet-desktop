@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { NetworkKind } from "../api/generated/NetworkKind";
-import type { SharedNextName } from "../api/generated/SharedNextName";
-import type { SharedSession } from "../api/generated/SharedSession";
+import type { NetworkKind, SharedNextName, SharedSession } from "../api/generated/types";
 import { coordinatorSession, participantSession } from "../fixture/shared";
 import { en } from "../i18n/en";
 import { flatten } from "../i18n/core";

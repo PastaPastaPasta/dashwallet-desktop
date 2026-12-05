@@ -5,11 +5,7 @@
 // and Sync progress says why. A sync whose status was never read counts as syncing, and one whose
 // read failed as unread: neither is Synced.
 
-import type { DashPaySyncStatus } from "../api/generated/DashPaySyncStatus";
-import type { LockStateName } from "../api/generated/LockStateName";
-import type { ShieldedSyncInfo } from "../api/generated/ShieldedSyncInfo";
-import type { StartupStatus } from "../api/generated/StartupStatus";
-import type { SyncStatus } from "../api/generated/SyncStatus";
+import type { DashPaySyncStatus, LockStateName, ShieldedSyncInfo, StartupStatus, SyncStatus } from "../api/generated/types";
 import { scanShare, shieldedReceiveGate } from "../shielded/syncing";
 import { isSyncing, syncPercent, syncState } from "./sync";
 import { t } from "../i18n";

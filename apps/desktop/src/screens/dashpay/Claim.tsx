@@ -7,7 +7,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { errorMessage, hasCode } from "../../api/backend";
-import type { NetworkKind } from "../../api/generated/NetworkKind";
+import type { NetworkKind } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
 import { navigate, ui } from "../../app/ui";

@@ -771,10 +771,10 @@ mod tests {
         assert_eq!(v["collateralCoins"], serde_json::json!([]));
     }
 
-    /// The generated declaration of `name`: `export type <name> = <body>;`,
-    /// doc comments dropped.
+    /// The generated declaration of `name` in `types.ts`:
+    /// `export type <name> = <body>;`, doc comments dropped.
     fn ts_body(name: &str) -> String {
-        let path = crate::codegen::generated_dir().join(format!("{name}.ts"));
+        let path = crate::codegen::generated_dir().join("types.ts");
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
         let mut plain = String::new();
         let mut rest = text.as_str();
@@ -783,16 +783,14 @@ mod tests {
             rest = &rest[i + rest[i..].find("*/").unwrap() + 2..];
         }
         plain.push_str(rest);
-        let head = format!("export type {name} = ");
+        let head = format!("\nexport type {name} = ");
         let start = plain
             .find(&head)
             .unwrap_or_else(|| panic!("{name}: no declaration"))
             + head.len();
-        plain[start..]
-            .trim()
-            .trim_end_matches(';')
-            .trim()
-            .to_owned()
+        let decl = &plain[start..];
+        let end = decl.find("\nexport ").unwrap_or(decl.len());
+        decl[..end].trim().trim_end_matches(';').trim().to_owned()
     }
 
     /// `s` split on `sep` outside brackets.

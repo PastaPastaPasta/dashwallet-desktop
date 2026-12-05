@@ -4,8 +4,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import type { CurrencyRate } from "../../api/generated/CurrencyRate";
-import type { RatesSettings } from "../../api/generated/RatesSettings";
+import type { CurrencyRate, RatesSettings } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
 import { keys, useBackend } from "../../api/queries";
 import { useLaunch } from "../../app/App";

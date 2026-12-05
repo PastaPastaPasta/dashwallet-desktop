@@ -6,8 +6,7 @@
 
 import { useEffect, useMemo } from "react";
 import { queryOptions, useInfiniteQuery, useQuery, useQueryClient, type Query, type QueryClient } from "@tanstack/react-query";
-import type { ActivityFilterName } from "../api/generated/ActivityFilterName";
-import type { ContactSortName } from "../api/generated/ContactSortName";
+import type { ActivityFilterName, ContactSortName } from "../api/generated/types";
 import type { Backend } from "../api/backend";
 import { keys, useBackend } from "../api/queries";
 import { GrantModel } from "../tools/grant";

@@ -1,10 +1,7 @@
 // Fakes for the Tools view-model tests. Imported by tests only.
 
 import { vi } from "vitest";
-import type { AuthGrant } from "../api/generated/AuthGrant";
-import type { CredentialSpec } from "../api/generated/CredentialSpec";
-import type { GrantPurposeSpec } from "../api/generated/GrantPurposeSpec";
-import type { LockStatus } from "../api/generated/LockStatus";
+import type { AuthGrant, CredentialSpec, GrantPurposeSpec, LockStatus } from "../api/generated/types";
 import { appError, status } from "../onboarding/testWorld";
 import type { GrantAsk } from "./grant";
 

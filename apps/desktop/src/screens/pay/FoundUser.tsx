@@ -3,8 +3,7 @@
 // accept theirs and pay, or pay a contact the search reached first.
 
 import { useEffect, useId, useRef, useState } from "react";
-import type { EligibilityName } from "../../api/generated/EligibilityName";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { EligibilityName, NetworkInfo } from "../../api/generated/types";
 import { Chip, DashButton } from "../../components/basics";
 import type { ActionOutcome } from "../../contacts/actions";
 import { unverifiedWarning } from "../../contacts/model";

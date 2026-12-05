@@ -4,7 +4,7 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as cmd from "../api/generated/commands";
-import type { StartSharedRequest } from "../api/generated/StartSharedRequest";
+import type { StartSharedRequest } from "../api/generated/types";
 import { installFixture } from "./index";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID as W, type ScenarioName } from "./scenarios";
 import { abandonFee, SH_TEXT } from "./shared";

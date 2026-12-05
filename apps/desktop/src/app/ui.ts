@@ -3,13 +3,7 @@
 // self-test and the shell bridge can drive it.
 
 import { useEffect, useSyncExternalStore } from "react";
-import type { ChosenNetwork } from "../api/generated/ChosenNetwork";
-import type { ContactSortName } from "../api/generated/ContactSortName";
-import type { MasternodeKeyRoleName } from "../api/generated/MasternodeKeyRoleName";
-import type { Route } from "../api/generated/Route";
-import type { ThemeName } from "../api/generated/ThemeName";
-import type { ToolsTab } from "../api/generated/ToolsTab";
-import type { UiSettings } from "../api/generated/UiSettings";
+import type { ChosenNetwork, ContactSortName, MasternodeKeyRoleName, Route, ThemeName, ToolsTab, UiSettings } from "../api/generated/types";
 import type { StoreRefusedData } from "../api/storeOpen";
 
 export type { Route, ToolsTab };

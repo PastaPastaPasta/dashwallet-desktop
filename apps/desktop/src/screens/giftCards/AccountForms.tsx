@@ -1,10 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { isAppError } from "../../api/backend";
-import type { BitrefillAccount } from "../../api/generated/BitrefillAccount";
-import type { CtxAccount } from "../../api/generated/CtxAccount";
-import type { GiftAccount } from "../../api/generated/GiftAccount";
-import type { GiftStoredAccount } from "../../api/generated/GiftStoredAccount";
+import type { BitrefillAccount, CtxAccount, GiftAccount, GiftStoredAccount } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { useT } from "../../i18n";

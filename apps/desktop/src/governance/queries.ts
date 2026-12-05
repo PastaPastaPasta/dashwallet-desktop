@@ -5,10 +5,7 @@
 
 import { useIsMutating, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import type { MasternodeOverview } from "../api/generated/MasternodeOverview";
-import type { MyProposal } from "../api/generated/MyProposal";
-import type { ProTxOperation } from "../api/generated/ProTxOperation";
-import type { ProposalScopeName } from "../api/generated/ProposalScopeName";
+import type { MasternodeOverview, MyProposal, ProTxOperation, ProposalScopeName } from "../api/generated/types";
 import { errorMessage } from "../api/backend";
 import { keys, useBackend } from "../api/queries";
 import { useUi } from "../app/ui";

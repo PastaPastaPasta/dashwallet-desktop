@@ -5,8 +5,7 @@
 import { hasCode, type Backend } from "../api/backend";
 import { failureText } from "../onboarding/model";
 import { t } from "../i18n";
-import type { FilePurpose } from "../api/generated/FilePurpose";
-import type { OpenedFile } from "../api/generated/OpenedFile";
+import type { FilePurpose, OpenedFile } from "../api/generated/types";
 
 /** UTF-8 text as base64, for `saveFileAs`. */
 export function textToBase64(text: string): string {

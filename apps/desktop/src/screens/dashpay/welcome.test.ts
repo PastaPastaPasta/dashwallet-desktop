@@ -1,7 +1,7 @@
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { IdentitySummary } from "../../api/generated/IdentitySummary";
+import type { IdentitySummary } from "../../api/generated/types";
 import { ui } from "../../app/ui";
 import { editProfileFor, type EditProfileApi } from "../../dashpay/editProfile";
 import { namedModel, type ScreenActionKind } from "../../dashpay/registration";

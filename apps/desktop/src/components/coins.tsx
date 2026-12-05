@@ -3,8 +3,7 @@
 // dash-qt's columns, sortable headers, the tree by address and a cell of row actions.
 
 import { useId, type ReactNode } from "react";
-import type { CoinSelectionSummary } from "../api/generated/CoinSelectionSummary";
-import type { Utxo } from "../api/generated/Utxo";
+import type { CoinSelectionSummary, Utxo } from "../api/generated/types";
 import type { Display } from "../format/display";
 import { shortAddress } from "../format/tx";
 import { t as tNow, useT } from "../i18n";

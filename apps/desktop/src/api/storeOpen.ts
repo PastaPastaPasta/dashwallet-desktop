@@ -2,15 +2,9 @@
 // `NetworkInfo.restored` come from dw-app's ts-rs export (src/api/generated). This module adds the runtime
 // checks an open's error goes through before the screen trusts it.
 
-import type { NetworkInfo } from "./generated/NetworkInfo";
+import type { NetworkInfo } from "./generated/types";
 
-import type { ErrorData } from "./generated/ErrorData";
-import type { NotPrivateReason } from "./generated/NotPrivateReason";
-import type { RestoreStateName } from "./generated/RestoreStateName";
-import type { StoreButton } from "./generated/StoreButton";
-import type { StoreHint } from "./generated/StoreHint";
-import type { StoreLine } from "./generated/StoreLine";
-import type { StoreScreen } from "./generated/StoreScreen";
+import type { ErrorData, NotPrivateReason, RestoreStateName, StoreButton, StoreHint, StoreLine, StoreScreen } from "./generated/types";
 
 export type { NotPrivateReason, StoreButton, StoreHint, StoreLine, StoreScreen };
 

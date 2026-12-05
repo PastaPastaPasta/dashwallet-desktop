@@ -5,9 +5,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { lockGeneration, refusedWhileLocked, walletGateClosed } from "../../api/lockGate";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { ProTxOperation } from "../../api/generated/ProTxOperation";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { NetworkInfo, ProTxOperation, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { navigate } from "../../app/ui";
 import { DashButton } from "../../components/basics";

@@ -1,7 +1,7 @@
 // DP5-01 D11: the "Links you opened" model.
 
 import { describe, expect, it } from "vitest";
-import type { StashedLinkKindName } from "../api/generated/StashedLinkKindName";
+import type { StashedLinkKindName } from "../api/generated/types";
 import { appError } from "../onboarding/testWorld";
 import { liveLinkCount, noteLiveLink, offerReady, offerTarget, openedAgo, removeErrorText, savedLinkRows, SavedLinksText } from "./savedLinks";
 

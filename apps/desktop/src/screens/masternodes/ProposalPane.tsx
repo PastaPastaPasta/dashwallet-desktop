@@ -2,11 +2,7 @@
 // its link (shown and copied, D9), the weighted votes with their range, the wallet's voting
 // masternodes, and Vote (the page opens the vote sheet, D31).
 
-import type { GovernanceInfo } from "../../api/generated/GovernanceInfo";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { ProposalRow } from "../../api/generated/ProposalRow";
-import type { VotingMasternode } from "../../api/generated/VotingMasternode";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { GovernanceInfo, NetworkInfo, ProposalRow, VotingMasternode, WalletSummary } from "../../api/generated/types";
 import { AmountText, DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { copyWithToast } from "../../components/toast";

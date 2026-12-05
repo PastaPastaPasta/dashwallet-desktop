@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DexAsset } from "../../api/generated/DexAsset";
-import type { DexCatalog } from "../../api/generated/DexCatalog";
+import type { DexAsset, DexCatalog } from "../../api/generated/types";
 import type { Fiat } from "../../fiat/rates";
 import { display } from "../../format/display";
 import {

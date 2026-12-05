@@ -1,9 +1,7 @@
 // Tools ▸ Console and the grant it asks for, by parity ID (the Swift `ToolsViewModelTests`, ported).
 
 import { describe, expect, it, vi } from "vitest";
-import type { ConsoleOutput } from "../api/generated/ConsoleOutput";
-import type { GrantPurposeSpec } from "../api/generated/GrantPurposeSpec";
-import type { LockStatus } from "../api/generated/LockStatus";
+import type { ConsoleOutput, GrantPurposeSpec, LockStatus } from "../api/generated/types";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { appError, status, summary, WALLET_A, WALLET_B } from "../onboarding/testWorld";
 import { ConsoleModel, ConsoleText, FONT_SIZES, HISTORY_LIMIT } from "./console";

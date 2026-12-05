@@ -6,11 +6,7 @@
 import { useEffect } from "react";
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
-import type { UiSettings } from "../api/generated/UiSettings";
-import type { UpdateAvailability } from "../api/generated/UpdateAvailability";
-import type { UpdateChannel } from "../api/generated/UpdateChannel";
-import type { UpdatePhase } from "../api/generated/UpdatePhase";
-import type { UpdateStatus } from "../api/generated/UpdateStatus";
+import type { UiSettings, UpdateAvailability, UpdateChannel, UpdatePhase, UpdateStatus } from "../api/generated/types";
 import { ui } from "../app/ui";
 import { showToast } from "../components/toast";
 import { t } from "../i18n";

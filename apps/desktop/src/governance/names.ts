@@ -4,13 +4,7 @@
 // "MG-07" or "MG-09".
 
 import { isAppError } from "../api/backend";
-import type { ContestedName } from "../api/generated/ContestedName";
-import type { ContestedNames } from "../api/generated/ContestedNames";
-import type { NameChoice } from "../api/generated/NameChoice";
-import type { NameRejectionName } from "../api/generated/NameRejectionName";
-import type { NameVoteCast } from "../api/generated/NameVoteCast";
-import type { NameVoter } from "../api/generated/NameVoter";
-import type { NameVoterState } from "../api/generated/NameVoterState";
+import type { ContestedName, ContestedNames, NameChoice, NameRejectionName, NameVoteCast, NameVoter, NameVoterState } from "../api/generated/types";
 import { withTable } from "../dashpay/status";
 import { messageTable, t } from "../i18n";
 import { dateTime, governanceErrorText, nodeName, shortDate, shortHash, spanLong, type ChipView, type NodeNames } from "./model";

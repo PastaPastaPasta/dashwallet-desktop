@@ -1,7 +1,7 @@
 // Builds chain-specific deposit payment URIs for Buy-Dash QR codes (mirrors iOS/Android
 // BIP-21, EIP-681, Solana Pay, Cardano CIP-13, Sui Payment Kit, and bare address fallback).
 
-import type { DexAsset } from "../api/generated/DexAsset";
+import type { DexAsset } from "../api/generated/types";
 
 const EVM_CHAIN_IDS: Record<string, number> = {
   ETH: 1,

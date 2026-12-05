@@ -1,13 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { FinishReport } from "../api/generated/FinishReport";
-import type { LockFinish } from "../api/generated/LockFinish";
-import type { RegistrationQuote } from "../api/generated/RegistrationQuote";
-import type { UnfinishedLock } from "../api/generated/UnfinishedLock";
-import type { UnfinishedTransfers } from "../api/generated/UnfinishedTransfers";
+import type { FinishReport, LockFinish, RegistrationQuote, UnfinishedLock, UnfinishedTransfers } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
 import { onMoveSettled } from "../platform/move";
-import type { RecoverQuote } from "../api/generated/RecoverQuote";
+import type { RecoverQuote } from "../api/generated/types";
 import { t } from "../i18n";
 import { cardView, failureStale, lockKey, onRecoverySettled, RECOVERY_COPY as C, RecoveryModel, resultText, sheetCopy, sheetRows, withoutPendingShields, type RecoveryState } from "./model";
 

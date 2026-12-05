@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SyncStatus } from "../api/generated/SyncStatus";
+import type { SyncStatus } from "../api/generated/types";
 import { isSyncing, NOT_SETTLED, SETTLE_BLOCKS, SETTLE_MS, settleSync, syncPercent, syncState, type Settled } from "./sync";
 
 const base: SyncStatus = {

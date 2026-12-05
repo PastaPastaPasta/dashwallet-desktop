@@ -1,9 +1,7 @@
 // The In progress group (MG-10 §1.10). Shared sessions join it in S5.
 
 import type { AppError } from "../api/generated/commands";
-import type { ProTxOperation } from "../api/generated/ProTxOperation";
-import type { ProTxOperationKindName } from "../api/generated/ProTxOperationKindName";
-import type { SharedSession } from "../api/generated/SharedSession";
+import type { ProTxOperation, ProTxOperationKindName, SharedSession } from "../api/generated/types";
 import { sendErrorText } from "../screens/pay/model";
 import { t } from "../i18n";
 import { registrarUpdateSends } from "./changeKeys";

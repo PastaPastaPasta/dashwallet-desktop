@@ -1,7 +1,7 @@
 // The dialogs the menus open: File ▸ Open URI… (QT-019) and About.
 
 import { useId, useState, type FormEvent } from "react";
-import type { LaunchInfo } from "../api/generated/LaunchInfo";
+import type { LaunchInfo } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { openLinkText } from "../app/shellBridge";
 import { ui } from "../app/ui";

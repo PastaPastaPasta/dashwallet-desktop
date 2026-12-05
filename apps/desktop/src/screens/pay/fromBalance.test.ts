@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ContactPayQuoteInfo } from "../../api/generated/ContactPayQuoteInfo";
+import type { ContactPayQuoteInfo } from "../../api/generated/types";
 import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { fakeVault } from "../../tools/testApi";
-import type { PlatformActivity } from "../../api/generated/PlatformActivity";
+import type { PlatformActivity } from "../../api/generated/types";
 import { chosenReason, ContactPayFlow, coreRowDuffs, fromErrorText, fromRows, liveSources, outcomeText, plainOffer, totalText, type FromInputs } from "./fromBalance";
 
 const amount = (d: number) => `${d / 1e8} tDASH`;

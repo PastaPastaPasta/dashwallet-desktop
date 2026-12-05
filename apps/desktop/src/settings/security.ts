@@ -5,8 +5,7 @@
 
 import { hasCode, type Backend } from "../api/backend";
 import { forgetBip39Restore } from "../app/bip39Restore";
-import type { CredentialSpec } from "../api/generated/CredentialSpec";
-import type { LockStatus } from "../api/generated/LockStatus";
+import type { CredentialSpec, LockStatus } from "../api/generated/types";
 import { walletDisplayName } from "../format/walletName";
 import { LockModel } from "../onboarding/lock";
 import { withTable } from "../dashpay/status";

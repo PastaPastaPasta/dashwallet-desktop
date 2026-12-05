@@ -4,12 +4,9 @@
 // flows.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ShieldedSpendQuote } from "../api/generated/ShieldedSpendQuote";
-import type { ShieldOutcome } from "../api/generated/ShieldOutcome";
+import type { ShieldedSpendQuote, ShieldOutcome } from "../api/generated/types";
 import { SHIELDED_CODES } from "../api/pending";
-import type { PlatformFundQuote } from "../api/generated/PlatformFundQuote";
-import type { ShieldQuote } from "../api/generated/ShieldQuote";
-import type { FundAmount } from "../api/generated/FundAmount";
+import type { PlatformFundQuote, ShieldQuote, FundAmount } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { PlatformFundFlow, resetPlatformFunds } from "../platform/fund";
 import { MOVE_COPY, PlatformMoveFlow, resetPlatformMoves } from "../platform/move";

@@ -8,9 +8,7 @@
 // Routes.tsx re-exports the other pages; this one is imported directly, as it uses Routes' `Page`.
 
 import { useEffect, useRef, useState } from "react";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { ShieldedCheckName } from "../../api/generated/ShieldedCheckName";
-import type { ShieldedReadiness } from "../../api/generated/ShieldedReadiness";
+import type { NetworkInfo, ShieldedCheckName, ShieldedReadiness } from "../../api/generated/types";
 import { useBackend, usePoolBalances } from "../../api/queries";
 import { navigate, ui, useUi } from "../../app/ui";
 import { useCoinJoinStatus, useMixingAction } from "../../coinjoin/queries";

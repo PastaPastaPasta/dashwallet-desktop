@@ -3,7 +3,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { ProjectLinkName } from "../../api/generated/ProjectLinkName";
+import type { ProjectLinkName } from "../../api/generated/types";
 import { HANDLERS } from "../../fixture/handlers";
 import { t } from "../../i18n";
 import { failedLinkUrl, LinkOpener, ProjectLinksView } from "./About";

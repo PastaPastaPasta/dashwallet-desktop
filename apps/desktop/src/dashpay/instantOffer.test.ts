@@ -3,10 +3,7 @@
 // the offer's conditions and the Join page's gate.
 
 import { describe, expect, it } from "vitest";
-import type { IdentitySummary } from "../api/generated/IdentitySummary";
-import type { NameAvailability } from "../api/generated/NameAvailability";
-import type { NetworkKind } from "../api/generated/NetworkKind";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
+import type { IdentitySummary, NameAvailability, NetworkKind, RegistrationStatus } from "../api/generated/types";
 import { contestRow, INSTANT_COPY, instantOffer, needsTemporaryLookup, registrationOffered, shownName, temporaryOutcome, VOTE_COPY, VOTE_POLL_MS, voteDuration, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
 
 const ROW_AT = 1_800_000_000;

@@ -4,7 +4,7 @@
 // amount that takes more notes), the balance less that one. Confirm quotes the amount again.
 
 import type { Backend } from "../api/backend";
-import type { ShieldedSpendQuote } from "../api/generated/ShieldedSpendQuote";
+import type { ShieldedSpendQuote } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { QuoteLine, SHIELDED_MAX_QUOTES, shieldedSpendMax, type Timers } from "../transfer/model";
 import type { ShieldedFlow } from "./flow";

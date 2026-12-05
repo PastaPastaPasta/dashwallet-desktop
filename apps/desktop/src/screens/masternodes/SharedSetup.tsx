@@ -4,13 +4,7 @@
 // signs nothing (no grant). The Invite step shows the message to copy or save, then opens the session.
 
 import { useId, useState, type ReactNode } from "react";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { OperatorChoice } from "../../api/generated/OperatorChoice";
-import type { RewardChoice } from "../../api/generated/RewardChoice";
-import type { SharedOutcome } from "../../api/generated/SharedOutcome";
-import type { StartSharedRequest } from "../../api/generated/StartSharedRequest";
-import type { VotingChoice } from "../../api/generated/VotingChoice";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { NetworkInfo, OperatorChoice, RewardChoice, SharedOutcome, StartSharedRequest, VotingChoice, WalletSummary } from "../../api/generated/types";
 import { useBackend, useBalance } from "../../api/queries";
 import { saveText } from "../../app/files";
 import { DashButton } from "../../components/basics";

@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import type { MoveStage } from "../src/api/generated/MoveStage";
+import type { MoveStage } from "../src/api/generated/types";
 import { authorize, openTransfer, type TransferRoute } from "./helpers";
 
 // Transfer's states (POLISH 25) on the fixture backend: each route × idle, unavailable, insufficient,

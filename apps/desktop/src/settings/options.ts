@@ -1,7 +1,7 @@
 // Settings ▸ General (QT-135…141, QT-075): the Swift `OptionsViewModel`'s rules. The display
 // settings save as soon as they change (dw-app's file, D2); dust protection is the engine's.
 
-import type { DisplayUnit } from "../api/generated/DisplayUnit";
+import type { DisplayUnit } from "../api/generated/types";
 import { UNIT_LABEL } from "../format/display";
 import { t } from "../i18n";
 

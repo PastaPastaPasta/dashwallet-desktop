@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { WalletSummary } from "../api/generated/WalletSummary";
+import type { WalletSummary } from "../api/generated/types";
 import { appError } from "../onboarding/testWorld";
 import { historyGapModel, HistoryGapModel, HistoryGapText } from "./historyGap";
 import { RepairText, resetChainAndResync } from "./repair";

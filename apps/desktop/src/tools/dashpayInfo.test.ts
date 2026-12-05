@@ -2,10 +2,7 @@
 // format. Test names lead with the design note's D-row or the parity row they cover.
 
 import { describe, expect, it } from "vitest";
-import type { DashPayStatus } from "../api/generated/DashPayStatus";
-import type { DashPaySyncStatus } from "../api/generated/DashPaySyncStatus";
-import type { StartupStatus } from "../api/generated/StartupStatus";
-import type { SyncLoopStatus } from "../api/generated/SyncLoopStatus";
+import type { DashPayStatus, DashPaySyncStatus, StartupStatus, SyncLoopStatus } from "../api/generated/types";
 import { COPY } from "../dashpay/status";
 import { clockText, dashpayInfo, INFO_COPY, lastPassRow, loopRow, quorumRow, STARTUP_TEXT, type DashPayInfoInputs } from "./dashpayInfo";
 import { NONE } from "./information";

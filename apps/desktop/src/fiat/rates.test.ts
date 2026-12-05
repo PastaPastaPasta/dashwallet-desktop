@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RatesView } from "../api/generated/RatesView";
+import type { RatesView } from "../api/generated/types";
 import { RATES_DISCLOSURE, ratesNote, ratesStatusText, shownRate } from "./rates";
 
 const AT = 1_793_835_763;

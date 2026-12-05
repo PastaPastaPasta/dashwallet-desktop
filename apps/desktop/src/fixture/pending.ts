@@ -4,31 +4,8 @@
 // here second). A test makes one "absent" by setting its field to `null`: the
 // handler then rejects as an unknown command does.
 
-import type { AppError } from "../api/generated/AppError";
+import type { AppError, AuthGrant, CredentialSpec, FundAmount, PaymentSourceName, WithdrawAmount, MoveToCoreOutcome, MoveToCoreQuote, ChosenNetwork, NetworkChoiceView, NetworkInfo, NetworkSwitch, PlatformActivity, PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PendingPlatformFund, PlatformFundOutcome, PlatformFundQuote, PlatformSendOutcome, PlatformSendQuote, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, RestoreStatus } from "../api/generated/types";
 import type { CommandArgs } from "../api/generated/commands";
-import type { AuthGrant } from "../api/generated/AuthGrant";
-import type { CredentialSpec } from "../api/generated/CredentialSpec";
-import type { FundAmount } from "../api/generated/FundAmount";
-import type { PaymentSourceName } from "../api/generated/PaymentSourceName";
-import type { WithdrawAmount } from "../api/generated/WithdrawAmount";
-import type { MoveToCoreOutcome } from "../api/generated/MoveToCoreOutcome";
-import type { MoveToCoreQuote } from "../api/generated/MoveToCoreQuote";
-import type { ChosenNetwork } from "../api/generated/ChosenNetwork";
-import type { NetworkChoiceView } from "../api/generated/NetworkChoiceView";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { NetworkSwitch } from "../api/generated/NetworkSwitch";
-import type { PlatformActivity } from "../api/generated/PlatformActivity";
-import type { PlatformAddressBalance } from "../api/generated/PlatformAddressBalance";
-import type { PlatformAddressRow } from "../api/generated/PlatformAddressRow";
-import type { PlatformCancelQuote } from "../api/generated/PlatformCancelQuote";
-import type { PendingPlatformFund } from "../api/generated/PendingPlatformFund";
-import type { PlatformFundOutcome } from "../api/generated/PlatformFundOutcome";
-import type { PlatformFundQuote } from "../api/generated/PlatformFundQuote";
-import type { PlatformSendOutcome } from "../api/generated/PlatformSendOutcome";
-import type { PlatformSendQuote } from "../api/generated/PlatformSendQuote";
-import type { ContactPayQuoteInfo } from "../api/generated/ContactPayQuoteInfo";
-import type { PayoutStateName } from "../api/generated/PayoutStateName";
-import type { TxCounterparty } from "../api/generated/TxCounterparty";
 import { PLATFORM_ADDRESS_FUND, PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
 import { heldExitOp, isHeldCancel, isHeldOp, isHeldSend } from "../platform/move";
 import { classifyAddress, isAssetLockSpendable } from "./send";
@@ -40,7 +17,6 @@ import { restarted } from "./registration";
 import { buildWorld, startOverInNewFolder, type World } from "./scenarios";
 import { FIXTURE_NOW } from "./wallet";
 import { restoreFailure, STORE_SCREENS, storeRefusedError, storeRestoreError } from "./errors";
-import type { RestoreStatus } from "../api/generated/RestoreStatus";
 import { FIXTURE_DATA_DIR } from "./settings";
 
 /** What a move costs the fixture's wallet, in credits. */

@@ -2,9 +2,7 @@
 
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import type { ShieldedCheckName } from "../api/generated/ShieldedCheckName";
-import type { ShieldedReadiness } from "../api/generated/ShieldedReadiness";
-import type { UnrecordedSpend } from "../api/generated/UnrecordedSpend";
+import type { ShieldedCheckName, ShieldedReadiness, UnrecordedSpend } from "../api/generated/types";
 import { appError } from "../onboarding/testWorld";
 import { costs, platformQuote, SHIELDED_DENOMINATION, shieldedQuote, shieldedReadiness } from "../fixture/registration";
 import { noIdentity } from "../fixture/dashpay";

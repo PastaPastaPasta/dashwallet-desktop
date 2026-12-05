@@ -4,8 +4,7 @@
 // level are on Settings ▸ CoinJoin. "How CoinJoin works" is dash-qt's CoinJoin information.
 
 import { useId, useRef, useState, type ReactNode } from "react";
-import type { CoinJoinStatus } from "../../api/generated/CoinJoinStatus";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { CoinJoinStatus, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useBalance, useLockStatus, usePlainSpendable, useShieldedStatus } from "../../api/queries";
 import { MIX_AMOUNT_COPY, mixAmountFor, mixCore } from "../../coinjoin/mixAmount";
 import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, showsMoveCard } from "../../coinjoin/move";

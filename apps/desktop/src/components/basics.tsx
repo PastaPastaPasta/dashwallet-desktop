@@ -3,7 +3,7 @@
 
 import { useId, type ButtonHTMLAttributes, type CSSProperties, type ReactNode, type Ref } from "react";
 import { useAppearance } from "../app/theme";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../api/generated/types";
 import { useT } from "../i18n";
 import { iconFiles, type IconFiles, type UsedIcon } from "./icons";
 

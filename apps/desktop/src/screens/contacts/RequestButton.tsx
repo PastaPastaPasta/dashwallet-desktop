@@ -2,7 +2,7 @@
 // Send Contact Request and Enable through `ContactActions`, and Enable's refusal.
 
 import { DashButton } from "../../components/basics";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../../api/generated/types";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";

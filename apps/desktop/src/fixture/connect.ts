@@ -5,12 +5,7 @@
 // their checks against Platform and the grant binding are dw-engine's and tested there.
 
 import type { AppError } from "../api/generated/commands";
-import type { ConnectBinding } from "../api/generated/ConnectBinding";
-import type { ConnectChoice } from "../api/generated/ConnectChoice";
-import type { ConnectSheet } from "../api/generated/ConnectSheet";
-import type { ConnectedApp } from "../api/generated/ConnectedApp";
-import type { GrantPurposeSpec } from "../api/generated/GrantPurposeSpec";
-import type { LinkRoute } from "../api/generated/LinkRoute";
+import type { ConnectBinding, ConnectChoice, ConnectSheet, ConnectedApp, GrantPurposeSpec, LinkRoute } from "../api/generated/types";
 import type { DashPayWorld } from "./dashpay";
 import type { Handlers } from "./handlers";
 import type { FixtureGrant, World } from "./scenarios";

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Balances } from "../api/generated/Balances";
+import type { Balances } from "../api/generated/types";
 import type { ListDisplay, ListSource } from "../components/emptyStates";
 import { OnboardingModel } from "../onboarding/onboarding";
 import { FakeWorld, NEXT_WALLET, PHRASE, seeded, status, WALLET_A } from "../onboarding/testWorld";

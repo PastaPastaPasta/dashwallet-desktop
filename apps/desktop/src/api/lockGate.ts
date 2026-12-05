@@ -24,8 +24,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { holdWalletToasts } from "../components/toast";
 import { walletDisplayName } from "../format/walletName";
 import type { Backend } from "./backend";
-import type { AppError } from "./generated/AppError";
-import type { LockStatus } from "./generated/LockStatus";
+import type { AppError, LockStatus } from "./generated/types";
 import type { IpcBackend } from "./tauri";
 import { keys } from "./queries";
 

@@ -1,8 +1,7 @@
 // Sign/Verify, by parity ID (the Swift `SignVerifyViewModelTests`, ported).
 
 import { describe, expect, it, vi } from "vitest";
-import type { AddressClass } from "../api/generated/AddressClass";
-import type { VerifyOutcomeName } from "../api/generated/VerifyOutcomeName";
+import type { AddressClass, VerifyOutcomeName } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { GrantModel } from "./grant";
 import { signErrorText, SignVerifyModel, SignVerifyText } from "./signVerify";

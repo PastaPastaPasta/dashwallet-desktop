@@ -5,9 +5,7 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Backend } from "../api/backend";
-import type { IdentitySummary } from "../api/generated/IdentitySummary";
-import type { NameAvailability } from "../api/generated/NameAvailability";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
+import type { IdentitySummary, NameAvailability, RegistrationStatus } from "../api/generated/types";
 import { rereadAfterSecond, rowSecond, temporaryOutcome, type NamesRead, type TemporaryOutcome } from "./instantOffer";
 import { answeredRead, namesReadQuery } from "./queries";
 

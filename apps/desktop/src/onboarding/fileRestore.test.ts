@@ -2,9 +2,7 @@
 // passphrase comes last, as a phrase restore's does, and nothing is read or stored before Restore.
 
 import { describe, expect, it } from "vitest";
-import type { CoreImportReport } from "../api/generated/CoreImportReport";
-import type { ImportOptions } from "../api/generated/ImportOptions";
-import type { WalletFileInfo } from "../api/generated/WalletFileInfo";
+import type { CoreImportReport, ImportOptions, WalletFileInfo } from "../api/generated/types";
 import type { ImportApi } from "../settings/files";
 import { OnboardingModel } from "./onboarding";
 import { appError, FakeWorld, seeded, status, WALLET_A, WALLET_B } from "./testWorld";

@@ -5,12 +5,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/backend";
-import type { ContestedName } from "../../api/generated/ContestedName";
-import type { ContestedNames } from "../../api/generated/ContestedNames";
-import type { NameChoice } from "../../api/generated/NameChoice";
-import type { NameVoteCast } from "../../api/generated/NameVoteCast";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { ContestedName, ContestedNames, NameChoice, NameVoteCast, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";

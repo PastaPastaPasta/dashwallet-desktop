@@ -3,7 +3,7 @@
 // unknown; there is no "≈" and no 0 ("never 0, never guessed").
 
 import { useQuery } from "@tanstack/react-query";
-import type { RatesView } from "../api/generated/RatesView";
+import type { RatesView } from "../api/generated/types";
 import { keys, useBackend } from "../api/queries";
 import { fiatText } from "../format/fiat";
 import { messageTable, t } from "../i18n";

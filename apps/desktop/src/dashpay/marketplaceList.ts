@@ -3,7 +3,7 @@
 // label order and picks out the ones with a price: those lead, cheapest first. Names without a price
 // show only in a search or in the "All names" view.
 
-import type { MarketplaceName } from "../api/generated/MarketplaceName";
+import type { MarketplaceName } from "../api/generated/types";
 
 /** Names per read: the facade's maximum. */
 export const PAGE_SIZE = 100;

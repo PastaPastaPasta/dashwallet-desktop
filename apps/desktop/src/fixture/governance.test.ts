@@ -7,7 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as cmd from "../api/generated/commands";
 import type { AppEvent } from "../api/generated/commands";
-import type { ProposalDraft } from "../api/generated/ProposalDraft";
+import type { ProposalDraft } from "../api/generated/types";
 import { FEE_NETWORK, MN_A, MN_B, MN_C, PROPOSAL_FEE } from "./governance";
 import { installFixture } from "./index";
 import { CLUB, KEY_VOTING } from "./masternodes";

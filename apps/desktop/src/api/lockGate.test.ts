@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Backend } from "./backend";
-import type { LockStatus } from "./generated/LockStatus";
+import type { LockStatus } from "./generated/types";
 import {
   closeWalletGate,
   CONFIRM_DEADLINE_MS,

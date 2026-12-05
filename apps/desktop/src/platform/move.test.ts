@@ -2,9 +2,7 @@
 // can close while the call runs and reopens to its result; refusals say what to do.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { MoveToCoreOutcome } from "../api/generated/MoveToCoreOutcome";
-import type { PlatformActivity } from "../api/generated/PlatformActivity";
-import type { WithdrawAmount } from "../api/generated/WithdrawAmount";
+import type { MoveToCoreOutcome, PlatformActivity, WithdrawAmount } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
 import { exitLinkOf, exitUnresolved, hasPendingMove, hasUnansweredOp, heldExitOp, heldExitOps, sendHolds, invalidArgumentText, moveBlock, moveCanRetry, moveErrorText, moveExit, moveFor, moveOutcomeCopy, MOVE_COPY, onMoveSettled, PlatformMoveFlow, resetPlatformMoves } from "./move";

@@ -6,7 +6,7 @@
 // TypeScript over the generated types.
 
 import { isAppError } from "../api/backend";
-import type { PlatformAddressBalance } from "../api/generated/PlatformAddressBalance";
+import type { PlatformAddressBalance } from "../api/generated/types";
 import { t } from "../i18n";
 
 /** The engine's feature name for the flag (`platform.feature_off{feature}`, `sendsOff`). */

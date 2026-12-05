@@ -4,8 +4,7 @@
 // covers what leaves the wallet (D17); Broadcast; Copy; Save as a binary `.psbt` (D2).
 
 import { hasCode, isAppError, type Backend } from "../api/backend";
-import type { OpenedFile } from "../api/generated/OpenedFile";
-import type { PsbtAnalysis } from "../api/generated/PsbtAnalysis";
+import type { OpenedFile, PsbtAnalysis } from "../api/generated/types";
 import { base64ToBytes, saveBase64 } from "../app/files";
 import { formatWithUnit, type Chain, type Unit } from "../format/amount";
 import { t } from "../i18n";

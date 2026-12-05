@@ -4,8 +4,7 @@
 // of a route ending refused or not applied. Every other state is the reference wallet's, driven from
 // the sheet (e2e/transfer.spec.ts).
 
-import type { ThemeName } from "../api/generated/ThemeName";
-import type { Utxo } from "../api/generated/Utxo";
+import type { ThemeName, Utxo } from "../api/generated/types";
 import type { World } from "./scenarios";
 
 type Base = (theme: ThemeName | null) => World;

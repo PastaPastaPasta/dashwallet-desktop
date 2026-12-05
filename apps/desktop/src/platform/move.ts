@@ -7,11 +7,7 @@
 
 import type { Backend } from "../api/backend";
 import { hasCode, isAppError } from "../api/backend";
-import type { AuthGrant } from "../api/generated/AuthGrant";
-import type { MoveToCoreOutcome } from "../api/generated/MoveToCoreOutcome";
-import type { MoveToCoreQuote } from "../api/generated/MoveToCoreQuote";
-import type { PlatformActivity } from "../api/generated/PlatformActivity";
-import type { WithdrawAmount } from "../api/generated/WithdrawAmount";
+import type { AuthGrant, MoveToCoreOutcome, MoveToCoreQuote, PlatformActivity, WithdrawAmount } from "../api/generated/types";
 import { platformOp } from "../dashpay/topup";
 import { contactName, shortAddress } from "../format/tx";
 import { t } from "../i18n";

@@ -5,8 +5,7 @@
 import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
-import type { FeePolicy } from "../../api/generated/FeePolicy";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { FeePolicy, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useFeePolicy, useUtxos } from "../../api/queries";
 import { useDebounced } from "../../app/useDebounced";
 import { CoinSummary, CoinTable } from "../../components/coins";

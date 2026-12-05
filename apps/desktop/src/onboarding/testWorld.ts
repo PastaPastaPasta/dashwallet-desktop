@@ -2,11 +2,7 @@
 // answers as dw-vault and the engine would. Imported by tests only.
 
 import type { Backend } from "../api/backend";
-import type { AppError } from "../api/generated/AppError";
-import type { ImportOptions } from "../api/generated/ImportOptions";
-import type { LockStatus } from "../api/generated/LockStatus";
-import type { MnemonicCheck } from "../api/generated/MnemonicCheck";
-import type { WalletSummary } from "../api/generated/WalletSummary";
+import type { AppError, ImportOptions, LockStatus, MnemonicCheck, WalletSummary } from "../api/generated/types";
 import { BIP39_ENGLISH } from "./bip39English";
 import { normalizePhrase, RESTORE_COUNTS, wordsOf } from "./words";
 
