@@ -81,7 +81,7 @@ touched.
 ### P8 — coalesced observation updates (CPU pinned at 100 % after a model change)
 
 Rationale: after a send, the GTK main thread ran at 100 % indefinitely and every AT-SPI query
-timed out (docs/screenshots/ux/linux/RESULTS.md, 2026-10-08). There was no update loop. A
+timed out (the CrossUI Linux demo results of 2026-10-08, removed with the Swift apps). There was no update loop. A
 single assignment (`TransactionsViewModel.selection` in `reveal(txid:)`) fired about 950
 `onChange` callbacks, and they then ran one by one, each re-laying out a large subtree in
 7–12 s. Swift's `withObservationTracking` merges a nested tracking scope's accesses into the
