@@ -1,7 +1,7 @@
 //! The mainnet flag of the Platform addresses' funds paths, on since #1873:
 //! on mainnet, at a protocol version with address funds, the receive
-//! address, a move to the Dash wallet and a send run as on every other
-//! network, and none of them is `platform.feature_off{platform_address_sends}`;
+//! address, a move to the Dash wallet, a send and an add from the Dash
+//! wallet run as on every other network, and none of them is `platform.feature_off{platform_address_sends}`;
 //! below that version each is refused on mainnet too. A move signed before
 //! (a held one) still settles, exits or is retried. The paths beside them
 //! that stay off on mainnet answer their own flags.
@@ -170,6 +170,24 @@ fn below_address_funds_mainnet_refuses_every_path() {
     assert!(w.net.sent().is_empty(), "nothing broadcast");
     assert!(w.f.unused(&grant), "the grant is not redeemed");
     assert!(w.balance_json()["sends_off"].is_null());
+}
+
+/// "Add from Dash wallet" on mainnet (on since its funds ruling) below the
+/// protocol version with address funds: the quote and the fund are
+/// refused as on every network (`platform_addresses`), before a lock is
+/// taken. No flag of its own refuses it first.
+#[test]
+fn below_address_funds_mainnet_refuses_a_fund() {
+    use crate::platform::platform_fund_tests::{FakeFund, fund_of, quote_of};
+    let w = World::mainnet();
+    // Refused before any lock: no lock script is derived.
+    let mut lib = FakeFund::of(&w.f.s, w.f.wallet, dashcore::ScriptBuf::new());
+    lib.network = Network::Mainnet;
+    lib.version = ADDRESS_FUNDS - 1;
+    let lib = Arc::new(lib);
+    off_by("platform_addresses", quote_of(&w.f, &lib, 1_000_000));
+    off_by("platform_addresses", fund_of(&w.f, &lib));
+    assert_eq!(lib.funds.load(Ordering::SeqCst), 0, "no lock");
 }
 
 /// A shield from the Platform addresses is gated by Platform's protocol

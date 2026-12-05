@@ -425,7 +425,6 @@ pub(crate) async fn quote(
     lib: &impl FundLib,
     amount: FundAmount,
 ) -> Result<PlatformFundQuote, CreditsError> {
-    platform_moves::off_on_mainnet(lib.network(), platform_moves::PLATFORM_ADDRESS_FUND)?;
     platform_moves::address_sends_open(lib.network())?;
     match amount {
         FundAmount::Duffs { duffs } => plan(session, wallet, lib, duffs).await,
@@ -507,7 +506,6 @@ pub(crate) async fn fund(
     amount: FundAmount,
     grant: &str,
 ) -> Result<PlatformFundOutcome, CreditsError> {
-    platform_moves::off_on_mainnet(lib.network(), platform_moves::PLATFORM_ADDRESS_FUND)?;
     platform_moves::address_sends_open(lib.network())?;
     (session.platform)
         .settle_startup_hold(wallet, || lib.funding_hold())

@@ -4464,22 +4464,18 @@ fn top_up_open(network: Network) -> Result<(), PlatformError> {
 }
 
 /// The mainnet flag of the Platform addresses' own funds paths: their
-/// receive address, a send from them and a move to the Dash wallet. On
-/// every network; below the protocol version with address funds
+/// receive address, a send from them, a move to the Dash wallet and an add
+/// from the Dash wallet. On every network; below the protocol version with address funds
 /// ([`sends_active`]) each is refused on every network all the same. The
 /// paths beside them that stay off on mainnet have flags of their own
 /// ([`off_on_mainnet`]).
 pub(crate) const PLATFORM_ADDRESS_SENDS: &str = "platform_address_sends";
 
 /// Whether [`PLATFORM_ADDRESS_SENDS`] is on for mainnet in this build (on
-/// since #1873). Turned off, every new send, move and receive address is
-/// refused on mainnet again, and only what settles, exits or retries a move
+/// since #1873). Turned off, every new send, move, add and receive address
+/// is refused on mainnet again, and only what settles, exits or retries a move
 /// signed before runs there.
 pub(crate) const ADDRESS_SENDS_ON_MAINNET: bool = true;
-
-/// "Add from Dash wallet": the Dash wallet's coins locked into the Platform
-/// addresses. Off on mainnet, on every other network.
-pub(crate) const PLATFORM_ADDRESS_FUND: &str = "platform_address_fund";
 
 /// A transfer of an identity's credits to the Platform addresses. Off on
 /// mainnet until #1068 is fixed: an App Connect approval that ends

@@ -6,7 +6,7 @@
 
 import type { AppError, AuthGrant, CredentialSpec, FundAmount, PaymentSourceName, WithdrawAmount, MoveToCoreOutcome, MoveToCoreQuote, ChosenNetwork, NetworkChoiceView, NetworkInfo, NetworkSwitch, PlatformActivity, PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PendingPlatformFund, PlatformFundOutcome, PlatformFundQuote, PlatformSendOutcome, PlatformSendQuote, PlatformShieldOutcome, PlatformShieldQuote, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, RestoreStatus } from "../api/generated/types";
 import type { CommandArgs } from "../api/generated/commands";
-import { PLATFORM_ADDRESS_FUND, PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
+import { PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
 import { heldExitOp, isHeldCancel, isHeldOp, isHeldSend } from "../platform/move";
 import { classifyAddress, isAssetLockSpendable } from "./send";
 import { authorizeSet, checkGrant, HANDLERS, landHeldTopUp, openedNetwork, payeeOfPayout, payoutOnContact, restoredNetwork, useGrant, wallet, type Ctx } from "./handlers";
@@ -334,11 +334,6 @@ const movable = (p: PlatformWorld) => (total(p) > MOVE_FEE_CREDITS ? total(p) : 
 /** As the engine's `address_sends_open`: on everywhere, unless the world is a build that keeps the
  * addresses' funds paths off on mainnet (`addressSendsOff`). */
 const sendsOff = (world: Ctx["world"]) => world.launch.network.kind === "mainnet" && world.addressSendsOff === true;
-
-/** As the engine's `off_on_mainnet` for "Add from Dash wallet": off on mainnet, before anything else. */
-function refuseFundOff(world: Ctx["world"]) {
-  if (world.launch.network.kind === "mainnet") throw fail("platform.feature_off", PLATFORM_ADDRESS_FUND, { kind: "feature", feature: PLATFORM_ADDRESS_FUND });
-}
 
 function refuseSendsOff(world: Ctx["world"]) {
   if (sendsOff(world)) throw fail("platform.feature_off", PLATFORM_ADDRESS_SENDS, { kind: "feature", feature: PLATFORM_ADDRESS_SENDS });
@@ -687,7 +682,6 @@ const NOT_BLOCKING: readonly PendingPlatformFund["state"][] = ["checking", "tooS
 function fundQuote(ctx: Ctx, walletId: string, duffs: number, call: string): PlatformFundQuote {
   const w = wallet(ctx.world, walletId);
   const p = platformOf(ctx.world, call);
-  refuseFundOff(ctx.world);
   refuseSendsOff(ctx.world);
   if (duffs < FUND_MIN_DUFFS) throw fail("credits.below_minimum", "below the minimum", { kind: "limit", duffs: FUND_MIN_DUFFS });
   // As the engine: a lock that is checking, too small or unsupported blocks no new add.
@@ -705,7 +699,6 @@ function fundQuote(ctx: Ctx, walletId: string, duffs: number, call: string): Pla
 function fundQuoteOf(ctx: Ctx, walletId: string, amount: FundAmount, call: string): PlatformFundQuote {
   if (amount.kind === "duffs") return fundQuote(ctx, walletId, amount.duffs, call);
   const p = platformOf(ctx.world, call);
-  refuseFundOff(ctx.world);
   refuseSendsOff(ctx.world);
   const blocking = p.funds.find((f) => !NOT_BLOCKING.includes(f.state));
   if (blocking) throw fail("credits.fund_pending", "an earlier add is pending", { kind: "txid", txid: blocking.txid });

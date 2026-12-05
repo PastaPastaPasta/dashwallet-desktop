@@ -115,7 +115,6 @@ export const transfer = {
   /** What a build keeps off on mainnet, each in place of its controls; `mainnetOffChip` beside the pool it can't reach. */
   platform: {
     mainnetOff: "This version can move and send from Platform addresses on test networks only.",
-    mainnetOffAdd: "This version can add Dash to Platform on test networks only.",
     mainnetOffChip: "Test networks only",
     /** In place of `mainnetOff` while the Platform addresses hold a balance. */
     mainnetHeld: "{amount} is on your Platform addresses. It's still yours. This version can move it to your Dash wallet on test networks only.",
