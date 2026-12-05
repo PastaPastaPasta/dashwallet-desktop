@@ -82,7 +82,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
   return (
     <Page route="coinJoin" width="content">
       <p className="coinjoin-subtitle">{CoinJoinText.subtitle}</p>
-      <DashButton ref={explainerOpener} variant="plainBlue" className="coinjoin-explainer-link" data-testid="coinjoin-explainer-open" onClick={() => setExplainer("help")}>
+      <DashButton ref={explainerOpener} variant="tintedBlue" size="small" className="coinjoin-explainer-link" data-testid="coinjoin-explainer-open" onClick={() => setExplainer("help")}>
         {t("coinjoin.explainer.link")}
       </DashButton>
       {explainer && (
@@ -117,7 +117,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
         </h2>
         <p className="field-hint" data-testid="coinjoin-keep-open">{CoinJoinText.keepOpen}</p>
         {status && <SessionDetails status={status} network={network} />}
-        <DashButton variant="plainBlue" className="coinjoin-settings-link" data-testid="coinjoin-open-settings" onClick={() => navigate("settings", { settingsTab: "coinjoin" })}>
+        <DashButton variant="tintedGray" size="small" className="coinjoin-settings-link" data-testid="coinjoin-open-settings" onClick={() => navigate("settings", { settingsTab: "coinjoin" })}>
           {t("coinjoin.settingsButton")}
         </DashButton>
       </section>
