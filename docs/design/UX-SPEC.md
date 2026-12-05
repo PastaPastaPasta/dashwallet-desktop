@@ -196,9 +196,9 @@ Add `Sources/DesignTokens/Layout.swift` (`DashLayout`):
 |---|---|---|
 | `pagePaddingH` | 24 | horizontal page inset inside the detail column |
 | `pagePaddingTop` | 20 | top inset under the toolbar |
-| `pageMaxWidth` | 1440 | every page's column (header, lists, tables): centred, grows with the window up to this width |
-| `contentMaxWidth` | 760 | pages of label-and-control rows (Settings, CoinJoin, Profile, Notifications, Join DashPay): content start-aligned under the header, at most this width; Home's one column (hero, breakdown strip, shortcut card, History) and notices |
-| `formMaxWidth` | 640 | Send, Sign/Verify, forms, wizards |
+| `pageMaxWidth` | 1440 | list and pane pages (Receive, Activity, Contacts, Masternodes, Tools, Explore, Marketplace, Swap): the column (header, lists, tables) grows with the content pane up to this width, centred in it |
+| `contentMaxWidth` | 760 | content pages (Home, Pay, CoinJoin, Settings, Profile, Notifications, Join DashPay): the whole column, header included, at most this width and centred in the content pane; Home's one column (hero, breakdown strip, shortcut card, History) and notices |
+| `formMaxWidth` | 640 | Sign/Verify, forms and wizards inside a page's column (Join DashPay's registration card) |
 | `tableMaxWidth` | ∞ | technical tables fill the column |
 | `sectionGap` | 24 | between cards/sections |
 | `cardPadding` | 16 | inside cards (menu cards use `menuCardInner` 6 + row padding 10) |
@@ -209,6 +209,17 @@ Add `Sources/DesignTokens/Layout.swift` (`DashLayout`):
 | `sheetWidth` | 480 / 640 / 760 | small (confirm, alerts with fields) / medium (details) / wizard |
 | `windowMin` | 920 × 600 | main window (already) |
 | `statusBarHeight` | 28 | |
+
+**Page widths and the content pane (#1885).** The content pane is the window less the sidebar, open or
+collapsed to its icon rail; over onboarding and the lock screen, which have no sidebar, it is the whole window.
+Every page has one column, centred in the pane; its width is the `width` its `Page` names: `content`
+(`contentMaxWidth`) for content pages, `page` (`pageMaxWidth`, the default) for list and pane pages. When the
+sidebar collapses the pane widens: a list page's column grows with it, and a content page's column stays at
+`contentMaxWidth` and re-centres, so its rows keep their labels near their controls. Sheets, toasts and other
+overlays centre in the pane at every `sheetWidth`; a sheet wider than the pane (the wizard width at a 1024 window
+with the sidebar open) narrows to the pane rather than overhanging it. Inside a card, a folded section (Pay's
+Add a note and More options, CoinJoin's session details) puts a hairline across the card's full width, as Pay's
+footer does, and keeps its label and rows on the edge of the card's other rows.
 
 ### 2.4 Radii (existing `DashRadius`)
 
