@@ -2942,6 +2942,12 @@ input[type="radio"]:disabled {
   border-radius: var(--dw-radius-card);
 }
 
+/* Without the footer that closes it (Pay from Platform, a held contact, a found user) the card
+   keeps its own bottom padding. */
+.pay-form.pay-panel:not(:has(> .pay-footer)) {
+  padding-bottom: var(--dw-space-xl);
+}
+
 .pay-section {
   display: flex;
   flex-direction: column;

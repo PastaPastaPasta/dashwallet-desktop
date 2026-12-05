@@ -352,8 +352,8 @@ export function Pay({
   const mixedRead = (coinjoin !== undefined || coinjoinRead.isError) && (typeof mixedDuffs !== "number" || mixedDuffs === 0 || mixedAvailable !== undefined);
   const sourcesRead = walletBalance !== undefined && mixedRead && (contact === null || detail.data !== undefined || detail.isError);
   // The Dash wallet is judged by what the form offers it can pay, its "Available" (`maxSpendable`,
-  // capped as `plainOffer` caps it while the mixer runs), and undecided while that is unread.
-  const startRows = rows.map((r) => (r.source === "core" && advanced.coins === DEFAULT_ADVANCED.coins ? { ...r, duffs: plainOffer(available, advanced.coins, core?.core, coinjoin?.state) } : r));
+  // capped as `plainOffer` caps it while the mixer runs), or by its row's pool while that is unread.
+  const startRows = rows.map((r) => (r.source === "core" && advanced.coins === DEFAULT_ADVANCED.coins ? { ...r, duffs: plainOffer(available, advanced.coins, core?.core, coinjoin?.state) ?? r.duffs } : r));
   const suggested = sourcesRead ? defaultSource(startRows, recipientPool, userPick) : null;
   useEffect(() => {
     if (started !== null || recipientPool || sheets.held) return;
@@ -363,7 +363,8 @@ export function Pay({
     setStartedOn({ key: sourceKey, choice });
     if (choice.source === "mixed") setAdvanced((a) => (a.coins === DEFAULT_ADVANCED.coins ? { ...a, coins: "mixed" } : a));
   });
-  const chosenForYou = !recipientPool && explicit === null && started?.by === "funded" && source === started.source;
+  // Said only while that source can still pay: one that ran out shows its reason instead.
+  const chosenForYou = !recipientPool && explicit === null && started?.by === "funded" && source === started.source && chosenReason(rows, source) === null;
   const activity = usePlatformActivity(walletId);
   const { duffs } = amount;
   const revision = `${instance}:${entry.revision}`;
