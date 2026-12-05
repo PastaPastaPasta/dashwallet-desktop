@@ -476,6 +476,31 @@ export const icons = {
     "dark": false,
     "template": false
   },
+  "masternodeKeys": {
+    "file": "masternode-keys",
+    "dark": true,
+    "template": false
+  },
+  "networkMonitor": {
+    "file": "masternode-network-monitor",
+    "dark": true,
+    "template": false
+  },
+  "voting": {
+    "file": "governance-voting",
+    "dark": false,
+    "template": false
+  },
+  "votingList": {
+    "file": "governance-voting-list",
+    "dark": false,
+    "template": false
+  },
+  "voteApproved": {
+    "file": "governance-vote-approved",
+    "dark": false,
+    "template": false
+  },
   "wallets": {
     "file": "settings-wallets",
     "dark": false,

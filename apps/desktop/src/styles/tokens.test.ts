@@ -22,6 +22,16 @@ describe("tokens only (UX-SPEC §2, §7 global checklist)", () => {
     expect(offenders.map((o) => `${o.p}:${o.i}: ${o.line.trim()}`)).toEqual([]);
   });
 
+  it("tokens.json lists exactly the files in Resources/Icons", () => {
+    const repo = resolve(src, "../../..");
+    const tokens = JSON.parse(readFileSync(join(repo, "Resources/Tokens/tokens.json"), "utf8")) as { icons: { files: string[] }[] };
+    const listed = tokens.icons.flatMap((icon) => icon.files).sort();
+    const present = readdirSync(join(repo, "Resources/Icons"))
+      .filter((f) => f !== "NOTICE")
+      .sort();
+    expect(listed).toEqual(present);
+  });
+
   it("every --dw-* property the stylesheet reads is generated", () => {
     const generated = readFileSync(join(src, "styles/tokens.generated.css"), "utf8");
     const defined = new Set([...generated.matchAll(/(--dw-[\w-]+):/g)].map((m) => m[1]));
