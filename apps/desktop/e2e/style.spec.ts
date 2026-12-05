@@ -218,3 +218,26 @@ test("chosen governance vote segment keeps its selected fill on hover", async ({
   await expect(page.getByTestId("vote-node-c3c3c3c3").locator("label")).toHaveCSS("cursor", "not-allowed");
   await expect(page.getByTestId("vote-node-b2b2b2b2").locator("label")).toHaveCSS("cursor", "pointer");
 });
+
+for (const theme of ["light", "dark"] as const)
+  test(`a filled blue button shows its blue at once when it is enabled, never its white label on the disabled grey (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-registered", theme));
+    await page.getByTestId("toolbar").waitFor();
+    const colours = await page.evaluate(async () => {
+      const button = document.createElement("button");
+      button.className = "dash-button dash-button-large dash-button-filledBlue";
+      button.textContent = "Continue";
+      button.disabled = true;
+      document.body.append(button);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const disabled = getComputedStyle(button).backgroundColor;
+      button.disabled = false;
+      const enabling = getComputedStyle(button).backgroundColor;
+      const fading = button.getAnimations().map((a) => (a as CSSTransition).transitionProperty);
+      await Promise.all(button.getAnimations().map((a) => a.finished));
+      return { disabled, enabling, fading, enabled: getComputedStyle(button).backgroundColor };
+    });
+    expect(colours.disabled).not.toEqual(colours.enabled);
+    expect(colours.fading).not.toContain("background-color");
+    expect(colours.enabling).toEqual(colours.enabled);
+  });
