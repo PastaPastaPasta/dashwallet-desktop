@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DexAsset } from "../api/generated/types";
-import { amountAfterAssetChange, assetContract, defaultBuyAsset, isCanonicalAsset, isPricedAsset, pickerRows, rankAssets } from "./picker";
+import { amountAfterAssetChange, assetContract, defaultBuyAsset, isCanonicalAsset, isPricedAsset, pickerRows, rankAssets, sameAssetId } from "./picker";
 
 const asset = (id: string, over: Partial<DexAsset> = {}): DexAsset => {
   const [chain = "", rest = ""] = id.split(".");
@@ -57,6 +57,53 @@ describe("canonical assets", () => {
     expect(isCanonicalAsset(asset("ARB.USDC-0xaf88d065e77c8cc2239327c5edb3a432268e5831"))).toBe(true);
     expect(isCanonicalAsset(asset("SOL.USDC-EPJFWDD5AUFQSSQEM2QN1XZYBAPC8G4WEGGKZWYTDT1V"))).toBe(false);
     expect(isCanonicalAsset(asset("SOL.USDC-epjfwdd5aufqssqem2qn1xzybapc8g4weggkzwytdt1v"))).toBe(false);
+  });
+
+  it("does not let a symbol that spells a canonical id count as verified", () => {
+    const contract = ETH_USDC.id.split("-")[1]!;
+    const forged = asset(ETH_USDC.id, { symbol: `USDC-${contract}` });
+    expect(forged.id).toBe(ETH_USDC.id);
+    expect(isCanonicalAsset(forged)).toBe(false);
+    expect(isCanonicalAsset(ETH_USDC)).toBe(true);
+    expect(rankAssets([forged, ETH_USDC]).map((a) => a.symbol)).toEqual(["USDC", forged.symbol]);
+  });
+
+  it("does not verify a symbol or chain that only matches after Unicode case folding", () => {
+    const longS = "\u017f";
+    const dotlessI = "\u0131";
+    const contract = ETH_USDC.id.split("-")[1]!;
+    const foldedUsdc = asset(`ETH.U${longS}DC-${contract}`);
+    const foldedSol = asset(`SOL.${longS}OL`);
+    const foldedXdai = asset(`GNO.XDA${dotlessI}`);
+    const mint = SOL_USDC.id.split("-")[1]!;
+    const foldedChain = asset(`${longS}OL.USDC-${mint}`);
+
+    expect(isCanonicalAsset(foldedUsdc)).toBe(false);
+    expect(isCanonicalAsset(foldedSol)).toBe(false);
+    expect(isCanonicalAsset(foldedXdai)).toBe(false);
+    expect(isCanonicalAsset(foldedChain)).toBe(false);
+    expect(isCanonicalAsset(ETH_USDC)).toBe(true);
+    expect(isCanonicalAsset(asset("SOL.SOL"))).toBe(true);
+    expect(isCanonicalAsset(asset("GNO.XDAI"))).toBe(true);
+    expect(isCanonicalAsset(SOL_USDC)).toBe(true);
+
+    expect(sameAssetId(foldedUsdc.id, ETH_USDC.id)).toBe(false);
+    expect(sameAssetId(foldedSol.id, "SOL.SOL")).toBe(false);
+    expect(sameAssetId(foldedXdai.id, "GNO.XDAI")).toBe(false);
+    expect(sameAssetId(foldedChain.id, SOL_USDC.id)).toBe(false);
+    expect(sameAssetId(ETH_USDC.id, ETH_USDC.id.toLowerCase())).toBe(true);
+  });
+
+  it("treats USDT on TRON and BSC, OKB on X Layer, and MON on Monad as canonical", () => {
+    expect(isCanonicalAsset(asset("TRON.USDT-TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"))).toBe(true);
+    expect(isCanonicalAsset(asset("BSC.USDT-0x55d398326f99059ff775485246999027b3197955"))).toBe(true);
+    expect(isCanonicalAsset(asset("BSC.USDT-0x55D398326F99059FF775485246999027B3197955"))).toBe(true);
+    expect(isCanonicalAsset(asset("XLAYER.OKB"))).toBe(true);
+    expect(isCanonicalAsset(asset("MONAD.MON"))).toBe(true);
+    expect(isCanonicalAsset(asset("TRON.USDT-TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6u"))).toBe(false);
+    expect(isCanonicalAsset(asset("TRON.USDT"))).toBe(false);
+    expect(isCanonicalAsset(asset("XLAYER.XLAYER"))).toBe(false);
+    expect(isCanonicalAsset(asset("MONAD.MONAD"))).toBe(false);
   });
 
   it("read the contract from the id", () => {

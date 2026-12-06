@@ -86,4 +86,35 @@ describe("dex history linking", () => {
     expect(resolveCatalogAsset([base, bridged], "ARB.USDC", { chain: "ARB", symbol: "USDC" })?.id).toBe("ARB.USDC");
     expect(resolveCatalogAsset([bridged, { ...bridged, id: "ARB.USDC-0XOTHER" }], "ARB.UNKNOWN", { chain: "ARB", symbol: "USDC" })).toBeNull();
   });
+
+  it("does not resolve a Unicode lookalike id, symbol, or chain to the canonical asset", () => {
+    const longS = "\u017f";
+    const dotlessI = "\u0131";
+    const sol: DexAsset = {
+      id: "SOL.SOL",
+      symbol: "SOL",
+      name: "Solana",
+      chain: "SOL",
+      chainName: "Solana",
+      decimals: 9,
+      priceUsd: 1,
+      nearAssetId: "nep141:sol.omft.near",
+      mayaAssetId: null,
+      supportsBuy: true,
+      supportsSell: true,
+      halted: false,
+      exampleAddress: null,
+    };
+    const mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+    const usdc: DexAsset = { ...sol, id: `SOL.USDC-${mint}`, symbol: "USDC", chain: "SOL" };
+    const xdai: DexAsset = { ...sol, id: "GNO.XDAI", symbol: "XDAI", chain: "GNO", chainName: "Gnosis" };
+
+    expect(resolveCatalogAsset([sol], `SOL.${longS}OL`)).toBeNull();
+    expect(resolveCatalogAsset([sol], `SOL.${longS}OL`, { chain: "SOL", symbol: `${longS}OL` })).toBeNull();
+    expect(resolveCatalogAsset([usdc], `${longS}OL.USDC-${mint}`)).toBeNull();
+    expect(resolveCatalogAsset([usdc], "SOL.USDC", { chain: `${longS}OL`, symbol: "USDC" })).toBeNull();
+    expect(resolveCatalogAsset([xdai], `GNO.XDA${dotlessI}`, { chain: "GNO", symbol: `XDA${dotlessI}` })).toBeNull();
+    expect(resolveCatalogAsset([sol], "sol.sol")?.id).toBe("SOL.SOL");
+    expect(resolveCatalogAsset([usdc], `sol.usdc-${mint}`)?.id).toBe(usdc.id);
+  });
 });

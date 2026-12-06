@@ -7,6 +7,7 @@ import type { Backend } from "../api/backend";
 import type { AppError, BroadcastOutcome, DexAsset, DexQuote, DexRecordSellInput } from "../api/generated/types";
 import { refusedWhileLocked } from "../api/lockGate";
 import { firstBroadcastNotSent } from "../screens/pay/model";
+import { sameAssetId } from "./picker";
 
 export function dashStringToDuffs(text: string): number | null {
   const s = text.trim();
@@ -32,7 +33,7 @@ export interface ReviewedSell {
 
 /** The quote Review opened with, or `null` when it cannot be paid as shown. */
 export function reviewSell(quote: DexQuote | null | undefined, asset: DexAsset | null, toAddress: string): ReviewedSell | null {
-  if (!quote || !asset || quote.direction !== "sell" || quote.assetId.toUpperCase() !== asset.id.toUpperCase()) return null;
+  if (!quote || !asset || quote.direction !== "sell" || !sameAssetId(quote.assetId, asset.id)) return null;
   const amountDuffs = dashStringToDuffs(quote.fromAmount);
   const depositAddress = quote.depositAddress?.trim();
   if (!depositAddress || amountDuffs === null || quote.expiresAt === null) return null;
