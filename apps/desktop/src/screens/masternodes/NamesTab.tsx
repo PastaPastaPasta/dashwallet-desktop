@@ -104,6 +104,7 @@ export function NamesTab({ wallet, network }: { wallet: WalletSummary; network: 
               <label className="search-field" data-testid="names-search">
                 <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
                 <input
+                  className="verbatim"
                   type="search"
                   value={search}
                   placeholder={NameText.search}
@@ -191,7 +192,7 @@ function ContestRowButton({ contest, names, now, current, onSelect }: { contest:
   return (
     <button type="button" className="mg-row mg-row-wide" aria-current={current ? "true" : undefined} data-testid={`name-row-${row.label}`} onClick={onSelect}>
       <span className="mg-row-text">
-        <span className="mg-row-title">{row.label}</span>
+        <span className="mg-row-title verbatim">{row.label}</span>
         <span className="mg-row-sub">
           {row.sub}
           {row.you && <span>{` · ${row.you}`}</span>}
@@ -232,7 +233,7 @@ export function NamePane({
     <aside className="contacts-pane" aria-label={t("masternodes.names.pane.label")} data-testid="name-pane">
       <section className="mg-pane card-l1">
         <div>
-          <h2 className="mg-pane-title">{contest.label}</h2>
+          <h2 className="mg-pane-title verbatim">{contest.label}</h2>
           <div className="chip-row mg-pane-chip">
             {chip && <StatusChip chip={chip} testId="name-pane-chip" />}
             <span className="mg-muted mg-small" data-testid="name-pane-ends">

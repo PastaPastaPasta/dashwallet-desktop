@@ -201,6 +201,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
             <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
             <input
               ref={searchRef}
+              className="verbatim"
               type="search"
               value={search}
               placeholder="Search address, transaction id or label"

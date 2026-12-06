@@ -231,6 +231,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
                   closeIfCovering();
                 }
               }}
+              className="verbatim"
               data-testid="marketplace-search"
             />
           </label>

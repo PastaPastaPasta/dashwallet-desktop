@@ -237,7 +237,7 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
       <header className="contact-detail-header">
         <Avatar letters={initials(c.displayName || c.username || "")} size="pane" identity={c.identity} />
         <div className="contact-detail-names">
-          <h3 className="add-contact-name" tabIndex={-1} ref={heading} data-testid="add-contact-name">
+          <h3 className="add-contact-name verbatim" tabIndex={-1} ref={heading} data-testid="add-contact-name">
             <bdi>{name}</bdi>
           </h3>
           {c.username && c.displayName && (
@@ -387,7 +387,7 @@ function SearchTab({
     <div className="add-contact-search">
       <label className="search-field" data-testid="add-contact-search">
         <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
-        <input ref={input} type="search" value={text} placeholder={t("contacts.addContact.searchField")} aria-label={t("contacts.addContact.searchField")} onChange={(e) => onText(e.target.value)} />
+        <input ref={input} className="verbatim" type="search" value={text} placeholder={t("contacts.addContact.searchField")} aria-label={t("contacts.addContact.searchField")} onChange={(e) => onText(e.target.value)} />
       </label>
       <div className={typed !== null || result ? "add-contact-search-results has-space" : "add-contact-search-results"}>{results()}</div>
       {result}

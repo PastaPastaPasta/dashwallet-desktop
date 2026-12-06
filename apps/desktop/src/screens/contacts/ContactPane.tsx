@@ -66,7 +66,7 @@ function Selected({ contact: c, pane }: { contact: ContactSummaryInfo; pane: Pan
       <header className="contact-detail-header">
         <Avatar letters={avatarLetters(c)} size="pane" identity={c.contact} avatarKey={profileAvatarKey(detail.data?.profile)} />
         <div className="contact-detail-names">
-          <h2 ref={heading} id="contact-detail-name" className="add-contact-title" tabIndex={-1}>
+          <h2 ref={heading} id="contact-detail-name" className="add-contact-title verbatim" tabIndex={-1}>
             {shownName(c)}
           </h2>
           {sub && (

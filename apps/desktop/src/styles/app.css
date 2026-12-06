@@ -151,13 +151,37 @@ input[type="radio"]:disabled {
   border: 0;
 }
 
-/* Inter's contextual alternates draw "2x9" as "2×9": text the user checks character by character keeps its own glyphs. */
+/* Inter's contextual alternates draw an "x" between digits as "×", and restyle punctuation
+   between a capital and a lowercase letter. A username or an address is checked character by
+   character, so the alternate is off on those elements and on the fields they are typed into.
+   It stays on for ordinary text: the punctuation alternate would redraw the rest of the UI.
+   A search field's `font: inherit` is more specific than `.verbatim` alone, so the field rule
+   names the input again. */
 .verbatim,
 .mono,
 .identifier,
 .address-full,
 .address-cell,
-.withdraw-to {
+.withdraw-to,
+.profile-username,
+.toolbar-wallet-name,
+.wallet-menu-name,
+.contact-row-username,
+.share-who-name,
+.share-who-username,
+.marketplace-card-label,
+.marketplace-detail-label,
+.pay-payee-name,
+.tx-row-title,
+.tx-row-party,
+.tx-table-party,
+.tx-detail-title,
+.tx-detail-who-name,
+.tx-detail-who-user,
+.tx-detail-contact-name,
+input.verbatim,
+textarea.verbatim,
+.search-field input.verbatim {
   font-variant-ligatures: no-contextual;
 }
 

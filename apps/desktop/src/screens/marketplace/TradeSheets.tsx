@@ -45,8 +45,8 @@ export function BuySheet({ trade, name, network, onClose }: SheetProps) {
   const problem = useId();
   const price = `${fmt.compact(creditsToDuffsUp(name.price ?? "0"))} ${fmt.name}`;
   return (
-    <Sheet title={t("marketplace.buy.title", { name: name.label })} width="small" testId="marketplace-buy-sheet" closable={!trade.busy} onClose={onClose}>
-      <p className="sheet-text">{t("marketplace.buy.text", { name: name.label, price })}</p>
+    <Sheet title={<span className="verbatim">{t("marketplace.buy.title", { name: name.label })}</span>} width="small" testId="marketplace-buy-sheet" closable={!trade.busy} onClose={onClose}>
+      <p className="sheet-text verbatim">{t("marketplace.buy.text", { name: name.label, price })}</p>
       <p className="sheet-text">{t("marketplace.buy.fee")}</p>
       <Problem trade={trade} kind="buy" id={problem} />
       <div className="sheet-actions">
@@ -79,7 +79,7 @@ export function ListSheet({ trade, name, network, onClose }: SheetProps) {
   };
   return (
     <Sheet
-      title={t(listed ? "marketplace.list.changeTitle" : "marketplace.list.title", { name: name.label })}
+      title={<span className="verbatim">{t(listed ? "marketplace.list.changeTitle" : "marketplace.list.title", { name: name.label })}</span>}
       width="small"
       testId="marketplace-list-sheet"
       closable={!trade.busy}
@@ -132,8 +132,8 @@ export function DelistSheet({ trade, name, onClose }: SheetProps) {
   const run = useRun(trade, onClose);
   const problem = useId();
   return (
-    <Sheet title={t("marketplace.delist.title", { name: name.label })} width="small" testId="marketplace-delist-sheet" closable={!trade.busy} onClose={onClose}>
-      <p className="sheet-text">{t("marketplace.delist.text", { name: name.label })}</p>
+    <Sheet title={<span className="verbatim">{t("marketplace.delist.title", { name: name.label })}</span>} width="small" testId="marketplace-delist-sheet" closable={!trade.busy} onClose={onClose}>
+      <p className="sheet-text verbatim">{t("marketplace.delist.text", { name: name.label })}</p>
       <Problem trade={trade} kind="delist" id={problem} />
       <div className="sheet-actions">
         <DashButton variant="tintedGray" onClick={onClose} disabled={trade.busy}>
@@ -190,8 +190,8 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
   if (recipient) {
     const who = recipient.username ? `@${recipient.username}` : recipient.identity;
     return (
-      <Sheet title={t("marketplace.transfer.title", { name: name.label })} width="small" testId="marketplace-transfer-sheet" closable={!trade.busy} onClose={onClose} focusKey="confirm">
-        <p className="sheet-text">{t("marketplace.transfer.confirm", { name: name.label, who })}</p>
+      <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" closable={!trade.busy} onClose={onClose} focusKey="confirm">
+        <p className="sheet-text verbatim">{t("marketplace.transfer.confirm", { name: name.label, who })}</p>
         {recipient.username && (
           <p className="sheet-text mono" data-testid="marketplace-transfer-recipient-id">
             {recipient.identity}
@@ -218,13 +218,14 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
     );
   }
   return (
-    <Sheet title={t("marketplace.transfer.title", { name: name.label })} width="small" testId="marketplace-transfer-sheet" closable={!finding} onClose={onClose}>
+    <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" closable={!finding} onClose={onClose}>
       <form className="pay-form" onSubmit={(e) => void find(e)}>
         <p className="sheet-text">{t("marketplace.transfer.text")}</p>
         <div className="form-field">
           <label htmlFor={id}>{t("marketplace.transfer.field")}</label>
           <input
             id={id}
+            className="verbatim"
             data-testid="marketplace-transfer-recipient"
             data-autofocus
             value={text}

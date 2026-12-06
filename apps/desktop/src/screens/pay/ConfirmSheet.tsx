@@ -447,7 +447,7 @@ export function ConfirmSheet({
           {value(total, "pay-confirm-fiat")}
           <p className="confirm-question">
             {contact?.acceptsToo
-              ? t("pay.confirm.acceptQuestion", { name: contact.payee.name })
+              ? t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })
               : actions.unsignedFirst
               ? t("pay.confirm.unsignedQuestion")
               : t("pay.confirm.question")}
@@ -460,7 +460,7 @@ export function ConfirmSheet({
                 <span className="pay-payee">
                   <Avatar letters={contact.payee.letters} identity={contact.payee.contact} />
                   <span className="pay-payee-names">
-                    <span className="confirm-label">{contact.payee.name}</span>
+                    <span className="confirm-label verbatim">{contact.payee.name}</span>
                     {contact.payee.sub && <span className="contact-row-username">{contact.payee.sub}</span>}
                   </span>
                 </span>
@@ -469,14 +469,14 @@ export function ConfirmSheet({
           ) : many && received ? (
             many.map((r, i) => (
               <DetailRow key={r.address} label={i === 0 ? t("pay.confirm.recipients", { count: many.length }) : ""} testId={`pay-confirm-recipient-${i}`}>
-                {r.label && <span className="confirm-label">{r.label}</span>}
+                {r.label && <span className="confirm-label verbatim">{r.label}</span>}
                 <span className="address-full">{r.address}</span>
                 <AmountText text={shown.full(received[i])} unitName={unit} glyph={false} />
               </DetailRow>
             ))
           ) : (
             <DetailRow label={t("pay.confirm.payTo")} testId="pay-confirm-address">
-              {recipient.label && <span className="confirm-label">{recipient.label}</span>}
+              {recipient.label && <span className="confirm-label verbatim">{recipient.label}</span>}
               <span className="address-full">{recipient.address}</span>
             </DetailRow>
           )}
@@ -524,7 +524,10 @@ export function ConfirmSheet({
         {many
           ? subtracting && (
               <p className="placeholder-note" data-testid="pay-confirm-subtract-many">
-                {t("pay.confirm.subtractNoteMany", { amount: `${shown.full(deducted)} ${unit}`, address: ("label" in subtracting && subtracting.label) || ("address" in subtracting ? subtracting.address : "") })}
+                {t.rich("pay.confirm.subtractNoteMany", {
+                  amount: `${shown.full(deducted)} ${unit}`,
+                  address: <span className="verbatim">{("label" in subtracting && subtracting.label) || ("address" in subtracting ? subtracting.address : "")}</span>,
+                })}
               </p>
             )
           : subtractsFee(recipient) &&

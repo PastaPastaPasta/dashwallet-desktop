@@ -147,7 +147,7 @@ function IdentityRowView({ row, model, balance, onKeys }: { row: IdentityRow; mo
       <Avatar letters={row.initials} identity={row.identity} own />
       <div className="identity-row-text">
         <p className="identity-row-title">
-          <bdi data-testid="identity-username">{row.username}</bdi>
+          <bdi className="verbatim" data-testid="identity-username">{row.username}</bdi>
           {row.isMain && (
             <span className="identity-badge" data-testid="identity-main-badge">
               {C.main}
