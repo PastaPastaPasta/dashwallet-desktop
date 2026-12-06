@@ -180,7 +180,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
           </DashButton>
         </form>
         {model.canRecover && (
-          <DashButton variant="plainWhite" data-testid="lock-forgot" onClick={onForgot}>
+          <DashButton variant="tintedWhite" data-testid="lock-forgot" onClick={onForgot}>
             {t("lock.forgot")}
           </DashButton>
         )}
@@ -196,7 +196,7 @@ function QuickReceiveButton({ walletId }: { walletId: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <DashButton variant="plainWhite" data-testid="lock-quick-receive" onClick={() => setOpen(true)}>
+      <DashButton variant="tintedWhite" data-testid="lock-quick-receive" onClick={() => setOpen(true)}>
         {t("lock.quickReceive.button")}
       </DashButton>
       {open && <QuickReceiveSheet walletId={walletId} onClose={() => setOpen(false)} />}

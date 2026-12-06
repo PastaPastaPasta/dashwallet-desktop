@@ -1164,7 +1164,7 @@ export function SellFlow({
           <div className="dex-actions">
             <div className="dex-actions-end">
               <DashButton variant="tintedGray" disabled={sent !== null} onClick={() => goStep("destination")}>{t("dex.sell.back")}</DashButton>
-              <DashButton variant="tintedBlue" size="small" disabled={sent !== null} onClick={() => goStep("amount")}>{t("dex.sell.stepAmount")}</DashButton>
+              <DashButton variant="tintedBlue" disabled={sent !== null} onClick={() => goStep("amount")}>{t("dex.sell.stepAmount")}</DashButton>
             </div>
             <DashButton
               ref={confirmBtn}
