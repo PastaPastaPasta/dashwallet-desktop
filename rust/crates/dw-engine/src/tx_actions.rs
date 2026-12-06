@@ -47,6 +47,8 @@ pub enum TxActionRefusal {
     InstantLocked,
     AlreadyAbandoned,
     Coinbase,
+    /// The network still mines it: an asset unlock within its expiry
+    /// window, which nothing can replace and whose Abandon frees no coin.
     InMempool,
     NotSentByWallet,
     /// The ChainLock exception (#170 case 14) lacks a coin the payment's
@@ -1990,6 +1992,28 @@ struct Facts {
     abandon_marked: bool,
     /// Its asset lock is tracked ([`TxActionRefusal::PlatformFunding`]).
     platform_funding: bool,
+    /// An asset unlock out of a block that the next block may still mine
+    /// ([`unlock_minable`]).
+    unlock_minable: bool,
+}
+
+/// Blocks after its request height within which Core still mines an asset
+/// unlock (Dash Core `HEIGHT_DIFF_EXPIRING`, evo/assetlocktx.cpp).
+const ASSET_UNLOCK_EXPIRY: u32 = 48;
+
+/// Whether `entry` is an asset unlock out of a block that the block after
+/// `tip` may still mine. Platform signed it and burnt the credits it pays
+/// out, and it has no inputs: nothing can replace it and an Abandon frees no
+/// coin, so it waits for its block like a transaction in the mempool.
+fn unlock_minable(entry: &TxEntry, tip: u32) -> bool {
+    use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
+    let Some(TransactionPayload::AssetUnlockPayloadType(p)) = &entry.tx.special_transaction_payload
+    else {
+        return false;
+    };
+    entry.context.block_info().is_none()
+        && tip.saturating_add(1)
+            <= (p.request_info.request_height).saturating_add(ASSET_UNLOCK_EXPIRY)
 }
 
 /// Whether one of the transactions `is` picks funds an asset lock of
@@ -3040,13 +3064,15 @@ fn facts(entry: &TxEntry, view: &ChainView<'_>, proof: &ChainProof) -> Facts {
         matures_in: status.matures_in,
         abandon_marked: false,
         platform_funding: false,
+        unlock_minable: unlock_minable(entry, view.tip),
     }
 }
 
 impl Facts {
     /// dash-qt Abandon enablement. "In a mempool" cannot be known on SPV
-    /// and does not refuse; an InstantSend lock does, unless a ChainLocked
-    /// spend of one of its inputs overrode it.
+    /// and does not refuse, except for an asset unlock its block may still
+    /// mine ([`unlock_minable`]); an InstantSend lock does, unless a
+    /// ChainLocked spend of one of its inputs overrode it.
     fn abandon_refusal(&self) -> Option<TxActionRefusal> {
         if self.abandoned {
             Some(TxActionRefusal::AlreadyAbandoned)
@@ -3062,6 +3088,8 @@ impl Facts {
             Some(TxActionRefusal::Coinbase)
         } else if self.platform_funding {
             Some(TxActionRefusal::PlatformFunding)
+        } else if self.unlock_minable {
+            Some(TxActionRefusal::InMempool)
         } else {
             None
         }
@@ -7620,6 +7648,7 @@ mod tests {
             matures_in: None,
             abandon_marked: false,
             platform_funding: false,
+            unlock_minable: false,
         }
     }
 
@@ -8159,6 +8188,16 @@ mod tests {
         assert_eq!(
             beaten.resend_refusal(),
             Some(TxActionRefusal::InstantLocked)
+        );
+        let unlock = Facts {
+            unlock_minable: true,
+            from_me: 0,
+            ..f()
+        };
+        assert_eq!(unlock.abandon_refusal(), Some(TxActionRefusal::InMempool));
+        assert_eq!(
+            Facts { depth: 1, ..unlock }.abandon_refusal(),
+            Some(TxActionRefusal::Confirmed)
         );
         let gone = Facts {
             abandoned: true,

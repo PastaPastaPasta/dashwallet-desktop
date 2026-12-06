@@ -449,12 +449,14 @@ function maxSpendable(world: World, wallet: FixtureWallet, source: CoinSource, f
   return sourceCoins(world, wallet, source).reduce((n, u) => n + u.amount, 0);
 }
 
-/** Why the wallet can't abandon `row`. Like dash-qt, it abandons any unconfirmed transaction, incoming too. */
+/** Why the wallet can't abandon `row`. Like dash-qt, it abandons any unconfirmed transaction, incoming too, but
+ * an asset unlock (the Core side of a move out of Platform), which a block may still mine (the engine's `inMempool`). */
 function abandonRefusal(row: TxRow): TxActionRefusalName | null {
   if (row.status.kind === "abandoned") return "alreadyAbandoned";
   if (row.txType === "generated") return "coinbase";
   if (row.status.confirmations > 0) return "confirmed";
   if (row.status.instantLocked) return "instantLocked";
+  if (row.txType === "platformTransfer" && row.amount > 0) return "inMempool";
   return null;
 }
 
