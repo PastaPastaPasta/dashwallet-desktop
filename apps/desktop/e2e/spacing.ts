@@ -28,7 +28,8 @@ export function spacingIssues(page: Page, within?: string): Promise<SpacingIssue
     const shown = (el: Element) => {
       const s = getComputedStyle(el);
       if (s.display === "none" || s.visibility === "hidden" || s.opacity === "0") return false;
-      if (s.position === "absolute" || s.position === "fixed") return false;
+      // Out of the flow, or a sticky bar that overlaps what scrolls under it.
+      if (s.position === "absolute" || s.position === "fixed" || s.position === "sticky") return false;
       const r = el.getBoundingClientRect();
       return s.display === "contents" || (r.width > 1 && r.height > 1);
     };
