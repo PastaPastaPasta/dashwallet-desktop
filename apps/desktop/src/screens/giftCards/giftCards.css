@@ -104,7 +104,7 @@
 .gift-accounts-sheet {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-m);
+  gap: var(--dw-layout-form-card-gap);
 }
 
 .gift-accounts-sheet > .gift-panel {
@@ -943,10 +943,7 @@
 }
 
 .gift-inline-auth {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-s);
-  padding: var(--dw-space-m);
+  padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-standard);
   border: 1px solid var(--dw-role-separator);
 }
@@ -1040,9 +1037,6 @@
 }
 
 .gift-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-m);
   padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
 }
