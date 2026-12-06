@@ -352,7 +352,7 @@ test.describe("disabled reasons are visible and described", () => {
     await page.getByTestId("sidebar-pay").click();
     await page.getByTestId("pay-address").fill("tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2");
     await page.getByTestId("pay-amount").fill("0.2");
-    expect(await reasonOf(page, "pay-continue")).toContain(syncing);
+    await expect.poll(() => reasonOf(page, "pay-continue")).toContain(syncing);
   });
 
   test("Send and Move from Shielded say why they wait with nothing in Shielded", async ({ page }) => {
