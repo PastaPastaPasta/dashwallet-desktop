@@ -81,7 +81,7 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
             { label: tr("transfer.review.platformFeeAbout"), credits: BigInt(q.feeCredits), testId: "platform-move-quote-fee" },
             { label: tr("transfer.review.networkFeeAbout"), credits: BigInt(payoutFeeCredits(plannedWithdrawalCredits(q), q.expectedDuffs)), testId: "platform-move-quote-core-fee" },
           ]}
-          fromAmount="network"
+          fromAmount="networkPlatform"
         />
       )}
       {warning && (
