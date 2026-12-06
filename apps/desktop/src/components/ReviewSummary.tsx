@@ -16,62 +16,90 @@ export function SummaryDisclosure({ summary, children, testId, open }: { summary
 /** The Core fee a Platform withdrawal's payout pays out of `credits`: what is left of them after `expectedDuffs` arrive. */
 export const payoutFeeCredits = (credits: string, expectedDuffs: number): string => String(BigInt(credits) - BigInt(expectedDuffs) * CREDITS_PER_DUFF);
 
-type Fee = { label: string; value: string; fromAmount?: boolean; testId?: string };
+export type ReviewFee = { label: string; credits: bigint; testId?: string };
+export type ReviewSource = "core" | "platform" | "shielded" | "mixed";
+type Bound = "exact" | "about" | "atLeast";
 
+const duffsOf = (credits: bigint) => credits / CREDITS_PER_DUFF;
+
+/** The review's figures in whole duffs, so the rows add up as shown: what arrives and every fee make what
+ * leaves. Each is rounded down; when the fees reconcile exactly in credits, the last fee takes the
+ * rounding, so its row is at most a duff per fee from its own. */
+export function reviewDuffs(taken: bigint, fees: readonly bigint[], received: bigint): { taken: bigint; fees: bigint[]; received: bigint } {
+  const d = { taken: duffsOf(taken), fees: fees.map(duffsOf), received: duffsOf(received) };
+  const exact = fees.length > 0 && fees.every((f) => f >= 0n) && received >= 0n && fees.reduce((a, f) => a + f, 0n) === taken - received;
+  if (exact) {
+    const last = d.taken - d.received - d.fees.slice(0, -1).reduce((a, f) => a + f, 0n);
+    if (last >= 0n) d.fees[d.fees.length - 1] = last;
+  }
+  return d;
+}
+
+/** A move's or a send's review, as Pay's Confirm: what arrives first, then From and To, and the rows
+ * that make what leaves, each fee on its own line. */
 export function ReviewSummary({
-  receive, source, total, fees, feeTotal, feeBound = "exact", destination, address, testId,
-  totalId, destinationId, addressId, children, note, rows,
+  testId, source, destination, destinationId, address, addressId, received, receivedId, receivedBound = "exact",
+  recipient = false, fees, taken, takenId, takenAbout = false, duffs, rows, note,
 }: {
-  receive: ReactNode;
-  source: "core" | "platform" | "shielded" | "mixed";
-  total: string;
-  fees: readonly Fee[];
-  feeTotal: string;
-  /** The fees are an estimate (`about`) or an upper bound (`atMost`). */
-  feeBound?: "exact" | "about" | "atMost";
-  destination: string;
-  address?: string;
   testId: string;
-  totalId?: string;
+  source: ReviewSource;
+  destination: string;
   destinationId?: string;
+  address?: string;
   addressId?: string;
-  children?: ReactNode;
-  /** A line under the fee rows, inside Fees. */
-  note?: ReactNode;
-  /** Rows that stay in view under the destination (a memo). */
+  /** What arrives, in credits. */
+  received: bigint;
+  receivedId?: string;
+  receivedBound?: Bound;
+  /** A send: someone else receives. */
+  recipient?: boolean;
+  fees: readonly ReviewFee[];
+  /** What leaves `source`, fees included, in credits. */
+  taken: bigint;
+  takenId?: string;
+  takenAbout?: boolean;
+  /** Duffs as shown (the display unit, or masked). */
+  duffs: (duffs: number) => string;
+  /** Rows under the total (a memo, what the amount is made of). */
   rows?: ReactNode;
+  /** A line under the rows. */
+  note?: ReactNode;
 }) {
   const t = useT();
+  const d = reviewDuffs(taken, fees.map((f) => f.credits), received);
+  const shown = (v: bigint) => duffs(Number(v));
+  const who = recipient ? "recipient" : "you";
   return (
     <section className="review-summary" data-testid={testId}>
       <div className="review-summary-hero">
-        <p className="review-summary-receive">{receive}</p>
-        <p className="review-summary-source">
-          {t.rich(`transfer.review.leaves.${source}`, { amount: <bdi dir="ltr" data-testid={totalId}>{total}</bdi> })}
+        <p className="review-summary-caption">{t(`transfer.review.hero.${who}.${receivedBound}`)}</p>
+        <p className="review-summary-amount">
+          <bdi dir="ltr" data-testid={receivedId}>{shown(d.received)}</bdi>
         </p>
       </div>
-      <SummaryDisclosure
-        testId={`${testId}-fees`}
-        summary={<>{t(feeBound === "about" ? "components.review.feesAbout" : feeBound === "atMost" ? "components.review.feesAtMost" : "components.review.fees")} <bdi dir="ltr">{feeTotal}</bdi></>}
-      >
-        <dl className="detail-list">
-          {fees.map((fee) => (
-            <DetailRow key={fee.label} label={fee.fromAmount ? t("transfer.review.takenFromAmount", { fee: fee.label }) : fee.label}>
-              <bdi dir="ltr" data-testid={fee.testId}>{fee.value}</bdi>
-            </DetailRow>
-          ))}
-          {children}
-        </dl>
-        {note}
-      </SummaryDisclosure>
-      <div className="review-summary-destination">
-        <span className="detail-label">{t("components.review.destination")}</span>
-        <div className="review-summary-destination-value">
-          <strong data-testid={destinationId}>{destination}</strong>
-          {address && <span className="verbatim" data-testid={addressId}><CopyValue value={address} action={t("components.review.copyAddress")} truncate mono /></span>}
+      <dl className="detail-list card-l1 review-summary-rows" data-testid={`${testId}-rows`}>
+        <DetailRow label={t("transfer.review.rows.from")}>{t(`transfer.review.sources.${source}`)}</DetailRow>
+        <DetailRow label={t("transfer.review.rows.to")}>
+          <span className="review-summary-to">
+            <span data-testid={destinationId}>{destination}</span>
+            {address && <span className="verbatim review-summary-address" data-testid={addressId}><CopyValue value={address} action={t("components.review.copyAddress")} truncate mono /></span>}
+          </span>
+        </DetailRow>
+        <DetailRow label={t(`transfer.review.rows.${who}.${receivedBound}`)}>
+          <bdi dir="ltr">{shown(d.received)}</bdi>
+        </DetailRow>
+        {fees.map((fee, i) => (
+          <DetailRow key={fee.label} label={fee.label}>
+            <bdi dir="ltr" data-testid={fee.testId}>{shown(d.fees[i])}</bdi>
+          </DetailRow>
+        ))}
+        <div className="detail-row review-summary-total">
+          <dt className="detail-label">{t(takenAbout ? "transfer.review.rows.totalAbout" : "transfer.review.rows.total")}</dt>
+          <dd className="detail-value"><bdi dir="ltr" data-testid={takenId}>{shown(d.taken)}</bdi></dd>
         </div>
-      </div>
-      {rows && <dl className="detail-list">{rows}</dl>}
+        {rows}
+      </dl>
+      {note}
     </section>
   );
 }

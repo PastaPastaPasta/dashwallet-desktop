@@ -42,24 +42,21 @@ export const transfer = {
     explorerFailed: "Could not open the explorer.",
   },
   review: {
-    receive: {
-      core: "You’ll receive about {amount} in your Dash wallet",
-      shielded: "You’ll receive about {amount} in Shielded",
-      platform: "You’ll receive about {amount} on Platform",
-      platformMinimum: "You’ll receive at least {amount} on Platform",
-      shieldedMinimum: "You’ll receive at least {amount} in Shielded",
-      shieldedExact: "You’ll receive {amount} in Shielded",
-      recipient: "The recipient will receive {amount}",
-      /** Pay's unshield to a Dash address: the Core payout fee comes out of the amount. */
-      recipientAbout: "The recipient will receive about {amount}",
+    /** The review's lead line, above what arrives. */
+    hero: {
+      you: { exact: "You’ll receive", about: "You’ll receive about", atLeast: "You’ll receive at least" },
+      recipient: { exact: "The recipient will receive", about: "The recipient will receive about", atLeast: "The recipient will receive at least" },
     },
-    leaves: {
-      core: "{amount} leaves your Dash wallet",
-      platform: "About {amount} leaves your Platform balance",
-      shielded: "{amount} leaves your Shielded balance",
-      mixed: "{amount} leaves your CoinJoin balance",
+    /** The review's rows: From and To, what arrives, each fee, and the total that leaves From. */
+    rows: {
+      from: "From",
+      to: "To",
+      you: { exact: "You receive", about: "You receive, about", atLeast: "You receive, at least" },
+      recipient: { exact: "Recipient receives", about: "Recipient receives, about", atLeast: "Recipient receives, at least" },
+      total: "Total",
+      totalAbout: "Total, about",
     },
-    takenFromAmount: "{fee}, taken from the amount",
+    sources: { core: "Dash wallet", platform: "Platform", shielded: "Shielded", mixed: "CoinJoin balance" },
     recipient: "Recipient",
     networkFee: "Network fee",
     networkFeeAbout: "Network fee, about",
@@ -67,8 +64,6 @@ export const transfer = {
     platformFeeAbout: "Platform fee, about",
     platformFeeAtMost: "Platform fee, at most",
     poolFee: "Platform pool fee",
-    /** Platform → Dash wallet: what Platform withdraws after its own fee, before the Core network fee. */
-    withdrawn: "Withdrawn, before the network fee",
   },
   feeOnNextStep: "Fee shown on the next step",
   invalidAmount: "Enter an amount.",
@@ -276,7 +271,6 @@ export const transfer = {
         fromValue: "Your Dash wallet",
         to: "To",
         toValue: "Your Platform address",
-        amount: "Amount locked, before the Platform fee",
         fee: "Network fee",
         total: "Total from your wallet",
         platformFee: "Platform fee, taken from the amount",
@@ -385,14 +379,12 @@ export const transfer = {
       /** Max from the Dash wallet: `total` is everything the lock spends, `fee` its network fee, `poolFee` the Platform
        * pool fee and `receive` what Shielded gets. */
       maxAll: "Move {total} from your Dash wallet to Shielded? That's everything Max can move. The network fee (about {fee}) and the Platform pool fee (about {poolFee}) come out of it, so Shielded gets about {receive}.",
-      amount: "Amount",
       fee: "Network fee",
       coreFee: "Core network fee",
       poolFee: "Platform pool fee, taken from the amount",
       poolFeeFixed: "The Platform pool fee is fixed at about {amount}, whatever you add.",
       total: "Total",
       totalFromWallet: "Total from your wallet",
-      lock: "Amount locked, before the pool fee",
       gain: "Added to Shielded",
       receive: "You receive about",
       to: "To",

@@ -1151,7 +1151,6 @@ test.describe("Shielded", () => {
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     await page.getByTestId("pay-continue").click();
     await expect(page.getByTestId("shielded-quote-to").locator("bdi")).toHaveAttribute("title", SHIELDED_TO);
-    await page.getByTestId("shielded-quote-fees").locator("summary").click();
     await expect(page.getByTestId("shielded-quote-memo")).toHaveText("Lunch");
     await expect(page.getByTestId("shielded-slow")).toContainText("Making the private proof takes up to a minute");
     await shot(page, "light-shielded-send-quote");
@@ -1178,7 +1177,6 @@ test.describe("Shielded", () => {
     await page.getByTestId("transfer-continue").click();
     await expect(page.getByTestId("shielded-quote")).toBeVisible();
     // The quote's own pool fee, not a constant.
-    await page.getByTestId("shielded-quote-fees").locator("summary").click();
     await expect(page.getByTestId("shielded-quote-pool-fee")).toHaveText("0.00010000 tDASH");
     await expect(page.getByTestId("shielded-pool-fee-note")).toHaveText("The Platform pool fee is fixed at about 0.00010000 tDASH, whatever you add.");
     await expect(page.getByTestId("shielded-fee-warning")).toHaveText("Most of this goes to fees.");

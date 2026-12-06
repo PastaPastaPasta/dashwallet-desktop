@@ -226,7 +226,7 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet, inline }: { flow
         </p>
       ) : (
         <>
-          <dl className="detail-list topup-quote" data-testid="topup-quote">
+          <dl className="detail-list card-l1 topup-quote" data-testid="topup-quote">
             <div className="detail-row">
               <dt className="detail-label">{TOPUP_COPY.confirm.amount}</dt>
               <dd className="detail-value">
@@ -300,7 +300,7 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
           <p className="sheet-text topup-platform-message" data-testid="topup-platform-message">
             {FROM_PLATFORM_COPY.confirm(name, credits(q.credits), credits(String(BigInt(q.credits) + BigInt(q.feeCredits))), credits(q.feeCredits), q.inputs[0]?.address ?? "")}
           </p>
-          <dl className="detail-list topup-quote" data-testid="topup-quote">
+          <dl className="detail-list card-l1 topup-quote" data-testid="topup-quote">
             <div className="detail-row">
               <dt className="detail-label">{TOPUP_COPY.confirm.amount}</dt>
               <dd className="detail-value">
@@ -364,7 +364,7 @@ function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow
           <p className="sheet-text topup-platform-message" data-testid="topup-shielded-message">
             {FROM_SHIELDED_COPY.confirm(amount(flow.duffs ?? 0), name, creditsAmount(q.feeCredits))}
           </p>
-          <dl className="detail-list topup-quote" data-testid="topup-quote">
+          <dl className="detail-list card-l1 topup-quote" data-testid="topup-quote">
             <div className="detail-row">
               <dt className="detail-label">{FROM_SHIELDED_COPY.amount}</dt>
               <dd className="detail-value">

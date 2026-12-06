@@ -146,7 +146,7 @@ function ConfirmStep({ flow, walletId, credits, amount }: { flow: WithdrawFlow; 
           {C.confirm.quoting}
         </p>
       ) : (
-        <dl className="detail-list topup-quote" data-testid="withdraw-quote">
+        <dl className="detail-list card-l1 topup-quote" data-testid="withdraw-quote">
           <div className="detail-row">
             <dt className="detail-label">{C.confirm.withdraw}</dt>
             <dd className="detail-value" data-testid="withdraw-quote-credits">

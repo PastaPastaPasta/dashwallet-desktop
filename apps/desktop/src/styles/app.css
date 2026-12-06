@@ -5947,7 +5947,8 @@ button.bell-row-open:focus-visible {
 /* Move mixed coins and Return to Core: the text, figures and actions of each step are spaced apart,
    so the actions and their focus ring stay clear of the text above them. */
 .coinjoin-move-body,
-.coinjoin-move-outcome {
+.coinjoin-move-outcome,
+.move-body[data-step="confirm"] {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-m);
@@ -5955,10 +5956,6 @@ button.bell-row-open:focus-visible {
 
 .transfer-running {
   margin: 0;
-}
-
-.shielded-pool-fee-note {
-  margin-block-end: var(--dw-space-l);
 }
 
 .transfer-ends {

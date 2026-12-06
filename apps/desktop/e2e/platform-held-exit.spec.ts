@@ -40,7 +40,7 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
       // Only the payment's input, 0.3 of the 0.4, leaves; the withdrawal is that less the move's fee. No line says
       // everything moves.
       await expect(page.getByTestId("platform-move-quote-total")).toHaveText("0.30000000 tDASH");
-      await expect(page.getByTestId("platform-move-quote-credits")).toHaveText("0.29998000 tDASH");
+      await expect(page.getByTestId("platform-move-quote-duffs")).toHaveText("0.29998000 tDASH");
       await expect(page.getByText("Everything on your Platform addresses moves to your Dash wallet.", { exact: false })).toHaveCount(0);
       expect(await seriousAxeViolations(page)).toEqual([]);
       expect(errors).toEqual([]);

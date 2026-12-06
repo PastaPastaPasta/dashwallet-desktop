@@ -9,7 +9,6 @@ import { usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, use
 import { useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { MoveSteps } from "../components/MoveSteps";
-import { DetailRow } from "../components/detail";
 import { TransferOutcome } from "../components/TransferOutcome";
 import { ReviewSummary } from "../components/ReviewSummary";
 import { useDisplay } from "../format/display";
@@ -52,23 +51,22 @@ function ConfirmStep({ flow, walletId, fmt }: { flow: PlatformFundFlow; walletId
       ) : (
         <ReviewSummary
           testId="platform-fund-confirm"
-          receive={tr.rich("transfer.review.receive.platformMinimum", { amount: <bdi dir="ltr" data-testid="platform-fund-confirm-receive">{credits(q.credits)}</bdi> })}
           source="core"
-          total={duffs(q.totalDuffs)}
-          totalId="platform-fund-confirm-total"
-          destinationId="platform-fund-confirm-to-label"
-          addressId="platform-fund-confirm-to"
           destination={C.confirm.rows.toValue}
+          destinationId="platform-fund-confirm-to-label"
           address={q.to}
-          feeTotal={credits(String(BigInt(q.feeDuffs) * CREDITS_PER_DUFF + BigInt(q.feeCredits)))}
-          feeBound="atMost"
+          addressId="platform-fund-confirm-to"
+          received={BigInt(q.credits)}
+          receivedId="platform-fund-confirm-receive"
+          receivedBound="atLeast"
+          taken={BigInt(q.totalDuffs) * CREDITS_PER_DUFF}
+          takenId="platform-fund-confirm-total"
+          duffs={duffs}
           fees={[
-            { label: tr("transfer.review.networkFee"), value: duffs(q.feeDuffs), fromAmount: !!q.max, testId: "platform-fund-confirm-fee" },
-            { label: tr("transfer.review.platformFeeAtMost"), value: credits(q.feeCredits), fromAmount: true, testId: "platform-fund-confirm-platform-fee" },
+            { label: tr("transfer.review.networkFee"), credits: BigInt(q.feeDuffs) * CREDITS_PER_DUFF, testId: "platform-fund-confirm-fee" },
+            { label: tr("transfer.review.platformFeeAtMost"), credits: BigInt(q.feeCredits), testId: "platform-fund-confirm-platform-fee" },
           ]}
-        >
-          <DetailRow label={C.confirm.rows.amount}><bdi dir="ltr" data-testid="platform-fund-confirm-amount">{duffs(q.duffs)}</bdi></DetailRow>
-        </ReviewSummary>
+        />
       )}
       {q && request?.all && (
         <div className="core-max-confirm" data-testid="core-max-confirm">
@@ -182,7 +180,7 @@ export function FundBody({ flow, walletId, network, onAnother }: { flow: Platfor
   const failed = steps.some((stage) => stage.state === "failed");
   const refusal = step === "refused" ? fundErrorText(flow.error, fmt.credits, fmt.duffs, ctx) : "";
   return (
-    <div data-testid="platform-fund-body" data-step={step}>
+    <div className="move-body" data-testid="platform-fund-body" data-step={step}>
       {step === "confirm" && <ConfirmStep flow={flow} walletId={walletId} fmt={fmt} />}
       {(step === "running" || step === "done") && <Outcome flow={flow} fmt={fmt} pending={pending} network={network} onAnother={onAnother} />}
       {step === "refused" && (

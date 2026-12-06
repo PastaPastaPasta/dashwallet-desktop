@@ -4,6 +4,7 @@
 import { useId } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
+import { CREDITS_PER_DUFF } from "../../api/pending";
 import { ReviewSummary } from "../../components/ReviewSummary";
 import { TransferOutcome } from "../../components/TransferOutcome";
 import { Sheet } from "../../components/sheet";
@@ -57,14 +58,16 @@ export function ReturnToCoreSheet({ flow, network, onAnother }: { flow: ReturnTo
               <p className="sheet-text">{RETURN_COPY.confirm.message}</p>
               <ReviewSummary
                 testId="return-to-core-plan"
-                receive={t.rich("transfer.review.receive.core", { amount: <bdi dir="ltr" data-testid="return-to-core-receive">{amount(planReceives(plan))}</bdi> })}
                 source="mixed"
-                total={amount(plan.total)}
-                totalId="return-to-core-amount"
                 destination={RETURN_COPY.confirm.destinationCore}
                 destinationId="return-to-core-destination"
-                feeTotal={amount(planFee(plan))}
-                fees={[{ label: MOVE_COPY.confirm.fee, value: amount(planFee(plan)), fromAmount: true, testId: "return-to-core-fee" }]}
+                received={BigInt(planReceives(plan)) * CREDITS_PER_DUFF}
+                receivedId="return-to-core-receive"
+                receivedBound="about"
+                taken={BigInt(plan.total) * CREDITS_PER_DUFF}
+                takenId="return-to-core-amount"
+                duffs={amount}
+                fees={[{ label: MOVE_COPY.confirm.fee, credits: BigInt(planFee(plan)) * CREDITS_PER_DUFF, testId: "return-to-core-fee" }]}
               />
               {plan.fullyMixed > 0 && (
                 <p className="sheet-text" data-testid="return-to-core-combined">
