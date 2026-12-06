@@ -1,13 +1,15 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { isAppError, type Backend } from "../../api/backend";
-import type { BitrefillAccount, BitrefillOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, WalletSummary } from "../../api/generated/types";
-import { useBackend } from "../../api/queries";
+import type { BitrefillAccount, BitrefillOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import { useBackend, usePlainSpendable } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
+import { useRateCurrencies, useRates } from "../../fiat/rates";
 import { useT } from "../../i18n";
 import { FormField } from "../pay/form";
 import { CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
+import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
 import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow, useProviderName } from "./ProviderIdentity";
 import {
@@ -15,6 +17,7 @@ import {
   chipMoney,
   chooseOffer,
   computeDiscountBreakdown,
+  estimateDuffs,
   formatDiscountBps,
   formatMoney,
   formatMoneyWithCode,
@@ -23,10 +26,13 @@ import {
   pickOffersForAmount,
   presetAmountsForRange,
   providerCatalogs,
+  quotedShortfall,
   resolveAmountOptions,
   savingsCents,
+  shortfall,
   type ProviderId,
   type ProviderOffer,
+  type Shortfall,
   type UnifiedMerchant,
 } from "./model";
 
@@ -82,7 +88,7 @@ export async function placeGiftOrder(
 export function PurchasePane({
   merchant,
   wallet,
-  networkDir,
+  network,
   piggyCatalogReady,
   ctxAccount,
   piggyAccount,
@@ -93,7 +99,7 @@ export function PurchasePane({
 }: {
   merchant: UnifiedMerchant;
   wallet: WalletSummary;
-  networkDir: string;
+  network: NetworkInfo;
   piggyCatalogReady: boolean;
   ctxAccount: CtxAccount | null;
   piggyAccount: GiftAccount | null;
@@ -104,6 +110,10 @@ export function PurchasePane({
 }) {
   const t = useT();
   const b = useBackend();
+  const networkDir = network.dirName;
+  const spendable = usePlainSpendable(wallet.walletId);
+  const ratesOn = useRates().data?.settings.enabled === true;
+  const rates = useRateCurrencies(ratesOn).data;
   const ctxSignedIn = ctxAccount?.kind === "signedIn";
   const piggySignedIn = piggyAccount?.kind === "signedIn";
   const bitrefillSignedIn = bitrefillAccount?.kind === "signedIn";
@@ -223,6 +233,7 @@ export function PurchasePane({
   const [authNeeded, setAuthNeeded] = useState<ProviderId | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [quotedShort, setQuotedShort] = useState<Shortfall | null>(null);
   const working = useRef(false);
   const bitrefillAuth = useBitrefillAuth(wallet.walletId);
 
@@ -292,10 +303,20 @@ export function PurchasePane({
   }, [authNeeded, ctxSignedIn, piggySignedIn, chosen?.provider]);
 
   const needsBitrefillGuestEmail = chosen?.provider === "bitrefill" && !chosen.accountSignedIn;
+  useEffect(() => setQuotedShort(null), [cents, chosen?.provider]);
+  const estimatedShort =
+    chosen && !wallet.watchOnly
+      ? shortfall(
+          estimateDuffs(chosen.paymentCents, chosen.provider === "bitrefill" ? chosen.currency : "USD", rates, Date.now()),
+          spendable.data,
+          false,
+        )
+      : null;
+  const short = estimatedShort ?? quotedShort;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!chosen || cents === null || working.current || wallet.watchOnly || comparingRates) return;
+    if (!chosen || cents === null || working.current || wallet.watchOnly || comparingRates || estimatedShort) return;
     if (!chosen.signedIn) {
       setAuthNeeded(chosen.provider);
       return;
@@ -307,9 +328,15 @@ export function PurchasePane({
     working.current = true;
     setBusy(true);
     setError(null);
+    setQuotedShort(null);
     try {
       onOrderCreated(await placeGiftOrder(b, wallet.walletId, chosen, cents, merchant.name, guestEmail));
     } catch (err) {
+      const lacking = quotedShortfall(err);
+      if (lacking) {
+        setQuotedShort(lacking);
+        return;
+      }
       const fallbackKey =
         chosen.provider === "ctx"
           ? "giftCards.ctx.providerError"
@@ -689,6 +716,7 @@ export function PurchasePane({
           )}
 
           {wallet.watchOnly && <p className="field-hint">{t("giftCards.watchOnly")}</p>}
+          {short && !busy && <InsufficientNote short={short} network={network} />}
           {error && <p className="form-problem" role="alert">{error}</p>}
 
           <DashButton
@@ -696,7 +724,7 @@ export function PurchasePane({
             variant="filledBlue"
             size="large"
             className="gift-cta-full"
-            disabled={busy || comparingRates || !chosen || wallet.watchOnly || (needsBitrefillGuestEmail && !guestEmail.trim())}
+            disabled={busy || comparingRates || !chosen || wallet.watchOnly || estimatedShort !== null || (needsBitrefillGuestEmail && !guestEmail.trim())}
             why={
               !busy && !comparingRates && !wallet.watchOnly && activeMode === "custom" && customInput.trim() !== "" && !chosen
                 ? amountWhy ?? undefined

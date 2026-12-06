@@ -316,7 +316,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::mixing_busy` | dw-engine/src/coinjoin.rs | `switch_network` |
 | `NetworkSession::move_mixed_coins` | dw-engine/src/coinjoin.rs | `move_mixed_coins` |
 | `NetworkSession::network` | dw-engine/src/session.rs | excluded (network): internal: `open_network` returns it |
-| `NetworkSession::new_tx_draft` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_draft`, `ctx_gift_card_draft`, `dex_prepare_sell_draft`, `gift_card_draft`, `new_tx_draft` |
+| `NetworkSession::new_tx_draft` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_draft`, `ctx_gift_card_draft`, `dex_prepare_sell_draft`, `gift_card_create_order`, `gift_card_details`, `gift_card_draft`, `new_tx_draft` |
 | `NetworkSession::next_receive_address` | dw-engine/src/receive.rs | `next_receive_address` |
 | `NetworkSession::node_info` | dw-engine/src/tools.rs | `node_info` |
 | `NetworkSession::payment_authentication` | dw-engine/src/keys.rs | `payment_authentication` |
@@ -411,16 +411,16 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `TxDraft::abandon` | dw-engine/src/send/mod.rs | `draft_abandon` |
 | `TxDraft::broadcast` | dw-engine/src/send/mod.rs | `draft_broadcast` |
 | `TxDraft::broadcast_invoice` | dw-engine/src/send/mod.rs | `ctx_gift_card_broadcast`, `gift_card_broadcast` |
-| `TxDraft::broadcast_invoice_before` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_broadcast`, `dex_sell_broadcast` |
+| `TxDraft::broadcast_invoice_before` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_broadcast`, `ctx_gift_card_broadcast`, `dex_sell_broadcast`, `gift_card_broadcast` |
 | `TxDraft::create_unsigned` | dw-engine/src/send/psbt.rs | `draft_create_unsigned` |
-| `TxDraft::estimate` | dw-engine/src/send/mod.rs | `draft_estimate` |
+| `TxDraft::estimate` | dw-engine/src/send/mod.rs | `draft_estimate`, `gift_card_create_order`, `gift_card_details` |
 | `TxDraft::keep_out_of_address_book` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_draft`, `ctx_gift_card_draft`, `dex_prepare_sell_draft`, `gift_card_draft` |
 | `TxDraft::prepare` | dw-engine/src/send/mod.rs | `draft_prepare` |
 | `TxDraft::prepare_checked` | dw-engine/src/send/mod.rs | `draft_prepare` |
 | `TxDraft::set_change` | dw-engine/src/send/mod.rs | `draft_set_change` |
 | `TxDraft::set_contact_recipient` | dw-engine/src/send/contact.rs | `draft_set_contact_recipient` |
 | `TxDraft::set_fee` | dw-engine/src/send/mod.rs | `draft_set_fee` |
-| `TxDraft::set_recipients` | dw-engine/src/send/mod.rs | `dex_prepare_sell_draft`, `draft_set_recipients` |
+| `TxDraft::set_recipients` | dw-engine/src/send/mod.rs | `dex_prepare_sell_draft`, `draft_set_recipients`, `gift_card_create_order`, `gift_card_details` |
 | `TxDraft::set_source` | dw-engine/src/send/mod.rs | `draft_set_source` |
 | `TxDraft::set_swap_memo` | dw-engine/src/send/mod.rs | `dex_prepare_sell_draft` |
 | `TxDraft::wallet_id` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_broadcast`, `ctx_gift_card_broadcast`, `draft_wallet_id`, `gift_card_broadcast` |

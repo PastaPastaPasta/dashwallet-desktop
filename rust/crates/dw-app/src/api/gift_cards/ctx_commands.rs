@@ -806,17 +806,21 @@ pub(super) async fn ctx_broadcast(
         let ctx = ctx_client(state, &context.session)?;
         let data = ctx.order_status(&order_id, &access).await?;
         data.verify_ctx_quote(invoice, context.session.network().core_network())?;
-        state.gift_cards.open_quote(&key)?;
     }
+    let deadline = state
+        .gift_cards
+        .first_dispatch_deadline(&key, previous.as_deref())?;
     check_ctx_enabled(state, &context.session)?;
     let d = state.sends.for_payment(draft, Some(key))?;
     let tx = super::send::prepared_of(state, draft, prepared)?;
     invoice.verify(&tx.summary().outputs)?;
-    Ok(
-        super::send::broadcast(state, d, tx, prepared, Some(key))
-            .await?
-            .into(),
-    )
+    let outcome = match deadline {
+        Some(deadline) => {
+            super::send::broadcast_before(state, d, tx, prepared, key, deadline).await?
+        }
+        None => super::send::broadcast(state, d, tx, prepared, Some(key)).await?,
+    };
+    Ok(outcome.into())
 }
 
 #[cfg(test)]
