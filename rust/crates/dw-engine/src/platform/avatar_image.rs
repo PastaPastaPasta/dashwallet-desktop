@@ -108,6 +108,90 @@ pub(super) fn decode(bytes: &[u8]) -> Result<DynamicImage, AvatarError> {
     Ok(image)
 }
 
+/// A width and height a lossy frame is decoded into.
+#[derive(Clone, Copy)]
+struct Vp8Box {
+    width: u32,
+    height: u32,
+}
+
+fn u24(bytes: &[u8]) -> u32 {
+    u32::from(bytes[0]) | (u32::from(bytes[1]) << 8) | (u32::from(bytes[2]) << 16)
+}
+
+/// VP8X canvas, from its 10-byte payload.
+fn vp8x_canvas(payload: &[u8]) -> Result<Vp8Box, AvatarError> {
+    if payload.len() < 10 {
+        return Err(AvatarError::Unsupported);
+    }
+    let width = u24(&payload[4..7])
+        .checked_add(1)
+        .ok_or(AvatarError::TooLarge)?;
+    let height = u24(&payload[7..10])
+        .checked_add(1)
+        .ok_or(AvatarError::TooLarge)?;
+    if width > MAX_SIDE || height > MAX_SIDE {
+        return Err(AvatarError::TooLarge);
+    }
+    Ok(Vp8Box { width, height })
+}
+
+/// ANMF frame, from its 16-byte header. It has to sit inside `canvas`.
+fn anmf_frame(header: &[u8], canvas: Option<Vp8Box>) -> Result<Vp8Box, AvatarError> {
+    if header.len() < 16 {
+        return Err(AvatarError::Unsupported);
+    }
+    let x = u24(&header[0..3]).saturating_mul(2);
+    let y = u24(&header[3..6]).saturating_mul(2);
+    let width = u24(&header[6..9])
+        .checked_add(1)
+        .ok_or(AvatarError::TooLarge)?;
+    let height = u24(&header[9..12])
+        .checked_add(1)
+        .ok_or(AvatarError::TooLarge)?;
+    if width > MAX_SIDE || height > MAX_SIDE {
+        return Err(AvatarError::TooLarge);
+    }
+    if let Some(canvas) = canvas
+        && (x.saturating_add(width) > canvas.width || y.saturating_add(height) > canvas.height)
+    {
+        return Err(AvatarError::Unsupported);
+    }
+    Ok(Vp8Box { width, height })
+}
+
+/// Lossy `VP8 ` keyframe size.
+///
+/// `image_webp` 0.2 reads the 14-bit width and height and allocates the luma
+/// and chroma planes from them (up to 16383×16383, about 410 MiB) before it
+/// compares them with the VP8X canvas or the ANMF frame. A 1×1 canvas
+/// therefore does not bound the allocation. Refuse a frame over [`MAX_SIDE`],
+/// and one that is not exactly the canvas or frame it will be copied into.
+fn check_vp8_bitstream(payload: &[u8], expect: Option<Vp8Box>) -> Result<(), AvatarError> {
+    if payload.len() < 10 {
+        return Err(AvatarError::Unsupported);
+    }
+    let tag = u32::from(payload[0]) | (u32::from(payload[1]) << 8) | (u32::from(payload[2]) << 16);
+    // A non-keyframe is rejected by the decoder before it allocates.
+    if tag & 1 != 0 || payload[3..6] != [0x9d, 0x01, 0x2a] {
+        return Err(AvatarError::Unsupported);
+    }
+    let width = u32::from(u16::from_le_bytes([payload[6], payload[7]]) & 0x3fff);
+    let height = u32::from(u16::from_le_bytes([payload[8], payload[9]]) & 0x3fff);
+    if width == 0 || height == 0 {
+        return Err(AvatarError::Unsupported);
+    }
+    if width > MAX_SIDE || height > MAX_SIDE {
+        return Err(AvatarError::TooLarge);
+    }
+    if let Some(expect) = expect
+        && (width != expect.width || height != expect.height)
+    {
+        return Err(AvatarError::Unsupported);
+    }
+    Ok(())
+}
+
 /// Validates a WebP RIFF container before handing `bytes` to `image_webp`,
 /// returning the slice bounded to the RIFF container length.
 ///
@@ -119,7 +203,8 @@ pub(super) fn decode(bytes: &[u8]) -> Result<DynamicImage, AvatarError> {
 /// no chunk size can overflow, exceed `MAX_ALLOC`, or run past `riff_end`,
 /// and slice the reader to `&bytes[..riff_end]` because `image_webp` 0.2.5's
 /// `VP8X` loop can otherwise scan up to 10 trailing bytes past `riff_end`.
-fn check_webp_riff(bytes: &[u8]) -> Result<&[u8], AvatarError> {
+/// Each lossy `VP8 ` chunk is bounded by [`check_vp8_bitstream`].
+pub(super) fn check_webp_riff(bytes: &[u8]) -> Result<&[u8], AvatarError> {
     if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
         return Err(AvatarError::Unsupported);
     }
@@ -130,11 +215,19 @@ fn check_webp_riff(bytes: &[u8]) -> Result<&[u8], AvatarError> {
     if riff_end < 12 || riff_end > bytes.len() {
         return Err(AvatarError::Unsupported);
     }
-    check_webp_chunks(&bytes[12..riff_end], true)?;
+    check_webp_chunks(&bytes[12..riff_end], true, None, None)?;
     Ok(&bytes[..riff_end])
 }
 
-fn check_webp_chunks(slice: &[u8], allow_anmf: bool) -> Result<(), AvatarError> {
+/// `expect` is the size a lossy `VP8 ` bitstream must declare: the VP8X
+/// canvas once that chunk has been seen, or the ANMF frame inside one.
+/// `canvas` is that VP8X canvas, so an ANMF frame outside it is refused.
+fn check_webp_chunks(
+    slice: &[u8],
+    allow_anmf: bool,
+    mut expect: Option<Vp8Box>,
+    mut canvas: Option<Vp8Box>,
+) -> Result<(), AvatarError> {
     let mut pos = 0usize;
     let mut chunks = 0usize;
     while pos < slice.len() {
@@ -158,14 +251,24 @@ fn check_webp_chunks(slice: &[u8], allow_anmf: bool) -> Result<(), AvatarError> 
         if data_end > slice.len() {
             return Err(AvatarError::Unsupported);
         }
+        let payload = &slice[header_end..data_end];
+        if allow_anmf && id == b"VP8X" {
+            let box_ = vp8x_canvas(payload)?;
+            expect = Some(box_);
+            canvas = Some(box_);
+        } else if id == b"VP8 " {
+            check_vp8_bitstream(payload, expect)?;
+        }
         if allow_anmf && id == b"ANMF" {
             // An ANMF chunk starts with a 16-byte frame header followed by
-            // frame sub-chunks (`ALPH`, `VP8 `, `VP8L`).
+            // frame sub-chunks (`ALPH`, `VP8 `, `VP8L`). The lossy bitstream
+            // has to match the frame, not the canvas: a frame may be smaller.
             if chunk_size < 16 {
                 return Err(AvatarError::Unsupported);
             }
-            let anmf_sub = &slice[header_end + 16..data_end];
-            check_webp_chunks(anmf_sub, false)?;
+            let frame = anmf_frame(&payload[..16], canvas)?;
+            let anmf_sub = &payload[16..];
+            check_webp_chunks(anmf_sub, false, Some(frame), canvas)?;
             // `image_webp` 0.2.5 reads up to two sub-chunk headers inside the
             // first `ANMF` without seeking past the first sub-chunk's payload,
             // so bytes `8..16` of the sub-chunk body can be misparsed as an

@@ -479,10 +479,64 @@ fn status_of(e: &AvatarError) -> &'static str {
     }
 }
 
-fn fetch_error(e: FetchError) -> AvatarError {
+struct Classified {
+    error: AvatarError,
+    /// HTTP status, when the host answered.
+    status: Option<u16>,
+    /// 429 or 503: the host's back-off is the retry, not a per-URL row.
+    host_backoff: bool,
+    /// The warn line for this failure was already emitted.
+    quiet: bool,
+}
+
+fn classify(e: FetchError) -> Classified {
     match e {
-        FetchError::TooLarge => AvatarError::TooLarge,
-        _ => AvatarError::FetchFailed,
+        FetchError::TooLarge => Classified {
+            error: AvatarError::TooLarge,
+            status: None,
+            host_backoff: false,
+            quiet: false,
+        },
+        FetchError::Status(status) => Classified {
+            error: AvatarError::FetchFailed,
+            status: Some(status),
+            host_backoff: false,
+            quiet: false,
+        },
+        FetchError::RateLimited { status, repeat, .. } => Classified {
+            error: AvatarError::FetchFailed,
+            status: Some(status),
+            host_backoff: true,
+            quiet: repeat,
+        },
+        _ => Classified {
+            error: AvatarError::FetchFailed,
+            status: None,
+            host_backoff: false,
+            quiet: false,
+        },
+    }
+}
+
+/// What [`Pipeline::fetch`] brought back, including what the warn line needs.
+struct Brought {
+    result: Result<Ingested, AvatarError>,
+    status: Option<u16>,
+    quiet: bool,
+}
+
+/// What [`Pipeline::read`] answers, plus whether the warn line should fire.
+struct ReadOut {
+    result: Result<Option<Vec<u8>>, AvatarError>,
+    status: Option<u16>,
+    quiet: bool,
+}
+
+fn heard(result: Result<Option<Vec<u8>>, AvatarError>) -> ReadOut {
+    ReadOut {
+        result,
+        status: None,
+        quiet: false,
     }
 }
 
@@ -579,31 +633,66 @@ impl Pipeline {
         target: &Target,
         admission: Admission,
         expected_hash: Option<String>,
-    ) -> Result<Ingested, AvatarError> {
-        let fetched = {
-            let _permit = self.fetches.acquire().await;
-            self.fetcher.fetch(&target.fetch, admission).await
+    ) -> Brought {
+        // The host lock is taken before a fetch permit, so hosts queued
+        // behind a 429 do not hold every slot.
+        let turn = match self.fetcher.reserve(&target.fetch).await {
+            Ok(turn) => turn,
+            Err(e) => {
+                let failed = classify(e);
+                return Brought {
+                    result: Err(failed.error),
+                    status: failed.status,
+                    quiet: failed.quiet,
+                };
+            }
         };
+        let _permit = match self.fetches.acquire().await {
+            Ok(permit) => permit,
+            Err(_) => {
+                drop(turn);
+                return Brought {
+                    result: Err(AvatarError::FetchFailed),
+                    status: None,
+                    quiet: false,
+                };
+            }
+        };
+        let fetched = self.fetcher.perform(&target.fetch, admission).await;
+        drop(_permit);
+        drop(turn);
         let crop = target.crop;
-        let ingested = match fetched {
-            Ok(bytes) => {
+        let (result, status, quiet, host_backoff) = match fetched {
+            Ok(bytes) => (
                 self.decoding(move || {
                     avatar_image::ingest_for_hash(&bytes, crop, expected_hash.as_deref())
                 })
-                .await
-            }
+                .await,
+                None,
+                false,
+                false,
+            ),
             Err(e) => {
                 tracing::debug!(error = %e, "avatar fetch failed");
-                Err(fetch_error(e))
+                let failed = classify(e);
+                (
+                    Err(failed.error),
+                    failed.status,
+                    failed.quiet,
+                    failed.host_backoff,
+                )
             }
         };
         let (url_sha, now) = (target.url_sha.clone(), unix_now());
-        let recorded = match &ingested {
+        let recorded = match &result {
             Ok(i) => {
                 let (i, stem) = (i.clone(), stem(&i.sha, target.crop.as_ref()));
                 self.blocking(move |s| s.record_ok(&url_sha, &stem, &i, now))
                     .await
             }
+            // A 429 or 503 retries on the host's clock, not the ten-minute
+            // per-URL failure row.
+            Err(_) if host_backoff => Ok(()),
             Err(e) => {
                 let status = status_of(e);
                 self.blocking(move |s| s.record_failure(&url_sha, status, now))
@@ -615,7 +704,11 @@ impl Pipeline {
         if let Err(e) = recorded {
             tracing::warn!(error = %e, "avatar not recorded");
         }
-        ingested
+        Brought {
+            result,
+            status,
+            quiet,
+        }
     }
 
     /// The thumbnail at `size` of `profile`'s avatar, verified against it
@@ -638,15 +731,21 @@ impl Pipeline {
         if !ticket.finish() && whose == Whose::Other {
             return Ok(None);
         }
-        if let Err(ref e) = read {
+        if let Err(ref e) = read.result
+            && !read.quiet
+        {
             let host = host_of(profile.avatar_url.as_deref());
-            tracing::warn!(
-                code = e.code(),
-                host = host.as_deref().unwrap_or(""),
-                "avatar read failed"
-            );
+            let host = host.as_deref().unwrap_or("");
+            match read.status {
+                Some(status) => {
+                    tracing::warn!(code = e.code(), host, status, "avatar read failed");
+                }
+                None => {
+                    tracing::warn!(code = e.code(), host, "avatar read failed");
+                }
+            }
         }
-        read
+        read.result
     }
 
     async fn read(
@@ -655,27 +754,33 @@ impl Pipeline {
         size: AvatarSize,
         whose: Whose,
         ticket: &Ticket,
-    ) -> Result<Option<Vec<u8>>, AvatarError> {
+    ) -> ReadOut {
         let Some(published) = profile.avatar_url.as_deref() else {
-            return Ok(None);
+            return heard(Ok(None));
         };
         let network = || ticket.allows();
         if whose == Whose::Other && !network() {
-            return Ok(None);
+            return heard(Ok(None));
         }
         if !avatar_image::verifiable(profile) {
-            return Err(AvatarError::HashMismatch);
+            return heard(Err(AvatarError::HashMismatch));
         }
-        let target = Target::parse(published).map_err(|_| AvatarError::FetchFailed)?;
+        let target = match Target::parse(published) {
+            Ok(target) => target,
+            Err(_) => return heard(Err(AvatarError::FetchFailed)),
+        };
         let lock = self.url_lock(&target.url_sha);
         // Off, an own identity's read is of the cache only, which needs no
         // lock: it does not wait behind a fetch (D36).
         let _one = match ticket.unless_revoked("url lock", lock.lock()).await {
-            None if whose == Whose::Other => return Ok(None),
+            None if whose == Whose::Other => return heard(Ok(None)),
             one => one,
         };
         let key = target.url_sha.clone();
-        let row = self.blocking(move |s| s.row(&key)).await?;
+        let row = match self.blocking(move |s| s.row(&key)).await {
+            Ok(row) => row,
+            Err(e) => return heard(Err(e)),
+        };
         ticket.at("row").await;
         if let Some(row) = row {
             let verified = row.status == "ok"
@@ -685,26 +790,45 @@ impl Pipeline {
                     profile,
                 );
             if verified {
-                if let Some(png) = self.blocking(move |s| s.thumbnail(&row, size)).await? {
+                let png = match self.blocking(move |s| s.thumbnail(&row, size)).await {
+                    Ok(png) => png,
+                    Err(e) => return heard(Err(e)),
+                };
+                if let Some(png) = png {
                     ticket.at("thumbnail").await;
-                    return Ok(Some(png));
+                    return heard(Ok(Some(png)));
                 }
             } else if !network() {
-                return Ok(None);
+                return heard(Ok(None));
             } else if fresh(&row, unix_now()) && (row.status != "ok" || row.dhash.is_some()) {
-                return Err(refusal(&row.status));
+                // Already warned when the fetch failed. A contact list
+                // re-reads this row on every paint.
+                return ReadOut {
+                    result: Err(refusal(&row.status)),
+                    status: None,
+                    quiet: true,
+                };
             }
         }
         let fetch = self.fetch(&target, ticket.admission(), profile.avatar_hash.clone());
-        let Some(ingested) = ticket.unless_revoked("fetch", fetch).await else {
-            return Ok(None);
+        let Some(brought) = ticket.unless_revoked("fetch", fetch).await else {
+            return heard(Ok(None));
         };
-        let ingested = ingested?;
+        let ingested = match brought.result {
+            Ok(ingested) => ingested,
+            Err(e) => {
+                return ReadOut {
+                    result: Err(e),
+                    status: brought.status,
+                    quiet: brought.quiet,
+                };
+            }
+        };
         let dhashes = ingested.row_dhashes();
         if !avatar_image::matches(&hex::encode(ingested.sha), dhashes.as_deref(), profile) {
-            return Err(AvatarError::HashMismatch);
+            return heard(Err(AvatarError::HashMismatch));
         }
-        Ok(Some(ingested.thumbnail(size).to_vec()))
+        heard(Ok(Some(ingested.thumbnail(size).to_vec())))
     }
 
     /// Tests: `bytes` cached as the picture at `published`, as a fetch of
@@ -732,8 +856,26 @@ impl Pipeline {
         })?;
         let lock = self.url_lock(&target.url_sha);
         let _one = lock.lock().await;
-        let fetched = self.fetch(&target, Admission::any(), None).await?;
+        let fetched = self.fetch(&target, Admission::any(), None).await.result?;
         Ok((published, fetched))
+    }
+
+    /// How long `host` still waits after a 429 or 503, for tests.
+    #[cfg(test)]
+    pub(super) fn backoff_left(&self, host: &str) -> Option<Duration> {
+        self.fetcher.backoff_left(host)
+    }
+
+    /// Ends the wait and leaves the one-at-a-time lock, for tests.
+    #[cfg(test)]
+    pub(super) fn expire_backoff(&self, host: &str) {
+        self.fetcher.expire_backoff(host);
+    }
+
+    /// Whether a 429 put `host` on one-at-a-time fetches, for tests.
+    #[cfg(test)]
+    pub(super) fn fetches_one_at_a_time(&self, host: &str) -> bool {
+        self.fetcher.fetches_one_at_a_time(host)
     }
 }
 

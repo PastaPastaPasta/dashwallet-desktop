@@ -355,6 +355,23 @@ fn avatars() -> Vec<Vec<u8>> {
     webp_oversize_exif.extend_from_slice(&0xFFFF_FF00u32.to_le_bytes());
     let riff_size = (webp_oversize_exif.len() - 8) as u32;
     webp_oversize_exif[4..8].copy_from_slice(&riff_size.to_le_bytes());
+    // 1×1 VP8X canvas whose `VP8 ` bitstream declares 16383×16383. The lossy
+    // decoder allocates from that size (about 410 MiB) before comparing it
+    // with the canvas.
+    let mut vp8 = vec![0u8; 10];
+    vp8[3] = 0x9d;
+    vp8[4] = 0x01;
+    vp8[5] = 0x2a;
+    vp8[6..8].copy_from_slice(&16383u16.to_le_bytes());
+    vp8[8..10].copy_from_slice(&16383u16.to_le_bytes());
+    let mut webp_vp8_oversize = b"RIFF\0\0\0\0WEBPVP8X".to_vec();
+    webp_vp8_oversize.extend_from_slice(&10u32.to_le_bytes());
+    webp_vp8_oversize.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    webp_vp8_oversize.extend_from_slice(b"VP8 ");
+    webp_vp8_oversize.extend_from_slice(&(vp8.len() as u32).to_le_bytes());
+    webp_vp8_oversize.extend_from_slice(&vp8);
+    let vp8_riff = (webp_vp8_oversize.len() - 8) as u32;
+    webp_vp8_oversize[4..8].copy_from_slice(&vp8_riff.to_le_bytes());
     let images = [
         encode(&rgba, ImageFormat::Png),
         encode(&grey16, ImageFormat::Png),
@@ -362,6 +379,7 @@ fn avatars() -> Vec<Vec<u8>> {
         encode(&rgba, ImageFormat::Gif),
         encode(&rgba, ImageFormat::WebP),
         webp_oversize_exif,
+        webp_vp8_oversize,
     ];
     let mut out = Vec::new();
     for image in &images {
