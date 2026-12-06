@@ -85,9 +85,6 @@ export const FUND_COPY = {
       get toValue() {
         return t("transfer.fund.confirm.rows.toValue");
       },
-      get amount() {
-        return t("transfer.fund.confirm.rows.amount");
-      },
       get fee() {
         return t("transfer.fund.confirm.rows.fee");
       },

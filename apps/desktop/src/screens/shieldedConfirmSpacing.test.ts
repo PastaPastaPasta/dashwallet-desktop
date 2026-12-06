@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const read = (path: string) => readFileSync(resolve(import.meta.dirname, path), "utf8");
 const SHEET = read("./ShieldedSheet.tsx");
-const STYLESHEET = read("../styles/app.css");
+const STYLESHEET = read("../components/transfer-summary.css");
 
 /** The declarations of every rule whose selector list is exactly `selector`. */
 function declarations(selector: string): string[] {
@@ -17,10 +17,12 @@ function declarations(selector: string): string[] {
 describe("the Shielded confirmation's pool fee note", () => {
   it("carries its own spacing class", () => {
     const note = SHEET.match(/<p className="([^"]*)" data-testid="shielded-pool-fee-note">/);
-    expect(note?.[1].split(/\s+/)).toEqual(expect.arrayContaining(["field-hint", "shielded-pool-fee-note"]));
+    expect(note?.[1].split(/\s+/)).toEqual(expect.arrayContaining(["field-hint", "review-summary-note"]));
   });
 
-  it("keeps the Transfer body's gap between it and Back and Confirm, as a logical property", () => {
-    expect(declarations(".shielded-pool-fee-note")).toContain("margin-block-end: var(--dw-space-l)");
+  it("sits inside the review, spaced by the review's gap rather than its own margin", () => {
+    expect(SHEET).toMatch(/note=\{<p className="[^"]*" data-testid="shielded-pool-fee-note">/);
+    expect(declarations(".review-summary")).toContain("gap: var(--dw-space-l)");
+    expect(declarations(".review-summary-note")).toContain("margin: 0");
   });
 });

@@ -53,10 +53,6 @@ export const components = {
     value: "Copy {label}",
   },
   review: {
-    fees: "Fees",
-    feesAbout: "Fees, about",
-    feesAtMost: "Fees, at most",
-    destination: "Destination",
     copyAddress: "Copy address",
   },
   phrase: {

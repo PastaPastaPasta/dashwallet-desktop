@@ -40,7 +40,7 @@ export function TransferOutcome({
         <div className="transfer-outcome-mark" data-success={success} aria-hidden="true">
           {success ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="m5 12 4 4 10-9" /></svg> : <span className="spinner" />}
         </div>
-        <p className="review-summary-receive" id={`${id}-title`} data-testid={success ? `${prefix}-outcome-title` : undefined}>{title}</p>
+        <p className="transfer-outcome-title" id={`${id}-title`} data-testid={success ? `${prefix}-outcome-title` : undefined}>{title}</p>
         <div className="transfer-outcome-secondary" id={`${id}-text`}>
           {balance && <p>{t.rich("transfer.outcome.balance", { balance: <bdi dir="ltr">{balance}</bdi> })}</p>}
           {currentStep && <p>{currentStep}</p>}

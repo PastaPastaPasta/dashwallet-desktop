@@ -120,16 +120,18 @@ export function MoveMixedSheet({ flow, network, onAnother }: { flow: MoveMixedFl
               <p className="sheet-text">{MOVE_COPY.confirm.message}</p>
               <ReviewSummary
                 testId="move-mixed-plan"
-                receive={t.rich("transfer.review.receive.core", { amount: <bdi dir="ltr" data-testid="move-mixed-receive">{amount(planReceives(plan))}</bdi> })}
                 source="mixed"
-                totalId="move-mixed-total"
-                total={amount(plan.total)}
                 destination={t("transfer.pools.core")}
-                feeTotal={amount(planFee(plan))}
-                fees={[{ label: MOVE_COPY.confirm.fee, value: amount(planFee(plan)), fromAmount: true, testId: "move-mixed-fee" }]}
-              >
-                {mixedRows(plan.fullyMixed, plan.notFullyMixed)}
-              </ReviewSummary>
+                received={BigInt(planReceives(plan)) * CREDITS_PER_DUFF}
+                receivedId="move-mixed-receive"
+                receivedBound="about"
+                taken={BigInt(plan.total) * CREDITS_PER_DUFF}
+                takenId="move-mixed-total"
+                duffs={amount}
+                fees={[{ label: MOVE_COPY.confirm.fee, credits: BigInt(planFee(plan)) * CREDITS_PER_DUFF, testId: "move-mixed-fee" }]}
+                fromAmount="network"
+                rows={mixedRows(plan.fullyMixed, plan.notFullyMixed)}
+              />
               {combinedNote(plan.fullyMixed)}
               <p className="sheet-text" data-testid="move-mixed-transactions">
                 {MOVE_COPY.confirm.transactions(plan.chunks.length)}
@@ -144,19 +146,21 @@ export function MoveMixedSheet({ flow, network, onAnother }: { flow: MoveMixedFl
               <p className="sheet-text">{MOVE_COPY.shielded.message}</p>
               <ReviewSummary
                 testId="move-mixed-plan"
-                receive={t.rich("transfer.review.receive.shieldedMinimum", { amount: <bdi dir="ltr" data-testid="move-mixed-receive">{credits(quote.credits)}</bdi> })}
                 source="mixed"
-                totalId="move-mixed-total"
-                total={amount(quote.totalDuffs)}
                 destination={t("transfer.pools.shielded")}
-                feeTotal={credits(String(BigInt(quote.feeDuffs) * CREDITS_PER_DUFF + BigInt(quote.poolFeeCredits)))}
+                received={BigInt(quote.credits)}
+                receivedId="move-mixed-receive"
+                receivedBound="atLeast"
+                taken={BigInt(quote.totalDuffs) * CREDITS_PER_DUFF}
+                takenId="move-mixed-total"
+                duffs={amount}
                 fees={[
-                  { label: MOVE_COPY.shielded.fee, value: amount(quote.feeDuffs), fromAmount: true, testId: "move-mixed-fee" },
-                  { label: MOVE_COPY.shielded.poolFee, value: credits(quote.poolFeeCredits), fromAmount: true, testId: "move-mixed-pool-fee" },
+                  { label: MOVE_COPY.shielded.fee, credits: BigInt(quote.feeDuffs) * CREDITS_PER_DUFF, testId: "move-mixed-fee" },
+                  { label: MOVE_COPY.shielded.poolFee, credits: BigInt(quote.poolFeeCredits), testId: "move-mixed-pool-fee" },
                 ]}
-              >
-                {mixedRows(quote.fullyMixedDuffs, quote.notFullyMixedDuffs)}
-              </ReviewSummary>
+                fromAmount="networkPool"
+                rows={mixedRows(quote.fullyMixedDuffs, quote.notFullyMixedDuffs)}
+              />
               {combinedNote(quote.fullyMixedDuffs)}
               {actions(MOVE_COPY.confirm.move, "move-mixed-confirm", () => void flow.move())}
             </>

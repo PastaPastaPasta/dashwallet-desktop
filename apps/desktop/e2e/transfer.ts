@@ -314,7 +314,8 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await confirm(page, "coreToShielded", "0.001");
-      await expect(page.getByTestId("transfer-route")).toHaveText(/Dash wallet.*Shielded/);
+      await expect(page.getByTestId("transfer-route")).toBeHidden();
+      await expect(page.getByTestId("shielded-quote-rows")).toContainText(/From\s*Dash wallet\s*To\s*Shielded/);
       await expect(page.getByTestId("shielded-quote-total")).toContainText("0.00101");
     },
   },

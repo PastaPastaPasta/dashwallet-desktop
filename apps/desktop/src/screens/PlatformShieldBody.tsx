@@ -28,7 +28,7 @@ export function PlatformShieldBody({ flow, walletId, network, onAnother }: { flo
   const pending = flow.outcome?.state === "pending" && row?.state !== "done";
   const figures = q ? reviewFigures({ route: "platformToShielded", quote: q }) : null;
   return (
-    <div data-testid="platform-shield-body" data-step={step}>
+    <div className="move-body" data-testid="platform-shield-body" data-step={step}>
       {step === "confirm" && (
         <>
           {flow.quoteError ? (
@@ -42,16 +42,17 @@ export function PlatformShieldBody({ flow, walletId, network, onAnother }: { flo
           ) : (
             <ReviewSummary
               testId="platform-shield-quote"
-              receive={tr.rich("transfer.review.receive.shieldedExact", { amount: <bdi dir="ltr" data-testid="platform-shield-quote-receive">{credits(figures.received)}</bdi> })}
               source="platform"
-              total={credits(figures.taken)}
-              totalId="platform-shield-quote-taken"
               destination={tr("transfer.pools.shielded")}
               destinationId="platform-shield-quote-to"
-              feeTotal={credits(figures.fees)}
-              feeBound="about"
-              fees={[{ label: tr("transfer.review.platformFeeAbout"), value: credits(figures.fees), testId: "platform-shield-quote-fee" }]}
-              note={<p className="field-hint" data-testid="platform-shield-fee-note">{C.feeNote}</p>}
+              received={figures.received}
+              receivedId="platform-shield-quote-receive"
+              taken={figures.taken}
+              takenId="platform-shield-quote-taken"
+              takenBound="about"
+              duffs={amount}
+              fees={[{ label: tr("transfer.review.platformFeeAbout"), credits: figures.fees, testId: "platform-shield-quote-fee" }]}
+              note={<p className="field-hint review-summary-note" data-testid="platform-shield-fee-note">{C.feeNote}</p>}
             />
           )}
           <div className="sheet-actions">
