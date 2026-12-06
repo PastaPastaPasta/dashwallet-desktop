@@ -517,7 +517,7 @@ impl NetworkSession {
             return;
         };
         mark_withdrawals_by_owner(rows, self.network.core_network(), |a| {
-            crate::coins::wallet_funds_address(info, a)
+            crate::coins::wallet_funds_address(&info.core_wallet, a)
         });
     }
 
