@@ -137,3 +137,64 @@ test("the Pay confirm To row shows a username used as the contact's name", async
   await expect(to).toHaveText(CONTACT_NAME);
   await keepsOwnCharacters(page, to);
 });
+
+test("Accept and pay names a username used as the contact's name in its own characters", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-registered", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate((username) => {
+    const f = window.__dwFixture!;
+    const heidi = f.world.dashpay.contacts.find((c) => c.summary.username === "heidi");
+    if (!heidi) throw new Error("fixture contact heidi is missing");
+    heidi.summary = { ...heidi.summary, username, displayName: null, alias: null };
+    f.emit({
+      kind: "platform",
+      network: f.world.launch.network.dirName,
+      walletId: f.world.wallets[0].summary.walletId,
+      change: { domain: "contacts", identity: f.world.dashpay.identities[0].identity },
+    });
+  }, CONTACT_NAME);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await page.getByTestId("pay-contacts").click();
+  await page.getByTestId("pay-picker-row").filter({ has: page.locator(".contact-row-name", { hasText: CONTACT_NAME }) }).click();
+  await page.getByTestId("pay-amount").fill("0.02");
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").click();
+  const question = page.getByTestId("pay-confirm").locator(".confirm-question");
+  await expect(question).toContainText(`Accept ${CONTACT_NAME}'s contact request and send this payment?`);
+  const name = question.locator(".verbatim");
+  await expect(name).toHaveText(CONTACT_NAME);
+  await keepsOwnCharacters(page, name);
+});
+
+test("the balance pay sheet keeps a username in the title, the confirm, and the total", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-registered", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate((username) => {
+    const f = window.__dwFixture!;
+    const bob = f.world.dashpay.contacts.find((c) => c.summary.username === "bob");
+    if (!bob) throw new Error("fixture contact bob is missing");
+    bob.summary = { ...bob.summary, username, displayName: null, alias: null };
+    f.emit({
+      kind: "platform",
+      network: f.world.launch.network.dirName,
+      walletId: f.world.wallets[0].summary.walletId,
+      change: { domain: "contacts", identity: f.world.dashpay.identities[0].identity },
+    });
+  }, CONTACT_NAME);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await page.getByTestId("pay-contacts").click();
+  await page.getByTestId("pay-frequent-chip").filter({ hasText: CONTACT_NAME }).click();
+  await page.getByTestId("pay-from-platform").locator("input").check();
+  await page.getByTestId("pay-amount").fill("0.1");
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").click();
+  const sheet = page.getByTestId("pay-balance-sheet");
+  await expect(sheet.locator(".sheet-title")).toContainText(`Pay ${CONTACT_NAME}`);
+  await keepsOwnCharacters(page, sheet.locator(".sheet-title .verbatim"));
+  const confirm = sheet.getByTestId("pay-balance-confirm");
+  await expect(confirm).toContainText(CONTACT_NAME);
+  await keepsOwnCharacters(page, confirm.locator(".verbatim"));
+  const total = sheet.getByTestId("pay-balance-total");
+  await expect(total).toContainText(CONTACT_NAME);
+  await keepsOwnCharacters(page, total.locator(".verbatim"));
+});

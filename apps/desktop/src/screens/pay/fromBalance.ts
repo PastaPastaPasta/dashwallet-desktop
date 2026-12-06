@@ -4,6 +4,7 @@
 // engine call (`contactPayQuote`, then `contactPay` under a `platformOp` grant the quote sizes);
 // its flow is kept per contact while the app runs, so leaving Pay while it runs keeps its result.
 
+import { createElement, type ReactNode } from "react";
 import type { Backend } from "../../api/backend";
 import { isAppError } from "../../api/backend";
 import type { AppError, AuthGrant, CoinJoinStatus, ContactPayOutcomeInfo, ContactPayQuoteInfo, LockResolutionName, NetworkInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
@@ -124,11 +125,14 @@ export function fromRows(i: FromInputs): FromRow[] {
  * source by itself: a balance that empties or is read late holds Review with this reason. */
 export const chosenReason = (rows: readonly FromRow[], chosen: PaySource): string | null => rows.find((r) => r.source === chosen)?.reason ?? null;
 
+/** The payee's name as typed. A contact with no alias is shown under its username. */
+const ownName = (name: string) => createElement("span", { className: "verbatim" }, name);
+
 /** What leaves the balance in all: the amount and the quoted Platform fee (the engine takes the fee
  * on top, D-C5). `credit` formats credits with the unit. */
-export function totalText(quote: ContactPayQuoteInfo, contact: string, credit: (credits: string) => string): string {
+export function totalText(quote: ContactPayQuoteInfo, contact: string, credit: (credits: string) => string): ReactNode {
   const total = String(BigInt(quote.credits) + BigInt(quote.feeCredits));
-  return t("pay.contact.from.total", { total: credit(total), source: sourceLabel(quote.source), amount: credit(quote.credits), contact, fee: credit(quote.feeCredits) });
+  return t.rich("pay.contact.from.total", { total: credit(total), source: sourceLabel(quote.source), amount: credit(quote.credits), contact: ownName(contact), fee: credit(quote.feeCredits) });
 }
 
 /** Whether a Shielded refusal for too little is the hold's: what is held would cover the shortfall. */
@@ -159,10 +163,10 @@ export function fromErrorText(e: unknown, credits: string | null, amount: (credi
 }
 
 /** What the result says of an outcome. */
-export function outcomeText(state: ContactPayOutcomeInfo["state"], name: string): { title: string; text: string } {
+export function outcomeText(state: ContactPayOutcomeInfo["state"], name: string): { title: string; text: ReactNode } {
   switch (state) {
     case "sent":
-      return { title: t("pay.result.title.sent"), text: t("pay.contact.from.sent", { name }) };
+      return { title: t("pay.result.title.sent"), text: t.rich("pay.contact.from.sent", { name: ownName(name) }) };
     case "pending":
       return { title: t("pay.result.title.unknown"), text: t("pay.contact.from.unknown") };
     case "notSent":

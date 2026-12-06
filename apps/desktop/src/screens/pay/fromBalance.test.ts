@@ -1,9 +1,23 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import type { ShieldedSpendOutcome, ContactPayQuoteInfo, PlatformActivity } from "../../api/generated/types";
 import { resetShielded, shieldedEstimate, shieldedFor } from "../../shielded/flow";
 import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { fakeVault } from "../../tools/testApi";
 import { chosenReason, ContactPayFlow, coreRowDuffs, fromErrorText, fromRows, liveSources, outcomeText, plainOffer, sourceLabel, totalText, type FromInputs } from "./fromBalance";
+
+/** The words a rich message renders, and whether a verbatim name is among them. */
+function plain(node: ReactNode): string {
+  if (Array.isArray(node)) return node.map(plain).join("");
+  if (isValidElement(node)) return plain((node as ReactElement<{ children?: ReactNode }>).props.children);
+  return node == null || typeof node === "boolean" ? "" : String(node);
+}
+function namesItself(node: ReactNode): boolean {
+  if (Array.isArray(node)) return node.some(namesItself);
+  if (!isValidElement(node)) return false;
+  const el = node as ReactElement<{ className?: string; children?: ReactNode }>;
+  return el.props.className === "verbatim" || namesItself(el.props.children);
+}
 
 const amount = (d: number) => `${d / 1e8} tDASH`;
 const credits = (c: string) => amount(Number(BigInt(c) / 1000n));
@@ -122,7 +136,9 @@ describe("a Shielded payment waiting on a hold", () => {
 
 describe("a payment from a balance's copy (D-C5 Copy)", () => {
   it("says the outcome", () => {
-    expect(outcomeText("sent", "@bob").text).toBe("Payment sent. It arrives in @bob’s wallet once the Dash network processes it. This can take a while.");
+    const sent = outcomeText("sent", "@bob");
+    expect(plain(sent.text)).toBe("Payment sent. It arrives in @bob’s wallet once the Dash network processes it. This can take a while.");
+    expect(namesItself(sent.text)).toBe(true);
     expect(outcomeText("pending", "@bob")).toEqual({ title: "Payment status unknown", text: "We could not confirm this payment. It may still go through. Do not pay again until this is settled." });
     expect(outcomeText("notSent", "@bob").title).toBe("Payment not sent");
   });
@@ -260,7 +276,9 @@ describe("the confirm's total", () => {
   it("is the amount and the quoted Platform fee, each named", () => {
     const quote = { ...QUOTE, credits: "10000000000", feeCredits: "2000000" };
     const shown = (c: string) => `${c} cr`;
-    expect(totalText(quote, "Bob", shown)).toBe(`About ${String(10_000_000_000n + 2_000_000n)} cr leaves your Platform balance: 10000000000 cr to Bob and about 2000000 cr in Platform fees.`);
+    const total = totalText(quote, "Bob", shown);
+    expect(plain(total)).toBe(`About ${String(10_000_000_000n + 2_000_000n)} cr leaves your Platform balance: 10000000000 cr to Bob and about 2000000 cr in Platform fees.`);
+    expect(namesItself(total)).toBe(true);
   });
 });
 
