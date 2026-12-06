@@ -185,18 +185,32 @@ export function ProfileDetails({ walletId, main, contest }: { walletId: string; 
     }
   };
   const showAdd = canAddUsername(main);
+  const add = (
+    <DashButton variant="tintedBlue" size="small" data-testid="profile-add-username" onClick={() => addUsername(b, walletId, main.identity, "profile")}>
+      {PROFILE_COPY.addUsername}
+    </DashButton>
+  );
+  const marketplace = (
+    <DashButton variant="tintedGray" size="small" data-testid="profile-marketplace" onClick={() => navigate("marketplace")}>
+      {PROFILE_COPY.marketplace}
+    </DashButton>
+  );
   return (
     <section className="card-l1 profile-details" data-testid="profile-details" aria-label={PROFILE_COPY.identity}>
       <dl className="detail-list">
         <DetailRow label={PROFILE_COPY.usernames} testId="profile-usernames">
           {!showAdd ? (
-            headerModel(main, contest).username
+            <div className="profile-usernames-single">
+              <span>{headerModel(main, contest).username}</span>
+              <div className="profile-username-actions">{marketplace}</div>
+            </div>
           ) : main.names.length === 1 ? (
             <div className="profile-usernames-single">
               <bdi dir="ltr">{`@${main.names[0]}`}</bdi>
-              <DashButton variant="tintedBlue" size="small" data-testid="profile-add-username" onClick={() => addUsername(b, walletId, main.identity, "profile")}>
-                {PROFILE_COPY.addUsername}
-              </DashButton>
+              <div className="profile-username-actions">
+                {add}
+                {marketplace}
+              </div>
             </div>
           ) : (
             <div className="profile-usernames-cell">
@@ -228,9 +242,10 @@ export function ProfileDetails({ walletId, main, contest }: { walletId: string; 
                   {pickError}
                 </p>
               )}
-              <DashButton variant="tintedBlue" size="small" data-testid="profile-add-username" onClick={() => addUsername(b, walletId, main.identity, "profile")}>
-                {PROFILE_COPY.addUsername}
-              </DashButton>
+              <div className="profile-username-actions">
+                {add}
+                {marketplace}
+              </div>
             </div>
           )}
         </DetailRow>
