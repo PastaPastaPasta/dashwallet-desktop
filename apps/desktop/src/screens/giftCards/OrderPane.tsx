@@ -12,6 +12,7 @@ import { ProviderIdentity } from "./ProviderIdentity";
 import { BitrefillCheckout } from "./BitrefillCheckout";
 import { Checkout } from "./Checkout";
 import { CtxCheckout } from "./CtxCheckout";
+import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
 import {
   bitrefillPlaceholder,
@@ -24,6 +25,7 @@ import {
   fulfillmentProgressPercent,
   merchantInitials,
   piggyPlaceholder,
+  quotedShortfall,
   type ProviderId,
   type UnifiedMerchant,
 } from "./model";
@@ -432,14 +434,16 @@ function PiggyOrderPane({
         (data !== undefined &&
           (data.status === "processing" ||
             (data.status === "awaitingPayment" &&
-              (data.order.txid !== null || (data.order.invoice === null && data.order.expiresAt * 1000 > Date.now())))));
-      if (state.status === "error") return nonTerminalPaid ? 10_000 : false;
+              (data.order.txid !== null || (!data.invoiceVerifiable && data.order.expiresAt * 1000 > Date.now())))));
+      const quoteOpen = ((data?.order ?? initialPiggyOrder)?.expiresAt ?? 0) * 1000 > Date.now();
+      if (state.status === "error") return nonTerminalPaid ? 10_000 : quoteOpen ? 5000 : false;
       if (!data) return false;
       if (inGrace) return 2000;
       return nonTerminalPaid ? 5000 : false;
     },
   });
   const details = info.data;
+  const orderShort = info.isError ? quotedShortfall(info.error) : null;
   const isFinished = details !== undefined && (details.status === "complete" || details.status === "cancelled");
   const { inGraceWindow, hadRecentSend, elapsedMs, progressPercent, markSent } = useFulfillmentGrace(sendKey, isFinished);
 
@@ -541,7 +545,10 @@ function PiggyOrderPane({
       {((info.isPending && !details) || info.isPlaceholderData) && (
         <LoadingState testId="gift-order-loading" text={t("giftCards.loadingOrder")} />
       )}
-      {info.isError && <p className="form-problem" role="alert">{problem(info.error, t("giftCards.providerError"))}</p>}
+      {orderShort && <InsufficientNote short={orderShort} network={network} order />}
+      {info.isError && !orderShort && (
+        <p className="form-problem" role="alert">{problem(info.error, t("giftCards.providerError"))}</p>
+      )}
 
       {details && (
         <>
@@ -566,9 +573,6 @@ function PiggyOrderPane({
             !isExpiredUnpaid && (
               <div className="gift-state-card" role="status" data-testid="gift-invoice-unverifiable">
                 <p className="field-hint">{t("giftCards.invoicePending")}</p>
-                <DashButton variant="tintedBlue" size="small" onClick={() => void info.refetch()}>
-                  {t("giftCards.refresh")}
-                </DashButton>
               </div>
             )}
           {!inGraceWindow && details.status === "processing" && (
@@ -798,9 +802,6 @@ function CtxOrderPane({
             !isExpiredUnpaid && (
               <div className="gift-state-card" role="status" data-testid="ctx-invoice-unverifiable">
                 <p className="field-hint">{t("giftCards.ctx.invoicePending")}</p>
-                <DashButton variant="tintedBlue" size="small" onClick={() => void info.refetch()}>
-                  {t("giftCards.ctx.refresh")}
-                </DashButton>
               </div>
             )}
           {!inGraceWindow && details.order.status === "paid" && (
@@ -1037,9 +1038,6 @@ function BitrefillOrderPane({
             !isExpiredUnpaid && (
               <div className="gift-state-card" role="status" data-testid="bitrefill-invoice-unverifiable">
                 <p className="field-hint">{t("giftCards.bitrefill.invoicePending")}</p>
-                <DashButton variant="tintedBlue" size="small" onClick={() => void info.refetch()}>
-                  {t("giftCards.refresh")}
-                </DashButton>
               </div>
             )}
           {!inGraceWindow && details.order.status === "processing" && (

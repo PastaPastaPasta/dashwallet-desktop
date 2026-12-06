@@ -38,6 +38,11 @@
   --dw-layout-form-max-width: 640px;
   --dw-layout-section-gap: 24px;
   --dw-layout-card-padding: 16px;
+  --dw-layout-form-label-gap: 4px;
+  --dw-layout-form-heading-gap: 4px;
+  --dw-layout-form-field-gap: 12px;
+  --dw-layout-form-actions-gap: 20px;
+  --dw-layout-form-card-gap: 12px;
   --dw-layout-row-min-height: 56px;
   --dw-layout-tx-row-min-height: 62px;
   --dw-layout-day-header-height: 38px;

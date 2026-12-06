@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { marketplaceWorld } from "../src/fixture/marketplace";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, EXPLORE_NETWORK, fixtureUrl, fontsReady, openExplore, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // The username marketplace on the fixture: names for sale lead, cheapest first, and the rest show
 // in a search or under All names; its trade controls buy a listed name, list, reprice and delist one
@@ -220,15 +220,21 @@ test("a wallet without a DashPay identity browses but is told to join to buy", a
   await expect(page.getByTestId("marketplace-actions")).toHaveCount(0);
 });
 
-test("Explore card opens the username marketplace", async ({ page }) => {
+test("Explore shows only merchants and gift cards: no username marketplace there", async ({ page }) => {
   const errors = trackPageErrors(page);
-  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
-  await page.getByTestId("sidebar-settings").click();
-  await page.getByRole("checkbox", { name: "Enable experimental PiggyCards gift cards" }).check({ timeout: 3000 });
-  await page.getByTestId("sidebar-explore").click();
-  await expect(page.getByTestId("explore-marketplace-card")).toBeVisible();
-  await expect(page.getByTestId("explore-marketplace-card")).toContainText("Username marketplace");
-  await page.getByTestId("explore-marketplace-open").click();
+  await page.goto(fixtureUrl("funded", "light", EXPLORE_NETWORK));
+  await openExplore(page);
+  await expect(page.getByTestId("page-explore").getByText("Username marketplace")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("My profile's Usernames row opens the username marketplace", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("dashpay-registered", "light"));
+  await page.getByTestId("toolbar-wallet-picker").click();
+  await page.getByTestId("toolbar-menu-profile").click();
+  await expect(page.getByTestId("profile-usernames").getByTestId("profile-marketplace")).toHaveText("Username marketplace");
+  await page.getByTestId("profile-marketplace").click();
   await expect(page.getByTestId("page-marketplace")).toBeVisible();
   await expect(page.getByTestId("page-header")).toContainText("Username marketplace");
   await expect(page.getByTestId("marketplace-check")).toHaveText("All 27 names checked.");

@@ -3914,6 +3914,9 @@ export function giftCardOrders(walletId: string): Promise<Array<GiftOrder>> {
 
 /**
  * Creates a single-card order, recording it in the wallet before any payment.
+ * A quote the wallet can't pay with its network fee is refused with
+ * `send.amount_exceeds_balance` (`needed`, fee included, and `available`)
+ * and is not recorded.
  */
 export function giftCardCreateOrder(walletId: string, brand: string, productId: number, cents: number): Promise<GiftOrder> {
   return invoke<GiftOrder>("gift_card_create_order", { walletId, brand, productId, cents });
@@ -3928,6 +3931,8 @@ export function giftCardDeleteOrder(walletId: string, orderId: string): Promise<
 
 /**
  * Reads fulfillment for a known order. Codes and PINs are fetched on demand.
+ * A quote that first arrives here and that the wallet can't pay is refused
+ * as `giftCardCreateOrder` refuses it, and is not kept.
  */
 export function giftCardDetails(walletId: string, orderId: string): Promise<GiftOrderDetails> {
   return invoke<GiftOrderDetails>("gift_card_details", { walletId, orderId });

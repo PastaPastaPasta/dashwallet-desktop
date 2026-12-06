@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { artifactPath, fontsReady, type Theme } from "./helpers";
+import { spacingIssues } from "./spacing";
 
 // The pseudo-locale checks (MP-14) every converted area runs: `en-XA` brackets, accents and
 // lengthens every catalog string, so text that bypasses the catalog stays plain ASCII and a cut-off
@@ -134,9 +135,13 @@ export interface AreaCheck {
   scrollers?: string[];
 }
 
+/** The dialogs and forms in or at `roots`: what the spacing check measures. */
+const formsIn = (roots: string[]) =>
+  roots.flatMap((r) => [`[data-testid="${r}"]:is([role=dialog], form, .form-stack)`, `[data-testid="${r}"] :is([role=dialog], form, .form-stack)`]).join(", ");
+
 /** Runs `check.open` at both window sizes under `lang`, and fails on text that bypasses the catalog,
- * on sideways overflow, and (at 1280×820, where it also takes the screenshot) on serious axe
- * violations. */
+ * on sideways overflow, on a dialog's or form's blocks stacked closer than the form rhythm allows
+ * (e2e/spacing.ts), and (at 1280×820, where it also takes the screenshot) on serious axe violations. */
 export async function checkArea(page: Page, info: TestInfo, theme: Theme, [lang, kind]: (typeof PSEUDO)[number], check: AreaCheck) {
   for (const size of SIZES) {
     await page.setViewportSize(size);
@@ -146,6 +151,7 @@ export async function checkArea(page: Page, info: TestInfo, theme: Theme, [lang,
     expect(await untranslated(page, check.roots, kind, check.data), `${lang} at ${size.width}`).toEqual([]);
     for (const pane of check.panes ?? []) await expect(page.locator(pane).first(), `pane ${pane} at ${size.width}`).toBeVisible();
     expect(await overflow(page, [...PANES, ...(check.panes ?? [])], check.scrollers), `${lang} at ${size.width}`).toEqual([]);
+    expect(await spacingIssues(page, formsIn(check.roots)), `spacing, ${lang} at ${size.width}`).toEqual([]);
     if (size.width === 1280) {
       await page.screenshot({ path: artifactPath(info, `i18n-${check.name}-${lang}-${theme}.png`) });
       expect(await seriousAxeViolations(page)).toEqual([]);

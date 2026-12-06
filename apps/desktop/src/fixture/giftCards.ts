@@ -147,6 +147,16 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
   },
 };
 const fail = (message: string): AppError => ({ code: "invalid_argument", message, data: null });
+/** The network fee the fixture's Pay step would add to a gift card payment, in duffs. */
+const PAY_FEE = 226;
+
+/** dw-app's refusal of a quote the wallet can't pay with its fee: the order is not kept. */
+function checkAffordable(world: World, walletId: string, duffs: number): void {
+  const coins = world.wallets.find((w) => w.summary.walletId === walletId)?.coins ?? [];
+  const available = coins.filter((c) => c.spendable && !c.reserved && !c.userLocked).reduce((n, c) => n + c.amount, 0);
+  if (available >= duffs + PAY_FEE) return;
+  throw { code: "send.amount_exceeds_balance", message: "fixture: amount exceeds balance", data: { kind: "duffs", needed: duffs + PAY_FEE, available } } satisfies AppError;
+}
 const PAID_DELETE = "A payment was recorded for this gift card order. Delete it once it is complete or cancelled.";
 type Wallet = { account: GiftAccount; accounts: GiftStoredAccount[] };
 type CtxState = { account: CtxAccount; pendingEmail: string | null; orders: (CtxOrder & { walletId: string; paid: boolean; redeemHost: string | null })[]; drafts: Map<number, string>; nextOrderId: number };
@@ -240,6 +250,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     gift_card_create_order: ({ walletId, brand, productId, cents }, { world }) => {
       const state = signedIn(world, walletId);
       if (brand !== IN_STOCK.id || productId !== 21 || !VALUES.includes(cents)) throw fail("This gift card value is unavailable.");
+      checkAffordable(world, walletId, 12_345_678);
       const expiresAt = Math.floor(Date.now() / 1000) + 120;
       const order = {
         id: `fixture-order-${state.nextOrderId++}`, name: IN_STOCK.name, cents, expiresAt, txid: null,
@@ -265,7 +276,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       if (!order) throw fail("Gift card order unavailable.");
       return {
         order,
-        invoiceVerifiable: !order.paid && order.invoice !== null,
+        invoiceVerifiable: !order.paid && order.invoice !== null && !world.giftCardQuoteUnconfirmed,
         status: order.paid ? "complete" : "awaitingPayment",
         cards: order.paid ? [order.cents === 5000
           ? { name: order.name, code: null, pin: null, claimHost: "link-only.fixture.invalid" }
@@ -422,7 +433,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       if (!order) throw fail("CTX order unavailable.");
       return {
         order,
-        invoiceVerifiable: order.status === "unpaid" && order.invoice !== null,
+        invoiceVerifiable: order.status === "unpaid" && order.invoice !== null && !world.giftCardQuoteUnconfirmed,
         finished: order.status === "fulfilled" || order.status === "rejected",
         cardNumber: order.paid ? "FIXTURE-CTX-CODE" : null,
         cardPin: order.paid ? "1234" : null,
@@ -538,7 +549,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       if (!order) throw fail("Bitrefill order unavailable.");
       return {
         order,
-        invoiceVerifiable: order.status === "unpaid" && order.invoice !== null,
+        invoiceVerifiable: order.status === "unpaid" && order.invoice !== null && !world.giftCardQuoteUnconfirmed,
         finished: order.status === "complete" || order.status === "failed",
         cards: order.paid
           ? [{ code: "FIXTURE-BITREFILL-CODE", pin: "4321", claimHost: order.claimHost, instructions: order.instructions }]

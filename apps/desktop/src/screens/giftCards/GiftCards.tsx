@@ -62,7 +62,6 @@ export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; netw
   if (!piggySupported && !ctxEnabled && !bitrefillSupported) {
     return (
       <Page route="explore">
-        <ExploreMarketplaceCard />
         <div className="gift-banner" data-testid="gift-unavailable">
           <p>{t("giftCards.unavailable")}</p>
           <DashButton variant="tintedBlue" size="small" onClick={openGiftCardSettings}>
@@ -75,7 +74,6 @@ export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; netw
 
   return (
     <Page route="explore">
-      <ExploreMarketplaceCard />
       <UnifiedGiftCards
         key={`${network.dirName}:${wallet.walletId}`}
         wallet={wallet}
@@ -85,23 +83,6 @@ export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; netw
         bitrefillSupported={bitrefillSupported}
       />
     </Page>
-  );
-}
-
-function ExploreMarketplaceCard() {
-  const t = useT();
-  return (
-    <section className="explore-marketplace-card card-l1" data-testid="explore-marketplace-card" aria-labelledby="explore-marketplace-title">
-      <div>
-        <h2 className="card-title" id="explore-marketplace-title">{t("routes.marketplace")}</h2>
-        <p className="placeholder-note">{t("marketplace.exploreDescription")}</p>
-      </div>
-      <div className="card-actions">
-        <DashButton variant="filledBlue" data-testid="explore-marketplace-open" onClick={() => navigate("marketplace")}>
-          {t("marketplace.exploreAction")}
-        </DashButton>
-      </div>
-    </section>
   );
 }
 
@@ -390,7 +371,7 @@ function UnifiedGiftCards({
     }
     if (!piggyAccount.data) {
       return (
-        <section className="card-l1 gift-panel">
+        <section className="card-l1 gift-panel form-stack">
           <p className="form-problem" role="alert">{problem(piggyAccount.error, t("giftCards.providerError"))}</p>
           <DashButton variant="tintedBlue" disabled={piggyAccount.isFetching} onClick={() => void piggyAccount.refetch()}>
             {t("giftCards.retry")}
@@ -552,7 +533,7 @@ function UnifiedGiftCards({
               <PiggyAccountPanel walletId={walletId} status={piggyAccount.data} stored={piggyStored.data ?? []} />
             )}
             {piggySupported && piggyAccount.isError && (
-              <div className="card-l1 gift-panel">
+              <div className="card-l1 gift-panel form-stack">
                 <h3>{t("giftCards.piggyName")}</h3>
                 <p className="form-problem" role="alert">{problem(piggyAccount.error, t("giftCards.providerError"))}</p>
               </div>
@@ -561,7 +542,7 @@ function UnifiedGiftCards({
               <CtxAccountPanel walletId={walletId} status={ctxAccount.data} />
             )}
             {ctxEnabled && ctxAccount.isError && (
-              <div className="card-l1 gift-panel">
+              <div className="card-l1 gift-panel form-stack">
                 <h3>{t("giftCards.ctxName")}</h3>
                 <p className="form-problem" role="alert">{problem(ctxAccount.error, t("giftCards.ctx.providerError"))}</p>
               </div>
@@ -570,7 +551,7 @@ function UnifiedGiftCards({
               <BitrefillAccountPanel walletId={walletId} status={bitrefillAccount.data} />
             )}
             {bitrefillSupported && bitrefillAccount.isError && (
-              <div className="card-l1 gift-panel">
+              <div className="card-l1 gift-panel form-stack">
                 <h3>{t("giftCards.bitrefillName")}</h3>
                 <p className="form-problem" role="alert">{problem(bitrefillAccount.error, t("giftCards.bitrefill.providerError"))}</p>
               </div>
@@ -806,7 +787,7 @@ function UnifiedGiftCards({
             key={selectedMerchant.key}
             merchant={selectedMerchant}
             wallet={wallet}
-            networkDir={network.dirName}
+            network={network}
             piggyCatalogReady={piggyCatalogReady}
             ctxAccount={ctxAccount.data ?? null}
             piggyAccount={piggyAccount.data ?? null}

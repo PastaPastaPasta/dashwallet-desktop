@@ -102,7 +102,7 @@ function SendSheet({
   const notSent = settled === "refused" || (outcome?.state === "failed" && !outcome.mayLand);
   return (
     <Sheet title={C.title} width="small" testId="platform-send-sheet" onClose={close}>
-      <div data-testid="platform-send-body" data-step={step}>
+      <div className="form-stack" data-testid="platform-send-body" data-step={step}>
         {step === "confirm" && q && confirmed && (
           <>
             <p className="sheet-text">{C.confirmText}</p>
@@ -127,7 +127,7 @@ function SendSheet({
           </div>
         )}
         {step === "done" && outcome && (
-          <div role="status">
+          <div className="form-stack" role="status">
             <p className="topup-title" data-testid="platform-send-outcome-title" data-state={outcome.state}>
               {sendOutcomeCopy(outcome, credits, settled, flow.retryOf !== null).title}
             </p>
