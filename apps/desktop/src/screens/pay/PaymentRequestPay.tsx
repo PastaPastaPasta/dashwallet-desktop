@@ -250,8 +250,10 @@ export function RequestPanel({
         )}
         {r.outputs.map((o, i) => (
           <DetailRow key={o.address} label={i === 0 ? (many ? t("pay.request.payToMany", { count: r.outputs.length }) : t("pay.request.payTo")) : ""} testId={`pay-request-output-${i}`}>
-            <span className="address-full">{o.address}</span>
-            <AmountText text={shown.full(o.amount)} unitName={unit} glyph={false} />
+            <span className="request-output">
+              <span className="address-full">{o.address}</span>
+              <AmountText className="detail-amount" text={shown.full(o.amount)} unitName={unit} glyph={false} />
+            </span>
           </DetailRow>
         ))}
         <DetailRow label={t("pay.request.total")} testId="pay-request-total">

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Pay ▸ Payment request (BIP70/BIP72, IOS-049) on the fixture backend (fixture/paymentRequests.ts:
@@ -25,6 +26,7 @@ async function confirmAndSend(page: Page) {
   await page.getByTestId("pay-request-review").click();
   const send = page.getByTestId("pay-confirm-send");
   await expect(send).toBeEnabled({ timeout: 10_000 });
+  await page.getByTestId("pay-confirm-passphrase").fill(FIXTURE_PASSPHRASE);
   await send.click();
 }
 
