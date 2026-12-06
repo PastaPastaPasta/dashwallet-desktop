@@ -59,6 +59,27 @@ describe("canonical assets", () => {
     expect(isCanonicalAsset(asset("SOL.USDC-epjfwdd5aufqssqem2qn1xzybapc8g4weggkzwytdt1v"))).toBe(false);
   });
 
+  it("does not let a symbol that spells a canonical id count as verified", () => {
+    const contract = ETH_USDC.id.split("-")[1]!;
+    const forged = asset(ETH_USDC.id, { symbol: `USDC-${contract}` });
+    expect(forged.id).toBe(ETH_USDC.id);
+    expect(isCanonicalAsset(forged)).toBe(false);
+    expect(isCanonicalAsset(ETH_USDC)).toBe(true);
+    expect(rankAssets([forged, ETH_USDC]).map((a) => a.symbol)).toEqual(["USDC", forged.symbol]);
+  });
+
+  it("treats USDT on TRON and BSC, OKB on X Layer, and MON on Monad as canonical", () => {
+    expect(isCanonicalAsset(asset("TRON.USDT-TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"))).toBe(true);
+    expect(isCanonicalAsset(asset("BSC.USDT-0x55d398326f99059ff775485246999027b3197955"))).toBe(true);
+    expect(isCanonicalAsset(asset("BSC.USDT-0x55D398326F99059FF775485246999027B3197955"))).toBe(true);
+    expect(isCanonicalAsset(asset("XLAYER.OKB"))).toBe(true);
+    expect(isCanonicalAsset(asset("MONAD.MON"))).toBe(true);
+    expect(isCanonicalAsset(asset("TRON.USDT-TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6u"))).toBe(false);
+    expect(isCanonicalAsset(asset("TRON.USDT"))).toBe(false);
+    expect(isCanonicalAsset(asset("XLAYER.XLAYER"))).toBe(false);
+    expect(isCanonicalAsset(asset("MONAD.MONAD"))).toBe(false);
+  });
+
   it("read the contract from the id", () => {
     expect(assetContract(ETH_USDC.id)).toBe("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48");
     expect(assetContract("BTC.BTC")).toBeNull();
