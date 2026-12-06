@@ -69,6 +69,7 @@ function ConfirmStep({ flow, walletId, fmt }: { flow: PlatformFundFlow; walletId
             { label: tr("transfer.review.networkFee"), credits: fees(q)[0], testId: "platform-fund-confirm-fee" },
             { label: tr("transfer.review.platformFeeAtMost"), credits: fees(q)[1], testId: "platform-fund-confirm-platform-fee" },
           ]}
+          amount={{ credits: BigInt(q.duffs) * CREDITS_PER_DUFF, testId: "platform-fund-confirm-amount" }}
           fromAmount={q.max ? "networkPlatform" : "platform"}
         />
       )}

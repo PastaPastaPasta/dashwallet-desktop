@@ -80,11 +80,12 @@ test("IOS-070 D1: Max withdraws everything but the fee to the receive address; t
   await expect(page.getByTestId("profile-withdrawal")).toHaveCount(0);
   await toQuote(page);
   // 1.845 tDASH of credits: 1.841 out, 0.004 kept for the fee, 1.8409981 paid after Core's fee.
+  await expect(page.getByTestId("withdraw-quote-credits")).toHaveText("1.841 tDASH");
   await expect(page.getByTestId("withdraw-quote-total")).toHaveText("1.845 tDASH");
   await expect(page.getByTestId("withdraw-quote-fee")).toHaveText("0.004 tDASH");
   await expect(page.getByTestId("withdraw-quote-core-fee")).toHaveText("0.0000019 tDASH");
   await expect(page.getByTestId("withdraw-quote-duffs")).toHaveText("1.8409981 tDASH");
-  await expect(page.getByTestId("withdraw-quote-to").locator("bdi")).toHaveAttribute("title", RECEIVE);
+  await expect(page.getByTestId("withdraw-quote-to")).toHaveText(RECEIVE);
   await page.getByTestId("withdraw-go").click();
   await authorize(page);
   await expect(page.getByTestId("withdraw-outcome-title")).toHaveText("Withdrawal queued");
@@ -107,10 +108,11 @@ test("IOS-070: a partial withdrawal to a pasted address quotes the amount as ent
   await page.getByTestId("withdraw-to").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   await page.getByTestId("withdraw-next").click();
   // 0.50 entered and the 0.004 fee on top; Core's fee comes out of the 0.50.
+  await expect(page.getByTestId("withdraw-quote-credits")).toHaveText("0.50 tDASH");
   await expect(page.getByTestId("withdraw-quote-total")).toHaveText("0.504 tDASH");
   await expect(page.getByTestId("withdraw-quote-duffs")).toHaveText("0.4999981 tDASH");
   await expect(page.getByTestId("withdraw-quote-from-amount")).toHaveText("The network fee comes out of the amount.");
-  await expect(page.getByTestId("withdraw-quote-to").locator("bdi")).toHaveAttribute("title", "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await expect(page.getByTestId("withdraw-quote-to")).toHaveText("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   await page.getByTestId("withdraw-go").click();
   await authorize(page);
   await expect(page.getByTestId("withdraw-outcome-text")).toContainText("0.4999981 tDASH is on its way to yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");

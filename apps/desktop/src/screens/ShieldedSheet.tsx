@@ -82,6 +82,7 @@ export function ShieldedReview({ quote: q, request, fmt }: {
           { label: t("transfer.review.networkFee"), credits: fees[0], testId: "shielded-quote-fee" },
           { label: t("transfer.review.poolFee"), credits: fees[1], testId: "shielded-quote-pool-fee" },
         ]}
+        amount={{ credits: BigInt(quote.duffs) * CREDITS_PER_DUFF, testId: "shielded-quote-amount" }}
         fromAmount={quote.max ? "networkPool" : "pool"}
         note={<p className="field-hint review-summary-note" data-testid="shielded-pool-fee-note">{C.confirm.poolFeeFixed(duffs(shownPoolFee(quote)))}</p>}
       />
@@ -93,6 +94,7 @@ export function ShieldedReview({ quote: q, request, fmt }: {
   const send = request?.kind === "send" || (request?.kind === "out" && request.to) ? request : null;
   const pool = request?.kind === "out" ? "core" : "platform";
   const unshield = quote.expectedDuffs !== null;
+  const payoutFee = unshield ? BigInt(payoutFeeCredits(quote.credits, quote.expectedDuffs!)) : 0n;
   return (
     <ReviewSummary
       testId="shielded-quote"
@@ -109,9 +111,10 @@ export function ShieldedReview({ quote: q, request, fmt }: {
       duffs={duffs}
       fees={[
         { label: t("transfer.review.platformFee"), credits: BigInt(quote.feeCredits), testId: "shielded-quote-fee" },
-        ...(unshield ? [{ label: t("transfer.review.networkFeeAbout"), credits: BigInt(payoutFeeCredits(quote.credits, quote.expectedDuffs!)), testId: "shielded-quote-core-fee" }] : []),
+        ...(unshield ? [{ label: t("transfer.review.networkFeeAbout"), credits: payoutFee, testId: "shielded-quote-core-fee" }] : []),
       ]}
-      fromAmount={unshield && BigInt(payoutFeeCredits(quote.credits, quote.expectedDuffs!)) > 0n ? "network" : undefined}
+      amount={payoutFee > 0n ? { credits: BigInt(quote.credits), testId: "shielded-quote-amount" } : undefined}
+      fromAmount={payoutFee > 0n ? "network" : undefined}
       details={send?.kind === "send" && send.memo && <DetailRow label={C.confirm.memo}><bdi data-testid="shielded-quote-memo">{send.memo}</bdi></DetailRow>}
     />
   );

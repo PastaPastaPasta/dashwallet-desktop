@@ -45,11 +45,11 @@ export function reviewDuffs(taken: bigint, fees: readonly bigint[], received: bi
  * that make what leaves, each fee on its own line. */
 export function ReviewSummary({
   testId, source, destination, destinationId, address, addressId, received, receivedId, receivedBound = "exact",
-  recipient = false, fees, fromAmount, taken, takenId, takenBound = "exact", duffs, details, rows, note,
+  recipient = false, amount, fees, fromAmount, taken, takenId, takenBound = "exact", duffs, details, rows, note,
 }: {
   testId: string;
   source: ReviewSource;
-  /** To's name; a send to an address shows the address alone. */
+  /** To's name. Without one (a payout or send to an outside address) To is the address alone, shown in full. */
   destination?: string;
   destinationId?: string;
   address?: string;
@@ -60,6 +60,8 @@ export function ReviewSummary({
   receivedBound?: Bound;
   /** A send: someone else receives. */
   recipient?: boolean;
+  /** The amount asked for, in credits, where a fee comes out of it (so it differs from both what arrives and the total). */
+  amount?: { credits: bigint; testId?: string };
   fees: readonly ReviewFee[];
   fromAmount?: FromAmount;
   /** What leaves `source`, fees included, in credits. */
@@ -92,10 +94,15 @@ export function ReviewSummary({
         <DetailRow label={t("transfer.review.rows.to")}>
           <span className="review-summary-to">
             {destination && <span data-testid={destinationId}>{destination}</span>}
-            {address && <span className={`verbatim${destination ? " review-summary-address" : ""}`} data-testid={addressId}><CopyValue value={address} action={t("components.review.copyAddress")} truncate mono /></span>}
+            {address && <span className={`verbatim${destination ? " review-summary-address" : ""}`} data-testid={addressId}><CopyValue value={address} action={t("components.review.copyAddress")} truncate={!!destination} mono /></span>}
           </span>
         </DetailRow>
         {details}
+        {amount && (
+          <DetailRow label={t("transfer.review.rows.amount")}>
+            <bdi dir="ltr" data-testid={amount.testId}>{shown(duffsOf(amount.credits))}</bdi>
+          </DetailRow>
+        )}
         <DetailRow label={t(`transfer.review.rows.${who}.${receivedBound}`)}>
           <bdi dir="ltr">{shown(d.received)}</bdi>
         </DetailRow>

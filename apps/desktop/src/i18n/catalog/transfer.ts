@@ -51,6 +51,7 @@ export const transfer = {
     rows: {
       from: "From",
       to: "To",
+      amount: "Amount",
       you: { exact: "You receive", about: "You receive, about", atLeast: "You receive, at least" },
       recipient: { exact: "Recipient gets", about: "Recipient gets, about", atLeast: "Recipient gets, at least" },
       total: "Total",

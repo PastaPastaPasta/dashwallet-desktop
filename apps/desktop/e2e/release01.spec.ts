@@ -1150,7 +1150,7 @@ test.describe("Shielded", () => {
     await page.getByTestId("pay-shielded-memo").fill("Lunch");
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     await page.getByTestId("pay-continue").click();
-    await expect(page.getByTestId("shielded-quote-to").locator("bdi")).toHaveAttribute("title", SHIELDED_TO);
+    await expect(page.getByTestId("shielded-quote-to")).toHaveText(SHIELDED_TO);
     await expect(page.getByTestId("shielded-quote-memo")).toHaveText("Lunch");
     await expect(page.getByTestId("shielded-slow")).toContainText("Making the private proof takes up to a minute");
     await shot(page, "light-shielded-send-quote");

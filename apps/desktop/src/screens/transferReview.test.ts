@@ -71,9 +71,19 @@ it("reads the Dash wallet to Platform review from the live quote", () => {
   value(html, "platform-fund-confirm-platform-fee", credits(q.feeCredits));
   addsUp(html, "platform-fund-confirm", shownDuffs);
   expect(html).toContain("You’ll receive at least</p>");
-  expect(rows(html, "platform-fund-confirm").map(([label]) => label)).toEqual(["From", "To", "You receive, at least", "Network fee", "Platform fee, at most", "Total"]);
+  // The amount asked for, since the Platform fee comes out of it.
+  value(html, "platform-fund-confirm-amount", duffs(q.duffs));
+  expect(rows(html, "platform-fund-confirm").map(([label]) => label)).toEqual(["From", "To", "Amount", "You receive, at least", "Network fee", "Platform fee, at most", "Total"]);
   expect(html).not.toContain("taken from the amount");
   expect(html).toContain(">The Platform fee comes out of the amount.</p>");
+});
+
+it("keeps the wallet's own address short under its pool name", () => {
+  const flow = new PlatformMoveFlow(b, walletId);
+  flow.begin();
+  const q: MoveToCoreQuote = { credits: "40000000000", expectedDuffs: 39_997_800, feeCredits: "2000000", to, exitOf: null, grant: { maxDuffs: 0, maxCredits: "40000000000" } };
+  const html = renderWith(b, createElement(MoveBody, { flow, walletId, network, block: null }), (c) => c.setQueryData(keys.platformMoveQuote(walletId), q));
+  expect(html).toContain(`<span aria-hidden="true">${to.slice(0, 8)}…${to.slice(-7)}</span>`);
 });
 
 it("shows the Platform debit and Core payout from the withdrawal quote", () => {
@@ -106,7 +116,9 @@ it("shows the Dash wallet to Shielded receive, debit and both fees from the quot
   value(html, "shielded-quote-fee", duffs(q.feeDuffs));
   value(html, "shielded-quote-pool-fee", credits(q.poolFeeCredits));
   addsUp(html, "shielded-quote", shownDuffs);
-  expect(rows(html, "shielded-quote").map(([label]) => label)).toEqual(["From", "To", "You receive, about", "Network fee", "Platform pool fee", "Total"]);
+  // The amount asked for, since the pool fee comes out of it.
+  value(html, "shielded-quote-amount", duffs(q.duffs));
+  expect(rows(html, "shielded-quote").map(([label]) => label)).toEqual(["From", "To", "Amount", "You receive, about", "Network fee", "Platform pool fee", "Total"]);
   expect(html).toContain('data-testid="shielded-pool-fee-note"');
 });
 
@@ -136,6 +148,8 @@ it.each(["out", "toPlatform", "send"] as const)("reads the Shielded %s receive, 
     const payout = BigInt(q.credits) - BigInt(q.expectedDuffs) * 1000n;
     value(html, "shielded-quote-receive", duffs(q.expectedDuffs));
     value(html, "shielded-quote-core-fee", credits(String(payout)));
+    // The amount asked for, since the payout's fee comes out of it.
+    value(html, "shielded-quote-amount", credits(q.credits));
     expect(html).toContain("Network fee, about</dt>");
   } else {
     value(html, "shielded-quote-amount", credits(q.credits));
@@ -149,7 +163,7 @@ it.each(["out", "toPlatform", "send"] as const)("reads the Shielded %s receive, 
   }
 });
 
-it("copies the full recipient address displayed with a middle ellipsis", async () => {
+it("shows a send's outside address in full, never cut, and copies it", async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   const button = copyModule.CopyIconButton;
@@ -159,7 +173,8 @@ it("copies the full recipient address displayed with a middle ellipsis", async (
     grant: { maxDuffs: 0, maxCredits: "3000" },
   };
   const html = renderToStaticMarkup(createElement(ShieldedReview, { quote: { kind: "spend", quote: q }, request: { kind: "send", to, credits: q.credits, memo: null }, fmt }));
-  expect(html).toContain(`<span aria-hidden="true">${to.slice(0, 8)}…${to.slice(-7)}</span>`);
+  expect(html).toMatch(new RegExp(`data-testid="shielded-quote-to"><span class="copy-value"><span class="mono">${to}</span>`));
+  expect(html).not.toContain(`${to.slice(0, 8)}…`);
   expect(rendered).toHaveBeenCalledOnce();
   expect(await copyWithToast(rendered.mock.calls[0][0].text)).toBe(true);
   expect(writeText).toHaveBeenCalledExactlyOnceWith(to);
