@@ -1544,6 +1544,9 @@ commands! {
             return Err(fail("A payment was already started for this gift card order."));
         }
         let invoice = order.view.revalidate(ctx.piggy, &access).await?;
+        if previous.is_none() {
+            state.gift_cards.open_quote(&key)?;
+        }
         check_active(&state, &ctx.session)?;
         let d = state.sends.for_payment(draft, Some(key))?;
         let tx = send::prepared_of(&state, draft, prepared)?;
