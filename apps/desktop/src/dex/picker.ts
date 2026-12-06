@@ -20,11 +20,16 @@ const NATIVE_SYMBOL: Readonly<Record<string, string>> = {
   MONAD: "MON",
 };
 
+/** Uppercase `a-z` only. Unicode case folding (`ſ` → `S`, `ı` → `I`) must not make a lookalike match. */
+export function asciiUpper(value: string): string {
+  return value.replace(/[a-z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 32));
+}
+
 /** A catalog id as its chain compares it: an EVM hex contract in any case, any other contract (base58) exactly. */
 function idKey(id: string): string {
   const contract = assetContract(id);
-  if (contract === null || /^0x/i.test(contract)) return id.toUpperCase();
-  return id.slice(0, id.length - contract.length).toUpperCase() + contract;
+  if (contract === null || /^0x/i.test(contract)) return asciiUpper(id);
+  return asciiUpper(id.slice(0, id.length - contract.length)) + contract;
 }
 
 type KnownToken = { chain: string; symbol: string };
@@ -42,12 +47,12 @@ const KNOWN_TOKENS: ReadonlyMap<string, KnownToken> = new Map(
     { id: "BSC.USDT-0x55d398326f99059fF775485246999027B3197955", chain: "BSC", symbol: "USDT" },
   ].map((entry) => [
     idKey(entry.id),
-    { chain: entry.chain.toUpperCase(), symbol: entry.symbol.toUpperCase() },
+    { chain: asciiUpper(entry.chain), symbol: asciiUpper(entry.symbol) },
   ]),
 );
 
 export function sameAssetId(a: string | null | undefined, b: string | null | undefined): boolean {
-  return a != null && b != null && a.toUpperCase() === b.toUpperCase();
+  return a != null && b != null && asciiUpper(a) === asciiUpper(b);
 }
 
 /** The token contract in a catalog id (`ETH.USDC-0xa0b8…` → `0xa0b8…`), or null for a chain's own coin. */
@@ -63,12 +68,12 @@ export function assetContract(id: string): string | null {
  * (no contract, and the symbol is that chain's coin). A symbol that merely spells another asset's id is not.
  */
 export function isCanonicalAsset(asset: Pick<DexAsset, "id" | "chain" | "symbol">): boolean {
-  const chain = asset.chain.toUpperCase();
-  const symbol = asset.symbol.toUpperCase();
-  if (symbol.includes("-") || symbol.includes(".")) return false;
+  const chain = asciiUpper(asset.chain);
+  const symbol = asciiUpper(asset.symbol);
+  if (symbol.includes("-") || symbol.includes(".") || /[^A-Za-z0-9]/.test(chain) || /[^A-Za-z0-9]/.test(symbol)) return false;
   const known = KNOWN_TOKENS.get(idKey(asset.id));
   if (known) return known.chain === chain && known.symbol === symbol;
-  const id = asset.id.toUpperCase();
+  const id = asciiUpper(asset.id);
   return id === `${chain}.${symbol}` && symbol === (NATIVE_SYMBOL[chain] ?? chain);
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DexAsset } from "../api/generated/types";
-import { amountAfterAssetChange, assetContract, defaultBuyAsset, isCanonicalAsset, isPricedAsset, pickerRows, rankAssets } from "./picker";
+import { amountAfterAssetChange, assetContract, defaultBuyAsset, isCanonicalAsset, isPricedAsset, pickerRows, rankAssets, sameAssetId } from "./picker";
 
 const asset = (id: string, over: Partial<DexAsset> = {}): DexAsset => {
   const [chain = "", rest = ""] = id.split(".");
@@ -66,6 +66,32 @@ describe("canonical assets", () => {
     expect(isCanonicalAsset(forged)).toBe(false);
     expect(isCanonicalAsset(ETH_USDC)).toBe(true);
     expect(rankAssets([forged, ETH_USDC]).map((a) => a.symbol)).toEqual(["USDC", forged.symbol]);
+  });
+
+  it("does not verify a symbol or chain that only matches after Unicode case folding", () => {
+    const longS = "\u017f";
+    const dotlessI = "\u0131";
+    const contract = ETH_USDC.id.split("-")[1]!;
+    const foldedUsdc = asset(`ETH.U${longS}DC-${contract}`);
+    const foldedSol = asset(`SOL.${longS}OL`);
+    const foldedXdai = asset(`GNO.XDA${dotlessI}`);
+    const mint = SOL_USDC.id.split("-")[1]!;
+    const foldedChain = asset(`${longS}OL.USDC-${mint}`);
+
+    expect(isCanonicalAsset(foldedUsdc)).toBe(false);
+    expect(isCanonicalAsset(foldedSol)).toBe(false);
+    expect(isCanonicalAsset(foldedXdai)).toBe(false);
+    expect(isCanonicalAsset(foldedChain)).toBe(false);
+    expect(isCanonicalAsset(ETH_USDC)).toBe(true);
+    expect(isCanonicalAsset(asset("SOL.SOL"))).toBe(true);
+    expect(isCanonicalAsset(asset("GNO.XDAI"))).toBe(true);
+    expect(isCanonicalAsset(SOL_USDC)).toBe(true);
+
+    expect(sameAssetId(foldedUsdc.id, ETH_USDC.id)).toBe(false);
+    expect(sameAssetId(foldedSol.id, "SOL.SOL")).toBe(false);
+    expect(sameAssetId(foldedXdai.id, "GNO.XDAI")).toBe(false);
+    expect(sameAssetId(foldedChain.id, SOL_USDC.id)).toBe(false);
+    expect(sameAssetId(ETH_USDC.id, ETH_USDC.id.toLowerCase())).toBe(true);
   });
 
   it("treats USDT on TRON and BSC, OKB on X Layer, and MON on Monad as canonical", () => {
