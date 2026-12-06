@@ -3823,9 +3823,10 @@ input[type="radio"]:disabled {
   margin: 0;
 }
 
-/* Abandon is a button in the row, not a stray red word; disabled, it matches its neighbours (DEC-1058). */
+/* Abandon is a button in the row, not a stray red word: an outline keeps its red text on the sheet's own
+ * surface, where it meets AA in both themes. */
 .tx-actions .dash-button-plainRed {
-  background: var(--dw-c-button-tinted-gray-background);
+  box-shadow: inset 0 0 0 1px var(--dw-role-separator);
 }
 
 /* ------------------------------------------------------------------ lock screen (§4.4) */
