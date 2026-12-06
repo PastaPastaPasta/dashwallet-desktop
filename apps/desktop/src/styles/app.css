@@ -6033,18 +6033,19 @@ button.bell-row-open:focus-visible {
 /* Move mixed coins and Return to Core: the text, figures and actions of each step are spaced apart,
    so the actions and their focus ring stay clear of the text above them. */
 .coinjoin-move-body,
-.coinjoin-move-outcome {
+.coinjoin-move-outcome,
+.move-body[data-step="confirm"] {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-m);
 }
 
-.transfer-running {
+.move-body[data-step="confirm"] > :is(.form-problem, .core-max-confirm) {
   margin: 0;
 }
 
-.shielded-pool-fee-note {
-  margin-block-end: var(--dw-space-l);
+.transfer-running {
+  margin: 0;
 }
 
 .transfer-ends {
@@ -6147,6 +6148,11 @@ button.bell-row-open:focus-visible {
   font-size: var(--dw-type-footnote-medium-size);
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);
+}
+
+/* A review names From and To in its own rows. */
+.transfer:has(.review-summary) > .transfer-route {
+  display: none;
 }
 
 /* A disclosure opened by a button (it can wait, disabled, as a <summary> cannot): drawn as one. */

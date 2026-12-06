@@ -57,7 +57,7 @@ test.describe("a Shielded address in Pay to", () => {
     const sheet = page.getByTestId("shielded-sheet");
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole("heading", { name: "Pay from Shielded" })).toBeVisible();
-    await expect(page.getByTestId("shielded-quote-to").locator("bdi")).toHaveAttribute("title", SHIELDED_ADDRESS);
+    await expect(page.getByTestId("shielded-quote-to")).toHaveText(SHIELDED_ADDRESS);
     await expect(page.getByTestId("shielded-quote-amount")).toContainText("0.2");
     // Back is Pay's form again, as it was.
     await page.getByTestId("shielded-back").click();
@@ -71,7 +71,7 @@ test.describe("a Shielded address in Pay to", () => {
     await payTo(page, "funded", SHIELDED_ADDRESS, "0.2");
     expect(await ligatures("pay-address")).toContain("no-contextual");
     await page.getByTestId("pay-continue").click();
-    await expect(page.getByTestId("shielded-quote-to").locator("bdi")).toHaveAttribute("title", SHIELDED_ADDRESS);
+    await expect(page.getByTestId("shielded-quote-to")).toHaveText(SHIELDED_ADDRESS);
     await expect(page.getByTestId("shielded-quote-to").getByRole("button", { name: "Copy address" })).toBeVisible();
     expect(await ligatures("shielded-quote-to")).toContain("no-contextual");
   });
@@ -137,7 +137,7 @@ test.describe("a Dash address paid from Shielded", () => {
     await expect(page.getByTestId("pay-fee-line")).toBeVisible();
     await page.getByTestId("pay-continue").click();
     await expect(page.getByTestId("shielded-sheet")).toBeVisible();
-    await expect(page.getByTestId("shielded-quote-to").locator("bdi")).toHaveAttribute("title", DASH_ADDRESS);
+    await expect(page.getByTestId("shielded-quote-to")).toHaveText(DASH_ADDRESS);
     await expect(page.getByTestId("shielded-quote-memo")).toHaveCount(0);
     await page.getByTestId("shielded-go").click();
     await authorize(page);

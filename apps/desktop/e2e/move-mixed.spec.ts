@@ -68,7 +68,6 @@ for (const theme of THEMES) {
     await expect(body(page)).toHaveAttribute("data-destination", "shielded");
     await expect(page.getByTestId("move-mixed-fully")).toContainText("0.200002");
     await expect(page.getByTestId("move-mixed-partly")).toContainText("0.100001");
-    await page.getByTestId("move-mixed-plan-fees").locator("summary").click();
     await expect(page.getByTestId("move-mixed-pool-fee")).toBeVisible();
     await expect(page.getByTestId("move-mixed-plan")).toContainText("Network fee, at most");
     await expect(page.getByTestId("move-mixed-plan")).toContainText("You’ll receive at least");
@@ -242,7 +241,6 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("return-to-core-body")).toHaveAttribute("data-step", "confirm");
     await expect(page.getByTestId("return-to-core-amount")).toContainText("0.200402");
     await expect(page.getByTestId("return-to-core-destination")).toHaveText("Core wallet");
-    await page.getByTestId("return-to-core-plan-fees").locator("summary").click();
     await expect(page.getByTestId("return-to-core-fee")).toBeVisible();
     await expect(page.getByTestId("return-to-core-receive")).toBeVisible();
     await fontsReady(page);

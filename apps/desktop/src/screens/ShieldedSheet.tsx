@@ -3,14 +3,14 @@
 
 import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
+import type { NetworkInfo, ShieldedStatus, ShieldQuote } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending";
 import { keys, latestSyncRead, shieldedDuffs, useBackend, useShieldedBind, useRereadWhenBound, useShieldedEstimate, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo, type ShieldedQuoteView } from "../api/queries";
 import { ui, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { MoveSteps } from "../components/MoveSteps";
 import { TransferOutcome } from "../components/TransferOutcome";
-import { payoutFeeCredits, ReviewSummary } from "../components/ReviewSummary";
+import { payoutFeeCredits, reviewDuffs, ReviewSummary } from "../components/ReviewSummary";
 import { CopyValue, DetailRow } from "../components/detail";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
@@ -46,32 +46,46 @@ function optimisticMoveOf(walletId: string, q: ShieldedQuoteView, status: Shield
   return { deltaDuffs: -creditsToDuffs(q.quote.totalCredits), amountCredits, baselineDuffs, baselineReadAt };
 }
 
+/** A shield's figures in credits: what leaves the Dash wallet, its network and pool fees, and what Shielded gains. */
+function shieldFigures(q: ShieldQuote) {
+  return { taken: BigInt(q.totalDuffs) * CREDITS_PER_DUFF, fees: [BigInt(q.feeDuffs) * CREDITS_PER_DUFF, BigInt(q.poolFeeCredits)], received: BigInt(q.credits) };
+}
+
+/** The pool fee in duffs as the review's row shows it, for the lines that repeat it. */
+function shownPoolFee(q: ShieldQuote): number {
+  const f = shieldFigures(q);
+  return Number(reviewDuffs(f.taken, f.fees, f.received).fees[1]);
+}
+
 export function ShieldedReview({ quote: q, request, fmt }: {
   quote: ShieldedQuoteView;
   request: ShieldedFlow["request"];
   fmt: Pick<ReturnType<typeof useFormats>, "duffs" | "credits">;
 }) {
   const t = useT();
-  const { duffs, credits } = fmt;
+  const { duffs } = fmt;
   if (q.kind === "add") {
     const quote = q.quote;
+    const { taken, fees } = shieldFigures(quote);
     return (
       <ReviewSummary
         testId="shielded-quote"
-        receive={t.rich("transfer.review.receive.shielded", { amount: <bdi dir="ltr" data-testid="shielded-quote-gain">{credits(quote.credits)}</bdi> })}
         source="core"
-        total={duffs(quote.totalDuffs)}
-        totalId="shielded-quote-total"
         destination={t("transfer.pools.shielded")}
-        feeTotal={credits(String(BigInt(quote.feeDuffs) * CREDITS_PER_DUFF + BigInt(quote.poolFeeCredits)))}
+        received={BigInt(quote.credits)}
+        receivedId="shielded-quote-gain"
+        receivedBound="about"
+        taken={taken}
+        takenId="shielded-quote-total"
+        duffs={duffs}
         fees={[
-          { label: t("transfer.review.networkFee"), value: duffs(quote.feeDuffs), fromAmount: !!quote.max, testId: "shielded-quote-fee" },
-          { label: t("transfer.review.poolFee"), value: credits(quote.poolFeeCredits), fromAmount: true, testId: "shielded-quote-pool-fee" },
+          { label: t("transfer.review.networkFee"), credits: fees[0], testId: "shielded-quote-fee" },
+          { label: t("transfer.review.poolFee"), credits: fees[1], testId: "shielded-quote-pool-fee" },
         ]}
-        note={<p className="field-hint shielded-pool-fee-note" data-testid="shielded-pool-fee-note">{C.confirm.poolFeeFixed(credits(quote.poolFeeCredits))}</p>}
-      >
-        <DetailRow label={C.confirm.lock}><bdi dir="ltr" data-testid="shielded-quote-amount">{duffs(quote.duffs)}</bdi></DetailRow>
-      </ReviewSummary>
+        amount={{ credits: BigInt(quote.duffs) * CREDITS_PER_DUFF, testId: "shielded-quote-amount" }}
+        fromAmount={quote.max ? "networkPool" : "pool"}
+        note={<p className="field-hint review-summary-note" data-testid="shielded-pool-fee-note">{C.confirm.poolFeeFixed(duffs(shownPoolFee(quote)))}</p>}
+      />
     );
   }
 
@@ -79,30 +93,30 @@ export function ShieldedReview({ quote: q, request, fmt }: {
   // Pay's sends name their recipient; Transfer's moves, the wallet's own balance.
   const send = request?.kind === "send" || (request?.kind === "out" && request.to) ? request : null;
   const pool = request?.kind === "out" ? "core" : "platform";
-  const received = quote.expectedDuffs === null ? credits(quote.credits) : duffs(quote.expectedDuffs);
-  const amount = <bdi dir="ltr" data-testid={quote.expectedDuffs === null ? "shielded-quote-amount" : "shielded-quote-receive"}>{received}</bdi>;
+  const unshield = quote.expectedDuffs !== null;
+  const payoutFee = unshield ? BigInt(payoutFeeCredits(quote.credits, quote.expectedDuffs!)) : 0n;
   return (
     <ReviewSummary
       testId="shielded-quote"
-      receive={send
-        ? t.rich(quote.expectedDuffs === null ? "transfer.review.receive.recipient" : "transfer.review.receive.recipientAbout", { amount })
-        : t.rich(`transfer.review.receive.${pool}`, { amount })}
       source="shielded"
-      total={credits(quote.totalCredits)}
-      totalId="shielded-quote-total"
-      destination={send ? t("transfer.review.recipient") : t(`transfer.pools.${pool}`)}
+      recipient={!!send}
+      destination={send ? undefined : t(`transfer.pools.${pool}`)}
       address={send?.to}
       addressId="shielded-quote-to"
-      rows={send?.kind === "send" && send.memo && <DetailRow label={C.confirm.memo}><bdi data-testid="shielded-quote-memo">{send.memo}</bdi></DetailRow>}
-      feeTotal={credits(quote.expectedDuffs === null ? quote.feeCredits : String(BigInt(quote.feeCredits) + BigInt(payoutFeeCredits(quote.credits, quote.expectedDuffs))))}
-      feeBound={quote.expectedDuffs === null ? "exact" : "about"}
+      received={unshield ? BigInt(quote.expectedDuffs!) * CREDITS_PER_DUFF : BigInt(quote.credits)}
+      receivedId={unshield ? "shielded-quote-receive" : "shielded-quote-amount"}
+      receivedBound={unshield ? "about" : "exact"}
+      taken={BigInt(quote.totalCredits)}
+      takenId="shielded-quote-total"
+      duffs={duffs}
       fees={[
-        { label: t("transfer.review.platformFee"), value: credits(quote.feeCredits), testId: "shielded-quote-fee" },
-        ...(quote.expectedDuffs === null ? [] : [{ label: t("transfer.review.networkFeeAbout"), value: credits(payoutFeeCredits(quote.credits, quote.expectedDuffs)), fromAmount: true, testId: "shielded-quote-core-fee" }]),
+        { label: t("transfer.review.platformFee"), credits: BigInt(quote.feeCredits), testId: "shielded-quote-fee" },
+        ...(unshield ? [{ label: t("transfer.review.networkFeeAbout"), credits: payoutFee, testId: "shielded-quote-core-fee" }] : []),
       ]}
-    >
-      {quote.expectedDuffs !== null && <DetailRow label={C.confirm.amount}><bdi dir="ltr" data-testid="shielded-quote-amount">{credits(quote.credits)}</bdi></DetailRow>}
-    </ReviewSummary>
+      amount={payoutFee > 0n ? { credits: BigInt(quote.credits), testId: "shielded-quote-amount" } : undefined}
+      fromAmount={payoutFee > 0n ? "network" : undefined}
+      details={send?.kind === "send" && send.memo && <DetailRow label={C.confirm.memo}><bdi data-testid="shielded-quote-memo">{send.memo}</bdi></DetailRow>}
+    />
   );
 }
 
@@ -137,7 +151,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
       )}
       {q?.kind === "add" && coreMax && (
         <div className="core-max-confirm" data-testid="core-max-confirm">
-          <p className="sheet-text">{tr("transfer.shielded.confirm.maxAll", { total: duffs(q.quote.totalDuffs), fee: duffs(q.quote.feeDuffs), poolFee: credits(q.quote.poolFeeCredits), receive: credits(q.quote.credits) })}</p>
+          <p className="sheet-text">{tr("transfer.shielded.confirm.maxAll", { total: duffs(q.quote.totalDuffs), fee: duffs(q.quote.feeDuffs), poolFee: duffs(shownPoolFee(q.quote)), receive: credits(q.quote.credits) })}</p>
           {coreMaxNotes(q.quote.max, duffs).map((note) => (
             <p key={note} className="field-hint" data-testid="core-max-note">
               {note}
@@ -307,7 +321,7 @@ export function ShieldedBody({ flow, walletId, network, status, onAnother }: { f
     ? shieldedErrorText(flow.error, fmt.credits, fmt.duffs, flow.kind, shieldedWait(status), flow.request?.kind === "add" && !!flow.request.all, shieldedSpendsOff(status))
     : undefined;
   return (
-    <div data-testid="shielded-body" data-step={step} data-kind={flow.kind}>
+    <div className="move-body" data-testid="shielded-body" data-step={step} data-kind={flow.kind}>
       {step === "confirm" && <ConfirmStep flow={flow} walletId={walletId} status={status} fmt={fmt} />}
       {(step === "running" || step === "confirmedRefreshing" || step === "done") && <ShieldedTransferOutcome flow={flow} fmt={fmt} network={network} onAnother={onAnother} />}
       {(step === "checkActivity" || step === "balanceUnavailable") && (

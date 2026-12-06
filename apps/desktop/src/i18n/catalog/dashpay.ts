@@ -814,12 +814,7 @@ export const dashpay = {
       cancel: "Cancel",
     },
     confirm: {
-      message: "The following Dash leaves your identity. Dash Platform pays the Dash to the address below.",
-      withdraw: "Withdraw",
-      fee: "Network fee",
-      total: "Taken from identity balance",
-      receive: "You receive about",
-      to: "To",
+      message: "Dash Platform pays this from your identity balance to the address below.",
       quoting: "Working out the fee…",
       back: "Back",
       go: "Confirm & withdraw",

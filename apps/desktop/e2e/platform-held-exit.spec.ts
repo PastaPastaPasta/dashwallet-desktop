@@ -37,10 +37,10 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
       await expect(page.getByTestId("platform-move-exit-send")).toHaveText(
         `This payment of 0.01000000 tDASH to tdash1kq7r3m…8p0s2a4d6f8h may still go through. Moving uses the same Platform funds to send to your Dash wallet instead, so only one of the two can go through. If the move goes through, tdash1kq7r3m…8p0s2a4d6f8h isn't paid, and the amount, less fees, goes to your Dash wallet.`,
       );
-      // Only the payment's input, 0.3 of the 0.4, leaves; the withdrawal is that less the move's fee. No line says
+      // Only the payment's input, 0.3 of the 0.4, leaves; what arrives is that less the move's fees. No line says
       // everything moves.
       await expect(page.getByTestId("platform-move-quote-total")).toHaveText("0.30000000 tDASH");
-      await expect(page.getByTestId("platform-move-quote-credits")).toHaveText("0.29998000 tDASH");
+      await expect(page.getByTestId("platform-move-quote-duffs")).toHaveText("0.29998000 tDASH");
       await expect(page.getByText("Everything on your Platform addresses moves to your Dash wallet.", { exact: false })).toHaveCount(0);
       expect(await seriousAxeViolations(page)).toEqual([]);
       expect(errors).toEqual([]);
