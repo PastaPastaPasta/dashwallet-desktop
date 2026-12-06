@@ -57,7 +57,7 @@ export function TransferOutcome({
                 <span className="detail-label">{t(transaction ? "transfer.outcome.txid" : "transfer.outcome.reference")}</span>
                 <CopyValue value={value} action={t(transaction ? "transfer.outcome.copyTxid" : "transfer.outcome.copyReference")} truncate mono />
                 {transaction && explorerUrl(kind, value) && (
-                  <DashButton variant="plainBlue" size="small" onClick={() => {
+                  <DashButton variant="plainBlue" size="small" data-testid="transfer-outcome-explorer" onClick={() => {
                     setExplorerFailed(null);
                     void backend.openTxInExplorer(value).catch(() => setExplorerFailed(value));
                   }}>{t("transfer.outcome.explorer")}</DashButton>
