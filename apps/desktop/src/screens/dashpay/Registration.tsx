@@ -62,7 +62,7 @@ export function StepHeader({ n, step, title, id }: { n: 1 | 2; step: string; tit
 export function InstantConfirmation({ label }: { label: string | null }) {
   useT();
   if (label === null) return null;
-  return <p className="registration-line" data-testid="registration-confirm-instant">{INSTANT_COPY.confirm(label)}</p>;
+  return <p className="registration-line verbatim" data-testid="registration-confirm-instant">{INSTANT_COPY.confirm(label)}</p>;
 }
 
 /** The last call's refusal; a claim's (`claim`, DP5-03 C12) in its own words, and one paid from
@@ -120,7 +120,7 @@ function InstantStep({ wiz, walletId }: { wiz: RegistrationWizard; walletId: str
   return (
     <section className="registration card-l1" data-testid="registration-instant" aria-labelledby={`${id}-title`}>
       <StepHeader n={1} step={REG_COPY.name.step} title={REG_COPY.name.instantTitle} id={`${id}-title`} />
-      <p className="registration-line" data-testid="registration-instant-explainer">
+      <p className="registration-line verbatim" data-testid="registration-instant-explainer">
         {INSTANT_COPY.explainer(wiz.label)}
       </p>
       <form
@@ -133,6 +133,7 @@ function InstantStep({ wiz, walletId }: { wiz: RegistrationWizard; walletId: str
         <label className="form-field">
           {REG_COPY.name.field}
           <input
+            className="verbatim"
             data-testid="registration-instant-field"
             value={wiz.temporaryLabel ?? ""}
             maxLength={MAX_LABEL}
@@ -209,6 +210,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
           {REG_COPY.name.field}
           <input
             ref={field}
+            className="verbatim"
             data-testid="registration-name-field"
             value={wiz.label}
             maxLength={MAX_LABEL}
@@ -508,7 +510,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
   return (
     <section className="registration card-l1" data-testid="registration-confirm" aria-labelledby={`${id}-title`}>
       <StepHeader n={2} step={REG_COPY.confirm.step} title={extra ? REG_COPY.confirm.addTitle : REG_COPY.confirm.title} id={`${id}-title`} />
-      <p className="registration-line">{REG_COPY.confirm.message(wiz.label)}</p>
+      <p className="registration-line verbatim">{REG_COPY.confirm.message(wiz.label)}</p>
       <InstantConfirmation label={wiz.temporaryLabel} />
       <div className="registration-cost" data-testid="registration-cost">
         <CostLines wiz={wiz} walletId={walletId} identity={identity} contested={contested} voteFor={voteFor} inputs={inputs} />
@@ -832,7 +834,7 @@ export function RegistrationScreen({
           welcome is announced by its focused title instead, so it is not read twice. */}
       <div role={welcome ? undefined : "status"} className="registration-live">
         <h2
-          className="registration-title"
+          className="registration-title verbatim"
           id={`${id}-title`}
           ref={title}
           tabIndex={-1}
@@ -849,14 +851,14 @@ export function RegistrationScreen({
         )}
         <div data-testid="registration-lines" id={`${id}-lines`}>
           {model.lines.map((line) => (
-            <p key={line} className="registration-line">
+            <p key={line} className="registration-line verbatim">
               {line}
             </p>
           ))}
         </div>
       </div>
       {wiz.finished && (
-        <p className="registration-line" role="status" data-testid="registration-finished">
+        <p className="registration-line verbatim" role="status" data-testid="registration-finished">
           {REG_COPY.finished(wiz.finished)}
         </p>
       )}

@@ -201,12 +201,12 @@ export function ProfileDetails({ walletId, main, contest }: { walletId: string; 
         <DetailRow label={PROFILE_COPY.usernames} testId="profile-usernames">
           {!showAdd ? (
             <div className="profile-usernames-single">
-              <span>{headerModel(main, contest).username}</span>
+              <span className="verbatim">{headerModel(main, contest).username}</span>
               <div className="profile-username-actions">{marketplace}</div>
             </div>
           ) : main.names.length === 1 ? (
             <div className="profile-usernames-single">
-              <bdi dir="ltr">{`@${main.names[0]}`}</bdi>
+              <bdi className="verbatim" dir="ltr">{`@${main.names[0]}`}</bdi>
               <div className="profile-username-actions">
                 {add}
                 {marketplace}
@@ -217,7 +217,7 @@ export function ProfileDetails({ walletId, main, contest }: { walletId: string; 
               <ul className="profile-names" data-testid="profile-names">
                 {main.names.map((n) => (
                   <li key={n} data-testid="profile-name-row" data-name={n} data-primary={n === main.mainName || undefined}>
-                    <bdi dir="ltr">{`@${n}`}</bdi>
+                    <bdi className="verbatim" dir="ltr">{`@${n}`}</bdi>
                     {n === main.mainName ? (
                       <span className="identity-badge" data-testid="profile-name-primary">
                         {PROFILE_COPY.primaryName}

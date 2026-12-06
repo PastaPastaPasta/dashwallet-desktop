@@ -45,7 +45,7 @@ function Inviter({ card }: { card: InviterCard }) {
       <div className="claim-inviter-row">
         <Avatar letters={(shown ?? "?").replace(/^@/, "").slice(0, 1).toUpperCase()} identity={card.identity} />
         <div className="claim-inviter-names">
-          {shown && <span className="claim-inviter-primary" data-testid="claim-inviter-primary">{shown}</span>}
+          {shown && <span className="claim-inviter-primary verbatim" data-testid="claim-inviter-primary">{shown}</span>}
           {card.name && card.username && <span className="claim-inviter-secondary">{card.name}</span>}
         </div>
       </div>
@@ -113,14 +113,14 @@ export function ClaimScreen({
   return (
     <section className="registration claim card-l1" data-testid="claim" data-state={model.state} data-entry={entry} aria-labelledby={`${id}-title`}>
       <div role="status" className="registration-live">
-        <h2 className="registration-title" id={`${id}-title`}>
+        <h2 className="registration-title verbatim" id={`${id}-title`}>
           {model.title}
           {model.busy && <span className="spinner registration-spinner" aria-hidden="true" />}
         </h2>
         {model.inviter ? <Inviter card={model.inviter} /> : model.state === "invited" && <p className="registration-line">{CLAIM_COPY.invited.unnamed}</p>}
         <div data-testid="claim-lines">
           {model.lines.map((line) => (
-            <p key={line} className="registration-line">
+            <p key={line} className="registration-line verbatim">
               {line}
             </p>
           ))}
@@ -162,7 +162,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   return (
     <section className="registration claim card-l1" data-testid="registration-confirm" data-claim="" aria-labelledby={`${id}-title`}>
       <StepHeader n={2} step={REG_COPY.confirm.step} title={REG_COPY.confirm.title} id={`${id}-title`} />
-      <p className="registration-line">{REG_COPY.confirm.message(wiz.label)}</p>
+      <p className="registration-line verbatim">{REG_COPY.confirm.message(wiz.label)}</p>
       <InstantConfirmation label={wiz.temporaryLabel} />
       <p className="registration-line" data-testid="claim-paid">
         {CLAIM_COPY.paid}
