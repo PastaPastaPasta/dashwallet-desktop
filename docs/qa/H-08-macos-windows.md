@@ -5,7 +5,9 @@ CI checks the upgrade path on Linux (`upgrade_path_tests`, see the H-08 section 
 On hosted runners it installs the Windows NSIS installer silently, and on macOS it mounts the dmg, copies the app to
 a temporary folder and launches it there. It does not check what this script does: the interactive installer, an
 upgrade in place over an older release, each OS's default data root and secret store, uninstalling, and the first
-launch of an unsigned app downloaded the ordinary way.
+launch of a downloaded app. A default candidate's macOS disk image (rc.6 on) is Developer ID signed, notarized and
+stapled. Its Windows installer is unsigned. The 0.1, 0.2 and 0.3 builds, and a candidate built with
+`DW_RC_MACOS_SIGNING=0`, are ad-hoc signed on macOS and unsigned on Windows.
 
 The automated DashPay journeys (`apps/desktop/e2e-tauri/`) run on Linux only: they drive the app through
 tauri-driver, and macOS has no WebDriver for its web view. The screen-reader walk is automated for Orca on Linux
@@ -112,44 +114,58 @@ For each release you install:
 
 **Fail if:** a checksum does not match, or an attestation does not verify. Stop: do not install that file.
 
-## 2. Fresh install of the candidate and the unsigned first launch
+## 2. Fresh install of the candidate
 
-On every machine, in the clean account, before anything else has been installed.
+On every machine, in the clean account, before anything else has been installed. The candidate's app is DashPay
+Desktop. The 0.x installers in later sections are still named Dash Wallet, and those macOS apps are not notarized.
 
 ### macOS
 
-- [ ] Open the dmg. Expected: a window with Dash Wallet and an Applications link. Drag Dash Wallet to Applications.
-- [ ] Double-click Dash Wallet in Applications. Expected: macOS blocks it (for example "cannot be opened because
-      Apple cannot check it", or "Dash Wallet Not Opened"). Then branch:
-      - **Blocked** (expected): screenshot the prompt, choose Done or Cancel (not Move to Trash), and open it the
-        documented way. macOS 14 and earlier: right-click the app ▸ **Open** ▸ **Open**. macOS 15 and later: System
-        Settings ▸ Privacy & Security ▸ **Open Anyway** next to the Dash Wallet message, then confirm. Expected: the
-        app opens, and the prompt does not come back on the next launch. Note the path that worked.
-        `xattr -dr com.apple.quarantine "/Applications/Dash Wallet.app"` is the fallback in the notes: if you need
-        it, the documented path failed.
-      - **Opened directly**: note it with the macOS version and the Privacy & Security setting for apps, and mark
-        the override path **unexercised**. That is a finding, not a pass or a failure of the override.
-- [ ] Activity Monitor ▸ Dash Wallet ▸ the Kind column. Expected: "Apple" on Apple silicon, "Intel" on an Intel Mac
-      (the app is universal, so never under Rosetta on Apple silicon).
+- [ ] On the dmg, before opening it:
+      ```sh
+      codesign -dv dashpay-desktop-<v>-macos-universal.dmg
+      xcrun stapler validate dashpay-desktop-<v>-macos-universal.dmg
+      spctl -a -vv -t install dashpay-desktop-<v>-macos-universal.dmg
+      ```
+      Expected for a default candidate (rc.6 on): `codesign -dv` does not print `Signature=adhoc`, `stapler validate`
+      says `The validate action worked!`, and `spctl` says `accepted` with `source=Notarized Developer ID`. A
+      candidate built with `DW_RC_MACOS_SIGNING=0` prints `Signature=adhoc` and fails the other two checks: note
+      that, and use the **Open Anyway** path below.
+- [ ] Open the dmg. Expected: a window with DashPay Desktop and an Applications link. Drag DashPay Desktop to
+      Applications. Run the same three commands on `/Applications/DashPay Desktop.app`. Expected: the same results
+      as on the dmg.
+- [ ] Double-click DashPay Desktop in Applications.
+      - **Default candidate:** it opens, with at most a confirmation that it was downloaded from the internet.
+        **Open Anyway** is a finding, not the expected path.
+      - **Ad-hoc candidate** (`DW_RC_MACOS_SIGNING=0`), and every 0.x app in later sections: macOS blocks it (for
+        example "cannot be opened because Apple cannot check it"). Screenshot the prompt, choose Done or Cancel
+        (not Move to Trash), and open it the documented way. macOS 14 and earlier: right-click the app ▸ **Open** ▸
+        **Open**. macOS 15 and later: System Settings ▸ Privacy & Security ▸ **Open Anyway**, then confirm.
+        Expected: the app opens, and the prompt does not come back on the next launch. Note the path that worked.
+        `xattr -dr com.apple.quarantine` on the app is the fallback in the notes: if you need it, the documented
+        path failed.
+- [ ] Activity Monitor ▸ DashPay Desktop ▸ the Kind column. Expected: "Apple" on Apple silicon, "Intel" on an Intel
+      Mac (the app is universal, so never under Rosetta on Apple silicon).
 
 ### Windows
 
-- [ ] Run the installer. Expected: SmartScreen "Windows protected your PC". Then branch:
+- [ ] Run the installer. A default candidate's installer is unsigned, and there is no `SHA256SUMS.asc` on the
+      release. Expected: SmartScreen "Windows protected your PC". Then branch:
       - **Blocked** (expected): screenshot it and choose **More info ▸ Run anyway**;
       - **Ran directly**: note it with the Windows version and the SmartScreen setting, and mark the override path
         **unexercised** (a finding).
 
       Expected either way: no administrator (UAC) prompt; the app installs for the current user only. On the
-      installer's last page, untick the option to run Dash Wallet now if there is one.
+      installer's last page, untick the option to run DashPay Desktop now if there is one.
 - [ ] If WebView2 is missing (some Windows 10 installs), the installer itself tries to download and install it.
       Note whether that worked. If the installer or the app fails because of WebView2, note the stage and the
       message before you install WebView2 by hand.
-- [ ] Expected: a Start menu entry "Dash Wallet". Start it from there.
+- [ ] Expected: a Start menu entry "DashPay Desktop". Start it from there.
 - [ ] Windows on Arm (optional): Task Manager ▸ Details ▸ the Architecture column shows `x64`; the app works the same.
 
 ### Both
 
-- [ ] Expected on the first launch: the notice "Dash Wallet is an early release". Choose **I understand**.
+- [ ] Expected on the first launch: the notice "DashPay Desktop is an early release". Choose **I understand**.
       Expected: Welcome. Quit the app fully.
 - [ ] Second launch, timed: start the app from Applications (macOS) or the Start menu (Windows) and time, with a
       stopwatch, from the click to the first window. Note it. The 1.0 target is two seconds (P5 in PLAN-1.0).
@@ -169,8 +185,9 @@ On every machine, in the clean account, before anything else has been installed.
 rights; the app runs under Rosetta on Apple silicon; the timed second launch takes more than 5 seconds; the notice
 or Welcome does not appear on the first launch; Testnet is not active after the restart; the wallet cannot be
 created or funded; About shows another version.
-**Finding** (note, not a failure): a second launch between 2 and 5 seconds (a P5 miss); an app that opened without
-a Gatekeeper or SmartScreen block.
+**Finding** (note, not a failure): a second launch between 2 and 5 seconds (a P5 miss); on Windows, an installer
+that ran without a SmartScreen block. On macOS, a default candidate that opens without a Gatekeeper block is the
+expected result, not a finding.
 
 ## 3. Upgrade in place from 0.1.0, 0.2.0 and 0.3.0
 
@@ -188,9 +205,10 @@ Touch ID and Windows Hello are not in these releases or in the candidate, so the
 
 ### Each run (`OLD` is the old release, `R` is E or S)
 
-1. [ ] Empty the data root (section 5). Install `OLD` (section 2's steps; on macOS replace the app in
-       Applications). Record whether the unsigned-launch prompt appears; it may not, since the machine has
-       approved Dash Wallet before.
+1. [ ] Empty the data root (section 5). Install `OLD` with section 2's steps for an ad-hoc app (the **Open
+       Anyway** path; the notarized `codesign` / `stapler` / `spctl` checks are for the candidate, and they
+       fail on 0.x). On macOS, replace the app in Applications. Record whether the unsigned-launch prompt
+       appears; it may not, since the machine has approved Dash Wallet before.
 2. [ ] Dismiss the early-release notice. Choose **Testnet** on Welcome. 0.1.0 saves the choice for the next launch
        and keeps wallet creation disabled until then: quit and open it again. 0.2.0 and 0.3.0 switch at once.
        Check that Testnet is active.

@@ -22,8 +22,9 @@ there is no `SHA256SUMS.asc`, and the candidate publishes its 8 assets at once.
   candidates, as rc.1 to rc.5). `DW_SIGN_RC=1` replaces it with the detached path below.
 - A tag `vX.Y.Z-signcheck.N` on a commit of `main` builds and signs the same way and publishes nothing: a rehearsal.
   The signed dmg is the run's `dist-macos` artifact. Delete the tag afterwards.
-- Check a download: `spctl -a -vv --type execute "/Applications/DashPay Desktop.app"` says
-  `source=Notarized Developer ID`, and its `origin=` names the Developer ID Application identity of team `44RJ69WHFF`.
+- Check a download, on the `.dmg` and on `DashPay Desktop.app`: `codesign -dv` does not print `Signature=adhoc`
+  (it names a Developer ID Application identity of team `44RJ69WHFF`), `xcrun stapler validate` says
+  `The validate action worked!`, and `spctl -a -vv -t install` says `accepted` and `source=Notarized Developer ID`.
 - The candidate is also an update for testers who turned on "Get release candidates": `macos-sign` packs the notarized
   app into `dashpay-desktop-X.Y.Z-rc.N-macos-universal.app.tar.gz`, the `dashpay-desktop-rc-feed` job signs it, the
   AppImage and the NSIS installer with CI's candidate updater key (`release-signing` secrets

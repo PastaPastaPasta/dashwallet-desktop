@@ -4,11 +4,26 @@ Every file the release workflow publishes carries a GitHub build attestation: a 
 GitHub Actions for this repository, that the file was built or assembled by `.github/workflows/release.yml`
 (or `.github/workflows/release-publish-signed.yml` for detached-signed releases and candidates) from a given commit.
 Signed stable releases (starting with 1.0) also carry a detached PGP signature (`SHA256SUMS.asc`), Apple
-Developer ID signing and notarization on macOS, and Windows Authenticode signing. Release candidates
-(`vX.Y.Z-rc.N`), `main` builds, and `continuous` ship keyless: attestations only, with ad-hoc macOS and
-unsigned Windows installers. A candidate the release signer signs ([`RC-SIGNING.md`](RC-SIGNING.md)) has the same
-signatures as a stable release except the update files: `SHA256SUMS.asc`, a notarized `.dmg` and an
-Authenticode-signed installer, attested by `release-publish-signed.yml`.
+Developer ID signing and notarization on macOS, and Windows Authenticode signing.
+
+A release candidate (`vX.Y.Z-rc.N`) is not that. From rc.6 on, the default candidate's macOS disk image is
+signed with a Developer ID Application certificate, notarized by Apple and stapled, in the release workflow's
+`macos-sign` job ([`RC-SIGNING.md`](RC-SIGNING.md)). There is no `SHA256SUMS.asc`. The Windows installer is
+unsigned. Linux bundles are unsigned. Every file, including `SHA256SUMS`, is attested by `release.yml`. The
+same candidate can also publish a release-candidate update feed (`latest.json` and a notarized macOS app
+archive); only copies that turned on Get release candidates are offered it.
+
+Two other candidate shapes exist, and neither is the default:
+
+- `DW_RC_MACOS_SIGNING=0` (rc.1 through rc.5, and any later candidate with that variable set) is ad-hoc signed
+  on macOS (`Signature=adhoc`) and not notarized, and unsigned on Windows. There is still no `SHA256SUMS.asc`.
+- A candidate the release signer signs (`DW_SIGN_RC=1`, [`RC-SIGNING.md`](RC-SIGNING.md)) has the same
+  signatures as a stable release except the stable update files: `SHA256SUMS.asc`, a notarized `.dmg` and an
+  Authenticode-signed installer, attested by `release-publish-signed.yml`.
+
+Per-build `main` releases and the rolling `continuous` release are not release artifacts. They stay as last
+built: ad-hoc signed on macOS and unsigned on Windows, with attestations only. A pull-request build is only a
+CI artifact on its Actions run. It is not signed, not notarized and never published.
 
 An attestation proves **where and from what the file was built**, not that the code is safe. For early
 releases without a completed security review, use small amounts only.
@@ -119,30 +134,35 @@ a 1.0 or later release did not come from the release process.
 
 ## Check the macOS signature and notarization
 
-On signed releases (1.0 and later) and signed candidates, both the `.dmg` and `DashPay Desktop.app` inside it are
-signed with a Developer ID Application certificate and notarized by Apple. After copying `DashPay Desktop.app` to
-`/Applications`:
+On a stable release (1.0 and later), on a default release candidate (rc.6 on), and on a candidate signed by the
+release signer, both the `.dmg` and `DashPay Desktop.app` inside it are signed with a Developer ID Application
+certificate and notarized by Apple. Check the disk image before you open it:
 
 ```sh
-codesign --verify --deep --strict --verbose=2 "/Applications/DashPay Desktop.app"
-spctl -a -vv --type execute "/Applications/DashPay Desktop.app"
-xcrun stapler validate "/Applications/DashPay Desktop.app"
-```
-
-You can also check the disk image before opening it:
-
-```sh
-codesign --verify --verbose=2 dashpay-desktop-<version>-macos-universal.dmg
+codesign -dv dashpay-desktop-<version>-macos-universal.dmg
 xcrun stapler validate dashpay-desktop-<version>-macos-universal.dmg
+spctl -a -vv -t install dashpay-desktop-<version>-macos-universal.dmg
 ```
 
-`codesign` should report `valid on disk` and `satisfies its Designated Requirement`, `spctl` should report
-`accepted` with `source=Notarized Developer ID`, and `stapler validate` should report `The validate action worked!`.
+After copying `DashPay Desktop.app` to `/Applications`, run the same three checks on the app:
 
-**Keyless candidates and `main` builds:** pre-1.0 release candidates (`-rc.N` without signing), per-build `main`
-releases, and `continuous` are ad-hoc signed (`Signature=adhoc`) and not notarized. On first launch, macOS
-Gatekeeper blocks the app until you allow it explicitly (right-click the app ▸ **Open**, or allow it under
-**System Settings ▸ Privacy & Security ▸ Open Anyway**; see the release notes' Install section).
+```sh
+codesign -dv "/Applications/DashPay Desktop.app"
+xcrun stapler validate "/Applications/DashPay Desktop.app"
+spctl -a -vv -t install "/Applications/DashPay Desktop.app"
+```
+
+`codesign -dv` prints an `Authority=Developer ID Application: …` line and a `TeamIdentifier`, and does not print
+`Signature=adhoc`. `spctl -a -vv -t install` reports `accepted` with `source=Notarized Developer ID`.
+`stapler validate` (`xcrun stapler validate`) reports `The validate action worked!`. The first launch may still
+ask you to confirm an app downloaded from the internet. It does not ask you to use **Open Anyway**.
+
+**Ad-hoc candidates, `main` builds and `continuous`:** a candidate built with `DW_RC_MACOS_SIGNING=0` (rc.1
+through rc.5, and any later candidate with that variable set), a per-build `main` release, and `continuous` are
+ad-hoc signed (`codesign -dv` prints `Signature=adhoc`) and not notarized. `spctl` does not report
+`source=Notarized Developer ID`, and `stapler validate` fails. On first launch, macOS Gatekeeper blocks the app
+until you allow it explicitly (right-click the app ▸ **Open**, or allow it under **System Settings ▸ Privacy &
+Security ▸ Open Anyway**). That path is not the one for a default release candidate.
 
 ## Check the Windows signature
 
@@ -161,11 +181,12 @@ Get-AuthenticodeSignature .\dashpay-desktop-<version>-windows-x64-setup.exe |
 
 `Status` must be `Valid`.
 
-**Keyless candidates and `main` builds:** release candidates (`-rc.N`) published keyless (every pre-1.0
-candidate, and any candidate without `SHA256SUMS.asc`), per-build `main` releases, and `continuous` are unsigned
-(`Status: NotSigned`). On first launch, Windows SmartScreen shows
-"Windows protected your PC"; click **More info** ▸ **Run anyway** to install (see the release notes' Install
-section).
+**A default release candidate has no Windows signature and no `SHA256SUMS.asc`.** Its installer is unsigned
+(`Status: NotSigned`). On first launch, Windows SmartScreen shows "Windows protected your PC"; click **More
+info** ▸ **Run anyway** to install (see the release notes' Install section). Do not look for `SHA256SUMS.asc`
+on that release: it is not published. The same is true of a candidate built with `DW_RC_MACOS_SIGNING=0`, of
+per-build `main` releases, and of `continuous`. Only a stable release, or a candidate signed with `DW_SIGN_RC=1`,
+has `SHA256SUMS.asc` and an Authenticode signature.
 
 ## Check an SBOM
 
@@ -203,10 +224,11 @@ complete; it lists what Cargo and the pnpm lockfile resolve, not code vendored b
 - **Tagged releases** (`vX.Y.Z` and `vX.Y.Z-rc.N`) are made by the same workflow from the tag. Final 1.0+
   releases are full releases and ship signed (PGP `SHA256SUMS.asc`, macOS Developer ID + notarization,
   Windows Authenticode, plus GitHub build attestations) once detached signatures are attached (enforced by
-  default — stable tags fail closed). Release candidates (`-rc.N`) are prereleases; they ship
-  keyless by default, or signed the same way (without an update feed) when the repository opts them in
-  (`docs/release/RC-SIGNING.md`); a signed candidate has `SHA256SUMS.asc`. `main` builds and `continuous` are
-  prereleases and ship keyless: ad-hoc signed on macOS and unsigned on Windows (see the release notes and README for
-  the first-launch warnings).
+  default — stable tags fail closed). Release candidates (`-rc.N`) are prereleases. A default candidate's
+  `.dmg` is Developer ID signed, notarized and stapled; its Windows installer is unsigned, and it has no
+  `SHA256SUMS.asc`. A candidate signed by the release signer (`docs/release/RC-SIGNING.md`, `DW_SIGN_RC=1`)
+  adds `SHA256SUMS.asc` and an Authenticode installer. A candidate with `DW_RC_MACOS_SIGNING=0` is ad-hoc
+  signed on macOS. `main` builds and `continuous` are prereleases and stay ad-hoc signed on macOS and unsigned
+  on Windows. They are not the release-candidate disk image.
 
 A branch or pull-request build is only a CI artifact on its Actions run and is never attested or published.

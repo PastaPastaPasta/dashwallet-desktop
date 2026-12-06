@@ -93,8 +93,12 @@ A bug that blocks the bar is fixed before the tag; anything else becomes an issu
 The workflow screenshots only Linux: on the hosted macOS and Windows runners the capture returns a black screen
 (release.yml header). A person takes these at release time, from the candidate's files:
 
-- [ ] macOS (a real Mac, Apple silicon or Intel): open the dmg, drag to Applications, first launch (the
-      Gatekeeper prompt and the right-click ▸ Open path from the notes), onboarding, Home of a testnet wallet,
+- [ ] macOS (a real Mac, Apple silicon or Intel): open the dmg, drag to Applications, first launch. A default
+      candidate (rc.6 on) is Developer ID signed, notarized and stapled: `codesign -dv`, `xcrun stapler validate`
+      and `spctl -a -vv -t install` on the dmg and on the app (`source=Notarized Developer ID`, not
+      `Signature=adhoc`). The first launch may ask you to confirm an app from the internet; it does not use
+      **Open Anyway**. That override is only for a candidate built with `DW_RC_MACOS_SIGNING=0`. Then onboarding,
+      Home of a testnet wallet,
       Settings ▸ About showing `X.Y.Z`, and Tools ▸ Information with its test-build warning (a candidate shows
       it; the final tag must not).
 - [ ] Windows 11 (a real machine or VM): run the installer (the SmartScreen prompt, More info ▸ Run anyway), first
@@ -204,10 +208,12 @@ The signer's copy-paste version of the first three is [`SIGNER-CHECKLIST-1.0.md`
       export ([`STABLE-UPDATES.md`](STABLE-UPDATES.md#the-keys)).
 - [ ] **Add required reviewers** on the secret-less `release` environment. The detached signatures need no setup:
       they go to this repository's branch `detached-sigs/<tag>` (`ci/release/push-detached-sigs.sh`).
-- [ ] **Keyless release candidates:** ordinary `-rc.N` tags continue to ship the 8 keyless assets with the keyless
-      Install notes (ad-hoc macOS Gatekeeper right-click ▸ Open, unsigned Windows SmartScreen More info ▸ Run anyway).
-      With `DW_SIGN_RC=1` a candidate is signed instead ([`RC-SIGNING.md`](RC-SIGNING.md)), and its notes get the
-      signed wording from the comments marked `SIGNED` in `1.0.0-notes.md`.
+- [ ] **Release candidates:** an ordinary `-rc.N` tag (rc.6 on) ships a Developer ID signed, notarized and stapled
+      `.dmg`, an unsigned Windows installer, and no `SHA256SUMS.asc`. The Install notes say so (notarized macOS;
+      SmartScreen **More info ▸ Run anyway** on Windows). `DW_RC_MACOS_SIGNING=0` is the ad-hoc macOS exception
+      (Gatekeeper right-click ▸ **Open**). With `DW_SIGN_RC=1` a candidate is signed on the detached path instead
+      ([`RC-SIGNING.md`](RC-SIGNING.md)), and its notes get the wording from the comments marked `SIGNED` in
+      `1.0.0-notes.md`.
 
 ## 7. Verify what was published
 
@@ -231,9 +237,12 @@ jq -r '.metadata.component.name, (.components | length)' dashpay-desktop-X.Y.Z-s
 - [ ] Base assets (8: 5 bundles, 2 SBOMs, `SHA256SUMS`; on a signed stable release also `SHA256SUMS.asc`, the
       `.app.tar.gz`, `stable-update.json` and `stable-update.json.asc`, 12 in all; never `latest.json`), `SHA256SUMS`
       checks, every file verifies against the tag and its commit.
-- [ ] On a signed release: `gpg --verify SHA256SUMS.asc SHA256SUMS` reports `Good signature` for the published primary
-      key fingerprint; macOS passes `codesign --verify --deep --strict` and `spctl -a -vv`; Windows passes
-      `Get-AuthenticodeSignature` (`Status: Valid`) on the NSIS installer ([`verifying.md`](verifying.md)).
+- [ ] On a signed release, and on a default release candidate's macOS disk image: `codesign -dv` does not print
+      `Signature=adhoc`, `xcrun stapler validate` reports `The validate action worked!`, and `spctl -a -vv -t install`
+      reports `accepted` with `source=Notarized Developer ID` ([`verifying.md`](verifying.md)). A signed release
+      also has `gpg --verify SHA256SUMS.asc SHA256SUMS` reporting `Good signature` for the published primary key
+      fingerprint, and Windows `Get-AuthenticodeSignature` reporting `Status: Valid` on the NSIS installer. A default
+      candidate has neither `SHA256SUMS.asc` nor a Windows signature (`Status: NotSigned`).
 - [ ] Both SBOMs parse, name `dw-app` and `dashpay-desktop` at `X.Y.Z`, and hold no machine path
       (`grep -c 'file:///' dashpay-desktop-X.Y.Z-sbom-*.cdx.json` prints 0 for each).
 - [ ] The release is marked as the notes intend (full release, or prerelease for a candidate), the body is

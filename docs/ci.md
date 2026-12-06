@@ -513,10 +513,12 @@ On a tag `v*`, the 02:47 UTC schedule and a dispatch; a push to `main` no longer
 
 | Job | Runner | Output (staged by `ci/github/release-stage.sh` as `dashpay-desktop-<version>-<suffix>`) | Measured (cold cache, rel6) |
 |---|---|---|---|
-| macOS | `macos-latest` | `pnpm tauri build --target universal-apple-darwin --bundles dmg`: `macos-universal.dmg`, ad-hoc signed (`signingIdentity "-"` in `tauri.conf.json`), not notarized | 45 min (build 42) |
+| macOS | `macos-latest` | `pnpm tauri build --target universal-apple-darwin --bundles dmg`: the job stages `macos-universal.dmg` ad-hoc signed (`signingIdentity "-"` in `tauri.conf.json`), with no notarization and no secrets in this job. That staged file is not the published release-candidate disk image | 45 min (build 42) |
 | Windows | `windows-latest` | `pnpm tauri build --bundles nsis`: `windows-x64-setup.exe`, unsigned | 33 min (build 28) |
 | Linux | `ubuntu-24.04` | `pnpm tauri build --bundles appimage,deb`: `linux-x86_64.AppImage`, `linux-amd64.deb` | 16 min (build 13) |
 | Linux Flatpak | `ubuntu-24.04` | `flatpak-builder` from the linux job's `.deb` (`packaging/flatpak`, `ci/github/flatpak-bundle.sh`, which gives the metainfo the version as its release): `linux-x86_64.flatpak`; a `cmp` checks its binary is the `.deb`'s, `flatpak info` its version, then `flatpak run` takes the launch check | 12 min (apt 9, build 2) |
+
+The macOS job above does not publish. It skips pull requests (`github.event_name != 'pull_request'`), so a pull-request run of this workflow builds no disk image. On a release-candidate tag the following `macos-sign` job takes that ad-hoc disk image, signs it with CI's Developer ID, notarizes it and staples it, and uploads that signed image as `dist-macos`. `checksums` and the GitHub release publish that signed image, not the ad-hoc one. A candidate with `DW_RC_MACOS_SIGNING=0` skips `macos-sign` and publishes the ad-hoc image instead. See [`RC-SIGNING.md`](release/RC-SIGNING.md).
 
 Before the launch, the Linux, macOS and Windows jobs run the built binary (macOS: out of the staged dmg; Windows:
 the installed exe) with `--build-facts` and `ci/github/release-build-facts.sh` fails the job unless it names this
