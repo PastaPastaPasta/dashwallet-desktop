@@ -18,6 +18,8 @@ use crate::history::{HistoryFilter, HistoryQuery, HistorySort, TxStatusKind};
 use crate::session::NetworkSession;
 use crate::{DashNetwork, Engine, WalletBalances, WalletId};
 
+#[path = "asset_unlock_status_tests.rs"]
+mod asset_unlock_status_tests;
 #[path = "crash_send_tests.rs"]
 mod crash_send_tests;
 #[path = "dismissed_spend_disk_tests.rs"]
