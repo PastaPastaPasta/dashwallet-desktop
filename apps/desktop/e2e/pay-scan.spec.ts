@@ -78,8 +78,10 @@ test("IOS-043 Scan QR on Pay: an image's payment link prefills Pay; a bare addre
   await expect(page.getByTestId("pay-scan-error")).toHaveText("This image could not be read. Use a PNG, JPEG or BMP file.");
   await dropImage(page, qrImage("dashpay://user?id=xyz&username=bob"));
   await expect(page.getByTestId("pay-scan-error")).toHaveText("There is no Dash address or payment link in this QR code.");
+  // A payment request goes into the field as its link, which offers to open it: nothing is fetched yet.
   await dropImage(page, qrImage("dash:?r=https://merchant.example/pay"));
-  await expect(page.getByTestId("pay-scan-error")).not.toHaveText("There is no Dash address or payment link in this QR code.");
+  await expect(page.getByTestId("pay-request-offer")).toContainText("This is a payment request from merchant.example.");
+  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "bip70_open").length)).toBe(0);
   expect(errors).toEqual([]);
 });
 

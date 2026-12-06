@@ -13,9 +13,9 @@ import { showShellToast } from "../components/toast";
 import { NetworkText } from "../network/choice";
 import { setLinkDrop } from "./dropGuard";
 import { noteLiveLink, SavedLinksText } from "./savedLinks";
-import { navigate, openPayForm, ui } from "./ui";
+import { navigate, openPayForm, openPaymentRequest, ui } from "./ui";
 
-const PAYMENT_REJECTED: Readonly<Record<UriRejected["kind"], string>> = messageTable("app.link.payment", ["doubleSlash", "notDashUri", "unparsable", "bip70Unsupported", "invalidAddress", "invalidAmount"] as const);
+const PAYMENT_REJECTED: Readonly<Record<UriRejected["kind"], string>> = messageTable("app.link.payment", ["doubleSlash", "notDashUri", "unparsable", "invalidAddress", "invalidAmount"] as const);
 
 const CONNECT_REJECTED: Readonly<Record<ConnectRejected, string>> = {
   get invalid() {
@@ -43,8 +43,6 @@ export function linkProblem(route: LinkRoute): string | null {
           return t("app.link.dashConnect");
         case "integration":
           return t("app.link.integration");
-        case "paymentRequest":
-          return t("app.link.paymentRequest");
       }
       break;
     case "rejected":
@@ -134,6 +132,10 @@ export function applyLink(route: LinkRoute) {
       openPayForm({ payPrefill: { address: uri.address, amount: uri.amount, label: uri.label, message: uri.message, username } });
       break;
     }
+    // Fetched by Pay once it shows: the user opened the link.
+    case "paymentRequest":
+      openPaymentRequest(route.request);
+      break;
     case "scanQr":
       openPayForm();
       break;

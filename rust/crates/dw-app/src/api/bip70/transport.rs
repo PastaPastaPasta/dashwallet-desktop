@@ -44,11 +44,15 @@ impl Transport {
 
     fn client(&self) -> Result<Client, FetchFailure> {
         let policy = self.policy;
+        crate::updates::install_crypto_provider();
         Client::builder()
             .user_agent(USER_AGENT)
             .timeout(TIMEOUT)
+            // One request each: a Payment is never posted twice by the client.
+            .retry(reqwest::retry::never())
             .redirect(redirect::Policy::custom(move |attempt| {
-                if attempt.previous().len() >= MAX_REDIRECTS {
+                // `previous` holds the first URL too.
+                if attempt.previous().len() > MAX_REDIRECTS {
                     attempt.error("too many redirects")
                 } else if policy.check(attempt.url().as_str()).is_err() {
                     attempt.error("a redirect to a URL that is not https")

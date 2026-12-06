@@ -480,7 +480,10 @@ mod stash_kind_tests {
     #[test]
     fn payment_requests_are_stashed_as_payments() {
         let addr = "XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg";
-        assert_eq!(stash_kind(&format!("dash:{addr}")), Some(StashedLinkKind::Payment));
+        assert_eq!(
+            stash_kind(&format!("dash:{addr}")),
+            Some(StashedLinkKind::Payment)
+        );
         assert_eq!(
             stash_kind("dash:?r=https://merchant.example/pr"),
             Some(StashedLinkKind::Payment)

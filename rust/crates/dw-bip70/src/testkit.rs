@@ -36,7 +36,8 @@ impl TestPki {
         let root_key = KeyPair::generate().unwrap();
         let mut root = CertificateParams::new(Vec::<String>::new()).unwrap();
         root.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        root.distinguished_name.push(DnType::CommonName, "DashPay Test Root");
+        root.distinguished_name
+            .push(DnType::CommonName, "DashPay Test Root");
         root.not_before = date_time_ymd(2020, 1, 1);
         root.not_after = date_time_ymd(2040, 1, 1);
         let root_cert = root.self_signed(&root_key).unwrap();
@@ -44,7 +45,8 @@ impl TestPki {
         let leaf_key = KeyPair::generate().unwrap();
         let mut leaf = CertificateParams::new(vec!["merchant.example".to_owned()]).unwrap();
         leaf.distinguished_name.push(DnType::OrganizationName, org);
-        leaf.distinguished_name.push(DnType::CommonName, "merchant.example");
+        leaf.distinguished_name
+            .push(DnType::CommonName, "merchant.example");
         leaf.not_before = date_time_ymd(from.0, from.1, from.2);
         leaf.not_after = date_time_ymd(to.0, to.1, to.2);
         let leaf_cert = leaf.signed_by(&leaf_key, &root_cert, &root_key).unwrap();

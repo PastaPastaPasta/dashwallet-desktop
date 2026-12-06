@@ -25,7 +25,7 @@ pub mod testkit;
 mod x509;
 
 use dashcore::{Address, Network, ScriptBuf};
-use prost::Message;
+pub use prost::Message;
 use ring::digest;
 pub use rustls_pki_types::TrustAnchor;
 use url::Url;
@@ -233,8 +233,10 @@ pub fn verify_request(raw: &[u8], checks: &Checks<'_>) -> Result<VerifiedRequest
             } else {
                 x509::PkiHash::Sha256
             };
-            let certs: X509Certificates =
-                proto::decode(request.pki_data.as_deref().unwrap_or_default(), MAX_MESSAGE_BYTES)?;
+            let certs: X509Certificates = proto::decode(
+                request.pki_data.as_deref().unwrap_or_default(),
+                MAX_MESSAGE_BYTES,
+            )?;
             let signed = proto::signed_bytes(raw)?;
             let signature = request.signature.as_deref().unwrap_or_default();
             let name = x509::verify(
@@ -274,8 +276,8 @@ pub fn verify_request(raw: &[u8], checks: &Checks<'_>) -> Result<VerifiedRequest
         if !(script.is_p2pkh() || script.is_p2sh()) {
             return Err(Bip70Error::UnsupportedOutput);
         }
-        let address =
-            Address::from_script(&script, checks.network).map_err(|_| Bip70Error::UnsupportedOutput)?;
+        let address = Address::from_script(&script, checks.network)
+            .map_err(|_| Bip70Error::UnsupportedOutput)?;
         if outputs.iter().any(|o| o.address == address) {
             return Err(Bip70Error::UnsupportedOutput);
         }
@@ -299,7 +301,10 @@ pub fn verify_request(raw: &[u8], checks: &Checks<'_>) -> Result<VerifiedRequest
 
     Ok(VerifiedRequest {
         merchant,
-        memo: details.memo.as_deref().and_then(|m| clean_text(m, MAX_MEMO_CHARS)),
+        memo: details
+            .memo
+            .as_deref()
+            .and_then(|m| clean_text(m, MAX_MEMO_CHARS)),
         outputs,
         total,
         time: details.time,
@@ -397,7 +402,10 @@ pub fn payment_message(
 /// The memo of a `PaymentACK`, cleaned for display.
 pub fn parse_ack(raw: &[u8]) -> Result<Option<String>, Bip70Error> {
     let ack: PaymentAck = proto::decode(raw, MAX_MESSAGE_BYTES)?;
-    Ok(ack.memo.as_deref().and_then(|m| clean_text(m, MAX_MEMO_CHARS)))
+    Ok(ack
+        .memo
+        .as_deref()
+        .and_then(|m| clean_text(m, MAX_MEMO_CHARS)))
 }
 
 #[cfg(test)]

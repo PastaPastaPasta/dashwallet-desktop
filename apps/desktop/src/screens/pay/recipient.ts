@@ -1,5 +1,5 @@
 import type { Backend } from "../../api/backend";
-import type { AddressBookEntry, ContactList, PaymentUri, UserHit } from "../../api/generated/types";
+import type { AddressBookEntry, ContactList, PaymentRequestLink, PaymentUri, UserHit } from "../../api/generated/types";
 import { linkProblem } from "../../app/shellBridge";
 import { detectExternalCrypto, type ExternalCryptoMatch } from "../../dex/address";
 import { t } from "../../i18n";
@@ -28,7 +28,10 @@ export type ExternalCryptoRecipient = {
 export type FoundHit = Omit<UserHit, "avatarUrl" | "username"> & { username: string | null };
 
 export type RecipientSuggestion = { kind: "contact"; payee: PickerRow; group: PickerGroup["id"] } | { kind: "user"; hit: FoundHit };
-export type ResolvedInput = AddressRecipient | ExternalCryptoRecipient | { kind: "user"; hit: FoundHit } | { kind: "invalid"; error: string };
+/** A payment request link (BIP70): offered to open, fetched only once the user does. */
+export type RequestRecipient = { kind: "paymentRequest"; request: PaymentRequestLink };
+
+export type ResolvedInput = AddressRecipient | ExternalCryptoRecipient | RequestRecipient | { kind: "user"; hit: FoundHit } | { kind: "invalid"; error: string };
 
 export function parseRecipientInput(value: string): RecipientInput {
   const text = value.trim();
@@ -68,6 +71,7 @@ export async function resolveRecipient(api: RecipientApi, walletId: string, netw
   let username: string | null = null;
   if (kind === "paymentLink") {
     const link = await api.routeLink(network, text);
+    if (link.kind === "paymentRequest") return { kind: "paymentRequest", request: link.request };
     if (link.kind !== "pay") return invalid(linkProblem(link) ?? undefined);
     ({ uri, username } = link);
   }

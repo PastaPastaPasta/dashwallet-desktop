@@ -11,6 +11,7 @@ import type { AddressClass, AppError, ChangePolicy, ContactRecipient, CoinJoinSt
 import { formatWithUnit, type Chain, type Unit } from "../../format/amount";
 import { t } from "../../i18n";
 import { en } from "../../i18n/en";
+import { requestErrorText } from "./paymentRequest";
 
 /** The coins a payment may use (coin control, U-03 D7). */
 export type CoinChoice = "any" | "mixed" | "selected";
@@ -645,7 +646,7 @@ export function broadcastFailure(
 
 /** `contact`: the payment pays a DashPay contact, whose data refusals say so (`contactDataText`). */
 export function failureText(e: unknown, chain: Chain, unit: Unit = "DASH", contact = false): string {
-  const data = contact ? contactDataText(e) : null;
+  const data = contact ? contactDataText(e) : requestErrorText(e);
   if (data) return data;
   const send = sendErrorText(e, chain, unit);
   if (send) return send.text;

@@ -32,6 +32,8 @@ ignore = [
     # secret integers); verification handles only the public key, the signature and the signed bytes, and
     # nothing in this workspace signs or decrypts with pgp. Remove both when pgp moves to rsa 0.10 and
     # crypto-bigint 0.7.
+    # dw-bip70 also uses rsa 0.9 as a dev-dependency only: its tests sign BIP70 `x509+sha1`/`x509+sha256`
+    # requests with throwaway keys made at test time; no shipped code links rsa through it.
     { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 Marvin timing leak of a private key; only through pgp, used for public-key signature verification" },
     { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 timing on secret integers; only through pgp, used for public-key signature verification" },
 ]

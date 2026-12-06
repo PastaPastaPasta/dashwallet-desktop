@@ -154,7 +154,10 @@ mod tests {
         want.extend_from_slice(&[0x38, 0x01]);
         assert_eq!(signed_bytes(&unknown).unwrap(), want);
 
-        assert_eq!(signed_bytes(&raw[..raw.len() - 1]), Err(Bip70Error::Malformed));
+        assert_eq!(
+            signed_bytes(&raw[..raw.len() - 1]),
+            Err(Bip70Error::Malformed)
+        );
     }
 
     #[test]

@@ -915,7 +915,9 @@ pub enum LinkRoute {
     },
     /// A BIP70/BIP72 payment request (`r=`, with or without an address):
     /// the request screen, which fetches it once it opens.
-    PaymentRequest { request: PaymentRequestLink },
+    PaymentRequest {
+        request: PaymentRequestLink,
+    },
     /// `dashwallet://scanqr`: Pay ▸ To an address, ready for a QR code.
     ScanQr,
     /// `dashpay://user`: Contacts ▸ Add contact, prefilled. The username
@@ -1338,7 +1340,9 @@ mod tests {
             request("dash:?r=https://merchant.example/pr")
         );
         assert_eq!(
-            r(&format!("pay:{ADDR}?amount=1&r=https%3A%2F%2Fmerchant.example%2Fpr")),
+            r(&format!(
+                "pay:{ADDR}?amount=1&r=https%3A%2F%2Fmerchant.example%2Fpr"
+            )),
             request(&format!(
                 "dash:{ADDR}?amount=1&r=https%3A%2F%2Fmerchant.example%2Fpr"
             ))

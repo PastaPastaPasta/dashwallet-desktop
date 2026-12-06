@@ -134,7 +134,9 @@ fn tlv(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
         if n == 0 || n > 4 || rest.len() < n {
             return None;
         }
-        let len = rest[..n].iter().fold(0usize, |acc, b| (acc << 8) | usize::from(*b));
+        let len = rest[..n]
+            .iter()
+            .fold(0usize, |acc, b| (acc << 8) | usize::from(*b));
         (len, &rest[n..])
     };
     (rest.len() >= len).then(|| (tag, &rest[..len], &rest[len..]))
@@ -234,8 +236,14 @@ mod tests {
 
     #[test]
     fn der_lengths_are_bounded() {
-        assert_eq!(tlv(&[0x30, 0x02, 1, 2, 9]), Some((0x30, &[1u8, 2][..], &[9u8][..])));
-        assert_eq!(tlv(&[0x30, 0x81, 0x01, 7]), Some((0x30, &[7u8][..], &[][..])));
+        assert_eq!(
+            tlv(&[0x30, 0x02, 1, 2, 9]),
+            Some((0x30, &[1u8, 2][..], &[9u8][..]))
+        );
+        assert_eq!(
+            tlv(&[0x30, 0x81, 0x01, 7]),
+            Some((0x30, &[7u8][..], &[][..]))
+        );
         assert_eq!(tlv(&[0x30, 0x03, 1, 2]), None);
         assert_eq!(tlv(&[0x30, 0x85, 0, 0, 0, 0, 1]), None);
         assert_eq!(tlv(&[0x30]), None);
@@ -243,10 +251,19 @@ mod tests {
 
     #[test]
     fn names_drop_control_and_direction_characters() {
-        assert_eq!(clean_name(" Shop\u{202e}\u{0007} Inc ".into()), Some("Shop Inc".into()));
+        assert_eq!(
+            clean_name(" Shop\u{202e}\u{0007} Inc ".into()),
+            Some("Shop Inc".into())
+        );
         assert_eq!(clean_name("\u{200b}".into()), None);
-        assert_eq!(clean_name("x".repeat(200)).unwrap().chars().count(), MAX_NAME_CHARS);
-        assert_eq!(directory_string(0x1e, &[0, b'A', 0, b'B']), Some("AB".into()));
+        assert_eq!(
+            clean_name("x".repeat(200)).unwrap().chars().count(),
+            MAX_NAME_CHARS
+        );
+        assert_eq!(
+            directory_string(0x1e, &[0, b'A', 0, b'B']),
+            Some("AB".into())
+        );
         assert_eq!(directory_string(0x14, &[0xe9]), Some("é".into()));
         assert_eq!(directory_string(0x04, b"x"), None);
     }

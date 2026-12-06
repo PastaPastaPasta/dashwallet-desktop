@@ -6,7 +6,7 @@ use std::thread;
 
 use dashcore::Address;
 use dw_bip70::testkit::{TestPki, details, unsigned};
-use prost::Message;
+use dw_bip70::Message;
 use serde_json::{Value, json};
 
 use super::*;
@@ -177,6 +177,7 @@ fn verification_failures_come_back_as_data_without_a_fallback() {
     let (base, _) = stub(vec![
         Reply::ok(dw_bip70::REQUEST_MEDIA_TYPE, tampered.encode_to_vec()),
         Reply::ok(dw_bip70::REQUEST_MEDIA_TYPE, mainnet),
+        Reply::ok(dw_bip70::REQUEST_MEDIA_TYPE, TestPki::new("Other Root Ltd").sign(&details("test", &[(&a, 10_000)], None, None))),
         Reply::ok(dw_bip70::REQUEST_MEDIA_TYPE, TestPki::expired("Old").sign(&details("test", &[(&a, 10_000)], None, None))),
     ]);
     let uri = format!("dash:{REGTEST_A}?r={base}/pr");
@@ -186,10 +187,15 @@ fn verification_failures_come_back_as_data_without_a_fallback() {
         open(&demo, &uri),
         failed(json!({ "kind": "wrongNetwork", "requested": "main" }))
     );
-    // Its root is not the trusted one, and its leaf expired.
+    // A chain to a root that is not trusted.
     assert_eq!(
         open(&demo, &uri),
         failed(json!({ "kind": "untrustedCertificate", "expired": false }))
+    );
+    // A leaf that expired: said as such.
+    assert_eq!(
+        open(&demo, &uri),
+        failed(json!({ "kind": "untrustedCertificate", "expired": true }))
     );
 }
 

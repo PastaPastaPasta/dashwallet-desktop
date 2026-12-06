@@ -30,7 +30,7 @@
 mod transport;
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use dashcore::Network;
@@ -431,7 +431,7 @@ fn check_outputs(open: &OpenRequest, outputs: &[PreparedOutput]) -> Result<(), A
 /// Posts the `Payment` for a broadcast transaction and reads the ACK.
 async fn notify(
     state: &AppState,
-    session: &NetworkSession,
+    session: &Arc<NetworkSession>,
     open: &OpenRequest,
     wallet: dw_engine::WalletId,
     transaction: Vec<u8>,
