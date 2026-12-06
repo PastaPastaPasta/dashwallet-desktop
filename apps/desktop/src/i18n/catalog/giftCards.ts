@@ -58,7 +58,14 @@ export const giftCards = {
   marketPrice: "Estimated value at the wallet’s USD rate: {market}",
   overFaceValue: "This payment is worth about {market} at the wallet’s USD rate, over 5% above the card value.",
   preparing: "Estimating the network fee…",
-  invoicePending: "Waiting for the payment quote from PiggyCards.",
+  invoicePending: "Waiting for PiggyCards to confirm the payment quote. Checking again…",
+  insufficient: {
+    title: "Not enough DASH in your Dash wallet for this card.",
+    estimated: "This card costs about {needed}. Your Dash wallet can spend {available}.",
+    quoted: "The quote asks for {needed}. Your Dash wallet can spend {available}, so the order was removed and nothing was paid.",
+    add: "Add about {missing} to your Dash wallet, then get a quote.",
+    addQuoted: "Add {missing} to your Dash wallet, then get a new quote.",
+  },
   expired: "This payment quote expired. Select the merchant to request a new quote.",
   sentPending: "Your payment may have been sent and could still reach PiggyCards. Check Activity or contact support@piggy.cards with order {id}.",
   resend: "Resend original payment",
@@ -207,7 +214,6 @@ export const giftCards = {
     cardPin: "PIN",
     redeem: "Redeem at {host}",
     noCodes: "Check your email for redemption details.",
-    refresh: "Refresh order",
     status: {
       unpaid: "Awaiting payment",
       paid: "Processing",

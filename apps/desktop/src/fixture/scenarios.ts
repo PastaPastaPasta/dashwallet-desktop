@@ -205,6 +205,8 @@ export interface World {
   updates: UpdatesWorld;
   /** The commands dw-app does not have yet: network choice, shielded and Platform balances (pending.ts). */
   pending: PendingWorld;
+  /** PiggyCards' order reads leave out the payTo that confirms a quote (giftCards.ts); unset: they return it. */
+  giftCardQuoteUnconfirmed?: boolean;
 }
 
 /** A vault grant: single use (`used` once redeemed or revoked); `ownKey` when it was issued

@@ -432,7 +432,7 @@ function PiggyOrderPane({
         (data !== undefined &&
           (data.status === "processing" ||
             (data.status === "awaitingPayment" &&
-              (data.order.txid !== null || (data.order.invoice === null && data.order.expiresAt * 1000 > Date.now())))));
+              (data.order.txid !== null || (!data.invoiceVerifiable && data.order.expiresAt * 1000 > Date.now())))));
       if (state.status === "error") return nonTerminalPaid ? 10_000 : false;
       if (!data) return false;
       if (inGrace) return 2000;
@@ -566,9 +566,6 @@ function PiggyOrderPane({
             !isExpiredUnpaid && (
               <div className="gift-state-card" role="status" data-testid="gift-invoice-unverifiable">
                 <p className="field-hint">{t("giftCards.invoicePending")}</p>
-                <DashButton variant="tintedBlue" size="small" onClick={() => void info.refetch()}>
-                  {t("giftCards.refresh")}
-                </DashButton>
               </div>
             )}
           {!inGraceWindow && details.status === "processing" && (
@@ -798,9 +795,6 @@ function CtxOrderPane({
             !isExpiredUnpaid && (
               <div className="gift-state-card" role="status" data-testid="ctx-invoice-unverifiable">
                 <p className="field-hint">{t("giftCards.ctx.invoicePending")}</p>
-                <DashButton variant="tintedBlue" size="small" onClick={() => void info.refetch()}>
-                  {t("giftCards.ctx.refresh")}
-                </DashButton>
               </div>
             )}
           {!inGraceWindow && details.order.status === "paid" && (
@@ -1037,9 +1031,6 @@ function BitrefillOrderPane({
             !isExpiredUnpaid && (
               <div className="gift-state-card" role="status" data-testid="bitrefill-invoice-unverifiable">
                 <p className="field-hint">{t("giftCards.bitrefill.invoicePending")}</p>
-                <DashButton variant="tintedBlue" size="small" onClick={() => void info.refetch()}>
-                  {t("giftCards.refresh")}
-                </DashButton>
               </div>
             )}
           {!inGraceWindow && details.order.status === "processing" && (

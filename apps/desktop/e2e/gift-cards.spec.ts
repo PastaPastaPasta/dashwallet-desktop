@@ -194,6 +194,96 @@ for (const theme of THEMES) {
   });
 }
 
+/** The Dash wallet left one 0.05 DASH coin, below the fixture quote of 0.12345678 DASH. */
+async function lowBalance(page: Page) {
+  await page.evaluate(() => {
+    const w = window.__dwFixture!.world.wallets[0];
+    w.coins = w.coins.map((c, i) =>
+      i === 0 ? { ...c, amount: 5_000_000, spendable: true, reserved: false, userLocked: false } : { ...c, spendable: false },
+    );
+  });
+}
+
+/** Prices on, with a fresh USD price. */
+async function pricesOn(page: Page, price: string) {
+  await page.evaluate((price) => {
+    const f = window.__dwFixture!;
+    f.world.rates.settings = { enabled: true, currency: "USD", disclosed: true };
+    f.world.rates.cached = [{ code: "USD", price, rateAt: Math.floor(Date.now() / 1000), source: "ctx" }];
+    f.emit({ kind: "rates" });
+  }, price);
+}
+
+async function pickGroceries(page: Page, cents: number) {
+  await page.getByLabel("Search merchants").fill("Groceries");
+  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId(`gift-amount-${cents}`).click();
+}
+
+for (const theme of THEMES) {
+  test(`a card the Dash wallet can't afford is refused before any order is placed (${theme})`, async ({ page }) => {
+    await signIn(page, theme);
+    await lowBalance(page);
+    await pricesOn(page, "30");
+    await pickGroceries(page, 10000);
+    const short = page.getByTestId("gift-insufficient");
+    await expect(short).toContainText("Not enough DASH in your Dash wallet for this card.");
+    // $100 less 3.5% at $30: 3.21666667 DASH; the wallet can spend 0.05000000 DASH.
+    await expect(short).toContainText("costs about 3.21666667 DASH");
+    await expect(short).toContainText("can spend 0.05000000 DASH");
+    await expect(short).toContainText("Add about 3.16666667 DASH");
+    await expect(page.getByTestId("gift-quote-submit")).toBeDisabled();
+    await page.getByTestId("gift-quote-submit").click({ force: true });
+    await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
+    const calls = await page.evaluate(() => window.__dwFixture!.calls);
+    expect(calls).not.toContain("gift_card_create_order");
+  });
+}
+
+test("without a price, a quote the Dash wallet can't pay removes its order and says so", async ({ page }) => {
+  await signIn(page, "light");
+  await lowBalance(page);
+  await pickGroceries(page, 10000);
+  await expect(page.getByTestId("gift-insufficient")).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").click();
+  const short = page.getByTestId("gift-insufficient");
+  await expect(short).toContainText("The quote asks for 0.12345678 DASH. Your Dash wallet can spend 0.05000000 DASH");
+  await expect(short).toContainText("nothing was paid");
+  await expect(short).toContainText("Add 0.07345678 DASH");
+  await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
+  await expect(page.getByText("Waiting for PiggyCards to confirm the payment quote", { exact: false })).toHaveCount(0);
+  const calls = await page.evaluate(() => window.__dwFixture!.calls);
+  expect(calls).toContain("gift_card_create_order");
+  expect(calls).toContain("gift_card_delete_order");
+  expect(calls).not.toContain("gift_card_draft");
+  await page.getByTestId("gift-back").click();
+  await expect(page.getByTestId("gift-order-fixture-order-1")).toHaveCount(0);
+  const kept = await page.evaluate(() =>
+    (window as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: unknown): Promise<unknown[]> } }).__TAURI_INTERNALS__.invoke(
+      "gift_card_orders",
+      { walletId: window.__dwFixture!.world.wallets[0].summary.walletId },
+    ),
+  );
+  expect(kept).toEqual([]);
+});
+
+for (const theme of THEMES) {
+  test(`an unconfirmed quote shows one Refresh and turns payable once PiggyCards confirms it (${theme})`, async ({ page }) => {
+    await signIn(page, theme);
+    await page.evaluate(() => (window.__dwFixture!.world.giftCardQuoteUnconfirmed = true));
+    await pickGroceries(page, 2500);
+    await page.getByTestId("gift-quote-submit").click();
+    const order = page.getByTestId("gift-order-pane");
+    await expect(order.getByTestId("gift-invoice-unverifiable")).toContainText("Waiting for PiggyCards to confirm the payment quote");
+    await expect(order.getByRole("button", { name: "Refresh order" })).toHaveCount(1);
+    await expect(order.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
+    await page.evaluate(() => (window.__dwFixture!.world.giftCardQuoteUnconfirmed = false));
+    await expect(order.getByRole("button", { name: "Continue to Pay" })).toBeVisible({ timeout: 15_000 });
+    await expect(order.getByTestId("gift-invoice-unverifiable")).toHaveCount(0);
+    await expect(order.getByRole("button", { name: "Refresh order" })).toHaveCount(1);
+  });
+}
+
 test("an order fulfilled only by a link can be redeemed", async ({ page }) => {
   await quote(page, "light", 5000);
   await openConfirmation(page);

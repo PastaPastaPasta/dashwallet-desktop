@@ -806,7 +806,7 @@ function UnifiedGiftCards({
             key={selectedMerchant.key}
             merchant={selectedMerchant}
             wallet={wallet}
-            networkDir={network.dirName}
+            network={network}
             piggyCatalogReady={piggyCatalogReady}
             ctxAccount={ctxAccount.data ?? null}
             piggyAccount={piggyAccount.data ?? null}

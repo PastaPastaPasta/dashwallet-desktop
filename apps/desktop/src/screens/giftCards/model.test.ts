@@ -9,11 +9,15 @@ import {
   cleanOrderMerchantName,
   combineOrders,
   computeDiscountBreakdown,
+  createdInvoiceDuffs,
   ctxPlaceholder,
   deleteOffered,
   discountedCents,
+  estimateDuffs,
+  ESTIMATE_RATE_MAX_AGE_MS,
   findMerchantForOrder,
   forgetSignedOutOrders,
+  shortfall,
   formatDiscountBps,
   formatMoney,
   formatMoneyWithCode,
@@ -546,5 +550,40 @@ describe("an open gift card order", () => {
     expect(jpyOffers).toHaveLength(1);
     expect(jpyOffers[0].paymentCents).toBeNull();
     expect(jpyOffers[0].discountBps).toBeNull();
+  });
+});
+
+describe("balance check before and after a quote", () => {
+  const NOW = 1_800_000_000_000;
+  const usd = (price: string, rateAt = NOW / 1000) => [{ code: "USD", price, rateAt, source: "ctx" as const }];
+
+  it("estimates the DASH a payment costs only from a price of its currency at most 30 minutes old", () => {
+    expect(estimateDuffs(9650, "USD", usd("30"), NOW)).toBe(321_666_667n);
+    expect(estimateDuffs(9650, "USD", usd("30", (NOW - ESTIMATE_RATE_MAX_AGE_MS) / 1000), NOW)).toBe(321_666_667n);
+    expect(estimateDuffs(9650, "USD", usd("30", (NOW - ESTIMATE_RATE_MAX_AGE_MS) / 1000 - 1), NOW)).toBeNull();
+    expect(estimateDuffs(9650, "USD", usd("30", NOW / 1000 + 60), NOW)).toBeNull();
+    expect(estimateDuffs(9650, "EUR", usd("30"), NOW)).toBeNull();
+    expect(estimateDuffs(9650, "USD", undefined, NOW)).toBeNull();
+    expect(estimateDuffs(null, "USD", usd("30"), NOW)).toBeNull();
+    expect(estimateDuffs(0, "USD", usd("30"), NOW)).toBeNull();
+    expect(estimateDuffs(9650, "USD", usd("not a price"), NOW)).toBeNull();
+  });
+
+  it("reports a shortfall only when both amounts are known and the wallet has less", () => {
+    expect(shortfall(321_666_667n, 5_000_000, false)).toEqual({ needed: 321_666_667n, available: 5_000_000n, quoted: false });
+    expect(shortfall(12_345_678, 5_000_000, true)).toEqual({ needed: 12_345_678n, available: 5_000_000n, quoted: true });
+    expect(shortfall(5_000_000, 5_000_000, true)).toBeNull();
+    expect(shortfall(4_999_999, 5_000_000, true)).toBeNull();
+    expect(shortfall(null, 5_000_000, false)).toBeNull();
+    expect(shortfall(12_345_678, undefined, true)).toBeNull();
+    expect(shortfall(12_345_678, -1, true)).toBeNull();
+  });
+
+  it("reads the invoice of whichever provider placed the order", () => {
+    const invoice = { address: "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T", duffs: 12_345_678 };
+    const piggy = { id: "p", name: "Card", cents: 2500, expiresAt: 0, invoice, txid: null, paymentUnknown: false };
+    expect(createdInvoiceDuffs({ initialPiggyOrder: piggy })).toBe(12_345_678);
+    expect(createdInvoiceDuffs({ initialPiggyOrder: { ...piggy, invoice: null } })).toBeNull();
+    expect(createdInvoiceDuffs({})).toBeNull();
   });
 });

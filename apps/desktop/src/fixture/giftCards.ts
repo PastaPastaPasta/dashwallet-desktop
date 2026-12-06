@@ -265,7 +265,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       if (!order) throw fail("Gift card order unavailable.");
       return {
         order,
-        invoiceVerifiable: !order.paid && order.invoice !== null,
+        invoiceVerifiable: !order.paid && order.invoice !== null && !world.giftCardQuoteUnconfirmed,
         status: order.paid ? "complete" : "awaitingPayment",
         cards: order.paid ? [order.cents === 5000
           ? { name: order.name, code: null, pin: null, claimHost: "link-only.fixture.invalid" }

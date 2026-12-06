@@ -1201,17 +1201,16 @@ impl piggy::OrderData {
         (self.pay_to.as_deref().map(str::trim)).filter(|s| !s.is_empty())
     }
 
-    /// Before signing: PiggyCards still awaits payment and its `payTo` is a
-    /// DASH invoice of the confirmed address and amount.
+    /// Before signing the stored quote: PiggyCards still awaits payment and
+    /// nothing this read returns contradicts the quote. PiggyCards' `GET
+    /// /orders/{id}` often leaves `payTo` out or gives only the address, so
+    /// a missing `payTo` passes; a bare address must be the quote's, and a
+    /// `dash:` invoice must match its address and amount. The payment signs
+    /// only the stored address and amount, never a value from this read,
+    /// and the quote's window is enforced at prepare and broadcast.
     fn verify_quote(&self, invoice: &GiftInvoice) -> Result<(), AppError> {
         self.awaiting_payment()?;
-        let raw = (self.pay_to())
-            .filter(|raw| raw.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("dash:")))
-            .ok_or_else(|| {
-                fail("PiggyCards has not returned a payable invoice. Refresh the order before paying.")
-            })?;
-        let current = GiftInvoice::parse(raw, Network::Mainnet)?;
-        if current.address != invoice.address || current.duffs != invoice.duffs {
+        if self.contradicts_quote(invoice) {
             return Err(fail(
                 "The gift card invoice changed. Get a new quote before paying.",
             ));
@@ -1225,9 +1224,9 @@ impl piggy::OrderData {
         invoice.is_some_and(|invoice| self.verify_quote(invoice).is_ok())
     }
 
-    /// For display: PiggyCards' `GET /orders/{id}` often omits `payTo` or
-    /// gives only the address, so only a contradiction shows the quote as
-    /// closed; signing still needs [`Self::verify_quote`].
+    /// The read shows PiggyCards no longer awaits payment, or returns a
+    /// `payTo` other than the quote's: another address, with or without the
+    /// `dash:` scheme, or an invoice of another address or amount.
     fn contradicts_quote(&self, invoice: &GiftInvoice) -> bool {
         if self.awaiting_payment().is_err() {
             return true;
@@ -1235,8 +1234,11 @@ impl piggy::OrderData {
         match self.pay_to() {
             None => false,
             Some(raw) if raw.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("dash:")) => {
-                GiftInvoice::parse(raw, Network::Mainnet)
-                    .map_or(true, |c| c.address != invoice.address || c.duffs != invoice.duffs)
+                match &raw[5..] {
+                    address if !address.contains(['?', '#']) => address != invoice.address,
+                    _ => GiftInvoice::parse(raw, Network::Mainnet)
+                        .map_or(true, |c| c.address != invoice.address || c.duffs != invoice.duffs),
+                }
             }
             Some(raw) => raw != invoice.address,
         }
