@@ -14,7 +14,9 @@ export type SourceChoice = { source: PaySource; by: "user" | "recipient" | "fund
 export function defaultSource(rows: readonly FromRow[], recipientPool: "platform" | "shielded" | undefined, chosen: PaySource | null): SourceChoice | null {
   if (recipientPool) return { source: recipientPool, by: "recipient" };
   if (chosen !== null) return { source: chosen, by: "user" };
-  const payable = rows.filter((r) => r.reason === null);
+  // Shielded starts the form only for a Shielded address or when picked: paying a Dash address from
+  // it unshields, which the form never chooses by itself (#1961 follow-up).
+  const payable = rows.filter((r) => r.reason === null && r.source !== "shielded");
   for (const r of payable) {
     if (r.duffs === undefined) return null;
     if (r.duffs > 0) return { source: r.source, by: r.source === "core" ? "fallback" : "funded" };
