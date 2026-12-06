@@ -285,7 +285,7 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
   return (
     <Sheet title={t(`${P}.title`)} width="large" testId="sh-start" focusKey={step} onClose={onClose}>
       <form
-        className="mg-sheet-body"
+        className="mg-sheet-body form-stack"
         onSubmit={(e) => {
           e.preventDefault();
           next();
@@ -403,7 +403,7 @@ function DiscardUnreadable({ wallet, network, session, onDone }: { wallet: Walle
   };
   return (
     <Sheet title={t(`${P}.unreadable.title`, { code: session.code })} width="small" testId="sh-unreadable-confirm" onClose={onDone}>
-      <div className="mg-sheet-body mg-step">
+      <div className="mg-sheet-body form-stack mg-step">
         <p>{t(`${P}.unreadable.discardable`)}</p>
         <p className="form-problem" role="alert" data-testid="sh-unreadable-error">
           {error}
@@ -456,7 +456,7 @@ function AbandonSheet({ wallet, network, code, charge, again = false, testId, ab
   return (
     <Sheet title={t(`${P}.session.title`, { code })} width="small" testId={testId} closable={!busy} onClose={onDone}>
       <form
-        className="mg-sheet-body mg-step"
+        className="mg-sheet-body form-stack mg-step"
         onSubmit={(e) => {
           e.preventDefault();
           void run();
@@ -522,7 +522,7 @@ function ResendAbandonSheet({ wallet, network, code, charge, resend, onDone }: {
   return (
     <Sheet title={t(`${P}.session.title`, { code })} width="small" testId={testId} closable={!busy} onClose={onDone}>
       <form
-        className="mg-sheet-body mg-step"
+        className="mg-sheet-body form-stack mg-step"
         onSubmit={(e) => {
           e.preventDefault();
           void run();
@@ -609,7 +609,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   if (!s)
     return (
       <Sheet title={t(`${P}.title`)} width="large" testId="sh-session" onClose={onClose}>
-        <div className="mg-sheet-body mg-step" data-testid="sh-session-state">
+        <div className="mg-sheet-body form-stack mg-step" data-testid="sh-session-state">
           {query.isError ? (
             <>
               <p className="form-problem" role="alert">
@@ -741,7 +741,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   if (closing && canDiscard(s))
     return (
       <Sheet title={t(`${P}.close.title`)} width="small" testId="sh-close" onClose={() => setClosing(false)}>
-        <div className="mg-sheet-body mg-step">
+        <div className="mg-sheet-body form-stack mg-step">
           <p>{reserved > 0 ? t(`${P}.close.text`, { debit: dash(reserved) }) : t(`${P}.close.textNothing`)}</p>
           <p className="form-problem" role="alert" data-testid="sh-close-error">
             {error}
@@ -785,7 +785,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   if (unlocking)
     return (
       <Sheet title={t(`${P}.session.unlock`)} width="small" testId="sh-unlock" onClose={() => setUnlocking(false)}>
-        <div className="mg-sheet-body mg-step">
+        <div className="mg-sheet-body form-stack mg-step">
           <p>{t(`${P}.session.unlockConfirm`)}</p>
           <footer className="mg-sheet-footer">
             <span className="mg-actions">
@@ -854,7 +854,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
 
   return (
     <Sheet title={title} width="large" testId="sh-session" onClose={close}>
-      <div className="mg-sheet-body mg-step" data-kind={s.kind}>
+      <div className="mg-sheet-body form-stack mg-step" data-kind={s.kind}>
         {!maintenance && <StageStrip s={s} />}
         <p className="mg-muted mg-small" data-testid="sh-codes">
           {t(`${P}.session.checkCode`, { code: s.messageCode })} · {t(`${P}.session.sessionCode`, { code: s.code })}
@@ -1311,7 +1311,7 @@ function SendConfirm({ wallet, network, session: s, action, held, onDone }: { wa
   };
   return (
     <Sheet title={t(SEND_LABEL[action])} width="small" testId={`sh-${action}-confirm`} onClose={() => !busy && onDone(null)}>
-      <div className="mg-sheet-body mg-step">
+      <div className="mg-sheet-body form-stack mg-step">
         <p data-testid={`sh-${action}-text`}>{text}</p>
         {funding && (
           <p className="mg-muted" data-testid={`sh-${action}-funding`}>
@@ -1356,7 +1356,7 @@ function FeeSheet({ wallet, network, session, onDone }: { wallet: WalletSummary;
   const duffs = typed !== null && typed >= 1 && typed <= MAX_SHARED_FEE ? typed : null;
   return (
     <Sheet title={t(`${P}.feeSheet.title`)} width="small" testId="sh-fee" onClose={() => onDone(null)}>
-      <div className="mg-sheet-body mg-step">
+      <div className="mg-sheet-body form-stack mg-step">
         <div className="form-field">
           <label htmlFor={id}>{t(`${P}.feeSheet.label`)}</label>
           <input id={id} inputMode="numeric" data-testid="sh-fee-input" value={fee} onChange={(e) => setFee(e.target.value)} />

@@ -696,10 +696,37 @@ input[type="radio"]:disabled {
   margin: 0;
 }
 
+/* Form rhythm: every form, dialog step and card stack uses these gaps (layout.json form*). Blocks
+   sit one field gap apart; a heading's own text sits closer to it; the row of actions sits further
+   from the fields above it. A problem line takes the stack's gap instead of its own margin. */
+.form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-layout-form-field-gap);
+}
+
+.form-stack > :is(h2, h3, h4, .topup-title) + * {
+  margin-top: calc(var(--dw-layout-form-heading-gap) - var(--dw-layout-form-field-gap));
+}
+
+.form-stack > :is(.sheet-actions, .card-actions, .gift-actions):not(:first-child) {
+  margin-top: calc(var(--dw-layout-form-actions-gap) - var(--dw-layout-form-field-gap));
+}
+
+.form-stack > :is(.form-problem, .topup-title) {
+  margin: 0;
+}
+
+.form-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-layout-form-heading-gap);
+}
+
 .form-field {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-xxs);
+  gap: var(--dw-layout-form-label-gap);
   font-size: var(--dw-type-footnote-medium-size);
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);
@@ -1008,7 +1035,7 @@ input[type="radio"]:disabled {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--dw-space-xs);
+  gap: var(--dw-space-s);
   padding: var(--dw-space-l) var(--dw-space-m);
   border: 2px dashed var(--dw-role-field-stroke);
   border-radius: var(--dw-radius-card);
@@ -1245,6 +1272,9 @@ input[type="radio"]:disabled {
 }
 
 .contact-detail-names {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-layout-form-heading-gap);
   min-width: 0;
 }
 
@@ -2882,10 +2912,12 @@ input[type="radio"]:disabled {
 
 .pay-recipient-actions {
   flex-wrap: wrap;
+  row-gap: var(--dw-space-s);
 }
 
 .pay-recipient-feedback {
   height: calc(2 * var(--dw-type-footnote-line));
+  margin-top: var(--dw-space-xxs);
   overflow: auto;
 }
 
@@ -3090,7 +3122,7 @@ input[type="radio"]:disabled {
   flex-wrap: wrap;
   min-width: 0;
   max-width: 100%;
-  gap: var(--dw-space-xs);
+  gap: var(--dw-space-s) var(--dw-space-xs);
   padding: var(--dw-space-xxs);
 }
 
@@ -3153,7 +3185,7 @@ input[type="radio"]:disabled {
 .pay-from-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  column-gap: var(--dw-space-s);
+  gap: var(--dw-space-xxxs) var(--dw-space-s);
   align-items: center;
   padding: var(--dw-space-xs) var(--dw-space-sm);
   font-size: var(--dw-type-footnote-size);
@@ -4059,7 +4091,7 @@ input[type="radio"]:disabled {
 .onboarding-actions {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-xs);
+  gap: var(--dw-space-s);
 }
 
 .onboarding-advanced {
@@ -4341,6 +4373,12 @@ input[type="radio"]:disabled {
 .settings-card > .dash-button-plainRed {
   padding-inline-start: 0;
   padding-inline-end: 0;
+}
+
+.network-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
 }
 
 /* The card's width, not its longest line: a refusal under the picker wraps there and leaves the
@@ -5002,7 +5040,7 @@ input[type="radio"]:disabled {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--dw-space-xs);
+  gap: var(--dw-space-s) var(--dw-space-xs);
 }
 
 .contact-row-item.has-actions > .contact-row {
@@ -5163,7 +5201,7 @@ input[type="radio"]:disabled {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--dw-space-xs);
+  gap: var(--dw-space-s);
   margin: 0 0 var(--dw-space-m);
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
@@ -5235,7 +5273,7 @@ button.bell-row-open:focus-visible {
 
 .bell-row-sub,
 .bell-more {
-  margin: 0;
+  margin: var(--dw-space-xxs) 0 0;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
@@ -5397,7 +5435,7 @@ button.bell-row-open:focus-visible {
   display: flex;
   flex-direction: column;
   align-self: center;
-  gap: var(--dw-space-xs);
+  gap: var(--dw-space-s);
 }
 
 .join-intro,
@@ -5447,9 +5485,11 @@ button.bell-row-open:focus-visible {
   list-style: none;
 }
 
-.join-feature {
+.join-feature,
+.about-dashpay-list > li {
   display: flex;
   flex-direction: column;
+  gap: var(--dw-layout-form-heading-gap);
 }
 
 .join-feature-title,
@@ -5535,7 +5575,7 @@ button.bell-row-open:focus-visible {
 .registration-contested {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-xs);
+  gap: var(--dw-space-s);
 }
 
 .registration-form {
@@ -5698,7 +5738,7 @@ button.bell-row-open:focus-visible {
 .welcome-steps {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-xs);
+  gap: var(--dw-space-s);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -6455,7 +6495,7 @@ details[open]:not(.row-menu) > summary::before,
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: var(--dw-space-xxs);
+  gap: var(--dw-space-s);
   align-self: center;
 }
 
@@ -6710,6 +6750,10 @@ details[open]:not(.row-menu) > summary::before,
   min-width: 0;
 }
 
+.profile-header-text > .dash-button {
+  margin-top: var(--dw-space-xxs);
+}
+
 .profile-name {
   margin: 0;
   font-size: var(--dw-type-title3-medium-size);
@@ -6731,7 +6775,7 @@ details[open]:not(.row-menu) > summary::before,
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: var(--dw-space-xxs);
+  gap: var(--dw-space-s);
   max-width: 14rem;
   text-align: end;
 }
@@ -7063,6 +7107,11 @@ details[open]:not(.row-menu) > summary::before,
   border: 0;
 }
 
+/* A legend is no flex item: it takes its gap to the first choice as a margin. */
+.topup-choices > legend {
+  margin-bottom: var(--dw-layout-form-label-gap);
+}
+
 .topup-choice {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -7212,6 +7261,7 @@ details[open]:not(.row-menu) > summary::before,
 .edit-profile-picture-side {
   flex-direction: column;
   align-items: flex-start;
+  gap: var(--dw-space-s);
 }
 
 .edit-profile-picture-side p,
@@ -7488,6 +7538,10 @@ details[open]:not(.row-menu) > summary::before,
   line-height: var(--dw-type-footnote-line);
 }
 
+.mg-notice > p + .dash-button {
+  margin-top: var(--dw-space-s);
+}
+
 .mg-notice strong {
   font-weight: var(--dw-type-footnote-medium-weight);
 }
@@ -7543,8 +7597,24 @@ details[open]:not(.row-menu) > summary::before,
 
 .mg-key-secret {
   display: grid;
-  gap: var(--dw-space-xs);
+  gap: var(--dw-space-s);
   justify-items: start;
+}
+
+/* A hidden key: what showing it means, then Reveal. */
+.mg-key-hidden {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+}
+
+.mg-key-hidden > .form-problem {
+  margin: 0;
+}
+
+.mg-key-hidden > .dash-button {
+  align-self: flex-start;
+  margin-top: var(--dw-space-xxs);
 }
 
 .mg-key-no-copy {
@@ -8254,6 +8324,7 @@ details[open]:not(.row-menu) > summary::before,
 .mg-choice-text {
   display: flex;
   flex-direction: column;
+  gap: var(--dw-space-xxxs);
   min-width: 0;
 }
 
@@ -8261,8 +8332,8 @@ details[open]:not(.row-menu) > summary::before,
 .mg-change-review {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-xs);
-  padding: var(--dw-space-m);
+  gap: var(--dw-space-s);
+  padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
 }
 
@@ -8475,20 +8546,16 @@ details[open]:not(.row-menu) > summary::before,
   box-shadow: var(--dw-shadow-card);
 }
 
-.mg-node label {
+.mg-node label,
+.mg-node-result-row > span:first-child {
   display: flex;
   flex-direction: column;
+  gap: var(--dw-space-xxxs);
   min-width: 0;
 }
 
 .mg-node-result-row {
   grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.mg-node-result-row > span:first-child {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
 }
 
 .mg-vote-bottom {
@@ -8497,6 +8564,28 @@ details[open]:not(.row-menu) > summary::before,
 
 .mg-vote-note {
   max-width: 300px;
+}
+
+/* A passphrase field with its problem and wait lines under it. */
+.mg-credential {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-layout-form-label-gap);
+}
+
+.mg-credential > .form-problem {
+  margin: 0;
+}
+
+/* An unfinished transfer's row: its amount and state, its transaction, any outcome, then its action. */
+.unfinished-row-value {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+}
+
+.unfinished-row-value > :is(.form-problem, .field-hint) {
+  margin: 0;
 }
 
 .mg-vote-credential {
@@ -8787,7 +8876,7 @@ details[open]:not(.row-menu) > summary::before,
 .connect-app-id {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-xxxs);
+  gap: var(--dw-layout-form-label-gap);
 }
 
 .connect-app-id-value {

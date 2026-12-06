@@ -41,7 +41,7 @@ export function ReleaseSheet({ row, wallet, network, onClose }: { row: Masternod
   return (
     <Sheet title={t(`${L}.title`)} width="medium" testId="mn-release-sheet" closable={!busy} onClose={onClose}>
       <form
-        className="mg-sheet-body"
+        className="mg-sheet-body form-stack"
         onSubmit={(e) => {
           e.preventDefault();
           void release();

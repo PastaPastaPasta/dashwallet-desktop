@@ -341,7 +341,7 @@ export function SharedSetup({
   return (
     <Sheet title={t(`${P}.title`)} width="large" testId="sh-setup" closable={!busy} focusKey={step} onClose={created ? () => onCreated(created.session.id) : onClose}>
       <form
-        className="mg-sheet-body"
+        className="mg-sheet-body form-stack"
         onSubmit={(e) => {
           e.preventDefault();
           if (step === "invite" && created) onCreated(created.session.id);

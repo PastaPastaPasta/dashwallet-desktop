@@ -131,7 +131,7 @@ export function ChangeKeysSheet({
   if (done)
     return (
       <Sheet title={t(`${P}.title`)} width="medium" testId="mn-change-keys-sheet" onClose={onClose}>
-        <div className="mg-sheet-body" data-testid={done.kind === "sent" ? "mn-change-keys-sent" : "mn-change-keys-discarded"}>
+        <div className="mg-sheet-body form-stack" data-testid={done.kind === "sent" ? "mn-change-keys-sent" : "mn-change-keys-discarded"}>
           {done.kind === "sent" ? (
             <>
               <p className="mg-flush">{t(`${P}.sent`)}</p>
@@ -176,7 +176,7 @@ export function ChangeKeysSheet({
   return (
     <Sheet title={t(`${P}.title`)} width="medium" testId="mn-change-keys-sheet" closable={!busy} onClose={onClose}>
       <form
-        className="mg-sheet-body mg-change-keys"
+        className="mg-sheet-body form-stack mg-change-keys"
         onSubmit={(e) => {
           e.preventDefault();
           if (sends) void send();
@@ -332,7 +332,7 @@ function UnsentUpdate({
   };
   return (
     <form
-      className="mg-sheet-body"
+      className="mg-sheet-body form-stack"
       data-testid="mn-change-unsent"
       onSubmit={(e) => {
         e.preventDefault();
@@ -421,7 +421,7 @@ export function OperatorSheet({ row, detail, onChangeKeys, onClose }: { row: Mas
   const reason = detail ? registrarLine(detail)?.text : undefined;
   return (
     <Sheet title={t(`${O}.title`)} width="small" testId="mn-operator-sheet" onClose={onClose}>
-      <div className="mg-sheet-body mg-operator-body">
+      <div className="mg-sheet-body form-stack mg-operator-body">
         <p className="mg-flush" data-testid="mn-operator-intro">
           {t(row.roles.operator ? `${O}.selfRun` : `${O}.hosted`)}
         </p>

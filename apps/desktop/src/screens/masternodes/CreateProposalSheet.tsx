@@ -524,7 +524,7 @@ export function CreateProposalSheet({
   return (
     <Sheet title={t("masternodes.governance.createSheet.title")} width="large" testId="create-sheet" closable={!busy} focusKey={String(step)} onClose={onClose}>
       <form
-        className="mg-sheet-body"
+        className="mg-sheet-body form-stack"
         onSubmit={(e) => {
           e.preventDefault();
           void (step === 3 ? create() : next());

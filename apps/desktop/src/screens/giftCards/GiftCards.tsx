@@ -390,7 +390,7 @@ function UnifiedGiftCards({
     }
     if (!piggyAccount.data) {
       return (
-        <section className="card-l1 gift-panel">
+        <section className="card-l1 gift-panel form-stack">
           <p className="form-problem" role="alert">{problem(piggyAccount.error, t("giftCards.providerError"))}</p>
           <DashButton variant="tintedBlue" disabled={piggyAccount.isFetching} onClick={() => void piggyAccount.refetch()}>
             {t("giftCards.retry")}
@@ -552,7 +552,7 @@ function UnifiedGiftCards({
               <PiggyAccountPanel walletId={walletId} status={piggyAccount.data} stored={piggyStored.data ?? []} />
             )}
             {piggySupported && piggyAccount.isError && (
-              <div className="card-l1 gift-panel">
+              <div className="card-l1 gift-panel form-stack">
                 <h3>{t("giftCards.piggyName")}</h3>
                 <p className="form-problem" role="alert">{problem(piggyAccount.error, t("giftCards.providerError"))}</p>
               </div>
@@ -561,7 +561,7 @@ function UnifiedGiftCards({
               <CtxAccountPanel walletId={walletId} status={ctxAccount.data} />
             )}
             {ctxEnabled && ctxAccount.isError && (
-              <div className="card-l1 gift-panel">
+              <div className="card-l1 gift-panel form-stack">
                 <h3>{t("giftCards.ctxName")}</h3>
                 <p className="form-problem" role="alert">{problem(ctxAccount.error, t("giftCards.ctx.providerError"))}</p>
               </div>
@@ -570,7 +570,7 @@ function UnifiedGiftCards({
               <BitrefillAccountPanel walletId={walletId} status={bitrefillAccount.data} />
             )}
             {bitrefillSupported && bitrefillAccount.isError && (
-              <div className="card-l1 gift-panel">
+              <div className="card-l1 gift-panel form-stack">
                 <h3>{t("giftCards.bitrefillName")}</h3>
                 <p className="form-problem" role="alert">{problem(bitrefillAccount.error, t("giftCards.bitrefill.providerError"))}</p>
               </div>
