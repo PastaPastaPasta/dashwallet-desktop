@@ -999,3 +999,57 @@ fn unmarked_upgraded_account_requires_manual_sign_in_before_auto_resume() {
     });
     server.join().unwrap();
 }
+
+/// Only PiggyCards' documented "Payment pending" awaits payment; a bare
+/// "pending" is not read as it, so nothing is signed on it.
+#[test]
+fn only_payment_pending_awaits_payment() {
+    use crate::api::gift_cards::GiftOrderStatus;
+    for awaiting in ["Payment pending", "payment pending", " PAYMENT PENDING "] {
+        assert!(matches!(GiftOrderStatus::from(awaiting), GiftOrderStatus::AwaitingPayment), "{awaiting}");
+    }
+    let confirmed = GiftInvoice::parse(INVOICE, dashcore::Network::Mainnet).unwrap();
+    for other in ["pending", "Pending", "Pending payment", "Awaiting payment"] {
+        assert!(matches!(GiftOrderStatus::from(other), GiftOrderStatus::Unknown), "{other}");
+        let read: OrderData =
+            serde_json::from_value(json!({ "status": other, "orderId": "fixture", "payTo": INVOICE })).unwrap();
+        assert!(read.verify_quote(&confirmed).is_err(), "{other}");
+    }
+}
+
+/// A first broadcast carries the quote's deadline to the network hand-off
+/// and is refused once the quote closed; a retry of the recorded payment
+/// carries none.
+#[test]
+fn a_first_broadcast_reaches_the_network_only_inside_the_quote_window() {
+    let cards = GiftCards::default();
+    let key = [7; 32];
+    let closed = cards.first_dispatch_deadline(&key, None).unwrap_err();
+    assert!(closed.message.contains("quote expired"), "{}", closed.message);
+    cards.start_quote(key);
+    let deadline = cards.first_dispatch_deadline(&key, None).unwrap().expect("a first broadcast is bounded");
+    assert_eq!(Some(deadline), cards.quote_deadline(&key));
+    assert_eq!(cards.first_dispatch_deadline(&key, Some(PAID_TXID)).unwrap(), None);
+    cards.quotes().insert(key, tokio::time::Instant::now());
+    assert!(cards.first_dispatch_deadline(&key, None).is_err());
+    assert_eq!(cards.first_dispatch_deadline(&key, Some(PAID_TXID)).unwrap(), None);
+}
+
+/// A quote the wallet can't pay with its fee is refused, as Pay's coin
+/// selection would refuse it, with what it needs and what the wallet has;
+/// an invoice the estimate can't read is left to the Pay step.
+#[test]
+fn a_quote_the_wallet_cannot_pay_is_refused_with_what_it_needs() {
+    use crate::api::gift_cards::check_affordable;
+    use crate::error::ErrorData;
+    let (_demo, session, wallet) = wallet_session();
+    let quote = GiftInvoice { address: "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV".into(), duffs: 12_345_678 };
+    let short = tauri::async_runtime::block_on(check_affordable(&session, wallet, &quote)).unwrap_err();
+    assert_eq!(serde_json::to_value(short.code).unwrap(), json!("send.amount_exceeds_balance"));
+    match short.data {
+        Some(ErrorData::Duffs { needed: Some(needed), available: 0 }) => assert!(needed >= 12_345_678, "{needed}"),
+        other => panic!("{other:?}"),
+    }
+    let unreadable = GiftInvoice { address: "not-an-address".into(), duffs: 12_345_678 };
+    assert!(tauri::async_runtime::block_on(check_affordable(&session, wallet, &unreadable)).is_ok());
+}
