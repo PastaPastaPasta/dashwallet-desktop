@@ -372,6 +372,27 @@ fn avatars() -> Vec<Vec<u8>> {
     webp_vp8_oversize.extend_from_slice(&vp8);
     let vp8_riff = (webp_vp8_oversize.len() - 8) as u32;
     webp_vp8_oversize[4..8].copy_from_slice(&vp8_riff.to_le_bytes());
+    // ANMF frame: ALPH, then a chunk not named `VP8 ` whose header declares
+    // 16383×16383. `image_webp` 0.2.5 decodes that next chunk as VP8.
+    let mut alph_junk_anmf = vec![0u8; 16];
+    alph_junk_anmf.extend_from_slice(b"ALPH");
+    alph_junk_anmf.extend_from_slice(&2u32.to_le_bytes());
+    alph_junk_anmf.extend_from_slice(&[0, 0]);
+    alph_junk_anmf.extend_from_slice(b"JUNK");
+    alph_junk_anmf.extend_from_slice(&10u32.to_le_bytes());
+    alph_junk_anmf.extend_from_slice(&vp8);
+    let mut webp_alph_junk = b"RIFF\0\0\0\0WEBP".to_vec();
+    for (id, payload) in [
+        (b"VP8X".as_slice(), vec![2u8, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        (b"ANIM".as_slice(), vec![0u8; 6]),
+        (b"ANMF".as_slice(), alph_junk_anmf),
+    ] {
+        webp_alph_junk.extend_from_slice(id);
+        webp_alph_junk.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        webp_alph_junk.extend_from_slice(&payload);
+    }
+    let alph_riff = (webp_alph_junk.len() - 8) as u32;
+    webp_alph_junk[4..8].copy_from_slice(&alph_riff.to_le_bytes());
     let images = [
         encode(&rgba, ImageFormat::Png),
         encode(&grey16, ImageFormat::Png),
@@ -380,6 +401,7 @@ fn avatars() -> Vec<Vec<u8>> {
         encode(&rgba, ImageFormat::WebP),
         webp_oversize_exif,
         webp_vp8_oversize,
+        webp_alph_junk,
     ];
     let mut out = Vec::new();
     for image in &images {

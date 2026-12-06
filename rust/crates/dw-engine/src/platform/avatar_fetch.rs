@@ -38,6 +38,9 @@ const MAX_REDIRECTS: usize = 3;
 /// `Retry-After` says (issue #1938).
 const RATE_LIMIT_MIN: Duration = Duration::from_secs(30);
 const RATE_LIMIT_MAX: Duration = Duration::from_secs(10 * 60);
+/// Hosts remembered for a 429 or 503. Expired entries that are not fetched
+/// one at a time are dropped; what remains is capped.
+const HOST_BACKOFFS: usize = 256;
 
 /// Why a fetch failed. All but `TooLarge` are `avatar.fetch_failed` to a
 /// host; the variant is kept for logs and tests.
@@ -432,28 +435,68 @@ impl Fetcher {
         ))
     }
 
-    fn note_limit(&self, url: &Url, status: u16, after: Duration) {
-        let Some(host) = Self::host_key(url) else {
-            return;
-        };
-        if status == 429 {
-            self.turns
-                .lock()
-                .unwrap()
-                .entry(host.clone())
-                .or_insert_with(|| Arc::new(AsyncMutex::new(())));
-        }
+    /// Records `after` against every host in `chain`. A shorter `Retry-After`
+    /// does not shorten a wait already set. Only the host that answered 429
+    /// (the last in `chain`) is fetched one at a time afterwards.
+    fn note_chain(&self, chain: &[Url], status: u16, after: Duration) {
+        let answering = chain.last().and_then(Self::host_key);
+        let until = std::time::Instant::now() + after;
         let mut hosts = self.hosts.lock().unwrap();
-        let state = hosts.entry(host).or_insert(HostLimit {
-            until: std::time::Instant::now(),
-            status,
-            serial: false,
-        });
-        state.until = std::time::Instant::now() + after;
-        state.status = status;
-        if status == 429 {
-            state.serial = true;
+        let mut turns = self.turns.lock().unwrap();
+        for url in chain {
+            let Some(host) = Self::host_key(url) else {
+                continue;
+            };
+            let make_serial = status == 429 && answering.as_ref() == Some(&host);
+            if make_serial {
+                turns
+                    .entry(host.clone())
+                    .or_insert_with(|| Arc::new(AsyncMutex::new(())));
+            }
+            let state = hosts.entry(host).or_insert(HostLimit {
+                until,
+                status,
+                serial: false,
+            });
+            if state.until < until {
+                state.until = until;
+                state.status = status;
+            }
+            if make_serial {
+                state.serial = true;
+            }
         }
+        let now = std::time::Instant::now();
+        hosts.retain(|_, state| state.serial || state.until > now);
+        if hosts.len() > HOST_BACKOFFS {
+            let mut ranked: Vec<(std::time::Instant, bool, String)> = hosts
+                .iter()
+                .map(|(host, state)| (state.until, state.serial, host.clone()))
+                .collect();
+            ranked.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+            let drop_n = hosts.len() - HOST_BACKOFFS;
+            for (_, _, host) in ranked.into_iter().take(drop_n) {
+                hosts.remove(&host);
+            }
+        }
+        turns.retain(|host, _| hosts.contains_key(host));
+    }
+
+    #[cfg(test)]
+    fn seed_limit(&self, host: &str, after: Duration, serial: bool) {
+        let url = Url::parse(&format!("http://{host}/x")).unwrap();
+        let status = if serial { 429 } else { 503 };
+        self.note_chain(std::slice::from_ref(&url), status, after);
+    }
+
+    #[cfg(test)]
+    fn limited_hosts(&self) -> usize {
+        self.hosts.lock().unwrap().len()
+    }
+
+    #[cfg(test)]
+    fn turn_count(&self) -> usize {
+        self.turns.lock().unwrap().len()
     }
 
     /// How long `host` still waits, for tests.
@@ -489,8 +532,20 @@ impl Fetcher {
     async fn follow(&self, mut url: Url) -> Result<Vec<u8>, FetchError> {
         let client = (self.client.as_ref())
             .ok_or_else(|| FetchError::Network("the HTTP client is unavailable".into()))?;
+        // Hosts asked on the way to the answer. A 429 from a later hop also
+        // backs off the published URL, so the next read does not connect again.
+        let mut chain = Vec::new();
         for _ in 0..=MAX_REDIRECTS {
+            if let Some(err) = self.repeat(&url) {
+                if let FetchError::RateLimited { status, after, .. } = &err {
+                    let mut seen = chain.clone();
+                    seen.push(url);
+                    self.note_chain(&seen, *status, *after);
+                }
+                return Err(err);
+            }
             self.policy.check_url(&url)?;
+            chain.push(url.clone());
             let response = (client.get(url.clone()))
                 .header(ACCEPT, "image/png, image/jpeg, image/gif, image/webp;q=0.8")
                 .send()
@@ -509,7 +564,7 @@ impl Fetcher {
                         .and_then(|v| v.to_str().ok()),
                     SystemTime::now(),
                 );
-                self.note_limit(&url, status.as_u16(), after);
+                self.note_chain(&chain, status.as_u16(), after);
                 return Err(FetchError::RateLimited {
                     status: status.as_u16(),
                     after,
@@ -815,5 +870,44 @@ mod tests {
             delay(Some("Tue, 14 Nov 2023 22:14:50 GMT")),
             Duration::from_secs(90)
         );
+    }
+
+    #[test]
+    fn a_shorter_retry_after_does_not_shorten_the_wait() {
+        let fetcher = Fetcher::new(
+            FetchPolicy::STRICT,
+            Arc::new(BlockingResolver::new(|_| Ok(vec![]))),
+        );
+        fetcher.seed_limit("hold.test", Duration::from_secs(500), false);
+        let long = fetcher.backoff_left("hold.test").unwrap();
+        fetcher.seed_limit("hold.test", Duration::from_secs(40), false);
+        let still = fetcher.backoff_left("hold.test").unwrap();
+        assert!(
+            still + Duration::from_secs(2) >= long,
+            "wait shrank from {long:?} to {still:?}"
+        );
+    }
+
+    #[test]
+    fn host_backoffs_drop_expired_entries_and_stay_capped() {
+        let fetcher = Fetcher::new(
+            FetchPolicy::STRICT,
+            Arc::new(BlockingResolver::new(|_| Ok(vec![]))),
+        );
+        fetcher.seed_limit("gone.test", Duration::ZERO, false);
+        fetcher.seed_limit("stay.test", Duration::from_secs(120), false);
+        assert_eq!(fetcher.limited_hosts(), 1);
+        assert!(fetcher.backoff_left("gone.test").is_none());
+        assert!(fetcher.backoff_left("stay.test").is_some());
+
+        fetcher.seed_limit("serial.test", Duration::ZERO, true);
+        assert!(fetcher.fetches_one_at_a_time("serial.test"));
+        assert_eq!(fetcher.turn_count(), 1);
+
+        for i in 0..HOST_BACKOFFS + 40 {
+            fetcher.seed_limit(&format!("n{i}.test"), Duration::from_secs(120), true);
+        }
+        assert_eq!(fetcher.limited_hosts(), HOST_BACKOFFS);
+        assert_eq!(fetcher.turn_count(), HOST_BACKOFFS);
     }
 }

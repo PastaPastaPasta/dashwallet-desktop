@@ -269,6 +269,11 @@ fn check_webp_chunks(
             let frame = anmf_frame(&payload[..16], canvas)?;
             let anmf_sub = &payload[16..];
             check_webp_chunks(anmf_sub, false, Some(frame), canvas)?;
+            // `read_frame` feeds the chunk after `ALPH` to `Vp8Decoder` with
+            // no FourCC check. A still image looks the bitstream up as
+            // `VP8 `, so only an animation frame can allocate from a chunk
+            // named something else.
+            lossy_after_alph(anmf_sub, frame)?;
             // `image_webp` 0.2.5 reads up to two sub-chunk headers inside the
             // first `ANMF` without seeking past the first sub-chunk's payload,
             // so bytes `8..16` of the sub-chunk body can be misparsed as an
@@ -306,6 +311,62 @@ fn check_webp_chunks(
         return Err(AvatarError::Unsupported);
     }
     Ok(())
+}
+
+/// One chunk at the front of a RIFF slice.
+struct ChunkParts<'a> {
+    id: &'a [u8],
+    payload: &'a [u8],
+    rest: &'a [u8],
+}
+
+/// The chunk at the front of `slice`: its id, payload, and the bytes after
+/// its pad.
+fn split_chunk(slice: &[u8]) -> Result<Option<ChunkParts<'_>>, AvatarError> {
+    if slice.is_empty() {
+        return Ok(None);
+    }
+    if slice.len() < 8 {
+        return Err(AvatarError::Unsupported);
+    }
+    let size = u32::from_le_bytes([slice[4], slice[5], slice[6], slice[7]]) as usize;
+    let data_end = 8usize.checked_add(size).ok_or(AvatarError::Unsupported)?;
+    if data_end > slice.len() {
+        return Err(AvatarError::Unsupported);
+    }
+    let padded = size.checked_add(size & 1).ok_or(AvatarError::Unsupported)?;
+    let next = 8usize.checked_add(padded).ok_or(AvatarError::Unsupported)?;
+    let rest = if next > slice.len() && data_end == slice.len() {
+        data_end
+    } else if next <= slice.len() {
+        next
+    } else {
+        return Err(AvatarError::Unsupported);
+    };
+    Ok(Some(ChunkParts {
+        id: &slice[..4],
+        payload: &slice[8..data_end],
+        rest: &slice[rest..],
+    }))
+}
+
+/// When an ANMF frame starts with `ALPH`, `image_webp` 0.2.5 decodes the
+/// following chunk as a lossy bitstream. That chunk has to be `VP8 ` and
+/// match the frame. Anything else is refused before `decode_frame` allocates.
+fn lossy_after_alph(sub: &[u8], frame: Vp8Box) -> Result<(), AvatarError> {
+    let Some(first) = split_chunk(sub)? else {
+        return Ok(());
+    };
+    if first.id != b"ALPH" {
+        return Ok(());
+    }
+    let Some(next) = split_chunk(first.rest)? else {
+        return Err(AvatarError::Unsupported);
+    };
+    if next.id != b"VP8 " {
+        return Err(AvatarError::Unsupported);
+    }
+    check_vp8_bitstream(next.payload, Some(frame))
 }
 
 /// [`decode`] without applying the EXIF orientation, which it returns.

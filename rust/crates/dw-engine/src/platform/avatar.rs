@@ -5,7 +5,7 @@
 //! are `avatar_fetch.rs`, `avatar_image.rs` and `avatar_cache.rs`. Not part
 //! of the facade.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::hash::Hash;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -558,6 +558,9 @@ pub(super) struct Pipeline {
     /// Held by each store call's blocking task: the close waits for those a
     /// revoked read left running (issue #190).
     calls: Arc<tokio::sync::RwLock<()>>,
+    /// Failure rows already warned in this process. A row written by an
+    /// earlier session is warned once, then quiet until it is fetched again.
+    remembered: Mutex<HashSet<String>>,
 }
 
 impl Pipeline {
@@ -574,6 +577,7 @@ impl Pipeline {
             fetches: Semaphore::new(FETCHES),
             decodes: Arc::new(Semaphore::new(DECODES)),
             calls: Arc::default(),
+            remembered: Mutex::default(),
         }
     }
 
@@ -776,7 +780,8 @@ impl Pipeline {
             None if whose == Whose::Other => return heard(Ok(None)),
             one => one,
         };
-        let key = target.url_sha.clone();
+        let remembered_key = target.url_sha.clone();
+        let key = remembered_key.clone();
         let row = match self.blocking(move |s| s.row(&key)).await {
             Ok(row) => row,
             Err(e) => return heard(Err(e)),
@@ -801,12 +806,13 @@ impl Pipeline {
             } else if !network() {
                 return heard(Ok(None));
             } else if fresh(&row, unix_now()) && (row.status != "ok" || row.dhash.is_some()) {
-                // Already warned when the fetch failed. A contact list
-                // re-reads this row on every paint.
+                // The fetch that wrote the row already warned, except when
+                // that was another session: warn once here, then stay quiet.
+                let first = self.remembered.lock().unwrap().insert(remembered_key);
                 return ReadOut {
                     result: Err(refusal(&row.status)),
                     status: None,
-                    quiet: true,
+                    quiet: !first,
                 };
             }
         }
@@ -817,6 +823,14 @@ impl Pipeline {
         let ingested = match brought.result {
             Ok(ingested) => ingested,
             Err(e) => {
+                // The row, when one is kept, is warned here. Later reads of
+                // it in this session stay quiet.
+                if !brought.quiet {
+                    self.remembered
+                        .lock()
+                        .unwrap()
+                        .insert(remembered_key.clone());
+                }
                 return ReadOut {
                     result: Err(e),
                     status: brought.status,
@@ -826,6 +840,7 @@ impl Pipeline {
         };
         let dhashes = ingested.row_dhashes();
         if !avatar_image::matches(&hex::encode(ingested.sha), dhashes.as_deref(), profile) {
+            self.remembered.lock().unwrap().insert(remembered_key);
             return heard(Err(AvatarError::HashMismatch));
         }
         heard(Ok(Some(ingested.thumbnail(size).to_vec())))

@@ -1917,6 +1917,7 @@ fn write_the_seed_corpus() {
         ),
         ("webp-exif-4gib.webp", webp_oversize_exif()),
         ("webp-vp8-16383.webp", webp_vp8x_vp8((1, 1), (16383, 16383))),
+        ("webp-alph-junk.webp", webp_anmf_alph_junk()),
         ("not-an-image.bin", b"GIF89a but not really".to_vec()),
     ];
     for (name, bytes) in seeds {
@@ -2411,6 +2412,54 @@ fn webp_vp8_bitstream_is_bounded_before_decode() {
     assert!(avatar_image::check_webp_riff(&webp_anmf_vp8((8, 8), (8, 8), (8, 8))).is_ok());
 }
 
+/// `image_webp` 0.2.5's `read_frame`, after an `ALPH` sub-chunk, feeds the
+/// next chunk to the lossy decoder with no FourCC check. A `JUNK` chunk
+/// whose header says 16383×16383 must be refused before that allocation.
+fn webp_anmf_alph_junk() -> Vec<u8> {
+    let mut anmf = vec![0u8; 16];
+    anmf.extend_from_slice(b"ALPH");
+    anmf.extend_from_slice(&2u32.to_le_bytes());
+    anmf.extend_from_slice(&[0, 0]);
+    let junk = vp8_payload(16383, 16383);
+    anmf.extend_from_slice(b"JUNK");
+    anmf.extend_from_slice(&(junk.len() as u32).to_le_bytes());
+    anmf.extend_from_slice(&junk);
+    riff_webp(&[
+        (b"VP8X", &vp8x_payload(0x02, 1, 1)),
+        (b"ANIM", &[0u8; 6]),
+        (b"ANMF", &anmf),
+    ])
+}
+
+#[test]
+fn webp_alph_then_non_vp8_is_refused() {
+    let bytes = webp_anmf_alph_junk();
+    assert_eq!(bytes.len(), 96, "the allocating probe is 96 bytes");
+    assert_eq!(
+        avatar_image::check_webp_riff(&bytes),
+        Err(AvatarError::Unsupported)
+    );
+    assert_eq!(
+        std::fs::read(corpus_dir().join("webp-alph-junk.webp")).unwrap(),
+        bytes
+    );
+    // ALPH followed by a matching `VP8 ` is the decoder's real alpha frame.
+    let mut anmf = vec![0u8; 16];
+    let vp8 = vp8_payload(1, 1);
+    anmf.extend_from_slice(b"ALPH");
+    anmf.extend_from_slice(&2u32.to_le_bytes());
+    anmf.extend_from_slice(&[0, 0]);
+    anmf.extend_from_slice(b"VP8 ");
+    anmf.extend_from_slice(&(vp8.len() as u32).to_le_bytes());
+    anmf.extend_from_slice(&vp8);
+    let ok = riff_webp(&[
+        (b"VP8X", &vp8x_payload(0x02, 1, 1)),
+        (b"ANIM", &[0u8; 6]),
+        (b"ANMF", &anmf),
+    ]);
+    assert!(avatar_image::check_webp_riff(&ok).is_ok());
+}
+
 /// Failed avatar reads log at `warn` level with the error `code` and `host`,
 /// never logging an identity ID or URL path. Runs in a child process so global
 /// `tracing` callsite interest caching from parallel tests cannot suppress it.
@@ -2595,6 +2644,145 @@ async fn a_rate_limited_host_backs_off_for_retry_after() {
         rig.read(&profile).await.unwrap().is_some(),
         "the host was not fetched again after the back-off"
     );
+}
+
+/// A published URL that redirects to a 429 is not fetched again until that
+/// hop's back-off ends. Five reads send one request to the redirecting host
+/// and one to the limited host (`imgur.com` → `i.imgur.com`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_redirect_to_a_rate_limited_host_is_not_refetched() {
+    let rig = Rig::new().await;
+    rig.script.answer("lim.test", vec![vec![LOCAL]]);
+    let bytes = png(8, 8);
+    rig.server.route(
+        "/hop",
+        Route::redirect(&rig.server.url("lim.test", "/limited.png")),
+    );
+    rig.server.route(
+        "/limited.png",
+        Route::status(429, &[("Retry-After", "600")]),
+    );
+    let profile = profile_for(&rig.server.url("good.test", "/hop"), &bytes);
+    for _ in 0..5 {
+        assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    }
+    let hits = rig.server.hits();
+    let count = |path: &str| hits.iter().filter(|hit| hit.as_str() == path).count();
+    assert_eq!(count("/hop"), 1, "{hits:?}");
+    assert_eq!(count("/limited.png"), 1, "{hits:?}");
+    assert!(
+        within(rig.pipeline.backoff_left("good.test"), 600),
+        "the published host was not backed off: {:?}",
+        rig.pipeline.backoff_left("good.test")
+    );
+    assert!(
+        within(rig.pipeline.backoff_left("lim.test"), 600),
+        "{:?}",
+        rig.pipeline.backoff_left("lim.test")
+    );
+    assert!(rig.pipeline.fetches_one_at_a_time("lim.test"));
+    assert!(!rig.pipeline.fetches_one_at_a_time("good.test"));
+}
+
+/// A failure row left by an earlier session is warned once, then quiet.
+#[test]
+fn a_remembered_fetch_failure_is_warned_once_per_session() {
+    let name = "platform::avatar_tests::a_remembered_fetch_failure_is_warned_once_per_session";
+    if !in_child(name, "DW_AVATAR_REMEMBER_CHILD") {
+        return;
+    }
+    use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+    use tracing::field::{Field, Visit};
+    use tracing::{Event, Id, Level, Metadata, Subscriber};
+
+    struct Capture(Arc<Mutex<Vec<String>>>);
+    struct Collect(String);
+    impl Visit for Collect {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            if !self.0.is_empty() {
+                self.0.push(' ');
+            }
+            self.0.push_str(&format!("{}={value:?}", field.name()));
+        }
+        fn record_str(&mut self, field: &Field, value: &str) {
+            if !self.0.is_empty() {
+                self.0.push(' ');
+            }
+            self.0.push_str(&format!("{}={value}", field.name()));
+        }
+    }
+    impl Subscriber for Capture {
+        fn enabled(&self, meta: &Metadata<'_>) -> bool {
+            *meta.level() <= Level::WARN
+        }
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> Id {
+            static NEXT: AtomicU64 = AtomicU64::new(1);
+            Id::from_u64(NEXT.fetch_add(1, AtomicOrdering::Relaxed))
+        }
+        fn record(&self, _: &Id, _: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, event: &Event<'_>) {
+            let mut collected = Collect(String::new());
+            event.record(&mut collected);
+            self.0.lock().unwrap().push(collected.0);
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let failed = |log: &[String]| {
+        log.iter()
+            .filter(|line| line.contains("code=avatar.fetch_failed"))
+            .count()
+    };
+    tracing::subscriber::set_global_default(Capture(Arc::clone(&events))).unwrap();
+    rt.block_on(async {
+        let rig = Rig::new().await;
+        let bytes = png(8, 8);
+        let missing = profile_for(&rig.server.url("good.test", "/missing.png"), &bytes);
+        assert_eq!(rig.read(&missing).await, Err(AvatarError::FetchFailed));
+        assert_eq!(failed(&events.lock().unwrap()), 1);
+        assert_eq!(rig.read(&missing).await, Err(AvatarError::FetchFailed));
+        assert_eq!(
+            failed(&events.lock().unwrap()),
+            1,
+            "a repeat read warned again"
+        );
+
+        let restarted = Pipeline::new(
+            test_policy(),
+            Arc::clone(&rig.script) as Arc<dyn NameResolver>,
+            None,
+            Arc::clone(&rig.db),
+        );
+        assert_eq!(
+            restarted
+                .for_profile(&missing, AvatarSize::Small, Whose::Other, rig.ticket())
+                .await,
+            Err(AvatarError::FetchFailed)
+        );
+        assert_eq!(
+            failed(&events.lock().unwrap()),
+            2,
+            "the first read after a restart did not warn"
+        );
+        assert_eq!(
+            restarted
+                .for_profile(&missing, AvatarSize::Small, Whose::Other, rig.ticket())
+                .await,
+            Err(AvatarError::FetchFailed)
+        );
+        assert_eq!(
+            failed(&events.lock().unwrap()),
+            2,
+            "a later read warned again"
+        );
+    });
 }
 
 /// After a 429, one fetch of that host runs at a time. The second request
