@@ -75,7 +75,7 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
           receivedBound="about"
           taken={BigInt(q.credits)}
           takenId="platform-move-quote-total"
-          takenAbout
+          takenBound="about"
           duffs={amount}
           fees={[
             { label: tr("transfer.review.platformFeeAbout"), credits: BigInt(q.feeCredits), testId: "platform-move-quote-fee" },

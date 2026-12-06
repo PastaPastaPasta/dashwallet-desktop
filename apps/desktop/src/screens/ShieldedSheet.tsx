@@ -111,7 +111,7 @@ export function ShieldedReview({ quote: q, request, fmt }: {
         { label: t("transfer.review.platformFee"), credits: BigInt(quote.feeCredits), testId: "shielded-quote-fee" },
         ...(unshield ? [{ label: t("transfer.review.networkFeeAbout"), credits: BigInt(payoutFeeCredits(quote.credits, quote.expectedDuffs!)), testId: "shielded-quote-core-fee" }] : []),
       ]}
-      fromAmount={unshield ? "network" : undefined}
+      fromAmount={unshield && BigInt(payoutFeeCredits(quote.credits, quote.expectedDuffs!)) > 0n ? "network" : undefined}
       details={send?.kind === "send" && send.memo && <DetailRow label={C.confirm.memo}><bdi data-testid="shielded-quote-memo">{send.memo}</bdi></DetailRow>}
     />
   );

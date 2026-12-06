@@ -136,6 +136,7 @@ function ConfirmStep({ flow, walletId, credits, amount }: { flow: WithdrawFlow; 
   const t = useT();
   const quote = useWithdrawQuote(walletId, flow.identity, flow.amount);
   const q = quote.data;
+  const payoutFee = q ? BigInt(payoutFeeCredits(q.credits, q.expectedDuffs)) : 0n;
   return (
     <>
       <p className="sheet-text">{C.confirm.message}</p>
@@ -158,12 +159,13 @@ function ConfirmStep({ flow, walletId, credits, amount }: { flow: WithdrawFlow; 
           receivedBound="about"
           taken={BigInt(q.credits) + BigInt(q.feeCredits)}
           takenId="withdraw-quote-total"
+          takenBound="atMost"
           duffs={amount}
           fees={[
-            { label: t("transfer.review.platformFee"), credits: BigInt(q.feeCredits), testId: "withdraw-quote-fee" },
-            { label: t("transfer.review.networkFeeAbout"), credits: BigInt(payoutFeeCredits(q.credits, q.expectedDuffs)), testId: "withdraw-quote-core-fee" },
+            { label: t("transfer.review.platformFeeAtMost"), credits: BigInt(q.feeCredits), testId: "withdraw-quote-fee" },
+            { label: t("transfer.review.networkFeeAbout"), credits: payoutFee, testId: "withdraw-quote-core-fee" },
           ]}
-          fromAmount="network"
+          fromAmount={payoutFee > 0n ? "network" : undefined}
         />
       )}
       <div className="sheet-actions">

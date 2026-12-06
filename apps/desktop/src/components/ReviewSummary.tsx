@@ -45,7 +45,7 @@ export function reviewDuffs(taken: bigint, fees: readonly bigint[], received: bi
  * that make what leaves, each fee on its own line. */
 export function ReviewSummary({
   testId, source, destination, destinationId, address, addressId, received, receivedId, receivedBound = "exact",
-  recipient = false, fees, fromAmount, taken, takenId, takenAbout = false, duffs, details, rows, note,
+  recipient = false, fees, fromAmount, taken, takenId, takenBound = "exact", duffs, details, rows, note,
 }: {
   testId: string;
   source: ReviewSource;
@@ -65,7 +65,7 @@ export function ReviewSummary({
   /** What leaves `source`, fees included, in credits. */
   taken: bigint;
   takenId?: string;
-  takenAbout?: boolean;
+  takenBound?: "exact" | "about" | "atMost";
   /** Duffs as shown (the display unit, or masked). */
   duffs: (duffs: number) => string;
   /** Rows under To (a memo). */
@@ -105,7 +105,7 @@ export function ReviewSummary({
           </DetailRow>
         ))}
         <div className="detail-row review-summary-total">
-          <dt className="detail-label">{t(takenAbout ? "transfer.review.rows.totalAbout" : "transfer.review.rows.total")}</dt>
+          <dt className="detail-label">{t(takenBound === "about" ? "transfer.review.rows.totalAbout" : takenBound === "atMost" ? "transfer.review.rows.totalAtMost" : "transfer.review.rows.total")}</dt>
           <dd className="detail-value"><bdi dir="ltr" data-testid={takenId}>{shown(d.taken)}</bdi></dd>
         </div>
         {rows}

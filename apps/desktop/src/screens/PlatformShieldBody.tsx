@@ -49,7 +49,7 @@ export function PlatformShieldBody({ flow, walletId, network, onAnother }: { flo
               receivedId="platform-shield-quote-receive"
               taken={figures.taken}
               takenId="platform-shield-quote-taken"
-              takenAbout
+              takenBound="about"
               duffs={amount}
               fees={[{ label: tr("transfer.review.platformFeeAbout"), credits: figures.fees, testId: "platform-shield-quote-fee" }]}
               note={<p className="field-hint review-summary-note" data-testid="platform-shield-fee-note">{C.feeNote}</p>}

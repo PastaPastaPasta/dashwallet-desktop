@@ -55,6 +55,7 @@ export const transfer = {
       recipient: { exact: "Recipient gets", about: "Recipient gets, about", atLeast: "Recipient gets, at least" },
       total: "Total",
       totalAbout: "Total, about",
+      totalAtMost: "Total, at most",
     },
     /** From, for the ends that are not one of `pools`. */
     sources: { mixed: "CoinJoin balance", identity: "Identity balance" },
