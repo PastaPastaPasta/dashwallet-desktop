@@ -167,7 +167,7 @@ function DiscardSheet({
   const [busy, setBusy] = useState(false);
   return (
     <Sheet title={t(`${I}.discardTitle`)} width="small" testId="mn-op-discard-sheet" closable={!busy} onClose={onClose} returnFocus={returnFocus}>
-      <div className="mg-sheet-body">
+      <div className="mg-sheet-body form-stack">
         <p>{t(`${I}.discardText.${op.kind}`)}</p>
         <footer className="mg-sheet-footer">
           <span />
@@ -250,7 +250,7 @@ function ResendSheet({
   return (
     <Sheet title={t(`${I}.resendTitle`)} width="small" testId="mn-op-resend-sheet" closable={!busy} onClose={onClose} returnFocus={returnFocus}>
       <form
-        className="mg-sheet-body"
+        className="mg-sheet-body form-stack"
         onSubmit={(e) => {
           e.preventDefault();
           void send();

@@ -100,7 +100,7 @@ export function TrackSheet({ rows, onClose, onTracked }: { rows: MasternodeRow[]
   return (
     <Sheet title={t("masternodes.myMasternodes.track.title")} width="medium" testId="mn-track-sheet" onClose={onClose}>
       <form
-        className="mg-sheet-body"
+        className="mg-sheet-body form-stack"
         onSubmit={(e) => {
           e.preventDefault();
           void (found && picked ? track() : find());
@@ -208,7 +208,7 @@ export function AddKeySheet({ row, onClose, onUnlock }: { row: MasternodeRow; on
   return (
     <Sheet title={t("masternodes.myMasternodes.keys.title")} width="small" testId="mn-add-key-sheet" onClose={onClose}>
       {result !== null ? (
-        <div className="mg-sheet-body">
+        <div className="mg-sheet-body form-stack">
           <p className="mg-notice mg-notice-info" role="status" data-testid="mn-add-key-result">
             {keyResultText(result)}
           </p>
@@ -221,7 +221,7 @@ export function AddKeySheet({ row, onClose, onUnlock }: { row: MasternodeRow; on
         </div>
       ) : writable && offered ? (
         <form
-          className="mg-sheet-body"
+          className="mg-sheet-body form-stack"
           onSubmit={(e) => {
             e.preventDefault();
             void add(offered);
@@ -270,7 +270,7 @@ export function AddKeySheet({ row, onClose, onUnlock }: { row: MasternodeRow; on
           </SheetFooter>
         </form>
       ) : (
-        <div className="mg-sheet-body" data-testid="mn-add-key-unlock-first">
+        <div className="mg-sheet-body form-stack" data-testid="mn-add-key-unlock-first">
           {writable && (
             <p className="mg-small" role="status" data-testid="mn-add-key-wait">
               {addKeyWaitText(row)}
@@ -350,7 +350,7 @@ function RemoveKeySheet({ row, line, onClose }: { row: MasternodeRow; line: Atta
   };
   return (
     <Sheet title={line.confirmTitle} width="small" testId="mn-remove-key-sheet" onClose={onClose}>
-      <div className="mg-sheet-body">
+      <div className="mg-sheet-body form-stack">
         <p className="mg-flush">{t("masternodes.myMasternodes.keys.removeText")}</p>
         {error && (
           <p className="mg-field-error" role="alert" data-testid="mn-remove-key-error">
@@ -387,7 +387,7 @@ export function UntrackSheet({ row, onClose }: { row: MasternodeRow; onClose: ()
   };
   return (
     <Sheet title={t("masternodes.myMasternodes.untrack.title")} width="small" testId="mn-untrack-sheet" onClose={onClose}>
-      <div className="mg-sheet-body">
+      <div className="mg-sheet-body form-stack">
         <p className="mg-flush">{t("masternodes.myMasternodes.untrack.text", { name: rowName(row) })}</p>
         {keysLine && (
           <p className="mg-flush" data-testid="mn-untrack-keys">

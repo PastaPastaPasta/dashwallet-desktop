@@ -18,7 +18,7 @@ export function NumbersSheet({ info, network, onClose }: { info: GovernanceInfo;
   const { cycle, votes } = numbersRows(info, sync.data, rows, (d) => `${shown.compact(d)} ${shown.name}`);
   return (
     <Sheet title={t("masternodes.governance.numbersSheet.title")} width="medium" testId="numbers-sheet" onClose={onClose}>
-      <div className="mg-sheet-body">
+      <div className="mg-sheet-body form-stack">
         <h3 className="mg-section-title mg-flush">{t("masternodes.governance.numbersSheet.cycle")}</h3>
         <NumbersList rows={cycle} testId="numbers-cycle" />
         <h3 className="mg-section-title mg-flush">{t("masternodes.governance.numbersSheet.votes")}</h3>

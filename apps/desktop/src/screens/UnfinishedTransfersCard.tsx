@@ -234,24 +234,25 @@ export function UnfinishedTransfersSheet({ model, walletId, network, onClose }: 
           return (
             <div className="detail-row" key={key} data-testid="unfinished-row" data-state={finished ?? lock.state}>
               <dt className="detail-label">{C.sheet.kind[lock.kind]}</dt>
-              <dd className="detail-value">
-                {lock.remainingCredits !== null ? (
-                  // What is left of the full value: the text follows the language, each amount left to right.
-                  <span data-testid="unfinished-row-amount">
-                    {tr.rich("onboarding.unfinished.sheet.rowLeft", {
-                      left: <bdi dir="ltr">{fmt.duffs(creditsToDuffs(lock.remainingCredits))}</bdi>,
-                      amount: <bdi dir="ltr">{fmt.duffs(lock.duffs)}</bdi>,
-                    })}
+              <dd className="detail-value unfinished-row-value">
+                <span>
+                  {lock.remainingCredits !== null ? (
+                    // What is left of the full value: the text follows the language, each amount left to right.
+                    <span data-testid="unfinished-row-amount">
+                      {tr.rich("onboarding.unfinished.sheet.rowLeft", {
+                        left: <bdi dir="ltr">{fmt.duffs(creditsToDuffs(lock.remainingCredits))}</bdi>,
+                        amount: <bdi dir="ltr">{fmt.duffs(lock.duffs)}</bdi>,
+                      })}
+                    </span>
+                  ) : (
+                    <bdi dir="ltr" data-testid="unfinished-row-amount">
+                      {fmt.duffs(lock.duffs)}
+                    </bdi>
+                  )}{" "}
+                  <span className="chip" data-testid="unfinished-row-state">
+                    {offHere ? C.sheet.testNetworksOnly : C.sheet.state[lock.state]}
                   </span>
-                ) : (
-                  <bdi dir="ltr" data-testid="unfinished-row-amount">
-                    {fmt.duffs(lock.duffs)}
-                  </bdi>
-                )}{" "}
-                <span className="chip" data-testid="unfinished-row-state">
-                  {offHere ? C.sheet.testNetworksOnly : C.sheet.state[lock.state]}
                 </span>
-                <br />
                 <CopyValue value={lock.txid} action={tr("home.unfinished.copyTxid")} mono truncate />
                 {result && (
                   <p className={result.kind === "notApplied" ? "form-problem" : "field-hint"} role="status" data-testid="unfinished-row-result">

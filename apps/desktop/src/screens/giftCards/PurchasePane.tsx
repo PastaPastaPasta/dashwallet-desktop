@@ -470,7 +470,7 @@ export function PurchasePane({
       )}
 
       {!loading && (hasFixed || hasRange) && (
-        <form className="gift-panel" style={{ padding: 0 }} onSubmit={(e) => void submit(e)}>
+        <form className="form-stack" onSubmit={(e) => void submit(e)}>
           {catalogs.length > 1 && pickedProvider !== null && (
             <ProviderOfferPicker
               catalogs={catalogs}

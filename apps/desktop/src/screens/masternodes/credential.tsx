@@ -123,7 +123,7 @@ export function CredentialField({ c, busy, testId, className }: { c: Credential;
     if (!busy && c.error) field.current?.focus();
   }, [busy, c.error]);
   return (
-    <div className={className}>
+    <div className={className ? `mg-credential ${className}` : "mg-credential"}>
       {c.prompt === "passphrase" && (
         <div className="form-field">
           <label htmlFor={id}>{t("masternodes.governance.credential.passphrase")}</label>

@@ -27,6 +27,12 @@ if [[ -n "${DW_ROUTE_SHOTS:-}" ]]; then
   mkdir -p "$DW_ROUTE_SHOTS"
   shots=(-e "DW_ROUTE_SHOTS=$DW_ROUTE_SHOTS" -v "$DW_ROUTE_SHOTS:$DW_ROUTE_SHOTS")
 fi
+# DW_SPACING_SHOTS=<dir>: e2e/dialog-spacing.spec.ts also writes each state's dialog or form there.
+if [[ -n "${DW_SPACING_SHOTS:-}" ]]; then
+  [[ "$DW_SPACING_SHOTS" == /* ]] || { echo "DW_SPACING_SHOTS must be an absolute path" >&2; exit 2; }
+  mkdir -p "$DW_SPACING_SHOTS"
+  shots+=(-e "DW_SPACING_SHOTS=$DW_SPACING_SHOTS" -v "$DW_SPACING_SHOTS:$DW_SPACING_SHOTS")
+fi
 # DW_SWEEP_DIR=<dir>: e2e/layout-sweep.spec.ts writes its shots and metrics there (scripts/layout-sweep.sh).
 if [[ -n "${DW_SWEEP_DIR:-}" ]]; then
   [[ "$DW_SWEEP_DIR" == /* ]] || { echo "DW_SWEEP_DIR must be an absolute path" >&2; exit 2; }
