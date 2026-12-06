@@ -417,7 +417,7 @@ test.describe("Home", () => {
     await page.getByTestId("transfer-amount").fill("0.5");
     await page.getByTestId("transfer-continue").click();
     const confirm = page.getByTestId("platform-fund-confirm");
-    await expect(confirm).toContainText("leaves your Dash wallet");
+    await expect(page.getByTestId("platform-fund-confirm-rows")).toContainText(/From\s*Dash wallet/);
     await expect(page.getByTestId("platform-fund-confirm-to-label")).toHaveText("Your Platform address");
     const to = page.getByTestId("platform-fund-confirm-to");
     await expect(to.locator("bdi")).toHaveAttribute("title", "tdash1k9w4v7d2n8x3c5m0q6z8r2t4y6u8p0s2a4d6f8h0");

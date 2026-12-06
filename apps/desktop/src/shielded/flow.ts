@@ -110,9 +110,6 @@ export const SHIELDED_COPY = {
     get quoteFailed() {
       return t("transfer.shielded.confirm.quoteFailed");
     },
-    get amount() {
-      return t("transfer.shielded.confirm.amount");
-    },
     get fee() {
       return t("transfer.shielded.confirm.fee");
     },
@@ -128,9 +125,6 @@ export const SHIELDED_COPY = {
     },
     get totalFromWallet() {
       return t("transfer.shielded.confirm.totalFromWallet");
-    },
-    get lock() {
-      return t("transfer.shielded.confirm.lock");
     },
     get gain() {
       return t("transfer.shielded.confirm.gain");

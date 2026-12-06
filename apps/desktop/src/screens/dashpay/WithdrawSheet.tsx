@@ -7,10 +7,12 @@
 import { useId } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { CostTable, NetworkInfo } from "../../api/generated/types";
+import { CREDITS_PER_DUFF } from "../../api/pending";
 import { useBackend, useReceiveAddress } from "../../api/queries";
 import { useDebounced } from "../../app/useDebounced";
 import { useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { payoutFeeCredits, ReviewSummary } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
 import { creditBalance } from "../../dashpay/profile";
 import {
@@ -131,9 +133,10 @@ function FormStep({ flow, walletId, identity, costs, network }: { flow: Withdraw
 
 /** W2: the quote and Confirm & withdraw under its grant. */
 function ConfirmStep({ flow, walletId, credits, amount }: { flow: WithdrawFlow; walletId: string; credits: (c: string) => string; amount: (duffs: number) => string }) {
-  useT();
+  const t = useT();
   const quote = useWithdrawQuote(walletId, flow.identity, flow.amount);
   const q = quote.data;
+  const payoutFee = q ? BigInt(payoutFeeCredits(q.credits, q.expectedDuffs)) : 0n;
   return (
     <>
       <p className="sheet-text">{C.confirm.message}</p>
@@ -146,38 +149,25 @@ function ConfirmStep({ flow, walletId, credits, amount }: { flow: WithdrawFlow; 
           {C.confirm.quoting}
         </p>
       ) : (
-        <dl className="detail-list topup-quote" data-testid="withdraw-quote">
-          <div className="detail-row">
-            <dt className="detail-label">{C.confirm.withdraw}</dt>
-            <dd className="detail-value" data-testid="withdraw-quote-credits">
-              <bdi dir="ltr">{credits(q.credits)}</bdi>
-            </dd>
-          </div>
-          <div className="detail-row">
-            <dt className="detail-label">{C.confirm.fee}</dt>
-            <dd className="detail-value" data-testid="withdraw-quote-fee">
-              <bdi dir="ltr">{credits(q.feeCredits)}</bdi>
-            </dd>
-          </div>
-          <div className="detail-row topup-total">
-            <dt className="detail-label">{C.confirm.total}</dt>
-            <dd className="detail-value" data-testid="withdraw-quote-total">
-              <bdi dir="ltr">{credits(String(BigInt(q.credits) + BigInt(q.feeCredits)))}</bdi>
-            </dd>
-          </div>
-          <div className="detail-row">
-            <dt className="detail-label">{C.confirm.receive}</dt>
-            <dd className="detail-value" data-testid="withdraw-quote-duffs">
-              <bdi dir="ltr">{amount(q.expectedDuffs)}</bdi>
-            </dd>
-          </div>
-          <div className="detail-row">
-            <dt className="detail-label">{C.confirm.to}</dt>
-            <dd className="detail-value withdraw-to" data-testid="withdraw-quote-to">
-              {flow.destination}
-            </dd>
-          </div>
-        </dl>
+        <ReviewSummary
+          testId="withdraw-quote"
+          source="identity"
+          address={flow.destination ?? undefined}
+          addressId="withdraw-quote-to"
+          received={BigInt(q.expectedDuffs) * CREDITS_PER_DUFF}
+          receivedId="withdraw-quote-duffs"
+          receivedBound="about"
+          taken={BigInt(q.credits) + BigInt(q.feeCredits)}
+          takenId="withdraw-quote-total"
+          takenBound="atMost"
+          amount={{ credits: BigInt(q.credits), testId: "withdraw-quote-credits" }}
+          duffs={amount}
+          fees={[
+            { label: t("transfer.review.platformFeeAtMost"), credits: BigInt(q.feeCredits), testId: "withdraw-quote-fee" },
+            { label: t("transfer.review.networkFeeAbout"), credits: payoutFee, testId: "withdraw-quote-core-fee" },
+          ]}
+          fromAmount={payoutFee > 0n ? "network" : undefined}
+        />
       )}
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" data-testid="withdraw-back" disabled={flow.running} onClick={() => flow.back()}>
@@ -206,7 +196,7 @@ export function WithdrawSheet({ flow, walletId, network, costs }: { flow: Withdr
   return (
     <>
       <Sheet title={C.title} width="small" testId="withdraw-sheet" onClose={() => flow.close()}>
-        <div data-testid="withdraw-body" data-step={step}>
+        <div className="move-body" data-testid="withdraw-body" data-step={step}>
           {step === "form" && flow.identity !== null && <FormStep flow={flow} walletId={walletId} identity={flow.identity} costs={costs} network={network} />}
           {step === "confirm" && <ConfirmStep flow={flow} walletId={walletId} credits={credits} amount={amount} />}
           {step === "running" && (

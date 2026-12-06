@@ -8,7 +8,6 @@ import { usePlatformActivity, usePlatformMoveQuote } from "../api/queries";
 import { navigate, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { useT } from "../i18n";
-import { DetailRow } from "../components/detail";
 import { TransferOutcome } from "../components/TransferOutcome";
 import { payoutFeeCredits, ReviewSummary } from "../components/ReviewSummary";
 import { MoveSteps } from "../components/MoveSteps";
@@ -67,22 +66,23 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
       ) : (
         <ReviewSummary
           testId="platform-move-quote"
-          receive={tr.rich("transfer.review.receive.core", { amount: <bdi dir="ltr" data-testid="platform-move-quote-duffs">{amount(q.expectedDuffs)}</bdi> })}
           source="platform"
-          total={credits(q.credits)}
-          totalId="platform-move-quote-total"
           destination={tr("transfer.pools.core")}
           address={q.to}
           addressId="platform-move-quote-to"
-          feeTotal={credits(String(BigInt(q.credits) - BigInt(q.expectedDuffs) * CREDITS_PER_DUFF))}
-          feeBound="about"
+          received={BigInt(q.expectedDuffs) * CREDITS_PER_DUFF}
+          receivedId="platform-move-quote-duffs"
+          receivedBound="about"
+          taken={BigInt(q.credits)}
+          takenId="platform-move-quote-total"
+          takenBound="about"
+          duffs={amount}
           fees={[
-            { label: tr("transfer.review.platformFeeAbout"), value: credits(q.feeCredits), testId: "platform-move-quote-fee" },
-            { label: tr("transfer.review.networkFeeAbout"), value: credits(payoutFeeCredits(plannedWithdrawalCredits(q), q.expectedDuffs)), fromAmount: true, testId: "platform-move-quote-core-fee" },
+            { label: tr("transfer.review.platformFeeAbout"), credits: BigInt(q.feeCredits), testId: "platform-move-quote-fee" },
+            { label: tr("transfer.review.networkFeeAbout"), credits: BigInt(payoutFeeCredits(plannedWithdrawalCredits(q), q.expectedDuffs)), testId: "platform-move-quote-core-fee" },
           ]}
-        >
-          <DetailRow label={tr("transfer.review.withdrawn")}><bdi dir="ltr" data-testid="platform-move-quote-credits">{credits(plannedWithdrawalCredits(q))}</bdi></DetailRow>
-        </ReviewSummary>
+          fromAmount="networkPlatform"
+        />
       )}
       {warning && (
         <p className="fee-warning" role="alert" data-testid="platform-move-fee-warning">
@@ -145,7 +145,7 @@ export function MoveBody({ flow, walletId, network, block, soleClose = true, onA
   const refusal = step === "refused" ? moveErrorText(flow.error, credits, activity.data, flow.exitOf) : "";
   const outcomeId = useId();
   return (
-    <div data-testid="platform-move-body" data-step={step}>
+    <div className="move-body" data-testid="platform-move-body" data-step={step}>
       {step === "confirm" && <ConfirmStep flow={flow} walletId={walletId} credits={credits} amount={amount} block={block} />}
       {(step === "running" || (step === "done" && outcome?.state === "done" && outcome.winnerKnown !== false && outcome.expectedDuffs !== null)) && (
         <TransferOutcome
