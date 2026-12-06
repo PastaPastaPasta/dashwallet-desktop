@@ -9,7 +9,7 @@ import { useShownMainName } from "../dashpay/queries";
 import { namesState, type NamesState } from "../dashpay/status";
 import { walletAvatarLetter, walletDisplayName } from "../format/walletName";
 import { useT, type Translate } from "../i18n";
-import { EyeIcon } from "./basics";
+import { DashButton, EyeIcon } from "./basics";
 import { WalletName } from "./walletName";
 import { barSync, type SyncItem } from "../format/syncItems";
 import { Avatar } from "../screens/contacts/Avatar";
@@ -665,9 +665,9 @@ export function StatusBar({
         <span>{unitName}</span>
         {hd && <span>{t("shell.status.hd")}</span>}
         {lock?.state === "unlockedMixingOnly" ? (
-          <button type="button" className="status-button" data-testid="status-unlock" title={t("shell.status.unlockFully")} onClick={onUnlock}>
+          <DashButton variant="tintedBlue" size="small" className="status-unlock" data-testid="status-unlock" title={t("shell.status.unlockFully")} onClick={onUnlock}>
             {lockText}
-          </button>
+          </DashButton>
         ) : (
           lock && <span>{lockText}</span>
         )}

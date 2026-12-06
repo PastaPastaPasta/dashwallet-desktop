@@ -17,7 +17,7 @@ import { AssetIcon } from "../../dex/AssetIcon";
 import { buyDepositStatus, buyRefreshOffered, quoteLive } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
 import { acknowledgeSell, modeAfterResult, modeAfterSend, pinReviewed, SellDeposit, sellKey, subscribeUnsettledSells, unsettledSell, type ReviewedSell, type SellMode, type SellSent } from "../../dex/sell";
-import { amountAfterAssetChange, assetContract, defaultBuyAsset, isCanonicalAsset, pickerRows, sameAssetId } from "../../dex/picker";
+import { amountAfterAssetChange, asciiUpper, assetContract, defaultBuyAsset, isCanonicalAsset, pickerRows, sameAssetId } from "../../dex/picker";
 import { buildDepositUri } from "../../dex/uri";
 import { useDisplay } from "../../format/display";
 import { useT, type Translate } from "../../i18n";
@@ -1101,11 +1101,11 @@ export function SellFlow({
 
               <div className="dex-detail-rows">
                 {prefillBanner?.externalAmount &&
-                  (asset.id.toUpperCase() === prefillBanner.assetId.toUpperCase() ||
+                  (sameAssetId(asset.id, prefillBanner.assetId) ||
                     (!prefillBanner.assetId.includes("-") &&
                       !asset.id.includes("-") &&
-                      asset.chain.toUpperCase() === prefillBanner.chain.toUpperCase() &&
-                      asset.symbol.toUpperCase() === prefillBanner.symbol.toUpperCase())) && (
+                      asciiUpper(asset.chain) === asciiUpper(prefillBanner.chain) &&
+                      asciiUpper(asset.symbol) === asciiUpper(prefillBanner.symbol))) && (
                     <DetailRow label={t("dex.sell.requestedFromPay")}>
                       <span data-testid="dex-sell-requested-from-pay">{prefillBanner.externalAmount} {prefillBanner.symbol}</span>
                     </DetailRow>
@@ -1134,11 +1134,11 @@ export function SellFlow({
               </div>
 
               {prefillBanner?.externalAmount &&
-                (asset.id.toUpperCase() === prefillBanner.assetId.toUpperCase() ||
+                (sameAssetId(asset.id, prefillBanner.assetId) ||
                   (!prefillBanner.assetId.includes("-") &&
                     !asset.id.includes("-") &&
-                    asset.chain.toUpperCase() === prefillBanner.chain.toUpperCase() &&
-                    asset.symbol.toUpperCase() === prefillBanner.symbol.toUpperCase())) &&
+                    asciiUpper(asset.chain) === asciiUpper(prefillBanner.chain) &&
+                    asciiUpper(asset.symbol) === asciiUpper(prefillBanner.symbol))) &&
                 Number.isFinite(Number(quote.expectedToAmount)) &&
                 Number.isFinite(Number(prefillBanner.externalAmount)) &&
                 Number(quote.expectedToAmount) < Number(prefillBanner.externalAmount) && (
@@ -1164,7 +1164,7 @@ export function SellFlow({
           <div className="dex-actions">
             <div className="dex-actions-end">
               <DashButton variant="tintedGray" disabled={sent !== null} onClick={() => goStep("destination")}>{t("dex.sell.back")}</DashButton>
-              <DashButton variant="tintedBlue" size="small" disabled={sent !== null} onClick={() => goStep("amount")}>{t("dex.sell.stepAmount")}</DashButton>
+              <DashButton variant="tintedBlue" disabled={sent !== null} onClick={() => goStep("amount")}>{t("dex.sell.stepAmount")}</DashButton>
             </div>
             <DashButton
               ref={confirmBtn}

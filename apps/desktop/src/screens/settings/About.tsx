@@ -16,8 +16,6 @@ import { NotYetRow, pendingText, SettingsCard } from "./parts";
 import { UpdatesCard } from "./Updates";
 import { Sheet } from "../../components/sheet";
 
-const LINKS: ProjectLinkName[] = ["issues", "sourceCode", "website"];
-
 /** The sentence with its `{url}` as selectable text and a copy button, wherever a translation puts it. */
 export function FailedLink({ url }: { url: string }) {
   const t = useT();
@@ -33,23 +31,24 @@ export function ProjectLinksView({ failed, onOpen }: { failed: { url: string | n
   const hintId = useId();
   return (
     <SettingsCard title={t("settings.about.links.title")} testId="settings-about-links">
-      {LINKS.map((link) => (
-        <div key={link} className="settings-row">
-          <DashButton
-            variant="plainBlue"
-            data-testid={`settings-link-${link}`}
-            aria-describedby={link === "issues" ? `${hintId}-issues` : undefined}
-            onClick={() => onOpen(link)}
-          >
-            {t(`settings.about.links.${link}`)}
-          </DashButton>
-          {link === "issues" && (
-            <p id={`${hintId}-issues`} className="field-hint settings-hint" data-testid="settings-link-issues-hint">
-              {t("settings.about.links.issuesHint")}
-            </p>
-          )}
-        </div>
-      ))}
+      <div className="settings-row">
+        <DashButton variant="plainBlue" data-testid="settings-link-issues" aria-describedby={`${hintId}-issues`} onClick={() => onOpen("issues")}>
+          {t("settings.about.links.issues")}
+        </DashButton>
+        <p id={`${hintId}-issues`} className="field-hint settings-hint" data-testid="settings-link-issues-hint">
+          {t("settings.about.links.issuesHint")}
+        </p>
+      </div>
+      <div className="settings-row">
+        <DashButton variant="plainBlue" data-testid="settings-link-sourceCode" onClick={() => onOpen("sourceCode")}>
+          {t("settings.about.links.sourceCode")}
+        </DashButton>
+      </div>
+      <div className="settings-row">
+        <DashButton variant="plainBlue" data-testid="settings-link-website" onClick={() => onOpen("website")}>
+          {t("settings.about.links.website")}
+        </DashButton>
+      </div>
       {failed && (
         <p className="form-problem" role="alert" data-testid="settings-link-failed">
           {failed.url === null ? t("onboarding.error.generic") : <FailedLink url={failed.url} />}

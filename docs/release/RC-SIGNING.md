@@ -13,17 +13,23 @@ there is no `SHA256SUMS.asc`, and the candidate publishes its 8 assets at once.
 
 - The credentials are the `release-signing` environment's `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD` and
   `APPLE_API_KEY_P8` secrets and its `APPLE_API_KEY_ID` and `APPLE_API_ISSUER_ID` variables
-  ([`CI-SIGNING.md`](CI-SIGNING.md)). The environment admits tags `v*` only and has no required reviewer, so no
-  candidate waits for a click; the `release-tags` ruleset lets only the repository owner create, move or delete a
-  `v*` tag. `macos-sign` builds nothing and installs no dependency, so no build script runs beside the credentials.
+  ([`CI-SIGNING.md`](CI-SIGNING.md)). `release-signing` is meant to admit tags `v*` only. A required reviewer on
+  it holds every candidate's macOS signing for a click. The `release-tags` ruleset is meant to let only the
+  repository owner create, move or delete a `v*` tag. Check both before a tag: Settings ▸ Environments ▸
+  release-signing (deployment branches and tags, and required reviewers) and Settings ▸ Rules ▸ Rulesets
+  (`release-tags`). `macos-sign` builds nothing and installs no dependency, so no build script runs beside the
+  credentials.
 - If signing or notarization fails, the run stops before `checksums` and nothing is published. Fix it and run the
   tag's failed jobs again, or cut the next candidate.
 - `gh variable set DW_RC_MACOS_SIGNING --body 0 --repo PastaPastaPasta/dashwallet-desktop` turns it off (keyless
   candidates, as rc.1 to rc.5). `DW_SIGN_RC=1` replaces it with the detached path below.
 - A tag `vX.Y.Z-signcheck.N` on a commit of `main` builds and signs the same way and publishes nothing: a rehearsal.
   The signed dmg is the run's `dist-macos` artifact. Delete the tag afterwards.
-- Check a download: `spctl -a -vv --type execute "/Applications/DashPay Desktop.app"` says
-  `source=Notarized Developer ID`, and its `origin=` names the Developer ID Application identity of team `44RJ69WHFF`.
+- Check a download. On the `.dmg`: `codesign --verify --verbose=2` and
+  `spctl --assess --type open --context context:primary-signature -vv`. On `DashPay Desktop.app`:
+  `codesign --verify --deep --strict --verbose=2` and `spctl --assess --type execute -vv`. `codesign` reports
+  `valid on disk`, `spctl` reports `accepted` and `source=Notarized Developer ID`, and `xcrun stapler validate`
+  on each reports `The validate action worked!`. The Developer ID Application identity is team `44RJ69WHFF`.
 - The candidate is also an update for testers who turned on "Get release candidates": `macos-sign` packs the notarized
   app into `dashpay-desktop-X.Y.Z-rc.N-macos-universal.app.tar.gz`, the `dashpay-desktop-rc-feed` job signs it, the
   AppImage and the NSIS installer with CI's candidate updater key (`release-signing` secrets
@@ -76,10 +82,10 @@ account. Do (a) to (c) before the candidate's tag; (d) is the cut itself. The re
   [publish](#6-publish-verify-attach-attest-release-publish-signedyml). If it can't finish, use the
   [keyless fallback](#fallback-publish-the-waiting-candidate-keyless).
 
-In the same Settings visit (section 1 lists it too): the `release` environment (**Settings ▸ Environments ▸
-release**) still holds the old `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets and has
-no required reviewer. Neither workflow reads them, but a key that can sign updates for 0.3.x should not stay in
-GitHub: delete both, and add yourself under **Required reviewers**. The candidate doesn't wait on this.
+In the same Settings visit (section 1 lists it too): open the `release` environment (**Settings ▸ Environments ▸
+release**). Neither workflow reads `TAURI_SIGNING_PRIVATE_KEY` or `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. If either
+secret is listed, delete it: a key that can sign updates for 0.3.x should not stay in GitHub. If you are not a
+required reviewer there, add yourself. The candidate doesn't wait on this.
 
 The release signer signs a release candidate `vX.Y.Z-rc.N` on their own Mac, the same way as a stable release
 ([`SIGNING.md`](SIGNING.md), the Dash Core detached-signatures model). CI builds and attests the unsigned files. The
@@ -138,8 +144,9 @@ lands by pull request before the tag.
       takes the same `1.0.0`; later candidates and the final tag need no further bump. A candidate build still shows
       the "pre-release test build" warning, because its build version is `1.0.0-rc.1`, not `1.0.0`.
 - [ ] **Pinned identities** (the table in [Public identity values](#public-identity-values-the-signer-fills-in)).
-      `docs/release/signing-identities.json` and `docs/release/release-key.asc` hold placeholders today, and
-      `release-attach.sh` refuses to publish until they hold the real public values. Optionally,
+      `docs/release/signing-identities.json` and `docs/release/release-key.asc` must hold the real public values at
+      the tag. `release-attach.sh` refuses to publish while they are still the placeholders. Confirm with the jq
+      checks in that section, and with `gpg --show-keys --with-fingerprint docs/release/release-key.asc`. Optionally,
       `docs/release/windows-ca.pem` holds the Windows CA root and intermediates.
 - [ ] **Release notes.** `docs/release/1.0.0-notes.md` shows the keyless wording, and an HTML comment marked
       `SIGNED` next to each keyless part (Known limitations, Files, Install, Verify) gives the signed wording:
