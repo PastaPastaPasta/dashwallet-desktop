@@ -24,7 +24,9 @@ use super::payments::{
 };
 use super::registration_flow::b58;
 use super::runtime::guard;
-use super::shielded::{ShieldedActivity, ShieldedActivityKind, ShieldedSpendState};
+use super::shielded::{
+    ShieldedActivity, ShieldedActivityKind, ShieldedDirection, ShieldedSpendState,
+};
 use super::shielded_pool::{self as pool, MEMO_BYTES, Quoting, ShieldedLib, Spent, To};
 use super::signers::LockedContactCrypto;
 use super::trust::Rule5;
@@ -493,6 +495,32 @@ impl NetworkSession {
         Ok(reserved)
     }
 
+    /// Reads each withdrawal of `rows` by whose address it paid
+    /// ([`mark_withdrawals_by_owner`]), from the wallet's own funds addresses.
+    pub(crate) async fn mark_own_withdrawals(
+        &self,
+        wallet: WalletId,
+        rows: &mut [ShieldedActivity],
+    ) {
+        if !rows
+            .iter()
+            .any(|r| r.kind == ShieldedActivityKind::Withdrawal)
+        {
+            return;
+        }
+        let Ok(manager) = self.manager() else {
+            return;
+        };
+        let wm = manager.wallet_manager_arc();
+        let wm = wm.read().await;
+        let Some(info) = wm.get_wallet_info(&wallet.0) else {
+            return;
+        };
+        mark_withdrawals_by_owner(rows, self.network.core_network(), |a| {
+            crate::coins::wallet_funds_address(info, a)
+        });
+    }
+
     /// Names the contact a payout paid on each withdrawal of `rows` (P10):
     /// by the payout row whose transition the row's artifact carries, else
     /// by the destination address through the payee scripts.
@@ -561,5 +589,91 @@ impl NetworkSession {
                 None => by_address().and_then(|c| payees.counterparty(&c)),
             };
         }
+    }
+}
+
+/// A withdrawal to one of the wallet's own funds addresses (`own`: Transfer's
+/// move to the Dash wallet) reads as a self-transfer; one to any other
+/// address (Pay's send from Shielded to someone's Dash address) as a payment
+/// out. A row whose address can't be read keeps the library's direction.
+pub(crate) fn mark_withdrawals_by_owner(
+    rows: &mut [ShieldedActivity],
+    network: dashcore::Network,
+    own: impl Fn(&Address) -> bool,
+) {
+    for row in rows
+        .iter_mut()
+        .filter(|r| r.kind == ShieldedActivityKind::Withdrawal)
+    {
+        let address = (row.counterparty.as_deref())
+            .and_then(|a| a.parse::<Address<_>>().ok())
+            .and_then(|a| a.require_network(network).ok());
+        if let Some(address) = address {
+            row.direction = if own(&address) {
+                ShieldedDirection::SelfTransfer
+            } else {
+                ShieldedDirection::Out
+            };
+        }
+    }
+}
+
+#[cfg(test)]
+mod own_withdrawal_tests {
+    use super::super::shielded::ShieldedActivityStatus;
+    use super::*;
+
+    const OWN: &str = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
+    const PAYEE: &str = "yQWsoTNJq59DqBg4Z2Qup3k3qchPaWz29n";
+
+    fn row(kind: ShieldedActivityKind, counterparty: Option<&str>) -> ShieldedActivity {
+        ShieldedActivity {
+            id: "ab".into(),
+            kind,
+            direction: ShieldedDirection::Out,
+            credits: 10_000_000_000,
+            fee_credits: Some(20_000_000),
+            counterparty: counterparty.map(str::to_owned),
+            memo: None,
+            block_height: None,
+            status: ShieldedActivityStatus::Confirmed,
+            created_at: None,
+            contact: None,
+            refusal: None,
+            core_txid: None,
+        }
+    }
+
+    /// Pay's send from Shielded to someone's Dash address is a payment out;
+    /// Transfer's move to the wallet's own address a self-transfer.
+    #[test]
+    fn a_withdrawal_reads_as_a_move_only_to_the_wallets_own_address() {
+        let mut rows = vec![
+            row(ShieldedActivityKind::Withdrawal, Some(OWN)),
+            row(ShieldedActivityKind::Withdrawal, Some(PAYEE)),
+            row(ShieldedActivityKind::Withdrawal, None),
+            row(ShieldedActivityKind::Withdrawal, Some("not an address")),
+            row(ShieldedActivityKind::Sent, Some(OWN)),
+        ];
+        mark_withdrawals_by_owner(&mut rows, dashcore::Network::Testnet, |a| {
+            a.to_string() == OWN
+        });
+        let directions: Vec<_> = rows.iter().map(|r| r.direction).collect();
+        assert_eq!(
+            directions,
+            [
+                ShieldedDirection::SelfTransfer,
+                ShieldedDirection::Out,
+                ShieldedDirection::Out,
+                ShieldedDirection::Out,
+                ShieldedDirection::Out,
+            ]
+        );
+        // The payee's address is read too: owning it makes that row a move.
+        mark_withdrawals_by_owner(&mut rows, dashcore::Network::Testnet, |a| {
+            a.to_string() == PAYEE
+        });
+        assert_eq!(rows[0].direction, ShieldedDirection::Out);
+        assert_eq!(rows[1].direction, ShieldedDirection::SelfTransfer);
     }
 }
