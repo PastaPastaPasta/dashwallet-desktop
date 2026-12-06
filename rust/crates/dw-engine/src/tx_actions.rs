@@ -48,7 +48,8 @@ pub enum TxActionRefusal {
     AlreadyAbandoned,
     Coinbase,
     /// The network still mines it: an asset unlock within its expiry
-    /// window, which nothing can replace and whose Abandon frees no coin.
+    /// window, or one whose txid outlives a re-sign, which nothing can
+    /// replace and whose Abandon frees no coin.
     InMempool,
     NotSentByWallet,
     /// The ChainLock exception (#170 case 14) lacks a coin the payment's
@@ -1992,7 +1993,7 @@ struct Facts {
     abandon_marked: bool,
     /// Its asset lock is tracked ([`TxActionRefusal::PlatformFunding`]).
     platform_funding: bool,
-    /// An asset unlock out of a block that the next block may still mine
+    /// An asset unlock out of a block that a later block may still mine
     /// ([`unlock_minable`]).
     unlock_minable: bool,
 }
@@ -2001,18 +2002,29 @@ struct Facts {
 /// unlock (Dash Core `HEIGHT_DIFF_EXPIRING`, evo/assetlocktx.cpp).
 const ASSET_UNLOCK_EXPIRY: u32 = 48;
 
-/// Whether `entry` is an asset unlock out of a block that the block after
-/// `tip` may still mine. Platform signed it and burnt the credits it pays
-/// out, and it has no inputs: nothing can replace it and an Abandon frees no
-/// coin, so it waits for its block like a transaction in the mempool.
-fn unlock_minable(entry: &TxEntry, tip: u32) -> bool {
-    use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
-    let Some(TransactionPayload::AssetUnlockPayloadType(p)) = &entry.tx.special_transaction_payload
-    else {
-        return false;
+/// Whether `tx`, out of a block (`!mined`), is an asset unlock that a block
+/// after `tip` may still mine. Platform signed it and burnt the credits it
+/// pays out, and it has no inputs: nothing can replace it and an Abandon
+/// frees no coin, so it waits for its block like a transaction in the
+/// mempool. Its type decides, not its payload's decoding: one whose payload
+/// stayed raw bytes has no known request height and always may. So does one
+/// at [`AssetUnlockPayload::STABLE_TXID_VERSION`] or later: when its request
+/// expires, Platform signs the withdrawal again under the same txid, so the
+/// request height of the instance the wallet holds no longer bounds it.
+fn unlock_minable(tx: &Transaction, mined: bool, tip: u32) -> bool {
+    use dashcore::blockdata::transaction::special_transaction::asset_unlock::qualified_asset_unlock::AssetUnlockPayload;
+    use dashcore::blockdata::transaction::special_transaction::{
+        TransactionPayload, TransactionType,
     };
-    entry.context.block_info().is_none()
-        && tip.saturating_add(1)
+    if mined || tx.tx_type() != TransactionType::AssetUnlock {
+        return false;
+    }
+    let Some(TransactionPayload::AssetUnlockPayloadType(p)) = &tx.special_transaction_payload
+    else {
+        return true;
+    };
+    p.base.version >= AssetUnlockPayload::STABLE_TXID_VERSION
+        || tip.saturating_add(1)
             <= (p.request_info.request_height).saturating_add(ASSET_UNLOCK_EXPIRY)
 }
 
@@ -3064,7 +3076,7 @@ fn facts(entry: &TxEntry, view: &ChainView<'_>, proof: &ChainProof) -> Facts {
         matures_in: status.matures_in,
         abandon_marked: false,
         platform_funding: false,
-        unlock_minable: unlock_minable(entry, view.tip),
+        unlock_minable: unlock_minable(&entry.tx, entry.context.block_info().is_some(), view.tip),
     }
 }
 
@@ -3589,6 +3601,30 @@ impl NetworkSession {
         result
     }
 
+    /// [`unlock_minable`] for `root` at the tip key-wallet holds `core` at,
+    /// read under the wallet manager's lock: the history's entry, or else
+    /// key-wallet's record, of the root; in a block when either is.
+    fn root_unlock_minable(&self, wallet: WalletId, root: Txid, core: &ManagedWalletInfo) -> bool {
+        let tip = core
+            .metadata
+            .last_processed_height
+            .max(core.metadata.synced_height);
+        let records = || {
+            (core.accounts.all_accounts().into_iter())
+                .filter_map(|a| a.transactions().get(&root).cloned())
+        };
+        let recorded_mined = records().any(|r| r.context.block_info().is_some());
+        let entry = (self.hub.history).read_wallet(&wallet, |h| {
+            h.txs
+                .get(&root)
+                .map(|e| (e.tx.clone(), e.context.block_info().is_some()))
+        });
+        match entry.or_else(|| records().next().map(|r| (r.transaction, false))) {
+            Some((tx, mined)) => unlock_minable(&tx, mined || recorded_mined, tip),
+            None => false,
+        }
+    }
+
     /// [`Self::abandon_inner`] up to the rescan: the rewind is recorded,
     /// not made, and `recorded` lowered to the checkpoint it starts from,
     /// failure or not. Returns the abandoned txids. `dead_drop`: when the
@@ -3655,6 +3691,11 @@ impl NetworkSession {
             let info = wm
                 .get_wallet_info_mut(&wallet.0)
                 .ok_or_else(|| EngineError::WalletNotFound(wallet.to_string()))?;
+            // Checked again under the lock that applies the abandon: a
+            // rollback since the offer may let a block mine it again.
+            if dead_drop.is_none() && self.root_unlock_minable(wallet, root, &info.core_wallet) {
+                return Err(EngineError::TxActionRefused(TxActionRefusal::InMempool));
+            }
             if let Some(d) = dead_drop
                 && !(self.hub.history).read_wallet(&wallet, |h| {
                     d.event_marks

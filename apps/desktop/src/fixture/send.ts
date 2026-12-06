@@ -85,6 +85,10 @@ export interface SendWorld {
   /** As `platformFunding`, with the lock already built when the detail opens: the detail doesn't
    * offer Abandon, and an Abandon is refused. */
   platformFundingHidden: string[];
+  /** Asset unlocks (unconfirmed incoming `platformTransfer` rows) no block can mine any more: version 1
+   * unlocks past their request's 48-block window. Abandon is offered for them, as the engine offers it;
+   * every other unconfirmed unlock refuses it (`inMempool`). */
+  unlocksExpired: string[];
   /** Payments whose Abandon is refused because a saved transaction of an open wallet doesn't read
    * (the engine's `recordUnreadable`): offered, then refused. Remove Unconfirmed is refused too while
    * any is listed. */
@@ -123,6 +127,7 @@ export const newSendWorld = (): SendWorld => ({
   settledChildHidden: [],
   platformFunding: [],
   platformFundingHidden: [],
+  unlocksExpired: [],
   recordUnreadable: [],
   debitUnknown: [],
   abandonedSweepChunks: [],
@@ -450,19 +455,20 @@ function maxSpendable(world: World, wallet: FixtureWallet, source: CoinSource, f
 }
 
 /** Why the wallet can't abandon `row`. Like dash-qt, it abandons any unconfirmed transaction, incoming too, but
- * an asset unlock (the Core side of a move out of Platform), which a block may still mine (the engine's `inMempool`). */
-function abandonRefusal(row: TxRow): TxActionRefusalName | null {
+ * an asset unlock (the Core side of a move out of Platform) a block may still mine (the engine's `inMempool`):
+ * one not in `expiredUnlocks`. */
+function abandonRefusal(row: TxRow, expiredUnlocks: readonly string[]): TxActionRefusalName | null {
   if (row.status.kind === "abandoned") return "alreadyAbandoned";
   if (row.txType === "generated") return "coinbase";
   if (row.status.confirmations > 0) return "confirmed";
   if (row.status.instantLocked) return "instantLocked";
-  if (row.txType === "platformTransfer" && row.amount > 0) return "inMempool";
+  if (row.txType === "platformTransfer" && row.amount > 0 && !expiredUnlocks.includes(row.txid)) return "inMempool";
   return null;
 }
 
 /** Why the wallet can't resend `row`: it only resends what it sent. */
 function resendRefusal(row: TxRow): TxActionRefusalName | null {
-  return row.amount >= 0 && row.category !== "sent" ? "notSentByWallet" : abandonRefusal(row);
+  return row.amount >= 0 && row.category !== "sent" ? "notSentByWallet" : abandonRefusal(row, []);
 }
 
 /** The wallet's row for `txid`, or `tx_not_found`. */
@@ -893,7 +899,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
         inMempool: null,
         abandoned: row.status.kind === "abandoned",
         canAbandon:
-          (abandonRefusal(row) === null && !world.send.settledChildHidden.includes(txid) && !world.send.platformFundingHidden.includes(txid)) ||
+          (abandonRefusal(row, world.send.unlocksExpired) === null && !world.send.settledChildHidden.includes(txid) && !world.send.platformFundingHidden.includes(txid)) ||
           world.send.rescanFirst.includes(txid),
         canResend: resendRefusal(row) === null || (row.status.kind === "abandoned" && world.send.abandonedSweepChunks.includes(txid)),
         dustLockedOutputs: [],
@@ -913,7 +919,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
       if (ctx.world.send.recordUnreadable.includes(txid)) throw refused("recordUnreadable", walletId);
       if (ctx.world.send.settledChild.includes(txid) || ctx.world.send.settledChildHidden.includes(txid)) throw refused("settledDescendant");
       if (ctx.world.send.platformFunding.includes(txid) || ctx.world.send.platformFundingHidden.includes(txid)) throw refused("platformFunding");
-      const refusal = abandonRefusal(row);
+      const refusal = abandonRefusal(row, ctx.world.send.unlocksExpired);
       if (refusal) throw refused(refusal);
       w.rows = w.rows.map((r) => (r.txid === txid ? { ...r, status: { ...r.status, kind: "abandoned" }, countsTowardBalance: false } : r));
       // A payment whose coin the engine withholds: its pending coin goes. The coins it spent come
