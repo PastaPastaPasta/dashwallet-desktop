@@ -16,22 +16,43 @@ const NATIVE_SYMBOL: Readonly<Record<string, string>> = {
   THOR: "RUNE",
   MAYA: "CACAO",
   GNO: "XDAI",
+  XLAYER: "OKB",
+  MONAD: "MON",
 };
+
+/** Uppercase `a-z` only. Unicode case folding (`ſ` → `S`, `ı` → `I`) must not make a lookalike match. */
+export function asciiUpper(value: string): string {
+  return value.replace(/[a-z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 32));
+}
 
 /** A catalog id as its chain compares it: an EVM hex contract in any case, any other contract (base58) exactly. */
 function idKey(id: string): string {
   const contract = assetContract(id);
-  if (contract === null || /^0x/i.test(contract)) return id.toUpperCase();
-  return id.slice(0, id.length - contract.length).toUpperCase() + contract;
+  if (contract === null || /^0x/i.test(contract)) return asciiUpper(id);
+  return asciiUpper(id.slice(0, id.length - contract.length)) + contract;
 }
 
-/** Token contracts this wallet already knows (Pay's EVM choices and Solana mints). */
-const KNOWN_TOKEN_IDS: ReadonlySet<string> = new Set(
-  [...EVM_CHOICES.map((c) => c.assetId), ...Object.values(SPL_TOKENS).map((s) => s.assetId)].map(idKey),
+type KnownToken = { chain: string; symbol: string };
+
+/**
+ * Token contracts this wallet already knows, keyed the way ids compare.
+ * The value is the chain and symbol that own that id. A row whose symbol merely
+ * spells the id does not own it.
+ */
+const KNOWN_TOKENS: ReadonlyMap<string, KnownToken> = new Map(
+  [
+    ...EVM_CHOICES.map((c) => ({ id: c.assetId, chain: c.chain, symbol: c.symbol })),
+    ...Object.values(SPL_TOKENS).map((s) => ({ id: s.assetId, chain: "SOL", symbol: s.symbol })),
+    { id: "TRON.USDT-TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", chain: "TRON", symbol: "USDT" },
+    { id: "BSC.USDT-0x55d398326f99059fF775485246999027B3197955", chain: "BSC", symbol: "USDT" },
+  ].map((entry) => [
+    idKey(entry.id),
+    { chain: asciiUpper(entry.chain), symbol: asciiUpper(entry.symbol) },
+  ]),
 );
 
 export function sameAssetId(a: string | null | undefined, b: string | null | undefined): boolean {
-  return a != null && b != null && a.toUpperCase() === b.toUpperCase();
+  return a != null && b != null && asciiUpper(a) === asciiUpper(b);
 }
 
 /** The token contract in a catalog id (`ETH.USDC-0xa0b8…` → `0xa0b8…`), or null for a chain's own coin. */
@@ -43,17 +64,17 @@ export function assetContract(id: string): string | null {
 }
 
 /**
- * Canonical: a token whose contract is on the wallet's known list, or a chain's own coin (no contract, and the
- * symbol is that chain's coin). Everything else, including any token with the same symbol on another contract, is not.
+ * Canonical: a known contract whose chain, symbol and contract all match that entry, or a chain's own coin
+ * (no contract, and the symbol is that chain's coin). A symbol that merely spells another asset's id is not.
  */
 export function isCanonicalAsset(asset: Pick<DexAsset, "id" | "chain" | "symbol">): boolean {
-  const id = asset.id.toUpperCase();
-  const chain = asset.chain.toUpperCase();
-  const symbol = asset.symbol.toUpperCase();
-  const head = `${chain}.${symbol}`;
-  if (id !== head && !id.startsWith(`${head}-`)) return false;
-  if (KNOWN_TOKEN_IDS.has(idKey(asset.id))) return true;
-  return id === head && symbol === (NATIVE_SYMBOL[chain] ?? chain);
+  const chain = asciiUpper(asset.chain);
+  const symbol = asciiUpper(asset.symbol);
+  if (symbol.includes("-") || symbol.includes(".") || /[^A-Za-z0-9]/.test(chain) || /[^A-Za-z0-9]/.test(symbol)) return false;
+  const known = KNOWN_TOKENS.get(idKey(asset.id));
+  if (known) return known.chain === chain && known.symbol === symbol;
+  const id = asciiUpper(asset.id);
+  return id === `${chain}.${symbol}` && symbol === (NATIVE_SYMBOL[chain] ?? chain);
 }
 
 export function isPricedAsset(asset: DexAsset): boolean {

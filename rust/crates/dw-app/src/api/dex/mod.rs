@@ -3,6 +3,7 @@
 //! requiring zero private API keys.
 
 mod address;
+mod known;
 mod providers;
 mod store;
 
@@ -425,6 +426,110 @@ async fn open_mainnet(state: &AppState) -> Result<(Arc<NetworkSession>, u64), Ap
     Ok((session, epoch))
 }
 
+struct NearFold {
+    assets: BTreeMap<String, DexAsset>,
+    dash_near_id: Option<String>,
+    dash_price_usd: f64,
+}
+
+/// Catalog id for one token-list row. A symbol containing `.` or `-` is not
+/// written into `{chain}.{symbol}[-{contract}]`: that is how a canonical id is
+/// spelled, and the symbol must not be able to take one. A row that is not the
+/// known asset also never keeps an id that known asset owns.
+fn catalog_asset_id(chain: &str, symbol: &str, contract: Option<&str>, near_asset_id: &str) -> String {
+    let contract = contract.map(str::trim).filter(|c| !c.is_empty());
+    let safe_symbol = if known::symbol_has_id_separator(symbol) {
+        symbol.replace(['-', '.'], "_")
+    } else {
+        symbol.to_owned()
+    };
+    let id = match contract {
+        Some(c) => format!("{chain}.{safe_symbol}-{c}"),
+        None => format!("{chain}.{safe_symbol}"),
+    };
+    if known::is_canonical_row(chain, symbol, contract) || !known::id_spells_canonical(&id) {
+        id
+    } else {
+        let tag = near_asset_id.replace(['-', '.', ':', '/', '~'], "_");
+        format!("{id}~{tag}")
+    }
+}
+
+/// Whether `incoming` may replace `existing` under one catalog id.
+/// An unverified row never replaces a verified one. Otherwise an existing
+/// `nep141:` representation is kept.
+fn should_replace(existing: &DexAsset, incoming_canonical: bool) -> bool {
+    let existing_canonical = known::asset_is_canonical(existing);
+    if existing_canonical != incoming_canonical {
+        return incoming_canonical;
+    }
+    !existing
+        .near_asset_id
+        .as_deref()
+        .is_some_and(|id| id.starts_with("nep141:"))
+}
+
+fn fold_near_tokens(tokens: &[providers::NearToken]) -> NearFold {
+    let mut assets: BTreeMap<String, DexAsset> = BTreeMap::new();
+    let mut dash_near_id: Option<String> = None;
+    let mut dash_price_usd = 0.0;
+
+    for tok in tokens {
+        let chain = canonical_chain(&tok.blockchain);
+        let symbol = tok.symbol.to_ascii_uppercase();
+        if chain == "DASH" {
+            // Prefer canonical `nep141:` / `omft.near` representation when multiple exist.
+            let is_preferred = tok.asset_id.starts_with("nep141:") && tok.asset_id.contains("dash");
+            if dash_near_id.is_none() || is_preferred {
+                dash_near_id = Some(tok.asset_id.clone());
+                if tok.price > 0.0 {
+                    dash_price_usd = tok.price;
+                }
+            }
+            continue;
+        }
+        let contract = tok.contract_address.as_deref();
+        let canonical = known::is_canonical_row(&chain, &symbol, contract);
+        let id = catalog_asset_id(&chain, &symbol, contract, &tok.asset_id);
+        let key = id.to_ascii_uppercase();
+        if let Some(existing) = assets.get(&key)
+            && !should_replace(existing, canonical)
+        {
+            continue;
+        }
+        let chain_name = chain_display_name(&chain).to_owned();
+        let name = if symbol == chain || (chain == "BTC" && symbol == "BTC") {
+            chain_name.clone()
+        } else {
+            format!("{symbol} ({chain_name})")
+        };
+        assets.insert(
+            key,
+            DexAsset {
+                id,
+                symbol,
+                name,
+                chain: chain.clone(),
+                chain_name,
+                decimals: tok.decimals,
+                price_usd: tok.price,
+                near_asset_id: Some(tok.asset_id.clone()),
+                maya_asset_id: None,
+                supports_buy: true,
+                supports_sell: true,
+                halted: false,
+                example_address: example_address(&chain).map(str::to_owned),
+            },
+        );
+    }
+
+    NearFold {
+        assets,
+        dash_near_id,
+        dash_price_usd,
+    }
+}
+
 async fn load_catalog(state: &AppState) -> Result<(DexCatalog, Option<String>), AppError> {
     if let Some(hit) = state.dex.cached() {
         return Ok(hit);
@@ -466,65 +571,10 @@ async fn load_catalog(state: &AppState) -> Result<(DexCatalog, Option<String>), 
         .map(|a| a.chain.to_ascii_uppercase())
         .collect();
 
-    let mut dash_near_id: Option<String> = None;
-    let mut dash_price_usd: f64 = 0.0;
-    let mut by_key: BTreeMap<String, DexAsset> = BTreeMap::new();
-
-    for tok in &near_tokens {
-        let chain = canonical_chain(&tok.blockchain);
-        let symbol = tok.symbol.to_ascii_uppercase();
-        if chain == "DASH" {
-            // Prefer canonical `nep141:` / `omft.near` representation when multiple exist.
-            let is_preferred = tok.asset_id.starts_with("nep141:") && tok.asset_id.contains("dash");
-            if dash_near_id.is_none() || is_preferred {
-                dash_near_id = Some(tok.asset_id.clone());
-                if tok.price > 0.0 {
-                    dash_price_usd = tok.price;
-                }
-            }
-            continue;
-        }
-        let id = match &tok.contract_address {
-            Some(contract) if !contract.trim().is_empty() => {
-                format!("{chain}.{symbol}-{}", contract.trim())
-            }
-            _ => format!("{chain}.{symbol}"),
-        };
-        let key = id.to_ascii_uppercase();
-        // Prefer `nep141:` canonical asset IDs over secondary representations.
-        if let Some(existing) = by_key.get(&key)
-            && existing
-                .near_asset_id
-                .as_deref()
-                .is_some_and(|a| a.starts_with("nep141:"))
-        {
-            continue;
-        }
-        let chain_name = chain_display_name(&chain).to_owned();
-        let name = if symbol == chain || (chain == "BTC" && symbol == "BTC") {
-            chain_name.clone()
-        } else {
-            format!("{symbol} ({chain_name})")
-        };
-        by_key.insert(
-            key,
-            DexAsset {
-                id,
-                symbol,
-                name,
-                chain: chain.clone(),
-                chain_name,
-                decimals: tok.decimals,
-                price_usd: tok.price,
-                near_asset_id: Some(tok.asset_id.clone()),
-                maya_asset_id: None,
-                supports_buy: true,
-                supports_sell: true,
-                halted: false,
-                example_address: example_address(&chain).map(str::to_owned),
-            },
-        );
-    }
+    let folded = fold_near_tokens(&near_tokens);
+    let dash_near_id = folded.dash_near_id;
+    let mut dash_price_usd = folded.dash_price_usd;
+    let mut by_key = folded.assets;
 
     for pool in &maya_pools {
         if !pool.status.eq_ignore_ascii_case("available") {
@@ -2511,5 +2561,122 @@ mod tests {
         );
         assert!(changed.is_empty());
         assert_eq!(orders[0].status, DexOrderStatus::Swapping);
+    }
+
+    const USDC_ETH: &str = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
+
+    fn near_token(
+        asset_id: &str,
+        blockchain: &str,
+        symbol: &str,
+        contract: Option<&str>,
+    ) -> super::providers::NearToken {
+        super::providers::NearToken {
+            asset_id: asset_id.into(),
+            decimals: 6,
+            blockchain: blockchain.into(),
+            symbol: symbol.into(),
+            price: 1.0,
+            contract_address: contract.map(str::to_owned),
+        }
+    }
+
+    fn usdc_asset(near_asset_id: &str, symbol: &str) -> DexAsset {
+        let chain = "ETH".to_owned();
+        let id = format!("{chain}.USDC-{USDC_ETH}");
+        DexAsset {
+            id,
+            symbol: symbol.into(),
+            name: symbol.into(),
+            chain,
+            chain_name: "Ethereum".into(),
+            decimals: 6,
+            price_usd: 1.0,
+            near_asset_id: Some(near_asset_id.into()),
+            maya_asset_id: None,
+            supports_buy: true,
+            supports_sell: true,
+            halted: false,
+            example_address: None,
+        }
+    }
+
+    #[test]
+    fn a_token_list_symbol_cannot_take_a_canonical_asset_id() {
+        let real_near = "nep245:v2_1.omni.hot.tg:1_usdc";
+        let forged_near = "nep141:forged-usdc.omft.near";
+        let real = near_token(real_near, "eth", "USDC", Some(USDC_ETH));
+        let forged = near_token(
+            forged_near,
+            "eth",
+            &format!("USDC-{USDC_ETH}"),
+            None,
+        );
+        let canonical = format!("ETH.USDC-{USDC_ETH}").to_ascii_uppercase();
+
+        for tokens in [vec![real.clone(), forged.clone()], vec![forged, real]] {
+            let folded = fold_near_tokens(&tokens);
+            let kept = folded.assets.get(&canonical).expect("real USDC");
+            assert_eq!(kept.symbol, "USDC");
+            assert_eq!(kept.near_asset_id.as_deref(), Some(real_near));
+            assert!(super::known::asset_is_canonical(kept));
+            let forged_row = folded
+                .assets
+                .values()
+                .find(|asset| asset.near_asset_id.as_deref() == Some(forged_near))
+                .expect("forged row still listed");
+            assert_ne!(forged_row.id.to_ascii_uppercase(), canonical);
+            assert!(!super::known::asset_is_canonical(forged_row));
+            assert!(forged_row.symbol.contains('-'));
+        }
+    }
+
+    #[test]
+    fn an_unverified_row_does_not_replace_a_verified_one() {
+        let verified = usdc_asset("nep245:real-usdc", "USDC");
+        let forged = usdc_asset("nep141:forged-usdc.omft.near", &format!("USDC-{USDC_ETH}"));
+        assert!(super::known::asset_is_canonical(&verified));
+        assert!(!super::known::asset_is_canonical(&forged));
+        assert_eq!(verified.id.to_ascii_uppercase(), forged.id.to_ascii_uppercase());
+        assert!(!should_replace(&verified, false));
+        assert!(should_replace(&forged, true));
+    }
+
+    #[test]
+    fn the_same_canonical_token_still_prefers_its_nep141_row() {
+        let primary = near_token("nep141:eth-usdc.omft.near", "eth", "USDC", Some(USDC_ETH));
+        let secondary = near_token("nep245:eth-usdc-other", "eth", "USDC", Some(USDC_ETH));
+        for tokens in [vec![primary.clone(), secondary.clone()], vec![secondary, primary]] {
+            let folded = fold_near_tokens(&tokens);
+            let kept = folded
+                .assets
+                .values()
+                .find(|asset| asset.symbol == "USDC" && asset.chain == "ETH")
+                .expect("USDC");
+            assert_eq!(kept.near_asset_id.as_deref(), Some("nep141:eth-usdc.omft.near"));
+        }
+    }
+
+    #[test]
+    fn added_real_tokens_and_native_coins_are_canonical() {
+        let known = super::known::is_canonical_row;
+        assert!(known("TRON", "USDT", Some("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t")));
+        assert!(known(
+            "BSC",
+            "USDT",
+            Some("0x55d398326f99059ff775485246999027b3197955"),
+        ));
+        assert!(known(
+            "bsc",
+            "usdt",
+            Some("0x55D398326F99059FF775485246999027B3197955"),
+        ));
+        assert!(known("XLAYER", "OKB", None));
+        assert!(known("MONAD", "MON", None));
+        assert!(!known("TRON", "USDT", Some("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6u")));
+        assert!(!known("TRON", "USDT", None));
+        assert!(!known("XLAYER", "XLAYER", None));
+        assert!(!known("MONAD", "MONAD", None));
+        assert!(!known("ETH", &format!("USDC-{USDC_ETH}"), None));
     }
 }

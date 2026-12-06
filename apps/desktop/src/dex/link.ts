@@ -1,22 +1,20 @@
 import type { DexAsset, DexOrder } from "../api/generated/types";
 import { t } from "../i18n";
+import { asciiUpper } from "./picker";
 
 export function resolveCatalogAsset(
   assets: readonly DexAsset[],
   targetId: string,
   fallback?: { chain?: string; symbol?: string },
 ): DexAsset | null {
-  const upper = targetId.toUpperCase();
-  const exact = assets.find((a) => a.id.toUpperCase() === upper);
+  const upper = asciiUpper(targetId);
+  const exact = assets.find((a) => asciiUpper(a.id) === upper);
   if (exact) return exact;
   if (fallback?.chain && fallback?.symbol && !upper.includes("-")) {
-    const chain = fallback.chain.toUpperCase();
-    const symbol = fallback.symbol.toUpperCase();
+    const chain = asciiUpper(fallback.chain);
+    const symbol = asciiUpper(fallback.symbol);
     const matches = assets.filter(
-      (a) =>
-        a.chain.toUpperCase() === chain
-        && a.symbol.toUpperCase() === symbol
-        && !a.id.includes("-"),
+      (a) => asciiUpper(a.chain) === chain && asciiUpper(a.symbol) === symbol && !a.id.includes("-"),
     );
     if (matches.length === 1) return matches[0];
   }
