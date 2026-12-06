@@ -7108,7 +7108,7 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* A legend is no flex item: it takes its gap to the first choice as a margin. */
-.topup-choices > legend {
+.pay-with-sources > legend {
   margin-bottom: var(--dw-layout-form-label-gap);
 }
 
