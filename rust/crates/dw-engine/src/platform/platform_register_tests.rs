@@ -222,6 +222,42 @@ fn a_submit_failing_after_signing_is_settled_by_evidence() {
     }
 }
 
+/// #680: another install of the wallet signs a create at the same inputs
+/// and nonces with another index's keys, so it gives the same identity id.
+/// When that create is the one that executed, this row's record and the
+/// identity's presence don't make it this row's: the pass adopts (the
+/// identity at the row's index, or a new plan), and never registers the
+/// row with keys it can't sign with. The row's own create still registers,
+/// and so does a record from before the key was kept.
+#[test]
+fn a_create_with_another_indexs_keys_is_not_this_rows() {
+    for (foreign, kept) in [(true, true), (false, true), (true, false)] {
+        let w = World::new();
+        w.net.fund(w.address(0), 5 * DASH);
+        let mut row = w.row(1);
+        if foreign {
+            *w.net.foreign_keys.lock().unwrap() = Some(BTreeMap::from([(0, vec![2; 33])]));
+        }
+        w.net.then(Act::ExecutesUnanswered);
+        assert_eq!(w.pass(&mut row, true).unwrap(), RegisterOutcome::Unknown);
+        let plan = row.plan.clone().unwrap();
+        let mut record = w.registers()[0].clone();
+        assert!(record.identity_key.is_some());
+        if !kept {
+            record.identity_key = None;
+            w.store(&[record]);
+        }
+        let out = w.pass(&mut row, true).unwrap();
+        let expected = if foreign && kept {
+            RegisterOutcome::Adopt
+        } else {
+            RegisterOutcome::Registered(plan.identity.clone())
+        };
+        assert_eq!(out, expected, "foreign: {foreign}, kept: {kept}");
+        assert_eq!(w.net.sent.lock().unwrap().len(), 1, "nothing signed again");
+    }
+}
+
 /// A submit whose wait ends unconfirmed is `Unknown`, whatever its
 /// diagnostic: the row keeps its plan and the next pass at the same height
 /// signs nothing.

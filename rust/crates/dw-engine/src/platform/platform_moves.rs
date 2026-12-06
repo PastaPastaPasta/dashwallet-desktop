@@ -101,9 +101,10 @@ use dashcore::OutPoint;
 use dpp::address_funds::{AddressFundsFeeStrategy, AddressFundsFeeStrategyStep, PlatformAddress};
 use dpp::balances::credits::CREDITS_PER_DUFF;
 use dpp::dashcore::Network;
-use dpp::identity::Identity;
 use dpp::identity::accessors::IdentityGettersV0;
 use dpp::identity::core_script::CoreScript;
+use dpp::identity::identity_public_key::accessors::v0::IdentityPublicKeyGettersV0;
+use dpp::identity::{Identity, KeyID};
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 use dpp::state_transition::StateTransition;
@@ -209,6 +210,16 @@ impl MoveKind {
     }
 }
 
+/// An identity's public keys' data by key id.
+pub(crate) type IdentityKeys = BTreeMap<KeyID, Vec<u8>>;
+
+/// `identity`'s [`IdentityKeys`].
+pub(crate) fn identity_keys_of(identity: &Identity) -> IdentityKeys {
+    (identity.public_keys().iter())
+        .map(|(id, key)| (*id, key.data().to_vec()))
+        .collect()
+}
+
 /// One move as recorded before it is signed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct MoveRecord {
@@ -280,6 +291,12 @@ pub(crate) struct MoveRecord {
     /// payout with no link, settled only on a withdrawal's document.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) link_conflict: bool,
+    /// A registration's create: its identity's first public key (hex), so
+    /// a create another install signed at the same inputs and nonces with
+    /// another index's keys is not taken for this one (#680). `None` before
+    /// it was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) identity_key: Option<String>,
 }
 
 /// What a way out of a held record is (#762).
@@ -2828,11 +2845,12 @@ pub(crate) trait MoveNet: Send + Sync {
         index: u32,
         signers: (&VaultIdentitySigner, &VaultPlatformAddressSigner),
     ) -> impl Future<Output = Result<Identifier, PlatformWalletError>> + Send;
-    /// Whether identity `id` exists, proved, with the proof's block height.
-    fn identity_exists(
+    /// Identity `id`'s public keys' data by key id, proved, with the
+    /// proof's block height; `None` when no such identity exists.
+    fn identity_keys(
         &self,
         id: Identifier,
-    ) -> impl Future<Output = Result<(bool, u64), PlatformError>> + Send;
+    ) -> impl Future<Output = Result<(Option<IdentityKeys>, u64), PlatformError>> + Send;
     /// dpp's shield of `credits` to the Orchard address `to` from the
     /// claims `inputs` at `version`, its bundle proved and its witnesses
     /// placeholders, past Platform's structure check there: nothing signed
@@ -2983,10 +3001,13 @@ impl MoveNet for SdkMoves {
         Ok(id)
     }
 
-    async fn identity_exists(&self, id: Identifier) -> Result<(bool, u64), PlatformError> {
+    async fn identity_keys(
+        &self,
+        id: Identifier,
+    ) -> Result<(Option<IdentityKeys>, u64), PlatformError> {
         use dash_sdk::platform::Fetch;
         let (identity, at) = Identity::fetch_with_metadata(&self.sdk, id, None).await?;
-        Ok((identity.is_some(), at.height))
+        Ok((identity.as_ref().map(identity_keys_of), at.height))
     }
 
     async fn prove_shield(
@@ -5093,6 +5114,7 @@ pub(crate) async fn run(
         cancel_of: cancel_of.map(str::to_owned),
         exit_of: exit_of_send,
         link_conflict: false,
+        identity_key: None,
     };
     // A move `failed` by height may still execute: only one at its very
     // inputs and nonces may follow it, and when either pays a Platform

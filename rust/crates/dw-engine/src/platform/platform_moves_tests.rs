@@ -183,6 +183,7 @@ fn record(id: &str, at: u64, inputs: &[(&str, u32)]) -> MoveRecord {
         cancel_of: None,
         exit_of: None,
         link_conflict: false,
+        identity_key: None,
     }
 }
 
@@ -532,6 +533,8 @@ impl FakeMoves {
             effects: Mutex::default(),
             documents: Mutex::default(),
             identities: Mutex::default(),
+            identity_keys: Mutex::default(),
+            foreign_keys: Mutex::default(),
             create_fails: AtomicBool::new(false),
             documents_down: AtomicBool::new(false),
             topped_up: AtomicU64::new(0),
@@ -1036,6 +1039,9 @@ impl MoveNet for FakeMoves {
         let id = dpp::state_transition::identity_id_from_input_addresses(&inputs)
             .map_err(|e| PlatformWalletError::Sdk(e.into()))?;
         assert_eq!(identity.id(), id, "the identity its inputs give");
+        let keys = (self.foreign_keys.lock().unwrap().take())
+            .unwrap_or_else(|| identity_keys_of(identity));
+        self.identity_keys.lock().unwrap().insert(id, keys);
         let strategy = vec![AddressFundsFeeStrategyStep::DeductFromInput(0)];
         let version = *self.version.lock().unwrap();
         (self
@@ -1050,13 +1056,17 @@ impl MoveNet for FakeMoves {
         Ok(id)
     }
 
-    async fn identity_exists(&self, id: Identifier) -> Result<(bool, u64), PlatformError> {
+    async fn identity_keys(
+        &self,
+        id: Identifier,
+    ) -> Result<(Option<IdentityKeys>, u64), PlatformError> {
         if self.documents_down.load(Ordering::SeqCst) {
             return Err(PlatformError::Unavailable);
         }
         trust::note_lookup(!self.unverified.load(Ordering::SeqCst));
-        let present = self.identities.lock().unwrap().contains(&id);
-        Ok((present, self.height.load(Ordering::SeqCst)))
+        let keys = (self.identities.lock().unwrap().contains(&id))
+            .then(|| (self.identity_keys.lock().unwrap().get(&id).cloned()).unwrap_or_default());
+        Ok((keys, self.height.load(Ordering::SeqCst)))
     }
 }
 

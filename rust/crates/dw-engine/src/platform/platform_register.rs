@@ -295,15 +295,16 @@ fn new_plan(
     })
 }
 
-/// Whether identity `id` exists, proved at or above `seen`'s height under
-/// rule 5; `None` when the read fails, is behind or is unverified.
+/// Identity `id`'s keys, `Some(None)` when it does not exist, proved at or
+/// above `seen`'s height under rule 5; `None` when the read fails, is behind
+/// or is unverified.
 async fn identity(
     session: &NetworkSession,
     net: &impl MoveNet,
     id: Identifier,
     seen: &Seen,
-) -> Option<bool> {
-    let (read, tally) = trust::scoped(net.identity_exists(id)).await;
+) -> Option<Option<IdentityKeys>> {
+    let (read, tally) = trust::scoped(net.identity_keys(id)).await;
     let gated = session.trust.rule_5() == Rule5::Enforce
         && session.live().is_ok_and(|l| l.provenance.fallback_used());
     match read {
@@ -311,7 +312,7 @@ async fn identity(
             tracing::info!(%id, "a registration's identity read was unverified");
             None
         }
-        Ok((present, height)) if height >= seen.height => Some(present),
+        Ok((keys, height)) if height >= seen.height => Some(keys),
         Ok(_) => {
             tracing::info!(%id, "a registration's identity read was behind");
             None
@@ -349,10 +350,28 @@ async fn settled(
         return unsigned(session, net, moves, &moves[at].id, (id, seen)).await;
     }
     match identity(session, net, id, seen).await {
-        Some(true) => RegisterOutcome::Registered(moves[at].to.clone()),
-        Some(false) => RegisterOutcome::PaidFailure,
+        Some(Some(keys)) if carries(&moves[at], &keys) => {
+            RegisterOutcome::Registered(moves[at].to.clone())
+        }
+        // Another install's create at the same inputs and nonces, with
+        // another index's keys: the identity is the seed's, not this row's
+        // (#680).
+        Some(Some(_)) => {
+            tracing::warn!(id = %moves[at].id, "a create executed with another index's keys");
+            RegisterOutcome::Adopt
+        }
+        Some(None) => RegisterOutcome::PaidFailure,
         None => RegisterOutcome::Unknown,
     }
+}
+
+/// Whether the proved `keys` hold the key `record`'s create carried; a
+/// record from before that key was kept says nothing against them.
+fn carries(record: &MoveRecord, keys: &IdentityKeys) -> bool {
+    let Some(key) = &record.identity_key else {
+        return true;
+    };
+    (keys.first_key_value()).is_some_and(|(_, data)| hex::encode(data) == *key)
 }
 
 /// The plan's nonces are taken and no create of this draft that could
@@ -375,8 +394,8 @@ async fn unsigned(
     // A stored plan may have been signed by another install of the wallet
     // (a restored row): nonces taken with the identity absent are paid.
     match identity(session, net, id, seen).await {
-        Some(true) => RegisterOutcome::Adopt,
-        Some(false) => RegisterOutcome::PaidFailure,
+        Some(Some(_)) => RegisterOutcome::Adopt,
+        Some(None) => RegisterOutcome::PaidFailure,
         None => RegisterOutcome::Unknown,
     }
 }
@@ -444,6 +463,7 @@ async fn sign(
         cancel_of: None,
         exit_of: None,
         link_conflict: false,
+        identity_key: None,
     };
     let paths: BTreeMap<[u8; 20], DerivationPath> = (inputs.keys())
         .map(|a| match (a, pool.get(a)) {
@@ -468,7 +488,11 @@ async fn sign(
         Err(e) => Err(PlatformError::from(e)),
     };
     let identity = match built {
-        Ok(identity) if identity.id().to_string(Encoding::Base58) == plan.identity => identity,
+        Ok(identity) if identity.id().to_string(Encoding::Base58) == plan.identity => {
+            record.identity_key =
+                (identity_keys_of(&identity).first_key_value()).map(|(_, data)| hex::encode(data));
+            identity
+        }
         Ok(_) => {
             permit.finish(false);
             return Err(internal("the plan's inputs give another identity").into());

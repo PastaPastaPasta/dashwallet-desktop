@@ -60,6 +60,7 @@ fn held(id: &str, kind: MoveKind, input: (&str, u32, u64, u64), to: &str) -> Mov
         cancel_of: None,
         exit_of: None,
         link_conflict: false,
+        identity_key: None,
     }
 }
 
