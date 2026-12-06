@@ -137,7 +137,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
       )}
       {q?.kind === "add" && coreMax && (
         <div className="core-max-confirm" data-testid="core-max-confirm">
-          <p className="sheet-text">{tr("transfer.shielded.confirm.maxAll", { total: duffs(q.quote.totalDuffs), fee: duffs(q.quote.feeDuffs) })}</p>
+          <p className="sheet-text">{tr("transfer.shielded.confirm.maxAll", { total: duffs(q.quote.totalDuffs), fee: duffs(q.quote.feeDuffs), poolFee: credits(q.quote.poolFeeCredits), receive: credits(q.quote.credits) })}</p>
           {coreMaxNotes(q.quote.max, duffs).map((note) => (
             <p key={note} className="field-hint" data-testid="core-max-note">
               {note}

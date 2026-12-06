@@ -81,7 +81,7 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
             { label: tr("transfer.review.networkFeeAbout"), value: credits(payoutFeeCredits(plannedWithdrawalCredits(q), q.expectedDuffs)), fromAmount: true, testId: "platform-move-quote-core-fee" },
           ]}
         >
-          <DetailRow label={tr("transfer.fund.confirm.rows.amount")}><bdi dir="ltr" data-testid="platform-move-quote-credits">{credits(plannedWithdrawalCredits(q))}</bdi></DetailRow>
+          <DetailRow label={tr("transfer.review.withdrawn")}><bdi dir="ltr" data-testid="platform-move-quote-credits">{credits(plannedWithdrawalCredits(q))}</bdi></DetailRow>
         </ReviewSummary>
       )}
       {warning && (
