@@ -58,6 +58,7 @@ dash-pkc = { version = "0.3.0-beta", default-features = false }
 
 # ---- our crates ----
 dw-appdb = { path = "crates/dw-appdb" }
+dw-bip70 = { path = "crates/dw-bip70" }
 dw-coinjoin = { path = "crates/dw-coinjoin" }
 dw-compat = { path = "crates/dw-compat" }
 dw-console = { path = "crates/dw-console" }
