@@ -285,6 +285,18 @@ describe("fixture send engine", () => {
     await expect(cmd.abandonTransaction(W, txid)).rejects.toMatchObject({ code: "tx_action_refused", data: { kind: "txAction", refusal: "alreadyAbandoned" } });
   });
 
+  it("refuses Abandon on an asset unlock a block may still mine, and offers it past its window, as the engine does", async () => {
+    const txid = "a5".repeat(32);
+    const w = fixture.world.wallets[0];
+    w.rows.unshift({ ...w.rows.find((r) => r.status.kind === "unconfirmed")!, txid, txType: "platformTransfer", category: "platform", amount: 349_999_810, label: "Unshield" });
+    expect(await cmd.txDetailExtras(W, txid)).toMatchObject({ canAbandon: false, canResend: false });
+    await expect(cmd.abandonTransaction(W, txid)).rejects.toMatchObject({ data: { kind: "txAction", refusal: "inMempool" } });
+    fixture.world.send.unlocksExpired = [txid];
+    expect(await cmd.txDetailExtras(W, txid)).toMatchObject({ canAbandon: true });
+    await cmd.abandonTransaction(W, txid);
+    expect(await cmd.txDetailExtras(W, txid)).toMatchObject({ abandoned: true });
+  });
+
   it("reports an unknown debit for a payment seen only by its change, a known nothing for an incoming one", async () => {
     clearMocks();
     const scenario = installFixture({ scenario: "abandon-debit-unknown" });
