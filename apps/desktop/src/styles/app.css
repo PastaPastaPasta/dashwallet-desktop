@@ -2461,6 +2461,7 @@ input[type="radio"]:disabled {
 
 .tx-detail-status > * + *::before {
   content: "·";
+  content: "·" / "";
   margin-inline-end: var(--dw-space-xxs);
   color: var(--dw-role-text-secondary);
 }
@@ -3757,7 +3758,7 @@ input[type="radio"]:disabled {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
-  align-items: end;
+  align-items: center;
   row-gap: var(--dw-space-xs);
   padding: var(--dw-space-sm) 0;
 }
@@ -3798,6 +3799,10 @@ input[type="radio"]:disabled {
   resize: vertical;
 }
 
+.tx-notes-field > textarea ~ .dash-button {
+  align-self: end;
+}
+
 /* Abandon, Resend, Move to Dash wallet and Cancel: the details' one actions area, its question or note
  * above a row of buttons. */
 .tx-actions {
@@ -3818,13 +3823,9 @@ input[type="radio"]:disabled {
   margin: 0;
 }
 
-/* Abandon is a button in the row, not a stray red word. */
+/* Abandon is a button in the row, not a stray red word; disabled, it matches its neighbours (DEC-1058). */
 .tx-actions .dash-button-plainRed {
   background: var(--dw-c-button-tinted-gray-background);
-}
-
-.tx-actions .dash-button-plainRed:disabled {
-  background: var(--dw-c-button-tinted-gray-background-disabled);
 }
 
 /* ------------------------------------------------------------------ lock screen (§4.4) */

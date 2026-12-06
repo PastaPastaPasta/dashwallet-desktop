@@ -492,9 +492,11 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
       <div className="tx-detail-summary" data-testid="tx-detail-summary">
         {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : <Icon id={headerIcon} size={50} />}
         <div className="tx-detail-heading">
-          <h3 className="tx-detail-title" data-testid="tx-detail-title">{what}</h3>
+          <h3 className="tx-detail-title" title={what} data-testid="tx-detail-title">
+            {what}
+          </h3>
           {who && who !== what && (
-            <p className="tx-detail-who" data-testid="tx-detail-who">
+            <p className="tx-detail-who" title={sub ? `${who} ${sub}` : who} data-testid="tx-detail-who">
               <span className="tx-detail-who-name">{who}</span>
               {sub && <span className="tx-detail-who-user"> {sub}</span>}
             </p>

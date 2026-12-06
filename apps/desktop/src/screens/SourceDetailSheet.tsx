@@ -203,7 +203,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
       <div className="tx-detail-summary" data-testid="source-detail-summary">
         <Icon id={problem ? "txDetailError" : row.amount < 0 || row.category === "sent" ? "txDetailSent" : "txDetailReceived"} size={50} />
         <div className="tx-detail-heading">
-          <h3 className="tx-detail-title" data-testid="source-detail-title">
+          <h3 className="tx-detail-title" title={activityRowTitle(row)} data-testid="source-detail-title">
             {activityRowTitle(row)}
           </h3>
         </div>
