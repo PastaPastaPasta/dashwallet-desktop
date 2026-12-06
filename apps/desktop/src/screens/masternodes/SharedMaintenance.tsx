@@ -207,7 +207,7 @@ function DissolveSheet({ c, segment: first, onSheet, onClose }: { c: Maintenance
   const segments: Segment[] = ["alone", "together", "standby"];
   return (
     <Sheet title={t(`${P}.dissolve.title`)} width="medium" testId="sh-dissolve" onClose={onClose}>
-      <div className="mg-sheet-body mg-step">
+      <div className="mg-sheet-body form-stack mg-step">
         <div className="segmented" role="group" aria-label={t(`${P}.dissolve.title`)}>
           {segments.map((s) => (
             <button key={s} type="button" className="segment" data-testid={`sh-dissolve-${s}`} aria-pressed={segment === s} onClick={() => setSegment(s)}>
@@ -446,7 +446,7 @@ function CreateStandbySheet({ c, onClose }: { c: MaintenanceCtx; onClose: () => 
   return (
     <Sheet title={t(`${D}.createTitle`)} width="small" testId="sh-standby-create-sheet" closable={!g.busy} onClose={onClose}>
       <form
-        className="mg-sheet-body mg-step"
+        className="mg-sheet-body form-stack mg-step"
         onSubmit={(e) => {
           e.preventDefault();
           void create();
@@ -498,7 +498,7 @@ function ExportStandbySheet({ c, standby, onClose }: { c: MaintenanceCtx; standb
   return (
     <Sheet title={t(`${D}.exportTitle`)} width="small" testId="sh-standby-export" closable={!g.busy} onClose={onClose}>
       <form
-        className="mg-sheet-body mg-step"
+        className="mg-sheet-body form-stack mg-step"
         onSubmit={(e) => {
           e.preventDefault();
           void save();
@@ -566,7 +566,7 @@ function SendStandbySheet({ c, standby, send, onClose }: { c: MaintenanceCtx; st
   return (
     <Sheet title={t(`${D}.sendTitle`)} width="small" testId="sh-standby-send-sheet" closable={!g.busy} onClose={onClose}>
       {sent ? (
-        <div className="mg-sheet-body" data-testid={sent.refused ? "sh-standby-not-sent" : "sh-standby-sent"}>
+        <div className="mg-sheet-body form-stack" data-testid={sent.refused ? "sh-standby-not-sent" : "sh-standby-sent"}>
           {sent.refused ? (
             <Notice tone="warning" testId="sh-standby-refused">
               {sent.refused}
@@ -578,7 +578,7 @@ function SendStandbySheet({ c, standby, send, onClose }: { c: MaintenanceCtx; st
         </div>
       ) : (
         <form
-          className="mg-sheet-body mg-step"
+          className="mg-sheet-body form-stack mg-step"
           onSubmit={(e) => {
             e.preventDefault();
             void go();
@@ -655,7 +655,7 @@ function KeyChangeSheet({ c, onClose }: { c: MaintenanceCtx; onClose: () => void
   return (
     <Sheet title={t(`${P}.keyChange.title`)} width="medium" testId="sh-keychange" closable={!g.busy} onClose={onClose}>
       <form
-        className="mg-sheet-body mg-step"
+        className="mg-sheet-body form-stack mg-step"
         onSubmit={(e) => {
           e.preventDefault();
           void start();

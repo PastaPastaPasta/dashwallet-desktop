@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, BitrefillOrderDetails, CtxMerchant, CtxOrder, CtxOrderDetails, GiftBrand, GiftBrandSummary, GiftCardProduct, GiftOrder, GiftOrderDetails, Recipient } from "../../api/generated/types";
-import { formatMinor, minorUnits } from "../../format/fiat";
+import type { BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, BitrefillOrderDetails, CtxMerchant, CtxOrder, CtxOrderDetails, CurrencyRate, GiftBrand, GiftBrandSummary, GiftCardProduct, GiftOrder, GiftOrderDetails, Recipient } from "../../api/generated/types";
+import { isAppError } from "../../api/backend";
+import { formatMinor, minorToDuffs, minorUnits } from "../../format/fiat";
 import type { Outcome } from "../pay/model";
 
 export type ProviderId = "ctx" | "piggy" | "bitrefill";
@@ -931,6 +932,50 @@ export function bitrefillPlaceholder(order: BitrefillOrder): BitrefillOrderDetai
 /** Delete is hidden while a recorded payment's order is unfinished: the provider still owes its card or a refund. */
 export function deleteOffered(paymentRecorded: boolean, finished: boolean): boolean {
   return !paymentRecorded || finished;
+}
+
+/** How old a price may be for a gift card's DASH estimate, as the Pay step's market-value line. */
+export const ESTIMATE_RATE_MAX_AGE_MS = 30 * 60_000;
+
+/** The DASH, in duffs, `paymentMinor` of `currency` costs at the wallet's price; `null` without a
+ * price of that currency fetched in the last 30 minutes. */
+export function estimateDuffs(
+  paymentMinor: number | null,
+  currency: string,
+  rates: readonly CurrencyRate[] | undefined,
+  nowMs: number,
+): bigint | null {
+  if (paymentMinor === null || paymentMinor <= 0 || !Number.isSafeInteger(paymentMinor)) return null;
+  const rate = rates?.find((r) => r.code === currency);
+  if (!rate) return null;
+  const age = nowMs - rate.rateAt * 1000;
+  if (age < 0 || age > ESTIMATE_RATE_MAX_AGE_MS) return null;
+  return minorToDuffs(BigInt(paymentMinor), rate.price, currency);
+}
+
+export interface Shortfall {
+  /** What the card costs, in duffs: an estimate before the provider quotes, the invoice after. */
+  needed: bigint;
+  /** What the Dash wallet can spend, in duffs. */
+  available: bigint;
+  quoted: boolean;
+}
+
+/** The Dash wallet can't pay `needed`; `null` when it can or either amount is unknown. */
+export function shortfall(needed: bigint | number | null, spendable: number | undefined, quoted: boolean): Shortfall | null {
+  if (needed === null || spendable === undefined || !Number.isSafeInteger(spendable) || spendable < 0) return null;
+  const want = BigInt(needed);
+  const have = BigInt(spendable);
+  return want > have ? { needed: want, available: have, quoted } : null;
+}
+
+/** The shortfall a provider's quote met, from the engine's refusal of it (`send.amount_exceeds_balance` with
+ * what the payment needs, network fee included); `null` for any other error. */
+export function quotedShortfall(error: unknown): Shortfall | null {
+  if (!isAppError(error) || error.code !== "send.amount_exceeds_balance") return null;
+  const data = error.data;
+  if (data?.kind !== "duffs" || data.needed === null) return null;
+  return shortfall(data.needed, data.available, true);
 }
 
 const QUERY_ROOT: Record<ProviderId, string> = {

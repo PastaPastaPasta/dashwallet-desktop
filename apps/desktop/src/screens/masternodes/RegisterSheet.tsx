@@ -639,7 +639,7 @@ export function RegisterSheet({
   return (
     <Sheet title={title} width="large" testId="reg-sheet" closable={!busy} focusKey={askDiscard ? "discard" : step} onClose={close}>
       <form
-        className="mg-sheet-body"
+        className="mg-sheet-body form-stack"
         onSubmit={(e) => {
           e.preventDefault();
           if (sendOff || askDiscard) return;
@@ -842,7 +842,7 @@ export function Done({ id, op, self, nodeSecret, onOpenKeys }: { id: string; op:
       </p>
     );
   return (
-    <div data-testid="reg-done-body">
+    <div className="form-stack" data-testid="reg-done-body">
       <p className="chip-row" id={outcome}>
         <span className="chip chip-info">{t("masternodes.myMasternodes.chip.unconfirmed")}</span> <span className="mg-small mg-muted">{t(`${R}.doneScreen.waiting`)}</span>
       </p>

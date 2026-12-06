@@ -513,49 +513,117 @@ fn redemption_links_require_credentialless_public_https_urls() {
     }
 }
 
+const QUOTE_ADDRESS: &str = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
+
+/// Signing the stored quote needs a read that says PiggyCards awaits
+/// payment and does not contradict the quote: a missing or blank `payTo`,
+/// the quote's own address or the quote's own invoice passes; any other
+/// address or amount, an unreadable invoice or another status blocks.
 #[test]
-fn refreshed_order_must_still_authorize_the_confirmed_payment() {
+fn signing_the_stored_quote_needs_a_pending_read_that_does_not_contradict_it() {
     let mut confirmed = GiftInvoice::parse(INVOICE, dashcore::Network::Mainnet).unwrap();
-    let check = |status: &str, uri: Option<&str>, expected: &GiftInvoice| {
-        let order: OrderData = serde_json::from_value(json!({
-            "status":status, "orderId":"fixture", "payTo":uri
-        }))
-        .unwrap();
-        order.verify_quote(expected).is_ok()
+    let order = |status: &str, uri: Option<&str>| -> OrderData {
+        serde_json::from_value(json!({ "status": status, "orderId": "fixture", "payTo": uri })).unwrap()
     };
-    assert!(check("Payment pending", Some(INVOICE), &confirmed));
-    assert!(!check("Payment pending", None, &confirmed));
-    assert!(!check("Payment pending", Some(""), &confirmed));
-    assert!(!check("Payment pending", Some("Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T"), &confirmed));
-    assert!(!check("Payment pending", Some("XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg"), &confirmed));
-    assert!(!check("Paid", Some(INVOICE), &confirmed));
-    assert!(!check("Cancelled", Some(INVOICE), &confirmed));
-    assert!(!check("Cancelled", None, &confirmed));
+    let quote_address_uri = format!("dash:{QUOTE_ADDRESS}");
+    for passes in [None, Some(""), Some("  "), Some(QUOTE_ADDRESS), Some(quote_address_uri.as_str()), Some(INVOICE)] {
+        let read = order("Payment pending", passes);
+        assert!(read.verify_quote(&confirmed).is_ok(), "{passes:?}");
+        assert!(read.confirms(Some(&confirmed)), "{passes:?}");
+        assert!(!read.contradicts_quote(&confirmed), "{passes:?}");
+    }
+    for changed in [
+        "XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg",
+        "dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.2",
+        "dash:XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg?amount=0.12345678",
+        "dash:XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg",
+        "dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?label=fixture",
+        "dash:not-an-address?amount=0.12345678",
+    ] {
+        let read = order("Payment pending", Some(changed));
+        let err = read.verify_quote(&confirmed).unwrap_err();
+        assert!(err.message.contains("invoice changed"), "{changed}: {}", err.message);
+        assert!(!read.confirms(Some(&confirmed)), "{changed}");
+        assert!(read.contradicts_quote(&confirmed), "{changed}");
+    }
+    for status in ["Paid", "Processing", "Complete", "Cancelled", "Refunded"] {
+        for uri in [None, Some(INVOICE)] {
+            let err = order(status, uri).verify_quote(&confirmed).unwrap_err();
+            assert!(err.message.contains("no longer awaiting payment"), "{status} {uri:?}: {}", err.message);
+            assert!(order(status, uri).contradicts_quote(&confirmed), "{status} {uri:?}");
+        }
+    }
+    assert!(!order("Payment pending", Some(INVOICE)).confirms(None));
     confirmed.duffs += 1;
-    assert!(!check("Payment pending", Some(INVOICE), &confirmed));
+    assert!(order("Payment pending", Some(INVOICE)).verify_quote(&confirmed).is_err());
+    assert!(order("Payment pending", Some(QUOTE_ADDRESS)).verify_quote(&confirmed).is_ok());
     confirmed.duffs -= 1;
     confirmed.address = "previous-address".into();
-    assert!(!check("Payment pending", Some(INVOICE), &confirmed));
-    assert!(!check("Payment pending", Some("Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T"), &confirmed));
+    assert!(order("Payment pending", Some(INVOICE)).verify_quote(&confirmed).is_err());
+    assert!(order("Payment pending", Some(QUOTE_ADDRESS)).verify_quote(&confirmed).is_err());
+    assert!(order("Payment pending", None).verify_quote(&confirmed).is_ok());
 }
 
+/// Order, quote, payment-ready against PiggyCards' API, whose order reads
+/// leave `payTo` out: the invoice from order creation is the stored quote,
+/// the view offers Pay, and prepare gets the stored address and amount.
+/// Once the quote window closes the view shows it expired and prepare
+/// refuses it.
 #[test]
-fn signing_needs_a_provider_invoice_with_the_confirmed_address_and_amount() {
-    let confirmed = GiftInvoice::parse(INVOICE, dashcore::Network::Mainnet).unwrap();
-    let order = |uri: Option<&str>| -> OrderData {
-        serde_json::from_value(json!({ "status": "Payment pending", "orderId": "fixture", "payTo": uri }))
-            .unwrap()
-    };
-    for unverifiable in [None, Some(""), Some("  "), Some("Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T")] {
-        let err = order(unverifiable).verify_quote(&confirmed).unwrap_err();
-        assert!(err.message.contains("payable invoice"), "{unverifiable:?}: {}", err.message);
-        assert!(!order(unverifiable).contradicts_quote(&confirmed), "{unverifiable:?}");
-    }
-    assert!(order(Some(INVOICE)).verify_quote(&confirmed).is_ok());
-    let other_amount = "dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.2";
-    assert!(order(Some(other_amount)).verify_quote(&confirmed).is_err());
-    assert!(order(Some(other_amount)).contradicts_quote(&confirmed));
-    assert!(order(Some("XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg")).contradicts_quote(&confirmed));
+fn an_order_whose_reads_omit_pay_to_reaches_a_payable_quote_with_the_stored_invoice() {
+    let pending = r#"{"code":200,"message":"OK","data":{"orderId":"fresh-order","status":"Payment pending","cards":[]}}"#;
+    let (piggy, server) = mock_piggy(vec![
+        Mock {
+            request_line: "POST /dash/v1/orders HTTP/1.1",
+            authorization: Some("Bearer fixture-token"),
+            body: Some(json!({
+                "orders":[{"productId":21,"quantity":1,"denomination":25.0,"currency":"USD"}],
+                "recipientEmail":"buyer@example.invalid",
+                "user":{"name":"Fixture Buyer","ip":"192.168.100.1","metadata":{"registeredSince":"2025-07-01","country":"US","state":"CA"}}
+            })),
+            response: r#"{"id":"fresh-order","payTo":"dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.12345678"}"#,
+        },
+        get("GET /dash/v1/orders/fresh-order HTTP/1.1", pending),
+        get("GET /dash/v1/orders/fresh-order HTTP/1.1", pending),
+        get("GET /dash/v1/orders/fresh-order HTTP/1.1", pending),
+    ]);
+    let (demo, session, wallet) = wallet_session();
+    paid_and_unpaid_orders(&demo, &session, wallet, &piggy);
+    let state = demo.state();
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, &piggy, &session, wallet);
+        let (account, access) = ctx.active_session().await.unwrap();
+        let created = piggy.create_order(&access, 21, 2500, &account.signup).await.unwrap();
+        let quote = GiftInvoice::parse(created.pay_to.as_deref().unwrap(), dashcore::Network::Mainnet).unwrap();
+        let order = Order {
+            view: GiftOrder {
+                id: created.id,
+                name: "Fixture card".into(),
+                cents: 2500,
+                expires_at: u64::MAX,
+                invoice: Some(quote),
+                txid: None,
+                payment_unknown: false,
+            },
+            account: account.key(),
+            created_at: 1,
+        };
+        ctx.store.write(&[Change::Order(&order)]).await.unwrap();
+        state.gift_cards.start_quote(order.key());
+
+        let details = ctx.details(&state, "fresh-order").await.unwrap();
+        assert!(details.invoice_verifiable);
+        assert_eq!(details.order.expires_at, u64::MAX);
+        let signed = order.view.revalidate(&piggy, &access).await.unwrap();
+        assert_eq!((signed.address.as_str(), signed.duffs), (QUOTE_ADDRESS, 12_345_678));
+        assert!(state.gift_cards.open_quote(&order.key()).is_ok());
+
+        state.gift_cards.quotes().insert(order.key(), tokio::time::Instant::now());
+        let expired = state.gift_cards.open_quote(&order.key()).unwrap_err();
+        assert!(expired.message.contains("quote expired"), "{}", expired.message);
+        assert_eq!(ctx.details(&state, "fresh-order").await.unwrap().order.expires_at, 0);
+    });
+    server.join().unwrap();
 }
 
 #[test]
@@ -668,16 +736,17 @@ fn unpaid_order_read(pay_to: Option<&str>, status: &str) -> Mock {
 }
 
 /// The order view offers Pay only when a fresh read confirms the invoice
-/// as a prepare requires: a `dash:` payTo of the confirmed address and
-/// amount, while PiggyCards awaits payment.
+/// as a prepare requires: PiggyCards awaits payment and any payTo it
+/// returns is the stored quote's address, or its address and amount.
 #[test]
 fn the_order_view_offers_pay_only_when_piggycards_confirms_the_invoice() {
     let (demo, session, wallet) = wallet_session();
     let cases = [
         (Some(INVOICE), "Payment pending", true),
-        (None, "Payment pending", false),
-        (Some(""), "Payment pending", false),
-        (Some("Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T"), "Payment pending", false),
+        (None, "Payment pending", true),
+        (Some(""), "Payment pending", true),
+        (Some(QUOTE_ADDRESS), "Payment pending", true),
+        (Some("XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg"), "Payment pending", false),
         (Some("dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.2"), "Payment pending", false),
         (Some(INVOICE), "Paid", false),
     ];
@@ -929,4 +998,58 @@ fn unmarked_upgraded_account_requires_manual_sign_in_before_auto_resume() {
         ));
     });
     server.join().unwrap();
+}
+
+/// Only PiggyCards' documented "Payment pending" awaits payment; a bare
+/// "pending" is not read as it, so nothing is signed on it.
+#[test]
+fn only_payment_pending_awaits_payment() {
+    use crate::api::gift_cards::GiftOrderStatus;
+    for awaiting in ["Payment pending", "payment pending", " PAYMENT PENDING "] {
+        assert!(matches!(GiftOrderStatus::from(awaiting), GiftOrderStatus::AwaitingPayment), "{awaiting}");
+    }
+    let confirmed = GiftInvoice::parse(INVOICE, dashcore::Network::Mainnet).unwrap();
+    for other in ["pending", "Pending", "Pending payment", "Awaiting payment"] {
+        assert!(matches!(GiftOrderStatus::from(other), GiftOrderStatus::Unknown), "{other}");
+        let read: OrderData =
+            serde_json::from_value(json!({ "status": other, "orderId": "fixture", "payTo": INVOICE })).unwrap();
+        assert!(read.verify_quote(&confirmed).is_err(), "{other}");
+    }
+}
+
+/// A first broadcast carries the quote's deadline to the network hand-off
+/// and is refused once the quote closed; a retry of the recorded payment
+/// carries none.
+#[test]
+fn a_first_broadcast_reaches_the_network_only_inside_the_quote_window() {
+    let cards = GiftCards::default();
+    let key = [7; 32];
+    let closed = cards.first_dispatch_deadline(&key, None).unwrap_err();
+    assert!(closed.message.contains("quote expired"), "{}", closed.message);
+    cards.start_quote(key);
+    let deadline = cards.first_dispatch_deadline(&key, None).unwrap().expect("a first broadcast is bounded");
+    assert_eq!(Some(deadline), cards.quote_deadline(&key));
+    assert_eq!(cards.first_dispatch_deadline(&key, Some(PAID_TXID)).unwrap(), None);
+    cards.quotes().insert(key, tokio::time::Instant::now());
+    assert!(cards.first_dispatch_deadline(&key, None).is_err());
+    assert_eq!(cards.first_dispatch_deadline(&key, Some(PAID_TXID)).unwrap(), None);
+}
+
+/// A quote the wallet can't pay with its fee is refused, as Pay's coin
+/// selection would refuse it, with what it needs and what the wallet has;
+/// an invoice the estimate can't read is left to the Pay step.
+#[test]
+fn a_quote_the_wallet_cannot_pay_is_refused_with_what_it_needs() {
+    use crate::api::gift_cards::check_affordable;
+    use crate::error::ErrorData;
+    let (_demo, session, wallet) = wallet_session();
+    let quote = GiftInvoice { address: "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV".into(), duffs: 12_345_678 };
+    let short = tauri::async_runtime::block_on(check_affordable(&session, wallet, &quote)).unwrap_err();
+    assert_eq!(serde_json::to_value(short.code).unwrap(), json!("send.amount_exceeds_balance"));
+    match short.data {
+        Some(ErrorData::Duffs { needed: Some(needed), available: 0 }) => assert!(needed >= 12_345_678, "{needed}"),
+        other => panic!("{other:?}"),
+    }
+    let unreadable = GiftInvoice { address: "not-an-address".into(), duffs: 12_345_678 };
+    assert!(tauri::async_runtime::block_on(check_affordable(&session, wallet, &unreadable)).is_ok());
 }

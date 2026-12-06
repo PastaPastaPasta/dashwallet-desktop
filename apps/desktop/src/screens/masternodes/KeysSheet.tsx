@@ -326,7 +326,7 @@ function Reveal({ walletId, k }: { walletId: string; k: MasternodeKeyInfo }) {
     );
   }
   return (
-    <div>
+    <div className="mg-key-hidden">
       <p className="mg-small">
         <span data-testid={`mn-key-${k.index}-hidden`}>{t(`${P}.hidden`)}</span>
       </p>

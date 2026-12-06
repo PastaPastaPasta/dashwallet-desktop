@@ -131,7 +131,7 @@ function VoteForm({
 
   return (
     <form
-      className="mg-sheet-body"
+      className="mg-sheet-body form-stack"
       onSubmit={(e) => {
         e.preventDefault();
         void vote();
@@ -254,7 +254,7 @@ function VoteResult({ casts, nodes, outcome, names, onDone }: VoteDone & { names
   const t = useT();
   const view = voteResult(casts, nodes, outcome, names);
   return (
-    <div className="mg-sheet-body" data-testid="vote-result">
+    <div className="mg-sheet-body form-stack" data-testid="vote-result">
       <div className="tx-detail-summary">
         <h3 className="tx-detail-title mg-flush" data-testid="vote-result-title">
           {view.title}

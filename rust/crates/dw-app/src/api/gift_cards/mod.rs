@@ -14,7 +14,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use dashcore::{Network, hashes::sha256};
-use dw_engine::{DashNetwork, NetworkSession, PreparedOutput, WalletId};
+use dw_engine::{
+    DashNetwork, EngineError, NetworkSession, PreparedOutput, Recipient, SendFailure, WalletId,
+};
 use dw_uri::core::handle_uri;
 use dw_vault::{KeyringOsStore, LockState, OsSecretStore};
 use serde::{Deserialize, Serialize};
@@ -22,7 +24,7 @@ use ts_rs::TS;
 use zeroize::Zeroizing;
 
 use super::send::{self, BroadcastOutcome};
-use crate::error::AppError;
+use crate::error::{AppError, ErrorData};
 use crate::ipc::commands;
 use crate::settings;
 use crate::state::{AppState, parse_wallet_id};
@@ -212,6 +214,20 @@ impl GiftCards {
     fn open_quote(&self, key: &[u8; 32]) -> Result<tokio::time::Instant, AppError> {
         self.quote_deadline(key)
             .ok_or_else(|| fail("The gift card quote expired. Get a new quote before paying."))
+    }
+
+    /// The deadline a first broadcast of an invoice payment must reach the
+    /// network by, refused once the quote closed; `None` for a retry of the
+    /// payment already recorded, which spends nothing new.
+    pub(super) fn first_dispatch_deadline(
+        &self,
+        key: &[u8; 32],
+        recorded: Option<&str>,
+    ) -> Result<Option<tokio::time::Instant>, AppError> {
+        match recorded {
+            Some(_) => Ok(None),
+            None => self.open_quote(key).map(Some),
+        }
     }
 
     /// Remembers a CTX draft's key, and forgets keys whose quote closed
@@ -694,7 +710,7 @@ pub enum GiftOrderStatus {
 impl From<&str> for GiftOrderStatus {
     fn from(value: &str) -> Self {
         match value.trim().to_ascii_lowercase().as_str() {
-            "payment pending" | "pending" => Self::AwaitingPayment,
+            "payment pending" => Self::AwaitingPayment,
             "paid" | "processing" => Self::Processing,
             "complete" | "completed" => Self::Complete,
             "cancelled" | "canceled" => Self::Cancelled,
@@ -1100,12 +1116,13 @@ impl<'a> Context<'a> {
             && payment.is_none()
             && matches!(status, GiftOrderStatus::AwaitingPayment)
             && quote.is_some();
-        if missing_invoice {
-            order.view.invoice = (data.pay_to.as_deref())
-                .and_then(|uri| GiftInvoice::parse(uri, Network::Mainnet).ok());
-            if order.view.invoice.is_some() {
-                self.store.write(&[Change::Order(&order)]).await?;
-            }
+        if missing_invoice
+            && let Some(invoice) = (data.pay_to.as_deref())
+                .and_then(|uri| GiftInvoice::parse(uri, Network::Mainnet).ok())
+        {
+            check_affordable(&self.session, self.store.wallet(), &invoice).await?;
+            order.view.invoice = Some(invoice);
+            self.store.write(&[Change::Order(&order)]).await?;
         }
         let mut view = self.shown(&order);
         view.txid = payment;
@@ -1157,6 +1174,43 @@ where
     Ok(())
 }
 
+/// Refuses a quote the wallet can't pay with its network fee, as the Pay
+/// step's coin selection would: `send.amount_exceeds_balance` with what the
+/// payment needs, fee included, and what the wallet can spend. Anything
+/// else the estimate says is left to the Pay step.
+async fn check_affordable(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    invoice: &GiftInvoice,
+) -> Result<(), AppError> {
+    let draft = session.new_tx_draft(wallet)?;
+    let recipient = Recipient {
+        address: invoice.address.clone(),
+        amount: invoice.duffs,
+        subtract_fee_from_amount: false,
+        label: None,
+        message: None,
+    };
+    if draft.set_recipients(vec![recipient]).is_err() {
+        return Ok(());
+    }
+    let (fee, available) = match draft.estimate().await {
+        Err(EngineError::Send(SendFailure::AmountExceedsBalance { available })) => (0, available),
+        Err(EngineError::Send(SendFailure::AmountWithFeeExceedsBalance { fee, available })) => {
+            (fee, available)
+        }
+        _ => return Ok(()),
+    };
+    let mut short = AppError::from(EngineError::Send(SendFailure::AmountExceedsBalance {
+        available,
+    }));
+    short.data = Some(ErrorData::Duffs {
+        needed: Some(invoice.duffs.saturating_add(fee)),
+        available,
+    });
+    Err(short)
+}
+
 impl GiftOrder {
     fn known_invoice(&self) -> Result<&GiftInvoice, AppError> {
         (self.invoice.as_ref()).ok_or_else(|| fail("The gift card invoice is unavailable."))
@@ -1201,17 +1255,16 @@ impl piggy::OrderData {
         (self.pay_to.as_deref().map(str::trim)).filter(|s| !s.is_empty())
     }
 
-    /// Before signing: PiggyCards still awaits payment and its `payTo` is a
-    /// DASH invoice of the confirmed address and amount.
+    /// Before signing the stored quote: PiggyCards still awaits payment and
+    /// nothing this read returns contradicts the quote. PiggyCards' `GET
+    /// /orders/{id}` often leaves `payTo` out or gives only the address, so
+    /// a missing `payTo` passes; a bare address must be the quote's, and a
+    /// `dash:` invoice must match its address and amount. The payment signs
+    /// only the stored address and amount, never a value from this read,
+    /// and the quote's window is enforced at prepare and broadcast.
     fn verify_quote(&self, invoice: &GiftInvoice) -> Result<(), AppError> {
         self.awaiting_payment()?;
-        let raw = (self.pay_to())
-            .filter(|raw| raw.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("dash:")))
-            .ok_or_else(|| {
-                fail("PiggyCards has not returned a payable invoice. Refresh the order before paying.")
-            })?;
-        let current = GiftInvoice::parse(raw, Network::Mainnet)?;
-        if current.address != invoice.address || current.duffs != invoice.duffs {
+        if self.contradicts_quote(invoice) {
             return Err(fail(
                 "The gift card invoice changed. Get a new quote before paying.",
             ));
@@ -1225,9 +1278,9 @@ impl piggy::OrderData {
         invoice.is_some_and(|invoice| self.verify_quote(invoice).is_ok())
     }
 
-    /// For display: PiggyCards' `GET /orders/{id}` often omits `payTo` or
-    /// gives only the address, so only a contradiction shows the quote as
-    /// closed; signing still needs [`Self::verify_quote`].
+    /// The read shows PiggyCards no longer awaits payment, or returns a
+    /// `payTo` other than the quote's: another address, with or without the
+    /// `dash:` scheme, or an invoice of another address or amount.
     fn contradicts_quote(&self, invoice: &GiftInvoice) -> bool {
         if self.awaiting_payment().is_err() {
             return true;
@@ -1235,8 +1288,11 @@ impl piggy::OrderData {
         match self.pay_to() {
             None => false,
             Some(raw) if raw.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("dash:")) => {
-                GiftInvoice::parse(raw, Network::Mainnet)
-                    .map_or(true, |c| c.address != invoice.address || c.duffs != invoice.duffs)
+                match &raw[5..] {
+                    address if !address.contains(['?', '#']) => address != invoice.address,
+                    _ => GiftInvoice::parse(raw, Network::Mainnet)
+                        .map_or(true, |c| c.address != invoice.address || c.duffs != invoice.duffs),
+                }
             }
             Some(raw) => raw != invoice.address,
         }
@@ -1430,7 +1486,10 @@ commands! {
     }
 
     /// Creates a single-card order, recording it in the wallet before any payment.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::write_gift_card_rows")]
+    /// A quote the wallet can't pay with its network fee is refused with
+    /// `send.amount_exceeds_balance` (`needed`, fee included, and `available`)
+    /// and is not recorded.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::write_gift_card_rows", "NetworkSession::new_tx_draft", "TxDraft::set_recipients", "TxDraft::estimate")]
     fn gift_card_create_order(state, wallet_id: String, brand: String, product_id: u32, cents: u32) -> GiftOrder {
         checked_id(&brand)?;
         let ctx = Context::open(&state, &wallet_id).await?;
@@ -1445,8 +1504,15 @@ commands! {
         if book.orders.iter().any(|o| o.view.id == created.id) {
             return Err(fail("PiggyCards returned an order that already exists. Check My gift cards."));
         }
-        let invoice = created.pay_to.as_deref()
-            .and_then(|uri| GiftInvoice::parse(uri, Network::Mainnet).ok());
+        let invoice = match created.pay_to.as_deref().and_then(|uri| GiftInvoice::parse(uri, Network::Mainnet).ok()) {
+            Some(invoice) => Some(invoice),
+            None => ctx.piggy.order(&created.id, &access).await.ok()
+                .and_then(|data| GiftInvoice::parse(data.pay_to()?, Network::Mainnet).ok()),
+        };
+        if let Some(invoice) = &invoice {
+            check_affordable(&ctx.session, ctx.store.wallet(), invoice).await?;
+        }
+        check_active(&state, &ctx.session)?;
         let created_at = now();
         let view = GiftOrder {
             id: created.id, name: product.name, cents,
@@ -1468,7 +1534,9 @@ commands! {
     }
 
     /// Reads fulfillment for a known order. Codes and PINs are fetched on demand.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::invoice_payment")]
+    /// A quote that first arrives here and that the wallet can't pay is refused
+    /// as `giftCardCreateOrder` refuses it, and is not kept.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft", "TxDraft::set_recipients", "TxDraft::estimate")]
     fn gift_card_details(state, wallet_id: String, order_id: String) -> GiftOrderDetails {
         let ctx = Context::open(&state, &wallet_id).await?;
         ctx.details(&state, &order_id).await
@@ -1526,7 +1594,7 @@ commands! {
     }
 
     /// Broadcasts an ordinary Pay draft bound to a PiggyCards invoice.
-    #[facade("NetworkSession::vault", "Vault::status", "TxDraft::wallet_id", "PreparedTx::summary", "NetworkSession::invoice_payment", "TxDraft::broadcast_invoice")]
+    #[facade("NetworkSession::vault", "Vault::status", "TxDraft::wallet_id", "PreparedTx::summary", "NetworkSession::invoice_payment", "TxDraft::broadcast_invoice", "TxDraft::broadcast_invoice_before")]
     fn gift_card_broadcast(state, order_id: String, draft: u64, prepared: u64) -> BroadcastOutcome {
         let key = state.sends.invoice_key(draft)?
             .ok_or_else(|| fail("This draft belongs to a different payment flow."))?;
@@ -1542,11 +1610,16 @@ commands! {
             return Err(fail("A payment was already started for this gift card order."));
         }
         let invoice = order.view.revalidate(ctx.piggy, &access).await?;
+        let deadline = state.gift_cards.first_dispatch_deadline(&key, previous.as_deref())?;
         check_active(&state, &ctx.session)?;
         let d = state.sends.for_payment(draft, Some(key))?;
         let tx = send::prepared_of(&state, draft, prepared)?;
         invoice.verify(&tx.summary().outputs)?;
-        Ok(send::broadcast(&state, d, tx, prepared, Some(key)).await?.into())
+        let outcome = match deadline {
+            Some(deadline) => send::broadcast_before(&state, d, tx, prepared, key, deadline).await?,
+            None => send::broadcast(&state, d, tx, prepared, Some(key)).await?,
+        };
+        Ok(outcome.into())
     }
 
     // --- CTX gift card commands ---
@@ -1636,7 +1709,7 @@ commands! {
     }
 
     /// Broadcasts a Pay draft bound to a CTX order.
-    #[facade("NetworkSession::vault", "Vault::status", "TxDraft::wallet_id", "PreparedTx::summary", "NetworkSession::invoice_payment", "TxDraft::broadcast_invoice", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    #[facade("NetworkSession::vault", "Vault::status", "TxDraft::wallet_id", "PreparedTx::summary", "NetworkSession::invoice_payment", "TxDraft::broadcast_invoice", "TxDraft::broadcast_invoice_before", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
     fn ctx_gift_card_broadcast(state, order_id: String, draft: u64, prepared: u64) -> BroadcastOutcome {
         ctx_commands::ctx_broadcast(&state, order_id, draft, prepared).await
     }
