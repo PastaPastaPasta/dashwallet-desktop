@@ -208,10 +208,12 @@ fn directory_string(tag: u8, value: &[u8]) -> Option<String> {
         // TeletexString, read as Latin-1
         0x14 => Some(value.iter().map(|&b| char::from(b)).collect()),
         // BMPString
-        0x1e if value.len() % 2 == 0 => char::decode_utf16(
+        0x1e if value.len().is_multiple_of(2) => char::decode_utf16(
             value
-                .chunks_exact(2)
-                .map(|c| u16::from_be_bytes([c[0], c[1]])),
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&c| u16::from_be_bytes(c)),
         )
         .collect::<Result<String, _>>()
         .ok(),
