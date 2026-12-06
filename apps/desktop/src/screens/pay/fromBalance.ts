@@ -1,7 +1,7 @@
-// Pay ▸ To a contact ▸ From (C-funding D-C5, P13–P16): the Dash wallet, the Shielded balance or the
-// Platform balance, each with its balance and, when it cannot pay, its one reason. Dash wallet is
-// chosen every time the form opens and the choice is never kept (P16). A non-Core source is one
-// engine call (`contactPayQuote`, then `contactPay` under a `platformOp` grant the quote sizes);
+// Pay ▸ To a contact ▸ From (C-funding D-C5, P13–P16): the Dash wallet, Mixed, the Shielded balance
+// or the Platform balance, each with its balance and, when it cannot pay, its one reason. The form
+// starts on a source that can pay (defaultSource.ts) and does not keep that choice (P16). A non-Core
+// source is one engine call (`contactPayQuote`, then `contactPay` under a `platformOp` grant the quote sizes);
 // its flow is kept per contact while the app runs, so leaving Pay while it runs keeps its result.
 
 import { createElement, type ReactNode } from "react";

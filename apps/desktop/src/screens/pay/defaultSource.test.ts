@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defaultSource } from "./defaultSource";
-import { fromRows, type FromInputs } from "./fromBalance";
+import { fromRows, type FromInputs, type PaySource } from "./fromBalance";
 
 const base: FromInputs = {
   coreDuffs: 0,
@@ -33,6 +33,15 @@ describe("defaultSource", () => {
     expect(defaultSource(fromRows({ ...address, coreDuffs: 0, shielded: 19.4e8, platform: 4e7 }), undefined, null)).toEqual({ source: "core", by: "fallback" });
     // Picked, it stays: the user unshields to the address on purpose.
     expect(defaultSource(fromRows({ ...address, coreDuffs: 0, shielded: 19.4e8 }), undefined, "shielded")).toEqual({ source: "shielded", by: "user" });
+  });
+
+  it("never starts a contact payment on Shielded when it is the only live funded source", () => {
+    // Shielded is not a live contact source in this build. Inject it as one, and as the only source
+    // that holds funds, so the funded walk is the thing that refuses it.
+    const live = new Set<PaySource>(["shielded"]);
+    const rows = fromRows({ ...base, coreDuffs: 0, shielded: 19.4e8, platform: 0, live });
+    expect(rows.find((r) => r.source === "shielded")).toMatchObject({ reason: null, duffs: 19.4e8 });
+    expect(defaultSource(rows, undefined, null)).toEqual({ source: "core", by: "fallback" });
   });
 
   it("starts on Shielded for an address that takes a shielded payment", () => {
