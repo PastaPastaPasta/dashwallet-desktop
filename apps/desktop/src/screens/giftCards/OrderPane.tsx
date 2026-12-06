@@ -12,6 +12,7 @@ import { ProviderIdentity } from "./ProviderIdentity";
 import { BitrefillCheckout } from "./BitrefillCheckout";
 import { Checkout } from "./Checkout";
 import { CtxCheckout } from "./CtxCheckout";
+import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
 import {
   bitrefillPlaceholder,
@@ -24,6 +25,7 @@ import {
   fulfillmentProgressPercent,
   merchantInitials,
   piggyPlaceholder,
+  quotedShortfall,
   type ProviderId,
   type UnifiedMerchant,
 } from "./model";
@@ -433,13 +435,15 @@ function PiggyOrderPane({
           (data.status === "processing" ||
             (data.status === "awaitingPayment" &&
               (data.order.txid !== null || (!data.invoiceVerifiable && data.order.expiresAt * 1000 > Date.now())))));
-      if (state.status === "error") return nonTerminalPaid ? 10_000 : false;
+      const quoteOpen = ((data?.order ?? initialPiggyOrder)?.expiresAt ?? 0) * 1000 > Date.now();
+      if (state.status === "error") return nonTerminalPaid ? 10_000 : quoteOpen ? 5000 : false;
       if (!data) return false;
       if (inGrace) return 2000;
       return nonTerminalPaid ? 5000 : false;
     },
   });
   const details = info.data;
+  const orderShort = info.isError ? quotedShortfall(info.error) : null;
   const isFinished = details !== undefined && (details.status === "complete" || details.status === "cancelled");
   const { inGraceWindow, hadRecentSend, elapsedMs, progressPercent, markSent } = useFulfillmentGrace(sendKey, isFinished);
 
@@ -541,7 +545,10 @@ function PiggyOrderPane({
       {((info.isPending && !details) || info.isPlaceholderData) && (
         <LoadingState testId="gift-order-loading" text={t("giftCards.loadingOrder")} />
       )}
-      {info.isError && <p className="form-problem" role="alert">{problem(info.error, t("giftCards.providerError"))}</p>}
+      {orderShort && <InsufficientNote short={orderShort} network={network} order />}
+      {info.isError && !orderShort && (
+        <p className="form-problem" role="alert">{problem(info.error, t("giftCards.providerError"))}</p>
+      )}
 
       {details && (
         <>

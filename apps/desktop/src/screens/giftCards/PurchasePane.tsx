@@ -1,16 +1,15 @@
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { isAppError, type Backend } from "../../api/backend";
-import { useUi } from "../../app/ui";
 import type { BitrefillAccount, BitrefillOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
-import { keys, useBackend, usePlainSpendable } from "../../api/queries";
+import { useBackend, usePlainSpendable } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
 import { useRateCurrencies, useRates } from "../../fiat/rates";
-import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { FormField } from "../pay/form";
 import { CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
+import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
 import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow, useProviderName } from "./ProviderIdentity";
 import {
@@ -18,7 +17,6 @@ import {
   chipMoney,
   chooseOffer,
   computeDiscountBreakdown,
-  createdInvoiceDuffs,
   estimateDuffs,
   formatDiscountBps,
   formatMoney,
@@ -28,6 +26,7 @@ import {
   pickOffersForAmount,
   presetAmountsForRange,
   providerCatalogs,
+  quotedShortfall,
   resolveAmountOptions,
   savingsCents,
   shortfall,
@@ -86,15 +85,6 @@ export async function placeGiftOrder(
   return { provider: "piggy", id: order.id, preview: { merchantName, cents, currency: "USD" }, initialPiggyOrder: order };
 }
 
-/** Removes an order just placed from the wallet: nothing was paid, so its provider lets it lapse. */
-async function dropPlacedOrder(b: Backend, walletId: string, created: CreatedOrder): Promise<void> {
-  if (created.provider === "ctx") await b.ctxGiftCardDeleteOrder(walletId, created.id);
-  else if (created.provider === "bitrefill") await b.bitrefillGiftCardDeleteOrder(walletId, created.id);
-  else await b.giftCardDeleteOrder(walletId, created.id);
-}
-
-const PLAIN_FEE = { kind: "perKb", duffsPerKb: 1000 } as const;
-
 export function PurchasePane({
   merchant,
   wallet,
@@ -120,10 +110,7 @@ export function PurchasePane({
 }) {
   const t = useT();
   const b = useBackend();
-  const client = useQueryClient();
   const networkDir = network.dirName;
-  const shown = useDisplay(network);
-  const discreet = useUi((s) => s.discreet);
   const spendable = usePlainSpendable(wallet.walletId);
   const ratesOn = useRates().data?.settings.enabled === true;
   const rates = useRateCurrencies(ratesOn).data;
@@ -326,7 +313,6 @@ export function PurchasePane({
         )
       : null;
   const short = estimatedShort ?? quotedShort;
-  const amount = (duffs: bigint) => (discreet ? shown.masked() : shown.withUnit(Number(duffs)));
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -344,16 +330,13 @@ export function PurchasePane({
     setError(null);
     setQuotedShort(null);
     try {
-      const created = await placeGiftOrder(b, wallet.walletId, chosen, cents, merchant.name, guestEmail);
-      const available = await b.maxSpendable(wallet.walletId, { kind: "any" }, PLAIN_FEE).catch(() => undefined);
-      const lacking = shortfall(createdInvoiceDuffs(created), available, true);
-      if (lacking && (await dropPlacedOrder(b, wallet.walletId, created).then(() => true, () => false))) {
+      onOrderCreated(await placeGiftOrder(b, wallet.walletId, chosen, cents, merchant.name, guestEmail));
+    } catch (err) {
+      const lacking = quotedShortfall(err);
+      if (lacking) {
         setQuotedShort(lacking);
-        void client.invalidateQueries({ queryKey: [...keys.coinsAll(wallet.walletId), "plainSpendable"] });
         return;
       }
-      onOrderCreated(created);
-    } catch (err) {
       const fallbackKey =
         chosen.provider === "ctx"
           ? "giftCards.ctx.providerError"
@@ -733,22 +716,7 @@ export function PurchasePane({
           )}
 
           {wallet.watchOnly && <p className="field-hint">{t("giftCards.watchOnly")}</p>}
-          {short && !busy && (
-            <div className="gift-state-card" role="alert" data-testid="gift-insufficient">
-              <p className="form-problem">{t("giftCards.insufficient.title")}</p>
-              <p className="field-hint" data-testid="gift-insufficient-amounts">
-                {t(short.quoted ? "giftCards.insufficient.quoted" : "giftCards.insufficient.estimated", {
-                  needed: amount(short.needed),
-                  available: amount(short.available),
-                })}
-              </p>
-              <p className="field-hint">
-                {t(short.quoted ? "giftCards.insufficient.addQuoted" : "giftCards.insufficient.add", {
-                  missing: amount(short.needed - short.available),
-                })}
-              </p>
-            </div>
-          )}
+          {short && !busy && <InsufficientNote short={short} network={network} />}
           {error && <p className="form-problem" role="alert">{error}</p>}
 
           <DashButton

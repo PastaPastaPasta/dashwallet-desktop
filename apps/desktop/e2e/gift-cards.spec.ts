@@ -242,21 +242,22 @@ for (const theme of THEMES) {
   });
 }
 
-test("without a price, a quote the Dash wallet can't pay removes its order and says so", async ({ page }) => {
+test("without a price, a quote the Dash wallet can't pay with its fee is not kept and says so", async ({ page }) => {
   await signIn(page, "light");
   await lowBalance(page);
   await pickGroceries(page, 10000);
   await expect(page.getByTestId("gift-insufficient")).toHaveCount(0);
   await page.getByTestId("gift-quote-submit").click();
   const short = page.getByTestId("gift-insufficient");
-  await expect(short).toContainText("The quote asks for 0.12345678 DASH. Your Dash wallet can spend 0.05000000 DASH");
+  // The fixture quote, 0.12345678 DASH, and its 226-duff network fee.
+  await expect(short).toContainText("The quote asks for 0.12345904 DASH, network fee included. Your Dash wallet can spend 0.05000000 DASH");
   await expect(short).toContainText("nothing was paid");
-  await expect(short).toContainText("Add 0.07345678 DASH");
+  await expect(short).toContainText("Add 0.07345904 DASH");
   await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
   await expect(page.getByText("Waiting for PiggyCards to confirm the payment quote", { exact: false })).toHaveCount(0);
   const calls = await page.evaluate(() => window.__dwFixture!.calls);
   expect(calls).toContain("gift_card_create_order");
-  expect(calls).toContain("gift_card_delete_order");
+  expect(calls).not.toContain("gift_card_delete_order");
   expect(calls).not.toContain("gift_card_draft");
   const kept = await page.evaluate(() =>
     (window as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: unknown): Promise<unknown[]> } }).__TAURI_INTERNALS__.invoke(

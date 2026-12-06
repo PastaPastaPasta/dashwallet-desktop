@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, BitrefillOrderDetails, CtxMerchant, CtxOrder, CtxOrderDetails, CurrencyRate, GiftBrand, GiftBrandSummary, GiftCardProduct, GiftOrder, GiftOrderDetails, Recipient } from "../../api/generated/types";
+import { isAppError } from "../../api/backend";
 import { formatMinor, minorToDuffs, minorUnits } from "../../format/fiat";
 import type { Outcome } from "../pay/model";
 
@@ -968,14 +969,13 @@ export function shortfall(needed: bigint | number | null, spendable: number | un
   return want > have ? { needed: want, available: have, quoted } : null;
 }
 
-/** The invoice a just-placed order asks the wallet to pay, in duffs; `null` before the provider quotes. */
-export function createdInvoiceDuffs(created: {
-  initialPiggyOrder?: GiftOrder;
-  initialCtxOrder?: CtxOrder;
-  initialBitrefillOrder?: BitrefillOrder;
-}): number | null {
-  const order = created.initialPiggyOrder ?? created.initialCtxOrder ?? created.initialBitrefillOrder;
-  return order?.invoice?.duffs ?? null;
+/** The shortfall a provider's quote met, from the engine's refusal of it (`send.amount_exceeds_balance` with
+ * what the payment needs, network fee included); `null` for any other error. */
+export function quotedShortfall(error: unknown): Shortfall | null {
+  if (!isAppError(error) || error.code !== "send.amount_exceeds_balance") return null;
+  const data = error.data;
+  if (data?.kind !== "duffs" || data.needed === null) return null;
+  return shortfall(data.needed, data.available, true);
 }
 
 const QUERY_ROOT: Record<ProviderId, string> = {

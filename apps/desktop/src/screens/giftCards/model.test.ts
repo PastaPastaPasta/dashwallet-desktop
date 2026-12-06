@@ -9,7 +9,6 @@ import {
   cleanOrderMerchantName,
   combineOrders,
   computeDiscountBreakdown,
-  createdInvoiceDuffs,
   ctxPlaceholder,
   deleteOffered,
   discountedCents,
@@ -22,6 +21,7 @@ import {
   formatMoney,
   formatMoneyWithCode,
   formatPlainAmount,
+  quotedShortfall,
   fulfillmentProgressPercent,
   merchantMatchKey,
   matchesMerchantSearch,
@@ -579,11 +579,16 @@ describe("balance check before and after a quote", () => {
     expect(shortfall(12_345_678, -1, true)).toBeNull();
   });
 
-  it("reads the invoice of whichever provider placed the order", () => {
-    const invoice = { address: "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T", duffs: 12_345_678 };
-    const piggy = { id: "p", name: "Card", cents: 2500, expiresAt: 0, invoice, txid: null, paymentUnknown: false };
-    expect(createdInvoiceDuffs({ initialPiggyOrder: piggy })).toBe(12_345_678);
-    expect(createdInvoiceDuffs({ initialPiggyOrder: { ...piggy, invoice: null } })).toBeNull();
-    expect(createdInvoiceDuffs({})).toBeNull();
+  it("reads a quote's shortfall only from the engine's refusal with what it needs", () => {
+    const refusal = (data: unknown, code = "send.amount_exceeds_balance") => ({ code, message: "", data });
+    expect(quotedShortfall(refusal({ kind: "duffs", needed: 12_345_904, available: 5_000_000 }))).toEqual({
+      needed: 12_345_904n,
+      available: 5_000_000n,
+      quoted: true,
+    });
+    expect(quotedShortfall(refusal({ kind: "duffs", needed: null, available: 5_000_000 }))).toBeNull();
+    expect(quotedShortfall(refusal({ kind: "fee", fee: 226, available: 5_000_000 }))).toBeNull();
+    expect(quotedShortfall(refusal({ kind: "duffs", needed: 12_345_904, available: 5_000_000 }, "send.amount_with_fee_exceeds_balance"))).toBeNull();
+    expect(quotedShortfall(new Error("offline"))).toBeNull();
   });
 });

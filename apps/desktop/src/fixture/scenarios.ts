@@ -205,7 +205,7 @@ export interface World {
   updates: UpdatesWorld;
   /** The commands dw-app does not have yet: network choice, shielded and Platform balances (pending.ts). */
   pending: PendingWorld;
-  /** PiggyCards' order reads leave out the payTo that confirms a quote (giftCards.ts); unset: they return it. */
+  /** Gift card order reads (PiggyCards, CTX, Bitrefill) don't confirm the stored quote (giftCards.ts); unset: they do. */
   giftCardQuoteUnconfirmed?: boolean;
 }
 
