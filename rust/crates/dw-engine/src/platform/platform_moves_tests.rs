@@ -478,9 +478,14 @@ pub(crate) struct FakeMoves {
     /// What each sent transition does besides moving its inputs.
     effects: Mutex<Vec<Effect>>,
     /// The withdrawal documents executed withdrawals created.
-    documents: Mutex<BTreeSet<Identifier>>,
+    documents: Mutex<BTreeMap<Identifier, u64>>,
     /// The identities registrations created.
     pub(crate) identities: Mutex<BTreeSet<Identifier>>,
+    /// The keys each signed create carried.
+    identity_keys: Mutex<BTreeMap<Identifier, IdentityKeys>>,
+    /// The keys the next signed create carries instead of its own: another
+    /// install's create at the same inputs and nonces, at another index.
+    pub(crate) foreign_keys: Mutex<Option<IdentityKeys>>,
     /// An executed create makes no identity: it fails inside its block,
     /// taking its nonces and its fee.
     pub(crate) create_fails: AtomicBool,
@@ -566,6 +571,12 @@ impl FakeMoves {
     /// The executed withdrawal documents.
     pub(crate) fn documents(&self) -> usize {
         self.documents.lock().unwrap().len()
+    }
+
+    /// A withdrawal document `id` of `amount`, as an executed withdrawal
+    /// leaves it.
+    pub(crate) fn put_document(&self, id: Identifier, amount: u64) {
+        self.documents.lock().unwrap().insert(id, amount);
     }
 
     /// Another device takes `address`'s next nonce, spending nothing.
@@ -688,15 +699,17 @@ impl FakeMoves {
                 let mut entropy = nonce.to_be_bytes().to_vec();
                 entropy.extend_from_slice(&first.to_bytes());
                 entropy.extend_from_slice(script);
-                self.documents
-                    .lock()
-                    .unwrap()
-                    .insert(Document::generate_document_id_v0(
+                // Drive's amount: the claims, with no change output.
+                let amount = inputs.values().map(|(_, c)| *c).sum();
+                self.documents.lock().unwrap().insert(
+                    Document::generate_document_id_v0(
                         &withdrawals_contract::ID,
                         &withdrawals_contract::OWNER_ID,
                         "withdrawal",
                         &entropy,
-                    ));
+                    ),
+                    amount,
+                );
             }
             Effect::TopUp => {
                 let claims: u64 = inputs.values().map(|(_, c)| *c).sum();
@@ -921,14 +934,17 @@ impl MoveNet for FakeMoves {
             .map_err(|e| *e)
     }
 
-    async fn withdrawal(&self, id: dpp::prelude::Identifier) -> Result<(bool, u64), PlatformError> {
+    async fn withdrawal(
+        &self,
+        id: dpp::prelude::Identifier,
+    ) -> Result<(Option<u64>, u64), PlatformError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.withdrawal_reads.fetch_add(1, Ordering::SeqCst);
         trust::note_lookup(!self.unverified.load(Ordering::SeqCst));
         let height = self.height.load(Ordering::SeqCst);
         let lag = self.document_lag.load(Ordering::SeqCst);
-        let present = self.documents.lock().unwrap().contains(&id);
-        Ok((present, height.saturating_sub(lag)))
+        let amount = self.documents.lock().unwrap().get(&id).copied();
+        Ok((amount, height.saturating_sub(lag)))
     }
 
     async fn transfer(
@@ -1015,16 +1031,19 @@ impl MoveNet for FakeMoves {
             .map_err(|e| *e)
     }
 
-    async fn withdrawal_document(&self, id: Identifier) -> Result<(bool, u64), PlatformError> {
+    async fn withdrawal_document(
+        &self,
+        id: Identifier,
+    ) -> Result<(Option<u64>, u64), PlatformError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if self.documents_down.load(Ordering::SeqCst) {
             return Err(PlatformError::Unavailable);
         }
         trust::note_lookup(!self.unverified.load(Ordering::SeqCst));
-        let present = self.documents.lock().unwrap().contains(&id);
+        let amount = self.documents.lock().unwrap().get(&id).copied();
         let lag = self.exit_lag.load(Ordering::SeqCst);
         Ok((
-            present,
+            amount,
             self.height.load(Ordering::SeqCst).saturating_sub(lag),
         ))
     }

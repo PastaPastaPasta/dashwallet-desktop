@@ -771,6 +771,71 @@ fn a_held_create_and_its_exit_settle_by_the_exit_document() {
     );
 }
 
+/// #469: a withdrawal document's id leaves out its amount, so two "Move to
+/// Dash wallet" exits of a held create at its inputs and nonces, to one
+/// address but of different amounts, share a document. Its proved amount
+/// says which one executed, and the other never can; at an amount neither
+/// has, both read present and the group settles unattributed.
+#[test]
+fn two_exits_at_one_document_are_told_apart_by_its_amount() {
+    let w = World::new();
+    let a = bech32m(&w.address(0), w.network());
+    let mut create = held_register("r", 1);
+    create.inputs[0].address = a.clone();
+    let exit = |id: &str, at: u64, credits: u64| {
+        let mut m = record(id, at, &[(a.as_str(), 4)]);
+        m.to = w.to.clone();
+        m.inputs[0].credits = credits;
+        m
+    };
+    let moves = vec![create, exit("x1", 2, 7), exit("x2", 3, 9)];
+    let id = exit_document(&moves[1], w.network()).unwrap();
+    assert_eq!(
+        exit_document(&moves[2], w.network()),
+        Some(id),
+        "one document"
+    );
+    let landed = seen(0, &[(a.as_str(), Some(4))]);
+    for (amount, expected) in [
+        (7, Exits::from([("x1".into(), true), ("x2".into(), false)])),
+        (9, Exits::from([("x1".into(), false), ("x2".into(), true)])),
+        (8, Exits::from([("x1".into(), true), ("x2".into(), true)])),
+    ] {
+        w.net.put_document(id, amount);
+        let (moves, landed) = (moves.clone(), landed.clone());
+        let out = w
+            .call(move |net, s, _, _| async move { Ok(exits(&s, &*net, &moves, &landed).await) })
+            .unwrap();
+        assert_eq!(out, expected, "amount {amount}");
+    }
+}
+
+/// #469: of two exits of a held create at one document, the older one
+/// executed (the document's amount is its claims): it is done as itself,
+/// the newer one and the create failed, unable to land, none unattributed.
+#[test]
+fn the_exit_a_documents_amount_names_is_done_as_itself() {
+    let exit = |id: &str, at: u64, credits: u64| {
+        let mut m = record(id, at, &[("a", 4)]);
+        m.inputs[0].credits = credits;
+        m
+    };
+    let mut moves = vec![held_register("r", 1), exit("x1", 2, 7), exit("x2", 3, 9)];
+    let decided = Exits::from([("x1".into(), true), ("x2".into(), false)]);
+    settle_with(&mut moves, &seen(20, &[("a", Some(4))]), &decided);
+    let states: Vec<_> = (moves.iter())
+        .map(|m| (m.state, m.can_land, m.unattributed))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            (PlatformActivityState::Failed, false, false),
+            (PlatformActivityState::Done, true, false),
+            (PlatformActivityState::Failed, false, false),
+        ]
+    );
+}
+
 /// N1, F22: the Core quote beside a held create names it (`exit_of`), and
 /// the exit it confirms signs the create's inputs at its nonces; the row
 /// then goes back to Confirm. An `exit_of` naming no held create is

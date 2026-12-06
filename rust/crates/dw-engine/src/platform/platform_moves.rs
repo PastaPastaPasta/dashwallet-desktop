@@ -1710,19 +1710,17 @@ pub(crate) fn settle_with(moves: &mut [MoveRecord], seen: &Seen, exits: &Exits) 
             continue;
         }
         if !top_ups.is_empty() && !exit_moves.is_empty() {
-            let found: Vec<usize> = (exit_moves.iter().copied())
+            // Exits paying one address share one document, and its amount
+            // names the ones that executed (#469, `by_amount`).
+            let present: Vec<usize> = (exit_moves.iter().copied())
                 .filter(|&i| exits.get(&moves[i].id) == Some(&true))
                 .collect();
-            let present: Vec<usize> = (exit_moves.iter().copied())
-                .filter(|&i| found.iter().any(|&f| moves[f].to == moves[i].to))
-                .collect();
             let known = (exit_moves.iter()).all(|&i| exits.contains_key(&moves[i].id));
-            // Exits paying one address share one document: whichever of
-            // them executed, the history is the same (moves' rule for
-            // equal terms).
-            // Exits of other terms share that document too, and it does not
-            // say which of them paid: the newest carries the group's
-            // outcome, unattributed, as moves of other terms do below.
+            // Present exits of equal terms: whichever of them executed, the
+            // history is the same (moves' rule for equal terms). Of other
+            // terms (a document at an amount none of them has): the newest
+            // carries the group's outcome, unattributed, as moves of other
+            // terms do below.
             let alike = (present.iter()).all(|&i| moves[i].terms() == moves[present[0]].terms());
             if !present.is_empty() && !alike {
                 let newest = present.iter().copied().max_by_key(|&i| order(i));
@@ -1898,7 +1896,7 @@ pub(crate) async fn restored_payout(
     let gated = session.trust.rule_5() == Rule5::Enforce
         && provenance.as_ref().is_some_and(|p| p.fallback_used());
     match read {
-        Ok((true, _)) if !gated || tally.verified() => Some(true),
+        Ok((Some(_), _)) if !gated || tally.verified() => Some(true),
         Ok(_) => None,
         Err(e) => {
             tracing::info!("reading a restored payout's document: {e}");
@@ -1929,7 +1927,7 @@ async fn documents(
         let mut by_document = BTreeMap::<_, Vec<_>>::new();
         for m in group {
             if let Some(id) = withdrawal_id(m, network) {
-                by_document.entry(id).or_default().push(&m.id);
+                by_document.entry(id).or_default().push(m);
             }
         }
         for (id, members) in by_document {
@@ -1938,8 +1936,9 @@ async fn documents(
                 && provenance.as_ref().is_some_and(|p| p.fallback_used());
             match read {
                 Ok(_) if gated && !tally.verified() => {}
-                Ok((present, height)) if present || height >= seen.height => {
-                    docs.extend(members.into_iter().map(|id| (id.clone(), present)));
+                Ok((Some(amount), _)) => docs.extend(by_amount(&members, amount)),
+                Ok((None, height)) if height >= seen.height => {
+                    docs.extend(members.iter().map(|m| (m.id.clone(), false)));
                 }
                 Ok(_) => {}
                 Err(e) => tracing::info!(%id, "reading a withdrawal's document: {e}"),
@@ -1947,6 +1946,28 @@ async fn documents(
         }
     }
     docs
+}
+
+/// `members`, the records one withdrawal document id stands for, as the
+/// document's proved `amount` decides them (#469): the id covers the first
+/// input, its nonce and the script, not the amount, so it is the members
+/// whose withdrawal is that amount that executed, and the others never
+/// can. With no member at that amount (another install's withdrawal at the
+/// same key and script) the document says only that one of them executed:
+/// every member reads present, and the group settles unattributed.
+fn by_amount(members: &[&MoveRecord], amount: u64) -> Vec<(String, bool)> {
+    if !members.iter().any(|m| m.given() == amount) {
+        let ids: Vec<&str> = members.iter().map(|m| m.id.as_str()).collect();
+        tracing::warn!(
+            ?ids,
+            amount,
+            "a withdrawal document's amount is none of its moves'"
+        );
+        return (members.iter()).map(|m| (m.id.clone(), true)).collect();
+    }
+    (members.iter())
+        .map(|m| (m.id.clone(), m.given() == amount))
+        .collect()
 }
 
 /// Settles each holding payout's group with a nonce `seen` shows taken, on
@@ -2802,12 +2823,12 @@ pub(crate) trait MoveNet: Send + Sync {
         fee_strategy: AddressFundsFeeStrategy,
         signing: (&VaultPlatformAddressSigner, &'static PlatformVersion),
     ) -> impl Future<Output = Result<(), PlatformWalletError>> + Send;
-    /// The withdrawal document `id`: whether Platform holds it, and the
-    /// proof's height (C-funding P8).
+    /// The withdrawal document `id`: its amount when Platform holds it, and
+    /// the proof's height (C-funding P8).
     fn withdrawal(
         &self,
         id: dpp::prelude::Identifier,
-    ) -> impl Future<Output = Result<(bool, u64), PlatformError>> + Send;
+    ) -> impl Future<Output = Result<(Option<u64>, u64), PlatformError>> + Send;
     /// [`Self::withdraw`] of the transfer of `inputs` to the one output
     /// `to`.
     fn transfer(
@@ -2827,12 +2848,12 @@ pub(crate) trait MoveNet: Send + Sync {
         inputs: BTreeMap<PlatformAddress, (u32, u64)>,
         signing: (&VaultPlatformAddressSigner, &'static PlatformVersion),
     ) -> impl Future<Output = Result<u64, PlatformWalletError>> + Send;
-    /// Whether the withdrawal document `id` exists, proved, with the
-    /// proof's block height.
+    /// The withdrawal document `id`'s amount when it exists, proved, with
+    /// the proof's block height.
     fn withdrawal_document(
         &self,
         id: Identifier,
-    ) -> impl Future<Output = Result<(bool, u64), PlatformError>> + Send;
+    ) -> impl Future<Output = Result<(Option<u64>, u64), PlatformError>> + Send;
     /// Signs the create of `identity` (its keys, at identity `index`) from
     /// `inputs` at those nonces with both signers, the fee from input 0, and
     /// broadcasts it (rs-sdk's `put_with_address_funding`, C-funding F8);
@@ -2923,12 +2944,11 @@ impl MoveNet for SdkMoves {
         Ok(())
     }
 
-    async fn withdrawal(&self, id: dpp::prelude::Identifier) -> Result<(bool, u64), PlatformError> {
-        use dash_sdk::platform::Fetch;
-        let query = withdrawal::withdrawal_query(&id)?;
-        let (document, at) =
-            dpp::document::Document::fetch_with_metadata(&self.sdk, query, None).await?;
-        Ok((document.is_some(), at.height))
+    async fn withdrawal(
+        &self,
+        id: dpp::prelude::Identifier,
+    ) -> Result<(Option<u64>, u64), PlatformError> {
+        self.withdrawal_document(id).await
     }
 
     async fn transfer(
@@ -2959,12 +2979,23 @@ impl MoveNet for SdkMoves {
         sent.await.map_err(PlatformWalletError::Sdk)
     }
 
-    async fn withdrawal_document(&self, id: Identifier) -> Result<(bool, u64), PlatformError> {
+    async fn withdrawal_document(
+        &self,
+        id: Identifier,
+    ) -> Result<(Option<u64>, u64), PlatformError> {
         use dash_sdk::platform::Fetch;
         let query = withdrawal::withdrawal_query(&id)?;
         let (document, at) =
             dpp::document::Document::fetch_with_metadata(&self.sdk, query, None).await?;
-        Ok((document.is_some(), at.height))
+        let amount = match document {
+            Some(d) => Some(
+                withdrawal::amount_of(&d).ok_or_else(|| PlatformError::Internal {
+                    detail: "a withdrawal document without its amount".into(),
+                })?,
+            ),
+            None => None,
+        };
+        Ok((amount, at.height))
     }
 
     async fn register(
@@ -3070,24 +3101,28 @@ async fn exits(
     let beside_top_up = |m: &MoveRecord| {
         (moves.iter()).any(|t| t.kind.leaves_no_document() && t.holds() && t.key() == m.key())
     };
+    let mut by_document = BTreeMap::<_, Vec<_>>::new();
     for exit in (moves.iter())
         .filter(|m| m.kind == MoveKind::ToCore && m.holds() && m.reached(seen) && beside_top_up(m))
     {
-        let Some(id) = exit_document(exit, network) else {
-            continue;
-        };
+        if let Some(id) = exit_document(exit, network) {
+            by_document.entry(id).or_default().push(exit);
+        }
+    }
+    for (id, members) in by_document {
         let (read, tally) = trust::scoped(net.withdrawal_document(id)).await;
         let gated = session.trust.rule_5() == Rule5::Enforce
             && session.live().is_ok_and(|l| l.provenance.fallback_used());
         match read {
             Ok(_) if gated && !tally.verified() => {
-                tracing::info!(id = %exit.id, "an exit's document read was unverified");
+                tracing::info!(%id, "an exit's document read was unverified");
             }
-            Ok((present, height)) if height >= seen.height => {
-                out.insert(exit.id.clone(), present);
-            }
-            Ok(_) => tracing::info!(id = %exit.id, "an exit's document read was behind"),
-            Err(e) => tracing::info!(id = %exit.id, "reading an exit's document: {e}"),
+            Ok((amount, height)) if height >= seen.height => match amount {
+                Some(amount) => out.extend(by_amount(&members, amount)),
+                None => out.extend(members.iter().map(|m| (m.id.clone(), false))),
+            },
+            Ok(_) => tracing::info!(%id, "an exit's document read was behind"),
+            Err(e) => tracing::info!(%id, "reading an exit's document: {e}"),
         }
     }
     out
