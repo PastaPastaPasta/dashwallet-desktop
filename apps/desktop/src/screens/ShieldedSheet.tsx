@@ -1,12 +1,11 @@
 // Shielded funds (shielded/flow.ts): the steps Transfer shows for moves between balances and Pay
-// shows for a send, and the address with its QR that Receive shows.
+// shows once Review opens a send from Shielded, and the address with its QR that Receive shows.
 
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending";
-import { keys, latestSyncRead, shieldedDuffs, shieldedHold, useBackend, useShieldedBind, useRereadWhenBound, useShieldedEstimate, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo, type ShieldedQuoteView } from "../api/queries";
-import { useDebounced } from "../app/useDebounced";
+import { keys, latestSyncRead, shieldedDuffs, useBackend, useShieldedBind, useRereadWhenBound, useShieldedEstimate, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo, type ShieldedQuoteView } from "../api/queries";
 import { ui, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { MoveSteps } from "../components/MoveSteps";
@@ -19,17 +18,13 @@ import { percentText } from "../format/sync";
 import { useT } from "../i18n";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
 import { useModel } from "../onboarding/model";
-import { isCode, pendingSpendOutcome, SHIELDED_COPY as C, shieldedCanChange, shieldedErrorText, shieldedFor, type OptimisticShieldedMove, type ShieldedFlow } from "../shielded/flow";
-import { sendMax, sendMaxLine } from "../shielded/sendMax";
+import { isCode, pendingSpendOutcome, SHIELDED_COPY as C, shieldedCanChange, shieldedErrorText, type OptimisticShieldedMove, type ShieldedFlow } from "../shielded/flow";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff, spendsOffText } from "../shielded/spends";
-import { SHIELDED_SYNC_COPY, scanShare, shieldedReceiveGate, shieldedSyncing, shieldedSyncText, shieldedWait, shieldedWaitText } from "../shielded/syncing";
-import { coreMaxNotes, TRANSFER_COPY } from "../transfer/model";
-import { useNowSecs } from "./masternodes/common";
+import { SHIELDED_SYNC_COPY, scanShare, shieldedReceiveGate, shieldedSyncing, shieldedWait, shieldedWaitText } from "../shielded/syncing";
+import { coreMaxNotes } from "../transfer/model";
 import { Qr } from "./Receive";
 import { GrantSheet } from "./tools/common";
 import { platformHoldText } from "../api/platformHold";
-
-const MEMO_BYTES = 36;
 
 /** Formats for the sheet: Dash in the display unit with its full decimals (UX-SPEC §5.2, as Pay's sheets), masked in
  * discreet mode. Home's card passes `compact`. */
@@ -38,168 +33,6 @@ export function useFormats(network: NetworkInfo, style: "full" | "compact" = "fu
   const discreet = useUi((s) => s.discreet);
   const duffs = (d: number) => (discreet ? shown.masked() : `${shown[style](d)} ${shown.name}`);
   return { shown, duffs, credits: (c: string) => duffs(creditsToDuffs(c)) };
-}
-
-function FormStep({ flow, network, status }: { flow: ShieldedFlow; network: NetworkInfo; status: ShieldedStatus | null }) {
-  const tr = useT();
-  const b = useBackend();
-  const id = useId();
-  const { shown, duffs: fmt, credits } = useFormats(network);
-  const kind = flow.kind === "resume" ? "add" : flow.kind;
-  const now = useNowSecs();
-  const syncLine = kind === "send" ? shieldedSyncText(status, now) : null;
-  const scanning = syncLine === SHIELDED_SYNC_COPY.scanning;
-  const [line] = useState(() => sendMaxLine(b, flow));
-  useModel(line);
-  useEffect(() => () => line.dispose(), [line]);
-  const discreet = useUi((s) => s.discreet);
-  const [maxText, setMaxText] = useState<string | null>(null);
-  // Max's figure is the balance: in discreet mode it shows masked until it is typed over.
-  const mask = shown.masked();
-  const hidden = discreet && flow.text !== "" && maxText === flow.text;
-  const text = flow.text.trim();
-  const checked = useDebounced(text, 300);
-  const parsed = useQuery({ queryKey: ["parseAmount", shown.unit, checked], queryFn: () => b.parseAmount(checked, shown.unit), enabled: checked !== "", staleTime: Infinity });
-  const amount = checked === text && typeof parsed.data === "number" ? parsed.data : null;
-  const amountProblem = text === "" || checked !== text || parsed.isPending ? null : amount === null || amount <= 0 ? C.form.invalidAmount : null;
-  const memoTooLong = new TextEncoder().encode(flow.memo).length > MEMO_BYTES;
-  const to = flow.to.trim();
-  const ready = amount !== null && amount > 0 && amountProblem === null && (kind !== "send" || (to !== "" && !memoTooLong));
-  const available = shieldedDuffs(status);
-  const hold = shieldedHold(status);
-  // What Next waits for, said beside it: the same text the card gives while Shielded syncs.
-  const syncing = shieldedSyncing(status);
-  const spendsOff = shieldedSpendsOff(status);
-  const waitText = shieldedWaitText(status);
-  const maxRefusal = line.state.kind === "refused" ? (platformHoldText(line.state.error, false) ?? shieldedErrorText(line.state.error, credits, fmt, "send", shieldedWait(status), false, spendsOff)) : null;
-  const maxWhy = spendsOff ? spendsOffText(kind) : syncing ? waitText : to === "" ? C.form.why.to : !available ? C.card.why.empty : null;
-  const nextWhy = spendsOff
-    ? spendsOffText(kind)
-    : syncing
-    ? waitText
-    : amountProblem ?? (amount === null || amount <= 0 ? C.form.why.amount : kind === "send" && to === "" ? C.form.why.to : memoTooLong ? C.form.why.memo : null);
-  const amountField = (
-    <label className="form-field">
-      {tr("transfer.amountIn", { unit: shown.name })}
-      <input
-        data-testid="shielded-amount"
-        inputMode="decimal"
-        autoFocus
-        placeholder={shown.placeholder}
-        value={hidden ? mask : flow.text}
-        aria-invalid={amountProblem !== null || maxRefusal !== null}
-        aria-describedby={`${id}-amount-problem`}
-        onFocus={(e) => hidden && e.target.select()}
-        onChange={(e) => {
-          line.set(null);
-          flow.setText(hidden ? e.target.value.split(mask).join("") : e.target.value);
-        }}
-      />
-    </label>
-  );
-  return (
-    <form
-      className="topup-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!ready || syncing || spendsOff) return;
-        if (kind === "add") flow.next({ kind: "add", duffs: amount });
-        else {
-          const credits = String(BigInt(amount) * CREDITS_PER_DUFF);
-          flow.next(kind === "send" ? { kind: "send", credits, to, memo: flow.memo.trim() || null } : { kind: kind === "toPlatform" ? "toPlatform" : "out", credits });
-        }
-      }}
-    >
-      <p className="sheet-text">{C.form[kind]}</p>
-      {kind !== "add" && available !== null && <p className="field-hint">{C.form.available(fmt(available))}</p>}
-      {kind !== "add" && hold && (
-        <p className="field-hint" data-testid="shielded-held">
-          {C.held(fmt(hold.duffs), hold.count)}
-        </p>
-      )}
-      {kind === "send" && (
-        <span className="sr-only" role="status" data-testid="shielded-sync-status">
-          {scanning ? syncLine : ""}
-        </span>
-      )}
-      {syncLine && (
-        <p className="field-hint" data-testid="shielded-sync" aria-hidden={scanning || undefined}>
-          {syncLine}
-        </p>
-      )}
-      {kind === "send" ? (
-        <div className="transfer-amount-row">
-          {amountField}
-          <DashButton
-            variant="tintedBlue"
-            size="medium"
-            type="button"
-            data-testid="shielded-max"
-            aria-busy={line.maxing}
-            disabled={maxWhy !== null || line.maxing || flow.running}
-            why={maxWhy}
-            whyId={`${id}-max-why`}
-            title={line.maxing ? TRANSFER_COPY.why.max : undefined}
-            onClick={() =>
-              available &&
-              void sendMax(line, available).then((duffs) => {
-                if (duffs === null) return;
-                const filled = shown.full(duffs);
-                setMaxText(filled);
-                flow.setText(filled);
-              })
-            }
-          >
-            {TRANSFER_COPY.max}
-            <span className="spinner" aria-hidden="true" style={{ visibility: line.maxing ? "visible" : "hidden" }} />
-          </DashButton>
-        </div>
-      ) : (
-        amountField
-      )}
-      {kind === "send" && maxWhy && (
-        <p className="field-hint" id={`${id}-max-why`} data-testid="shielded-max-why">
-          {maxWhy}
-        </p>
-      )}
-      <p className="form-problem" id={`${id}-amount-problem`} role="alert" data-testid="shielded-amount-problem">
-        {amountProblem ?? maxRefusal}
-      </p>
-      {kind === "send" && (
-        <>
-          <label className="form-field">
-            {C.form.to}
-            <input
-              className="verbatim"
-              data-testid="shielded-to"
-              spellCheck={false}
-              autoComplete="off"
-              value={flow.to}
-              onChange={(e) => {
-                line.set(null);
-                flow.setTo(e.target.value);
-              }}
-            />
-          </label>
-          <label className="form-field">
-            {C.form.memo}
-            <input data-testid="shielded-memo" aria-invalid={memoTooLong} aria-describedby={`${id}-memo-hint`} value={flow.memo} onChange={(e) => flow.setMemo(e.target.value)} />
-          </label>
-          <p className={memoTooLong ? "form-problem" : "field-hint"} id={`${id}-memo-hint`} role={memoTooLong ? "alert" : undefined}>
-            {C.form.memoHint}
-          </p>
-        </>
-      )}
-      <div className="sheet-actions">
-        <DashButton variant="tintedGray" size="large" type="button" data-testid="shielded-cancel" onClick={() => flow.close()}>
-          {C.form.cancel}
-        </DashButton>
-        <DashButton variant="filledBlue" size="large" type="submit" data-testid="shielded-next" disabled={!ready || syncing || spendsOff} why={nextWhy}>
-          {C.form.next}
-        </DashButton>
-      </div>
-    </form>
-  );
 }
 
 function optimisticMoveOf(walletId: string, q: ShieldedQuoteView, status: ShieldedStatus | null): OptimisticShieldedMove {
@@ -243,7 +76,8 @@ export function ShieldedReview({ quote: q, request, fmt }: {
   }
 
   const quote = q.quote;
-  const send = request?.kind === "send" ? request : null;
+  // Pay's sends name their recipient; Transfer's moves, the wallet's own balance.
+  const send = request?.kind === "send" || (request?.kind === "out" && request.to) ? request : null;
   const pool = request?.kind === "out" ? "core" : "platform";
   const received = quote.expectedDuffs === null ? credits(quote.credits) : duffs(quote.expectedDuffs);
   const amount = <bdi dir="ltr" data-testid={quote.expectedDuffs === null ? "shielded-quote-amount" : "shielded-quote-receive"}>{received}</bdi>;
@@ -251,7 +85,7 @@ export function ShieldedReview({ quote: q, request, fmt }: {
     <ReviewSummary
       testId="shielded-quote"
       receive={send
-        ? t.rich("transfer.review.receive.recipient", { amount })
+        ? t.rich(quote.expectedDuffs === null ? "transfer.review.receive.recipient" : "transfer.review.receive.recipientAbout", { amount })
         : t.rich(`transfer.review.receive.${pool}`, { amount })}
       source="shielded"
       total={credits(quote.totalCredits)}
@@ -259,7 +93,7 @@ export function ShieldedReview({ quote: q, request, fmt }: {
       destination={send ? t("transfer.review.recipient") : t(`transfer.pools.${pool}`)}
       address={send?.to}
       addressId="shielded-quote-to"
-      rows={send?.memo && <DetailRow label={C.confirm.memo}><bdi data-testid="shielded-quote-memo">{send.memo}</bdi></DetailRow>}
+      rows={send?.kind === "send" && send.memo && <DetailRow label={C.confirm.memo}><bdi data-testid="shielded-quote-memo">{send.memo}</bdi></DetailRow>}
       feeTotal={credits(quote.expectedDuffs === null ? quote.feeCredits : String(BigInt(quote.feeCredits) + BigInt(payoutFeeCredits(quote.credits, quote.expectedDuffs))))}
       feeBound={quote.expectedDuffs === null ? "exact" : "about"}
       fees={[
@@ -474,7 +308,6 @@ export function ShieldedBody({ flow, walletId, network, status, onAnother }: { f
     : undefined;
   return (
     <div data-testid="shielded-body" data-step={step} data-kind={flow.kind}>
-      {step === "form" && <FormStep flow={flow} network={network} status={status} />}
       {step === "confirm" && <ConfirmStep flow={flow} walletId={walletId} status={status} fmt={fmt} />}
       {(step === "running" || step === "confirmedRefreshing" || step === "done") && <ShieldedTransferOutcome flow={flow} fmt={fmt} network={network} onAnother={onAnother} />}
       {(step === "checkActivity" || step === "balanceUnavailable") && (
@@ -508,14 +341,16 @@ export function ShieldedBody({ flow, walletId, network, status, onAnother }: { f
   );
 }
 
-/** Send from Shielded (Pay's link): the moves between the wallet's own balances are Transfer's
- * (TransferSheet.tsx). The flow's passphrase sheet is always here, whichever sheet asks. */
+/** Pay from Shielded: the confirm, progress and outcome of a send Pay's Review opened (the moves
+ * between the wallet's own balances are Transfer's, TransferSheet.tsx). The flow's passphrase sheet
+ * is always here, whichever sheet asks. */
 export function ShieldedSheet({ flow, walletId, network, status }: { flow: ShieldedFlow; walletId: string; network: NetworkInfo; status: ShieldedStatus | null }) {
+  const t = useT();
   useModel(flow);
-  if (!flow.open || flow.kind !== "send") return <GrantSheet grants={flow.grants} />;
+  if (!flow.open || flow.kind !== "send" || flow.step === "form") return <GrantSheet grants={flow.grants} />;
   return (
     <>
-      <Sheet title={C.titles.send} width="small" testId="shielded-sheet" onClose={() => flow.close()}>
+      <Sheet title={t("pay.shielded.title")} width="small" testId="shielded-sheet" onClose={() => flow.close()}>
         <ShieldedBody flow={flow} walletId={walletId} network={network} status={status} />
       </Sheet>
       <GrantSheet grants={flow.grants} />
@@ -635,46 +470,9 @@ export function ShieldedReceiveCard({ walletId, network }: { walletId: string; n
   );
 }
 
-/** Send from Shielded (Pay's link): the Shielded send sheet, with its own command and grant. There
- * while Shielded is active on this network; it waits, and says why, as the card's Send did. */
-export function ShieldedSendLink({ walletId, network }: { walletId: string; network: NetworkInfo }) {
-  const backend = useBackend();
-  const flow = shieldedFor(backend, walletId);
-  useModel(flow);
-  const status = useShieldedStatus(walletId, flow.open).data ?? null;
-  const estimating = useShieldedEstimate(walletId) !== null;
-  const sheet = <ShieldedSheet flow={flow} walletId={walletId} network={network} status={status} />;
-  if (!status?.active) return sheet;
-  const why = sendWhy(flow, status, estimating);
-  return (
-    <>
-      <p className="pay-shielded" data-testid="pay-shielded">
-        <DashButton variant="tintedBlue" size="medium" data-testid="shielded-send" disabled={why !== null} why={why} onClick={() => (flow.payTo ? flow.sendTo(flow.payTo.to, flow.payTo.text) : flow.begin("send"))}>
-          {C.titles.send}
-        </DashButton>
-      </p>
-      {sheet}
-    </>
-  );
-}
-
-/** Why Send from Shielded waits: this build cannot spend from Shielded, syncing, a call running, another kind's result not yet seen (a
- * Transfer move, opened from Transfer), or nothing to send; `null` when it can open. */
-/** `estimating`: a confirmed move's change or new note is not the engine's yet (`useShieldedEstimate`). */
-function sendWhy(flow: ShieldedFlow, status: ShieldedStatus, estimating: boolean): string | null {
-  if (shieldedSpendsOff(status) && !(flow.kind === "send" && (flow.running || flow.unseen))) return SHIELDED_SPENDS_COPY.unavailable;
+/** Why Pay can't send from Shielded now: syncing, a call running, another kind's result not yet seen
+ * (a Transfer move), or nothing to send; `null` when it can. `estimating`: a confirmed move's change
+ * or new note is not the engine's yet (`useShieldedEstimate`). */
+export function shieldedPayWhy(flow: ShieldedFlow, status: ShieldedStatus, estimating: boolean): string | null {
   return shieldedWaitText(status) ?? (flow.running ? C.card.why.busy : flow.unseen && flow.kind !== "send" ? C.unseenSend : !shieldedDuffs(status) ? (estimating ? C.card.why.refreshing : C.card.why.empty) : null);
-}
-
-/** Pay's Shielded address: Send from Shielded, opened with the address and amount typed in Pay (the
- * page's link holds the sheet). It waits, and says why, as the link does. */
-export function ShieldedPayButton({ walletId, status, to, text }: { walletId: string; status: ShieldedStatus; to: string; text: string }) {
-  const flow = shieldedFor(useBackend(), walletId);
-  useModel(flow);
-  const why = sendWhy(flow, status, useShieldedEstimate(walletId) !== null);
-  return (
-    <DashButton variant="tintedBlue" size="small" data-testid="pay-shielded-route" disabled={why !== null} why={why} onClick={() => flow.sendTo(to, text)}>
-      {C.titles.send}
-    </DashButton>
-  );
 }

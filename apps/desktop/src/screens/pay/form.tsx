@@ -482,11 +482,8 @@ export function PayFooter({
   offer,
   reviewLabel,
   form = "address",
-  hint = null,
 }: {
   reviewLabel?: string;
-  /** Why Review waits when this form cannot pay the recipient itself (a Shielded address), in place of what it still needs. */
-  hint?: string | null;
   /** Which form this is, for what an incomplete one still needs. */
   form?: PayForm;
   problem: string | null;
@@ -503,7 +500,7 @@ export function PayFooter({
   reviewRef: Ref<HTMLButtonElement>;
 }) {
   const t = useT();
-  const waiting = hint ?? (incomplete ? incompleteText(form) : t("pay.checking"));
+  const waiting = incomplete ? incompleteText(form) : t("pay.checking");
   return (
     <div className="pay-footer" data-testid="pay-footer">
       <div className="pay-footer-text" aria-live="polite">

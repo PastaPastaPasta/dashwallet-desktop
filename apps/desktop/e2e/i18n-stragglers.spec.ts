@@ -4,7 +4,7 @@ import { EXPLORE_NETWORK, fixtureUrl, openExplore, openTransfer, THEMES, trackPa
 import { checkArea, PSEUDO } from "./pseudo";
 
 // Localization (MP-14): the copy that lives outside the screen files, under the two pseudo-locales
-// (./pseudo.ts): Shielded's syncing text and sync line where Receive, Transfer, Send from Shielded and
+// (./pseudo.ts): Shielded's syncing text and sync line where Receive, Transfer, Pay from Shielded and
 // Home show them, Explore's gift card signup, and the shell's toasts for a lock the engine refused and a
 // link that was not opened.
 
@@ -18,12 +18,6 @@ const open = async (page: Page, scenario: string, theme: Theme, lang: string, ex
   await page.clock.setFixedTime(FIXTURE_NOW);
   await page.goto(fixtureUrl(scenario, theme, `&lang=${lang}${extra}`));
   await page.getByTestId("toolbar").waitFor();
-};
-
-const send = async (page: Page) => {
-  await page.getByTestId("sidebar-pay").click();
-  await page.getByTestId("shielded-send").click();
-  await expect(page.getByTestId("shielded-sheet")).toBeVisible();
 };
 
 interface State {
@@ -62,13 +56,14 @@ export const STATES: Record<string, State> = {
   },
   "pay-syncing": {
     scenario: "shielded-syncing",
-    roots: ["pay-shielded"],
+    roots: ["pay-address-form"],
     go: async (p) => {
       await p.getByTestId("sidebar-pay").click();
-      await expect(p.getByTestId("shielded-send")).toBeDisabled();
+      await p.getByTestId("pay-from-shielded").getByRole("radio").check();
+      await expect(p.getByTestId("pay-problem")).toBeVisible();
+      await expect(p.getByTestId("pay-continue")).toBeDisabled();
     },
   },
-  "send-scanning": { scenario: "shielded-scanning", roots: ["shielded-sheet"], go: async (p) => (await send(p), await expect(p.getByTestId("shielded-sync")).toBeVisible()) },
 };
 
 for (const theme of THEMES)

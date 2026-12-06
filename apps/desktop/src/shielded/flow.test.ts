@@ -293,23 +293,47 @@ describe("the shielded flow", () => {
     expect([flow.kind, flow.step, flow.error]).toEqual(["resume", "done", null]);
   });
 
-  it("Pay's Shielded address opens a fresh send filled with it, and a call still going shows instead", async () => {
+  it("Pay's Review opens the send at its confirm step, Back closes it, and a call still going shows instead", async () => {
     const { flow, answer } = setup();
-    flow.begin("out");
-    flow.setText("3");
-    flow.sendTo(TO, "0.2");
-    expect([flow.open, flow.kind, flow.step, flow.to, flow.text, flow.memo]).toEqual([true, "send", "form", TO, "0.2", ""]);
-    flow.next({ kind: "send", credits: "20000000000", to: TO, memo: null });
+    flow.pay({ kind: "send", credits: "20000000000", to: TO, memo: "hi" });
+    expect([flow.open, flow.kind, flow.step, flow.request]).toEqual([true, "send", "confirm", { kind: "send", credits: "20000000000", to: TO, memo: "hi" }]);
+    flow.back();
+    expect([flow.open, flow.step]).toEqual([false, "form"]);
+    flow.pay({ kind: "send", credits: "20000000000", to: TO, memo: null });
     const going = flow.run(GRANT);
     await vi.waitFor(() => expect(flow.step).toBe("running"));
     flow.close();
-    flow.sendTo("tdash1zother", "1");
-    expect([flow.open, flow.step, flow.to, flow.text]).toEqual([true, "running", TO, "0.2"]);
+    flow.pay({ kind: "send", credits: "1", to: "tdash1zother", memo: null });
+    expect([flow.open, flow.step, flow.request]).toEqual([true, "running", { kind: "send", credits: "20000000000", to: TO, memo: null }]);
     answer(SPEND);
     await going;
     flow.close();
-    flow.sendTo("tdash1zother", "1");
-    expect([flow.step, flow.to, flow.text]).toEqual(["form", "tdash1zother", "1"]);
+    flow.pay({ kind: "send", credits: "1", to: "tdash1zother", memo: null });
+    expect([flow.step, flow.request]).toEqual(["confirm", { kind: "send", credits: "1", to: "tdash1zother", memo: null }]);
+  });
+
+  it("Pay's send to a Dash address unshields to that address, and Transfer's move to the wallet's own", async () => {
+    const { flow, calls } = setup();
+    flow.pay({ kind: "out", credits: "10000000000", to: "yPayee" });
+    await flow.run(GRANT);
+    expect([flow.kind, flow.step]).toEqual(["send", "done"]);
+    flow.close();
+    flow.begin("out");
+    flow.next({ kind: "out", credits: "10000000000" });
+    await flow.run(GRANT);
+    expect(calls).toEqual(["out 10000000000 yPayee grant-1", "out 10000000000 null grant-2"]);
+  });
+
+  it("Pay's send to a Dash address shows the move's steps and its result once Platform confirms it", async () => {
+    const { flow, api } = setup();
+    flow.pay({ kind: "out", credits: "10000000000", to: "yPayee" });
+    await flow.run(GRANT);
+    const progressId = api.unshieldToCore.mock.calls[0][5]!;
+    expect(progressId).toEqual(expect.any(Number));
+    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "running" } });
+    expect([flow.displayStep, flow.moveSteps.map((row) => row.state)]).toEqual(["running", ["done", "done", "current"]]);
+    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "done" } });
+    expect(flow.displayStep).toBe("done");
   });
 
   it("keeps one flow per wallet while the app runs", () => {

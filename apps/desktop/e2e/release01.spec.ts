@@ -1059,11 +1059,15 @@ test.describe("Platform activity in Activity", () => {
 
 const shielded = (page: Page, fn: string) => page.evaluate(`(${fn})(window.__dwFixture.world.pending.shielded)`);
 
+/** A Shielded address of the fixture's network. */
+const SHIELDED_TO = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
+
+/** `send` is Pay with Shielded picked in From and `amount` typed; the others Transfer's routes. */
 async function amountStep(page: Page, action: "add" | "out" | "send", amount: string) {
   if (action === "send") {
     await page.getByTestId("sidebar-pay").click();
-    await page.getByTestId("shielded-send").click();
-    await page.getByTestId("shielded-amount").fill(amount);
+    await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+    await page.getByTestId("pay-amount").fill(amount);
     return;
   }
   await openTransfer(page, action === "add" ? "coreToShielded" : "shieldedToCore");
@@ -1134,17 +1138,19 @@ test.describe("Shielded", () => {
     await expect(page.getByTestId("shielded-unfinished")).toHaveCount(0);
   });
 
-  test("Send tells the proof takes a while, refuses a bad address and sends", async ({ page }) => {
+  test("Pay from Shielded tells the proof takes a while, refuses a bad address and sends", async ({ page }) => {
     await open(page, "funded");
     await amountStep(page, "send", "0.5");
-    await page.getByTestId("shielded-to").fill("yNotAShieldedAddress");
-    await page.getByTestId("shielded-next").click();
-    await expect(page.getByTestId("shielded-quote-error")).toHaveText("Enter a Shielded address of this network.");
-    await page.getByTestId("shielded-back").click();
-    await page.getByTestId("shielded-to").fill("tdash1zabcdef");
-    await page.getByTestId("shielded-memo").fill("Lunch");
-    await page.getByTestId("shielded-next").click();
-    await expect(page.getByTestId("shielded-quote-to").locator("bdi")).toHaveAttribute("title", "tdash1zabcdef");
+    // Pay to checks the address before anything is quoted.
+    await page.getByTestId("pay-address").fill("yNotAShieldedAddress");
+    await expect(page.getByTestId("pay-address")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shielded_send_quote").length)).toBe(0);
+    await page.getByTestId("pay-address").fill(SHIELDED_TO);
+    await page.getByTestId("pay-shielded-memo").fill("Lunch");
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId("shielded-quote-to").locator("bdi")).toHaveAttribute("title", SHIELDED_TO);
     await page.getByTestId("shielded-quote-fees").locator("summary").click();
     await expect(page.getByTestId("shielded-quote-memo")).toHaveText("Lunch");
     await expect(page.getByTestId("shielded-slow")).toContainText("Making the private proof takes up to a minute");
@@ -1158,12 +1164,12 @@ test.describe("Shielded", () => {
     await expect(page.getByTestId("breakdown-shielded")).toContainText("0.74");
   });
 
-  test("Send says when it is too much", async ({ page }) => {
+  test("Pay from Shielded says when it is too much", async ({ page }) => {
     await open(page, "funded");
     await amountStep(page, "send", "5");
-    await page.getByTestId("shielded-to").fill("tdash1zabcdef");
-    await page.getByTestId("shielded-next").click();
-    await expect(page.getByTestId("shielded-quote-error")).toContainText("Not enough in Shielded");
+    await page.getByTestId("pay-address").fill(SHIELDED_TO);
+    await expect(page.getByTestId("pay-problem")).toContainText("Not enough in Shielded");
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
   });
 
   test("the confirm sheet names the fixed pool fee and warns when most of the amount goes to fees", async ({ page }) => {
@@ -1246,7 +1252,8 @@ test.describe("Shielded", () => {
       await expect(page.getByTestId("shielded-receive-progress")).toHaveText("Syncing Shielded… 42.0%");
       await expect(page.getByTestId("shielded-receive-qr")).toBeVisible();
       await page.getByTestId("sidebar-pay").click();
-      await waits(["shielded-send"]);
+      await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+      await waits(["pay-max", "pay-continue"]);
       expect(errors).toEqual([]);
     });
   }

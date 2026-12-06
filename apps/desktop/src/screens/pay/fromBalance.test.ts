@@ -34,6 +34,15 @@ describe("the From step (C-funding P16)", () => {
     ]);
   });
 
+  it("offers Shielded for a Dash or Shielded address, and only Platform for a Platform address", () => {
+    const reasons = (recipientPool?: "platform" | "shielded") => fromRows({ ...base, directAddress: true, recipientPool }).map((r) => [r.source, r.reason]);
+    expect(reasons().filter(([s]) => s !== "mixed")).toEqual([["core", null], ["shielded", null], ["platform", "Enter a compatible address to pay from Platform balance."]]);
+    expect(reasons("shielded").slice(2)).toEqual([["shielded", null], ["platform", "Enter a compatible address to pay from Platform balance."]]);
+    expect(reasons("platform").slice(2)).toEqual([["shielded", "Enter a compatible address to pay from Shielded balance."], ["platform", null]]);
+    // A build that cannot spend from Shielded says so for an address too.
+    expect(fromRows({ ...base, directAddress: true, shieldedSpendsOff: true })[2].reason).toBe("Not available in this version");
+  });
+
   it("lists a source that cannot pay with its reason, never hides it", () => {
     const rows = fromRows({ ...base, platform: "absent" });
     expect(rows.find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");

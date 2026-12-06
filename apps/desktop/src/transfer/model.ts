@@ -183,7 +183,7 @@ export const TRANSFER_COPY = {
       return t("transfer.routeNames.platformToShielded");
     },
     get send() {
-      return SHIELDED_COPY.titles.send;
+      return t("pay.shielded.title");
     },
   },
 };

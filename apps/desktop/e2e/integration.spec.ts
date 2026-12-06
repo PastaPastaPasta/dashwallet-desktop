@@ -214,10 +214,10 @@ test.describe("item 10: a wallet with an unrecorded spend asks before it sends (
   const toConfirm = async (page: Page, action: "send" | "out") => {
     if (action === "send") {
       await page.getByTestId("sidebar-pay").click();
-      await page.getByTestId("shielded-send").click();
-      await page.getByTestId("shielded-amount").fill("0.5");
-      await page.getByTestId("shielded-to").fill("tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2");
-      await page.getByTestId("shielded-next").click();
+      await page.getByTestId("pay-amount").fill("0.5");
+      await page.getByTestId("pay-address").fill("tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2");
+      await expect(page.getByTestId("pay-continue")).toBeEnabled();
+      await page.getByTestId("pay-continue").click();
     } else {
       await openTransfer(page, "shieldedToCore");
       await page.getByTestId("transfer-amount").fill("0.5");

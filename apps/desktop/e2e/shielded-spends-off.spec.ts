@@ -4,8 +4,8 @@ import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, openTransfer, THEMES, trackPageErrors, type Theme } from "./helpers";
 import { callsOf } from "./transfer";
 
-// Where this build cannot spend from Shielded (`ShieldedStatus.spendsAvailable` false): Send from
-// Shielded, Pay's Shielded route and the moves out of Shielded wait with one reason line; every way
+// Where this build cannot spend from Shielded (`ShieldedStatus.spendsAvailable` false): Pay from
+// Shielded and the moves out of Shielded wait with one reason line; every way
 // into Shielded (Transfer from the Dash wallet or Platform, CoinJoin's move) with another, and
 // Receive shows no Shielded address, with its own line. Nothing reaches the engine. The balance
 // carries on. With the flag on (main today), every one of them is as it was.
@@ -61,12 +61,14 @@ test.describe("Shielded spends off", () => {
       await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
 
       await page.getByTestId("sidebar-pay").click();
-      expect(await reasonOf(page, "shielded-send")).toBe(REASON);
+      await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("Not available in this version");
+      await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeDisabled();
       await shot(page, `${theme}-pay-send-off`);
 
       await page.getByTestId("pay-amount").fill("0.2");
       await page.getByTestId("pay-address").fill(SHIELDED_ADDRESS);
-      expect(await reasonOf(page, "pay-shielded-route")).toBe(REASON);
+      await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
+      await expect.poll(() => reasonOf(page, "pay-continue")).toBe(REASON);
       await expect(page.getByTestId("pay-address-form").locator(".form-field").first().locator(".field-hint")).toHaveCount(0);
       await shot(page, `${theme}-pay-route-off`);
 
@@ -184,7 +186,7 @@ test.describe("Shielded spends off", () => {
     expect(errors).toEqual([]);
   });
 
-  test("an added Shielded recipient isn't pointed to Send from Shielded", async ({ page }) => {
+  test("an added Shielded recipient isn't pointed to the Shielded balance", async ({ page }) => {
     const errors = await open(page, "shielded-spends-off", "light");
     await page.getByTestId("sidebar-pay").click();
     await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
@@ -237,7 +239,8 @@ test.describe("Shielded spends off", () => {
   test("with spends on, as main's engine says, nothing waits for this reason", async ({ page }) => {
     const errors = await open(page, "funded", "light");
     await page.getByTestId("sidebar-pay").click();
-    await expect(page.getByTestId("shielded-send")).toBeEnabled();
+    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeEnabled();
+    await expect(page.getByTestId("pay-from-shielded-reason")).toHaveCount(0);
     await page.getByTestId("sidebar-home").click();
     for (const route of ["shieldedToCore", "shieldedToPlatform"] as const) {
       await openTransfer(page, route);

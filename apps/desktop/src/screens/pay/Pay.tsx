@@ -16,9 +16,9 @@ import { shortId } from "../../contacts/model";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { shieldedFor } from "../../shielded/flow";
+import { shieldedCanChange } from "../../shielded/flow";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../../shielded/spends";
-import { ShieldedPayButton } from "../ShieldedSheet";
+import { ShieldedSheet } from "../ShieldedSheet";
 import { AddressBookPicker } from "../tools/AddressBook";
 import { Outcome as ActionLine } from "../tools/common";
 import { QuestionSheet } from "../../components/sheet";
@@ -30,6 +30,7 @@ import { MoreRecipient, type MoreRow } from "./MoreRecipients";
 import { PayBanner } from "./PayBanner";
 import { BalanceAmount, BalancePaySheet, FromStep, useBalancePay } from "./PayFromBalance";
 import { HeldPlatformSend, PayFromPlatform } from "./PayFromPlatform";
+import { ShieldedMemo, useShieldedPay } from "./PayFromShielded";
 import { RecipientField } from "./RecipientField";
 import { ResultSheet, SendingSheet } from "./ResultSheet";
 import { UnsignedPsbt } from "./UnsignedPsbt";
@@ -122,6 +123,7 @@ export function Pay({
   };
   const [linkUsername, setLinkUsername] = useState(prefill?.username ?? null);
   const [note, setNote] = useState("");
+  const [memo, setMemo] = useState("");
   // The source the user picked, and the one the form started on (defaultSource.ts), each for one
   // recipient: the address form, or one contact.
   const [explicitSource, setExplicitSource] = useState<{ key: string; source: "core" | "shielded" | "platform" } | null>(null);
@@ -179,6 +181,7 @@ export function Pay({
     setChecked(null);
     setLostFound(null);
     setReopen(null);
+    setMemo("");
   };
   const changeRecipient = (text: string) => {
     resetRecipient(text);
@@ -376,6 +379,33 @@ export function Pay({
     recipientRevision: revision,
   });
   const { flow } = balance;
+  // From Shielded to the address form's recipient (PayFromShielded.tsx): a Shielded address, or a Dash one.
+  const shieldedActive = contact === null && found === null && !external && !platform && source === "shielded";
+  const shieldedPayTo = shieldedTo ? { address: address.address, route: "shielded" as const } : address?.route === "core" ? { address: address.address, route: "core" as const } : null;
+  const shielded = useShieldedPay({
+    walletId, network, active: shieldedActive, to: shieldedPayTo, text: amount.text, duffs, memo, setAmount: (text) => setAmountFrom("user", text),
+    settled: amount.settled && !amount.fiat.error && !scanner.busy,
+    blocked: spendsOff ? SHIELDED_SPENDS_COPY.unavailable : multi && more.length > 0 ? t("pay.shielded.oneRecipient") : chosenReason(rows, "shielded"),
+  });
+  const shieldedFlow = shielded.flow;
+  // A send that went out, or may have (a pending result is toasted and dropped at once), clears the form
+  // once its sheet is gone, if the form still pays that address. A refusal Back can change keeps it.
+  const shieldedSentTo = useRef<string | null>(null);
+  const { kind: sentKind, step: sentStep, open: sentOpen, request: sentRequest, error: sentError } = shieldedFlow;
+  useEffect(() => {
+    if (sentKind !== "send") return;
+    if (sentStep === "running" || sentStep === "done") {
+      if (sentRequest?.kind === "send" || sentRequest?.kind === "out") shieldedSentTo.current = sentRequest.to ?? null;
+    } else if (sentStep === "confirm" || (sentStep === "refused" && shieldedCanChange(sentError))) shieldedSentTo.current = null;
+    else if (sentStep === "form" && !sentOpen && shieldedSentTo.current !== null) {
+      if (entryNow.current.address?.address === shieldedSentTo.current) {
+        clearAddressForm();
+        setAmountFrom("none", "");
+      }
+      shieldedSentTo.current = null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sentKind, sentStep, sentOpen, sentRequest, sentError]);
   const balanceOpen = flow !== null && (balance.confirmed !== null || flow.step !== "confirm" || flow.running);
   const lost = !!flow?.unresolved;
   const currentFlow = useRef(flow);
@@ -405,16 +435,9 @@ export function Pay({
   const rowsSettled = more.every((r) => r.settled);
   const moreRecipients = more.every((r) => r.recipient !== null) ? more.map((r) => r.recipient!) : null;
   const spec = draftSpec(recipient, advanced, multi ? (rowsSettled ? moreRecipients : null) : []);
-  const hold = locked || held || sheets.held || balance.active || scanner.busy;
+  const hold = locked || held || sheets.held || balance.active || shieldedActive || scanner.busy;
   const { estimate, general, notice: estimateNotice, fieldError, ready: estimated, offer } = useEstimate(walletId, draft, spec, advanced, hold, shown, revision);
   const ready = estimated && !amount.fiat.error;
-  const shieldedFlow = shieldedFor(b, walletId);
-  const shieldedPayTo = shieldedTo ? address.address : null;
-  const shieldedPayText = typeof duffs === "number" && duffs > 0 ? amount.text.trim() : "";
-  useEffect(() => {
-    shieldedFlow.offerPayTo(shieldedPayTo === null ? null : { to: shieldedPayTo, text: shieldedPayText });
-    return () => shieldedFlow.offerPayTo(null);
-  }, [shieldedFlow, shieldedPayTo, shieldedPayText]);
   const notice = sheets.notice ?? estimateNotice;
   const specKey = spec && JSON.stringify([revision, spec]);
   const tryAgain = () => {
@@ -539,6 +562,8 @@ export function Pay({
         e.preventDefault();
         if (external) {
           continueInDex();
+        } else if (shieldedActive) {
+          if (shielded.ready) shielded.review();
         } else if (balance.active) {
           if (!held && balance.ready) balance.review();
         } else if (!platform) review("review");
@@ -617,11 +642,6 @@ export function Pay({
             </div>
           )}
           {linkUsername !== null && <p className="placeholder-note" data-testid="pay-username">{t("pay.toAddress.linkUsername", { username: `@${linkUsername}` })}</p>}
-          {shieldedTo && !scanner.busy && (
-            <div className="pay-shielded-route">
-              <ShieldedPayButton walletId={walletId} status={shieldedRoute} to={address.address} text={shieldedPayText} />
-            </div>
-          )}
         </section>
         {contact && shownBanner && <PayBanner banner={shownBanner} contact={contact} checking={lostHeld ? !!flow?.checking : resolve.isPending} onCheck={lostHeld ? recheck : check} retry={() => void detail.refetch()} />}
         {contact && notice && !held && !balance.active && <PayBanner banner={notice} contact={contact} checking={estimate.isFetching || reopen !== null} onCheck={check} retry={tryAgain} actionRef={retryButton} />}
@@ -643,16 +663,26 @@ export function Pay({
             ) : (
               <section className="pay-section pay-amount-section">
                 <div className="pay-amount-main">
-                  {balance.active || shieldedTo ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
+                  {shieldedActive ? (
+                    <>
+                      <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} />
+                      {shielded.held && <p className="field-hint" data-testid="pay-shielded-held">{shielded.held}</p>}
+                    </>
+                  ) : balance.active ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
                     <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} />
                   )}
-                  {!balance.active && !shieldedTo && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
+                  {!balance.active && !shieldedActive && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
                 </div>
                 <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={chosenForYou} />
               </section>
             )}
             {platform && <section className="pay-section"><FromStep rows={rows} source={source} onChange={selectSource} /></section>}
-            {!platform && !external && (
+            {shieldedActive && shieldedPayTo?.route === "shielded" && (
+              <section className="pay-section">
+                <ShieldedMemo memo={memo} onChange={setMemo} />
+              </section>
+            )}
+            {!platform && !external && !shieldedActive && (
               <details className="pay-disclosure" data-testid="pay-add-note" open={noteOpen || (contact ? note !== "" : label !== "" || message !== "")} onToggle={(e) => setNoteOpen(e.currentTarget.open)}>
                 <summary data-testid="pay-add-note-toggle">{t("pay.form.addNote")}</summary>
                 <div className="pay-disclosure-body">
@@ -691,7 +721,7 @@ export function Pay({
                 />
               </div>
             ))}
-            {!platform && !external && multi && (
+            {!platform && !external && !shieldedActive && multi && (
               <div className="pay-more-add">
                 <DashButton variant="tintedBlue" size="small" data-testid="pay-add-recipient" onClick={() => setMore((rows) => [...rows, { id: nextRow.current++, recipient: null, amount: null, settled: true, subtractFee: false }])}>
                   {t("pay.more.add")}
@@ -703,7 +733,7 @@ export function Pay({
                 )}
               </div>
             )}
-            {!platform && !external && !balance.active && (
+            {!platform && !external && !balance.active && !shieldedActive && (
               <details className="pay-disclosure" data-testid="pay-more-options" open={optionsOpen || advanced.coins === "selected" || (contact === null && watchOnly === true)} onToggle={(e) => setOptionsOpen(e.currentTarget.open)}>
                 <summary data-testid="pay-more-options-toggle">{t("pay.form.advanced")}</summary>
                 <div className="pay-disclosure-body">
@@ -739,14 +769,13 @@ export function Pay({
               <PayFooter
                 form={contact ? "contact" : "address"}
                 reviewLabel={contact === null && watchOnly ? t("pay.toAddress.reviewPsbt") : t("pay.form.review")}
-                problem={balance.active ? balance.problem : general}
-                offer={balance.active || offer === null || !amount.settled ? null : { amount: offer, accept: () => setSubtractFee(true) }}
-                fee={balance.active ? balance.fee : estimate.data && spec ? estimate.data.fee : null}
-                total={!balance.active && estimate.data && spec ? confirmedOf(spec.recipient, estimate.data, spec.change, spec.more).total : null}
+                problem={shieldedActive ? shielded.problem : balance.active ? balance.problem : general}
+                offer={shieldedActive || balance.active || offer === null || !amount.settled ? null : { amount: offer, accept: () => setSubtractFee(true) }}
+                fee={shieldedActive ? shielded.fee : balance.active ? balance.fee : estimate.data && spec ? estimate.data.fee : null}
+                total={shieldedActive ? shielded.total : !balance.active && estimate.data && spec ? confirmedOf(spec.recipient, estimate.data, spec.change, spec.more).total : null}
                 shown={shown}
-                ready={balance.active ? balance.ready : ready}
-                incomplete={balance.active ? balance.incomplete : !spec}
-                hint={shieldedTo ? (spendsOff ? SHIELDED_SPENDS_COPY.unavailable : t("pay.address.shieldedRoute")) : null}
+                ready={shieldedActive ? shielded.ready : balance.active ? balance.ready : ready}
+                incomplete={shieldedActive ? shielded.incomplete : balance.active ? balance.incomplete : !spec}
                 reviewRef={reviewButton}
               />
             )}
@@ -754,6 +783,7 @@ export function Pay({
         )}
       </form>
       {contact === null && !platform && <HeldPlatformSend walletId={walletId} network={network} />}
+      <ShieldedSheet flow={shieldedFlow} walletId={walletId} network={network} status={shielded.status} />
       {picking && (
         <AddressBookPicker walletId={walletId} network={network} purpose="send" onChoose={(address, name) => {
           chooseSaved(address, name);

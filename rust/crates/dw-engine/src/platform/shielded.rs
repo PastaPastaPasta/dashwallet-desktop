@@ -551,7 +551,8 @@ pub enum ShieldedActivityKind {
 pub enum ShieldedDirection {
     In,
     Out,
-    /// Between the wallet's own notes.
+    /// Between the wallet's own notes, or a withdrawal to one of the
+    /// wallet's own Dash addresses (`mark_withdrawals_by_owner`).
     SelfTransfer,
 }
 
@@ -920,6 +921,7 @@ impl DashPay {
             super::registration_shielded::show_released_creates(&session, wallet, &lib, &mut rows)
                 .await;
             session.name_shielded_payouts(wallet, &mut rows).await;
+            session.mark_own_withdrawals(wallet, &mut rows).await;
             Ok(rows)
         })
         .await
