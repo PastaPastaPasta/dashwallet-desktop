@@ -5954,6 +5954,10 @@ button.bell-row-open:focus-visible {
   gap: var(--dw-space-m);
 }
 
+.move-body[data-step="confirm"] > :is(.form-problem, .core-max-confirm) {
+  margin: 0;
+}
+
 .transfer-running {
   margin: 0;
 }
