@@ -17,9 +17,9 @@ async function fontOf(locator: Locator): Promise<FontSample> {
   });
 }
 
-/** `3x7` drawn with `sample` matches an x with contextual alternates forced off, and not a literal ×. */
-async function drawsOwnX(page: Page, sample: FontSample): Promise<boolean> {
-  const shot = async (mode: "as-is" | "off" | "times") => {
+/** How `3x7` draws with the element's features, with alternates forced off, with them on, and as a literal ×. */
+async function glyphShots(page: Page, sample: FontSample) {
+  const shot = async (mode: "as-is" | "off" | "on" | "times") => {
     await page.evaluate(
       ({ mode, sample }) => {
         let probe = document.getElementById("dw-calt-probe");
@@ -32,36 +32,36 @@ async function drawsOwnX(page: Page, sample: FontSample): Promise<boolean> {
         el.style.cssText = "position:fixed;left:0;top:0;z-index:2147483647;width:96px;height:44px;overflow:hidden;margin:0;padding:0;background:#ffffff;color:#000000;font-size:32px;line-height:44px;font-style:normal;letter-spacing:normal;font-kerning:none;";
         el.style.fontFamily = sample.family;
         el.style.fontWeight = sample.weight;
+        el.textContent = mode === "times" ? "3\u00d77" : "3x7";
         if (mode === "as-is") {
           el.style.fontVariantLigatures = sample.ligatures;
           el.style.fontFeatureSettings = sample.features;
-          el.textContent = "3x7";
-        } else if (mode === "off") {
-          el.style.fontVariantLigatures = "no-contextual";
-          el.style.fontFeatureSettings = '"calt" 0';
-          el.textContent = "3x7";
+        } else if (mode === "on") {
+          el.style.fontVariantLigatures = "normal";
+          el.style.fontFeatureSettings = "normal";
         } else {
           el.style.fontVariantLigatures = "no-contextual";
           el.style.fontFeatureSettings = '"calt" 0';
-          el.textContent = "3\u00d77";
         }
       },
       { mode, sample },
     );
     return page.locator("#dw-calt-probe").screenshot({ animations: "disabled" });
   };
-  const asIs = await shot("as-is");
-  const off = await shot("off");
-  const times = await shot("times");
+  const shots = { asIs: await shot("as-is"), off: await shot("off"), on: await shot("on"), times: await shot("times") };
   await page.locator("#dw-calt-probe").evaluate((el) => el.remove());
-  return asIs.equals(off) && !asIs.equals(times);
+  return shots;
 }
 
 async function keepsOwnCharacters(page: Page, locator: Locator) {
   await fontsReady(page);
   const sample = await fontOf(locator);
   expect(sample.ligatures, `font-variant-ligatures of the username`).toContain("no-contextual");
-  expect(await drawsOwnX(page, sample), "an x between digits stays an x").toBe(true);
+  const shots = await glyphShots(page, sample);
+  // A font that never loaded would draw `3x7` the same with alternates on or off.
+  expect(shots.on.equals(shots.off), "contextual alternates change an x between digits").toBe(false);
+  expect(shots.asIs.equals(shots.off), "an x between digits stays an x").toBe(true);
+  expect(shots.asIs.equals(shots.times), "the glyph is not a multiplication sign").toBe(false);
 }
 
 test("the registration field and the irreversible confirm show the username's own characters", async ({ page }) => {
@@ -108,4 +108,32 @@ test("the wallet menu, My profile and the marketplace search show the username's
   await search.fill(USERNAME);
   await expect(search).toHaveValue(USERNAME);
   await keepsOwnCharacters(page, search);
+});
+
+const CONTACT_NAME = "ab3x7cd";
+
+test("the Pay confirm To row shows a username used as the contact's name", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-registered", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate((username) => {
+    const f = window.__dwFixture!;
+    const bob = f.world.dashpay.contacts.find((c) => c.summary.username === "bob");
+    if (!bob) throw new Error("fixture contact bob is missing");
+    bob.summary = { ...bob.summary, username, displayName: null, alias: null };
+    f.emit({
+      kind: "platform",
+      network: f.world.launch.network.dirName,
+      walletId: f.world.wallets[0].summary.walletId,
+      change: { domain: "contacts", identity: f.world.dashpay.identities[0].identity },
+    });
+  }, CONTACT_NAME);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await page.getByTestId("pay-contacts").click();
+  await page.getByTestId("pay-frequent-chip").filter({ hasText: CONTACT_NAME }).click();
+  await page.getByTestId("pay-amount").fill("0.01");
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").click();
+  const to = page.getByTestId("pay-confirm-contact").locator(".confirm-label");
+  await expect(to).toHaveText(CONTACT_NAME);
+  await keepsOwnCharacters(page, to);
 });

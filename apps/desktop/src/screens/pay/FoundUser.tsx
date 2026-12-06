@@ -72,7 +72,7 @@ export function FoundUser({
     case "acceptAndPay":
       button = (
         <DashButton key="pay" variant="filledBlue" size="small" data-testid="pay-found-pay" onClick={() => onPay(payee)}>
-          {line.next === "pay" ? t("pay.contact.pay", { name: payee.name }) : t("pay.contact.acceptAndPay")}
+          {line.next === "pay" ? t.rich("pay.contact.pay", { name: <span className="verbatim">{payee.name}</span> }) : t("pay.contact.acceptAndPay")}
         </DashButton>
       );
       break;

@@ -226,7 +226,7 @@ export function BalancePaySheet({
   const updating = step === "refused" ? contactsUpdatingNotice(flow.error, true) : null;
   return (
     <>
-      <Sheet title={t("pay.contact.pay", { name })} width="small" testId="pay-balance-sheet" closable={!flow.running && !retrying} onClose={close}>
+      <Sheet title={t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })} width="small" testId="pay-balance-sheet" closable={!flow.running && !retrying} onClose={close}>
         <div data-testid="pay-balance-body" data-step={step}>
           {step === "confirm" && quote && (
             <>
@@ -235,7 +235,13 @@ export function BalancePaySheet({
                 <span className="contact-row-username">{sub}</span>
               </p>
               <p className="sheet-text" data-testid="pay-balance-confirm">
-                {t("pay.contact.from.confirm", { name, amount: credit(quote.credits), source: sourceLabel(quote.source), received: amount(quote.expectedDuffs), fee: credit(quote.feeCredits) })}
+                {t.rich("pay.contact.from.confirm", {
+                  name: <span className="verbatim">{name}</span>,
+                  amount: credit(quote.credits),
+                  source: sourceLabel(quote.source),
+                  received: amount(quote.expectedDuffs),
+                  fee: credit(quote.feeCredits),
+                })}
               </p>
               <p className="sheet-text" data-testid="pay-balance-total">
                 {totalText(quote, name, credit)}

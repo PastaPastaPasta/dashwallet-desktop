@@ -117,7 +117,7 @@ export function ProfileHeader({
     <section className="profile-header card-l1" data-testid="profile-header">
       <Avatar letters={h.initials} size="pane" identity={main.identity} own avatarKey={profileAvatarKey(main.profile)} />
       <div className="profile-header-text">
-        <h2 className="profile-name" data-testid="profile-name">
+        <h2 className="profile-name verbatim" data-testid="profile-name">
           {h.title}
         </h2>
         <p className="profile-username" data-testid="profile-username" data-names={h.names}>
@@ -586,7 +586,7 @@ export function SettingsDashPayCard() {
     <SettingsCard title={PROFILE_COPY.settings.title} testId="settings-dashpay">
       <div className="settings-row">
         <span className="settings-row-title" data-testid="settings-dashpay-who">
-          {joined ? (name ? <bdi dir="ltr">{`@${name}`}</bdi> : PROFILE_COPY.settings.joined) : PROFILE_COPY.settings.notJoined}
+          {joined ? (name ? <bdi className="verbatim" dir="ltr">{`@${name}`}</bdi> : PROFILE_COPY.settings.joined) : PROFILE_COPY.settings.notJoined}
         </span>
         <DashButton variant="tintedBlue" size="small" data-testid="settings-dashpay-open" disabled={!wallet} onClick={() => navigate(joined ? "profile" : "joinDashPay")}>
           {joined ? PROFILE_COPY.settings.profile : PROFILE_COPY.settings.join}

@@ -237,7 +237,7 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
       <header className="contact-detail-header">
         <Avatar letters={initials(c.displayName || c.username || "")} size="pane" identity={c.identity} />
         <div className="contact-detail-names">
-          <h3 className="add-contact-name" tabIndex={-1} ref={heading} data-testid="add-contact-name">
+          <h3 className="add-contact-name verbatim" tabIndex={-1} ref={heading} data-testid="add-contact-name">
             <bdi>{name}</bdi>
           </h3>
           {c.username && c.displayName && (
