@@ -1150,6 +1150,13 @@ impl TxDraft {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    #[cfg(all(feature = "test-support", debug_assertions))]
+    pub(crate) fn recipients_for_test(&self) -> Vec<(String, u64, bool)> {
+        (self.state().recipients.iter())
+            .map(|r| (r.address.to_string(), r.amount, r.subtract_fee))
+            .collect()
+    }
+
     fn network(&self) -> dashcore::Network {
         self.session.network.core_network()
     }

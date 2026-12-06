@@ -442,3 +442,9 @@ pub fn seed_masternode_op(
         .expect("insert seeded masternode op");
     id.into()
 }
+
+/// A draft's recipients as `(address, amount, subtract_fee)`, so another
+/// crate can see what a prepare will sign.
+pub fn draft_recipients(draft: &crate::TxDraft) -> Vec<(String, u64, bool)> {
+    draft.recipients_for_test()
+}

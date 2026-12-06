@@ -5,6 +5,7 @@
 //! `parse_payment_uri` returns it as data (`UriParse::Rejected`) and the
 //! renderer picks its copy by the reason.
 
+use dashcore::Network;
 use dw_units::MAX_MONEY;
 use dw_uri::core::{SendCoinsRecipient, UriRejection, format_request_uri, handle_uri};
 use dw_uri::keyio::{self, AddressKind, Destination, DestinationError};
@@ -91,8 +92,6 @@ pub enum UriRejected {
     NotDashUri,
     /// Malformed parameters or an unknown required (`req-`) key.
     Unparsable,
-    /// `r=` with an invalid address: a BIP70 payment request.
-    Bip70Unsupported,
     InvalidAddress { problem: AddressProblem },
     /// Negative or above the maximum supply.
     InvalidAmount,
@@ -107,7 +106,37 @@ pub enum UriRejected {
 )]
 pub enum UriParse {
     Accepted { uri: PaymentUri },
+    /// A BIP70/BIP72 payment request (`r=`): it wins over the URI's address
+    /// (BIP72), and is fetched only when the user chooses to pay it.
+    PaymentRequest { request: PaymentRequestLink },
     Rejected { reason: UriRejected },
+}
+
+/// A `dash:`/`pay:` URI that names a payment request (`r=`), before the
+/// request is fetched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PaymentRequestLink {
+    /// The URI, for `bip70Open`.
+    pub uri: String,
+    /// The host the request would be fetched from, when the URL has one.
+    pub host: Option<String>,
+}
+
+impl PaymentRequestLink {
+    /// `text` as a payment request link, when it is a `dash:`/`pay:` URI
+    /// with an `r=` URL.
+    pub(crate) fn of(text: &str) -> Option<PaymentRequestLink> {
+        let scheme = text.trim().split_once(':')?.0.to_ascii_lowercase();
+        if scheme != "dash" && scheme != "pay" {
+            return None;
+        }
+        let r = dw_uri::ext::parse_payment_uri(text)?.r?;
+        Some(PaymentRequestLink {
+            uri: text.trim().to_owned(),
+            host: crate::api::bip70::request_host(&r),
+        })
+    }
 }
 
 /// QR code modules, row-major: `modules[y * size + x]`, `true` = dark.
@@ -124,9 +153,18 @@ fn non_empty(s: String) -> Option<String> {
 }
 
 /// Parses `text` for `network` (a directory name) as dash-qt's URI handler
-/// does (QT-054, QT-149).
+/// does (QT-054, QT-149), except that a URI with a payment request (`r=`)
+/// is that request (BIP72), whatever its address.
 pub fn parse_payment_uri(network: &str, text: &str) -> Result<UriParse, AppError> {
-    let network = parse_network(network)?.core_network();
+    let core = parse_network(network)?.core_network();
+    if let Some(request) = PaymentRequestLink::of(text) {
+        return Ok(UriParse::PaymentRequest { request });
+    }
+    parse_plain_payment_uri(core, text)
+}
+
+/// [`parse_payment_uri`] without the payment request: dash-qt's handler.
+pub(crate) fn parse_plain_payment_uri(network: Network, text: &str) -> Result<UriParse, AppError> {
     let rejected = |reason| Ok(UriParse::Rejected { reason });
     let r = match handle_uri(text, network) {
         Ok(r) => r,
@@ -134,8 +172,10 @@ pub fn parse_payment_uri(network: &str, text: &str) -> Result<UriParse, AppError
             return rejected(match e {
                 UriRejection::DoubleSlash => UriRejected::DoubleSlash,
                 UriRejection::NotDashUri => UriRejected::NotDashUri,
-                UriRejection::Unparsable => UriRejected::Unparsable,
-                UriRejection::Bip70Unsupported => UriRejected::Bip70Unsupported,
+                // An `r=` the iOS parser reads as no request (empty).
+                UriRejection::Unparsable | UriRejection::Bip70Unsupported => {
+                    UriRejected::Unparsable
+                }
                 UriRejection::InvalidAddress(p) => UriRejected::InvalidAddress { problem: p.into() },
             });
         }
