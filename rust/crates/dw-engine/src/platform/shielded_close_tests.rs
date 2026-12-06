@@ -1838,6 +1838,9 @@ mod executed_tests;
 #[path = "shielded_status_lock_tests.rs"]
 mod status_lock_tests;
 
+#[path = "shielded_history_restart_tests.rs"]
+mod history_restart_tests;
+
 /// #178: a periodic pass skips the library's note scan while Platform's
 /// proved note count shows the pool unchanged (`shielded_pool::guarded_pass`).
 /// The count is the test's (`PlatformRuntime::notes_count`); the passes that

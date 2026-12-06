@@ -1512,6 +1512,19 @@ const SCENARIOS = {
     holdShielded(w.pending.shielded!, 2);
     return w;
   },
+  /** A payment to the wallet's own Shielded address with a memo (only its fee left the balance), then
+   * one to an outside Dash address (#1963). */
+  "shielded-paid-self": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    const at = Math.floor(FIXTURE_NOW.getTime() / 1000);
+    s.activity = [
+      { id: "sh-paid-out", kind: "withdrawal", direction: "out", credits: "5000000000", feeCredits: "226480000", counterparty: "yPay8vK2pMxRt5nW9cJ3hL6dF4sA1bZ7Wm", memo: null, blockHeight: null, status: "confirmed", createdAt: at - 3000 },
+      { id: "sh-paid-self", kind: "sent", direction: "selfTransfer", credits: "5000000000", feeCredits: "114140000", counterparty: s.address, memo: "Rent", blockHeight: null, status: "confirmed", createdAt: at - 3600 },
+      ...s.activity,
+    ];
+    return w;
+  },
   /** Shielded is ready and holds nothing: Send and Move wait for a balance. */
   "shielded-empty": (t) => {
     const w = base(t);

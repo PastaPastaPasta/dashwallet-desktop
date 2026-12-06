@@ -49,6 +49,18 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
     await expect(page.getByTestId("source-detail-memo")).toHaveCount(0);
   });
 
+  test("a payment to the wallet's own Shielded address shows only its fee as sent (#1963)", async ({ page }) => {
+    await activity(page, "shielded-paid-self");
+    const row = page.locator('button[data-txid="shielded:sent:sh-paid-self"]');
+    await expect(row).toContainText("Sent to yourself");
+    await expect(page.locator('button[data-txid="shielded:withdrawal:sh-paid-out"]')).toContainText("Sent from Shielded");
+    await row.click();
+    await expect(page.getByTestId("source-detail-title")).toHaveText("Sent to yourself");
+    await expect(page.getByTestId("source-detail-amount")).toContainText("-0.0011414");
+    await expect(page.getByTestId("source-detail-memo")).toContainText("Rent");
+    await expect(page.getByTestId("source-detail-fee")).toContainText("0.0011414");
+  });
+
   test("a Platform-address receipt shows the address it changed", async ({ page }) => {
     await activity(page);
     await page.locator('button[data-txid="platform:incoming:pa-2"]').click();
