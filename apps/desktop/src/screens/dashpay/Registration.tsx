@@ -612,7 +612,7 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
   const core = useUsernameQuote(walletId, true) ?? null;
   const pools = usePoolBalances(walletId);
   const readiness = useShieldedReadiness(walletId, network !== "mainnet");
-  const platform = usePlatformSource(walletId, network !== "mainnet");
+  const platform = usePlatformSource(walletId);
   const step = privacyStep({
     core,
     platformDuffs: known(pools.platform) ? pools.platform : null,

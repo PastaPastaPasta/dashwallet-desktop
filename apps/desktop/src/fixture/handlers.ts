@@ -1237,7 +1237,7 @@ export const HANDLERS: Handlers = {
     }
     checkTemporary(request);
     if (funding.kind === "existingIdentity") return existingNameQuote(dashpay(world, walletId), request);
-    if (funding.kind === "platformAddresses") return platformQuote(label, world.pending.platform, world.launch.network.kind === "mainnet", dashpay(world, walletId));
+    if (funding.kind === "platformAddresses") return platformQuote(label, world.pending.platform, dashpay(world, walletId));
     const { contested, lockDuffs, feeDuffs, totalDuffs, credits } = costs(label, request.temporaryLabel);
     return {
       contested,

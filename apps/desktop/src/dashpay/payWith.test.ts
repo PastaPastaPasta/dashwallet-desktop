@@ -30,7 +30,7 @@ const readiness = (failed: ShieldedCheckName | null, readyAt: number | null = nu
 const inputs = (i: Partial<PayWithInputs> = {}): PayWithInputs => ({
   core: { availableDuffs: 10e8, totalDuffs: 3_002_260 },
   platformDuffs: 5e8,
-  platform: { quote: platformQuote("alice-77", newPlatformWorld(), false, noIdentity()) },
+  platform: { quote: platformQuote("alice-77", newPlatformWorld(), noIdentity()) },
   shieldedDuffs: 2e8,
   readiness: readiness(null),
   amount,
@@ -68,13 +68,13 @@ describe("Pay with rows (F19)", () => {
     expect(refused("platform.insufficient_credits", { kind: "credits", needed: "2126000001", available: "5" })).toBe(PAY_WITH_COPY.short("0.02126001 Dash"));
     expect(refused("credits.move_pending", { kind: "artifact", artifact: "m1" })).toBe(PAY_WITH_COPY.movePending);
     // Mainnet's flag, and a network without Platform.
-    expect(refused("platform.feature_off", { kind: "feature", feature: "platform_registration" })).toBe(PAY_WITH_COPY.notOffered);
+    expect(refused("platform.feature_off", { kind: "feature", feature: "platform" })).toBe(PAY_WITH_COPY.notOffered);
     expect(refused("platform.unavailable")).toBe("Dash Platform did not answer. Try again.");
     expect(platformReason(undefined, amount)).toBe("Reading your balances…");
   });
 
   it("a refused read of the Platform quote is the row's reason even with an earlier quote kept", () => {
-    const quote = platformQuote("alice-77", newPlatformWorld(), false, noIdentity());
+    const quote = platformQuote("alice-77", newPlatformWorld(), noIdentity());
     const error = appError("credits.move_pending", { kind: "artifact", artifact: "m1" });
     expect(platformSourceOf({ data: quote, isError: false, error: null })).toEqual({ quote });
     expect(platformSourceOf({ data: quote, isError: true, error })).toEqual({ error });
@@ -219,11 +219,12 @@ describe("Make your username private (F19, mobile parity)", () => {
     expect(s.preselect).toBe("shielded");
   });
 
-  it("offers only the Dash wallet on mainnet, even with an available private quote", () => {
+  it("offers the Dash wallet on mainnet, and Platform behind Advanced, never Shielded", () => {
     const s = sources({ live: MAINNET_SOURCES });
     expect(s.rows.map((r) => r.source)).toEqual(["core"]);
     expect(s.preselect).toBeNull();
-    expect(s.platform).toBeNull();
+    expect(s.platform?.source).toBe("platform");
+    expect(s.platform?.reason).toBeNull();
   });
 
   it("a failed readiness quote offers the Dash wallet alone, never a step stuck loading", () => {
@@ -231,9 +232,9 @@ describe("Make your username private (F19, mobile parity)", () => {
     expect(step({ readiness: null }).kind).toBe("loading");
   });
 
-  it("offers Platform behind Advanced only when its quote can pay (refused on mainnet)", () => {
+  it("offers Platform behind Advanced only when its quote can pay", () => {
     expect(sources().platform?.source).toBe("platform");
-    expect(sources({ platform: { error: appError("platform.feature_off", { kind: "feature", feature: "platform_registration" }) } }).platform).toBeNull();
+    expect(sources({ platform: { error: appError("platform.feature_off", { kind: "feature", feature: "platform" }) } }).platform).toBeNull();
     expect(sources({ platform: undefined }).platform).toBeNull();
   });
 

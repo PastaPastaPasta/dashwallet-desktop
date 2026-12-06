@@ -538,21 +538,36 @@ test("C-funding F4, F7, F22: paid from the Platform balance, a start waits on an
   expect(errors).toEqual([]);
 });
 
-test("Mainnet: off (flag platform_registration): the privacy step offers no Platform, not even behind Advanced", async ({ page }) => {
+test("Mainnet: the privacy step offers Platform behind Advanced, never Shielded, and a username paid from Platform registers", async ({ page }) => {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("dashpay-no-identity", "light", "&network=mainnet"));
   await page.getByTestId("toolbar").waitFor();
+  const credits = () => page.evaluate(() => window.__dwFixture!.world.pending.platform!.addresses.map((a) => a.credits));
+  const before = await credits();
   await toJoin(page);
   await page.getByTestId("join-create").click();
   const step = page.getByTestId("registration-pay-with");
   await expect(step).toHaveAttribute("data-kind", "sources");
   await expect(step.getByRole("heading", { level: 2 })).toHaveText("Pay for your username");
-  await expect(page.getByTestId("privacy-body")).toHaveCount(0);
-  await expect(page.getByTestId("pay-with-core-note")).toHaveText("Funds will be traceable to your username");
   await expect(page.getByTestId("pay-with-shielded")).toHaveCount(0);
   await expect(page.getByTestId("privacy-shield-first")).toHaveCount(0);
-  await expect(page.getByTestId("privacy-advanced")).toHaveCount(0);
   await expect(page.getByTestId("pay-with-platform")).toHaveCount(0);
+  await payFrom(page, "platform");
+  await chooseName(page, LABEL);
+  await expect(page.getByTestId("registration-cost")).toContainText(
+    "About 0.020415 DASH leaves your Platform balance: 0.02 DASH for your identity and a Platform fee of about 0.000415 DASH.",
+  );
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  await page.getByTestId("registration-pay").click();
+  await authorize(page);
+  const draft = await draftOf(page);
+  expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations.at(-1)!.fromPlatform)).toBe(true);
+  await complete(page, draft);
+  await expect(screen(page)).toHaveAttribute("data-kind", "done");
+  expect(await calls(page, "start_registration")).toBe(1);
+  expect(await assetLocks(page)).toBe(0);
+  const after = await credits();
+  expect(BigInt(before[0]) - BigInt(after[0])).toBe(2_041_500_000n);
   expect(errors).toEqual([]);
 });
 

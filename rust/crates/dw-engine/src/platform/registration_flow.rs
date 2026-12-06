@@ -72,7 +72,7 @@ use super::registration::{RegistrationWait, ShieldedFacts};
 use super::registration_ledger::{
     IndexOwner, Ledger, NoIndex, Owner, Reconcile, Standing, StepClaim, Taker, index_after,
 };
-use super::registration_platform::{self, RegisterPlan};
+use super::registration_platform::RegisterPlan;
 use super::registration_rows::{Decoded, Funding, Phase, PlatformPlan, ProfileRecord};
 use super::registration_shielded::{ShieldedAsk, ShieldedOutcome};
 use super::startup::StartupStatus;
@@ -1968,14 +1968,6 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         let Ok((phase, funding)) = interpret(row) else {
             return Ok(Step::Stop);
         };
-        // Off on mainnet: a Platform-funded row runs no step there but the
-        // funding step's own refusal.
-        if matches!(funding, Funding::PlatformAddresses { .. })
-            && phase != Phase::KeysPrepared
-            && registration_platform::refuse_on_mainnet(&self.lib.network()).is_err()
-        {
-            return Ok(Step::Stop);
-        }
         // §5.2: terminal evidence for the row first; a write steps again.
         if matches!(
             phase,
@@ -2787,13 +2779,6 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         (funding_credits, fee_reserve_credits): (u64, u64),
         plan: Option<PlatformPlan>,
     ) -> Result<Step, PlatformError> {
-        if let Err(off) = registration_platform::refuse_on_mainnet(&self.lib.network()) {
-            // This build signs nothing there; a plan stored elsewhere holds.
-            return Ok(match plan {
-                None => Step::Fail(off.code(), false),
-                Some(_) => Step::Park(RegistrationWait::PaymentUnknown),
-            });
-        }
         let Some(index) = row.identity_index else {
             return Ok(Step::Fail(internal(), false));
         };

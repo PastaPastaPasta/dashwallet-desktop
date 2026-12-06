@@ -29,7 +29,6 @@ use super::lease::{Lease, LeaseError};
 use super::names::valid_label;
 use super::registration_flow::{self as flow, PwLib, RegistrationLib};
 use super::registration_ledger::{Ledger, Standing};
-use super::registration_platform;
 use super::registration_rows::{Decoded, Funding, Phase, PlatformPlan, ProfileRecord};
 use super::registration_shielded;
 use super::shielded::SHIELDED_ACTIVATION_VERSION;
@@ -564,9 +563,6 @@ async fn plan<L: RegistrationLib>(
     if let RegistrationFunding::FaucetAssetLock { .. } = &req.funding {
         return Err(faucet_off().into());
     }
-    if let RegistrationFunding::PlatformAddresses { .. } = &req.funding {
-        registration_platform::refuse_on_mainnet(&lib.network())?;
-    }
     if let RegistrationFunding::Shielded { .. } = &req.funding {
         registration_shielded::refuse_on_mainnet(&lib.network())?;
     }
@@ -986,7 +982,6 @@ pub(crate) async fn resume_grant<L: RegistrationLib>(
                 plan,
             },
         )) => {
-            registration_platform::refuse_on_mainnet(&lib.network())?;
             if plan
                 .as_ref()
                 .is_some_and(|p| !plan_as_made(p, funding_credits))
@@ -1730,13 +1725,10 @@ pub(crate) async fn resume<L: RegistrationLib + 'static>(
         return Ok(());
     }
     // D8 on every grant a claim is given, not only the start's; F5 on a
-    // Platform- or Shielded-funded row's. A Platform-funded row, and a
-    // Shielded-funded one not yet funded nor named, are off on mainnet
-    // before any grant is redeemed; a named one still settles by evidence.
+    // Platform- or Shielded-funded row's. A Shielded-funded row not yet
+    // funded nor named is off on mainnet before any grant is redeemed; a
+    // named one still settles by evidence.
     let paid = PaidFrom::of(&funding);
-    if paid == PaidFrom::Platform {
-        registration_platform::refuse_on_mainnet(&lib.network())?;
-    }
     if let Funding::Shielded { identity: None, .. } = funding
         && phase.unfunded()
     {
@@ -1925,12 +1917,8 @@ async fn finish_under<L: RegistrationLib>(
             continue;
         };
         // DP5-02 D8: a claim holds no lock to finish, and runs only under a
-        // grant its resume checked for duffs. A Platform-funded row never
-        // runs on mainnet.
-        if matches!(funding, Funding::Invitation { .. })
-            || (matches!(funding, Funding::PlatformAddresses { .. })
-                && registration_platform::refuse_on_mainnet(&lib.network()).is_err())
-        {
+        // grant its resume checked for duffs.
+        if matches!(funding, Funding::Invitation { .. }) {
             continue;
         }
         let funded = row.asset_lock_outpoint.is_some() || !phase.unfunded();

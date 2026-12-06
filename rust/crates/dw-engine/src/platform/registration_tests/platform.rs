@@ -9,9 +9,7 @@ use crate::platform::platform_moves::RegisterOutcome;
 use crate::platform::registration::RegistrationWait;
 use crate::platform::registration::{PlatformRegistrationQuote, RegistrationQuote};
 use crate::platform::registration_flow::is_unsupported;
-use crate::platform::registration_platform::{
-    FEATURE, REGISTER_FEE_BAND, min_funding, register_fee,
-};
+use crate::platform::registration_platform::{REGISTER_FEE_BAND, min_funding, register_fee};
 use crate::platform::registration_rows::PlatformPlan;
 
 const HELD: u64 = 900_000_000;
@@ -457,62 +455,44 @@ fn a_refused_pass_writes_no_plan() {
     assert!(f.status(&lib, draft).waiting.is_some());
 }
 
-/// Mainnet: off (flag `platform_registration`). On mainnet the quote and
-/// the start are refused before any name is looked up (DAPI is down) or the
-/// addresses are read (the held move is never reached), the grant redeemed
-/// or a row written; a Core-funded registration is unchanged there.
+/// Mainnet: on (#498), as on every test network. The quote plans from the
+/// Platform addresses and a start reaches its grant; the funding step runs
+/// its pass for a row with or without a stored plan, and the flow goes on
+/// to the name; a resume redeems its grant; and "Finish transfers" runs a
+/// Platform row past its create. A Core-funded registration is unchanged there.
 #[test]
-fn mainnet_refuses_a_platform_registration_before_anything_is_written() {
+fn mainnet_runs_a_platform_registration_as_on_test_networks() {
     let f = fixture(false);
     let lib = f.fake();
     funded(&lib);
-    let p = quote(&f, &lib).unwrap().platform.unwrap();
     lib.w().mainnet = true;
-    lib.w().platform_held = Some("move-7-0".into());
-    lib.w().names_offline = true;
-    let off = |e: &RegistrationError| {
-        matches!(e, RegistrationError::Platform(PlatformError::FeatureOff { feature })
-            if feature == FEATURE)
-    };
-    let e = quote(&f, &lib).unwrap_err();
-    assert!(off(&e), "{e:?}");
+    let p = quote(&f, &lib).unwrap().platform.unwrap();
+    // The start reaches its grant: a grant that is no vault's is refused.
     let e = start(&f, &lib, quoted(&p));
-    assert!(off(&e), "{e:?}");
-    assert!(f.rows().is_empty());
-    lib.w().names_offline = false;
+    assert_eq!(e.code(), "platform.grant_invalid", "{e:?}");
     let core = f
         .engine
         .block_on(registration::quote(&*lib, &request(PLAIN)));
     assert!(core.unwrap().platform.is_none());
-    // The step too: a row with no plan fails, signing nothing; one with a
-    // plan (another build's) waits, its plan kept.
+    // The step: a row with no plan plans and registers; one with a stored
+    // plan settles it.
+    let id = platform_identity();
     let draft = f.insert(platform_row(None));
-    script(
-        &lib,
-        [(true, Ok(RegisterOutcome::Registered(platform_identity())))],
-    );
+    script(&lib, [(true, Ok(RegisterOutcome::Registered(id.clone())))]);
     f.drive(&lib, draft, Some(f.lease()), false);
     let row = f.row(draft);
-    assert_eq!(row.error.as_deref(), Some("platform.feature_off"));
-    assert_eq!((plan_of(&row), row.identity), (None, None));
+    assert_eq!(row.identity.as_deref(), Some(id.as_str()));
+    assert!(phase(&row) > Phase::IdentityRegistered, "{}", row.phase);
     let draft = f.insert(platform_row(Some(platform_plan_of(FUNDING))));
+    script(&lib, [(false, Ok(RegisterOutcome::Registered(id.clone())))]);
     f.drive(&lib, draft, Some(f.lease()), false);
-    assert_eq!(plan_of(&f.row(draft)), Some(platform_plan_of(FUNDING)));
-    assert!(lib.w().platform_asks.is_empty(), "no pass ran on mainnet");
-    // A row past its create (from another build) runs no step there.
-    let draft = f.insert(NewRegistration {
-        identity: Some(platform_identity()),
-        phase: Phase::IdentityRegistered.as_str().into(),
-        ..platform_row(Some(platform_plan_of(FUNDING)))
-    });
-    f.drive(&lib, draft, Some(f.lease()), false);
-    assert_eq!(f.row(draft).phase, Phase::IdentityRegistered.as_str());
-    // A resume refuses before its grant is redeemed: the same grant still
-    // opens a lease after it.
+    assert_eq!(f.row(draft).identity.as_deref(), Some(id.as_str()));
+    assert_eq!(lib.w().platform_asks.len(), 2, "both passes ran on mainnet");
+    // A resume redeems its grant: the same grant opens no second lease.
     let draft = f.insert(platform_row(Some(platform_plan_of(FUNDING))));
-    let before = f.row(draft);
     let grant = f.grant(0, 10 * COIN * 1000, Credential::None);
-    let e = (f.engine)
+    script(&lib, [(false, Ok(RegisterOutcome::Unknown))]);
+    (f.engine)
         .block_on(registration::resume(
             &f.session,
             f.wallet,
@@ -520,17 +500,20 @@ fn mainnet_refuses_a_platform_registration_before_anything_is_written() {
             &draft.to_string(),
             Some(grant.clone()),
         ))
-        .unwrap_err();
-    assert!(off(&e), "{e:?}");
-    assert_eq!(f.row(draft), before);
+        .unwrap();
     (f.engine)
         .block_on(
             f.session
                 .begin_lease(f.wallet, FlowKind::Registration, &[grant]),
         )
-        .expect("the refused resume left its grant unredeemed");
-    // Finish transfers runs none of the Platform rows.
-    let rows = f.rows();
+        .expect_err("the resume redeemed its grant");
+    // A row past its create runs on: Finish transfers takes it on.
+    let draft = f.insert(NewRegistration {
+        identity: Some(platform_identity()),
+        phase: Phase::IdentityRegistered.as_str().into(),
+        ..platform_row(Some(platform_plan_of(FUNDING)))
+    });
+    let before = f.row(draft);
     (f.engine)
         .block_on(registration::finish(
             &f.session,
@@ -539,8 +522,31 @@ fn mainnet_refuses_a_platform_registration_before_anything_is_written() {
             f.grant(COIN, 10 * COIN * 1000, Credential::None),
         ))
         .unwrap();
-    assert_eq!(f.rows(), rows);
-    assert!(lib.w().platform_asks.is_empty(), "no pass ran on mainnet");
+    assert_ne!(f.row(draft), before, "Finish transfers ran the row");
+}
+
+/// #680: a create another install executed at the row's inputs and nonces
+/// with another index's keys is adopted. With no identity of the seed at
+/// the row's index the plan is cleared and the row plans again; with one,
+/// that identity is the row's.
+#[test]
+fn an_adopted_create_takes_the_rows_own_identity_or_plans_again() {
+    let f = fixture(false);
+    let lib = f.fake();
+    let draft = f.insert(platform_row(Some(platform_plan_of(FUNDING))));
+    script(&lib, [(false, Ok(RegisterOutcome::Adopt))]);
+    f.drive(&lib, draft, Some(f.lease()), false);
+    let row = f.row(draft);
+    assert_eq!((plan_of(&row), row.identity), (None, None));
+    let asks = lib.w().platform_asks.clone();
+    assert!(asks.len() >= 2 && asks[1].plan.is_none(), "planned again");
+
+    let id = platform_identity();
+    lib.w().identities.push((0, id.clone()));
+    let draft = f.insert(platform_row(Some(platform_plan_of(FUNDING))));
+    script(&lib, [(false, Ok(RegisterOutcome::Adopt))]);
+    f.drive(&lib, draft, Some(f.lease()), false);
+    assert_eq!(f.row(draft).identity.as_deref(), Some(id.as_str()));
 }
 
 /// F5 (#685): a Platform row's resume grant is sized from the row alone,
@@ -840,47 +846,25 @@ fn a_plan_the_funding_step_makes_sizes_a_grant() {
     }
 }
 
-/// F5 (#685), mainnet off: a held row's resume grant is not sized, and a
-/// grant of that size is refused before it is redeemed; nothing runs.
+/// F5 (#685) on mainnet (#498): a held row's resume grant is sized as on
+/// every test network.
 #[test]
-fn mainnet_refuses_a_platform_resume_before_redeeming_its_grant() {
+fn mainnet_sizes_a_platform_resume_grant_as_on_test_networks() {
     let f = fixture(false);
     let lib = f.fake();
     let draft = f.insert(platform_row(Some(platform_plan_of(FUNDING))));
-    let request = (f.engine)
-        .block_on(registration::resume_grant(
-            &f.session,
-            f.wallet,
-            &*lib,
-            &draft.to_string(),
-        ))
-        .unwrap();
+    let sized = || {
+        let g = (f.engine)
+            .block_on(registration::resume_grant(
+                &f.session,
+                f.wallet,
+                &*lib,
+                &draft.to_string(),
+            ))
+            .unwrap();
+        (g.max_duffs, g.max_credits)
+    };
+    let testnet = sized();
     lib.w().mainnet = true;
-    let refused = (f.engine).block_on(registration::resume_grant(
-        &f.session,
-        f.wallet,
-        &*lib,
-        &draft.to_string(),
-    ));
-    assert_eq!(refused.unwrap_err().code(), "platform.feature_off");
-    let before = f.row(draft);
-    let grant = f.grant(request.max_duffs, request.max_credits, Credential::None);
-    let e = (f.engine)
-        .block_on(registration::resume(
-            &f.session,
-            f.wallet,
-            Arc::clone(&lib),
-            &draft.to_string(),
-            Some(grant.clone()),
-        ))
-        .unwrap_err();
-    assert_eq!(e.code(), "platform.feature_off");
-    assert_eq!(f.row(draft), before);
-    assert!(lib.w().platform_asks.is_empty());
-    (f.engine)
-        .block_on(
-            f.session
-                .begin_lease(f.wallet, FlowKind::Registration, &[grant]),
-        )
-        .expect("the refused resume left its grant unredeemed");
+    assert_eq!(sized(), testnet);
 }

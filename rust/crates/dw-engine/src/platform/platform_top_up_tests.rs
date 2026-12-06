@@ -679,19 +679,20 @@ fn several_present_exits_settle_one() {
     let unattributed: Vec<_> = moves.iter().map(|m| m.activity().unattributed).collect();
     assert_eq!(unattributed, [false, true, true]);
 
-    // The same document read for one exit only: the other, of another
-    // amount, pays the same address and may as well have produced it.
+    // The document named one exit only (its amount, #469): that one is
+    // done as itself; the other, at the same input's nonce, never can.
     let mut moves = vec![
         failed_top_up(),
         record_of(MoveKind::ToCore, "x", 2),
         record_of(MoveKind::ToCore, "y", 3),
     ];
     moves[2].inputs[0].credits += 1;
-    let one: Exits = [("x".to_owned(), true)].into();
+    let one: Exits = [("x".to_owned(), true), ("y".to_owned(), false)].into();
     settle_with(&mut moves, &seen_at(20, 4), &one);
-    assert_eq!(states(&moves), [failed, failed, done]);
+    assert_eq!(states(&moves), [failed, done, failed]);
+    assert!(moves.iter().all(|m| m.state == done || !m.can_land));
     let unattributed: Vec<_> = moves.iter().map(|m| m.activity().unattributed).collect();
-    assert_eq!(unattributed, [false, true, true]);
+    assert_eq!(unattributed, [false, false, false]);
 
     // An unread exit to another address has another document: the one read
     // present names its winner.

@@ -359,7 +359,7 @@ describe("refusals of a start", () => {
     expect(startErrorText(short, amount, false, true)).toBe("You need at least 0.021245 tDASH to create this username.");
     expect(startErrorText(short, amount)).toBe("The identity balance does not cover this username.");
     expect(startErrorText(appError("credits.move_pending", { kind: "artifact", artifact: "m" }), amount, false, true)).toBe(PAY_WITH_COPY.movePending);
-    expect(startErrorText(appError("platform.feature_off", { kind: "feature", feature: "platform_registration" }), amount, false, true)).toBe(PAY_WITH_COPY.notOffered);
+    expect(startErrorText(appError("platform.feature_off", { kind: "feature", feature: "shielded_registration" }), amount, false, true)).toBe(PAY_WITH_COPY.notOffered);
     expect(startErrorText(appError("registration.quote_changed"), amount, false, true)).toBe("The cost changed. Review it and confirm again. Nothing was paid.");
     expect(startErrorText(appError("name.taken"), amount, false, true)).toBe("Username taken. Choose another one.");
     expect(platformRefusalText(appError("platform.unavailable"), amount)).toBeNull();

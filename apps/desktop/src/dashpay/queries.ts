@@ -188,12 +188,11 @@ export function useShieldedReadiness(walletId: string, enabled = true) {
 
 /** The "Pay with" step's Platform row (C-funding F19): a plain name's quote from the Platform
  * balance, or its refusal, which is the row's reason; `undefined` while unread. */
-export function usePlatformSource(walletId: string, enabled = true) {
+export function usePlatformSource(walletId: string) {
   const b = useBackend();
   const quote = useQuery({
     queryKey: dashpayKeys.platformSource(walletId),
     queryFn: () => b.registrationQuote(walletId, platformRequest(QUOTE_REQUEST.label)),
-    enabled,
     retry: false,
   });
   return platformSourceOf(quote);

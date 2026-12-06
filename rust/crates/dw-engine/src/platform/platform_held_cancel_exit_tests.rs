@@ -661,13 +661,13 @@ fn the_exit_of_a_held_cancel_passes_the_mainnet_flag() {
     }
 }
 
-/// #1060: beside a held payout P and its held cancel C, the exit X1 held,
-/// credits deposited to the held input, then X2 by a new All quote at X1's
-/// address and another amount. Both resolve to one document, present: it
-/// does not say which paid, so X2, the newest, is done for the group and
-/// unattributed, and X1, C and P failed, unable to land.
+/// #1060, #469: beside a held payout P and its held cancel C, the exit X1
+/// held, credits deposited to the held input, then X2 by a new All quote at
+/// X1's address and another amount. Both resolve to one document, present:
+/// its proved amount is X2's claims, so X2 is done as itself, and X1, C and
+/// P failed, unable to land.
 #[test]
-fn two_exits_sharing_one_document_settle_unattributed() {
+fn two_exits_sharing_one_document_settle_by_its_amount() {
     let w = World::new();
     let (held, cancel) = held_and_cancel(&w, true);
     let first = w.quote(WithdrawAmount::All).unwrap();
@@ -686,9 +686,8 @@ fn two_exits_sharing_one_document_settle_unattributed() {
     assert_ne!(again.credits, first.credits, "other terms");
     let exit = w.exit_as(&again, &w.f.grant(again.credits)).unwrap();
     assert_eq!(exit.state, PlatformActivityState::Done, "{exit:?}");
-    assert!(exit.unattributed, "{exit:?}");
-    let r = w.record(&exit.id);
-    assert!(r.unattributed && r.group.is_some(), "{r:?}");
+    assert!(!exit.unattributed, "{exit:?}");
+    assert!(!w.record(&exit.id).unattributed);
     for id in [&held.id, &cancel.id, &lost.id] {
         let r = w.record(id);
         assert_eq!(
@@ -699,7 +698,7 @@ fn two_exits_sharing_one_document_settle_unattributed() {
     }
     let rows = w.activity();
     let row = rows.iter().find(|r| r.id == exit.id).unwrap();
-    assert!(row.unattributed, "{row:?}");
+    assert!(!row.unattributed, "{row:?}");
     assert!(w.moves().iter().all(|m| !m.holds()));
     never_replaced(&w);
 }

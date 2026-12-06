@@ -138,6 +138,43 @@ impl World {
     }
 }
 
+/// #498: a registration paid from the Platform addresses runs on mainnet
+/// as on every test network: the quote plans and the pass records, signs
+/// and proves the create. Below the protocol version with address funds
+/// both are refused there as on every network (`platform_addresses`), with
+/// nothing signed.
+#[test]
+fn a_registration_from_the_platform_addresses_runs_on_mainnet() {
+    use dpp::version::feature_initial_protocol_versions::ADDRESS_FUNDS_INITIAL_PROTOCOL_VERSION as ADDRESS_FUNDS;
+    let w = World::on(crate::DashNetwork::Mainnet);
+    assert_eq!(w.network(), Network::Mainnet);
+    w.net.fund(w.address(0), 5 * DASH);
+    w.register_quote(FUNDING).unwrap();
+    let mut row = w.row(1);
+    let out = w.pass(&mut row, true).unwrap();
+    let plan = row.plan.clone().unwrap();
+    assert_eq!(out, RegisterOutcome::Registered(plan.identity.clone()));
+    assert!(w.created(&plan));
+
+    let w = World::on(crate::DashNetwork::Mainnet);
+    w.net.fund(w.address(0), 5 * DASH);
+    let mut row = w.row(1);
+    w.net
+        .set_version(PlatformVersion::get(ADDRESS_FUNDS - 1).unwrap());
+    for e in [
+        w.register_quote(FUNDING).unwrap_err(),
+        w.pass(&mut row, true).unwrap_err(),
+    ] {
+        assert!(
+            matches!(&e, CreditsError::Platform(PlatformError::FeatureOff { feature })
+                if feature == "platform_addresses"),
+            "{e:?}"
+        );
+    }
+    assert!(w.net.sent().is_empty(), "nothing broadcast");
+    assert!(w.registers().is_empty(), "nothing recorded");
+}
+
 /// F9, F10: the plan is written into the row first, then the `Register`
 /// record, read back, then the create is signed at Platform's nonce + 1;
 /// the SDK's proved result registers the planned identity, the record is
@@ -219,6 +256,42 @@ fn a_submit_failing_after_signing_is_settled_by_evidence() {
         assert_eq!(sent.len(), 2);
         assert_eq!(sent[0], sent[1], "the same inputs at the same nonces");
         assert_eq!(row.plan, Some(plan));
+    }
+}
+
+/// #680: another install of the wallet signs a create at the same inputs
+/// and nonces with another index's keys, so it gives the same identity id.
+/// When that create is the one that executed, this row's record and the
+/// identity's presence don't make it this row's: the pass adopts (the
+/// identity at the row's index, or a new plan), and never registers the
+/// row with keys it can't sign with. The row's own create still registers,
+/// and so does a record from before the key was kept.
+#[test]
+fn a_create_with_another_indexs_keys_is_not_this_rows() {
+    for (foreign, kept) in [(true, true), (false, true), (true, false)] {
+        let w = World::new();
+        w.net.fund(w.address(0), 5 * DASH);
+        let mut row = w.row(1);
+        if foreign {
+            *w.net.foreign_keys.lock().unwrap() = Some(BTreeMap::from([(0, vec![2; 33])]));
+        }
+        w.net.then(Act::ExecutesUnanswered);
+        assert_eq!(w.pass(&mut row, true).unwrap(), RegisterOutcome::Unknown);
+        let plan = row.plan.clone().unwrap();
+        let mut record = w.registers()[0].clone();
+        assert!(record.identity_key.is_some());
+        if !kept {
+            record.identity_key = None;
+            w.store(&[record]);
+        }
+        let out = w.pass(&mut row, true).unwrap();
+        let expected = if foreign && kept {
+            RegisterOutcome::Adopt
+        } else {
+            RegisterOutcome::Registered(plan.identity.clone())
+        };
+        assert_eq!(out, expected, "foreign: {foreign}, kept: {kept}");
+        assert_eq!(w.net.sent.lock().unwrap().len(), 1, "nothing signed again");
     }
 }
 
@@ -731,6 +804,71 @@ fn a_held_create_and_its_exit_settle_by_the_exit_document() {
         [
             (PlatformActivityState::Done, true),
             (PlatformActivityState::Failed, false)
+        ]
+    );
+}
+
+/// #469: a withdrawal document's id leaves out its amount, so two "Move to
+/// Dash wallet" exits of a held create at its inputs and nonces, to one
+/// address but of different amounts, share a document. Its proved amount
+/// says which one executed, and the other never can; at an amount neither
+/// has, both read present and the group settles unattributed.
+#[test]
+fn two_exits_at_one_document_are_told_apart_by_its_amount() {
+    let w = World::new();
+    let a = bech32m(&w.address(0), w.network());
+    let mut create = held_register("r", 1);
+    create.inputs[0].address = a.clone();
+    let exit = |id: &str, at: u64, credits: u64| {
+        let mut m = record(id, at, &[(a.as_str(), 4)]);
+        m.to = w.to.clone();
+        m.inputs[0].credits = credits;
+        m
+    };
+    let moves = vec![create, exit("x1", 2, 7), exit("x2", 3, 9)];
+    let id = exit_document(&moves[1], w.network()).unwrap();
+    assert_eq!(
+        exit_document(&moves[2], w.network()),
+        Some(id),
+        "one document"
+    );
+    let landed = seen(0, &[(a.as_str(), Some(4))]);
+    for (amount, expected) in [
+        (7, Exits::from([("x1".into(), true), ("x2".into(), false)])),
+        (9, Exits::from([("x1".into(), false), ("x2".into(), true)])),
+        (8, Exits::from([("x1".into(), true), ("x2".into(), true)])),
+    ] {
+        w.net.put_document(id, amount);
+        let (moves, landed) = (moves.clone(), landed.clone());
+        let out = w
+            .call(move |net, s, _, _| async move { Ok(exits(&s, &*net, &moves, &landed).await) })
+            .unwrap();
+        assert_eq!(out, expected, "amount {amount}");
+    }
+}
+
+/// #469: of two exits of a held create at one document, the older one
+/// executed (the document's amount is its claims): it is done as itself,
+/// the newer one and the create failed, unable to land, none unattributed.
+#[test]
+fn the_exit_a_documents_amount_names_is_done_as_itself() {
+    let exit = |id: &str, at: u64, credits: u64| {
+        let mut m = record(id, at, &[("a", 4)]);
+        m.inputs[0].credits = credits;
+        m
+    };
+    let mut moves = vec![held_register("r", 1), exit("x1", 2, 7), exit("x2", 3, 9)];
+    let decided = Exits::from([("x1".into(), true), ("x2".into(), false)]);
+    settle_with(&mut moves, &seen(20, &[("a", Some(4))]), &decided);
+    let states: Vec<_> = (moves.iter())
+        .map(|m| (m.state, m.can_land, m.unattributed))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            (PlatformActivityState::Failed, false, false),
+            (PlatformActivityState::Done, true, false),
+            (PlatformActivityState::Failed, false, false),
         ]
     );
 }

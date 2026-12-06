@@ -30,7 +30,7 @@ const OFF_NOT_SENDING = "Dash Platform is off until you next start DashPay Deskt
 const restored = { code: "platform.restored", message: "restored" };
 const featureOff = { code: "platform.feature_off", message: "platform off", data: { kind: "feature", feature: "platform" } };
 const unavailable = { code: "platform.unavailable", message: "Platform is off for this session" };
-const offOnNetwork = { code: "platform.feature_off", message: "off on mainnet", data: { kind: "feature", feature: "platform_registration" } };
+const offOnNetwork = { code: "platform.feature_off", message: "off on mainnet", data: { kind: "feature", feature: "shielded_registration" } };
 
 const held = (platformOff: boolean): RestoreStatus => ({ waiting: ["platformPass"], historyWallets: [], clearFailed: false, platformOnly: true, platformOff });
 

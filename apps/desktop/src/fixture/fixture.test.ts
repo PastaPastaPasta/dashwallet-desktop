@@ -284,17 +284,12 @@ describe("fixture backend", () => {
       code: "credits.move_pending",
       data: { kind: "artifact", artifact: "ps-held" },
     });
-    // Mainnet: off (flag platform_registration).
+    // Mainnet: on, as on testnet: the quote plans.
     clearMocks();
     backend({ scenario: "dashpay-no-identity", network: "mainnet" });
-    await expect(quote("dashpaydesktopquote2", { kind: "platformAddresses", fundingCredits: "0", feeReserveCredits: "0" })).rejects.toMatchObject({
-      code: "platform.feature_off",
-      data: { feature: "platform_registration" },
-    });
-    await expect(
-      cmd.startRegistration(FIXTURE_WALLET_ID, { label: "dashpaydesktopquote2", temporaryLabel: null, funding: { kind: "platformAddresses", fundingCredits, feeReserveCredits }, initialProfile: null }, "g"),
-    ).rejects.toMatchObject({ code: "platform.feature_off", data: { feature: "platform_registration" } });
-    // From the Shielded balance: off on mainnet too (flag shielded_registration), before any read.
+    const onMainnet = await quote("dashpaydesktopquote2", { kind: "platformAddresses", fundingCredits: "0", feeReserveCredits: "0" });
+    expect(onMainnet.platform).not.toBeNull();
+    // From the Shielded balance: off on mainnet (flag shielded_registration), before any read.
     const fromShielded = { kind: "shielded", denomination: "0" } as const;
     await expect(quote("dashpaydesktopquote2", fromShielded)).rejects.toMatchObject({ code: "platform.feature_off", data: { feature: "shielded_registration" } });
     await expect(
