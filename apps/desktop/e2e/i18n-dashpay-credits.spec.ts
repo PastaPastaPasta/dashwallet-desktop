@@ -354,11 +354,11 @@ test.describe("amounts keep their order under ar-XB", () => {
       await inOrder(page.getByTestId("topup-quote").locator(".detail-value").nth(n), row);
     });
 
-  for (const [n, row] of ["the credits", "the fee", "the total", "the Dash received"].entries())
+  for (const [id, row] of [["duffs", "the Dash received"], ["fee", "the fee"], ["core-fee", "the network fee"], ["total", "the total"]])
     test(`the withdraw confirmation's ${row.slice(4)}: the amount comes before its unit`, async ({ page }) => {
       await open(page);
       await withdrawQuote(page);
-      await inOrder(page.getByTestId("withdraw-quote").locator(".detail-value").nth(n), row);
+      await inOrder(page.getByTestId(`withdraw-quote-${id}`), row);
     });
 
   test("a Dash balance before the cost table is read keeps its number before the unit", async ({ page }) => {

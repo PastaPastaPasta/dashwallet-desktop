@@ -20,7 +20,8 @@ describe("the Shielded confirmation's pool fee note", () => {
     expect(note?.[1].split(/\s+/)).toEqual(expect.arrayContaining(["field-hint", "review-summary-note"]));
   });
 
-  it("sits in the review's column, spaced by its gap rather than its own margin", () => {
+  it("sits inside the review, spaced by the review's gap rather than its own margin", () => {
+    expect(SHEET).toMatch(/note=\{<p className="[^"]*" data-testid="shielded-pool-fee-note">/);
     expect(declarations(".review-summary")).toContain("gap: var(--dw-space-l)");
     expect(declarations(".review-summary-note")).toContain("margin: 0");
   });

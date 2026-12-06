@@ -68,6 +68,7 @@ export function ReturnToCoreSheet({ flow, network, onAnother }: { flow: ReturnTo
                 takenId="return-to-core-amount"
                 duffs={amount}
                 fees={[{ label: MOVE_COPY.confirm.fee, credits: BigInt(planFee(plan)) * CREDITS_PER_DUFF, testId: "return-to-core-fee" }]}
+                fromAmount="network"
               />
               {plan.fullyMixed > 0 && (
                 <p className="sheet-text" data-testid="return-to-core-combined">

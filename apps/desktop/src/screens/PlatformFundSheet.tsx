@@ -3,14 +3,14 @@
 // (UnfinishedTransfersCard.tsx) lists the locks that were not applied yet.
 
 import { useId, useRef } from "react";
-import type { NetworkInfo, PendingPlatformFund } from "../api/generated/types";
+import type { NetworkInfo, PendingPlatformFund, PlatformFundQuote } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs, fundAmount } from "../api/pending";
 import { usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformFundQuote } from "../api/queries";
 import { useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { MoveSteps } from "../components/MoveSteps";
 import { TransferOutcome } from "../components/TransferOutcome";
-import { ReviewSummary } from "../components/ReviewSummary";
+import { reviewDuffs, ReviewSummary } from "../components/ReviewSummary";
 import { useDisplay } from "../format/display";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
 import { useT } from "../i18n";
@@ -29,6 +29,9 @@ function useFormats(network: NetworkInfo) {
 }
 
 type Formats = ReturnType<typeof useFormats>;
+
+/** A fund's two fees in credits: the lock's network fee and Platform's. */
+const fees = (q: PlatformFundQuote) => [BigInt(q.feeDuffs) * CREDITS_PER_DUFF, BigInt(q.feeCredits)];
 
 function ConfirmStep({ flow, walletId, fmt }: { flow: PlatformFundFlow; walletId: string; fmt: Formats }) {
   const tr = useT();
@@ -63,14 +66,15 @@ function ConfirmStep({ flow, walletId, fmt }: { flow: PlatformFundFlow; walletId
           takenId="platform-fund-confirm-total"
           duffs={duffs}
           fees={[
-            { label: tr("transfer.review.networkFee"), credits: BigInt(q.feeDuffs) * CREDITS_PER_DUFF, testId: "platform-fund-confirm-fee" },
-            { label: tr("transfer.review.platformFeeAtMost"), credits: BigInt(q.feeCredits), testId: "platform-fund-confirm-platform-fee" },
+            { label: tr("transfer.review.networkFee"), credits: fees(q)[0], testId: "platform-fund-confirm-fee" },
+            { label: tr("transfer.review.platformFeeAtMost"), credits: fees(q)[1], testId: "platform-fund-confirm-platform-fee" },
           ]}
+          fromAmount={q.max ? "networkPlatform" : "platform"}
         />
       )}
       {q && request?.all && (
         <div className="core-max-confirm" data-testid="core-max-confirm">
-          <p className="sheet-text">{tr("transfer.fund.confirm.maxAll", { total: duffs(q.totalDuffs), fee: duffs(q.feeDuffs), platformFee: credits(q.feeCredits), receive: credits(q.credits) })}</p>
+          <p className="sheet-text">{tr("transfer.fund.confirm.maxAll", { total: duffs(q.totalDuffs), fee: duffs(q.feeDuffs), platformFee: duffs(Number(reviewDuffs(BigInt(q.totalDuffs) * CREDITS_PER_DUFF, fees(q), BigInt(q.credits)).fees[1])), receive: credits(q.credits) })}</p>
           {coreMaxNotes(q.max, duffs).map((note) => (
             <p key={note} className="field-hint" data-testid="core-max-note">
               {note}

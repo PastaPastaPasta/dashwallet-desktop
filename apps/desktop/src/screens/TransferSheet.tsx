@@ -712,7 +712,7 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
           <RunningLines t={t} here={here} />
           {steps ? (
             <>
-              {stepName !== "confirm" && <RouteHeader route={steps} />}
+              <RouteHeader route={steps} />
               <Steps t={t} route={steps} walletId={walletId} network={network} status={status} block={block} />
               {((t.flowOf(steps).running && stepName !== "confirmedRefreshing") || t.flowOf(steps).unseen) && <DashButton variant="tintedBlue" data-testid="transfer-choose-route" onClick={() => t.chooseRoute()}>{tr("transfer.another")}</DashButton>}
             </>

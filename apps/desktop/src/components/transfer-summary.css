@@ -95,6 +95,14 @@
   text-align: center;
 }
 
+.transfer-outcome-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--dw-type-title1-size);
+  font-weight: var(--dw-type-title1-weight);
+  line-height: var(--dw-type-title1-line);
+}
+
 .transfer-outcome-mark {
   display: grid;
   place-items: center;

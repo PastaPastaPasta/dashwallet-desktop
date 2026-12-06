@@ -129,6 +129,7 @@ export function MoveMixedSheet({ flow, network, onAnother }: { flow: MoveMixedFl
                 takenId="move-mixed-total"
                 duffs={amount}
                 fees={[{ label: MOVE_COPY.confirm.fee, credits: BigInt(planFee(plan)) * CREDITS_PER_DUFF, testId: "move-mixed-fee" }]}
+                fromAmount="network"
                 rows={mixedRows(plan.fullyMixed, plan.notFullyMixed)}
               />
               {combinedNote(plan.fullyMixed)}
@@ -157,6 +158,7 @@ export function MoveMixedSheet({ flow, network, onAnother }: { flow: MoveMixedFl
                   { label: MOVE_COPY.shielded.fee, credits: BigInt(quote.feeDuffs) * CREDITS_PER_DUFF, testId: "move-mixed-fee" },
                   { label: MOVE_COPY.shielded.poolFee, credits: BigInt(quote.poolFeeCredits), testId: "move-mixed-pool-fee" },
                 ]}
+                fromAmount="networkPool"
                 rows={mixedRows(quote.fullyMixedDuffs, quote.notFullyMixedDuffs)}
               />
               {combinedNote(quote.fullyMixedDuffs)}

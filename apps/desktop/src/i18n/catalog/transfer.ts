@@ -52,12 +52,20 @@ export const transfer = {
       from: "From",
       to: "To",
       you: { exact: "You receive", about: "You receive, about", atLeast: "You receive, at least" },
-      recipient: { exact: "Recipient receives", about: "Recipient receives, about", atLeast: "Recipient receives, at least" },
+      recipient: { exact: "Recipient gets", about: "Recipient gets, about", atLeast: "Recipient gets, at least" },
       total: "Total",
       totalAbout: "Total, about",
     },
-    sources: { core: "Dash wallet", platform: "Platform", shielded: "Shielded", mixed: "CoinJoin balance" },
-    recipient: "Recipient",
+    /** From, for the ends that are not one of `pools`. */
+    sources: { mixed: "CoinJoin balance", identity: "Identity balance" },
+    /** Under the rows, when a fee comes out of the amount rather than on top of it. */
+    fromAmount: {
+      network: "The network fee comes out of the amount.",
+      platform: "The Platform fee comes out of the amount.",
+      pool: "The Platform pool fee comes out of the amount.",
+      networkPlatform: "The network fee and the Platform fee come out of the amount.",
+      networkPool: "The network fee and the Platform pool fee come out of the amount.",
+    },
     networkFee: "Network fee",
     networkFeeAbout: "Network fee, about",
     platformFee: "Platform fee",

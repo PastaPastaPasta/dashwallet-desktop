@@ -6060,6 +6060,11 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-footnote-medium-line);
 }
 
+/* A review names From and To in its own rows. */
+.transfer:has(.review-summary) > .transfer-route {
+  display: none;
+}
+
 /* A disclosure opened by a button (it can wait, disabled, as a <summary> cannot): drawn as one. */
 .disclosure-toggle {
   display: block;

@@ -43,7 +43,7 @@ function rows(html: string, id: string): [string, string][] {
 function addsUp(html: string, id: string, parse: (shown: string) => number) {
   const r = rows(html, id);
   const total = r.findIndex(([label]) => label.startsWith("Total"));
-  const receive = r.findIndex(([label]) => /receives?\b/.test(label));
+  const receive = r.findIndex(([label]) => /^(You receive|Recipient gets)/.test(label));
   expect(total).toBeGreaterThan(receive);
   expect(r.slice(receive, total).reduce((a, [, v]) => a + parse(v), 0)).toBe(parse(r[total][1]));
 }
@@ -73,6 +73,7 @@ it("reads the Dash wallet to Platform review from the live quote", () => {
   expect(html).toContain("You’ll receive at least</p>");
   expect(rows(html, "platform-fund-confirm").map(([label]) => label)).toEqual(["From", "To", "You receive, at least", "Network fee", "Platform fee, at most", "Total"]);
   expect(html).not.toContain("taken from the amount");
+  expect(html).toContain(">The Platform fee comes out of the amount.</p>");
 });
 
 it("shows the Platform debit and Core payout from the withdrawal quote", () => {
@@ -94,7 +95,7 @@ it("shows the Platform debit and Core payout from the withdrawal quote", () => {
   expect(rows(html, "platform-move-quote").map(([label]) => label)).toEqual(["From", "To", "You receive, about", "Platform fee, about", "Network fee, about", "Total, about"]);
 });
 
-it("shows the Dash wallet to Shielded receive, debit, lock and both fees from the quote", () => {
+it("shows the Dash wallet to Shielded receive, debit and both fees from the quote", () => {
   const q: ShieldQuote = {
     duffs: 100_000, feeDuffs: 1_044, totalDuffs: 101_044, poolFeeCredits: "10000000",
     credits: "90000000", grant: { maxDuffs: 101_044, maxCredits: "0" }, max: null,
@@ -107,6 +108,17 @@ it("shows the Dash wallet to Shielded receive, debit, lock and both fees from th
   addsUp(html, "shielded-quote", shownDuffs);
   expect(rows(html, "shielded-quote").map(([label]) => label)).toEqual(["From", "To", "You receive, about", "Network fee", "Platform pool fee", "Total"]);
   expect(html).toContain('data-testid="shielded-pool-fee-note"');
+});
+
+it("shows a pool fee with part of a duff the same in its row and its note", () => {
+  const q: ShieldQuote = {
+    duffs: 1_000_000, feeDuffs: 1_044, totalDuffs: 1_001_044, poolFeeCredits: "212851200",
+    credits: "787148800", grant: { maxDuffs: 1_001_044, maxCredits: "0" }, max: null,
+  };
+  const html = renderToStaticMarkup(createElement(ShieldedReview, { quote: { kind: "add", quote: q }, request: { kind: "add", duffs: q.duffs }, fmt }));
+  addsUp(html, "shielded-quote", shownDuffs);
+  value(html, "shielded-quote-pool-fee", duffs(212_852));
+  expect(html).toContain(`fixed at about ${duffs(212_852)}`);
 });
 
 it.each(["out", "toPlatform", "send"] as const)("reads the Shielded %s receive, debit and fee from the quote", (kind) => {
@@ -129,7 +141,12 @@ it.each(["out", "toPlatform", "send"] as const)("reads the Shielded %s receive, 
     value(html, "shielded-quote-amount", credits(q.credits));
     expect(html).not.toContain("Network fee");
   }
-  if (kind === "send") value(html, "shielded-quote-memo", "Lunch");
+  if (kind === "send") {
+    value(html, "shielded-quote-memo", "Lunch");
+    // The memo sits with To, above the figures; To is the address alone.
+    expect(rows(html, "shielded-quote").map(([label]) => label).slice(0, 4)).toEqual(["From", "To", "Memo", "Recipient gets"]);
+    expect(html).not.toContain(">Recipient<");
+  }
 });
 
 it("copies the full recipient address displayed with a middle ellipsis", async () => {
@@ -164,6 +181,7 @@ it("reads a Dash wallet to Platform Max review, with both fees taken from the am
   value(html, "platform-fund-confirm-fee", duffs(q.feeDuffs));
   value(html, "platform-fund-confirm-platform-fee", credits(q.feeCredits));
   addsUp(html, "platform-fund-confirm", shownDuffs);
+  expect(html).toContain(">The network fee and the Platform fee come out of the amount.</p>");
 });
 
 const mixed = (duffsValue: number) => `${compact(duffsValue, false)} tDASH`;

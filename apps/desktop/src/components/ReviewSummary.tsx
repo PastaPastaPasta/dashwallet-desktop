@@ -17,20 +17,26 @@ export function SummaryDisclosure({ summary, children, testId, open }: { summary
 export const payoutFeeCredits = (credits: string, expectedDuffs: number): string => String(BigInt(credits) - BigInt(expectedDuffs) * CREDITS_PER_DUFF);
 
 export type ReviewFee = { label: string; credits: bigint; testId?: string };
-export type ReviewSource = "core" | "platform" | "shielded" | "mixed";
+export type ReviewSource = "core" | "platform" | "shielded" | "mixed" | "identity";
+/** The fees that come out of the amount rather than on top of it. */
+export type FromAmount = "network" | "platform" | "pool" | "networkPlatform" | "networkPool";
 type Bound = "exact" | "about" | "atLeast";
 
 const duffsOf = (credits: bigint) => credits / CREDITS_PER_DUFF;
 
 /** The review's figures in whole duffs, so the rows add up as shown: what arrives and every fee make what
- * leaves. Each is rounded down; when the fees reconcile exactly in credits, the last fee takes the
- * rounding, so its row is at most a duff per fee from its own. */
+ * leaves. Each is rounded down; when the fees reconcile exactly in credits, the last fee with part of a
+ * duff takes the rounding, so its row is at most a duff per fee above its own. Whole-duff fees need none. */
 export function reviewDuffs(taken: bigint, fees: readonly bigint[], received: bigint): { taken: bigint; fees: bigint[]; received: bigint } {
   const d = { taken: duffsOf(taken), fees: fees.map(duffsOf), received: duffsOf(received) };
-  const exact = fees.length > 0 && fees.every((f) => f >= 0n) && received >= 0n && fees.reduce((a, f) => a + f, 0n) === taken - received;
-  if (exact) {
-    const last = d.taken - d.received - d.fees.slice(0, -1).reduce((a, f) => a + f, 0n);
-    if (last >= 0n) d.fees[d.fees.length - 1] = last;
+  const exact = fees.every((f) => f >= 0n) && received >= 0n && fees.reduce((a, f) => a + f, 0n) === taken - received;
+  let part = -1;
+  fees.forEach((f, i) => {
+    if (f % CREDITS_PER_DUFF !== 0n) part = i;
+  });
+  if (exact && part >= 0) {
+    const fee = d.taken - d.received - d.fees.reduce((a, f, i) => (i === part ? a : a + f), 0n);
+    if (fee >= 0n) d.fees[part] = fee;
   }
   return d;
 }
@@ -39,11 +45,12 @@ export function reviewDuffs(taken: bigint, fees: readonly bigint[], received: bi
  * that make what leaves, each fee on its own line. */
 export function ReviewSummary({
   testId, source, destination, destinationId, address, addressId, received, receivedId, receivedBound = "exact",
-  recipient = false, fees, taken, takenId, takenAbout = false, duffs, rows, note,
+  recipient = false, fees, fromAmount, taken, takenId, takenAbout = false, duffs, details, rows, note,
 }: {
   testId: string;
   source: ReviewSource;
-  destination: string;
+  /** To's name; a send to an address shows the address alone. */
+  destination?: string;
   destinationId?: string;
   address?: string;
   addressId?: string;
@@ -54,13 +61,16 @@ export function ReviewSummary({
   /** A send: someone else receives. */
   recipient?: boolean;
   fees: readonly ReviewFee[];
+  fromAmount?: FromAmount;
   /** What leaves `source`, fees included, in credits. */
   taken: bigint;
   takenId?: string;
   takenAbout?: boolean;
   /** Duffs as shown (the display unit, or masked). */
   duffs: (duffs: number) => string;
-  /** Rows under the total (a memo, what the amount is made of). */
+  /** Rows under To (a memo). */
+  details?: ReactNode;
+  /** Rows under the total (what it is made of). */
   rows?: ReactNode;
   /** A line under the rows. */
   note?: ReactNode;
@@ -78,13 +88,14 @@ export function ReviewSummary({
         </p>
       </div>
       <dl className="detail-list card-l1 review-summary-rows" data-testid={`${testId}-rows`}>
-        <DetailRow label={t("transfer.review.rows.from")}>{t(`transfer.review.sources.${source}`)}</DetailRow>
+        <DetailRow label={t("transfer.review.rows.from")}>{source === "mixed" || source === "identity" ? t(`transfer.review.sources.${source}`) : t(`transfer.pools.${source}`)}</DetailRow>
         <DetailRow label={t("transfer.review.rows.to")}>
           <span className="review-summary-to">
-            <span data-testid={destinationId}>{destination}</span>
-            {address && <span className="verbatim review-summary-address" data-testid={addressId}><CopyValue value={address} action={t("components.review.copyAddress")} truncate mono /></span>}
+            {destination && <span data-testid={destinationId}>{destination}</span>}
+            {address && <span className={`verbatim${destination ? " review-summary-address" : ""}`} data-testid={addressId}><CopyValue value={address} action={t("components.review.copyAddress")} truncate mono /></span>}
           </span>
         </DetailRow>
+        {details}
         <DetailRow label={t(`transfer.review.rows.${who}.${receivedBound}`)}>
           <bdi dir="ltr">{shown(d.received)}</bdi>
         </DetailRow>
@@ -99,6 +110,7 @@ export function ReviewSummary({
         </div>
         {rows}
       </dl>
+      {fromAmount && <p className="field-hint review-summary-note" data-testid={`${testId}-from-amount`}>{t(`transfer.review.fromAmount.${fromAmount}`)}</p>}
       {note}
     </section>
   );
