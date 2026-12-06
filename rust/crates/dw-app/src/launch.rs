@@ -112,6 +112,8 @@ usage: dashpay-desktop [options] [link]
   --collateral-rpc <url> regtest: dashd's RPC, for governance's masternode collaterals
   --theme light|dark     force an appearance
   --window-size <WxH>    the window's inner size in logical pixels (default 1280x820)
+  --build-facts          print this build's version and Shielded spends per network
+                         as JSON, then exit
   --help                 print this text";
 
 /// The self-test's options: a build with the `selftest` feature only.
@@ -207,6 +209,23 @@ pub enum ParseOutcome {
     /// Boxed: on Windows, `PathBuf` makes the options large.
     Run(Box<LaunchOptions>),
     Help,
+    BuildFacts,
+}
+
+/// What `--build-facts` prints: the stamped version and, per network,
+/// whether this build spends from Shielded (`ShieldedStatus.spendsAvailable`).
+/// The release jobs read it from the built binary (#1951).
+pub fn build_facts() -> serde_json::Value {
+    let spends = |n: DashNetwork| n.shielded_spends_released();
+    serde_json::json!({
+        "buildVersion": dw_engine::BUILD_VERSION,
+        "shieldedSpends": {
+            "mainnet": spends(DashNetwork::Mainnet),
+            "testnet": spends(DashNetwork::Testnet),
+            "regtest": spends(DashNetwork::Regtest),
+            "devnet": spends(DashNetwork::Devnet { name: String::new() }),
+        },
+    })
 }
 
 fn parse_network(s: &str) -> Result<DashNetwork, String> {
@@ -231,7 +250,13 @@ fn option_name(arg: &str) -> &str {
 }
 
 /// The options that take no value: `--name=value` is an error for them.
-const FLAGS: &[&str] = &["--help", "--sync", "--no-sync", "--no-platform"];
+const FLAGS: &[&str] = &[
+    "--help",
+    "--build-facts",
+    "--sync",
+    "--no-sync",
+    "--no-platform",
+];
 
 /// Parses the arguments after the program name. Unknown arguments that do
 /// not start with `--` are ignored (runtimes add some); unknown `--` options
@@ -261,6 +286,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<ParseOutcome, St
         };
         match arg.as_str() {
             "--help" | "-h" => return Ok(ParseOutcome::Help),
+            "--build-facts" => return Ok(ParseOutcome::BuildFacts),
             "--datadir" => opts.data_dir = Some(PathBuf::from(value("--datadir")?)),
             "--network" => {
                 opts.network = parse_network(&value("--network")?)?;
@@ -338,7 +364,7 @@ mod tests {
     fn run(args: &[&str]) -> LaunchOptions {
         match parse(args.iter().map(|s| s.to_string())).unwrap() {
             ParseOutcome::Run(o) => *o,
-            ParseOutcome::Help => panic!("help"),
+            other => panic!("{other:?}"),
         }
     }
 
@@ -618,6 +644,7 @@ mod tests {
             "--no-sync=0",
             "--no-platform=1",
             "--help=",
+            "--build-facts=1",
         ] {
             let e = err(&[flag]);
             assert!(e.contains("takes no value"), "{flag}: {e}");
@@ -649,6 +676,33 @@ mod tests {
     fn ignores_runtime_positional_arguments() {
         assert_eq!(run(&["-psn_0_12345", "file.txt"]), LaunchOptions::default());
         assert_eq!(parse(["--help".to_string()]).unwrap(), ParseOutcome::Help);
+    }
+
+    /// #1951: dw-app links dw-engine as a shipped build does, so these are
+    /// the release answers. Mainnet and testnet spend from Shielded; a build
+    /// that turns either off fails here and in the release jobs' check.
+    #[test]
+    fn build_facts_say_mainnet_and_testnet_spend_from_shielded() {
+        assert_eq!(
+            parse([
+                "--build-facts".to_string(),
+                "--network".into(),
+                "regtest".into()
+            ])
+            .unwrap(),
+            ParseOutcome::BuildFacts
+        );
+        let facts = build_facts();
+        assert_eq!(facts["buildVersion"], dw_engine::BUILD_VERSION);
+        assert_eq!(
+            facts["shieldedSpends"],
+            serde_json::json!({
+                "mainnet": true,
+                "testnet": true,
+                "regtest": false,
+                "devnet": false,
+            })
+        );
     }
 
     #[test]

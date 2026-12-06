@@ -4232,7 +4232,6 @@ pub(crate) async fn sync_info(pw: &PwLib) -> ShieldedSyncInfo {
 /// Whether this build spends from the pool's key set on `network`.
 /// Mainnet and testnet use the reviewed pool implementation. Devnet and
 /// regtest remain disabled in shipped builds.
-#[cfg_attr(test, allow(dead_code))]
 pub(crate) fn release_keyset_spends(network: Network) -> bool {
     matches!(network, Network::Mainnet | Network::Testnet)
 }
