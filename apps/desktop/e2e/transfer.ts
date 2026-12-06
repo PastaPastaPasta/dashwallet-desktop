@@ -99,8 +99,11 @@ async function maxConfirm(page: Page, route: "coreToShielded" | "coreToPlatform"
   await expect(page.getByTestId("transfer-continue")).toBeEnabled();
   await page.getByTestId("transfer-continue").click();
   await view(page, route, "steps");
+  const fees = route === "coreToShielded"
+    ? "and the Platform pool fee \\(about .+\\) come out of it, so Shielded gets about .+"
+    : "and the Platform fee \\(at most .+\\) come out of it, so your Platform address gets at least .+";
   const to = route === "coreToShielded" ? "Shielded" : "your Platform address";
-  await expect(page.getByTestId("core-max-confirm").locator(".sheet-text")).toHaveText(new RegExp(`^Move .+ from your Dash wallet to ${to}\\? That's everything Max can move\\. The network fee \\(about .+\\) comes out of it\\.$`));
+  await expect(page.getByTestId("core-max-confirm").locator(".sheet-text")).toHaveText(new RegExp(`^Move .+ from your Dash wallet to ${to}\\? That's everything Max can move\\. The network fee \\(about .+\\) ${fees}\\.$`));
   await expect(page.getByTestId("core-max-note")).toHaveText(notes);
   await expect(page.getByTestId(GO[route])).toBeEnabled();
 }
