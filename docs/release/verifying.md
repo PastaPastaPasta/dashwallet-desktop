@@ -139,30 +139,29 @@ release signer, both the `.dmg` and `DashPay Desktop.app` inside it are signed w
 certificate and notarized by Apple. Check the disk image before you open it:
 
 ```sh
-codesign -dv dashpay-desktop-<version>-macos-universal.dmg
+codesign --verify --verbose=2 dashpay-desktop-<version>-macos-universal.dmg
 xcrun stapler validate dashpay-desktop-<version>-macos-universal.dmg
-spctl -a -vv -t install dashpay-desktop-<version>-macos-universal.dmg
+spctl --assess --type open --context context:primary-signature -vv dashpay-desktop-<version>-macos-universal.dmg
 ```
 
-After copying `DashPay Desktop.app` to `/Applications`, run the same three checks on the app:
+After copying `DashPay Desktop.app` to `/Applications`, check the app:
 
 ```sh
-codesign -dv "/Applications/DashPay Desktop.app"
+codesign --verify --deep --strict --verbose=2 "/Applications/DashPay Desktop.app"
 xcrun stapler validate "/Applications/DashPay Desktop.app"
-spctl -a -vv -t install "/Applications/DashPay Desktop.app"
+spctl --assess --type execute -vv "/Applications/DashPay Desktop.app"
 ```
 
-`codesign -dv` prints an `Authority=Developer ID Application: …` line and a `TeamIdentifier`, and does not print
-`Signature=adhoc`. `spctl -a -vv -t install` reports `accepted` with `source=Notarized Developer ID`.
-`stapler validate` (`xcrun stapler validate`) reports `The validate action worked!`. The first launch may still
-ask you to confirm an app downloaded from the internet. It does not ask you to use **Open Anyway**.
+`codesign --verify` reports `valid on disk` and `satisfies its Designated Requirement`. `spctl` reports `accepted`
+with `source=Notarized Developer ID`. `xcrun stapler validate` reports `The validate action worked!`. The first
+launch may still ask you to confirm an app downloaded from the internet. It does not ask you to use **Open Anyway**.
 
 **Ad-hoc candidates, `main` builds and `continuous`:** a candidate built with `DW_RC_MACOS_SIGNING=0` (rc.1
 through rc.5, and any later candidate with that variable set), a per-build `main` release, and `continuous` are
-ad-hoc signed (`codesign -dv` prints `Signature=adhoc`) and not notarized. `spctl` does not report
-`source=Notarized Developer ID`, and `stapler validate` fails. On first launch, macOS Gatekeeper blocks the app
-until you allow it explicitly (right-click the app ▸ **Open**, or allow it under **System Settings ▸ Privacy &
-Security ▸ Open Anyway**). That path is not the one for a default release candidate.
+ad-hoc signed and not notarized. `spctl` does not report `source=Notarized Developer ID`, and `stapler validate`
+fails. On first launch, macOS Gatekeeper blocks the app until you allow it explicitly (right-click the app ▸
+**Open**, or allow it under **System Settings ▸ Privacy & Security ▸ Open Anyway**). That path is not the one for
+a default release candidate.
 
 ## Check the Windows signature
 

@@ -123,17 +123,23 @@ Desktop. The 0.x installers in later sections are still named Dash Wallet, and t
 
 - [ ] On the dmg, before opening it:
       ```sh
-      codesign -dv dashpay-desktop-<v>-macos-universal.dmg
+      codesign --verify --verbose=2 dashpay-desktop-<v>-macos-universal.dmg
       xcrun stapler validate dashpay-desktop-<v>-macos-universal.dmg
-      spctl -a -vv -t install dashpay-desktop-<v>-macos-universal.dmg
+      spctl --assess --type open --context context:primary-signature -vv dashpay-desktop-<v>-macos-universal.dmg
       ```
-      Expected for a default candidate (rc.6 on): `codesign -dv` does not print `Signature=adhoc`, `stapler validate`
-      says `The validate action worked!`, and `spctl` says `accepted` with `source=Notarized Developer ID`. A
-      candidate built with `DW_RC_MACOS_SIGNING=0` prints `Signature=adhoc` and fails the other two checks: note
-      that, and use the **Open Anyway** path below.
-- [ ] Open the dmg. Expected: a window with DashPay Desktop and an Applications link. Drag DashPay Desktop to
-      Applications. Run the same three commands on `/Applications/DashPay Desktop.app`. Expected: the same results
-      as on the dmg.
+      Expected for a default candidate (rc.6 on): `codesign` reports `valid on disk`, `stapler validate` says
+      `The validate action worked!`, and `spctl` says `accepted` with `source=Notarized Developer ID`. A candidate
+      built with `DW_RC_MACOS_SIGNING=0` fails the notarization checks: note that, and use the **Open Anyway** path
+      below.
+- [ ] Open the dmg. Expected: a window with DashPay Desktop and an Applications link. Drag DashPay Desktop.app to
+      Applications. Then:
+      ```sh
+      codesign --verify --deep --strict --verbose=2 "/Applications/DashPay Desktop.app"
+      xcrun stapler validate "/Applications/DashPay Desktop.app"
+      spctl --assess --type execute -vv "/Applications/DashPay Desktop.app"
+      ```
+      Expected: `codesign` reports `valid on disk` and `satisfies its Designated Requirement`, and `spctl` says
+      `accepted` with `source=Notarized Developer ID`. The ad-hoc candidate fails these.
 - [ ] Double-click DashPay Desktop in Applications.
       - **Default candidate:** it opens, with at most a confirmation that it was downloaded from the internet.
         **Open Anyway** is a finding, not the expected path.
@@ -150,7 +156,9 @@ Desktop. The 0.x installers in later sections are still named Dash Wallet, and t
 ### Windows
 
 - [ ] Run the installer. A default candidate's installer is unsigned, and there is no `SHA256SUMS.asc` on the
-      release. Expected: SmartScreen "Windows protected your PC". Then branch:
+      release. Expected for that unsigned installer: SmartScreen "Windows protected your PC". A candidate signed
+      with `DW_SIGN_RC=1` carries an Authenticode signature and may run without that block; that is not a finding.
+      Then branch for an unsigned installer:
       - **Blocked** (expected): screenshot it and choose **More info ▸ Run anyway**;
       - **Ran directly**: note it with the Windows version and the SmartScreen setting, and mark the override path
         **unexercised** (a finding).
@@ -185,9 +193,10 @@ Desktop. The 0.x installers in later sections are still named Dash Wallet, and t
 rights; the app runs under Rosetta on Apple silicon; the timed second launch takes more than 5 seconds; the notice
 or Welcome does not appear on the first launch; Testnet is not active after the restart; the wallet cannot be
 created or funded; About shows another version.
-**Finding** (note, not a failure): a second launch between 2 and 5 seconds (a P5 miss); on Windows, an installer
-that ran without a SmartScreen block. On macOS, a default candidate that opens without a Gatekeeper block is the
-expected result, not a finding.
+**Finding** (note, not a failure): a second launch between 2 and 5 seconds (a P5 miss); on Windows, an unsigned
+installer (a default candidate) that ran without a SmartScreen block. A `DW_SIGN_RC=1` installer is Authenticode-signed
+and may run without that block; that is not a finding. On macOS, a default candidate that opens without a Gatekeeper
+block is the expected result, not a finding.
 
 ## 3. Upgrade in place from 0.1.0, 0.2.0 and 0.3.0
 
@@ -207,8 +216,9 @@ Touch ID and Windows Hello are not in these releases or in the candidate, so the
 
 1. [ ] Empty the data root (section 5). Install `OLD` with section 2's steps for an ad-hoc app (the **Open
        Anyway** path; the notarized `codesign` / `stapler` / `spctl` checks are for the candidate, and they
-       fail on 0.x). On macOS, replace the app in Applications. Record whether the unsigned-launch prompt
-       appears; it may not, since the machine has approved Dash Wallet before.
+       fail on 0.x). On macOS the 0.x bundle is **Dash Wallet.app**. Put that in Applications. The candidate is a
+       different bundle, **DashPay Desktop.app**. Record whether the unsigned-launch prompt appears; it may not,
+       since the machine has approved Dash Wallet before.
 2. [ ] Dismiss the early-release notice. Choose **Testnet** on Welcome. 0.1.0 saves the choice for the next launch
        and keeps wallet creation disabled until then: quit and open it again. 0.2.0 and 0.3.0 switch at once.
        Check that Testnet is active.
@@ -236,9 +246,11 @@ Touch ID and Windows Hello are not in these releases or in the candidate, so the
        - Windows: `Test-Path $Bak` prints `False`; then
          `robocopy $Root $Bak /E; if ($LASTEXITCODE -ge 8) { throw "robocopy failed: $LASTEXITCODE" }`; then
          `Compare-Object (Get-Tree $Root) (Get-Tree $Bak)` prints nothing. Any line it prints is a difference.
-7. [ ] Install the candidate over it: drag it to Applications and choose **Replace** (macOS); run the candidate's
-       `setup.exe` (Windows). Expected on Windows: the installer upgrades in place. If it asks to uninstall the old
-       version first, note it, and leave **Delete the application data** unticked. Open the candidate.
+7. [ ] Install the candidate over it. On macOS the bundles differ: quit, move **Dash Wallet.app** out of
+       Applications, and drag **DashPay Desktop.app** in from the dmg. Do not use Replace; that only applies when
+       the bundle name is the same. On Windows, run the candidate's `setup.exe`. Expected: the installer upgrades
+       in place. If it asks to uninstall the old version first, note it, and leave **Delete the application data**
+       unticked. Open DashPay Desktop.
 8. [ ] Expected, without changing anything:
        - run E: the lock screen, not Welcome, and the passphrase unlocks. Run S: the wallet opens with no
          passphrase. A macOS Keychain prompt to let Dash Wallet use its own item is a finding if **Always Allow**
@@ -294,10 +306,11 @@ On each machine, after its last run of section 3, with the candidate installed a
 
 ### macOS
 
-- [ ] Quit the app. Drag Dash Wallet from Applications to the Trash and empty it. Expected: nothing in
-      Applications; the data root is still there (`ls ~/Library/Application\ Support/org.dash.wallet.desktop`); the
-      Keychain item written in the worksheet at step 3 is still listed (data kept, so the next install can open the
-      wallet).
+- [ ] Quit the app. The candidate is **DashPay Desktop.app**. Drag that to the Trash and empty it. If
+      **Dash Wallet.app** (the 0.x bundle) is still in Applications from the upgrade, remove that separately; it is
+      not the candidate. Expected: neither bundle in Applications; the data root is still there
+      (`ls ~/Library/Application\ Support/org.dash.wallet.desktop`); the Keychain item written in the worksheet at
+      step 3 is still listed (data kept, so the next install can open the wallet).
 - [ ] Install the candidate again and open it. Expected: the same wallet as baseline 2 (an app removed by
       dragging to the Trash keeps its data, as is usual on macOS).
 - [ ] Full removal: quit, delete the app, then delete
@@ -309,8 +322,8 @@ On each machine, after its last run of section 3, with the candidate installed a
 
 ### Windows
 
-- [ ] Quit the app. Settings ▸ Apps ▸ Installed apps (Windows 11) or Apps & features (Windows 10) ▸ Dash Wallet ▸
-      Uninstall. Expected: no UAC prompt; the uninstaller shows a **Delete the application data** checkbox. Leave it
+- [ ] Quit the app. Settings ▸ Apps ▸ Installed apps (Windows 11) or Apps & features (Windows 10) ▸ DashPay Desktop ▸
+      Uninstall. The 0.x name was Dash Wallet; the candidate is DashPay Desktop. Expected: no UAC prompt; the uninstaller shows a **Delete the application data** checkbox. Leave it
       unticked. Expected: the Start menu entry and the install folder go; `$env:APPDATA\org.dash.wallet.desktop`
       stays; the Credential Manager entry written in the worksheet at step 3 is still listed (data kept, so the next
       install can open the wallet).

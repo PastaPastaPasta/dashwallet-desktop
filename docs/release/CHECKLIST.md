@@ -94,10 +94,13 @@ The workflow screenshots only Linux: on the hosted macOS and Windows runners the
 (release.yml header). A person takes these at release time, from the candidate's files:
 
 - [ ] macOS (a real Mac, Apple silicon or Intel): open the dmg, drag to Applications, first launch. A default
-      candidate (rc.6 on) is Developer ID signed, notarized and stapled: `codesign -dv`, `xcrun stapler validate`
-      and `spctl -a -vv -t install` on the dmg and on the app (`source=Notarized Developer ID`, not
-      `Signature=adhoc`). The first launch may ask you to confirm an app from the internet; it does not use
-      **Open Anyway**. That override is only for a candidate built with `DW_RC_MACOS_SIGNING=0`. Then onboarding,
+      candidate (rc.6 on) is Developer ID signed, notarized and stapled. On the dmg: `codesign --verify --verbose=2`
+      and `spctl --assess --type open --context context:primary-signature -vv`. On the app:
+      `codesign --verify --deep --strict --verbose=2` and `spctl --assess --type execute -vv`. `codesign` reports
+      `valid on disk`, `spctl` reports `accepted` and `source=Notarized Developer ID`, and `xcrun stapler validate`
+      on each reports `The validate action worked!`. The first launch may ask you to confirm an app from the
+      internet; it does not use **Open Anyway**. That override is only for a candidate built with
+      `DW_RC_MACOS_SIGNING=0`. Then onboarding,
       Home of a testnet wallet,
       Settings ▸ About showing `X.Y.Z`, and Tools ▸ Information with its test-build warning (a candidate shows
       it; the final tag must not).
@@ -199,16 +202,19 @@ Rollout steps before 1.0 (full commands in [`SIGNING.md`](SIGNING.md)):
 
 The signer's copy-paste version of the first three is [`SIGNER-CHECKLIST-1.0.md`](SIGNER-CHECKLIST-1.0.md).
 
-- [ ] **Delete the old updater secrets:** `TAURI_SIGNING_*` and all #769 secrets from the GitHub `release`
-      environment. `ED322B963B527B21` is retired; there is no stable minisign key to replace it.
-- [x] **Pin the release key and the backup key (1.0 BLOCKER):** `pgp_fingerprint`, `pgp_backup_fingerprint`,
-      `docs/release/release-key.asc` and `docs/release/release-backup-key.asc` via
-      `ci/release/pin-release-keys.sh --pgp-fpr … --pgp-backup-fpr …` in a reviewed PR.
-- [ ] **Before 2028-08-16:** extend the release key's expiry, re-pin it, and ship a release built from the refreshed
-      export ([`STABLE-UPDATES.md`](STABLE-UPDATES.md#the-keys)).
-- [ ] **Add required reviewers** on the secret-less `release` environment. The detached signatures need no setup:
-      they go to this repository's branch `detached-sigs/<tag>` (`ci/release/push-detached-sigs.sh`).
-- [ ] **Release candidates:** an ordinary `-rc.N` tag (rc.6 on) ships a Developer ID signed, notarized and stapled
+- **Old updater secrets.** `TAURI_SIGNING_*` and the retired updater secrets do not belong in the GitHub `release`
+  environment. `ED322B963B527B21` is retired; there is no stable minisign key to replace it. List that environment's
+  secrets and delete any of those names if they are present.
+- **Release key and backup key.** Pin `pgp_fingerprint`, `pgp_backup_fingerprint`, `docs/release/release-key.asc`
+  and `docs/release/release-backup-key.asc` with `ci/release/pin-release-keys.sh --pgp-fpr … --pgp-backup-fpr …` in a
+  reviewed PR. `release-attach.sh` refuses to publish while they are placeholders. At the tag, confirm the files are
+  not the placeholders.
+- **Before 2028-08-16:** extend the release key's expiry, re-pin it, and ship a release built from the refreshed
+  export ([`STABLE-UPDATES.md`](STABLE-UPDATES.md#the-keys)).
+- **Required reviewers.** The secret-less `release` environment should list required reviewers. Check Settings ▸
+  Environments ▸ release. The detached signatures need no setup: they go to this repository's branch
+  `detached-sigs/<tag>` (`ci/release/push-detached-sigs.sh`).
+- **Release candidates:** an ordinary `-rc.N` tag (rc.6 on) ships a Developer ID signed, notarized and stapled
       `.dmg`, an unsigned Windows installer, and no `SHA256SUMS.asc`. The Install notes say so (notarized macOS;
       SmartScreen **More info ▸ Run anyway** on Windows). `DW_RC_MACOS_SIGNING=0` is the ad-hoc macOS exception
       (Gatekeeper right-click ▸ **Open**). With `DW_SIGN_RC=1` a candidate is signed on the detached path instead
@@ -237,9 +243,11 @@ jq -r '.metadata.component.name, (.components | length)' dashpay-desktop-X.Y.Z-s
 - [ ] Base assets (8: 5 bundles, 2 SBOMs, `SHA256SUMS`; on a signed stable release also `SHA256SUMS.asc`, the
       `.app.tar.gz`, `stable-update.json` and `stable-update.json.asc`, 12 in all; never `latest.json`), `SHA256SUMS`
       checks, every file verifies against the tag and its commit.
-- [ ] On a signed release, and on a default release candidate's macOS disk image: `codesign -dv` does not print
-      `Signature=adhoc`, `xcrun stapler validate` reports `The validate action worked!`, and `spctl -a -vv -t install`
-      reports `accepted` with `source=Notarized Developer ID` ([`verifying.md`](verifying.md)). A signed release
+- [ ] On a signed release, and on a default release candidate's macOS disk image: `codesign --verify --verbose=2`
+      on the dmg and `codesign --verify --deep --strict --verbose=2` on the app report `valid on disk`;
+      `spctl --assess --type open --context context:primary-signature -vv` on the dmg and
+      `spctl --assess --type execute -vv` on the app report `accepted` with `source=Notarized Developer ID`;
+      `xcrun stapler validate` on each reports `The validate action worked!` ([`verifying.md`](verifying.md)). A signed release
       also has `gpg --verify SHA256SUMS.asc SHA256SUMS` reporting `Good signature` for the published primary key
       fingerprint, and Windows `Get-AuthenticodeSignature` reporting `Status: Valid` on the NSIS installer. A default
       candidate has neither `SHA256SUMS.asc` nor a Windows signature (`Status: NotSigned`).
@@ -279,5 +287,6 @@ bytes. So:
       Release run; it rebuilds nothing it already has.
 - [ ] A tag pushed by mistake that has not published (the run is still building): cancel the run, then
       `git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`.
-- [ ] The repository setting "Immutable releases" stays on ([`SIGNING.md`](SIGNING.md#repository-settings);
-      `settings-drift.py` checks it). A published release cannot be fixed in place: ship the fix as a new version.
+- [ ] The repository setting "Immutable releases" must stay **off**. Candidates replace `latest.json` on the rolling
+      `dashpay-desktop-rc-feed` prerelease, which an immutable release refuses (`.github/workflows/release.yml`,
+      [`ci.md`](../ci.md)). A published release cannot be fixed in place: ship the fix as a new version.
