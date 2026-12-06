@@ -200,30 +200,38 @@ fn verification_failures_come_back_as_data_without_a_fallback() {
 }
 
 #[test]
-fn a_fetch_failure_offers_the_uris_own_address() {
+fn only_a_merchant_that_does_not_answer_leaves_the_uris_own_address() {
     let pki = TestPki::new("Sticker Shop Ltd");
     let (demo, _) = demo_with_wallet(&pki);
+    let uri = |base: &str| format!("dash:{REGTEST_A}?amount=0.5&label=Shop&r={base}/pr");
+    // Nothing listening: the address is offered.
+    let (base, _) = stub(vec![]);
+    let fallback = json!({ "address": REGTEST_A, "amount": 50_000_000, "label": "Shop", "message": null });
+    assert_eq!(
+        open(&demo, &uri(&base)),
+        json!({ "kind": "failed", "reason": { "kind": "fetchFailed" }, "fallback": fallback })
+    );
+    // An answer refusing the request can be an order already paid: no
+    // address to pay it again.
     let too_big = vec![0u8; dw_bip70::MAX_MESSAGE_BYTES + 1];
     let (base, _) = stub(vec![
         Reply {
-            status: 500,
+            status: 410,
             content_type: "text/plain",
-            body: b"down".to_vec(),
+            body: b"paid".to_vec(),
             location: None,
         },
         Reply::ok("text/html", b"<html>".to_vec()),
         Reply::ok(dw_bip70::REQUEST_MEDIA_TYPE, too_big),
     ]);
-    let uri = format!("dash:{REGTEST_A}?amount=0.5&label=Shop&r={base}/pr");
-    let fallback = json!({ "address": REGTEST_A, "amount": 50_000_000, "label": "Shop", "message": null });
     for _ in 0..2 {
         assert_eq!(
-            open(&demo, &uri),
-            json!({ "kind": "failed", "reason": { "kind": "fetchFailed" }, "fallback": fallback })
+            open(&demo, &uri(&base)),
+            json!({ "kind": "failed", "reason": { "kind": "fetchFailed" }, "fallback": null })
         );
     }
     assert_eq!(
-        open(&demo, &uri),
+        open(&demo, &uri(&base)),
         json!({ "kind": "failed", "reason": { "kind": "tooLarge" }, "fallback": null })
     );
     // No address, or one of another network: nothing to fall back to.
@@ -232,7 +240,7 @@ fn a_fetch_failure_offers_the_uris_own_address() {
     assert_eq!(nothing["fallback"], Value::Null);
     assert_eq!(nothing["reason"]["kind"], "fetchFailed");
     // http to anything but loopback is refused before any fetch, with the
-    // fallback still offered.
+    // fallback still offered: no request was ever made.
     let insecure = open(&demo, &format!("dash:{REGTEST_A}?r=http://merchant.example/pr"));
     assert_eq!(insecure["reason"]["kind"], "insecureUrl");
     assert_eq!(insecure["fallback"]["address"], REGTEST_A);
@@ -240,6 +248,26 @@ fn a_fetch_failure_offers_the_uris_own_address() {
         open(&demo, "bitcoin:?r=https://merchant.example/pr")["reason"]["kind"],
         "invalidLink"
     );
+}
+
+#[test]
+fn a_redirected_request_shows_the_host_that_served_it() {
+    let pki = TestPki::new("Sticker Shop Ltd");
+    let (demo, _) = demo_with_wallet(&pki);
+    let (served, _) = stub(vec![Reply::ok(
+        dw_bip70::REQUEST_MEDIA_TYPE,
+        pki.sign(&details("test", &[(&addr(REGTEST_A), 10_000)], None, None)),
+    )]);
+    let served = served.replace("127.0.0.1", "localhost");
+    let (redirect, _) = stub(vec![Reply {
+        status: 302,
+        content_type: "text/plain",
+        body: Vec::new(),
+        location: Some(format!("{served}/pr")),
+    }]);
+    let opened = open(&demo, &format!("dash:?r={redirect}/out"));
+    assert_eq!(opened["kind"], "ready", "{opened}");
+    assert_eq!(opened["request"]["requestHost"], "localhost");
 }
 
 #[test]

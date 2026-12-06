@@ -4246,8 +4246,8 @@ export function dexOpenExplorer(url: string): Promise<null> {
  * Fetches and verifies the payment request a `dash:`/`pay:` URI names
  * (`r=`), for the open network. Only when the user opened the link or
  * chose to pay it: never for a link waiting in the stash. A failure is
- * data; a fetch failure carries the URI's own address as a fallback
- * when it is valid on the network.
+ * data; a merchant that does not answer leaves the URI's own address
+ * as a fallback when it is valid on the network.
  */
 export function bip70Open(uri: string): Promise<Bip70Open> {
   return invoke<Bip70Open>("bip70_open", { uri });

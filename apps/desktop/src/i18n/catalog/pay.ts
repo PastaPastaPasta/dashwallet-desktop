@@ -286,7 +286,7 @@ export const pay = {
     expired: "This payment request has expired. Ask the merchant for a new one.",
     tryAgain: "Try again",
     payAddress: "Pay the address instead",
-    fallbackNote: "The link also names an address. Paying it directly skips the merchant’s request: the merchant may not match the payment to your order.",
+    fallbackNote: "The link also names an address. Paying it directly skips the merchant’s request: the merchant may not match the payment to your order. If you already paid this request, do not pay it again.",
     back: "Back to Pay",
     watchOnly: "This watch-only wallet cannot sign payments.",
     /** The Pay form, for a pasted or scanned payment request link. */

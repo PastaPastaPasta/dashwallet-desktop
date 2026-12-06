@@ -64,8 +64,9 @@ impl Transport {
             .map_err(|_| FetchFailure::Unreachable)
     }
 
-    /// GETs a `PaymentRequest`.
-    pub(crate) async fn fetch_request(&self, url: &Url) -> Result<Vec<u8>, FetchFailure> {
+    /// GETs a `PaymentRequest`, with the URL that answered after any
+    /// redirects.
+    pub(crate) async fn fetch_request(&self, url: &Url) -> Result<(Vec<u8>, Url), FetchFailure> {
         self.policy.check(url.as_str()).map_err(|_| FetchFailure::Insecure)?;
         let response = self
             .client()?
@@ -74,7 +75,8 @@ impl Transport {
             .send()
             .await
             .map_err(|_| FetchFailure::Unreachable)?;
-        read(response, REQUEST_MEDIA_TYPE).await
+        let served_by = response.url().clone();
+        Ok((read(response, REQUEST_MEDIA_TYPE).await?, served_by))
     }
 
     /// POSTs a `Payment` and returns the `PaymentACK`'s bytes.

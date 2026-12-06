@@ -165,7 +165,7 @@ mod tests {
         let raw = PaymentAck::default().encode_to_vec();
         assert!(decode::<PaymentAck>(&raw, raw.len()).is_ok());
         assert_eq!(
-            decode::<PaymentAck>(&vec![0; 11], 10),
+            decode::<PaymentAck>(&[0; 11], 10),
             Err(Bip70Error::TooLarge)
         );
         assert_eq!(

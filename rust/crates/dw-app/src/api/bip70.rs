@@ -6,8 +6,10 @@
 //! 1. `bip70_open`, when the user opened the link or chose to pay a pasted
 //!    or scanned one: fetches the request (https only, 50,000 bytes, 30 s,
 //!    at most three https redirects), verifies it at the wallet's clock and
-//!    keeps it in memory under an id. A fetch failure offers the URI's own
-//!    address, when it has a valid one, as a fallback the user may choose.
+//!    keeps it in memory under an id. A merchant that does not answer leaves
+//!    the URI's own address, when it has a valid one, as a fallback the user
+//!    may choose; an answer refusing the request does not (it can mean the
+//!    order is already paid).
 //! 2. `bip70_draft`: a draft bound to the request's order key, refused once
 //!    the request expired or the key already has a payment.
 //! 3. `draft_prepare` (send.rs) runs `check_before_prepare` for the key:
@@ -469,8 +471,8 @@ crate::ipc::commands! {
     /// Fetches and verifies the payment request a `dash:`/`pay:` URI names
     /// (`r=`), for the open network. Only when the user opened the link or
     /// chose to pay it: never for a link waiting in the stash. A failure is
-    /// data; a fetch failure carries the URI's own address as a fallback
-    /// when it is valid on the network.
+    /// data; a merchant that does not answer leaves the URI's own address
+    /// as a fallback when it is valid on the network.
     #[facade("NetworkSession::invoice_payment")]
     fn bip70_open(state, uri: String) -> Bip70Open {
         let session = state.session().await?;
@@ -483,12 +485,16 @@ crate::ipc::commands! {
             Ok(url) => url,
             Err(e) => return failed(e.into(), fallback),
         };
-        let raw = match state.bip70.transport().fetch_request(&url).await {
-            Ok(raw) => raw,
+        // Only a merchant that did not answer leaves the address to pay: an
+        // answer refusing the request (a status, another media type) can be
+        // an order already paid, and its address would pay it again.
+        let (raw, served_by) = match state.bip70.transport().fetch_request(&url).await {
+            Ok(fetched) => fetched,
             Err(FetchFailure::TooLarge) => return failed(Bip70Failure::TooLarge, None),
-            Err(FetchFailure::Insecure) => return failed(Bip70Failure::InsecureUrl, fallback),
+            Err(FetchFailure::Insecure) => return failed(Bip70Failure::InsecureUrl, None),
             Err(e) => {
                 tracing::info!(failure = ?e, "a payment request could not be fetched");
+                let fallback = fallback.filter(|_| e == FetchFailure::Unreachable);
                 return failed(Bip70Failure::FetchFailed, fallback);
             }
         };
@@ -501,7 +507,8 @@ crate::ipc::commands! {
         let paid_txid = session.invoice_payment(key).await?;
         let id = state.bip70.insert(key, core, request);
         let open = state.bip70.get(&id)?;
-        let host = url.host_str().unwrap_or_default().to_owned();
+        // The host that served the request, not one that redirected to it.
+        let host = served_by.host_str().unwrap_or_default().to_owned();
         Ok(Bip70Open::Ready { request: dto(&open, host, paid_txid) })
     }
 

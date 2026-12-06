@@ -33,6 +33,8 @@ const closed = (message: string) => ({ code: "send.cancelled", message, data: nu
 /** Re-renders when the request expires, and every second while `ticking`. */
 function useNow(expiresAt: number | null | undefined, ticking: boolean): number {
   const [now, setNow] = useState(() => Date.now());
+  // A request arrives after its fetch: count from then, not from the mount.
+  useEffect(() => setNow(Date.now()), [expiresAt]);
   useEffect(() => {
     if (expiresAt == null || !requestLive(expiresAt, now)) return;
     const ms = ticking ? 1000 : Math.min(expiresAt * 1000 - Date.now() + 50, 2_147_483_647);
