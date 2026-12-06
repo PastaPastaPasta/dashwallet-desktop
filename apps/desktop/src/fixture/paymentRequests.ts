@@ -139,7 +139,7 @@ export function paymentRequestHandlers(send: Handlers): Handlers {
     bip70_draft: ({ walletId, requestId }, ctx) => {
       const state = stateOf(ctx.world);
       const o = openOf(ctx.world, requestId);
-      if (nowSecs() >= o.expiresAt) throw err("uri.payment_request_expired", "the payment request has expired");
+      if (nowSecs() >= o.expiresAt) throw err("uri.payment_request_expired", "payment request past its expiry");
       if (state.paid.has(o.host)) throw err("uri.payment_request_paid", "this payment request already has a payment");
       const handle = s.new_tx_draft({ walletId }, ctx);
       s.draft_set_recipients({ draft: handle, recipients: o.template.outputs.map((x) => ({ ...x, subtractFeeFromAmount: false, label: null, message: null })) }, ctx);
