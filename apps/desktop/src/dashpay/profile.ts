@@ -32,6 +32,7 @@ export const PROFILE_COPY = withTable(
     "notLoaded",
     "chooseName",
     "addUsername",
+    "marketplace",
     "primaryName",
     "setPrimary",
     "primaryNotOwned",

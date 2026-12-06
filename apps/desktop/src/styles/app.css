@@ -6753,6 +6753,12 @@ details[open]:not(.row-menu) > summary::before,
   width: 100%;
 }
 
+.profile-username-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space-s);
+}
+
 .profile-names {
   display: flex;
   flex-direction: column;
