@@ -138,6 +138,43 @@ impl World {
     }
 }
 
+/// #498: a registration paid from the Platform addresses runs on mainnet
+/// as on every test network: the quote plans and the pass records, signs
+/// and proves the create. Below the protocol version with address funds
+/// both are refused there as on every network (`platform_addresses`), with
+/// nothing signed.
+#[test]
+fn a_registration_from_the_platform_addresses_runs_on_mainnet() {
+    use dpp::version::feature_initial_protocol_versions::ADDRESS_FUNDS_INITIAL_PROTOCOL_VERSION as ADDRESS_FUNDS;
+    let w = World::on(crate::DashNetwork::Mainnet);
+    assert_eq!(w.network(), Network::Mainnet);
+    w.net.fund(w.address(0), 5 * DASH);
+    w.register_quote(FUNDING).unwrap();
+    let mut row = w.row(1);
+    let out = w.pass(&mut row, true).unwrap();
+    let plan = row.plan.clone().unwrap();
+    assert_eq!(out, RegisterOutcome::Registered(plan.identity.clone()));
+    assert!(w.created(&plan));
+
+    let w = World::on(crate::DashNetwork::Mainnet);
+    w.net.fund(w.address(0), 5 * DASH);
+    let mut row = w.row(1);
+    w.net
+        .set_version(PlatformVersion::get(ADDRESS_FUNDS - 1).unwrap());
+    for e in [
+        w.register_quote(FUNDING).unwrap_err(),
+        w.pass(&mut row, true).unwrap_err(),
+    ] {
+        assert!(
+            matches!(&e, CreditsError::Platform(PlatformError::FeatureOff { feature })
+                if feature == "platform_addresses"),
+            "{e:?}"
+        );
+    }
+    assert!(w.net.sent().is_empty(), "nothing broadcast");
+    assert!(w.registers().is_empty(), "nothing recorded");
+}
+
 /// F9, F10: the plan is written into the row first, then the `Register`
 /// record, read back, then the create is signed at Platform's nonce + 1;
 /// the SDK's proved result registers the planned identity, the record is

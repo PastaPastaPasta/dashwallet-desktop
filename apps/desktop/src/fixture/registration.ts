@@ -161,7 +161,6 @@ export const shieldedOff = (): AppError =>
 /** shielded_pool.rs `registration_facts`: while this build cannot spend from Shielded (m4 item 114). */
 export const shieldedSpendsOff = (s: ShieldedWorld | null | undefined): AppError | null =>
   s?.spendsAvailable === false ? fail("platform.unavailable", "this build cannot spend from Shielded") : null;
-const platformOff = () => fail("platform.feature_off", "platform_registration", { kind: "feature", feature: "platform_registration" });
 const invalid = (detail: string) => fail("invalid_argument", detail);
 
 /** `name.invalid` with the rules `label` breaks, if it breaks one. */
@@ -463,11 +462,9 @@ const creating = (r: RegistrationStatus) => r.fromPlatform && r.phase === "keysP
 
 /** registration_platform.rs `register_quote`: the plan of a Platform-funded registration of
  * `label`, whose identity receives the name's credits, at least dpp's minimum, from one or more
- * addresses. Refused while a move, or a registration's create, holds the addresses, and off on
- * mainnet (registration_platform.rs `FEATURE`). */
-function platformPlan(label: string, p: PlatformWorld | null, mainnet: boolean, dp: DashPayWorld): PlatformRegisterPlan {
+ * addresses. Refused while a move, or a registration's create, holds the addresses. */
+function platformPlan(label: string, p: PlatformWorld | null, dp: DashPayWorld): PlatformRegisterPlan {
   validLabel(label);
-  if (mainnet) throw platformOff();
   if (p === null) throw fail("platform.feature_off", "platform", { kind: "feature", feature: "platform" });
   const held = p.activity.find(isHeldOp)?.id ?? dp.registrations.find(creating)?.draft;
   if (held !== undefined) throw fail("credits.move_pending", "a move is pending", { kind: "artifact", artifact: held });
@@ -475,8 +472,8 @@ function platformPlan(label: string, p: PlatformWorld | null, mainnet: boolean, 
 }
 
 /** A Platform-funded quote: nothing in duffs; the grant covers the planned debit and the names. */
-export function platformQuote(label: string, p: PlatformWorld | null, mainnet: boolean, dp: DashPayWorld): RegistrationQuote {
-  const plan = platformPlan(label, p, mainnet, dp);
+export function platformQuote(label: string, p: PlatformWorld | null, dp: DashPayWorld): RegistrationQuote {
+  const plan = platformPlan(label, p, dp);
   const { contested, credits } = costs(label);
   const debit = plan.funding + plan.reserve;
   return {
@@ -558,7 +555,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     if (request.funding.kind === "shielded") return startFromShielded(ctx, walletId, request, grantId, request.funding.denomination);
     let plan: PlatformRegisterPlan | null = null;
     if (request.funding.kind === "platformAddresses") {
-      plan = platformPlan(request.label, world.pending.platform, world.launch.network.kind === "mainnet", dp);
+      plan = platformPlan(request.label, world.pending.platform, dp);
       // F4: the numbers the quote showed, or nothing is written.
       if (String(plan.funding) !== request.funding.fundingCredits || String(plan.reserve) !== request.funding.feeReserveCredits)
         throw fail("registration.quote_changed", "the quote changed");
@@ -795,9 +792,8 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       const dp = d.dashpay(world, walletId);
       const row = dp.registrations.find((r) => r.draft === draft);
       if (!row) throw invalid("unknown draft");
-      // F5: a Platform-funded row is off on mainnet before anything else, its grant unredeemed.
-      if (row.fromPlatform && world.launch.network.kind === "mainnet") throw platformOff();
-      // A Shielded-funded row whose create is not yet named too; a named one settles from its evidence.
+      // F16: a Shielded-funded row whose create is not yet named is off on mainnet before anything
+      // else, its grant unredeemed; a named one settles from its evidence.
       if (row.fromShielded && !row.fundsCommitted && world.launch.network.kind === "mainnet") throw shieldedOff();
       if (row.phase === "failed" && !row.failure?.retryable) throw invalid(`registration ${draft} failed for good (${row.failure?.code})`);
       if (row.phase === "done" || active(world, walletId, dp, draft)) return null;
@@ -830,7 +826,6 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       const row = d.dashpay(world, walletId).registrations.find((r) => r.draft === draft);
       if (!row) throw invalid("unknown draft");
       if (!row.invitation && !row.fromPlatform && !isExistingNamePair(row)) throw invalid("not an invitation, existing identity or Platform registration");
-      if (row.fromPlatform && world.launch.network.kind === "mainnet") throw platformOff();
       const at = PHASE_ORDER.indexOf(row.phase === "failed" ? row.failure!.phase : row.phase);
       let credits = row.identity ? 0n : row.fromPlatform ? platformDebit(d.dashpay(world, walletId), row).debit : IDENTITY_CREDITS;
       if (at < PHASE_ORDER.indexOf("nameRegistered")) {

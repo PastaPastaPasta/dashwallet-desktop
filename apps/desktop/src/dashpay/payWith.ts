@@ -12,11 +12,11 @@ import { NOT_OFFERED, withTable } from "./status";
 
 export type PaySource = "core" | "platform" | "shielded";
 
-/** The sources this build's engine can register from: Dash wallet, Shielded, and Platform (off on
- * mainnet by the engine's flag, which refuses its quote). */
+/** The sources this build's engine can register from: Dash wallet, Shielded, and Platform. */
 export const LIVE_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core", "platform", "shielded"]);
 
-export const MAINNET_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core"]);
+/** Mainnet's: Shielded stays off there (the engine's flag `shielded_registration`). */
+export const MAINNET_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core", "platform"]);
 
 const P = "dashpay.registration.privacy.tip";
 
@@ -182,8 +182,8 @@ export function privacyTip(i: Pick<PayWithInputs, "readiness" | "shieldedDuffs" 
 }
 
 /** The source step (C-funding F19, mobile parity): Shielded is offered only when it can pay now,
- * Dash wallet always, Platform behind Advanced only when its quote covers the cost (its quote is
- * refused on mainnet). While Shielded cannot pay, a tip card replaces the sources; "Shield your
+ * Dash wallet always, Platform behind Advanced only when its quote covers the cost. While Shielded
+ * cannot pay, a tip card replaces the sources; "Shield your
  * funds first" waits while the funds rest or the pool is too small. */
 export function privacyStep(i: PayWithInputs): PrivacyStep {
   const live = i.live ?? LIVE_SOURCES;

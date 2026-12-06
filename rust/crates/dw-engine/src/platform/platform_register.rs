@@ -10,7 +10,7 @@ use std::future::Future;
 use crate::platform::flows::BudgetPurpose;
 use crate::platform::keys_policy::registration_specs;
 use crate::platform::lease::Lease;
-use crate::platform::registration_platform::{self, register_fee, register_plan};
+use crate::platform::registration_platform::{register_fee, register_plan};
 use crate::platform::registration_rows::PlatformPlan;
 
 use super::*;
@@ -88,7 +88,6 @@ pub(crate) async fn register_fund<'w>(
     (ask, lease): (RegisterAsk, Option<&Lease>),
     write_plan: impl FnOnce(PlatformPlan) -> PlanWrite<'w> + Send,
 ) -> Result<RegisterOutcome, CreditsError> {
-    registration_platform::refuse_on_mainnet(session.network())?;
     let version = net.sends_version().await;
     sends_active(version)?;
     let lock = wallet_lock(wallet_id);

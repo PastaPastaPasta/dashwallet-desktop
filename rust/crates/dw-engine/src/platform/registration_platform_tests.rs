@@ -209,26 +209,6 @@ fn a_last_claim_raised_to_the_input_minimum_is_funded() {
     assert_eq!(p.fee_credits, register_fee(version(), 2, KEYS));
 }
 
-/// The flag: off on mainnet, on for every test network.
-#[test]
-fn the_flag_is_off_on_mainnet_only() {
-    assert_eq!(
-        refuse_on_mainnet(&DashNetwork::Mainnet),
-        Err(PlatformError::FeatureOff {
-            feature: "platform_registration".into()
-        })
-    );
-    for on in [
-        DashNetwork::Testnet,
-        DashNetwork::Regtest,
-        DashNetwork::Devnet {
-            name: "devnet-a".into(),
-        },
-    ] {
-        assert_eq!(refuse_on_mainnet(&on), Ok(()), "{on:?}");
-    }
-}
-
 /// The reserve is three fees for exactly the inputs taken: an address above
 /// the one-input reserve but below the two-input one is left out rather
 /// than kept at a two-input reserve.

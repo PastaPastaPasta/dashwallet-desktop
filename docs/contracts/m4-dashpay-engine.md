@@ -212,8 +212,8 @@ Every call's status today: **stub**, except §2.10, BL-153's `status` (§2.1), D
 
 | Call | Kind | Semantics | Errors |
 |---|---|---|---|
-| `registration_quote(req)` | async | The real costs for `req`: contested, lock, fee, total, credits left, what the funding can spend now (`available_duffs`, item 52), and the `grant` to ask for (`max_duffs` and `max_credits`). Refuses a bad label (`name.*`) and bad invitation funding (`invitation.*`, `name.unavailable_for_invite`) before any prompt. A `Shielded` request's quote also carries `readiness`, and ignores the request's `denomination` (§7 item 94); while `spends_available` is false it is `platform.unavailable` (§7 item 114). A `PlatformAddresses` request's quote carries `platform`, from one proved read of the Platform addresses, and ignores the request's numbers; on mainnet it is `platform.feature_off{feature: "platform_registration"}` (§7 item 97). | `RegistrationError` |
-| `start_registration(req, grant)` | async | Persists a `Draft` row and runs the state machine; returns the draft id. `req.funding` is stored as DP1-02's versioned `funding` encoding (§3.4 "Registration rows"), not as this record's serde form. An `initial_profile` avatar must already have a URL (§5); registration never uploads. `FaucetAssetLock` is refused with `platform.feature_off{feature: "faucet"}` outside developer builds. `Shielded` is checked again before anything is written and refused (§7 item 94): a readiness check that does not hold is `registration.shielded_not_ready{reason, ready_at}` (no override), another denomination than the quote's is `registration.quote_changed`, and a ready one writes the row, whose funding step creates the identity from the pool (§7 item 114); while `spends_available` is false the start is `platform.unavailable` before the grant or the fallback is touched. `PlatformAddresses` is planned again before anything is written: other numbers than the plan's are `registration.quote_changed`; the quoted ones write the row, whose funding step plans, records, signs and settles the create (§7 items 97 and 98; on mainnet `platform.feature_off{feature: "platform_registration"}` before anything is read or written). | `RegistrationError` |
+| `registration_quote(req)` | async | The real costs for `req`: contested, lock, fee, total, credits left, what the funding can spend now (`available_duffs`, item 52), and the `grant` to ask for (`max_duffs` and `max_credits`). Refuses a bad label (`name.*`) and bad invitation funding (`invitation.*`, `name.unavailable_for_invite`) before any prompt. A `Shielded` request's quote also carries `readiness`, and ignores the request's `denomination` (§7 item 94); while `spends_available` is false it is `platform.unavailable` (§7 item 114). A `PlatformAddresses` request's quote carries `platform`, from one proved read of the Platform addresses, and ignores the request's numbers; on mainnet as on every network since its funds review (§7 item 104). | `RegistrationError` |
+| `start_registration(req, grant)` | async | Persists a `Draft` row and runs the state machine; returns the draft id. `req.funding` is stored as DP1-02's versioned `funding` encoding (§3.4 "Registration rows"), not as this record's serde form. An `initial_profile` avatar must already have a URL (§5); registration never uploads. `FaucetAssetLock` is refused with `platform.feature_off{feature: "faucet"}` outside developer builds. `Shielded` is checked again before anything is written and refused (§7 item 94): a readiness check that does not hold is `registration.shielded_not_ready{reason, ready_at}` (no override), another denomination than the quote's is `registration.quote_changed`, and a ready one writes the row, whose funding step creates the identity from the pool (§7 item 114); while `spends_available` is false the start is `platform.unavailable` before the grant or the fallback is touched. `PlatformAddresses` is planned again before anything is written: other numbers than the plan's are `registration.quote_changed`; the quoted ones write the row, whose funding step plans, records, signs and settles the create (§7 items 97 and 98; on mainnet as on every network since its funds review, §7 item 104). | `RegistrationError` |
 | `start_registration_past_unknown_funding(req, grant, past)` | async | `start_registration` past earlier registrations whose funding is unknown (DEC-197, "In progress" below). `past` names each blocker the user confirmed, as `registration.in_progress` names it. Call it only after the user confirmed the wedge copy. A named blocker passes only if every funding step it waits on is wedged; anything else still returns `registration.in_progress`. SPV must be synced (`registration.not_synced`), and each passed step's funding must have been released at least an hour ago (`registration.funding_unknown_recent { draft, wait_secs }`). A malformed name is `invalid_argument`; a well-formed one that blocks nothing is ignored. | `RegistrationError` |
 | `registrations()` | async | Every `dp_registration` row of the wallet, with what each waits for (§5), and, read-only, every outstanding funding step whose row is gone (draft `registration/<n>/funding`; §2.2 "The registration ledger"). | `RegistrationError` |
 | `registration_resume_grant(draft)` | async | Resumes an invitation claim, an existing identity's registration, or a Platform- or Shielded-funded registration. The grant carries no duffs and prices the remaining steps from the row: identity creation where applicable, both names before the name step settles, a pending profile, and an inviter's pending contact request. A claim never reads `invitation_status`, which reads `Claimed` once the row's own claim landed. A Core-funded row is `invalid_argument`. | `RegistrationError` |
@@ -5389,7 +5389,8 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     `funding_credits` less the names and the profile. No address above the reserve, or too little in all, is
     `platform.insufficient_credits`; on mainnet, after the request's own checks and before any name is looked up or
     the addresses are read, `platform.feature_off{feature:
-    "platform_registration"}` (the flag is off there until its funds ruling, on for every test network); Platform off,
+    "platform_registration"}` (the flag was off there until its funds ruling, on for every test network; gone since
+    #498, item 104); Platform off,
     `platform.feature_off{feature: "platform"}`; a protocol version
     without address funds, `platform.feature_off{feature: "platform_addresses"}`. `start_registration` with
     `PlatformAddresses` plans again before anything is read for the ledger, written or redeemed: numbers other than
@@ -5489,9 +5490,8 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     says so and points at the Platform balance, with no engine flag.
 
 104. **Registration from the Platform addresses: the funding step (C4a-2; F5–F10, F22; version 85).**
-    `start_registration` with `PlatformAddresses` whose numbers are the plan's now writes the row (on mainnet it is
-    still `platform.feature_off{feature: "platform_registration"}` before anything is read, written or redeemed, and
-    the flow step refuses there too). The grant must carry no duffs (`platform.grant_invalid`, as a claim's); a
+    `start_registration` with `PlatformAddresses` whose numbers are the plan's now writes the row (on mainnet too
+    since #498, below). The grant must carry no duffs (`platform.grant_invalid`, as a claim's); a
     vault grant is redeemed into a `Registration` lease that also carries the Platform-address signer, and a lease
     named as the grant that does not carry it is `platform.grant_invalid`. A contact payout's lease (`ContactPayFromBalance`)
     named as the grant is `platform.grant_invalid` before that check, nothing redeemed. A row of the `platform_addresses` kind is
@@ -5534,6 +5534,15 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     `platform.insufficient_credits` it tries every input count up to dpp's maximum and every input 0, fewest inputs
     first, each with the reserve for exactly that count. A held `register` record has the way out item 103 gives
     a held top-up: `exit_of` may name it, on its inputs only, and the two settle by F10's evidence.
+    On mainnet since its funds review (#498): the flag `platform_registration` is gone, and the quote, the start, the
+    resume, its grant and the funding step run there as on every network, still refused below address funds
+    (`platform.feature_off{feature: "platform_addresses"}`). A create settled by evidence registers the row only when
+    the proved identity carries the first public key the row's own create was built with, kept on its `Register`
+    record (#680); otherwise the identity is another install's at another index, and the row takes the identity at
+    its own index or plans again. A withdrawal document read for a held move's exits or a contact payout's group decides
+    only the members whose claims total its proved amount (#469): the id covers the first input, its nonce and the
+    script, not the amount. At an amount none of them has, every member reads present and the group settles
+    unattributed.
 
 105. **Continue on a Platform-funded registration (#685; F5, F22; version 86).** `RegistrationStatus` gains
     `from_platform`, true for a row whose stored funding is `platform_addresses`, read from the row alone.

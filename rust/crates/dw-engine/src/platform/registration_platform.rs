@@ -13,21 +13,7 @@ use super::credits::WithdrawAmount;
 use super::errors::{CreditsError, PlatformError};
 use super::input0::{self, Input0Plan, Input0Refused, Input0Rules};
 use super::platform_moves::{self, MoveNet};
-use crate::{DashNetwork, NetworkSession, WalletId};
-
-/// The flag of a registration from the Platform addresses: off on mainnet
-/// until its funds ruling, on for every test network.
-pub(crate) const FEATURE: &str = "platform_registration";
-
-/// `platform.feature_off{feature: FEATURE}` on mainnet.
-pub(crate) fn refuse_on_mainnet(network: &DashNetwork) -> Result<(), PlatformError> {
-    match network {
-        DashNetwork::Mainnet => Err(PlatformError::FeatureOff {
-            feature: FEATURE.into(),
-        }),
-        _ => Ok(()),
-    }
-}
+use crate::{NetworkSession, WalletId};
 
 /// What input 0 keeps for the create's fee, as a multiple of dpp's minimum
 /// (the top-up's band, C-routes C3-3).
