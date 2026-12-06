@@ -107,9 +107,9 @@ function FiatThen({ stamp, duffs, sent, internal, locale }: { stamp: TxFiat; duf
   const when = internal ? "at the time" : sent ? "when sent" : "when received";
   const date = new Date(stamp.rateAt * 1000).toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" });
   return (
-    <p className="tx-detail-fiat-then" data-testid="tx-detail-fiat-then" title={`Price from ${date}, ${timeText(stamp.rateAt, locale)}, from ${STAMP_SOURCE[stamp.source]}`}>
+    <span className="tx-detail-fiat-then" data-testid="tx-detail-fiat-then" title={`Price from ${date}, ${timeText(stamp.rateAt, locale)}, from ${STAMP_SOURCE[stamp.source]}`}>
       {text} {when}
-    </p>
+    </span>
   );
 }
 
@@ -137,7 +137,7 @@ function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string
   };
   return (
     <form
-      className="label-editor card-l1"
+      className="tx-notes-field"
       data-testid="tx-detail-label"
       onSubmit={(e) => {
         e.preventDefault();
@@ -145,12 +145,10 @@ function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string
       }}
     >
       <label htmlFor={id}>Label</label>
-      <span className="label-editor-row">
-        <input id={id} data-testid="tx-label-input" value={text} autoComplete="off" placeholder="Add a label" onChange={(e) => setText(e.target.value)} />
-        <DashButton type="submit" variant="tintedBlue" size="small" data-testid="tx-label-save" disabled={!changed || busy}>
-          Save
-        </DashButton>
-      </span>
+      <input id={id} data-testid="tx-label-input" value={text} autoComplete="off" placeholder="Add a label" onChange={(e) => setText(e.target.value)} />
+      <DashButton type="submit" variant="tintedBlue" size="small" data-testid="tx-label-save" disabled={!changed || busy}>
+        Save
+      </DashButton>
       {problem && (
         <span className="field-error" role="alert">
           {problem}
@@ -166,7 +164,7 @@ function NoteEditor({ walletId, txid }: { walletId: string; txid: string }) {
   const [saved, setSaved] = useState(false);
   return (
     <form
-      className="label-editor card-l1"
+      className="tx-notes-field"
       data-testid="tx-detail-note"
       onSubmit={(e) => {
         e.preventDefault();
@@ -175,14 +173,14 @@ function NoteEditor({ walletId, txid }: { walletId: string; txid: string }) {
         setSaved(true);
       }}
     >
-      <label htmlFor={id}>Private note</label>
-      <textarea id={id} data-testid="tx-note-input" value={text} placeholder="Add a private note" rows={3} onChange={(e) => { setText(e.target.value); setSaved(false); }} />
-      <span className="label-editor-row">
-        <DashButton type="submit" variant="tintedBlue" size="small" data-testid="tx-note-save">
-          Save note
-        </DashButton>
+      <span className="tx-notes-head">
+        <label htmlFor={id}>Private note</label>
         {saved && <span className="placeholder-note" role="status">Saved on this device.</span>}
       </span>
+      <textarea id={id} data-testid="tx-note-input" value={text} placeholder="Add a private note" rows={3} onChange={(e) => { setText(e.target.value); setSaved(false); }} />
+      <DashButton type="submit" variant="tintedBlue" size="small" data-testid="tx-note-save">
+        Save note
+      </DashButton>
     </form>
   );
 }
@@ -320,56 +318,7 @@ export function Actions({ walletId, txid }: { walletId: string; txid: string }) 
   };
   const hint = abandonHint(x);
   return (
-    <section className="tx-actions card-l1" aria-label="Actions" data-testid="tx-detail-actions">
-      {confirming === "sweep" && resend === "offer" ? (
-        <>
-          <p className="tx-actions-question" data-testid="tx-sweep-resend-question">
-            {t("activity.abandon.sweepResendQuestion")}
-          </p>
-          <span className="tx-actions-row">
-            <DashButton variant="tintedGray" size="small" disabled={busy} onClick={() => setConfirming(null)}>
-              {t("activity.abandon.sweepResendCancel")}
-            </DashButton>
-            <DashButton variant="tintedBlue" size="small" data-testid="tx-sweep-resend-confirm" disabled={busy} onClick={() => void run("resend")}>
-              {t("activity.abandon.sweepResendConfirm")}
-            </DashButton>
-          </span>
-        </>
-      ) : confirming === "abandon" && abandon === "offer" ? (
-        <>
-          {hint && (
-            <p className="tx-actions-question" data-testid="tx-abandon-restored-hint">
-              {hint}
-            </p>
-          )}
-          <p className="tx-actions-question">
-            {abandonQuestion(x)}
-          </p>
-          <span className="tx-actions-row">
-            <DashButton variant="tintedGray" size="small" disabled={busy} onClick={() => setConfirming(null)}>
-              Keep it
-            </DashButton>
-            <DashButton variant="plainRed" size="small" data-testid="tx-abandon-confirm" disabled={busy} onClick={() => void run("abandon")}>
-              Abandon transaction
-            </DashButton>
-          </span>
-        </>
-      ) : (
-        can && (
-          <span className="tx-actions-row">
-            {shown(resend) && (
-              <DashButton variant="tintedBlue" size="small" data-testid="tx-resend" disabled={busy || resend === "waiting"} onClick={() => (x.abandoned ? setConfirming("sweep") : void run("resend"))}>
-                Resend
-              </DashButton>
-            )}
-            {shown(abandon) && (
-              <DashButton variant="plainRed" size="small" data-testid="tx-abandon" disabled={busy || abandon === "waiting"} onClick={() => setConfirming("abandon")}>
-                Abandon transaction
-              </DashButton>
-            )}
-          </span>
-        )
-      )}
+    <section className="tx-actions" aria-label="Actions" data-testid="tx-detail-actions">
       {gated && (
         <p className="placeholder-note" role="status" data-testid="tx-restored-gate">
           {abandon === "gated" ? t("activity.abandon.restoredGate") : t("storeUpgrade.restore.banner")}
@@ -381,6 +330,55 @@ export function Actions({ walletId, txid }: { walletId: string; txid: string }) 
         </p>
       )}
       {!confirming && <UnprovenAbandonHint x={x} />}
+      {confirming === "sweep" && resend === "offer" ? (
+        <>
+          <p className="tx-actions-question" data-testid="tx-sweep-resend-question">
+            {t("activity.abandon.sweepResendQuestion")}
+          </p>
+          <div className="sheet-actions">
+            <DashButton variant="tintedGray" size="large" disabled={busy} onClick={() => setConfirming(null)}>
+              {t("activity.abandon.sweepResendCancel")}
+            </DashButton>
+            <DashButton variant="tintedBlue" size="large" data-testid="tx-sweep-resend-confirm" disabled={busy} onClick={() => void run("resend")}>
+              {t("activity.abandon.sweepResendConfirm")}
+            </DashButton>
+          </div>
+        </>
+      ) : confirming === "abandon" && abandon === "offer" ? (
+        <>
+          {hint && (
+            <p className="tx-actions-question" data-testid="tx-abandon-restored-hint">
+              {hint}
+            </p>
+          )}
+          <p className="tx-actions-question">
+            {abandonQuestion(x)}
+          </p>
+          <div className="sheet-actions">
+            <DashButton variant="tintedGray" size="large" disabled={busy} onClick={() => setConfirming(null)}>
+              Keep it
+            </DashButton>
+            <DashButton variant="plainRed" size="large" data-testid="tx-abandon-confirm" disabled={busy} onClick={() => void run("abandon")}>
+              Abandon transaction
+            </DashButton>
+          </div>
+        </>
+      ) : (
+        can && (
+          <div className="sheet-actions">
+            {shown(resend) && (
+              <DashButton variant="tintedBlue" size="large" data-testid="tx-resend" disabled={busy || resend === "waiting"} onClick={() => (x.abandoned ? setConfirming("sweep") : void run("resend"))}>
+                Resend
+              </DashButton>
+            )}
+            {shown(abandon) && (
+              <DashButton variant="plainRed" size="large" data-testid="tx-abandon" disabled={busy || abandon === "waiting"} onClick={() => setConfirming("abandon")}>
+                Abandon transaction
+              </DashButton>
+            )}
+          </div>
+        )
+      )}
       {note && (
         <p className={note.problem ? "form-problem" : "placeholder-note"} role={note.problem ? "alert" : "status"} data-testid="tx-action-note">
           {note.text}
@@ -493,16 +491,20 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
     <>
       <div className="tx-detail-summary" data-testid="tx-detail-summary">
         {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : <Icon id={headerIcon} size={50} />}
-        {who && who !== what && (
-          <p className="tx-detail-who" data-testid="tx-detail-who">
-            <span className="tx-detail-who-name">{who}</span>
-            {sub && <span className="tx-detail-who-user"> {sub}</span>}
-          </p>
-        )}
-        <h3 className="tx-detail-title" data-testid="tx-detail-title">{what}</h3>
+        <div className="tx-detail-heading">
+          <h3 className="tx-detail-title" title={what} data-testid="tx-detail-title">
+            {what}
+          </h3>
+          {who && who !== what && (
+            <p className="tx-detail-who" title={sub ? `${who} ${sub}` : who} data-testid="tx-detail-who">
+              <span className="tx-detail-who-name">{who}</span>
+              {sub && <span className="tx-detail-who-user"> {sub}</span>}
+            </p>
+          )}
+        </div>
         <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={display.full(shown.duffs, shown.signed)} unitName={unit} glyphFactor={0.8} />
-        {stamp && <FiatThen stamp={stamp} duffs={shown.duffs} sent={amount < 0} internal={!shown.signed} locale={backend.locale} />}
         <div className="tx-detail-status">
+          {stamp && <FiatThen stamp={stamp} duffs={shown.duffs} sent={amount < 0} internal={!shown.signed} locale={backend.locale} />}
           {date && (
             <span className="tx-detail-date" data-testid="tx-detail-when">
               {detailDate(date, backend.locale)}
@@ -558,8 +560,10 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         )}
         {d.message && <DetailRow label="Message">{d.message}</DetailRow>}
       </dl>
-      <LabelEditor key={`label-${d.txid}`} walletId={walletId} txid={d.txid} label={d.label} />
-      <NoteEditor key={`note-${d.txid}`} walletId={walletId} txid={d.txid} />
+      <div className="tx-notes card-l1">
+        <LabelEditor key={`label-${d.txid}`} walletId={walletId} txid={d.txid} label={d.label} />
+        <NoteEditor key={`note-${d.txid}`} walletId={walletId} txid={d.txid} />
+      </div>
       <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} />
       <details className="disclosure card-l1" data-testid="tx-detail-technical">
         <summary>Details</summary>
