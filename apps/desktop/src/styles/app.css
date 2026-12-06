@@ -4739,6 +4739,17 @@ textarea.verbatim,
   text-decoration: underline;
 }
 
+/* Unlock fully sits in the 28px bar, so the small tinted button uses the bar's type size. */
+.status-bar .status-unlock {
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--dw-radius-small);
+  font-size: var(--dw-type-caption1-size);
+  font-weight: var(--dw-type-caption1-medium-weight);
+  line-height: 20px;
+}
+
 /* ------------------------------------------------------------------ splash (§4.2) */
 
 .splash {
