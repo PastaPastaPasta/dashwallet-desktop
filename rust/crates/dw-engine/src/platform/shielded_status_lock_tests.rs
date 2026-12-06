@@ -182,3 +182,61 @@ fn a_wallet_switch_during_a_scan_shows_each_wallets_own() {
         }
     }
 }
+
+/// A pass the library cuts short, or stops at a gap between fetched
+/// ranges, reports no completion, the only event that cleared the scan's
+/// progress. Its last progress, at the tree's end, then read on every later
+/// syncing read (here a move's refresh ask) as a scan near done: the status
+/// bar's "Syncing Shielded… 99.9%" that never ended. Progress reads only
+/// while the library's pass runs, and the engine's pass ends what its pass
+/// left; a pass still holding the slot keeps its own.
+#[test]
+fn a_pass_cut_short_leaves_no_scan_progress_behind() {
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine_at(dir.path());
+    let (session, wallet) = first_launch(&engine);
+    let m = session.manager().unwrap();
+    let end = ShieldedScanProgress {
+        checked: 10,
+        total: 10,
+    };
+
+    let guard = hold_store(&engine, &session);
+    let pass = {
+        let m = Arc::clone(&m);
+        session
+            .rt
+            .spawn(async move { m.shielded_sync().sync_now(true).await })
+    };
+    let slot = async {
+        while !m.shielded_sync().is_syncing() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    (engine.block_on(async { tokio::time::timeout(BOUND, slot).await }))
+        .expect("the pass takes its slot");
+    session.hub.on_shielded_tree_progress(10, 10);
+    pool::end_unreported_scan(&session, &m);
+    let running = info(&engine, &session, wallet);
+    assert!(running.syncing);
+    assert_eq!(running.scan, Some(end), "a running pass keeps its progress");
+
+    m.shielded_sync().stop();
+    drop(guard);
+    (engine.block_on(async { tokio::time::timeout(Duration::from_secs(120), pass).await }))
+        .expect("the cut pass ends")
+        .unwrap();
+    assert!(!m.shielded_sync().is_syncing());
+    // As the library left it when the pass reported no completion.
+    session.hub.on_shielded_tree_progress(10, 10);
+
+    let _refresh = session.platform.shielded_refreshes.ask();
+    let asked = info(&engine, &session, wallet);
+    assert!(asked.syncing, "a refresh ask reads as syncing");
+    assert_eq!(asked.scan, None, "with no progress of the cut pass");
+    let status = engine.block_on(session.dashpay(wallet).shielded_status());
+    assert_eq!(status.unwrap().scan, None, "nor in the full status");
+
+    pool::end_unreported_scan(&session, &m);
+    assert_eq!(session.hub.shielded_scan(), None, "the pass's end ends it");
+}

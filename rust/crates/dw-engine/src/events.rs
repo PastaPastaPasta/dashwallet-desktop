@@ -1049,6 +1049,11 @@ impl SessionHub {
             })
     }
 
+    /// No pass runs: its tree progress no longer reads.
+    pub(crate) fn end_shielded_scan(&self) {
+        *lock(&self.shielded_scan) = None;
+    }
+
     /// `wallet`'s Shielded ledger is established this session: a pass
     /// scanned it, or a status read found it ready.
     pub(crate) fn shielded_established(&self, wallet: WalletId) -> bool {
@@ -3950,7 +3955,7 @@ impl PlatformEventHandler for SessionHub {
                 })
                 .map(|(id, _)| WalletId(*id)),
         );
-        *self.shielded_scan.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.end_shielded_scan();
         let mut synced = self
             .shielded_synced
             .lock()

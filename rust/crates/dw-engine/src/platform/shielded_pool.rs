@@ -4217,11 +4217,12 @@ pub(crate) async fn sync_info(pw: &PwLib) -> ShieldedSyncInfo {
     });
     let hub = &session.hub;
     info.established = bound && hub.shielded_established(pw.wallet_id);
-    info.syncing = session
+    let pass_runs = session
         .manager()
-        .is_ok_and(|m| m.shielded_sync().is_syncing())
-        || session.platform.shielded_refreshes.active();
-    info.scan = hub.shielded_scan().filter(|_| info.syncing);
+        .is_ok_and(|m| m.shielded_sync().is_syncing());
+    info.syncing = pass_runs || session.platform.shielded_refreshes.active();
+    // Progress is the running pass's own: a refresh ask alone shows none.
+    info.scan = hub.shielded_scan().filter(|_| pass_runs);
     info.last_pass_failed = hub.shielded_pass_failed(pw.wallet_id);
     info.last_pass_failure_reason = hub
         .shielded_pass_failure_reason(pw.wallet_id)
@@ -4509,10 +4510,11 @@ impl ShieldedLib for PwShielded {
         let sync = self.manager.shielded_sync();
         let platform = &self.pw.session.platform;
         let checked = (platform.shielded_checked_at).load(Ordering::Acquire);
+        let pass_runs = sync.is_syncing();
         SyncState {
-            syncing: sync.is_syncing() || platform.shielded_refreshes.active(),
+            syncing: pass_runs || platform.shielded_refreshes.active(),
             last_sync_at: (sync.last_sync_unix_seconds()).max((checked != 0).then_some(checked)),
-            scan: self.pw.session.hub.shielded_scan(),
+            scan: self.pw.session.hub.shielded_scan().filter(|_| pass_runs),
             last_pass_failed: self.pw.session.hub.shielded_pass_failed(self.pw.wallet_id),
             last_pass_failure_reason: self
                 .pw
@@ -6503,6 +6505,18 @@ pub(crate) async fn refresh_pass(
     false
 }
 
+/// Ends the scan progress of a pass the library never reported complete.
+/// Only its completion event clears the progress, and a pass cut short, or
+/// stopped at a gap between fetched ranges, ends without one: its last
+/// progress, near the tree's end, would show on every later syncing read
+/// (a refresh ask, the next pass's locks) as "Syncing Shielded… 99.9%".
+/// A pass still holding the library's slot keeps its progress.
+pub(crate) fn end_unreported_scan(session: &NetworkSession, manager: &Manager) {
+    if !manager.shielded_sync().is_syncing() {
+        session.hub.end_shielded_scan();
+    }
+}
+
 /// Until the library's pass in flight ends, or [`SPEND_PASS_WAIT`].
 pub(crate) async fn wait_for_running_pass(manager: &std::sync::Weak<Manager>) {
     let deadline = tokio::time::Instant::now() + SPEND_PASS_WAIT;
@@ -6692,6 +6706,7 @@ async fn pass(
     #[cfg(test)]
     session.platform.passes_run.fetch_add(1, Ordering::SeqCst);
     let summary = manager.shielded_sync().sync_now(force).await;
+    end_unreported_scan(session, manager);
     phases.library_sync_ms = lap.next();
     if summary.error_count() > 0 {
         tracing::info!(
