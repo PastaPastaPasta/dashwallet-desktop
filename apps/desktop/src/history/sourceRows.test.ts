@@ -374,8 +374,16 @@ describe("shielded activity rows", () => {
     expect(sourceRowTitle(unshield)).toBe("Sent to Platform");
     const unshieldSelf = shieldedRow(shield("d2", { kind: "unshield", direction: "selfTransfer" }));
     expect([unshieldSelf.category, sourceRowTitle(unshieldSelf)]).toEqual(["platform", "Moved to Platform"]);
-    const withdrawal = shieldedRow(shield("w", { kind: "withdrawal", direction: "out", counterparty: "yCoreAddress" }));
+    // A withdrawal to the wallet's own address (the engine says selfTransfer) is Transfer's move; to any
+    // other address it is Pay's send from Shielded, a payment out with its fee.
+    const withdrawal = shieldedRow(shield("w", { kind: "withdrawal", direction: "selfTransfer", counterparty: "yCoreAddress" }));
     expect([withdrawal.category, sourceRowTitle(withdrawal)]).toEqual(["platform", "Moved to Dash wallet"]);
+    const paid = shieldedRow(shield("w2", { kind: "withdrawal", direction: "out", credits: "10000000000", feeCredits: "20000000", counterparty: "yPayee" }));
+    expect(paid).toMatchObject({ txType: "sendToAddress", category: "sent", amount: -10_020_000, address: "yPayee" });
+    expect(sourceRowTitle(paid)).toBe("Sent from Shielded");
+    expect(shieldedRow({ ...shield("w4", { kind: "withdrawal", direction: "out", status: "pending", counterparty: "yPayee" }), pendingDispatch: "broadcast" }).pendingDispatch).toBe("broadcast");
+    const unnamed = shieldedRow(shield("w3", { kind: "withdrawal", direction: "out", counterparty: null }));
+    expect([unnamed.category, sourceRowTitle(unnamed)]).toEqual(["platform", "Moved to Dash wallet"]);
     // Whatever its kind, a move between the account's own notes is internal: no sign.
     expect(shieldedRow(shield("s", { kind: "spend", direction: "selfTransfer" })).txType).toBe("platformTransfer");
     expect(sourceRowTitle(shieldedRow(shield("e", { kind: "identityTopUp", direction: "out" })))).toBe("Paid from Shielded");

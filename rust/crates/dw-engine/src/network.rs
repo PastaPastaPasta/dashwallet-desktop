@@ -25,6 +25,13 @@ impl DashNetwork {
         }
     }
 
+    /// Whether a shipped build spends from Shielded on this network: the
+    /// release answer of `ShieldedStatus.spends_available`, which a test
+    /// session may override but a release build cannot.
+    pub fn shielded_spends_released(&self) -> bool {
+        crate::platform::shielded_pool::release_keyset_spends(self.core_network())
+    }
+
     /// Directory name under the data root: `mainnet`, `testnet`,
     /// `devnet-<name>`, `regtest` (DESIGN-opus §1.7).
     pub fn dir_name(&self) -> String {

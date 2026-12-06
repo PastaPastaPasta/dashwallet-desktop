@@ -9,7 +9,6 @@ import type { NetworkInfo } from "../api/generated/types";
 import { useUi, type Route } from "../app/ui";
 import { useT } from "../i18n";
 import { Pay } from "./pay/Pay";
-import { ShieldedSendLink } from "./ShieldedSheet";
 import { UpgradeReplayNotice } from "./UpgradeReplayNotice";
 
 /** How wide a page's column grows: `form` for one focused form, `content` for a reading column,
@@ -133,7 +132,6 @@ export function PayPage({ walletId, network }: { walletId: string; network: Netw
     <Page route="pay">
       <UpgradeReplayNotice walletId={walletId} />
       <Pay key={`${network.dirName}:${walletId}:${links}`} prefill={prefill} coins={coins} walletId={walletId} network={network} />
-      <ShieldedSendLink walletId={walletId} network={network} />
     </Page>
   );
 }

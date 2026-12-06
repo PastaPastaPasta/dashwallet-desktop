@@ -5,7 +5,7 @@ import { hold } from "./transfer";
 
 // Localization (MP-14): Transfer under the two pseudo-locales (./pseudo.ts): each route's form, the
 // picker, the unavailable and loading lines, each route's confirmation, progress, outcome and
-// refusal, the Running line, and Pay's Send from Shielded with its unrecorded-spend question.
+// refusal, the Running line, and Pay from Shielded: its form, confirm and unrecorded-spend question.
 // States are reached as transfer.ts, shielded-max-sync.spec.ts and integration.spec.ts reach them.
 
 const SHIELDED_ADDRESS = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
@@ -20,6 +20,14 @@ const ROUTE_TO = [/^to$/];
 async function openHome(page: Page, scenario: string, theme: Theme, lang: string, extra = "") {
   await page.goto(fixtureUrl(scenario, theme, `${extra}&lang=${lang}`));
   await page.getByTestId("toolbar").waitFor();
+}
+
+/** Pay to the Shielded address with 0.5 typed: From is Shielded, and Review is offered. */
+async function payFromShielded(page: Page) {
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-amount").fill("0.5");
+  await page.getByTestId("pay-address").fill(SHIELDED_ADDRESS);
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
 }
 
 /** The route's form with `amount` typed and its fee line read. */
@@ -247,22 +255,28 @@ const STATES: Record<string, State> = {
   },
   "send-form": {
     scenario: "funded",
+    roots: ["pay-address-form"],
+    go: async (page) => {
+      await payFromShielded(page);
+      await expect(page.getByTestId("pay-shielded-memo")).toBeVisible();
+    },
+  },
+  "send-confirm": {
+    scenario: "funded",
     roots: ["shielded-sheet"],
     go: async (page) => {
-      await page.getByTestId("sidebar-pay").click();
-      await page.getByTestId("shielded-send").click();
-      await expect(page.getByTestId("shielded-body")).toHaveAttribute("data-step", "form");
+      await payFromShielded(page);
+      await page.getByTestId("pay-continue").click();
+      await expect(page.getByTestId("shielded-body")).toHaveAttribute("data-step", "confirm");
+      await expect(page.getByTestId("shielded-go")).toBeEnabled();
     },
   },
   "send-unrecorded": {
     scenario: "shielded-unrecorded",
     roots: ["shielded-unrecorded-dialog"],
     go: async (page) => {
-      await page.getByTestId("sidebar-pay").click();
-      await page.getByTestId("shielded-send").click();
-      await page.getByTestId("shielded-amount").fill("0.5");
-      await page.getByTestId("shielded-to").fill(SHIELDED_ADDRESS);
-      await page.getByTestId("shielded-next").click();
+      await payFromShielded(page);
+      await page.getByTestId("pay-continue").click();
       await expect(page.getByTestId("shielded-body")).toHaveAttribute("data-step", "confirm");
       await expect(page.getByTestId("shielded-go")).toBeEnabled();
       await page.getByTestId("shielded-go").click();

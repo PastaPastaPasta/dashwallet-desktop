@@ -145,15 +145,16 @@ export function platformRow(a: PlatformActivity, all?: readonly PlatformActivity
   };
 }
 
-/** A shielded activity row as a history row. Adding to the pool and a withdrawal to the Dash wallet
- * are internal moves (no sign); an `unshield` pays a Platform address (E1's contract), so it is
- * a payment out unless the engine says it is a self-transfer; the rest are received or paid. A
+/** A shielded activity row as a history row. Adding to the pool is an internal move (no sign). An
+ * `unshield` pays a Platform address and a `withdrawal` a Dash address (E1's contract): each is a
+ * payment out unless the engine says it is a self-transfer (a withdrawal it can't name the address
+ * of reads as the move to the Dash wallet it was before Pay could send one); the rest are received or paid. A
  * spend the engine holds open (`refusal: held`: refused, or its outcome not known yet), or with no refusal whose
  * notes are held (`held`, the status's `heldSpends`), may still go through: unconfirmed, with its
  * amount, never "Not accepted". A released refusal reads as released whatever `held` says. A payment out that was not refused
  * shows what left the balance, its fee included, as a Core payment does (#1725). */
 export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): ActivityRow {
-  const internal = a.kind === "shield" || a.kind === "shieldFromCore" || a.kind === "withdrawal" || a.direction === "selfTransfer";
+  const internal = a.kind === "shield" || a.kind === "shieldFromCore" || (a.kind === "withdrawal" && a.counterparty === null) || a.direction === "selfTransfer";
   const received = a.direction === "in";
   // The engine's refusal reads the library's holds with the journal, and a release is final: it
   // outranks the status's `heldSpends`, which may be from an earlier read.
@@ -169,7 +170,7 @@ export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): Ac
     category: internal ? "platform" : received ? "received" : "sent",
     address: a.counterparty,
     label: a.memo,
-    ...(a.status === "pending" && !mayLand && (internal || a.kind === "sent" || a.kind === "unshield") ? { pendingDispatch: a.pendingDispatch ?? "queued" } : {}),
+    ...(a.status === "pending" && !mayLand && (internal || a.kind === "sent" || a.kind === "unshield" || a.kind === "withdrawal") ? { pendingDispatch: a.pendingDispatch ?? "queued" } : {}),
   };
 }
 
@@ -216,7 +217,7 @@ export function sourceRowTitle(row: TxRow): string {
     case "unshield":
       return row.category === "platform" ? SourceRowText.shieldedToPlatform : SourceRowText.shieldedSentToPlatform;
     case "withdrawal":
-      return SourceRowText.moveToCore;
+      return row.category === "platform" ? SourceRowText.moveToCore : SourceRowText.shieldedSent;
     case "received":
       return SourceRowText.shieldedReceived;
     case "sent":

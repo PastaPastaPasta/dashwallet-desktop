@@ -4,8 +4,18 @@ import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, openTransfer, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Issue 809: a Shielded payment Platform refused at broadcast may still go through, so its notes
-// stay held, out of the balance. Home's Shielded row, Send from Shielded and Activity say so, and
+// stay held, out of the balance. Home's Shielded row, Pay from Shielded and Activity say so, and
 // nothing offers "Try again" for it.
+
+const SHIELDED_TO = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
+
+/** Pay to a Shielded address: From is Shielded. */
+async function payFromShielded(page: Page) {
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill(SHIELDED_TO);
+  await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
+  await expect(page.getByTestId("pay-shielded-memo")).toBeVisible();
+}
 
 async function shot(page: Page, name: string) {
   const dir = process.env.DW_SHOTS;
@@ -27,7 +37,7 @@ const heldRow = (page: Page, n: number) => page.locator(`button.tx-row[data-txid
 
 test.describe("Shielded funds held for a payment that may still go through", () => {
   for (const theme of THEMES) {
-    test(`Home, Send from Shielded and Activity explain one hold (${theme})`, async ({ page }) => {
+    test(`Home, Pay from Shielded and Activity explain one hold (${theme})`, async ({ page }) => {
       const errors = await open(page, "shielded-held", theme);
       const row = page.getByTestId("breakdown-shielded");
       await expect(row.locator(".breakdown-subtitle")).toBeEmpty();
@@ -36,17 +46,13 @@ test.describe("Shielded funds held for a payment that may still go through", () 
       await expect(row.getByRole("tooltip")).toContainText("held for a payment");
       await shot(page, `${theme}-home-held-one`);
 
-      await page.getByTestId("sidebar-pay").click();
-      await page.getByTestId("shielded-send").click();
-      const sheet = page.getByTestId("shielded-sheet");
-      await expect(sheet).toBeVisible();
-      await expect(page.getByTestId("shielded-held")).toContainText(
+      await payFromShielded(page);
+      await expect(page.getByTestId("pay-shielded-held")).toContainText(
         "is held for a payment that may still go through. If the network shows it can no longer go through, the amount comes back to your Shielded balance. DashPay Desktop keeps checking while it's open.",
       );
-      await expect(sheet).not.toContainText(/try again/i);
+      await expect(page.getByTestId("pay-address-form")).not.toContainText(/try again/i);
       expect(await seriousAxeViolations(page)).toEqual([]);
       await shot(page, `${theme}-send-held-one`);
-      await page.keyboard.press("Escape");
 
       await page.getByTestId("sidebar-activity").click();
       await page.getByTestId("tx-list").waitFor();
@@ -68,21 +74,18 @@ test.describe("Shielded funds held for a payment that may still go through", () 
       await row.focus();
       await expect(page.getByRole("tooltip")).toContainText("held for 2 payments");
       await shot(page, `${theme}-home-held-two`);
-      await page.getByTestId("sidebar-pay").click();
-      await page.getByTestId("shielded-send").click();
-      await expect(page.getByTestId("shielded-held")).toContainText("is held for 2 payments that may still go through. If the network shows one can no longer go through, its part comes back to your Shielded balance.");
+      await payFromShielded(page);
+      await expect(page.getByTestId("pay-shielded-held")).toContainText("is held for 2 payments that may still go through. If the network shows one can no longer go through, its part comes back to your Shielded balance.");
       await shot(page, `${theme}-send-held-two`);
       expect(errors).toEqual([]);
     });
   }
 
-  test("nothing held: the Shielded row and the sheet are as before", async ({ page }) => {
+  test("nothing held: the Shielded row and Pay's form are as before", async ({ page }) => {
     await open(page, "funded", "light");
     await expect(page.getByTestId("breakdown-shielded").locator("[role=tooltip]")).toHaveCount(0);
-    await page.getByTestId("sidebar-pay").click();
-    await page.getByTestId("shielded-send").click();
-    await expect(page.getByTestId("shielded-sheet")).toBeVisible();
-    await expect(page.getByTestId("shielded-held")).toHaveCount(0);
+    await payFromShielded(page);
+    await expect(page.getByTestId("pay-shielded-held")).toHaveCount(0);
   });
 
   test("discreet mode keeps the held amount to itself", async ({ page }) => {
@@ -131,20 +134,22 @@ test.describe("Shielded funds held for a payment that may still go through", () 
     });
   }
 
-  test("a generic pending Send from Shielded closes with do-not-resend guidance in the toast and Activity detail", async ({ page }) => {
+  test("a generic pending payment from Shielded closes with do-not-resend guidance in the toast and Activity detail", async ({ page }) => {
     const errors = await open(page, "funded", "light");
     await page.evaluate(() => {
       window.__dwFixture!.world.pending.shielded!.next = "unknown";
     });
-    await page.getByTestId("sidebar-pay").click();
-    await page.getByTestId("shielded-send").click();
-    await page.getByTestId("shielded-amount").fill("0.1");
-    await page.getByTestId("shielded-to").fill("tdash1zabcdef");
-    await page.getByTestId("shielded-next").click();
+    await payFromShielded(page);
+    await page.getByTestId("pay-amount").fill("0.1");
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    await page.getByTestId("pay-continue").click();
     await page.getByTestId("shielded-go").click();
     await authorize(page);
     await expect(page.getByTestId("shielded-sheet")).toHaveCount(0);
     await expect(page.locator(".toast")).toHaveText("Sending… Don't send it again: Activity shows it until it's confirmed.");
+    // It may still go through: Pay's form clears, so Review can't send it again as it stood.
+    await expect(page.getByTestId("pay-amount")).toHaveValue("");
+    await expect(page.getByTestId("pay-address")).toHaveValue("");
     await page.getByTestId("sidebar-activity").click();
     const row = page.locator('[data-txid^="shielded:sent:"]').first();
     await expect(row).toContainText("Sending…");

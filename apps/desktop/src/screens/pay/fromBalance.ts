@@ -94,10 +94,12 @@ export function fromRows(i: FromInputs): FromRow[] {
   const live = i.live ?? LIVE_SOURCES;
   const shown = (duffs: number | undefined) => (duffs === undefined || i.discreet ? null : i.amount(duffs));
   const poolReason = (source: "shielded" | "platform", duffs: number | undefined): string | null => {
-    if (i.directAddress && i.recipientPool !== source) return t("pay.contact.from.addressSource", { source: LABEL[source] });
+    // Shielded pays a Shielded address, and a Dash address by unshielding to it; Platform pays only a Platform address.
+    const pays = i.recipientPool === source || (source === "shielded" && i.recipientPool === undefined);
+    if (i.directAddress && !pays) return t("pay.contact.from.addressSource", { source: LABEL[source] });
     if (source === "shielded") {
       if (i.shieldedSpendsOff || (!i.directAddress && !live.has(source))) return SHIELDED_SPENDS_COPY.source;
-    } else if (!live.has(source)) return t("pay.contact.from.notOffered");
+    } else if (!i.directAddress && !live.has(source)) return t("pay.contact.from.notOffered");
     if (i.acceptsToo) return t("pay.contact.from.acceptsToo");
     if (duffs !== 0) return null;
     return source === "shielded" && i.shieldedHold ? t("pay.contact.from.shieldedHeld") : t("pay.contact.from.empty");

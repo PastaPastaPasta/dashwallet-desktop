@@ -99,8 +99,11 @@ async function maxConfirm(page: Page, route: "coreToShielded" | "coreToPlatform"
   await expect(page.getByTestId("transfer-continue")).toBeEnabled();
   await page.getByTestId("transfer-continue").click();
   await view(page, route, "steps");
+  const fees = route === "coreToShielded"
+    ? "and the Platform pool fee \\(about .+\\) come out of it, so Shielded gets about .+"
+    : "and the Platform fee \\(at most .+\\) come out of it, so your Platform address gets at least .+";
   const to = route === "coreToShielded" ? "Shielded" : "your Platform address";
-  await expect(page.getByTestId("core-max-confirm").locator(".sheet-text")).toHaveText(new RegExp(`^Move .+ from your Dash wallet to ${to}\\? That's everything Max can move\\. The network fee \\(about .+\\) comes out of it\\.$`));
+  await expect(page.getByTestId("core-max-confirm").locator(".sheet-text")).toHaveText(new RegExp(`^Move .+ from your Dash wallet to ${to}\\? That's everything Max can move\\. The network fee \\(about .+\\) ${fees}\\.$`));
   await expect(page.getByTestId("core-max-note")).toHaveText(notes);
   await expect(page.getByTestId(GO[route])).toBeEnabled();
 }
@@ -878,9 +881,12 @@ export const TRANSFER_STATES: TransferState[] = [
     id: "pay-shielded",
     scenario: "funded",
     go: async (page) => {
+      // Shielded is one of Pay's From sources: no link to a separate window.
       await page.getByTestId("sidebar-pay").click();
-      await expect(page.getByTestId("shielded-send")).toHaveText("Send from Shielded");
-      await expect(page.getByTestId("shielded-send")).toBeEnabled();
+      await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+      await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
+      await expect(page.getByTestId("pay-max")).toBeVisible();
+      await expect(page.getByTestId("shielded-send")).toHaveCount(0);
     },
   },
 ];

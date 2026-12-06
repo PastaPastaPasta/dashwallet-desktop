@@ -50,6 +50,8 @@ export const transfer = {
       shieldedMinimum: "You’ll receive at least {amount} in Shielded",
       shieldedExact: "You’ll receive {amount} in Shielded",
       recipient: "The recipient will receive {amount}",
+      /** Pay's unshield to a Dash address: the Core payout fee comes out of the amount. */
+      recipientAbout: "The recipient will receive about {amount}",
     },
     leaves: {
       core: "{amount} leaves your Dash wallet",
@@ -65,6 +67,8 @@ export const transfer = {
     platformFeeAbout: "Platform fee, about",
     platformFeeAtMost: "Platform fee, at most",
     poolFee: "Platform pool fee",
+    /** Platform → Dash wallet: what Platform withdraws after its own fee, before the Core network fee. */
+    withdrawn: "Withdrawn, before the network fee",
   },
   feeOnNextStep: "Fee shown on the next step",
   invalidAmount: "Enter an amount.",
@@ -264,14 +268,15 @@ export const transfer = {
     confirm: {
       quoting: "Working out the fee…",
       quoteFailed: "The fee could not be worked out.",
-      /** Max from the Dash wallet: `total` is everything the lock spends, `fee` its network fee. */
-      maxAll: "Move {total} from your Dash wallet to your Platform address? That's everything Max can move. The network fee (about {fee}) comes out of it.",
+      /** Max from the Dash wallet: `total` is everything the lock spends, `fee` its network fee, `platformFee` the most
+       * Platform takes and `receive` what the address gets at least. */
+      maxAll: "Move {total} from your Dash wallet to your Platform address? That's everything Max can move. The network fee (about {fee}) and the Platform fee (at most {platformFee}) come out of it, so your Platform address gets at least {receive}.",
       rows: {
         from: "From",
         fromValue: "Your Dash wallet",
         to: "To",
         toValue: "Your Platform address",
-        amount: "Amount",
+        amount: "Amount locked, before the Platform fee",
         fee: "Network fee",
         total: "Total from your wallet",
         platformFee: "Platform fee, taken from the amount",
@@ -328,7 +333,7 @@ export const transfer = {
     },
   },
 
-  /** Dash wallet ⇄ Shielded and Send from Shielded (shielded/flow.ts, ShieldedSheet.tsx). */
+  /** Dash wallet ⇄ Shielded and Pay's sends from Shielded (shielded/flow.ts, ShieldedSheet.tsx). */
   shielded: {
     /** While Shielded's account is not established (shielded/syncing.ts). */
     sync: {
@@ -367,25 +372,19 @@ export const transfer = {
       one: "{amount} is held for a payment that may still go through. If the network shows it can no longer go through, the amount comes back to your Shielded balance. DashPay Desktop keeps checking while it's open.",
       other: "{amount} is held for {count} payments that may still go through. If the network shows one can no longer go through, its part comes back to your Shielded balance. DashPay Desktop keeps checking while it's open.",
     },
-    titles: { add: "Add to Shielded", send: "Send from Shielded", receive: "Receive in Shielded" },
+    titles: { add: "Add to Shielded", receive: "Receive in Shielded" },
+    /** Transfer's route lines. */
     form: {
-      why: { amount: "Enter an amount first.", to: "Enter a Shielded address first.", memo: "The note is too long." },
       add: "Move Dash from your wallet into Shielded. It is locked first, then Dash Platform adds it to your private balance.",
-      send: "Send privately to another Shielded address.",
       out: "Move Shielded funds to your Dash wallet's next receive address.",
       toPlatform: "Move Shielded funds to your Platform address.",
-      to: "To (a Shielded address)",
-      memo: "Memo (optional)",
-      memoHint: "Up to 36 bytes, visible to the recipient only.",
-      available: "Available: {amount}",
-      invalidAmount: "Enter an amount.",
-      next: "Continue",
     },
     confirm: {
       quoting: "Working out the fee…",
       quoteFailed: "The fee could not be worked out.",
-      /** Max from the Dash wallet: `total` is everything the lock spends, `fee` its network fee. */
-      maxAll: "Move {total} from your Dash wallet to Shielded? That's everything Max can move. The network fee (about {fee}) comes out of it.",
+      /** Max from the Dash wallet: `total` is everything the lock spends, `fee` its network fee, `poolFee` the Platform
+       * pool fee and `receive` what Shielded gets. */
+      maxAll: "Move {total} from your Dash wallet to Shielded? That's everything Max can move. The network fee (about {fee}) and the Platform pool fee (about {poolFee}) come out of it, so Shielded gets about {receive}.",
       amount: "Amount",
       fee: "Network fee",
       coreFee: "Core network fee",
@@ -393,7 +392,7 @@ export const transfer = {
       poolFeeFixed: "The Platform pool fee is fixed at about {amount}, whatever you add.",
       total: "Total",
       totalFromWallet: "Total from your wallet",
-      lock: "Amount to add",
+      lock: "Amount locked, before the pool fee",
       gain: "Added to Shielded",
       receive: "You receive about",
       to: "To",
@@ -474,7 +473,7 @@ export const transfer = {
     close: "Close",
     show: "Show",
     unseen: "Your Shielded move has an update.",
-    /** Sending from Shielded waits until the last move's result is seen. */
+    /** Pay's send from Shielded waits until the last Transfer move's result is seen. */
     unseenSend: "Your last Shielded move has an update. Open it before you send from Shielded again.",
     receive: {
       text: "Money sent to this address stays private. Anyone with a Shielded balance can pay it.",

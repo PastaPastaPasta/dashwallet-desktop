@@ -159,6 +159,7 @@ jobs:
       - run: scripts/sign-stable-release-test.sh
       - run: ci/github/workflow-lint-test.sh
       - run: ci/github/linux-host-deps-test.sh
+      - run: ci/github/release-build-facts-test.sh
 
   script-tests-macos:
     name: Release scripts (macOS Bash 3.2, Python, osslsigncode)
@@ -187,6 +188,7 @@ jobs:
           PATH="$RUNNER_TEMP/bash32-bin:$PATH" /bin/bash -c '[[ "${BASH_VERSINFO[0]}" -eq 3 ]] || { echo "expected bash 3.x, got $BASH_VERSION" >&2; exit 1; }'
           PATH="$RUNNER_TEMP/bash32-bin:$PATH" /bin/bash ci/github/release-publish-test.sh
           PATH="$RUNNER_TEMP/bash32-bin:$PATH" /bin/bash scripts/sign-stable-release-test.sh
+          PATH="$RUNNER_TEMP/bash32-bin:$PATH" /bin/bash ci/github/release-build-facts-test.sh
 
   # Read-only: what this run builds and whether it may publish. Gates the builds (docs-only branch and
   # pull-request changes skip them) and the publish job (a release tag outside main never starts it).
@@ -274,6 +276,9 @@ jobs:
           echo "APP=$app" >> "$GITHUB_ENV"
           lipo -archs "$app/Contents/MacOS/dashpay-desktop"
           codesign -dv "$app" 2>&1 | grep -E "Signature|Identifier"
+      # #1951: the app as a user gets it spends from Shielded on mainnet and testnet.
+      - name: The app spends from Shielded on mainnet and testnet
+        run: ci/github/release-build-facts.sh "$APP/Contents/MacOS/dashpay-desktop" "$VERSION"
       - name: Pack unsigned .app archive for local detached signing (stable tags, opted-in candidates)
         if: ${{ needs.decide.outputs.detached == 'true' }}
         run: |
@@ -493,6 +498,9 @@ jobs:
           sleep 3
           echo "INSTALLED_EXE=$dest\\dashpay-desktop.exe" >> "$GITHUB_ENV"
           echo "LAUNCH_DATA=$RUNNER_TEMP\\dw-launch-data" >> "$GITHUB_ENV"
+      # #1951: the installed app spends from Shielded on mainnet and testnet.
+      - name: The installed app spends from Shielded on mainnet and testnet
+        run: ci/github/release-build-facts.sh "$(cygpath -u "$INSTALLED_EXE")" "$VERSION"
       - name: Launch the installed app and take a screenshot
         shell: pwsh
         run: |
@@ -561,6 +569,9 @@ jobs:
       # catches a broken pass-through on the next main push, before any tag.
       - name: The binary carries this run's build version
         run: grep -aqF "$VERSION" rust/target/release/dashpay-desktop || { echo "::error::build version $VERSION is not in dashpay-desktop" >&2; exit 1; }
+      # #1951: the built engine spends from Shielded on mainnet and testnet (ShieldedStatus.spendsAvailable).
+      - name: The binary spends from Shielded on mainnet and testnet
+        run: ci/github/release-build-facts.sh rust/target/release/dashpay-desktop "$VERSION"
       # dw-app's portal.rs: without these, a desktop whose portal cannot start shows no window for ~30 s.
       - name: The binary keeps the desktop-portal interposers
         run: |

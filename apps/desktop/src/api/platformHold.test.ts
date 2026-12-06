@@ -113,7 +113,7 @@ describe("the restore's Platform and Shielded hold, as each flow says it", () =>
   it("every place where nothing is being sent asks for the line without \"Nothing was sent\"", () => {
     const src = resolve(import.meta.dirname, "..");
     const sites: [string, string][] = [
-      ["screens/ShieldedSheet.tsx", "platformHoldText(line.state.error, false) ?? shieldedErrorText("],
+      ["screens/pay/PayFromShielded.tsx", "platformHoldText(e, false) ?? shieldedErrorText("],
       ["screens/ShieldedSheet.tsx", "platformHoldText(quote.error, false) ?? shieldedErrorText("],
       ["screens/ShieldedSheet.tsx", "platformHoldText(address.error, false) ?? shieldedErrorText("],
       ["screens/dashpay/WithdrawSheet.tsx", "platformHoldText(quote.error, false) ?? withdrawErrorText("],

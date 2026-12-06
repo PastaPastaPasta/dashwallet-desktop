@@ -11,8 +11,8 @@ export const pay = {
   mixedFeeUnknown: "Fully mixed coins are spent in whole denominations, so what is left over would go to fees.",
   address: {
     shielded: "This is a shielded address. This wallet cannot pay shielded addresses yet.",
-    /** A Shielded address while the wallet can send from Shielded: the button below opens that sheet with it. */
-    shieldedRoute: "This is a shielded address. Pay it from your Shielded balance with Send from Shielded.",
+    /** A Shielded address while the wallet can send from Shielded: From is the Shielded balance. */
+    shieldedRoute: "This is a Shielded address. It is paid from your Shielded balance.",
     otherNetwork: "This address is not valid on this network.",
   },
   available: {
@@ -124,7 +124,7 @@ export const pay = {
     remove: "Remove",
     clearAll: "Clear All",
     platform: "A Dash Platform address can't be added to a payment. Pay it on its own.",
-    shielded: "A shielded address can't be one of several recipients. Pay it on its own with Send from Shielded.",
+    shielded: "A shielded address can't be one of several recipients. Pay it on its own from your Shielded balance.",
   },
   duplicate: {
     title: "Duplicate address",
@@ -382,6 +382,15 @@ export const pay = {
       title: "Settled with another payment or move",
       text: "This payment and another payment or move from the same Platform addresses couldn't both go through, and only one did. DashPay Desktop can't tell which. Before paying again, check whether the recipient was paid.",
     },
+  },
+  /** Pay ▸ From Shielded (PayFromShielded.tsx): to a Shielded address, or out to a Dash address. */
+  shielded: {
+    title: "Pay from Shielded",
+    /** Only for a Shielded address: a Dash address takes no memo. */
+    memo: "Memo (optional)",
+    memoHint: "Up to 36 bytes, visible to the recipient only.",
+    memoTooLong: "The memo is too long.",
+    oneRecipient: "Shielded pays one recipient at a time. Remove the other recipients to pay from Shielded.",
   },
   platform: {
     title: "Pay from Platform",
