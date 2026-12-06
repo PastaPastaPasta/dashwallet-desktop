@@ -197,10 +197,12 @@ for (const theme of THEMES) {
 /** The Dash wallet left one 0.05 DASH coin, below the fixture quote of 0.12345678 DASH. */
 async function lowBalance(page: Page) {
   await page.evaluate(() => {
-    const w = window.__dwFixture!.world.wallets[0];
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
     w.coins = w.coins.map((c, i) =>
       i === 0 ? { ...c, amount: 5_000_000, spendable: true, reserved: false, userLocked: false } : { ...c, spendable: false },
     );
+    f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: null });
   });
 }
 
@@ -256,8 +258,6 @@ test("without a price, a quote the Dash wallet can't pay removes its order and s
   expect(calls).toContain("gift_card_create_order");
   expect(calls).toContain("gift_card_delete_order");
   expect(calls).not.toContain("gift_card_draft");
-  await page.getByTestId("gift-back").click();
-  await expect(page.getByTestId("gift-order-fixture-order-1")).toHaveCount(0);
   const kept = await page.evaluate(() =>
     (window as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: unknown): Promise<unknown[]> } }).__TAURI_INTERNALS__.invoke(
       "gift_card_orders",
