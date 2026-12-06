@@ -85,6 +85,7 @@ export function InstantOfferSheet({ wiz, network, votePollMs }: { wiz: Registrat
   return (
     <Sheet title={INSTANT_COPY.title} width="small" testId="instant-offer" onClose={() => wiz.dismissOffer()}>
       <form
+        className="form-stack"
         onSubmit={(e) => {
           e.preventDefault();
           create();

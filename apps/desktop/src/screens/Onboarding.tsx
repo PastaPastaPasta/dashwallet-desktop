@@ -391,7 +391,7 @@ function RestoreFile({ model, network }: { model: OnboardingModel; network: stri
         <Title>{t("onboarding.file.title")}</Title>
         <p className="onboarding-text">{t("onboarding.file.text")}</p>
         <form
-          className="onboarding-form"
+          className="onboarding-form form-stack"
           onSubmit={(e) => {
             e.preventDefault();
             void file.inspect(path);
@@ -452,7 +452,7 @@ function FileDetails({ model, network }: { model: OnboardingModel; network: stri
         {file.path}
       </p>
       <form
-        className="onboarding-form"
+        className="onboarding-form form-stack"
         onSubmit={(e) => {
           e.preventDefault();
           const p = plan.passphrase ? passphrase : null;

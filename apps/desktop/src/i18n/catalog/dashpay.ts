@@ -525,6 +525,7 @@ export const dashpay = {
     notLoaded: "Username not loaded",
     chooseName: "Choose a username",
     addUsername: "Add username",
+    marketplace: "Username marketplace",
     primaryName: "Primary",
     setPrimary: "Set as primary",
     setPrimaryFor: "Set {username} as primary",

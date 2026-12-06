@@ -173,7 +173,7 @@ function NameVoteForm({
 
   return (
     <form
-      className="mg-sheet-body"
+      className="mg-sheet-body form-stack"
       onSubmit={(e) => {
         e.preventDefault();
         void vote();
@@ -311,7 +311,7 @@ function NameVoteResult({
     }
   };
   return (
-    <div className="mg-sheet-body" data-testid="name-vote-result">
+    <div className="mg-sheet-body form-stack" data-testid="name-vote-result">
       <div className="tx-detail-summary">
         <h3 className="tx-detail-title mg-flush" aria-live="polite" data-testid="name-vote-result-title">
           {view.title}

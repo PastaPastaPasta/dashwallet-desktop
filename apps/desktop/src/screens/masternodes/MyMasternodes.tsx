@@ -570,7 +570,7 @@ function RenameSheet({ row, onClose }: { row: MasternodeRow; onClose: () => void
   return (
     <Sheet title={MnText.renameTitle} width="small" testId="mn-rename-sheet" onClose={onClose}>
       <form
-        className="mg-sheet-body"
+        className="mg-sheet-body form-stack"
         onSubmit={(e) => {
           e.preventDefault();
           void save();
