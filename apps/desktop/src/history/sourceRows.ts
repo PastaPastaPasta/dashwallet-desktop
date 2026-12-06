@@ -154,7 +154,9 @@ export function platformRow(a: PlatformActivity, all?: readonly PlatformActivity
  * amount, never "Not accepted". A released refusal reads as released whatever `held` says. A payment out that was not refused
  * shows what left the balance, its fee included, as a Core payment does (#1725). */
 export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): ActivityRow {
-  const internal = a.kind === "shield" || a.kind === "shieldFromCore" || (a.kind === "withdrawal" && a.counterparty === null) || a.direction === "selfTransfer";
+  // A send to the wallet's own shielded address: only its fee left the balance (#1963).
+  const toSelf = a.kind === "sent" && a.direction === "selfTransfer";
+  const internal = !toSelf && (a.kind === "shield" || a.kind === "shieldFromCore" || (a.kind === "withdrawal" && a.counterparty === null) || a.direction === "selfTransfer");
   const received = a.direction === "in";
   // The engine's refusal reads the library's holds with the journal, and a release is final: it
   // outranks the status's `heldSpends`, which may be from an earlier read.
@@ -162,11 +164,15 @@ export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): Ac
   const mayLand = a.status !== "confirmed" && (a.refusal ? a.refusal === "held" : (held?.has(a.id) ?? failedSpend));
   const kind = a.status === "confirmed" ? "confirmed" : a.status === "failed" && !mayLand ? "notAccepted" : "unconfirmed";
   const withFee = a.direction === "out" && !internal && kind !== "notAccepted" && a.feeCredits !== null;
-  const amount = creditsToDuffs((withFee ? BigInt(a.credits) + BigInt(a.feeCredits!) : BigInt(a.credits)).toString());
+  const amount = toSelf
+    ? kind === "notAccepted" || a.feeCredits === null
+      ? 0
+      : creditsToDuffs(a.feeCredits)
+    : creditsToDuffs((withFee ? BigInt(a.credits) + BigInt(a.feeCredits!) : BigInt(a.credits)).toString());
   return {
-    ...base(`shielded:${a.kind}:${a.id}${mayLand ? MAY_LAND : ""}`, statusOf(kind), a.createdAt, a.direction === "out" ? -amount : amount),
+    ...base(`shielded:${a.kind}:${a.id}${mayLand ? MAY_LAND : ""}`, statusOf(kind), a.createdAt, a.direction === "out" ? -amount : toSelf ? -amount || 0 : amount),
     blockHeight: a.blockHeight,
-    txType: internal ? "platformTransfer" : received ? "recvWithAddress" : "sendToAddress",
+    txType: toSelf ? "sendToSelf" : internal ? "platformTransfer" : received ? "recvWithAddress" : "sendToAddress",
     category: internal ? "platform" : received ? "received" : "sent",
     address: a.counterparty,
     label: a.memo,
@@ -221,7 +227,7 @@ export function sourceRowTitle(row: TxRow): string {
     case "received":
       return SourceRowText.shieldedReceived;
     case "sent":
-      return SourceRowText.shieldedSent;
+      return row.txType === "sendToSelf" ? TxTitle.sentToYourself : SourceRowText.shieldedSent;
     default:
       return SourceRowText.shieldedPaid;
   }

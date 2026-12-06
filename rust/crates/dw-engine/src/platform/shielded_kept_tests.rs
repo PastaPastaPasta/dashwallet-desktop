@@ -1,0 +1,304 @@
+//! Issue 1963: the rows this device recorded read the same after a restart.
+//! The amounts are the testnet report's: 0.3 shielded, 0.05 paid to the
+//! wallet's own shielded address with a memo (fee 0.0011414), then 0.05
+//! paid to an outside Dash address (fee 0.0022648).
+
+use std::collections::HashSet;
+
+use platform_wallet::wallet::shielded::{
+    ShieldedActivityEntry, ShieldedActivityKind as Kind, ShieldedActivityStatus as Status,
+    ShieldedDirection as Direction, ShieldedNote,
+};
+
+use super::shielded_kept::{merge, read, to_keep, write};
+use super::shielded_pool::mark_sends_to_self;
+use crate::WalletId;
+
+const SHIELDED: u64 = 29_835_860_000;
+const SELF_PAID: u64 = 5_000_000_000;
+const SELF_FEE: u64 = 114_140_000;
+const OUT_PAID: u64 = 5_000_000_000;
+const OUT_FEE: u64 = 226_480_000;
+const SELF_AT: u64 = 1_796_400_000_000;
+const OUT_AT: u64 = 1_796_400_060_000;
+
+fn nf(n: u8) -> [u8; 32] {
+    [n + 100; 32]
+}
+
+fn note(n: u8, value: u64, spent: bool) -> ShieldedNote {
+    ShieldedNote {
+        position: u64::from(n),
+        cmx: [n; 32],
+        nullifier: nf(n),
+        block_height: 9,
+        is_spent: spent,
+        value,
+        note_data: vec![0; 115],
+    }
+}
+
+/// A (the shield), B (paid to self), C (its change, spent by the outside
+/// payment) and D (that payment's change).
+fn notes() -> Vec<ShieldedNote> {
+    let change = SHIELDED - SELF_PAID - SELF_FEE;
+    vec![
+        note(1, SHIELDED, true),
+        note(2, SELF_PAID, false),
+        note(3, change, true),
+        note(4, change - OUT_PAID - OUT_FEE, false),
+    ]
+}
+
+fn memo() -> Vec<u8> {
+    let mut memo = b"rent".to_vec();
+    memo.resize(36, 0);
+    memo
+}
+
+/// The rows the library recorded as the payments went through.
+fn recorded() -> Vec<ShieldedActivityEntry> {
+    vec![
+        ShieldedActivityEntry {
+            id: [0xa1; 32],
+            kind: Kind::Sent,
+            direction: Direction::Out,
+            amount: SELF_PAID,
+            fee: Some(SELF_FEE),
+            counterparty: Some(vec![7; 43]),
+            memo: Some(memo()),
+            block_height: None,
+            status: Status::Confirmed,
+            created_at_ms: SELF_AT,
+            min_note_position: None,
+            note_cmxs: vec![[2; 32], [3; 32]],
+            spent_nullifiers: vec![nf(1)],
+        },
+        ShieldedActivityEntry {
+            id: [0xa2; 32],
+            kind: Kind::Withdrawal,
+            direction: Direction::Out,
+            amount: OUT_PAID,
+            fee: Some(OUT_FEE),
+            counterparty: Some(vec![0x76, 0xa9, 0x14, 9, 9, 9]),
+            memo: None,
+            block_height: None,
+            status: Status::Confirmed,
+            created_at_ms: OUT_AT,
+            min_note_position: None,
+            note_cmxs: vec![[4; 32]],
+            spent_nullifiers: vec![nf(3)],
+        },
+    ]
+}
+
+/// What the scan derives after a restart when one batch found both
+/// payments: one undated spend whose change outweighs what it spent.
+fn scanned_merge() -> ShieldedActivityEntry {
+    ShieldedActivityEntry {
+        id: [0xb0; 32],
+        kind: Kind::ShieldedSpend,
+        direction: Direction::Out,
+        amount: 0,
+        fee: None,
+        counterparty: None,
+        memo: None,
+        block_height: None,
+        status: Status::Confirmed,
+        created_at_ms: 0,
+        min_note_position: Some(2),
+        note_cmxs: vec![[2; 32], [3; 32], [4; 32]],
+        spent_nullifiers: vec![nf(1)],
+    }
+}
+
+/// A received row the scan found in another batch: no recorded row holds
+/// its note.
+fn scanned_receipt() -> ShieldedActivityEntry {
+    ShieldedActivityEntry {
+        id: [0xb1; 32],
+        kind: Kind::Received,
+        direction: Direction::In,
+        amount: 7,
+        note_cmxs: vec![[9; 32]],
+        spent_nullifiers: Vec::new(),
+        min_note_position: Some(9),
+        ..scanned_merge()
+    }
+}
+
+fn ids(rows: &[ShieldedActivityEntry]) -> Vec<[u8; 32]> {
+    rows.iter().map(|r| r.id).collect()
+}
+
+#[test]
+fn both_payments_read_as_recorded_after_a_restart() {
+    let after = merge(
+        vec![scanned_merge(), scanned_receipt()],
+        recorded(),
+        &HashSet::new(),
+    );
+    assert_eq!(ids(&after), [[0xa2; 32], [0xa1; 32], [0xb1; 32]]);
+    assert_eq!(after[0], recorded()[1]);
+    assert_eq!(after[1], recorded()[0]);
+}
+
+#[test]
+fn the_librarys_rows_win_over_kept_ones() {
+    let mut live = recorded();
+    live[0].block_height = Some(77);
+    let rows = merge(live.clone(), recorded(), &HashSet::new());
+    assert_eq!(rows, [live[1].clone(), live[0].clone()]);
+}
+
+/// A payment the scan found on its own: the scan's row has the recorded
+/// row's id (both hash the same output notes), and is the recorded one's.
+#[test]
+fn a_payment_the_scan_found_on_its_own_reads_as_recorded() {
+    let scanned_alone = |r: &ShieldedActivityEntry| ShieldedActivityEntry {
+        id: r.id,
+        note_cmxs: r.note_cmxs.clone(),
+        spent_nullifiers: r.spent_nullifiers.clone(),
+        ..scanned_merge()
+    };
+    let rows = merge(
+        recorded().iter().map(scanned_alone).collect(),
+        recorded(),
+        &HashSet::new(),
+    );
+    assert_eq!(rows, [recorded()[1].clone(), recorded()[0].clone()]);
+}
+
+/// After a restart the engine rebuilds an open spend's row with no kind,
+/// recipient or memo of its own: it reads as kept, in the library's status,
+/// and settles kept as confirmed once the library confirms it.
+#[test]
+fn a_rebuilt_row_keeps_what_was_kept_of_it() {
+    let mut kept = recorded()[0].clone();
+    kept.status = Status::Pending;
+    let rebuilt = ShieldedActivityEntry {
+        kind: Kind::ShieldedSpend,
+        counterparty: None,
+        memo: None,
+        fee: None,
+        created_at_ms: SELF_AT + 99_000,
+        note_cmxs: Vec::new(),
+        status: Status::Pending,
+        ..kept.clone()
+    };
+    let rows = merge(vec![rebuilt.clone()], vec![kept.clone()], &HashSet::new());
+    assert_eq!(rows, [kept.clone()]);
+    assert!(to_keep(std::slice::from_ref(&rebuilt), std::slice::from_ref(&kept)).is_empty());
+    let confirmed = ShieldedActivityEntry {
+        status: Status::Confirmed,
+        ..rebuilt
+    };
+    assert_eq!(to_keep(&[confirmed], &[kept]), [recorded()[0].clone()]);
+}
+
+/// A pending row put back confirmed is kept confirmed, so the journal is
+/// not read for it again.
+#[test]
+fn a_row_put_back_confirmed_is_kept_confirmed() {
+    let mut kept = recorded();
+    kept[0].status = Status::Pending;
+    let rows = merge(Vec::new(), kept.clone(), &HashSet::from([[0xa1; 32]]));
+    assert_eq!(to_keep(&rows, &kept), [recorded()[0].clone()]);
+}
+
+/// A kept pending row comes back only once its spend executed, confirmed;
+/// one the journal has not settled is the open spend's (the engine rebuilds
+/// that row itself), and a failed or unknown one never comes back.
+#[test]
+fn a_kept_pending_row_comes_back_only_once_its_spend_executed() {
+    let mut pending = recorded();
+    pending[0].status = Status::Pending;
+    pending[1].status = Status::Pending;
+    let executed = HashSet::from([[0xa1; 32]]);
+    let rows = merge(vec![scanned_receipt()], pending, &executed);
+    assert_eq!(ids(&rows), [[0xa1; 32], [0xb1; 32]]);
+    assert_eq!(rows[0].status, Status::Confirmed);
+
+    let mut failed = recorded();
+    failed[0].status = Status::Failed;
+    failed[1].status = Status::Unknown;
+    assert!(merge(Vec::new(), failed, &executed).is_empty());
+}
+
+#[test]
+fn only_recorded_rows_are_kept_and_a_confirmed_one_stays_confirmed() {
+    let kept = recorded();
+    assert!(to_keep(&[scanned_merge(), scanned_receipt()], &[]).is_empty());
+    assert_eq!(to_keep(&kept, &[]), kept);
+    assert!(to_keep(&kept, &kept).is_empty());
+
+    let mut pending = kept.clone();
+    pending[0].status = Status::Pending;
+    assert!(to_keep(&pending, &kept).is_empty(), "confirmed stays");
+    assert_eq!(to_keep(&kept, &pending), [kept[0].clone()]);
+    let mut failed = pending.clone();
+    failed[0].status = Status::Failed;
+    assert_eq!(to_keep(&failed, &pending), [failed[0].clone()]);
+}
+
+#[test]
+fn kept_rows_survive_the_database() {
+    let db = dw_appdb::AppDb::open_in_memory().unwrap();
+    let wallet = WalletId([5; 32]);
+    let mut rows = recorded();
+    rows.push(ShieldedActivityEntry {
+        id: [0xa3; 32],
+        kind: Kind::IdentityCreate {
+            identity_id: [6; 32],
+        },
+        status: Status::Pending,
+        ..recorded()[1].clone()
+    });
+    rows.push(ShieldedActivityEntry {
+        id: [0xa4; 32],
+        kind: Kind::TokenUnshield { identity_id: None },
+        ..recorded()[1].clone()
+    });
+    write(&db, wallet, &rows).unwrap();
+    let mut back = read(&db, wallet).unwrap();
+    back.sort_by_key(|r| r.id);
+    assert_eq!(back, rows);
+    assert!(read(&db, WalletId([6; 32])).unwrap().is_empty());
+}
+
+/// A send to the wallet's own address (its default one, or any whose
+/// outputs are all the wallet's notes) is a self-transfer: only its fee
+/// left the balance. A send with an output the wallet does not hold is a
+/// payment out.
+#[test]
+fn a_send_to_the_wallets_own_address_is_a_self_transfer() {
+    let notes = notes();
+    let own = [7; 43];
+    let sent = |to: u8, cmxs: Vec<[u8; 32]>| ShieldedActivityEntry {
+        counterparty: Some(vec![to; 43]),
+        note_cmxs: cmxs,
+        ..recorded()[0].clone()
+    };
+    let mut rows = vec![
+        sent(7, vec![[2; 32], [0x55; 32]]),
+        sent(8, vec![[2; 32], [3; 32]]),
+        sent(8, vec![[3; 32], [0x55; 32]]),
+        sent(8, Vec::new()),
+        recorded()[1].clone(),
+    ];
+    mark_sends_to_self(&mut rows, Some(own), Some(&notes));
+    let directions: Vec<_> = rows.iter().map(|r| r.direction).collect();
+    assert_eq!(
+        directions,
+        [
+            Direction::SelfTransfer,
+            Direction::SelfTransfer,
+            Direction::Out,
+            Direction::Out,
+            Direction::Out,
+        ]
+    );
+    let mut unread = vec![sent(8, vec![[2; 32], [3; 32]])];
+    mark_sends_to_self(&mut unread, None, None);
+    assert_eq!(unread[0].direction, Direction::Out);
+}

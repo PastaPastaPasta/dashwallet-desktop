@@ -361,6 +361,19 @@ pub(crate) trait ShieldedLib: Send + Sync {
     fn core_legs(&self) -> impl Future<Output = CoreLegs> + Send {
         async { CoreLegs::default() }
     }
+    /// The rows of the account this device recorded, as the engine keeps
+    /// them ([`super::shielded_kept`]), and the activity ids of the spends
+    /// the journal settled executed (read only while a kept row is pending).
+    /// Empty when they cannot be read.
+    fn kept_rows(
+        &self,
+    ) -> impl Future<Output = (Vec<ShieldedActivityEntry>, HashSet<[u8; 32]>)> + Send {
+        async { Default::default() }
+    }
+    /// Keeps `rows` ([`super::shielded_kept::write`]), best effort.
+    fn keep_rows(&self, rows: Vec<ShieldedActivityEntry>) -> impl Future<Output = ()> + Send {
+        async move { drop(rows) }
+    }
     /// A sync pass of every bound wallet now, past the caught-up cooldown,
     /// Returns the pass outcome, including a local history hold.
     /// `PassOutcome::Ran` means this pass scanned this wallet.
@@ -1082,19 +1095,28 @@ pub(crate) async fn history(
     let network = lib.network();
     let clock = lib.rest_clock().await.ok();
     let now = crate::events::unix_now();
-    let entries = lib.activity(0, u32::MAX).await?;
+    let mut entries = with_kept_rows(lib, lib.activity(0, u32::MAX).await?).await;
     let fees = (PlatformVersion::get(lib.protocol_version()).ok()).and_then(|version| {
         Some(PlatformFees {
             version,
             shield: shield_pool_fee(version).ok()?,
         })
     });
-    let restored = match fees {
+    let sends = entries.iter().any(|e| e.kind == Kind::Sent);
+    let scans = entries.iter().any(scanned);
+    let notes = if sends || scans {
+        lib.all_notes().await.ok()
+    } else {
+        None
+    };
+    if sends {
+        mark_sends_to_self(&mut entries, lib.address().await, notes.as_deref());
+    }
+    let restored = match (fees, &notes) {
         // Rows the notes cannot be read against show as the library has them.
-        Some(fees) if entries.iter().any(scanned) => match lib.all_notes().await {
-            Ok(notes) => restore(entries, &notes, &lib.core_legs().await, &fees),
-            Err(_) => Restored::as_they_are(entries),
-        },
+        (Some(fees), Some(notes)) if scans => {
+            restore(entries, notes, &lib.core_legs().await, &fees)
+        }
         _ => Restored::as_they_are(entries),
     };
     Ok((restored.rows.into_iter())
@@ -1109,6 +1131,42 @@ pub(crate) async fn history(
             row
         })
         .collect())
+}
+
+/// `entries` as [`super::shielded_kept::merge`] shows them, with the rows
+/// this device recorded that the library no longer holds; then keeps what
+/// the engine has not kept of them yet (a confirmation included). Display
+/// only.
+async fn with_kept_rows(
+    lib: &impl ShieldedLib,
+    entries: Vec<ShieldedActivityEntry>,
+) -> Vec<ShieldedActivityEntry> {
+    let (kept, executed) = lib.kept_rows().await;
+    let rows = super::shielded_kept::merge(entries, kept.clone(), &executed);
+    let new = super::shielded_kept::to_keep(&rows, &kept);
+    if !new.is_empty() {
+        lib.keep_rows(new).await;
+    }
+    rows
+}
+
+/// Marks each send to the wallet's own shielded address a self-transfer:
+/// one to its default `address`, or one whose outputs are all notes of the
+/// wallet (`notes`; a diversified address of its own). Only the fee left
+/// the balance. Display only.
+pub(super) fn mark_sends_to_self(
+    entries: &mut [ShieldedActivityEntry],
+    address: Option<[u8; 43]>,
+    notes: Option<&[ShieldedNote]>,
+) {
+    let own: HashSet<[u8; 32]> = notes.unwrap_or_default().iter().map(|n| n.cmx).collect();
+    for e in entries.iter_mut().filter(|e| e.kind == Kind::Sent) {
+        let to_default = address.is_some_and(|a| e.counterparty.as_deref() == Some(&a[..]));
+        let all_own = !e.note_cmxs.is_empty() && e.note_cmxs.iter().all(|c| own.contains(c));
+        if to_default || all_own {
+            e.direction = Direction::SelfTransfer;
+        }
+    }
 }
 
 /// Platform's fees at `version`, as a scan's rows are matched against the
@@ -3754,6 +3812,14 @@ impl EngineDispatch {
             tracing::warn!(wallet_id = %wallet, error = %e, "the shielded spend was not marked started");
             return None;
         }
+        if let Some(row) = row.clone() {
+            let kept = session
+                .appdb_op(move |db| super::shielded_kept::stage(db, wallet, row))
+                .await;
+            if let Err(e) = kept {
+                tracing::warn!(wallet_id = %wallet, error = %e, "the shielded spend's row was not kept");
+            }
+        }
         if let Some(row) = row
             && let Err(e) = record_dispatch_activity(&session, wallet, st_hash, row).await
         {
@@ -4441,6 +4507,37 @@ impl ShieldedLib for PwShielded {
     ) -> Result<Vec<ShieldedActivityEntry>, PlatformError> {
         let store = self.coordinator.store().read().await;
         (store.get_activity(self.subwallet(), offset as usize, limit as usize)).map_err(store_error)
+    }
+
+    async fn kept_rows(&self) -> (Vec<ShieldedActivityEntry>, HashSet<[u8; 32]>) {
+        let wallet = self.pw.wallet_id;
+        let kept = match self
+            .on_appdb(move |db| super::shielded_kept::read(db, wallet))
+            .await
+        {
+            Ok(kept) => kept,
+            Err(e) => {
+                tracing::warn!(wallet_id = %wallet, error = %e, "the kept shielded rows could not be read");
+                return Default::default();
+            }
+        };
+        if !kept.iter().any(|k| k.status == Status::Pending) {
+            return (kept, HashSet::new());
+        }
+        let executed = (self.pw.session.leases.shielded_artifacts(wallet).await)
+            .map(|artifacts| super::shielded_kept::executed(&artifacts))
+            .unwrap_or_default();
+        (kept, executed)
+    }
+
+    async fn keep_rows(&self, rows: Vec<ShieldedActivityEntry>) {
+        let wallet = self.pw.wallet_id;
+        if let Err(e) = self
+            .on_appdb(move |db| super::shielded_kept::write(db, wallet, &rows))
+            .await
+        {
+            tracing::warn!(wallet_id = %wallet, error = %e, "the shielded rows were not kept");
+        }
     }
 
     async fn core_legs(&self) -> CoreLegs {

@@ -390,6 +390,17 @@ describe("shielded activity rows", () => {
     expect(rowSource(received)).toBe("shielded");
   });
 
+  it("shows a send to the wallet's own shielded address as a send to yourself of its fee (#1963)", () => {
+    const toSelf = shieldedRow(shield("ts", { kind: "sent", direction: "selfTransfer", credits: "5000000000", feeCredits: "114140000", counterparty: "tdash1zown", memo: "Rent" }));
+    expect(toSelf).toMatchObject({ txType: "sendToSelf", category: "sent", amount: -114_140, address: "tdash1zown", label: "Rent" });
+    expect(sourceRowTitle(toSelf)).toBe("Sent to yourself");
+    const pending = shieldedRow(shield("tp", { kind: "sent", direction: "selfTransfer", status: "pending", credits: "5000000000", feeCredits: "114140000" }));
+    expect([pending.amount, pending.pendingDispatch]).toEqual([-114_140, "queued"]);
+    const refused = shieldedRow(shield("tr", { kind: "sent", direction: "selfTransfer", status: "failed", refusal: "released", credits: "5000000000", feeCredits: "114140000" }));
+    expect(Object.is(refused.amount, 0)).toBe(true);
+    expect(shieldedRow(shield("tn", { kind: "sent", direction: "selfTransfer", feeCredits: null })).amount).toBe(0);
+  });
+
   it("titles a contact payment by its source: Paid from Platform", () => {
     const row = platformRow(act("cp", { kind: "contactPayment", state: "done", to: "yXcontact", contact: { identity: "bob", contact: "me" } as never }));
     expect([sourceRowTitle(row), row.amount < 0]).toEqual(["Paid from Platform", true]);

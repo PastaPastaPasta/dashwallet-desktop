@@ -82,6 +82,14 @@ fn payee_text() -> String {
     payee().to_bech32m_string(Network::Regtest)
 }
 
+/// A shielded address of another unrelated regtest wallet: [`payee`] is
+/// the fake's own address.
+pub(super) fn stranger() -> OrchardAddress {
+    let keys = OrchardKeySet::from_seed(&[8; 64], Network::Regtest, 0).unwrap();
+    let raw = keys.viewing_keys().default_address.to_raw_address_bytes();
+    OrchardAddress::from_raw_bytes(&raw).unwrap()
+}
+
 /// The `n`th address of the wallet's Platform payment account.
 fn own_platform(n: u8) -> PlatformAddress {
     PlatformAddress::P2pkh([n.wrapping_add(0x50); 20])
@@ -2499,7 +2507,7 @@ fn history_shows_the_librarys_rows() {
     let platform = PlatformAddress::P2pkh([4; 20]);
     let rows = vec![
         ShieldedActivityEntry {
-            counterparty: Some(payee().to_raw_bytes().to_vec()),
+            counterparty: Some(stranger().to_raw_bytes().to_vec()),
             memo: Some(memo),
             fee: Some(20),
             created_at_ms: 1_700_000_000_999,
@@ -2558,7 +2566,10 @@ fn history_shows_the_librarys_rows() {
     );
     let sent = &shown[0];
     assert_eq!(sent.id, hex::encode([100u8; 32]));
-    assert_eq!(sent.counterparty.as_deref(), Some(payee_text().as_str()));
+    assert_eq!(
+        sent.counterparty,
+        Some(stranger().to_bech32m_string(Network::Regtest))
+    );
     assert_eq!(sent.memo.as_deref(), Some("lunch"));
     assert_eq!(
         (sent.fee_credits, sent.created_at),
