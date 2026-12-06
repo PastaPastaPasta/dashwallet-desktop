@@ -2412,21 +2412,29 @@ input[type="radio"]:disabled {
   gap: var(--dw-space-xs);
 }
 
-.tx-detail-who {
-  margin: 0;
+/* A transaction's heading: its type on one line, and what it was with (a contact, a label, an address)
+ * on one secondary line directly under it. */
+.tx-detail-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-xxxs);
   max-width: 100%;
   text-align: center;
-  font-size: var(--dw-type-title3-size);
-  font-weight: var(--dw-type-title3-weight);
-  line-height: var(--dw-type-title3-line);
-  overflow-wrap: anywhere;
 }
 
-.tx-detail-who-user {
+.tx-detail-heading > .tx-detail-title,
+.tx-detail-who {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tx-detail-who {
   color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  font-weight: var(--dw-type-footnote-weight);
-  line-height: var(--dw-type-footnote-line);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
 }
 
 .tx-detail-title {
@@ -2441,29 +2449,30 @@ input[type="radio"]:disabled {
   line-height: var(--dw-type-title1-line);
 }
 
-/* What the payment was worth when first seen (MP-01, rates-engine §6). */
-.tx-detail-fiat-then {
-  margin: 0;
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  font-weight: var(--dw-type-footnote-weight);
-  line-height: var(--dw-type-footnote-line);
-}
-
+/* The line under the amount: what it was worth when first seen (MP-01, rates-engine §6), the date and
+ * the status, one secondary line with a dot between each. */
 .tx-detail-status {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: var(--dw-space-s);
+  gap: var(--dw-space-xxs);
 }
 
+.tx-detail-status > * + *::before {
+  content: "·";
+  margin-inline-end: var(--dw-space-xxs);
+  color: var(--dw-role-text-secondary);
+}
+
+.tx-detail-fiat-then,
 .tx-detail-date,
 .tx-detail-state {
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
 }
 
+.tx-detail-fiat-then,
 .tx-detail-date {
   color: var(--dw-role-text-secondary);
 }
@@ -2472,14 +2481,9 @@ input[type="radio"]:disabled {
   color: var(--dw-role-danger);
 }
 
-.tx-detail-note {
-  margin: 0 0 var(--dw-space-l);
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
-}
-
-/* Why DashPay Desktop dropped the transaction itself, and where its coins are. */
+/* A line about the transaction under its status: why DashPay Desktop dropped it and where its coins are,
+ * a held or pending spend, a withheld coin. */
+.tx-detail-note,
 .tx-detail-dropped {
   max-width: 34rem;
   margin: 0;
@@ -2497,11 +2501,15 @@ input[type="radio"]:disabled {
   background: none;
   color: var(--dw-role-text-link);
   font-family: inherit;
-  font-size: var(--dw-type-subhead-medium-size);
-  font-weight: var(--dw-type-subhead-medium-weight);
-  line-height: var(--dw-type-subhead-medium-line);
-  text-decoration: underline;
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-line);
   text-underline-offset: 0.15em;
+}
+
+.tx-detail-explorer:hover:not(:disabled),
+.tx-detail-explorer:focus-visible {
+  text-decoration: underline;
 }
 
 .tx-detail-explorer:disabled {
@@ -2650,7 +2658,8 @@ input[type="radio"]:disabled {
 .inline-field select,
 .inline-field-column input,
 .filter-amount,
-.label-editor input,
+.tx-notes-field input,
+.tx-notes-field textarea,
 .tool-inline-form input,
 .tool-field,
 .console-input input {
@@ -3732,44 +3741,69 @@ input[type="radio"]:disabled {
   text-decoration: underline;
 }
 
-/* ------------------------------------------------------------------ detail actions (QT-105) */
+/* ------------------------------------------------------------------ detail notes and actions (QT-105) */
 
-.label-editor,
-.tx-actions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-xs);
-  padding: var(--dw-space-m) var(--dw-layout-card-padding);
+/* Label and Private note: one card, a field per row as in a detail list. The fields share one column and
+ * their Save buttons the other, so both buttons have one width and sit at the end of their field. */
+.tx-notes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--dw-space-s);
+  padding: var(--dw-space-xs) var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
 }
 
-.label-editor label {
+.tx-notes-field {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: end;
+  row-gap: var(--dw-space-xs);
+  padding: var(--dw-space-sm) 0;
+}
+
+.tx-notes-field + .tx-notes-field {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.tx-notes-field > label,
+.tx-notes-head,
+.tx-notes-field > .field-error {
+  grid-column: 1 / -1;
+}
+
+.tx-notes-field label {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
 }
 
-.label-editor-row,
-.tx-actions-row {
+.tx-notes-head {
   display: flex;
-  align-items: center;
+  justify-content: space-between;
+  align-items: baseline;
   gap: var(--dw-space-s);
 }
 
-.label-editor-row input {
-  flex: 1;
-  min-width: 0;
+.tx-notes-head .placeholder-note {
+  margin: 0;
 }
 
-.label-editor textarea {
+.tx-notes-field input,
+.tx-notes-field textarea {
   width: 100%;
+}
+
+.tx-notes-field textarea {
   resize: vertical;
-  padding: var(--dw-space-xs) var(--dw-space-sm);
-  border: 1px solid var(--dw-role-field-stroke);
-  border-radius: var(--dw-radius-text-field);
-  background: var(--dw-role-field-fill);
-  color: var(--dw-role-text-primary);
-  font: inherit;
+}
+
+/* Abandon, Resend, Move to Dash wallet and Cancel: the details' one actions area, its question or note
+ * above a row of buttons. */
+.tx-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
 }
 
 .tx-actions-question {
@@ -3779,8 +3813,18 @@ input[type="radio"]:disabled {
 }
 
 .tx-actions .form-problem,
-.tx-actions .placeholder-note {
+.tx-actions .placeholder-note,
+.tx-actions .topup-title {
   margin: 0;
+}
+
+/* Abandon is a button in the row, not a stray red word. */
+.tx-actions .dash-button-plainRed {
+  background: var(--dw-c-button-tinted-gray-background);
+}
+
+.tx-actions .dash-button-plainRed:disabled {
+  background: var(--dw-c-button-tinted-gray-background-disabled);
 }
 
 /* ------------------------------------------------------------------ lock screen (§4.4) */

@@ -71,7 +71,7 @@ export function CancelPanel({ flow, record, kind, activity, network, onMove }: {
   if (step === "done" && flow.outcome) {
     const result = cancelResult(flow.outcome, activity, record.id);
     return (
-      <div role="status" data-testid="platform-cancel-outcome" data-result={result}>
+      <div className="tx-actions" role="status" data-testid="platform-cancel-outcome" data-result={result}>
         <p className="sheet-text" id={`${outcomeId}-text`}>{cancelResultText(result, kind, recipient)}</p>
         <div className="sheet-actions">
           <DashButton variant="filledBlue" size="large" data-testid="platform-cancel-close" data-result-action aria-describedby={`${outcomeId}-text`} onClick={() => flow.close()}>
@@ -83,7 +83,7 @@ export function CancelPanel({ flow, record, kind, activity, network, onMove }: {
   }
   if (step === "refused")
     return (
-      <div data-testid="platform-cancel-refused">
+      <div className="tx-actions" data-testid="platform-cancel-refused">
         <p className="form-problem" role="alert">
           {refusal(flow.error)}
         </p>
@@ -96,7 +96,7 @@ export function CancelPanel({ flow, record, kind, activity, network, onMove }: {
       </div>
     );
   return (
-    <div data-testid="platform-cancel-confirm">
+    <div className="tx-actions" data-testid="platform-cancel-confirm">
       <p className="topup-title">{CANCEL_COPY.title(kind)}</p>
       {flow.quoteError ? (
         <p className="form-problem" role="alert" data-testid="platform-cancel-quote-error">
@@ -202,9 +202,11 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
     <>
       <div className="tx-detail-summary" data-testid="source-detail-summary">
         <Icon id={problem ? "txDetailError" : row.amount < 0 || row.category === "sent" ? "txDetailSent" : "txDetailReceived"} size={50} />
-        <h3 className="tx-detail-title" data-testid="source-detail-title">
-          {activityRowTitle(row)}
-        </h3>
+        <div className="tx-detail-heading">
+          <h3 className="tx-detail-title" data-testid="source-detail-title">
+            {activityRowTitle(row)}
+          </h3>
+        </div>
         {!replaced && !(unknown && row.amount === 0) && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={display.full(shown.duffs, shown.signed)} unitName={unit} glyphFactor={0.8} />}
         <div className="tx-detail-status">
           {date && (
@@ -216,17 +218,17 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
             {status}
           </span>
         </div>
+        {refusalText && (
+          <p className="tx-detail-note" data-testid="source-detail-refusal">
+            {refusalText}
+          </p>
+        )}
+        {pendingShieldedSpend && (
+          <p className="tx-detail-note" data-testid="source-detail-pending-note">
+            {t("activity.sourceDetail.pendingShieldedSpend")}
+          </p>
+        )}
       </div>
-      {refusalText && (
-        <p className="tx-detail-note" data-testid="source-detail-refusal">
-          {refusalText}
-        </p>
-      )}
-      {pendingShieldedSpend && (
-        <p className="tx-detail-note" data-testid="source-detail-pending-note">
-          {t("activity.sourceDetail.pendingShieldedSpend")}
-        </p>
-      )}
       {hasFacts && (
         <dl className="detail-list card-l1" data-testid="source-detail-facts">
           {found.source === "shielded" ? (
