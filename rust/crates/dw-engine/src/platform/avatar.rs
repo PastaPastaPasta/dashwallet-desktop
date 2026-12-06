@@ -5,7 +5,7 @@
 //! are `avatar_fetch.rs`, `avatar_image.rs` and `avatar_cache.rs`. Not part
 //! of the facade.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::future::Future;
 use std::hash::Hash;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -483,8 +483,11 @@ struct Classified {
     error: AvatarError,
     /// HTTP status, when the host answered.
     status: Option<u16>,
-    /// 429 or 503: the host's back-off is the retry, not a per-URL row.
+    /// 429 or 503. The host map is only the cross-URL back-off; the URL's
+    /// own row lasts `limit_secs`.
     host_backoff: bool,
+    /// Clamped seconds the published URL waits before another fetch.
+    limit_secs: Option<u64>,
     /// The warn line for this failure was already emitted.
     quiet: bool,
 }
@@ -495,24 +498,32 @@ fn classify(e: FetchError) -> Classified {
             error: AvatarError::TooLarge,
             status: None,
             host_backoff: false,
+            limit_secs: None,
             quiet: false,
         },
         FetchError::Status(status) => Classified {
             error: AvatarError::FetchFailed,
             status: Some(status),
             host_backoff: false,
+            limit_secs: None,
             quiet: false,
         },
-        FetchError::RateLimited { status, repeat, .. } => Classified {
+        FetchError::RateLimited {
+            status,
+            after,
+            repeat,
+        } => Classified {
             error: AvatarError::FetchFailed,
             status: Some(status),
             host_backoff: true,
+            limit_secs: Some(after.as_secs().clamp(30, RECHECK.as_secs())),
             quiet: repeat,
         },
         _ => Classified {
             error: AvatarError::FetchFailed,
             status: None,
             host_backoff: false,
+            limit_secs: None,
             quiet: false,
         },
     }
@@ -543,8 +554,15 @@ fn heard(result: Result<Option<Vec<u8>>, AvatarError>) -> ReadOut {
 /// Whether `row` was fetched within [`RECHECK`]; a time ahead of the clock
 /// is not fresh.
 fn fresh(row: &AvatarRow, now: u64) -> bool {
+    let window = limit_window(&row.status).unwrap_or(RECHECK.as_secs());
     now.checked_sub(row.fetched_at)
-        .is_some_and(|age| age < RECHECK.as_secs())
+        .is_some_and(|age| age < window)
+}
+
+/// Seconds a `limited:<secs>` row stays fresh: the clamped `Retry-After`.
+fn limit_window(status: &str) -> Option<u64> {
+    let secs: u64 = status.strip_prefix("limited:")?.parse().ok()?;
+    Some(secs.clamp(30, RECHECK.as_secs()))
 }
 
 /// Fetch, decode, cache: what a session shares between its reads.
@@ -558,9 +576,10 @@ pub(super) struct Pipeline {
     /// Held by each store call's blocking task: the close waits for those a
     /// revoked read left running (issue #190).
     calls: Arc<tokio::sync::RwLock<()>>,
-    /// Failure rows already warned in this process. A row written by an
+    /// Failure rows already warned in this process, oldest first, capped so
+    /// a long session cannot grow it without bound. A row written by an
     /// earlier session is warned once, then quiet until it is fetched again.
-    remembered: Mutex<HashSet<String>>,
+    remembered: Mutex<VecDeque<String>>,
 }
 
 impl Pipeline {
@@ -666,7 +685,7 @@ impl Pipeline {
         drop(_permit);
         drop(turn);
         let crop = target.crop;
-        let (result, status, quiet, host_backoff) = match fetched {
+        let (result, status, quiet, host_backoff, limit_secs) = match fetched {
             Ok(bytes) => (
                 self.decoding(move || {
                     avatar_image::ingest_for_hash(&bytes, crop, expected_hash.as_deref())
@@ -675,6 +694,7 @@ impl Pipeline {
                 None,
                 false,
                 false,
+                None,
             ),
             Err(e) => {
                 tracing::debug!(error = %e, "avatar fetch failed");
@@ -684,6 +704,7 @@ impl Pipeline {
                     failed.status,
                     failed.quiet,
                     failed.host_backoff,
+                    failed.limit_secs,
                 )
             }
         };
@@ -694,9 +715,14 @@ impl Pipeline {
                 self.blocking(move |s| s.record_ok(&url_sha, &stem, &i, now))
                     .await
             }
-            // A 429 or 503 retries on the host's clock, not the ten-minute
-            // per-URL failure row.
-            Err(_) if host_backoff => Ok(()),
+            // The host map can drop this URL's hosts. The row is what stops
+            // the next read, for the clamped Retry-After and no longer.
+            Err(_) if host_backoff => {
+                let secs = limit_secs.unwrap_or(RECHECK.as_secs());
+                let status = format!("limited:{secs}");
+                self.blocking(move |s| s.record_failure(&url_sha, &status, now))
+                    .await
+            }
             Err(e) => {
                 let status = status_of(e);
                 self.blocking(move |s| s.record_failure(&url_sha, status, now))
@@ -808,7 +834,7 @@ impl Pipeline {
             } else if fresh(&row, unix_now()) && (row.status != "ok" || row.dhash.is_some()) {
                 // The fetch that wrote the row already warned, except when
                 // that was another session: warn once here, then stay quiet.
-                let first = self.remembered.lock().unwrap().insert(remembered_key);
+                let first = self.remember(&remembered_key);
                 return ReadOut {
                     result: Err(refusal(&row.status)),
                     status: None,
@@ -826,10 +852,7 @@ impl Pipeline {
                 // The row, when one is kept, is warned here. Later reads of
                 // it in this session stay quiet.
                 if !brought.quiet {
-                    self.remembered
-                        .lock()
-                        .unwrap()
-                        .insert(remembered_key.clone());
+                    self.remember(&remembered_key);
                 }
                 return ReadOut {
                     result: Err(e),
@@ -840,7 +863,7 @@ impl Pipeline {
         };
         let dhashes = ingested.row_dhashes();
         if !avatar_image::matches(&hex::encode(ingested.sha), dhashes.as_deref(), profile) {
-            self.remembered.lock().unwrap().insert(remembered_key);
+            self.remember(&remembered_key);
             return heard(Err(AvatarError::HashMismatch));
         }
         heard(Ok(Some(ingested.thumbnail(size).to_vec())))
@@ -885,6 +908,34 @@ impl Pipeline {
     #[cfg(test)]
     pub(super) fn expire_backoff(&self, host: &str) {
         self.fetcher.expire_backoff(host);
+    }
+
+    /// Makes `published`'s failure row `age` seconds old, for tests.
+    #[cfg(test)]
+    pub(super) fn age_failure(&self, published: &str, age: Duration) {
+        let target = Target::parse(published).unwrap();
+        let at = unix_now().saturating_sub(age.as_secs());
+        self.store.age_row(&target.url_sha, at);
+    }
+
+    /// Whether this session has already warned for `key`. Caps the set.
+    fn remember(&self, key: &str) -> bool {
+        const CAP: usize = 256;
+        let mut seen = self.remembered.lock().unwrap();
+        if seen.iter().any(|saved| saved == key) {
+            return false;
+        }
+        if seen.len() >= CAP {
+            seen.pop_front();
+        }
+        seen.push_back(key.to_owned());
+        true
+    }
+
+    /// Plants a host back-off without a fetch, for tests.
+    #[cfg(test)]
+    pub(super) fn seed_host_limit(&self, host: &str, after: Duration, serial: bool) {
+        self.fetcher.seed_limit(host, after, serial);
     }
 
     /// Whether a 429 put `host` on one-at-a-time fetches, for tests.

@@ -40,7 +40,7 @@ const RATE_LIMIT_MIN: Duration = Duration::from_secs(30);
 const RATE_LIMIT_MAX: Duration = Duration::from_secs(10 * 60);
 /// Hosts remembered for a 429 or 503. Expired entries that are not fetched
 /// one at a time are dropped; what remains is capped.
-const HOST_BACKOFFS: usize = 256;
+pub(super) const HOST_BACKOFFS: usize = 256;
 
 /// Why a fetch failed. All but `TooLarge` are `avatar.fetch_failed` to a
 /// host; the variant is kept for logs and tests.
@@ -466,16 +466,22 @@ impl Fetcher {
                 state.serial = true;
             }
         }
+        let protected: std::collections::HashSet<String> =
+            chain.iter().filter_map(Self::host_key).collect();
         let now = std::time::Instant::now();
-        hosts.retain(|_, state| state.serial || state.until > now);
+        // Expired waits go first, of either kind. A host just written for
+        // this chain stays, so a full map cannot drop the back-off or the
+        // one-at-a-time lock this answer created.
+        hosts.retain(|host, state| protected.contains(host) || state.until > now);
         if hosts.len() > HOST_BACKOFFS {
-            let mut ranked: Vec<(std::time::Instant, bool, String)> = hosts
+            let mut ranked: Vec<(std::time::Instant, String)> = hosts
                 .iter()
-                .map(|(host, state)| (state.until, state.serial, host.clone()))
+                .filter(|(host, _)| !protected.contains(*host))
+                .map(|(host, state)| (state.until, host.clone()))
                 .collect();
-            ranked.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+            ranked.sort_by_key(|(until, _)| *until);
             let drop_n = hosts.len() - HOST_BACKOFFS;
-            for (_, _, host) in ranked.into_iter().take(drop_n) {
+            for (_, host) in ranked.into_iter().take(drop_n) {
                 hosts.remove(&host);
             }
         }
@@ -483,7 +489,7 @@ impl Fetcher {
     }
 
     #[cfg(test)]
-    fn seed_limit(&self, host: &str, after: Duration, serial: bool) {
+    pub(super) fn seed_limit(&self, host: &str, after: Duration, serial: bool) {
         let url = Url::parse(&format!("http://{host}/x")).unwrap();
         let status = if serial { 429 } else { 503 };
         self.note_chain(std::slice::from_ref(&url), status, after);
@@ -900,12 +906,25 @@ mod tests {
         assert!(fetcher.backoff_left("gone.test").is_none());
         assert!(fetcher.backoff_left("stay.test").is_some());
 
-        fetcher.seed_limit("serial.test", Duration::ZERO, true);
-        assert!(fetcher.fetches_one_at_a_time("serial.test"));
-        assert_eq!(fetcher.turn_count(), 1);
+        // A just-written host is kept; the next write drops it once the
+        // wait has already passed, and drops its one-at-a-time lock too.
+        fetcher.seed_limit("old429.test", Duration::ZERO, true);
+        fetcher.seed_limit("later.test", Duration::from_secs(120), false);
+        assert!(fetcher.backoff_left("old429.test").is_none());
+        assert_eq!(fetcher.turn_count(), 0);
+        assert!(fetcher.backoff_left("later.test").is_some());
+
+        // An expired 429 loses its wait and its one-at-a-time lock on the
+        // next write. The live entry stays.
+        fetcher.seed_limit("was.test", Duration::from_secs(120), true);
+        fetcher.expire_backoff("was.test");
+        fetcher.seed_limit("now.test", Duration::from_secs(400), false);
+        assert!(fetcher.backoff_left("was.test").is_none());
+        assert!(fetcher.backoff_left("now.test").is_some());
+        assert!(!fetcher.fetches_one_at_a_time("was.test"));
 
         for i in 0..HOST_BACKOFFS + 40 {
-            fetcher.seed_limit(&format!("n{i}.test"), Duration::from_secs(120), true);
+            fetcher.seed_limit(&format!("n{i}.test"), Duration::from_secs(500), true);
         }
         assert_eq!(fetcher.limited_hosts(), HOST_BACKOFFS);
         assert_eq!(fetcher.turn_count(), HOST_BACKOFFS);

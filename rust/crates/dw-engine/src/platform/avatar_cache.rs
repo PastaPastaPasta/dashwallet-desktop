@@ -321,6 +321,16 @@ impl AvatarStore {
         });
     }
 
+    /// Sets `url_sha`'s `fetched_at`, for tests that move the failure clock.
+    #[cfg(test)]
+    pub(super) fn age_row(&self, url_sha: &str, fetched_at: u64) {
+        let Ok(Some(mut row)) = self.db.avatar_row(url_sha) else {
+            return;
+        };
+        row.fetched_at = fetched_at;
+        self.put(&row);
+    }
+
     /// Records a fetch or decode that failed with `status`.
     pub(super) fn record_failure(&self, url_sha: &str, status: &str, now: u64) {
         let _w = lock(&self.writes);

@@ -2639,6 +2639,10 @@ async fn a_rate_limited_host_backs_off_for_retry_after() {
     assert!(!rig.pipeline.fetches_one_at_a_time("down.test"));
 
     rig.pipeline.expire_backoff("good.test");
+    rig.pipeline.age_failure(
+        &rig.server.url("good.test", "/a.png"),
+        Duration::from_secs(600),
+    );
     rig.server.route("/a.png", Route::ok(bytes.clone()));
     assert!(
         rig.read(&profile).await.unwrap().is_some(),
@@ -2682,6 +2686,152 @@ async fn a_redirect_to_a_rate_limited_host_is_not_refetched() {
     );
     assert!(rig.pipeline.fetches_one_at_a_time("lim.test"));
     assert!(!rig.pipeline.fetches_one_at_a_time("good.test"));
+}
+
+/// Plants [`HOST_BACKOFFS`] expired 429 entries. `expire_backoff` does not
+/// prune, so the map stays full of dead rows until the next real fetch.
+fn fill_expired_rate_limits(pipeline: &super::avatar::Pipeline) {
+    use super::avatar_fetch::HOST_BACKOFFS;
+    for i in 0..HOST_BACKOFFS {
+        let host = format!("expired{i}.test");
+        pipeline.seed_host_limit(&host, Duration::from_secs(120), true);
+        pipeline.expire_backoff(&host);
+    }
+}
+
+fn hit_count(hits: &[String], path: &str) -> usize {
+    hits.iter().filter(|hit| hit.as_str() == path).count()
+}
+
+/// A full map of expired 429s must not let a redirect to a 429 host be
+/// fetched again on every read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_map_of_expired_limits_still_backs_off_a_redirect() {
+    let rig = Rig::new().await;
+    fill_expired_rate_limits(&rig.pipeline);
+    rig.script.answer("lim.test", vec![vec![LOCAL]]);
+    let bytes = png(8, 8);
+    rig.server.route(
+        "/hop",
+        Route::redirect(&rig.server.url("lim.test", "/limited.png")),
+    );
+    rig.server.route(
+        "/limited.png",
+        Route::status(429, &[("Retry-After", "600")]),
+    );
+    let profile = profile_for(&rig.server.url("good.test", "/hop"), &bytes);
+    for _ in 0..5 {
+        assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    }
+    let hits = rig.server.hits();
+    assert_eq!(hit_count(&hits, "/hop"), 1, "{hits:?}");
+    assert_eq!(hit_count(&hits, "/limited.png"), 1, "{hits:?}");
+}
+
+/// A full map of expired 429s must not let a direct 503 be fetched again
+/// on every read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_map_of_expired_limits_still_backs_off_a_503() {
+    let rig = Rig::new().await;
+    fill_expired_rate_limits(&rig.pipeline);
+    rig.script.answer("svc.test", vec![vec![LOCAL]]);
+    let bytes = png(8, 8);
+    rig.server
+        .route("/down.png", Route::status(503, &[("Retry-After", "90")]));
+    let profile = profile_for(&rig.server.url("svc.test", "/down.png"), &bytes);
+    for _ in 0..5 {
+        assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    }
+    let hits = rig.server.hits();
+    assert_eq!(hit_count(&hits, "/down.png"), 1, "{hits:?}");
+}
+
+/// 256 live 429s that expire later than a new 429 evict that host. The
+/// published URL's own row still stops the next read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_map_of_live_limits_still_keeps_the_url_row() {
+    use super::avatar_fetch::HOST_BACKOFFS;
+    let rig = Rig::new().await;
+    for i in 0..HOST_BACKOFFS {
+        rig.pipeline
+            .seed_host_limit(&format!("live{i}.test"), Duration::from_secs(600), true);
+    }
+    rig.script.answer("short.test", vec![vec![LOCAL]]);
+    let bytes = png(8, 8);
+    rig.server
+        .route("/new.png", Route::status(429, &[("Retry-After", "60")]));
+    let profile = profile_for(&rig.server.url("short.test", "/new.png"), &bytes);
+    for _ in 0..5 {
+        assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    }
+    let hits = rig.server.hits();
+    assert_eq!(hit_count(&hits, "/new.png"), 1, "{hits:?}");
+    assert!(
+        within(rig.pipeline.backoff_left("short.test"), 60),
+        "the new 429 was evicted: {:?}",
+        rig.pipeline.backoff_left("short.test")
+    );
+    assert!(rig.pipeline.fetches_one_at_a_time("short.test"));
+}
+
+/// 256 longer-lived 429s must not drop a new redirect chain's back-off or
+/// its one-at-a-time lock.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_chain_keeps_its_backoff_on_a_full_map() {
+    use super::avatar_fetch::HOST_BACKOFFS;
+    let rig = Rig::new().await;
+    for i in 0..HOST_BACKOFFS {
+        rig.pipeline
+            .seed_host_limit(&format!("live{i}.test"), Duration::from_secs(600), true);
+    }
+    rig.script.answer("lim.test", vec![vec![LOCAL]]);
+    let bytes = png(8, 8);
+    rig.server.route(
+        "/hop",
+        Route::redirect(&rig.server.url("lim.test", "/limited.png")),
+    );
+    rig.server
+        .route("/limited.png", Route::status(429, &[("Retry-After", "60")]));
+    let profile = profile_for(&rig.server.url("good.test", "/hop"), &bytes);
+    for _ in 0..5 {
+        assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    }
+    let hits = rig.server.hits();
+    assert_eq!(hit_count(&hits, "/hop"), 1, "{hits:?}");
+    assert_eq!(hit_count(&hits, "/limited.png"), 1, "{hits:?}");
+    assert!(
+        within(rig.pipeline.backoff_left("good.test"), 60),
+        "{:?}",
+        rig.pipeline.backoff_left("good.test")
+    );
+    assert!(
+        within(rig.pipeline.backoff_left("lim.test"), 60),
+        "{:?}",
+        rig.pipeline.backoff_left("lim.test")
+    );
+    assert!(rig.pipeline.fetches_one_at_a_time("lim.test"));
+    assert!(!rig.pipeline.fetches_one_at_a_time("good.test"));
+}
+
+/// The per-URL row lasts the clamped Retry-After, not the ten-minute
+/// failure window. The host wait is cleared so only the row can stop the
+/// middle read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rate_limit_row_lasts_the_backoff() {
+    let rig = Rig::new().await;
+    let bytes = png(8, 8);
+    let url = rig.server.url("good.test", "/a.png");
+    rig.server
+        .route("/a.png", Route::status(429, &[("Retry-After", "60")]));
+    let profile = profile_for(&url, &bytes);
+    assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    rig.pipeline.expire_backoff("good.test");
+    rig.pipeline.age_failure(&url, Duration::from_secs(50));
+    assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    assert_eq!(hit_count(&rig.server.hits(), "/a.png"), 1);
+    rig.pipeline.age_failure(&url, Duration::from_secs(120));
+    assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    assert_eq!(hit_count(&rig.server.hits(), "/a.png"), 2);
 }
 
 /// A failure row left by an earlier session is warned once, then quiet.
@@ -2796,6 +2946,10 @@ async fn a_rate_limited_host_is_fetched_one_at_a_time() {
     let first = profile_for(&rig.server.url("good.test", "/a.png"), &bytes);
     assert_eq!(rig.read(&first).await, Err(AvatarError::FetchFailed));
     rig.pipeline.expire_backoff("good.test");
+    rig.pipeline.age_failure(
+        &rig.server.url("good.test", "/a.png"),
+        Duration::from_secs(600),
+    );
     assert!(rig.pipeline.fetches_one_at_a_time("good.test"));
 
     rig.server.pause();
