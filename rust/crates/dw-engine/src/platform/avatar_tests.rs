@@ -181,6 +181,8 @@ pub(super) struct Route {
     length: bool,
     /// Answer only after a minute: a fetch still running.
     stall: bool,
+    /// Wait while the server is paused, after the request is counted.
+    hold: bool,
 }
 
 impl Route {
@@ -191,6 +193,7 @@ impl Route {
             body,
             length: true,
             stall: false,
+            hold: false,
         }
     }
 
@@ -201,6 +204,28 @@ impl Route {
         }
     }
 
+    /// A response that waits until [`Server::resume`] after it is counted.
+    fn held(body: Vec<u8>) -> Self {
+        Self {
+            hold: true,
+            ..Self::ok(body)
+        }
+    }
+
+    fn status(status: u16, headers: &[(&str, &str)]) -> Self {
+        Self {
+            status,
+            headers: headers
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+            body: Vec::new(),
+            length: true,
+            stall: false,
+            hold: false,
+        }
+    }
+
     fn redirect(to: &str) -> Self {
         Self {
             status: 302,
@@ -208,6 +233,7 @@ impl Route {
             body: Vec::new(),
             length: true,
             stall: false,
+            hold: false,
         }
     }
 
@@ -218,6 +244,7 @@ impl Route {
             body: Vec::new(),
             length: true,
             stall: false,
+            hold: false,
         }
     }
 }
@@ -229,12 +256,16 @@ pub(super) struct Server {
     /// Request targets, in order.
     hits: Arc<Mutex<Vec<String>>>,
     connections: Arc<AtomicUsize>,
+    /// When `true`, a [`Route`] with `hold` waits.
+    paused: tokio::sync::watch::Sender<bool>,
+    paused_rx: tokio::sync::watch::Receiver<bool>,
 }
 
 async fn serve(
     mut stream: tokio::net::TcpStream,
     routes: Arc<Mutex<HashMap<String, Route>>>,
     hits: Arc<Mutex<Vec<String>>>,
+    mut paused: tokio::sync::watch::Receiver<bool>,
 ) {
     let mut head = Vec::new();
     let mut buf = [0u8; 1024];
@@ -250,6 +281,13 @@ async fn serve(
         .to_owned();
     hits.lock().unwrap().push(target.clone());
     let route = (routes.lock().unwrap().get(&target).cloned()).unwrap_or_else(Route::missing);
+    if route.hold {
+        while *paused.borrow() {
+            if paused.changed().await.is_err() {
+                return;
+            }
+        }
+    }
     if route.stall {
         tokio::time::sleep(Duration::from_secs(60)).await;
     }
@@ -269,24 +307,37 @@ async fn serve(
 impl Server {
     pub(super) async fn start(addr: SocketAddr) -> std::io::Result<Self> {
         let listener = TcpListener::bind(addr).await?;
+        let (paused, paused_rx) = tokio::sync::watch::channel(false);
         let server = Self {
             addr: listener.local_addr()?,
             routes: Arc::default(),
             hits: Arc::default(),
             connections: Arc::default(),
+            paused,
+            paused_rx,
         };
-        let (routes, hits, connections) = (
+        let (routes, hits, connections, paused_rx) = (
             Arc::clone(&server.routes),
             Arc::clone(&server.hits),
             Arc::clone(&server.connections),
+            server.paused_rx.clone(),
         );
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 connections.fetch_add(1, Ordering::SeqCst);
-                tokio::spawn(serve(stream, Arc::clone(&routes), Arc::clone(&hits)));
+                tokio::spawn(serve(
+                    stream,
+                    Arc::clone(&routes),
+                    Arc::clone(&hits),
+                    paused_rx.clone(),
+                ));
             }
         });
         Ok(server)
+    }
+
+    fn pause(&self) {
+        let _ = self.paused.send(true);
     }
 
     pub(super) fn route(&self, path: &str, route: Route) {
@@ -1865,6 +1916,8 @@ fn write_the_seed_corpus() {
             encode(&picture(16, 12), ImageFormat::WebP),
         ),
         ("webp-exif-4gib.webp", webp_oversize_exif()),
+        ("webp-vp8-16383.webp", webp_vp8x_vp8((1, 1), (16383, 16383))),
+        ("webp-alph-junk.webp", webp_anmf_alph_junk()),
         ("not-an-image.bin", b"GIF89a but not really".to_vec()),
     ];
     for (name, bytes) in seeds {
@@ -2145,37 +2198,42 @@ fn webp_oversize_exif() -> Vec<u8> {
     out
 }
 
-/// A WebP whose EXIF chunk header claims ~4 GiB must be refused without
-/// allocating, even under a 2 GiB address-space limit (`ulimit -v 2097152`).
+/// A WebP whose EXIF chunk header claims ~4 GiB must be refused by the RIFF
+/// walk itself. `ingest` is not the assertion: on Linux the decoder's lazy
+/// allocation succeeds, and the call still returns `unsupported` after the
+/// guard is removed.
 #[test]
 fn webp_oversize_exif_chunk_is_refused() {
     let bytes = webp_oversize_exif();
     assert!(bytes.len() <= 128, "minimal repro length: {}", bytes.len());
     assert_eq!(avatar_image::sniff(&bytes), Some(ImageFormat::WebP));
     assert_eq!(
-        avatar_image::ingest(&bytes, None, false),
+        avatar_image::check_webp_riff(&bytes),
         Err(AvatarError::Unsupported)
     );
 }
 
 /// WebP RIFF sizes running past EOF and `ANMF` sub-chunks claiming more bytes
-/// than the enclosing frame chunk are refused before the decoder runs.
+/// than the enclosing frame chunk are refused by [`avatar_image::check_webp_riff`].
+/// The ANMF fixture's VP8X flags leave EXIF clear, so the refusal is the
+/// sub-chunk walk and not a missing EXIF chunk.
 #[test]
 fn webp_malformed_riff_and_anmf_chunks_are_refused() {
     let mut riff_past_eof = encode(&picture(16, 12), ImageFormat::WebP);
     riff_past_eof[4..8].copy_from_slice(&0xFFFF_FF00u32.to_le_bytes());
     assert_eq!(
-        avatar_image::ingest(&riff_past_eof, None, false),
+        avatar_image::check_webp_riff(&riff_past_eof),
         Err(AvatarError::Unsupported)
     );
 
     // Valid outer RIFF + VP8X + ANMF chunk (24 bytes), whose inner VP8L sub-chunk
-    // claims 0xFFFF_FF00 bytes.
+    // claims 0xFFFF_FF00 bytes. Flags are ANIM only (0x02): EXIF (0x08) is clear.
     let mut anmf_bomb = Vec::new();
     anmf_bomb.extend_from_slice(b"RIFF\0\0\0\0WEBP");
     anmf_bomb.extend_from_slice(b"VP8X");
     anmf_bomb.extend_from_slice(&10u32.to_le_bytes());
-    anmf_bomb.extend_from_slice(&[0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // ANIM flag, 1x1
+    let anim_only = 0x02u8 & !0x08;
+    anmf_bomb.extend_from_slice(&[anim_only, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     anmf_bomb.extend_from_slice(b"ANMF");
     anmf_bomb.extend_from_slice(&24u32.to_le_bytes());
     anmf_bomb.extend_from_slice(&[0u8; 16]); // 16-byte ANMF frame header
@@ -2183,8 +2241,9 @@ fn webp_malformed_riff_and_anmf_chunks_are_refused() {
     anmf_bomb.extend_from_slice(&0xFFFF_FF00u32.to_le_bytes());
     let riff_size = (anmf_bomb.len() - 8) as u32;
     anmf_bomb[4..8].copy_from_slice(&riff_size.to_le_bytes());
+    assert_eq!(anim_only & 0x08, 0, "EXIF flag must be clear");
     assert_eq!(
-        avatar_image::ingest(&anmf_bomb, None, false),
+        avatar_image::check_webp_riff(&anmf_bomb),
         Err(AvatarError::Unsupported)
     );
 
@@ -2206,19 +2265,19 @@ fn webp_malformed_riff_and_anmf_chunks_are_refused() {
     // Append an EXIF chunk claiming ~4 GiB strictly after `riff_end`.
     trailing_exif.extend_from_slice(b"EXIF");
     trailing_exif.extend_from_slice(&0xFFFF_FF00u32.to_le_bytes());
-    assert_eq!(
-        avatar_image::ingest(&trailing_exif, None, false),
-        Err(AvatarError::Unsupported)
-    );
+    let bounded = avatar_image::check_webp_riff(&trailing_exif).expect("inner riff is in bounds");
+    assert!(bounded.len() < trailing_exif.len());
+    assert!(!bounded.windows(4).any(|w| w == b"EXIF"));
 
     // Valid ANMF with two sub-chunks (`ALPH` + `VP8L`) whose first sub-chunk's
     // payload starts with `EXIF` + `0xFFFF_FF00`: `image_webp` 0.2.5's second
     // sub-chunk header read does not seek past the first sub-chunk's payload.
+    // VP8X flags are ALPHA|ANIM, with EXIF clear, so this is the misread check.
     let mut anmf_misread = Vec::new();
     anmf_misread.extend_from_slice(b"RIFF\0\0\0\0WEBP");
     anmf_misread.extend_from_slice(b"VP8X");
     anmf_misread.extend_from_slice(&10u32.to_le_bytes());
-    anmf_misread.extend_from_slice(&[0x1A, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // ALPHA|EXIF|ANIM, 1x1
+    anmf_misread.extend_from_slice(&[0x12, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // ALPHA|ANIM, no EXIF, 1x1
     anmf_misread.extend_from_slice(b"ANIM");
     anmf_misread.extend_from_slice(&6u32.to_le_bytes());
     anmf_misread.extend_from_slice(&[0u8; 6]);
@@ -2237,9 +2296,168 @@ fn webp_malformed_riff_and_anmf_chunks_are_refused() {
     let anmf_riff_size = (anmf_misread.len() - 8) as u32;
     anmf_misread[4..8].copy_from_slice(&anmf_riff_size.to_le_bytes());
     assert_eq!(
-        avatar_image::ingest(&anmf_misread, None, false),
+        avatar_image::check_webp_riff(&anmf_misread),
         Err(AvatarError::Unsupported)
     );
+}
+
+fn riff_webp(chunks: &[(&[u8], &[u8])]) -> Vec<u8> {
+    let mut out = b"RIFF\0\0\0\0WEBP".to_vec();
+    for (id, payload) in chunks {
+        out.extend_from_slice(id);
+        out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        out.extend_from_slice(payload);
+        if !payload.len().is_multiple_of(2) {
+            out.push(0);
+        }
+    }
+    let size = (out.len() - 8) as u32;
+    out[4..8].copy_from_slice(&size.to_le_bytes());
+    out
+}
+
+fn vp8x_payload(flags: u8, width: u32, height: u32) -> Vec<u8> {
+    let mut payload = vec![0u8; 10];
+    payload[0] = flags;
+    let (w, h) = (width - 1, height - 1);
+    payload[4] = w as u8;
+    payload[5] = (w >> 8) as u8;
+    payload[6] = (w >> 16) as u8;
+    payload[7] = h as u8;
+    payload[8] = (h >> 8) as u8;
+    payload[9] = (h >> 16) as u8;
+    payload
+}
+
+/// A lossy keyframe header declaring `width`×`height` and nothing else.
+fn vp8_payload(width: u32, height: u32) -> Vec<u8> {
+    let mut payload = vec![0u8; 10];
+    payload[3] = 0x9d;
+    payload[4] = 0x01;
+    payload[5] = 0x2a;
+    payload[6..8].copy_from_slice(&(width as u16).to_le_bytes());
+    payload[8..10].copy_from_slice(&(height as u16).to_le_bytes());
+    payload
+}
+
+fn webp_vp8x_vp8(canvas: (u32, u32), frame: (u32, u32)) -> Vec<u8> {
+    riff_webp(&[
+        (b"VP8X", &vp8x_payload(0, canvas.0, canvas.1)),
+        (b"VP8 ", &vp8_payload(frame.0, frame.1)),
+    ])
+}
+
+fn webp_bare_vp8(width: u32, height: u32) -> Vec<u8> {
+    riff_webp(&[(b"VP8 ", &vp8_payload(width, height))])
+}
+
+/// ANIM flag only: EXIF (0x08) stays clear, so an ANMF refusal is the frame check.
+fn webp_anmf_vp8(canvas: (u32, u32), frame: (u32, u32), bitstream: (u32, u32)) -> Vec<u8> {
+    let mut anmf = vec![0u8; 16];
+    let (w, h) = (frame.0 - 1, frame.1 - 1);
+    anmf[6] = w as u8;
+    anmf[7] = (w >> 8) as u8;
+    anmf[8] = (w >> 16) as u8;
+    anmf[9] = h as u8;
+    anmf[10] = (h >> 8) as u8;
+    anmf[11] = (h >> 16) as u8;
+    let vp8 = vp8_payload(bitstream.0, bitstream.1);
+    anmf.extend_from_slice(b"VP8 ");
+    anmf.extend_from_slice(&(vp8.len() as u32).to_le_bytes());
+    anmf.extend_from_slice(&vp8);
+    riff_webp(&[
+        (b"VP8X", &vp8x_payload(0x02, canvas.0, canvas.1)),
+        (b"ANMF", &anmf),
+    ])
+}
+
+/// A `VP8 ` bitstream is refused before decode when it is over 4096 or does
+/// not match the VP8X canvas or the ANMF frame. The 16383×16383 header is the
+/// corpus seed: the decoder would allocate about 410 MiB from those 10 bytes.
+#[test]
+fn webp_vp8_bitstream_is_bounded_before_decode() {
+    let bomb = webp_vp8x_vp8((1, 1), (16383, 16383));
+    assert!(bomb.len() < 64, "bomb is {} bytes", bomb.len());
+    assert_eq!(
+        avatar_image::check_webp_riff(&bomb),
+        Err(AvatarError::TooLarge)
+    );
+    assert_eq!(
+        std::fs::read(corpus_dir().join("webp-vp8-16383.webp")).unwrap(),
+        bomb
+    );
+    // Under 4096, but not the canvas.
+    assert_eq!(
+        avatar_image::check_webp_riff(&webp_vp8x_vp8((1, 1), (100, 80))),
+        Err(AvatarError::Unsupported)
+    );
+    assert!(avatar_image::check_webp_riff(&webp_vp8x_vp8((1, 1), (1, 1))).is_ok());
+    assert!(avatar_image::check_webp_riff(&webp_vp8x_vp8((4096, 8), (4096, 8))).is_ok());
+    // No canvas: only the side limit applies.
+    assert_eq!(
+        avatar_image::check_webp_riff(&webp_bare_vp8(4097, 1)),
+        Err(AvatarError::TooLarge)
+    );
+    assert!(avatar_image::check_webp_riff(&webp_bare_vp8(16, 12)).is_ok());
+    // The frame, with the EXIF flag clear. A smaller bitstream does not match it.
+    assert_eq!(webp_anmf_vp8((8, 8), (8, 8), (8, 8))[20] & 0x08, 0);
+    assert_eq!(
+        avatar_image::check_webp_riff(&webp_anmf_vp8((8, 8), (8, 8), (4, 4))),
+        Err(AvatarError::Unsupported)
+    );
+    assert_eq!(
+        avatar_image::check_webp_riff(&webp_anmf_vp8((1, 1), (1, 1), (16383, 16383))),
+        Err(AvatarError::TooLarge)
+    );
+    assert!(avatar_image::check_webp_riff(&webp_anmf_vp8((8, 8), (8, 8), (8, 8))).is_ok());
+}
+
+/// `image_webp` 0.2.5's `read_frame`, after an `ALPH` sub-chunk, feeds the
+/// next chunk to the lossy decoder with no FourCC check. A `JUNK` chunk
+/// whose header says 16383×16383 must be refused before that allocation.
+fn webp_anmf_alph_junk() -> Vec<u8> {
+    let mut anmf = vec![0u8; 16];
+    anmf.extend_from_slice(b"ALPH");
+    anmf.extend_from_slice(&2u32.to_le_bytes());
+    anmf.extend_from_slice(&[0, 0]);
+    let junk = vp8_payload(16383, 16383);
+    anmf.extend_from_slice(b"JUNK");
+    anmf.extend_from_slice(&(junk.len() as u32).to_le_bytes());
+    anmf.extend_from_slice(&junk);
+    riff_webp(&[
+        (b"VP8X", &vp8x_payload(0x02, 1, 1)),
+        (b"ANIM", &[0u8; 6]),
+        (b"ANMF", &anmf),
+    ])
+}
+
+#[test]
+fn webp_alph_then_non_vp8_is_refused() {
+    let bytes = webp_anmf_alph_junk();
+    assert_eq!(bytes.len(), 96, "the allocating probe is 96 bytes");
+    assert_eq!(
+        avatar_image::check_webp_riff(&bytes),
+        Err(AvatarError::Unsupported)
+    );
+    assert_eq!(
+        std::fs::read(corpus_dir().join("webp-alph-junk.webp")).unwrap(),
+        bytes
+    );
+    // ALPH followed by a matching `VP8 ` is the decoder's real alpha frame.
+    let mut anmf = vec![0u8; 16];
+    let vp8 = vp8_payload(1, 1);
+    anmf.extend_from_slice(b"ALPH");
+    anmf.extend_from_slice(&2u32.to_le_bytes());
+    anmf.extend_from_slice(&[0, 0]);
+    anmf.extend_from_slice(b"VP8 ");
+    anmf.extend_from_slice(&(vp8.len() as u32).to_le_bytes());
+    anmf.extend_from_slice(&vp8);
+    let ok = riff_webp(&[
+        (b"VP8X", &vp8x_payload(0x02, 1, 1)),
+        (b"ANIM", &[0u8; 6]),
+        (b"ANMF", &anmf),
+    ]);
+    assert!(avatar_image::check_webp_riff(&ok).is_ok());
 }
 
 /// Failed avatar reads log at `warn` level with the error `code` and `host`,
@@ -2323,21 +2541,540 @@ fn failed_avatar_read_logs_warn_with_code_and_host_only() {
         .map(|(_, s)| s.as_str())
         .collect();
     assert!(
-        warns
-            .iter()
-            .any(|s| s.contains("code=avatar.hash_mismatch") && s.contains("host=good.test")),
+        warns.iter().any(|s| {
+            s.contains("code=avatar.hash_mismatch")
+                && s.contains("host=good.test")
+                && !s.contains("status=")
+        }),
         "missing hash_mismatch warn in {warns:?}"
     );
     assert!(
-        warns
-            .iter()
-            .any(|s| s.contains("code=avatar.fetch_failed") && s.contains("host=good.test")),
+        warns.iter().any(|s| {
+            s.contains("code=avatar.fetch_failed")
+                && s.contains("host=good.test")
+                && s.contains("status=404")
+        }),
         "missing fetch_failed warn in {warns:?}"
     );
     for s in &warns {
         assert!(!s.contains("user-token-xyz"), "URL path leaked: {s}");
         assert!(!s.contains("other-secret"), "URL path leaked: {s}");
     }
+}
+
+fn within(left: Option<Duration>, secs: u64) -> bool {
+    left.is_some_and(|left| {
+        left <= Duration::from_secs(secs)
+            && left + Duration::from_secs(5) >= Duration::from_secs(secs)
+    })
+}
+
+/// A 429 or 503 backs off per host for `Retry-After`, clamped to 30s–10min.
+/// Other hosts are fetched, and the same host is not fetched again until the
+/// back-off ends. No live network: the stub server answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rate_limited_host_backs_off_for_retry_after() {
+    let rig = Rig::new().await;
+    let bytes = png(8, 8);
+    rig.server
+        .route("/a.png", Route::status(429, &[("Retry-After", "1")]));
+    let profile = profile_for(&rig.server.url("good.test", "/a.png"), &bytes);
+    assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    assert!(
+        within(rig.pipeline.backoff_left("good.test"), 30),
+        "1s Retry-After was not clamped to 30s: {:?}",
+        rig.pipeline.backoff_left("good.test")
+    );
+    assert!(rig.pipeline.fetches_one_at_a_time("good.test"));
+
+    let other = profile_for(&rig.server.url("good.test", "/b.png"), &bytes);
+    rig.server.route("/b.png", Route::ok(bytes.clone()));
+    assert_eq!(rig.read(&other).await, Err(AvatarError::FetchFailed));
+    assert_eq!(
+        rig.server.hits().iter().filter(|h| *h == "/b.png").count(),
+        0,
+        "a second URL was fetched during the host back-off: {:?}",
+        rig.server.hits()
+    );
+
+    rig.script.answer("other.test", vec![vec![LOCAL]]);
+    rig.server.route("/c.png", Route::ok(bytes.clone()));
+    let elsewhere = profile_for(&rig.server.url("other.test", "/c.png"), &bytes);
+    assert!(rig.read(&elsewhere).await.unwrap().is_some());
+
+    rig.server
+        .route("/long.png", Route::status(429, &[("Retry-After", "120")]));
+    rig.script.answer("minutes.test", vec![vec![LOCAL]]);
+    let minutes = profile_for(&rig.server.url("minutes.test", "/long.png"), &bytes);
+    assert_eq!(rig.read(&minutes).await, Err(AvatarError::FetchFailed));
+    assert!(
+        within(rig.pipeline.backoff_left("minutes.test"), 120),
+        "{:?}",
+        rig.pipeline.backoff_left("minutes.test")
+    );
+
+    rig.server
+        .route("/huge.png", Route::status(429, &[("Retry-After", "7200")]));
+    rig.script.answer("hour.test", vec![vec![LOCAL]]);
+    let hour = profile_for(&rig.server.url("hour.test", "/huge.png"), &bytes);
+    assert_eq!(rig.read(&hour).await, Err(AvatarError::FetchFailed));
+    assert!(
+        within(rig.pipeline.backoff_left("hour.test"), 600),
+        "{:?}",
+        rig.pipeline.backoff_left("hour.test")
+    );
+
+    rig.server.route(
+        "/down.png",
+        Route::status(503, &[("Retry-After", "Sun, 01 Jan 2099 00:00:00 GMT")]),
+    );
+    rig.script.answer("down.test", vec![vec![LOCAL]]);
+    let down = profile_for(&rig.server.url("down.test", "/down.png"), &bytes);
+    assert_eq!(rig.read(&down).await, Err(AvatarError::FetchFailed));
+    assert!(
+        within(rig.pipeline.backoff_left("down.test"), 600),
+        "HTTP-date Retry-After was not clamped: {:?}",
+        rig.pipeline.backoff_left("down.test")
+    );
+    assert!(!rig.pipeline.fetches_one_at_a_time("down.test"));
+
+    rig.pipeline.expire_backoff("good.test");
+    rig.pipeline.age_failure(
+        &rig.server.url("good.test", "/a.png"),
+        Duration::from_secs(600),
+    );
+    rig.server.route("/a.png", Route::ok(bytes.clone()));
+    assert!(
+        rig.read(&profile).await.unwrap().is_some(),
+        "the host was not fetched again after the back-off"
+    );
+}
+
+/// A published URL that redirects to a 429 is not fetched again until that
+/// hop's back-off ends. Five reads send one request to the redirecting host
+/// and one to the limited host (`imgur.com` → `i.imgur.com`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_redirect_to_a_rate_limited_host_is_not_refetched() {
+    let rig = Rig::new().await;
+    rig.script.answer("lim.test", vec![vec![LOCAL]]);
+    let bytes = png(8, 8);
+    rig.server.route(
+        "/hop",
+        Route::redirect(&rig.server.url("lim.test", "/limited.png")),
+    );
+    rig.server.route(
+        "/limited.png",
+        Route::status(429, &[("Retry-After", "600")]),
+    );
+    let profile = profile_for(&rig.server.url("good.test", "/hop"), &bytes);
+    for _ in 0..5 {
+        assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    }
+    let hits = rig.server.hits();
+    let count = |path: &str| hits.iter().filter(|hit| hit.as_str() == path).count();
+    assert_eq!(count("/hop"), 1, "{hits:?}");
+    assert_eq!(count("/limited.png"), 1, "{hits:?}");
+    assert!(
+        within(rig.pipeline.backoff_left("good.test"), 600),
+        "the published host was not backed off: {:?}",
+        rig.pipeline.backoff_left("good.test")
+    );
+    assert!(
+        within(rig.pipeline.backoff_left("lim.test"), 600),
+        "{:?}",
+        rig.pipeline.backoff_left("lim.test")
+    );
+    assert!(rig.pipeline.fetches_one_at_a_time("lim.test"));
+    assert!(!rig.pipeline.fetches_one_at_a_time("good.test"));
+}
+
+/// Plants [`HOST_BACKOFFS`] expired 429 entries. `expire_backoff` does not
+/// prune, so the map stays full of dead rows until the next real fetch.
+fn fill_expired_rate_limits(pipeline: &super::avatar::Pipeline) {
+    use super::avatar_fetch::HOST_BACKOFFS;
+    for i in 0..HOST_BACKOFFS {
+        let host = format!("expired{i}.test");
+        pipeline.seed_host_limit(&host, Duration::from_secs(120), true);
+        pipeline.expire_backoff(&host);
+    }
+}
+
+fn hit_count(hits: &[String], path: &str) -> usize {
+    hits.iter().filter(|hit| hit.as_str() == path).count()
+}
+
+/// A full map of expired 429s must not let a redirect to a 429 host be
+/// fetched again on every read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_map_of_expired_limits_still_backs_off_a_redirect() {
+    let rig = Rig::new().await;
+    fill_expired_rate_limits(&rig.pipeline);
+    rig.script.answer("lim.test", vec![vec![LOCAL]]);
+    let bytes = png(8, 8);
+    rig.server.route(
+        "/hop",
+        Route::redirect(&rig.server.url("lim.test", "/limited.png")),
+    );
+    rig.server.route(
+        "/limited.png",
+        Route::status(429, &[("Retry-After", "600")]),
+    );
+    let profile = profile_for(&rig.server.url("good.test", "/hop"), &bytes);
+    for _ in 0..5 {
+        assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    }
+    let hits = rig.server.hits();
+    assert_eq!(hit_count(&hits, "/hop"), 1, "{hits:?}");
+    assert_eq!(hit_count(&hits, "/limited.png"), 1, "{hits:?}");
+}
+
+/// A full map of expired 429s must not let a direct 503 be fetched again
+/// on every read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_map_of_expired_limits_still_backs_off_a_503() {
+    let rig = Rig::new().await;
+    fill_expired_rate_limits(&rig.pipeline);
+    rig.script.answer("svc.test", vec![vec![LOCAL]]);
+    let bytes = png(8, 8);
+    rig.server
+        .route("/down.png", Route::status(503, &[("Retry-After", "90")]));
+    let profile = profile_for(&rig.server.url("svc.test", "/down.png"), &bytes);
+    for _ in 0..5 {
+        assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    }
+    let hits = rig.server.hits();
+    assert_eq!(hit_count(&hits, "/down.png"), 1, "{hits:?}");
+}
+
+/// 256 live 429s that expire later than a new 429 evict that host. The
+/// published URL's own row still stops the next read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_map_of_live_limits_still_keeps_the_url_row() {
+    use super::avatar_fetch::HOST_BACKOFFS;
+    let rig = Rig::new().await;
+    for i in 0..HOST_BACKOFFS {
+        rig.pipeline
+            .seed_host_limit(&format!("live{i}.test"), Duration::from_secs(600), true);
+    }
+    rig.script.answer("short.test", vec![vec![LOCAL]]);
+    let bytes = png(8, 8);
+    rig.server
+        .route("/new.png", Route::status(429, &[("Retry-After", "60")]));
+    let profile = profile_for(&rig.server.url("short.test", "/new.png"), &bytes);
+    for _ in 0..5 {
+        assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    }
+    let hits = rig.server.hits();
+    assert_eq!(hit_count(&hits, "/new.png"), 1, "{hits:?}");
+    assert!(
+        within(rig.pipeline.backoff_left("short.test"), 60),
+        "the new 429 was evicted: {:?}",
+        rig.pipeline.backoff_left("short.test")
+    );
+    assert!(rig.pipeline.fetches_one_at_a_time("short.test"));
+}
+
+/// 256 longer-lived 429s must not drop a new redirect chain's back-off or
+/// its one-at-a-time lock.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_chain_keeps_its_backoff_on_a_full_map() {
+    use super::avatar_fetch::HOST_BACKOFFS;
+    let rig = Rig::new().await;
+    for i in 0..HOST_BACKOFFS {
+        rig.pipeline
+            .seed_host_limit(&format!("live{i}.test"), Duration::from_secs(600), true);
+    }
+    rig.script.answer("lim.test", vec![vec![LOCAL]]);
+    let bytes = png(8, 8);
+    rig.server.route(
+        "/hop",
+        Route::redirect(&rig.server.url("lim.test", "/limited.png")),
+    );
+    rig.server
+        .route("/limited.png", Route::status(429, &[("Retry-After", "60")]));
+    let profile = profile_for(&rig.server.url("good.test", "/hop"), &bytes);
+    for _ in 0..5 {
+        assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    }
+    let hits = rig.server.hits();
+    assert_eq!(hit_count(&hits, "/hop"), 1, "{hits:?}");
+    assert_eq!(hit_count(&hits, "/limited.png"), 1, "{hits:?}");
+    assert!(
+        within(rig.pipeline.backoff_left("good.test"), 60),
+        "{:?}",
+        rig.pipeline.backoff_left("good.test")
+    );
+    assert!(
+        within(rig.pipeline.backoff_left("lim.test"), 60),
+        "{:?}",
+        rig.pipeline.backoff_left("lim.test")
+    );
+    assert!(rig.pipeline.fetches_one_at_a_time("lim.test"));
+    assert!(!rig.pipeline.fetches_one_at_a_time("good.test"));
+}
+
+/// The per-URL row lasts the clamped Retry-After, not the ten-minute
+/// failure window. The host wait is cleared so only the row can stop the
+/// middle read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rate_limit_row_lasts_the_backoff() {
+    let rig = Rig::new().await;
+    let bytes = png(8, 8);
+    let url = rig.server.url("good.test", "/a.png");
+    rig.server
+        .route("/a.png", Route::status(429, &[("Retry-After", "60")]));
+    let profile = profile_for(&url, &bytes);
+    assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    rig.pipeline.expire_backoff("good.test");
+    rig.pipeline.age_failure(&url, Duration::from_secs(50));
+    assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    assert_eq!(hit_count(&rig.server.hits(), "/a.png"), 1);
+    rig.pipeline.age_failure(&url, Duration::from_secs(120));
+    assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    assert_eq!(hit_count(&rig.server.hits(), "/a.png"), 2);
+}
+
+/// A failure row left by an earlier session is warned once, then quiet.
+#[test]
+fn a_remembered_fetch_failure_is_warned_once_per_session() {
+    let name = "platform::avatar_tests::a_remembered_fetch_failure_is_warned_once_per_session";
+    if !in_child(name, "DW_AVATAR_REMEMBER_CHILD") {
+        return;
+    }
+    use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+    use tracing::field::{Field, Visit};
+    use tracing::{Event, Id, Level, Metadata, Subscriber};
+
+    struct Capture(Arc<Mutex<Vec<String>>>);
+    struct Collect(String);
+    impl Visit for Collect {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            if !self.0.is_empty() {
+                self.0.push(' ');
+            }
+            self.0.push_str(&format!("{}={value:?}", field.name()));
+        }
+        fn record_str(&mut self, field: &Field, value: &str) {
+            if !self.0.is_empty() {
+                self.0.push(' ');
+            }
+            self.0.push_str(&format!("{}={value}", field.name()));
+        }
+    }
+    impl Subscriber for Capture {
+        fn enabled(&self, meta: &Metadata<'_>) -> bool {
+            *meta.level() <= Level::WARN
+        }
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> Id {
+            static NEXT: AtomicU64 = AtomicU64::new(1);
+            Id::from_u64(NEXT.fetch_add(1, AtomicOrdering::Relaxed))
+        }
+        fn record(&self, _: &Id, _: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, event: &Event<'_>) {
+            let mut collected = Collect(String::new());
+            event.record(&mut collected);
+            self.0.lock().unwrap().push(collected.0);
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let failed = |log: &[String]| {
+        log.iter()
+            .filter(|line| line.contains("code=avatar.fetch_failed"))
+            .count()
+    };
+    tracing::subscriber::set_global_default(Capture(Arc::clone(&events))).unwrap();
+    rt.block_on(async {
+        let rig = Rig::new().await;
+        let bytes = png(8, 8);
+        let missing = profile_for(&rig.server.url("good.test", "/missing.png"), &bytes);
+        assert_eq!(rig.read(&missing).await, Err(AvatarError::FetchFailed));
+        assert_eq!(failed(&events.lock().unwrap()), 1);
+        assert_eq!(rig.read(&missing).await, Err(AvatarError::FetchFailed));
+        assert_eq!(
+            failed(&events.lock().unwrap()),
+            1,
+            "a repeat read warned again"
+        );
+
+        let restarted = Pipeline::new(
+            test_policy(),
+            Arc::clone(&rig.script) as Arc<dyn NameResolver>,
+            None,
+            Arc::clone(&rig.db),
+        );
+        assert_eq!(
+            restarted
+                .for_profile(&missing, AvatarSize::Small, Whose::Other, rig.ticket())
+                .await,
+            Err(AvatarError::FetchFailed)
+        );
+        assert_eq!(
+            failed(&events.lock().unwrap()),
+            2,
+            "the first read after a restart did not warn"
+        );
+        assert_eq!(
+            restarted
+                .for_profile(&missing, AvatarSize::Small, Whose::Other, rig.ticket())
+                .await,
+            Err(AvatarError::FetchFailed)
+        );
+        assert_eq!(
+            failed(&events.lock().unwrap()),
+            2,
+            "a later read warned again"
+        );
+    });
+}
+
+/// After a 429, one fetch of that host runs at a time. The second request
+/// stays unsent while the first is held.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rate_limited_host_is_fetched_one_at_a_time() {
+    let rig = Rig::new().await;
+    let bytes = png(8, 8);
+    rig.server
+        .route("/a.png", Route::status(429, &[("Retry-After", "30")]));
+    let first = profile_for(&rig.server.url("good.test", "/a.png"), &bytes);
+    assert_eq!(rig.read(&first).await, Err(AvatarError::FetchFailed));
+    rig.pipeline.expire_backoff("good.test");
+    rig.pipeline.age_failure(
+        &rig.server.url("good.test", "/a.png"),
+        Duration::from_secs(600),
+    );
+    assert!(rig.pipeline.fetches_one_at_a_time("good.test"));
+
+    rig.server.pause();
+    rig.server.route("/a.png", Route::held(bytes.clone()));
+    rig.server.route("/b.png", Route::held(bytes.clone()));
+    let second = profile_for(&rig.server.url("good.test", "/b.png"), &bytes);
+    let before = rig.server.hits().len();
+    let hits = Arc::clone(&rig.server.hits);
+    let resume = rig.server.paused.clone();
+    let checker = tokio::spawn(async move {
+        let started = Instant::now();
+        loop {
+            if hits.lock().unwrap().len() > before {
+                break;
+            }
+            if started.elapsed() > Duration::from_secs(3) {
+                panic!("the first serial fetch never started");
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(
+            hits.lock().unwrap().len(),
+            before + 1,
+            "a second fetch was sent while the host was held: {:?}",
+            hits.lock().unwrap()
+        );
+        let _ = resume.send(false);
+    });
+    let done = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(rig.read(&first), rig.read(&second))
+    })
+    .await
+    .expect("serial fetches did not finish");
+    checker.await.unwrap();
+    assert!(done.0.unwrap().is_some());
+    assert!(done.1.unwrap().is_some());
+    assert_eq!(rig.server.hits().len(), before + 2);
+}
+
+/// The warn line carries the HTTP status once per failure, not again while
+/// the host is still backing off.
+#[test]
+fn a_rate_limited_host_is_warned_once() {
+    let name = "platform::avatar_tests::a_rate_limited_host_is_warned_once";
+    if !in_child(name, "DW_AVATAR_RATELIMIT_CHILD") {
+        return;
+    }
+    use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+    use tracing::field::{Field, Visit};
+    use tracing::{Event, Id, Level, Metadata, Subscriber};
+
+    struct Capture(Arc<Mutex<Vec<String>>>);
+    struct Collect(String);
+    impl Visit for Collect {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            if !self.0.is_empty() {
+                self.0.push(' ');
+            }
+            self.0.push_str(&format!("{}={value:?}", field.name()));
+        }
+        fn record_str(&mut self, field: &Field, value: &str) {
+            if !self.0.is_empty() {
+                self.0.push(' ');
+            }
+            self.0.push_str(&format!("{}={value}", field.name()));
+        }
+    }
+    impl Subscriber for Capture {
+        fn enabled(&self, meta: &Metadata<'_>) -> bool {
+            *meta.level() <= Level::WARN
+        }
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> Id {
+            static NEXT: AtomicU64 = AtomicU64::new(1);
+            Id::from_u64(NEXT.fetch_add(1, AtomicOrdering::Relaxed))
+        }
+        fn record(&self, _: &Id, _: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, event: &Event<'_>) {
+            let mut c = Collect(String::new());
+            event.record(&mut c);
+            self.0.lock().unwrap().push(c.0);
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+
+    let events = Arc::new(Mutex::new(Vec::new()));
+    tracing::subscriber::set_global_default(Capture(Arc::clone(&events))).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let rig = Rig::new().await;
+        let bytes = png(8, 8);
+        rig.server
+            .route("/a.png", Route::status(429, &[("Retry-After", "60")]));
+        let first = profile_for(&rig.server.url("good.test", "/a.png"), &bytes);
+        let second = profile_for(&rig.server.url("good.test", "/b.png"), &bytes);
+        assert_eq!(rig.read(&first).await, Err(AvatarError::FetchFailed));
+        assert_eq!(rig.read(&second).await, Err(AvatarError::FetchFailed));
+        assert_eq!(rig.read(&first).await, Err(AvatarError::FetchFailed));
+    });
+    let warns: Vec<String> = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|s| s.contains("avatar read failed") || s.contains("code=avatar.fetch_failed"))
+        .cloned()
+        .collect();
+    // The message is the event name's target fields; the static message is
+    // not in the visitor. Match the fields the warn! macro records.
+    let rate = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|s| s.contains("code=avatar.fetch_failed") && s.contains("status=429"))
+        .count();
+    assert_eq!(
+        rate,
+        1,
+        "warn lines: {warns:?} all: {:?}",
+        events.lock().unwrap()
+    );
 }
 
 /// Read-only survey of every public DashPay `profile` document with an avatar
@@ -2491,7 +3228,7 @@ async fn survey_public_dashpay_avatars() {
                 };
                 match fetched {
                     Err(FetchError::TooLarge) => ("too_large:download".into(), host, String::new()),
-                    Err(FetchError::Status(code)) => {
+                    Err(FetchError::Status(code) | FetchError::RateLimited { status: code, .. }) => {
                         (format!("fetch_failed:http_{code}"), host, String::new())
                     }
                     Err(FetchError::Timeout) => ("fetch_failed:timeout".into(), host, String::new()),

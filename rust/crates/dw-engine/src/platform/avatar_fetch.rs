@@ -8,16 +8,19 @@
 //! the same checks; the body is capped in size and the whole fetch in time.
 //! Not part of the facade.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::pin::Pin;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::header::{ACCEPT, CONTENT_LENGTH, LOCATION};
+use reqwest::header::{ACCEPT, CONTENT_LENGTH, LOCATION, RETRY_AFTER};
 use reqwest::redirect::Policy as RedirectPolicy;
 use reqwest::{StatusCode, Url};
+use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::OwnedMutexGuard;
 
 use super::avatar::Admission;
 
@@ -31,6 +34,13 @@ const FETCH_TIME: Duration = Duration::from_secs(10);
 const CONNECT_TIME: Duration = Duration::from_secs(5);
 /// Redirects followed after the first request.
 const MAX_REDIRECTS: usize = 3;
+/// A 429 or 503 waits at least this long, and at most this long, whatever
+/// `Retry-After` says (issue #1938).
+const RATE_LIMIT_MIN: Duration = Duration::from_secs(30);
+const RATE_LIMIT_MAX: Duration = Duration::from_secs(10 * 60);
+/// Hosts remembered for a 429 or 503. Expired entries that are not fetched
+/// one at a time are dropped; what remains is capped.
+pub(super) const HOST_BACKOFFS: usize = 256;
 
 /// Why a fetch failed. All but `TooLarge` are `avatar.fetch_failed` to a
 /// host; the variant is kept for logs and tests.
@@ -46,6 +56,15 @@ pub(super) enum FetchError {
     TooLarge,
     #[error("HTTP status {0}")]
     Status(u16),
+    /// The host answered 429 or 503. `after` is how long fetches of that
+    /// host wait (already clamped). `repeat` is the remembered back-off:
+    /// no request was made, and the failure was already logged.
+    #[error("HTTP status {status}, retry after {after:?}")]
+    RateLimited {
+        status: u16,
+        after: Duration,
+        repeat: bool,
+    },
     #[error("more than {MAX_REDIRECTS} redirects")]
     Redirects,
     #[error("timed out")]
@@ -253,12 +272,30 @@ impl Resolve for Checked {
     }
 }
 
+/// One host's rate-limit back-off (issue #1938).
+struct HostLimit {
+    /// No fetch of this host starts before this.
+    until: std::time::Instant,
+    status: u16,
+    /// After a 429, later fetches of this host run one at a time.
+    serial: bool,
+}
+
+/// Held across one fetch of a host that is fetched one at a time.
+pub(super) struct HostTurn {
+    _guard: Option<OwnedMutexGuard<()>>,
+}
+
 /// The guarded fetcher a session keeps.
 pub(super) struct Fetcher {
     /// `None` when the guarded client could not be built (no TLS backend):
     /// every fetch then fails. Never an unconfigured client.
     client: Option<reqwest::Client>,
     policy: FetchPolicy,
+    /// 429 and 503 back-off, keyed by lowercase host.
+    hosts: Mutex<HashMap<String, HostLimit>>,
+    /// The one-at-a-time lock for a host that has answered 429.
+    turns: Mutex<HashMap<String, Arc<AsyncMutex<()>>>>,
 }
 
 impl Fetcher {
@@ -284,7 +321,12 @@ impl Fetcher {
             .build()
             .inspect_err(|e| tracing::warn!(error = %e, "avatar HTTP client unavailable"))
             .ok();
-        Self { client, policy }
+        Self {
+            client,
+            policy,
+            hosts: Mutex::default(),
+            turns: Mutex::default(),
+        }
     }
 
     /// The URL rules that need no network (the policy's).
@@ -294,8 +336,50 @@ impl Fetcher {
 
     /// The bytes at `url`, following at most [`MAX_REDIRECTS`] redirects,
     /// every hop checked first, within [`FETCH_TIME`] and [`MAX_BYTES`];
-    /// its name lookups under `admission` (D39).
+    /// its name lookups under `admission` (D39). A host in its 429/503
+    /// back-off fails here without a request. Tests call this directly;
+    /// the pipeline takes its fetch permit between [`Self::reserve`] and
+    /// [`Self::perform`].
+    #[cfg(test)]
     pub(super) async fn fetch(
+        &self,
+        url: &Url,
+        admission: Admission,
+    ) -> Result<Vec<u8>, FetchError> {
+        let turn = self.reserve(url).await?;
+        let result = self.perform(url, admission).await;
+        drop(turn);
+        result
+    }
+
+    /// The host lock, or the remembered back-off when the host is still
+    /// waiting. The caller holds the lock across [`Self::perform`] and
+    /// takes the session's fetch permit only after this returns, so a
+    /// queue for one host does not occupy every fetch slot.
+    pub(super) async fn reserve(&self, url: &Url) -> Result<HostTurn, FetchError> {
+        loop {
+            if let Some(err) = self.repeat(url) {
+                return Err(err);
+            }
+            let mutex = self.serial_lock(url);
+            let guard = match mutex {
+                Some(mutex) => Some(mutex.lock_owned().await),
+                None => None,
+            };
+            if self.repeat(url).is_some() {
+                continue;
+            }
+            // A 429 landed after we decided this host was not serial.
+            if guard.is_none() && self.is_serial(url) {
+                continue;
+            }
+            return Ok(HostTurn { _guard: guard });
+        }
+    }
+
+    /// The request itself. The caller holds the [`HostTurn`] from
+    /// [`Self::reserve`].
+    pub(super) async fn perform(
         &self,
         url: &Url,
         admission: Admission,
@@ -306,11 +390,168 @@ impl Fetcher {
             .unwrap_or(Err(FetchError::Timeout))
     }
 
+    fn host_key(url: &Url) -> Option<String> {
+        url.host_str().map(str::to_ascii_lowercase)
+    }
+
+    fn repeat(&self, url: &Url) -> Option<FetchError> {
+        let host = Self::host_key(url)?;
+        let hosts = self.hosts.lock().unwrap();
+        let state = hosts.get(&host)?;
+        let left = state
+            .until
+            .saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return None;
+        }
+        Some(FetchError::RateLimited {
+            status: state.status,
+            after: left,
+            repeat: true,
+        })
+    }
+
+    fn is_serial(&self, url: &Url) -> bool {
+        let Some(host) = Self::host_key(url) else {
+            return false;
+        };
+        self.hosts
+            .lock()
+            .unwrap()
+            .get(&host)
+            .is_some_and(|state| state.serial)
+    }
+
+    fn serial_lock(&self, url: &Url) -> Option<Arc<AsyncMutex<()>>> {
+        if !self.is_serial(url) {
+            return None;
+        }
+        let host = Self::host_key(url)?;
+        let mut turns = self.turns.lock().unwrap();
+        Some(Arc::clone(
+            turns
+                .entry(host)
+                .or_insert_with(|| Arc::new(AsyncMutex::new(()))),
+        ))
+    }
+
+    /// Records `after` against every host in `chain`. A shorter `Retry-After`
+    /// does not shorten a wait already set. Only the host that answered 429
+    /// (the last in `chain`) is fetched one at a time afterwards.
+    fn note_chain(&self, chain: &[Url], status: u16, after: Duration) {
+        let answering = chain.last().and_then(Self::host_key);
+        let until = std::time::Instant::now() + after;
+        let mut hosts = self.hosts.lock().unwrap();
+        let mut turns = self.turns.lock().unwrap();
+        for url in chain {
+            let Some(host) = Self::host_key(url) else {
+                continue;
+            };
+            let make_serial = status == 429 && answering.as_ref() == Some(&host);
+            if make_serial {
+                turns
+                    .entry(host.clone())
+                    .or_insert_with(|| Arc::new(AsyncMutex::new(())));
+            }
+            let state = hosts.entry(host).or_insert(HostLimit {
+                until,
+                status,
+                serial: false,
+            });
+            if state.until < until {
+                state.until = until;
+                state.status = status;
+            }
+            if make_serial {
+                state.serial = true;
+            }
+        }
+        let protected: std::collections::HashSet<String> =
+            chain.iter().filter_map(Self::host_key).collect();
+        let now = std::time::Instant::now();
+        // Expired waits go first, of either kind. A host just written for
+        // this chain stays, so a full map cannot drop the back-off or the
+        // one-at-a-time lock this answer created.
+        hosts.retain(|host, state| protected.contains(host) || state.until > now);
+        if hosts.len() > HOST_BACKOFFS {
+            let mut ranked: Vec<(std::time::Instant, String)> = hosts
+                .iter()
+                .filter(|(host, _)| !protected.contains(*host))
+                .map(|(host, state)| (state.until, host.clone()))
+                .collect();
+            ranked.sort_by_key(|(until, _)| *until);
+            let drop_n = hosts.len() - HOST_BACKOFFS;
+            for (_, host) in ranked.into_iter().take(drop_n) {
+                hosts.remove(&host);
+            }
+        }
+        turns.retain(|host, _| hosts.contains_key(host));
+    }
+
+    #[cfg(test)]
+    pub(super) fn seed_limit(&self, host: &str, after: Duration, serial: bool) {
+        let url = Url::parse(&format!("http://{host}/x")).unwrap();
+        let status = if serial { 429 } else { 503 };
+        self.note_chain(std::slice::from_ref(&url), status, after);
+    }
+
+    #[cfg(test)]
+    fn limited_hosts(&self) -> usize {
+        self.hosts.lock().unwrap().len()
+    }
+
+    #[cfg(test)]
+    fn turn_count(&self) -> usize {
+        self.turns.lock().unwrap().len()
+    }
+
+    /// How long `host` still waits, for tests.
+    #[cfg(test)]
+    pub(super) fn backoff_left(&self, host: &str) -> Option<Duration> {
+        let hosts = self.hosts.lock().unwrap();
+        let state = hosts.get(host)?;
+        Some(
+            state
+                .until
+                .saturating_duration_since(std::time::Instant::now()),
+        )
+    }
+
+    /// Drops the wait but keeps the one-at-a-time lock, for tests.
+    #[cfg(test)]
+    pub(super) fn expire_backoff(&self, host: &str) {
+        if let Some(state) = self.hosts.lock().unwrap().get_mut(host) {
+            state.until = std::time::Instant::now() - Duration::from_secs(1);
+        }
+    }
+
+    /// Whether a 429 has put `host` on one-at-a-time fetches, for tests.
+    #[cfg(test)]
+    pub(super) fn fetches_one_at_a_time(&self, host: &str) -> bool {
+        self.hosts
+            .lock()
+            .unwrap()
+            .get(host)
+            .is_some_and(|state| state.serial)
+    }
+
     async fn follow(&self, mut url: Url) -> Result<Vec<u8>, FetchError> {
         let client = (self.client.as_ref())
             .ok_or_else(|| FetchError::Network("the HTTP client is unavailable".into()))?;
+        // Hosts asked on the way to the answer. A 429 from a later hop also
+        // backs off the published URL, so the next read does not connect again.
+        let mut chain = Vec::new();
         for _ in 0..=MAX_REDIRECTS {
+            if let Some(err) = self.repeat(&url) {
+                if let FetchError::RateLimited { status, after, .. } = &err {
+                    let mut seen = chain.clone();
+                    seen.push(url);
+                    self.note_chain(&seen, *status, *after);
+                }
+                return Err(err);
+            }
             self.policy.check_url(&url)?;
+            chain.push(url.clone());
             let response = (client.get(url.clone()))
                 .header(ACCEPT, "image/png, image/jpeg, image/gif, image/webp;q=0.8")
                 .send()
@@ -319,6 +560,22 @@ impl Fetcher {
             let status = response.status();
             if status == StatusCode::OK {
                 return body(response).await;
+            }
+            if status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE
+            {
+                let after = retry_after_delay(
+                    response
+                        .headers()
+                        .get(RETRY_AFTER)
+                        .and_then(|v| v.to_str().ok()),
+                    SystemTime::now(),
+                );
+                self.note_chain(&chain, status.as_u16(), after);
+                return Err(FetchError::RateLimited {
+                    status: status.as_u16(),
+                    after,
+                    repeat: false,
+                });
             }
             if !status.is_redirection() {
                 return Err(FetchError::Status(status.as_u16()));
@@ -349,6 +606,87 @@ async fn body(mut response: reqwest::Response) -> Result<Vec<u8>, FetchError> {
         out.extend_from_slice(&chunk);
     }
     Ok(out)
+}
+
+/// `Retry-After` as a delay, clamped to [`RATE_LIMIT_MIN`]..=[`RATE_LIMIT_MAX`].
+/// Missing, unreadable, or already past means the floor: the host is tried
+/// again sooner than the old ten-minute failure cache, and not immediately.
+fn retry_after_delay(raw: Option<&str>, now: SystemTime) -> Duration {
+    let delay = raw
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .and_then(|value| parse_retry_after(value, now))
+        .unwrap_or(RATE_LIMIT_MIN);
+    delay.clamp(RATE_LIMIT_MIN, RATE_LIMIT_MAX)
+}
+
+/// A delay-seconds value, or an IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`).
+fn parse_retry_after(value: &str, now: SystemTime) -> Option<Duration> {
+    if let Ok(secs) = value.parse::<u64>() {
+        return Some(Duration::from_secs(secs));
+    }
+    let when = SystemTime::UNIX_EPOCH + Duration::from_secs(imf_unix(value)?);
+    Some(when.duration_since(now).unwrap_or(Duration::ZERO))
+}
+
+/// Seconds since the Unix epoch of an IMF-fixdate, or `None`.
+fn imf_unix(value: &str) -> Option<u64> {
+    let mut parts = value.split_whitespace();
+    let _day_name = parts.next()?.trim_end_matches(',');
+    let day: u32 = parts.next()?.parse().ok()?;
+    let month = month_index(parts.next()?)?;
+    let year: i32 = parts.next()?.parse().ok()?;
+    let time = parts.next()?;
+    if parts.next() != Some("GMT") || parts.next().is_some() {
+        return None;
+    }
+    let mut hms = time.split(':');
+    let hour: u32 = hms.next()?.parse().ok()?;
+    let minute: u32 = hms.next()?.parse().ok()?;
+    let second: u32 = hms.next()?.parse().ok()?;
+    if hms.next().is_some() || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+    let days = days_from_civil(year, month, day)?;
+    let secs = days * 86400 + i64::from(hour) * 3600 + i64::from(minute) * 60 + i64::from(second);
+    u64::try_from(secs).ok()
+}
+
+fn month_index(name: &str) -> Option<u32> {
+    Some(match name {
+        "Jan" => 1,
+        "Feb" => 2,
+        "Mar" => 3,
+        "Apr" => 4,
+        "May" => 5,
+        "Jun" => 6,
+        "Jul" => 7,
+        "Aug" => 8,
+        "Sep" => 9,
+        "Oct" => 10,
+        "Nov" => 11,
+        "Dec" => 12,
+        _ => return None,
+    })
+}
+
+/// Days since 1970-01-01 (Howard Hinnant). `None` outside 1970..=9999.
+fn days_from_civil(mut year: i32, month: u32, day: u32) -> Option<i64> {
+    if !(1970..=9999).contains(&year) || !(1..=12).contains(&month) {
+        return None;
+    }
+    let month_i = i32::try_from(month).ok()?;
+    year -= i32::from(month <= 2);
+    let era = year.div_euclid(400);
+    let year_of_era = u32::try_from(year - era * 400).ok()?;
+    let day_of_year =
+        (153 * (month_i + if month_i > 2 { -3 } else { 9 }) + 2) / 5 + i32::try_from(day).ok()? - 1;
+    if day_of_year < 0 {
+        return None;
+    }
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100
+        + u32::try_from(day_of_year).ok()?;
+    Some(i64::from(era) * 146097 + i64::from(day_of_era) - 719468)
 }
 
 /// A client error, with the guard's refusal recovered from its sources.
@@ -513,5 +851,82 @@ mod tests {
             );
         }
         assert_eq!(hop("/next.png"), Ok(()));
+    }
+
+    #[test]
+    fn retry_after_is_clamped() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let delay = |raw: Option<&str>| retry_after_delay(raw, now);
+        assert_eq!(delay(None), RATE_LIMIT_MIN);
+        assert_eq!(delay(Some("")), RATE_LIMIT_MIN);
+        assert_eq!(delay(Some("1")), RATE_LIMIT_MIN);
+        assert_eq!(delay(Some("30")), Duration::from_secs(30));
+        assert_eq!(delay(Some("120")), Duration::from_secs(120));
+        assert_eq!(delay(Some("7200")), RATE_LIMIT_MAX);
+        assert_eq!(delay(Some("not-a-date")), RATE_LIMIT_MIN);
+        // RFC 9110's example, in the past relative to `now`.
+        assert_eq!(imf_unix("Sun, 06 Nov 1994 08:49:37 GMT"), Some(784111777));
+        assert_eq!(delay(Some("Sun, 06 Nov 1994 08:49:37 GMT")), RATE_LIMIT_MIN);
+        // 90s ahead of `now`: 2023-11-14 22:14:50 UTC.
+        assert_eq!(
+            imf_unix("Tue, 14 Nov 2023 22:14:50 GMT"),
+            Some(1_700_000_090)
+        );
+        assert_eq!(
+            delay(Some("Tue, 14 Nov 2023 22:14:50 GMT")),
+            Duration::from_secs(90)
+        );
+    }
+
+    #[test]
+    fn a_shorter_retry_after_does_not_shorten_the_wait() {
+        let fetcher = Fetcher::new(
+            FetchPolicy::STRICT,
+            Arc::new(BlockingResolver::new(|_| Ok(vec![]))),
+        );
+        fetcher.seed_limit("hold.test", Duration::from_secs(500), false);
+        let long = fetcher.backoff_left("hold.test").unwrap();
+        fetcher.seed_limit("hold.test", Duration::from_secs(40), false);
+        let still = fetcher.backoff_left("hold.test").unwrap();
+        assert!(
+            still + Duration::from_secs(2) >= long,
+            "wait shrank from {long:?} to {still:?}"
+        );
+    }
+
+    #[test]
+    fn host_backoffs_drop_expired_entries_and_stay_capped() {
+        let fetcher = Fetcher::new(
+            FetchPolicy::STRICT,
+            Arc::new(BlockingResolver::new(|_| Ok(vec![]))),
+        );
+        fetcher.seed_limit("gone.test", Duration::ZERO, false);
+        fetcher.seed_limit("stay.test", Duration::from_secs(120), false);
+        assert_eq!(fetcher.limited_hosts(), 1);
+        assert!(fetcher.backoff_left("gone.test").is_none());
+        assert!(fetcher.backoff_left("stay.test").is_some());
+
+        // A just-written host is kept; the next write drops it once the
+        // wait has already passed, and drops its one-at-a-time lock too.
+        fetcher.seed_limit("old429.test", Duration::ZERO, true);
+        fetcher.seed_limit("later.test", Duration::from_secs(120), false);
+        assert!(fetcher.backoff_left("old429.test").is_none());
+        assert_eq!(fetcher.turn_count(), 0);
+        assert!(fetcher.backoff_left("later.test").is_some());
+
+        // An expired 429 loses its wait and its one-at-a-time lock on the
+        // next write. The live entry stays.
+        fetcher.seed_limit("was.test", Duration::from_secs(120), true);
+        fetcher.expire_backoff("was.test");
+        fetcher.seed_limit("now.test", Duration::from_secs(400), false);
+        assert!(fetcher.backoff_left("was.test").is_none());
+        assert!(fetcher.backoff_left("now.test").is_some());
+        assert!(!fetcher.fetches_one_at_a_time("was.test"));
+
+        for i in 0..HOST_BACKOFFS + 40 {
+            fetcher.seed_limit(&format!("n{i}.test"), Duration::from_secs(500), true);
+        }
+        assert_eq!(fetcher.limited_hosts(), HOST_BACKOFFS);
+        assert_eq!(fetcher.turn_count(), HOST_BACKOFFS);
     }
 }
