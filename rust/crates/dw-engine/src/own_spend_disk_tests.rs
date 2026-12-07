@@ -7906,6 +7906,36 @@ fn a_saved_lock_of_a_sent_mark_only_payment_is_stored_by_the_next_start() {
     );
 }
 
+#[test]
+fn a_saved_lock_with_missing_record_keeps_its_saved_copy_and_replays_to_hub() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    mined(&engine, &session, id, TIP, vec![paid.clone()]);
+    let a = OutPoint::new(paid.txid(), 0);
+    assert!(spendable(&engine, &session, id, a));
+
+    let txid = Txid::from_byte_array([0x5a; 32]);
+    let lock = InstantLock {
+        txid,
+        inputs: vec![a],
+        ..InstantLock::default()
+    };
+    crate::tx_actions::save_pending_lock(&session.live().unwrap().appdb, id, &lock, false)
+        .unwrap();
+
+    let session = reopen(&engine, session);
+    let saved = crate::tx_actions::saved_pending_locks(&session.live().unwrap().appdb, id);
+    assert_eq!(
+        saved.len(),
+        1,
+        "saved lock copy must stay when store_lock returns MissingRecord"
+    );
+    assert_eq!(saved[0].0.txid, txid);
+    assert!(
+        !spendable(&engine, &session, id, a),
+        "replayed lock must hold its input on the hub"
+    );
+}
+
 /// #1270 case 2: a verified lock still waiting for admission when the
 /// network switches, whose drain write fails, is stored by the next start.
 #[test]
