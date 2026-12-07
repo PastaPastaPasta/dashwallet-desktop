@@ -20,32 +20,48 @@ pub const NOW: u64 = 1_796_515_200;
 pub struct TestPki {
     root: CertificateDer<'static>,
     leaf: Vec<u8>,
+    /// Sent after the leaf in `pki_data`.
+    intermediates: Vec<Vec<u8>>,
     leaf_key: Vec<u8>,
 }
+
+const SERVER_AUTH: &[ExtendedKeyUsagePurpose] = &[ExtendedKeyUsagePurpose::ServerAuth];
 
 impl TestPki {
     /// A root and a merchant leaf with organization `org`, both valid from
     /// 2020 to 2040.
     pub fn new(org: &str) -> TestPki {
-        TestPki::with_leaf(org, (2020, 1, 1), (2040, 1, 1), true)
+        TestPki::with_leaf(org, (2020, 1, 1), (2040, 1, 1), SERVER_AUTH, false)
     }
 
     /// A leaf whose validity ended in 2021.
     pub fn expired(org: &str) -> TestPki {
-        TestPki::with_leaf(org, (2019, 1, 1), (2021, 1, 1), true)
+        TestPki::with_leaf(org, (2019, 1, 1), (2021, 1, 1), SERVER_AUTH, false)
     }
 
     /// A leaf valid only from 2039.
     pub fn not_yet_valid(org: &str) -> TestPki {
-        TestPki::with_leaf(org, (2039, 1, 1), (2040, 1, 1), true)
+        TestPki::with_leaf(org, (2039, 1, 1), (2040, 1, 1), SERVER_AUTH, false)
     }
 
-    /// A leaf with no extended key usage at all, so no serverAuth.
-    pub fn without_server_auth(org: &str) -> TestPki {
-        TestPki::with_leaf(org, (2020, 1, 1), (2040, 1, 1), false)
+    /// A leaf with the extended key usages `ekus` (none: no extension).
+    pub fn with_ekus(org: &str, ekus: &[ExtendedKeyUsagePurpose]) -> TestPki {
+        TestPki::with_leaf(org, (2020, 1, 1), (2040, 1, 1), ekus, false)
     }
 
-    fn with_leaf(org: &str, from: (i32, u8, u8), to: (i32, u8, u8), server_auth: bool) -> TestPki {
+    /// A serverAuth leaf issued by an intermediate CA that has no extended
+    /// key usage extension, as many issuing CAs in use have.
+    pub fn with_intermediate(org: &str) -> TestPki {
+        TestPki::with_leaf(org, (2020, 1, 1), (2040, 1, 1), SERVER_AUTH, true)
+    }
+
+    fn with_leaf(
+        org: &str,
+        from: (i32, u8, u8),
+        to: (i32, u8, u8),
+        ekus: &[ExtendedKeyUsagePurpose],
+        intermediate: bool,
+    ) -> TestPki {
         let root_key = KeyPair::generate().unwrap();
         let mut root = CertificateParams::new(Vec::<String>::new()).unwrap();
         root.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
@@ -54,6 +70,25 @@ impl TestPki {
         root.not_before = date_time_ymd(2020, 1, 1);
         root.not_after = date_time_ymd(2040, 1, 1);
         let root_cert = root.self_signed(&root_key).unwrap();
+        let mut intermediates = Vec::new();
+        let issuer = if intermediate {
+            let key = KeyPair::generate().unwrap();
+            let mut ca = CertificateParams::new(Vec::<String>::new()).unwrap();
+            ca.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+            ca.distinguished_name
+                .push(DnType::CommonName, "DashPay Test Issuing CA");
+            ca.not_before = date_time_ymd(2020, 1, 1);
+            ca.not_after = date_time_ymd(2040, 1, 1);
+            let cert = ca.signed_by(&key, &root_cert, &root_key).unwrap();
+            intermediates.push(cert.der().to_vec());
+            Some((cert, key))
+        } else {
+            None
+        };
+        let (issuer_cert, issuer_key) = match &issuer {
+            Some((cert, key)) => (cert, key),
+            None => (&root_cert, &root_key),
+        };
 
         let leaf_key = KeyPair::generate().unwrap();
         let mut leaf = CertificateParams::new(vec!["merchant.example".to_owned()]).unwrap();
@@ -62,13 +97,12 @@ impl TestPki {
             .push(DnType::CommonName, "merchant.example");
         leaf.not_before = date_time_ymd(from.0, from.1, from.2);
         leaf.not_after = date_time_ymd(to.0, to.1, to.2);
-        if server_auth {
-            leaf.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
-        }
-        let leaf_cert = leaf.signed_by(&leaf_key, &root_cert, &root_key).unwrap();
+        leaf.extended_key_usages = ekus.to_vec();
+        let leaf_cert = leaf.signed_by(&leaf_key, issuer_cert, issuer_key).unwrap();
         TestPki {
             root: root_cert.der().clone().into_owned(),
             leaf: leaf_cert.der().to_vec(),
+            intermediates,
             leaf_key: leaf_key.serialize_der(),
         }
     }
@@ -90,7 +124,7 @@ impl TestPki {
             pki_type: Some("x509+sha256".into()),
             pki_data: Some(
                 X509Certificates {
-                    certificate: vec![self.leaf.clone()],
+                    certificate: [vec![self.leaf.clone()], self.intermediates.clone()].concat(),
                 }
                 .encode_to_vec(),
             ),

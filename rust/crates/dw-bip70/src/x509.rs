@@ -11,9 +11,6 @@ use rustls_pki_types::{
 };
 use webpki::{EndEntityCert, KeyUsage};
 
-/// id-kp-serverAuth, 1.3.6.1.5.5.7.3.1, DER.
-const EKU_SERVER_AUTH: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01];
-
 use crate::{Bip70Error, CertificateProblem};
 
 /// At most this many certificates in `pki_data`.
@@ -112,8 +109,10 @@ pub(crate) fn verify(
         anchors,
         intermediates,
         UnixTime::since_unix_epoch(Duration::from_secs(now)),
-        // Required, not only checked when present (`KeyUsage::server_auth`).
-        KeyUsage::required(EKU_SERVER_AUTH),
+        // webpki applies this to every certificate in the path, where many
+        // issuing CAs carry no EKU: only "if present" there. The leaf's own
+        // serverAuth is required below.
+        KeyUsage::server_auth(),
         None,
         None,
     )
@@ -124,6 +123,9 @@ pub(crate) fn verify(
             _ => CertificateProblem::NotTrusted,
         })
     })?;
+    if !names_server_auth(leaf) {
+        return Err(untrusted(CertificateProblem::NotTrusted));
+    }
     subject_name(leaf).ok_or(untrusted(CertificateProblem::NoName))
 }
 
@@ -149,25 +151,95 @@ fn tlv(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
 const SEQUENCE: u8 = 0x30;
 const SET: u8 = 0x31;
 const OID: u8 = 0x06;
+const OCTET_STRING: u8 = 0x04;
+const BOOLEAN: u8 = 0x01;
+const EXTENSIONS: u8 = 0xa3;
 const OID_COMMON_NAME: &[u8] = &[0x55, 0x04, 0x03];
+/// id-ce-extKeyUsage, 2.5.29.37.
+const OID_EXT_KEY_USAGE: &[u8] = &[0x55, 0x1d, 0x25];
+/// id-kp-serverAuth, 1.3.6.1.5.5.7.3.1.
+const OID_SERVER_AUTH: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01];
 const OID_ORGANIZATION: &[u8] = &[0x55, 0x04, 0x0a];
 /// Longest name the confirmation shows, in characters.
 const MAX_NAME_CHARS: usize = 128;
 
-/// The leaf's subject organization (O), else its common name (CN), as
-/// Android's wallet names a verified merchant.
-fn subject_name(cert: &[u8]) -> Option<String> {
+/// The fields of a certificate's TBSCertificate after its version.
+fn tbs_fields(cert: &[u8]) -> Option<&[u8]> {
     let (SEQUENCE, cert, _) = tlv(cert)? else {
         return None;
     };
     let (SEQUENCE, tbs, _) = tlv(cert)? else {
         return None;
     };
-    let mut rest = tbs;
     // [0] version, if present.
-    if rest.first() == Some(&0xa0) {
+    match tbs.first() {
+        Some(0xa0) => Some(tlv(tbs)?.2),
+        _ => Some(tbs),
+    }
+}
+
+/// Whether the certificate has an extended key usage extension naming
+/// serverAuth.
+fn names_server_auth(cert: &[u8]) -> bool {
+    server_auth_in(cert).unwrap_or(false)
+}
+
+fn server_auth_in(cert: &[u8]) -> Option<bool> {
+    let mut rest = tbs_fields(cert)?;
+    // serialNumber, signature, issuer, validity, subject, subjectPublicKeyInfo.
+    for _ in 0..6 {
         rest = tlv(rest)?.2;
     }
+    // [1] issuerUniqueID, [2] subjectUniqueID, then [3] extensions.
+    let mut extensions = None;
+    while !rest.is_empty() {
+        let (tag, value, next) = tlv(rest)?;
+        rest = next;
+        if tag == EXTENSIONS {
+            extensions = Some(value);
+        }
+    }
+    let (SEQUENCE, mut list, _) = tlv(extensions?)? else {
+        return None;
+    };
+    while !list.is_empty() {
+        let (SEQUENCE, extension, next) = tlv(list)? else {
+            return None;
+        };
+        list = next;
+        let (OID, oid, mut rest) = tlv(extension)? else {
+            return None;
+        };
+        if oid != OID_EXT_KEY_USAGE {
+            continue;
+        }
+        if rest.first() == Some(&BOOLEAN) {
+            rest = tlv(rest)?.2;
+        }
+        let (OCTET_STRING, value, _) = tlv(rest)? else {
+            return None;
+        };
+        let (SEQUENCE, mut purposes, _) = tlv(value)? else {
+            return None;
+        };
+        while !purposes.is_empty() {
+            let (OID, purpose, next) = tlv(purposes)? else {
+                return None;
+            };
+            if purpose == OID_SERVER_AUTH {
+                return Some(true);
+            }
+            purposes = next;
+        }
+        return Some(false);
+    }
+    Some(false)
+}
+
+/// The leaf's subject organization (O), else its common name (CN), as
+/// Android's wallet names a verified merchant.
+fn subject_name(cert: &[u8]) -> Option<String> {
+    let mut rest = tbs_fields(cert)?;
     // serialNumber, signature, issuer, validity, then subject.
     for _ in 0..4 {
         rest = tlv(rest)?.2;

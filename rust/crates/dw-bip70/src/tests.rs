@@ -2,7 +2,9 @@ use std::str::FromStr;
 
 use dashcore::{Address, Network};
 use prost::Message;
-use rcgen::{CertificateParams, DnType, KeyPair, PKCS_RSA_SHA256, date_time_ymd};
+use rcgen::{
+    CertificateParams, DnType, ExtendedKeyUsagePurpose, KeyPair, PKCS_RSA_SHA256, date_time_ymd,
+};
 use rsa::pkcs8::EncodePrivateKey;
 use rsa::signature::{SignatureEncoding, Signer};
 use rustls_pki_types::PrivatePkcs8KeyDer;
@@ -168,20 +170,42 @@ fn a_certificate_not_valid_yet_is_untrusted_as_such() {
     );
 }
 
-/// A leaf must name serverAuth: one with no extended key usage at all is
-/// not a merchant's TLS certificate.
+/// A leaf must name serverAuth: one with no extended key usage at all, or
+/// with only another usage, is not a merchant's TLS certificate.
 #[test]
 fn a_leaf_without_server_auth_is_untrusted() {
-    let pki = TestPki::without_server_auth("Sticker Shop Ltd");
+    for ekus in [&[][..], &[ExtendedKeyUsagePurpose::ClientAuth][..]] {
+        let pki = TestPki::with_ekus("Sticker Shop Ltd", ekus);
+        let anchors = pki.anchors();
+        assert_eq!(
+            verify_request(
+                &pki.sign(&two_outputs()),
+                &checks(Network::Mainnet, &anchors)
+            ),
+            Err(Bip70Error::UntrustedCertificate(
+                CertificateProblem::NotTrusted
+            )),
+            "{ekus:?}"
+        );
+    }
+}
+
+/// The serverAuth requirement is the leaf's alone: an intermediate CA with
+/// no extended key usage extension still issues a trusted merchant.
+#[test]
+fn an_intermediate_without_extended_key_usage_still_chains() {
+    let pki = TestPki::with_intermediate("Sticker Shop Ltd");
     let anchors = pki.anchors();
+    let request = verify_request(
+        &pki.sign(&two_outputs()),
+        &checks(Network::Mainnet, &anchors),
+    )
+    .unwrap();
     assert_eq!(
-        verify_request(
-            &pki.sign(&two_outputs()),
-            &checks(Network::Mainnet, &anchors)
-        ),
-        Err(Bip70Error::UntrustedCertificate(
-            CertificateProblem::NotTrusted
-        ))
+        request.merchant,
+        Merchant::Verified {
+            name: "Sticker Shop Ltd".into()
+        }
     );
 }
 
