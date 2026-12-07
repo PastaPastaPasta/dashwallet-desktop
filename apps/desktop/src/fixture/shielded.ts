@@ -405,7 +405,7 @@ function creditPlatform(p: PlatformWorld, address: string, credits: bigint) {
   const held = p.addresses.find((a) => a.address === address);
   if (held) held.credits = String(BigInt(held.credits) + credits);
   else p.addresses = [...p.addresses, { address, credits: String(credits) }];
-  p.activity = [{ id: `unshield-${p.activity.length + 1}`, kind: "incoming", state: "done", credits: String(credits), address, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: false, estimated: false }, ...p.activity];
+  p.activity = [{ id: `unshield-${p.activity.length + 1}`, kind: "fromShielded", state: "done", credits: String(credits), address, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: false, estimated: false }, ...p.activity];
 }
 
 /** Where this build cannot spend from Shielded, a spend is refused before anything is proved or sent. */
@@ -588,7 +588,6 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     if (s.poolTooSmall && !s.poolTooSmallHeld) raise(SHIELDED_CODES.poolTooSmall, "pool below the spend floor", { kind: "poolNotes", notes: 120, required: 250 });
     const reason: ShieldedPendingReason | null = s.poolTooSmallHeld ? { kind: "poolTooSmall", notes: 120, required: 250 } : null;
     const end = endSpend(s, BigInt(q.totalCredits), { kind: "unshield", direction: "out", credits, feeCredits: q.feeCredits, counterparty: address, memo: null }, reason);
-    // Until the From Shielded attribution lands, the address's rise reads as an incoming row.
     if (end.state === "done") creditPlatform(p, address, BigInt(credits));
     if (end.state === "done") refreshLater(s, BigInt(s.balance));
     return { credits, balance: ledgerBalance(s), to: address, ...end };
