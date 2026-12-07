@@ -523,9 +523,16 @@ impl NetworkSession {
             if this.hub.run_on_published(id) {
                 return Err(EngineError::Internal("test: quit after the publish".into()));
             }
-            // Its replay was noted before the publish; a failure here is
-            // logged with it.
-            let _ = this.restore_loaded_wallet(&live.manager, id).await;
+            if let Err(e) = this.restore_loaded_wallet(&live.manager, id).await {
+                live.store.set_unloaded(id.0, true);
+                let _ = this
+                    .platform
+                    .remove_from_manager(&this.leases, &live.manager, &live.appdb, id)
+                    .await;
+                this.hub.unload_wallet(&id);
+                this.spends.forget_wallet(&id);
+                return Err(e);
+            }
             #[cfg(test)]
             let pause = this.hub.pause_load.lock().unwrap().take();
             #[cfg(test)]

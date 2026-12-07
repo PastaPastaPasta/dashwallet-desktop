@@ -822,18 +822,28 @@ fn replay_problems(
     };
     let mut found = Vec::new();
     if NARROW_SCAN_RELEASES.contains(&tag) {
-        let first = replayed(first, "replayed");
+        let first_replayed = replayed(first, "replayed");
         for wallet in expected["wallets"]
             .as_array()
             .map_or(&[][..], Vec::as_slice)
         {
             let id = wallet["walletId"].as_str().unwrap().to_ascii_lowercase();
-            if !first.contains(&id) {
+            if !first_replayed.contains(&id) {
                 found.push((
                     "open 1".to_string(),
                     format!("wallet {id} was not replayed"),
                 ));
             }
+        }
+        if let Some(watch_only) = expected["watchOnly"]["walletId"]
+            .as_str()
+            .map(str::to_ascii_lowercase)
+            && replayed(first, "replayedAny").contains(&watch_only)
+        {
+            found.push((
+                "open 1".to_string(),
+                format!("watch-only wallet {watch_only} was replayed"),
+            ));
         }
     }
     let again = replayed(second, "replayedAny");
@@ -2253,4 +2263,25 @@ fn a_child_past_its_deadline_is_killed_and_its_output_kept() {
     cmd.args(["-c", "echo done"]);
     let (status, stdout, _) = run_with_deadline(cmd, Duration::from_secs(60)).unwrap();
     assert!(status.success() && stdout.contains("done"));
+}
+
+#[test]
+fn replay_problems_flags_watch_only_wallet_replayed_on_first_open() {
+    let expected = json!({
+        "wallets": [{ "walletId": "aa".repeat(32) }],
+        "watchOnly": { "walletId": "bb".repeat(32) },
+    });
+    let first_ok = json!({
+        "replayed": ["aa".repeat(32)],
+        "replayedAny": ["aa".repeat(32)],
+    });
+    let first_bad = json!({
+        "replayed": ["aa".repeat(32)],
+        "replayedAny": ["aa".repeat(32), "bb".repeat(32)],
+    });
+    let second_ok = json!({ "replayedAny": [] });
+    assert!(replay_problems("v0.2.0", &expected, &first_ok, &second_ok).is_empty());
+    let problems = replay_problems("v0.2.0", &expected, &first_bad, &second_ok);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].1.contains("watch-only"), "{problems:?}");
 }

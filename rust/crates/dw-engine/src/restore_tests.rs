@@ -2383,6 +2383,57 @@ fn a_load_that_cannot_store_its_marker_is_refused() {
     engine.block_on(session.load_wallet(id)).unwrap();
 }
 
+#[test]
+fn a_load_that_cannot_store_an_owed_replay_leaves_the_wallet_unloaded() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = open_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = created(&engine, &session);
+    store_checkpoint(&engine, &session, id, HEIGHT);
+    let birth = birth_height(&engine, &session, id).saturating_sub(1);
+    engine.block_on(session.unload_wallet(id)).unwrap();
+    // Older-build wallet: no wide-scan marker stored.
+    set_wide_scan(&engine, &session, id, None);
+
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *session.hub.pause_claims.lock().unwrap() = Some(Arc::clone(&pause));
+    let load = {
+        let s = Arc::clone(&session);
+        session.rt.spawn(async move { s.load_wallet(id).await })
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !pause.reached.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "load never reached pause_claims"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let loaded = failing(&crate::keys::FAIL_WIDEN, id, || {
+        failing(&crate::keys::FAIL_WIDE_SCAN_IO, id, || {
+            pause.release.notify_one();
+            engine.block_on(load).unwrap()
+        })
+    });
+
+    assert!(
+        loaded.is_err(),
+        "load must refuse when owed replay cannot be stored"
+    );
+    let live = session.live().unwrap();
+    assert!(live.store.is_unloaded(&id.0));
+    assert!(engine.block_on(live.manager.get_wallet(&id.0)).is_none());
+
+    // Next healthy load replays the wallet from its birth height.
+    engine.block_on(session.load_wallet(id)).unwrap();
+    assert_eq!(synced_height(&engine, &session, id), birth);
+    assert_eq!(replay_record(&engine, &session, id), Some((birth, HEIGHT)));
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::Done)
+    );
+}
+
 /// An unload whose marker cannot be stored is refused, and the wallet stays
 /// loaded.
 #[test]
