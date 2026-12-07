@@ -1684,6 +1684,7 @@ fn an_excused_difference_that_no_longer_occurs_fails_and_only_its_paths_are_excu
 fn v0_2_0_page_with(rows: &[&Value]) -> (Vec<String>, Vec<(String, String)>) {
     let expected = v0_2_0_snapshot();
     let mut answers = expected.clone();
+    answers["calls"][1]["result"]["masternodesItem"] = json!("on");
     answers["calls"][24]["result"]["rows"] = json!(rows);
     let mut found = Vec::new();
     compare_with_release(&expected, &answers, &mut found);
