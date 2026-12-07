@@ -57,11 +57,6 @@ const DROPPED: &[(&str, &str, &str)] = &[
         "restartNeeded",
         "the window switches networks without a restart",
     ),
-    (
-        "ui_settings",
-        "showMasternodes",
-        "replaced by masternodesItem: a saved true reads as on (settings.rs tests)",
-    ),
 ];
 
 /// Values each unlock or open sets anew: compared for presence only.
@@ -1078,6 +1073,14 @@ fn contains(cmd: &str, want: &Value, got: &Value, path: &str, diffs: &mut Vec<St
                 if DROPPED.iter().any(|d| d.0 == cmd && d.1 == key) {
                     continue;
                 }
+                if cmd == "ui_settings" && key == "showMasternodes" {
+                    let want = json!(if *wv == Value::Bool(true) { "on" } else { "auto" });
+                    match g.get("masternodesItem") {
+                        None => diffs.push(format!("{path}.{key}: missing (release: {wv})")),
+                        Some(gv) => contains(cmd, &want, gv, &format!("{path}.{key}"), diffs),
+                    }
+                    continue;
+                }
                 let name = RENAMED
                     .iter()
                     .find(|r| r.0 == cmd && r.1 == key)
@@ -1540,6 +1543,22 @@ fn a_call_that_fails_on_one_open_and_answers_on_the_other_differs() {
     assert_eq!(compare_opens(&failed, &failed).len(), 1);
     assert_eq!(
         compare_opens(&answered(json!("a")), &answered(json!("b"))).len(),
+        1
+    );
+}
+
+#[test]
+fn a_recorded_show_masternodes_compares_as_masternodes_item() {
+    let want = |v| json!({ "result": { "showMasternodes": v } });
+    let got = |v| json!({ "result": { "masternodesItem": v } });
+    assert!(answer_diffs("ui_settings", &want(json!(true)), &got(json!("on")), "calls[0]").is_empty());
+    assert!(answer_diffs("ui_settings", &want(json!(false)), &got(json!("auto")), "calls[0]").is_empty());
+    assert_eq!(
+        answer_diffs("ui_settings", &want(json!(true)), &got(json!("auto")), "calls[0]").len(),
+        1
+    );
+    assert_eq!(
+        answer_diffs("ui_settings", &want(json!(true)), &json!({ "result": {} }), "calls[0]").len(),
         1
     );
 }

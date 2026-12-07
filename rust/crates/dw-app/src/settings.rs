@@ -246,10 +246,11 @@ pub fn read(root: &Path) -> UiSettings {
 }
 
 /// The file's settings. A `language` of the wrong type reads as `null`
-/// (follow the system) rather than failing the whole file: the other
-/// settings, auto-lock among them, stay as saved. The fields are split as
-/// raw text, so a `language` of any shape or depth is set aside unparsed.
-/// IPC writes deserialize `UiSettings` directly and stay strict.
+/// (follow the system) and a `masternodesItem` of the wrong type as Auto,
+/// rather than failing the whole file: the other settings, auto-lock among
+/// them, stay as saved. The fields are split as raw text, so a value of any
+/// shape or depth in either is set aside unparsed. IPC writes deserialize
+/// `UiSettings` directly and stay strict.
 fn from_file(text: &str) -> serde_json::Result<UiSettings> {
     let Ok(mut fields) = serde_json::from_str::<BTreeMap<String, &RawValue>>(text) else {
         return serde_json::from_str(text);
@@ -258,12 +259,22 @@ fn from_file(text: &str) -> serde_json::Result<UiSettings> {
         .remove("language")
         .and_then(|raw| serde_json::from_str::<Option<String>>(raw.get()).ok())
         .flatten();
-    let legacy_on = !fields.contains_key("masternodesItem")
+    let masternodes_item = fields.remove("masternodesItem").map(|raw| {
+        serde_json::from_str::<String>(raw.get())
+            .map(|s| {
+                MasternodesItem::deserialize(serde_json::Value::String(s)).unwrap_or_default()
+            })
+            .unwrap_or_default()
+    });
+    let legacy_on = masternodes_item.is_none()
         && fields
             .remove("showMasternodes")
             .is_some_and(|raw| raw.get() == "true");
     let mut settings: UiSettings = serde_json::from_str(&serde_json::to_string(&fields)?)?;
     settings.language = language;
+    if let Some(item) = masternodes_item {
+        settings.masternodes_item = item;
+    }
     if legacy_on {
         settings.masternodes_item = MasternodesItem::On;
     }
@@ -518,6 +529,23 @@ mod tests {
             assert!(s.autohide_balance);
             assert_eq!(s.unit, DisplayUnit::Duffs);
             assert_eq!(s.language, None);
+        }
+    }
+
+    #[test]
+    fn a_nested_masternodes_item_keeps_the_other_settings() {
+        let dir = root();
+        let nested = format!("{}{}", "[".repeat(300), "]".repeat(300));
+        for item in ["7", "true", "[]", nested.as_str()] {
+            let file = format!(
+                r#"{{"autoLockSecs":300,"autohideBalance":true,"unit":"duffs","masternodesItem":{item}}}"#
+            );
+            std::fs::write(path(dir.path()), file).unwrap();
+            let s = read(dir.path());
+            assert_eq!(s.auto_lock_secs, Some(300), "{item}");
+            assert!(s.autohide_balance, "{item}");
+            assert_eq!(s.unit, DisplayUnit::Duffs, "{item}");
+            assert_eq!(s.masternodes_item, MasternodesItem::Auto, "{item}");
         }
     }
 
