@@ -21,11 +21,27 @@ const PANICKING: [&str; 9] = [
     "PlatformWallet::state_mut",
 ];
 
-/// Files whose inherent `state()` / `state_mut()` is not a wallet read.
-const OWN_STATE_FILES: [&str; 2] = [
-    "governance/collateral.rs",
-    "masternodes/withdrawal/background.rs",
+/// Files whose inherent `self.state()` / `self.0.state()` / `this.state()` is
+/// not a wallet read. Other receivers (like `wallet.state()`) in these files
+/// are still caught.
+const OWN_STATE_FILES: [(&str, &[&str]); 6] = [
+    ("governance/collateral.rs", &["self.state()"]),
+    (
+        "masternodes/withdrawal/background.rs",
+        &["self.0.state()", "self.state()"],
+    ),
+    (
+        "platform/lease/background.rs",
+        &["self.0.state()", "self.state()"],
+    ),
+    ("send/contact.rs", &["self.state()"]),
+    ("send/mod.rs", &["self.state()"]),
+    ("send/psbt.rs", &["this.state()"]),
 ];
+
+/// Files that hold no `PlatformWallet` and only read non-wallet `.state()`
+/// (sync progress phases).
+const NON_WALLET_STATE_FILES: [&str; 1] = ["sync.rs"];
 
 fn flat(code: &str) -> String {
     (code.lines())
@@ -34,12 +50,28 @@ fn flat(code: &str) -> String {
         .collect()
 }
 
-fn hits_in(flat_code: &str, own_state: bool) -> Vec<&'static str> {
+fn hits_in(flat_code: &str, rel: &str) -> Vec<(&'static str, usize)> {
+    let mut scrubbed = flat_code.to_owned();
+    if let Some((_, allowed)) = OWN_STATE_FILES.iter().find(|(f, _)| *f == rel) {
+        for pat in *allowed {
+            scrubbed = scrubbed.replace(pat, "");
+        }
+    }
+    let non_wallet = NON_WALLET_STATE_FILES.contains(&rel);
+    if non_wallet {
+        assert!(
+            !scrubbed.contains("PlatformWallet"),
+            "{rel} references PlatformWallet and cannot skip .state()"
+        );
+    }
     PANICKING
         .iter()
         .copied()
-        .filter(|p| !(own_state && (*p == ".state()" || *p == ".state_mut()")))
-        .filter(|p| flat_code.contains(p))
+        .filter(|p| !(non_wallet && *p == ".state()"))
+        .filter_map(|p| {
+            let n = scrubbed.matches(p).count();
+            (n > 0).then_some((p, n))
+        })
         .collect()
 }
 
@@ -93,9 +125,7 @@ fn engine_code_reads_wallets_fallibly() {
         let code = without_test_modules(&fs::read_to_string(&file).unwrap());
         let flat = flat(&code);
         let rel = (file.strip_prefix(&src).unwrap().display().to_string()).replace('\\', "/");
-        let own_state = OWN_STATE_FILES.contains(&rel.as_str());
-        for p in hits_in(&flat, own_state) {
-            let n = flat.matches(p).count();
+        for (p, n) in hits_in(&flat, &rel) {
             hits.push(format!("{rel}: {n} × {p}"));
         }
     }
@@ -108,24 +138,40 @@ fn engine_code_reads_wallets_fallibly() {
 
 #[test]
 fn the_check_catches_try_state_and_a_split_await() {
-    assert!(hits_in(&flat("let s = w.try_state();"), false).contains(&".try_state()"));
-    assert!(hits_in(&flat("let s = w.try_state_mut();"), false).contains(&".try_state_mut()"));
+    let patterns = |code: &str, rel: &str| -> Vec<&'static str> {
+        hits_in(&flat(code), rel)
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect()
+    };
+    assert!(patterns("let s = w.try_state();", "other.rs").contains(&".try_state()"));
+    assert!(patterns("let s = w.try_state_mut();", "other.rs").contains(&".try_state_mut()"));
     assert!(
-        hits_in(
-            &flat("let pending = w.state(); let s = pending.await;"),
-            false
+        patterns(
+            "let pending = w.state(); let s = pending.await;",
+            "other.rs"
         )
         .contains(&".state()")
     );
     assert!(
-        hits_in(
-            &flat("let pending = w.state_mut(); let s = pending.await;"),
-            false
+        patterns(
+            "let pending = w.state_mut(); let s = pending.await;",
+            "other.rs"
         )
         .contains(&".state_mut()")
     );
-    assert!(hits_in(&flat("fn a() { self.state().generation }"), true).is_empty());
-    assert!(hits_in(&flat("let s = w.state().await;"), false).contains(&".state()"));
+    assert!(
+        patterns(
+            "fn a() { self.state().generation }",
+            "governance/collateral.rs"
+        )
+        .is_empty()
+    );
+    assert!(
+        patterns("fn a() { wallet.state().await; }", "send/mod.rs").contains(&".state()"),
+        "wallet.state() in an own-state file is still caught"
+    );
+    assert!(patterns("let s = w.state().await;", "other.rs").contains(&".state()"));
 }
 
 #[test]
