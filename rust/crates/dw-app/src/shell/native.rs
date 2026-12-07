@@ -203,22 +203,82 @@ pub fn show_refusal(dialog: crate::instance::RefusalDialog) {
         .show();
 }
 
-/// Puts back together the link that the Windows plugin's `|` split cut up
-/// (D22): every piece from the first one with a link scheme on is one link,
-/// joined again with `|`. So no piece of a split ever becomes a link of its
-/// own (`pay:…?label=a|dash:…` stays one payment link, its label holding
-/// the rest). A forwarded Windows launch thus carries at most one link,
-/// which is what the registered `"%1"` handler passes; arguments after a
-/// link are not supported there.
-pub fn rejoin_split_args(mut args: Vec<String>) -> Vec<String> {
-    if let Some(at) = args
-        .iter()
-        .position(|a| super::links::link_scheme(a).is_some())
-    {
-        let link = args.split_off(at).join("|");
-        args.push(link);
+const VALUE_OPTIONS: &[&str] = &[
+    "--datadir",
+    "--network",
+    "--spv-peer",
+    "--dapi",
+    "--quorum-url",
+    "--ca-cert",
+    "--protocol-version",
+    "--collateral-rpc",
+    "--selftest",
+    "--selftest-pause",
+    "--selftest-passphrase-file",
+    "--selftest-link-trace",
+    "--theme",
+    "--window-size",
+];
+
+const FLAG_ARGS: &[&str] = &[
+    "--help",
+    "-h",
+    "--build-facts",
+    "--sync",
+    "--no-sync",
+    "--no-platform",
+];
+
+/// Puts back together the arguments that the Windows plugin's `|` split
+/// cut up (D22). A piece with a link scheme starts a link only at an
+/// argument boundary: the first argument, or just after a flag, or after
+/// an option and its value ended at the next `--` piece. Every other
+/// piece is joined back onto the argument it was cut from, so a piece of
+/// an option's value that happens to start with a scheme
+/// (`--dapi=https://…/a|dashwallet://scanqr`) never becomes a link of its
+/// own. From a link on, every piece is that link, joined again with `|`
+/// (`pay:…?label=a|dash:…` stays one payment link). A forwarded Windows
+/// launch thus carries at most one link, which is what the registered
+/// `"%1"` handler passes; arguments after a link are not supported there.
+pub fn rejoin_split_args(args: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(args.len());
+    let mut i = 0;
+    if let Some(exe) = args.first() {
+        out.push(exe.clone());
+        i = 1;
     }
-    args
+    let joined_arg = |args: &[String], i: &mut usize| {
+        let mut arg = args[*i].clone();
+        *i += 1;
+        while *i < args.len() && !args[*i].starts_with("--") {
+            arg.push('|');
+            arg.push_str(&args[*i]);
+            *i += 1;
+        }
+        arg
+    };
+    while i < args.len() {
+        let arg = &args[i];
+        if super::links::link_scheme(arg).is_some() {
+            out.push(args[i..].join("|"));
+            break;
+        }
+        if FLAG_ARGS.contains(&arg.as_str()) {
+            out.push(arg.clone());
+            i += 1;
+            continue;
+        }
+        if VALUE_OPTIONS.contains(&arg.as_str()) {
+            out.push(arg.clone());
+            i += 1;
+            if i < args.len() && !args[i].starts_with("--") {
+                out.push(joined_arg(&args, &mut i));
+            }
+            continue;
+        }
+        out.push(joined_arg(&args, &mut i));
+    }
+    out
 }
 
 /// The D-Bus name prefix of the instance for the canonical data root
@@ -371,6 +431,46 @@ mod tests {
         // No link: nothing changes.
         let flags = vec![exe.clone(), "--datadir".into(), "C:\\w".into()];
         assert_eq!(rejoin_split_args(flags.clone()), flags);
+    }
+
+    #[test]
+    fn a_scheme_inside_an_option_value_is_no_link() {
+        let exe = r"C:\Program Files\DashPay Desktop\dashpay-desktop.exe".to_string();
+        let shell = super::super::Shell::new(None);
+        for pieces in [
+            vec![
+                exe.clone(),
+                "--datadir".into(),
+                r"C:\w".into(),
+                "--dapi=https://example.invalid/a".into(),
+                "dashwallet://scanqr".into(),
+            ],
+            vec![
+                exe.clone(),
+                "--dapi".into(),
+                "https://example.invalid/a".into(),
+                "dashwallet://scanqr".into(),
+            ],
+        ] {
+            let rejoined = rejoin_split_args(pieces);
+            assert!(
+                !rejoined.iter().any(|a| a == "dashwallet://scanqr"),
+                "{rejoined:?}"
+            );
+            assert_eq!(
+                shell.queue(rejoined, super::super::links::LinkSource::Forwarded),
+                0
+            );
+        }
+        let genuine = rejoin_split_args(vec![
+            exe.clone(),
+            "--no-sync".into(),
+            "dashwallet://scanqr".into(),
+        ]);
+        assert_eq!(
+            shell.queue(genuine, super::super::links::LinkSource::Forwarded),
+            1
+        );
     }
 
     /// CI's Windows deep-link leg (`ci/github/deep-links.sh`), as the
