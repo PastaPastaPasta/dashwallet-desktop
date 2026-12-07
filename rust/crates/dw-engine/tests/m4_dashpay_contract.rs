@@ -1254,6 +1254,11 @@ fn error_codes_match_the_contract() {
             ShieldedError::CoinsLocked,
             ShieldedError::ShieldPending { txid: s() },
             ShieldedError::TooManyInputs { inputs: 0, max: 0 },
+            ShieldedError::TooManyNotes {
+                notes: 0,
+                max: 0,
+                most: 0,
+            },
             ShieldedError::PoolTooSmall {
                 notes: 0,
                 required: 0,

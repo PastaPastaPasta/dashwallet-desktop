@@ -1034,6 +1034,9 @@ fn shielded_params(e: &ShieldedError) -> Value {
             json!({"notes": notes, "required": required})
         }
         ShieldedError::TooManyInputs { inputs, max } => json!({"inputs": inputs, "max": max}),
+        ShieldedError::TooManyNotes { notes, max, most } => {
+            json!({"notes": notes, "max": max, "most": most})
+        }
         ShieldedError::StoreClosed { reason } => json!({"reason": reason.as_str()}),
         ShieldedError::Platform(p) => platform_params(p),
     }

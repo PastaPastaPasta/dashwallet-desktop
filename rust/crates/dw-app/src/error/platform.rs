@@ -148,6 +148,7 @@ codes! {
         ShieldPending = "shielded.shield_pending",
         PoolTooSmall = "shielded.pool_too_small",
         TooManyInputs = "shielded.too_many_inputs",
+        TooManyNotes = "shielded.too_many_notes",
         UnrecordedSpend = "shielded.unrecorded_spend",
         SpendRefused = "shielded.spend_refused",
         MixingActive = "shielded.mixing_active",
@@ -221,6 +222,10 @@ impl From<ShieldedError> for AppError {
             S::TooManyInputs { inputs, .. } => (
                 ShieldedCode::TooManyInputs,
                 Some(ErrorData::Number { value: inputs }),
+            ),
+            S::TooManyNotes { notes, max, most } => (
+                ShieldedCode::TooManyNotes,
+                Some(ErrorData::SpendNotes { notes, max, most }),
             ),
             S::UnrecordedSpend => (ShieldedCode::UnrecordedSpend, None),
             S::SpendRefused => (ShieldedCode::SpendRefused, None),
@@ -920,6 +925,11 @@ mod tests {
             ShieldedError::TooManyInputs {
                 inputs: 51,
                 max: 50,
+            },
+            ShieldedError::TooManyNotes {
+                notes: 7,
+                max: 6,
+                most: 5,
             },
             ShieldedError::UnrecordedSpend,
             ShieldedError::SpendRefused,
