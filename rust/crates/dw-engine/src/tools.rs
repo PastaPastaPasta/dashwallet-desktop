@@ -19,6 +19,31 @@ use crate::events::unix_now;
 use crate::session::SPV_DIR;
 use crate::{DashNetwork, EngineError, NetworkSession, WalletId};
 
+/// Difference between system time and the chain tip beyond which
+/// [`WarningCode::ClockSkew`] is raised.
+const CLOCK_SKEW_SECS: u64 = 2 * 60 * 60;
+
+fn clock_skew_secs(
+    running: bool,
+    caught_up: bool,
+    tip_time: Option<u64>,
+    now: u64,
+) -> Option<u64> {
+    if !running {
+        return None;
+    }
+    let tip = tip_time.filter(|t| *t > 0)?;
+    if tip > now {
+        let diff = tip - now;
+        (diff > CLOCK_SKEW_SECS).then_some(diff)
+    } else if caught_up {
+        let diff = now - tip;
+        (diff > CLOCK_SKEW_SECS).then_some(diff)
+    } else {
+        None
+    }
+}
+
 /// Version of this engine (`CARGO_PKG_VERSION`).
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The user agent the SPV client announces to peers.
@@ -280,11 +305,26 @@ impl NetworkSession {
                 detail: "the previous session of this network did not close cleanly".into(),
             });
         }
-        if let Some(since) = self.hub.tracker().stalled_for() {
-            out.push(EngineWarning {
-                code: WarningCode::SyncStalled,
-                detail: format!("no sync progress for {since} s"),
-            });
+        {
+            let tracker = self.hub.tracker();
+            if let Some(since) = tracker.stalled_for() {
+                out.push(EngineWarning {
+                    code: WarningCode::SyncStalled,
+                    detail: format!("no sync progress for {since} s"),
+                });
+            }
+            let snap = tracker.snapshot();
+            if let Some(skew) = clock_skew_secs(
+                snap.running,
+                snap.caught_up,
+                tracker.current_tip_time(),
+                unix_now(),
+            ) {
+                out.push(EngineWarning {
+                    code: WarningCode::ClockSkew,
+                    detail: format!("system clock differs from chain tip by {skew} s"),
+                });
+            }
         }
         if !self.platform_context_ready() {
             out.push(EngineWarning {
@@ -1465,5 +1505,60 @@ mod tests {
         let c = better_chainlock(c, (9, h(2)));
         assert_eq!(c, Some((10, h(1))));
         assert_eq!(better_chainlock(c, (11, h(3))), Some((11, h(3))));
+    }
+
+    #[test]
+    fn warnings_raises_clock_skew_when_system_time_disagrees_with_tip() {
+        let f = crate::platform::lease::session_tests::fixture(false);
+        let has_skew = || {
+            f.session
+                .warnings()
+                .unwrap()
+                .iter()
+                .any(|w| w.code == WarningCode::ClockSkew)
+        };
+        assert!(!has_skew(), "no warning before SPV runs");
+
+        let now = unix_now();
+        {
+            let mut t = f.session.hub.tracker();
+            t.set_tip_height(100);
+            t.set_tip_time(100, Some(now));
+        }
+        assert!(!has_skew(), "in-sync tip within threshold");
+
+        {
+            let mut t = f.session.hub.tracker();
+            t.set_tip_height(100);
+            t.set_tip_time(100, Some(now.saturating_sub(CLOCK_SKEW_SECS + 60)));
+        }
+        assert!(has_skew(), "clock ahead of caught-up tip raises ClockSkew");
+
+        {
+            let mut t = f.session.hub.tracker();
+            t.set_tip_height(100);
+            t.set_tip_time(100, Some(now + CLOCK_SKEW_SECS + 60));
+        }
+        assert!(has_skew(), "clock behind caught-up tip raises ClockSkew");
+
+        {
+            let mut t = f.session.hub.tracker();
+            t.set_headers_syncing(50, 100);
+            t.set_tip_time(50, Some(now.saturating_sub(30 * 86_400)));
+        }
+        assert!(!has_skew(), "historical blocks during sync do not warn");
+
+        {
+            let mut t = f.session.hub.tracker();
+            t.set_headers_syncing(50, 100);
+            t.set_tip_time(50, Some(now + CLOCK_SKEW_SECS + 60));
+        }
+        assert!(has_skew(), "clock behind header tip during sync warns");
+
+        {
+            let mut t = f.session.hub.tracker();
+            t.set_running(false);
+        }
+        assert!(!has_skew(), "stopped SPV does not raise ClockSkew");
     }
 }
