@@ -4261,6 +4261,13 @@ fn pasting_another_sessions_reply_or_standby_into_a_registration_sheet_leaves_se
     // Pasting a standby into session A's sheet must refuse and store no standby.
     let g = fx(3, true);
     let (_, pro_tx_hash) = dissolve::listed(&g);
+    g.run(g.mn().create_standby(
+        g.wallets[0],
+        pro_tx_hash.to_string(),
+        1_000,
+        g.grant(0, 2 * COIN),
+    ))
+    .unwrap();
     let standby = g
         .run(g.mn().export_standby_at(
             g.wallets[0],
