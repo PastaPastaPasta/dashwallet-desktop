@@ -1013,6 +1013,12 @@ impl StuckFundingRefusal {
     }
 }
 
+/// Result of [`LeaseTable::check_stuck_funding_for_repair`].
+pub(crate) struct StuckFundingCheck {
+    pub(crate) locks: Vec<(Txid, Vec<OutPoint>)>,
+    pub(crate) other_lock_inputs: HashSet<OutPoint>,
+}
+
 /// The locks Repair's self-spend of funding `step` must conflict with (J):
 /// each one a call of the step signed ([`SignedLock`], with its row or
 /// without: a lost row's lock may still confirm), then the tracked
@@ -1337,7 +1343,7 @@ impl LeaseTable {
         step: &str,
     ) -> Result<Vec<(Txid, Vec<OutPoint>)>, StuckFundingRefusal> {
         self.check_stuck_funding_for_repair(wallet, step)
-            .map(|(locks, _)| locks)
+            .map(|c| c.locks)
     }
 
     /// [`conflict_locks`] for `step` together with the inputs held by any
@@ -1348,13 +1354,16 @@ impl LeaseTable {
         &self,
         wallet: WalletId,
         step: &str,
-    ) -> Result<(Vec<(Txid, Vec<OutPoint>)>, HashSet<OutPoint>), StuckFundingRefusal> {
+    ) -> Result<StuckFundingCheck, StuckFundingRefusal> {
         self.with_j(|i, _| {
             stuck_funding(i, wallet, step)?;
             let locks = conflict_locks(i, wallet, step);
             let own: HashSet<Txid> = locks.iter().map(|(t, _)| *t).collect();
-            let other = other_pending_lock_inputs(i, wallet, step, &own);
-            Ok((locks, other))
+            let other_lock_inputs = other_pending_lock_inputs(i, wallet, step, &own);
+            Ok(StuckFundingCheck {
+                locks,
+                other_lock_inputs,
+            })
         })
     }
 
