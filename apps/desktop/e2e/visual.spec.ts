@@ -1955,8 +1955,20 @@ for (const theme of THEMES) {
         if (collapsed) await page.getByTestId("sidebar-toggle").click();
         await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
         await page.getByTestId("page-settings").locator("h1").waitFor();
+        await page.mouse.move(0, 0);
         await shoot(page, `shell-${name}${collapsed ? "-collapsed" : ""}`, theme);
       });
     }
   }
+}
+
+for (const theme of THEMES) {
+  test(`visual shell collapsed route tooltip ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-registered", theme));
+    await expect(page.getByTestId("sidebar-contacts-badge")).toHaveText("2");
+    await page.getByTestId("sidebar-toggle").click();
+    await page.getByTestId("sidebar-pay").hover();
+    await expect(page.locator(".sidebar-tooltip:visible")).toHaveText("Pay");
+    await shoot(page, "shell-collapsed-tooltip", theme);
+  });
 }
