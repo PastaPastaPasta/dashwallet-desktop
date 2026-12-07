@@ -267,17 +267,17 @@ function WalletChrome({
           <div className="app-body">
             <Sidebar joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} walletConnect={walletConnect} />
             {content}
+            <StatusBar
+              sync={sync.data}
+              items={syncItems}
+              lock={lock.data}
+              unitName={unitName}
+              hd={wallet?.hd ?? false}
+              onUnlock={() => ui.set({ dialog: "unlock" })}
+              onSync={() => ui.set({ dialog: "sync" })}
+              governance={wallet && masternodesItem.shown ? <GovernanceStatusItem key={wallet.walletId} walletId={wallet.walletId} /> : null}
+            />
           </div>
-          <StatusBar
-            sync={sync.data}
-            items={syncItems}
-            lock={lock.data}
-            unitName={unitName}
-            hd={wallet?.hd ?? false}
-            onUnlock={() => ui.set({ dialog: "unlock" })}
-            onSync={() => ui.set({ dialog: "sync" })}
-            governance={wallet && masternodesItem.shown ? <GovernanceStatusItem key={wallet.walletId} walletId={wallet.walletId} /> : null}
-          />
         </SheetLayer.Provider>
       </div>
       {/* Sheets opened inside the shell (Pay, Receive): above it, below onboarding, which covers it (U-02 D31). */}

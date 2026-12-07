@@ -56,9 +56,14 @@ describe("the stacking scale", () => {
     expect(zIndex(".pay-panel > .pay-footer")).toEqual(["var(--z-sticky)"]);
   });
 
-  it("gives every full-window fixed layer an overlay or toast level", () => {
+  it("gives fixed layers their level in the stacking scale", () => {
     const fixed = ALL_RULES.filter((r) => declared(r.body, "position").includes("fixed"));
-    expect(fixed.map((r) => r.selector).sort()).toEqual([".lock-screen", ".onboarding", ".sheet-scrim", ".toast-stack"]);
-    for (const r of fixed) expect(declared(r.body, "z-index"), r.selector).toEqual([expect.stringMatching(/^var\(--z-(overlay|toast)\)$/)]);
+    expect(fixed.map((r) => [r.selector, declared(r.body, "z-index")]).sort()).toEqual([
+      [".lock-screen", ["var(--z-overlay)"]],
+      [".onboarding", ["var(--z-overlay)"]],
+      [".sheet-scrim", ["var(--z-overlay)"]],
+      [".sidebar-tooltip", ["var(--z-popover)"]],
+      [".toast-stack", ["var(--z-toast)"]],
+    ]);
   });
 });

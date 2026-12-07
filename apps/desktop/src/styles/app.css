@@ -219,7 +219,7 @@ select.verbatim,
 
 .app-chrome {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .toolbar {
@@ -460,6 +460,7 @@ select.verbatim,
 .app-body {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   min-height: 0;
 }
 
@@ -468,12 +469,12 @@ select.verbatim,
    under onboarding, which covers it, the pane is the whole window. */
 :root {
   --shell-sidebar-width: var(--dw-layout-sidebar-ideal-width);
+  --shell-rail-width: 64px;
   --shell-content-left: 0px;
 }
 
-/* The collapsed rail: the icon (20) inside the item's padding and the sidebar's own. */
 :root:has(.sidebar.is-collapsed) {
-  --shell-sidebar-width: 64px;
+  --shell-sidebar-width: var(--shell-rail-width);
 }
 
 :root:has(.app-body > .sidebar):not(:has(.onboarding)) {
@@ -481,13 +482,33 @@ select.verbatim,
 }
 
 .sidebar {
-  width: var(--shell-sidebar-width);
-  padding: var(--dw-space-sm);
-  border-inline-end: 1px solid var(--dw-role-separator);
-  background: var(--dw-role-canvas);
-  overflow: auto;
+  grid-row: 1 / -1;
   display: flex;
   flex-direction: column;
+  width: var(--shell-sidebar-width);
+  border-inline-end: 1px solid var(--dw-role-separator);
+  background: var(--dw-role-canvas);
+}
+
+.sidebar-header {
+  flex: none;
+  justify-items: center;
+  inline-size: calc(var(--shell-rail-width) - 1px);
+  padding-block: var(--dw-space-sm) var(--dw-space-s);
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--dw-space-xxs) var(--dw-space-sm) var(--dw-space-sm);
+}
+
+.sidebar-entry {
+  display: grid;
+  align-items: center;
 }
 
 .sidebar-list {
@@ -510,6 +531,7 @@ select.verbatim,
   align-items: center;
   gap: var(--dw-space-m);
   width: 100%;
+  min-height: 32px;
   padding: var(--dw-space-xs) var(--dw-space-m);
   border: 0;
   border-radius: var(--dw-radius-small);
@@ -517,6 +539,10 @@ select.verbatim,
   color: var(--dw-role-text-primary);
   text-align: start;
   transition: background-color var(--dw-motion-hover);
+}
+
+.sidebar-item > .sidebar-icon {
+  flex: none;
 }
 
 .sidebar-title {
@@ -541,48 +567,65 @@ select.verbatim,
 
 .sidebar.is-collapsed .sidebar-badge {
   position: absolute;
-  top: 0;
-  inset-inline-end: var(--dw-space-xxs);
+  top: calc(-1 * var(--dw-space-xxxs));
+  inset-inline-end: 0;
+  line-height: 14px;
 }
 
 .sidebar-toggle {
   display: grid;
   place-items: center;
-  align-self: flex-end;
-  width: 28px; /* the toolbar's icon buttons */
-  height: 28px;
-  margin-top: var(--dw-space-xs);
+  width: 32px;
+  height: 32px;
   padding: 0;
-  border: 0;
+  border: 1px solid var(--dw-role-separator);
   border-radius: var(--dw-radius-small);
-  background: transparent;
+  background: var(--dw-role-field-fill);
   color: var(--dw-role-text-secondary);
 }
 
-.sidebar.is-collapsed .sidebar-toggle {
+.sidebar-toggle:hover,
+.sidebar-toggle:focus-visible {
+  background: var(--dw-role-accent-tint);
+  color: var(--dw-role-text-primary);
+}
+
+.sidebar-toggle:dir(rtl) svg {
+  transform: scaleX(-1);
+}
+
+.sidebar-tooltip {
+  display: none;
+  position: fixed;
   align-self: center;
+  inset-inline-start: calc(var(--shell-sidebar-width) + var(--dw-space-s));
+  z-index: var(--z-popover);
+  max-inline-size: calc(100vw - var(--shell-sidebar-width) - 2 * var(--dw-space-s));
+  padding: var(--dw-space-xs) var(--dw-space-s);
+  border: var(--dw-border-floating);
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-role-card-raised);
+  color: var(--dw-role-text-primary);
+  box-shadow: var(--dw-shadow-floating);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  overflow-wrap: anywhere;
 }
 
-.sidebar-toggle:hover {
-  background: var(--dw-role-field-fill);
+.sidebar-header > .sidebar-tooltip {
+  inset-inline-start: var(--shell-rail-width);
 }
 
-.sidebar-toggle-chevron {
-  width: 12px;
-  height: 12px;
-  background-color: currentColor;
-  -webkit-mask: var(--disclosure-chevron) center / contain no-repeat;
-  mask: var(--disclosure-chevron) center / contain no-repeat;
-  transform: rotate(90deg);
+.sidebar-tooltip::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 100%;
+  inline-size: calc(var(--dw-space-sm) + var(--dw-space-s) + 1px);
+  content: "";
 }
 
-.sidebar.is-collapsed .sidebar-toggle-chevron,
-[dir="rtl"] .sidebar-toggle-chevron {
-  transform: rotate(-90deg);
-}
-
-[dir="rtl"] .sidebar.is-collapsed .sidebar-toggle-chevron {
-  transform: rotate(90deg);
+.sidebar:not([data-tooltip-dismissed]) .sidebar-entry:has(button:is(:hover, :focus-visible), .sidebar-tooltip:hover) > .sidebar-tooltip {
+  display: block;
 }
 
 .sidebar-item .sidebar-icon {
@@ -611,6 +654,7 @@ select.verbatim,
 }
 
 .status-bar {
+  grid-area: 2 / 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6255,8 +6299,7 @@ details[open]:not(.row-menu) > summary::before,
    text colour instead, as the copy icon is. */
 @media (forced-colors: active) {
   details:not(.row-menu) > summary::before,
-  .disclosure-toggle::before,
-  .sidebar-toggle-chevron {
+  .disclosure-toggle::before {
     background-color: ButtonText;
   }
 }
