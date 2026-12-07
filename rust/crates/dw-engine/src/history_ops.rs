@@ -2144,7 +2144,8 @@ impl NetworkSession {
             tip: meta
                 .last_processed_height
                 .max(meta.synced_height)
-                .max(self.hub.wallet_state(wallet).map_or(0, |s| s.tip())),
+                .max(self.hub.wallet_state(wallet).map_or(0, |s| s.tip()))
+                .max(self.hub.tracker().tip_height().unwrap_or(0)),
             chainlock_height: self.chainlock_height(&info.core_wallet),
             drops,
         }
