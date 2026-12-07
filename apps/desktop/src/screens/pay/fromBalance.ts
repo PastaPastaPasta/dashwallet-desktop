@@ -13,7 +13,7 @@ import type { PoolReading } from "../../format/homeBalance";
 import { t } from "../../i18n";
 import { failureText, Model } from "../../onboarding/model";
 import { isHeldOp, moveErrorText, onMoveSettledNotify } from "../../platform/move";
-import { outsideShieldedSpend } from "../../shielded/flow";
+import { outsideShieldedSpend, tooManyNotesText } from "../../shielded/flow";
 import { SHIELDED_SPENDS_COPY } from "../../shielded/spends";
 import { GrantModel, PAYMENT_PROMPT } from "../../tools/grant";
 import { platformHoldText } from "../../api/platformHold";
@@ -148,6 +148,8 @@ export function fromErrorText(e: unknown, credits: string | null, amount: (credi
   switch (e.code) {
     case "shielded.insufficient_funds":
       return heldShort(e, hold) ? t("pay.contact.from.shieldedHeld") : moveErrorText(e, amount);
+    case "shielded.too_many_notes":
+      return tooManyNotesText(e, amount);
     case "credits.withdrawal_out_of_range":
       if (e.data?.kind === "creditRange" && credits !== null && BigInt(credits) < BigInt(e.data.min)) return t("pay.contact.from.belowMinimum", { min: amount(e.data.min) });
       return moveErrorText(e, amount);

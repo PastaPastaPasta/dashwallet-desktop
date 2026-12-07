@@ -175,6 +175,7 @@ use super::shielded::{
     ShieldedStatus, ShieldedSyncInfo, UnrecordedSpend, UnresolvedSpend, UnshieldToPlatformOutcome,
     move_progress,
 };
+use super::shielded_bound as bound;
 use super::shielded_restored::{CoreLeg, CoreLegs, Fees, Restored, restore, scanned};
 use super::withdrawal::{Rules, expected_duffs};
 use crate::session::Manager;
@@ -1373,7 +1374,10 @@ fn memo_field(memo: Option<&str>) -> Result<[u8; MEMO_BYTES], ShieldedError> {
 }
 
 /// What a spend of `credits` takes: Platform's fee for the notes the
-/// library would select now.
+/// library would select now. More notes than one transition carries
+/// ([`bound::max_notes`]) is `shielded.too_many_notes`, before any grant is
+/// redeemed or note reserved: the library would sign a transition the SDK
+/// refuses to send, and hold its notes as a spend that may still go through.
 async fn spend_fee(
     lib: &impl ShieldedLib,
     version: &PlatformVersion,
@@ -1383,7 +1387,17 @@ async fn spend_fee(
     let ledger = ready_ledger(lib).await?;
     let notes = lib.unspent().await?;
     match select_notes_with_fee(&notes, credits, MIN_ACTIONS, kind, version) {
-        Ok((_, _, fee)) => Ok(fee),
+        Ok((selected, _, fee)) => {
+            let max = bound::max_notes(kind, version)?;
+            if selected.len() > max {
+                return Err(ShieldedError::TooManyNotes {
+                    notes: selected.len() as u64,
+                    max: max as u64,
+                    most: bound::most_in_one_move(&notes, max, kind, version)?,
+                });
+            }
+            Ok(fee)
+        }
         Err(PlatformWalletError::ShieldedInsufficientBalance { required, .. }) => {
             Err(ShieldedError::InsufficientFunds {
                 needed: required,

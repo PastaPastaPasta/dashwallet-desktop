@@ -109,6 +109,7 @@ pub(crate) mod runtime;
 mod runtime_tests;
 pub(crate) mod shield_drain;
 mod shielded;
+mod shielded_bound;
 #[cfg(test)]
 mod shielded_close_tests;
 #[cfg(test)]

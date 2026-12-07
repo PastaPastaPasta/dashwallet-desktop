@@ -6231,6 +6231,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "shielded.shield_pending",
   "shielded.pool_too_small",
   "shielded.too_many_inputs",
+  "shielded.too_many_notes",
   "shielded.unrecorded_spend",
   "shielded.spend_refused",
   "shielded.mixing_active",

@@ -513,6 +513,8 @@ export const transfer = {
       belowMinimum: "Too small: the smallest amount is {amount}.",
       coinsLocked: "Your Dash is reserved right now (for example by CoinJoin). Try again shortly.",
       tooManyInputs: "That takes too many separate amounts at once. Consolidate your coins first, then try again.",
+      tooManyNotes: "That takes too many separate Shielded amounts for one move. Up to {amount} fits in one move: move that first, then the rest.",
+      tooManyNotesShort: "That takes too many separate Shielded amounts for one move. Try a smaller amount.",
       pending: "An earlier add to Shielded is not finished. Finish it from Unfinished transfers on Home first.",
       contextUnavailable: "Waiting for the network to sync before Shielded can be used. Try again shortly.",
       trustMismatch: "Your Shielded account could not be verified against the network. Nothing was moved.",

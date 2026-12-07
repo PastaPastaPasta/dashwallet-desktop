@@ -36,6 +36,15 @@ describe("Max on Pay's send from Shielded", () => {
     expect(line.state).toMatchObject({ kind: "quoted", amount: max, quote: { totalCredits: String(NOTES_BALANCE), grant: { maxCredits: String(NOTES_BALANCE) } } });
   });
 
+  it("over more notes than one move carries is the most one move carries, in four quotes", async () => {
+    const notes = Array.from({ length: 8 }, () => 10_000_000_000n);
+    const { line, shieldedSendQuote } = setup(async (_to, c) => engineSpendQuote(notes, c));
+    // The balance, then less the two-action fee, then less the eight-action fee (too many notes), then the most six carry.
+    expect(await sendMax(line, 80_000_000)).toBe(59_940_000);
+    expect(shieldedSendQuote.mock.calls.map((c) => c[2])).toEqual(["80000000000", "79980000000", "79920000000", "59940000000"]);
+    expect(line.state).toMatchObject({ kind: "quoted", amount: 59_940_000, quote: { totalCredits: "60000000000" } });
+  });
+
   it("stops after four quotes, showing the last refusal", async () => {
     let needed = 125_020_000_000n;
     const { line, shieldedSendQuote } = setup(async (_to, c) => {

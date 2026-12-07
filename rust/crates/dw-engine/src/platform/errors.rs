@@ -852,6 +852,14 @@ pub enum ShieldedError {
     /// 65 inputs), which would strand the lock. "Combine coins first."
     #[error("the shield needs {inputs} coins; at most {max} fit one asset lock")]
     TooManyInputs { inputs: u64, max: u64 },
+    /// A shielded spend (send, unshield to Core or to a Platform address)
+    /// would spend `notes` notes, more than the `max` one transition
+    /// carries at the protocol version (its size limit). `most` is the most
+    /// one spend of that kind moves, in credits: the largest `max` notes less
+    /// their fee. Refused at the quote and again before the grant is
+    /// redeemed, so nothing is reserved or signed.
+    #[error("the spend needs {notes} notes; at most {max} fit one transition ({most} credits)")]
+    TooManyNotes { notes: u64, max: u64, most: u64 },
     /// Platform refused a withdrawal from the pool because the pool holds
     /// fewer than `required` notes (`InsufficientPoolNotesError`): "Shielded
     /// withdrawals open once the network's shielded pool has enough
@@ -923,6 +931,7 @@ impl ShieldedError {
             Self::ShieldPending { .. } => "shielded.shield_pending",
             Self::PoolTooSmall { .. } => "shielded.pool_too_small",
             Self::TooManyInputs { .. } => "shielded.too_many_inputs",
+            Self::TooManyNotes { .. } => "shielded.too_many_notes",
             Self::UnrecordedSpend => "shielded.unrecorded_spend",
             Self::SpendRefused => "shielded.spend_refused",
             Self::MixingActive => "shielded.mixing_active",

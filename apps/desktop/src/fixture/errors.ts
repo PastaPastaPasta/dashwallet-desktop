@@ -88,6 +88,7 @@ const SAMPLES: Samples = {
   sharedSendNetwork: { code: "app.shared_send_off", data: { kind: "sharedSendNetwork", network: "mainnet" } },
   sharedUnsupported: { code: "app.shared_send_unsupported", data: { kind: "sharedUnsupported", sessionKind: "key_change" } },
   retryAfter: { code: "vault.throttled", data: { kind: "retryAfter", secs: 90 } },
+  spendNotes: { code: "shielded.too_many_notes", data: { kind: "spendNotes", notes: 7, max: 6, most: "59940000000" } },
   wrongPassphrase: { code: "vault.wrong_passphrase", data: { kind: "wrongPassphrase", failedAttempts: 3, retryAfterSecs: 60 } },
   rpc: { code: "console.rpc_error", data: { kind: "rpc", rpcCode: -8, rpcMessage: "Block height out of range" } },
   authorize: {
