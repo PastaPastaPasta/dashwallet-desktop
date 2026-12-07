@@ -615,7 +615,10 @@ fn a_v030_confirmed_legacy_drop_is_pruned_and_skipped_on_reopen() {
 
     let network = close(&engine, session);
     let second = repair_closed(&network);
-    assert!(second.dropped.is_empty() && second.restored.is_empty(), "{second:?}");
+    assert!(
+        second.dropped.is_empty() && second.restored.is_empty(),
+        "{second:?}"
+    );
     assert_eq!(fork_rows(&network, id, claim.txid()), 0);
 }
 

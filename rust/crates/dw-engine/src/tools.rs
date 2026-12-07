@@ -23,12 +23,7 @@ use crate::{DashNetwork, EngineError, NetworkSession, WalletId};
 /// [`WarningCode::ClockSkew`] is raised.
 const CLOCK_SKEW_SECS: u64 = 2 * 60 * 60;
 
-fn clock_skew_secs(
-    running: bool,
-    caught_up: bool,
-    tip_time: Option<u64>,
-    now: u64,
-) -> Option<u64> {
+fn clock_skew_secs(running: bool, caught_up: bool, tip_time: Option<u64>, now: u64) -> Option<u64> {
     if !running {
         return None;
     }
