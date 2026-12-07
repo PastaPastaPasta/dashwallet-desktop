@@ -1,8 +1,24 @@
+import { isValidElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { isComplete, LANGUAGES, t } from "./index";
 import { flatten } from "./core";
 import { en } from "./en";
+
+function renderNodes(node: ReactNode): string {
+  if (node == null || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(renderNodes).join("");
+  if (isValidElement<{ children?: ReactNode; dir?: string }>(node)) {
+    const inner = renderNodes(node.props.children);
+    if (typeof node.type === "string") {
+      const dir = node.props.dir ? ` dir=${node.props.dir}` : "";
+      return `[${node.type}${dir}:${inner}]`;
+    }
+    return inner;
+  }
+  return "";
+}
 
 afterEach(() => ui.set({ prefs: DEFAULT_PREFS }));
 
@@ -28,6 +44,23 @@ describe("shipped locales", () => {
     expect(t("routes.home")).toBe("Startseite");
     expect(t("app.loadingWallet")).toBe("Loading wallet…");
     ui.set({ prefs: { ...DEFAULT_PREFS, language: "ar" } });
+    expect(t("settings.general.language")).toBe("اللغة");
+  });
+
+  it("uses English plural rules for untranslated keys in ja and ko", () => {
+    ui.set({ prefs: { ...DEFAULT_PREFS, language: "ja" } });
+    expect(t("lock.attemptsRemaining", { count: 1 })).toBe("1 attempt remaining");
+    expect(t("lock.attemptsRemaining", { count: 2 })).toBe("2 attempts remaining");
+
+    ui.set({ prefs: { ...DEFAULT_PREFS, language: "ko" } });
+    expect(t("lock.report.moreActions", { count: 1 })).toBe("1 more action");
+  });
+
+  it("isolates untranslated strings in ar with LRI/PDI and rich bdi dir=ltr", () => {
+    ui.set({ prefs: { ...DEFAULT_PREFS, language: "ar" } });
+    expect(t("app.loadingWallet")).toBe("\u2066Loading wallet…\u2069");
+    expect(renderNodes(t.rich("network.confirmTitle", { network: "Testnet" }))).toBe("\u2066[bdi dir=ltr:Switch to \u2068Testnet\u2069?]\u2069");
+    // Translated Arabic strings stay un-isolated in native RTL.
     expect(t("settings.general.language")).toBe("اللغة");
   });
 });
