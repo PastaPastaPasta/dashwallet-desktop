@@ -249,3 +249,43 @@ test("Settings ▸ Advanced ▸ Identities lookup, own-identity names and Connec
   await expect(detailNames).toHaveText(`@${USERNAME}`);
   await keepsOwnCharacters(page, detailNames);
 });
+
+const SELF_USERNAME = "rc20q7x31";
+
+test("Pay username suggestions and FoundUser send-request line keep the username's own characters", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-registered", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(
+    ([other, self]) => {
+      const f = window.__dwFixture!;
+      const dp = f.world.dashpay;
+      const stranger = dp.directory.find((u) => u.relation === "stranger");
+      if (!stranger) throw new Error("fixture stranger is missing");
+      dp.directory = [
+        ...dp.directory.map((u) => (u.identity === stranger.identity ? { ...u, username: other, displayName: null } : u)),
+        { identity: dp.identities[0].identity, username: self, displayName: null, avatarUrl: null, relation: "isSelf", unverified: false },
+      ];
+    },
+    [USERNAME, SELF_USERNAME],
+  );
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  const input = page.getByTestId("pay-address");
+  await input.fill("rc");
+  const popover = page.getByTestId("pay-recipient-popover");
+  await expect(popover).toBeVisible();
+
+  const otherRow = popover.getByTestId("network-row").filter({ hasText: USERNAME });
+  const selfRow = popover.getByTestId("network-row").filter({ hasText: SELF_USERNAME });
+  await expect(otherRow).toBeVisible();
+  await expect(selfRow).toBeVisible();
+  await keepsOwnCharacters(page, otherRow.locator(".contact-row-name"));
+  await keepsOwnCharacters(page, selfRow.locator(".contact-row-name"));
+
+  // Selecting the stranger opens FoundUser with "You can pay <username> once they accept your contact request."
+  await otherRow.click();
+  const line = page.getByTestId("pay-found-line");
+  await expect(line).toContainText(`You can pay ${USERNAME} once they accept your contact request.`);
+  const lineName = line.locator(".verbatim");
+  await expect(lineName).toHaveText(USERNAME);
+  await keepsOwnCharacters(page, lineName);
+});
