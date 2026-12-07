@@ -2170,7 +2170,8 @@ fn an_asset_lock_funding_fence_locks_fork_kept_lock_coins() {
                 )
                 .await
                 .expect("free coins still fund a smaller asset lock");
-            let smaller_inputs: Vec<OutPoint> = tx.input.iter().map(|i| i.previous_output).collect();
+            let smaller_inputs: Vec<OutPoint> =
+                tx.input.iter().map(|i| i.previous_output).collect();
             drop(fence);
             Ok((needs_held, smaller_inputs))
         }))

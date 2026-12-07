@@ -7979,8 +7979,7 @@ fn a_saved_lock_with_missing_record_keeps_its_saved_copy_and_replays_to_hub() {
         inputs: vec![a],
         ..InstantLock::default()
     };
-    crate::tx_actions::save_pending_lock(&session.live().unwrap().appdb, id, &lock, false)
-        .unwrap();
+    crate::tx_actions::save_pending_lock(&session.live().unwrap().appdb, id, &lock, false).unwrap();
 
     let session = reopen(&engine, session);
     let saved = crate::tx_actions::saved_pending_locks(&session.live().unwrap().appdb, id);
