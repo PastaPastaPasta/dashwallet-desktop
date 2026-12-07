@@ -92,7 +92,7 @@ function CoinRow({ u, shown, selected, onToggle, detail }: Omit<Props, "coins"> 
           <td>{coinDate(u)}</td>
         </>
       ) : (
-        <td title={u.address}>{party}</td>
+        <td className={u.label ? undefined : "verbatim"} title={u.address}>{party}</td>
       )}
       <td className="num">{u.confirmations}</td>
       <td title={held ?? undefined}>{status(u)}</td>

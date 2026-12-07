@@ -1,6 +1,7 @@
 // Settings ▸ Advanced ▸ Identities (DP6-01), by parity ID: IOS-071 (the identities list with the
 // main one marked, Set as main, each identity's keys, Refresh, Find my identities, the look-up).
 
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { FoundIdentity, IdentityKeyInfo, IdentitySummary } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
@@ -129,8 +130,22 @@ describe("the look-up (IOS-071 find)", () => {
   });
 
   it("a found identity: how, names, revision, own and unverified", () => {
+    const plain = (node: ReactNode): string => {
+      if (Array.isArray(node)) return node.map(plain).join("");
+      if (isValidElement(node)) return plain((node as ReactElement<{ children?: ReactNode }>).props.children);
+      return node == null || typeof node === "boolean" ? "" : String(node);
+    };
+    const hasVerbatim = (node: ReactNode): boolean => {
+      if (Array.isArray(node)) return node.some(hasVerbatim);
+      if (!isValidElement(node)) return false;
+      const el = node as ReactElement<{ className?: string; children?: ReactNode }>;
+      return el.props.className === "verbatim" || hasVerbatim(el.props.children);
+    };
     const f: FoundIdentity = { identity: ID_B, foundBy: { kind: "name", label: "bob" }, names: [], balance: null, revision: null, publicKeys: [key()], own: true, unverified: true };
-    expect(foundModel(f)).toMatchObject({ how: "Found by username @bob", usernames: "No username", revision: "Unknown", own: true, unverified: true });
+    const byName = foundModel(f);
+    expect(plain(byName.how)).toBe("Found by username @bob");
+    expect(hasVerbatim(byName.how)).toBe(true);
+    expect(byName).toMatchObject({ usernames: "No username", revision: "Unknown", own: true, unverified: true });
     expect(foundModel({ ...f, foundBy: { kind: "id" }, names: ["bob", "bobby"], revision: 4 })).toMatchObject({ how: "Found by identity ID", usernames: "@bob, @bobby", revision: "4" });
   });
 

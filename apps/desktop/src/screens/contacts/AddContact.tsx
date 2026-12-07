@@ -124,7 +124,7 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
       </p>
       {linkState.kind === "verifying" ? (
         <p role="status" data-testid="add-contact-checking">
-          {t.rich("contacts.addContact.checkingLink", { username: <bdi>@{link.username}</bdi> })}
+          {t.rich("contacts.addContact.checkingLink", { username: <bdi className="verbatim">@{link.username}</bdi> })}
         </p>
       ) : (
         <ScanProblem text={linkState.text} retry={linkState.retry ? () => void model.retry() : null} testId="add-contact-link-error" />
@@ -459,6 +459,7 @@ function ScanTab({ model, result }: { model: AddContactModel; result: ReactNode 
         {t("contacts.addContact.paste")}
         <input
           type="text"
+          className="verbatim"
           data-testid="add-contact-paste"
           value={typed}
           autoComplete="off"

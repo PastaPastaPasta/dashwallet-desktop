@@ -302,6 +302,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
           <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
           <input
             ref={searchRef}
+            className="verbatim"
             type="search"
             value={search}
             placeholder={t("contacts.search")}

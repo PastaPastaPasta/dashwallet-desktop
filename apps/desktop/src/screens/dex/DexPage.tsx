@@ -1044,6 +1044,7 @@ export function SellFlow({
             {(p) => (
               <input
                 {...p}
+                className="verbatim"
                 data-testid="dex-sell-address"
                 spellCheck={false}
                 autoComplete="off"
@@ -1442,6 +1443,7 @@ export function BuyFlow({
             {(p) => (
               <input
                 {...p}
+                className="verbatim"
                 data-testid="dex-buy-refund"
                 spellCheck={false}
                 autoComplete="off"

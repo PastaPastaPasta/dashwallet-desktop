@@ -179,9 +179,15 @@ input[type="radio"]:disabled {
 .tx-detail-who-name,
 .tx-detail-who-user,
 .tx-detail-contact-name,
+.settings-wallet-name,
+.copy-value > span,
 input.verbatim,
 textarea.verbatim,
-.search-field input.verbatim {
+select.verbatim,
+.tool-field.verbatim,
+.search-field input.verbatim,
+.mg-field input.verbatim,
+.mg-field select.verbatim {
   font-variant-ligatures: no-contextual;
 }
 

@@ -119,7 +119,7 @@ function UsernameInRequests({ wallet }: { wallet: WalletSummary }) {
         />
         {t("settings.privacy.usernameInRequests")}
       </label>
-      <Hint id={hint}>{t.rich("settings.privacy.usernameInRequestsHint", { wallet: walletNamePart(walletDisplayName(wallet)) })}</Hint>
+      <Hint id={hint}>{t.rich("settings.privacy.usernameInRequestsHint", { wallet: <span className="verbatim">{walletNamePart(walletDisplayName(wallet))}</span> })}</Hint>
       <Problem text={problem} testId="settings-username-problem" />
     </>
   );
