@@ -199,7 +199,12 @@ fn a_store_main_wrote_opens_with_the_same_balances_locks_and_held_coins() {
     assert_eq!(ids, vec![w], "the one wallet main wrote loads");
     let got = observe(&engine, &s, w, &txids);
     eprintln!("main: {want:#}\nthis build: {got:#}");
-    for key in ["balances", "coins", "locked_outpoints", "txs"] {
+    // The fixture holds an unfinished 104..106 replay past birth 0, so this
+    // build reports `catching_up: true` where f057bee77 recorded `false`.
+    let mut expected_balances = want["balances"].clone();
+    expected_balances["catching_up"] = json!(true);
+    assert_eq!(got["balances"], expected_balances, "balances");
+    for key in ["coins", "locked_outpoints", "txs"] {
         assert_eq!(got[key], want[key], "{key}");
     }
     drop(s);
