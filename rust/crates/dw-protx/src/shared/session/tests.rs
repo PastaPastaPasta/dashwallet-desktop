@@ -724,6 +724,23 @@ mod merges {
     }
 
     #[test]
+    fn test_QT_126_absorb_draft_reply_at_the_revision_ceiling() {
+        let mut at_ceiling_minus_one = invitation();
+        at_ceiling_minus_one.revision = i32::MAX - 1;
+        let max = absorb_draft_reply(&at_ceiling_minus_one, &reply(1), "s0")
+            .unwrap()
+            .unwrap();
+        assert_eq!(max.revision, i32::MAX);
+        // Replaying the already-absorbed reply is a no-op, not a conflict.
+        assert_eq!(absorb_draft_reply(&max, &reply(1), "s0"), Ok(None));
+        // A different valid reply would overflow i32::MAX and is refused.
+        assert_eq!(
+            absorb_draft_reply(&max, &reply(2), "s0"),
+            Err(Refusal::Conflict)
+        );
+    }
+
+    #[test]
     fn test_QT_126_absorb_refuses_what_dash_qt_and_d15_d33_refuse() {
         let ours = absorb_draft_reply(&invitation(), &reply(1), "s0")
             .unwrap()

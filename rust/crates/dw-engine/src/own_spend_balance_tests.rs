@@ -16,8 +16,8 @@ use super::own_spend_disk_tests::{
     COIN, COINS, FUNDED_AT, TIP, abandon, another_wallet_opening, assert_holds,
     assert_holds_waiting, chain_lock, change_of, coins, eventually, foreign, fresh_address,
     funding, header_chain, own_scripts, reload_with_headers, rival, second_wallet, send,
-    send_invoice, sent_marks, spendable, start_offline_spv, store_raw, synced, utxo, wait_stored,
-    wallet_funded_unmined,
+    send_invoice, send_when_free, sent_marks, spendable, start_offline_spv, store_raw, synced,
+    utxo, wait_stored, wallet_funded_unmined,
 };
 use super::{
     balances, engine_wallet, instant_lock, mempool, mined, relay, reopen, wait_stored_locked,
@@ -5646,13 +5646,12 @@ fn a_rescan_after_a_restart_keeps_d_spent(
 fn a_rescan_after_a_restart_keeps_out_the_coin_a_mined_payment_spent() {
     let (_dir, engine, session, id, mut want, d, mut chain) =
         a_beaten_payments_child_after_the_funding_scan();
-    let q = send(
+    let q = send_when_free(
         &engine,
         &session,
         id,
         CoinSource::Outpoints(vec![d]),
         COIN / 2,
-        false,
     );
     mempool(&engine, &session, id, &q);
     mined(&engine, &session, id, TIP + 2, vec![q.clone()]);
@@ -5674,13 +5673,12 @@ fn a_rescan_after_a_restart_keeps_out_the_coin_a_mined_payment_spent() {
 fn a_rescan_after_a_restart_keeps_out_the_coin_a_pending_payment_spends() {
     let (_dir, engine, session, id, mut want, d, chain) =
         a_beaten_payments_child_after_the_funding_scan();
-    let q = send(
+    let q = send_when_free(
         &engine,
         &session,
         id,
         CoinSource::Outpoints(vec![d]),
         COIN / 2,
-        false,
     );
     mempool(&engine, &session, id, &q);
     wait_stored(&session, id, &[q.txid()]);

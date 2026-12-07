@@ -1351,6 +1351,43 @@ fn the_cache_directory_must_be_private() {
     assert!(ThumbDir::open(&link).is_ok());
 }
 
+#[test]
+fn thumbnails_no_row_names_are_removed_when_the_store_opens() {
+    use super::avatar_cache::AvatarStore;
+    use dw_appdb::AvatarRow;
+    let tmp = dw_testutil::private_tempdir();
+    let dir = tmp.path().join("avatars");
+    std::fs::create_dir(&dir).unwrap();
+    set_mode(&dir, 0o700);
+    let named = "a".repeat(64);
+    let orphan = "b".repeat(64);
+    for stem in [&named, &orphan] {
+        for size in [128, 256] {
+            std::fs::write(dir.join(format!("{stem}-{size}.png")), b"x").unwrap();
+        }
+    }
+    std::fs::write(dir.join("keep"), b"x").unwrap();
+    std::fs::write(dir.join("short-128.png"), b"x").unwrap();
+    let db = AppDb::open_in_memory().unwrap();
+    db.put_avatar_row(&AvatarRow {
+        url_sha: "u".into(),
+        content_sha: Some("c".into()),
+        dhash: None,
+        status: "ok".into(),
+        file: Some(named.clone()),
+        fetched_at: 1,
+        bytes: Some(2),
+    })
+    .unwrap();
+    let _store = AvatarStore::new(Some(ThumbDir::open(&dir).unwrap()), Arc::new(db));
+    for size in [128, 256] {
+        assert!(dir.join(format!("{named}-{size}.png")).exists());
+        assert!(!dir.join(format!("{orphan}-{size}.png")).exists());
+    }
+    assert!(dir.join("keep").exists());
+    assert!(dir.join("short-128.png").exists());
+}
+
 /// The toggle off (D17): another user's avatar is not read at all, an own
 /// identity's comes from the cache only (shown if verified there); nothing
 /// is fetched.

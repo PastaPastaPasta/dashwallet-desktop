@@ -518,7 +518,10 @@ the key in Add keys (passed by environment, typed only into the masked field, ne
 checks the vote sheet lists it with "key you added", and votes Yes. Back in the suite, every node
 must hold that masternode's Yes, and no file of the run or of the app's data may hold the key in
 plain text. `apps/desktop/scripts/e2e-regtest-vote-added-key.sh` builds and runs it, with the same
-needs as `governance_ui`:
+needs as `governance_ui`, plus `ss` (iproute2), which the UI run checks its drivers' ports with; the
+suite checks for it before it sets up the chain. Run it on a single-user host or in a container: the
+app gets the framework's throwaway regtest RPC credentials, which display and D-Bus isolation do not
+keep from other local users:
 
 ```sh
 DISPLAY=:<n> TAURI_DRIVER=<tauri-driver> DWD_PYTHON=~/.cache/dwd-dashcore/func-venv/bin/python \

@@ -28,6 +28,23 @@ export function destinationNote(d: WithdrawDestination | null | undefined): stri
   return null;
 }
 
+/** The quote's owner-key side (MG-13 `WithdrawalQuote`): its destination, and whether the wallets'
+ * history can't confirm the evonode's current payout. */
+export type OwnerWithdrawQuote = { owner_destination?: WithdrawDestination | null; owner_payout_unknown: boolean };
+
+/** The note and checkbox under the owner key's fixed destination while the wallet can't see whether
+ * the payout is P2SH; `null` once the payout is known, or while the destination still checks. */
+export function ownerPayoutUnknownNote(q: OwnerWithdrawQuote): { note: string; confirm: string } | null {
+  if (!q.owner_payout_unknown || q.owner_destination?.kind !== "fixed") return null;
+  return { note: t("masternodes.withdraw.ownerPayoutUnknown"), confirm: t("masternodes.withdraw.ownerPayoutUnknownConfirm") };
+}
+
+/** Whether the unknown-payout acknowledgement is satisfied: with no note to acknowledge, or once the
+ * user ticked its checkbox. The destination's own checks still gate the withdrawal. */
+export function ownerPayoutAcknowledged(q: OwnerWithdrawQuote, ticked: boolean): boolean {
+  return ownerPayoutUnknownNote(q) === null || ticked;
+}
+
 /** The refusal of a withdrawal held by an unconfirmed payout change, as its two paragraphs; `null`
  * for any other error or destination. */
 export function payoutUnconfirmedRefusal(e: unknown, destination?: WithdrawDestination | null): [string, string] | null {

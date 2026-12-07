@@ -839,7 +839,7 @@ fn a_closed_session_keeps_no_expiry_timer() {
     let dir = tempfile::tempdir().unwrap();
     let engine = engine(dir.path());
     let s = open_offline(&engine);
-    let restored = restored_with_a_proof(&engine, &s, 2);
+    let restored = restored_with_a_proof(&engine, &s, 60);
     let hubs = Arc::strong_count(&s.hub);
     status(&s, restored);
     assert_eq!(s.platform.absence_expiries.pending().len(), 1);

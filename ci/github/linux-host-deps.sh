@@ -101,14 +101,14 @@ use_fallback_mirror() {
   if [ "$(awk 'NF { print $1; exit }' <<< "$list")" = "$fallback" ]; then
     rest=$(awk -v fallback="$fallback" 'NF && $1 != fallback { print $1 "\tpriority:" ++n }' <<< "$list") || return 1
     [ -n "$rest" ] || return 0
-    new=$(printf '%s\n%s\tpriority:%s' "$rest" "$fallback" "$(($(wc -l <<< "$rest") + 1))")
+    new=$(printf '%s\n%s\tpriority:%s' "$rest" "$fallback" "$(($(wc -l <<< "$rest") + 1))") || return 1
   else
     if grep -Eq "$main" <<< "$list"; then skip=1; fi
     rest=$(awk -v main="$main" -v skip="$skip" -v fallback="$fallback" '
       $1 ~ main { skip = 0 }
       skip || !NF || $1 == fallback { next }
       { print $1 "\tpriority:" ++n + 1 }' <<< "$list") || return 1
-    new=$(printf '%s\tpriority:1\n%s\n' "$fallback" "$rest" | sed '/^$/d')
+    new=$(printf '%s\tpriority:1\n%s\n' "$fallback" "$rest" | sed '/^$/d') || return 1
   fi
   if [ -f "$sources" ]; then
     text=$(sed -E "s#https?://security[.]ubuntu[.]com/ubuntu/?#mirror+file:$mirrors#" "$sources") || return 1

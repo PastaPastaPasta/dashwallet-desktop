@@ -156,6 +156,15 @@ pub struct WithdrawalQuote {
     /// The owner key's destination; `None` without an owner key or when
     /// Drive's window pays nowhere.
     pub owner_destination: Option<WithdrawalDestinationCheck>,
+    /// The owner destination is fixed, but the loaded wallets' history
+    /// doesn't show that it is the masternode's latest payout (no
+    /// registration or payout change there, a change this version doesn't
+    /// decode, or one made elsewhere that the history misses), so the
+    /// wallet can't tell whether the payout is P2SH, which an owner-key
+    /// withdrawal would pay to an address nobody can spend
+    /// (dashpay/platform#5840). The host has the user acknowledge that
+    /// before an owner-key withdrawal.
+    pub owner_payout_unknown: bool,
     /// The first payout key's own address; `None` without a payout key.
     pub payout_destination: Option<WithdrawalDestinationCheck>,
     pub status: WithdrawalPlatformStatus,

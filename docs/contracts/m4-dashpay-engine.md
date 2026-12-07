@@ -690,7 +690,14 @@ changes the account, a spend, and an applied shield signal `Platform{change: shi
 `resume_platform_fund` and `move_to_core` accept
 an optional host-chosen `progress_id` (a u32 correlation ID). With an ID, the engine emits
 `MoveProgress{network, wallet_id, progress_id, stage, status}` when it begins checking the transfer and
-when it starts the next stage. A Platform fund builds and broadcasts the Core asset lock and waits for
+when it starts the next stage. The stages (`MoveStage`, in the order a move may report them; a move
+reports only the stages its route takes, and never an earlier stage after a later one) are
+`CheckTransfer`, `CoreAssetLock`, `ConfirmCoreLock`, `ShieldedProof`, `BuildPlatformWithdrawal`,
+`PlatformSubmission`, `ConfirmPlatformWithdrawal`, `CreditPlatform` and `RefreshShielded`. The status
+(`MoveProgressStatus`) is `Running` when a stage starts; a move's last event reports its outcome at the
+stage it reached: `Done`, `Pending` (not settled yet: an unknown broadcast, or a balance refresh that
+could not complete) or `Failed{code}` with the refusing error's code. An event belongs to the move whose
+`network`, `wallet_id` and `progress_id` it carries. A Platform fund builds and broadcasts the Core asset lock and waits for
 its proof in the same stage. A resume checks the existing lock and waits for its proof when necessary.
 Both report Platform submission when preparing to apply the proved lock, then the balance update on a
 proved apply. A withdrawal to Core builds the Platform transition, submits it for confirmation and
@@ -3381,9 +3388,11 @@ available}` and so on); a binding forwards them as parameters, as m1's review ru
   present, or does not read, that wallet's Platform funds are refused the same way, until a session with Platform has
   checked the wallet after its load and run its drop-dead pass; `restore_status` then reads `platformOnly` with
   `platformPass` while a loaded wallet has it.
-- `platform.unavailable` (Contract-Version 106) in a session without Platform: every funds flow that needs Platform is
-  refused with it before any grant is redeemed or any lease, record or signature made (`LeaseError::PlatformUnavailable`
-  at its lease), whatever the restore's state; it takes precedence over `platform.restored`. The evonode credit
+- `platform.unavailable` in a session without Platform: every funds flow that needs Platform is refused with
+  `PlatformError::SessionOff` before any grant is redeemed or any lease, record or signature made
+  (`LeaseError::PlatformUnavailable` at its lease), regardless of the restore's state. It takes precedence over
+  `platform.restored`. `SessionOff` shares the `platform.unavailable` code and carries
+  `{"kind":"feature","feature":"platform"}` in the app error's data. The evonode credit
   withdrawal's calls answer `masternodes.platform_unavailable` (mn-engine), as before. Core sends, CoinJoin and Core
   transaction actions are not refused.
 - During a replay (a rewind of a wallet's filter checkpoint: a rescan, an abandon's rescan, Rebuild Index, the DashPay
@@ -5469,7 +5478,7 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     and stays unnamed. `ContactError` gains `Shielded(ShieldedError)` with the pool's codes. **Mainnet: off.** On mainnet
     the source refuses `platform.feature_off{feature: shielded_contact_payment}` as before this item: the facade's
     gates run in main's order and then refuse, `begin_flow(ContactPayFromBalance, shielded)` refuses, and
-    `ShieldedActivity.contact` stays unset. Testnet, regtest and devnet pay.
+    `ShieldedActivity.contact` stays unset. The Shielded spend build gate (item 111) allows payouts only on testnet.
 
 102. **A top-up from Platform as its Confirm showed (C-routes D-C3 review, version 81).** `top_up_from_platform`
     takes `fee_input: Option<PlatformAddressRow>`, its quote's input 0 (the fee source): a plan at submit that takes
