@@ -1474,10 +1474,18 @@ impl NetworkSession {
                 failed.push(lock);
                 continue;
             };
-            if let Err(error) = store_lock(&live, wallet, txid, &lock, recordless || marked).await {
-                tracing::warn!(%wallet, %txid, %error, "could not store a saved InstantSend lock");
-                failed.push(lock);
-                continue;
+            match store_lock(&live, wallet, txid, &lock, recordless || marked).await {
+                Ok(StoredLock::Saved | StoredLock::Mined) => {}
+                Ok(StoredLock::MissingRecord) => {
+                    tracing::warn!(%wallet, %txid, "saved InstantSend lock has no record or mark yet; keeping saved copy");
+                    failed.push(lock);
+                    continue;
+                }
+                Err(error) => {
+                    tracing::warn!(%wallet, %txid, %error, "could not store a saved InstantSend lock");
+                    failed.push(lock);
+                    continue;
+                }
             }
             let appdb = Arc::clone(&live.appdb);
             let dropped = tokio::task::spawn_blocking(move || {
