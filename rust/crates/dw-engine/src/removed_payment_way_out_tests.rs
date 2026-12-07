@@ -567,6 +567,7 @@ fn rescan_from_birth_after_cancelling_the_removes_rescan_keeps_the_coin_spent() 
         start_spv(&fx);
         assert!(fx.engine.block_on(fx.session.cancel_rescan()).unwrap());
         assert_eq!(fx.synced(), TIP + 1, "{state}: the cancel's checkpoint");
+        assert_eq!(fx.replay(), [false; 3], "{state}, cancelled");
         fx.assert_kept_spent(&format!("{state}, cancelled"));
         (fx.engine)
             .block_on(fx.session.rescan(crate::RescanFrom::WalletBirth))
@@ -607,6 +608,7 @@ fn reset_chain_data_keeps_the_coin_spent() {
     let fx = removed_and_restarted(false, Removal::Remove);
     assert!(fx.engine.block_on(fx.session.cancel_rescan()).unwrap());
     assert_eq!(fx.synced(), TIP + 1, "the cancel's checkpoint");
+    assert_eq!(fx.replay(), [false; 3], "cancelled");
     fx.assert_kept_spent("cancelled");
     fx.engine.block_on(fx.session.reset_chain_data()).unwrap();
     assert_eq!(fx.synced(), BIRTH - 1, "Reset rewinds below the birth");
@@ -694,9 +696,9 @@ fn a_payment_beaten_in_its_own_session_goes_with_the_block_and_its_coin_stays_sp
     mempool(&fx.engine, &fx.session, id, &fx.p);
     wait_stored(&fx.session, id, &[fx.p.txid()]);
     assert!(fx.scan(w_block.0, &w_block.1));
+    assert!(fx.session.hub.history.get(&id, &fx.p.txid()).is_none());
     let hash = block_at(w_block.0, &w_block.1).block_hash();
     chain_lock(&fx.engine, &fx.session, id, TIP + 1, hash);
-    assert!(fx.session.hub.history.get(&id, &fx.p.txid()).is_none());
     start_spv(&fx);
     assert_eq!(
         (fx.engine)
