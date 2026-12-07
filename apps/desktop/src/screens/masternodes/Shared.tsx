@@ -10,6 +10,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { NetworkInfo, ProTxOperation, SharedImport, SharedSession, UnreadableSession, WalletSummary } from "../../api/generated/types";
 import { useBackend, useSyncStatus } from "../../api/queries";
+import { runWithSharedGrant } from "../../masternodes/sharedGrant";
 import { saveText } from "../../app/files";
 import { navigate } from "../../app/ui";
 import { DashButton } from "../../components/basics";
@@ -427,6 +428,7 @@ function DiscardUnreadable({ wallet, network, session, onDone }: { wallet: Walle
  * passphrase, then one call. The grant's cap is that fee, so the call can charge nothing more. */
 function AbandonSheet({ wallet, network, code, charge, again = false, testId, abandon, onDone }: { wallet: WalletSummary; network: NetworkInfo; code: string; charge: number; again?: boolean; testId: string; abandon: (grant: string) => Promise<unknown>; onDone: () => void }) {
   const t = useT();
+  const b = useBackend();
   const { dash, networkName } = useSharedText(network);
   const refresh = useMasternodesRefresh();
   const credential = useCredential(wallet.walletId, t(`${P}.abandon.ask`), null);
@@ -434,22 +436,33 @@ function AbandonSheet({ wallet, network, code, charge, again = false, testId, ab
   const [understood, setUnderstood] = useState(false);
   const [ownFirst, setOwnFirst] = useState(false);
   const acting = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const run = async () => {
     if (acting.current || !credential.ready || !understood) return;
     acting.current = true;
     setBusy(true);
     setOwnFirst(false);
     try {
-      const grant = await credential.authorize({ kind: "masternodeOp", maxDuffs: charge });
-      if (!grant) return;
-      await abandon(grant.id);
-      onDone();
+      const out = await runWithSharedGrant({
+        mounted,
+        authorize: () => credential.authorize({ kind: "masternodeOp", maxDuffs: charge }),
+        call: (grantId) => abandon(grantId),
+        revoke: (grantId) => b.revokeGrant(grantId),
+      });
+      if (out.kind === "done" && mounted.current) onDone();
     } catch (e) {
+      if (!mounted.current) return;
       if (abandonNeedsOwnFirst(e)) setOwnFirst(true);
       else credential.setError(sharedErrorText(e, { network: networkName, dash }));
     } finally {
       acting.current = false;
-      setBusy(false);
+      if (mounted.current) setBusy(false);
       void refresh();
     }
   };
@@ -496,26 +509,37 @@ function AbandonSheet({ wallet, network, code, charge, again = false, testId, ab
 /** D50's Send again: the latest spend back's saved bytes once more, under a grant of exactly its charge. */
 function ResendAbandonSheet({ wallet, network, code, charge, resend, onDone }: { wallet: WalletSummary; network: NetworkInfo; code: string; charge: number; resend: (grant: string) => Promise<unknown>; onDone: () => void }) {
   const t = useT();
+  const b = useBackend();
   const { dash, networkName } = useSharedText(network);
   const refresh = useMasternodesRefresh();
   const credential = useCredential(wallet.walletId, t(`${P}.abandon.ask`), null);
   const [busy, setBusy] = useState(false);
   const acting = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const testId = "sh-resend-abandon";
   const run = async () => {
     if (acting.current || !credential.ready) return;
     acting.current = true;
     setBusy(true);
     try {
-      const grant = await credential.authorize({ kind: "masternodeOp", maxDuffs: charge });
-      if (!grant) return;
-      await resend(grant.id);
-      onDone();
+      const out = await runWithSharedGrant({
+        mounted,
+        authorize: () => credential.authorize({ kind: "masternodeOp", maxDuffs: charge }),
+        call: (grantId) => resend(grantId),
+        revoke: (grantId) => b.revokeGrant(grantId),
+      });
+      if (out.kind === "done" && mounted.current) onDone();
     } catch (e) {
-      credential.setError(sharedErrorText(e, { network: networkName, dash }));
+      if (mounted.current) credential.setError(sharedErrorText(e, { network: networkName, dash }));
     } finally {
       acting.current = false;
-      setBusy(false);
+      if (mounted.current) setBusy(false);
       void refresh();
     }
   };
@@ -592,6 +616,14 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   const [confirming, setConfirming] = useState<SendAction | null>(null);
   const [wayOut, setWayOut] = useState<boolean | null>(null);
   const [actorFeeAccepted, setActorFeeAccepted] = useState(false);
+  const acting = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const replyId = useId();
   const setupOffId = useId();
   const saved = pick(query.data, latest);
@@ -654,25 +686,32 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   const joinRow = s.rows.find((r) => r.index === joinShare) ?? null;
   const ctx = { network: networkName, session: s, dash };
   const coordinatorLabel = s.rows[0]?.label ?? "";
-  const act = async (f: () => Promise<{ session: SharedSession }>) => {
+  const act = async (f: () => Promise<{ session: SharedSession } | null>) => {
+    if (acting.current) return;
+    acting.current = true;
     setBusy(true);
     setError(null);
     try {
       const out = await f();
-      setLatest(out.session);
+      if (mounted.current && out) setLatest(out.session);
     } catch (e) {
-      setError(sharedErrorText(e, ctx));
+      if (mounted.current) setError(sharedErrorText(e, ctx));
     } finally {
-      setBusy(false);
+      acting.current = false;
+      if (mounted.current) setBusy(false);
       void refresh();
     }
   };
   /** A call under a `masternodeOp` grant capped at `cap`; nothing when the passphrase is refused. */
   const granted = (cap: number, call: (grant: string) => Promise<{ session: SharedSession }>) =>
     act(async () => {
-      const grant = await credential.authorize({ kind: "masternodeOp", maxDuffs: cap });
-      if (!grant) return { session: s };
-      return call(grant.id);
+      const out = await runWithSharedGrant({
+        mounted,
+        authorize: () => credential.authorize({ kind: "masternodeOp", maxDuffs: cap }),
+        call,
+        revoke: (grantId) => b.revokeGrant(grantId),
+      });
+      return out.kind === "done" ? out.value : null;
     });
   const signConsent = (call: (grant: string) => Promise<{ session: SharedSession }>) => granted(grantCap(v.primary === "lock" ? "lock" : "approve", s) ?? 0, call);
   /** Approve a dissolution together or a key change (§2.6, §2.7): the actor fee once accepted, else 0. */
@@ -1287,6 +1326,14 @@ function SendConfirm({ wallet, network, session: s, action, held, onDone }: { wa
   const credential = useCredential(wallet.walletId, ask, null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const acting = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const text =
     action === "sign"
       ? t(`${P}.row.signText`, { debit: dash(cap), coordinator: s.rows[0]?.label ?? "" })
@@ -1295,17 +1342,23 @@ function SendConfirm({ wallet, network, session: s, action, held, onDone }: { wa
         : t(`${P}.row.resendText`, { charge: dash(cap) });
   const funding = action === "resend" ? null : fundingLine(s, dash);
   const run = async () => {
+    if (acting.current) return;
+    acting.current = true;
     setBusy(true);
     setError(null);
     try {
-      const grant = await credential.authorize({ kind: "masternodeOp", maxDuffs: cap });
-      if (!grant) return;
-      const out = action === "sign" ? await b.mnSharedSign(wallet.walletId, s.id, grant.id) : await b.mnSharedSend(wallet.walletId, s.id, grant.id);
-      onDone(out.session);
+      const out = await runWithSharedGrant({
+        mounted,
+        authorize: () => credential.authorize({ kind: "masternodeOp", maxDuffs: cap }),
+        call: (grantId) => (action === "sign" ? b.mnSharedSign(wallet.walletId, s.id, grantId) : b.mnSharedSend(wallet.walletId, s.id, grantId)),
+        revoke: (grantId) => b.revokeGrant(grantId),
+      });
+      if (out.kind === "done" && mounted.current) onDone(out.value.session);
     } catch (e) {
-      setError(sharedErrorText(e, { network: networkName, session: s, dash }));
+      if (mounted.current) setError(sharedErrorText(e, { network: networkName, session: s, dash }));
     } finally {
-      setBusy(false);
+      acting.current = false;
+      if (mounted.current) setBusy(false);
       void refresh();
     }
   };
