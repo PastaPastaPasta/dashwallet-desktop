@@ -195,8 +195,10 @@ impl NetworkSession {
             if !this.leases.refresh_funding(wallet_id).await {
                 return Err(StuckFundingRefusal::RowsUnknown.into());
             }
-            let (rows, other_lock_inputs) =
-                this.leases.check_stuck_funding_for_repair(wallet_id, &step)?;
+            let check = this
+                .leases
+                .check_stuck_funding_for_repair(wallet_id, &step)?;
+            let (rows, other_lock_inputs) = (check.locks, check.other_lock_inputs);
             let wallet = this.wallet(&wallet_id).await?;
             // The coins are read under the fence; the draft's prepare reads
             // them again under its own, so a coin locked in between is
