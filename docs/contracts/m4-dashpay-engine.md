@@ -690,7 +690,14 @@ changes the account, a spend, and an applied shield signal `Platform{change: shi
 `resume_platform_fund` and `move_to_core` accept
 an optional host-chosen `progress_id` (a u32 correlation ID). With an ID, the engine emits
 `MoveProgress{network, wallet_id, progress_id, stage, status}` when it begins checking the transfer and
-when it starts the next stage. A Platform fund builds and broadcasts the Core asset lock and waits for
+when it starts the next stage. The stages (`MoveStage`, in the order a move may report them; a move
+reports only the stages its route takes, and never an earlier stage after a later one) are
+`CheckTransfer`, `CoreAssetLock`, `ConfirmCoreLock`, `ShieldedProof`, `BuildPlatformWithdrawal`,
+`PlatformSubmission`, `ConfirmPlatformWithdrawal`, `CreditPlatform` and `RefreshShielded`. The status
+(`MoveProgressStatus`) is `Running` when a stage starts; a move's last event reports its outcome at the
+stage it reached: `Done`, `Pending` (not settled yet: an unknown broadcast, or a balance refresh that
+could not complete) or `Failed{code}` with the refusing error's code. An event belongs to the move whose
+`network`, `wallet_id` and `progress_id` it carries. A Platform fund builds and broadcasts the Core asset lock and waits for
 its proof in the same stage. A resume checks the existing lock and waits for its proof when necessary.
 Both report Platform submission when preparing to apply the proved lock, then the balance update on a
 proved apply. A withdrawal to Core builds the Platform transition, submits it for confirmation and
