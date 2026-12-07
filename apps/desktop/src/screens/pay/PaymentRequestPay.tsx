@@ -163,6 +163,7 @@ export function RequestPanel({
   onFallback,
   onBack,
   reviewRef,
+  sentBefore = false,
 }: {
   view: RequestView;
   shown: Shown;
@@ -176,6 +177,8 @@ export function RequestPanel({
   onFallback: () => void;
   onBack: () => void;
   reviewRef?: React.Ref<HTMLButtonElement>;
+  /** This wallet already sent to the link's own address. */
+  sentBefore?: boolean;
 }) {
   const t = useT();
   const unit = shown.name;
@@ -198,6 +201,11 @@ export function RequestPanel({
         {fallback && (
           <p className="placeholder-note" data-testid="pay-request-fallback-note">
             {t("pay.request.fallbackNote")}
+          </p>
+        )}
+        {fallback && sentBefore && (
+          <p className="form-problem" data-testid="pay-request-fallback-sent">
+            {t("pay.request.fallbackSent")}
           </p>
         )}
         <div className="sheet-actions sheet-actions-fit">
@@ -330,6 +338,14 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
     gcTime: 5 * 60_000,
   });
   const request = opened.data?.kind === "ready" ? opened.data.request : null;
+  const fallbackAddress = opened.data?.kind === "failed" ? (opened.data.fallback?.address ?? null) : null;
+  const sentBefore = useQuery({
+    queryKey: ["pay-request-sent-before", network.dirName, walletId, fallbackAddress],
+    queryFn: () => b.historyPage(walletId, { sort: "newestFirst", cursor: null, limit: 1, categories: ["sent"], text: fallbackAddress }),
+    enabled: fallbackAddress !== null,
+    staleTime: 0,
+    gcTime: 0,
+  }).data?.rows.length;
   const draft = useRequestDraft(walletId, locked, request);
   const sheets = usePaySheets(`request:${walletId}:${request?.id ?? "none"}`, walletId, draft, () => undefined);
   const { phase } = sheets;
@@ -359,6 +375,7 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
         canReview={ready && !!estimate.data && !!spec}
         watchOnly={watchOnly}
         reviewRef={reviewButton}
+        sentBefore={!!sentBefore}
         onReview={() => {
           if (!spec || !estimate.data || !request || !requestLive(request.expiresAt, Date.now())) return;
           sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change, spec.more), spec);

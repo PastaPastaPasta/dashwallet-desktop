@@ -43,12 +43,12 @@ function render(node: ReactNode) {
 
 const noop = () => undefined;
 
-function Panel({ view, watchOnly = false, problem = null }: { view: RequestView; watchOnly?: boolean; problem?: string | null }) {
+function Panel({ view, watchOnly = false, problem = null, sentBefore = false }: { view: RequestView; watchOnly?: boolean; problem?: string | null; sentBefore?: boolean }) {
   const shown = useDisplay(NETWORK);
-  return createElement(RequestPanel, { view, shown, nowMs: NOW, problem, canReview: true, watchOnly, onReview: noop, onRetry: noop, onFallback: noop, onBack: noop });
+  return createElement(RequestPanel, { view, shown, nowMs: NOW, problem, canReview: true, watchOnly, sentBefore, onReview: noop, onRetry: noop, onFallback: noop, onBack: noop });
 }
 
-const panel = (view: RequestView, extra: { watchOnly?: boolean; problem?: string | null } = {}) => render(createElement(Panel, { view, ...extra }));
+const panel = (view: RequestView, extra: { watchOnly?: boolean; problem?: string | null; sentBefore?: boolean } = {}) => render(createElement(Panel, { view, ...extra }));
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
 describe("payment request copy", () => {
@@ -176,8 +176,12 @@ describe("payment request panel", () => {
     expect(fetchFailed).toContain('data-testid="pay-request-fallback"');
     expect(fetchFailed).toContain('data-testid="pay-request-retry"');
     expect(text(fetchFailed)).toContain(failureText({ kind: "fetchFailed" }));
+    expect(fetchFailed).not.toContain('data-testid="pay-request-fallback-sent"');
+    const sent = panel({ kind: "failed", open: { kind: "failed", reason: { kind: "fetchFailed" }, fallback } }, { sentBefore: true });
+    expect(text(sent)).toContain("already sent to this address");
     const badSig = panel({ kind: "failed", open: { kind: "failed", reason: { kind: "badSignature" }, fallback: null } });
     expect(badSig).not.toContain('data-testid="pay-request-fallback"');
+    expect(panel({ kind: "failed", open: { kind: "failed", reason: { kind: "badSignature" }, fallback: null } }, { sentBefore: true })).not.toContain("pay-request-fallback-sent");
     expect(text(badSig)).toContain(failureText({ kind: "badSignature" }));
   });
 

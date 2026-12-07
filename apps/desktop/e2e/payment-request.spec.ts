@@ -102,6 +102,8 @@ test("IOS-049 a fetch failure offers Try again, and the link's address only if t
   await openFunded(page);
   await openUri(page, `dash:${ADDRESS}?amount=0.5&r=https://offline.example/pr`);
   await expect(page.getByTestId("pay-request-failure")).toContainText("could not be loaded");
+  await expect(page.getByTestId("pay-request-fallback")).toBeVisible();
+  await expect(page.getByTestId("pay-request-fallback-sent")).toHaveCount(0);
   const before = await fetches(page);
   await page.getByTestId("pay-request-retry").click();
   await expect.poll(() => fetches(page)).toBe(before + 1);
@@ -168,5 +170,10 @@ for (const theme of THEMES) {
     await confirmAndSend(page);
     await expect(page.getByTestId("pay-result-note")).toBeVisible();
     await shot("sent-not-acknowledged", "pay-result");
+    await page.getByTestId("pay-result-close").click();
+    // The link's own address was paid by those requests: offering it again warns.
+    await openUri(page, `dash:${ADDRESS}?r=https://offline.example/pr`);
+    await expect(page.getByTestId("pay-request-fallback-sent")).toContainText("already sent to this address");
+    await shot("fetch-failed-already-sent");
   });
 }
