@@ -367,7 +367,7 @@ function planUpdate(world: World, walletId: string, request: UpdateRegistrarRequ
   const hash = checkHash(request.proTxHash);
   if (request.operator.kind === "given" && !BLS_HEX.test(request.operator.publicKey)) throw fail("invalid_argument", "the operator key is not 96 hex digits");
   if (request.voting.kind === "address") checkAddress(request.voting.address, "the voting address");
-  if (request.payout.kind === "address") checkAddress(request.payout.address, "the payout address");
+  if (request.payout.kind === "address") checkAddress(request.payout.address, "the given payout address");
   const m = world.masternodes;
   if (!m.listState.synced) throw fail("masternodes.list_unavailable", "the masternode list is not synced");
   const r = withAttached(world, rowOf(world, walletId, hash));
