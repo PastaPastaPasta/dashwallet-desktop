@@ -169,22 +169,39 @@ test("PAY-FROM the form quotes again after a refused attempt and once a held tra
 test("PAY-FROM retries the contact check before returning to review", async ({ page }) => {
   await openBob(page);
   await reviewFromPlatform(page);
+  const pays = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "contact_pay").length);
   await world(page, (w) => {
     const dashpay = w.dashpay!;
     dashpay.contacts.find((c) => c.summary.displayName === "Bob Builder")!.summary.unverified = true;
     dashpay.unverifiedPrepare = "contextUnavailable";
   });
+  // Pay checks the unverified contact against Platform, which cannot answer: nothing is paid, and the
+  // sheet waits with Try again, not a refusal.
   await page.getByTestId("pay-balance-go").click();
   await authorize(page);
   await expect(page.getByTestId("pay-balance-updating")).toHaveAttribute("role", "status");
   await expect(page.getByTestId("pay-balance-refusal")).toHaveCount(0);
-  await page.getByTestId("pay-balance-retry").click();
-  await expect(page.getByTestId("pay-balance-retry")).toBeEnabled();
-
-  await world(page, (w) => { w.dashpay!.unverifiedPrepare = undefined; });
+  expect(await pays()).toBe(1);
+  // The quote checks the payee as a draft does, without Pay's check: Try again returns to review.
   await page.getByTestId("pay-balance-retry").click();
   await expect(page.getByTestId("pay-balance-confirm")).toBeVisible();
-  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "contact_pay"))).toHaveLength(1);
+  await expect(page.getByTestId("pay-balance-updating")).toHaveCount(0);
+  // Pay again while Platform still cannot answer: the same wait, still no dead end.
+  await page.getByTestId("pay-balance-go").click();
+  await authorize(page);
+  await expect(page.getByTestId("pay-balance-updating")).toHaveAttribute("role", "status");
+  await expect(page.getByTestId("pay-balance-refusal")).toHaveCount(0);
+  expect(await pays()).toBe(2);
+  // Once Platform answers, Try again returns to review and Pay goes through.
+  await world(page, (w) => {
+    w.dashpay!.unverifiedPrepare = undefined;
+  });
+  await page.getByTestId("pay-balance-retry").click();
+  await expect(page.getByTestId("pay-balance-confirm")).toBeVisible();
+  await page.getByTestId("pay-balance-go").click();
+  await authorize(page);
+  await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
+  expect(await pays()).toBe(3);
 });
 
 test("PAY-FROM discreet mode masks the amounts a refusal names", async ({ page }) => {

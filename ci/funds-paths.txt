@@ -93,9 +93,16 @@ rust/crates/dw-app/src/dto/masternodes*.rs
 rust/crates/dw-app/src/dto/protx.rs
 rust/crates/dw-app/capabilities/*.json
 
-# Swap sells and gift-card purchases: each builds and broadcasts a payment to a third party's deposit address.
-rust/crates/dw-app/src/api/dex/mod.rs
+# Swap sells and gift-card purchases, in the app and the renderer: each builds and broadcasts a payment to a third party's deposit address.
+rust/crates/dw-app/src/api/dex/**
 rust/crates/dw-app/src/api/gift_cards/**
+apps/desktop/src/dex/*.ts
+apps/desktop/src/screens/dex/DexPage.tsx
+apps/desktop/src/screens/giftCards/*Checkout.tsx
+apps/desktop/src/screens/giftCards/OrderPane.tsx
+apps/desktop/src/screens/giftCards/PurchasePane.tsx
+apps/desktop/src/screens/giftCards/ProviderIdentity.tsx
+apps/desktop/src/screens/giftCards/model.ts
 
 # Renderer logic that turns what the user typed into amounts and send requests.
 apps/desktop/src/format/amount*

@@ -2452,7 +2452,9 @@ fn a_replay_refuses_psbt_signing_until_it_reaches_its_target() {
     f.checkpoint(500);
     assert!(replaying(f.sign_psbt(&psbt, f.spend_grant(55_000_000))));
     f.advance(1_000);
-    f.sign_psbt(&psbt, f.spend_grant(55_000_000)).unwrap();
+    let mut signed = f.sign_psbt(&psbt, f.spend_grant(55_000_000)).unwrap();
+    assert!(dw_psbt::finalize(&mut signed));
+    dw_psbt::extract(&signed).unwrap();
 }
 
 /// The prepare of `draft` on the runtime, for a test to interleave with.

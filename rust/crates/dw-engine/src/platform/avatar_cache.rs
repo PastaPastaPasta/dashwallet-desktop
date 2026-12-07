@@ -103,6 +103,16 @@ impl ThumbDir {
         }
     }
 
+    fn names(&self) -> Vec<String> {
+        let Ok(entries) = rustix::fs::Dir::read_from(&self.fd) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter_map(|e| e.file_name().to_str().ok().map(str::to_owned))
+            .collect()
+    }
+
     /// Writes `name` whole: a new temporary file (`O_EXCL | O_NOFOLLOW`,
     /// 0600), synced, then renamed over `name`.
     fn write(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
@@ -219,6 +229,16 @@ impl ThumbDir {
     fn remove(&self, name: &str) {
         let _ = std::fs::remove_file(self.path.join(name));
     }
+
+    fn names(&self) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(&self.path) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect()
+    }
 }
 
 /// The session's thumbnails and their index.
@@ -237,8 +257,30 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+fn thumbnail_stem(name: &str) -> Option<&str> {
+    let (stem, size) = name.strip_suffix(".png")?.rsplit_once('-')?;
+    (valid_stem(stem) && !size.is_empty() && size.bytes().all(|b| b.is_ascii_digit()))
+        .then_some(stem)
+}
+
 impl AvatarStore {
     pub(super) fn new(dir: Option<ThumbDir>, db: Arc<AppDb>) -> Self {
+        if let Some(dir) = &dir {
+            match db.avatar_files() {
+                Ok(files) => {
+                    let named: std::collections::HashSet<&str> =
+                        files.iter().map(String::as_str).collect();
+                    for name in dir.names() {
+                        if let Some(stem) = thumbnail_stem(&name)
+                            && !named.contains(stem)
+                        {
+                            dir.remove(&name);
+                        }
+                    }
+                }
+                Err(e) => tracing::warn!(error = %e, "avatar index read failed"),
+            }
+        }
         Self {
             dir,
             memory: Mutex::default(),
