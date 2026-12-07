@@ -51,6 +51,8 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
 
 /// Requests kept open at once; the oldest goes first.
 const MAX_OPEN: usize = 16;
+/// Request drafts remembered with their request; the oldest goes first.
+const MAX_DRAFTS: usize = 256;
 
 /// Who sent the request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -198,6 +200,9 @@ impl OpenRequest {
 #[derive(Default)]
 pub(crate) struct Bip70State {
     open: Mutex<(u64, VecDeque<OpenRequest>)>,
+    /// Each request draft (`bip70_draft`) and the request id it pays: a
+    /// prepare or broadcast of the draft is for that request only.
+    drafts: Mutex<VecDeque<(u64, String)>>,
     /// Test roots in place of Mozilla's, with http to loopback allowed
     /// (tests' local stub servers only).
     test_roots: Mutex<Option<Vec<Vec<u8>>>>,
@@ -243,9 +248,30 @@ impl Bip70State {
         (self.lock().1.iter().find(|r| r.id == id).cloned()).ok_or_else(changed)
     }
 
-    /// The open request bound to an order key, for `check_before_prepare`.
-    pub(crate) fn by_key(&self, key: &[u8; 32]) -> Option<OpenRequest> {
-        self.lock().1.iter().find(|r| r.key == *key).cloned()
+    fn bind_draft(&self, draft: u64, request_id: &str) {
+        let mut drafts = self.drafts.lock().unwrap_or_else(|e| e.into_inner());
+        if drafts.len() >= MAX_DRAFTS {
+            drafts.pop_front();
+        }
+        drafts.push_back((draft, request_id.to_owned()));
+    }
+
+    /// The request id a request draft was made for, if `draft` is one.
+    pub(crate) fn draft_request(&self, draft: u64) -> Option<String> {
+        let drafts = self.drafts.lock().unwrap_or_else(|e| e.into_inner());
+        (drafts.iter().find(|(d, _)| *d == draft)).map(|(_, id)| id.clone())
+    }
+
+    /// The open request a request draft pays, for `check_before_prepare`:
+    /// refused ("open it again") once that request was replaced by a newer
+    /// fetch of its order or pushed out of the open requests, so a swapped
+    /// request is never signed.
+    pub(crate) fn request_of_draft(&self, draft: u64, key: [u8; 32]) -> Option<Result<OpenRequest, AppError>> {
+        let id = self.draft_request(draft)?;
+        Some(self.get(&id).and_then(|open| match open.key == key {
+            true => Ok(open),
+            false => Err(changed()),
+        }))
     }
 
     fn verify(&self, raw: &[u8], network: Network) -> Result<VerifiedRequest, Bip70Error> {
@@ -313,7 +339,7 @@ impl From<Bip70Error> for Bip70Failure {
             Bip70Error::UnsupportedPkiType => Bip70Failure::UnsupportedSignature,
             Bip70Error::BadSignature => Bip70Failure::BadSignature,
             Bip70Error::UntrustedCertificate(p) => Bip70Failure::UntrustedCertificate {
-                expired: p == CertificateProblem::Expired,
+                expired: matches!(p, CertificateProblem::Expired | CertificateProblem::NotYetValid),
             },
             Bip70Error::Expired => Bip70Failure::Expired,
             Bip70Error::WrongNetwork { requested } => Bip70Failure::WrongNetwork { requested },
@@ -395,6 +421,14 @@ pub(crate) async fn check_before_prepare(
     d.set_recipients(open.recipients())?;
     d.set_change(ChangePolicy::Auto)?;
     Ok(())
+}
+
+/// The broadcast deadline for a request expiring at `expires` (UNIX
+/// seconds): none when it lies past what the clock can represent (dw-bip70
+/// refuses an expiry more than a year ahead; this keeps an overflow from
+/// panicking after signing all the same).
+fn broadcast_deadline(expires: u64, now: u64) -> Option<tokio::time::Instant> {
+    tokio::time::Instant::now().checked_add(Duration::from_secs(expires.saturating_sub(now)))
 }
 
 fn check_network(session: &NetworkSession, open: &OpenRequest) -> Result<(), AppError> {
@@ -483,18 +517,19 @@ crate::ipc::commands! {
         };
         let url = match state.bip70.transport().policy().check(&r) {
             Ok(url) => url,
-            Err(e) => return failed(e.into(), fallback),
+            Err(e) => return failed(e.into(), None),
         };
-        // Only a merchant that did not answer leaves the address to pay: an
-        // answer refusing the request (a status, another media type) can be
-        // an order already paid, and its address would pay it again.
+        // Only a merchant that did not answer leaves the address to pay: any
+        // answer that is not a request (a status, another media type, a
+        // redirect refused, a body cut off) can be an order already paid,
+        // and its address would pay it again.
         let (raw, served_by) = match state.bip70.transport().fetch_request(&url).await {
             Ok(fetched) => fetched,
             Err(FetchFailure::TooLarge) => return failed(Bip70Failure::TooLarge, None),
             Err(FetchFailure::Insecure) => return failed(Bip70Failure::InsecureUrl, None),
             Err(e) => {
                 tracing::info!(failure = ?e, "a payment request could not be fetched");
-                let fallback = fallback.filter(|_| e == FetchFailure::Unreachable);
+                let fallback = fallback.filter(|_| e.unanswered());
                 return failed(Bip70Failure::FetchFailed, fallback);
             }
         };
@@ -531,7 +566,9 @@ crate::ipc::commands! {
         let draft = session.new_tx_draft(id)?;
         draft.keep_out_of_address_book();
         draft.set_recipients(open.recipients())?;
-        state.sends.insert_send_draft(epoch, draft, Some(open.key))
+        let handle = state.sends.insert_send_draft(epoch, draft, Some(open.key))?;
+        state.bip70.bind_draft(handle, &open.id);
+        Ok(handle)
     }
 
     /// Broadcasts a payment request's prepared transaction, at most one
@@ -549,7 +586,9 @@ crate::ipc::commands! {
     )]
     fn bip70_broadcast(state, request_id: String, draft: u64, prepared: u64) -> Bip70Payment {
         let open = state.bip70.get(&request_id)?;
-        if state.sends.invoice_key(draft)? != Some(open.key) {
+        if state.sends.invoice_key(draft)? != Some(open.key)
+            || state.bip70.draft_request(draft).as_deref() != Some(request_id.as_str())
+        {
             return Err(changed());
         }
         let session = state.session().await?;
@@ -563,12 +602,9 @@ crate::ipc::commands! {
         }
         let raw = tx.raw().ok_or_else(changed)?;
         let wallet = d.wallet_id();
-        let outcome = match open.request.expires {
-            Some(expires) => {
-                let left = expires.saturating_sub(now_secs());
-                let deadline = tokio::time::Instant::now() + Duration::from_secs(left);
-                send::broadcast_before(&state, d, tx, prepared, open.key, deadline).await?
-            }
+        let deadline = open.request.expires.and_then(|e| broadcast_deadline(e, now_secs()));
+        let outcome = match deadline {
+            Some(deadline) => send::broadcast_before(&state, d, tx, prepared, open.key, deadline).await?,
             None => send::broadcast(&state, d, tx, prepared, Some(open.key)).await?,
         };
         let ack = notify(&state, &session, &open, wallet, raw).await;

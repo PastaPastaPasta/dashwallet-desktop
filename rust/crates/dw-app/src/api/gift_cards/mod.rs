@@ -1310,8 +1310,8 @@ pub(super) async fn check_before_prepare(
         super::dex::check_sell_before_prepare(state, draft, key, quote).await?;
         return Ok(None);
     }
-    if let Some(request) = state.bip70.by_key(&key) {
-        super::bip70::check_before_prepare(state, draft, request).await?;
+    if let Some(request) = state.bip70.request_of_draft(draft, key) {
+        super::bip70::check_before_prepare(state, draft, request?).await?;
         return Ok(None);
     }
     let wallet = state.sends.for_payment(draft, Some(key))?.wallet_id();

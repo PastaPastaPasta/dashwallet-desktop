@@ -1,8 +1,9 @@
 //! The payment protocol's HTTP: GET the `PaymentRequest`, POST the
 //! `Payment`, read the `PaymentACK` (BIP71 media types). Both directions
-//! use the URL policy (https), a 30-second timeout, at most three
-//! redirects (each to a URL the policy allows) and BIP70's 50,000-byte
-//! limit on the answer, counted as it streams in.
+//! use the URL policy (https), a 30-second timeout and BIP70's 50,000-byte
+//! limit on the answer, counted as it streams in. The GET follows at most
+//! three redirects, each to a URL the policy allows; the POST follows none,
+//! so the `Payment` (and its refund address) goes to the payment URL only.
 
 use std::time::Duration;
 
@@ -17,15 +18,35 @@ const MAX_REDIRECTS: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum FetchFailure {
-    /// A URL (or a redirect) the policy refuses.
+    /// A URL the policy refuses.
     Insecure,
-    /// No answer: connection, TLS, timeout, too many redirects.
+    /// No answer: no connection, TLS failed, or no response in time.
     Unreachable,
+    /// The server answered with a redirect that is not followed: to a URL
+    /// the policy refuses, one too many, or any on the POST.
+    Redirect,
     /// An HTTP status outside 2xx.
     Status(u16),
     /// An answer of another media type.
     WrongType,
     TooLarge,
+    /// A 2xx answer whose body broke off.
+    Interrupted,
+}
+
+impl FetchFailure {
+    /// The server never answered: the only failure after which a link's
+    /// own address may be offered.
+    pub(crate) fn unanswered(&self) -> bool {
+        *self == FetchFailure::Unreachable
+    }
+
+    fn of_send(e: &reqwest::Error) -> FetchFailure {
+        match e.is_redirect() {
+            true => FetchFailure::Redirect,
+            false => FetchFailure::Unreachable,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -42,15 +63,11 @@ impl Transport {
         self.policy
     }
 
-    fn client(&self) -> Result<Client, FetchFailure> {
+    fn client(&self, follow_redirects: bool) -> Result<Client, FetchFailure> {
         let policy = self.policy;
         crate::updates::install_crypto_provider();
-        Client::builder()
-            .user_agent(USER_AGENT)
-            .timeout(TIMEOUT)
-            // One request each: a Payment is never posted twice by the client.
-            .retry(reqwest::retry::never())
-            .redirect(redirect::Policy::custom(move |attempt| {
+        let redirects = match follow_redirects {
+            true => redirect::Policy::custom(move |attempt| {
                 // `previous` holds the first URL too.
                 if attempt.previous().len() > MAX_REDIRECTS {
                     attempt.error("too many redirects")
@@ -59,7 +76,15 @@ impl Transport {
                 } else {
                     attempt.follow()
                 }
-            }))
+            }),
+            false => redirect::Policy::none(),
+        };
+        Client::builder()
+            .user_agent(USER_AGENT)
+            .timeout(TIMEOUT)
+            // One request each: a Payment is never posted twice by the client.
+            .retry(reqwest::retry::never())
+            .redirect(redirects)
             .build()
             .map_err(|_| FetchFailure::Unreachable)
     }
@@ -69,21 +94,23 @@ impl Transport {
     pub(crate) async fn fetch_request(&self, url: &Url) -> Result<(Vec<u8>, Url), FetchFailure> {
         self.policy.check(url.as_str()).map_err(|_| FetchFailure::Insecure)?;
         let response = self
-            .client()?
+            .client(true)?
             .get(url.clone())
             .header(ACCEPT, REQUEST_MEDIA_TYPE)
             .send()
             .await
-            .map_err(|_| FetchFailure::Unreachable)?;
+            .map_err(|e| FetchFailure::of_send(&e))?;
         let served_by = response.url().clone();
         Ok((read(response, REQUEST_MEDIA_TYPE).await?, served_by))
     }
 
-    /// POSTs a `Payment` and returns the `PaymentACK`'s bytes.
+    /// POSTs a `Payment` and returns the `PaymentACK`'s bytes. A redirect
+    /// is not followed (it reads as `Redirect`): the `Payment` is not sent
+    /// on to a URL the request did not name.
     pub(crate) async fn post_payment(&self, url: &Url, payment: Vec<u8>) -> Result<Vec<u8>, FetchFailure> {
         self.policy.check(url.as_str()).map_err(|_| FetchFailure::Insecure)?;
         let response = self
-            .client()?
+            .client(false)?
             .post(url.clone())
             .header(CONTENT_TYPE, PAYMENT_MEDIA_TYPE)
             .header(ACCEPT, ACK_MEDIA_TYPE)
@@ -100,7 +127,10 @@ impl Transport {
 async fn read(mut response: Response, media_type: &str) -> Result<Vec<u8>, FetchFailure> {
     let status = response.status();
     if !status.is_success() {
-        return Err(FetchFailure::Status(status.as_u16()));
+        return Err(match status.is_redirection() {
+            true => FetchFailure::Redirect,
+            false => FetchFailure::Status(status.as_u16()),
+        });
     }
     let content_type = (response.headers().get(CONTENT_TYPE))
         .and_then(|v| v.to_str().ok())
@@ -115,7 +145,7 @@ async fn read(mut response: Response, media_type: &str) -> Result<Vec<u8>, Fetch
         return Err(FetchFailure::TooLarge);
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| FetchFailure::Unreachable)? {
+    while let Some(chunk) = response.chunk().await.map_err(|_| FetchFailure::Interrupted)? {
         if body.len() + chunk.len() > MAX_MESSAGE_BYTES {
             return Err(FetchFailure::TooLarge);
         }

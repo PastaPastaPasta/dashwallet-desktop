@@ -26,6 +26,8 @@ struct Reply {
     content_type: &'static str,
     body: Vec<u8>,
     location: Option<String>,
+    /// Promise more body than is sent, then close: a 2xx cut off mid-body.
+    cut_short: bool,
 }
 
 impl Reply {
@@ -35,6 +37,7 @@ impl Reply {
             content_type,
             body,
             location: None,
+            cut_short: false,
         }
     }
 }
@@ -94,7 +97,7 @@ fn stub(replies: Vec<Reply>) -> (String, Arc<Mutex<Vec<Seen>>>) {
                 "HTTP/1.1 {} X\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n",
                 reply.status,
                 reply.content_type,
-                reply.body.len()
+                reply.body.len() + if reply.cut_short { 1_000 } else { 0 }
             );
             if let Some(location) = &reply.location {
                 head.push_str(&format!("Location: {location}\r\n"));
@@ -211,8 +214,9 @@ fn only_a_merchant_that_does_not_answer_leaves_the_uris_own_address() {
         open(&demo, &uri(&base)),
         json!({ "kind": "failed", "reason": { "kind": "fetchFailed" }, "fallback": fallback })
     );
-    // An answer refusing the request can be an order already paid: no
-    // address to pay it again.
+    // Any answer that is not a request can be an order already paid: no
+    // address to pay it again. A status, another media type, a redirect to
+    // http, a body cut off after a 2xx.
     let too_big = vec![0u8; dw_bip70::MAX_MESSAGE_BYTES + 1];
     let (base, _) = stub(vec![
         Reply {
@@ -220,11 +224,23 @@ fn only_a_merchant_that_does_not_answer_leaves_the_uris_own_address() {
             content_type: "text/plain",
             body: b"paid".to_vec(),
             location: None,
+            cut_short: false,
         },
         Reply::ok("text/html", b"<html>".to_vec()),
+        Reply {
+            status: 302,
+            content_type: "text/plain",
+            body: Vec::new(),
+            location: Some("http://merchant.example/pr".into()),
+            cut_short: false,
+        },
+        Reply {
+            cut_short: true,
+            ..Reply::ok(dw_bip70::REQUEST_MEDIA_TYPE, signed_request(&pki, None)[..40].to_vec())
+        },
         Reply::ok(dw_bip70::REQUEST_MEDIA_TYPE, too_big),
     ]);
-    for _ in 0..2 {
+    for _ in 0..4 {
         assert_eq!(
             open(&demo, &uri(&base)),
             json!({ "kind": "failed", "reason": { "kind": "fetchFailed" }, "fallback": null })
@@ -239,11 +255,13 @@ fn only_a_merchant_that_does_not_answer_leaves_the_uris_own_address() {
     let nothing = open(&demo, &format!("dash:?r={base}/pr"));
     assert_eq!(nothing["fallback"], Value::Null);
     assert_eq!(nothing["reason"]["kind"], "fetchFailed");
-    // http to anything but loopback is refused before any fetch, with the
-    // fallback still offered: no request was ever made.
+    // An http request URL is refused before any fetch, and offers no
+    // address either: the link is not one this wallet pays.
     let insecure = open(&demo, &format!("dash:{REGTEST_A}?r=http://merchant.example/pr"));
-    assert_eq!(insecure["reason"]["kind"], "insecureUrl");
-    assert_eq!(insecure["fallback"]["address"], REGTEST_A);
+    assert_eq!(
+        insecure,
+        json!({ "kind": "failed", "reason": { "kind": "insecureUrl" }, "fallback": null })
+    );
     assert_eq!(
         open(&demo, "bitcoin:?r=https://merchant.example/pr")["reason"]["kind"],
         "invalidLink"
@@ -264,6 +282,7 @@ fn a_redirected_request_shows_the_host_that_served_it() {
         content_type: "text/plain",
         body: Vec::new(),
         location: Some(format!("{served}/pr")),
+        cut_short: false,
     }]);
     let opened = open(&demo, &format!("dash:?r={redirect}/out"));
     assert_eq!(opened["kind"], "ready", "{opened}");
@@ -279,6 +298,7 @@ fn redirects_are_limited() {
         content_type: "text/plain",
         body: Vec::new(),
         location: Some(format!("/hop{n}")),
+        cut_short: false,
     };
     // Four redirects before the request: one too many.
     let (base, seen) = stub(vec![
@@ -357,6 +377,7 @@ fn a_merchant_that_does_not_acknowledge_leaves_the_payment_sent() {
             content_type: "text/plain",
             body: b"bad gateway".to_vec(),
             location: None,
+            cut_short: false,
         },
         Reply::ok(dw_bip70::ACK_MEDIA_TYPE, vec![0xff, 0xff]),
     ]);
@@ -564,4 +585,235 @@ fn request_links_read_dash_and_pay_with_r() {
     assert_eq!(request_link("regtest", "https://m.example/pr"), None);
     assert_eq!(request_host("https://pay.m.example:8443/x"), Some("pay.m.example".into()));
     assert_eq!(request_host("nope"), None);
+}
+
+/// The Payment (with its refund address) goes to the payment URL only: a
+/// redirect there is not followed, and reads as not acknowledged.
+#[test]
+fn a_redirected_payment_post_is_not_followed() {
+    let pki = TestPki::new("Sticker Shop Ltd");
+    let (demo, wallet) = demo_with_wallet(&pki);
+    let (elsewhere, reposted) = stub(vec![Reply::ok(
+        dw_bip70::ACK_MEDIA_TYPE,
+        dw_bip70::PaymentAck::default().encode_to_vec(),
+    )]);
+    let (ack_base, posted) = stub(
+        [307, 308]
+            .into_iter()
+            .map(|status| Reply {
+                status,
+                content_type: "text/plain",
+                body: Vec::new(),
+                location: Some(format!("{elsewhere}/ack")),
+                cut_short: false,
+            })
+            .collect(),
+    );
+    let request = signed_request(&pki, Some(&format!("{ack_base}/ack")));
+    let (base, _) = stub(vec![Reply::ok(dw_bip70::REQUEST_MEDIA_TYPE, request)]);
+    let opened = open(&demo, &format!("dash:?r={base}/pr"));
+    let state = demo.state();
+    let open_request = state.bip70.get(opened["request"]["id"].as_str().unwrap()).unwrap();
+    for _ in 0..2 {
+        let ack = tauri::async_runtime::block_on(async {
+            let session = state.session().await.unwrap();
+            notify(&state, &session, &open_request, wallet.parse().unwrap(), vec![1]).await
+        });
+        assert_eq!(ack, Bip70Ack::NotAcknowledged);
+    }
+    assert_eq!(posted.lock().unwrap().len(), 2);
+    assert!(reposted.lock().unwrap().is_empty());
+}
+
+/// A draft pays the request it was made for: once a newer fetch of the
+/// same order replaced it, or it was pushed out of the open requests, the
+/// prepare refuses it ("open it again") before anything is signed.
+#[test]
+fn a_draft_whose_request_was_replaced_or_evicted_is_not_prepared() {
+    let pki = TestPki::new("Sticker Shop Ltd");
+    let (demo, wallet) = demo_with_wallet(&pki);
+    let order = signed_request(&pki, Some("https://pay.merchant.example/ack"));
+    let others: Vec<Reply> = (0..MAX_OPEN)
+        .map(|i| {
+            let url = format!("https://pay.merchant.example/ack/{i}");
+            Reply::ok(dw_bip70::REQUEST_MEDIA_TYPE, signed_request(&pki, Some(&url)))
+        })
+        .collect();
+    let mut replies = vec![
+        Reply::ok(dw_bip70::REQUEST_MEDIA_TYPE, order.clone()),
+        Reply::ok(dw_bip70::REQUEST_MEDIA_TYPE, order.clone()),
+        Reply::ok(dw_bip70::REQUEST_MEDIA_TYPE, order),
+    ];
+    replies.extend(others);
+    let (base, _) = stub(replies);
+    let uri = format!("dash:?r={base}/pr");
+    let draft_for = |opened: &Value| {
+        demo.ok("bip70_draft", json!({ "walletId": wallet, "requestId": opened["request"]["id"] }))
+    };
+    let prepare = |draft: &Value| {
+        demo.call("draft_prepare", json!({ "draft": draft, "grantId": "unused" })).unwrap_err()
+    };
+    // Replaced: the same order fetched again has a new id.
+    let first = open(&demo, &uri);
+    let stale = draft_for(&first);
+    let second = open(&demo, &uri);
+    assert_ne!(first["request"]["id"], second["request"]["id"]);
+    assert_eq!(prepare(&stale)["code"], "uri.payment_request_changed");
+    // The current request's draft gets as far as the funds.
+    let current = draft_for(&second);
+    assert_eq!(prepare(&current)["code"], "send.amount_exceeds_balance");
+    // Evicted: sixteen other orders push it out; its draft is refused as a
+    // payment request, not read as some other kind of order.
+    let third = open(&demo, &uri);
+    let evicted = draft_for(&third);
+    for _ in 0..MAX_OPEN {
+        assert_eq!(open(&demo, &uri)["kind"], "ready");
+    }
+    let e = prepare(&evicted);
+    assert_eq!(e["code"], "uri.payment_request_changed", "{e}");
+}
+
+#[test]
+fn a_certificate_not_valid_yet_reads_as_a_validity_problem() {
+    for p in [CertificateProblem::Expired, CertificateProblem::NotYetValid] {
+        assert_eq!(
+            Bip70Failure::from(Bip70Error::UntrustedCertificate(p)),
+            Bip70Failure::UntrustedCertificate { expired: true }
+        );
+    }
+    assert_eq!(
+        Bip70Failure::from(Bip70Error::UntrustedCertificate(CertificateProblem::NotTrusted)),
+        Bip70Failure::UntrustedCertificate { expired: false }
+    );
+}
+
+/// A wallet with two confirmed coins, a request whose payment URL is a
+/// stub answering with ACKs, and two drafts for it, prepared (two different
+/// transactions for the same order) with the engine's hand-off accepted.
+struct Paying {
+    demo: Demo,
+    id: String,
+    key: [u8; 32],
+    drafts: [(u64, u64, String); 2],
+    entered: [Arc<std::sync::atomic::AtomicUsize>; 2],
+    posted: Arc<Mutex<Vec<Seen>>>,
+}
+
+fn paying(expires: Option<u64>) -> Paying {
+    let pki = TestPki::new("Sticker Shop Ltd");
+    let (demo, wallet) = demo_with_wallet(&pki);
+    let ack = dw_bip70::PaymentAck {
+        payment: dw_bip70::Payment::default(),
+        memo: Some("Paid, thank you.".into()),
+    }
+    .encode_to_vec();
+    let (ack_base, posted) = stub(vec![
+        Reply::ok(dw_bip70::ACK_MEDIA_TYPE, ack.clone()),
+        Reply::ok(dw_bip70::ACK_MEDIA_TYPE, ack),
+    ]);
+    let raw = signed_request(&pki, Some(&format!("{ack_base}/ack")));
+    let state = demo.state();
+    let mut request = state.bip70.verify(&raw, Network::Regtest).unwrap();
+    request.expires = expires;
+    let key = request.order_key("https://merchant.example/pr");
+    let id = state.bip70.insert(key, Network::Regtest, request);
+    let session = tauri::async_runtime::block_on(state.session()).unwrap();
+    let wallet_id: dw_engine::WalletId = wallet.parse().unwrap();
+    for seed in [1, 2] {
+        tauri::async_runtime::block_on(dw_engine::test_support::credit_confirmed_coin(
+            &session, wallet_id, seed, 100_000_000,
+        ))
+        .unwrap();
+    }
+    let mut drafts = Vec::new();
+    let mut entered = Vec::new();
+    for _ in 0..2 {
+        let draft = demo.ok("bip70_draft", json!({ "walletId": wallet, "requestId": id }));
+        let draft = draft.as_u64().unwrap();
+        let grant = demo.ok(
+            "authorize",
+            json!({
+                "purpose": { "kind": "spend", "maxDuffs": 1_000_000 },
+                "walletId": wallet,
+                "credential": { "kind": "unencrypted" },
+            }),
+        );
+        let prepared = demo.ok("draft_prepare", json!({ "draft": draft, "grantId": grant["id"] }));
+        let txid = prepared["summary"]["txid"].as_str().unwrap().to_owned();
+        let d = state.sends.draft(draft).unwrap();
+        entered.push(dw_engine::test_support::accept_broadcasts(&d));
+        drafts.push((draft, prepared["handle"].as_u64().unwrap(), txid));
+    }
+    assert_ne!(drafts[0].2, drafts[1].2, "two different transactions");
+    Paying {
+        demo,
+        id,
+        key,
+        drafts: drafts.try_into().unwrap(),
+        entered: entered.try_into().unwrap(),
+        posted,
+    }
+}
+
+impl Paying {
+    fn broadcast(&self, i: usize) -> Result<Value, Value> {
+        let (draft, prepared, _) = &self.drafts[i];
+        self.demo.call(
+            "bip70_broadcast",
+            json!({ "requestId": self.id, "draft": draft, "prepared": prepared }),
+        )
+    }
+
+    fn entered(&self, i: usize) -> usize {
+        self.entered[i].load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn bound(&self) -> Option<String> {
+        let state = self.demo.state();
+        tauri::async_runtime::block_on(async {
+            state.session().await.unwrap().invoice_payment(self.key).await.unwrap()
+        })
+    }
+}
+
+/// `bip70_broadcast` through the engine's broadcast (only the library's
+/// network call stood in for): the first transaction is handed off, bound
+/// to the order and the merchant is told; a second, different transaction
+/// for the same order is refused, by the app and, underneath it, by the
+/// engine's durable order binding, and never handed off.
+#[test]
+fn a_second_transaction_for_a_paid_order_is_refused_through_the_engine() {
+    let p = paying(Some(now() + 600));
+    let sent = p.broadcast(0).unwrap();
+    assert_eq!(sent["ack"], json!({ "kind": "acknowledged", "memo": "Paid, thank you." }), "{sent}");
+    assert_eq!(p.entered(0), 1);
+    assert_eq!(p.bound().as_deref(), Some(p.drafts[0].2.as_str()));
+    assert_eq!(p.posted.lock().unwrap().len(), 1);
+
+    let again = p.broadcast(1).unwrap_err();
+    assert_eq!(again["code"], "uri.payment_request_paid", "{again}");
+    // Underneath the app's refusal: the engine's own broadcast of the second
+    // transaction with the order key refuses it before the hand-off.
+    let state = p.demo.state();
+    let (draft, prepared, _) = &p.drafts[1];
+    let d = state.sends.draft(*draft).unwrap();
+    let tx = send::prepared_of(&state, *draft, *prepared).unwrap();
+    let engine = tauri::async_runtime::block_on(send::broadcast(&state, d, tx, *prepared, Some(p.key)));
+    assert!(engine.is_err(), "{engine:?}");
+    assert_eq!(p.entered(1), 0);
+    assert_eq!(p.bound().as_deref(), Some(p.drafts[0].2.as_str()));
+    assert_eq!(p.posted.lock().unwrap().len(), 1);
+}
+
+/// An expiry past what the clock can hold (dw-bip70 refuses one more than a
+/// year ahead; this is the app's own guard) broadcasts with no deadline
+/// instead of panicking after the transaction was signed.
+#[test]
+fn an_expiry_past_the_clock_broadcasts_without_a_deadline() {
+    assert!(broadcast_deadline(u64::MAX, now()).is_none());
+    assert!(broadcast_deadline(now() + 60, now()).is_some());
+    let p = paying(Some(u64::MAX));
+    let sent = p.broadcast(0).unwrap();
+    assert_eq!(sent["ack"]["kind"], "acknowledged", "{sent}");
+    assert_eq!(p.entered(0), 1);
 }
