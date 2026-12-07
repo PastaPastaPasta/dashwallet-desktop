@@ -567,6 +567,13 @@ describe("balance check before and after a quote", () => {
     expect(estimateDuffs(null, "USD", usd("30"), NOW)).toBeNull();
     expect(estimateDuffs(0, "USD", usd("30"), NOW)).toBeNull();
     expect(estimateDuffs(9650, "USD", usd("not a price"), NOW)).toBeNull();
+    // Zero-decimal currency (JPY): 100_000 in 1/100th units is ¥1,000, not ¥100,000.
+    const jpy = [{ code: "JPY", price: "4500", rateAt: NOW / 1000, source: "ctx" as const }];
+    expect(estimateDuffs(100_000, "JPY", jpy, NOW)).toBe(22_222_222n);
+    expect(estimateDuffs(10, "JPY", jpy, NOW)).toBeNull();
+    // Three-decimal currency (KWD): 1000 in 1/100th units is 10.00 KWD = 10_000 fils.
+    const kwd = [{ code: "KWD", price: "10", rateAt: NOW / 1000, source: "ctx" as const }];
+    expect(estimateDuffs(1000, "KWD", kwd, NOW)).toBe(100_000_000n);
   });
 
   it("reports a shortfall only when both amounts are known and the wallet has less", () => {
