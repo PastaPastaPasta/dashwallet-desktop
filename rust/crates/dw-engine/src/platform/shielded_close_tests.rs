@@ -726,10 +726,13 @@ fn a_coordinator_setup_during_the_close_check_is_refused() {
 fn close_waits_for_load(engine: &Engine, session: &NetworkSession) {
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     loop {
-        let probe = engine.block_on(tokio::time::timeout(
-            Duration::from_millis(50),
-            session.platform.wallet_loads.read(),
-        ));
+        let probe = engine.block_on(async {
+            tokio::time::timeout(
+                Duration::from_millis(50),
+                session.platform.wallet_loads.read(),
+            )
+            .await
+        });
         if probe.is_err() {
             return;
         }
