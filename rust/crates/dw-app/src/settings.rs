@@ -261,9 +261,7 @@ fn from_file(text: &str) -> serde_json::Result<UiSettings> {
         .flatten();
     let masternodes_item = fields.remove("masternodesItem").map(|raw| {
         serde_json::from_str::<String>(raw.get())
-            .map(|s| {
-                MasternodesItem::deserialize(serde_json::Value::String(s)).unwrap_or_default()
-            })
+            .map(|s| MasternodesItem::deserialize(serde_json::Value::String(s)).unwrap_or_default())
             .unwrap_or_default()
     });
     let legacy_on = masternodes_item.is_none()

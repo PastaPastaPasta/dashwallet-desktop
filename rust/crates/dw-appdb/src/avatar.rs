@@ -99,7 +99,9 @@ impl AppDb {
         let conn = self.conn();
         let mut stmt =
             conn.prepare("SELECT DISTINCT file FROM dp_avatar WHERE file IS NOT NULL")?;
-        let files = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let files = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(files)
     }
 
