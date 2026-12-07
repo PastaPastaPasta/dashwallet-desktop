@@ -140,14 +140,19 @@ export function repairErrorText(e: unknown, what?: Confirmation): string {
     case "app.network_busy":
       return e.data?.kind === "networkBusy" && e.data.mixing ? t("settings.updates.busy.mixing") : failureText(e);
     case "stuck_funding":
-      return e.data?.kind === "stuckFunding" ? stuckFundingText(e.data.refusal, e.data.retryLater) : e.message;
+      return e.data?.kind === "stuckFunding" && e.data.refusal.kind !== "onlyMixedCoins"
+        ? stuckFundingText(e.data.refusal, e.data.retryLater)
+        : e.message;
     default:
       return failureText(e);
   }
 }
 
 /** Why "send all coins to yourself" was refused (E0-04 §6.5). */
-export function stuckFundingText(r: StuckFundingRefusalName, retryLater: boolean): string {
+export function stuckFundingText(
+  r: Exclude<StuckFundingRefusalName, { kind: "onlyMixedCoins" }>,
+  retryLater: boolean,
+): string {
   if (r.kind === "lockAbandoned") return t("tools.repair.stuckFunding.abandonedRetryLater");
   if (r.kind === "spendUnsettled") return t("tools.repair.stuckRefusal.spendUnsettled", { txid: r.txid });
   const text = ((): string => {

@@ -699,5 +699,13 @@ mod tests {
                 "retryLater": false,
             })
         );
+        assert_eq!(
+            data(R::OnlyMixedCoins),
+            serde_json::json!({
+                "kind": "stuckFunding",
+                "refusal": { "kind": "onlyMixedCoins" },
+                "retryLater": false,
+            })
+        );
     }
 }

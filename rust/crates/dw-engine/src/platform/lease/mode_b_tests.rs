@@ -3743,6 +3743,7 @@ fn a_repair_refusal_has_a_code_and_says_whether_it_passes() {
         (F::MissesSignedLock(txid(1)), "misses_signed_lock", false),
         (F::UnattributedLock(txid(1)), "unattributed_lock", false),
         (F::NoKnownLock, "no_known_lock", false),
+        (F::OnlyMixedCoins, "only_mixed_coins", false),
     ];
     for (r, code, passes) in all {
         assert_eq!((r.code(), r.retry_later()), (code, passes), "{r:?}");
