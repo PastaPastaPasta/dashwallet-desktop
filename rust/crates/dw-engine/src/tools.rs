@@ -1019,6 +1019,7 @@ impl NetworkSession {
             started_at: unix_now(),
             wallets: BTreeMap::new(),
         };
+        let mut planned = BTreeMap::new();
         {
             let wm = manager.wallet_manager_arc();
             let wm = wm.read().await;
@@ -1029,18 +1030,13 @@ impl NetworkSession {
                     // The checkpoint is the last scanned height.
                     let checkpoint = start(id).saturating_sub(1);
                     if checkpoint < resume_height {
-                        state.wallets.insert(
-                            *id,
-                            WalletRescan {
-                                resume_height,
-                                ..Default::default()
-                            },
-                        );
+                        planned.insert(*id, resume_height);
                     }
                 }
             }
         }
         let mut fork_rescans = Vec::new();
+        let mut failed = None;
         for id in wallets {
             if self.upgrade_replay(id).await.is_some() {
                 self.set_upgrade_replay(id, None).await;
@@ -1053,20 +1049,39 @@ impl NetworkSession {
             // Its replay is stored before a lower birth is: a quit in
             // between leaves the rescan owed, not a birth below a checkpoint
             // that is trusted.
-            self.record_rewind(&manager, id, from.saturating_sub(1))
-                .await?;
-            self.lower_birth_height(&manager, id, from).await?;
-            let target = (self.rewind_recorded(&manager, id, from.saturating_sub(1))).await?;
+            let target = match async {
+                self.record_rewind(&manager, id, from.saturating_sub(1))
+                    .await?;
+                self.lower_birth_height(&manager, id, from).await?;
+                self.rewind_recorded(&manager, id, from.saturating_sub(1))
+                    .await
+            }
+            .await
+            {
+                Ok(target) => target,
+                Err(err) => {
+                    failed = Some(err);
+                    break;
+                }
+            };
             if let Some(target) = target {
-                let target = state.wallets.get_mut(&id).map_or(target, |w| {
-                    w.resume_height = w.resume_height.min(target);
-                    w.resume_height
-                });
+                let target = match planned.get(&id) {
+                    Some(&resume_height) => {
+                        let resume_height = resume_height.min(target);
+                        state.wallets.insert(
+                            id,
+                            WalletRescan {
+                                resume_height,
+                                ..Default::default()
+                            },
+                        );
+                        resume_height
+                    }
+                    None => target,
+                };
                 if let Some(revision) = revision {
                     fork_rescans.push((id, revision, target));
                 }
-            } else {
-                state.wallets.remove(&id);
             }
             self.hub.pump.mark_history(id, None);
         }
@@ -1097,8 +1112,13 @@ impl NetworkSession {
             for id in ids {
                 let _ = self.hub.settle_rescan_holds(id, None);
             }
+            self.hub.pump.mark_sync();
+        } else if failed.is_none() {
+            self.hub.pump.mark_sync();
         }
-        self.hub.pump.mark_sync();
+        if let Some(err) = failed {
+            return Err(err);
+        }
         Ok(())
     }
 

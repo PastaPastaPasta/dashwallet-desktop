@@ -1077,10 +1077,8 @@ impl NetworkSession {
         fence: &CoinFence,
         snapshot: &CoinSnapshot,
     ) -> Result<(), EngineError> {
-        // A coin waiting for its rescan, or of a payment a ChainLock beat,
-        // is not in the snapshot at all.
-        let defeated = (snapshot.excluded.iter())
-            .filter(|(_, r)| **r == crate::withhold::ExclusionReason::Defeated)
+        let unlisted = (snapshot.excluded.iter())
+            .filter(|(_, r)| !r.listed())
             .map(|(o, _)| *o);
         let denoms: Vec<OutPoint> = snapshot
             .coins
@@ -1088,7 +1086,7 @@ impl NetworkSession {
             .filter(|c| c.send_account && (c.counted_denomination || c.excluded.is_some()))
             .map(|c| c.utxo.outpoint)
             .chain(self.hub.rescan_held(&fence.wallet))
-            .chain(defeated)
+            .chain(unlisted)
             .collect();
         let wm = self.manager()?.wallet_manager_arc();
         let locked: Vec<OutPoint> = {
