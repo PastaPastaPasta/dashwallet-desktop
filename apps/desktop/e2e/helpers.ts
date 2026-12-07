@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { ToolsTab } from "../src/api/generated/types";
 
 export type Theme = "light" | "dark";
@@ -40,6 +40,19 @@ export async function openExplore(page: Page) {
   await page.getByTestId("settings-gift-cards-piggycards").check();
   await page.getByTestId("sidebar-explore").click();
   await expect(page.getByTestId("page-explore").locator(".gift-panel").first()).toBeVisible();
+}
+
+/** Fills a search field and waits until the field holds the text, refilling if a remount of the
+ * screen under it dropped the value (WebKit under load). */
+export async function fillSearch(field: Locator, text: string) {
+  await field.fill(text);
+  await expect
+    .poll(async () => {
+      const value = await field.inputValue().catch(() => "");
+      if (value !== text) await field.fill(text).catch(() => undefined);
+      return field.inputValue().catch(() => "");
+    })
+    .toBe(text);
 }
 
 /** Collects the page's uncaught errors; the returned list fills as they happen. */

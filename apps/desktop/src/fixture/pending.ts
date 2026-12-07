@@ -820,7 +820,7 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
   // then the source: Shielded is off until its slice; Platform pays one address withdrawal.
   contact_pay_quote: ({ walletId, identity, contact, credits, source }: CommandArgs["contact_pay_quote"], { world }: Ctx) => {
     refusePayoutOnMainnet(world, source);
-    payeeOfPayout(world, walletId, { identity, contact }, credits, source);
+    payeeOfPayout(world, walletId, { identity, contact }, credits, source, "draft");
     return contactPayoutQuote(world, walletId, credits);
   },
   contact_pay: ({ walletId, identity, contact, payment, grant }: CommandArgs["contact_pay"], ctx: Ctx) => {
