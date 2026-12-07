@@ -130,6 +130,59 @@ pub(crate) fn create_main_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Resu
     Ok(())
 }
 
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DrainOutcome {
+    Empty,
+    Quit,
+}
+
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WaitOutcome {
+    Message,
+    Timeout,
+    Failed,
+}
+
+/// Waits up to `wait` while pumping messages: drains any queued messages
+/// before waiting, dispatches messages that arrive mid-wait without cutting
+/// the wait short, and falls back to `sleep` for the remainder if `WM_QUIT`
+/// was re-posted or the wait call fails.
+#[cfg(any(windows, test))]
+fn pump_until(
+    wait: std::time::Duration,
+    mut now: impl FnMut() -> std::time::Instant,
+    mut drain: impl FnMut() -> DrainOutcome,
+    mut wait_input: impl FnMut(u32) -> WaitOutcome,
+    mut sleep: impl FnMut(std::time::Duration),
+) {
+    let deadline = now() + wait;
+    loop {
+        if drain() == DrainOutcome::Quit {
+            if let Some(left) = deadline.checked_duration_since(now()) {
+                sleep(left);
+            }
+            return;
+        }
+        let Some(left) = deadline.checked_duration_since(now()) else {
+            return;
+        };
+        let ms = u32::try_from(left.as_millis()).unwrap_or(u32::MAX);
+        if ms == 0 {
+            return;
+        }
+        match wait_input(ms) {
+            WaitOutcome::Message => continue,
+            WaitOutcome::Timeout => return,
+            WaitOutcome::Failed => {
+                sleep(left);
+                return;
+            }
+        }
+    }
+}
+
 /// Waits `wait` while handling this thread's messages, so the
 /// single-instance window answers a second launch's forwarded link
 /// during [`create_main_window`]'s wait instead of letting its
@@ -150,8 +203,8 @@ fn pump_messages_for(wait: std::time::Duration) {
         lparam: isize,
         time: u32,
         pt: Point,
-        private: u32,
     }
+    #[link(name = "user32")]
     unsafe extern "system" {
         fn MsgWaitForMultipleObjects(
             count: u32,
@@ -160,13 +213,7 @@ fn pump_messages_for(wait: std::time::Duration) {
             milliseconds: u32,
             wake_mask: u32,
         ) -> u32;
-        fn PeekMessageW(
-            msg: *mut Msg,
-            hwnd: *mut c_void,
-            min: u32,
-            max: u32,
-            remove: u32,
-        ) -> i32;
+        fn PeekMessageW(msg: *mut Msg, hwnd: *mut c_void, min: u32, max: u32, remove: u32) -> i32;
         fn TranslateMessage(msg: *const Msg) -> i32;
         fn DispatchMessageW(msg: *const Msg) -> isize;
         fn PostQuitMessage(exit_code: i32);
@@ -174,30 +221,36 @@ fn pump_messages_for(wait: std::time::Duration) {
     const QS_ALLINPUT: u32 = 0x04ff;
     const PM_REMOVE: u32 = 1;
     const WM_QUIT: u32 = 0x0012;
-    let ms = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX);
-    unsafe {
-        if MsgWaitForMultipleObjects(0, std::ptr::null(), 0, ms, QS_ALLINPUT) == u32::MAX {
-            std::thread::sleep(wait);
-            return;
-        }
-        let mut msg = Msg {
-            hwnd: std::ptr::null_mut(),
-            message: 0,
-            wparam: 0,
-            lparam: 0,
-            time: 0,
-            pt: Point { x: 0, y: 0 },
-            private: 0,
-        };
-        while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
-            if msg.message == WM_QUIT {
-                PostQuitMessage(msg.wparam as i32);
-                break;
+    const WAIT_TIMEOUT: u32 = 0x0102;
+    pump_until(
+        wait,
+        std::time::Instant::now,
+        || unsafe {
+            let mut msg = Msg {
+                hwnd: std::ptr::null_mut(),
+                message: 0,
+                wparam: 0,
+                lparam: 0,
+                time: 0,
+                pt: Point { x: 0, y: 0 },
+            };
+            while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                if msg.message == WM_QUIT {
+                    PostQuitMessage(msg.wparam as i32);
+                    return DrainOutcome::Quit;
+                }
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
             }
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-    }
+            DrainOutcome::Empty
+        },
+        |ms| match unsafe { MsgWaitForMultipleObjects(0, std::ptr::null(), 0, ms, QS_ALLINPUT) } {
+            0 => WaitOutcome::Message,
+            WAIT_TIMEOUT => WaitOutcome::Timeout,
+            _ => WaitOutcome::Failed,
+        },
+        std::thread::sleep,
+    );
 }
 
 /// The WebView2 profile Tauri gives the window (`app_local_data_dir`, which
@@ -541,6 +594,72 @@ mod tests {
             shell.queue(genuine, super::super::links::LinkSource::Forwarded),
             1
         );
+    }
+
+    #[test]
+    fn pump_until_pumps_messages_without_cutting_wait_or_spinning_on_quit() {
+        use std::cell::Cell;
+        use std::time::{Duration, Instant};
+
+        // Message arrives at 40 ms: drained, then the remaining 210 ms are waited.
+        let t = Cell::new(Instant::now());
+        let mut drains = 0usize;
+        let mut waits = Vec::new();
+        let mut slept = Vec::new();
+        pump_until(
+            Duration::from_millis(250),
+            || t.get(),
+            || {
+                drains += 1;
+                DrainOutcome::Empty
+            },
+            |ms| {
+                waits.push(ms);
+                if waits.len() == 1 {
+                    t.set(t.get() + Duration::from_millis(40));
+                    WaitOutcome::Message
+                } else {
+                    t.set(t.get() + Duration::from_millis(u64::from(ms)));
+                    WaitOutcome::Timeout
+                }
+            },
+            |d| slept.push(d),
+        );
+        assert_eq!(drains, 2);
+        assert_eq!(waits, vec![250, 210]);
+        assert!(slept.is_empty());
+
+        // WM_QUIT during drain stops pumping and sleeps the remaining wait.
+        let t = Cell::new(Instant::now());
+        let mut waits = 0usize;
+        let mut slept = Vec::new();
+        pump_until(
+            Duration::from_millis(250),
+            || t.get(),
+            || {
+                t.set(t.get() + Duration::from_millis(10));
+                DrainOutcome::Quit
+            },
+            |_| {
+                waits += 1;
+                WaitOutcome::Message
+            },
+            |d| slept.push(d),
+        );
+        assert_eq!(waits, 0);
+        assert_eq!(slept, vec![Duration::from_millis(240)]);
+
+        // A wait failure sleeps the remaining wait.
+        let t = Cell::new(Instant::now());
+        let mut slept = Vec::new();
+        pump_until(
+            Duration::from_millis(250),
+            || t.get(),
+            || DrainOutcome::Empty,
+            |_| WaitOutcome::Failed,
+            |d| slept.push(d),
+        );
+        assert_eq!(slept, vec![Duration::from_millis(250)]);
     }
 
     /// CI's Windows deep-link leg (`ci/github/deep-links.sh`), as the
