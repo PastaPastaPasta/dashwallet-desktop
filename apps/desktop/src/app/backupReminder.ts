@@ -58,3 +58,15 @@ export function completeBackupReminder(walletId: string, nowSecs: number) {
   state[walletId] = { ...current, backedUp: true };
   write(state);
 }
+
+export function forgetBackupReminder(walletId: string) {
+  const state = read();
+  if (!(walletId in state)) return;
+  delete state[walletId];
+  try {
+    if (Object.keys(state).length > 0) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    else localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignore restricted storage contexts.
+  }
+}
