@@ -757,7 +757,9 @@ fn test_abandoning_a_shared_payout_change_releases_its_fee_coins_and_reads_when_
             f.grant(0, COIN),
         ))
         .unwrap();
-    let u = f.net.sent()[0].clone();
+    let u = f.net.sent().last().unwrap().clone();
+    assert_eq!(update.txid.as_deref(), Some(u.txid().to_string().as_str()));
+    f.record(0, &u);
     assert!(!f.locked(0).is_empty(), "fee coins are locked while sent");
     assert_eq!(op_state_of(&f, &update.id), ProTxOperationState::Sent);
 
@@ -770,9 +772,9 @@ fn test_abandoning_a_shared_payout_change_releases_its_fee_coins_and_reads_when_
     }))
     .unwrap();
 
-    // Trigger lock settlement via list/read and verify state and unlocked fee inputs.
+    // Trigger lock settlement via follower and verify state and unlocked fee inputs.
     assert_eq!(op_state_of(&f, &update.id), ProTxOperationState::Abandoned);
-    let _ = f.run(f.mn().operations(f.wallets[0])).unwrap();
+    f.follow();
     assert!(
         f.locked(0).is_empty(),
         "abandoning UpdateShare must release its fee inputs: {:?}",
@@ -783,7 +785,13 @@ fn test_abandoning_a_shared_payout_change_releases_its_fee_coins_and_reads_when_
         update.id.clone(),
         f.grant(0, COIN),
     ));
-    assert_eq!(resend.unwrap_err().code(), "masternodes.operation_state");
+    assert!(
+        matches!(
+            resend,
+            Err(MasternodesError::OperationState { ref state }) if state == "abandoned"
+        ),
+        "expected OperationState(abandoned), got {resend:?}"
+    );
 
     // If Core still mines the same txid later, it reads Confirmed.
     mine_unlocked(&f, 0, u, 105);

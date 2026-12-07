@@ -94,7 +94,7 @@ impl Fx {
 
     /// `tx` recorded unconfirmed in wallet `w`'s history, spending the
     /// wallet's coins (read before they leave it), then those coins gone.
-    fn record(&self, w: usize, tx: &Transaction) {
+    pub(super) fn record(&self, w: usize, tx: &Transaction) {
         let own_inputs: BTreeMap<u32, (u64, Address)> = (tx.input.iter().enumerate())
             .filter_map(|(i, input)| Some((i as u32, self.held_coin(w, input.previous_output)?)))
             .collect();
