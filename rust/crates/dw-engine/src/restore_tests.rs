@@ -5358,3 +5358,39 @@ fn a_contact_with_zero_creation_height_floors_seen_rewind_at_birth() {
     assert_eq!(birth_height(&engine, &session, id), 700);
     assert_eq!(stored_birth(&session, id), Some(700));
 }
+
+#[test]
+fn a_rescan_covering_a_cancelled_replays_owed_start_clears_wide_scan_marker() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = open_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = born_at_700(&engine, &session);
+    store_setting(&engine, &session, id, "replay", "2:1000:800:1:0");
+    set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::From(699)));
+
+    // Open with cancelled hold above owed start: marker stays owed, pools are wide.
+    let session = reopen(&engine, session);
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::From(699))
+    );
+
+    // Run a rescan from the birth height to completion.
+    let s = Arc::clone(&session);
+    engine
+        .block_on(session.on_runtime(async move { s.start_rescan(vec![id], 700, |_| 700).await }))
+        .unwrap();
+    store_checkpoint(&engine, &session, id, HEIGHT + 1);
+    let live = session.live().unwrap();
+    engine.block_on(live.replay.settled());
+
+    assert_eq!(replay_record(&engine, &session, id), None);
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::Done)
+    );
+
+    // Reopen: no extra replay is recorded.
+    let session = reopen(&engine, session);
+    assert_eq!(replay_record(&engine, &session, id), None);
+}

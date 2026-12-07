@@ -1308,10 +1308,12 @@ impl NetworkSession {
                 // A stored range start-up left unapplied goes on before the
                 // replay, or the replay stays owed.
                 let (_, ranges) = self.apply_stored_ranges(&manager, wallet_id, true).await;
-                if self.widen_published_wallet(&manager, wallet_id, from).await
+                let wide = self.widen_published_wallet(&manager, wallet_id, from).await
                     && raised
-                    && ranges.is_ok()
-                {
+                    && ranges.is_ok();
+                self.hub
+                    .update_wallet_state(wallet_id, |s| s.wide_pools = wide);
+                if wide {
                     self.set_wide_scan(wallet_id, Some(WideScan::Done)).await;
                 }
                 // The replay it started holds spends: it shows as a rescan,
@@ -1485,11 +1487,13 @@ impl NetworkSession {
             return Err(e);
         }
         let published_at = birth_checkpoint(&manager, wallet_id).await;
-        if self
+        let wide = self
             .widen_published_wallet(&manager, wallet_id, published_at)
             .await
-            && raised
-        {
+            && raised;
+        self.hub
+            .update_wallet_state(wallet_id, |s| s.wide_pools = wide);
+        if wide {
             self.set_wide_scan(wallet_id, Some(WideScan::Done)).await;
         }
         self.refresh_wallet_state(&manager, wallet_id).await;
@@ -1853,6 +1857,8 @@ impl NetworkSession {
                 .is_ok(),
         };
         self.note_upgrade_replay(id, upgrade).await;
+        self.hub
+            .update_wallet_state(id, |s| s.wide_pools = widened && raised.is_ok());
         if !(widened && raised.is_ok()) {
             // The session scans on with what pools it has: the next load
             // replays from the earliest start still owed.
@@ -1987,8 +1993,10 @@ impl NetworkSession {
             tracing::warn!(wallet_id = %id, error = %e, "could not widen the CoinJoin scan gap before the rescan");
         }
         if ranges.is_ok() && widened.is_ok() {
+            self.hub.update_wallet_state(id, |s| s.wide_pools = true);
             return Ok(());
         }
+        self.hub.update_wallet_state(id, |s| s.wide_pools = false);
         let birth = birth_checkpoint(manager, id).await;
         // A wallet without a marker is owed from the start or its birth, the
         // earlier: nothing else records it.
@@ -2041,6 +2049,11 @@ impl NetworkSession {
         let stored = self
             .appdb_op(move |db| db.set_setting_durable(&scope, WIDE_SCAN_SETTING, Some(&value)))
             .await;
+        if stored.is_ok()
+            && let Ok(live) = self.live()
+        {
+            live.replay.clear_wide_rescan(id);
+        }
         if let Err(e) = &stored {
             tracing::warn!(wallet_id = %id, error = %e, "could not store that the wallet needs a replay with wide CoinJoin pools");
         }
@@ -2067,6 +2080,7 @@ impl NetworkSession {
         }
         let wallet = id.to_string();
         let local = dw_appdb::local_scope(&wallet);
+        let has_marker = marker.is_some();
         let marker = marker.map(WideScan::encode);
         let gap = gap.to_string();
         let stored = self
@@ -2078,6 +2092,12 @@ impl NetworkSession {
                 db.set_scoped_settings_durable(&writes)
             })
             .await;
+        if stored.is_ok()
+            && has_marker
+            && let Ok(live) = self.live()
+        {
+            live.replay.clear_wide_rescan(id);
+        }
         if let Err(e) = &stored {
             tracing::warn!(wallet_id = %id, error = %e, "could not store the wallet's lookahead and the replay it needs");
         }

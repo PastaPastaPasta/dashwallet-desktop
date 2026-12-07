@@ -1059,6 +1059,25 @@ impl NetworkSession {
             self.lower_birth_height(&manager, id, from).await?;
             let target = (self.rewind_recorded(&manager, id, from.saturating_sub(1))).await?;
             if let Some(target) = target {
+                if self.hub.wallet_state(&id).is_some_and(|s| s.wide_pools) {
+                    let birth = crate::keys::birth_checkpoint(&manager, id).await;
+                    let checkpoint = from.saturating_sub(1);
+                    let expected = match self.wide_scan(id).await {
+                        Ok(Some(m))
+                            if m != crate::keys::WideScan::Done
+                                && m.owed_from(birth).is_some_and(|owed| checkpoint <= owed) =>
+                        {
+                            Some(Some(m.encode()))
+                        }
+                        Ok(None) if checkpoint <= birth => Some(None),
+                        _ => None,
+                    };
+                    if let Some(expected) = expected
+                        && let Ok(live) = self.live()
+                    {
+                        live.replay.note_wide_rescan(id, expected);
+                    }
+                }
                 let target = state.wallets.get_mut(&id).map_or(target, |w| {
                     w.resume_height = w.resume_height.min(target);
                     w.resume_height

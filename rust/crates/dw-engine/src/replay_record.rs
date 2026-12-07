@@ -197,6 +197,11 @@ pub(crate) struct ReplayRecords {
     /// target is no sign the replay ran, so no record of such a wallet
     /// ends (#1234).
     pending: std::sync::Mutex<HashMap<WalletId, u32>>,
+    /// Rescans started with wide pools from at or below the wallet's owed
+    /// wide-scan start: maps wallet -> expected `WIDE_SCAN_SETTING` value
+    /// read at start so finishing the replay marks `WideScan::Done` only if
+    /// no newer obligation replaced it.
+    wide_done: std::sync::Mutex<HashMap<WalletId, Option<String>>>,
     /// Tests: holds the next commit's note before it is applied.
     #[cfg(test)]
     pub(crate) pause_commit: std::sync::Mutex<Option<Arc<crate::coins::TestPause>>>,
@@ -238,6 +243,7 @@ impl ReplayRecords {
             forked: Default::default(),
             lifts: Default::default(),
             pending: Default::default(),
+            wide_done: Default::default(),
             #[cfg(test)]
             pause_commit: Default::default(),
             #[cfg(test)]
@@ -309,6 +315,46 @@ impl ReplayRecords {
 
     fn rewind_pending(&self, wallet: WalletId) -> bool {
         (self.pending.lock().unwrap_or_else(|p| p.into_inner())).contains_key(&wallet)
+    }
+
+    pub(crate) fn note_wide_rescan(&self, wallet: WalletId, expected: Option<String>) {
+        self.wide_done
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(wallet, expected);
+    }
+
+    pub(crate) fn clear_wide_rescan(&self, wallet: WalletId) {
+        self.wide_done
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&wallet);
+    }
+
+    async fn complete_wide_rescan(&self, wallet: WalletId) {
+        let expected = self
+            .wide_done
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&wallet);
+        let Some(expected) = expected else {
+            return;
+        };
+        let (db, scope) = (
+            Arc::clone(&self.appdb),
+            dw_appdb::local_scope(&wallet.to_string()),
+        );
+        let done = WideScan::Done.encode();
+        if let Err(e) = appdb_job(db, move |db| {
+            let guard = (scope.as_str(), WIDE_SCAN_SETTING, expected.as_deref());
+            let write = (scope.as_str(), WIDE_SCAN_SETTING, Some(done.as_str()));
+            db.set_scoped_settings_if_durable(Some(guard), &[write])
+                .map(|_| ())
+        })
+        .await
+        {
+            tracing::warn!(error = %e, wallet = %wallet, "could not mark wide scan done after rescan");
+        }
     }
 
     /// Whether the hub still waits on `wallet`'s replay: a cancel's hold,
@@ -385,9 +431,13 @@ impl ReplayRecords {
                 && r.past_fork(live)
                 && !self.lift_noted(wallet)
                 && !self.rewind_pending(wallet)
-                && let Err(e) = self.write(&mut records, wallet, None).await
             {
-                tracing::warn!(error = %e, wallet = %wallet, "could not delete the finished replay record");
+                match self.write(&mut records, wallet, None).await {
+                    Ok(()) => self.complete_wide_rescan(wallet).await,
+                    Err(e) => {
+                        tracing::warn!(error = %e, wallet = %wallet, "could not delete the finished replay record");
+                    }
+                }
             }
         }
     }
@@ -641,6 +691,7 @@ impl ReplayRecords {
         if old != Some(record) {
             self.write(&mut records, wallet, Some(record)).await?;
         }
+        self.clear_wide_rescan(wallet);
         Ok(old)
     }
 
@@ -689,6 +740,7 @@ impl ReplayRecords {
         (self.truncations.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);
         (self.forked.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);
         (self.pending.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);
+        self.clear_wide_rescan(wallet);
     }
 
     /// `record` with this session's forks of `wallet` (`forked`).
@@ -778,8 +830,11 @@ impl ReplayRecords {
                     && !self.lift_noted(wallet)
                     && !self.rewind_pending(wallet) =>
             {
-                if let Err(e) = self.write(&mut records, wallet, None).await {
-                    tracing::warn!(error = %e, wallet = %wallet, "could not delete the finished replay record");
+                match self.write(&mut records, wallet, None).await {
+                    Ok(()) => self.complete_wide_rescan(wallet).await,
+                    Err(e) => {
+                        tracing::warn!(error = %e, wallet = %wallet, "could not delete the finished replay record");
+                    }
                 }
             }
             Ok(_) => {}

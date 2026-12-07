@@ -426,6 +426,9 @@ pub(crate) struct WalletState {
     /// The wallet is being opened and its stored replay not yet resumed:
     /// spends wait (`NetworkSession::load_wallet`).
     pub loading: bool,
+    /// The wallet's CoinJoin pools and stored address ranges are widened in
+    /// memory for this session (`keys::restore_loaded_wallet`, `prepare_rescan`).
+    pub wide_pools: bool,
     /// The height of the last truncation the hub found in key-wallet
     /// ([`SessionHub::detect_truncation`]) and has not yet heard the
     /// `ChainTruncated` event of: the event at this height, or one above
@@ -469,6 +472,7 @@ impl WalletState {
             tip_checkpoint: self.tip_checkpoint,
             replay_cancelled: self.replay_cancelled,
             loading: self.loading,
+            wide_pools: self.wide_pools,
             fully_mixed: self.fully_mixed,
             detected: self.detected,
             held: self.held,
