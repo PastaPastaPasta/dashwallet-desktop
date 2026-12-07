@@ -28,10 +28,9 @@ use crate::session::{Manager, WALLET_DB_FILE};
 use crate::{EngineError, NetworkSession, WalletId};
 
 /// Every spent claim the engine restores goes through this one helper, so
-/// platform-wallet's claim mirror can see each claimed outpoint (the claim
-/// mirror capture is live only after the P7 pin): a block that later spends
-/// one is then captured as a block spend even though the wallet holds
-/// neither the coin nor its claimant's record.
+/// platform-wallet's claim mirror can see each claimed outpoint: a block
+/// that later spends one is then captured as a block spend even though the
+/// wallet holds neither the coin nor its claimant's record.
 pub(crate) fn restore_spent_claims(
     info: &mut PlatformWalletInfo,
     claims: &[(OutPoint, Option<Txid>)],
