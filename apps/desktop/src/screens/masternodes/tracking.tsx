@@ -141,7 +141,11 @@ export function TrackSheet({ rows, onClose, onTracked }: { rows: MasternodeRow[]
                 <span className="mg-choice-text">
                   <span>{t("masternodes.myMasternodes.rowSub", { kind: kindText(l.facts.kind), service: l.facts.service ?? t("masternodes.myMasternodes.notInList") })}</span>
                   <span className="mg-muted mg-small">
-                    {l.tracked ? t("masternodes.myMasternodes.track.alreadyTracked") : t("masternodes.myMasternodes.track.votingAddress", { address: shortAddress(l.facts.votingAddress) })}
+                    {l.tracked
+                      ? t("masternodes.myMasternodes.track.alreadyTracked")
+                      : t.rich("masternodes.myMasternodes.track.votingAddress", {
+                          address: <span className="verbatim">{shortAddress(l.facts.votingAddress)}</span>,
+                        })}
                   </span>
                 </span>
               </label>

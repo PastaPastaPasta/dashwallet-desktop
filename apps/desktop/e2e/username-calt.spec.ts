@@ -198,3 +198,94 @@ test("the balance pay sheet keeps a username in the title, the confirm, and the 
   await expect(total).toContainText(CONTACT_NAME);
   await keepsOwnCharacters(page, total.locator(".verbatim"));
 });
+
+test("Settings ▸ Advanced ▸ Identities lookup, own-identity names and Connected apps keep the username's own characters", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-identities", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate((username) => {
+    const f = window.__dwFixture!;
+    const dp = f.world.dashpay;
+    dp.identities = dp.identities.map((i) => (i.isMain ? { ...i, names: [username, "work9x7"], mainName: username } : i));
+    dp.directory = dp.directory.map((u) => (u.username === "bob" ? { ...u, username } : u));
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "identities" } });
+  }, USERNAME);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
+  await page.getByTestId("settings-tabs-advanced").click();
+  await expect(page.getByTestId("identities-page")).toBeVisible();
+
+  // Identities lookup: input field, found Usernames row, and "Found by username …".
+  await page.getByTestId("identities-look-up").click();
+  const field = page.getByTestId("identity-find-field");
+  await field.fill(USERNAME);
+  await expect(field).toHaveValue(USERNAME);
+  await keepsOwnCharacters(page, field);
+  await page.getByTestId("identity-find-submit").click();
+
+  const foundNames = page.getByTestId("identity-found-names").locator("bdi");
+  await expect(foundNames).toContainText(`@${USERNAME}`);
+  await keepsOwnCharacters(page, foundNames);
+
+  const how = page.getByTestId("identity-found-how");
+  await expect(how).toContainText(`@${USERNAME}`);
+  const howName = how.locator(".verbatim");
+  await expect(howName).toHaveText(`@${USERNAME}`);
+  await keepsOwnCharacters(page, howName);
+
+  // Connected apps card intro mentions the main identity's username.
+  const appsIntro = page.getByTestId("connected-apps-intro");
+  await expect(appsIntro).toContainText(`@${USERNAME}`);
+  const appsNames = appsIntro.locator(".verbatim");
+  const appsNameCount = await appsNames.count();
+  expect(appsNameCount).toBeGreaterThan(0);
+  for (let i = 0; i < appsNameCount; i++) {
+    await expect(appsNames.nth(i)).toHaveText(`@${USERNAME}`);
+    await keepsOwnCharacters(page, appsNames.nth(i));
+  }
+
+  // Own identity's Keys detail sheet: Usernames list.
+  const mainRow = page.locator("[data-testid=identity-row][data-main]");
+  await mainRow.getByTestId("identity-keys").click();
+  const detailNames = page.getByTestId("identity-detail-names").getByTestId("identity-name").first().locator("bdi");
+  await expect(detailNames).toHaveText(`@${USERNAME}`);
+  await keepsOwnCharacters(page, detailNames);
+});
+
+const SELF_USERNAME = "rc20q7x31";
+
+test("Pay username suggestions and FoundUser send-request line keep the username's own characters", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-registered", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(
+    ([other, self]) => {
+      const f = window.__dwFixture!;
+      const dp = f.world.dashpay;
+      const stranger = dp.directory.find((u) => u.relation === "stranger");
+      if (!stranger) throw new Error("fixture stranger is missing");
+      dp.directory = [
+        ...dp.directory.map((u) => (u.identity === stranger.identity ? { ...u, username: other, displayName: null } : u)),
+        { identity: dp.identities[0].identity, username: self, displayName: null, avatarUrl: null, relation: "isSelf", unverified: false },
+      ];
+    },
+    [USERNAME, SELF_USERNAME],
+  );
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  const input = page.getByTestId("pay-address");
+  await input.fill("rc");
+  const popover = page.getByTestId("pay-recipient-popover");
+  await expect(popover).toBeVisible();
+
+  const otherRow = popover.getByTestId("network-row").filter({ hasText: USERNAME });
+  const selfRow = popover.getByTestId("network-row").filter({ hasText: SELF_USERNAME });
+  await expect(otherRow).toBeVisible();
+  await expect(selfRow).toBeVisible();
+  await keepsOwnCharacters(page, otherRow.locator(".contact-row-name"));
+  await keepsOwnCharacters(page, selfRow.locator(".contact-row-name"));
+
+  // Selecting the stranger opens FoundUser with "You can pay <username> once they accept your contact request."
+  await otherRow.click();
+  const line = page.getByTestId("pay-found-line");
+  await expect(line).toContainText(`You can pay ${USERNAME} once they accept your contact request.`);
+  const lineName = line.locator(".verbatim");
+  await expect(lineName).toHaveText(USERNAME);
+  await keepsOwnCharacters(page, lineName);
+});

@@ -64,9 +64,9 @@ function AppHeader({ flow, walletConnect }: { flow: ConnectFlow; walletConnect?:
               {owner.isPending ? (
                 t("dashpay.connect.app.ownerLoading")
               ) : owner.data?.names[0] ? (
-                <bdi dir="ltr">@{owner.data.names[0]}</bdi>
+                <bdi className="verbatim" dir="ltr">@{owner.data.names[0]}</bdi>
               ) : (
-                <bdi dir="ltr">{shortId(sheet.appOwner)}</bdi>
+                <bdi className="verbatim" dir="ltr">{shortId(sheet.appOwner)}</bdi>
               )}
             </span>
           </p>
@@ -186,7 +186,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
       )}
       <label className="form-field">
         {t("dashpay.connect.signInAs")}
-        <select data-testid="connect-identity" value={flow.identity ?? ""} disabled={!flow.editable} onChange={(e) => flow.setIdentity(e.target.value)}>
+        <select className="verbatim" data-testid="connect-identity" value={flow.identity ?? ""} disabled={!flow.editable} onChange={(e) => flow.setIdentity(e.target.value)}>
           {sheet.identities.map((i) => (
             <option key={i.identity} value={i.identity}>
               {i.username}

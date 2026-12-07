@@ -4,6 +4,7 @@
 // (`credits_top_up_from_platform`); Shielded moves to them first, then tops up. Plain TypeScript over
 // the generated types; the screen is screens/dashpay/TopUpSheet.tsx.
 
+import { createElement, type ReactNode } from "react";
 import { isAppError } from "../api/backend";
 import type { PlatformActivity, PlatformAddressBalance, TopUpFromPlatformOutcome } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
@@ -52,7 +53,14 @@ export const FROM_SHIELDED_COPY = withTable(messageTable("dashpay.topUp.fromShie
 });
 
 export const FROM_PLATFORM_COPY = withTable(messageTable("dashpay.topUp.fromPlatform", ["fee", "you"]), {
-  confirm: (identity: string, amount: string, total: string, fee: string, address: string) => t("dashpay.topUp.fromPlatform.confirm", { identity, amount, total, fee, address }),
+  confirm: (identity: string, amount: string, total: string, fee: string, address: string): ReactNode =>
+    t.rich("dashpay.topUp.fromPlatform.confirm", {
+      identity: createElement("span", { className: "verbatim" }, identity),
+      amount,
+      total,
+      fee,
+      address: createElement("span", { className: "verbatim" }, address),
+    }),
   pending: from("pending", ["title", "text"]),
   held: withTable(from("held", ["text", "action"]), {
     get title() {

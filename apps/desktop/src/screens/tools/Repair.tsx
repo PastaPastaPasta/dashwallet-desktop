@@ -139,7 +139,7 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
           <ul className="tool-list">
             {model.stuck.map((r) => (
               <li key={r.draft} data-testid={`repair-stuck-${r.draft}`}>
-                <span>{r.label ? <bdi>{r.label}</bdi> : RepairText.unnamedRegistration}</span>
+                <span>{r.label ? <bdi className="verbatim">{r.label}</bdi> : RepairText.unnamedRegistration}</span>
                 <DashButton variant="tintedBlue" size="small" data-testid={`repair-resolve-${r.draft}`} disabled={model.busy} onClick={() => model.ask("resolveStuck", r)}>
                   {t("tools.repair.resolveButton")}
                 </DashButton>

@@ -215,7 +215,7 @@ function KeysTable({ keys, testId }: { keys: KeyRow[]; testId: string }) {
               <td>{k.level}</td>
               <td>{k.type}</td>
               <td data-testid="identity-key-status">{k.statusText}</td>
-              <td>{k.bound ?? "—"}</td>
+              <td className={k.bound ? "verbatim" : undefined}>{k.bound ?? "—"}</td>
             </tr>
           ))}
         </tbody>
@@ -268,7 +268,7 @@ function DetailSheet({ walletId, identity, model, onClose }: { walletId: string;
                   <ul className="identity-names">
                     {d.summary.names.map((n) => (
                       <li key={n} data-testid="identity-name" data-main={n === d.summary.mainName || undefined}>
-                        <bdi dir="ltr">{`@${n}`}</bdi>
+                        <bdi className="verbatim" dir="ltr">{`@${n}`}</bdi>
                         {n === d.summary.mainName ? (
                           <span className="identity-badge">{D.mainName}</span>
                         ) : (
@@ -337,6 +337,7 @@ function FindPanel({ model, balance }: { model: IdentitiesModel; balance: (c: st
           <label htmlFor={`${id}-query`}>{F.field}</label>
           <input
             id={`${id}-query`}
+            className="verbatim"
             data-testid="identity-find-field"
             value={text}
             spellCheck={false}
@@ -375,7 +376,7 @@ function FindPanel({ model, balance }: { model: IdentitiesModel; balance: (c: st
               <CopyValue value={s.found.identity} action={PROFILE_COPY.copyIdentityId} mono truncate />
             </DetailRow>
             <DetailRow label={C.detail.usernames} testId="identity-found-names">
-              <bdi>{s.found.usernames}</bdi>
+              <bdi className="verbatim">{s.found.usernames}</bdi>
             </DetailRow>
             <DetailRow label={F.balance} testId="identity-found-balance">
               <bdi>{balance(s.found.credits)}</bdi>

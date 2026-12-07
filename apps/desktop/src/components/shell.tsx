@@ -225,12 +225,12 @@ function CheckIcon() {
   );
 }
 
-function chipText(t: Translate, chip: Exclude<ChipState, { kind: "identity" } | null>): string {
+function chipText(t: Translate, chip: Exclude<ChipState, { kind: "identity" } | null>): ReactNode {
   switch (chip.kind) {
     case "contest":
-      return t("shell.toolbar.contestPending", { name: `@${chip.label}` });
+      return t.rich("shell.toolbar.contestPending", { name: <span className="verbatim">{`@${chip.label}`}</span> });
     case "registering":
-      return chip.label ? t("shell.toolbar.registeringName", { name: `@${chip.label}` }) : t("shell.toolbar.registering");
+      return chip.label ? t.rich("shell.toolbar.registeringName", { name: <span className="verbatim">{`@${chip.label}`}</span> }) : t("shell.toolbar.registering");
   }
 }
 
