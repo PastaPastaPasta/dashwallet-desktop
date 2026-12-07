@@ -475,7 +475,7 @@ pub async fn credit_confirmed_coin(
                 false,
             );
             utxo.is_confirmed = true;
-            let mut state = wallet.state_mut().await;
+            let mut state = crate::wallet_read::info_mut_of(&wallet).await?;
             state
                 .core_wallet
                 .accounts
