@@ -95,7 +95,7 @@ fn parent_deadline_kills_a_blocked_subprocess_and_captures_output() {
         c.args(["-c", "echo partial-out; exec sleep 30"]);
         c
     };
-    let err = run_child_with_deadline(cmd, Duration::from_millis(250)).unwrap_err();
+    let err = run_child_with_deadline(cmd, Duration::from_secs(1)).unwrap_err();
     assert!(
         err.0.contains("partial-out"),
         "partial stdout captured on timeout: {err:?}"

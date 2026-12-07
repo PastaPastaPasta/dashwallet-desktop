@@ -1314,7 +1314,7 @@ fn a_locked_grandchild_vetoes_a_recorded_claim_drop_at_load() {
         payment_on_a_payment_on_a_stored_claims_change(&engine, session, id);
     instant_lock(&engine, &session, id, &grandchild);
     super::own_spend_disk_tests::wait_stored(&session, id, &[payment.txid(), grandchild.txid()]);
-    let dead = crate::tx_actions::Dead::from([(claim, DropCause::InvalidClaim)]);
+    let dead = crate::tx_actions::Dead::from([(claim, crate::history::DropCause::InvalidClaim)]);
     crate::tx_actions::forget_swept(
         &session.live().unwrap().appdb,
         id,
@@ -1326,22 +1326,27 @@ fn a_locked_grandchild_vetoes_a_recorded_claim_drop_at_load() {
     )
     .unwrap();
     let dir = session.data_dir().to_path_buf();
-    engine
-        .block_on(engine.close_network(DashNetwork::Regtest))
-        .unwrap();
+    *session.close_load_wait.lock().unwrap() = Some(LOAD_WAIT);
+    drop(session);
+    assert!(
+        engine
+            .block_on(engine.close_network(DashNetwork::Regtest))
+            .unwrap()
+    );
     let conn = rusqlite::Connection::open(dir.join(crate::session::WALLET_DB_FILE)).unwrap();
     let removed = conn
         .execute(
             "DELETE FROM core_transactions WHERE wallet_id = ?1 AND txid = ?2",
-            rusqlite::params![id.0.as_slice(), claim.as_byte_array().as_slice()],
+            rusqlite::params![
+                id.0.as_slice(),
+                dashcore::hashes::Hash::as_byte_array(&claim).as_slice()
+            ],
         )
         .unwrap();
     assert_eq!(removed, 1, "the claim row is removed before reopen");
     drop(conn);
 
-    let session = engine
-        .block_on(engine.open_network(DashNetwork::Regtest))
-        .unwrap();
+    let session = open(&engine);
     assert!(
         !super::store_repair_tests::stored(session.data_dir(), id, claim),
         "the claim stays absent"

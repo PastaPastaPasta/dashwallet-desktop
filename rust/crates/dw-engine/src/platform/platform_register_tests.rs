@@ -65,19 +65,21 @@ fn the_register_quote_waits_for_the_move_lock() {
     let one = WithdrawAmount::Credits { credits: DASH };
     let to = w.to.clone();
     let grant = w.f.grant(2 * DASH);
-    let (moved, quoted) = w.call(move |net, s, wallet, id| async move {
-        let moving = move_to_core(&*net, &s, &wallet, id, (one, &to, None), &grant);
-        let quoting = async {
-            net.read_entered.notified().await;
-            let quote = register_quote(&*net, &s, &wallet, id, FUNDING);
-            tokio::pin!(quote);
-            let early = tokio::time::timeout(Duration::from_millis(500), &mut quote).await;
-            assert!(early.is_err(), "register_quote ran past the move lock");
-            net.read_release.notify_one();
-            quote.await
-        };
-        tokio::join!(moving, quoting)
-    });
+    let (moved, quoted) = w
+        .call(move |net, s, wallet, id| async move {
+            let moving = move_to_core(&*net, &s, &wallet, id, (one, &to, None), &grant);
+            let quoting = async {
+                net.read_entered.notified().await;
+                let quote = register_quote(&*net, &s, &wallet, id, FUNDING);
+                tokio::pin!(quote);
+                let early = tokio::time::timeout(Duration::from_millis(500), &mut quote).await;
+                assert!(early.is_err(), "register_quote ran past the move lock");
+                net.read_release.notify_one();
+                quote.await
+            };
+            Ok(tokio::join!(moving, quoting))
+        })
+        .unwrap();
     let pending = moved.unwrap();
     assert_eq!(pending.state, PlatformActivityState::Pending);
     match quoted {
