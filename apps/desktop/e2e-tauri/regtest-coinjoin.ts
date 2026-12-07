@@ -90,6 +90,7 @@ async function main() {
     if (await wd.script<boolean>("return !!window.__dwFixture")) throw new Error("the app runs a fixture");
     step("unlocked the real vault; SPV syncs from dashd alone");
 
+    await wd.script("localStorage.setItem('dashpay.coinjoin.explainer.seen:" + walletId + "', '1')");
     await wd.press(tid("sidebar-coinJoin"));
     await wd.waitFor(tid("coinjoin-status"), "the CoinJoin page");
     // Too little to mix until SPV has seen the funding (S12), then Not Started (S14).
@@ -110,7 +111,6 @@ async function main() {
     });
     step(`level: Advanced; the engine's status says "${evidence.amountAndRounds}"`);
 
-    await wd.script("localStorage.setItem('dashpay.coinjoin.explainer.seen:" + walletId + "', '1')");
     // Start: the engine runs a mixer, which waits for masternodes.
     await wd.press(tid("coinjoin-action"));
     evidence.firstRunning = await poll(TIMEOUT_MS, "a running mixer", stateIs("coinjoin-status", ...RUNNING));
