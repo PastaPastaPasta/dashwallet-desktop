@@ -1,5 +1,9 @@
+import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { fixtureUrl, THEMES } from "./helpers";
+import { seriousAxeViolations } from "./axe";
+import { fixtureUrl, fontsReady, THEMES } from "./helpers";
+
+const ROUTE_SHOTS = process.env.DW_ROUTE_SHOTS;
 
 const VALID_WC_URI = `wc:${"ab".repeat(32)}@2?relay-protocol=irn&symKey=${"cd".repeat(32)}`;
 const wcToggle = (page: Page) => page.getByTestId("settings-walletconnect-toggle");
@@ -147,3 +151,28 @@ test("WalletConnect shows a load failure with a retry instead of the setup hint"
   await page.getByTestId("walletconnect-retry").click();
   await expect(page.getByTestId("walletconnect-pair-card")).toBeVisible();
 });
+
+for (const status of ["domainMismatch", "scam"] as const) {
+  for (const theme of THEMES) {
+    test(`WalletConnect proposal sheet shows warning alert for ${status} (${theme})`, async ({ page }) => {
+      await page.goto(fixtureUrl("funded", theme, `&network=testnet&wcVerify=${status}`));
+      await page.getByTestId("sidebar-settings").click();
+      await wcToggle(page).check();
+      await page.getByTestId("sidebar-walletConnect").click();
+      await page.getByTestId("walletconnect-uri").fill(VALID_WC_URI);
+      await page.getByTestId("walletconnect-pair").click();
+      await expect(page.getByTestId("walletconnect-proposal-sheet")).toBeVisible();
+      if (ROUTE_SHOTS) {
+        await fontsReady(page);
+        mkdirSync(ROUTE_SHOTS, { recursive: true });
+        await page.screenshot({ path: `${ROUTE_SHOTS}/wc-proposal-${status}-${theme}.png` });
+      }
+      const warn = page.getByTestId("wc-proposal-verify-warning");
+      await expect(warn).toBeVisible();
+      await expect(warn).toHaveAttribute("role", "alert");
+      await expect(warn).toHaveAttribute("data-status", status);
+      await expect(page.getByTestId("wc-proposal-unverified-note")).toHaveCount(0);
+      expect(await seriousAxeViolations(page)).toEqual([]);
+    });
+  }
+}
