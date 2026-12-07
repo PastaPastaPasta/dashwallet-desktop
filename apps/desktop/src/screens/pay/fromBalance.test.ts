@@ -124,6 +124,11 @@ describe("a Shielded payment waiting on a hold", () => {
     expect(fromRows({ ...base, live, platform: 0, shieldedHold: hold }).find((r) => r.source === "platform")?.reason).toBe("No balance to pay with.");
   });
 
+  it("more notes than one move carries says how much fits", () => {
+    const many = appError("shielded.too_many_notes", { kind: "spendNotes", notes: 7, max: 6, most: "59940000000" });
+    expect(fromErrorText(many, "70000000000", credits)).toBe(`That takes too many separate Shielded amounts for one move. Up to ${credits("59940000000")} fits in one move: move that first, then the rest.`);
+  });
+
   it("a shortfall the held amount would cover is the hold's, with no Try again", () => {
     const text = fromErrorText(short("400000000000", "200000000000"), "400000000000", credits, hold);
     expect(text).toBe(HELD);

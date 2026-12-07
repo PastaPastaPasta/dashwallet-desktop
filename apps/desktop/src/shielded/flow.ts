@@ -338,6 +338,13 @@ export function shieldedClosedReason(e: unknown): ShieldedClosedReason | null {
   return typeof reason === "string" && reason in SHIELDED_CLOSED_TEXT ? (reason as ShieldedClosedReason) : "failed";
 }
 
+/** `shielded.too_many_notes`: the spend takes more notes than one move carries; how much fits, when
+ * anything does (`credits` shows the figure as Dash). */
+export function tooManyNotesText(e: unknown, credits: (c: string) => string): string {
+  const d = isAppError(e) ? e.data : null;
+  return d?.kind === "spendNotes" && BigInt(d.most) > 0n ? t("transfer.shielded.error.tooManyNotes", { amount: credits(d.most) }) : t("transfer.shielded.error.tooManyNotesShort");
+}
+
 /** A shielded refusal, by code. `credits` shows a credit figure as Dash, `duffs` a duff figure. `max`:
  * the refusal of a Core Max. */
 export function shieldedErrorText(e: unknown, credits: (c: string) => string, duffs: (d: number) => string, kind?: ShieldedKind, wait: boolean | ShieldedWait | null = false, max = false, spendsOff = false): string {
@@ -376,6 +383,8 @@ export function shieldedErrorText(e: unknown, credits: (c: string) => string, du
       return t(SHIELDED_CLOSED_TEXT[shieldedClosedReason(e) ?? "failed"]);
     case SHIELDED_CODES.tooManyInputs:
       return t("transfer.shielded.error.tooManyInputs");
+    case SHIELDED_CODES.tooManyNotes:
+      return tooManyNotesText(e, credits);
     case SHIELDED_CODES.shieldPending:
       return t("transfer.shielded.error.pending");
     case "platform.context_unavailable":
@@ -396,7 +405,7 @@ export function shieldedErrorText(e: unknown, credits: (c: string) => string, du
 
 /** Back is offered when another amount or address may pass. */
 export const shieldedCanChange = (e: unknown): boolean =>
-  [SHIELDED_CODES.invalidAddress, SHIELDED_CODES.insufficientFunds, SHIELDED_CODES.fundingInsufficient, SHIELDED_CODES.belowMinimum, SHIELDED_CODES.coinsChanged, "platform.grant_exceeded", "invalid_argument", SHIELDED_CODES.unrecordedSpend].some((c) => isCode(e, c));
+  [SHIELDED_CODES.invalidAddress, SHIELDED_CODES.insufficientFunds, SHIELDED_CODES.tooManyNotes, SHIELDED_CODES.fundingInsufficient, SHIELDED_CODES.belowMinimum, SHIELDED_CODES.coinsChanged, "platform.grant_exceeded", "invalid_argument", SHIELDED_CODES.unrecordedSpend].some((c) => isCode(e, c));
 
 export interface OptimisticShieldedMove {
   deltaDuffs: number;

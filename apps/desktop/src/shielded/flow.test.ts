@@ -135,6 +135,15 @@ describe("the shielded flow", () => {
     expect(shieldedCanChange(appError("shielded.coins_changed"))).toBe(true);
   });
 
+  it("a spend of more notes than one move carries says how much fits, and offers another amount", () => {
+    const many = (most: string) => appError("shielded.too_many_notes", { kind: "spendNotes", notes: 7, max: 6, most });
+    for (const kind of ["send", "out", "toPlatform"] as const) {
+      expect(shieldedErrorText(many("59940000000"), credits, duffs, kind)).toBe("That takes too many separate Shielded amounts for one move. Up to 0.5994 tDASH fits in one move: move that first, then the rest.");
+      expect(shieldedErrorText(many("0"), credits, duffs, kind)).toBe("That takes too many separate Shielded amounts for one move. Try a smaller amount.");
+    }
+    expect(shieldedCanChange(many("59940000000"))).toBe(true);
+  });
+
   it("a Core Max below the smallest amount says what Max can move, and never that it leaves coins out", () => {
     const text = (e: unknown, max: boolean) => shieldedErrorText(e, credits, duffs, "add", false, max);
     const below = (leftDuffs: number) => appError("shielded.below_minimum", { kind: "maxMinimum", min: 10_001, duffs: 3_852, leftDuffs, arrivingDuffs: 0, arrivingClears: false, arrivingBlock: null, otherArrivingDuffs: 0 });
