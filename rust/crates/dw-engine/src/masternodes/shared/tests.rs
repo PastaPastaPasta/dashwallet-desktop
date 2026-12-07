@@ -1394,6 +1394,74 @@ fn test_QT_126_a_join_at_the_last_revision_refuses_and_reserves_nothing() {
     assert_eq!(book(), issued, "no refund address is issued");
 }
 
+/// At `i32::MAX`, `set_shared_fee`, `unlock_shared_terms` (`unfreeze`), and
+/// absorbing a draft reply all refuse without reserving, saving, or mutating
+/// the stored session.
+#[test]
+fn test_QT_126_revision_ceiling_refuses_fee_unlock_and_reply_absorb() {
+    // set_shared_fee on a coordinator draft at i32::MAX.
+    let f = fx(2, true);
+    f.credit(0, 1, 501 * COIN);
+    f.credit(0, 2, 501 * COIN);
+    let inv = start(&f, 0, request(&[("A", 500), ("B", 500)], FEE)).unwrap();
+    let id = inv.session.id.clone();
+    f.rewrite(0, &id, |u| {
+        let mut env = parse(&u.envelope);
+        env.revision = i32::MAX;
+        u.envelope = env.to_text();
+    });
+    let before_locks = f.locked(0);
+    let before_row = f.row(0, &id);
+    let e = f
+        .run(f.mn().set_shared_fee(f.wallets[0], id.clone(), 2 * FEE))
+        .unwrap_err();
+    assert_message(e, "parse");
+    assert_eq!(f.locked(0), before_locks);
+    assert_eq!(f.row(0, &id).envelope, before_row.envelope);
+    assert_eq!(f.session_of(0, &id).fee, Some(FEE));
+    assert_eq!(f.session_of(0, &id).revision, i32::MAX as u32);
+
+    // Coordinator draft absorb at i32::MAX refuses with conflict and leaves
+    // nothing changed or reserved.
+    f.credit(1, 3, 501 * COIN);
+    f.imported(1, &inv.message.text);
+    let reply = f.join(1, &id);
+    let e = f.import(0, &reply.message.text).unwrap_err();
+    assert_message(e, "conflict");
+    assert_eq!(f.locked(0), before_locks);
+    assert_eq!(f.row(0, &id).envelope, before_row.envelope);
+    assert_eq!(f.session_of(0, &id).revision, i32::MAX as u32);
+
+    // Unlock (`unfreeze`) of locked terms at i32::MAX refuses without change.
+    let g = fx(2, true);
+    g.credit(0, 1, 501 * COIN);
+    g.credit(1, 2, 501 * COIN);
+    let ginv = start(&g, 0, request(&[("A", 500), ("B", 500)], FEE)).unwrap();
+    let gid = ginv.session.id.clone();
+    g.imported(1, &ginv.message.text);
+    let gb = g.join(1, &gid);
+    g.imported(0, &gb.message.text);
+    g.lock(0, &gid).unwrap();
+    g.rewrite(0, &gid, |u| {
+        let mut env = parse(&u.envelope);
+        env.revision = i32::MAX;
+        u.envelope = env.to_text();
+    });
+    let before_locked_row = g.row(0, &gid);
+    let before_g_locks = g.locked(0);
+    let e = g
+        .run(g.mn().unlock_shared_terms(g.wallets[0], gid.clone()))
+        .unwrap_err();
+    assert_message(e, "parse");
+    assert_eq!(g.locked(0), before_g_locks);
+    assert_eq!(g.row(0, &gid).envelope, before_locked_row.envelope);
+    let s = g.session_of(0, &gid);
+    assert_eq!(
+        (s.stage, s.revision),
+        (SharedStage::Signing, i32::MAX as u32)
+    );
+}
+
 #[test]
 fn test_QT_126_import_table_cells() {
     let f = fx(3, true);

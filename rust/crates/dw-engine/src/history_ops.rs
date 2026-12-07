@@ -2406,11 +2406,188 @@ mod claim_restore_tests {
         }
     }
 
+    /// Identifier tokens in Rust source outside comments and string/char
+    /// literals, together with their 1-based line numbers and whether the
+    /// token sits inside `fn restore_spent_claims`'s body.
+    fn scan_restore_outpoints(text: &str, allow_in_helper: bool) -> (Vec<usize>, usize) {
+        let target = concat!("restore_spent", "_outpoints");
+        let bytes = text.as_bytes();
+        let len = bytes.len();
+        let (mut i, mut line) = (0usize, 1usize);
+        let mut hits = Vec::new();
+        let mut exempt = 0usize;
+        let mut brace_depth = 0usize;
+        let mut saw_fn = false;
+        let mut helper_header = false;
+        let mut helper_depth: Option<usize> = None;
+
+        while i < len {
+            let b = bytes[i];
+            if b == b'\n' {
+                line += 1;
+                i += 1;
+                continue;
+            }
+            // Line comment.
+            if b == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+                i += 2;
+                while i < len && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            // Nested block comment.
+            if b == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+                let mut depth = 1usize;
+                i += 2;
+                while i < len && depth > 0 {
+                    if bytes[i] == b'\n' {
+                        line += 1;
+                        i += 1;
+                    } else if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+                        depth += 1;
+                        i += 2;
+                    } else if bytes[i] == b'*' && i + 1 < len && bytes[i + 1] == b'/' {
+                        depth -= 1;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                }
+                continue;
+            }
+            // Raw string literal: r"...", r#"..."#, br"...", br#"..."#.
+            if b == b'r' || (b == b'b' && i + 1 < len && bytes[i + 1] == b'r') {
+                let mut j = if b == b'b' { i + 2 } else { i + 1 };
+                let mut hashes = 0usize;
+                while j < len && bytes[j] == b'#' {
+                    hashes += 1;
+                    j += 1;
+                }
+                if j < len && bytes[j] == b'"' {
+                    i = j + 1;
+                    while i < len {
+                        if bytes[i] == b'\n' {
+                            line += 1;
+                            i += 1;
+                        } else if bytes[i] == b'"' {
+                            let mut k = i + 1;
+                            let mut matched = 0usize;
+                            while matched < hashes && k < len && bytes[k] == b'#' {
+                                matched += 1;
+                                k += 1;
+                            }
+                            if matched == hashes {
+                                i = k;
+                                break;
+                            }
+                            i += 1;
+                        } else {
+                            i += 1;
+                        }
+                    }
+                    continue;
+                }
+            }
+            // Normal or byte string literal.
+            if b == b'"' || (b == b'b' && i + 1 < len && bytes[i + 1] == b'"') {
+                i += if b == b'b' { 2 } else { 1 };
+                while i < len {
+                    match bytes[i] {
+                        b'\n' => {
+                            line += 1;
+                            i += 1;
+                        }
+                        b'\\' => {
+                            i = (i + 2).min(len);
+                        }
+                        b'"' => {
+                            i += 1;
+                            break;
+                        }
+                        _ => i += 1,
+                    }
+                }
+                continue;
+            }
+            // Char or byte char literal (not a lifetime like `'a`).
+            if b == b'\'' || (b == b'b' && i + 1 < len && bytes[i + 1] == b'\'') {
+                let q = if b == b'b' { i + 1 } else { i };
+                if q + 1 < len && bytes[q + 1] == b'\\' {
+                    let mut j = q + 2;
+                    while j < len && bytes[j] != b'\'' && bytes[j] != b'\n' {
+                        j += 1;
+                    }
+                    if j < len && bytes[j] == b'\'' {
+                        i = j + 1;
+                        continue;
+                    }
+                } else if q + 2 < len && bytes[q + 2] == b'\'' {
+                    i = q + 3;
+                    continue;
+                }
+                i += 1;
+                continue;
+            }
+            if b == b'{' {
+                brace_depth += 1;
+                if helper_header {
+                    helper_depth = Some(brace_depth);
+                    helper_header = false;
+                }
+                saw_fn = false;
+                i += 1;
+                continue;
+            }
+            if b == b'}' {
+                if helper_depth == Some(brace_depth) {
+                    helper_depth = None;
+                }
+                brace_depth = brace_depth.saturating_sub(1);
+                saw_fn = false;
+                i += 1;
+                continue;
+            }
+            if b == b';' {
+                saw_fn = false;
+                helper_header = false;
+                i += 1;
+                continue;
+            }
+            if b.is_ascii_alphabetic() || b == b'_' {
+                let start = i;
+                i += 1;
+                while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                let ident = &text[start..i];
+                if ident == "fn" {
+                    saw_fn = true;
+                } else {
+                    if saw_fn && ident == "restore_spent_claims" {
+                        helper_header = true;
+                    }
+                    saw_fn = false;
+                }
+                if ident == target {
+                    if allow_in_helper && helper_depth.is_some() {
+                        exempt += 1;
+                    } else {
+                        hits.push(line);
+                    }
+                }
+                continue;
+            }
+            i += 1;
+        }
+        (hits, exempt)
+    }
+
     /// No engine code restores spent claims on key-wallet's wallet
-    /// directly: every caller goes through [`super::restore_spent_claims`].
+    /// directly (including via method references): every caller goes through
+    /// [`super::restore_spent_claims`].
     #[test]
     fn only_the_helper_restores_spent_claims() {
-        let call = concat!("restore_spent", "_outpoints(");
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let helper = root.join("src").join("history_ops.rs");
         let mut files = Vec::new();
@@ -2422,17 +2599,12 @@ mod claim_restore_tests {
         let (mut found, mut exempt) = (Vec::new(), 0);
         for file in &files {
             let text = std::fs::read_to_string(file).unwrap();
-            for (n, line) in text.lines().enumerate() {
-                if !line.contains(call) {
-                    continue;
-                }
-                if *file == helper
-                    && line.trim() == concat!("info.restore_spent", "_outpoints(claims)")
-                {
-                    exempt += 1;
-                } else {
-                    found.push(format!("{}:{}: {}", file.display(), n + 1, line.trim()));
-                }
+            let lines: Vec<&str> = text.lines().collect();
+            let (hits, in_helper) = scan_restore_outpoints(&text, *file == helper);
+            exempt += in_helper;
+            for line_no in hits {
+                let snippet = lines.get(line_no - 1).copied().unwrap_or("").trim();
+                found.push(format!("{}:{}: {snippet}", file.display(), line_no));
             }
         }
         assert_eq!(exempt, 1, "the helper's own call");
@@ -2440,5 +2612,36 @@ mod claim_restore_tests {
             found.is_empty(),
             "spent claims restored past the helper: {found:#?}"
         );
+    }
+
+    #[test]
+    fn the_claim_restore_guard_catches_method_refs_and_missing_delegation() {
+        let target = concat!("restore_spent", "_outpoints");
+        let method_ref = format!(
+            "fn other() {{ let _ = PlatformWalletInfo::{target}; }}\n\
+             fn restore_spent_claims() {{ info.{target}(claims); }}\n"
+        );
+        let (hits, exempt) = scan_restore_outpoints(&method_ref, true);
+        assert_eq!(hits, vec![1], "method reference outside helper is caught");
+        assert_eq!(exempt, 1, "helper delegation counted");
+
+        let missing = "fn restore_spent_claims() { let _ = Vec::new(); }\n";
+        let (hits, exempt) = scan_restore_outpoints(missing, true);
+        assert!(hits.is_empty());
+        assert_eq!(exempt, 0, "missing delegation fails exact-one check");
+
+        let comments_and_strings = format!(
+            "// {target}\n\
+             /* nested /* {target} */ {target} */\n\
+             const S: &str = \"{target}\";\n\
+             const R: &str = r#\"{target}\"#;\n\
+             fn restore_spent_claims() {{ info.{target}(claims); }}\n"
+        );
+        let (hits, exempt) = scan_restore_outpoints(&comments_and_strings, true);
+        assert!(
+            hits.is_empty(),
+            "comments and strings are ignored: {hits:?}"
+        );
+        assert_eq!(exempt, 1);
     }
 }

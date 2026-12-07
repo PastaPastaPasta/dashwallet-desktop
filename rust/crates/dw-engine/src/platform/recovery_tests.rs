@@ -2688,9 +2688,38 @@ fn two_fundings_held_on_one_rerun_both_go_on() {
 }
 
 /// #585: a press waiting on a rerun ends when SPV stops, as held, and does
-/// not wait out the budget.
+/// not wait out the budget. Bounded by a parent-enforced subprocess deadline
+/// so a synchronous block on the test thread or during setup/shutdown cannot
+/// stall the whole suite (#1135).
 #[test]
 fn a_funding_waiting_on_a_rerun_ends_when_spv_stops() {
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let child = format!("{module}::a_funding_waiting_on_a_rerun_ends_when_spv_stops_child");
+    let deadline = Duration::from_secs(90);
+    let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+    cmd.args([
+        "--exact",
+        &child,
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1",
+    ]);
+    let (status, stdout, stderr) =
+        match crate::mempool_sync_tests::crash_send_tests::run_child_with_deadline(cmd, deadline) {
+            Ok(res) => res,
+            Err((stdout, stderr)) => {
+                panic!("{child} timed out after {deadline:?}:\n{stdout}{stderr}")
+            }
+        };
+    assert!(
+        status.success() && !stdout.contains("test result: ok. 0 passed;"),
+        "{child} exited with {status}:\n{stdout}{stderr}"
+    );
+}
+
+#[test]
+#[ignore = "run in a bounded subprocess by a_funding_waiting_on_a_rerun_ends_when_spv_stops"]
+fn a_funding_waiting_on_a_rerun_ends_when_spv_stops_child() {
     let dir = dw_testutil::private_tempdir();
     let (engine, s, id, _platform) = skipped_at_restart(dir.path());
     *guard(&s.platform.bring_up_waits) = Some((Duration::from_secs(120), Duration::from_secs(120)));

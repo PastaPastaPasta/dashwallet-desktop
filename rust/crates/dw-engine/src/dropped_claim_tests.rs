@@ -1214,16 +1214,22 @@ fn a_coin_a_payment_on_a_claim_the_store_dropped_spent_is_offered_again() {
 
 /// [`payment_on_a_stored_claims_change`] with S on the claim's change
 /// alone, then the wallet pays someone (G) from S's change and its mined
-/// coin b. Returns the session, S, G and b's funding.
+/// coin b. Returns the session, the claim's txid, S, G and b's funding.
 fn payment_on_a_payment_on_a_stored_claims_change(
     engine: &Engine,
     session: Arc<NetworkSession>,
     id: WalletId,
-) -> (Arc<NetworkSession>, Transaction, Transaction, Transaction) {
+) -> (
+    Arc<NetworkSession>,
+    Txid,
+    Transaction,
+    Transaction,
+    Transaction,
+) {
     let b_to = super::own_spend_disk_tests::fresh_address(engine, &session, id);
     let b_funding = super::own_spend_disk_tests::funding(3, &[b_to], PAID);
     mined(engine, &session, id, BIRTH - 40, vec![b_funding.clone()]);
-    let (session, _claim, payment) = payment_on_a_stored_claims_change(engine, session, id, None);
+    let (session, claim, payment) = payment_on_a_stored_claims_change(engine, session, id, None);
     let coins = vec![
         change_of(&payment, &own_scripts(engine, &session, id)),
         OutPoint::new(b_funding.txid(), 0),
@@ -1242,7 +1248,7 @@ fn payment_on_a_payment_on_a_stored_claims_change(
         .map(|r| r.0)
         .collect();
     assert!(ids.contains(&grandchild.txid().to_string()), "G is listed");
-    (session, payment, grandchild, b_funding)
+    (session, claim.txid(), payment, grandchild, b_funding)
 }
 
 /// The store drops the claim at the next start, and the load drops S on
@@ -1252,7 +1258,7 @@ fn payment_on_a_payment_on_a_stored_claims_change(
 #[test]
 fn a_payment_on_a_payment_on_a_claim_the_store_dropped_goes_with_it() {
     let (_dir, engine, session, id) = engine_wallet();
-    let (mut session, payment, grandchild, b_funding) =
+    let (mut session, _claim, payment, grandchild, b_funding) =
         payment_on_a_payment_on_a_stored_claims_change(&engine, session, id);
     assert!(
         !dropped(&engine, &session, id, grandchild.txid()),
@@ -1280,16 +1286,71 @@ fn a_payment_on_a_payment_on_a_claim_the_store_dropped_goes_with_it() {
     }
 }
 
-/// As above, but G is InstantSend-locked: the claim's tree has a settled
-/// transaction, so the load keeps S and G, and G's change is offered.
+/// Pre-open store repair walks claim -> S -> G and finds G InstantSend-locked,
+/// so the claim's row survives the reopen along with S and G.
 #[test]
-fn a_locked_payment_on_a_payment_on_a_claim_the_store_dropped_keeps_both() {
+fn pre_open_repair_keeps_a_claim_with_a_locked_grandchild() {
     let (_dir, engine, session, id) = engine_wallet();
-    let (session, payment, grandchild, _) =
+    let (session, claim, payment, grandchild, _) =
         payment_on_a_payment_on_a_stored_claims_change(&engine, session, id);
     instant_lock(&engine, &session, id, &grandchild);
 
     let session = reopen(&engine, session);
+    assert!(
+        super::store_repair_tests::stored(session.data_dir(), id, claim),
+        "the claim survives repair"
+    );
+    assert!(!dropped(&engine, &session, id, payment.txid()), "S is kept");
+    assert_payment_kept(&engine, &session, id, &grandchild);
+}
+
+/// History load with an already-dropped claim recorded in appdb and both
+/// descendants still in the store: the InstantSend-locked grandchild G
+/// vetoes dropping S and G.
+#[test]
+fn a_locked_grandchild_vetoes_a_recorded_claim_drop_at_load() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let (session, claim, payment, grandchild, _) =
+        payment_on_a_payment_on_a_stored_claims_change(&engine, session, id);
+    instant_lock(&engine, &session, id, &grandchild);
+    super::own_spend_disk_tests::wait_stored(&session, id, &[payment.txid(), grandchild.txid()]);
+    let dead = crate::tx_actions::Dead::from([(claim, crate::history::DropCause::InvalidClaim)]);
+    crate::tx_actions::forget_swept(
+        &session.live().unwrap().appdb,
+        id,
+        &[claim],
+        &dead,
+        &[],
+        &[],
+        None,
+    )
+    .unwrap();
+    let dir = session.data_dir().to_path_buf();
+    *session.close_load_wait.lock().unwrap() = Some(LOAD_WAIT);
+    drop(session);
+    assert!(
+        engine
+            .block_on(engine.close_network(DashNetwork::Regtest))
+            .unwrap()
+    );
+    let conn = rusqlite::Connection::open(dir.join(crate::session::WALLET_DB_FILE)).unwrap();
+    let removed = conn
+        .execute(
+            "DELETE FROM core_transactions WHERE wallet_id = ?1 AND txid = ?2",
+            rusqlite::params![
+                id.0.as_slice(),
+                dashcore::hashes::Hash::as_byte_array(&claim).as_slice()
+            ],
+        )
+        .unwrap();
+    assert_eq!(removed, 1, "the claim row is removed before reopen");
+    drop(conn);
+
+    let session = open(&engine);
+    assert!(
+        !super::store_repair_tests::stored(session.data_dir(), id, claim),
+        "the claim stays absent"
+    );
     assert!(!dropped(&engine, &session, id, payment.txid()), "S is kept");
     assert_payment_kept(&engine, &session, id, &grandchild);
 }
