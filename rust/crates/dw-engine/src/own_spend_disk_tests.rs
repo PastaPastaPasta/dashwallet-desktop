@@ -867,11 +867,26 @@ fn a_wallet_opened_later_restores_its_claims_through_the_helper() {
     let restored =
         || (crate::history_ops::claims_restored().lock()).unwrap_or_else(|e| e.into_inner());
     restored().remove(&a);
-    engine.block_on(session.load_wallet(id)).unwrap();
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *session.hub.pause_load.lock().unwrap() = Some(Arc::clone(&pause));
+    let load = {
+        let s = Arc::clone(&session);
+        session.rt.spawn(async move { s.load_wallet(id).await })
+    };
+    eventually("the load's pause", || {
+        pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+    });
     assert!(
         restored().contains(&a),
-        "the load claims P's coin through the helper"
+        "the load claims P's coin through the helper before returning"
     );
+    mined(&engine, &session, id, TIP + 1, vec![funded]);
+    assert!(
+        !held(&engine, &session, id).contains(&a),
+        "P's claim holds A against a block replayed during load"
+    );
+    pause.release.notify_one();
+    engine.block_on(load).unwrap().unwrap();
     assert!(
         !held(&engine, &session, id).contains(&a),
         "P's claim holds A"
