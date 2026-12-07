@@ -117,7 +117,7 @@ fn check_snapshot(
         &snapshot::backups_dir(network_dir),
         snapshot::UPGRADE_BACKUPS_DIR,
     )?;
-    fsx::check_private_dir(snapshot.dir())
+    crate::fsx::check_private_dir(snapshot.dir())
         .map_err(StoreUpgradeError::io("check the upgrade snapshot", true))?;
     let dir = resolve(snapshot.dir(), "the snapshot")?;
     if dir.parent() != Some(root.as_path()) {
