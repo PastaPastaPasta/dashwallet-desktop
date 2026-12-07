@@ -7267,6 +7267,91 @@ fn a_fork_before_a_failed_resume_lowers_its_hold() {
     assert_eq!(guard.unwrap(), 900);
 }
 
+#[test]
+fn a_failed_resume_after_lowering_birth_publishes_hold_at_lowered_floor() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.engine
+        .block_on(f.session.set_birth_height(f.wallet, 700))
+        .unwrap();
+    f.store_heights(1_000, 1_000);
+    f.advance(1_000);
+    f.commit(1_000).unwrap();
+    f.engine
+        .block_on(f.session.unload_wallet(f.wallet))
+        .unwrap();
+    f.store_record("2:1000:499:0:0");
+    f.records()
+        .crash_after_write
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    f.engine.block_on(f.session.load_wallet(f.wallet)).unwrap();
+
+    // Birth was lowered to 500; hold must be published at 499, not old birth's 699.
+    assert_eq!(
+        f.session.hub.wallet_state(&f.wallet).unwrap().birth_height,
+        500
+    );
+    assert_eq!(
+        f.session
+            .hub
+            .wallet_state(&f.wallet)
+            .unwrap()
+            .replay_cancelled,
+        Some(499)
+    );
+    assert!(interrupted(&f.guard()));
+
+    // A rescan from the old birth (700 -> checkpoint 699) must not clear the hold at 499.
+    f.rescan(700).unwrap();
+    assert!(
+        interrupted(&f.guard()),
+        "rescan from old birth must not clear hold at lowered floor 499"
+    );
+}
+
+#[test]
+fn a_fork_between_resume_read_and_rewind_lowers_birth_to_checkpoint() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.engine
+        .block_on(f.session.set_birth_height(f.wallet, 700))
+        .unwrap();
+    f.store_heights(1_000, 1_000);
+    f.advance(1_000);
+    f.commit(1_000).unwrap();
+    f.engine
+        .block_on(f.session.unload_wallet(f.wallet))
+        .unwrap();
+    // Initial record starts above birth (800 > 700); fork truncates it below birth (400 < 700).
+    f.store_record("2:1000:800:0:0");
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *f.session.hub.pause_resume.lock().unwrap() = Some(Arc::clone(&pause));
+    let load = f.load_until(&pause);
+    f.truncate(400);
+    f.settle();
+    pause.release.notify_one();
+    f.engine.block_on(load).unwrap().unwrap();
+
+    let (birth, synced) = f.engine.block_on(async {
+        use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+        let manager = f.session.manager().unwrap();
+        let wm = manager.wallet_manager_arc();
+        let wm = wm.read().await;
+        let info = wm.get_wallet_info(&f.wallet.0).unwrap();
+        (
+            info.core_wallet.birth_height(),
+            info.core_wallet.synced_height(),
+        )
+    });
+    assert!(
+        birth <= synced.saturating_add(1),
+        "birth ({birth}) must be lowered to or below checkpoint+1 ({})",
+        synced.saturating_add(1)
+    );
+    assert_eq!(synced, 400);
+    assert_eq!(birth, 401);
+}
+
 impl Fixture {
     /// A grant to remove `wallet`.
     fn wipe_grant(&self, wallet: WalletId) -> String {

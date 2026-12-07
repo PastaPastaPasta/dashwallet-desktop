@@ -490,6 +490,13 @@ impl NetworkSession {
             },
             how => (checkpoint, how),
         };
+        if matches!(how, Rewind::Resume { .. })
+            && checkpoint.saturating_add(1) < info.core_wallet.birth_height()
+        {
+            self.store_birth_height_locked(info, wallet, checkpoint.saturating_add(1))
+                .await?;
+        }
+        let birth_after = info.core_wallet.birth_height();
         let current = info.core_wallet.synced_height();
         let lower = checkpoint < current;
         let target = self
@@ -511,6 +518,7 @@ impl NetworkSession {
             tracing::info!(wallet = %wallet, checkpoint, target, "rewound the filter checkpoint for a replay");
         }
         let flipped = self.hub.update_wallet_state(wallet, |s| {
+            s.birth_height = birth_after;
             s.scan_target = match how {
                 Rewind::Resume { .. } => target,
                 Rewind::Now | Rewind::Ahead => s.scan_target.max(target),
@@ -638,9 +646,13 @@ impl NetworkSession {
         let hold = |raise: bool| async move {
             let wm = manager.wallet_manager_arc();
             let wm = wm.write().await;
-            if let Some(info) = wm.get_wallet_info(&wallet.0) {
-                self.hub.detect_truncation(wallet, &info.core_wallet);
-            }
+            let floor = match wm.get_wallet_info(&wallet.0) {
+                Some(info) => {
+                    self.hub.detect_truncation(wallet, &info.core_wallet);
+                    info.core_wallet.birth_height().saturating_sub(1)
+                }
+                None => floor,
+            };
             let raised = if raise {
                 (replay.raise_hold(wallet, floor).await)
                     .inspect_err(|e| tracing::warn!(error = %e, wallet = %wallet, "could not store the replay hold at the birth height"))
@@ -718,8 +730,15 @@ impl NetworkSession {
                 let scanned = wm
                     .get_wallet_info(&wallet.0)
                     .map(|i| i.core_wallet.synced_height());
+                let reached = live
+                    .replay
+                    .get(wallet)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map_or(record.reached, |r| r.reached);
                 if scanned.is_none_or(|h| h < target) {
-                    self.publish_replay(wallet, record.reached, target, upgrade, scanned);
+                    self.publish_replay(wallet, reached, target, upgrade, scanned);
                 }
                 drop(wm);
                 let _ = self.hub.settle_rescan_holds(wallet, None);
