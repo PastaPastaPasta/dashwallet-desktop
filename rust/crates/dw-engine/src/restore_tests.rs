@@ -2807,6 +2807,84 @@ fn a_rescan_that_cannot_widen_a_wallet_without_a_marker_marks_it_owed() {
     );
 }
 
+/// A rescan from above birth that cannot widen a wallet without a marker
+/// stores the birth checkpoint, not the higher requested start.
+#[test]
+fn a_rescan_above_birth_that_cannot_widen_an_unmarked_wallet_marks_it_from_birth() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, session) = open_spv_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = born_at_700(&engine, &session);
+    set_wide_scan(&engine, &session, id, None);
+    start_offline_spv(&engine, &session);
+
+    let rescanned = failing(&crate::keys::FAIL_WIDEN, id, || {
+        engine.block_on(session.rescan(crate::RescanFrom::Height(900)))
+    });
+
+    rescanned.unwrap();
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::From(699))
+    );
+}
+
+/// The same rescan is refused when storing its marker fails.
+#[test]
+fn a_rescan_above_birth_of_an_unmarked_wallet_refuses_when_marker_write_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, session) = open_spv_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = born_at_700(&engine, &session);
+    set_wide_scan(&engine, &session, id, None);
+    start_offline_spv(&engine, &session);
+
+    let rescanned = failing(&crate::keys::FAIL_WIDEN, id, || {
+        failing(&crate::keys::FAIL_WIDE_SCAN_IO, id, || {
+            engine.block_on(session.rescan(crate::RescanFrom::Height(900)))
+        })
+    });
+
+    assert!(rescanned.is_err(), "{rescanned:?}");
+    assert_eq!(wide_scan(&engine, &session, id), None);
+}
+
+/// An attach whose stored lookahead cannot be read is refused with the
+/// injected error and leaves the wide-scan marker unchanged.
+#[test]
+fn an_attach_whose_stored_lookahead_cannot_be_read_changes_no_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, session) = open_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = import_phrase(&engine, &session, ATTACH_PHRASE, 100).unwrap();
+    assert!(session.vault().delete_wallet_secret(&id.0).unwrap());
+    store_checkpoint(&engine, &session, id, HEIGHT);
+    set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::Done));
+    let attach = || {
+        engine.block_on(session.import_wallet(
+            zeroize::Zeroizing::new(ATTACH_PHRASE.to_vec()),
+            zeroize::Zeroizing::new(Vec::new()),
+            crate::ImportOptions {
+                birth_height: Some(800),
+                lookahead: Some(200),
+                ..Default::default()
+            },
+        ))
+    };
+
+    let refused = failing(&crate::keys::FAIL_RESTORE_READ, id, attach);
+
+    assert!(
+        matches!(&refused, Err(EngineError::Storage(m)) if m.contains("test: lookahead not read")),
+        "refused at the lookahead read: {refused:?}"
+    );
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::Done)
+    );
+    assert_eq!(engine.block_on(session.stored_lookahead(id)).unwrap(), None);
+}
+
 /// A recovery scan of a wallet that is not open is refused before anything
 /// is stored for it: its marker stays as its unload left it, not owed from
 /// block 0, which would lower its birth to block 1 at the next load.
