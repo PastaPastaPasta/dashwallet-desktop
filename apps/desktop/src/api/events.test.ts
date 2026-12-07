@@ -59,7 +59,10 @@ describe("event bridge", () => {
       ["masternodes", "sharedSessions", "w"],
       ["masternodes", "sharedSession", "w"],
       ["masternodes", "sharedUnreadable", "w"],
+      ["masternodes", "list", "w"],
+      ["masternodes", "detail", "w"],
     ]);
+    expect(invalidationsFor({ kind: "walletRemoved", network: "testnet", walletId: "w" })).toEqual([keys.wallets, keys.dashpayStatus("w"), keys.restoreStatus]);
     expect(invalidationsFor({ kind: "balances", network: "testnet", walletId: "w", balances: null })).toEqual([
       keys.balance("w"),
       keys.wallets,
@@ -204,6 +207,28 @@ describe("event bridge", () => {
     expect(client.getQueryState(keys.lockStatus)?.isInvalidated).toBe(true);
     expect(walletGateClosed()).toBe(true);
     expect(client.getQueryState(keys.balance(FIXTURE_WALLET_ID))).toBeUndefined();
+  });
+
+  it("a balances event during the first masternode read re-reads it once that read ends", async () => {
+    const client = new QueryClient();
+    let calls = 0;
+    let finishFirst: (v: string) => void = () => undefined;
+    const observer = new QueryObserver(client, {
+      queryKey: mnKeys.list("w"),
+      queryFn: () => {
+        calls += 1;
+        return calls === 1 ? new Promise<string>((r) => (finishFirst = r)) : Promise.resolve("collateral");
+      },
+    });
+    const stop = observer.subscribe(() => undefined);
+    let emit: (e: AppEvent) => void = () => undefined;
+    const fake = { onEvent: async (l: (e: AppEvent) => void) => ((emit = l), () => undefined) } as unknown as Backend;
+    await bridged(fake, client, "testnet");
+    emit({ kind: "balances", network: "testnet", walletId: "w", balances: null });
+    finishFirst("empty");
+    await vi.waitFor(() => expect(client.getQueryData(mnKeys.list("w"))).toBe("collateral"));
+    expect(calls).toBe(2);
+    stop();
   });
 
   it("cuts a loaded history list back to its first page before refetching", async () => {
