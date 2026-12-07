@@ -34,7 +34,7 @@ async function open(page: Page, route: Route) {
     activity: () => page.locator("[data-txid]").first().waitFor(),
     coinJoin: () => page.getByTestId("coinjoin-status").waitFor(),
     contacts: () => page.getByTestId("contact-row").first().waitFor(),
-    masternodes: () => page.getByTestId("mn-set-up").waitFor(),
+    masternodes: () => page.getByTestId("proposal-list").waitFor(),
   };
   await ready[route]?.();
   if (route === "receive") {
