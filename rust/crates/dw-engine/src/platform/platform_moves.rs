@@ -3674,7 +3674,13 @@ fn proved_balances(
     network: Network,
 ) -> BTreeMap<PlatformAddress, u64> {
     (pool.keys())
-        .filter_map(|a| Some((*a, seen.credits(&bech32m(a, network))?)))
+        .filter_map(|a| {
+            let key = bech32m(a, network);
+            if seen.nonce(&key) == Some(u32::MAX) {
+                return None;
+            }
+            Some((*a, seen.credits(&key)?))
+        })
         .filter(|(_, c)| *c > 0)
         .collect()
 }
@@ -5026,7 +5032,8 @@ pub(crate) async fn run(
         let nonce = seen
             .nonce(&bech32m(address, network))
             .ok_or(PlatformError::Unavailable)?;
-        inputs.insert(*address, (nonce.saturating_add(1), *credits));
+        let next = nonce.checked_add(1).ok_or(PlatformError::Unavailable)?;
+        inputs.insert(*address, (next, *credits));
     }
     let (to, expected_duffs) = match target {
         Target::Core(to) => (

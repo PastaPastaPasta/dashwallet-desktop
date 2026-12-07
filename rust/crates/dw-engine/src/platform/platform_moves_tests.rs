@@ -5232,3 +5232,35 @@ fn fund_record_and_from_shielded_record_pending_dispatch_labels() {
     );
     assert_eq!(registration.activity().pending_dispatch, None);
 }
+
+#[test]
+fn shared_planner_skips_last_nonce_and_signs_penultimate_at_max() {
+    let w = World::new();
+    let (a, b) = (w.address(0), w.address(1));
+    {
+        let mut state = w.net.state.lock().unwrap();
+        state.insert(a, (u32::MAX, 2 * DASH));
+        state.insert(b, (u32::MAX - 1, 2 * DASH));
+    }
+    w.net.tick();
+
+    let quoted = w.quote(WithdrawAmount::All).unwrap();
+    assert!(
+        quoted.credits <= 2 * DASH,
+        "u32::MAX address must be left out of the quote (got {} credits)",
+        quoted.credits
+    );
+
+    let moved = w
+        .move_to(WithdrawAmount::All, &w.to, &w.f.grant(5 * DASH))
+        .unwrap();
+    assert_eq!(moved.state, PlatformActivityState::Done);
+    let sent = w.net.sent.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert!(!sent[0].contains_key(&a), "u32::MAX address must not sign");
+    assert_eq!(
+        sent[0].get(&b).map(|(nonce, _)| *nonce),
+        Some(u32::MAX),
+        "u32::MAX - 1 address must sign at u32::MAX"
+    );
+}
