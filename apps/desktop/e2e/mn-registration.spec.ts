@@ -859,9 +859,9 @@ const HELD_READS = ["mn_preview_registration", "mn_registration_keys"];
 
 for (const theme of ["light", "dark"] as const)
   test(`mainnet ${theme}: the held wizard reads only keys and the preview (issue 635)`, async ({ page }, info) => {
-    await page.clock.install({ time: new Date("2026-10-06T12:00:00.000Z") });
     const errors = await open(page, "reg", theme, "mainnet");
     await expect(page.getByTestId("mn-set-up")).toBeVisible();
+    await page.clock.pauseAt(FIXTURE_NOW);
     const from = await page.evaluate(() => window.__dwFixture!.calls.length);
     await setUp(page);
     await hostedToKeys(page, "1.2.3.20:9999");
