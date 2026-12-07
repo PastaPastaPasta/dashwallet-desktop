@@ -5301,3 +5301,48 @@ fn a_wallet_born_at_the_first_stored_header_is_not_reported() {
 
     assert_eq!(engine.block_on(session.history_gap()).unwrap(), None);
 }
+
+#[test]
+fn multi_wallet_rescan_publishes_earlier_rewinds_when_a_later_wallet_fails() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = open_spv_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let _a = created(&engine, &session);
+    let _b = created(&engine, &session);
+    let order = session.manager().unwrap().list_wallet_ids_blocking();
+    assert_eq!(order.len(), 2);
+    let (first, second) = (WalletId(order[0]), WalletId(order[1]));
+    for id in [first, second] {
+        engine
+            .block_on(session.set_birth_height(id, HEIGHT))
+            .unwrap();
+        store_checkpoint(&engine, &session, id, HEIGHT);
+    }
+    start_offline_spv(&engine, &session);
+
+    let from = HEIGHT - 500;
+    let err = failing(&crate::tools::FAIL_BIRTH_STORE, second, || {
+        engine.block_on(session.rescan(crate::RescanFrom::Height(from)))
+    })
+    .expect_err("second wallet's birth store fails");
+    assert!(
+        err.to_string().contains("test: birth height not stored"),
+        "{err:?}"
+    );
+
+    let progress = session
+        .rescan_progress()
+        .unwrap()
+        .expect("earlier rewound wallet must be published");
+    assert_eq!(progress.from_height, from);
+    assert_eq!(progress.target_height, Some(HEIGHT));
+    assert_eq!(synced_height(&engine, &session, first), from - 1);
+    assert_eq!(synced_height(&engine, &session, second), HEIGHT);
+
+    assert!(
+        engine.block_on(session.cancel_rescan()).unwrap(),
+        "cancel_rescan must cancel the published rewind"
+    );
+    assert_eq!(session.rescan_progress().unwrap(), None);
+    assert_eq!(synced_height(&engine, &session, first), HEIGHT);
+}
