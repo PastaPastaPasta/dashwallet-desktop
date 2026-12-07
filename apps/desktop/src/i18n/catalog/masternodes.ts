@@ -1797,6 +1797,13 @@ export const masternodes = {
     /** The owner key's destination while the evonode's payout is a P2SH address. */
     ownerPayoutP2sh:
       "Owner-key withdrawals don't work with this evonode's payout address, because it's a P2SH address: Platform would send the rewards to an address nobody can spend. To withdraw with the owner key, change the payout to a regular address first. You can withdraw once that change confirms.",
+    /** Under the owner key's fixed destination when the wallets' history doesn't show the evonode's
+     * current payout (registered elsewhere, or changed elsewhere since), so the wallet can't see
+     * whether it is P2SH (Platform issue 5840). */
+    ownerPayoutUnknown:
+      "DashPay Desktop can't confirm this evonode's current payout address, so it can't tell whether it's a P2SH address. If it is, don't withdraw with the owner key: Platform would send the rewards to an address nobody can spend. You can check the payout address in the wallet that registered the evonode.",
+    /** The checkbox under that note; the owner-key withdrawal goes only once it is ticked. */
+    ownerPayoutUnknownConfirm: "I checked that this evonode's payout address isn't a P2SH address",
     /** Then when abandoning it is safe, and when it is not. */
     payoutUnconfirmedAbandon:
       "If the change will never confirm, because it was replaced or dropped from the network, you can abandon it in History and withdraw then. Don't abandon a change that may still be on the network: if it confirms after you withdraw, the rewards can go to the old payout address.",

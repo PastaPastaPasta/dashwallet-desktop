@@ -287,7 +287,13 @@ wallet and restoring it from its phrase drops a change the network forgot and se
 that way out. Rescan keeps the entry. The owner key's destination also reads `checking{owner_payout_p2sh}` when the
 others hold and the latest payout of the masternode in the loaded wallets' history is P2SH while Drive's window pays
 P2PKH (Drive would pay the P2PKH of its 20 bytes, which nobody can spend), and the recheck holds the rebroadcast of an
-open owner-key record then; a payout key is unaffected. While only Platform is behind, the quote starts one wait per masternode in the background (every 20 s, for at
+open owner-key record then; a payout key is unaffected. When the owner destination is fixed and Drive's window pays a
+P2PKH script that the latest payout in the loaded wallets' history neither is nor is P2SH (no registration or payout
+change of the masternode there, as for a tracked evonode registered elsewhere; a latest change this version doesn't
+decode; or a history missing a later change made elsewhere), the quote's `owner_payout_unknown` is `true`: neither the
+SPV list nor Platform's identity carries the payout script, so the wallet can't tell whether that P2PKH is the 20 bytes
+of a P2SH payout. The engine doesn't refuse it; the host has the user acknowledge it before an owner-key withdrawal
+(`dwcli mn withdraw` and `withdraw-retry` take `--payout-not-p2sh`). While only Platform is behind, the quote starts one wait per masternode in the background (every 20 s, for at
 most 240 s) and sends §6's event (`withdrawal_ready`) when the destination is fixed; the host reads the quote again
 and asks for consent then. The grant is that consent: a `MasternodeWithdraw{pro_tx_hash, max_credits, destination}`
 grant (m4 item 86) bound to the masternode the user acted on, whose `max_credits` covers the amount and Drive's fee
@@ -328,7 +334,7 @@ otherwise unchanged.
 
 | Call | Kind | Semantics | Errors |
 |---|---|---|---|
-| `withdrawal_quote(wallet: WalletId, pro_tx_hash: String)` | async | What `wallet` can withdraw from the evonode's identity and where to (P13): `owner_key` and `payout_keys` (each wallet key the identity holds as an enabled key of its purpose, and its source: a keychain owner key 0–19, an attached `owner` key, the wallet's payout address key with its path, or an attached `payout` key), `claimable_credits` and `expected_duffs`, Drive's `rules` (`min_credits`, `max_credits`, `fee_credits`), `owner_destination` (Drive's window, when an owner key is held) and `payout_destination` (the first payout key's address), each `fixed{address, platform_height, core_height, header_tip, lag}` or `checking{reason}` as above, `status` (the identity found, its keys with purpose and disabled flag, balance, heights, lag) and the identity's `open` record. Reads once and returns at once; starts the wait above while only Platform is behind. Signs nothing. `invalid_argument`, `wallet_not_found`, `platform_unavailable`, `withdrawal_shared`, `no_identity`, rule 5's mismatch. **Implemented.** | `MasternodesError` |
+| `withdrawal_quote(wallet: WalletId, pro_tx_hash: String)` | async | What `wallet` can withdraw from the evonode's identity and where to (P13): `owner_key` and `payout_keys` (each wallet key the identity holds as an enabled key of its purpose, and its source: a keychain owner key 0–19, an attached `owner` key, the wallet's payout address key with its path, or an attached `payout` key), `claimable_credits` and `expected_duffs`, Drive's `rules` (`min_credits`, `max_credits`, `fee_credits`), `owner_destination` (Drive's window, when an owner key is held), `owner_payout_unknown` (§2.5) and `payout_destination` (the first payout key's address), each `fixed{address, platform_height, core_height, header_tip, lag}` or `checking{reason}` as above, `status` (the identity found, its keys with purpose and disabled flag, balance, heights, lag) and the identity's `open` record. Reads once and returns at once; starts the wait above while only Platform is behind. Signs nothing. `invalid_argument`, `wallet_not_found`, `platform_unavailable`, `withdrawal_shared`, `no_identity`, rule 5's mismatch. **Implemented.** | `MasternodesError` |
 | `withdraw_credits(wallet: WalletId, pro_tx_hash: String, key: WithdrawalKeyChoice, amount: WithdrawAmount, destination: Option<String>, grant: String)` | async | Withdraws `amount` (`all`, or `credits{credits}`) of the identity's credits signed by the wallet's `owner` or `payout` key, in the order above (P3–P5, P10, P12). The record is written `signed` before anything is sent; the stored bytes are sent once (`sent_at` durable first), and read back (P7). Returns the record, whatever the send's outcome: `sent`, `done`, or `refused{reason}` (a CheckTx refusal on the merits, not definitive, `state_reason`). **Implemented.** | `MasternodesError` |
 | `retry_withdrawal(wallet: WalletId, pro_tx_hash: String, id: String, key: WithdrawalKeyChoice, amount: WithdrawAmount, destination: Option<String>, grant: String)` | async | Try again (P15) on the masternode `pro_tx_hash` the user acted on: `id` must be one of its records: an `id` matching no record is `withdrawal_not_found`, and an existing record of another masternode is `withdraw_target_mismatch`, each before any read, grant or signature. A `refused` record's sibling at the record's nonce while Drive still takes it (else `withdrawal_retry_state`), with `key`, `amount` and `destination` as `withdraw_credits` takes them (they may change; P2–P4 apply again) under a new grant. In one transaction the refused record turns `superseded` and the sibling is inserted; both stay in the nonce group and are decided together, and at most one pays. Returns the sibling. **Implemented.** | `MasternodesError` |
 | `withdrawals(pro_tx_hash: String)` | async | Every record of the masternode's identity, any wallet's, oldest first. Reads app.sqlite only. **Implemented.** | `MasternodesError` |
@@ -1353,6 +1359,7 @@ pub struct WithdrawalQuote {
     pub expected_duffs: Option<u64>,
     pub rules: WithdrawalRules,
     pub owner_destination: Option<WithdrawalDestinationCheck>,
+    pub owner_payout_unknown: bool,
     pub payout_destination: Option<WithdrawalDestinationCheck>,
     pub status: WithdrawalPlatformStatus,
     pub open: Option<CreditWithdrawal>,
