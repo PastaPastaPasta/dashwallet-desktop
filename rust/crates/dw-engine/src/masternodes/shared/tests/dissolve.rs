@@ -780,11 +780,10 @@ fn test_abandoning_a_shared_payout_change_releases_its_fee_coins_and_reads_when_
         "abandoning UpdateShare must release its fee inputs: {:?}",
         f.locked(0)
     );
-    let resend = f.run(f.mn().resend_operation(
-        f.wallets[0],
-        update.id.clone(),
-        f.grant(0, COIN),
-    ));
+    let resend = f.run(
+        f.mn()
+            .resend_operation(f.wallets[0], update.id.clone(), f.grant(0, COIN)),
+    );
     assert!(
         matches!(
             resend,

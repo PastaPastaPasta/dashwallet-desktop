@@ -1809,7 +1809,10 @@ fn unsafe_or_symlinked_snapshot_dir_is_refused_across_discovery_verify_and_resum
         assert!(snapshot_present(&u.net).unwrap());
         let was_live = u.live();
         u.request();
-        let info = u.run(now()).unwrap().expect("normal private snapshot restores");
+        let info = u
+            .run(now())
+            .unwrap()
+            .expect("normal private snapshot restores");
         assert_restored(&u, &was_live, &info);
     }
 
@@ -1876,10 +1879,17 @@ fn unsafe_or_symlinked_snapshot_dir_is_refused_across_discovery_verify_and_resum
             ),
             "expected PermissionDenied on resume with 0o770 snapshot dir, got {err:?}"
         );
-        assert_eq!(u.live(), was_live, "nothing moved when resume refused unsafe dir");
+        assert_eq!(
+            u.live(),
+            was_live,
+            "nothing moved when resume refused unsafe dir"
+        );
 
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
-        let info = u.run(later(120)).unwrap().expect("resumed after fixing perms");
+        let info = u
+            .run(later(120))
+            .unwrap()
+            .expect("resumed after fixing perms");
         assert_restored(&u, &was_live, &info);
     }
 
@@ -1940,6 +1950,10 @@ fn unsafe_or_symlinked_snapshot_dir_is_refused_across_discovery_verify_and_resum
             ),
             "expected PermissionDenied on resume with symlinked snapshot dir, got {err:?}"
         );
-        assert_eq!(u.live(), was_live, "nothing moved when resume refused symlink");
+        assert_eq!(
+            u.live(),
+            was_live,
+            "nothing moved when resume refused symlink"
+        );
     }
 }

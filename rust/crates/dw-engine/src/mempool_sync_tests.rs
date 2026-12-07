@@ -779,7 +779,13 @@ fn a_rescan_keeps_catching_up_until_it_reaches_its_scan_target() {
     assert!(balances(&session, id).catching_up);
 
     // Past birth, still below the previous scan target (BIRTH + 10).
-    mined(&engine, &session, id, BIRTH + 5, vec![own_spend_disk_tests::foreign()]);
+    mined(
+        &engine,
+        &session,
+        id,
+        BIRTH + 5,
+        vec![own_spend_disk_tests::foreign()],
+    );
     assert!(
         balances(&session, id).catching_up,
         "catching_up must stay true while synced_height < scan_target"
@@ -787,7 +793,13 @@ fn a_rescan_keeps_catching_up_until_it_reaches_its_scan_target() {
 
     // Reaching the scan target clears catching_up and emits Balances.
     let from = recorder.len();
-    mined(&engine, &session, id, BIRTH + 10, vec![own_spend_disk_tests::foreign()]);
+    mined(
+        &engine,
+        &session,
+        id,
+        BIRTH + 10,
+        vec![own_spend_disk_tests::foreign()],
+    );
     assert!(!balances(&session, id).catching_up);
     assert!(
         recorder.wait_for(from, |e| matches!(
@@ -873,7 +885,9 @@ fn history_confirmations_count_from_header_tip_during_replay() {
         true,
     );
     let snapshot_height = {
-        let info = engine.block_on(crate::wallet_read::info_of(&wallet)).unwrap();
+        let info = engine
+            .block_on(crate::wallet_read::info_of(&wallet))
+            .unwrap();
         info.core_wallet.metadata.last_processed_height
     };
     assert_eq!(snapshot_height, 500);

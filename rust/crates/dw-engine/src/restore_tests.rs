@@ -5418,7 +5418,12 @@ fn a_rescan_covering_a_cancelled_replays_owed_start_clears_wide_scan_marker() {
     create_vault(&engine, &session);
     let id = born_at_700(&engine, &session);
     store_setting(&engine, &session, id, "replay", "2:1000:800:1:0");
-    set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::From(699)));
+    set_wide_scan(
+        &engine,
+        &session,
+        id,
+        Some(crate::keys::WideScan::From(699)),
+    );
 
     // Open with cancelled hold above owed start: marker stays owed, pools are wide.
     let session = reopen(&engine, session);

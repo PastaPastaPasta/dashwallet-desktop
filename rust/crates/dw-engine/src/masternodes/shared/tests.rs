@@ -4228,7 +4228,10 @@ fn pasting_another_sessions_reply_or_standby_into_a_registration_sheet_leaves_se
             .id
     };
     let err = g
-        .run(g.mn().import_shared_message(g.wallets[1], standby_hex, Some(reg_in_g)))
+        .run(
+            g.mn()
+                .import_shared_message(g.wallets[1], standby_hex, Some(reg_in_g)),
+        )
         .unwrap_err();
     assert_message(err, "other_session");
     let standby_after = g

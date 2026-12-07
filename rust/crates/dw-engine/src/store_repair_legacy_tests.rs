@@ -858,9 +858,15 @@ fn a_legacy_text_record_blob_holds_its_released_coins_and_refuses_when_unreadabl
         );
         arm(&network, Stop::BeforeCommit);
         let session = open(&engine);
-        assert!(session.spends.snapshot(&id).contains(&a), "{pin:?}: fallback holds A");
+        assert!(
+            session.spends.snapshot(&id).contains(&a),
+            "{pin:?}: fallback holds A"
+        );
         session.spends.forget_wallet(&id);
-        assert!(!spendable(&engine, &session, id, a), "{pin:?}: A stays held");
+        assert!(
+            !spendable(&engine, &session, id, a),
+            "{pin:?}: A stays held"
+        );
         assert_eq!(fork_rows(&network, id, claim.txid()), 1);
         drop(session);
 
@@ -874,8 +880,15 @@ fn a_legacy_text_record_blob_holds_its_released_coins_and_refuses_when_unreadabl
             [],
         );
         let result = engine.block_on(engine.open_network(DashNetwork::Regtest, offline()));
-        assert!(matches!(result, Err(crate::EngineError::Storage(_))), "{pin:?}");
-        assert_eq!(fork_rows(&network, id, claim.txid()), 1, "{pin:?}: row stays");
+        assert!(
+            matches!(result, Err(crate::EngineError::Storage(_))),
+            "{pin:?}"
+        );
+        assert_eq!(
+            fork_rows(&network, id, claim.txid()),
+            1,
+            "{pin:?}: row stays"
+        );
         assert_eq!(coin_spent(&network, id, &a).0, 0, "{pin:?}");
     }
 }

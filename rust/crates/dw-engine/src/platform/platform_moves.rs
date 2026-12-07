@@ -1479,10 +1479,7 @@ impl MoveRecord {
     fn estimated(&self) -> bool {
         matches!(
             self.kind,
-            MoveKind::Transfer
-                | MoveKind::ToContact
-                | MoveKind::ToIdentity
-                | MoveKind::ToShielded
+            MoveKind::Transfer | MoveKind::ToContact | MoveKind::ToIdentity | MoveKind::ToShielded
         ) && self.state == PlatformActivityState::Done
             && self.group.is_none()
             && !self.fee_from_output

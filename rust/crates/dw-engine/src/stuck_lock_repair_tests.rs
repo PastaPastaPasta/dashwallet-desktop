@@ -520,8 +520,7 @@ fn stuck_funding_repair_excludes_inputs_held_by_another_pending_lock() {
             )
             .unwrap()
             .id;
-        let lease =
-            (engine.block_on(session.begin_lease(id, FlowKind::TopUp, &[grant]))).unwrap();
+        let lease = (engine.block_on(session.begin_lease(id, FlowKind::TopUp, &[grant]))).unwrap();
         let fence = engine.block_on(session.coin_fence(id)).unwrap();
         let permit = engine
             .block_on(session.funding_call_permit(
