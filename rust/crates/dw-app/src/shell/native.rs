@@ -86,7 +86,7 @@ pub(crate) fn create_main_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Resu
         .cloned()
         .ok_or(tauri::Error::WindowNotFound)?;
     let deadline = Instant::now() + Duration::from_secs(60);
-    let pause = || std::thread::sleep(Duration::from_millis(250));
+    let pause = || pump_messages_for(Duration::from_millis(250));
     let mut waited = false;
     while webview_profile_busy(app) && Instant::now() < deadline {
         #[cfg(feature = "selftest")]
@@ -128,6 +128,76 @@ pub(crate) fn create_main_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Resu
         app.set_menu(super::menu::build(app.handle())?)?;
     }
     Ok(())
+}
+
+/// Waits `wait` while handling this thread's messages, so the
+/// single-instance window answers a second launch's forwarded link
+/// during [`create_main_window`]'s wait instead of letting its
+/// `SendMessageTimeoutW` run out.
+#[cfg(windows)]
+fn pump_messages_for(wait: std::time::Duration) {
+    use std::ffi::c_void;
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+    #[repr(C)]
+    struct Msg {
+        hwnd: *mut c_void,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+        time: u32,
+        pt: Point,
+        private: u32,
+    }
+    unsafe extern "system" {
+        fn MsgWaitForMultipleObjects(
+            count: u32,
+            handles: *const *mut c_void,
+            wait_all: i32,
+            milliseconds: u32,
+            wake_mask: u32,
+        ) -> u32;
+        fn PeekMessageW(
+            msg: *mut Msg,
+            hwnd: *mut c_void,
+            min: u32,
+            max: u32,
+            remove: u32,
+        ) -> i32;
+        fn TranslateMessage(msg: *const Msg) -> i32;
+        fn DispatchMessageW(msg: *const Msg) -> isize;
+        fn PostQuitMessage(exit_code: i32);
+    }
+    const QS_ALLINPUT: u32 = 0x04ff;
+    const PM_REMOVE: u32 = 1;
+    const WM_QUIT: u32 = 0x0012;
+    let ms = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX);
+    unsafe {
+        if MsgWaitForMultipleObjects(0, std::ptr::null(), 0, ms, QS_ALLINPUT) == u32::MAX {
+            std::thread::sleep(wait);
+            return;
+        }
+        let mut msg = Msg {
+            hwnd: std::ptr::null_mut(),
+            message: 0,
+            wparam: 0,
+            lparam: 0,
+            time: 0,
+            pt: Point { x: 0, y: 0 },
+            private: 0,
+        };
+        while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+            if msg.message == WM_QUIT {
+                PostQuitMessage(msg.wparam as i32);
+                break;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
 }
 
 /// The WebView2 profile Tauri gives the window (`app_local_data_dir`, which
