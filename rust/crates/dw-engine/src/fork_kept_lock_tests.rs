@@ -2103,7 +2103,7 @@ fn an_asset_lock_funding_fence_locks_fork_kept_lock_coins() {
     s.fork();
     assert!(s.a_held(), "fork must hold coin a under ForkKeptLock");
 
-    let token = s
+    let grant = s
         .session
         .vault()
         .authorize(
@@ -2114,6 +2114,11 @@ fn an_asset_lock_funding_fence_locks_fork_kept_lock_coins() {
             Some(&s.id.0),
             dw_vault::Credential::None,
         )
+        .unwrap();
+    let token = s
+        .session
+        .vault()
+        .redeem_grant(&grant.id, dw_vault::GrantKind::PlatformOp, Some(&s.id.0))
         .unwrap();
     let signer = s
         .session
