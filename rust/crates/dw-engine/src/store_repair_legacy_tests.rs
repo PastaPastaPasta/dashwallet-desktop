@@ -529,7 +529,8 @@ fn an_unsigned_claim_settled_in_another_wallet_is_held_again() {
 }
 
 /// (c) A push-only unsigned claim with nothing of its tree settled: the
-/// rules drop it too, so its fork row stays and A stays offered (L2).
+/// rules drop it too, so its fork row is pruned, its drop record is written
+/// to the app database, and A stays offered (L2).
 #[test]
 fn a_push_only_unsigned_claim_the_fork_dropped_stays_dropped() {
     for pin in PINS {
@@ -539,14 +540,83 @@ fn a_push_only_unsigned_claim_the_fork_dropped_stays_dropped() {
         fork_drop(&network, id, &claim, pin);
         let session = open(&engine);
         assert!(!stored(session.data_dir(), id, claim.txid()));
-        assert_eq!(fork_rows(session.data_dir(), id, claim.txid()), 1);
+        assert_eq!(fork_rows(session.data_dir(), id, claim.txid()), 0);
         assert!(restored_record(&session, id, claim.txid()).is_none());
+        let raw = setting(
+            &session,
+            &id.to_string(),
+            &format!("store_dropped:{}", claim.txid()),
+        )
+        .expect("confirmed drop recorded in appdb");
+        assert!(raw.contains("\"state\":\"done\""), "{pin:?}: {raw}");
+        assert!(raw.contains("\"spent_in_txid\":null"), "{pin:?}: {raw}");
+        assert!(!raw.contains("\"spent_in_txid\":\"\""), "{pin:?}: {raw}");
         assert!(
             spendable(&engine, &session, id, OutPoint::new(funding.txid(), 0)),
             "{pin:?}: A is offered"
         );
         drop(session);
     }
+}
+
+#[test]
+fn a_v030_confirmed_legacy_drop_is_pruned_and_skipped_on_reopen() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let (session, funding, claim) = claim_on_a_held_coin(&engine, session, id, &[]);
+    let network = close(&engine, session);
+    fork_drop(&network, id, &claim, Pin::Dev1105);
+    let legacy_json = row_json(
+        &network,
+        "SELECT released_coins FROM core_dropped_unsigned_spends WHERE wallet_id = ?1 AND txid = ?2",
+        rusqlite::params![id.0.as_slice(), claim.txid().as_byte_array().as_slice()],
+    )
+    .expect("v0.3.0 legacy row present");
+    assert!(
+        legacy_json.contains("\"spent_in_txid\":\"\""),
+        "v0.3.0 shape writes empty string: {legacy_json}"
+    );
+
+    let appdb = dw_appdb::AppDb::open(&network.join(dw_appdb::APP_DB_FILE)).unwrap();
+    let key = format!("store_dropped:{}", claim.txid());
+
+    arm(&network, Stop::BeforeCommit);
+    assert!(repair(&network, &appdb).is_err());
+    assert_eq!(fork_rows(&network, id, claim.txid()), 1);
+    assert!(
+        appdb
+            .setting(&id.to_string(), &key)
+            .unwrap()
+            .is_some_and(|r| r.contains("\"state\":\"staged\""))
+    );
+
+    arm(&network, Stop::BeforePromote);
+    assert!(repair(&network, &appdb).is_err());
+    assert_eq!(fork_rows(&network, id, claim.txid()), 0);
+    assert!(
+        appdb
+            .setting(&id.to_string(), &key)
+            .unwrap()
+            .is_some_and(|r| r.contains("\"state\":\"staged\""))
+    );
+    drop(appdb);
+
+    let session = open(&engine);
+    let raw = setting(&session, &id.to_string(), &key).expect("promoted drop record");
+    assert!(raw.contains("\"state\":\"done\""), "{raw}");
+    assert!(raw.contains("\"spent_in_txid\":null"), "{raw}");
+    assert!(!raw.contains("\"spent_in_txid\":\"\""), "{raw}");
+    assert_eq!(fork_rows(session.data_dir(), id, claim.txid()), 0);
+    assert!(spendable(
+        &engine,
+        &session,
+        id,
+        OutPoint::new(funding.txid(), 0)
+    ));
+
+    let network = close(&engine, session);
+    let second = repair_closed(&network);
+    assert!(second.dropped.is_empty() && second.restored.is_empty(), "{second:?}");
+    assert_eq!(fork_rows(&network, id, claim.txid()), 0);
 }
 
 /// A row of the closed or open store in `dir`, as JSON, or `None`.

@@ -195,6 +195,10 @@ enum State {
     Done,
 }
 
+fn empty_as_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.filter(|s| !s.is_empty()))
+}
+
 /// A `core_utxos` row as found, blobs in hex.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct CoinRow {
@@ -202,6 +206,7 @@ struct CoinRow {
     value: i64,
     script: String,
     spent: i64,
+    #[serde(default, deserialize_with = "empty_as_none")]
     spent_in_txid: Option<String>,
     winner_mined_height: Option<i64>,
     is_sweep_placeholder: i64,
@@ -467,19 +472,26 @@ pub(crate) fn repair(network_dir: &Path, appdb: &AppDb) -> Result<Outcome, Engin
     let max_rows = row_limit(network_dir);
     let fork = schema == FORK_SCHEMA;
     let block_spends = schema >= 25;
-    let restores = match legacy {
+    let (restores, legacy_drops) = match legacy {
         true => recheck(&tx, max_rows, !fork, block_spends).map_err(storage)?,
-        false => Vec::new(),
+        false => (Vec::new(), Vec::new()),
     };
     restore(&tx, &restores).map_err(storage)?;
-    let drops = match fork {
+    prune_legacy(&tx, &legacy_drops).map_err(storage)?;
+    let mut drops = match fork {
         true => Vec::new(),
         false => (plan(&tx, max_rows, block_spends).map_err(storage)?).unwrap_or_default(),
     };
-    if drops.is_empty() && restores.is_empty() {
+    if drops.is_empty() && restores.is_empty() && legacy_drops.is_empty() {
         return Ok(outcome);
     }
     apply(&tx, &drops).map_err(storage)?;
+    let drop_keys: HashSet<([u8; 32], Txid)> = drops.iter().map(|d| (d.wallet, d.txid)).collect();
+    drops.extend(
+        legacy_drops
+            .into_iter()
+            .filter(|d| !drop_keys.contains(&(d.wallet, d.txid))),
+    );
     stage(appdb, &drops, &restores)?;
     #[cfg(test)]
     if stop_here(network_dir, Stop::BeforeCommit) {
@@ -1097,7 +1109,7 @@ fn recheck(
     max_rows: usize,
     indexed: bool,
     block_spends: bool,
-) -> rusqlite::Result<Vec<Restore>> {
+) -> rusqlite::Result<(Vec<Restore>, Vec<Planned>)> {
     let mut rows: BTreeMap<([u8; 32], Txid), Vec<LegacyRow>> = BTreeMap::new();
     {
         let mut stmt = tx.prepare(&format!(
@@ -1120,7 +1132,7 @@ fn recheck(
         }
     }
     if rows.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     let mut graph = read_graph(tx, max_rows, block_spends)?;
     let claims: Vec<Claim> = (rows.into_iter())
@@ -1150,6 +1162,7 @@ fn recheck(
         }
     }
     let mut kept = Vec::new();
+    let mut settled_drops = Vec::new();
     for claim in claims {
         let found = match &claim.decoded {
             Some((record, _)) => verdict(
@@ -1161,14 +1174,38 @@ fn recheck(
             )?,
             None => {
                 tracing::warn!(txid = %claim.txid, "store repair: a fork-dropped record doesn't read; its coins are held again");
-                Some((Verdict::Doubt, "its record doesn't read".into()))
+                LegacyVerdict::Restore(Verdict::Doubt, "its record doesn't read".into())
             }
         };
-        let Some((verdict, reason)) = found else {
-            continue;
-        };
-        tracing::warn!(txid = %claim.txid, ?verdict, reason, "store repair: a claim a fork build dropped is put back");
-        kept.push((claim, verdict, reason));
+        match found {
+            LegacyVerdict::Restore(verdict, reason) => {
+                tracing::warn!(txid = %claim.txid, ?verdict, reason, "store repair: a claim a fork build dropped is put back");
+                kept.push((claim, verdict, reason));
+            }
+            LegacyVerdict::Drop(cause) => {
+                let Some((_, blob)) = claim.decoded else {
+                    continue;
+                };
+                let deleted_outputs =
+                    legacy_coin_rows(&claim.legacy_rows, |r| &r.deleted_outputs, &claim.txid);
+                let released_coins =
+                    legacy_coin_rows(&claim.legacy_rows, |r| &r.released_coins, &claim.txid);
+                settled_drops.push(Planned {
+                    wallet: claim.wallet,
+                    txid: claim.txid,
+                    record: DropRecord {
+                        state: State::Staged,
+                        cause,
+                        record_blob: hex::encode(blob),
+                        islock_blob: None,
+                        deleted_outputs,
+                        released_coins,
+                    },
+                    released: Vec::new(),
+                    deleted: Vec::new(),
+                });
+            }
+        }
     }
     let mut kept_inputs: HashMap<OutPoint, HashSet<Txid>> = HashMap::new();
     for (claim, _, _) in &kept {
@@ -1204,7 +1241,33 @@ fn recheck(
             record,
         )?);
     }
-    Ok(restores)
+    Ok((restores, settled_drops))
+}
+
+enum LegacyVerdict {
+    Restore(Verdict, String),
+    Drop(Cause),
+}
+
+fn legacy_coin_rows(
+    rows: &[LegacyRow],
+    field: impl Fn(&LegacyRow) -> &str,
+    txid: &Txid,
+) -> Vec<CoinRow> {
+    let mut out = Vec::new();
+    for row in rows {
+        let raw = field(row);
+        if raw.is_empty() {
+            continue;
+        }
+        match serde_json::from_str::<Vec<CoinRow>>(raw) {
+            Ok(coins) => out.extend(coins),
+            Err(e) => {
+                tracing::warn!(%txid, error = %e, "store repair: a fork-dropped claim's coin rows don't read");
+            }
+        }
+    }
+    out
 }
 
 /// One claim of the fork's rows: its rows, and the first of their records
@@ -1216,9 +1279,9 @@ struct Claim {
     decoded: Option<(TransactionRecord, Vec<u8>)>,
 }
 
-/// Why `record`, which the fork dropped, is put back, or `None` when these
-/// rules drop it too (L2): an input proven unsigned through a push-only or
-/// structurally invalid script, for a coin the wallet stores in either
+/// Why `record`, which the fork dropped, is put back, or `Drop(cause)` when
+/// these rules drop it too (L2): an input proven unsigned through a push-only
+/// or structurally invalid script, for a coin the wallet stores in either
 /// state whose stored funding hashes to its outpoint, and nothing of its
 /// tree, it included, settled or maybe settled in any wallet. A fork row
 /// with a lock keeps it, whatever the lock (L1a).
@@ -1228,31 +1291,49 @@ fn verdict(
     wallet: &[u8; 32],
     record: &TransactionRecord,
     legacy_rows: &[LegacyRow],
-) -> rusqlite::Result<Option<(Verdict, String)>> {
+) -> rusqlite::Result<LegacyVerdict> {
     let Some(graph) = graph else {
-        return Ok(Some((Verdict::Doubt, "the walk can't complete".into())));
+        return Ok(LegacyVerdict::Restore(
+            Verdict::Doubt,
+            "the walk can't complete".into(),
+        ));
     };
     if legacy_rows.iter().any(|r| r.islock_blob.is_some()) {
-        return Ok(Some((Verdict::Keep, "it had a lock row".into())));
+        return Ok(LegacyVerdict::Restore(
+            Verdict::Keep,
+            "it had a lock row".into(),
+        ));
     }
     if record.block_info().is_some() {
-        return Ok(Some((Verdict::Keep, "its record is mined".into())));
+        return Ok(LegacyVerdict::Restore(
+            Verdict::Keep,
+            "its record is mined".into(),
+        ));
     }
     if let Some(at) = settled_in_tree(tx, graph, record.txid)? {
-        return Ok(Some((
+        return Ok(LegacyVerdict::Restore(
             Verdict::Keep,
             format!("{at} of its tree is settled"),
-        )));
+        ));
     }
+    let mut cause = None;
     for index in 0..record.transaction.input.len() {
-        if input_cause(tx, wallet, &record.transaction, index)?.is_some() {
-            return Ok(None);
+        match input_cause(tx, wallet, &record.transaction, index)? {
+            Some(Cause::Unsigned) => {
+                cause = Some(Cause::Unsigned);
+                break;
+            }
+            Some(Cause::Structural) => cause = Some(Cause::Structural),
+            None => {}
         }
     }
-    Ok(Some((
+    if let Some(cause) = cause {
+        return Ok(LegacyVerdict::Drop(cause));
+    }
+    Ok(LegacyVerdict::Restore(
         Verdict::Keep,
         "no input is proven unsigned through a push-only or structurally invalid script".into(),
-    )))
+    ))
 }
 
 /// What the re-check knows spends an outpoint: the stored transactions and
@@ -1621,6 +1702,16 @@ fn restore(tx: &rusqlite::Transaction<'_>, restores: &[Restore]) -> rusqlite::Re
     bump_core(tx, restores.iter().map(|r| r.wallet))
 }
 
+fn prune_legacy(tx: &rusqlite::Transaction<'_>, drops: &[Planned]) -> rusqlite::Result<()> {
+    for d in drops {
+        tx.execute(
+            &format!("DELETE FROM {LEGACY} WHERE wallet_id = ?1 AND txid = ?2"),
+            params![d.wallet.as_slice(), d.txid.as_byte_array().as_slice()],
+        )?;
+    }
+    Ok(())
+}
+
 pub(crate) fn record_key(txid: &Txid) -> String {
     format!("{STORE_DROPPED_PREFIX}{txid}")
 }
@@ -1725,7 +1816,14 @@ fn resolve_staged(
                         "SELECT EXISTS (SELECT 1 FROM core_transactions WHERE wallet_id = ?1 AND txid = ?2)",
                         &id,
                         &t,
-                    )?,
+                    )? && (!legacy
+                        || !exists(
+                            &format!(
+                                "SELECT EXISTS (SELECT 1 FROM {LEGACY} WHERE wallet_id = ?1 AND txid = ?2)"
+                            ),
+                            &id,
+                            &t,
+                        )?),
                     record_key(&t),
                 ),
                 true => (

@@ -195,18 +195,27 @@ fn record(f: &Fixture, c: &Claim) -> Option<String> {
         .unwrap()
 }
 
+/// The drop record of `c`, from the closed network's app database.
+fn dropped_record(f: &Fixture, c: &Claim) -> Option<String> {
+    dw_appdb::AppDb::open(&f.net.join(dw_appdb::APP_DB_FILE))
+        .unwrap()
+        .setting(c.wallet, &format!("store_dropped:{}", c.txid))
+        .unwrap()
+}
+
 /// What the re-check may change of `claims`, for the idempotence check.
 fn state(f: &Fixture, claims: &[&Claim]) -> Vec<String> {
     (claims.iter())
         .map(|c| {
             format!(
-                "{} {} {:?} {:?} {:?} {:?}",
+                "{} {} {:?} {:?} {:?} {:?} {:?}",
                 c.txid,
                 fork_rows(f, c),
                 transaction_row(f, c.wallet, c.txid),
                 coin(f, c),
                 lock_rows(f, c),
-                record(f, c)
+                record(f, c),
+                dropped_record(f, c)
             )
         })
         .collect()
@@ -332,9 +341,19 @@ fn the_fork_builds_dropped_claims_are_judged_again_at_the_first_open() {
         assert_put_back(&f, pin, &B, "of its tree is settled");
 
         assert_eq!(transaction_row(&f, C.wallet, C.txid), None, "{pin}: (c)");
-        assert_eq!(fork_rows(&f, &C), 1, "{pin}: (c)'s fork row stays");
+        assert_eq!(fork_rows(&f, &C), 0, "{pin}: (c)'s fork row is pruned");
         assert_eq!(coin(&f, &C), (0, None), "{pin}: (c)'s coin stays offered");
         assert_eq!(record(&f, &C), None);
+        let dropped = dropped_record(&f, &C).unwrap_or_else(|| panic!("{pin}: (c) recorded"));
+        assert!(dropped.contains("\"state\":\"done\""), "{pin}: {dropped}");
+        assert!(
+            dropped.contains("\"spent_in_txid\":null"),
+            "{pin}: {dropped}"
+        );
+        assert!(
+            !dropped.contains("\"spent_in_txid\":\"\""),
+            "{pin}: {dropped}"
+        );
 
         let (spent, spent_in) = coin(&f, &D);
         assert_eq!(spent, 1, "{pin}: (d)'s coin stays spent");
