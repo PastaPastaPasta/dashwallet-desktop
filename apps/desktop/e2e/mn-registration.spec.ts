@@ -853,23 +853,16 @@ test("a released collateral offers Lock it again on testnet", async ({ page }) =
   expect(errors).toEqual([]);
 });
 
-/** All a held wizard reads, from opening to Review. The list comes from the page's own read; the
- * page's governance polls run on their own timers, which the sheet doesn't own. */
+/** All a held wizard reads, from opening to Review. The page's governance polls are held by
+ * the test's clock while the wizard runs, so the reads are asserted exactly. */
 const HELD_READS = ["mn_preview_registration", "mn_registration_keys"];
-const PAGE_POLLS = ["governance_contested_names", "governance_info", "governance_my_proposals", "governance_upcoming_superblocks"];
 
 for (const theme of ["light", "dark"] as const)
   test(`mainnet ${theme}: the held wizard reads only keys and the preview (issue 635)`, async ({ page }, info) => {
+    await page.clock.install({ time: new Date("2026-10-06T12:00:00.000Z") });
     const errors = await open(page, "reg", theme, "mainnet");
     await expect(page.getByTestId("mn-set-up")).toBeVisible();
-    // The page's own polls have started, so a late first one isn't taken for the sheet's.
-    await expect
-      .poll(() => page.evaluate(() => ["governance_info", "governance_my_proposals"].every((c) => window.__dwFixture!.calls.includes(c))))
-      .toBe(true);
-    const opened = await page.evaluate(() => [...window.__dwFixture!.calls]);
-    const from = opened.length;
-    // A poll counts as the page's only if the page made it before the sheet opened.
-    const pagePoll = (c: string) => PAGE_POLLS.includes(c) && opened.includes(c);
+    const from = await page.evaluate(() => window.__dwFixture!.calls.length);
     await setUp(page);
     await hostedToKeys(page, "1.2.3.20:9999");
     await toReview(page);
@@ -877,7 +870,7 @@ for (const theme of ["light", "dark"] as const)
     await fontsReady(page);
     await page.screenshot({ path: info.outputPath(`reg-held-review-${theme}.png`) });
     const made = await page.evaluate((n) => window.__dwFixture!.calls.slice(n), from);
-    expect([...new Set(made.filter((c) => !pagePoll(c)))].sort()).toEqual(HELD_READS);
+    expect([...new Set(made)].sort()).toEqual(HELD_READS);
     await expect(page.getByTestId("reg-passphrase")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
