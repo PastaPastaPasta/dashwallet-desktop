@@ -110,6 +110,7 @@ async function main() {
     });
     step(`level: Advanced; the engine's status says "${evidence.amountAndRounds}"`);
 
+    await wd.script("localStorage.setItem('dashpay.coinjoin.explainer.seen:" + walletId + "', '1')");
     // Start: the engine runs a mixer, which waits for masternodes.
     await wd.press(tid("coinjoin-action"));
     evidence.firstRunning = await poll(TIMEOUT_MS, "a running mixer", stateIs("coinjoin-status", ...RUNNING));
