@@ -723,6 +723,24 @@ fn a_coordinator_setup_during_the_close_check_is_refused() {
     assert!(session.require_wallet(&wallet).is_ok());
 }
 
+fn close_waits_for_load(engine: &Engine, session: &NetworkSession) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let probe = engine.block_on(tokio::time::timeout(
+            Duration::from_millis(50),
+            session.platform.wallet_loads.read(),
+        ));
+        if probe.is_err() {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the close never waited for the load"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// E1 r2, the owner on checkpoint 2: a wallet load in flight is no
 /// shielded payment. An in-app close waits for it (here its admission,
 /// held as a load holds it) up to `CLOSE_LOAD_WAIT`, then goes ahead once
@@ -751,10 +769,11 @@ fn a_close_waits_for_a_wallet_load_and_never_calls_it_a_payment() {
     assert!(session.live().is_ok(), "the session stays open");
 
     // A load that ends within it: the close waits, then goes ahead.
+    *session.close_load_wait.lock().unwrap() = Some(Duration::from_secs(60));
     let loading = engine.block_on(session.platform.wallet_loads.read());
     let closed = std::thread::scope(|scope| {
         let closing = scope.spawn(close);
-        std::thread::sleep(Duration::from_millis(300));
+        close_waits_for_load(&engine, &session);
         assert!(!closing.is_finished(), "the close waits for the load");
         // The wait holds no engine-wide lock: lookups (and opens, quit)
         // go on meanwhile.
@@ -779,10 +798,11 @@ fn a_close_waits_for_a_wallet_load_and_never_calls_it_a_payment() {
 
     // A quit during the wait: the close finds nothing left to close.
     let session = open(&engine);
+    *session.close_load_wait.lock().unwrap() = Some(Duration::from_secs(60));
     let loading = engine.block_on(session.platform.wallet_loads.read());
     let closed = std::thread::scope(|scope| {
         let closing = scope.spawn(close);
-        std::thread::sleep(Duration::from_millis(300));
+        close_waits_for_load(&engine, &session);
         engine.block_on(engine.shutdown()).unwrap();
         drop(loading);
         closing.join().unwrap()
