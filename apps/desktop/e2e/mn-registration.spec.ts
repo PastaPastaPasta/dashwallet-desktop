@@ -865,7 +865,9 @@ for (const theme of ["light", "dark"] as const)
     const from = await page.evaluate(() => window.__dwFixture!.calls.length);
     await setUp(page);
     await hostedToKeys(page, "1.2.3.20:9999");
-    await toReview(page);
+    await next(page);
+    await page.clock.runFor(10);
+    await expect(page.getByTestId("reg-review")).toBeVisible();
     await expectSendOff(page);
     await fontsReady(page);
     await page.screenshot({ path: info.outputPath(`reg-held-review-${theme}.png`) });
