@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, authorize, fixtureUrl, fontsReady, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, authorize, fillSearch, fixtureUrl, fontsReady, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 async function openPay(page: Page, scenario: string, theme: Theme = "light") {
   const errors = trackPageErrors(page);
@@ -19,7 +19,7 @@ async function goToPay(page: Page) {
 }
 
 const searchField = (page: Page) => page.getByTestId("pay-address");
-const searchFor = (page: Page, text: string) => searchField(page).fill(text);
+const searchFor = (page: Page, text: string) => fillSearch(searchField(page), text);
 /** The engine's signal that DashPay's state changed: every DashPay read is read again. */
 const dashpayChanged = (page: Page) =>
   page.evaluate(() => {

@@ -12,6 +12,8 @@
 #   DWD_PYTHON=<python>   a Python with dash_hash installed
 #   DW_E2E_SKIP_BUILD=1   reuse <target>/debug/{dashpay-desktop,dwcli}
 #   DW_E2E_OUT=<dir>      screenshots, logs and result.json (default test-results/tauri-regtest-vote-added-key)
+# Needs ss (iproute2) for the UI run's port check. Run on a single-user host or in a container: the
+# app gets the regtest framework's throwaway RPC credentials.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repo=$(cd ../.. && pwd)
@@ -27,6 +29,7 @@ if [[ -z "${DISPLAY:-}" ]]; then
   exit 2
 fi
 command -v WebKitWebDriver >/dev/null || { echo "e2e-regtest-vote-added-key: WebKitWebDriver not found (apt install webkit2gtk-driver)" >&2; exit 2; }
+command -v ss >/dev/null || { echo "e2e-regtest-vote-added-key: ss not found (apt install iproute2)" >&2; exit 2; }
 driver=${TAURI_DRIVER:-$(command -v tauri-driver || true)}
 [[ -x "$driver" ]] || { echo "e2e-regtest-vote-added-key: tauri-driver not found; set TAURI_DRIVER" >&2; exit 2; }
 [[ -x "${DASHCORE_DIR:-}/bin/dashd" ]] || { echo "e2e-regtest-vote-added-key: set DASHCORE_DIR to an unpacked Dash Core release" >&2; exit 2; }

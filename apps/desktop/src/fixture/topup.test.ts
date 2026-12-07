@@ -165,6 +165,33 @@ describe("credits top-up from Platform (C-routes D-C3)", () => {
     expect(p.activity[0]).toMatchObject({ kind: "toIdentity", state: "done", to: A, credits: "1001000000" });
   });
 
+  it("a two-input Max keeps the two-input band on input 0 and quotes the two-input fee", async () => {
+    const fx = install("dashpay-registered");
+    const p = fx.world.pending.platform!;
+    p.addresses = [
+      { address: "tdash1" + "a".repeat(56), credits: "10000000" },
+      { address: "tdash1" + "b".repeat(56), credits: "10000000" },
+    ];
+    const quote = await cmd.creditsTopUpFromPlatformQuote(W, A, { kind: "all" });
+    expect(quote.feeCredits).toBe("1500000");
+    expect(quote.credits).toBe(String(20_000_000n - 3n * 1_500_000n));
+    expect(quote.inputs).toHaveLength(2);
+    expect(quote.inputs[0].address).toBe(p.addresses[0].address);
+  });
+
+  it("a skipped first candidate keeps the band on the address that becomes input 0", async () => {
+    const fx = install("dashpay-registered");
+    const p = fx.world.pending.platform!;
+    p.addresses = [
+      { address: "tdash1" + "a".repeat(56), credits: "1000000" },
+      { address: "tdash1" + "b".repeat(56), credits: "10000000" },
+      { address: "tdash1" + "c".repeat(56), credits: "10000000" },
+    ];
+    const quote = await cmd.creditsTopUpFromPlatformQuote(W, A, credits("8000000"));
+    expect(quote.inputs[0].address).toBe(p.addresses[1].address);
+    expect(BigInt(p.addresses[1].credits) - BigInt(quote.inputs[0].credits)).toBeGreaterThanOrEqual(3n * BigInt(quote.feeCredits));
+  });
+
   it("refuses a top-up whose fee input changed since its quote, its grant unused, and pays the new quote", async () => {
     const fx = install("dashpay-registered");
     const p = fx.world.pending.platform!;
@@ -185,7 +212,7 @@ describe("credits top-up from Platform (C-routes D-C3)", () => {
     const fx = install("dashpay-registered");
     expect(await code(cmd.creditsTopUpFromPlatformQuote(W, A, credits("199999")))).toBe("credits.send_out_of_range");
     expect(await code(cmd.creditsTopUpFromPlatformQuote(W, A, credits("39998000000")))).toBe("platform.insufficient_credits");
-    expect((await cmd.creditsTopUpFromPlatformQuote(W, A, { kind: "all" })).credits).toBe("39997000000");
+    expect((await cmd.creditsTopUpFromPlatformQuote(W, A, { kind: "all" })).credits).toBe("39995500000");
     fx.world.pending.platform!.nextTopUp = "pending";
     const g = await fromPlatformGrant("40000000000");
     expect((await cmd.creditsTopUpFromPlatform(W, A, credits("1000000000"), null, g)).state).toBe("pending");

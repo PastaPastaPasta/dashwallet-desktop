@@ -153,6 +153,17 @@ describe("fixture backend", () => {
     for (const f of modules) expect(readFileSync(join(dir, f), "utf8"), f).not.toMatch(/(import|export|require)[^;]*vectors\//);
   });
 
+  it("the pending receive's coin carries its row's address", async () => {
+    const { b } = backend({ scenario: "funded" });
+    const page = await b.historyPage(FIXTURE_WALLET_ID, ALL);
+    const pending = page.rows.find((r) => r.amount === 20_000_000 && r.status.kind === "unconfirmed" && !r.status.instantLocked)!;
+    const detail = await b.txDetail(FIXTURE_WALLET_ID, pending.txid);
+    const coins = await cmd.utxos(FIXTURE_WALLET_ID, { includeLocked: true, fullyMixedOnly: false, minConfirmations: null });
+    const coin = coins.find((c) => c.outpoint.txid === pending.txid && c.outpoint.vout === 0)!;
+    expect(coin.address).toBe(detail.outputs[0].address);
+    expect(coin.address).toBe(pending.address);
+  });
+
   it("is deterministic and newest first", async () => {
     const a = await backend({ scenario: "funded" }).b.historyPage(FIXTURE_WALLET_ID, ALL);
     const b = await backend({ scenario: "funded" }).b.historyPage(FIXTURE_WALLET_ID, ALL);

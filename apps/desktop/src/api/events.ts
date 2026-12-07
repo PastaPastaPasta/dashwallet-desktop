@@ -43,8 +43,9 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
     // DashPay status stops being watch-only, and no Platform signal says so while SPV is stopped
     // (BL-153 D19).
     case "walletCreated":
-    case "walletRemoved":
       return [keys.wallets, keys.dashpayStatus(event.walletId)];
+    case "walletRemoved":
+      return [keys.wallets, keys.dashpayStatus(event.walletId), keys.restoreStatus];
     // A wallet's load can bring back its Platform restore hold, and no sync may follow soon (#1021).
     case "walletLoadChanged":
       return [keys.wallets, keys.dashpayStatus(event.walletId), keys.restoreStatus];
@@ -77,6 +78,8 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
         mnKeys.sharedSessions(event.walletId),
         mnKeys.sharedSessionAll(event.walletId),
         mnKeys.sharedUnreadable(event.walletId),
+        mnKeys.list(event.walletId),
+        [...mnKeys.detailAll, event.walletId],
       ];
     // A registration parks for an unlock or an authorization without writing its row, so
     // without a Platform signal (DP1-08 D19).
@@ -314,6 +317,8 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
           void client.invalidateQueries({ queryKey, predicate: (q) => (q.state.data as UnfinishedTransfers | null | undefined)?.complete === false });
         else if (queryKey === keys.restored) void client.invalidateQueries({ queryKey, predicate: (q) => q.state.data === true });
         else if (queryKey === keys.restoreStatus && event.kind === "sync") void client.invalidateQueries({ queryKey, predicate: (q) => q.state.data !== null });
+        else if (event.kind === "balances" && queryKey[0] === mnKeys.listAll[0] && queryKey[1] === "list" && queryKey[2] === event.walletId)
+          void client.cancelQueries({ queryKey }).then(() => client.invalidateQueries({ queryKey }));
         else if (queryKey !== keys.lockReconcile) void client.invalidateQueries({ queryKey });
         else {
           const now = Date.now();

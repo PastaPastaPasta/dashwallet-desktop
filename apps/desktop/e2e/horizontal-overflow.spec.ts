@@ -9,7 +9,7 @@ const config = JSON.parse(readFileSync(new URL("../../../rust/crates/dw-app/taur
 const mainWindow = config.app.windows.find((window) => window.label === "main");
 if (!mainWindow) throw new Error("Missing Tauri main window configuration");
 const { minWidth, minHeight } = mainWindow;
-const widths = [...new Set([minWidth, 900, 1100, 1440])];
+const widths = [...new Set([minWidth, 900, 1000, 1100, 1440])];
 
 // The shell's generated route contract includes routes that are not in the sidebar.
 const routeSource = readFileSync(new URL("../src/api/generated/types.ts", import.meta.url), "utf8");
@@ -28,11 +28,21 @@ async function open(page: Page, route: Route) {
     await page.getByTestId("sidebar-walletConnect").click();
   } else await page.evaluate((route) => window.__dwFixture!.shellCommand({ kind: "navigate", route }), route);
   await page.getByTestId(`page-${route}`).waitFor();
+  const ready: Partial<Record<Route, () => Promise<void>>> = {
+    home: () => page.getByTestId("hero").waitFor(),
+    pay: () => page.getByTestId("pay-address").waitFor(),
+    activity: () => page.locator("[data-txid]").first().waitFor(),
+    coinJoin: () => page.getByTestId("coinjoin-status").waitFor(),
+    contacts: () => page.getByTestId("contact-row").first().waitFor(),
+    masternodes: () => page.getByTestId("proposal-list").waitFor(),
+  };
+  await ready[route]?.();
   if (route === "receive") {
     await page.getByTestId("receive-qr").waitFor();
     await page.getByTestId("request-amount-toggle").waitFor();
   }
   if (route === "contacts") await page.getByRole("button", { name: "Accept Grace Hopper" }).waitFor();
+  await expect(page.getByTestId(`page-${route}`).locator('[aria-busy="true"]')).toHaveCount(0);
   await fontsReady(page);
 }
 
@@ -101,6 +111,42 @@ for (const width of widths) {
     }
   });
 }
+
+test("Receive's two cards share a row at 1000px and its amount controls fit the request card", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: minHeight });
+  await open(page, "receive");
+  const address = (await page.getByTestId("receive-card").boundingBox())!;
+  const form = (await page.getByTestId("request-form").boundingBox())!;
+  expect.soft(form.y).toBeLessThan(address.y + address.height);
+  expect.soft(form.x).toBeGreaterThanOrEqual(address.x + address.width - 1);
+  for (const id of ["request-amount", "request-amount-toggle"]) {
+    const control = page.getByTestId(id);
+    await expect(control).toBeVisible();
+    const box = (await control.boundingBox())!;
+    expect.soft(box.x, id).toBeGreaterThanOrEqual(form.x - 1);
+    expect.soft(box.x + box.width, id).toBeLessThanOrEqual(form.x + form.width + 1);
+  }
+  expect(await horizontalOverflow(page)).toEqual([]);
+});
+
+test("the incoming request's name and username are not collapsed at the minimum width", async ({ page }) => {
+  await page.setViewportSize({ width: minWidth, height: minHeight });
+  await open(page, "contacts");
+  const name = page.locator(".contact-row-name", { hasText: "Grace Hopper" }).first();
+  await expect(name).toBeVisible();
+  const box = (await name.boundingBox())!;
+  expect(box.width).toBeGreaterThan(0);
+  const fits = await name.evaluate((el) => {
+    const user = el.closest(".contact-row, li")?.querySelector(".contact-row-username");
+    return {
+      nameFits: el.scrollWidth <= el.clientWidth + 1,
+      userWidth: user?.getBoundingClientRect().width ?? 0,
+      userFits: user ? user.scrollWidth <= user.clientWidth + 1 : false,
+    };
+  });
+  expect(fits).toEqual({ nameFits: true, userWidth: expect.any(Number), userFits: true });
+  expect(fits.userWidth).toBeGreaterThan(0);
+});
 
 test("Receive request controls fit onscreen at 900px with the sidebar visible", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: minHeight });

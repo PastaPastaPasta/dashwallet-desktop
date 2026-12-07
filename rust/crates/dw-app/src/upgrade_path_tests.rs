@@ -51,18 +51,11 @@ const CHILD_DEADLINE: Duration = Duration::from_secs(600);
 const RENAMED: &[(&str, &str, &str)] = &[("get_network_choice", "launched", "active")];
 
 /// Fields a later build dropped, with why that loses nothing.
-const DROPPED: &[(&str, &str, &str)] = &[
-    (
-        "get_network_choice",
-        "restartNeeded",
-        "the window switches networks without a restart",
-    ),
-    (
-        "ui_settings",
-        "showMasternodes",
-        "replaced by masternodesItem: a saved true reads as on (settings.rs tests)",
-    ),
-];
+const DROPPED: &[(&str, &str, &str)] = &[(
+    "get_network_choice",
+    "restartNeeded",
+    "the window switches networks without a restart",
+)];
 
 /// Values each unlock or open sets anew: compared for presence only.
 const VOLATILE: &[(&str, &str)] = &[("quick_unlock_policy", "lastPassphraseAt")];
@@ -1078,6 +1071,18 @@ fn contains(cmd: &str, want: &Value, got: &Value, path: &str, diffs: &mut Vec<St
                 if DROPPED.iter().any(|d| d.0 == cmd && d.1 == key) {
                     continue;
                 }
+                if cmd == "ui_settings" && key == "showMasternodes" {
+                    let want = json!(if *wv == Value::Bool(true) {
+                        "on"
+                    } else {
+                        "auto"
+                    });
+                    match g.get("masternodesItem") {
+                        None => diffs.push(format!("{path}.{key}: missing (release: {wv})")),
+                        Some(gv) => contains(cmd, &want, gv, &format!("{path}.{key}"), diffs),
+                    }
+                    continue;
+                }
                 let name = RENAMED
                     .iter()
                     .find(|r| r.0 == cmd && r.1 == key)
@@ -1545,6 +1550,50 @@ fn a_call_that_fails_on_one_open_and_answers_on_the_other_differs() {
 }
 
 #[test]
+fn a_recorded_show_masternodes_compares_as_masternodes_item() {
+    let want = |v| json!({ "result": { "showMasternodes": v } });
+    let got = |v| json!({ "result": { "masternodesItem": v } });
+    assert!(
+        answer_diffs(
+            "ui_settings",
+            &want(json!(true)),
+            &got(json!("on")),
+            "calls[0]"
+        )
+        .is_empty()
+    );
+    assert!(
+        answer_diffs(
+            "ui_settings",
+            &want(json!(false)),
+            &got(json!("auto")),
+            "calls[0]"
+        )
+        .is_empty()
+    );
+    assert_eq!(
+        answer_diffs(
+            "ui_settings",
+            &want(json!(true)),
+            &got(json!("auto")),
+            "calls[0]"
+        )
+        .len(),
+        1
+    );
+    assert_eq!(
+        answer_diffs(
+            "ui_settings",
+            &want(json!(true)),
+            &json!({ "result": {} }),
+            "calls[0]"
+        )
+        .len(),
+        1
+    );
+}
+
+#[test]
 fn an_excused_difference_that_no_longer_occurs_fails_and_only_its_paths_are_excused() {
     const LIST: &[(&str, &str, &str, &str)] = &[
         ("v9", "history_page", "calls[1] {}.rows[0].", "a fix"),
@@ -1635,6 +1684,7 @@ fn an_excused_difference_that_no_longer_occurs_fails_and_only_its_paths_are_excu
 fn v0_2_0_page_with(rows: &[&Value]) -> (Vec<String>, Vec<(String, String)>) {
     let expected = v0_2_0_snapshot();
     let mut answers = expected.clone();
+    answers["calls"][1]["result"]["masternodesItem"] = json!("on");
     answers["calls"][24]["result"]["rows"] = json!(rows);
     let mut found = Vec::new();
     compare_with_release(&expected, &answers, &mut found);

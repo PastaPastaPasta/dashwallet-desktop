@@ -38,6 +38,24 @@ function same(a: Box, b: Box, what: string) {
 }
 
 for (const theme of THEMES) {
+  test(`Quick Receive on the lock screen shows a QR and the address without unlocking (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("funded", theme));
+    await page.getByTestId("hero").waitFor();
+    await page.getByTestId("toolbar-lock").click();
+    await expect(page.getByTestId("lock-screen")).toBeVisible();
+    await page.getByTestId("lock-quick-receive").click();
+    await expect(page.getByTestId("quick-receive")).toBeVisible();
+    await expect(page.getByTestId("quick-receive-qr")).toBeVisible();
+    await expect(page.getByTestId("quick-receive-address")).not.toBeEmpty();
+    await page.getByTestId("quick-receive-done").click();
+    await expect(page.getByTestId("quick-receive")).toHaveCount(0);
+    await expect(page.getByTestId("lock-screen")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const theme of THEMES) {
   test(`the request column keeps its place and size on every tab, both ways (${theme})`, async ({ page }) => {
     const errors = await open(page, theme);
     const first = await pick(page, "dash");
