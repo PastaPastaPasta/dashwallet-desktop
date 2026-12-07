@@ -364,7 +364,7 @@ mod tests {
                 .spawn()
                 .expect("dbus-daemon");
             let deadline = Instant::now() + Duration::from_secs(60);
-            while !socket.exists() {
+            while std::os::unix::net::UnixStream::connect(&socket).is_err() {
                 assert!(Instant::now() < deadline, "dbus-daemon did not listen");
                 std::thread::sleep(Duration::from_millis(20));
             }

@@ -86,7 +86,7 @@ pub(crate) fn create_main_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Resu
         .cloned()
         .ok_or(tauri::Error::WindowNotFound)?;
     let deadline = Instant::now() + Duration::from_secs(60);
-    let pause = || std::thread::sleep(Duration::from_millis(250));
+    let pause = || pump_messages_for(Duration::from_millis(250));
     let mut waited = false;
     while webview_profile_busy(app) && Instant::now() < deadline {
         #[cfg(feature = "selftest")]
@@ -128,6 +128,129 @@ pub(crate) fn create_main_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Resu
         app.set_menu(super::menu::build(app.handle())?)?;
     }
     Ok(())
+}
+
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DrainOutcome {
+    Empty,
+    Quit,
+}
+
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WaitOutcome {
+    Message,
+    Timeout,
+    Failed,
+}
+
+/// Waits up to `wait` while pumping messages: drains any queued messages
+/// before waiting, dispatches messages that arrive mid-wait without cutting
+/// the wait short, and falls back to `sleep` for the remainder if `WM_QUIT`
+/// was re-posted or the wait call fails.
+#[cfg(any(windows, test))]
+fn pump_until(
+    wait: std::time::Duration,
+    mut now: impl FnMut() -> std::time::Instant,
+    mut drain: impl FnMut() -> DrainOutcome,
+    mut wait_input: impl FnMut(u32) -> WaitOutcome,
+    mut sleep: impl FnMut(std::time::Duration),
+) {
+    let deadline = now() + wait;
+    loop {
+        if drain() == DrainOutcome::Quit {
+            if let Some(left) = deadline.checked_duration_since(now()) {
+                sleep(left);
+            }
+            return;
+        }
+        let Some(left) = deadline.checked_duration_since(now()) else {
+            return;
+        };
+        let ms = u32::try_from(left.as_millis()).unwrap_or(u32::MAX);
+        if ms == 0 {
+            return;
+        }
+        match wait_input(ms) {
+            WaitOutcome::Message => continue,
+            WaitOutcome::Timeout => return,
+            WaitOutcome::Failed => {
+                sleep(left);
+                return;
+            }
+        }
+    }
+}
+
+/// Waits `wait` while handling this thread's messages, so the
+/// single-instance window answers a second launch's forwarded link
+/// during [`create_main_window`]'s wait instead of letting its
+/// `SendMessageTimeoutW` run out.
+#[cfg(windows)]
+fn pump_messages_for(wait: std::time::Duration) {
+    use std::ffi::c_void;
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+    #[repr(C)]
+    struct Msg {
+        hwnd: *mut c_void,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+        time: u32,
+        pt: Point,
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn MsgWaitForMultipleObjects(
+            count: u32,
+            handles: *const *mut c_void,
+            wait_all: i32,
+            milliseconds: u32,
+            wake_mask: u32,
+        ) -> u32;
+        fn PeekMessageW(msg: *mut Msg, hwnd: *mut c_void, min: u32, max: u32, remove: u32) -> i32;
+        fn TranslateMessage(msg: *const Msg) -> i32;
+        fn DispatchMessageW(msg: *const Msg) -> isize;
+        fn PostQuitMessage(exit_code: i32);
+    }
+    const QS_ALLINPUT: u32 = 0x04ff;
+    const PM_REMOVE: u32 = 1;
+    const WM_QUIT: u32 = 0x0012;
+    const WAIT_TIMEOUT: u32 = 0x0102;
+    pump_until(
+        wait,
+        std::time::Instant::now,
+        || unsafe {
+            let mut msg = Msg {
+                hwnd: std::ptr::null_mut(),
+                message: 0,
+                wparam: 0,
+                lparam: 0,
+                time: 0,
+                pt: Point { x: 0, y: 0 },
+            };
+            while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                if msg.message == WM_QUIT {
+                    PostQuitMessage(msg.wparam as i32);
+                    return DrainOutcome::Quit;
+                }
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            DrainOutcome::Empty
+        },
+        |ms| match unsafe { MsgWaitForMultipleObjects(0, std::ptr::null(), 0, ms, QS_ALLINPUT) } {
+            0 => WaitOutcome::Message,
+            WAIT_TIMEOUT => WaitOutcome::Timeout,
+            _ => WaitOutcome::Failed,
+        },
+        std::thread::sleep,
+    );
 }
 
 /// The WebView2 profile Tauri gives the window (`app_local_data_dir`, which
@@ -203,22 +326,82 @@ pub fn show_refusal(dialog: crate::instance::RefusalDialog) {
         .show();
 }
 
-/// Puts back together the link that the Windows plugin's `|` split cut up
-/// (D22): every piece from the first one with a link scheme on is one link,
-/// joined again with `|`. So no piece of a split ever becomes a link of its
-/// own (`pay:…?label=a|dash:…` stays one payment link, its label holding
-/// the rest). A forwarded Windows launch thus carries at most one link,
-/// which is what the registered `"%1"` handler passes; arguments after a
-/// link are not supported there.
-pub fn rejoin_split_args(mut args: Vec<String>) -> Vec<String> {
-    if let Some(at) = args
-        .iter()
-        .position(|a| super::links::link_scheme(a).is_some())
-    {
-        let link = args.split_off(at).join("|");
-        args.push(link);
+const VALUE_OPTIONS: &[&str] = &[
+    "--datadir",
+    "--network",
+    "--spv-peer",
+    "--dapi",
+    "--quorum-url",
+    "--ca-cert",
+    "--protocol-version",
+    "--collateral-rpc",
+    "--selftest",
+    "--selftest-pause",
+    "--selftest-passphrase-file",
+    "--selftest-link-trace",
+    "--theme",
+    "--window-size",
+];
+
+const FLAG_ARGS: &[&str] = &[
+    "--help",
+    "-h",
+    "--build-facts",
+    "--sync",
+    "--no-sync",
+    "--no-platform",
+];
+
+/// Puts back together the arguments that the Windows plugin's `|` split
+/// cut up (D22). A piece with a link scheme starts a link only at an
+/// argument boundary: the first argument, or just after a flag, or after
+/// an option and its value ended at the next `--` piece. Every other
+/// piece is joined back onto the argument it was cut from, so a piece of
+/// an option's value that happens to start with a scheme
+/// (`--dapi=https://…/a|dashwallet://scanqr`) never becomes a link of its
+/// own. From a link on, every piece is that link, joined again with `|`
+/// (`pay:…?label=a|dash:…` stays one payment link). A forwarded Windows
+/// launch thus carries at most one link, which is what the registered
+/// `"%1"` handler passes; arguments after a link are not supported there.
+pub fn rejoin_split_args(args: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(args.len());
+    let mut i = 0;
+    if let Some(exe) = args.first() {
+        out.push(exe.clone());
+        i = 1;
     }
-    args
+    let joined_arg = |args: &[String], i: &mut usize| {
+        let mut arg = args[*i].clone();
+        *i += 1;
+        while *i < args.len() && !args[*i].starts_with("--") {
+            arg.push('|');
+            arg.push_str(&args[*i]);
+            *i += 1;
+        }
+        arg
+    };
+    while i < args.len() {
+        let arg = &args[i];
+        if super::links::link_scheme(arg).is_some() {
+            out.push(args[i..].join("|"));
+            break;
+        }
+        if FLAG_ARGS.contains(&arg.as_str()) {
+            out.push(arg.clone());
+            i += 1;
+            continue;
+        }
+        if VALUE_OPTIONS.contains(&arg.as_str()) {
+            out.push(arg.clone());
+            i += 1;
+            if i < args.len() && !args[i].starts_with("--") {
+                out.push(joined_arg(&args, &mut i));
+            }
+            continue;
+        }
+        out.push(joined_arg(&args, &mut i));
+    }
+    out
 }
 
 /// The D-Bus name prefix of the instance for the canonical data root
@@ -371,6 +554,112 @@ mod tests {
         // No link: nothing changes.
         let flags = vec![exe.clone(), "--datadir".into(), "C:\\w".into()];
         assert_eq!(rejoin_split_args(flags.clone()), flags);
+    }
+
+    #[test]
+    fn a_scheme_inside_an_option_value_is_no_link() {
+        let exe = r"C:\Program Files\DashPay Desktop\dashpay-desktop.exe".to_string();
+        let shell = super::super::Shell::new(None);
+        for pieces in [
+            vec![
+                exe.clone(),
+                "--datadir".into(),
+                r"C:\w".into(),
+                "--dapi=https://example.invalid/a".into(),
+                "dashwallet://scanqr".into(),
+            ],
+            vec![
+                exe.clone(),
+                "--dapi".into(),
+                "https://example.invalid/a".into(),
+                "dashwallet://scanqr".into(),
+            ],
+        ] {
+            let rejoined = rejoin_split_args(pieces);
+            assert!(
+                !rejoined.iter().any(|a| a == "dashwallet://scanqr"),
+                "{rejoined:?}"
+            );
+            assert_eq!(
+                shell.queue(rejoined, super::super::links::LinkSource::Forwarded),
+                0
+            );
+        }
+        let genuine = rejoin_split_args(vec![
+            exe.clone(),
+            "--no-sync".into(),
+            "dashwallet://scanqr".into(),
+        ]);
+        assert_eq!(
+            shell.queue(genuine, super::super::links::LinkSource::Forwarded),
+            1
+        );
+    }
+
+    #[test]
+    fn pump_until_pumps_messages_without_cutting_wait_or_spinning_on_quit() {
+        use std::cell::Cell;
+        use std::time::{Duration, Instant};
+
+        // Message arrives at 40 ms: drained, then the remaining 210 ms are waited.
+        let t = Cell::new(Instant::now());
+        let mut drains = 0usize;
+        let mut waits = Vec::new();
+        let mut slept = Vec::new();
+        pump_until(
+            Duration::from_millis(250),
+            || t.get(),
+            || {
+                drains += 1;
+                DrainOutcome::Empty
+            },
+            |ms| {
+                waits.push(ms);
+                if waits.len() == 1 {
+                    t.set(t.get() + Duration::from_millis(40));
+                    WaitOutcome::Message
+                } else {
+                    t.set(t.get() + Duration::from_millis(u64::from(ms)));
+                    WaitOutcome::Timeout
+                }
+            },
+            |d| slept.push(d),
+        );
+        assert_eq!(drains, 2);
+        assert_eq!(waits, vec![250, 210]);
+        assert!(slept.is_empty());
+
+        // WM_QUIT during drain stops pumping and sleeps the remaining wait.
+        let t = Cell::new(Instant::now());
+        let mut waits = 0usize;
+        let mut slept = Vec::new();
+        pump_until(
+            Duration::from_millis(250),
+            || t.get(),
+            || {
+                t.set(t.get() + Duration::from_millis(10));
+                DrainOutcome::Quit
+            },
+            |_| {
+                waits += 1;
+                WaitOutcome::Message
+            },
+            |d| slept.push(d),
+        );
+        assert_eq!(waits, 0);
+        assert_eq!(slept, vec![Duration::from_millis(240)]);
+
+        // A wait failure sleeps the remaining wait.
+        let t = Cell::new(Instant::now());
+        let mut slept = Vec::new();
+        pump_until(
+            Duration::from_millis(250),
+            || t.get(),
+            || DrainOutcome::Empty,
+            |_| WaitOutcome::Failed,
+            |d| slept.push(d),
+        );
+        assert_eq!(slept, vec![Duration::from_millis(250)]);
     }
 
     /// CI's Windows deep-link leg (`ci/github/deep-links.sh`), as the
