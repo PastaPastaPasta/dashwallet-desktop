@@ -32,6 +32,24 @@ const world = <T>(page: Page, fn: (w: NonNullable<Window["__dwFixture"]>["world"
   page.evaluate(`(${fn.toString()})(window.__dwFixture.world)`) as Promise<T>;
 
 for (const theme of THEMES)
+  test(`the pay footer stays in the viewport at the default height, with extra recipients (${theme})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 820 });
+    const errors = await open(page, "funded", theme);
+    await page.getByTestId("pay-address").fill(PAYEE);
+    const inViewport = async () => {
+      const box = (await page.getByTestId("pay-footer").boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(820);
+      await expect(page.getByTestId("pay-continue")).toBeVisible();
+    };
+    await inViewport();
+    await page.getByTestId("pay-add-recipient").click();
+    await page.getByTestId("pay-add-recipient").click();
+    await inViewport();
+    expect(errors).toEqual([]);
+  });
+
+for (const theme of THEMES)
   test(`pays two recipients in one transaction ${theme}: each row, the confirm list, the signed outputs`, async ({ page }) => {
     const errors = await open(page, "funded", theme);
     await page.getByTestId("pay-address").fill(PAYEE);
