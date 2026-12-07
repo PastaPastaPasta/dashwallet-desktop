@@ -1806,7 +1806,112 @@ fn a_masternode_with_no_payout_in_the_history_withdraws_by_owner_key() {
         &payout_change(&pro_tx(0x70), &p2sh_payout(), coin(1)),
         in_block(TIP - 10),
     );
+    assert!(fa.quote().unwrap().owner_payout_unknown);
     fa.released(Key::Owner);
+}
+
+/// A tracked evonode registered elsewhere: no registration or payout
+/// change in any loaded wallet's history, so the quote says the wallet
+/// can't tell whether the owner key's destination is a P2SH payout's
+/// 20 bytes. Its fixed destination stays as Drive's window pays.
+#[test]
+fn an_owner_destination_with_no_payout_in_the_history_reads_payout_unknown() {
+    let fa = Fa::new(true);
+    let q = fa.quote().unwrap();
+    assert!(q.owner_payout_unknown, "{q:?}");
+    assert!(
+        matches!(
+            q.owner_destination,
+            Some(WithdrawalDestinationCheck::Fixed { .. })
+        ),
+        "{q:?}"
+    );
+}
+
+/// A payout the history shows, P2PKH or P2SH, registered here or in another
+/// loaded wallet, or only a change of it seen, is known.
+#[test]
+fn a_payout_in_the_history_is_not_unknown() {
+    let fa = Fa::new(true);
+    fa.registered(&payout_script());
+    assert!(!fa.quote().unwrap().owner_payout_unknown);
+    fa.released(Key::Owner);
+
+    let fa = Fa::new(true);
+    fa.registered_in(OTHER_WALLET, registration(&payout_script()));
+    assert!(!fa.quote().unwrap().owner_payout_unknown);
+
+    let fa = Fa::new(true);
+    fa.seen(
+        &payout_change(&PRO_TX, &payout_script(), coin(1)),
+        in_block(TIP - 10),
+    );
+    assert!(!fa.quote().unwrap().owner_payout_unknown);
+
+    let fa = Fa::new(true);
+    fa.registered(&p2sh_payout());
+    assert!(!fa.quote().unwrap().owner_payout_unknown);
+    fa.owner_held_by_p2sh();
+}
+
+/// The latest payout in the history isn't the script Drive's window pays:
+/// a latest change this version doesn't decode, or a history missing a
+/// later change made elsewhere (registered to another P2PKH here).
+#[test]
+fn a_window_the_history_does_not_explain_reads_payout_unknown() {
+    let fa = Fa::new(true);
+    fa.seen(
+        &undecoded_payout_change(&PRO_TX, coin(1)),
+        in_block(TIP - 10),
+    );
+    assert!(fa.quote().unwrap().owner_payout_unknown);
+
+    let fa = Fa::new(true);
+    fa.registered(&payout_script());
+    fa.seen(
+        &undecoded_payout_change(&PRO_TX, coin(1)),
+        in_block(TIP - 10),
+    );
+    assert!(fa.quote().unwrap().owner_payout_unknown);
+    fa.released(Key::Owner);
+
+    let fa = Fa::new(true);
+    fa.registered(&CoreScript::new_p2pkh([0x22; 20]));
+    let q = fa.quote().unwrap();
+    assert!(q.owner_payout_unknown, "{q:?}");
+}
+
+/// Only a fixed owner destination reads unknown: while it still checks,
+/// the reason shows instead.
+#[test]
+fn a_checking_owner_destination_is_not_payout_unknown() {
+    let fa = Fa::new(true);
+    fa.tip(None);
+    let q = fa.quote().unwrap();
+    assert!(
+        matches!(
+            q.owner_destination,
+            Some(WithdrawalDestinationCheck::Checking { .. })
+        ),
+        "{q:?}"
+    );
+    assert!(!q.owner_payout_unknown);
+}
+
+/// Once Drive's window pays a P2SH TRANSFER key itself, the destination
+/// is the script Drive pays and nothing is unknown.
+#[test]
+fn a_p2sh_window_with_no_payout_in_the_history_is_not_unknown() {
+    let fa = Fa::new(true);
+    let sh = key(
+        0,
+        Purpose::TRANSFER,
+        KeyType::BIP13_SCRIPT_HASH,
+        &p2sh_hash(),
+    );
+    fa.plat
+        .with(|w| w.identity = Some(masternode_identity(&PRO_TX, vec![sh, owner_key()])));
+    assert!(!fa.quote().unwrap().owner_payout_unknown);
 }
 
 /// Once Drive's window pays a P2SH TRANSFER key itself (dashpay/platform#5840

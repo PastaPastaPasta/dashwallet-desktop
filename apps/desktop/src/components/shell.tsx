@@ -105,8 +105,11 @@ export function Sidebar({ joined, requests, masternodes, explore, walletConnect 
   const route = useUi((s) => s.route);
   const collapsed = useUi((s) => s.sidebarCollapsed);
   const navId = useId();
+  const [tooltipDismissed, setTooltipDismissed] = useState(false);
+  const enableTooltip = () => setTooltipDismissed(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setTooltipDismissed(true);
       if (e.defaultPrevented || !isSidebarShortcut(e, IS_MAC)) return;
       e.preventDefault();
       if (sidebarShortcutLive(e, document)) toggleSidebar();
@@ -119,24 +122,24 @@ export function Sidebar({ joined, requests, masternodes, explore, walletConnect 
   const items = sidebarItems(joined, explore, masternodes.shown, walletConnect);
   const badges: Partial<Record<Route, number>> = { contacts: requests, masternodes: masternodes.badge };
   const item = (item: SidebarItem) => {
+    const title = t(`routes.${item.route}`);
     const current = item.route === route;
     const count = badges[item.route] ?? 0;
     const badge = count > 0 ? count : null;
     return (
-      <li key={item.route}>
+      <li key={item.route} className="sidebar-entry" onPointerEnter={enableTooltip}>
         <button
           type="button"
           className={`sidebar-item ${current ? "is-current" : ""}`}
           data-testid={`sidebar-${item.route}`}
           aria-current={current ? "page" : undefined}
-          title={collapsed ? t(`routes.${item.route}`) : undefined}
           onClick={() => navigate(item.route)}
         >
           <svg className="sidebar-icon" viewBox="0 0 20 20" aria-hidden="true">
             {item.icon}
           </svg>
           <span className="sidebar-title">
-            {t(`routes.${item.route}`)}
+            {title}
           </span>
           {badge !== null && (
             <span className="sidebar-badge" data-testid={`sidebar-${item.route}-badge`} aria-label={t("shell.sidebar.waiting", { count: badge })}>
@@ -144,22 +147,42 @@ export function Sidebar({ joined, requests, masternodes, explore, walletConnect 
             </span>
           )}
         </button>
+        {collapsed && <SidebarTooltip>{title}</SidebarTooltip>}
       </li>
     );
   };
   return (
-    <nav id={navId} className={collapsed ? "sidebar is-collapsed" : "sidebar"} aria-label={t("shell.sidebar.label")} data-testid="sidebar">
-      <ul role="list" className="sidebar-list">
-        {items.map(item)}
-      </ul>
-      <ul role="list" className="sidebar-list sidebar-foot">
-        {item(SETTINGS)}
-      </ul>
-      <button type="button" className="sidebar-toggle" data-testid="sidebar-toggle" aria-label={toggleLabel} title={toggleLabel} aria-expanded={!collapsed} aria-controls={navId} onClick={toggleSidebar}>
-        <span className="sidebar-toggle-chevron" aria-hidden="true" />
-      </button>
+    <nav
+      className={collapsed ? "sidebar is-collapsed" : "sidebar"}
+      aria-label={t("shell.sidebar.label")}
+      data-testid="sidebar"
+      data-tooltip-dismissed={tooltipDismissed || undefined}
+      onFocus={enableTooltip}
+    >
+      <div className="sidebar-entry sidebar-header" onPointerEnter={enableTooltip}>
+        <button type="button" className="sidebar-toggle" data-testid="sidebar-toggle" aria-label={toggleLabel} aria-expanded={!collapsed} aria-controls={navId} onClick={toggleSidebar}>
+          <svg className="sidebar-icon" viewBox="0 0 20 20" aria-hidden="true">
+            {!collapsed && <path d="M7.5 4h-3a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3Z" fill="currentColor" fillOpacity=".24" stroke="none" />}
+            <rect x="2.5" y="4" width="15" height="12" rx="2" />
+            <path d="M7.5 4v12" />
+          </svg>
+        </button>
+        <SidebarTooltip>{toggleLabel}</SidebarTooltip>
+      </div>
+      <div className="sidebar-nav" id={navId}>
+        <ul role="list" className="sidebar-list">
+          {items.map(item)}
+        </ul>
+        <ul role="list" className="sidebar-list sidebar-foot">
+          {item(SETTINGS)}
+        </ul>
+      </div>
     </nav>
   );
+}
+
+function SidebarTooltip({ children }: { children: string }) {
+  return <span className="sidebar-tooltip" role="tooltip" aria-hidden="true">{children}</span>;
 }
 
 function LockIcon() {
