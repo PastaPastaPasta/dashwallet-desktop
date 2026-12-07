@@ -97,8 +97,13 @@ rust/crates/dw-app/capabilities/*.json
 rust/crates/dw-app/src/api/dex/**
 rust/crates/dw-app/src/api/gift_cards/**
 apps/desktop/src/dex/sell*
+apps/desktop/src/dex/amount*
+apps/desktop/src/dex/picker*
+apps/desktop/src/dex/address*
+apps/desktop/src/screens/dex/DexPage.tsx
 apps/desktop/src/screens/giftCards/*Checkout.tsx
 apps/desktop/src/screens/giftCards/OrderPane.tsx
+apps/desktop/src/screens/giftCards/PurchasePane.tsx
 apps/desktop/src/screens/giftCards/model.ts
 
 # Renderer logic that turns what the user typed into amounts and send requests.
