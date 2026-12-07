@@ -13,7 +13,8 @@
 // key is in a field), the app's log and ui.json (what the UI showed) go to $DW_E2E_OUT; none may
 // hold the key. The suite writes result.json once Core has judged. tauri-driver and WebKitWebDriver
 // listen on free ports, and the run talks to them only once both listeners are in the group it
-// spawned; that group's id goes to $DW_E2E_OUT/driver.pid, so the suite can stop it on a timeout.
+// spawned; that group's id goes to $DW_E2E_DRIVER_PID (default $DW_E2E_OUT/driver.pid), so the suite
+// can stop it on a timeout. The port check runs `ss` (iproute2).
 //
 //   DW_APP=…/dashpay-desktop DWCLI=…/dwcli TAURI_DRIVER=…/tauri-driver DW_E2E_DATADIR=… \
 //   DW_E2E_PASSPHRASE=… DW_E2E_SPV_PEER=127.0.0.1:… DW_E2E_RPC=http://u:p@127.0.0.1:… \
@@ -29,6 +30,7 @@ import { APP, CHAIN, driverGone, driverReady, env, fillSecret, leaks, poll, spaw
 import { ownedProbe, processGroup, ssListing } from "./listeners.ts";
 
 const OUT = resolve(env("DW_E2E_OUT", "test-results/tauri-regtest-vote-added-key"));
+const DRIVER_PID = resolve(env("DW_E2E_DRIVER_PID", resolve(OUT, "driver.pid")));
 const DATADIR = resolve(env("DW_E2E_DATADIR"));
 const PASSPHRASE = env("DW_E2E_PASSPHRASE");
 const PEER = env("DW_E2E_SPV_PEER");
@@ -57,7 +59,7 @@ async function main() {
   let native = await freePort();
   while (native === port) native = await freePort();
   driver = spawnDriver(port, OUT, native);
-  writeFileSync(resolve(OUT, "driver.pid"), `${driver.pid}\n`);
+  writeFileSync(DRIVER_PID, `${driver.pid}\n`);
   await poll(30_000, "both drivers to listen", ownedProbe(ssListing, [port, native], driver.pid, processGroup));
   const wd = new WebDriver(await driverReady(port), OUT);
   // Regtest has no DAPI: masternodes' ProRegTxs, which a vote's collateral comes from, are read from
