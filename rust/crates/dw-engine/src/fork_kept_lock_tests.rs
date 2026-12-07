@@ -2094,3 +2094,89 @@ fn an_overflow_fork_holds_every_input_of_a_payment_known_only_by_its_change_unti
         "the hold ends with P's block, and its change counts"
     );
 }
+
+#[test]
+fn an_asset_lock_funding_fence_locks_fork_kept_lock_coins() {
+    let s = scenario();
+    s.hear_lock();
+    s.mined();
+    s.fork();
+    assert!(s.a_held(), "fork must hold coin a under ForkKeptLock");
+
+    let token = s
+        .session
+        .vault()
+        .authorize(
+            dw_vault::GrantPurpose::PlatformOp {
+                max_duffs: 12 * COIN,
+                max_credits: 0,
+            },
+            Some(&s.id.0),
+            dw_vault::Credential::None,
+        )
+        .unwrap();
+    let signer = s
+        .session
+        .vault()
+        .platform_signer(
+            &s.id.0,
+            &token,
+            dw_vault::SignerScope::PlatformFunding {
+                max_duffs: 12 * COIN,
+            },
+        )
+        .unwrap();
+    let session = Arc::clone(&s.session);
+    let (id, a) = (s.id, s.a);
+    let (needs_held, smaller_inputs) = s
+        .engine
+        .block_on(s.session.on_runtime(async move {
+            let fence = session.coin_fence(id).await?;
+            let snapshot = session.fenced_coins(&fence).await?;
+            assert_eq!(
+                snapshot.excluded.get(&a),
+                Some(&crate::ExclusionReason::ForkKeptLock)
+            );
+            assert!(!snapshot.coins.iter().any(|c| c.utxo.outpoint == a));
+            session
+                .exclude_denominations_under_fence(&fence, &snapshot)
+                .await?;
+
+            let wallet = session.wallet(&id).await?;
+            let needs_held = wallet
+                .asset_locks()
+                .build_asset_lock_transaction(
+                    11 * COIN + COIN / 2,
+                    0,
+                    platform_wallet::AssetLockFundingType::IdentityRegistration,
+                    0,
+                    &signer,
+                )
+                .await
+                .is_ok();
+            let (tx, _) = wallet
+                .asset_locks()
+                .build_asset_lock_transaction(
+                    COIN / 2,
+                    0,
+                    platform_wallet::AssetLockFundingType::IdentityRegistration,
+                    0,
+                    &signer,
+                )
+                .await
+                .expect("free coins still fund a smaller asset lock");
+            let smaller_inputs: Vec<OutPoint> = tx.input.iter().map(|i| i.previous_output).collect();
+            drop(fence);
+            Ok((needs_held, smaller_inputs))
+        }))
+        .unwrap();
+
+    assert!(
+        !needs_held,
+        "asset-lock funding must not select the ForkKeptLock coin"
+    );
+    assert!(
+        !smaller_inputs.contains(&a),
+        "smaller asset lock must not spend the ForkKeptLock coin: {smaller_inputs:?}"
+    );
+}
