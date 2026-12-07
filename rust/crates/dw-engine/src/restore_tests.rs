@@ -5405,6 +5405,7 @@ fn a_contact_with_zero_creation_height_floors_seen_rewind_at_birth() {
         "contact with height 0 must floor seen rewind at birth checkpoint 699, not 0"
     );
 
+    drop(w);
     let session = reopen(&engine, session);
     assert_eq!(birth_height(&engine, &session, id), 700);
     assert_eq!(stored_birth(&session, id), Some(700));
@@ -5442,6 +5443,7 @@ fn a_rescan_covering_a_cancelled_replays_owed_start_clears_wide_scan_marker() {
     );
 
     // Reopen: no extra replay is recorded.
+    drop(live);
     let session = reopen(&engine, session);
     assert_eq!(replay_record(&engine, &session, id), None);
 }
