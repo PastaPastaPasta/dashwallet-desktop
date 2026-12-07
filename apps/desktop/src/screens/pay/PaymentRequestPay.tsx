@@ -177,8 +177,8 @@ export function RequestPanel({
   onFallback: () => void;
   onBack: () => void;
   reviewRef?: React.Ref<HTMLButtonElement>;
-  /** This wallet already sent to the link's own address. */
-  sentBefore?: boolean;
+  /** Whether this wallet already sent to the link's own address; `null` while that is being read. */
+  sentBefore?: boolean | null;
 }) {
   const t = useT();
   const unit = shown.name;
@@ -203,7 +203,7 @@ export function RequestPanel({
             {t("pay.request.fallbackNote")}
           </p>
         )}
-        {fallback && sentBefore && (
+        {fallback && sentBefore === true && (
           <p className="form-problem" data-testid="pay-request-fallback-sent">
             {t("pay.request.fallbackSent")}
           </p>
@@ -213,7 +213,7 @@ export function RequestPanel({
             {t("pay.request.back")}
           </DashButton>
           {fallback && (
-            <DashButton variant="tintedBlue" size="large" data-testid="pay-request-fallback" onClick={onFallback}>
+            <DashButton variant="tintedBlue" size="large" data-testid="pay-request-fallback" disabled={sentBefore === null} onClick={onFallback}>
               {t("pay.request.payAddress")}
             </DashButton>
           )}
@@ -339,13 +339,15 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
   });
   const request = opened.data?.kind === "ready" ? opened.data.request : null;
   const fallbackAddress = opened.data?.kind === "failed" ? (opened.data.fallback?.address ?? null) : null;
-  const sentBefore = useQuery({
+  const sentQuery = useQuery({
     queryKey: ["pay-request-sent-before", network.dirName, walletId, fallbackAddress],
     queryFn: () => b.historyPage(walletId, { sort: "newestFirst", cursor: null, limit: 1, categories: ["sent"], text: fallbackAddress }),
     enabled: fallbackAddress !== null,
     staleTime: 0,
     gcTime: 0,
-  }).data?.rows.length;
+  });
+  // A history read that failed warns too: it cannot rule a payment out.
+  const sentBefore = sentQuery.isPending ? null : sentQuery.isError || sentQuery.data.rows.length > 0;
   const draft = useRequestDraft(walletId, locked, request);
   const sheets = usePaySheets(`request:${walletId}:${request?.id ?? "none"}`, walletId, draft, () => undefined);
   const { phase } = sheets;
@@ -375,7 +377,7 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
         canReview={ready && !!estimate.data && !!spec}
         watchOnly={watchOnly}
         reviewRef={reviewButton}
-        sentBefore={!!sentBefore}
+        sentBefore={sentBefore}
         onReview={() => {
           if (!spec || !estimate.data || !request || !requestLive(request.expiresAt, Date.now())) return;
           sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change, spec.more), spec);
