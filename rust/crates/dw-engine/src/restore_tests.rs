@@ -5301,3 +5301,60 @@ fn a_wallet_born_at_the_first_stored_header_is_not_reported() {
 
     assert_eq!(engine.block_on(session.history_gap()).unwrap(), None);
 }
+
+#[test]
+fn a_contact_with_zero_creation_height_floors_seen_rewind_at_birth() {
+    use dpp::identity::IdentityV0;
+    use dpp::prelude::{Identifier, Identity};
+    use platform_wallet::{ContactRequest, EstablishedContact};
+
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = open_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = born_at_700(&engine, &session);
+
+    let me = Identifier::new([0x11; 32]);
+    let friend = Identifier::new([0x22; 32]);
+    let w = engine.block_on(session.wallet(&id)).unwrap();
+    engine.block_on(async {
+        let mut state = w.state_mut().await;
+        state
+            .identity_manager
+            .add_identity(
+                Identity::V0(IdentityV0 {
+                    id: me,
+                    public_keys: Default::default(),
+                    balance: 0,
+                    revision: 0,
+                }),
+                0,
+                id.0,
+                w.persister(),
+            )
+            .unwrap();
+        let managed = state.identity_manager.managed_identity_mut(&me).unwrap();
+        let req = |from, to| ContactRequest::new(from, to, 0, 0, 0, vec![1; 96], 0, 1_000_000);
+        managed.apply_established_contact(EstablishedContact::new(
+            friend,
+            req(me, friend),
+            req(friend, me),
+        ));
+        // Simulate a DashPay backfill lowering the checkpoint to 800 while scan_target is 1000.
+        state.core_wallet.update_synced_height(800);
+    });
+
+    let guard = engine.block_on(session.replay_guard(id, 0));
+    assert!(
+        matches!(guard, Err(EngineError::RescanInProgress)),
+        "{guard:?}"
+    );
+    assert_eq!(
+        replay_record(&engine, &session, id),
+        Some((699, HEIGHT)),
+        "contact with height 0 must floor seen rewind at birth checkpoint 699, not 0"
+    );
+
+    let session = reopen(&engine, session);
+    assert_eq!(birth_height(&engine, &session, id), 700);
+    assert_eq!(stored_birth(&session, id), Some(700));
+}

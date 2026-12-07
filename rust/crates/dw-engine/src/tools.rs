@@ -412,8 +412,9 @@ impl NetworkSession {
             let contacts = (info.identity_manager.managed_identities())
                 .flat_map(|m| m.dashpay().established_contacts().values())
                 .map(|c| {
-                    (c.outgoing_request.core_height_created_at)
-                        .min(c.incoming_request.core_height_created_at)
+                    let h = (c.outgoing_request.core_height_created_at)
+                        .min(c.incoming_request.core_height_created_at);
+                    if h == 0 { birth } else { h }
                 })
                 .min();
             match contacts {
