@@ -7,8 +7,10 @@
 //! pass its name to Cargo and add `-- --ignored`.
 
 use std::collections::BTreeSet;
-use std::process::Command;
+use std::io::Read;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use dashcore::{OutPoint, Transaction, Txid};
 
@@ -21,22 +23,83 @@ use crate::send::CoinSource;
 use crate::session::NetworkSession;
 use crate::{Engine, WalletId};
 
+/// Headroom over measured 128–162 s serial runs of the crash-send cases.
+const SUBPROCESS_DEADLINE: Duration = Duration::from_secs(360);
+
+/// Runs `cmd` with a parent-enforced `deadline`, draining stdout and stderr on
+/// helper threads so pipes cannot stall. On expiry, kills and reaps the child
+/// and returns `Err((stdout, stderr))`.
+pub(crate) fn run_child_with_deadline(
+    mut cmd: Command,
+    deadline: Duration,
+) -> Result<(std::process::ExitStatus, String, String), (String, String)> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start test subprocess");
+    let mut stdout = child.stdout.take().unwrap();
+    let out = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = stdout.read_to_string(&mut s);
+        s
+    });
+    let mut stderr = child.stderr.take().unwrap();
+    let err = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = stderr.read_to_string(&mut s);
+        s
+    });
+    let start = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return Ok((status, out.join().unwrap(), err.join().unwrap()));
+        }
+        if start.elapsed() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err((out.join().unwrap(), err.join().unwrap()));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[test]
 fn all_cases_in_a_subprocess() {
     let (_, module) = module_path!().split_once("::").unwrap();
     let filter = format!("{module}::");
-    let output = Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored", "--test-threads=1", &filter])
-        .output()
-        .expect("start the crash-send tests");
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut cmd = Command::new(std::env::current_exe().unwrap());
+    cmd.args(["--ignored", "--test-threads=1", "--nocapture", &filter]);
+    let (status, stdout, stderr) = match run_child_with_deadline(cmd, SUBPROCESS_DEADLINE) {
+        Ok(res) => res,
+        Err((stdout, stderr)) => panic!(
+            "crash-send subprocess timed out after {SUBPROCESS_DEADLINE:?} (filter {filter}):\n{stdout}{stderr}"
+        ),
+    };
     assert!(
-        output.status.success() && !stdout.contains("test result: ok. 0 passed;"),
-        "crash-send subprocess exited with {}:\n{stdout}{}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr)
+        status.success() && !stdout.contains("test result: ok. 0 passed;"),
+        "crash-send subprocess exited with {status}:\n{stdout}{stderr}"
     );
     print!("{stdout}");
+}
+
+#[test]
+fn parent_deadline_kills_a_blocked_subprocess_and_captures_output() {
+    let cmd = if cfg!(windows) {
+        let mut c = Command::new("cmd");
+        c.args(["/C", "echo partial-out && ping -n 10 127.0.0.1 >nul"]);
+        c
+    } else {
+        let mut c = Command::new("sh");
+        c.args(["-c", "echo partial-out; exec sleep 30"]);
+        c
+    };
+    let err = run_child_with_deadline(cmd, Duration::from_millis(250)).unwrap_err();
+    assert!(
+        err.0.contains("partial-out"),
+        "partial stdout captured on timeout: {err:?}"
+    );
 }
 
 fn held(engine: &Engine, session: &NetworkSession, id: WalletId) -> BTreeSet<OutPoint> {

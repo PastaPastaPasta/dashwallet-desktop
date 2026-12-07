@@ -21,7 +21,7 @@ use crate::{DashNetwork, Engine, WalletBalances, WalletId};
 #[path = "asset_unlock_status_tests.rs"]
 mod asset_unlock_status_tests;
 #[path = "crash_send_tests.rs"]
-mod crash_send_tests;
+pub(crate) mod crash_send_tests;
 #[path = "dismissed_spend_disk_tests.rs"]
 mod dismissed_spend_disk_tests;
 #[path = "dropped_claim_tests.rs"]
