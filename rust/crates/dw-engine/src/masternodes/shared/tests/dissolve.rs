@@ -740,3 +740,56 @@ fn test_a_reward_change_in_a_block_a_fork_replaced_holds_dissolve_after_a_restar
     );
     dissolve_now(&f, txid, 0).unwrap();
 }
+
+#[test]
+fn test_abandoning_a_shared_payout_change_releases_its_fee_coins_and_reads_when_mined() {
+    let f = fx(3, true);
+    let (_, txid) = listed(&f);
+    f.credit(0, 9, COIN);
+    let update = f
+        .run(f.mn().update_share(
+            f.wallets[0],
+            UpdateShareRequest {
+                pro_tx_hash: txid.to_string(),
+                share_index: 0,
+                reward: RewardChoice::NewAddress,
+            },
+            f.grant(0, COIN),
+        ))
+        .unwrap();
+    let u = f.net.sent()[0].clone();
+    assert!(!f.locked(0).is_empty(), "fee coins are locked while sent");
+    assert_eq!(op_state_of(&f, &update.id), ProTxOperationState::Sent);
+
+    // Abandon the payout change in Activity.
+    let (s, wid) = (Arc::clone(&f.session), f.wallets[0]);
+    let utxid = u.txid();
+    f.run(f.session.on_runtime(async move {
+        let manager = s.manager()?;
+        s.abandon_inner(&manager, wid, utxid).await
+    }))
+    .unwrap();
+
+    // Trigger lock settlement via list/read and verify state and unlocked fee inputs.
+    assert_eq!(op_state_of(&f, &update.id), ProTxOperationState::Abandoned);
+    let _ = f.run(f.mn().operations(f.wallets[0])).unwrap();
+    assert!(
+        f.locked(0).is_empty(),
+        "abandoning UpdateShare must release its fee inputs: {:?}",
+        f.locked(0)
+    );
+    let resend = f.run(f.mn().resend_operation(
+        f.wallets[0],
+        update.id.clone(),
+        f.grant(0, COIN),
+    ));
+    assert_eq!(resend.unwrap_err().code(), "masternodes.operation_state");
+
+    // If Core still mines the same txid later, it reads Confirmed.
+    mine_unlocked(&f, 0, u, 105);
+    f.tip(112);
+    assert_eq!(
+        op_state_of(&f, &update.id),
+        ProTxOperationState::Confirmed { height: 105 }
+    );
+}

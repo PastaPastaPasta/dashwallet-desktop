@@ -606,7 +606,9 @@ pub(crate) fn abandon_settled(
     if state != ProTxOperationState::Sent
         || !matches!(
             kind_of(&row.kind),
-            ProTxOperationKind::Registration | ProTxOperationKind::UpdateRegistrar
+            ProTxOperationKind::Registration
+                | ProTxOperationKind::UpdateRegistrar
+                | ProTxOperationKind::UpdateShare
         )
     {
         return state;
@@ -986,7 +988,9 @@ impl NetworkSession {
         let abandoned = self.abandoned_txids(wallet).await?;
         let covered = matches!(
             kind_of(&row.kind),
-            ProTxOperationKind::Registration | ProTxOperationKind::UpdateRegistrar
+            ProTxOperationKind::Registration
+                | ProTxOperationKind::UpdateRegistrar
+                | ProTxOperationKind::UpdateShare
         );
         let marked = covered
             && (row.txid.as_deref())
