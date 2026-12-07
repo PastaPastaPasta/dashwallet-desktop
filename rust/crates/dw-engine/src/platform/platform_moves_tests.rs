@@ -278,6 +278,45 @@ fn a_done_move_takes_the_fee_on_its_fee_source() {
     assert_eq!((r.fee_taken, r.inputs[0].unseen), (None, 650));
 }
 
+#[test]
+fn done_contact_payout_reports_actual_debit_or_estimated_fee() {
+    let mut r = record("p1", 1, &[("a", 1), ("b", 1)]);
+    r.kind = MoveKind::ToContact;
+    r.credits = 1_250; // budget: 1_100 + 3 * 50
+    r.fee_credits = 50;
+    (
+        r.inputs[0].before,
+        r.inputs[0].credits,
+        r.inputs[0].fee_source,
+    ) = (1_000, 600, true);
+    (r.inputs[1].before, r.inputs[1].credits) = (500, 500);
+
+    // While pending, activity still shows the budget and is not marked estimated.
+    let pending_act = r.activity();
+    assert_eq!(pending_act.credits, 1_250);
+    assert!(!pending_act.estimated);
+
+    // Done with metered fee (20) differing from the reserve (150) and estimate (50).
+    let after = Seen {
+        height: 3,
+        at: [("a".into(), Some((1, 380))), ("b".into(), Some((1, 0)))].into(),
+    };
+    r.done(&after);
+    let done_act = r.activity();
+    assert_eq!(r.fee_taken, Some(20));
+    assert_eq!(done_act.credits, 1_120);
+    assert_eq!(done_act.fee_credits, Some(20));
+    assert!(!done_act.estimated);
+
+    // Done with unobserved fee: shows amount + estimate and is marked estimated.
+    r.inputs[1].before = 0;
+    r.done(&after);
+    let est_act = r.activity();
+    assert_eq!(r.fee_taken, None);
+    assert_eq!(est_act.credits, 1_150);
+    assert!(est_act.estimated);
+}
+
 fn address(byte: u8) -> PlatformAddress {
     PlatformAddress::P2pkh([byte; 20])
 }
