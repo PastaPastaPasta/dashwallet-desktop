@@ -110,13 +110,18 @@ class DwdGovernanceAddedKeyUi(DwdGovernanceUi):
         # The framework wants it defined here; the network is dwd_governance_ui.py's.
         super().set_test_params()
 
-    def run_test(self):
-        out = os.environ.get("DW_E2E_OUT", os.path.join(self.options.tmpdir, "ui"))
-        os.makedirs(out, exist_ok=True)
-        driver_pid = os.path.join(out, f"driver-{os.getpid()}.pid")
-        clear_stale(out, driver_pid)
+    def setup_chain(self):
+        self.out = os.environ.get("DW_E2E_OUT", os.path.join(self.options.tmpdir, "ui"))
+        os.makedirs(self.out, exist_ok=True)
+        self.driver_pid = os.path.join(self.out, f"driver-{os.getpid()}.pid")
+        clear_stale(self.out, self.driver_pid)
         if shutil.which("ss") is None:
             raise AssertionError("ss not found (apt install iproute2): the UI run checks its drivers' ports with it")
+        super().setup_chain()
+
+    def run_test(self):
+        out = self.out
+        driver_pid = self.driver_pid
         node = self.nodes[0]
         time.sleep(1.5)  # peers keep a spork signed in the same second as the one they have
         for spork in ("SPORK_2_INSTANTSEND_ENABLED", "SPORK_19_CHAINLOCKS_ENABLED"):
@@ -178,6 +183,8 @@ class DwdGovernanceAddedKeyUi(DwdGovernanceUi):
             group = driver_group(driver_pid)
             if group is not None:
                 stop_group(group)
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(driver_pid)
             found = sorted(set(leaks(out, secrets) + leaks(dwcli.root, secrets)))
             if found:
                 raise AssertionError(f"the voting key in plain text in {found}; the run's lines are not logged")
