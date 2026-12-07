@@ -69,16 +69,24 @@ fn open_in_child_with(root: &Path, without_p9a: bool) -> String {
     child_result("child_open", root, if without_p9a { &p9a } else { &[] })
 }
 
+static SPAWN_GATE: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 /// Runs the test `name` in a child process on `root`, with `env`; what it
 /// printed after [`RESULT`].
 fn child_result(name: &str, root: &Path, env: &[(&str, &str)]) -> String {
-    let out = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", name, "--nocapture", "--test-threads=1"])
-        .env(CHILD_ROOT, root)
-        .envs(env.iter().copied())
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let child = {
+        let _spawn = SPAWN_GATE.read().unwrap();
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--nocapture", "--test-threads=1"])
+            .env(CHILD_ROOT, root)
+            .envs(env.iter().copied())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let out = child.wait_with_output().unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
     match stdout
         .lines()
@@ -489,13 +497,16 @@ fn a_cancelled_request_never_runs() {
     engine
         .block_on(engine.request_restore(&DashNetwork::Regtest))
         .unwrap();
-    engine
-        .block_on(engine.cancel_restore(&DashNetwork::Regtest))
-        .unwrap();
-    assert_eq!(dw_store_upgrade::pending_restore(&f.net).unwrap(), None);
-    engine
-        .block_on(engine.keep_current_files(&DashNetwork::Regtest))
-        .unwrap();
+    {
+        let _no_spawn = SPAWN_GATE.write().unwrap();
+        engine
+            .block_on(engine.cancel_restore(&DashNetwork::Regtest))
+            .unwrap();
+        assert_eq!(dw_store_upgrade::pending_restore(&f.net).unwrap(), None);
+        engine
+            .block_on(engine.keep_current_files(&DashNetwork::Regtest))
+            .unwrap();
+    }
     close(engine);
     heal(&f);
     assert_eq!(open_in_child(&f.root), "ok");
