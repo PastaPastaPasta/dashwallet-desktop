@@ -123,34 +123,58 @@ function withdrawPlan(balance: bigint, amount: WithdrawAmount): bigint {
   return credits;
 }
 
-/** A top-up from Platform's rules (credits): dpp's fee for one input, the band input 0 keeps (three
- * fees) and the least an identity is funded with. */
+/** A top-up from Platform's rules (credits): dpp's fee (a base and a per-input cost, one input's
+ * totalling the fee below), the band input 0 keeps (three fees), the least input and the least an
+ * identity is funded with. */
 export const FROM_PLATFORM_RULES = { fee: 1_000_000n, band: 3_000_000n, min: 200_000n } as const;
+const feeFor = (inputs: number) => 500_000n + 500_000n * BigInt(inputs);
+const keepFor = (inputs: number) => 3n * feeFor(inputs);
+const MIN_INPUT = 100_000n;
 
-/** The engine's plan (C-routes C3-3), one band: the addresses in order, input 0 keeping the band;
- * Max is what they hold less it. */
-function fromPlatformPlan(addresses: readonly PlatformAddressRow[], amount: WithdrawAmount): { credits: bigint; inputs: PlatformAddressRow[]; debit: bigint } {
+/** The engine's plan (`top_up_plan`): input 0 is the first funded address that keeps the band for
+ * the inputs the plan takes, so the plan is made again with that count's band until it holds; Max
+ * is what the taken addresses hold less it. */
+function fromPlatformPlan(addresses: readonly PlatformAddressRow[], amount: WithdrawAmount): { credits: bigint; inputs: PlatformAddressRow[]; debit: bigint; fee: bigint } {
   const R = FROM_PLATFORM_RULES;
   const ordered = [...addresses].sort((a, b) => (a.address < b.address ? -1 : 1)).filter((a) => BigInt(a.credits) > 0n);
   const usable = ordered.reduce((n, a) => n + BigInt(a.credits), 0n);
-  const max = usable > R.band ? usable - R.band : 0n;
-  const credits = amount.kind === "all" ? max : BigInt(amount.credits);
-  if (credits < R.min) throw fail("credits.send_out_of_range", "below the minimum", { kind: "creditMinimum", min: String(R.min) });
-  if (credits > max) throw fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(credits + R.band), available: String(usable) });
-  const inputs: PlatformAddressRow[] = [];
-  let left = credits;
-  for (const [i, a] of ordered.entries()) {
-    if (left === 0n) break;
-    const can = BigInt(a.credits) - (i === 0 ? R.band : 0n);
-    const claim = can < left ? can : left;
-    if (claim <= 0n) continue;
-    inputs.push({ address: a.address, credits: String(claim) });
-    left -= claim;
+  const wanted = amount.kind === "all" ? null : BigInt(amount.credits);
+  if (wanted !== null && wanted < R.min) throw fail("credits.send_out_of_range", "below the minimum", { kind: "creditMinimum", min: String(R.min) });
+  let count = 1;
+  for (;;) {
+    const reserve = keepFor(count);
+    const first = ordered.findIndex((a) => BigInt(a.credits) >= reserve + MIN_INPUT);
+    const candidates = first < 0 ? [] : [ordered[first], ...ordered.slice(first + 1).filter((a) => BigInt(a.credits) >= MIN_INPUT)];
+    const held = candidates.reduce((n, a) => n + BigInt(a.credits), 0n);
+    const max = held > reserve ? held - reserve : 0n;
+    const credits = wanted ?? max;
+    if (credits < R.min) throw fail("credits.send_out_of_range", "below the minimum", { kind: "creditMinimum", min: String(R.min) });
+    if (candidates.length === 0 || credits > max)
+      throw fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(credits + reserve), available: String(usable) });
+    const inputs: PlatformAddressRow[] = [];
+    let left = credits;
+    for (const [i, a] of candidates.entries()) {
+      if (left === 0n) break;
+      const room = BigInt(a.credits) - (i === 0 ? reserve : 0n);
+      let claim = room < left ? room : left;
+      if (i > 0 && claim < MIN_INPUT && inputs.length > 0) {
+        const short = MIN_INPUT - claim;
+        const prev = inputs[inputs.length - 1];
+        prev.credits = String(BigInt(prev.credits) - short);
+        claim = MIN_INPUT;
+      }
+      inputs.push({ address: a.address, credits: String(claim) });
+      left -= claim;
+      if (inputs.length > 1 && claim === MIN_INPUT && left < 0n) left = 0n;
+    }
+    if (inputs.length > count) {
+      count = inputs.length;
+      continue;
+    }
+    const firstRow = ordered.find((a) => a.address === inputs[0]?.address);
+    const debit = credits + (firstRow ? BigInt(firstRow.credits) - BigInt(inputs[0].credits) : 0n);
+    return { credits, inputs, debit, fee: feeFor(inputs.length) };
   }
-  // The fee can take all input 0 keeps: the debit the grant covers is the claims and that remainder.
-  const first = ordered.find((a) => a.address === inputs[0]?.address);
-  const debit = credits + (first ? BigInt(first.credits) - BigInt(inputs[0].credits) : 0n);
-  return { credits, inputs, debit };
 }
 
 const changed = ({ world, emit }: Ctx, walletId: string) =>
@@ -182,7 +206,7 @@ export function landHeldTopUp(d: TopUpDeps, ctx: Ctx, id: string): void {
   const p = ctx.world.pending.platform;
   const held = p?.heldTopUps?.[id];
   if (!p || !held) return;
-  const fee = FROM_PLATFORM_RULES.fee;
+  const fee = feeFor(held.inputs.length);
   debitInputs(p, held.inputs, fee);
   apply(d, ctx, held.walletId, d.dashpay(ctx.world, held.walletId, held.identity), held.identity, BigInt(held.credits));
   p.activity = p.activity.map((a) => (a.id === id ? { ...a, credits: String(BigInt(held.credits) + fee), feeCredits: String(fee) } : a));
@@ -272,19 +296,17 @@ export function topUpHandlers(d: TopUpDeps): Handlers {
     // C-routes D-C3, in the engine's order: mainnet, address funds, a hold, the plan, the grant.
     credits_top_up_from_platform_quote: ({ walletId, identity, amount }, { world }) => {
       d.dashpay(world, walletId, identity);
-      const { credits, inputs, debit } = fromPlatformChecks(world, amount);
-      const fee = FROM_PLATFORM_RULES.fee;
+      const { credits, inputs, debit, fee } = fromPlatformChecks(world, amount);
       return { credits: String(credits), feeCredits: String(fee), debitCredits: String(debit), inputs, grant: { maxDuffs: 0, maxCredits: String(debit) } };
     },
     credits_top_up_from_platform: ({ walletId, identity, amount, feeInput, grant }, ctx) => {
       const { world } = ctx;
       const dp = d.dashpay(world, walletId, identity);
-      const { p, credits, inputs, debit } = fromPlatformChecks(world, amount);
+      const { p, credits, inputs, debit, fee } = fromPlatformChecks(world, amount);
       // As the engine: the fee source and its claim Confirm showed, or nothing (before the grant).
       if (feeInput && (inputs[0]?.address !== feeInput.address || inputs[0]?.credits !== feeInput.credits))
         throw fail("credits.quote_changed", "the fee input changed since this top-up was quoted");
       preCheck(p);
-      const fee = FROM_PLATFORM_RULES.fee;
       const g = d.grant(world, grant, walletId, ["platformOp"]);
       if (g?.grant.purpose.kind !== "platformOp") throw fail("platform.grant_invalid", "grant invalid");
       if (BigInt(g.grant.purpose.maxCredits) < debit)

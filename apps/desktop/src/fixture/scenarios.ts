@@ -258,7 +258,7 @@ function wallet(variant: HistoryVariant, plainWords: boolean): FixtureWallet {
       balances: variant === "empty" ? ZERO_BALANCES : FUNDED_BALANCES,
     },
     rows,
-    coins: buildCoins(variant, rows.find((r) => r.amount > 0 && r.status.kind === "unconfirmed" && !r.status.instantLocked)?.txid),
+    coins: buildCoins(variant, rows.find((r) => r.amount > 0 && r.status.kind === "unconfirmed" && !r.status.instantLocked)?.txid, rows.find((r) => r.amount > 0 && r.status.kind === "unconfirmed" && !r.status.instantLocked)?.address),
     receive: newReceiveWorld(),
   };
 }

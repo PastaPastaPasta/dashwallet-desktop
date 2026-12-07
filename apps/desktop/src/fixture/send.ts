@@ -166,7 +166,7 @@ export const newReceiveWorld = (): ReceiveWorld => ({ firstUnused: 0, issued: 0,
 /** The funded wallet's coins: the confirmed ones add up to `FUNDED_BALANCES.confirmed`; the
  * unconfirmed one (neither mined nor InstantSend-locked) cannot be spent yet. It is the output of
  * the history's pending receive, `pendingTxid`, when there is one. */
-export function buildCoins(variant: HistoryVariant, pendingTxid?: string): Utxo[] {
+export function buildCoins(variant: HistoryVariant, pendingTxid?: string, pendingAddress?: string | null): Utxo[] {
   if (variant === "empty") return [];
   const { hex, address } = makeIds(prng(0x5e17));
   const coin = (amount: number, confirmations: number, extra: Partial<Utxo> = {}): Utxo => ({
@@ -196,7 +196,7 @@ export function buildCoins(variant: HistoryVariant, pendingTxid?: string): Utxo[
     coin(750_000_000, 40),
     coin(250_000_000, 12, { isChange: true }),
     coin(19_698_287, 6),
-    coin(20_000_000, 0, pendingTxid ? { outpoint: { txid: pendingTxid, vout: 0 } } : {}),
+    coin(20_000_000, 0, pendingTxid ? { outpoint: { txid: pendingTxid, vout: 0 }, ...(pendingAddress ? { address: pendingAddress } : {}) } : {}),
   ];
 }
 

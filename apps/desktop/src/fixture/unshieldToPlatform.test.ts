@@ -56,7 +56,7 @@ describe("fixture Shielded → Platform", () => {
     expect(BigInt(shielded().balance)).toBe(before - BigInt(q.totalCredits));
     expect(BigInt(onReceive())).toBe(was + 10000000000n);
     expect(shielded().activity[0]).toMatchObject({ kind: "unshield", direction: "out", status: "confirmed", counterparty: platform().receive.address });
-    expect(platform().activity[0]).toMatchObject({ kind: "incoming", credits: "10000000000", address: platform().receive.address });
+    expect(platform().activity[0]).toMatchObject({ kind: "fromShielded", credits: "10000000000", address: platform().receive.address });
   });
 
   it("pending: nothing reaches Platform, the spend's total stays reserved and the row stays pending", async () => {
@@ -69,6 +69,7 @@ describe("fixture Shielded → Platform", () => {
     expect(out.unresolved).not.toBeNull();
     expect([BigInt(shielded().balance), onReceive()]).toEqual([before - BigInt(q.totalCredits), was]);
     expect(shielded().activity[0]).toMatchObject({ kind: "unshield", status: "pending" });
+    expect(platform().activity.some((a) => a.kind === "fromShielded")).toBe(false);
     // The reserved credits are not spendable again: the old Max is now short.
     const max = String(before - BigInt(q.feeCredits));
     await expect(backend.unshieldToPlatformQuote(W, max, null)).rejects.toMatchObject({ code: SHIELDED_CODES.insufficientFunds });
