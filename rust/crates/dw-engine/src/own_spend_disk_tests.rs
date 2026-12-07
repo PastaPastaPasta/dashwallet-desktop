@@ -203,6 +203,45 @@ pub(super) fn send_to(
     sent[0].clone()
 }
 
+/// [`send`], retrying the prepare while a dropped draft's pending-spend
+/// fence still holds the coin.
+pub(super) fn send_when_free(
+    engine: &Engine,
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+    source: CoinSource,
+    amount: u64,
+) -> Transaction {
+    let mut sent = None;
+    eventually("the dropped draft lets go of the coin", || {
+        let broadcaster = Arc::new(Accept::default());
+        let (draft, prepared) = prepare_to(
+            engine,
+            session,
+            id,
+            source.clone(),
+            FOREIGN,
+            amount,
+            false,
+            &broadcaster,
+        );
+        match prepared {
+            Ok(prepared) => {
+                engine.block_on(draft.broadcast(prepared)).unwrap();
+                let txs = broadcaster.0.lock().unwrap();
+                assert_eq!(txs.len(), 1);
+                sent = Some(txs[0].clone());
+                true
+            }
+            Err(crate::EngineError::Send(crate::send::SendFailure::OutpointUnavailable(_))) => {
+                false
+            }
+            Err(error) => panic!("{error:?}"),
+        }
+    });
+    sent.unwrap()
+}
+
 pub(super) fn send_invoice(
     engine: &Engine,
     session: &Arc<NetworkSession>,
