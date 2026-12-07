@@ -826,6 +826,60 @@ fn a_fork_row_whose_record_doesnt_read_holds_its_released_coins_again() {
     }
 }
 
+#[test]
+fn a_legacy_text_record_blob_holds_its_released_coins_and_refuses_when_unreadable() {
+    for pin in PINS {
+        // (1) Startup repair treats TEXT record_blob like an unreadable BLOB
+        // and holds the intact released_coins list.
+        let (_dir, engine, id, funding, claim, network) = non_push_only_claim_the_fork_dropped(pin);
+        let a = OutPoint::new(funding.txid(), 0);
+        on_store(
+            &network,
+            "UPDATE core_dropped_unsigned_spends SET record_blob = 'not-a-blob'",
+            [],
+        );
+        let session = open(&engine);
+        assert!(!stored(session.data_dir(), id, claim.txid()));
+        assert_eq!(fork_rows(session.data_dir(), id, claim.txid()), 0);
+        assert!(!spendable(&engine, &session, id, a), "{pin:?}: A is held");
+        let raw = restored_record(&session, id, claim.txid()).expect("recorded");
+        assert!(raw.contains("\"verdict\":\"doubt\""), "{raw}");
+        assert!(raw.contains("\"restored_transaction\":false"), "{raw}");
+        drop(session);
+
+        // (2) Fallback path (repair stopped before commit) holds the intact
+        // released_coins list when record_blob is TEXT.
+        let (_dir, engine, id, funding, claim, network) = non_push_only_claim_the_fork_dropped(pin);
+        let a = OutPoint::new(funding.txid(), 0);
+        on_store(
+            &network,
+            "UPDATE core_dropped_unsigned_spends SET record_blob = 'not-a-blob'",
+            [],
+        );
+        arm(&network, Stop::BeforeCommit);
+        let session = open(&engine);
+        assert!(session.spends.snapshot(&id).contains(&a), "{pin:?}: fallback holds A");
+        session.spends.forget_wallet(&id);
+        assert!(!spendable(&engine, &session, id, a), "{pin:?}: A stays held");
+        assert_eq!(fork_rows(&network, id, claim.txid()), 1);
+        drop(session);
+
+        // (3) When neither record_blob (TEXT) nor released_coins identifies the
+        // claim's inputs, opening the network still refuses.
+        let (_dir, engine, id, funding, claim, network) = non_push_only_claim_the_fork_dropped(pin);
+        let a = encode_outpoint(&OutPoint::new(funding.txid(), 0));
+        on_store(
+            &network,
+            "UPDATE core_dropped_unsigned_spends SET record_blob = 'not-a-blob', released_coins = 'not json'",
+            [],
+        );
+        let result = engine.block_on(engine.open_network(DashNetwork::Regtest, offline()));
+        assert!(matches!(result, Err(crate::EngineError::Storage(_))), "{pin:?}");
+        assert_eq!(fork_rows(&network, id, claim.txid()), 1, "{pin:?}: row stays");
+        assert_eq!(coin_spent(&network, id, &a).0, 0, "{pin:?}");
+    }
+}
+
 /// A fork-dropped claim X whose change a fork-dropped Y spends, Y's fork
 /// row holding a lock: the lock in Y's row settles X's tree, so both come
 /// back with A held, and X's change, which the fork took with X, comes
