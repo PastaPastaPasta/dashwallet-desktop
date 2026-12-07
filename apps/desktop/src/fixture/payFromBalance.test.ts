@@ -57,6 +57,15 @@ describe("fixture contact payment from a balance", () => {
     expect(await refusal(cmd.contactPayQuote(W, ME, IDENTITY.alice, CREDITS, "shielded"))).not.toBe("platform.unavailable");
   });
 
+  it("quotes a pending incoming contact but refuses to pay one", async () => {
+    const grace = IDENTITY.grace;
+    const q = await cmd.contactPayQuote(W, ME, grace, CREDITS, "platform");
+    expect(q.credits).toBe(CREDITS);
+    expect(await refusal(cmd.contactPayQuote(W, ME, grace, CREDITS, "shielded"))).toBe("platform.feature_off");
+    const [grant] = await cmd.authorizeSet([{ kind: "platformOp", maxDuffs: q.grant.maxDuffs, maxCredits: q.grant.maxCredits }], W, PASS);
+    expect(await refusal(cmd.contactPay(W, ME, grace, { credits: CREDITS, source: "platform", note: null, confirmUnrecorded: false }, grant.id))).toBe("contact.ineligible");
+  });
+
   it("pays: sent, the balance debited and a contact payment row naming the contact", async () => {
     const before = await cmd.platformAddresses(W);
     const out = await pay();

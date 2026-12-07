@@ -696,9 +696,9 @@ function paymentsChanged(ctx: Ctx, walletId: string, identity: string) {
 }
 
 /** A payout's payee, as a contact draft checks it, then its source (`core` is a draft's). */
-export function payeeOfPayout(w: World, walletId: string, pair: Pair, credits: string, source: PaymentSourceName): ContactDetailInfo {
+export function payeeOfPayout(w: World, walletId: string, pair: Pair, credits: string, source: PaymentSourceName, stage: "draft" | "prepare" = "prepare"): ContactDetailInfo {
   if (source === "core" || !/^[0-9]+$/.test(credits) || BigInt(credits) === 0n) throw fail("invalid_argument", "not a payment from a balance");
-  checkContact(w, walletId, pair, "prepare");
+  checkContact(w, walletId, pair, stage);
   if (source === "shielded") {
     if (w.launch.network.kind !== "mainnet" && w.pending.shielded?.spendsAvailable === false) throw fail("platform.unavailable", "this build cannot spend from Shielded");
     throw fail("platform.feature_off", "shielded_contact_payment", { kind: "feature", feature: "shielded_contact_payment" });
