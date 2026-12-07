@@ -145,7 +145,15 @@ fn log_state(path: &Path) -> Option<(u64, [u8; 32], usize)> {
     let mut file = fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
     let mut head = [0u8; 32];
-    let read = file.read(&mut head).ok()?;
+    let mut read = 0;
+    while read < head.len() {
+        match file.read(&mut head[read..]) {
+            Ok(0) => break,
+            Ok(n) => read += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        }
+    }
     Some((len, head, read))
 }
 

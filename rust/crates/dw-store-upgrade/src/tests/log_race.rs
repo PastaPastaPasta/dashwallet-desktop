@@ -91,10 +91,8 @@ fn a_live_store_is_read_with_a_log_restarted_in_place_while_it_was_copied() {
         let conn = Connection::open(wallet).unwrap();
         conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
             .unwrap();
-        conn.execute_batch(
-            "PRAGMA wal_autocheckpoint = 0; UPDATE dwsu_hot SET a = 7",
-        )
-        .unwrap();
+        conn.execute_batch("PRAGMA wal_autocheckpoint = 0; UPDATE dwsu_hot SET a = 7")
+            .unwrap();
         assert!(suffixed(wallet, "-wal").exists());
         std::mem::forget(conn);
     }));
