@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { CREATED_12 } from "../src/fixture/vault";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, openToolsTab as tools, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fillSearch, fixtureUrl, fontsReady, openToolsTab as tools, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 const WALLET = "a1".repeat(32);
 
@@ -294,7 +294,7 @@ for (const theme of THEMES) {
   test(`clearing a contact search focuses the search (${theme})`, async ({ page }) => {
     await open(page, "dashpay-registered", theme);
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
-    await page.getByTestId("contacts-search").locator("input").fill("zzz");
+    await fillSearch(page.getByTestId("contacts-search").locator("input"), "zzz");
     await expect(page.getByTestId("contacts-no-match")).toBeVisible();
     await page.getByTestId("contacts-no-match-clear").click();
     await expect(page.getByTestId("contacts-search").locator("input")).toBeFocused();
