@@ -1328,7 +1328,14 @@ impl NetworkSession {
             excluded,
             ..WalletState::default()
         };
-        self.hub.update_wallet_state(id, |s| s.take_core(read));
+        let flipped = self.hub.update_wallet_state(id, |s| {
+            let catching_up = s.catching_up();
+            s.take_core(read);
+            catching_up != s.catching_up()
+        });
+        if flipped {
+            self.hub.pump.mark_balances(id);
+        }
         self.hub.release_settled(id, waiting);
         let released = self.hub.settle_rescan_holds(id, Some(synced));
         self.forget_released_holds(id, released).await;

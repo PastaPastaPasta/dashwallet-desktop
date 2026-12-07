@@ -489,11 +489,13 @@ impl WalletState {
         self.tip_checkpoint.is_some_and(|c| self.synced_height >= c)
     }
 
-    /// The scan has not processed the birth block yet (review M-3): the
-    /// balance holds what the wallet has seen so far, which can miss coins
-    /// in blocks not scanned yet.
+    /// The scan has not processed the birth block or reached an active
+    /// replay's target yet (review M-3): the balance holds what the wallet has
+    /// seen so far, which can miss coins in blocks not scanned yet.
     pub fn catching_up(&self) -> bool {
-        self.synced_height == 0 || self.synced_height < self.birth_height
+        self.synced_height == 0
+            || self.synced_height < self.birth_height
+            || self.synced_height < self.scan_target
     }
 
     /// The balance known so far: confirmed coins the scan found, and the

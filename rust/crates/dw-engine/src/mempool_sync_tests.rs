@@ -763,6 +763,42 @@ fn a_rescan_from_the_birth_height_marks_the_balance_catching_up() {
     );
 }
 
+#[test]
+fn a_rescan_keeps_catching_up_until_it_reaches_its_scan_target() {
+    let (_dir, engine, session, id, recorder) = engine_wallet_recorded();
+    let to = receive_address(&engine, &session, id);
+    mined(&engine, &session, id, BIRTH + 10, vec![payment(&to)]);
+    assert!(!balances(&session, id).catching_up);
+
+    let s = Arc::clone(&session);
+    engine
+        .block_on(
+            session.on_runtime(async move { s.start_rescan(vec![id], BIRTH, |_| BIRTH).await }),
+        )
+        .unwrap();
+    assert!(balances(&session, id).catching_up);
+
+    // Past birth, still below the previous scan target (BIRTH + 10).
+    mined(&engine, &session, id, BIRTH + 5, vec![own_spend_disk_tests::foreign()]);
+    assert!(
+        balances(&session, id).catching_up,
+        "catching_up must stay true while synced_height < scan_target"
+    );
+
+    // Reaching the scan target clears catching_up and emits Balances.
+    let from = recorder.len();
+    mined(&engine, &session, id, BIRTH + 10, vec![own_spend_disk_tests::foreign()]);
+    assert!(!balances(&session, id).catching_up);
+    assert!(
+        recorder.wait_for(from, |e| matches!(
+            e,
+            crate::EngineEvent::Balances { wallet_id, balances: Some(b), .. }
+                if *wallet_id == id && !b.catching_up
+        )),
+        "Balances is sent when catching_up clears at scan_target"
+    );
+}
+
 /// A chain view (`history_page`, `tx_detail`, the notices) reads the history
 /// store's own entries, not a copy of the wallet's whole history per read
 /// (H-06: on a 40k wallet the copy cost more than the page).

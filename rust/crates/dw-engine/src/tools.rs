@@ -518,17 +518,16 @@ impl NetworkSession {
             tracing::info!(wallet = %wallet, checkpoint, target, "rewound the filter checkpoint for a replay");
         }
         let flipped = self.hub.update_wallet_state(wallet, |s| {
+            let catching_up = s.catching_up();
             s.birth_height = birth_after;
             s.scan_target = match how {
                 Rewind::Resume { .. } => target,
                 Rewind::Now | Rewind::Ahead => s.scan_target.max(target),
             };
-            if !lower {
-                return false;
+            if lower {
+                s.note_rewind(checkpoint);
+                s.synced_height = checkpoint;
             }
-            s.note_rewind(checkpoint);
-            let catching_up = s.catching_up();
-            s.synced_height = checkpoint;
             catching_up != s.catching_up()
         });
         if flipped {
@@ -668,10 +667,15 @@ impl NetworkSession {
                     (floor, 0)
                 }
             };
-            self.hub.update_wallet_state(wallet, |s| {
+            let flipped = self.hub.update_wallet_state(wallet, |s| {
+                let catching_up = s.catching_up();
                 s.scan_target = s.scan_target.max(target);
                 s.replay_cancelled = Some(s.replay_cancelled.map_or(reached, |h| h.min(reached)));
+                catching_up != s.catching_up()
             });
+            if flipped {
+                self.hub.pump.mark_balances(wallet);
+            }
             self.hub.mark_drops(wallet);
         };
         let record = match live.replay.get(wallet).await {
