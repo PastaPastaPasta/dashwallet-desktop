@@ -58,6 +58,12 @@ impl Seen {
     }
 }
 
+/// A loopback URL nothing listens on.
+fn closed_port() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    format!("http://{}", listener.local_addr().unwrap())
+}
+
 /// A loopback HTTP server answering requests in order with `replies`.
 fn stub(replies: Vec<Reply>) -> (String, Arc<Mutex<Vec<Seen>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -216,7 +222,8 @@ fn only_a_merchant_that_does_not_answer_leaves_the_uris_own_address() {
     );
     // Any answer that is not a request can be an order already paid: no
     // address to pay it again. A status, another media type, a redirect to
-    // http, a body cut off after a 2xx.
+    // http, a redirect to a server that does not answer, a body cut off
+    // after a 2xx.
     let too_big = vec![0u8; dw_bip70::MAX_MESSAGE_BYTES + 1];
     let (base, _) = stub(vec![
         Reply {
@@ -235,12 +242,19 @@ fn only_a_merchant_that_does_not_answer_leaves_the_uris_own_address() {
             cut_short: false,
         },
         Reply {
+            status: 302,
+            content_type: "text/plain",
+            body: Vec::new(),
+            location: Some(format!("{}/pr", closed_port())),
+            cut_short: false,
+        },
+        Reply {
             cut_short: true,
             ..Reply::ok(dw_bip70::REQUEST_MEDIA_TYPE, signed_request(&pki, None)[..40].to_vec())
         },
         Reply::ok(dw_bip70::REQUEST_MEDIA_TYPE, too_big),
     ]);
-    for _ in 0..4 {
+    for _ in 0..5 {
         assert_eq!(
             open(&demo, &uri(&base)),
             json!({ "kind": "failed", "reason": { "kind": "fetchFailed" }, "fallback": null })
@@ -799,7 +813,9 @@ fn a_second_transaction_for_a_paid_order_is_refused_through_the_engine() {
     let d = state.sends.draft(*draft).unwrap();
     let tx = send::prepared_of(&state, *draft, *prepared).unwrap();
     let engine = tauri::async_runtime::block_on(send::broadcast(&state, d, tx, *prepared, Some(p.key)));
-    assert!(engine.is_err(), "{engine:?}");
+    // Refused by the order binding itself, not by anything before it.
+    let refusal = format!("{:?}", engine.unwrap_err());
+    assert!(refusal.contains("the invoice already has a different transaction"), "{refusal}");
     assert_eq!(p.entered(1), 0);
     assert_eq!(p.bound().as_deref(), Some(p.drafts[0].2.as_str()));
     assert_eq!(p.posted.lock().unwrap().len(), 1);

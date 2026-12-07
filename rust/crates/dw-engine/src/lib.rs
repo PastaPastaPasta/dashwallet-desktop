@@ -75,9 +75,11 @@ mod store;
 mod store_repair;
 pub mod store_upgrade;
 pub mod sync;
-// Present only with the `test-support` feature, which dwcli's
-// dev-dependency and its `invitation-create-test` feature alone enable, in
-// a debug build: never in a release or dist build (MG-03 D40, DP5-02 D18).
+// Present only with the `test-support` feature, which the dev-dependencies
+// of dwcli and dw-app and dwcli's `invitation-create-test` feature alone
+// enable, in a debug build: never in a release or dist build (MG-03 D40,
+// DP5-02 D18). The send path's broadcaster seam (`TxDraft::broadcaster`)
+// is under the same gate.
 #[cfg(all(debug_assertions, feature = "test-support"))]
 #[doc(hidden)]
 pub mod test_support;

@@ -5,6 +5,8 @@
 //! three redirects, each to a URL the policy allows; the POST follows none,
 //! so the `Payment` (and its refund address) goes to the payment URL only.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use dw_bip70::{ACK_MEDIA_TYPE, MAX_MESSAGE_BYTES, PAYMENT_MEDIA_TYPE, REQUEST_MEDIA_TYPE, UrlPolicy};
@@ -22,8 +24,9 @@ pub(crate) enum FetchFailure {
     Insecure,
     /// No answer: no connection, TLS failed, or no response in time.
     Unreachable,
-    /// The server answered with a redirect that is not followed: to a URL
-    /// the policy refuses, one too many, or any on the POST.
+    /// The server answered with a redirect: one not followed (to a URL the
+    /// policy refuses, one too many, or any on the POST), or one followed
+    /// to a server that did not answer.
     Redirect,
     /// An HTTP status outside 2xx.
     Status(u16),
@@ -41,8 +44,8 @@ impl FetchFailure {
         *self == FetchFailure::Unreachable
     }
 
-    fn of_send(e: &reqwest::Error) -> FetchFailure {
-        match e.is_redirect() {
+    fn of_send(e: &reqwest::Error, redirected: bool) -> FetchFailure {
+        match e.is_redirect() || redirected {
             true => FetchFailure::Redirect,
             false => FetchFailure::Unreachable,
         }
@@ -63,11 +66,14 @@ impl Transport {
         self.policy
     }
 
-    fn client(&self, follow_redirects: bool) -> Result<Client, FetchFailure> {
+    /// A client following redirects only when given `redirected`, which it
+    /// sets on the first redirect it is answered with.
+    fn client(&self, redirected: Option<Arc<AtomicBool>>) -> Result<Client, FetchFailure> {
         let policy = self.policy;
         crate::updates::install_crypto_provider();
-        let redirects = match follow_redirects {
-            true => redirect::Policy::custom(move |attempt| {
+        let redirects = match redirected {
+            Some(redirected) => redirect::Policy::custom(move |attempt| {
+                redirected.store(true, Ordering::Relaxed);
                 // `previous` holds the first URL too.
                 if attempt.previous().len() > MAX_REDIRECTS {
                     attempt.error("too many redirects")
@@ -77,7 +83,7 @@ impl Transport {
                     attempt.follow()
                 }
             }),
-            false => redirect::Policy::none(),
+            None => redirect::Policy::none(),
         };
         Client::builder()
             .user_agent(USER_AGENT)
@@ -93,13 +99,14 @@ impl Transport {
     /// redirects.
     pub(crate) async fn fetch_request(&self, url: &Url) -> Result<(Vec<u8>, Url), FetchFailure> {
         self.policy.check(url.as_str()).map_err(|_| FetchFailure::Insecure)?;
+        let redirected = Arc::new(AtomicBool::new(false));
         let response = self
-            .client(true)?
+            .client(Some(Arc::clone(&redirected)))?
             .get(url.clone())
             .header(ACCEPT, REQUEST_MEDIA_TYPE)
             .send()
             .await
-            .map_err(|e| FetchFailure::of_send(&e))?;
+            .map_err(|e| FetchFailure::of_send(&e, redirected.load(Ordering::Relaxed)))?;
         let served_by = response.url().clone();
         Ok((read(response, REQUEST_MEDIA_TYPE).await?, served_by))
     }
@@ -110,7 +117,7 @@ impl Transport {
     pub(crate) async fn post_payment(&self, url: &Url, payment: Vec<u8>) -> Result<Vec<u8>, FetchFailure> {
         self.policy.check(url.as_str()).map_err(|_| FetchFailure::Insecure)?;
         let response = self
-            .client(false)?
+            .client(None)?
             .post(url.clone())
             .header(CONTENT_TYPE, PAYMENT_MEDIA_TYPE)
             .header(ACCEPT, ACK_MEDIA_TYPE)
