@@ -7,13 +7,73 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Matched with whitespace removed, so a call split over lines is found.
-const PANICKING: [&str; 5] = [
-    ".state().await",
-    ".state_mut().await",
+/// The acquisition is matched, not the `.await`, so a state future bound
+/// first and awaited later is found too.
+const PANICKING: [&str; 9] = [
+    ".state()",
+    ".state_mut()",
     ".state_blocking()",
     ".state_mut_blocking()",
+    ".try_state()",
+    ".try_state_mut()",
     "PlatformWallet::state",
+    "PlatformWallet::try_state",
+    "PlatformWallet::state_mut",
 ];
+
+/// Files whose inherent `self.state()` / `self.0.state()` / `this.state()` is
+/// not a wallet read. Other receivers (like `wallet.state()`) in these files
+/// are still caught.
+const OWN_STATE_FILES: [(&str, &[&str]); 6] = [
+    ("governance/collateral.rs", &["self.state()"]),
+    (
+        "masternodes/withdrawal/background.rs",
+        &["self.0.state()", "self.state()"],
+    ),
+    (
+        "platform/lease/background.rs",
+        &["self.0.state()", "self.state()"],
+    ),
+    ("send/contact.rs", &["self.state()"]),
+    ("send/mod.rs", &["self.state()"]),
+    ("send/psbt.rs", &["this.state()"]),
+];
+
+/// Files that hold no `PlatformWallet` and only read non-wallet `.state()`
+/// (sync progress phases).
+const NON_WALLET_STATE_FILES: [&str; 1] = ["sync.rs"];
+
+fn flat(code: &str) -> String {
+    (code.lines())
+        .map(|line| line.split("//").next().unwrap_or(""))
+        .flat_map(str::split_whitespace)
+        .collect()
+}
+
+fn hits_in(flat_code: &str, rel: &str) -> Vec<(&'static str, usize)> {
+    let mut scrubbed = flat_code.to_owned();
+    if let Some((_, allowed)) = OWN_STATE_FILES.iter().find(|(f, _)| *f == rel) {
+        for pat in *allowed {
+            scrubbed = scrubbed.replace(pat, "");
+        }
+    }
+    let non_wallet = NON_WALLET_STATE_FILES.contains(&rel);
+    if non_wallet {
+        assert!(
+            !scrubbed.contains("PlatformWallet"),
+            "{rel} references PlatformWallet and cannot skip .state()"
+        );
+    }
+    PANICKING
+        .iter()
+        .copied()
+        .filter(|p| !(non_wallet && *p == ".state()"))
+        .filter_map(|p| {
+            let n = scrubbed.matches(p).count();
+            (n > 0).then_some((p, n))
+        })
+        .collect()
+}
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).unwrap() {
@@ -63,16 +123,10 @@ fn engine_code_reads_wallets_fallibly() {
     let mut hits = Vec::new();
     for file in files {
         let code = without_test_modules(&fs::read_to_string(&file).unwrap());
-        let flat: String = (code.lines())
-            .map(|line| line.split("//").next().unwrap_or(""))
-            .flat_map(str::split_whitespace)
-            .collect();
-        for p in PANICKING {
-            let n = flat.matches(p).count();
-            if n > 0 {
-                let rel = file.strip_prefix(&src).unwrap().display();
-                hits.push(format!("{rel}: {n} × {p}"));
-            }
+        let flat = flat(&code);
+        let rel = (file.strip_prefix(&src).unwrap().display().to_string()).replace('\\', "/");
+        for (p, n) in hits_in(&flat, &rel) {
+            hits.push(format!("{rel}: {n} × {p}"));
         }
     }
     assert!(
@@ -80,6 +134,44 @@ fn engine_code_reads_wallets_fallibly() {
         "a panicking wallet read (use wallet_read::info_of / info_mut_of):\n{}",
         hits.join("\n")
     );
+}
+
+#[test]
+fn the_check_catches_try_state_and_a_split_await() {
+    let patterns = |code: &str, rel: &str| -> Vec<&'static str> {
+        hits_in(&flat(code), rel)
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect()
+    };
+    assert!(patterns("let s = w.try_state();", "other.rs").contains(&".try_state()"));
+    assert!(patterns("let s = w.try_state_mut();", "other.rs").contains(&".try_state_mut()"));
+    assert!(
+        patterns(
+            "let pending = w.state(); let s = pending.await;",
+            "other.rs"
+        )
+        .contains(&".state()")
+    );
+    assert!(
+        patterns(
+            "let pending = w.state_mut(); let s = pending.await;",
+            "other.rs"
+        )
+        .contains(&".state_mut()")
+    );
+    assert!(
+        patterns(
+            "fn a() { self.state().generation }",
+            "governance/collateral.rs"
+        )
+        .is_empty()
+    );
+    assert!(
+        patterns("fn a() { wallet.state().await; }", "send/mod.rs").contains(&".state()"),
+        "wallet.state() in an own-state file is still caught"
+    );
+    assert!(patterns("let s = w.state().await;", "other.rs").contains(&".state()"));
 }
 
 #[test]
