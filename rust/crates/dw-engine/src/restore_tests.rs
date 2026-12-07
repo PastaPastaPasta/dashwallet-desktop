@@ -5394,3 +5394,27 @@ fn a_rescan_covering_a_cancelled_replays_owed_start_clears_wide_scan_marker() {
     let session = reopen(&engine, session);
     assert_eq!(replay_record(&engine, &session, id), None);
 }
+
+#[test]
+fn raising_birth_height_while_a_replay_from_below_is_owed_is_refused() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = open_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = born_at_700(&engine, &session);
+    store_setting(&engine, &session, id, "replay", "2:1000:499:0:0");
+
+    let session = reopen(&engine, session);
+    assert_eq!(birth_height(&engine, &session, id), 500);
+    assert_eq!(replay_record(&engine, &session, id), Some((499, HEIGHT)));
+
+    let raised = engine.block_on(session.set_birth_height(id, 800));
+    assert!(
+        matches!(raised, Err(EngineError::RescanInProgress)),
+        "raising birth above an owed replay must be refused, got {raised:?}"
+    );
+    assert_eq!(birth_height(&engine, &session, id), 500);
+    assert_eq!(stored_birth(&session, id), Some(500));
+
+    let session = reopen(&engine, session);
+    assert_eq!(birth_height(&engine, &session, id), 500);
+}

@@ -938,10 +938,23 @@ impl NetworkSession {
         height: u32,
     ) -> Result<u32, EngineError> {
         let live = self.live()?;
-        let manager = &live.manager;
-        if manager.get_wallet(&wallet_id.0).await.is_none() {
-            return Err(EngineError::WalletNotFound(wallet_id.to_string()));
-        }
+        let wm = live.manager.wallet_manager_arc();
+        let mut wm = wm.write().await;
+        let info = wm
+            .get_wallet_info_mut(&wallet_id.0)
+            .ok_or_else(|| EngineError::WalletNotFound(wallet_id.to_string()))?;
+        self.store_birth_height_locked(info, wallet_id, height)
+            .await?;
+        Ok(info.core_wallet.synced_height())
+    }
+
+    pub(crate) async fn store_birth_height_locked(
+        &self,
+        info: &mut platform_wallet::PlatformWalletInfo,
+        wallet_id: WalletId,
+        height: u32,
+    ) -> Result<(), EngineError> {
+        let live = self.live()?;
         // Stored first: a failed write leaves memory as it was, so a retry
         // cannot rewind against a birth that was never stored.
         #[cfg(test)]
@@ -967,13 +980,8 @@ impl NetworkSession {
         })
         .await?
         .map_err(|e| EngineError::Storage(format!("birth height: {e}")))?;
-        let wm = manager.wallet_manager_arc();
-        let mut wm = wm.write().await;
-        let info = wm
-            .get_wallet_info_mut(&wallet_id.0)
-            .ok_or_else(|| EngineError::WalletNotFound(wallet_id.to_string()))?;
         info.core_wallet.metadata.birth_height = height;
-        Ok(info.core_wallet.synced_height())
+        Ok(())
     }
 
     /// Lowers open wallet `id`'s birth height to `height` (stored and in
@@ -1229,22 +1237,56 @@ impl NetworkSession {
             }
             // A lower birth than the checkpoint owes a rescan from it: no
             // second rescan is started, and the replay is stored before the
-            // birth, so a quit in between leaves it owed.
+            // birth, so a quit in between leaves it owed. Raising above an
+            // owed replay from below is refused so the next open cannot
+            // silently undo the raise.
             let checkpoint = height.saturating_sub(1);
-            let synced = {
-                let wm = live.manager.wallet_manager_arc();
-                let wm = wm.read().await;
-                (wm.get_wallet_info(&wallet_id.0)).map_or(0, |i| i.core_wallet.synced_height())
-            };
-            if checkpoint < synced {
-                if this.rescan_running() {
+            let wm_arc = live.manager.wallet_manager_arc();
+            let needs_prepare = {
+                let wm = wm_arc.read().await;
+                let info = wm
+                    .get_wallet_info(&wallet_id.0)
+                    .ok_or_else(|| EngineError::WalletNotFound(wallet_id.to_string()))?;
+                if let Some(r) = live.replay.get(wallet_id).await?
+                    && !r.cancelled
+                    && r.reached < checkpoint
+                {
                     return Err(EngineError::RescanInProgress);
                 }
+                let synced = info.core_wallet.synced_height();
+                if checkpoint < synced && this.rescan_running() {
+                    return Err(EngineError::RescanInProgress);
+                }
+                checkpoint < synced
+            };
+            if needs_prepare {
                 (this.prepare_rescan(&live.manager, wallet_id, Some(checkpoint))).await?;
-                this.record_rewind(&live.manager, wallet_id, checkpoint)
-                    .await?;
             }
-            let synced = this.store_birth_height(wallet_id, height).await?;
+            let synced = {
+                let mut wm = wm_arc.write().await;
+                let info = wm
+                    .get_wallet_info_mut(&wallet_id.0)
+                    .ok_or_else(|| EngineError::WalletNotFound(wallet_id.to_string()))?;
+                this.hub.detect_truncation(wallet_id, &info.core_wallet);
+                if let Some(r) = live.replay.get(wallet_id).await?
+                    && !r.cancelled
+                    && r.reached < checkpoint
+                {
+                    return Err(EngineError::RescanInProgress);
+                }
+                let synced = info.core_wallet.synced_height();
+                if checkpoint < synced {
+                    if this.rescan_running() {
+                        return Err(EngineError::RescanInProgress);
+                    }
+                    this.record_locked(&live.replay, wallet_id, info, checkpoint, Rewind::Ahead)
+                        .await?;
+                    live.replay.note_pending(wallet_id, checkpoint);
+                }
+                this.store_birth_height_locked(info, wallet_id, height)
+                    .await?;
+                synced
+            };
             this.refresh_wallet_state(&live.manager, wallet_id).await;
             if checkpoint < synced {
                 this.start_rescan(vec![wallet_id], height, |_| height)
