@@ -7,7 +7,8 @@ type State = Record<string, Reminder>;
 function read(): State {
   try {
     const value = typeof localStorage === "undefined" ? null : localStorage.getItem(STORAGE_KEY);
-    return value ? JSON.parse(value) as State : {};
+    const parsed: unknown = value ? JSON.parse(value) : null;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as State) : {};
   } catch {
     return {};
   }
@@ -60,10 +61,10 @@ export function completeBackupReminder(walletId: string, nowSecs: number) {
 }
 
 export function forgetBackupReminder(walletId: string) {
-  const state = read();
-  if (!(walletId in state)) return;
-  delete state[walletId];
   try {
+    const state = read();
+    if (!(walletId in state)) return;
+    delete state[walletId];
     if (Object.keys(state).length > 0) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     else localStorage.removeItem(STORAGE_KEY);
   } catch {
