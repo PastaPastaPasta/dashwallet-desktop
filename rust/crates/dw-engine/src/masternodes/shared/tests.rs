@@ -4290,10 +4290,9 @@ fn pasting_another_sessions_reply_or_standby_into_a_registration_sheet_leaves_se
         .unwrap();
     let reg_in_g = {
         g.credit(1, 99, 600 * COIN);
-        start(&g, 1, request(&[("A", 500), ("B", 500)], FEE))
-            .unwrap()
-            .session
-            .id
+        let mut req = request(&[("A", 500), ("B", 500)], FEE);
+        req.terms.service = "1.2.3.5:19999".into();
+        start(&g, 1, req).unwrap().session.id
     };
     let err = g
         .run(g.mn().import_shared_message(g.wallets[1], standby_hex, Some(reg_in_g)))
