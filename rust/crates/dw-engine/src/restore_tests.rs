@@ -656,16 +656,15 @@ fn a_rescan_waits_for_an_unload_and_widens_the_wallets_left() {
     start_offline_spv(&engine, &session);
     narrow_coinjoin(&engine, &session, w2);
 
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *session.hub.pause_unload.lock().unwrap() = Some(Arc::clone(&pause));
     engine.block_on(async {
-        let live = session.live().unwrap();
-        let wm = live.manager.wallet_manager_arc();
-        let hold = wm.read().await;
         let unload = {
             let s = Arc::clone(&session);
             session.rt.spawn(async move { s.unload_wallet(w1).await })
         };
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
-        while !live.store.is_unloaded(&w1.0) {
+        while !pause.reached.load(std::sync::atomic::Ordering::SeqCst) {
             assert!(tokio::time::Instant::now() < deadline, "the unload began");
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
@@ -680,7 +679,7 @@ fn a_rescan_waits_for_an_unload_and_widens_the_wallets_left() {
             );
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
-        drop(hold);
+        pause.release.notify_one();
         unload.await.unwrap().unwrap();
         rescan.await.unwrap().unwrap();
     });
