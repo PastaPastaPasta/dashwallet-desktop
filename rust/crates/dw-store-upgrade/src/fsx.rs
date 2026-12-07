@@ -140,10 +140,14 @@ pub(crate) fn suffixed(path: &Path, suffix: &str) -> PathBuf {
 /// Copies [`copy_with_logs`] tries before it gives up.
 const LOG_COPY_ATTEMPTS: usize = 3;
 
-fn log_state(path: &Path) -> Option<(u64, [u8; 32], usize)> {
+fn log_state(path: &Path) -> io::Result<Option<(u64, [u8; 32], usize)>> {
     use std::io::Read as _;
-    let mut file = fs::File::open(path).ok()?;
-    let len = file.metadata().ok()?.len();
+    let mut file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let len = file.metadata()?.len();
     let mut head = [0u8; 32];
     let mut read = 0;
     while read < head.len() {
@@ -151,10 +155,10 @@ fn log_state(path: &Path) -> Option<(u64, [u8; 32], usize)> {
             Ok(0) => break,
             Ok(n) => read += n,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => return None,
+            Err(e) => return Err(e),
         }
     }
-    Some((len, head, read))
+    Ok(Some((len, head, read)))
 }
 
 /// `from` and its logs copied to `to` with `copy`, as one set. A log that
@@ -171,9 +175,15 @@ pub(crate) fn copy_with_logs(
     copy: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
     let there = |suffix| fs::symlink_metadata(suffixed(from, suffix)).is_ok();
-    let states = || LOG_SUFFIXES.map(|suffix| log_state(&suffixed(from, suffix)));
+    let states = || -> io::Result<_> {
+        let mut out = [None; LOG_SUFFIXES.len()];
+        for (slot, suffix) in out.iter_mut().zip(LOG_SUFFIXES) {
+            *slot = log_state(&suffixed(from, suffix))?;
+        }
+        Ok(out)
+    };
     for _ in 0..LOG_COPY_ATTEMPTS {
-        let before = states();
+        let before = states()?;
         copy(from, to)?;
         #[cfg(test)]
         AFTER_MAIN_COPY.with(|hook| {
@@ -194,7 +204,7 @@ pub(crate) fn copy_with_logs(
                 other => other?,
             }
         }
-        if stable && states() == before {
+        if stable && states()? == before {
             return Ok(());
         }
         for path in std::iter::once(to.to_path_buf()).chain(LOG_SUFFIXES.map(|s| suffixed(to, s))) {

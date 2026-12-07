@@ -134,3 +134,26 @@ fn a_log_that_never_settles_is_retried_not_refused() {
     );
     assert!(!err.is_refusal());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_log_that_cannot_be_read_fails_the_copy() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = private_tempdir();
+    let from = dir.path().join("wallet.sqlite");
+    let to = dir.path().join("copy.sqlite");
+    fs::write(&from, b"store").unwrap();
+    let wal = suffixed(&from, "-wal");
+    fs::write(&wal, b"log").unwrap();
+    fs::set_permissions(&wal, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::File::open(&wal).is_ok() {
+        eprintln!("skipped: this process can read a mode-000 file");
+        return;
+    }
+    let copied = crate::fsx::copy_with_logs(&from, &to, |a, b| fs::copy(a, b).map(drop));
+    fs::set_permissions(&wal, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(
+        copied.unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+}
