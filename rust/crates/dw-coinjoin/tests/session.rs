@@ -1091,6 +1091,58 @@ async fn a_rebalance_whose_input_was_spent_sends_no_entry() {
     assert_eq!(*wallet.signs.lock().unwrap(), 0);
 }
 
+/// A rebalance input withdrawn after `dsa` and before the ready `dsq`:
+/// no `dsi` is sent, and the inputs are unlocked with no scripts held.
+#[tokio::test]
+async fn a_rebalance_whose_input_was_withdrawn_before_ready_sends_no_entry() {
+    let mn = Mn::new().await;
+    let wallet = TestWallet::with_coins(1, LARGER);
+    let entry = wallet.entry(RebalanceKind::Demotion);
+    let input = entry.inputs[0].outpoint;
+    let (_stop_tx, stop) = watch::channel(false);
+    let p = rebalance_params(&mn, entry);
+    let server = async {
+        let mut conn = mn.peer.accept().await.unwrap();
+        let dsa = conn.recv_command("dsa").await.unwrap();
+        let accept = Accept::decode(&dsa.payload, REBALANCE_VERSION).unwrap();
+        assert_eq!(accept.denom, DENOM);
+        assert_eq!(accept.flags, FLAG_DEMOTION);
+        wallet.withdrawn.lock().unwrap().insert(input);
+        conn.send(
+            "dssu",
+            &status(
+                StatusUpdateKind::Accepted,
+                PoolState::Queue,
+                PoolMessage::NoError,
+            ),
+        )
+        .await
+        .unwrap();
+        let ready = mn.ready();
+        conn.send(INV, &encode_dsq_inventory(&[ready.hash()]))
+            .await
+            .unwrap();
+        let getdata = conn.recv_command(GETDATA).await.unwrap();
+        assert_eq!(
+            decode_dsq_inv(&getdata.payload).unwrap(),
+            vec![ready.hash()]
+        );
+        conn.send("dsq", &ready.encode()).await.unwrap();
+        assert!(conn.recv_command("dsi").await.is_err(), "no entry");
+    };
+    let ((), outcome) = tokio::join!(server, run_session(&wallet, p, |_| {}, stop));
+    assert_eq!(
+        outcome,
+        SessionOutcome::Failed(SessionFailure::BadRebalance(
+            "an input was locked or left the wallet"
+        ))
+    );
+    assert!(wallet.locked.lock().unwrap().is_empty());
+    assert!(wallet.kept.lock().unwrap().is_empty());
+    assert!(wallet.released.lock().unwrap().is_empty());
+    assert_eq!(*wallet.signs.lock().unwrap(), 0);
+}
+
 /// A demotion promises ten outputs: with nine scripts it sends no entry
 /// and gives the nine back.
 #[tokio::test]
