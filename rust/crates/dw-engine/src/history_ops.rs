@@ -2102,6 +2102,7 @@ impl NetworkSession {
         let meta = &info.core_wallet.metadata;
         let owned = owned_scripts(info);
         let drops = self.drop_states(info, wallet, &owned);
+        let tracker_tip = self.hub.tracker().tip_height().unwrap_or(0);
         ViewParts {
             owned,
             payees: self.payees(info, wallet),
@@ -2109,7 +2110,7 @@ impl NetworkSession {
                 .last_processed_height
                 .max(meta.synced_height)
                 .max(self.hub.wallet_state(wallet).map_or(0, |s| s.tip()))
-                .max(self.hub.tracker().tip_height().unwrap_or(0)),
+                .max(tracker_tip),
             chainlock_height: self.chainlock_height(&info.core_wallet),
             drops,
         }
