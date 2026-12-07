@@ -11,6 +11,9 @@ use rustls_pki_types::{
 };
 use webpki::{EndEntityCert, KeyUsage};
 
+/// id-kp-serverAuth, 1.3.6.1.5.5.7.3.1, DER.
+const EKU_SERVER_AUTH: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01];
+
 use crate::{Bip70Error, CertificateProblem};
 
 /// At most this many certificates in `pki_data`.
@@ -109,7 +112,8 @@ pub(crate) fn verify(
         anchors,
         intermediates,
         UnixTime::since_unix_epoch(Duration::from_secs(now)),
-        KeyUsage::server_auth(),
+        // Required, not only checked when present (`KeyUsage::server_auth`).
+        KeyUsage::required(EKU_SERVER_AUTH),
         None,
         None,
     )

@@ -3,7 +3,10 @@
 //! leaf (`x509+sha256`) or unsigned. Tests only (`test-support`).
 
 use prost::Message;
-use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, KeyPair, date_time_ymd};
+use rcgen::{
+    BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair,
+    date_time_ymd,
+};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair};
 use rustls_pki_types::{CertificateDer, TrustAnchor};
@@ -24,15 +27,25 @@ impl TestPki {
     /// A root and a merchant leaf with organization `org`, both valid from
     /// 2020 to 2040.
     pub fn new(org: &str) -> TestPki {
-        TestPki::with_leaf_validity(org, (2020, 1, 1), (2040, 1, 1))
+        TestPki::with_leaf(org, (2020, 1, 1), (2040, 1, 1), true)
     }
 
     /// A leaf whose validity ended in 2021.
     pub fn expired(org: &str) -> TestPki {
-        TestPki::with_leaf_validity(org, (2019, 1, 1), (2021, 1, 1))
+        TestPki::with_leaf(org, (2019, 1, 1), (2021, 1, 1), true)
     }
 
-    fn with_leaf_validity(org: &str, from: (i32, u8, u8), to: (i32, u8, u8)) -> TestPki {
+    /// A leaf valid only from 2039.
+    pub fn not_yet_valid(org: &str) -> TestPki {
+        TestPki::with_leaf(org, (2039, 1, 1), (2040, 1, 1), true)
+    }
+
+    /// A leaf with no extended key usage at all, so no serverAuth.
+    pub fn without_server_auth(org: &str) -> TestPki {
+        TestPki::with_leaf(org, (2020, 1, 1), (2040, 1, 1), false)
+    }
+
+    fn with_leaf(org: &str, from: (i32, u8, u8), to: (i32, u8, u8), server_auth: bool) -> TestPki {
         let root_key = KeyPair::generate().unwrap();
         let mut root = CertificateParams::new(Vec::<String>::new()).unwrap();
         root.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
@@ -49,6 +62,9 @@ impl TestPki {
             .push(DnType::CommonName, "merchant.example");
         leaf.not_before = date_time_ymd(from.0, from.1, from.2);
         leaf.not_after = date_time_ymd(to.0, to.1, to.2);
+        if server_auth {
+            leaf.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+        }
         let leaf_cert = leaf.signed_by(&leaf_key, &root_cert, &root_key).unwrap();
         TestPki {
             root: root_cert.der().clone().into_owned(),

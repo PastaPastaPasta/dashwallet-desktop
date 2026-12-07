@@ -154,6 +154,38 @@ fn an_expired_certificate_is_untrusted() {
 }
 
 #[test]
+fn a_certificate_not_valid_yet_is_untrusted_as_such() {
+    let pki = TestPki::not_yet_valid("Sticker Shop Ltd");
+    let anchors = pki.anchors();
+    assert_eq!(
+        verify_request(
+            &pki.sign(&two_outputs()),
+            &checks(Network::Mainnet, &anchors)
+        ),
+        Err(Bip70Error::UntrustedCertificate(
+            CertificateProblem::NotYetValid
+        ))
+    );
+}
+
+/// A leaf must name serverAuth: one with no extended key usage at all is
+/// not a merchant's TLS certificate.
+#[test]
+fn a_leaf_without_server_auth_is_untrusted() {
+    let pki = TestPki::without_server_auth("Sticker Shop Ltd");
+    let anchors = pki.anchors();
+    assert_eq!(
+        verify_request(
+            &pki.sign(&two_outputs()),
+            &checks(Network::Mainnet, &anchors)
+        ),
+        Err(Bip70Error::UntrustedCertificate(
+            CertificateProblem::NotTrusted
+        ))
+    );
+}
+
+#[test]
 fn an_expired_request_is_refused() {
     let pki = TestPki::new("Sticker Shop Ltd");
     let anchors = pki.anchors();
@@ -173,6 +205,19 @@ fn an_expired_request_is_refused() {
         verify_request(&pki.sign(&d), &checks(Network::Mainnet, &anchors)),
         Err(Bip70Error::Malformed)
     );
+    // An expiry more than a year past the wallet's clock is malformed,
+    // up to the largest value the field holds.
+    for far in [NOW + MAX_EXPIRY_AHEAD_SECS + 1, u64::MAX] {
+        d.expires = Some(far);
+        assert_eq!(
+            verify_request(&pki.sign(&d), &checks(Network::Mainnet, &anchors)),
+            Err(Bip70Error::Malformed),
+            "{far}"
+        );
+    }
+    d.expires = Some(NOW + MAX_EXPIRY_AHEAD_SECS);
+    let v = verify_request(&pki.sign(&d), &checks(Network::Mainnet, &anchors)).unwrap();
+    assert_eq!(v.expires, Some(NOW + MAX_EXPIRY_AHEAD_SECS));
     // A time more than a day past the wallet's clock is malformed.
     d.expires = None;
     d.time = NOW + MAX_CLOCK_AHEAD_SECS + 1;
@@ -440,6 +485,7 @@ fn rsa_pki() -> RsaPki {
         .push(DnType::CommonName, "rsa.merchant.example");
     leaf.not_before = date_time_ymd(2020, 1, 1);
     leaf.not_after = date_time_ymd(2040, 1, 1);
+    leaf.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
     let leaf_cert = leaf.signed_by(&leaf_key, &root_cert, &root_key).unwrap();
     RsaPki {
         root: root_cert.der().to_vec(),

@@ -43,6 +43,8 @@ pub const ACK_MEDIA_TYPE: &str = "application/dash-paymentack";
 pub const MAX_OUTPUTS: usize = 64;
 /// A request's `time` may be at most this far past the wallet's clock.
 pub const MAX_CLOCK_AHEAD_SECS: u64 = 24 * 60 * 60;
+/// A request's `expires` may be at most this far past the wallet's clock.
+pub const MAX_EXPIRY_AHEAD_SECS: u64 = 366 * 24 * 60 * 60;
 /// Longest memo kept, in characters.
 pub const MAX_MEMO_CHARS: usize = 1_000;
 /// Dash Core's `MAX_MONEY`.
@@ -262,6 +264,7 @@ pub fn verify_request(raw: &[u8], checks: &Checks<'_>) -> Result<VerifiedRequest
     let expires = details.expires.filter(|e| *e != 0);
     if details.time > checks.now.saturating_add(MAX_CLOCK_AHEAD_SECS)
         || expires.is_some_and(|e| e <= details.time)
+        || expires.is_some_and(|e| e > checks.now.saturating_add(MAX_EXPIRY_AHEAD_SECS))
     {
         return Err(Bip70Error::Malformed);
     }
