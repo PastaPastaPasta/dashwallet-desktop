@@ -2982,6 +2982,12 @@ fn a_locked_payment_a_chainlock_beat_is_not_abandoned_while_the_scan_replays() {
     assert!(!extras.can_abandon, "Abandon is offered");
     refused(&engine, &session, id, payment.txid(), "the replay below it");
     mined(&engine, &session, id, TIP + 1, block.to_vec());
+    eventually("the ChainLock is applied", || {
+        matches!(
+            engine.block_on(session.tx_detail_extras(id, payment.txid())),
+            Ok(extras) if extras.can_abandon
+        )
+    });
     engine
         .block_on(session.abandon_transaction(id, payment.txid()))
         .unwrap();
