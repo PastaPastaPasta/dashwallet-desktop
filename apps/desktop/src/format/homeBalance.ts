@@ -7,6 +7,7 @@ import { CREDITS_PER_DUFF } from "../api/pending";
 import type { ShieldedHold } from "../api/queries";
 import type { ListArrival } from "../components/emptyStates";
 import { messageTable, t } from "../i18n";
+import { pendingCoreDuffs } from "./spendable";
 import { hasPendingMove, isPendingPlatformCredit, type MoveBlock } from "../platform/move";
 
 export type Pool = "core" | "mixing" | "mixed" | "shielded" | "platform";
@@ -155,11 +156,6 @@ export function corePools(balance: Balances, status?: CoinJoinStatus, plainSpend
   return { core, mixing: mixing > 0 ? mixing : ("absent" as const), mixed: used ? mixed : ("absent" as const) };
 }
 
-/** Pending Core receipts shown in Home's balance (excluding restore-held coins). */
-export function homeCorePending(core: Balances): number {
-  return Math.max(0, core.unconfirmed - Math.max(0, core.restoreHeld));
-}
-
 /** Pending/held Core funds kept out of Home's balance (unproven withheld + restore-held). */
 export function homeCoreExcludedPending(core: Balances): number {
   const restoreHeld = Math.min(Math.max(0, core.unconfirmed), Math.max(0, core.restoreHeld));
@@ -168,12 +164,12 @@ export function homeCoreExcludedPending(core: Balances): number {
 
 export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus): HomeBalance {
   const split = corePools(core, status);
-  const pools = { ...split, core: split.core + homeCorePending(core), shielded, platform };
+  const pools = { ...split, core: split.core + pendingCoreDuffs(core), shielded, platform };
   return { total: pools.core + [pools.mixing, pools.mixed, shielded, platform].filter(known).reduce((sum, amount) => sum + amount, 0), pools };
 }
 
 export function corePending(core: Balances, fmt: (duffs: number) => string): string {
-  const included = homeCorePending(core);
+  const included = pendingCoreDuffs(core);
   const excluded = homeCoreExcludedPending(core);
   const parts: string[] = [];
   if (included > 0) parts.push(t("home.core.pending", { amount: fmt(included) }));
@@ -192,7 +188,7 @@ export function coreSubtitle(core: Balances, fmt: (duffs: number) => string, fal
 /** Details for Core's pending and non-spendable buckets. */
 export function coreDetails(core: Balances, fmt: (duffs: number) => string): string {
   const parts: string[] = [];
-  if (homeCorePending(core) > 0) parts.push(t("home.core.pendingDetail"));
+  if (pendingCoreDuffs(core) > 0) parts.push(t("home.core.pendingDetail"));
   if (homeCoreExcludedPending(core) > 0) parts.push(t("home.core.pendingExcludedDetail"));
   if (core.immature > 0) parts.push(t("home.core.immature", { amount: fmt(core.immature) }));
   if (core.locked > 0) parts.push(t("home.core.locked", { amount: fmt(core.locked) }));

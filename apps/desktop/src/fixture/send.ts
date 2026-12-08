@@ -404,7 +404,7 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
   const coins = sourceCoins(world, wallet, d.source);
   const available = coins.reduce((n, u) => n + u.amount, 0);
   const outputs = d.recipients.length;
-  const memoBytes = d.swapMemo?.length ?? 0;
+  const memoBytes = d.swapMemo ? new TextEncoder().encode(d.swapMemo).length : 0;
   const memoOutputSize = memoBytes ? 11 + memoBytes + Number(memoBytes > 75) : 0;
   if (pay > available) {
     if (d.source.kind === "fullyMixedOnly") throw fail("send.insufficient_mixed_funds", "not enough mixed funds", { kind: "duffs", needed: pay, available });

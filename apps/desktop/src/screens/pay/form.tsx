@@ -4,13 +4,14 @@
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { errorMessage } from "../../api/backend";
-import { keys, useBackend } from "../../api/queries";
+import { errorMessage, isAppError } from "../../api/backend";
+import { keys, useBackend, useBalance } from "../../api/queries";
 import { navigate, ui } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { AmountText, DashButton } from "../../components/basics";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../../fiat/entry";
 import type { useDisplay } from "../../format/display";
+import { pendingCoreDuffs, pendingShortfall } from "../../format/spendable";
 import { useT, t } from "../../i18n";
 import { availableLabel, changePolicy, coinSource, DEFAULT_ADVANCED, estimateRefusal, feeMode, incompleteText, isContact, mixedFeeText, sendErrorText, withSubtractFee, type Advanced, type CoinChoice, type Confirmed, type Outcome, type PayForm, type PayNotice, type PayRecipient, type Sending } from "./model";
 import type { Recipient } from "../../api/generated/types";
@@ -309,7 +310,7 @@ export function useAvailableRead(walletId: string, advanced: Advanced, hold: boo
   const source = coinSource(advanced);
   const none = advanced.coins === "selected" && advanced.selected.length === 0;
   const available = useQuery({
-    queryKey: [...keys.coinsAll(walletId), "available", source] as const,
+    queryKey: [...keys.coinsAll(walletId), "available", source],
     queryFn: () => b.maxSpendable(walletId, source, feeMode(advanced) ?? feeMode(DEFAULT_ADVANCED)!),
     enabled: !none && !hold,
     retry: false,
@@ -338,7 +339,17 @@ export function useEstimate(walletId: string, draft: DraftApi, spec: DraftSpec |
   const { fullyMixed = 0, denominated = 0, mixableUnfinished = 0 } = mixing.data?.balances ?? {};
   const stalled = denominated > fullyMixed + mixableUnfinished;
   const hints = normal ? { mixed: fullyMixed > 0, mixing: mixableUnfinished > 0, stalled } : undefined;
-  const refusal = estimate.isError ? sendErrorText(estimate.error, chain, amountUnit, hints) : null;
+  const pending = pendingCoreDuffs(useBalance(walletId).data);
+  const error = estimate.error;
+  let refusal = estimate.isError ? sendErrorText(error, chain, amountUnit, hints) : null;
+  if (normal && spec && pending > 0 && isAppError(error)) {
+    const requested = spec.recipient.amount + spec.more.reduce((sum, recipient) => sum + recipient.amount, 0);
+    const balanceError = error.code === "send.amount_exceeds_balance" && error.data?.kind === "duffs" ? error.data : null;
+    const feeError = error.code === "send.amount_with_fee_exceeds_balance" && error.data?.kind === "fee" ? error.data : null;
+    const available = balanceError?.available ?? feeError?.available;
+    const shortfall = available == null ? null : pendingShortfall(requested + (feeError?.fee ?? 0), available, pending, shown.withUnit);
+    if (shortfall) refusal = { text: shortfall, field: "amount" };
+  }
   // A fully mixed payment refused as an absurd fee: offer Subtract fee with what it would send,
   // from the engine's own estimate of it (MX-FEE); a refusal of that too leaves the reason alone.
   const mixed = estimate.isError && spec ? mixedFeeText(estimate.error, spec, chain, amountUnit) : null;
@@ -382,26 +393,42 @@ export function useMax(
   const b = useBackend();
   const [error, setError] = useState<string | null>(null);
   const fee = feeMode(advanced);
+  const source = coinSource(advanced);
+  const pending = pendingCoreDuffs(useBalance(walletId).data);
+  const scope = JSON.stringify([walletId, source, fee, shown.unit, recipientRevision]);
+  const currentScope = useRef(scope);
+  currentScope.current = scope;
+  const seq = useRef(0);
+  const clearError = () => {
+    seq.current += 1;
+    setError(null);
+  };
   // The added recipients' total now: an answer for another total is dropped.
   const others = useRef(othersTotal);
   others.current = othersTotal;
-  const revision = useRef(recipientRevision);
-  revision.current = recipientRevision;
   const accept = useRef(acceptResult);
   accept.current = acceptResult;
   const run = async () => {
     setError(null);
     if (!fee || othersPending) return;
     const asked = others.current;
+    const started = ++seq.current;
+    const current = () => started === seq.current && scope === currentScope.current && asked === others.current && accept.current();
     try {
-      const max = offer(await b.maxSpendable(walletId, coinSource(advanced), fee));
+      const max = offer(await b.maxSpendable(walletId, source, fee));
       // With added recipients, Max is what is left once they are paid.
-      if (recipientRevision === revision.current && asked === others.current && accept.current()) set(shown.full(Math.max(0, max - asked)));
+      if (!current()) return;
+      if (max > asked) {
+        set(shown.full(max - asked));
+      } else {
+        setError((advanced.coins === "any" ? pendingShortfall(asked + 1, max, pending, shown.withUnit) : null)
+          ?? t(asked > 0 ? "pay.error.exceedsBalance" : "common.noSpendable"));
+      }
     } catch (e) {
-      if (recipientRevision === revision.current && accept.current()) setError(sendErrorText(e, shown.chain, shown.amountUnit)?.text ?? errorMessage(e));
+      if (current()) setError(sendErrorText(e, shown.chain, shown.amountUnit)?.text ?? errorMessage(e));
     }
   };
-  return { run, error, disabled: !fee || othersPending };
+  return { run, error, clearError, disabled: !fee || othersPending };
 }
 
 /** The amount with Max, then Subtract fee (U-03), and the fiat toggle with the other unit under it
@@ -412,6 +439,7 @@ export function AmountFields({
   max,
   error,
   available,
+  pending = 0,
   coins,
   subtractFee,
   onSubtractFee,
@@ -422,6 +450,7 @@ export function AmountFields({
   max: ReturnType<typeof useMax>;
   error: string | null;
   available: number | undefined;
+  pending?: number;
   /** The coin source `available` counts. */
   coins: CoinChoice;
   subtractFee: boolean;
@@ -440,6 +469,7 @@ export function AmountFields({
             <>
               <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" />
               {available !== undefined && t("pay.form.availableLine", { label: availableLabel(coins), amount: shown.full(available), unit: shown.name })}
+              {available !== undefined && pending > 0 && <> · {t("common.pendingAmount", { amount: shown.withUnit(pending) })}</>}
             </>
           )
         }
@@ -454,7 +484,10 @@ export function AmountFields({
               inputMode="decimal"
               autoComplete="off"
               placeholder={fiat.placeholder}
-              onChange={(e) => fiat.onChange(e.target.value)}
+              onChange={(e) => {
+                max.clearError();
+                fiat.onChange(e.target.value);
+              }}
             />
             <FiatToggle entry={fiat} shown={shown} testId="pay-amount-toggle" />
             <DashButton variant="tintedBlue" size="small" data-testid="pay-max" onClick={() => void max.run()} disabled={max.disabled}>

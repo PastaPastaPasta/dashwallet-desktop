@@ -29,7 +29,7 @@ use self::providers::{
 };
 use self::store::DexStore;
 use super::send::{self, BroadcastOutcome};
-use crate::error::AppError;
+use crate::error::{AppError, ErrorData};
 use crate::ipc::commands;
 use crate::state::{AppState, parse_wallet_id};
 
@@ -52,7 +52,7 @@ const SELL_FEE_DUST_ALLOWANCE: u64 = 546;
 /// The fee rate the pre-signing reset sets: `FeeMode::Recommended` pays the
 /// minimum relay fee on SPV.
 const SELL_FEE_PER_KB: u64 = 1_000;
-const SELL_CONF_TARGET: u32 = 6;
+const SELL_FEE_MODE: FeeMode = FeeMode::Recommended { target_blocks: 6 };
 
 pub(crate) struct Dex {
     clients: OnceLock<Result<DexClients, AppError>>,
@@ -237,13 +237,33 @@ pub(super) fn fail(message: impl Into<String>) -> AppError {
     AppError::invalid_argument(message)
 }
 
+fn amount_after<'a>(message: &'a str, phrase: &str) -> Option<&'a str> {
+    let at = message.to_ascii_lowercase().find(phrase)?;
+    let rest = &message[at + phrase.len()..];
+    Some(&rest[..rest.bytes().take_while(u8::is_ascii_digit).count()])
+}
+
+fn sell_quote_error(err: AppError) -> AppError {
+    let bound = |phrase| {
+        amount_after(&err.message, phrase)?
+            .parse::<u64>()
+            .ok()
+            .filter(|amount| *amount > 0)
+    };
+    let limit = bound("try at least ")
+        .map(|duffs| ErrorData::DexSellLimit { duffs, minimum: true })
+        .or_else(|| bound("try at most ")
+            .map(|duffs| ErrorData::DexSellLimit { duffs, minimum: false }));
+    let mut err = explain_near_quote_error(err, 8, "DASH");
+    if let Some(limit) = limit {
+        err.data = Some(limit);
+    }
+    err
+}
+
 fn explain_near_quote_error(mut err: AppError, decimals: u8, symbol: &str) -> AppError {
-    const TRY_AT_LEAST: &str = "try at least ";
     let lower = err.message.to_ascii_lowercase();
-    let minimum = lower.find(TRY_AT_LEAST).map(|at| {
-        let rest = &err.message[at + TRY_AT_LEAST.len()..];
-        &rest[..rest.bytes().take_while(u8::is_ascii_digit).count()]
-    });
+    let minimum = amount_after(&err.message, "try at least ");
     if let Some(digits) = minimum.filter(|d| d.bytes().any(|b| b != b'0')) {
         err.message = format!(
             "The minimum for this swap is {} {symbol}.",
@@ -1079,7 +1099,7 @@ pub(crate) async fn check_sell_before_prepare(
     d.set_swap_memo(quote.memo.map(String::into_bytes))?;
     d.set_change(ChangePolicy::Auto)?;
     d.set_source(CoinSource::Any)?;
-    d.set_fee(FeeMode::Recommended { target_blocks: SELL_CONF_TARGET })?;
+    d.set_fee(SELL_FEE_MODE)?;
     Ok(())
 }
 
@@ -1127,6 +1147,24 @@ fn deposit_recipient(quote: &SellQuote) -> Recipient {
         label: Some("Dash DEX".into()),
         message: None,
     }
+}
+
+/// Estimates a full-balance deposit with the engine's selector, output scripts and fee rate.
+async fn sell_capacity(
+    session: &Arc<NetworkSession>,
+    wallet_id: WalletId,
+    spendable: u64,
+    address: &str,
+    memo: Option<&str>,
+) -> Result<u64, AppError> {
+    let draft = session.new_tx_draft(wallet_id)?;
+    let quote = SellQuote::new(address, spendable, memo, 0);
+    let mut recipient = deposit_recipient(&quote);
+    recipient.subtract_fee_from_amount = true;
+    draft.set_recipients(vec![recipient])?;
+    draft.set_fee(SELL_FEE_MODE)?;
+    draft.set_swap_memo(quote.memo.map(String::into_bytes))?;
+    Ok(draft.estimate().await?.total_sent)
 }
 
 /// Refuses a quote whose deposit was already paid by a transaction other
@@ -1365,7 +1403,7 @@ commands! {
                         clients
                             .near_quote(&body)
                             .await
-                            .map_err(|e| explain_near_quote_error(e, 8, "DASH")),
+                            .map_err(sell_quote_error),
                     )
                 };
 
@@ -1493,16 +1531,79 @@ commands! {
                     return Err(explain(e));
                 }
                 if let Some(Err(e)) = maya_opt {
-                    return Err(explain(e));
+                    return Err(explain(sell_quote_error(e)));
                 }
                 if let Some(Ok(q)) = maya_opt
                     && let Some(err) = q.error
                 {
-                    return Err(explain(fail(err)));
+                    return Err(explain(sell_quote_error(fail(err))));
+                }
+                if asset.maya_asset_id.is_some() && !asset.halted && duffs < MAYA_MIN_DEPOSIT_DUFFS {
+                    return Err(fail("The amount is below the Maya swap minimum.").with(
+                        ErrorData::DexSellLimit { duffs: MAYA_MIN_DEPOSIT_DUFFS, minimum: true },
+                    ));
                 }
                 Err(fail("No swap route is currently available for this amount."))
             }
         }
+    }
+
+    /// Quotes the largest Sell deposit the wallet can fund, including its network fee.
+    /// Supplying a limit requests a live quote for the actual destination, up to that amount.
+    #[facade(
+        "NetworkSession::vault",
+        "Vault::status",
+        "NetworkSession::max_spendable",
+        "NetworkSession::current_receive_address",
+        "NetworkSession::new_tx_draft",
+        "TxDraft::set_recipients",
+        "TxDraft::set_fee",
+        "TxDraft::set_swap_memo",
+        "TxDraft::estimate"
+    )]
+    fn dex_sell_max(
+        state, wallet_id: String, asset_id: String, address: Option<String>, limit: Option<u64>,
+    ) -> Option<DexQuote> {
+        let wid = check_wallet_id(&wallet_id)?;
+        let (session, _) = open_mainnet(&state).await?;
+        let spendable = session.max_spendable(wid, CoinSource::Any, SELL_FEE_MODE).await?;
+        if spendable == 0 {
+            return Ok(None);
+        }
+
+        let wallet_address = session.current_receive_address(wid).await?.address;
+        let plain = sell_capacity(&session, wid, spendable, &wallet_address, None).await?;
+        let mut amount = plain.min(limit.unwrap_or(plain));
+        for _ in 0..4 {
+            let request = DexQuoteRequest {
+                direction: DexDirection::Sell,
+                asset_id: asset_id.clone(),
+                amount: base_units_to_human(&amount.to_string(), 8),
+                address: address.clone(),
+                dry: limit.is_none(),
+            };
+            let quote = match dex_quote(state.clone(), wallet_id.clone(), request).await {
+                Ok(quote) => quote,
+                Err(err) => match err.data {
+                    Some(ErrorData::DexSellLimit { duffs, minimum: false }) if duffs < amount => {
+                        amount = duffs;
+                        continue;
+                    }
+                    _ => return Err(err),
+                },
+            };
+            let deposit_address = quote.deposit_address.as_deref().unwrap_or(&wallet_address);
+            let memo = quote.deposit_memo.as_deref();
+            if memo.is_none() && deposit_address == wallet_address {
+                return Ok(Some(quote));
+            }
+            let net = sell_capacity(&session, wid, spendable, deposit_address, memo).await?;
+            if amount <= net {
+                return Ok(Some(quote));
+            }
+            amount = net;
+        }
+        Err(fail("The swap route changed while estimating its fee. Try again."))
     }
 
     /// Lists all persisted Dash DEX orders (Buy and Sell) for this wallet, newest first.
@@ -1904,6 +2005,22 @@ mod tests {
             is_mine,
             label: None,
         }
+    }
+
+    #[test]
+    fn sell_quote_limits_are_reported_in_input_duffs() {
+        assert_eq!(
+            sell_quote_error(fail("Amount is too low for bridge, try at least 150000")).data,
+            Some(ErrorData::DexSellLimit { duffs: 150_000, minimum: true }),
+        );
+        assert_eq!(
+            sell_quote_error(fail("Amount is too high for bridge, try at most 125000000")).data,
+            Some(ErrorData::DexSellLimit { duffs: 125_000_000, minimum: false }),
+        );
+        assert_eq!(
+            sell_quote_error(fail("Recipient is not valid")).data,
+            None,
+        );
     }
 
     #[test]

@@ -290,7 +290,7 @@ function reconcileFixtureBuyOrders(orders: DexOrder[], walletId: string, world: 
 }
 
 export function dexHandlers(send: Handlers): Handlers {
-  return {
+  const handlers: Handlers = {
     dex_assets: (_, { world }): DexCatalog => {
       dexState(world);
       return {
@@ -384,6 +384,15 @@ export function dexHandlers(send: Handlers): Handlers {
       const expectedOut = (usd / asset.priceUsd) * 0.994;
       const minOut = expectedOut * 0.99;
       const useMaya = asset.nearAssetId === null || (asset.mayaAssetId !== null && world.dexSellProvider === "maya");
+      const min = useMaya ? 10_000 : asset.id.startsWith("ARB.USDC-") ? 200_000 : 0;
+      const max = asset.id.startsWith("ARB.USDC-") ? 100 * 100_000_000 : null;
+      const amountDuffs = toDuffs(request.amount);
+      if (amountDuffs < min || (max !== null && amountDuffs > max)) {
+        throw {
+          ...fail("Swap amount outside the provider limits."),
+          data: { kind: "dexSellLimit", duffs: amountDuffs < min ? min : max!, minimum: amountDuffs < min },
+        } satisfies AppError;
+      }
       const provider = useMaya ? "maya" : "near";
       const destAddr = request.address?.trim() || asset.exampleAddress || "";
       const memo = useMaya ? `=:${asset.chain}.${asset.symbol}:${destAddr}:${Math.floor(minOut * 1e8)}/1/0` : null;
@@ -401,10 +410,44 @@ export function dexHandlers(send: Handlers): Handlers {
         feeSummary: useMaya ? `0.02 ${asset.symbol}` : null,
         requiresMemo: memo !== null,
         depositAddress: request.dry ? null : depositAddress,
-        depositMemo: request.dry ? null : memo,
+        depositMemo: memo,
         expiresAt,
         orderId: null,
       };
+    },
+
+    dex_sell_max: ({ walletId, assetId, address, limit }, ctx) => {
+      const gross = send.max_spendable!({ walletId, source: { kind: "any" }, fee: { kind: "recommended", targetBlocks: 6 } }, ctx);
+      if (gross === 0) return null;
+      const capacity = (depositAddress: string, memo: string | null) => {
+        const draft = send.new_tx_draft!({ walletId }, ctx);
+        try {
+          send.draft_set_recipients!({ draft, recipients: [{
+            address: depositAddress, amount: gross, subtractFeeFromAmount: true, label: null, message: null,
+          }] }, ctx);
+          if (memo) ctx.world.send.drafts[draft]!.swapMemo = memo;
+          return send.draft_estimate!({ draft }, ctx).totalSent;
+        } finally {
+          send.close_draft!({ draft }, ctx);
+        }
+      };
+      let amount = Math.min(capacity(NEAR_DASH_DEPOSIT, null), limit ?? Infinity);
+      for (let i = 0; i < 4; i += 1) {
+        try {
+          const quote = handlers.dex_quote!({ walletId, request: {
+            direction: "sell", assetId, address, amount: fmtAmount(amount / 100_000_000, 8), dry: limit === null,
+          } }, ctx);
+          if (!quote.depositMemo) return quote;
+          const net = capacity(MAYA_DASH_VAULT, quote.depositMemo);
+          if (amount <= net) return quote;
+          amount = net;
+        } catch (e) {
+          const bound = (e as AppError).data;
+          if (bound?.kind !== "dexSellLimit" || bound.minimum || bound.duffs >= amount) throw e;
+          amount = bound.duffs;
+        }
+      }
+      throw fail("Swap route changed. Try again.");
     },
 
     dex_orders: ({ walletId }, { world }) => {
@@ -517,4 +560,5 @@ export function dexHandlers(send: Handlers): Handlers {
       return null;
     },
   };
+  return handlers;
 }
