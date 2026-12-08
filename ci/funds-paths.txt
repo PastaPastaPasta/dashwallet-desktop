@@ -222,3 +222,11 @@ apps/desktop/src/onboarding/forgot.ts
 apps/desktop/src/settings/wallets.ts
 apps/desktop/src/screens/settings/Wallets.tsx
 apps/desktop/src/screens/StoreRefusal.tsx
+
+# Abandon and resend from a transaction's details, disconnecting a connected app (a paid
+# disconnect), claiming an invitation for a username, and the install-update command.
+apps/desktop/src/screens/TxDetailSheet.tsx
+apps/desktop/src/dashpay/connectedApps.ts
+apps/desktop/src/screens/settings/ConnectedApps.tsx
+apps/desktop/src/screens/dashpay/Claim.tsx
+rust/crates/dw-app/src/api/updates.rs
