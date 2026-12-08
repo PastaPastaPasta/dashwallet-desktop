@@ -15,6 +15,7 @@ import {
   estimateRefusal,
   failureText,
   paysWithUnmixed,
+  pendingRefusal,
   PAY_CHECKING,
   PAY_INCOMPLETE,
   PAY_INCOMPLETE_CONTACT,
@@ -149,6 +150,28 @@ describe("the engine's refusals", () => {
     expect(sendErrorText(over, "test", "DASH", { ...none, mixing: true, stalled: true })?.text).toBe(`${base} ${finishingAlone} ${stalledAfterMixing}`);
     // Without the engine's figure there is nothing to name.
     expect(sendErrorText(err("send.amount_exceeds_balance"), "test", "DASH", { ...none, mixed: true })?.text).toBe(plain);
+  });
+
+  it("says funds are still confirming only when waiting would cover a normal payment, never over unmixable denominations", () => {
+    const over = err("send.amount_exceeds_balance", { kind: "duffs", needed: null, available: 0 });
+    const withFee = err("send.amount_with_fee_exceeds_balance", { kind: "fee", fee: 374, available: 5_000_000 });
+    const none = { mixed: false, mixing: false, stalled: false };
+    const fmt = (duffs: number) => `${duffs} duffs`;
+    const confirming = "20000000 duffs is still confirming. Try again in a few minutes.";
+    expect(pendingRefusal(over, 5_000_000, 20_000_000, none, fmt)).toBe(confirming);
+    expect(pendingRefusal(over, 5_000_000, 20_000_000, undefined, fmt)).toBe(confirming);
+    expect(pendingRefusal(over, 5_000_000, 20_000_000, { ...none, mixed: true, mixing: true }, fmt)).toBe(confirming);
+    // Denominations this wallet cannot mix: Selected coins spends them, waiting does not.
+    expect(pendingRefusal(over, 5_000_000, 20_000_000, { ...none, stalled: true }, fmt)).toBeNull();
+    expect(pendingRefusal(over, 5_000_000, 20_000_000, { ...none, mixed: true, stalled: true }, fmt)).toBeNull();
+    // Nothing confirming, or more than it would cover: the refusal keeps its own text.
+    expect(pendingRefusal(over, 5_000_000, 0, none, fmt)).toBeNull();
+    expect(pendingRefusal(over, 30_000_000, 20_000_000, none, fmt)).toBeNull();
+    // The fee counts toward what is needed.
+    expect(pendingRefusal(withFee, 24_999_626, 20_000_000, none, fmt)).toBe(confirming);
+    expect(pendingRefusal(withFee, 24_999_627, 20_000_000, none, fmt)).toBeNull();
+    expect(pendingRefusal(err("send.amount_exceeds_balance"), 5_000_000, 20_000_000, none, fmt)).toBeNull();
+    expect(pendingRefusal(new Error("no"), 5_000_000, 20_000_000, none, fmt)).toBeNull();
   });
 
   it("labels Available with the coin source it counts", () => {
