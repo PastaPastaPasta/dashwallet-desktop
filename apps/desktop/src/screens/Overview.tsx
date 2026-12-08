@@ -553,31 +553,36 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
           </div>
           {discreet ? (
             <EmptyState testId="history-hidden" title={tr("home.history.hidden")} />
-          ) : historyList.kind === "failed" ? (
-            <EmptyState
-              testId="history-error"
-              title={tr("home.history.failed")}
-              message={errorMessage(gaps[0]?.error ?? recent.error)}
-              action={
-                <DashButton variant="tintedBlue" data-testid="history-retry" onClick={retryGaps}>
-                  {tr("home.history.tryAgain")}
-                </DashButton>
-              }
-            />
-          ) : historyList.kind === "arriving" && historyList.why === "pending" ? (
-            <LoadingState testId="history-loading" text={tr("home.history.loading")} />
-          ) : historyList.kind === "arriving" && historyList.why !== "pending" ? (
-            <HistoryEmpty arrival={historyList.why} recheck={recheck} />
-          ) : historyList.kind === "empty" ? (
-            <HistoryEmpty arrival="settled" recheck={recheck} bip39Hint={bip39Hint} />
           ) : (
             <>
-              <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" decorate={decorate} />
-              <div className="see-all" data-testid="see-all">
-                <DashButton variant="tintedBlue" size="medium" onClick={() => navigate("activity")}>
-                  {tr("home.history.seeAll")}
-                </DashButton>
-              </div>
+              {gaps.length > 0 && (
+                <EmptyState
+                  testId="history-error"
+                  title={tr("home.history.failed")}
+                  message={errorMessage(gaps[0].error)}
+                  action={
+                    <DashButton variant="tintedBlue" data-testid="history-retry" onClick={retryGaps}>
+                      {tr("home.history.tryAgain")}
+                    </DashButton>
+                  }
+                />
+              )}
+              {historyList.kind === "failed" ? null : historyList.kind === "arriving" && historyList.why === "pending" ? (
+                <LoadingState testId="history-loading" text={tr("home.history.loading")} />
+              ) : historyList.kind === "arriving" && historyList.why !== "pending" ? (
+                <HistoryEmpty arrival={historyList.why} recheck={recheck} />
+              ) : historyList.kind === "empty" ? (
+                <HistoryEmpty arrival="settled" recheck={recheck} bip39Hint={bip39Hint} />
+              ) : (
+                <>
+                  <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" decorate={decorate} />
+                  <div className="see-all" data-testid="see-all">
+                    <DashButton variant="tintedBlue" size="medium" onClick={() => navigate("activity")}>
+                      {tr("home.history.seeAll")}
+                    </DashButton>
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>
