@@ -1,6 +1,6 @@
 // Root-level Auto-Lock and native Lock Wallet guard: stays alive above the root ErrorBoundary so
-// a root render crash cannot disarm the idle timer, extend an elapsed deadline or drop the native
-// Lock Wallet command handler.
+// a root render crash cannot disarm the idle timer, lose lockStatus to TanStack Query GC after
+// 5 minutes, proceed on a failed lock, or reset an armed deadline across Reload window.
 
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,12 +10,12 @@ import { resetWalletGate, walletGateClosed } from "../api/lockGate";
 import { keys } from "../api/queries";
 import type { AutoLockClock } from "../settings/autoLock";
 import { DEFAULT_PREFS, ui } from "./ui";
-import { startVaultLockGuard } from "./vaultLockGuard";
+import { AUTO_LOCK_DEADLINE_KEY, startVaultLockGuard, type DeadlineStorage } from "./vaultLockGuard";
 
 const initialUi = ui.get();
 
-function fakeClock() {
-  let now = 0;
+function fakeClock(start = 0) {
+  let now = start;
   const timers = new Map<number, { at: number; fn: () => void }>();
   let next = 1;
   return {
@@ -44,6 +44,16 @@ function fakeClock() {
       now += ms;
     },
   } satisfies AutoLockClock & { advance(ms: number): void; jumpWithoutFiring(ms: number): void };
+}
+
+function fakeStorage(): DeadlineStorage & { data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return {
+    data,
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, v),
+    removeItem: (k: string) => void data.delete(k),
+  };
 }
 
 function fakeTarget() {
@@ -81,14 +91,25 @@ function lockOutcome(): LockOutcome {
   };
 }
 
-function setup(options: { autoLockSecs?: number | null; lockDelay?: () => Promise<LockOutcome> } = {}) {
-  const client = new QueryClient();
+function setup(
+  options: {
+    autoLockSecs?: number | null;
+    lockImpl?: () => Promise<LockOutcome>;
+    storage?: DeadlineStorage | null;
+    clockStart?: number;
+    seedStatus?: boolean;
+    gcTime?: number;
+  } = {},
+) {
+  const client = new QueryClient(options.gcTime !== undefined ? { defaultOptions: { queries: { gcTime: options.gcTime } } } : undefined);
   resetWalletGate(false);
-  client.setQueryData(keys.lockStatus, unlockedStatus());
-  ui.set({ ...initialUi, prefs: { ...DEFAULT_PREFS, autoLockSecs: options.autoLockSecs ?? 60 } });
+  if (options.seedStatus !== false) {
+    client.setQueryData(keys.lockStatus, unlockedStatus());
+  }
+  ui.set({ ...initialUi, prefs: { ...DEFAULT_PREFS, autoLockSecs: options.autoLockSecs === undefined ? 60 : options.autoLockSecs } });
 
   const shellListeners = new Set<(event: ShellEvent) => void>();
-  const lock = vi.fn(() => (options.lockDelay ? options.lockDelay() : Promise.resolve(lockOutcome())));
+  const lock = vi.fn(() => (options.lockImpl ? options.lockImpl() : Promise.resolve(lockOutcome())));
   const shellSync = vi.fn(() => Promise.resolve(null));
   const backend = {
     lock,
@@ -100,14 +121,16 @@ function setup(options: { autoLockSecs?: number | null; lockDelay?: () => Promis
       };
     }),
   };
-  const clock = fakeClock();
+  const clock = fakeClock(options.clockStart ?? 0);
   const target = fakeTarget();
-  const guard = startVaultLockGuard(backend, client, { clock, target, bindBrowserShortcut: true });
+  const storage = options.storage === undefined ? fakeStorage() : options.storage;
+  const guard = startVaultLockGuard(backend, client, { clock, target, bindBrowserShortcut: true, storage });
   return {
     client,
     backend,
     clock,
     target,
+    storage,
     guard,
     emitShell: (event: ShellEvent) => shellListeners.forEach((l) => l(event)),
   };
@@ -116,6 +139,7 @@ function setup(options: { autoLockSecs?: number | null; lockDelay?: () => Promis
 afterEach(() => {
   ui.set(initialUi);
   resetWalletGate(false);
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -148,6 +172,40 @@ describe("VaultLockGuard", () => {
     guard.dispose();
   });
 
+  it("keeps lockStatus observed past TanStack Query's 5-minute GC window and survives forced cache removal", async () => {
+    vi.useFakeTimers();
+    const { backend, clock, guard, client, emitShell } = setup({ autoLockSecs: 900, gcTime: 300_000 });
+    guard.onRootCrash();
+
+    // Advance real/fake JS timers past TanStack Query's 5-minute GC window with zero React observers mounted.
+    await vi.advanceTimersByTimeAsync(400_000);
+    expect(client.getQueryData<LockStatus>(keys.lockStatus)?.state).toBe("unlocked");
+    expect(guard.armed).toBe(true);
+
+    // Even if cache entries are forcibly removed, the guard's shadow status keeps long Auto-Lock armed.
+    client.removeQueries({ queryKey: keys.lockStatus });
+    expect(guard.armed).toBe(true);
+    clock.advance(899_000);
+    expect(backend.lock).not.toHaveBeenCalled();
+    clock.advance(1_000);
+    await Promise.resolve();
+    expect(backend.lock).toHaveBeenCalledTimes(1);
+    expect(walletGateClosed()).toBe(true);
+    guard.dispose();
+
+    // Native Lock Wallet also keeps working past 5-minute GC eviction even with Auto-Lock off.
+    const manual = setup({ autoLockSecs: null, gcTime: 300_000 });
+    manual.guard.onRootCrash();
+    await vi.advanceTimersByTimeAsync(400_000);
+    manual.client.removeQueries({ queryKey: keys.lockStatus });
+    manual.emitShell({ kind: "command", command: { kind: "lock" } });
+    await Promise.resolve();
+    expect(manual.backend.lock).toHaveBeenCalledTimes(1);
+    expect(walletGateClosed()).toBe(true);
+    manual.guard.dispose();
+    expect(emitShell).toBeDefined();
+  });
+
   it("locks immediately on root crash if the idle deadline has already passed", async () => {
     const { backend, clock, guard } = setup({ autoLockSecs: 60 });
 
@@ -174,11 +232,99 @@ describe("VaultLockGuard", () => {
     guard.dispose();
   });
 
+  it("blocks recovery and surfaces lockError when locking fails after expiry, then recovers once lock succeeds", async () => {
+    let shouldFail = true;
+    const { backend, clock, guard } = setup({
+      autoLockSecs: 60,
+      lockImpl: () => (shouldFail ? Promise.reject(new Error("ipc refused")) : Promise.resolve(lockOutcome())),
+    });
+    const notifications = vi.fn();
+    guard.subscribe(notifications);
+
+    guard.onRootCrash();
+    clock.advance(60_000);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(backend.lock).toHaveBeenCalledTimes(1);
+    expect(walletGateClosed()).toBe(false);
+    expect(guard.lockError).toContain("ipc refused");
+    expect(notifications).toHaveBeenCalled();
+
+    // Neither Try again nor Reload window may proceed while lock keeps failing.
+    expect(await guard.beforeRecover("retry")).toBe(false);
+    expect(await guard.beforeRecover("reload")).toBe(false);
+    expect(walletGateClosed()).toBe(false);
+    expect(guard.armed).toBe(false);
+
+    // Once lock succeeds, recovery is allowed and the vault is locked.
+    shouldFail = false;
+    expect(await guard.beforeRecover("retry")).toBe(true);
+    expect(guard.lockError).toBeNull();
+    expect(walletGateClosed()).toBe(true);
+    guard.dispose();
+  });
+
+  it("preserves an armed idle deadline across Reload window without resetting the countdown", async () => {
+    const storage = fakeStorage();
+    const first = setup({ autoLockSecs: 60, storage, clockStart: 0 });
+    first.clock.advance(40_000);
+    first.guard.onRootCrash();
+
+    // Reloading at t=40s persists the original deadline (60s) rather than resetting it.
+    expect(await first.guard.beforeRecover("reload")).toBe(true);
+    expect(storage.getItem(AUTO_LOCK_DEADLINE_KEY)).toBe(JSON.stringify({ deadlineAt: 60_000 }));
+    first.guard.dispose();
+
+    // New renderer boots at t=42s (before lockStatus is seeded), then openNetwork seeds lockStatus.
+    const second = setup({ autoLockSecs: 60, storage, clockStart: 42_000, seedStatus: false });
+    expect(storage.getItem(AUTO_LOCK_DEADLINE_KEY)).toBeNull();
+    second.client.setQueryData(keys.lockStatus, unlockedStatus());
+    expect(second.guard.armed).toBe(true);
+    expect(second.guard.deadline).toBe(60_000);
+
+    // Fires after the remaining 18s (at t=60s), NOT 60s later (t=102s).
+    second.clock.advance(17_000);
+    expect(second.backend.lock).not.toHaveBeenCalled();
+    second.clock.advance(1_000);
+    await Promise.resolve();
+    expect(second.backend.lock).toHaveBeenCalledTimes(1);
+    expect(walletGateClosed()).toBe(true);
+    second.guard.dispose();
+
+    // If the deadline already elapsed during reload, the new page locks immediately on boot.
+    storage.setItem(AUTO_LOCK_DEADLINE_KEY, JSON.stringify({ deadlineAt: 60_000 }));
+    const late = setup({ autoLockSecs: 60, storage, clockStart: 65_000, seedStatus: false });
+    late.client.setQueryData(keys.lockStatus, unlockedStatus());
+    await Promise.resolve();
+    expect(late.backend.lock).toHaveBeenCalledTimes(1);
+    expect(walletGateClosed()).toBe(true);
+    late.guard.dispose();
+  });
+
+  it("locks fail-safe before Reload window when storage is unavailable, and blocks reload if that lock fails", async () => {
+    let failLock = true;
+    const { backend, guard } = setup({
+      autoLockSecs: 60,
+      storage: null,
+      lockImpl: () => (failLock ? Promise.reject(new Error("busy")) : Promise.resolve(lockOutcome())),
+    });
+    guard.onRootCrash();
+    expect(await guard.beforeRecover("reload")).toBe(false);
+    expect(backend.lock).toHaveBeenCalledTimes(1);
+    expect(guard.lockError).toContain("busy");
+
+    failLock = false;
+    expect(await guard.beforeRecover("reload")).toBe(true);
+    expect(walletGateClosed()).toBe(true);
+    guard.dispose();
+  });
+
   it("beforeRecover locks past-deadline vaults and awaits an in-flight lock before Try again or Reload window", async () => {
     let resolveLock!: () => void;
     const { backend, clock, guard } = setup({
       autoLockSecs: 60,
-      lockDelay: () =>
+      lockImpl: () =>
         new Promise<LockOutcome>((resolve) => {
           resolveLock = () => resolve(lockOutcome());
         }),
@@ -187,17 +333,17 @@ describe("VaultLockGuard", () => {
     guard.onRootCrash();
     clock.jumpWithoutFiring(65_000);
 
-    let recovered = false;
-    const waiting = guard.beforeRecover().then(() => {
-      recovered = true;
+    let result: boolean | null = null;
+    const waiting = guard.beforeRecover("retry").then((ok) => {
+      result = ok;
     });
     await Promise.resolve();
     expect(backend.lock).toHaveBeenCalledTimes(1);
-    expect(recovered).toBe(false);
+    expect(result).toBeNull();
 
     resolveLock();
     await waiting;
-    expect(recovered).toBe(true);
+    expect(result).toBe(true);
     expect(walletGateClosed()).toBe(true);
     guard.dispose();
   });

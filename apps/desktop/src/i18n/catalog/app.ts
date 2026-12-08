@@ -136,6 +136,8 @@ export const app = {
     goHome: "Go to Home",
     tryAgain: "Try again",
     close: "Close",
+    hideForNow: "Hide for now",
+    connectBackgroundToast: "Sign-in continues in the background. It will reopen when finished.",
     reloadWindow: "Reload window",
     copyDetails: "Copy details",
     details: "Technical details",

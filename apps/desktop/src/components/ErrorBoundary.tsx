@@ -1,7 +1,7 @@
 // React error boundaries for the root app, individual screens, sheets and popovers so a
 // render-time exception shows a recoverable error state instead of blanking the whole window.
 
-import { Component, useEffect, useId, useRef, type ErrorInfo, type ReactNode, type RefObject } from "react";
+import { Component, useEffect, useId, useRef, useState, type ErrorInfo, type ReactNode, type RefObject } from "react";
 import { useThemeAttribute } from "../app/theme";
 import { useLanguageAttributes, useT } from "../i18n";
 import { bootAgain } from "../network/switch";
@@ -41,6 +41,8 @@ export interface ErrorBoundaryProps {
   scope: string;
   /** Changing any entry resets a caught error so navigation, wallet switches or reopening a sheet recover automatically. */
   resetKeys?: readonly unknown[];
+  /** Invoked when a caught error clears automatically due to a `resetKeys` change. */
+  onAutoReset?: () => void;
   fallback: (props: ErrorFallbackProps) => ReactNode;
   onError?: (error: unknown, info: ErrorInfo) => void;
   children: ReactNode;
@@ -50,14 +52,23 @@ interface BoundaryState {
   caught: { error: unknown; componentStack: string | null } | null;
 }
 
+function safeRead<T>(fn: () => T, fallback: T): T {
+  try {
+    return fn();
+  } catch {
+    return fallback;
+  }
+}
+
 function sanitizeScope(scope: string): string {
-  const trimmed = scope.trim();
+  const trimmed = safeRead(() => (typeof scope === "string" ? scope.trim() : ""), "");
   return SAFE_SCOPE_RE.test(trimmed) ? trimmed : "unknown";
 }
 
 function sanitizeErrorKind(error: unknown): string {
-  if (error instanceof Error) return SAFE_ERROR_NAMES.has(error.name) ? error.name : "Error";
-  return "Non-Error throw";
+  if (!safeRead(() => error instanceof Error, false)) return "Non-Error throw";
+  const name = safeRead(() => (error as Error).name, "");
+  return typeof name === "string" && SAFE_ERROR_NAMES.has(name) ? name : "Error";
 }
 
 function sanitizeFuncName(raw: string): string {
@@ -120,23 +131,29 @@ function sanitizeComponentFrame(line: string): string | null {
  * lines and length. Never logs or copies error messages, arbitrary thrown values, URLs or paths. */
 export function formatErrorDetails(scope: string, error: unknown, componentStack?: string | null): string {
   const parts = [`Scope: ${sanitizeScope(scope)}`, `Error: ${sanitizeErrorKind(error)}`];
-  if (error instanceof Error && typeof error.stack === "string") {
-    let rawStack = error.stack;
-    if (typeof error.message === "string" && error.message.length > 0) {
-      const header = `${error.name || "Error"}: ${error.message}`;
-      if (rawStack.startsWith(header)) rawStack = rawStack.slice(header.length);
+  if (safeRead(() => error instanceof Error, false)) {
+    const stack = safeRead(() => (error as Error).stack, undefined);
+    if (typeof stack === "string") {
+      let rawStack = stack;
+      const message = safeRead(() => (error as Error).message, undefined);
+      const name = safeRead(() => (error as Error).name, undefined);
+      if (typeof message === "string" && message.length > 0) {
+        const header = `${typeof name === "string" && name ? name : "Error"}: ${message}`;
+        if (rawStack.startsWith(header)) rawStack = rawStack.slice(header.length);
+      }
+      const frames: string[] = [];
+      for (const line of rawStack.split("\n")) {
+        if (frames.length >= MAX_STACK_LINES) break;
+        const safe = sanitizeStackFrame(line);
+        if (safe) frames.push(safe);
+      }
+      if (frames.length > 0) parts.push("", "Stack:", ...frames);
     }
-    const frames: string[] = [];
-    for (const line of rawStack.split("\n")) {
-      if (frames.length >= MAX_STACK_LINES) break;
-      const safe = sanitizeStackFrame(line);
-      if (safe) frames.push(safe);
-    }
-    if (frames.length > 0) parts.push("", "Stack:", ...frames);
   }
-  if (typeof componentStack === "string" && componentStack.trim() !== "") {
+  const comp = safeRead(() => (typeof componentStack === "string" ? componentStack : null), null);
+  if (comp && comp.trim() !== "") {
     const frames: string[] = [];
-    for (const line of componentStack.split("\n")) {
+    for (const line of comp.split("\n")) {
       if (frames.length >= MAX_STACK_LINES) break;
       const safe = sanitizeComponentFrame(line);
       if (safe) frames.push(safe);
@@ -150,7 +167,8 @@ export function formatErrorDetails(scope: string, error: unknown, componentStack
 /** Logs render errors through the single redacted diagnostic formatter. */
 export function reportRenderError(scope: string, error: unknown, info?: { componentStack?: string | null }) {
   const safeScope = sanitizeScope(scope);
-  const details = formatErrorDetails(safeScope, error, info?.componentStack ?? null);
+  const componentStack = safeRead(() => info?.componentStack ?? null, null);
+  const details = formatErrorDetails(safeScope, error, componentStack);
   console.error(`[dashpay] render error (${safeScope})\n${details}`);
 }
 
@@ -158,8 +176,15 @@ export function reportRenderError(scope: string, error: unknown, info?: { compon
  * so caught errors never bypass the redacted path (our own `ErrorBoundary` already logs with its
  * exact scope in `componentDidCatch`; any other boundary logs redacted under `caught`). */
 export function handleCaughtError(error: unknown, info: { componentStack?: string | null; errorBoundary?: unknown }) {
-  if (info.errorBoundary instanceof ErrorBoundary) return;
+  if (safeRead(() => info.errorBoundary instanceof ErrorBoundary, false)) return;
   reportRenderError("caught", error, info);
+}
+
+/** React 19 `createRoot` `onRecoverableError` handler: replaces React's default logger so
+ * concurrent render recovery errors (which may retain the raw exception as `cause`) go through
+ * the single redacted diagnostic path. */
+export function handleRecoverableError(error: unknown, info?: { componentStack?: string | null }) {
+  reportRenderError("recoverable", error, info);
 }
 
 /** Whether two `resetKeys` arrays differ in length or at any position (compared with `Object.is`). */
@@ -222,6 +247,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, BoundaryState> 
 
   componentDidUpdate(prevProps: ErrorBoundaryProps) {
     if (this.state.caught !== null && resetKeysChanged(prevProps.resetKeys, this.props.resetKeys)) {
+      this.props.onAutoReset?.();
       this.setState({ caught: null });
     }
   }
@@ -304,6 +330,8 @@ export function SheetErrorFallback({
   componentStack,
   onReload,
   onClose,
+  onHide = null,
+  hideAfterMs = 0,
   inert = false,
 }: {
   scope: string;
@@ -311,11 +339,30 @@ export function SheetErrorFallback({
   componentStack: string | null;
   onReload: () => void;
   onClose: (() => void) | null;
+  /** Non-destructive escape (e.g. hiding a hung busy sheet without cancelling or discarding its outcome) revealed after `hideAfterMs`. */
+  onHide?: (() => void) | null;
+  hideAfterMs?: number;
   inert?: boolean;
 }) {
   const tr = useT();
   const details = formatErrorDetails(scope, error, componentStack);
   const close = onClose ?? (() => undefined);
+  const canClose = onClose !== null;
+  const hasHide = onHide !== null;
+  const [canHide, setCanHide] = useState(() => !canClose && hasHide && hideAfterMs <= 0);
+  useEffect(() => {
+    if (canClose || !hasHide) {
+      setCanHide(false);
+      return;
+    }
+    if (hideAfterMs <= 0) {
+      setCanHide(true);
+      return;
+    }
+    setCanHide(false);
+    const id = setTimeout(() => setCanHide(true), hideAfterMs);
+    return () => clearTimeout(id);
+  }, [canClose, hasHide, hideAfterMs]);
   return (
     <Sheet title={tr("app.errorBoundary.sheetTitle")} width="small" testId="sheet-error" closable={onClose !== null} inert={inert} onClose={close}>
       <div className="error-boundary-sheet" role="alert">
@@ -327,6 +374,11 @@ export function SheetErrorFallback({
           {onClose && (
             <DashButton variant="tintedGray" data-testid="sheet-error-close" onClick={onClose}>
               {tr("app.errorBoundary.close")}
+            </DashButton>
+          )}
+          {canHide && onHide && (
+            <DashButton variant="tintedGray" data-testid="sheet-error-hide" onClick={onHide}>
+              {tr("app.errorBoundary.hideForNow")}
             </DashButton>
           )}
           <CopyDashButton variant="tintedGray" data-testid="sheet-error-copy" text={details}>
@@ -343,15 +395,21 @@ export function SheetErrorFallback({
 export function SheetErrorBoundary({
   scope,
   resetKeys,
+  onAutoReset,
   onReload,
   onClose,
+  onHide = null,
+  hideAfterMs = 0,
   inert = false,
   children,
 }: {
   scope: string;
   resetKeys?: readonly unknown[];
+  onAutoReset?: () => void;
   onReload?: () => void;
   onClose: (() => void) | null;
+  onHide?: (() => void) | null;
+  hideAfterMs?: number;
   inert?: boolean;
   children: ReactNode;
 }) {
@@ -359,12 +417,15 @@ export function SheetErrorBoundary({
     <ErrorBoundary
       scope={scope}
       resetKeys={resetKeys}
+      onAutoReset={onAutoReset}
       fallback={({ error, componentStack, reset }) => (
         <SheetErrorFallback
           scope={scope}
           error={error}
           componentStack={componentStack}
           inert={inert}
+          onHide={onHide}
+          hideAfterMs={hideAfterMs}
           onReload={() => {
             onReload?.();
             reset();
@@ -471,12 +532,15 @@ export function RootErrorFallback({
   scope,
   error,
   componentStack,
+  lockError = null,
   onRetry,
   onReloadWindow = () => void bootAgain().catch(() => location.reload()),
 }: {
   scope: string;
   error: unknown;
   componentStack: string | null;
+  /** Lock failure surfaced directly here because `ToastHost` is unmounted during a root crash. */
+  lockError?: string | null;
   onRetry: () => void;
   onReloadWindow?: () => void;
 }) {
@@ -493,6 +557,11 @@ export function RootErrorFallback({
           {tr("app.errorBoundary.rootTitle")}
         </h1>
         <p className="error-boundary-message">{tr("app.errorBoundary.rootMessage")}</p>
+        {lockError && (
+          <p className="form-problem" role="alert" data-testid="app-error-lock-failed">
+            {lockError}
+          </p>
+        )}
         <div className="error-boundary-actions">
           <DashButton variant="filledBlue" data-testid="app-error-reload-window" onClick={onReloadWindow}>
             {tr("app.errorBoundary.reloadWindow")}

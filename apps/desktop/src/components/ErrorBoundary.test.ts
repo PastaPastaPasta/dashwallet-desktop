@@ -6,6 +6,7 @@ import {
   ErrorBoundary,
   formatErrorDetails,
   handleCaughtError,
+  handleRecoverableError,
   InlineErrorFallback,
   PopoverErrorFallback,
   reportRenderError,
@@ -103,6 +104,56 @@ describe("ErrorBoundary redacted diagnostics", () => {
     expect(otherLogged).toContain("[dashpay] render error (caught)");
     expect(otherLogged).toContain("Error: Non-Error throw");
     expect(otherLogged).not.toContain("secret raw throw");
+
+    // React 19 onRecoverableError logs redacted without exposing error.message or error.cause.
+    const cause = new TypeError("secret recovery phrase XyAddrCause");
+    const recoverable = new Error("Hydration mismatch with secret balance", { cause });
+    handleRecoverableError(recoverable, { componentStack: "\n    at WalletChrome (http://127.0.0.1:4173/App.tsx:10:1)" });
+    expect(spy).toHaveBeenCalledTimes(3);
+    const recLogged = String(spy.mock.calls[2]?.[0] ?? "");
+    expect(recLogged).toContain("[dashpay] render error (recoverable)");
+    expect(recLogged).toContain("Error: Error");
+    expect(recLogged).toContain("at WalletChrome");
+    expect(recLogged).not.toContain("secret recovery phrase");
+    expect(recLogged).not.toContain("XyAddrCause");
+    expect(recLogged).not.toContain("secret balance");
+    expect(recLogged).not.toContain("127.0.0.1");
+  });
+
+  it("never throws when formatting errors with throwing getters or revoked Proxies", () => {
+    const hostile = new Error("hidden");
+    Object.defineProperty(hostile, "name", {
+      get() {
+        throw new Error("name getter boom");
+      },
+    });
+    Object.defineProperty(hostile, "message", {
+      get() {
+        throw new Error("message getter boom");
+      },
+    });
+    Object.defineProperty(hostile, "stack", {
+      get() {
+        throw new Error("stack getter boom");
+      },
+    });
+    expect(formatErrorDetails("screen:activity", hostile)).toBe("Scope: screen:activity\nError: Error");
+
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(formatErrorDetails("app", proxy)).toBe("Scope: app\nError: Non-Error throw");
+
+    // Rendering fallbacks with hostile errors succeeds instead of crashing the fallback itself.
+    const html = renderToStaticMarkup(
+      createElement(ScreenErrorFallback, {
+        scope: "screen:activity",
+        error: hostile,
+        componentStack: null,
+        onReload: () => {},
+      }),
+    );
+    expect(html).toContain("Something went wrong on this screen");
+    expect(html).not.toContain("getter boom");
   });
 
   it("detects resetKeys changes using Object.is", () => {
@@ -122,9 +173,11 @@ describe("ErrorBoundary redacted diagnostics", () => {
     expect(nextState).toEqual({ caught: { error: boom, componentStack: null } });
 
     const onError = vi.fn();
+    const onAutoReset = vi.fn();
     const boundary = new ErrorBoundary({
       scope: "screen:activity",
       resetKeys: ["activity", "w1"],
+      onAutoReset,
       fallback: () => null,
       onError,
       children: null,
@@ -144,12 +197,14 @@ describe("ErrorBoundary redacted diagnostics", () => {
     // Unchanged resetKeys leave the caught error in place.
     boundary.componentDidUpdate({ ...boundary.props, resetKeys: ["activity", "w1"] });
     expect(boundary.state.caught).not.toBeNull();
+    expect(onAutoReset).not.toHaveBeenCalled();
 
-    // Navigating to a different route clears the caught error automatically.
+    // Navigating to a different route clears the caught error automatically and runs onAutoReset.
     const prevProps = boundary.props;
     (boundary as { props: typeof prevProps }).props = { ...prevProps, resetKeys: ["home", "w1"] };
     boundary.componentDidUpdate(prevProps);
     expect(boundary.state.caught).toBeNull();
+    expect(onAutoReset).toHaveBeenCalledTimes(1);
     expect(updates.length).toBeGreaterThanOrEqual(2);
   });
 });
@@ -239,16 +294,34 @@ describe("ErrorBoundary fallbacks", () => {
     );
     expect(inlineHtml).toContain("Could not display this panel");
 
+    // Busy sheet fallback reveals "Hide for now" only when eligible (after bounded wait), never Close.
+    const hiddenEligibleHtml = renderToStaticMarkup(
+      createElement(SheetErrorFallback, {
+        scope: "sheet:appConnect",
+        error: err,
+        componentStack: null,
+        onReload: () => {},
+        onClose: null,
+        onHide: () => {},
+        hideAfterMs: 0,
+      }),
+    );
+    expect(hiddenEligibleHtml).toContain("Hide for now");
+    expect(hiddenEligibleHtml).not.toContain('data-testid="sheet-error-close"');
+
     const rootHtml = renderToStaticMarkup(
       createElement(RootErrorFallback, {
         scope: "app",
         error: err,
         componentStack: null,
+        lockError: "Could not lock: engine busy",
         onRetry: () => {},
         onReloadWindow: () => {},
       }),
     );
     expect(rootHtml).toContain("Something went wrong");
+    expect(rootHtml).toContain("Could not lock: engine busy");
+    expect(rootHtml).toContain('data-testid="app-error-lock-failed"');
     expect(rootHtml).toContain("Any action already started continues in the background");
     expect(rootHtml).not.toContain("Your wallet and funds are not affected");
     expect(rootHtml).not.toMatch(/\bcredits\b/i);

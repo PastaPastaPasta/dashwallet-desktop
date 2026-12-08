@@ -123,4 +123,24 @@ describe("auto lock", () => {
     expect(locks).toBe(1);
     expect(t.armed).toBe(false);
   });
+
+  it("arm with a preserved deadline clamps expiry to remaining time and fires immediately if elapsed", () => {
+    const c = clock();
+    const t = new AutoLockTimer(c);
+    let locks = 0;
+    c.advance(40_000);
+    // Preserved deadline from before reload: 60_000 (only 20s remaining on a 60s timer).
+    t.arm(60, () => locks++, 60_000);
+    expect(t.deadline).toBe(60_000);
+    c.advance(19_000);
+    expect(locks).toBe(0);
+    c.advance(1_000);
+    expect(locks).toBe(1);
+    expect(t.armed).toBe(false);
+
+    // If preserved deadline already passed during reload, arm fires immediately.
+    t.arm(60, () => locks++, 50_000);
+    expect(locks).toBe(2);
+    expect(t.armed).toBe(false);
+  });
 });

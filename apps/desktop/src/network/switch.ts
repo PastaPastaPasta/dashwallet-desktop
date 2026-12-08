@@ -70,10 +70,30 @@ export function closeRefusal(e: unknown, canLock = false, text: CloseRefusalText
   return null;
 }
 
-/** Boots the page again on the window's network: after the settings write in flight, with every
- * event subscription ended (Tauri keeps a listener's entry across a reload otherwise). */
+let activeSwitch: Promise<unknown> | null = null;
+
+/** Tracks an in-flight `switch_network` IPC call so `bootAgain()` waits for it to settle instead
+ * of reloading the webview mid-switch. */
+export function trackNetworkSwitch<T>(pending: Promise<T>): Promise<T> {
+  const tracked = pending.finally(() => {
+    if (activeSwitch === tracked) activeSwitch = null;
+  });
+  activeSwitch = tracked;
+  return pending;
+}
+
+/** Resolves once any in-flight `switch_network` call has settled. */
+export async function networkSwitchSettled(): Promise<void> {
+  const pending = activeSwitch;
+  if (!pending) return;
+  await pending.catch(() => undefined);
+}
+
+/** Boots the page again on the window's network: after any in-flight network switch and settings
+ * write, with every event subscription ended (Tauri keeps a listener's entry across a reload otherwise). */
 export async function bootAgain(note: string | null = null, reload: () => void = () => location.reload()) {
   if (note !== null) leaveSwitchNote(note);
+  await networkSwitchSettled();
   await prefsWritten();
   await linksTaken();
   await releaseListeners();

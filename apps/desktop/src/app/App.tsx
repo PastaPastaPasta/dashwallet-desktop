@@ -436,12 +436,21 @@ function Shell() {
   const sheet = !!(detail && wallet);
   const layered = useLayeredSheet();
   // A sign-in request waits while locked, during onboarding and behind the notice; it opens once
-  // a wallet is open.
+  // a wallet is open. If a hung busy fallback is hidden via "Hide for now", the sheet stays mounted
+  // to preserve its live ConnectFlow while the shell underneath un-inerts until the flow settles.
   const connect = useUi((s) => s.appConnect);
+  const [hiddenConnectLink, setHiddenConnectLink] = useState<string | null>(null);
   // A request that came over WalletConnect opens only for the wallet its session was approved for.
   const connectScope = connect?.walletConnect?.walletId;
   const connectTarget = connectScope ? wallets.data?.find((w) => w.walletId === connectScope) : wallet;
   const connectWallet = connect && connectTarget && !locked && !onboarding && !notice ? connectTarget : null;
+  const connectHidden = connect !== null && connectWallet !== null && hiddenConnectLink === connect.linkId;
+  const connectCovering = connectWallet !== null && !connectHidden;
+  useEffect(() => {
+    if (hiddenConnectLink !== null && (!connect || !connectWallet || hiddenConnectLink !== connect.linkId)) {
+      setHiddenConnectLink(null);
+    }
+  }, [connect, connectWallet, hiddenConnectLink]);
   const connectOrphaned = !!connect && !!connectScope && !locked && !!wallets.data && !connectTarget;
   useEffect(() => {
     if (!connect || !connectOrphaned) return;
@@ -450,13 +459,13 @@ function Shell() {
   const savedLinks = useSavedLinksOffer(backend, {
     hasWallet: !!wallet,
     locked,
-    covered: onboarding || wiping || forgot || sheet || layered || dialog !== null || connectWallet !== null,
+    covered: onboarding || wiping || forgot || sheet || layered || dialog !== null || connectCovering,
   });
   const pictures = usePictureScopeValue(wallet?.walletId);
   // A dialog asked for while locked, onboarding, or behind a sheet is dropped, not kept for later.
   // About reads nothing of a wallet: it opens over onboarding and the lock screen too.
   const overScreens = dialog === "about" && !(forgot && !onboarding);
-  const shown = notice || ((locked || onboarding) && !overScreens) || sheet || layered || connectWallet ? null : dialog;
+  const shown = notice || ((locked || onboarding) && !overScreens) || sheet || layered || connectCovering ? null : dialog;
   useEffect(() => {
     if (dialog !== shown) closeDialog();
   }, [dialog, shown]);
@@ -474,7 +483,7 @@ function Shell() {
           walletsLoading={walletsLoading}
           walletsError={walletsError}
           sheet={sheet}
-          inert={notice || onboarding || forgot || sheet || layered || shown !== null || connectWallet !== null}
+          inert={notice || onboarding || forgot || sheet || layered || shown !== null || connectCovering}
           layerInert={notice || onboarding}
           canLock={canLock}
           onLock={lockNow}
@@ -488,6 +497,8 @@ function Shell() {
           returnsTo={connect.returnsTo}
           network={network}
           walletConnect={connect.walletConnect}
+          hidden={connectHidden}
+          onHiddenChange={(hide) => setHiddenConnectLink(hide ? connect.linkId : null)}
           onClose={closeConnect}
         />
       )}

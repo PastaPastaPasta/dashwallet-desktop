@@ -13,6 +13,7 @@ import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { SheetErrorBoundary } from "../../components/ErrorBoundary";
 import { Sheet } from "../../components/sheet";
+import { showShellToast } from "../../components/toast";
 import {
   bindingText,
   CONNECT_STEPS,
@@ -486,11 +487,37 @@ function AppConnectSheetContent({
   );
 }
 
+/** How long a busy App Connect error fallback blocks hiding before offering a non-destructive
+ * "Hide for now" escape (so a hung IPC never traps the user while normal approvals stay guarded). */
+export const BUSY_CONNECT_HIDE_MS = 15_000;
+
 /** The sheet of the request `linkId`, for the wallet `walletId`; `onClose` once it closed.
  * Keeps `ConnectFlow` above the sheet error boundary so Try again preserves an in-flight approval
- * or send and Close always goes through `flow.close()` (guarding busy phases, cancelling grants
- * and dismissing the native request). */
-export function AppConnectSheet({ walletId, linkId, returnsTo, walletConnect, network, onClose }: { walletId: string; linkId: string; returnsTo: string | null; walletConnect?: { host: string; verified: boolean }; network: NetworkInfo; onClose: () => void }) {
+ * or send, phase transitions recover automatically onto the outcome, and Close always goes through
+ * `flow.close()` (guarding busy phases, cancelling grants and dismissing the native request).
+ * If a busy fallback stays open past `BUSY_CONNECT_HIDE_MS` (for example a hung IPC), "Hide for
+ * now" hides only the modal while keeping `ConnectFlow` mounted so the sheet reopens automatically
+ * once the call settles. */
+export function AppConnectSheet({
+  walletId,
+  linkId,
+  returnsTo,
+  walletConnect,
+  network,
+  hidden = false,
+  onHiddenChange,
+  onClose,
+}: {
+  walletId: string;
+  linkId: string;
+  returnsTo: string | null;
+  walletConnect?: { host: string; verified: boolean };
+  network: NetworkInfo;
+  hidden?: boolean;
+  onHiddenChange?: (hidden: boolean) => void;
+  onClose: () => void;
+}) {
+  const tr = useT();
   const backend = useBackend();
   const client = useQueryClient();
   const [flow] = useState(() => new ConnectFlow(backend, walletId, linkId, returnsTo, onClose));
@@ -498,12 +525,28 @@ export function AppConnectSheet({ walletId, linkId, returnsTo, walletConnect, ne
   useEffect(() => {
     void flow.load();
   }, [flow]);
+  // Reopen automatically as soon as a hidden in-flight flow settles so its outcome is never lost.
+  useEffect(() => {
+    if (hidden && flow.closable) onHiddenChange?.(false);
+  }, [hidden, flow.closable, onHiddenChange]);
+  if (hidden) return null;
   return (
     <SheetErrorBoundary
       scope="sheet:appConnect"
       resetKeys={[walletId, linkId, flow.phase]}
+      onAutoReset={() => void resetAppConnectQueries(client, walletId)}
       onReload={() => resetAppConnectQueries(client, walletId)}
       onClose={flow.closable ? () => flow.close() : null}
+      hideAfterMs={BUSY_CONNECT_HIDE_MS}
+      onHide={
+        !flow.closable && onHiddenChange
+          ? () => {
+              void resetAppConnectQueries(client, walletId);
+              onHiddenChange(true);
+              showShellToast(tr("app.errorBoundary.connectBackgroundToast"));
+            }
+          : null
+      }
     >
       <AppConnectSheetContent flow={flow} walletId={walletId} network={network} walletConnect={walletConnect} />
     </SheetErrorBoundary>

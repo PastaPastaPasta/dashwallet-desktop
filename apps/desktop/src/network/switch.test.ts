@@ -5,7 +5,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IpcBackend, liveListenerCount } from "../api/tauri";
 import { STORE_SCREENS, storeRefusedError } from "../fixture/errors";
-import { bootAgain, switchOutcome, takeSwitchNote } from "./switch";
+import { bootAgain, switchOutcome, takeSwitchNote, trackNetworkSwitch } from "./switch";
 
 // The link takes asked for so far: a test sets one still in flight.
 const takes = vi.hoisted(() => ({ pending: Promise.resolve() }));
@@ -61,6 +61,23 @@ describe("a switch's reboot", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(reload).not.toHaveBeenCalled();
     answer();
+    await booting;
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("waits for an in-flight network switch to settle before reloading", async () => {
+    let settleSwitch = () => {};
+    const pending = trackNetworkSwitch(
+      new Promise<void>((resolve) => {
+        settleSwitch = resolve;
+      }),
+    );
+    const reload = vi.fn();
+    const booting = bootAgain(null, reload);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(reload).not.toHaveBeenCalled();
+    settleSwitch();
+    await pending;
     await booting;
     expect(reload).toHaveBeenCalledOnce();
   });

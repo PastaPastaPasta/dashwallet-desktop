@@ -31,6 +31,9 @@ function seededClient() {
   // View-scoped fetchable data.
   client.setQueryData(keys.historyAll("w1"), { pages: [{ rows: [{ txid: "tx1" }] }] });
   client.setQueryData(keys.historyAll("w2"), { pages: [{ rows: [{ txid: "tx2" }] }] });
+  client.setQueryData(keys.dexOrders("w1"), [{ id: "ord1" }]);
+  client.setQueryData(keys.dexOrders("w2"), [{ id: "ord2" }]);
+  client.setQueryData(keys.dexAssets("w1"), { assets: [] });
   client.setQueryData(keys.txDetail("w1", "tx1"), { txid: "tx1" });
   client.setQueryData(keys.txDetail("w1", "tx2"), { txid: "tx2" });
   client.setQueryData(keys.events("w1", "id1"), { pages: [{ new: [], earlier: [] }] });
@@ -62,22 +65,39 @@ describe("retryQueries", () => {
     expect(client.getQueryData(keys.wallets)).toBeDefined();
     expect(client.getQueryData(keys.sync)).toBeDefined();
     expect(client.getQueryData(keys.lastLockReport)).toBeDefined();
-    // Activity queries for w1 were reset; w2 and unrelated panels stayed intact.
+    // Activity queries (including mainnet DEX orders) for w1 were reset; w2 and unrelated panels stayed intact.
     expect(client.getQueryData(keys.historyAll("w1"))).toBeUndefined();
     expect(client.getQueryData(keys.txDetail("w1", "tx1"))).toBeUndefined();
+    expect(client.getQueryData(keys.dexOrders("w1"))).toBeUndefined();
     expect(client.getQueryData(keys.historyAll("w2"))).toBeDefined();
+    expect(client.getQueryData(keys.dexOrders("w2"))).toBeDefined();
     expect(client.getQueryData(mnKeys.keychain("w1", "owner", 0, 20))).toBeDefined();
   });
 
-  it("resetTxDetailQueries scopes to the failing transaction and wallet history while preserving session warnings", () => {
+  it("resetScreenQueries resets DEX orders on Home and DEX assets on Pay while preserving other wallets", () => {
+    const homeClient = seededClient();
+    resetScreenQueries(homeClient, "home", "w1");
+    expectUnrefetchablePreserved(homeClient);
+    expect(homeClient.getQueryData(keys.dexOrders("w1"))).toBeUndefined();
+    expect(homeClient.getQueryData(keys.dexOrders("w2"))).toBeDefined();
+
+    const payClient = seededClient();
+    resetScreenQueries(payClient, "pay", "w1");
+    expectUnrefetchablePreserved(payClient);
+    expect(payClient.getQueryData(keys.dexAssets("w1"))).toBeUndefined();
+  });
+
+  it("resetTxDetailQueries scopes to the failing transaction, wallet history and DEX orders while preserving session warnings", () => {
     const client = seededClient();
     resetTxDetailQueries(client, "w1", "tx1");
 
     expectUnrefetchablePreserved(client);
     expect(client.getQueryData(keys.txDetail("w1", "tx1"))).toBeUndefined();
     expect(client.getQueryData(keys.historyAll("w1"))).toBeUndefined();
+    expect(client.getQueryData(keys.dexOrders("w1"))).toBeUndefined();
     expect(client.getQueryData(keys.txDetail("w1", "tx2"))).toBeDefined();
     expect(client.getQueryData(keys.historyAll("w2"))).toBeDefined();
+    expect(client.getQueryData(keys.dexOrders("w2"))).toBeDefined();
   });
 
   it("resetNotificationsPopoverQueries resets the bell feed and contacts without dropping session state", () => {

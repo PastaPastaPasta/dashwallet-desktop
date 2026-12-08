@@ -12,7 +12,7 @@ import { errorMessage } from "../api/backend";
 import { keys, useBackend, useLockStatus, useNetworkChoice, useWallets } from "../api/queries";
 import { ui, useUi } from "../app/ui";
 import { NETWORK_CHOICES, NetworkText } from "../network/choice";
-import { bootAgain, hasPendingLocks, switchOutcome } from "../network/switch";
+import { bootAgain, hasPendingLocks, switchOutcome, trackNetworkSwitch } from "../network/switch";
 import { useT } from "../i18n";
 import { DashButton } from "./basics";
 import { Sheet } from "./sheet";
@@ -65,7 +65,7 @@ export function useNetworkPicker() {
   const checking = confirming !== null && (wallets.isPending || (wallets.isSuccess && pendingLocks.isPending));
   const pending = !checking && (wallets.isError || pendingLocks.isError || pendingLocks.data === true);
   const run = useMutation({
-    mutationFn: (to: ChosenNetwork) => backend.switchNetwork(to),
+    mutationFn: (to: ChosenNetwork) => trackNetworkSwitch(backend.switchNetwork(to)),
     onMutate: (to) => {
       setProblem(null);
       ui.set({ switching: to });

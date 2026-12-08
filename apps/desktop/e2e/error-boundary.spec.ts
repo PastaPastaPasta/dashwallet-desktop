@@ -127,6 +127,70 @@ test.describe("React error boundaries", () => {
     expect(errors).toEqual([]);
   });
 
+  test("Home, Activity, and TxDetail retries refetch mainnet DEX orders", async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+    await page.getByTestId("hero").waitFor();
+
+    const dexOrderCalls = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dex_orders").length);
+    await expect.poll(dexOrderCalls).toBeGreaterThanOrEqual(1);
+
+    // Activity retry resets `keys.dexOrders(walletId)` so `dex_orders` refetches within its 15s staleTime.
+    await page.evaluate(() => {
+      const w = window.__dwFixture!.world.wallets[0];
+      (window as unknown as { __savedRow?: unknown }).__savedRow = w.rows[0];
+      w.rows[0] = { ...w.rows[0], status: null } as unknown as (typeof w.rows)[0];
+    });
+    await page.getByTestId("sidebar-activity").click();
+    await expect(page.getByTestId("screen-error")).toBeVisible();
+    const beforeActivity = await dexOrderCalls();
+    await page.evaluate(() => {
+      const w = window.__dwFixture!.world.wallets[0];
+      w.rows[0] = (window as unknown as { __savedRow: (typeof w.rows)[0] }).__savedRow;
+    });
+    await page.getByTestId("screen-error-reload").click();
+    await expect(page.getByTestId("screen-error")).toHaveCount(0);
+    await page.locator('[data-testid^="tx-row-"]').first().waitFor();
+    await expect.poll(dexOrderCalls).toBeGreaterThan(beforeActivity);
+
+    // TxDetailSheet retry also resets `keys.dexOrders(walletId)`.
+    await page.evaluate(() => {
+      const w = window.__dwFixture!.world.wallets[0];
+      w.rows[0] = { ...w.rows[0], status: null } as unknown as (typeof w.rows)[0];
+    });
+    await page.locator('[data-testid^="tx-row-"]').first().click();
+    await expect(page.getByTestId("sheet-error")).toBeVisible();
+    const beforeDetail = await dexOrderCalls();
+    await page.evaluate(() => {
+      const w = window.__dwFixture!.world.wallets[0];
+      w.rows[0] = (window as unknown as { __savedRow: (typeof w.rows)[0] }).__savedRow;
+    });
+    await page.getByTestId("sheet-error-reload").click();
+    await expect(page.getByTestId("sheet-error")).toHaveCount(0);
+    await expect.poll(dexOrderCalls).toBeGreaterThan(beforeDetail);
+    await page.keyboard.press("Escape");
+
+    // Home retry also resets `keys.dexOrders(walletId)`.
+    await page.getByTestId("sidebar-settings").click();
+    await page.getByTestId("settings-tabs-general").waitFor();
+    await page.evaluate(() => {
+      const w = window.__dwFixture!.world.wallets[0];
+      w.rows[0] = { ...w.rows[0], status: null } as unknown as (typeof w.rows)[0];
+    });
+    await page.getByTestId("sidebar-home").click();
+    await expect(page.getByTestId("screen-error")).toBeVisible();
+    const beforeHome = await dexOrderCalls();
+    await page.evaluate(() => {
+      const w = window.__dwFixture!.world.wallets[0];
+      w.rows[0] = (window as unknown as { __savedRow: (typeof w.rows)[0] }).__savedRow;
+    });
+    await page.getByTestId("screen-error-reload").click();
+    await expect(page.getByTestId("screen-error")).toHaveCount(0);
+    await page.getByTestId("hero").waitFor();
+    await expect.poll(dexOrderCalls).toBeGreaterThan(beforeHome);
+    expect(errors).toEqual([]);
+  });
+
   test("a render error inside a sheet keeps the page intact and Close restores normal use", async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("funded", "light"));
@@ -197,12 +261,60 @@ test.describe("React error boundaries", () => {
     expect(errors).toEqual([]);
   });
 
-  test("native Lock Wallet menu command still locks the vault during a root crash", async ({ page }) => {
+  test("root crash keeps Auto-Lock armed past the 5-minute query GC window and blocks recovery if locking fails", async ({ page }) => {
     const errors = trackPageErrors(page);
+    await page.clock.install();
+    await page.goto(fixtureUrl("funded", "light"));
+    await page.getByTestId("hero").waitFor();
+
+    // Enable 1-hour Auto-Lock (> TanStack Query's 5-minute default gcTime).
+    await page.getByTestId("sidebar-settings").click();
+    await page.getByTestId("settings-tabs-security").click();
+    await page.getByTestId("settings-auto-lock").selectOption("3600");
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.settings.ui.autoLockSecs)).toBe(3600);
+
+    await triggerRootCrash(page);
+    await page.evaluate(() => window.__dwFixture!.fail("lock", "io"));
+
+    // Cross the 5-minute GC window first: vault must stay unlocked until the 1-hour timer expires.
+    await page.clock.runFor(310_000);
+    expect(await page.evaluate(() => window.__dwFixture!.world.lock.state)).toBe("unlocked");
+
+    // Advance past the 1-hour deadline: lock attempt fires and fails, surfacing the failure inside RootErrorFallback.
+    await page.clock.runFor(3_291_000);
+    await expect(page.getByTestId("app-error-lock-failed")).toBeVisible();
+    expect(await page.evaluate(() => window.__dwFixture!.world.lock.state)).toBe("unlocked");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+
+    // Even after the render defect is gone, neither Try again nor Reload window may bypass a failed lock.
+    await restoreRootCrash(page);
+    await page.getByTestId("app-error-retry").click();
+    await expect(page.getByTestId("app-error")).toBeVisible();
+    await expect(page.getByTestId("app-error-lock-failed")).toBeVisible();
+    await expect(page.getByTestId("hero")).toHaveCount(0);
+
+    await page.getByTestId("app-error-reload-window").click();
+    await expect(page.getByTestId("app-error")).toBeVisible();
+    await expect(page.getByTestId("app-error-lock-failed")).toBeVisible();
+
+    // Once locking succeeds again, Try again completes the overdue lock and lands on the Lock Screen.
+    await page.evaluate(() => window.__dwFixture!.fail("lock", null));
+    await page.getByTestId("app-error-retry").click();
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.lock.state)).toBe("locked");
+    await expect(page.getByTestId("lock-screen")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test("native Lock Wallet menu command still locks the vault after a long root crash", async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.clock.install();
     await page.goto(fixtureUrl("funded", "light"));
     await page.getByTestId("hero").waitFor();
 
     await triggerRootCrash(page);
+
+    // Wait past TanStack Query's 5-minute default gcTime while App/Shell stay unmounted.
+    await page.clock.runFor(310_000);
 
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.lock.state)).toBe("locked");
@@ -213,14 +325,41 @@ test.describe("React error boundaries", () => {
     expect(errors).toEqual([]);
   });
 
-  test("Reload window from the root fallback reboots cleanly", async ({ page }) => {
+  test("Reload window from the root fallback reboots cleanly and persists an armed Auto-Lock deadline", async ({ page }) => {
     const errors = trackPageErrors(page);
+    await page.clock.install();
     await page.goto(fixtureUrl("funded", "light"));
     await page.getByTestId("hero").waitFor();
 
+    // Enable 1-minute Auto-Lock and let 20 seconds elapse before crashing.
+    await page.getByTestId("sidebar-settings").click();
+    await page.getByTestId("settings-tabs-security").click();
+    await page.getByTestId("settings-auto-lock").selectOption("60");
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.settings.ui.autoLockSecs)).toBe(60);
+    await page.clock.runFor(20_000);
+
     await triggerRootCrash(page);
+    const nowBeforeReload = await page.evaluate(() => {
+      window.addEventListener("beforeunload", () => {
+        const stored = sessionStorage.getItem("dw-autolock-deadline");
+        if (stored !== null) sessionStorage.setItem("__e2e_saved_deadline", stored);
+      });
+      return Date.now();
+    });
+
     await Promise.all([page.waitForNavigation(), page.getByTestId("app-error-reload-window").click()]);
     await page.getByTestId("hero").waitFor();
+
+    const { saved, afterBoot } = await page.evaluate(() => ({
+      saved: sessionStorage.getItem("__e2e_saved_deadline"),
+      afterBoot: sessionStorage.getItem("dw-autolock-deadline"),
+    }));
+    expect(saved).not.toBeNull();
+    const parsed = JSON.parse(saved!) as { deadlineAt: number };
+    // Remaining deadline is ~40s (not reset to a fresh 60s window).
+    expect(parsed.deadlineAt - nowBeforeReload).toBeGreaterThan(30_000);
+    expect(parsed.deadlineAt - nowBeforeReload).toBeLessThan(45_000);
+    expect(afterBoot).toBeNull();
     expect(errors).toEqual([]);
   });
 
@@ -336,6 +475,126 @@ test.describe("React error boundaries", () => {
     await page.getByTestId("sheet-error-close").click();
     await expect(sheetError).toHaveCount(0);
     await expect.poll(() => page.evaluate((id) => window.__dwFixture!.world.connect?.[id]?.dismissed, CONNECT_LINKS.sendFailed)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test("App Connect crash during retrySend blocks premature close and recovers automatically when resend settles", async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("dashpay-registered", "light"));
+    await page.getByTestId("hero").waitFor();
+
+    const appOwner = ("5YpprwnerMk2Lq9XzDhcP4fT" + "1".repeat(44)).slice(0, 44);
+    await page.evaluate((ownerId) => {
+      const dp = window.__dwFixture!.world.dashpay;
+      dp.identities.push({
+        ...dp.identities[0],
+        identity: ownerId,
+        names: null as unknown as string[],
+        mainName: null,
+        isMain: false,
+      });
+    }, appOwner);
+    const releaseOwner = await hold(page, "identity_find");
+
+    await deliverConnect(page, "sendFailed");
+    await page.getByTestId("connect-sheet").waitFor();
+    await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
+    await quoted(page);
+
+    await page.getByTestId("connect-approve").click();
+    await authorize(page);
+    await expect(page.getByTestId("connect-send-failed")).toBeVisible();
+
+    const releaseRetry = await hold(page, "app_connect_retry_send");
+    await page.getByTestId("connect-retry").click();
+    await expect(page.getByTestId("connect-body")).toHaveAttribute("data-phase", "sending");
+
+    // Crash AppHeader during the in-flight `sending` phase.
+    await releaseOwner();
+    const sheetError = page.getByTestId("sheet-error");
+    await expect(sheetError).toBeVisible();
+    await expect(page.getByTestId("sheet-error-close")).toHaveCount(0);
+    await expect(sheetError.locator(".sheet-close")).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(sheetError).toBeVisible();
+
+    // Fix the corrupt owner entry and let `app_connect_retry_send` settle WITHOUT clicking Try again:
+    // the phase transition resets the boundary automatically and lands on the real `connect-done` outcome.
+    await page.evaluate((ownerId) => {
+      const dp = window.__dwFixture!.world.dashpay;
+      dp.identities = dp.identities.filter((i) => i.identity !== ownerId);
+    }, appOwner);
+    await releaseRetry();
+
+    await expect(sheetError).toHaveCount(0);
+    await expect(page.getByTestId("connect-done")).toHaveText("You're signed in to “Yappr”.");
+    await page.getByTestId("connect-close").click();
+    await expect(page.getByTestId("connect-sheet")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("App Connect hung approval reveals Hide for now after 15s, un-inerts the shell, and reopens on settlement", async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.clock.install();
+    await page.goto(fixtureUrl("dashpay-registered", "light"));
+    await page.getByTestId("hero").waitFor();
+
+    const appOwner = ("5YpprwnerMk2Lq9XzDhcP4fT" + "1".repeat(44)).slice(0, 44);
+    await page.evaluate((ownerId) => {
+      const dp = window.__dwFixture!.world.dashpay;
+      dp.identities.push({
+        ...dp.identities[0],
+        identity: ownerId,
+        names: null as unknown as string[],
+        mainName: null,
+        isMain: false,
+      });
+    }, appOwner);
+    const releaseOwner = await hold(page, "identity_find");
+    const releaseApprove = await hold(page, "app_connect_approve");
+
+    await deliverConnect(page, "ok");
+    await page.getByTestId("connect-sheet").waitFor();
+    await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
+    await quoted(page);
+
+    await page.getByTestId("connect-approve").click();
+    await authorize(page);
+    await expect(page.getByTestId("connect-body")).toHaveAttribute("data-phase", "approving");
+    await releaseOwner();
+
+    const sheetError = page.getByTestId("sheet-error");
+    await expect(sheetError).toBeVisible();
+    await expect(page.getByTestId("sheet-error-close")).toHaveCount(0);
+    await expect(page.getByTestId("sheet-error-hide")).toHaveCount(0);
+
+    // Before the bounded 15s wait finishes, Hide for now stays absent.
+    await page.clock.runFor(10_000);
+    await expect(page.getByTestId("sheet-error-hide")).toHaveCount(0);
+
+    // After 15s, Hide for now appears without closing or cancelling the in-flight approval.
+    await page.clock.runFor(5_500);
+    await expect(page.getByTestId("sheet-error-hide")).toBeVisible();
+    expect(await seriousAxeViolations(page)).toEqual([]);
+
+    await page.getByTestId("sheet-error-hide").click();
+    await expect(sheetError).toHaveCount(0);
+    await expect(page.getByTestId("toast")).toContainText("Sign-in continues in the background. It will reopen when finished.");
+
+    // Shell underneath is un-inerted and usable while the approval finishes in the background.
+    await page.getByTestId("sidebar-settings").click();
+    await page.getByTestId("settings-tabs-general").waitFor();
+
+    // Once the approval settles, the sheet reopens automatically on its settled outcome.
+    await page.evaluate((ownerId) => {
+      const dp = window.__dwFixture!.world.dashpay;
+      dp.identities = dp.identities.filter((i) => i.identity !== ownerId);
+    }, appOwner);
+    await releaseApprove();
+
+    await expect(page.getByTestId("connect-done")).toHaveText("You're signed in to “Yappr”.");
+    await page.getByTestId("connect-close").click();
+    await expect(page.getByTestId("connect-sheet")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
