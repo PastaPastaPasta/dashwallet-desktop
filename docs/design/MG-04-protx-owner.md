@@ -278,7 +278,7 @@ New `MasternodesError` variants, with their §4 codes:
 | `InFlight` | `masternodes.in_flight` | another attempt on the operation is running |
 | `NoOwnerKey` | `masternodes.no_owner_key` | ProUpRegTx: neither a keychain owner key 0–19 nor an attached `owner` key has the owner key id the wallet knows, or no owner key id is known |
 | `UpdatePending { operation }` | `masternodes.update_pending` | ProUpRegTx: any update while a loaded wallet's operation `operation` on the same masternode may not be in the synced list yet (D43, D49), or a resend while an earlier update `operation` is sent and not in a block (D49) |
-| `UpdateAbandonedPending { operation }` | `masternodes.update_abandoned_pending` | ProUpRegTx: a signing, or a resend of an update, while an update `operation` of the same masternode, abandoned in Activity, is neither `conflicted` nor `confirmed` (D49 as amended) |
+| `UpdateAbandonedPending { operation }` | `masternodes.update_abandoned_pending` | ProUpRegTx: a signing, or a resend of an update, while an update `operation` of the same masternode, abandoned in Activity, is neither `conflicted` nor `confirmed` (D49 as amended); a shared operation (MG-04b D23) while an `update_share` of the masternode, abandoned in Activity, is neither `conflicted` nor `confirmed` |
 | `UpdateSuperseded { operation }` | `masternodes.update_superseded` | `resend_operation` of a ProUpRegTx that the later update `operation` of the same masternode would see undone (D43) |
 | `KeysExhausted { role }` | `masternodes.keys_exhausted` | every keychain owner (or voting) key 0–19 is in use (D13) |
 | `Platform(PlatformError)` | the `platform.*` code | lease errors (MG-05 D12) |

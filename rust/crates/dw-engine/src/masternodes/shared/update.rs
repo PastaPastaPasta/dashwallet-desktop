@@ -304,10 +304,12 @@ impl NetworkSession {
 
     /// D23: another `update_share` or `dissolve` of masternode `hash` that
     /// may still be mined (`signed`, `not_sent`, `sent`, or `confirmed` in
-    /// a block a reorg may yet undo) is `update_pending`. A resend of row
-    /// `resent` is held so as `update_registrar`'s (MG-04 D43, D49): by an
-    /// earlier row as above, and superseded by a later one that may still
-    /// be mined or is (MG-04b D80).
+    /// a block a reorg may yet undo) is `update_pending`; one whose
+    /// transaction its wallet abandoned, neither `confirmed` nor
+    /// `conflicted`, is `update_abandoned_pending` (MG-04 D49). A resend of
+    /// row `resent` is held so as `update_registrar`'s (MG-04 D43, D49): by
+    /// an abandoned row, by an earlier row as above, and superseded by a
+    /// later one that may still be mined or is (MG-04b D80).
     pub(crate) async fn check_no_pending_maintenance(
         &self,
         wallet: WalletId,
@@ -353,6 +355,9 @@ impl NetworkSession {
         }) {
             let state = self.op_state_in(wallet, row, &view, &abandoned).await;
             let operation = row.id.clone();
+            if state == ProTxOperationState::Abandoned {
+                return Err(MasternodesError::UpdateAbandonedPending { operation });
+            }
             if resent.is_some() && i < at {
                 if matches!(
                     state,

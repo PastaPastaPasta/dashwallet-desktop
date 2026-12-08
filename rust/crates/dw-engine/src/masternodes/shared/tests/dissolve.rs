@@ -800,3 +800,130 @@ fn test_abandoning_a_shared_payout_change_releases_its_fee_coins_and_reads_when_
         ProTxOperationState::Confirmed { height: 105 }
     );
 }
+
+/// A payout change of share 0 of `txid`, recorded in the mempool and then
+/// abandoned in Activity, its fee coin released: the operation and its
+/// transaction.
+fn abandoned_share_update(f: &Fx, txid: Txid) -> (ProTxOperation, Transaction) {
+    f.credit(0, 9, COIN);
+    let update = f
+        .run(
+            f.mn()
+                .update_share(f.wallets[0], share_update(txid), f.grant(0, COIN)),
+        )
+        .unwrap();
+    let u = f.net.sent().last().unwrap().clone();
+    f.record(0, &u);
+    let (s, wid, utxid) = (Arc::clone(&f.session), f.wallets[0], u.txid());
+    f.run(f.session.on_runtime(async move {
+        let manager = s.manager()?;
+        s.abandon_inner(&manager, wid, utxid).await
+    }))
+    .unwrap();
+    f.follow();
+    assert_eq!(op_state_of(f, &update.id), ProTxOperationState::Abandoned);
+    assert!(f.locked(0).is_empty(), "{:?}", f.locked(0));
+    (update, u)
+}
+
+fn share_update(txid: Txid) -> UpdateShareRequest {
+    UpdateShareRequest {
+        pro_tx_hash: txid.to_string(),
+        share_index: 0,
+        reward: RewardChoice::NewAddress,
+    }
+}
+
+/// Refused `update_abandoned_pending` naming `operation`, before anything
+/// is handed off.
+fn assert_abandoned_pending(f: &Fx, r: Result<ProTxOperation, MasternodesError>, operation: &str) {
+    let handed = f.net.sent().len();
+    let e = r.unwrap_err();
+    assert!(
+        matches!(&e, MasternodesError::UpdateAbandonedPending { operation: o } if o == operation),
+        "{e:?}"
+    );
+    assert_eq!(e.code(), "masternodes.update_abandoned_pending");
+    assert_eq!(f.net.sent().len(), handed);
+}
+
+/// #563: an abandoned payout change may still be mined after a later one
+/// and undo it (MG-04 D49), so until it is `conflicted` it holds the next
+/// payout change and a dissolution of its masternode, even paid from another
+/// coin. Once a payment of its released fee coin is in a ChainLocked block it
+/// reads `conflicted`, and the next payout change is sent.
+#[test]
+fn an_abandoned_payout_change_holds_the_next_until_conflicted() {
+    let f = fx(3, true);
+    let (_, txid) = listed(&f);
+    let (update, u) = abandoned_share_update(&f, txid);
+    let fee_coin = u.input[0].previous_output;
+    f.credit(0, 10, COIN);
+    assert_abandoned_pending(
+        &f,
+        f.run(
+            f.mn()
+                .update_share(f.wallets[0], share_update(txid), f.grant(0, COIN)),
+        ),
+        &update.id,
+    );
+    assert_abandoned_pending(&f, dissolve_now(&f, txid, 0), &update.id);
+
+    let rival = Transaction {
+        version: 2,
+        lock_time: 0,
+        input: vec![dashcore::TxIn {
+            previous_output: fee_coin,
+            ..Default::default()
+        }],
+        output: vec![TxOut {
+            value: COIN / 2,
+            script_pubkey: dashcore::ScriptBuf::new(),
+        }],
+        special_transaction_payload: None,
+    };
+    confirm(&f, 0, rival, 105);
+    f.spend(0, fee_coin);
+    f.tip(112);
+    assert_eq!(op_state_of(&f, &update.id), ProTxOperationState::Conflicted);
+    let next = f
+        .run(
+            f.mn()
+                .update_share(f.wallets[0], share_update(txid), f.grant(0, COIN)),
+        )
+        .unwrap();
+    assert_eq!(next.state, ProTxOperationState::Sent);
+}
+
+/// #563: the abandoned payout change is mined anyway. Once its block is
+/// ChainLocked it reads `confirmed` and holds nothing: the next payout
+/// change is sent.
+#[test]
+fn an_abandoned_payout_change_mined_anyway_lets_the_next_through() {
+    let f = fx(3, true);
+    let (_, txid) = listed(&f);
+    let (update, u) = abandoned_share_update(&f, txid);
+    f.credit(0, 10, COIN);
+    assert_abandoned_pending(
+        &f,
+        f.run(
+            f.mn()
+                .update_share(f.wallets[0], share_update(txid), f.grant(0, COIN)),
+        ),
+        &update.id,
+    );
+
+    confirm(&f, 0, u, 105);
+    f.tip(112);
+    assert_eq!(
+        op_state_of(&f, &update.id),
+        ProTxOperationState::Confirmed { height: 105 }
+    );
+    let next = f
+        .run(
+            f.mn()
+                .update_share(f.wallets[0], share_update(txid), f.grant(0, COIN)),
+        )
+        .unwrap();
+    assert_eq!(next.state, ProTxOperationState::Sent);
+}
