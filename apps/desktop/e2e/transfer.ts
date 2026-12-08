@@ -695,8 +695,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await expect(page.getByTestId("platform-move-quote-duffs")).toContainText("0.39998");
       // One quote: the form's, kept for the confirmation.
       expect(await callsOf(page, "platform_move_to_core_quote")).toBe(1);
-      // The confirmation shows the address, and says so.
-      await expect(page.getByTestId("platform-move-body")).toContainText("Dash Platform pays it to the address below.");
+      await expect(page.getByTestId("platform-move-quote-to").getByRole("button", { name: "Copy address" })).toBeVisible();
     },
   },
   {

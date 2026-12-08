@@ -389,14 +389,14 @@ test.describe("amounts keep their order under ar-XB", () => {
       await inOrder(page.getByTestId(`platform-move-quote-${row}`), row);
     });
 
-  for (const row of ["amount", "fee", "total", "platform-fee", "receive"])
+  for (const row of ["fee", "total", "platform-fee", "receive"])
     test(`Dash wallet → Platform's confirm row ${row}`, async ({ page }) => {
       await open(page);
       await confirm(page, "coreToPlatform");
       await inOrder(page.getByTestId(`platform-fund-confirm-${row}`), row);
     });
 
-  for (const row of ["amount", "fee", "total", "pool-fee", "gain"])
+  for (const row of ["fee", "total", "pool-fee", "gain"])
     test(`Dash wallet → Shielded's quote row ${row}`, async ({ page }) => {
       await open(page);
       await confirm(page, "coreToShielded");

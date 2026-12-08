@@ -9,7 +9,7 @@ import { navigate, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { useT } from "../i18n";
 import { TransferOutcome } from "../components/TransferOutcome";
-import { ReviewSummary } from "../components/ReviewSummary";
+import { payoutFeeCredits, ReviewSummary } from "../components/ReviewSummary";
 import { MoveSteps } from "../components/MoveSteps";
 import { useDisplay } from "../format/display";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
@@ -26,7 +26,7 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
   const withdrawal = q ? BigInt(q.withdrawalCredits) : 0n;
   const reserve = q ? BigInt(q.credits) - withdrawal : 0n;
   const capped = q !== undefined && reserve > BigInt(q.feeCredits);
-  const networkFee = q ? withdrawal / CREDITS_PER_DUFF - BigInt(q.expectedDuffs) : 0n;
+  const networkFee = q ? payoutFeeCredits(q.withdrawalCredits, q.expectedDuffs) : 0n;
   const warning = q ? feeWarning(BigInt(q.feeCredits), withdrawal) : null;
   // The move is the way out of a payment, move or cancel that may still go through: only one goes through.
   const exited = moveExit(activity.data, q?.exitOf);
@@ -80,7 +80,7 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
           duffs={amount}
           fees={[
             { label: tr(capped ? "transfer.review.platformFeeAtMost" : "transfer.review.platformFeeAbout"), credits: reserve, testId: "platform-move-quote-fee" },
-            { label: tr("transfer.review.networkFeeAbout"), credits: networkFee * CREDITS_PER_DUFF, testId: "platform-move-quote-core-fee" },
+            { label: tr("transfer.review.networkFeeAbout"), credits: networkFee, testId: "platform-move-quote-core-fee" },
           ]}
           feeNote={networkFee > 0n ? "platformFromBalance" : "platformFromBalanceOnly"}
         />

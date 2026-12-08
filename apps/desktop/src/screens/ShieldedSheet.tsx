@@ -87,7 +87,7 @@ export function ShieldedReview({ quote: q, request, fmt }: {
   const send = request?.kind === "send" || (request?.kind === "out" && request.to) ? request : null;
   const pool = request?.kind === "out" ? "core" : "platform";
   const unshield = quote.expectedDuffs !== null;
-  const payoutFee = unshield ? BigInt(payoutFeeCredits(quote.credits, quote.expectedDuffs!)) : 0n;
+  const payoutFee = unshield ? payoutFeeCredits(quote.credits, quote.expectedDuffs!) : 0n;
   return (
     <ReviewSummary
       testId="shielded-quote"

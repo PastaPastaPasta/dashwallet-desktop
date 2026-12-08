@@ -6,7 +6,7 @@ import type { MixedCoinsSweepPlan, MixedShieldQuote, PlatformFundQuote, MoveToCo
 import { creditsToDuffs, fundAmount } from "../api/pending";
 import { keys } from "../api/queries";
 import * as copyModule from "../components/copy";
-import { reviewDuffs } from "../components/ReviewSummary";
+import { payoutFeeCredits, reviewDuffs } from "../components/ReviewSummary";
 import { copyWithToast } from "../components/toast";
 import { MoveMixedFlow, planFee, planReceives, ReturnToCoreFlow, type MoveMixedApi, type ReturnToCoreApi } from "../coinjoin/move";
 import { compact, full } from "../format/amount";
@@ -102,6 +102,11 @@ it("shows the Platform debit and Core payout from the withdrawal quote", () => {
   addsUp(html, "platform-move-quote", shownDuffs);
   expect(creditsToDuffs(q.credits) - creditsToDuffs(q.feeCredits) - q.expectedDuffs).toBe(200);
   expect(rows(html, "platform-move-quote").map(([label]) => label)).toEqual(["From", "To", "Platform fee, about", "Network fee, about", "Total, about"]);
+});
+
+it("excludes fractions smaller than a duff from the network fee", () => {
+  expect(payoutFeeCredits("50000000999", 50_000_000)).toBe(0n);
+  expect(payoutFeeCredits("50000000999", 49_999_810)).toBe(190_000n);
 });
 
 it("keeps the Platform fee reserve out of the network fee", () => {

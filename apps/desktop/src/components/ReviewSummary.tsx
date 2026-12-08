@@ -14,7 +14,8 @@ export function SummaryDisclosure({ summary, children, testId, open }: { summary
 }
 
 /** The Core fee a Platform withdrawal's payout pays out of `credits`: what is left of them after `expectedDuffs` arrive. */
-export const payoutFeeCredits = (credits: string, expectedDuffs: number): string => String(BigInt(credits) - BigInt(expectedDuffs) * CREDITS_PER_DUFF);
+export const payoutFeeCredits = (credits: string, expectedDuffs: number): bigint =>
+  (BigInt(credits) / CREDITS_PER_DUFF - BigInt(expectedDuffs)) * CREDITS_PER_DUFF;
 
 export type ReviewFee = { label: string; credits: bigint; testId?: string };
 export type ReviewSource = "core" | "platform" | "shielded" | "mixed" | "identity";

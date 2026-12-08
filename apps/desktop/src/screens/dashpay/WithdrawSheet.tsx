@@ -137,7 +137,7 @@ function ConfirmStep({ flow, walletId, credits, amount }: { flow: WithdrawFlow; 
   const t = useT();
   const quote = useWithdrawQuote(walletId, flow.identity, flow.amount);
   const q = quote.data;
-  const payoutFee = q ? BigInt(payoutFeeCredits(q.credits, q.expectedDuffs)) : 0n;
+  const payoutFee = q ? payoutFeeCredits(q.credits, q.expectedDuffs) : 0n;
   return (
     <>
       <p className="sheet-text">{C.confirm.message}</p>
