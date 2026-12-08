@@ -1344,7 +1344,7 @@ export function sharedScenarios(base: Base) {
         s.sessions = [confirmedCoordinator()];
         withSharedMasternode(w, sharedShares({}), [standbyPair(undefined, { immediate: false, source: "imported" }), standbyPair(undefined, { shareIndex: 1, source: "imported" })]);
       }),
-    /** Imported immediate standby whose actor output is dust (`sendable: null`): Send is hidden and Create is offered (#1001). */
+    /** Imported immediate standby whose actor output is dust (`sendable: null`): Send is hidden and Create is offered (issue 1001). */
     "sh-standby-dust": (t: ThemeName | null) =>
       shBase(base, t, (s, w) => {
         s.sessions = [confirmedCoordinator()];

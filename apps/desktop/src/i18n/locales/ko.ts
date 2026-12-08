@@ -8,4 +8,10 @@ export const ko: Record<string, Message> = {
   "app.file.dialog": "파일 대화 상자를 표시할 수 없습니다.", "app.file.read": "파일을 읽을 수 없습니다.", "app.file.write": "파일을 저장할 수 없습니다.",
   "onboarding.phrase.wordCount": "복구 문구는 12, 15, 18, 21 또는 24개의 단어입니다.", "onboarding.phrase.unknownWords": { one: "{words} 단어가 단어 목록에 없습니다.", other: "{words} 단어가 단어 목록에 없습니다." }, "onboarding.forgot.title": "암호 재설정", "onboarding.unfinished.title": "완료되지 않은 전송",
   "pay.coins.fee": "거래 수수료", "pay.coins.recommended": "권장", "pay.coins.custom": "사용자 지정", "pay.coins.targetLabel": "확인 시간 목표",
+  "common.pendingAmount": "{amount} 확인 대기 중",
+  "common.fundsConfirming": "{amount}의 확인이 진행 중입니다. 몇 분 후 다시 시도하세요.",
+  "common.noSpendable": "사용할 수 있는 Dash가 없습니다.",
+  "dex.sell.maxBelowMinimum": "스왑 최소 금액은 {amount}입니다.",
+  "dex.sell.maxAboveMaximum": "스왑 최대 금액은 {amount}입니다.",
+  "dex.sell.maxUnavailable": "최대 금액을 계산할 수 없습니다. 다시 시도하세요.",
 };
