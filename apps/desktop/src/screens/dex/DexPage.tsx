@@ -113,10 +113,9 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
   const broadcastsRef = useRef(new Set<Promise<unknown>>());
   const onSentRef = useRef(onSent);
   onSentRef.current = onSent;
-  const key = reviewed ? sellKey(reviewed) : null;
   const deposit = useMemo(
     () => (reviewed ? new SellDeposit(b, walletId, reviewed, (sent) => onSentRef.current(sent)) : null),
-    [b, walletId, key],
+    [b, walletId, reviewed],
   );
   const expiresAt = deposit?.reviewed.expiresAt ?? null;
 
@@ -659,7 +658,6 @@ function AssetPicker({
         <ul className="dex-asset-list" role="listbox" aria-label={label}>
           {filtered.map((a) => {
             const isSelected = sameAssetId(a.id, selectedId);
-            const isMayaOnly = a.nearAssetId === null && a.mayaAssetId !== null;
             const canonical = isCanonicalAsset(a);
             const contract = canonical ? null : assetContract(a.id);
             return (
@@ -685,13 +683,7 @@ function AssetPicker({
                   </span>
                   <span className="dex-asset-right">
                     <span>{fmtUsd(a.priceUsd)}</span>
-                    {a.halted ? (
-                      <span className="dex-route-tag is-halted">{t("dex.route.halted")}</span>
-                    ) : isMayaOnly ? (
-                      <span className="dex-route-tag is-maya">Maya</span>
-                    ) : (
-                      <span className="dex-route-tag is-near">NEAR</span>
-                    )}
+                    {a.halted && <span className="dex-route-tag is-halted">{t("dex.route.halted")}</span>}
                   </span>
                 </button>
               </li>
@@ -790,9 +782,9 @@ export function SellFlow({
   const duffs = useMemo(() => dashStringToDuffs(amountText), [amountText]);
   const debouncedAmount = useDebounced(amountText.trim(), 350);
   const addrError = asset ? validateDexAddress(asset.chain, destAddress) : null;
+  const destination = destAddress.trim();
 
   const amountFormatProblem = amountText.trim() ? amountProblemText(t, amountText, "DASH", 8) : null;
-  const amountInvalid = amountText.trim() !== "" && (amountFormatProblem !== null || duffs === null);
   const amountProblem = !amountText.trim()
     ? null
     : amountFormatProblem ??
@@ -800,25 +792,28 @@ export function SellFlow({
 
   const normalizedDebouncedSell = useMemo(() => normalizeDecimalInput(debouncedAmount), [debouncedAmount]);
   const normalizedSellAmount = useMemo(() => normalizeDecimalInput(amountText), [amountText]);
+  const canEstimate = !!asset && !asset.halted && duffs !== null && amountFormatProblem === null;
+  const dryAmount = canEstimate && normalizedDebouncedSell === normalizedSellAmount ? normalizedSellAmount : null;
+  const dryAddress = addrError === null && destination !== "" ? destination : null;
 
   const dryQuote = useQuery({
-    queryKey: ["dex", walletId, "sell-dry", asset?.id, normalizedDebouncedSell],
+    queryKey: ["dex", walletId, "sell-dry", asset?.id, dryAmount, dryAddress],
     queryFn: () =>
       b.dexQuote(walletId, {
         direction: "sell",
         assetId: asset!.id,
-        amount: normalizedDebouncedSell!,
-        address: addrError === null ? destAddress.trim() : null,
+        amount: dryAmount!,
+        address: dryAddress,
         dry: true,
       }),
-    enabled: step === "amount" && !!asset && !asset.halted && dashStringToDuffs(debouncedAmount) !== null && normalizedDebouncedSell !== null && !amountInvalid,
-    placeholderData: (prev, prevQuery) =>
-      prevQuery?.queryKey[1] === walletId && prevQuery?.queryKey[3] === asset?.id && normalizedDebouncedSell !== null && !amountInvalid ? prev : undefined,
+    enabled: step === "amount" && dryAmount !== null,
     retry: false,
     staleTime: 15_000,
   });
+  const dryQuoting = canEstimate && (dryAmount === null || dryQuote.isFetching);
+  const dryEstimate = dryQuote.isFetching ? undefined : dryQuote.data;
 
-  // Each visit to Review, and each Refresh, asks for a new quote and pins the first answer.
+  // Only opening Review or pressing Refresh asks for a live quote.
   const [quoteNonce, setQuoteNonce] = useState(0);
   const [reviewed, setReviewed] = useState<ReviewedSell | null>(null);
   const [sent, setSent] = useState<SellSent | null>(null);
@@ -829,22 +824,25 @@ export function SellFlow({
     setStep(next);
   };
   const liveQuote = useQuery({
-    queryKey: ["dex", walletId, "sell-live", asset?.id, normalizedSellAmount, destAddress.trim(), quoteNonce],
+    queryKey: ["dex", walletId, "sell-live", asset?.id, normalizedSellAmount, destination, quoteNonce],
     queryFn: () =>
       b.dexQuote(walletId, {
         direction: "sell",
         assetId: asset!.id,
         amount: normalizedSellAmount!,
-        address: destAddress.trim(),
+        address: destination,
         dry: false,
       }),
     enabled: step === "review" && !!asset && duffs !== null && normalizedSellAmount !== null && addrError === null && !wallet.watchOnly,
     retry: false,
-    staleTime: 0,
+    staleTime: "static",
     gcTime: 0,
   });
 
-  const pinned = step === "review" ? pinReviewed(reviewed, liveQuote.data, asset, destAddress) : null;
+  const pinned = useMemo(
+    () => (step === "review" ? pinReviewed(reviewed, liveQuote.data, asset, destination) : null),
+    [step, reviewed, liveQuote.data, asset, destination],
+  );
   useEffect(() => {
     if (pinned && pinned !== reviewed) setReviewed(pinned);
   }, [pinned, reviewed]);
@@ -988,8 +986,8 @@ export function SellFlow({
             </div>
 
             <div
-              className={`dex-quote-box${dryQuote.isFetching ? " is-loading" : ""}${!dryQuote.data && !dryQuote.isError ? " is-empty" : ""}`}
-              data-testid={dryQuote.data ? "dex-sell-dry-quote" : "dex-sell-quote-slot"}
+              className={`dex-quote-box${dryQuoting ? " is-loading" : ""}${!dryEstimate && !dryQuote.isError ? " is-empty" : ""}`}
+              data-testid={dryEstimate ? "dex-sell-dry-quote" : "dex-sell-quote-slot"}
             >
               <span className="field-hint">{t("dex.sell.youReceive")}</span>
               {dryQuote.isError ? (
@@ -999,20 +997,18 @@ export function SellFlow({
                     {t("dex.portal.retry")}
                   </DashButton>
                 </div>
-              ) : dryQuote.data && asset ? (
+              ) : dryEstimate && asset ? (
                 <>
-                  <span className="dex-quote-big">≈ {dryQuote.data.expectedToAmount} {asset.symbol}</span>
+                  <span className="dex-quote-big">≈ {dryEstimate.expectedToAmount} {asset.symbol}</span>
                   <span className="field-hint">
-                    {dryQuote.isFetching
-                      ? t("dex.sell.quoting")
-                      : `${dryQuote.data.provider === "near" ? t("dex.route.near") : t("dex.route.maya")} · ${fmtDuration(dryQuote.data.estimatedSeconds)}`}
+                    {dryEstimate.provider === "near" ? t("dex.route.near") : t("dex.route.maya")} · {fmtDuration(dryEstimate.estimatedSeconds)}
                   </span>
                 </>
               ) : (
                 <>
                   <span className="dex-quote-big is-placeholder">— {asset?.symbol ?? ""}</span>
                   <span className="field-hint" role="status">
-                    {dryQuote.isFetching ? t("dex.sell.quoting") : t("dex.sell.quotePlaceholder")}
+                    {dryQuoting ? t("dex.sell.quoting") : t("dex.sell.quotePlaceholder")}
                   </span>
                 </>
               )}
@@ -1055,10 +1051,6 @@ export function SellFlow({
             )}
           </FormField>
 
-          <div className="dex-banner dex-banner-info">
-            {asset.nearAssetId ? t("dex.route.nearDesc") : t("dex.route.mayaDesc")}
-          </div>
-
           <div className="dex-actions">
             <DashButton variant="tintedGray" onClick={() => goStep("amount")}>{t("dex.sell.back")}</DashButton>
             <DashButton
@@ -1093,7 +1085,7 @@ export function SellFlow({
 
           {quote && (
             <>
-              <div className={`dex-quote-box${liveQuote.isFetching ? " is-loading" : ""}`}>
+              <div className="dex-quote-box">
                 <span className="field-hint">{t("dex.sell.youSend")} → {t("dex.sell.youReceive")}</span>
                 <span className="dex-quote-big" data-testid="dex-sell-summary-line">
                   {quote.fromAmount} DASH → ≈ {quote.expectedToAmount} {asset.symbol}

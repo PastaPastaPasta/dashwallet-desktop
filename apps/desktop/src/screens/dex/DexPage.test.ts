@@ -127,6 +127,36 @@ describe("Swap step 1", () => {
     expect(estimate).toBeLessThan(next);
   });
 
+  it("lists Sell assets without a route badge and still identifies halted markets", async () => {
+    const { world, assets, render } = await setup();
+    const asset = usdc(assets);
+    const html = render(
+      createElement(SellFlow, {
+        wallet: { walletId, watchOnly: false } as WalletSummary,
+        network: world.launch.network,
+        assets: assets.map((a) => a.id === "BTC.BTC" ? { ...a, halted: true } : a),
+        catalogPending: false,
+        nearError: null,
+        onRetryCatalog: noop,
+        step: "amount",
+        setStep: noop,
+        assetId: asset.id,
+        setAssetId: noop,
+        amountText: "",
+        setAmountText: noop,
+        destAddress: "",
+        setDestAddress: noop,
+        prefillBanner: null,
+        onBackToPortal: noop,
+        onLeave: noop,
+      }),
+    );
+    expect(html).toContain(`>${t("dex.route.halted")}<`);
+    const marketDetails = [...html.matchAll(/class="dex-asset-right">(.*?)<\/button>/g)];
+    expect(marketDetails.length).toBeGreaterThan(0);
+    for (const [, details] of marketDetails) expect(details).not.toMatch(/>(NEAR|Maya)</);
+  });
+
   it("marks only the non-canonical rows Unverified and hides the unpriced one behind Show all", async () => {
     const { assets, render } = await setup();
     const html = render(

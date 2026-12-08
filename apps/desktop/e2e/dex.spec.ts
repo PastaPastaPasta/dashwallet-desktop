@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import type { DexOrder, DexProvider } from "../src/api/generated/types";
 import { fixtureUrl, THEMES } from "./helpers";
 
 const SHOTS_DIR = process.env.DW_DEX_SHOTS_DIR || "";
@@ -640,6 +641,108 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
   });
 }
+
+const SELL_DESTINATION = "0x000000000000000000000000000000000000f1c4";
+
+async function openArbitrumSell(page: Page) {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-swap").click();
+  await page.getByTestId("dex-start-sell").click();
+  await page.getByTestId(ARB_USDC).click();
+}
+
+async function reviewArbitrumSell(page: Page) {
+  await page.getByTestId("dex-sell-next-dest").click();
+  await page.getByTestId("dex-sell-address").fill(SELL_DESTINATION);
+  await page.getByTestId("dex-sell-next-review").click();
+  await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+}
+
+async function setSellProvider(page: Page, provider: DexProvider) {
+  await page.evaluate((p) => {
+    window.__dwFixture!.world.dexSellProvider = p;
+  }, provider);
+}
+
+test("Sell shows the current provider while the estimate and Review change routes", async ({ page }) => {
+  await page.clock.install();
+  await openArbitrumSell(page);
+  await setSellProvider(page, "maya");
+  const amount = page.getByTestId("dex-sell-amount");
+  const estimate = page.getByTestId("dex-sell-dry-quote");
+  await amount.fill("1");
+  await expect(estimate).toContainText("Maya Protocol");
+
+  await setSellProvider(page, "near");
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 50));
+  await amount.fill("2");
+  expect(await page.getByTestId("dex-sell-flow").getByText("Maya Protocol · ~2 min", { exact: true }).count()).toBe(0);
+  await page.clock.resume();
+  await expect(estimate).toContainText("NEAR Intents");
+  await expect(estimate).not.toContainText("Maya Protocol");
+
+  await reviewArbitrumSell(page);
+  const review = page.getByTestId("dex-sell-review");
+  await expect(review.getByText("NEAR Intents", { exact: true })).toBeVisible();
+
+  await setSellProvider(page, "maya");
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dex_quote"));
+  await review.getByRole("button", { name: "Refresh quote" }).click();
+  await expect(review.getByText("NEAR Intents", { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("dex-sell-confirm")).toBeDisabled();
+  await release.evaluate((done) => done());
+  await release.dispose();
+  await expect(review.getByText("Maya Protocol", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+});
+
+test("Sell sends and records the reviewed quote without requoting on reconnect", async ({ page }) => {
+  await openArbitrumSell(page);
+  await page.getByTestId("dex-sell-amount").fill("1");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("NEAR Intents");
+  await setSellProvider(page, "maya");
+  await reviewArbitrumSell(page);
+
+  const review = page.getByTestId("dex-sell-review");
+  await expect(review.getByText("Maya Protocol", { exact: true })).toBeVisible();
+  const deposit = await review.getByTestId("dex-sell-deposit-shown").innerText();
+  const memo = await review.locator(".detail-row").filter({ hasText: "Swap memo" }).locator(".dex-mono").innerText();
+  const summary = await review.getByTestId("dex-sell-summary-line").innerText();
+  const quoteCalls = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dex_quote").length);
+  const reviewedCalls = await quoteCalls();
+
+  await page.getByTestId("dex-sell-confirm").click();
+  await expect(page.getByTestId("pay-confirm")).toContainText(deposit);
+  await setSellProvider(page, "near");
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
+
+  const pass = page.getByTestId("pay-confirm-passphrase");
+  if (await pass.isVisible()) await pass.fill("demo");
+  await page.getByTestId("pay-confirm-send").click();
+  const orderDetail = page.getByTestId("dex-order-detail");
+  await expect(orderDetail).toHaveAttribute("data-status", "pending");
+  const order = await page.evaluate(async () => {
+    const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: unknown): Promise<DexOrder[]> } }).__TAURI_INTERNALS__;
+    const walletId = window.__dwFixture!.world.wallets[0]!.summary.walletId;
+    return (await invoke("dex_orders", { walletId }))[0]!;
+  });
+  expect(order).toMatchObject({
+    provider: "maya",
+    fromAmount: "1",
+    depositAddress: deposit,
+    depositMemo: memo,
+    toAddress: SELL_DESTINATION,
+  });
+  expect(summary).toBe(`${order.fromAmount} DASH → ≈ ${order.expectedToAmount} USDC`);
+  expect(order.explorerUrl).toBe(`https://www.mayascan.org/tx/${order.dashTxid!.toUpperCase()}`);
+  await orderDetail.getByTestId("dex-order-refresh").click();
+  await expect(orderDetail).toHaveAttribute("data-status", "swapping");
+  await expect(orderDetail.getByText("Maya Protocol", { exact: true })).toBeVisible();
+  expect(await quoteCalls()).toBe(reviewedCalls);
+});
 
 test("Swap shows Mainnet-only gate on testnet", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "dark", "&network=testnet"));
