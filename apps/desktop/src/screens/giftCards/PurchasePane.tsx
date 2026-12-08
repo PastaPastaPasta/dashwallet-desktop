@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { isAppError, type Backend } from "../../api/backend";
 import type { BitrefillAccount, BitrefillOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
@@ -111,6 +111,7 @@ export function PurchasePane({
 }) {
   const t = useT();
   const b = useBackend();
+  const client = useQueryClient();
   const networkDir = network.dirName;
   const spendable = usePlainSpendable(wallet.walletId);
   const ratesOn = useRates().data?.settings.enabled === true;
@@ -129,10 +130,23 @@ export function PurchasePane({
     }
   }, [defaultGuestEmail]);
 
+  const refreshAccountOnRefusal = (provider: "ctx" | "piggy", error: unknown) => {
+    const message = provider === "ctx"
+      ? "CTX refused access. Sign in again."
+      : "PiggyCards refused access. Check your code or sign in again.";
+    if (isAppError(error) && error.message === message) {
+      const key = provider === "ctx" ? "ctxGiftCards" : "giftCards";
+      void client.invalidateQueries({ queryKey: [key, wallet.walletId, "account"] });
+    }
+  };
+
   const ctxDetailQueries = useQueries({
     queries: merchant.ctxOffers.map((listing) => ({
       queryKey: ["ctxGiftCards", wallet.walletId, "merchant", listing.id] as const,
-      queryFn: () => b.ctxGiftCardMerchant(wallet.walletId, listing.id),
+      queryFn: () => b.ctxGiftCardMerchant(wallet.walletId, listing.id).catch((error: unknown) => {
+        refreshAccountOnRefusal("ctx", error);
+        throw error;
+      }),
       enabled: ctxSignedIn,
       staleTime: 60_000,
       retry: false,
@@ -141,7 +155,10 @@ export function PurchasePane({
 
   const piggyProducts = useQuery({
     queryKey: ["giftCards", wallet.walletId, "products", merchant.piggy?.brand.id],
-    queryFn: () => b.giftCardProducts(wallet.walletId, merchant.piggy!.brand.id),
+    queryFn: () => b.giftCardProducts(wallet.walletId, merchant.piggy!.brand.id).catch((error: unknown) => {
+      refreshAccountOnRefusal("piggy", error);
+      throw error;
+    }),
     enabled: merchant.piggy !== null && piggySignedIn,
     staleTime: 60_000,
     retry: false,
@@ -336,6 +353,7 @@ export function PurchasePane({
     try {
       onOrderCreated(await placeGiftOrder(b, wallet.walletId, chosen, cents, merchant.name, guestEmail));
     } catch (err) {
+      if (chosen.provider !== "bitrefill") refreshAccountOnRefusal(chosen.provider, err);
       const lacking = quotedShortfall(err);
       if (lacking) {
         setQuotedShort(lacking);

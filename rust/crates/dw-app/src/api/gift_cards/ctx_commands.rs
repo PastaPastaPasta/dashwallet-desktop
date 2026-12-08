@@ -10,7 +10,7 @@ use dw_engine::{DashNetwork, NetworkSession, WalletId};
 use dw_vault::LockState;
 use zeroize::Zeroizing;
 
-use super::ctx::{Ctx, GiftCardResponse, TokenPair};
+use super::ctx::{ACCESS_REFUSED, Ctx, GiftCardResponse, TokenPair};
 use super::store::{AccessToken, WalletStore};
 use super::{
     CtxAccount, CtxMerchant, CtxOrder, CtxOrderDetails, CtxOrderStatus, GiftInvoice,
@@ -163,12 +163,10 @@ impl<'a> CtxContext<'a> {
         })
     }
 
-    pub async fn live_access(&self) -> Result<Zeroizing<String>, AppError> {
-        let saved = self
-            .read_session()
+    async fn signed_in_session(&self) -> Result<StoredSession, AppError> {
+        self.read_session()
             .await?
-            .ok_or_else(|| fail("Sign in to CTX first."))?;
-        self.resume(&saved).await
+            .ok_or_else(|| fail("Sign in to CTX first."))
     }
 
     async fn resume(&self, saved: &StoredSession) -> Result<Zeroizing<String>, AppError> {
@@ -179,6 +177,56 @@ impl<'a> CtxContext<'a> {
         let pair = ctx.refresh_token(&saved.refresh).await?;
         self.save_tokens(&saved.email, &pair).await?;
         Ok(pair.access_token)
+    }
+
+    async fn with_access<T, F, Fut>(&self, mut request: F) -> Result<T, AppError>
+    where
+        F: FnMut(Zeroizing<String>) -> Fut,
+        Fut: std::future::Future<Output = Result<T, AppError>>,
+    {
+        let saved = self.signed_in_session().await?;
+        let access = self.resume(&saved).await?;
+        let result = request(access.clone()).await;
+        if result.as_ref().is_err_and(|error| error.message == ACCESS_REFUSED) {
+            return self.retry_rejected(&saved.email, &access, request).await;
+        }
+        result
+    }
+
+    async fn retry_rejected<T, F, Fut>(
+        &self,
+        email: &str,
+        rejected: &str,
+        mut request: F,
+    ) -> Result<T, AppError>
+    where
+        F: FnMut(Zeroizing<String>) -> Fut,
+        Fut: std::future::Future<Output = Result<T, AppError>>,
+    {
+        let saved = self.invalidate_access(email, rejected).await?;
+        let access = self.resume(&saved).await.map_err(|_| fail(ACCESS_REFUSED))?;
+        let result = request(access.clone()).await;
+        if result.as_ref().is_err_and(|error| error.message == ACCESS_REFUSED) {
+            self.invalidate_access(email, &access).await?;
+        }
+        result
+    }
+
+    async fn invalidate_access(&self, email: &str, rejected: &str) -> Result<StoredSession, AppError> {
+        let mut saved = self.read_session().await?
+            .filter(|saved| saved.email == email)
+            .ok_or_else(|| fail(ACCESS_REFUSED))?;
+        if saved.access.as_ref().is_some_and(|access| access.value.as_str() == rejected) {
+            saved.access = None;
+            self.write_session(Some(&saved)).await?;
+        }
+        Ok(saved)
+    }
+
+    async fn order_status(&self, order_id: &str) -> Result<GiftCardResponse, AppError> {
+        let ctx = ctx_client(self.state, &self.session)?;
+        self.with_access(|access| async move { ctx.order_status(order_id, &access).await })
+            .await
     }
 
     async fn active_email(&self) -> Result<String, AppError> {
@@ -348,9 +396,7 @@ pub(super) async fn ctx_check_before_prepare(
             "A payment was already started for this CTX order.",
         ));
     }
-    let access = context.live_access().await?;
-    let ctx = ctx_client(state, &context.session)?;
-    let data = ctx.order_status(&stored.view.id, &access).await?;
+    let data = context.order_status(&stored.view.id).await?;
     data.verify_ctx_quote(invoice, context.session.network().core_network())?;
     let deadline = state.gift_cards.open_quote(&key)?;
     check_ctx_enabled(state, &context.session)?;
@@ -473,11 +519,12 @@ pub(super) async fn ctx_merchant_details(
     merchant_id: String,
 ) -> Result<CtxMerchant, AppError> {
     checked_id(&merchant_id)?;
-    let (session, access, ctx) = {
+    let (session, email, access, ctx) = {
         let context = CtxContext::open(state, wallet_id).await?;
-        let access = context.live_access().await?;
+        let saved = context.signed_in_session().await?;
+        let access = context.resume(&saved).await?;
         let ctx = ctx_client(state, &context.session)?;
-        (Arc::clone(&context.session), access, ctx)
+        (Arc::clone(&context.session), saved.email, access, ctx)
     };
     let _permit = state
         .gift_cards
@@ -486,7 +533,17 @@ pub(super) async fn ctx_merchant_details(
         .await
         .map_err(|_| fail("CTX merchant details are unavailable."))?;
     check_ctx_enabled(state, &session)?;
-    let details = ctx.merchant(&merchant_id, &access).await?;
+    let merchant_id = merchant_id.as_str();
+    let details = match ctx.merchant(merchant_id, &access).await {
+        Err(error) if error.message == ACCESS_REFUSED => {
+            let context = CtxContext::open(state, wallet_id).await?;
+            check_ctx_enabled(state, &session)?;
+            context.retry_rejected(&email, &access, |access| async move {
+                ctx.merchant(merchant_id, &access).await
+            }).await?
+        }
+        result => result?,
+    };
     check_ctx_enabled(state, &session)?;
     if !details.enabled {
         return Err(fail("This CTX merchant is currently unavailable."));
@@ -506,12 +563,12 @@ pub(super) async fn ctx_purchase(
         return Err(fail("Choose a valid gift card amount."));
     }
     let context = CtxContext::open(state, wallet_id).await?;
-    let access = context.live_access().await?;
     let email = context.active_email().await?;
     let ctx = ctx_client(state, &context.session)?;
     let fiat_amount = f64::from(cents) / 100.0;
-    let created = ctx
-        .purchase(&access, &merchant_id, fiat_amount, "USD")
+    let merchant_id = merchant_id.as_str();
+    let created = context
+        .with_access(|access| async move { ctx.purchase(&access, merchant_id, fiat_amount, "USD").await })
         .await?;
     checked_id(&created.id)?;
     let network = context.session.network().core_network();
@@ -561,13 +618,8 @@ pub(super) async fn ctx_delete_order(
         ));
     };
     refuse_if_paid(&context.session, key, || async {
-        let Ok(access) = context.live_access().await else {
-            return false;
-        };
-        let Ok(ctx) = ctx_client(state, &context.session) else {
-            return false;
-        };
-        (ctx.order_status(&order_id, &access).await).is_ok_and(|data| ctx_finished(&data.status))
+        context.order_status(&order_id)
+            .await.is_ok_and(|data| ctx_finished(&data.status))
     })
     .await?;
     check_ctx_enabled(state, &context.session)?;
@@ -590,9 +642,7 @@ pub(super) async fn ctx_order_details(
 ) -> Result<CtxOrderDetails, AppError> {
     checked_id(&order_id)?;
     let context = CtxContext::open(state, wallet_id).await?;
-    let access = context.live_access().await?;
-    let ctx = ctx_client(state, &context.session)?;
-    let data = ctx.order_status(&order_id, &access).await?;
+    let data = context.order_status(&order_id).await?;
     let status = ctx_order_status(&data.status);
     let orders = context.read_ctx_orders().await?;
     let stored = orders.iter().find(|o| o.view.id == order_id);
@@ -687,9 +737,7 @@ pub(super) async fn ctx_open_claim(
 ) -> Result<(), AppError> {
     checked_id(&order_id)?;
     let context = CtxContext::open(state, wallet_id).await?;
-    let access = context.live_access().await?;
-    let ctx = ctx_client(state, &context.session)?;
-    let data = ctx.order_status(&order_id, &access).await?;
+    let data = context.order_status(&order_id).await?;
     if !matches!(ctx_order_status(&data.status), CtxOrderStatus::Fulfilled) {
         return Err(fail("CTX has not completed this gift card."));
     }
@@ -714,7 +762,7 @@ pub(super) async fn ctx_orders(
     wallet_id: &str,
 ) -> Result<Vec<CtxOrder>, AppError> {
     let context = CtxContext::open(state, wallet_id).await?;
-    let _ = context.live_access().await?;
+    context.resume(&context.signed_in_session().await?).await?;
     let orders = context.read_ctx_orders().await?;
     let keys: Vec<[u8; 32]> = orders
         .iter()
@@ -819,9 +867,7 @@ pub(super) async fn ctx_broadcast(
     }
     // A retry of the transaction already handed over spends nothing new.
     if previous.is_none() {
-        let access = context.live_access().await?;
-        let ctx = ctx_client(state, &context.session)?;
-        let data = ctx.order_status(&order_id, &access).await?;
+        let data = context.order_status(&order_id).await?;
         data.verify_ctx_quote(invoice, context.session.network().core_network())?;
     }
     let deadline = state

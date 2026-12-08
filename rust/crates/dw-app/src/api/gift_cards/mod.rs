@@ -29,7 +29,7 @@ use crate::ipc::commands;
 use crate::settings;
 use crate::state::{AppState, parse_wallet_id};
 use piggy::Piggy;
-use store::{Change, Order, WalletScope, WalletStore};
+use store::{Account, Change, Order, WalletScope, WalletStore};
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
 pub(super) const INVOICE_WINDOW_SECS: u64 = 120;
@@ -170,6 +170,10 @@ impl GiftCards {
 
     fn forget_tokens(&self, scope: &WalletScope) {
         self.tokens().retain(|(wallet, _), _| wallet != scope);
+    }
+
+    fn forget_account_token(&self, scope: &WalletScope, account: &str) {
+        self.tokens().remove(&(scope.clone(), account.to_owned()));
     }
 
     fn open_quote(&self, key: &[u8; 32]) -> Result<tokio::time::Instant, AppError> {
@@ -947,14 +951,25 @@ impl<'a> Context<'a> {
     }
 
     /// The order, its account and an access token for that account.
-    async fn order(&self, id: &str) -> Result<(Order, Zeroizing<String>), AppError> {
+    async fn order(&self, id: &str) -> Result<(Order, Account), AppError> {
         let book = self.store.read().await?;
         let order = book.order(id)?.clone();
         let account = book
             .account(&order.account)
-            .ok_or_else(|| fail("The PiggyCards account of this order is unavailable."))?;
-        let access = self.access(account).await?;
-        Ok((order, access))
+            .ok_or_else(|| fail("The PiggyCards account of this order is unavailable."))?
+            .clone();
+        Ok((order, account))
+    }
+
+    async fn provider_order(&self, id: &str, account: &Account) -> Result<piggy::OrderData, AppError> {
+        let piggy = self.piggy;
+        self.request_for_account(account, |access| async move { piggy.order(id, &access).await }).await
+    }
+
+    async fn revalidate(&self, order: &GiftOrder, account: &Account) -> Result<GiftInvoice, AppError> {
+        let invoice = order.known_invoice()?;
+        self.provider_order(&order.id, account).await?.verify_quote(invoice)?;
+        Ok(invoice.clone())
     }
 
     /// The order as the renderer sees it: a quote this process did not
@@ -1013,10 +1028,10 @@ impl<'a> Context<'a> {
 
     /// Whether PiggyCards reports the order complete or cancelled.
     async fn finished(&self, order_id: &str) -> bool {
-        let Ok((_, access)) = self.order(order_id).await else {
+        let Ok((_, account)) = self.order(order_id).await else {
             return false;
         };
-        (self.piggy.order(order_id, &access).await).is_ok_and(|data| {
+        self.provider_order(order_id, &account).await.is_ok_and(|data| {
             matches!(
                 GiftOrderStatus::from(data.status.as_str()),
                 GiftOrderStatus::Complete | GiftOrderStatus::Cancelled
@@ -1027,9 +1042,9 @@ impl<'a> Context<'a> {
     /// The order with PiggyCards' latest status; `invoice_verifiable` only
     /// when a fresh read confirms the invoice as a prepare would.
     async fn details(&self, state: &AppState, order_id: &str) -> Result<GiftOrderDetails, AppError> {
-        let (mut order, access) = self.order(order_id).await?;
+        let (mut order, account) = self.order(order_id).await?;
         let payment = self.session.invoice_payment(order.key()).await?;
-        let data = self.piggy.order(order_id, &access).await?;
+        let data = self.provider_order(order_id, &account).await?;
         let status = GiftOrderStatus::from(data.status.as_str());
         check_active(state, &self.session)?;
         let quote = state.gift_cards.quote_deadline(&order.key());
@@ -1137,20 +1152,10 @@ impl GiftOrder {
         (self.invoice.as_ref()).ok_or_else(|| fail("The gift card invoice is unavailable."))
     }
 
-    /// The order's invoice, once a fresh read shows PiggyCards still awaits
-    /// exactly that payment.
-    async fn revalidate(&self, piggy: &Piggy, access: &str) -> Result<GiftInvoice, AppError> {
-        let invoice = self.known_invoice()?;
-        let data = piggy.order(&self.id, access).await?;
-        data.verify_quote(invoice)?;
-        Ok(invoice.clone())
-    }
-
     /// Before relaying a payment already signed: PiggyCards still awaits it
     /// and nothing it returns contradicts the invoice.
-    async fn still_awaited(&self, piggy: &Piggy, access: &str) -> Result<(), AppError> {
+    fn still_awaited(&self, data: &piggy::OrderData) -> Result<(), AppError> {
         let invoice = self.known_invoice()?;
-        let data = piggy.order(&self.id, access).await?;
         data.awaiting_payment()?;
         if data.contradicts_quote(invoice) {
             return Err(fail("The gift card invoice changed. Get a new quote before paying."));
@@ -1250,13 +1255,13 @@ pub(super) async fn check_before_prepare(
         .find(|o| o.key() == key)
         .map(|o| o.view.id.clone())
         .ok_or_else(|| fail("Refresh the gift card order before paying."))?;
-    let (order, access) = ctx.order(&id).await?;
+    let (order, account) = ctx.order(&id).await?;
     if ctx.session.invoice_payment(key).await?.is_some() {
         return Err(fail(
             "A payment was already started for this gift card order.",
         ));
     }
-    let invoice = order.view.revalidate(ctx.piggy, &access).await?;
+    let invoice = ctx.revalidate(&order.view, &account).await?;
     let deadline = state.gift_cards.open_quote(&key)?;
     check_active(state, &ctx.session)?;
     Ok(Some((invoice.address, invoice.duffs, deadline)))
@@ -1415,20 +1420,23 @@ commands! {
     fn gift_card_create_order(state, wallet_id: String, brand: String, product_id: u32, cents: u32) -> GiftOrder {
         checked_id(&brand)?;
         let ctx = Context::open(&state, &wallet_id).await?;
-        let (account, access) = ctx.active_session().await?;
-        let product = ctx.piggy.products(&brand, &access).await?.into_iter()
+        let (account, _) = ctx.active_session().await?;
+        let piggy = ctx.piggy;
+        let brand = brand.as_str();
+        let product = ctx.request_for_account(&account, |access| async move { piggy.products(brand, &access).await }).await?.into_iter()
             .find(|p| p.id == product_id && p.allows(cents))
             .ok_or_else(|| fail("This gift card value is unavailable."))?;
         let book = ctx.store.read().await?;
         check_active(&state, &ctx.session)?;
-        let created = ctx.piggy.create_order(&access, product.id, cents, &account.signup).await?;
+        let signup = &account.signup;
+        let created = ctx.request_for_account(&account, |access| async move { piggy.create_order(&access, product.id, cents, signup).await }).await?;
         checked_id(&created.id)?;
         if book.orders.iter().any(|o| o.view.id == created.id) {
             return Err(fail("PiggyCards returned an order that already exists. Check My gift cards."));
         }
         let invoice = match created.pay_to.as_deref().and_then(|uri| GiftInvoice::parse(uri, Network::Mainnet).ok()) {
             Some(invoice) => Some(invoice),
-            None => ctx.piggy.order(&created.id, &access).await.ok()
+            None => ctx.provider_order(&created.id, &account).await.ok()
                 .and_then(|data| GiftInvoice::parse(data.pay_to()?, Network::Mainnet).ok()),
         };
         if let Some(invoice) = &invoice {
@@ -1468,10 +1476,12 @@ commands! {
     #[facade("NetworkSession::resend_invoice_transaction", "NetworkSession::invoice_payment")]
     fn gift_card_resend(state, wallet_id: String, order_id: String) -> () {
         let ctx = Context::open(&state, &wallet_id).await?;
-        let (order, access) = ctx.order(&order_id).await?;
+        let (order, account) = ctx.order(&order_id).await?;
         let key = order.key();
         let txid = ctx.session.invoice_payment(key).await?.ok_or_else(|| fail("No payment was recorded for this order."))?;
-        order.view.still_awaited(ctx.piggy, &access).await?;
+        order.view.known_invoice()?;
+        let data = ctx.provider_order(&order_id, &account).await?;
+        order.view.still_awaited(&data)?;
         check_active(&state, &ctx.session)?;
         let txid = txid.parse().map_err(|_| fail("The recorded transaction ID is invalid."))?;
         ctx.session.resend_invoice_transaction(ctx.store.wallet(), txid, key).await?;
@@ -1482,8 +1492,8 @@ commands! {
     #[facade("NetworkSession::vault", "Vault::status")]
     fn gift_card_open_claim(state, wallet_id: String, order_id: String, card: u32, host: String) -> () {
         let ctx = Context::open(&state, &wallet_id).await?;
-        let (_, access) = ctx.order(&order_id).await?;
-        let data = ctx.piggy.order(&order_id, &access).await?;
+        let (_, account) = ctx.order(&order_id).await?;
+        let data = ctx.provider_order(&order_id, &account).await?;
         if !matches!(GiftOrderStatus::from(data.status.as_str()), GiftOrderStatus::Complete) {
             return Err(fail("PiggyCards has not completed this gift card."));
         }
@@ -1522,7 +1532,7 @@ commands! {
             .ok_or_else(|| fail("This draft belongs to a different payment flow."))?;
         let wallet = state.sends.for_payment(draft, Some(key))?.wallet_id();
         let ctx = Context::open_wallet(&state, wallet).await?;
-        let (order, access) = ctx.order(&order_id).await?;
+        let (order, account) = ctx.order(&order_id).await?;
         if order.key() != key {
             return Err(fail("This draft belongs to a different payment flow."));
         }
@@ -1531,7 +1541,7 @@ commands! {
         if previous.as_deref().is_some_and(|id| id != tx.summary().txid) {
             return Err(fail("A payment was already started for this gift card order."));
         }
-        let invoice = order.view.revalidate(ctx.piggy, &access).await?;
+        let invoice = ctx.revalidate(&order.view, &account).await?;
         let deadline = state.gift_cards.first_dispatch_deadline(&key, previous.as_deref())?;
         check_active(&state, &ctx.session)?;
         let d = state.sends.for_payment(draft, Some(key))?;

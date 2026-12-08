@@ -125,15 +125,7 @@ impl Context<'_> {
             return Ok(access);
         }
         let token = self.fetch_token(account).await?;
-        let access = token.value.clone();
-        let session = PiggySession {
-            account: account.key(),
-            access: token,
-        };
-        self.store.write(&[Change::Session(Some(&session))]).await?;
-        self.cards
-            .keep_token(self.store.scope(), account.key(), session.access);
-        Ok(access)
+        self.remember_access(account, token, true).await
     }
 
     /// Signs in to the active account, or to `account` (one of this
@@ -195,60 +187,92 @@ impl Context<'_> {
         Ok((account, access))
     }
 
-    pub async fn read_with_access<T, F, Fut>(&self, mut read: F) -> Result<T, AppError>
+    pub async fn read_with_access<T, F, Fut>(&self, read: F) -> Result<T, AppError>
     where
         F: FnMut(Zeroizing<String>) -> Fut,
         Fut: std::future::Future<Output = Result<T, AppError>>,
     {
         let (account, access) = self.active_session().await?;
-        let first = read(access).await;
+        self.request_with_renewal(&account, access, true, read).await
+    }
+
+    pub async fn request_for_account<T, F, Fut>(&self, account: &Account, request: F) -> Result<T, AppError>
+    where
+        F: FnMut(Zeroizing<String>) -> Fut,
+        Fut: std::future::Future<Output = Result<T, AppError>>,
+    {
+        let book = self.store.read().await?;
+        let active = book.auto_resume && book.active.as_deref() == Some(account.key().as_str());
+        let access = if active {
+            self.resume(account, book.session.as_ref()).await?
+        } else if let Some(access) = self.cards.live_token(&self.store.scope(), &account.key()) {
+            access
+        } else {
+            let token = self.fetch_token(account).await?;
+            self.remember_access(account, token, false).await?
+        };
+        self.request_with_renewal(account, access, active, request).await
+    }
+
+    async fn request_with_renewal<T, F, Fut>(
+        &self,
+        account: &Account,
+        access: Zeroizing<String>,
+        active: bool,
+        mut request: F,
+    ) -> Result<T, AppError>
+    where
+        F: FnMut(Zeroizing<String>) -> Fut,
+        Fut: std::future::Future<Output = Result<T, AppError>>,
+    {
+        let first = request(access).await;
         if !first
             .as_ref()
             .is_err_and(|error| error.message == ACCESS_REFUSED)
         {
             return first;
         }
-        self.cards.forget_tokens(&self.store.scope());
-        self.store.write(&[Change::Session(None)]).await?;
-        let renewed = match self.resume(&account, None).await {
-            Err(error) if error.message == ACCESS_REFUSED => {
-                self.store.write(&[Change::AutoResume(false)]).await?;
-                return Err(error);
+        self.cards.forget_account_token(&self.store.scope(), &account.key());
+        if active {
+            self.store.write(&[Change::Session(None)]).await?;
+        }
+        let token = match self.fetch_token(account).await {
+            Ok(token) => token,
+            Err(_) => {
+                if active {
+                    self.store.write(&[Change::AutoResume(false)]).await?;
+                }
+                return Err(fail(ACCESS_REFUSED));
             }
-            result => result?,
         };
-        let result = read(renewed).await;
+        let result = request(self.remember_access(account, token, active).await?).await;
         if result
             .as_ref()
             .is_err_and(|error| error.message == ACCESS_REFUSED)
         {
-            self.cards.forget_tokens(&self.store.scope());
-            self.store
-                .write(&[Change::Session(None), Change::AutoResume(false)])
-                .await?;
+            self.cards.forget_account_token(&self.store.scope(), &account.key());
+            if active {
+                self.store
+                    .write(&[Change::Session(None), Change::AutoResume(false)])
+                    .await?;
+            }
         }
         result
     }
 
-    /// An access token for `account`, signing in again with its stored
-    /// password when the last one expired or this process has none: an
-    /// order of an account that is not the active one stays reachable. The
-    /// account's sign-in state does not change.
-    pub async fn access(&self, account: &Account) -> Result<Zeroizing<String>, AppError> {
-        match self.cards.live_token(&self.store.scope(), &account.key()) {
-            Some(access) => Ok(access),
-            None => {
-                let book = self.store.read().await?;
-                if book.auto_resume && book.active.as_deref() == Some(account.key().as_str()) {
-                    return self.resume(account, book.session.as_ref()).await;
-                }
-                let token = self.fetch_token(account).await?;
-                let access = token.value.clone();
-                self.cards
-                    .keep_token(self.store.scope(), account.key(), token);
-                Ok(access)
-            }
+    async fn remember_access(
+        &self,
+        account: &Account,
+        token: AccessToken,
+        active: bool,
+    ) -> Result<Zeroizing<String>, AppError> {
+        let access = token.value.clone();
+        let session = PiggySession { account: account.key(), access: token };
+        if active {
+            self.store.write(&[Change::Session(Some(&session))]).await?;
         }
+        self.cards.keep_token(self.store.scope(), session.account, session.access);
+        Ok(access)
     }
 }
 

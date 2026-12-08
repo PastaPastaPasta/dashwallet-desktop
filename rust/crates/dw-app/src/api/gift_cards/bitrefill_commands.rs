@@ -47,6 +47,8 @@ struct StoredAuth {
     guest_email: Option<String>,
     #[serde(default)]
     access: Option<AccessToken>,
+    #[serde(default)]
+    sign_in_cancelled: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -502,6 +504,9 @@ impl<'a> BitrefillContext<'a> {
             .gift_cards
             .bitrefill_wallet_generation(&self.store.scope());
         let auth = self.read_auth().await?;
+        if pending.is_none() && auth.sign_in_cancelled {
+            return Ok(None);
+        }
         let (Some(client_id), Some(refresh)) =
             (auth.client_id.clone(), auth.refresh_token.clone())
         else {
@@ -530,18 +535,17 @@ impl<'a> BitrefillContext<'a> {
                 if let Some(rotated) = tok.refresh_token {
                     latest.refresh_token = Some(rotated);
                 }
-                latest.access = Some(AccessToken::new(
-                    tok.access_token.clone(),
-                    tok.expires_in,
-                    30,
-                ));
-                self.write_auth(&latest).await?;
-                if pending.is_some_and(|tx| {
+                let cancelled = pending.is_some_and(|tx| {
                     !self
                         .state
                         .gift_cards
                         .bitrefill_is_pending_auth_current(&self.store.scope(), tx)
-                }) {
+                });
+                latest.sign_in_cancelled = cancelled;
+                latest.access = (!cancelled)
+                    .then(|| AccessToken::new(tok.access_token.clone(), tok.expires_in, 30));
+                self.write_auth(&latest).await?;
+                if cancelled {
                     return Err(fail("Bitrefill sign-in was cancelled."));
                 }
                 Ok(Some(tok.access_token))
@@ -878,6 +882,7 @@ pub(super) async fn bitrefill_sign_in(
     auth.redirect_uri = Some(redirect_uri);
     auth.refresh_token = tok.refresh_token;
     auth.access = Some(AccessToken::new(tok.access_token, tok.expires_in, 30));
+    auth.sign_in_cancelled = false;
     context.write_auth(&auth).await?;
     state.gift_cards.forget_bitrefill_catalog(&scope);
     Ok(BitrefillAccount::SignedIn {
@@ -928,6 +933,7 @@ pub(super) async fn bitrefill_sign_out(
     latest.redirect_uri = None;
     latest.refresh_token = None;
     latest.access = None;
+    latest.sign_in_cancelled = false;
     context.write_auth(&latest).await?;
     state.gift_cards.forget_bitrefill_catalog(&scope);
     Ok(BitrefillAccount::Guest {

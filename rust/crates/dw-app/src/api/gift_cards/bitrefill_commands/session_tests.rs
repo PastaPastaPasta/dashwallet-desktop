@@ -10,8 +10,8 @@ use super::*;
 use crate::api::gift_cards::ctx::{Ctx, TokenPair};
 use crate::api::gift_cards::ctx_commands::{CtxContext, check_ctx_enabled, ctx_merchants};
 use crate::api::gift_cards::piggy::Piggy;
-use crate::api::gift_cards::store::{Account, Change};
-use crate::api::gift_cards::{GiftSignup, check_active};
+use crate::api::gift_cards::store::{Account, Change, Order};
+use crate::api::gift_cards::{GiftOrder, GiftSignup, check_active, check_before_prepare};
 use crate::api::network::SessionSettings;
 use crate::error::{EngineCode, ErrorCode};
 use crate::ipc_tests::Demo;
@@ -89,6 +89,11 @@ fn accept(listener: &std::net::TcpListener) -> std::net::TcpStream {
 }
 
 fn read_request(stream: &mut std::net::TcpStream) -> (String, String) {
+    let (request, body, _) = read_request_with_auth(stream);
+    (request, body)
+}
+
+fn read_request_with_auth(stream: &mut std::net::TcpStream) -> (String, String, Option<String>) {
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
@@ -96,20 +101,23 @@ fn read_request(stream: &mut std::net::TcpStream) -> (String, String) {
     let mut request = String::new();
     reader.read_line(&mut request).unwrap();
     let mut length = 0;
+    let mut authorization = None;
     for line in reader.by_ref().lines() {
         let line = line.unwrap();
         if line.is_empty() {
             break;
         }
-        if let Some((header, value)) = line.split_once(':')
-            && header.eq_ignore_ascii_case("content-length")
-        {
-            length = value.trim().parse().unwrap();
+        if let Some((header, value)) = line.split_once(':') {
+            if header.eq_ignore_ascii_case("content-length") {
+                length = value.trim().parse().unwrap();
+            } else if header.eq_ignore_ascii_case("authorization") {
+                authorization = Some(value.trim().to_owned());
+            }
         }
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body).unwrap();
-    (request, String::from_utf8(body).unwrap())
+    (request, String::from_utf8(body).unwrap(), authorization)
 }
 
 fn reply(stream: &mut std::net::TcpStream, payload: Value) {
@@ -278,14 +286,26 @@ fn provider_sessions_survive_a_cold_restart_without_a_wallet_switch() {
     }
 
     let root = dw_testutil::private_tempdir();
-    let test = concat!(
-        module_path!(),
-        "::provider_sessions_survive_a_cold_restart_without_a_wallet_switch"
+    run_restart_fixture(
+        ROOT,
+        root.path(),
+        "provider_sessions_survive_a_cold_restart_without_a_wallet_switch",
     );
+
+    let demo = launch(root.path());
+    demo.ok("unlock", json!({ "passphrase": PASSPHRASE }));
+    connect(&demo, &Url::parse("http://127.0.0.1:1/").unwrap());
+    let wallets = demo.ok("list_wallets", json!({}));
+    let wallet = wallets[0]["walletId"].as_str().unwrap();
+    assert_signed_in(&demo, wallet, EMAIL);
+}
+
+fn run_restart_fixture(root_var: &str, root: &Path, test: &str) {
+    let test = format!("{}::{test}", module_path!());
     let (_, test) = test.split_once("::").unwrap();
     let first = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", test])
-        .env(ROOT, root.path())
+        .env(root_var, root)
         .output()
         .unwrap();
     assert!(
@@ -294,13 +314,124 @@ fn provider_sessions_survive_a_cold_restart_without_a_wallet_switch() {
         String::from_utf8_lossy(&first.stdout)
     );
     assert!(String::from_utf8_lossy(&first.stdout).contains("1 passed"));
+}
 
+#[test]
+fn checkout_refreshes_a_rejected_ctx_token_saved_before_restart() {
+    const ROOT: &str = "DWD_CTX_RESTART_FIXTURE";
+    const TEST: &str = "checkout_refreshes_a_rejected_ctx_token_saved_before_restart";
+    const EMAIL: &str = "ctx-restart@example.invalid";
+    const PASSPHRASE: &str = "fixture-wallet-restart-passphrase";
+    if let Some(root) = std::env::var_os(ROOT) {
+        let demo = launch(Path::new(&root));
+        demo.ok("create_vault", json!({ "passphrase": PASSPHRASE }));
+        let wallet = create_wallet(&demo);
+        let state = demo.state();
+        tauri::async_runtime::block_on(async {
+            let ctx = CtxContext::open(&state, &wallet).await.unwrap();
+            ctx.save_tokens(
+                EMAIL,
+                &TokenPair {
+                    access_token: Zeroizing::new("rejected-fixture".into()),
+                    refresh_token: Zeroizing::new("refresh-fixture".into()),
+                },
+            )
+            .await
+            .unwrap();
+            state.shutdown_engine().await.unwrap();
+        });
+        return;
+    }
+
+    let root = dw_testutil::private_tempdir();
+    run_restart_fixture(ROOT, root.path(), TEST);
     let demo = launch(root.path());
     demo.ok("unlock", json!({ "passphrase": PASSPHRASE }));
-    connect(&demo, &Url::parse("http://127.0.0.1:1/").unwrap());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    connect(&demo, &Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap());
+    let server = thread::spawn(move || {
+        let mut rejected = accept(&listener);
+        let (request, _, authorization) = read_request_with_auth(&mut rejected);
+        assert!(request.starts_with("POST /gift-cards "));
+        assert_eq!(authorization.as_deref(), Some("Bearer rejected-fixture"));
+        write!(rejected, "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+
+        let mut refresh = accept(&listener);
+        let (request, body) = read_request(&mut refresh);
+        assert!(request.starts_with("POST /refresh-token "));
+        assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["refreshToken"], "refresh-fixture");
+        reply(&mut refresh, json!({ "accessToken": "renewed-fixture", "refreshToken": "rotated-fixture" }));
+
+        let mut purchase = accept(&listener);
+        let (request, body, authorization) = read_request_with_auth(&mut purchase);
+        assert!(request.starts_with("POST /gift-cards "));
+        assert_eq!(authorization.as_deref(), Some("Bearer renewed-fixture"));
+        assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["fiatAmount"], "100.00");
+        reply(&mut purchase, json!({
+            "id": "fixture-ctx-quote", "merchantName": "Fixture Groceries", "status": "unpaid",
+            "paymentUrls": { "DASH.DASH": "dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.1" },
+        }));
+    });
     let wallets = demo.ok("list_wallets", json!({}));
     let wallet = wallets[0]["walletId"].as_str().unwrap();
-    assert_signed_in(&demo, wallet, EMAIL);
+    let order = demo.ok("ctx_gift_card_purchase", json!({ "walletId": wallet, "merchantId": "fixture-groceries", "cents": 10_000 }));
+    assert_eq!(order["cents"], 10_000);
+    assert_eq!(order["status"], "unpaid");
+    assert!(order["invoice"].is_object());
+    server.join().unwrap();
+    let current = account(&demo, wallet, "ctx_gift_card_account");
+    assert_eq!(current["kind"], "signedIn");
+    assert_eq!(current["email"], EMAIL);
+}
+
+#[test]
+fn cancelling_bitrefill_during_refresh_keeps_rotation_without_signing_in() {
+    let root = dw_testutil::private_tempdir();
+    let demo = launch(root.path());
+    demo.ok("create_vault", json!({ "passphrase": null }));
+    let wallet = create_wallet(&demo);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    connect(&demo, &Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap());
+    let (requested, request_seen) = tokio::sync::oneshot::channel();
+    let (resume, respond) = std::sync::mpsc::channel();
+    let server = thread::spawn(move || {
+        let mut stream = accept(&listener);
+        let (request, body) = read_request(&mut stream);
+        assert!(request.starts_with("POST /oauth/mcp/token "));
+        assert!(body.contains("refresh_token=old-fixture"));
+        requested.send(()).unwrap();
+        respond.recv_timeout(Duration::from_secs(10)).unwrap();
+        reply(&mut stream, json!({ "access_token": "new-fixture", "refresh_token": "rotated-fixture", "expires_in": 3600 }));
+    });
+
+    let state = demo.state();
+    tauri::async_runtime::block_on(async {
+        let context = BitrefillContext::open(&state, &wallet).await.unwrap();
+        context.write_auth(&StoredAuth {
+            client_id: Some("fixture-client".into()),
+            refresh_token: Some(Zeroizing::new("old-fixture".into())),
+            ..Default::default()
+        }).await.unwrap();
+        drop(context);
+        let (result, ()) = tokio::join!(bitrefill_sign_in(&state, &wallet), async {
+            request_seen.await.unwrap();
+            bitrefill_cancel_sign_in(&state, &wallet).await.unwrap();
+            resume.send(()).unwrap();
+        });
+        let Err(error) = result else {
+            panic!("Bitrefill sign-in completed after cancellation");
+        };
+        assert_eq!(error.message, "Bitrefill sign-in was cancelled.");
+        let context = BitrefillContext::open(&state, &wallet).await.unwrap();
+        let saved = context.read_auth().await.unwrap();
+        assert_eq!(saved.refresh_token.as_deref().map(String::as_str), Some("rotated-fixture"));
+        assert!(saved.access.is_none(), "cancellation must withhold the new bearer");
+        server.join().unwrap();
+        assert!(context.refresh_user_session().await.unwrap().is_none());
+    });
+    assert_eq!(account(&demo, &wallet, "bitrefill_gift_card_account")["kind"], "canSignIn");
 }
 
 #[test]
@@ -513,6 +644,64 @@ fn piggycards_renews_a_rejected_access_token_for_the_same_wallet() {
         demo.ok("gift_card_brands", json!({ "walletId": wallet }))[0]["name"],
         "Fixture Market"
     );
+    server.join().unwrap();
+    assert_signed_in(&demo, &wallet, email);
+}
+
+#[test]
+fn piggycards_renews_a_rejected_saved_token_before_preparing_payment() {
+    let root = dw_testutil::private_tempdir();
+    let demo = launch(root.path());
+    demo.ok("create_vault", json!({ "passphrase": null }));
+    let wallet = create_wallet(&demo);
+    let email = "payment-renewal@example.invalid";
+    let (base, listener, sign_in_server) = responses(&["payment-renewal@example.invalid"]);
+    connect(&demo, &base);
+    sign_in(&demo, &wallet, email);
+    sign_in_server.join().unwrap();
+
+    let state = demo.state();
+    let order_id = "fixture-piggy-order";
+    let address = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
+    tauri::async_runtime::block_on(async {
+        let session = state.session().await.unwrap();
+        let store = WalletStore::new(session, parse_wallet_id(&wallet).unwrap());
+        let book = store.read().await.unwrap();
+        let order = Order {
+            view: GiftOrder {
+                id: order_id.into(), name: "Fixture Market".into(), cents: 2500,
+                invoice: Some(GiftInvoice::parse(&format!("dash:{address}?amount=0.1"), DashNetwork::Mainnet.core_network()).unwrap()),
+                expires_at: u64::MAX, txid: None, payment_unknown: false,
+            },
+            account: book.active_account().unwrap().key(),
+            created_at: 1,
+        };
+        store.write(&[Change::Order(&order)]).await.unwrap();
+        state.gift_cards.start_quote(order.key());
+    });
+    let server = thread::spawn(move || {
+        let mut rejected = accept(&listener);
+        let (request, _, authorization) = read_request_with_auth(&mut rejected);
+        assert!(request.starts_with("GET /orders/fixture-piggy-order "));
+        assert_eq!(authorization.as_deref(), Some("Bearer piggy-payment-renewal"));
+        write!(rejected, "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+
+        let mut login = accept(&listener);
+        let (request, body) = read_request(&mut login);
+        assert!(request.starts_with("POST /login "));
+        assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["userId"], email);
+        reply(&mut login, json!({ "access_token": "renewed-fixture", "expires_in": 3600 }));
+
+        let mut fresh = accept(&listener);
+        let (request, _, authorization) = read_request_with_auth(&mut fresh);
+        assert!(request.starts_with("GET /orders/fixture-piggy-order "));
+        assert_eq!(authorization.as_deref(), Some("Bearer renewed-fixture"));
+        reply(&mut fresh, json!({ "code": 200, "data": { "orderId": order_id, "status": "Payment pending" } }));
+    });
+
+    let draft = demo.ok("gift_card_draft", json!({ "walletId": wallet, "orderId": order_id }));
+    let (recipient, duffs, _) = tauri::async_runtime::block_on(check_before_prepare(&state, draft.as_u64().unwrap())).unwrap().unwrap();
+    assert_eq!((recipient.as_str(), duffs), (address, 10_000_000));
     server.join().unwrap();
     assert_signed_in(&demo, &wallet, email);
 }

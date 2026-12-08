@@ -23,6 +23,7 @@ const MAX_ERROR_LEN: usize = 160;
 const MAX_MERCHANT_PAGES: usize = 5;
 
 const CLIENT_ID: &str = "dcg_ios";
+pub(super) const ACCESS_REFUSED: &str = "CTX refused access. Sign in again.";
 
 fn default_true() -> bool {
     true
@@ -390,7 +391,7 @@ impl Ctx {
         let mut resp = req.send().await.map_err(|_| unreachable())?;
         match resp.status() {
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
-                return Err(fail("CTX refused access. Sign in again."));
+                return Err(fail(ACCESS_REFUSED));
             }
             s if s.is_success() => {}
             _ if matches!(path, ["login"] | ["verify-email"] | ["refresh-token"]) => {

@@ -483,7 +483,11 @@ function UnifiedGiftCards({
             aria-expanded={showAccounts}
             aria-haspopup="dialog"
             data-testid="gift-accounts-toggle"
-            onClick={() => setShowAccounts(true)}
+            onClick={() => {
+              setShowAccounts(true);
+              if (piggySignedIn) void piggyAccount.refetch();
+              if (ctxSignedIn) void ctxAccount.refetch();
+            }}
           >
             <span className={`gift-status-dot${anySignedIn ? " is-active" : ""}`} aria-hidden="true" />
             {t("giftCards.accounts")}

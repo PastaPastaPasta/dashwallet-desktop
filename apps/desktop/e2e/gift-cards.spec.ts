@@ -609,7 +609,6 @@ test("Bitrefill OAuth sign-in removes guest email prompt and merges with CTX in 
   await expect(page.getByTestId("bitrefill-sign-out")).toBeVisible();
 });
 
-
 test("CTX offers stay visible when switching A to B and back", async ({ page }) => {
   await page.goto(fixtureUrl("two-wallets", "light", "&network=mainnet"));
   await page.getByTestId("sidebar-settings").click();
@@ -641,6 +640,14 @@ test("a $100 CTX amount can be quoted while Bitrefill details are loading", asyn
   await ctxToggle(page).check();
   await bitrefillToggle(page).check();
   await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("gift-accounts-toggle").click();
+  const ctx = page.getByTestId("ctx-account-panel");
+  await ctx.getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await ctx.getByRole("button", { name: "Send login code" }).click();
+  await ctx.getByLabel("Verification code", { exact: true }).fill("123456");
+  await ctx.getByRole("button", { name: "Verify", exact: true }).click();
+  await expect(ctx.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  await page.getByTestId("gift-accounts-drawer").getByRole("button", { name: "Close", exact: true }).click();
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("bitrefill_gift_card_merchant"));
   try {
     const row = page.getByTestId("gift-merchant-fixture groceries");
@@ -648,7 +655,12 @@ test("a $100 CTX amount can be quoted while Bitrefill details are loading", asyn
     await row.click();
     await page.getByTestId("gift-custom-input").fill("100");
     await expect(page.getByTestId("gift-summary")).toContainText("$100.00");
-    await expect(page.getByTestId("gift-quote-submit")).toBeEnabled();
+    await expect(page.getByText("Comparing provider rates…", { exact: true })).toBeVisible();
+    await page.getByTestId("gift-quote-submit").click();
+    const order = page.getByTestId("gift-order-pane");
+    await expect(order).toContainText("Sold by CTX");
+    await expect(order).toContainText("$100.00");
+    await expect(order.getByRole("button", { name: "Continue to Pay" })).toBeEnabled();
   } finally {
     await release.evaluate((done) => done());
   }
