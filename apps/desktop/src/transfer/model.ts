@@ -674,6 +674,7 @@ export class TransferModel extends Model {
   mainnet = false;
   /** The route whose flow the sheet opened. */
   private begun: RouteId | null = null;
+  private mixingView: object | null = null;
   /** The text Max last filled on each route: discreet mode masks it while the field still holds it. */
   readonly maxText: Partial<Record<AmountRouteId, string>> = {};
   readonly lines: Lines;
@@ -842,6 +843,13 @@ export class TransferModel extends Model {
     this.changed();
   }
 
+  closeAfterMixing() {
+    const view = this.mixingView;
+    return () => {
+      if (view !== null && this.mixingView === view) this.close();
+    };
+  }
+
   /** Hides the sheet; a running call goes on, and its result waits on its card. */
   close() {
     this.open = false;
@@ -850,6 +858,7 @@ export class TransferModel extends Model {
     this.reviewed = false;
     const r = this.begun ?? this.flowRoute();
     if (r === "coreToMixing") {
+      this.mixingView = null;
       if (!this.flows.mix.busy) this.flows.mix.reset();
     } else if (r) {
       this.flowOf(r).close();
@@ -869,6 +878,7 @@ export class TransferModel extends Model {
     if (before && before === route) this.begun = before;
     else {
       if (before === "coreToMixing") {
+        this.mixingView = null;
         if (!this.flows.mix.busy) this.flows.mix.reset();
       } else if (before) this.flowOf(before).close();
       if (route && route !== "unsupported") this.beginRoute(route);
@@ -891,6 +901,7 @@ export class TransferModel extends Model {
       case "coreToMixing":
         // No flow of its own: the form runs the mix-an-amount move itself.
         this.begun = route;
+        this.mixingView = {};
         return;
       case "coreToPlatform":
         this.begun = route;

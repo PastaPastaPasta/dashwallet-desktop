@@ -595,7 +595,7 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
           {unsupportedText(t.from, t.to, true)}
         </p>
       ) : route === "coreToMixing" ? (
-        <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.mixCore ?? null} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={() => t.close()} onCancel={() => t.close()} />
+        <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.mixCore ?? null} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={t.closeAfterMixing()} onCancel={() => t.close()} />
       ) : route ? (
         <AmountForm key={route} t={t} route={route} pools={pools} why={why} network={network} walletId={walletId} status={status} />
       ) : null}

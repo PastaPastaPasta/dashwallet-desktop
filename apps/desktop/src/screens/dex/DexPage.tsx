@@ -23,7 +23,7 @@ import { useDisplay } from "../../format/display";
 import { useT, type Translate } from "../../i18n";
 import { Page } from "../Routes";
 import { ConfirmSheet } from "../pay/ConfirmSheet";
-import { draftSpec, FormField, useEstimate, usePaySheets } from "../pay/form";
+import { draftSpec, FormField, hasPendingPayment, useEstimate, usePaySheets, usePendingPayment } from "../pay/form";
 import { confirmedOf, DEFAULT_ADVANCED, failureText } from "../pay/model";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import type { DraftApi, DraftSpec } from "../pay/useDraft";
@@ -232,6 +232,8 @@ export function DexPage({ wallet, network }: { wallet: WalletSummary; network: N
   );
 }
 
+const sellPaymentPrefix = (walletId: string) => `dexSell:${walletId}:`;
+
 function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
   const t = useT();
   const b = useBackend();
@@ -242,6 +244,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
 
   const [mode, setMode] = useState<Mode>(() => (dexOrderId ? { kind: "order", orderId: dexOrderId } : { kind: "portal" }));
   const unsettled = useSyncExternalStore(subscribeUnsettledSells, () => unsettledSell(walletId));
+  const depositPending = usePendingPayment(sellPaymentPrefix(walletId));
   // A deposit's page may have gone before its order was saved: the list re-reads when it settles.
   useEffect(() => {
     void client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
@@ -276,7 +279,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
     if (catalog.isLoading) return;
     // A deposit that may have gone is read first: a handoff while one is unread is dropped, not
     // kept for later (or for another wallet).
-    if (unsettled || mode.kind === "sent") {
+    if (depositPending || unsettled || mode.kind === "sent") {
       ui.set({ dexPrefill: null });
       showToast(t("dex.sell.handoffDropped"));
       return;
@@ -288,7 +291,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
     setPrefillBanner(dexPrefill);
     setMode({ kind: "sell", step: matched && !matched.halted && matched.supportsSell ? "review" : "amount" });
     ui.set({ dexPrefill: null });
-  }, [dexPrefill, catalog.isLoading, assets, mode.kind, unsettled, t]);
+  }, [dexPrefill, catalog.isLoading, assets, mode.kind, depositPending, unsettled, t]);
 
   // Open a specific swap order directly when deep-linked from Transaction details.
   useEffect(() => {
@@ -548,7 +551,8 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
             variant="tintedBlue"
             fill
             data-testid="dex-start-sell"
-            disabled={assets.length === 0}
+            disabled={depositPending || assets.length === 0}
+            why={depositPending ? t("pay.confirm.sending") : undefined}
             onClick={() => {
               setPrefillBanner(null);
               setSellAmount("");
@@ -857,7 +861,8 @@ export function SellFlow({
   const draft = useDexSellDraft(walletId, locked, pinned, onDepositSent);
   const quoteIsLive = useQuoteLive(quote?.expiresAt);
 
-  const sheets = usePaySheets(`dexSell:${walletId}:${pinned ? sellKey(pinned) : "none"}:${quoteNonce}`, walletId, draft, () => {
+  const paymentPrefix = sellPaymentPrefix(walletId);
+  const sheets = usePaySheets(`${paymentPrefix}${pinned ? sellKey(pinned) : "none"}:${quoteNonce}`, walletId, draft, () => {
     // Wait for ResultSheet dismissal (`onDone`) or direct recorded-order transition before leaving SellFlow.
   });
   const { phase } = sheets;
@@ -1198,7 +1203,7 @@ export function SellFlow({
           returnFocus={() => confirmBtn.current}
           onCancel={sheets.cancel}
           onOutcome={sheets.outcome}
-          onSend={sheets.begin}
+          onSend={(sending) => hasPendingPayment(paymentPrefix) || unsettledSell(walletId) ? null : sheets.begin(sending)}
         />
       )}
       {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}

@@ -665,6 +665,34 @@ test("Transfer mixes an amount: Dash wallet to Mixing sets the default target to
   expect(errors).toEqual([]);
 });
 
+test("finishing a mixing start does not close a newly opened Shielded transfer", async ({ page }) => {
+  await open(page, "funded");
+  await openTransfer(page, "coreToMixing");
+  await page.getByTestId("mix-amount-amount").fill("1.5");
+  const start = await page.evaluateHandle(() => window.__dwFixture!.hold("start_mixing"));
+  await page.getByTestId("mix-amount-start").click();
+  await page.getByTestId("coinjoin-explainer-start").click();
+  await expect.poll(() => callsOf(page, "start_mixing")).toBe(1);
+  const sheet = page.getByTestId("transfer-sheet");
+  await sheet.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId("breakdown-mixing")).toBeVisible();
+
+  const reads = await callsOf(page, "coinjoin_status");
+  const refresh = await page.evaluateHandle(() => window.__dwFixture!.hold("coinjoin_status"));
+  await start.evaluate((resume) => resume());
+  await expect.poll(() => callsOf(page, "coinjoin_status")).toBeGreaterThan(reads);
+  await openTransfer(page, "coreToShielded");
+  const amount = page.getByTestId("transfer-amount");
+  await amount.fill("0.5");
+  await refresh.evaluate(async (resume) => {
+    resume();
+    await new Promise<void>((paint) => requestAnimationFrame(() => requestAnimationFrame(() => paint())));
+  });
+  await expect(amount).toHaveValue("0.5");
+  expect(await callsOf(page, "start_mixing")).toBe(1);
+});
+
 test("Platform withdrawal keeps the reserve out of the network fee", async ({ page }) => {
   await open(page, "platform-move-reserve");
   await openTransfer(page, "platformToCore");

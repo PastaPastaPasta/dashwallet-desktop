@@ -11,6 +11,35 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: join(SHOTS_DIR, `${name}.png`) });
 }
 
+test("returning to Swap during authorization cannot start another deposit", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-swap").click();
+  await page.getByTestId("dex-start-sell").click();
+  await page.getByTestId("dex-sell-amount").fill("1.5");
+  await page.getByTestId("dex-sell-next-dest").click();
+  await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+  await page.getByTestId("dex-sell-next-review").click();
+  await page.getByTestId("dex-sell-confirm").click();
+  const calls = (command: string) => page.evaluate((name) => window.__dwFixture!.calls.filter((c) => c === name).length, command);
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
+  const sheet = page.getByTestId("pay-confirm");
+  await sheet.getByTestId("pay-confirm-passphrase").fill("demo");
+  await sheet.getByTestId("pay-confirm-send").click();
+  await expect.poll(() => calls("authorize")).toBe(1);
+  await sheet.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await page.getByTestId("sidebar-home").click();
+  await page.getByTestId("sidebar-swap").click();
+  await expect(page.getByTestId("dex-start-sell")).toBeDisabled({ timeout: 3000 });
+  expect(await calls("dex_sell_broadcast")).toBe(0);
+
+  await release.evaluate((resume) => resume());
+  await expect(page.locator(".dex-order-row").filter({ hasText: "1.5 DASH" })).toHaveCount(1);
+  await expect(page.getByTestId("dex-start-sell")).toBeEnabled();
+  expect(await calls("dex_sell_broadcast")).toBe(1);
+  expect(await calls("dex_record_sell_order")).toBe(1);
+});
+
 for (const theme of THEMES) {
   test(`Swap portal, Sell flow, and Buy deposit QR work cleanly (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));

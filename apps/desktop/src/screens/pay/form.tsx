@@ -46,6 +46,22 @@ const subscribeKept = (l: () => void) => {
   keptListeners.add(l);
   return () => void keptListeners.delete(l);
 };
+
+function paymentInProgress(payment: Kept | undefined): boolean {
+  return payment?.kind === "preparing" || payment?.kind === "sending" || (payment?.kind === "result" && payment.retrying);
+}
+
+export function hasPendingPayment(prefix: string): boolean {
+  for (const [key, payment] of kept) {
+    if (key.startsWith(prefix) && paymentInProgress(payment)) return true;
+  }
+  return false;
+}
+
+export function usePendingPayment(prefix: string): boolean {
+  return useSyncExternalStore(subscribeKept, () => hasPendingPayment(prefix));
+}
+
 function keep(key: string, k: Kept | null) {
   if (k) kept.set(key, k);
   else kept.delete(key);
@@ -194,7 +210,8 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
       setConfirm(null);
     },
     /** Send was pressed, `sending` the payment as the review showed it. */
-    begin: (sending: Sending): PayAttempt => {
+    begin: (sending: Sending): PayAttempt | null => {
+      if (paymentInProgress(kept.get(key))) return null;
       const { live, settled } = scoped();
       const attempt = payAttempt(key, beginPayment(key, sending), live, settled);
       return {

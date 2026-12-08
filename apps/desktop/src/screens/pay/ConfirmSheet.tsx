@@ -101,7 +101,7 @@ export function ConfirmSheet({
   /** A result that is no payment's (Create Unsigned's). */
   onOutcome: (o: Outcome) => void;
   /** Send was pressed: the payment's own handle for what follows, kept past the sheet. */
-  onSend: (sending: Sending) => PayAttempt;
+  onSend: (sending: Sending) => PayAttempt | null;
 }) {
   const t = useT();
   const b = useBackend();
@@ -243,10 +243,11 @@ export function ConfirmSheet({
       setError(t("pay.confirm.needPassphrase"));
       return;
     }
+    const attempt = onSend({ amount: estimate.totalSent, fee: estimate.fee });
+    if (!attempt) return;
     holdFocus();
     setBusy(true);
     setError(null);
-    const attempt = onSend({ amount: estimate.totalSent, fee: estimate.fee });
     const credential: CredentialSpec = prompt === "passphrase" ? { kind: "passphrase", passphrase } : { kind: "unencrypted" };
     setPassphrase("");
     const refused = (e: unknown) => {
