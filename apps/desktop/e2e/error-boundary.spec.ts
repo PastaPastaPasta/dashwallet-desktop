@@ -3,7 +3,7 @@ import type { CommandName } from "../src/api/generated/commands";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { CONNECT_LINKS, deliverConnect, quoted } from "./connect";
-import { authorize, fixtureUrl, selectWallet, THEMES, trackPageErrors } from "./helpers";
+import { authorize, fixtureUrl, openTransfer, selectWallet, THEMES, trackPageErrors } from "./helpers";
 import { PSEUDO, untranslated } from "./pseudo";
 
 // Issue #2038: a render-time error in a screen, sheet, popover or shell must show a recoverable
@@ -20,28 +20,32 @@ async function hold(page: Page, cmd: CommandName) {
 async function triggerRootCrash(page: Page) {
   await page.evaluate(() => {
     const fx = window.__dwFixture!;
-    const w = fx.world.wallets[0];
-    (window as unknown as { __savedName?: unknown }).__savedName = {
+    (window as unknown as { __savedNames?: unknown[] }).__savedNames = fx.world.wallets.map((w) => ({
       name: w.summary.name,
       customName: w.summary.customName,
       dpnsUsername: w.summary.dpnsUsername,
-    };
-    (w.summary as unknown as { name: unknown; customName: unknown; dpnsUsername: unknown }).name = null;
-    (w.summary as unknown as { customName: unknown }).customName = null;
-    (w.summary as unknown as { dpnsUsername: unknown }).dpnsUsername = null;
-    fx.emit({ kind: "walletLoadChanged", network: fx.world.launch.network.dirName, walletId: w.summary.walletId, loaded: true });
+    }));
+    for (const w of fx.world.wallets) {
+      (w.summary as unknown as { name: unknown; customName: unknown; dpnsUsername: unknown }).name = null;
+      (w.summary as unknown as { customName: unknown }).customName = null;
+      (w.summary as unknown as { dpnsUsername: unknown }).dpnsUsername = null;
+    }
+    fx.emit({ kind: "walletLoadChanged", network: fx.world.launch.network.dirName, walletId: fx.world.wallets[0].summary.walletId, loaded: true });
   });
   await expect(page.getByTestId("app-error")).toBeVisible();
 }
 
-/** Restores the wallet summary corrupted by `triggerRootCrash`. */
+/** Restores the wallet summaries corrupted by `triggerRootCrash`. */
 async function restoreRootCrash(page: Page) {
   await page.evaluate(() => {
-    const w = window.__dwFixture!.world.wallets[0];
-    const saved = (window as unknown as { __savedName: { name: string; customName: string | null; dpnsUsername: string | null } }).__savedName;
-    w.summary.name = saved.name;
-    w.summary.customName = saved.customName;
-    w.summary.dpnsUsername = saved.dpnsUsername;
+    const saved = (window as unknown as { __savedNames: Array<{ name: string; customName: string | null; dpnsUsername: string | null }> }).__savedNames;
+    window.__dwFixture!.world.wallets.forEach((w, i) => {
+      const s = saved[i];
+      if (!s) return;
+      w.summary.name = s.name;
+      w.summary.customName = s.customName;
+      w.summary.dpnsUsername = s.dpnsUsername;
+    });
   });
 }
 
@@ -71,11 +75,14 @@ test.describe("React error boundaries", () => {
     await expect(screenError).toContainText("Any action already started continues in the background");
     await expect(screenError).not.toContainText("Your wallet and funds are not affected");
 
-    // Technical details show allowlisted scope/kind/frames only, without raw exception messages or URLs.
+    // Technical details show allowlisted scope/kind/component stack only, without writable Error.stack basenames/positions, raw messages or URLs.
     await page.getByTestId("screen-error-details").locator("summary").click();
     const detailsText = await page.getByTestId("screen-error-details").textContent();
     expect(detailsText).toContain("Scope: screen:activity");
     expect(detailsText).toContain("Error: TypeError");
+    expect(detailsText).toContain("Component stack:");
+    expect(detailsText).not.toContain("Stack:");
+    expect(detailsText).not.toMatch(/\.js:\d+/);
     expect(detailsText).not.toContain("Cannot read properties");
     expect(detailsText).not.toMatch(/https?:\/\//);
 
@@ -358,6 +365,37 @@ test.describe("React error boundaries", () => {
       sessionStorage.setItem("dw-autolock-deadline", JSON.stringify({ deadlineAt: Date.now() - 5_000 }));
     });
     await page.reload();
+    await expect(page.getByTestId("lock-screen")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.__dwFixture?.world.lock.state)).toBe("locked");
+    expect(errors).toEqual([]);
+  });
+
+  test("failed overdue Auto-Lock at boot keeps the wallet gate closed and blocks mounting the shell until locking succeeds", async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("funded", "light", "&autoLockSecs=60"));
+    await page.getByTestId("hero").waitFor();
+
+    // Seed an already-expired persisted deadline and reboot with `lock` failing on the normal boot path.
+    await page.evaluate(() => {
+      sessionStorage.setItem("dw-autolock-deadline", JSON.stringify({ deadlineAt: Date.now() - 5_000 }));
+    });
+    await page.goto(fixtureUrl("funded", "light", "&autoLockSecs=60&fail=lock:io"));
+
+    // The normal shell must NEVER mount unlocked while the overdue lock fails.
+    const lockAlert = page.getByTestId("app-error-lock-failed");
+    await expect(page.getByTestId("app-error")).toBeVisible();
+    await expect(lockAlert).toHaveText("Could not lock the wallet. Try locking again before continuing.");
+    await expect(page.getByTestId("hero")).toHaveCount(0);
+    await expect(page.getByTestId("page-home")).toHaveCount(0);
+
+    // Retrying while lock still fails keeps the shell unmounted.
+    await page.getByTestId("app-error-retry").click();
+    await expect(lockAlert).toBeVisible();
+    await expect(page.getByTestId("hero")).toHaveCount(0);
+
+    // Once locking succeeds, retry completes the lock and lands directly on the Lock Screen.
+    await page.evaluate(() => window.__dwFixture!.fail("lock", null));
+    await page.getByTestId("app-error-retry").click();
     await expect(page.getByTestId("lock-screen")).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.__dwFixture?.world.lock.state)).toBe("locked");
     expect(errors).toEqual([]);
@@ -657,6 +695,173 @@ test.describe("React error boundaries", () => {
     await expect(page.getByTestId("connect-done")).toHaveText("You're signed in to “Yappr”.");
     await page.getByTestId("connect-close").click();
     await expect(page.getByTestId("connect-sheet")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("App Connect hidden outcome survives a root crash with its wallet pin intact and releases native inbox entries on lock", async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.clock.install();
+    await page.goto(fixtureUrl("dashpay-dpns-two-wallets", "light"));
+    await page.getByTestId("hero").waitFor();
+
+    const appOwner = ("5YpprwnerMk2Lq9XzDhcP4fT" + "1".repeat(44)).slice(0, 44);
+    await page.evaluate((ownerId) => {
+      const dp = window.__dwFixture!.world.dashpay;
+      dp.identities.push({
+        ...dp.identities[0],
+        identity: ownerId,
+        names: null as unknown as string[],
+        mainName: null,
+        isMain: false,
+      });
+    }, appOwner);
+    const releaseOwner = await hold(page, "identity_find");
+    const releaseApprove = await hold(page, "app_connect_approve");
+
+    await deliverConnect(page, "ok");
+    await page.getByTestId("connect-sheet").waitFor();
+    await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
+    await quoted(page);
+
+    await page.getByTestId("connect-approve").click();
+    await authorize(page);
+    await expect(page.getByTestId("connect-body")).toHaveAttribute("data-phase", "approving");
+    await releaseOwner();
+
+    await expect(page.getByTestId("sheet-error")).toBeVisible();
+    await page.clock.runFor(15_500);
+    await page.getByTestId("sheet-error-hide").click();
+    await expect(page.getByTestId("sheet-error")).toHaveCount(0);
+
+    // Switch to Wallet 2 ("Savings"), open a second request, and settle Wallet 1's hidden flow behind it.
+    await selectWallet(page, { label: "Savings" });
+    await expect(page.getByTestId("toolbar-wallet-picker")).toContainText("Savings");
+    await deliverConnect(page, "stale");
+    await expect(page.getByTestId("connect-refusal")).toBeVisible();
+
+    await page.evaluate((ownerId) => {
+      const dp = window.__dwFixture!.world.dashpay;
+      dp.identities = dp.identities.filter((i) => i.identity !== ownerId);
+    }, appOwner);
+    await releaseApprove();
+    await expect(page.getByTestId("connect-refusal")).toBeVisible();
+
+    const sheetCallsBefore = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "app_connect_sheet").length);
+
+    // Trigger a root crash while Wallet 1's settled outcome is queued behind `stale` on Wallet 2.
+    await triggerRootCrash(page);
+    await restoreRootCrash(page);
+    await page.getByTestId("app-error-retry").click();
+    await expect(page.getByTestId("connect-refusal")).toBeVisible();
+
+    // Closing `stale` must re-surface Wallet 1's preserved ConnectFlow on `connect-done` without
+    // reading `app_connect_sheet` again or creating a fresh flow on Wallet 2.
+    await page.getByTestId("connect-close").click();
+    await expect(page.getByTestId("connect-done")).toHaveText("You're signed in to “Yappr”.");
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "app_connect_sheet").length)).toBe(sheetCallsBefore);
+    await page.getByTestId("connect-close").click();
+    await expect(page.getByTestId("connect-sheet")).toHaveCount(0);
+
+    // Hiding a hung approval and then locking the vault must dismiss the native inbox entry.
+    await page.goto(fixtureUrl("dashpay-registered", "light"));
+    await page.getByTestId("hero").waitFor();
+    await page.evaluate((ownerId) => {
+      const dp = window.__dwFixture!.world.dashpay;
+      dp.identities.push({
+        ...dp.identities[0],
+        identity: ownerId,
+        names: null as unknown as string[],
+        mainName: null,
+        isMain: false,
+      });
+    }, appOwner);
+    const releaseOwner2 = await hold(page, "identity_find");
+    const releaseApprove2 = await hold(page, "app_connect_approve");
+    await deliverConnect(page, "ok");
+    await page.getByTestId("connect-sheet").waitFor();
+    await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
+    await quoted(page);
+    await page.getByTestId("connect-approve").click();
+    await authorize(page);
+    await expect(page.getByTestId("connect-body")).toHaveAttribute("data-phase", "approving");
+    await releaseOwner2();
+    await expect(page.getByTestId("sheet-error")).toBeVisible();
+    await page.clock.runFor(15_500);
+    await page.getByTestId("sheet-error-hide").click();
+    await expect(page.getByTestId("sheet-error")).toHaveCount(0);
+
+    await page.getByTestId("toolbar-lock").click();
+    await expect(page.getByTestId("lock-screen")).toBeVisible();
+    await expect.poll(() => page.evaluate((id) => window.__dwFixture!.world.connect?.[id]?.dismissed, CONNECT_LINKS.ok)).toBe(true);
+    await releaseApprove2().catch(() => undefined);
+    expect(errors).toEqual([]);
+  });
+
+  test("closing a crashed already-mounted sheet returns focus to its trigger, and a Transfer confirmation error stays contained to the sheet", async ({ page }) => {
+    const errors = trackPageErrors(page);
+
+    // Part A: An already-mounted sheet crashes after moving focus inside itself; closing its fallback returns focus to its original trigger.
+    await page.goto(fixtureUrl("funded", "light"));
+    await page.getByTestId("hero").waitFor();
+    await page.getByTestId("sidebar-activity").click();
+    await page.getByTestId("tx-list").waitFor();
+
+    const platformRow = page.locator('button[data-txid="platform:incoming:pa-2"]');
+    await platformRow.focus();
+    await platformRow.click();
+    await expect(page.getByTestId("source-detail")).toBeVisible();
+
+    await page.evaluate(() => {
+      const fx = window.__dwFixture!;
+      const pa = fx.world.pending.platform!.activity.find((a) => a.id === "pa-2")!;
+      (window as unknown as { __savedPaAddrFocus?: string | null }).__savedPaAddrFocus = pa.address;
+      Object.defineProperty(pa, "address", {
+        configurable: true,
+        get() {
+          throw new TypeError("late platform record corruption");
+        },
+      });
+      fx.emit({ kind: "historyChanged", network: fx.world.launch.network.dirName, walletId: fx.world.wallets[0].summary.walletId, txids: [] });
+    });
+    await expect(page.getByTestId("sheet-error")).toBeVisible();
+    await page.getByTestId("sheet-error-close").click();
+    await expect(page.getByTestId("sheet-error")).toHaveCount(0);
+    await expect(platformRow).toBeFocused();
+
+    // Part B: A Transfer confirmation crash stays contained to the Transfer sheet (Home stays intact),
+    // Try again resets cleanly to the route form instead of reopening the broken confirmation, and Close returns focus to Transfer.
+    await page.goto(fixtureUrl("funded", "light"));
+    await page.getByTestId("hero").waitFor();
+    await page.evaluate(() => {
+      const p = window.__dwFixture!.world.pending.platform!;
+      (p.receive as unknown as { address: unknown }).address = {};
+    });
+
+    const transferTrigger = page.getByTestId("shortcut-transfer");
+    await transferTrigger.focus();
+    await openTransfer(page, "coreToPlatform");
+    await page.getByTestId("transfer-amount").fill("1");
+    await page.getByTestId("transfer-continue").click();
+
+    await expect(page.getByTestId("sheet-error")).toBeVisible();
+    await expect(page.getByTestId("page-home")).toBeVisible();
+    await expect(page.getByTestId("hero")).toBeVisible();
+    await expect(page.getByTestId("screen-error")).toHaveCount(0);
+
+    // Try again resets the broken confirmation back to the form instead of looping on the broken step.
+    await page.getByTestId("sheet-error-reload").click();
+    await expect(page.getByTestId("sheet-error")).toHaveCount(0);
+    await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-view", "form");
+
+    // Re-enter the broken confirmation and close: Home stays intact and focus returns to the Transfer shortcut.
+    await page.getByTestId("transfer-amount").fill("1");
+    await page.getByTestId("transfer-continue").click();
+    await expect(page.getByTestId("sheet-error")).toBeVisible();
+    await page.getByTestId("sheet-error-close").click();
+    await expect(page.getByTestId("sheet-error")).toHaveCount(0);
+    await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("hero")).toBeVisible();
+    await expect(transferTrigger).toBeFocused();
     expect(errors).toEqual([]);
   });
 

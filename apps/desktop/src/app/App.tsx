@@ -1,12 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { errorMessage, hasCode, type Backend } from "../api/backend";
 import type { LaunchInfo, TxRow, WalletSummary } from "../api/generated/types";
 import { closeWalletGate, forgetWalletContent, lockGeneration, useWalletGateClosed } from "../api/lockGate";
 import { isFirstRun, networkOpenAllowed, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
 import { useSyncItems } from "../api/syncItems";
 import { DashButton, DashLogo } from "../components/basics";
-import { ErrorBoundary, PopoverErrorFallback, ScreenErrorFallback, SheetErrorBoundary } from "../components/ErrorBoundary";
+import { ErrorBoundary, PopoverErrorFallback, RootErrorFallback, ScreenErrorFallback, SheetErrorBoundary } from "../components/ErrorBoundary";
 import { EMPTY, walletListGate, walletReadyToOpen } from "../components/emptyStates";
 import { EmptyState, LoadingState } from "../components/history";
 import { SwitchingCard } from "../components/networkPicker";
@@ -51,11 +51,24 @@ import { rowSource } from "../history/sourceRows";
 import { useDisplay } from "../format/display";
 import { useStatusRegistration } from "../dashpay/queries";
 import { PictureScope, usePictureScopeValue } from "../dashpay/profileQueries";
+import {
+  finishConnectEntry,
+  getBackgroundConnects,
+  hideConnectEntry,
+  pinConnectWallet,
+  pinnedConnectWallet,
+  registerConnectBackend,
+  releaseAllBackgroundConnects,
+  releaseConnectEntry,
+  subscribeConnectSession,
+  unhideConnectEntry,
+  type ConnectRequest,
+} from "../dashpay/connectSession";
 import { useMasternodesItem } from "../governance/queries";
 import { resetMasternodeKeysQueries, resetNotificationsPopoverQueries, resetScreenQueries, resetSyncSheetQueries, resetTxDetailQueries } from "./retryQueries";
 import { useSavedLinksOffer } from "./savedLinksOffer";
 import { focusPage, useShellBridge } from "./shellBridge";
-import { useVaultLockGuard } from "./vaultLockGuard";
+import { useVaultLockGuard, type VaultLockGuard } from "./vaultLockGuard";
 import { openFailure, type OpenFailure } from "./openFailure";
 import { mark } from "./startup";
 import { useThemeAttribute } from "./theme";
@@ -64,10 +77,41 @@ import { savePrefs } from "../settings/prefs";
 import { updatesModel, useAutomaticUpdateCheck } from "../settings/updates";
 import { UpdateRestartNotice } from "../screens/settings/Updates";
 import { useModel } from "../onboarding/model";
-import { navigate, ui, useUi, type UiState } from "./ui";
+import { navigate, ui, useUi } from "./ui";
 
-type ConnectRequest = NonNullable<UiState["appConnect"]>;
-type BackgroundConnect = { request: ConnectRequest; walletId: string };
+const noopSubscribe = () => () => undefined;
+
+function BootOverdueLockFallback({ lockGuard, lockError }: { lockGuard: VaultLockGuard; lockError: string }) {
+  const busy = useRef(false);
+  return (
+    <RootErrorFallback
+      scope="app:lock"
+      error={new Error("overdue lock")}
+      componentStack={null}
+      lockError={lockError}
+      onRetry={() => {
+        if (busy.current) return;
+        busy.current = true;
+        void lockGuard.beforeRecover("retry").finally(() => {
+          busy.current = false;
+        });
+      }}
+      onReloadWindow={() => {
+        if (busy.current) return;
+        busy.current = true;
+        void lockGuard
+          .beforeRecover("reload")
+          .then(async (ok) => {
+            if (!ok) return;
+            await bootAgain().catch(() => location.reload());
+          })
+          .finally(() => {
+            busy.current = false;
+          });
+      }}
+    />
+  );
+}
 
 const closeDialog = () => ui.set({ dialog: null, recoveryWallet: null, mnKeysRole: null });
 const closeOnboarding = () => ui.set({ onboarding: false });
@@ -439,40 +483,39 @@ function Shell() {
   const sheet = !!(detail && wallet);
   const layered = useLayeredSheet();
   // A sign-in request waits while locked, during onboarding and behind the notice; it opens once
-  // a wallet is open. When a hung busy fallback is hidden via "Hide for now", it moves out of the
-  // active queue head into `backgroundConnects` (pinned to its original walletId and rendered in
-  // the same `linkId`-keyed list) so later requests proceed immediately, wallet switches never
-  // replace its live ConnectFlow, and its settled outcome re-surfaces automatically.
+  // a wallet is open. Live flows, wallet pins, and hidden hung requests live in `connectSession`
+  // (outside React) so wallet switches, subsequent requests, and root ErrorBoundary retries never
+  // drop a wallet pin or replace an active ConnectFlow, and teardown (lock, switch, wallet removal)
+  // releases native inbox entries via `appConnectDismiss`.
   const connect = useUi((s) => s.appConnect);
-  const [backgroundConnects, setBackgroundConnects] = useState<BackgroundConnect[]>([]);
-  const pinnedConnectWallets = useRef(new Map<string, string>());
+  const backgroundConnects = useSyncExternalStore(subscribeConnectSession, getBackgroundConnects, getBackgroundConnects);
+  registerConnectBackend(backend);
   const connectScope = connect?.walletConnect?.walletId;
-  const connectPinnedId = connect ? pinnedConnectWallets.current.get(connect.linkId) : undefined;
+  const connectPinnedId = connect ? (connect.walletId ?? pinnedConnectWallet(connect.linkId)) : undefined;
   const connectRequiredWalletId = connectScope ?? connectPinnedId;
   const connectTarget = connectRequiredWalletId ? wallets.data?.find((w) => w.walletId === connectRequiredWalletId) : wallet;
   const activeConnectWallet = connect && connectTarget && !locked && !onboarding && !notice ? connectTarget : null;
-  if (connect && activeConnectWallet && !connectScope && !pinnedConnectWallets.current.has(connect.linkId)) {
-    pinnedConnectWallets.current.set(connect.linkId, activeConnectWallet.walletId);
+  if (connect && activeConnectWallet && !connectScope) {
+    pinConnectWallet(connect.linkId, activeConnectWallet.walletId);
   }
   const hideConnect = (request: ConnectRequest, walletId: string) => {
-    pinnedConnectWallets.current.set(request.linkId, walletId);
-    setBackgroundConnects((prev) => (prev.some((b) => b.request.linkId === request.linkId) ? prev : [...prev, { request, walletId }]));
+    if (!hideConnectEntry(request, walletId)) return;
     if (ui.get().appConnect?.linkId === request.linkId) closeConnect();
   };
-  const surfaceBackgroundConnect = (request: ConnectRequest) => {
+  const surfaceBackgroundConnect = (request: ConnectRequest, walletId: string) => {
+    const pinnedRequest: ConnectRequest = request.walletId ? request : { ...request, walletId };
     const { appConnect, appConnectQueue } = ui.get();
-    if (appConnect?.linkId === request.linkId) return;
+    if (appConnect?.linkId === pinnedRequest.linkId) return;
     if (appConnect === null) {
-      ui.set({ appConnect: request, detail: null });
+      ui.set({ appConnect: pinnedRequest, detail: null });
       return;
     }
-    if (!appConnectQueue.some((q) => q.linkId === request.linkId)) {
-      ui.set({ appConnectQueue: [request, ...appConnectQueue] });
+    if (!appConnectQueue.some((q) => q.linkId === pinnedRequest.linkId)) {
+      ui.set({ appConnectQueue: [pinnedRequest, ...appConnectQueue] });
     }
   };
   const finishConnect = (linkId: string) => {
-    pinnedConnectWallets.current.delete(linkId);
-    setBackgroundConnects((prev) => prev.filter((b) => b.request.linkId !== linkId));
+    finishConnectEntry(linkId);
     const { appConnect, appConnectQueue } = ui.get();
     if (appConnect?.linkId === linkId) {
       closeConnect();
@@ -482,27 +525,20 @@ function Shell() {
   };
   useEffect(() => {
     if (!locked) return;
-    pinnedConnectWallets.current.clear();
-    setBackgroundConnects([]);
-  }, [locked]);
+    void releaseAllBackgroundConnects(backend);
+  }, [backend, locked]);
   useEffect(() => {
     if (!connect || onboarding || notice) return;
     if (backgroundConnects.some((b) => b.request.linkId === connect.linkId)) {
-      setBackgroundConnects((prev) => prev.filter((b) => b.request.linkId !== connect.linkId));
+      unhideConnectEntry(connect.linkId);
     }
   }, [connect, onboarding, notice, backgroundConnects]);
   useEffect(() => {
     if (locked || !wallets.data) return;
     const orphaned = backgroundConnects.filter((b) => !wallets.data!.some((w) => w.walletId === b.walletId));
     if (orphaned.length === 0) return;
-    setBackgroundConnects((prev) => prev.filter((b) => wallets.data!.some((w) => w.walletId === b.walletId)));
     for (const b of orphaned) {
-      pinnedConnectWallets.current.delete(b.request.linkId);
-      const { appConnectQueue } = ui.get();
-      if (appConnectQueue.some((q) => q.linkId === b.request.linkId)) {
-        ui.set({ appConnectQueue: appConnectQueue.filter((q) => q.linkId !== b.request.linkId) });
-      }
-      void backend.appConnectDeny(b.request.linkId).catch(() => undefined);
+      void releaseConnectEntry(backend, b.request.linkId);
     }
   }, [backend, locked, wallets.data, backgroundConnects]);
   const liveConnects: { request: ConnectRequest; walletId: string; hidden: boolean }[] = [];
@@ -523,8 +559,7 @@ function Shell() {
   const connectOrphaned = !!connect && !!connectRequiredWalletId && !locked && !!wallets.data && !connectTarget;
   useEffect(() => {
     if (!connect || !connectOrphaned) return;
-    pinnedConnectWallets.current.delete(connect.linkId);
-    void backend.appConnectDeny(connect.linkId).catch(() => undefined).finally(closeConnect);
+    void releaseConnectEntry(backend, connect.linkId).finally(closeConnect);
   }, [backend, connect, connectOrphaned]);
   const savedLinks = useSavedLinksOffer(backend, {
     hasWallet: !!wallet,
@@ -569,7 +604,7 @@ function Shell() {
           walletConnect={entry.request.walletConnect}
           hidden={entry.hidden}
           onHide={() => hideConnect(entry.request, entry.walletId)}
-          onSettled={() => surfaceBackgroundConnect(entry.request)}
+          onSettled={() => surfaceBackgroundConnect(entry.request, entry.walletId)}
           onClose={() => finishConnect(entry.request.linkId)}
         />
       ))}
@@ -720,10 +755,27 @@ export function App() {
   // or the switch is refused; what is under its card takes no input (row 74).
   const switching = useUi((s) => s.switching) !== null;
   const switchRefusal = useUi((s) => s.switchRefusal);
+  const lockGuard = useVaultLockGuard();
+  const overdueBlocked = useSyncExternalStore(
+    lockGuard ? lockGuard.subscribe : noopSubscribe,
+    () => lockGuard?.overdueBlocked ?? false,
+    () => false,
+  );
+  const overdueLockError = useSyncExternalStore(
+    lockGuard ? lockGuard.subscribe : noopSubscribe,
+    () => lockGuard?.lockError ?? null,
+    () => null,
+  );
   return (
     <div className="app" data-testid="app-shell">
       <div className="app-under-switch" inert={switching || restartRequired}>
-        {switchRefusal ? (
+        {overdueBlocked && lockGuard ? (
+          overdueLockError ? (
+            <BootOverdueLockFallback lockGuard={lockGuard} lockError={overdueLockError} />
+          ) : (
+            <Splash error={null} retrying={false} onRetry={() => undefined} />
+          )
+        ) : switchRefusal ? (
           <StoreRefusalScreen refusal={switchRefusal.refusal} recoveryNetwork={switchRefusal.network} retrying={false}
             onReopen={() => void bootAgain()} onBack={() => void bootAgain()} />
         ) : firstRun ? (

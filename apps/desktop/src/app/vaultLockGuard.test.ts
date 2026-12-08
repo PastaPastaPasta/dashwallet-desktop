@@ -10,6 +10,7 @@ import { followLockStatus, lockGeneration, resetWalletGate, seedLockStatus, wall
 import { keys } from "../api/queries";
 import type { AutoLockClock } from "../settings/autoLock";
 import { DEFAULT_PREFS, ui } from "./ui";
+import { hideConnectEntry, resetConnectSession } from "../dashpay/connectSession";
 import { AUTO_LOCK_DEADLINE_KEY, startVaultLockGuard, type DeadlineStorage } from "./vaultLockGuard";
 
 const initialUi = ui.get();
@@ -115,10 +116,12 @@ function setup(
   const shellListeners = new Set<(event: ShellEvent) => void>();
   const lock = vi.fn(() => (options.lockImpl ? options.lockImpl() : Promise.resolve(lockOutcome())));
   const lockStatus = vi.fn(() => (options.lockStatusImpl ? options.lockStatusImpl() : Promise.resolve(unlockedStatus())));
+  const appConnectDismiss = vi.fn(() => Promise.resolve(null));
   const shellSync = vi.fn(() => Promise.resolve(null));
   const backend = {
     lock,
     lockStatus,
+    appConnectDismiss,
     shellSync,
     onShellEvent: vi.fn(async (listener: (event: ShellEvent) => void) => {
       shellListeners.add(listener);
@@ -148,6 +151,7 @@ function setup(
 }
 
 afterEach(() => {
+  resetConnectSession();
   ui.set(initialUi);
   resetWalletGate(false);
   vi.useRealTimers();
@@ -262,7 +266,8 @@ describe("VaultLockGuard", () => {
     await Promise.resolve();
 
     expect(backend.lock).toHaveBeenCalledTimes(1);
-    expect(walletGateClosed()).toBe(false);
+    expect(walletGateClosed()).toBe(true);
+    expect(guard.overdueBlocked).toBe(true);
     expect(guard.lockError).toBe("Could not lock the wallet. Try locking again before continuing.");
     expect(guard.lockError).not.toContain("ipc refused");
     expect(notifications).toHaveBeenCalled();
@@ -270,7 +275,7 @@ describe("VaultLockGuard", () => {
     // Neither Try again nor Reload window may proceed while lock keeps failing.
     expect(await guard.beforeRecover("retry")).toBe(false);
     expect(await guard.beforeRecover("reload")).toBe(false);
-    expect(walletGateClosed()).toBe(false);
+    expect(walletGateClosed()).toBe(true);
     expect(guard.armed).toBe(false);
 
     // Once lock succeeds, recovery is allowed and the vault is locked.
@@ -321,8 +326,9 @@ describe("VaultLockGuard", () => {
     expect(walletGateClosed()).toBe(true);
     late.guard.dispose();
 
-    // If the overdue boot lock fails, seeding unlocked status must NOT start a fresh timer and
-    // recovery must stay blocked until locking succeeds.
+    // If the overdue boot lock fails, seeding unlocked status via `openNetwork` / `followLockStatus`
+    // MUST keep the wallet gate closed and `overdueBlocked` true (never mounting an unlocked shell)
+    // and must NOT arm a fresh timer until locking succeeds.
     storage.setItem(AUTO_LOCK_DEADLINE_KEY, JSON.stringify({ deadlineAt: 60_000 }));
     let failOverdue = true;
     const blocked = setup({
@@ -336,16 +342,51 @@ describe("VaultLockGuard", () => {
     });
     await flushMicrotasks();
     seedLockStatus(blocked.client, unlockedStatus(), lockGeneration());
+    expect(walletGateClosed()).toBe(true);
+    expect(blocked.guard.overdueBlocked).toBe(true);
     expect(blocked.guard.armed).toBe(false);
     expect(blocked.guard.lockError).toBe("Could not lock the wallet. Try locking again before continuing.");
     expect(blocked.guard.lockError).not.toContain("synthetic raw vault error");
     expect(await blocked.guard.beforeRecover("retry")).toBe(false);
     expect(await blocked.guard.beforeRecover("reload")).toBe(false);
+    expect(walletGateClosed()).toBe(true);
 
     failOverdue = false;
     expect(await blocked.guard.beforeRecover("retry")).toBe(true);
+    expect(blocked.guard.overdueBlocked).toBe(false);
     expect(walletGateClosed()).toBe(true);
+    expect(blocked.client.getQueryData<LockStatus>(keys.lockStatus)?.state).toBe("locked");
     blocked.guard.dispose();
+  });
+
+  it("re-probes authoritative lockStatus when invalidated during a root crash (in-flight unlock) and releases hidden App Connect on lock", async () => {
+    let statusNow: LockStatus = { ...unlockedStatus(), state: "locked" };
+    const { backend, client, clock, guard, emitShell } = setup({
+      autoLockSecs: 60,
+      seedStatus: false,
+      gateClosed: true,
+      followGate: true,
+      lockStatusImpl: () => Promise.resolve(statusNow),
+    });
+    client.setQueryData(keys.lockStatus, statusNow);
+    guard.onRootCrash();
+    expect(guard.armed).toBe(false);
+
+    // An in-flight unlock finishes while crashed and `bridgeEvents` invalidates `keys.lockStatus`.
+    statusNow = unlockedStatus();
+    void client.invalidateQueries({ queryKey: keys.lockStatus });
+    await flushMicrotasks();
+    expect(backend.lockStatus).toHaveBeenCalled();
+    expect(guard.armed).toBe(true);
+
+    // Hide an App Connect entry and trigger native Lock Wallet: locks vault and dismisses the hidden link.
+    hideConnectEntry({ linkId: "hidden-link-1", returnsTo: null }, "w1");
+    emitShell({ kind: "command", command: { kind: "lock" } });
+    await flushMicrotasks();
+    expect(backend.lock).toHaveBeenCalledTimes(1);
+    expect(backend.appConnectDismiss).toHaveBeenCalledWith("hidden-link-1");
+    expect(clock.now()).toBe(0);
+    guard.dispose();
   });
 
   it("probes authoritative lockStatus on a pre-seed root crash so Auto-Lock and native Lock Wallet still work", async () => {

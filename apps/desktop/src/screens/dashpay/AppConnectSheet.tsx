@@ -29,6 +29,7 @@ import {
   tokenCostText,
   type ConnectStepsState,
 } from "../../dashpay/connect";
+import { canHideConnect, ensureConnectFlowLoaded, getOrCreateConnectFlow } from "../../dashpay/connectSession";
 import { platformAmount } from "../../dashpay/profile";
 import { identityShortfall } from "../../dashpay/topup";
 import { useDisplay } from "../../format/display";
@@ -522,11 +523,11 @@ export function AppConnectSheet({
   const tr = useT();
   const backend = useBackend();
   const client = useQueryClient();
-  const [flow] = useState(() => new ConnectFlow(backend, walletId, linkId, returnsTo, onClose));
+  const [flow] = useState(() => getOrCreateConnectFlow(backend, walletId, linkId, returnsTo, onClose));
   useModel(flow);
   useEffect(() => {
-    void flow.load();
-  }, [flow]);
+    ensureConnectFlowLoaded(linkId);
+  }, [linkId]);
   // Re-surface automatically once a hidden in-flight flow settles so its outcome is never lost.
   const notifiedSettled = useRef(false);
   useEffect(() => {
@@ -540,6 +541,7 @@ export function AppConnectSheet({
     }
   }, [hidden, flow.closable, onSettled]);
   if (hidden) return null;
+  const hideEligible = !flow.closable && !!onHide && canHideConnect(linkId);
   return (
     <SheetErrorBoundary
       scope="sheet:appConnect"
@@ -549,7 +551,7 @@ export function AppConnectSheet({
       onClose={flow.closable ? () => flow.close() : null}
       hideAfterMs={BUSY_CONNECT_HIDE_MS}
       onHide={
-        !flow.closable && onHide
+        hideEligible
           ? () => {
               void resetAppConnectQueries(client, walletId);
               showShellToast(tr("app.errorBoundary.connectBackgroundToast"));

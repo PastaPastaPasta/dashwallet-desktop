@@ -13,10 +13,11 @@ import { QueryObserver, type QueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import type { Backend } from "../api/backend";
 import type { LockStatus } from "../api/generated/types";
-import { closeWalletGate, lockGeneration, subscribeWalletGate, walletGateClosed } from "../api/lockGate";
+import { closeWalletGate, lockGeneration, setOverdueLockBlocked, subscribeWalletGate, walletGateClosed } from "../api/lockGate";
 import { keys } from "../api/queries";
 import { inTauri } from "../api/tauri";
 import { showShellToast } from "../components/toast";
+import { releaseAllBackgroundConnects } from "../dashpay/connectSession";
 import { t } from "../i18n";
 import { ACTIVITY_EVENTS, armedFor, AutoLockTimer, type AutoLockClock } from "../settings/autoLock";
 import { SecurityText } from "../settings/security";
@@ -40,6 +41,8 @@ export interface VaultLockGuard {
   subscribe: (listener: () => void) => () => void;
   /** Latest localized lock failure message while recovering/crashed, or `null`. */
   readonly lockError: string | null;
+  /** Whether an overdue Auto-Lock is pending or failed and must keep the wallet shell closed. */
+  readonly overdueBlocked: boolean;
   /** Whether the auto-lock timer is currently armed. */
   readonly armed: boolean;
   /** Current armed idle deadline in epoch ms, or `null` when disarmed. */
@@ -100,7 +103,7 @@ function persistDeadline(storage: DeadlineStorage | null, deadlineAt: number): b
 
 /** Starts Auto-Lock and native Lock Wallet handling outside the replaceable React view tree. */
 export function startVaultLockGuard(
-  backend: Pick<Backend, "lock" | "onShellEvent" | "shellSync"> & Partial<Pick<Backend, "lockStatus">>,
+  backend: Pick<Backend, "lock" | "onShellEvent" | "shellSync"> & Partial<Pick<Backend, "lockStatus" | "appConnectDismiss">>,
   client: QueryClient,
   options: VaultLockGuardOptions = {},
 ): VaultLockGuard {
@@ -143,6 +146,12 @@ export function startVaultLockGuard(
     lockError = next;
     notify();
   };
+  const setLockExpired = (next: boolean) => {
+    if (lockExpired === next) return;
+    lockExpired = next;
+    setOverdueLockBlocked(next, client);
+    notify();
+  };
   const reportLockFailure = () => {
     const msg = t("app.errorBoundary.lockFailed");
     setLockError(msg);
@@ -177,14 +186,20 @@ export function startVaultLockGuard(
   const probeLockStatus = (): Promise<LockStatus | null> => {
     if (disposed || typeof backend.lockStatus !== "function") return Promise.resolve(null);
     if (pendingProbe !== null) return pendingProbe;
+    const since = lockGeneration();
     const run = backend.lockStatus().then(
       (status) => {
         if (pendingProbe === run) pendingProbe = null;
         if (disposed) return null;
-        knownStatus = status;
-        probedWhileClosed = walletGateClosed() && armedFor(status.state, status.encrypted);
+        if (since === lockGeneration()) {
+          knownStatus = status;
+          probedWhileClosed = walletGateClosed() && armedFor(status.state, status.encrypted);
+          client.setQueryData(keys.lockStatus, status);
+          syncAutoLock();
+          return status;
+        }
         syncAutoLock();
-        return status;
+        return currentStatus() ?? null;
       },
       () => {
         if (pendingProbe === run) pendingProbe = null;
@@ -204,7 +219,6 @@ export function startVaultLockGuard(
       .lock()
       .then(
         () => {
-          lockExpired = false;
           pendingSavedDeadline = null;
           clearPreDeadlineTimer();
           probedWhileClosed = false;
@@ -213,6 +227,10 @@ export function startVaultLockGuard(
             knownStatus = { ...knownStatus, state: "locked" };
           }
           closeWalletGate(client, since);
+          setLockExpired(false);
+          if (typeof backend.appConnectDismiss === "function") {
+            void releaseAllBackgroundConnects(backend as Pick<Backend, "appConnectDismiss">);
+          }
           if (source === "auto") showShellToast(SecurityText.lockedAutomatically);
           if (crashed) {
             void backend.shellSync({ discreet: ui.get().discreet, canLock: false, secretShown: false }).catch(() => undefined);
@@ -245,10 +263,10 @@ export function startVaultLockGuard(
       status = probed;
     }
     if (status !== undefined && !armedFor(status.state, status.encrypted)) {
-      lockExpired = false;
       pendingSavedDeadline = null;
       clearPreDeadlineTimer();
       setLockError(null);
+      setLockExpired(false);
       return true;
     }
     return executeLock("auto");
@@ -259,14 +277,14 @@ export function startVaultLockGuard(
     if (disposed || pendingSavedDeadline === null || timer.armed || lockExpired) return;
     const remaining = pendingSavedDeadline - clock.now();
     if (remaining <= 0) {
-      lockExpired = true;
+      setLockExpired(true);
       void enforceOverdueDeadline();
       return;
     }
     preDeadlineHandle = clock.setTimeout(() => {
       preDeadlineHandle = null;
       if (disposed || pendingSavedDeadline === null || timer.armed) return;
-      lockExpired = true;
+      setLockExpired(true);
       void enforceOverdueDeadline();
     }, remaining);
   };
@@ -278,9 +296,9 @@ export function startVaultLockGuard(
     // the vault holds no keys (locked or unencrypted) — never merely because the boot wallet gate
     // has not opened yet when `openNetwork` seeds an unlocked status.
     if (status !== undefined && !armedFor(status.state, status.encrypted)) {
-      lockExpired = false;
       pendingSavedDeadline = null;
       clearPreDeadlineTimer();
+      setLockExpired(false);
     }
     if (!canAutoLock()) {
       if (armedSecs !== null) {
@@ -316,7 +334,7 @@ export function startVaultLockGuard(
         nextSecs,
         () => {
           armedSecs = null;
-          lockExpired = true;
+          setLockExpired(true);
           void executeLock("auto");
         },
         cap,
@@ -360,11 +378,16 @@ export function startVaultLockGuard(
 
   const unsubObserver = lockObserver.subscribe(() => syncAutoLock());
   const unsubCache = client.getQueryCache().subscribe((e) => {
-    if (e.query.queryKey[0] === keys.lockStatus[0]) {
-      const cached = client.getQueryData<LockStatus>(keys.lockStatus);
-      if (cached !== undefined) knownStatus = cached;
-      syncAutoLock();
+    if (e.query.queryKey[0] !== keys.lockStatus[0]) return;
+    if (crashed && e.type === "updated" && e.action.type === "invalidate" && typeof backend.lockStatus === "function") {
+      // A crash during an in-flight unlock leaves only our disabled observer mounted, so an unlock
+      // event's invalidation would not refetch on its own; probe authoritative status immediately.
+      void probeLockStatus();
+      return;
     }
+    const cached = client.getQueryData<LockStatus>(keys.lockStatus);
+    if (cached !== undefined) knownStatus = cached;
+    syncAutoLock();
   });
   const unsubUi = ui.subscribe(syncAutoLock);
   const unsubGate = subscribeWalletGate(() => {
@@ -401,7 +424,7 @@ export function startVaultLockGuard(
       crashed = true;
       timer.expireIfDue();
       if (pendingSavedDeadline !== null && clock.now() >= pendingSavedDeadline) {
-        lockExpired = true;
+        setLockExpired(true);
         clearPreDeadlineTimer();
         void enforceOverdueDeadline();
       } else if (currentStatus() === undefined && typeof backend.lockStatus === "function") {
@@ -411,7 +434,7 @@ export function startVaultLockGuard(
     beforeRecover: async (mode: "retry" | "reload" = "retry"): Promise<boolean> => {
       timer.expireIfDue();
       if (pendingSavedDeadline !== null && clock.now() >= pendingSavedDeadline) {
-        lockExpired = true;
+        setLockExpired(true);
         clearPreDeadlineTimer();
       }
       if (pendingLock !== null) {
@@ -428,7 +451,7 @@ export function startVaultLockGuard(
           // Preserve the remaining idle deadline across the reload; if storage is unavailable,
           // lock fail-safe before reloading so reloading can never reset an armed deadline.
           if (!persistDeadline(storage, deadline)) {
-            lockExpired = true;
+            setLockExpired(true);
             const ok = await enforceOverdueDeadline();
             if (!ok) return false;
           }
@@ -450,6 +473,9 @@ export function startVaultLockGuard(
     get lockError() {
       return lockError;
     },
+    get overdueBlocked() {
+      return lockExpired;
+    },
     get armed() {
       return timer.armed;
     },
@@ -463,6 +489,7 @@ export function startVaultLockGuard(
       clearPreDeadlineTimer();
       armedSecs = null;
       lockExpired = false;
+      setOverdueLockBlocked(false);
       probedWhileClosed = false;
       pendingSavedDeadline = null;
       listeners.clear();

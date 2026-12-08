@@ -4,6 +4,7 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IpcBackend, liveListenerCount } from "../api/tauri";
+import { hideConnectEntry, registerConnectBackend, resetConnectSession } from "../dashpay/connectSession";
 import { STORE_SCREENS, storeRefusedError } from "../fixture/errors";
 import { bootAgain, switchOutcome, takeSwitchNote, trackNetworkSwitch } from "./switch";
 
@@ -21,6 +22,7 @@ beforeEach(() => {
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => stored.set(k, v), removeItem: (k: string) => stored.delete(k) });
 });
 afterEach(() => {
+  resetConnectSession();
   clearMocks();
   vi.unstubAllGlobals();
   takes.pending = Promise.resolve();
@@ -99,6 +101,16 @@ describe("a switch's reboot", () => {
     }
   });
 
+  it("releases hidden App Connect inbox entries via appConnectDismiss before reloading", async () => {
+    const dismiss = vi.fn(() => Promise.resolve(null));
+    registerConnectBackend({ appConnectDismiss: dismiss });
+    hideConnectEntry({ linkId: "hidden-switch-link", returnsTo: null }, "w1");
+    const reload = vi.fn();
+    await bootAgain(null, reload);
+    expect(dismiss).toHaveBeenCalledWith("hidden-switch-link");
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
   it("leaves the note for the next page, once", async () => {
     await bootAgain("Mainnet did not open. DashPay Desktop is back on Testnet.", () => undefined);
     expect(takeSwitchNote()).toBe("Mainnet did not open. DashPay Desktop is back on Testnet.");
@@ -144,16 +156,16 @@ describe("switchOutcome", () => {
     });
   });
 
-  it("says work that did not finish in time by its flag, and gives a busy reply naming nothing the generic words", () => {
+  it("says work that did not finish in time by its flag, and gives an unclassified busy reply generic copy without raw payloads", () => {
     expect(switchOutcome(busy([], false, false, { draining: true }), "mainnet", "testnet")).toEqual({
       problem: "DashPay Desktop is still finishing a request on this network. Try switching again once it is done.",
     });
     expect(switchOutcome(busy([], false, false), "mainnet", "testnet")).toEqual({
-      problem: "DashPay Desktop could not switch networks. busy (app.network_busy)",
+      problem: "DashPay Desktop could not switch networks. Try again.",
     });
   });
 
-  it("gives close's own refusals their own words by their data, and any other failure the generic one with its code", () => {
+  it("gives close's own refusals their own words by their data, and any other unclassified failure generic copy without raw payloads", () => {
     const refused = (code: string, reason: string) => ({ code, message: "x", data: { kind: "networkCloseRefused", reason } });
     expect(switchOutcome(refused("wallet", "walletOpening"), "mainnet", "testnet")).toEqual({
       problem: "A wallet is still opening. Switch networks once it is open.",
@@ -164,13 +176,13 @@ describe("switchOutcome", () => {
     expect(switchOutcome(refused("app.transfer_preparing", "transferPreparing"), "testnet", "mainnet")).toEqual({
       problem: "A transfer in one of your wallets is still being prepared. Try again when it's done.",
     });
-    // A reason this build does not know, and a `wallet` error that is not the close's refusal.
-    expect(switchOutcome(refused("wallet", "later"), "mainnet", "testnet")).toEqual({ problem: "DashPay Desktop could not switch networks. x (wallet)" });
-    expect(switchOutcome({ code: "wallet", message: "the wallet file is damaged", data: null }, "mainnet", "testnet")).toEqual({
-      problem: "DashPay Desktop could not switch networks. the wallet file is damaged (wallet)",
+    // A reason this build does not know, and unclassified errors: generic copy with no raw backend message.
+    expect(switchOutcome(refused("wallet", "later"), "mainnet", "testnet")).toEqual({ problem: "DashPay Desktop could not switch networks. Try again." });
+    expect(switchOutcome({ code: "wallet", message: "secret /Users/alice/wallet.db damaged", data: null }, "mainnet", "testnet")).toEqual({
+      problem: "DashPay Desktop could not switch networks. Try again.",
     });
     expect(switchOutcome({ code: "storage_in_use", message: "the data directory is in use", data: null }, "testnet", "mainnet")).toEqual({
-      problem: "DashPay Desktop could not switch networks. the data directory is in use (storage_in_use)",
+      problem: "DashPay Desktop could not switch networks. Try again.",
     });
   });
 

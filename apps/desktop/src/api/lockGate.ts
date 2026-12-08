@@ -41,6 +41,7 @@ export function forgetWalletContent(client: QueryClient) {
 }
 
 let closed = true;
+let overdueBlocked = false;
 let generation = 0;
 /** The generation the cached status was read in: it opens the gate only while that is current. */
 let statusGeneration = -1;
@@ -49,6 +50,32 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
 
 export const walletGateClosed = (): boolean => closed;
+export const isOverdueLockBlocked = (): boolean => overdueBlocked;
+
+/** Holds the wallet gate closed while an overdue Auto-Lock is pending or has failed, preventing
+ * `openNetwork` / `followLockStatus` from opening the gate and mounting an unlocked shell until
+ * the vault is confirmed locked or unencrypted. */
+export function setOverdueLockBlocked(blocked: boolean, client?: QueryClient) {
+  if (overdueBlocked === blocked) return;
+  overdueBlocked = blocked;
+  if (blocked) {
+    if (client) forgetWalletContent(client);
+    if (!closed) {
+      closed = true;
+      holdWalletToasts(true);
+    }
+    notify();
+    return;
+  }
+  if (client) {
+    const status = client.getQueryData<LockStatus>(keys.lockStatus);
+    if (status && status.state !== "locked" && statusGeneration === generation) {
+      openWalletGate();
+      return;
+    }
+  }
+  notify();
+}
 
 /** The lock state's generation: a status read, or a lock's answer, begun under another is older
  * than what the window knows. */
@@ -108,6 +135,7 @@ export function closeWalletGate(client: QueryClient, since?: number) {
 }
 
 function openWalletGate() {
+  if (overdueBlocked) return;
   endConfirm();
   if (!closed) return;
   closed = false;
@@ -242,6 +270,7 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "revokeGrant",
   "draftAbandon",
   "closeDraft",
+  "appConnectDismiss",
   "bitrefillGiftCardCancelSignIn",
   "quitApp",
   "restartApp",
@@ -297,6 +326,7 @@ export async function walletNamesForRecovery(backend: Backend): Promise<{ wallet
 
 /** Tests: the gate as at start, or open (`closedNow` false). */
 export function resetWalletGate(closedNow = false) {
+  overdueBlocked = false;
   closed = closedNow;
   endConfirm();
   statusGeneration = generation;

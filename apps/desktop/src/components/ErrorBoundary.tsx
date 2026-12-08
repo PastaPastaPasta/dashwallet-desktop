@@ -27,9 +27,7 @@ const SAFE_ERROR_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 const SAFE_SCOPE_RE = /^[A-Za-z0-9:_-]{1,64}$/;
-const SAFE_IDENT_RE = /^[A-Za-z_$][A-Za-z0-9_$.]{0,48}$/;
-const SAFE_FILE_RE = /^[A-Za-z0-9._-]{1,48}\.(?:[cm]?[jt]sx?)$/;
-/** Rejects opaque address/identity/hex-like tokens that could be smuggled through writable stack frames. */
+/** Rejects opaque address/identity/hex-like tokens that could be smuggled through component frames. */
 const OPAQUE_TOKEN_RE = /^(?:[Xy78][1-9A-HJ-NP-Za-km-z]{25,35}|[1-9A-HJ-NP-Za-km-z]{36,}|(?:0x)?[0-9a-fA-F]{32,})$/;
 
 export interface ErrorFallbackProps {
@@ -73,89 +71,20 @@ function sanitizeErrorKind(error: unknown): string {
   return typeof name === "string" && SAFE_ERROR_NAMES.has(name) ? name : "Error";
 }
 
-function sanitizeFuncName(raw: string): string {
-  const cleaned = raw
-    .trim()
-    .replace(/^(?:async|new)\s+/, "")
-    .replace(/\s+\[as [^\]]+\]$/, "");
-  if (!SAFE_IDENT_RE.test(cleaned)) return "<anonymous>";
-  if (cleaned.split(".").some((part) => OPAQUE_TOKEN_RE.test(part))) return "<anonymous>";
-  return cleaned;
-}
-
-function sanitizeLocation(raw: string): string | null {
-  const loc = raw.trim();
-  if (loc === "<anonymous>" || loc === "[native code]") return loc;
-  const pos = /^(.*?):(\d+)(?::(\d+))?$/.exec(loc);
-  if (!pos) return null;
-  const pathPart = pos[1] ?? "";
-  const line = pos[2];
-  const col = pos[3];
-  const withoutQuery = pathPart.split(/[?#]/, 1)[0] ?? "";
-  const slash = Math.max(withoutQuery.lastIndexOf("/"), withoutQuery.lastIndexOf("\\"));
-  const base = withoutQuery.slice(slash + 1);
-  if (!SAFE_FILE_RE.test(base)) return null;
-  const stem = base.slice(0, base.lastIndexOf("."));
-  if (OPAQUE_TOKEN_RE.test(stem)) return null;
-  return col ? `${base}:${line}:${col}` : `${base}:${line}`;
-}
-
-function sanitizeStackFrame(line: string): string | null {
-  // V8: `    at fnName (url:line:col)`
-  const v8Named = /^\s*at\s+(.+?)\s+\(([^()]+)\)\s*$/.exec(line);
-  if (v8Named) {
-    const loc = sanitizeLocation(v8Named[2] ?? "");
-    return loc ? `    at ${sanitizeFuncName(v8Named[1] ?? "")} (${loc})` : null;
-  }
-  // V8: `    at url:line:col`
-  const v8Bare = /^\s*at\s+(\S+)\s*$/.exec(line);
-  if (v8Bare) {
-    const loc = sanitizeLocation(v8Bare[1] ?? "");
-    return loc ? `    at ${loc}` : null;
-  }
-  // WebKit / JSC: `fnName@url:line:col` or `@url:line:col`
-  const jsc = /^\s*([^@\s]*)@(\S+)\s*$/.exec(line);
-  if (jsc) {
-    const loc = sanitizeLocation(jsc[2] ?? "");
-    if (!loc) return null;
-    const fn = jsc[1] ?? "";
-    return fn ? `    at ${sanitizeFuncName(fn)} (${loc})` : `    at ${loc}`;
-  }
-  return null;
-}
-
 function sanitizeComponentFrame(line: string): string | null {
   const v8 = /^\s*(?:at|in)\s+([A-Za-z_$][A-Za-z0-9_$.]{0,48})(?:\s|\(|$)/.exec(line);
-  if (v8) return `    at ${v8[1]}`;
-  const jsc = /^\s*([A-Za-z_$][A-Za-z0-9_$.]{0,48})@/.exec(line);
-  if (jsc) return `    at ${jsc[1]}`;
-  return null;
+  const name = v8 ? v8[1] : /^\s*([A-Za-z_$][A-Za-z0-9_$.]{0,48})@/.exec(line)?.[1];
+  if (!name) return null;
+  if (name.split(".").some((part) => OPAQUE_TOKEN_RE.test(part))) return null;
+  return `    at ${name}`;
 }
 
 /** Single redacted diagnostic path for both console logging and copied details: allowlisted fields
- * only (scope, standard error class, script basenames with line/col, component names), bounded in
- * lines and length. Never logs or copies error messages, arbitrary thrown values, URLs or paths. */
+ * only (scope, standard error class, and React component names), bounded in lines and length.
+ * Never reads or emits error messages, `cause`, arbitrary thrown values, writable `Error.stack`
+ * basenames/positions, URLs, or paths. */
 export function formatErrorDetails(scope: string, error: unknown, componentStack?: string | null): string {
   const parts = [`Scope: ${sanitizeScope(scope)}`, `Error: ${sanitizeErrorKind(error)}`];
-  if (safeRead(() => error instanceof Error, false)) {
-    const stack = safeRead(() => (error as Error).stack, undefined);
-    if (typeof stack === "string") {
-      let rawStack = stack;
-      const message = safeRead(() => (error as Error).message, undefined);
-      const name = safeRead(() => (error as Error).name, undefined);
-      if (typeof message === "string" && message.length > 0) {
-        const header = `${typeof name === "string" && name ? name : "Error"}: ${message}`;
-        if (rawStack.startsWith(header)) rawStack = rawStack.slice(header.length);
-      }
-      const frames: string[] = [];
-      for (const line of rawStack.split("\n")) {
-        if (frames.length >= MAX_STACK_LINES) break;
-        const safe = sanitizeStackFrame(line);
-        if (safe) frames.push(safe);
-      }
-      if (frames.length > 0) parts.push("", "Stack:", ...frames);
-    }
-  }
   const comp = safeRead(() => (typeof componentStack === "string" ? componentStack : null), null);
   if (comp && comp.trim() !== "") {
     const frames: string[] = [];
@@ -339,6 +268,7 @@ export function SheetErrorFallback({
   onHide = null,
   hideAfterMs = 0,
   inert = false,
+  returnFocus,
 }: {
   scope: string;
   error: unknown;
@@ -349,6 +279,8 @@ export function SheetErrorFallback({
   onHide?: (() => void) | null;
   hideAfterMs?: number;
   inert?: boolean;
+  /** Original trigger element captured before the wrapped sheet moved focus, so closing the fallback returns focus to it instead of `document.body`. */
+  returnFocus?: () => HTMLElement | null;
 }) {
   const tr = useT();
   const details = formatErrorDetails(scope, error, componentStack);
@@ -370,7 +302,7 @@ export function SheetErrorFallback({
     return () => clearTimeout(id);
   }, [canClose, hasHide, hideAfterMs]);
   return (
-    <Sheet title={tr("app.errorBoundary.sheetTitle")} width="small" testId="sheet-error" closable={onClose !== null} inert={inert} onClose={close}>
+    <Sheet title={tr("app.errorBoundary.sheetTitle")} width="small" testId="sheet-error" closable={onClose !== null} inert={inert} returnFocus={returnFocus} onClose={close}>
       <div className="error-boundary-sheet" role="alert">
         <p className="error-boundary-message">{tr(onClose !== null ? "app.errorBoundary.sheetMessage" : "app.errorBoundary.sheetMessageNoClose")}</p>
         <div className="error-boundary-actions">
@@ -397,7 +329,9 @@ export function SheetErrorFallback({
   );
 }
 
-/** Convenience wrapper around modal sheets and overlays. */
+/** Convenience wrapper around modal sheets and overlays. Captures the element focused when the
+ * sheet mounts so if an already-mounted sheet later crashes, closing the fallback still returns
+ * keyboard focus to the original trigger rather than `document.body`. */
 export function SheetErrorBoundary({
   scope,
   resetKeys,
@@ -419,6 +353,14 @@ export function SheetErrorBoundary({
   inert?: boolean;
   children: ReactNode;
 }) {
+  const openerRef = useRef<HTMLElement | null>(null);
+  if (openerRef.current === null && typeof document !== "undefined") {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && !active.closest('[aria-modal="true"]')) {
+      openerRef.current = active;
+    }
+  }
+  const returnFocus = () => (openerRef.current?.isConnected ? openerRef.current : null);
   return (
     <ErrorBoundary
       scope={scope}
@@ -432,6 +374,7 @@ export function SheetErrorBoundary({
           inert={inert}
           onHide={onHide}
           hideAfterMs={hideAfterMs}
+          returnFocus={returnFocus}
           onReload={() => {
             onReload?.();
             reset();

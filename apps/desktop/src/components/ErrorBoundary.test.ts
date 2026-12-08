@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 describe("ErrorBoundary redacted diagnostics", () => {
-  it("formats allowlisted Error kinds with bounded sanitized frames and strips messages, paths and URLs", () => {
+  it("formats allowlisted Error kinds and bounded component frames while dropping all writable Error.stack text, messages, paths and URLs", () => {
     const secret = "abandon ability able about above absent XySecretDashAddr123";
     const err = new TypeError(`Cannot read properties of null: ${secret}\n    at leakedFrame (secret.js:1:1)`);
     err.stack = [
@@ -37,15 +37,17 @@ describe("ErrorBoundary redacted diagnostics", () => {
 
     expect(details).toContain("Scope: screen:activity");
     expect(details).toContain("Error: TypeError");
-    expect(details).toContain("at frame0 (index-0.js:100:5)");
-    expect(details).toContain("at frame11 (index-11.js:1011:5)");
-    expect(details).not.toContain("frame12");
     expect(details).toContain("Component stack:");
     expect(details).toContain("at Comp0");
     expect(details).toContain("at Comp11");
     expect(details).not.toContain("Comp12");
 
-    // Zero leakage of raw error message, secrets, query strings, origins, or filesystem paths.
+    // Zero leakage of writable Error.stack basenames/positions/functions, raw error messages, secrets, origins, or filesystem paths.
+    expect(details).not.toContain("Stack:");
+    expect(details).not.toContain("index-0.js");
+    expect(details).not.toContain("frame0");
+    expect(details).not.toContain("100:5");
+    expect(details).not.toContain("Transactions.tsx");
     expect(details).not.toContain("abandon");
     expect(details).not.toContain("XySecretDashAddr123");
     expect(details).not.toContain("Cannot read properties");
@@ -56,18 +58,18 @@ describe("ErrorBoundary redacted diagnostics", () => {
     expect(details).not.toContain("localhost:5173");
   });
 
-  it("redacts arbitrary thrown strings, non-allowlisted custom Error names and object payloads", () => {
+  it("redacts arbitrary thrown strings, non-allowlisted custom Error names, writable Error.stack payloads and opaque component tokens", () => {
     expect(formatErrorDetails("app", "twelve secret recovery words")).toBe("Scope: app\nError: Non-Error throw");
     expect(formatErrorDetails("app", { secret: "twelve words" })).toBe("Scope: app\nError: Non-Error throw");
 
     const custom = new Error("user@example.com balance 123 DASH");
     custom.name = "SecretCustomErrorName";
-    custom.stack = "SecretCustomErrorName: user@example.com balance 123 DASH\nrenderRow@tauri://localhost/assets/main.js:77:9";
+    custom.stack = "SecretCustomErrorName: user@example.com balance 123 DASH\nrenderRow@tauri://localhost/assets/wallet-derived-name.js:77:9";
     const formatted = formatErrorDetails("sheet:txDetail", custom);
-    expect(formatted).toContain("Scope: sheet:txDetail");
-    expect(formatted).toContain("Error: Error");
-    expect(formatted).toContain("at renderRow (main.js:77:9)");
+    expect(formatted).toBe("Scope: sheet:txDetail\nError: Error");
     expect(formatted).not.toContain("SecretCustomErrorName");
+    expect(formatted).not.toContain("wallet-derived-name.js");
+    expect(formatted).not.toContain("77:9");
     expect(formatted).not.toContain("user@example.com");
     expect(formatted).not.toContain("123 DASH");
     expect(formatted).not.toContain("tauri://");
@@ -75,7 +77,7 @@ describe("ErrorBoundary redacted diagnostics", () => {
     // Unknown or unsafe scope characters collapse to "unknown".
     expect(formatErrorDetails("screen:bad scope/secret?x=1", "boom")).toBe("Scope: unknown\nError: Non-Error throw");
 
-    // Address/identity/hex-like tokens and non-script filenames smuggled through writable Error.stack are dropped.
+    // Writable Error.stack basenames, positions and address/identity tokens never reach formatted details.
     const smuggled = new Error("hidden");
     const addr = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
     const ident = "5YpprwnerMk2Lq9XzDhcP4fT11111111111111111111";
@@ -83,13 +85,16 @@ describe("ErrorBoundary redacted diagnostics", () => {
       "Error: hidden",
       `    at ${addr} (index.js:12:3)`,
       `    at fn (${ident}.js:4:5)`,
+      `    at normalFn (wallet-secret.js:99:8)`,
       `    at normalFn (wallet.dat:1:1)`,
     ].join("\n");
-    const safe = formatErrorDetails("screen:pay", smuggled);
+    const safe = formatErrorDetails("screen:pay", smuggled, `\n    at ${addr}\n    at PayForm`);
+    expect(safe).toBe("Scope: screen:pay\nError: Error\n\nComponent stack:\n    at PayForm");
     expect(safe).not.toContain(addr);
     expect(safe).not.toContain(ident);
+    expect(safe).not.toContain("wallet-secret.js");
     expect(safe).not.toContain("wallet.dat");
-    expect(safe).toContain("at <anonymous> (index.js:12:3)");
+    expect(safe).not.toContain("99:8");
   });
 
   it("logs redacted details through console.error and routes React 19 onCaughtError without raw dumps or duplicates", () => {
@@ -102,8 +107,9 @@ describe("ErrorBoundary redacted diagnostics", () => {
     const logged = String(spy.mock.calls[0]?.[0] ?? "");
     expect(logged).toContain("[dashpay] render error (screen:pay)");
     expect(logged).toContain("Error: RangeError");
-    expect(logged).toContain("at PayForm (pay.js:9:3)");
     expect(logged).toContain("at PayPage");
+    expect(logged).not.toContain("pay.js");
+    expect(logged).not.toContain("9:3");
     expect(logged).not.toContain("secret balance");
     expect(logged).not.toContain("42.5");
     expect(logged).not.toContain("127.0.0.1");

@@ -4,11 +4,12 @@
 // through, or it failed after the close) always boots again, with a note for the next page.
 
 import type { Backend } from "../api/backend";
-import { errorMessage, isAppError } from "../api/backend";
+import { isAppError } from "../api/backend";
 import type { ChosenNetwork } from "../api/generated/types";
 import { storeRefusal, type StoreRefusedData } from "../api/storeOpen";
 import { releaseListeners } from "../api/tauri";
 import { linksTaken } from "../app/shellBridge";
+import { releaseAllBackgroundConnects } from "../dashpay/connectSession";
 import { prefsWritten } from "../settings/prefs";
 import { NetworkText, type BusyItem } from "./choice";
 
@@ -46,9 +47,9 @@ export function switchOutcome(e: unknown, target: ChosenNetwork, from: ChosenNet
     const data = e.data;
     if (e.code === "app.network_switch_failed" && data?.kind === "networkSwitch")
       return { reboot: data.rolledBack ? NetworkText.backOn(target, from) : NetworkText.noneOpen(target, from) };
-    return { problem: NetworkText.notSwitchedBecause(errorMessage(e), e.code) };
+    return { problem: NetworkText.notSwitched };
   }
-  return { problem: NetworkText.notSwitchedBecause(errorMessage(e)) };
+  return { problem: NetworkText.notSwitched };
 }
 
 /** A close refusal's lines; a reason without one says the engine's error. */
@@ -100,6 +101,7 @@ export async function networkSwitchSettled(): Promise<void> {
 export async function bootAgain(note: string | null = null, reload: () => void = () => location.reload()) {
   if (note !== null) leaveSwitchNote(note);
   await networkSwitchSettled();
+  await releaseAllBackgroundConnects();
   await prefsWritten();
   await linksTaken();
   await releaseListeners();
