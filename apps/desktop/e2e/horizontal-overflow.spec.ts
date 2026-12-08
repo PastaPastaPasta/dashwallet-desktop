@@ -33,14 +33,19 @@ async function open(page: Page, route: Route) {
     home: () => page.getByTestId("hero").waitFor(),
     pay: () => page.getByTestId("pay-address").waitFor(),
     activity: () => page.locator("[data-txid]").first().waitFor(),
-    coinJoin: () => page.getByTestId("coinjoin-status").waitFor(),
+    coinJoin: () => expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "off"),
     contacts: () => page.getByTestId("contact-row").first().waitFor(),
     masternodes: () => page.getByTestId("proposal-list").waitFor(),
     notifications: () => page.getByTestId("notifications-new").getByTestId("bell-event")
       .filter({ hasText: "Bob Builder sent you a payment" }).waitFor(),
-    marketplace: () => page.getByTestId("marketplace-for-sale").waitFor(),
+    marketplace: () => expect(page.getByTestId("marketplace-name-alice-art")).toContainText("Yours"),
     swap: () => expect(page.getByTestId("dex-start-sell")).toBeEnabled(),
-    profile: () => page.getByTestId("profile-header").waitFor(),
+    profile: async () => {
+      await expect(page.getByTestId("profile-share")).toBeVisible();
+      await expect(page.getByTestId("profile-outcomes")).toBeVisible();
+      await expect(page.getByTestId("tokens-empty")).toBeVisible();
+    },
+    joinDashPay: () => expect(page.getByTestId("join-joined")).toContainText("@alice"),
   };
   await ready[route]?.();
   if (route === "receive") {
@@ -140,7 +145,19 @@ test("the incoming request's name and username are not collapsed at the minimum 
   await open(page, "contacts");
   const row = page.getByTestId("contact-row").filter({ has: page.getByText("Grace Hopper", { exact: true }) });
   const username = row.locator(".contact-row-username");
-  await expect(username.getByText("@grace", { exact: true })).toBeVisible();
+  const usernameText = username.getByText("@grace", { exact: true });
+  await expect(usernameText).toBeVisible();
+  await expect(username).toHaveCSS("clip-path", "none");
+  await expect(usernameText).toHaveCSS("clip-path", "none");
+  await usernameText.scrollIntoViewIfNeeded();
+  const centreIsVisible = await usernameText.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const { x, y, width, height } = range.getBoundingClientRect();
+    const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+    return el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.contains(hit);
+  });
+  expect(centreIsVisible, "the centre of the username text is visible").toBe(true);
   for (const label of [row.locator(".contact-row-name"), username]) {
     await expect(label).toBeVisible();
     const { clientWidth, scrollWidth } = await label.evaluate((el) => ({
