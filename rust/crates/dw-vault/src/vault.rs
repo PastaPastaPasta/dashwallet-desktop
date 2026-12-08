@@ -815,10 +815,10 @@ impl Vault {
         };
         // App start: expired links and a crash's leftovers go, and
         // plaintext beside a vault is sealed to `stash.pub` (DP5-01 D26,
-        // D29). Also finish retiring any `slot_o` left behind by a crashed
-        // or failed OS-store delete during `encrypt`.
+        // D29). Do NOT retire a pending `slot_o` here: `slot_p` has not been
+        // proven by a passphrase yet, and startup must not block on a
+        // synchronous OS keyring call/prompt (#2055).
         vault.sweep_links_at_open();
-        vault.try_retire_slot_o();
         Ok(vault)
     }
 
@@ -1039,6 +1039,7 @@ impl Vault {
                 retry_after_secs: None,
                 wallets_with_secrets: Vec::new(),
                 unsealed_links: false,
+                os_key_retirement_pending: false,
             };
         };
         VaultStatus {
@@ -1053,7 +1054,15 @@ impl Vault {
                 .filter_map(|k| seed_record_wallet(k))
                 .collect(),
             unsealed_links: self.links_unsealed(),
+            os_key_retirement_pending: f.slot_p.is_some() && f.slot_o.is_some(),
         }
+    }
+
+    fn os_key_retirement_pending(&self) -> bool {
+        self.inner()
+            .file
+            .as_ref()
+            .is_some_and(|f| f.slot_p.is_some() && f.slot_o.is_some())
     }
 
     /// Current state. In-memory read; also drops expired grants.
@@ -1230,7 +1239,7 @@ impl Vault {
             // so a failed delete or crash never orphans the key without a record.
             self.persist(&writer, next)
         })?;
-        let status = {
+        let mut status = {
             let ops = self.epoch_guard();
             let mut inner = self.inner();
             inner.forget_key(&ops);
@@ -1239,19 +1248,28 @@ impl Vault {
         drop(writer);
 
         if let Some(o) = old_slot {
-            self.delete_retired_slot_o(&o).map_err(|e| match e {
-                VaultError::OsStoreUnavailable(detail) => VaultError::OsStoreUnavailable(format!(
-                    "vault encrypted, but deleting the OS store copy of the data key failed: {detail}"
-                )),
-                other => other,
-            })?;
-            if let Err(e) = self.clear_retired_slot_o(&o) {
-                tracing::warn!(
-                    error = %e,
-                    "OS store key deleted, but clearing slot O from vault.dwv failed; will retry"
-                );
+            // `slot_p` is already durable on disk and the vault is encrypted
+            // and locked. A failed OS-store delete (or failed phase-2 clear)
+            // leaves `slot_o` recorded and sets `os_key_retirement_pending` so
+            // later unlocks retry it, without misreporting encryption as failed.
+            match self.delete_retired_slot_o(&o) {
+                Ok(()) => {
+                    if let Err(e) = self.clear_retired_slot_o(&o) {
+                        tracing::warn!(
+                            error = %e,
+                            "OS store key deleted, but clearing slot O from vault.dwv failed; will retry"
+                        );
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        error = %e,
+                        "vault encrypted, but deleting the OS store copy of the data key failed; will retry on unlock"
+                    );
+                }
             }
         }
+        status.os_key_retirement_pending = self.os_key_retirement_pending();
         Ok(status)
     }
 
@@ -1336,6 +1354,7 @@ impl Vault {
         }
         drop(writer);
         self.try_retire_slot_o();
+        status.os_key_retirement_pending = self.os_key_retirement_pending();
         Ok(status)
     }
 
@@ -1432,7 +1451,7 @@ impl Vault {
             wrapped_dek: crypto::seal(&kek, &dek[..], &aad)?,
         });
         self.persist(&writer, next)?;
-        let status = {
+        let mut status = {
             let ops = self.epoch_guard();
             let mut inner = self.inner();
             inner.revoke(&ops);
@@ -1445,6 +1464,7 @@ impl Vault {
         };
         drop(writer);
         self.try_retire_slot_o();
+        status.os_key_retirement_pending = self.os_key_retirement_pending();
         Ok(status)
     }
 
@@ -3538,7 +3558,10 @@ impl Vault {
             network: tag.clone(),
             created_at: now,
             slot_p: Some(slot_p),
-            slot_o: None,
+            // Keep any unretired OS-store key from the replaced vault recorded
+            // until its deletion succeeds; otherwise `vault.dwv.replaced-*`
+            // could still be opened by that entry with nothing retrying it.
+            slot_o: old.slot_o.clone(),
             throttle: Throttle::default(),
             manifest: seal_manifest(&dek, &vault_id, tag, &manifest)?,
             records,
@@ -3592,14 +3615,7 @@ impl Vault {
         // What is left unsealed shows in `status()` (D26).
         self.sync_links_after_key(&dek, &vault_id);
         drop(writer);
-        if let Some(o) = old.slot_o
-            && let Err(e) = self.delete_retired_slot_o(&o)
-        {
-            tracing::warn!(
-                error = %e,
-                "could not delete retiring OS store key of a replaced vault"
-            );
-        }
+        self.try_retire_slot_o();
         Ok(lost)
     }
 
