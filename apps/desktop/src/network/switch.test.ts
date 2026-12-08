@@ -82,6 +82,23 @@ describe("a switch's reboot", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
+  it("does not emit an unhandled rejection when a tracked switch refusal is handled by its caller", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const refusal = { code: "app.network_busy", message: "busy", data: null };
+      const tracked = trackNetworkSwitch(Promise.reject(refusal));
+      await expect(tracked).rejects.toEqual(refusal);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   it("leaves the note for the next page, once", async () => {
     await bootAgain("Mainnet did not open. DashPay Desktop is back on Testnet.", () => undefined);
     expect(takeSwitchNote()).toBe("Mainnet did not open. DashPay Desktop is back on Testnet.");

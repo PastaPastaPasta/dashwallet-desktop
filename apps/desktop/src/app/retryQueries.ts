@@ -76,6 +76,7 @@ export function screenRetryPrefixes(route: Route, walletId: string | null | unde
             keys.historyAll(w),
             keys.droppedNotices(w),
             keys.dexOrders(w),
+            keys.contactsAll(w),
             keys.shieldedAll,
             keys.platformAddresses(w),
             keys.platformActivity(w),
@@ -95,6 +96,7 @@ export function screenRetryPrefixes(route: Route, walletId: string | null | unde
             keys.droppedNotices(w),
             keys.dexOrders(w),
             keys.shieldedHistory(w),
+            keys.shieldedStatus(w),
             keys.platformActivity(w),
             keys.unfinishedTransfers(w),
             keys.pendingPlatformFunds(w),
@@ -184,7 +186,19 @@ export function resetScreenQueries(client: QueryClient, route: Route, walletId: 
 export function resetTxDetailQueries(client: QueryClient, walletId: string, txid: string) {
   resetMatching(
     client,
-    [keys.txDetail(walletId, txid), keys.historyAll(walletId), keys.droppedNotices(walletId), keys.dexOrders(walletId), keys.shieldedHistory(walletId), keys.platformActivity(walletId)],
+    [
+      keys.txDetail(walletId, txid),
+      keys.historyAll(walletId),
+      keys.droppedNotices(walletId),
+      keys.dexOrders(walletId),
+      keys.contactsAll(walletId),
+      keys.dashpayStatus(walletId),
+      keys.identities(walletId),
+      keys.shieldedHistory(walletId),
+      keys.shieldedStatus(walletId),
+      keys.platformActivity(walletId),
+      keys.platformAddresses(walletId),
+    ],
     SESSION_SHELL_QUERY_ROOTS,
   );
 }

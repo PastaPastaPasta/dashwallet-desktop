@@ -64,7 +64,10 @@ import { savePrefs } from "../settings/prefs";
 import { updatesModel, useAutomaticUpdateCheck } from "../settings/updates";
 import { UpdateRestartNotice } from "../screens/settings/Updates";
 import { useModel } from "../onboarding/model";
-import { navigate, ui, useUi } from "./ui";
+import { navigate, ui, useUi, type UiState } from "./ui";
+
+type ConnectRequest = NonNullable<UiState["appConnect"]>;
+type BackgroundConnect = { request: ConnectRequest; walletId: string };
 
 const closeDialog = () => ui.set({ dialog: null, recoveryWallet: null, mnKeysRole: null });
 const closeOnboarding = () => ui.set({ onboarding: false });
@@ -436,24 +439,91 @@ function Shell() {
   const sheet = !!(detail && wallet);
   const layered = useLayeredSheet();
   // A sign-in request waits while locked, during onboarding and behind the notice; it opens once
-  // a wallet is open. If a hung busy fallback is hidden via "Hide for now", the sheet stays mounted
-  // to preserve its live ConnectFlow while the shell underneath un-inerts until the flow settles.
+  // a wallet is open. When a hung busy fallback is hidden via "Hide for now", it moves out of the
+  // active queue head into `backgroundConnects` (pinned to its original walletId and rendered in
+  // the same `linkId`-keyed list) so later requests proceed immediately, wallet switches never
+  // replace its live ConnectFlow, and its settled outcome re-surfaces automatically.
   const connect = useUi((s) => s.appConnect);
-  const [hiddenConnectLink, setHiddenConnectLink] = useState<string | null>(null);
-  // A request that came over WalletConnect opens only for the wallet its session was approved for.
+  const [backgroundConnects, setBackgroundConnects] = useState<BackgroundConnect[]>([]);
+  const pinnedConnectWallets = useRef(new Map<string, string>());
   const connectScope = connect?.walletConnect?.walletId;
-  const connectTarget = connectScope ? wallets.data?.find((w) => w.walletId === connectScope) : wallet;
-  const connectWallet = connect && connectTarget && !locked && !onboarding && !notice ? connectTarget : null;
-  const connectHidden = connect !== null && connectWallet !== null && hiddenConnectLink === connect.linkId;
-  const connectCovering = connectWallet !== null && !connectHidden;
-  useEffect(() => {
-    if (hiddenConnectLink !== null && (!connect || !connectWallet || hiddenConnectLink !== connect.linkId)) {
-      setHiddenConnectLink(null);
+  const connectPinnedId = connect ? pinnedConnectWallets.current.get(connect.linkId) : undefined;
+  const connectRequiredWalletId = connectScope ?? connectPinnedId;
+  const connectTarget = connectRequiredWalletId ? wallets.data?.find((w) => w.walletId === connectRequiredWalletId) : wallet;
+  const activeConnectWallet = connect && connectTarget && !locked && !onboarding && !notice ? connectTarget : null;
+  if (connect && activeConnectWallet && !connectScope && !pinnedConnectWallets.current.has(connect.linkId)) {
+    pinnedConnectWallets.current.set(connect.linkId, activeConnectWallet.walletId);
+  }
+  const hideConnect = (request: ConnectRequest, walletId: string) => {
+    pinnedConnectWallets.current.set(request.linkId, walletId);
+    setBackgroundConnects((prev) => (prev.some((b) => b.request.linkId === request.linkId) ? prev : [...prev, { request, walletId }]));
+    if (ui.get().appConnect?.linkId === request.linkId) closeConnect();
+  };
+  const surfaceBackgroundConnect = (request: ConnectRequest) => {
+    const { appConnect, appConnectQueue } = ui.get();
+    if (appConnect?.linkId === request.linkId) return;
+    if (appConnect === null) {
+      ui.set({ appConnect: request, detail: null });
+      return;
     }
-  }, [connect, connectWallet, hiddenConnectLink]);
-  const connectOrphaned = !!connect && !!connectScope && !locked && !!wallets.data && !connectTarget;
+    if (!appConnectQueue.some((q) => q.linkId === request.linkId)) {
+      ui.set({ appConnectQueue: [request, ...appConnectQueue] });
+    }
+  };
+  const finishConnect = (linkId: string) => {
+    pinnedConnectWallets.current.delete(linkId);
+    setBackgroundConnects((prev) => prev.filter((b) => b.request.linkId !== linkId));
+    const { appConnect, appConnectQueue } = ui.get();
+    if (appConnect?.linkId === linkId) {
+      closeConnect();
+    } else if (appConnectQueue.some((q) => q.linkId === linkId)) {
+      ui.set({ appConnectQueue: appConnectQueue.filter((q) => q.linkId !== linkId) });
+    }
+  };
+  useEffect(() => {
+    if (!locked) return;
+    pinnedConnectWallets.current.clear();
+    setBackgroundConnects([]);
+  }, [locked]);
+  useEffect(() => {
+    if (!connect || onboarding || notice) return;
+    if (backgroundConnects.some((b) => b.request.linkId === connect.linkId)) {
+      setBackgroundConnects((prev) => prev.filter((b) => b.request.linkId !== connect.linkId));
+    }
+  }, [connect, onboarding, notice, backgroundConnects]);
+  useEffect(() => {
+    if (locked || !wallets.data) return;
+    const orphaned = backgroundConnects.filter((b) => !wallets.data!.some((w) => w.walletId === b.walletId));
+    if (orphaned.length === 0) return;
+    setBackgroundConnects((prev) => prev.filter((b) => wallets.data!.some((w) => w.walletId === b.walletId)));
+    for (const b of orphaned) {
+      pinnedConnectWallets.current.delete(b.request.linkId);
+      const { appConnectQueue } = ui.get();
+      if (appConnectQueue.some((q) => q.linkId === b.request.linkId)) {
+        ui.set({ appConnectQueue: appConnectQueue.filter((q) => q.linkId !== b.request.linkId) });
+      }
+      void backend.appConnectDeny(b.request.linkId).catch(() => undefined);
+    }
+  }, [backend, locked, wallets.data, backgroundConnects]);
+  const liveConnects: { request: ConnectRequest; walletId: string; hidden: boolean }[] = [];
+  const seenConnectLinks = new Set<string>();
+  if (!locked) {
+    for (const bg of backgroundConnects) {
+      if (!wallets.data?.some((w) => w.walletId === bg.walletId)) continue;
+      seenConnectLinks.add(bg.request.linkId);
+      const isActive = connect?.linkId === bg.request.linkId && !onboarding && !notice;
+      liveConnects.push({ request: bg.request, walletId: bg.walletId, hidden: !isActive });
+    }
+    if (connect && activeConnectWallet && !seenConnectLinks.has(connect.linkId)) {
+      seenConnectLinks.add(connect.linkId);
+      liveConnects.push({ request: connect, walletId: activeConnectWallet.walletId, hidden: false });
+    }
+  }
+  const connectCovering = liveConnects.some((entry) => !entry.hidden);
+  const connectOrphaned = !!connect && !!connectRequiredWalletId && !locked && !!wallets.data && !connectTarget;
   useEffect(() => {
     if (!connect || !connectOrphaned) return;
+    pinnedConnectWallets.current.delete(connect.linkId);
     void backend.appConnectDeny(connect.linkId).catch(() => undefined).finally(closeConnect);
   }, [backend, connect, connectOrphaned]);
   const savedLinks = useSavedLinksOffer(backend, {
@@ -489,19 +559,20 @@ function Shell() {
           onLock={lockNow}
         />
       )}
-      {connect && connectWallet && (
+      {liveConnects.map((entry) => (
         <AppConnectSheet
-          key={`${connectWallet.walletId}-${connect.linkId}`}
-          walletId={connectWallet.walletId}
-          linkId={connect.linkId}
-          returnsTo={connect.returnsTo}
+          key={entry.request.linkId}
+          walletId={entry.walletId}
+          linkId={entry.request.linkId}
+          returnsTo={entry.request.returnsTo}
           network={network}
-          walletConnect={connect.walletConnect}
-          hidden={connectHidden}
-          onHiddenChange={(hide) => setHiddenConnectLink(hide ? connect.linkId : null)}
-          onClose={closeConnect}
+          walletConnect={entry.request.walletConnect}
+          hidden={entry.hidden}
+          onHide={() => hideConnect(entry.request, entry.walletId)}
+          onSettled={() => surfaceBackgroundConnect(entry.request)}
+          onClose={() => finishConnect(entry.request.linkId)}
         />
-      )}
+      ))}
       {shown === "openUri" && (
         <SheetErrorBoundary scope="sheet:openUri" onClose={closeDialog}>
           <OpenUriSheet network={network.dirName} />

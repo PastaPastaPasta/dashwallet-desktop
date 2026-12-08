@@ -3,7 +3,7 @@
 // way back to the app. The flow is dashpay/connect.ts. The app's name is its own claim, so it is
 // never styled as trusted.
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ConnectBinding, ConnectGroup, NetworkInfo } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
@@ -505,7 +505,8 @@ export function AppConnectSheet({
   walletConnect,
   network,
   hidden = false,
-  onHiddenChange,
+  onHide,
+  onSettled,
   onClose,
 }: {
   walletId: string;
@@ -514,7 +515,8 @@ export function AppConnectSheet({
   walletConnect?: { host: string; verified: boolean };
   network: NetworkInfo;
   hidden?: boolean;
-  onHiddenChange?: (hidden: boolean) => void;
+  onHide?: () => void;
+  onSettled?: () => void;
   onClose: () => void;
 }) {
   const tr = useT();
@@ -525,10 +527,18 @@ export function AppConnectSheet({
   useEffect(() => {
     void flow.load();
   }, [flow]);
-  // Reopen automatically as soon as a hidden in-flight flow settles so its outcome is never lost.
+  // Re-surface automatically once a hidden in-flight flow settles so its outcome is never lost.
+  const notifiedSettled = useRef(false);
   useEffect(() => {
-    if (hidden && flow.closable) onHiddenChange?.(false);
-  }, [hidden, flow.closable, onHiddenChange]);
+    if (!hidden) {
+      notifiedSettled.current = false;
+      return;
+    }
+    if (flow.closable && !notifiedSettled.current) {
+      notifiedSettled.current = true;
+      onSettled?.();
+    }
+  }, [hidden, flow.closable, onSettled]);
   if (hidden) return null;
   return (
     <SheetErrorBoundary
@@ -539,11 +549,11 @@ export function AppConnectSheet({
       onClose={flow.closable ? () => flow.close() : null}
       hideAfterMs={BUSY_CONNECT_HIDE_MS}
       onHide={
-        !flow.closable && onHiddenChange
+        !flow.closable && onHide
           ? () => {
               void resetAppConnectQueries(client, walletId);
-              onHiddenChange(true);
               showShellToast(tr("app.errorBoundary.connectBackgroundToast"));
+              onHide();
             }
           : null
       }

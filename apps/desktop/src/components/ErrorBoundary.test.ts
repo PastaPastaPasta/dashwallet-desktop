@@ -74,6 +74,22 @@ describe("ErrorBoundary redacted diagnostics", () => {
 
     // Unknown or unsafe scope characters collapse to "unknown".
     expect(formatErrorDetails("screen:bad scope/secret?x=1", "boom")).toBe("Scope: unknown\nError: Non-Error throw");
+
+    // Address/identity/hex-like tokens and non-script filenames smuggled through writable Error.stack are dropped.
+    const smuggled = new Error("hidden");
+    const addr = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
+    const ident = "5YpprwnerMk2Lq9XzDhcP4fT11111111111111111111";
+    smuggled.stack = [
+      "Error: hidden",
+      `    at ${addr} (index.js:12:3)`,
+      `    at fn (${ident}.js:4:5)`,
+      `    at normalFn (wallet.dat:1:1)`,
+    ].join("\n");
+    const safe = formatErrorDetails("screen:pay", smuggled);
+    expect(safe).not.toContain(addr);
+    expect(safe).not.toContain(ident);
+    expect(safe).not.toContain("wallet.dat");
+    expect(safe).toContain("at <anonymous> (index.js:12:3)");
   });
 
   it("logs redacted details through console.error and routes React 19 onCaughtError without raw dumps or duplicates", () => {

@@ -28,7 +28,9 @@ const SAFE_ERROR_NAMES: ReadonlySet<string> = new Set([
 
 const SAFE_SCOPE_RE = /^[A-Za-z0-9:_-]{1,64}$/;
 const SAFE_IDENT_RE = /^[A-Za-z_$][A-Za-z0-9_$.]{0,48}$/;
-const SAFE_FILE_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const SAFE_FILE_RE = /^[A-Za-z0-9._-]{1,48}\.(?:[cm]?[jt]sx?)$/;
+/** Rejects opaque address/identity/hex-like tokens that could be smuggled through writable stack frames. */
+const OPAQUE_TOKEN_RE = /^(?:[Xy78][1-9A-HJ-NP-Za-km-z]{25,35}|[1-9A-HJ-NP-Za-km-z]{36,}|(?:0x)?[0-9a-fA-F]{32,})$/;
 
 export interface ErrorFallbackProps {
   error: unknown;
@@ -76,7 +78,9 @@ function sanitizeFuncName(raw: string): string {
     .trim()
     .replace(/^(?:async|new)\s+/, "")
     .replace(/\s+\[as [^\]]+\]$/, "");
-  return SAFE_IDENT_RE.test(cleaned) ? cleaned : "<anonymous>";
+  if (!SAFE_IDENT_RE.test(cleaned)) return "<anonymous>";
+  if (cleaned.split(".").some((part) => OPAQUE_TOKEN_RE.test(part))) return "<anonymous>";
+  return cleaned;
 }
 
 function sanitizeLocation(raw: string): string | null {
@@ -91,6 +95,8 @@ function sanitizeLocation(raw: string): string | null {
   const slash = Math.max(withoutQuery.lastIndexOf("/"), withoutQuery.lastIndexOf("\\"));
   const base = withoutQuery.slice(slash + 1);
   if (!SAFE_FILE_RE.test(base)) return null;
+  const stem = base.slice(0, base.lastIndexOf("."));
+  if (OPAQUE_TOKEN_RE.test(stem)) return null;
   return col ? `${base}:${line}:${col}` : `${base}:${line}`;
 }
 

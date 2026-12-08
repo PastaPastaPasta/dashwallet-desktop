@@ -146,7 +146,8 @@ async function boot() {
 }
 
 boot().catch((e) => {
+  reportRenderError("boot", e);
   const root = document.getElementById("root")!;
-  root.textContent = `DashPay Desktop could not start: ${e?.message ?? JSON.stringify(e)}`;
+  root.textContent = "DashPay Desktop could not start. Please restart the app.";
   root.className = "boot-error";
 });

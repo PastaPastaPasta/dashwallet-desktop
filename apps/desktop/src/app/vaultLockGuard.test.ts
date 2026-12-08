@@ -6,7 +6,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ShellEvent } from "../api/generated/commands";
 import type { LockOutcome, LockStatus } from "../api/generated/types";
-import { resetWalletGate, walletGateClosed } from "../api/lockGate";
+import { followLockStatus, lockGeneration, resetWalletGate, seedLockStatus, walletGateClosed } from "../api/lockGate";
 import { keys } from "../api/queries";
 import type { AutoLockClock } from "../settings/autoLock";
 import { DEFAULT_PREFS, ui } from "./ui";
@@ -95,14 +95,18 @@ function setup(
   options: {
     autoLockSecs?: number | null;
     lockImpl?: () => Promise<LockOutcome>;
+    lockStatusImpl?: () => Promise<LockStatus>;
     storage?: DeadlineStorage | null;
     clockStart?: number;
     seedStatus?: boolean;
+    gateClosed?: boolean;
+    followGate?: boolean;
     gcTime?: number;
   } = {},
 ) {
   const client = new QueryClient(options.gcTime !== undefined ? { defaultOptions: { queries: { gcTime: options.gcTime } } } : undefined);
-  resetWalletGate(false);
+  resetWalletGate(options.gateClosed ?? false);
+  const unfollow = options.followGate ? followLockStatus(client) : () => undefined;
   if (options.seedStatus !== false) {
     client.setQueryData(keys.lockStatus, unlockedStatus());
   }
@@ -110,9 +114,11 @@ function setup(
 
   const shellListeners = new Set<(event: ShellEvent) => void>();
   const lock = vi.fn(() => (options.lockImpl ? options.lockImpl() : Promise.resolve(lockOutcome())));
+  const lockStatus = vi.fn(() => (options.lockStatusImpl ? options.lockStatusImpl() : Promise.resolve(unlockedStatus())));
   const shellSync = vi.fn(() => Promise.resolve(null));
   const backend = {
     lock,
+    lockStatus,
     shellSync,
     onShellEvent: vi.fn(async (listener: (event: ShellEvent) => void) => {
       shellListeners.add(listener);
@@ -125,6 +131,11 @@ function setup(
   const target = fakeTarget();
   const storage = options.storage === undefined ? fakeStorage() : options.storage;
   const guard = startVaultLockGuard(backend, client, { clock, target, bindBrowserShortcut: true, storage });
+  const dispose = guard.dispose;
+  guard.dispose = () => {
+    dispose();
+    unfollow();
+  };
   return {
     client,
     backend,
@@ -142,6 +153,10 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+const flushMicrotasks = async () => {
+  for (let i = 0; i < 6; i += 1) await Promise.resolve();
+};
 
 describe("VaultLockGuard", () => {
   it("keeps Auto-Lock armed across a root crash and locks when idle time expires", async () => {
@@ -248,7 +263,8 @@ describe("VaultLockGuard", () => {
 
     expect(backend.lock).toHaveBeenCalledTimes(1);
     expect(walletGateClosed()).toBe(false);
-    expect(guard.lockError).toContain("ipc refused");
+    expect(guard.lockError).toBe("Could not lock the wallet. Try locking again before continuing.");
+    expect(guard.lockError).not.toContain("ipc refused");
     expect(notifications).toHaveBeenCalled();
 
     // Neither Try again nor Reload window may proceed while lock keeps failing.
@@ -276,10 +292,12 @@ describe("VaultLockGuard", () => {
     expect(storage.getItem(AUTO_LOCK_DEADLINE_KEY)).toBe(JSON.stringify({ deadlineAt: 60_000 }));
     first.guard.dispose();
 
-    // New renderer boots at t=42s (before lockStatus is seeded), then openNetwork seeds lockStatus.
-    const second = setup({ autoLockSecs: 60, storage, clockStart: 42_000, seedStatus: false });
+    // New renderer boots with wallet gate CLOSED (real boot order: followLockStatus runs after lockObserver).
+    const second = setup({ autoLockSecs: 60, storage, clockStart: 42_000, seedStatus: false, gateClosed: true, followGate: true });
+    expect(walletGateClosed()).toBe(true);
     expect(storage.getItem(AUTO_LOCK_DEADLINE_KEY)).toBeNull();
-    second.client.setQueryData(keys.lockStatus, unlockedStatus());
+    seedLockStatus(second.client, unlockedStatus(), lockGeneration());
+    expect(walletGateClosed()).toBe(false);
     expect(second.guard.armed).toBe(true);
     expect(second.guard.deadline).toBe(60_000);
 
@@ -292,14 +310,64 @@ describe("VaultLockGuard", () => {
     expect(walletGateClosed()).toBe(true);
     second.guard.dispose();
 
-    // If the deadline already elapsed during reload, the new page locks immediately on boot.
+    // If the deadline already elapsed during reload (even while boot gate starts closed and status
+    // has not been seeded yet), the new page enforces it immediately without starting a fresh 60s timer.
     storage.setItem(AUTO_LOCK_DEADLINE_KEY, JSON.stringify({ deadlineAt: 60_000 }));
-    const late = setup({ autoLockSecs: 60, storage, clockStart: 65_000, seedStatus: false });
-    late.client.setQueryData(keys.lockStatus, unlockedStatus());
-    await Promise.resolve();
+    const late = setup({ autoLockSecs: 60, storage, clockStart: 65_000, seedStatus: false, gateClosed: true, followGate: true });
+    await flushMicrotasks();
+    expect(late.backend.lockStatus).toHaveBeenCalledTimes(1);
     expect(late.backend.lock).toHaveBeenCalledTimes(1);
+    expect(late.guard.armed).toBe(false);
     expect(walletGateClosed()).toBe(true);
     late.guard.dispose();
+
+    // If the overdue boot lock fails, seeding unlocked status must NOT start a fresh timer and
+    // recovery must stay blocked until locking succeeds.
+    storage.setItem(AUTO_LOCK_DEADLINE_KEY, JSON.stringify({ deadlineAt: 60_000 }));
+    let failOverdue = true;
+    const blocked = setup({
+      autoLockSecs: 60,
+      storage,
+      clockStart: 65_000,
+      seedStatus: false,
+      gateClosed: true,
+      followGate: true,
+      lockImpl: () => (failOverdue ? Promise.reject(new Error("synthetic raw vault error")) : Promise.resolve(lockOutcome())),
+    });
+    await flushMicrotasks();
+    seedLockStatus(blocked.client, unlockedStatus(), lockGeneration());
+    expect(blocked.guard.armed).toBe(false);
+    expect(blocked.guard.lockError).toBe("Could not lock the wallet. Try locking again before continuing.");
+    expect(blocked.guard.lockError).not.toContain("synthetic raw vault error");
+    expect(await blocked.guard.beforeRecover("retry")).toBe(false);
+    expect(await blocked.guard.beforeRecover("reload")).toBe(false);
+
+    failOverdue = false;
+    expect(await blocked.guard.beforeRecover("retry")).toBe(true);
+    expect(walletGateClosed()).toBe(true);
+    blocked.guard.dispose();
+  });
+
+  it("probes authoritative lockStatus on a pre-seed root crash so Auto-Lock and native Lock Wallet still work", async () => {
+    const auto = setup({ autoLockSecs: 60, seedStatus: false, gateClosed: true, followGate: true });
+    expect(walletGateClosed()).toBe(true);
+    auto.guard.onRootCrash();
+    await flushMicrotasks();
+    expect(auto.backend.lockStatus).toHaveBeenCalledTimes(1);
+    expect(auto.guard.armed).toBe(true);
+
+    auto.clock.advance(60_000);
+    await flushMicrotasks();
+    expect(auto.backend.lock).toHaveBeenCalledTimes(1);
+    auto.guard.dispose();
+
+    // Native Lock Wallet also locks when triggered during a crash before lockStatus was ever seeded.
+    const manual = setup({ autoLockSecs: null, seedStatus: false, gateClosed: true, followGate: true });
+    manual.emitShell({ kind: "command", command: { kind: "lock" } });
+    await flushMicrotasks();
+    expect(manual.backend.lockStatus).toHaveBeenCalledTimes(1);
+    expect(manual.backend.lock).toHaveBeenCalledTimes(1);
+    manual.guard.dispose();
   });
 
   it("locks fail-safe before Reload window when storage is unavailable, and blocks reload if that lock fails", async () => {
@@ -312,7 +380,8 @@ describe("VaultLockGuard", () => {
     guard.onRootCrash();
     expect(await guard.beforeRecover("reload")).toBe(false);
     expect(backend.lock).toHaveBeenCalledTimes(1);
-    expect(guard.lockError).toContain("busy");
+    expect(guard.lockError).toBe("Could not lock the wallet. Try locking again before continuing.");
+    expect(guard.lockError).not.toContain("busy");
 
     failLock = false;
     expect(await guard.beforeRecover("reload")).toBe(true);

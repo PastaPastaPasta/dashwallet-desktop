@@ -73,11 +73,17 @@ export function closeRefusal(e: unknown, canLock = false, text: CloseRefusalText
 let activeSwitch: Promise<unknown> | null = null;
 
 /** Tracks an in-flight `switch_network` IPC call so `bootAgain()` waits for it to settle instead
- * of reloading the webview mid-switch. */
+ * of reloading the webview mid-switch. The barrier settles cleanly on either outcome so a handled
+ * refusal on the original promise never emits an unhandled rejection. */
 export function trackNetworkSwitch<T>(pending: Promise<T>): Promise<T> {
-  const tracked = pending.finally(() => {
-    if (activeSwitch === tracked) activeSwitch = null;
-  });
+  const tracked = pending
+    .then(
+      () => undefined,
+      () => undefined,
+    )
+    .finally(() => {
+      if (activeSwitch === tracked) activeSwitch = null;
+    });
   activeSwitch = tracked;
   return pending;
 }

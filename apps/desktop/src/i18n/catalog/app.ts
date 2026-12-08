@@ -138,6 +138,7 @@ export const app = {
     close: "Close",
     hideForNow: "Hide for now",
     connectBackgroundToast: "Sign-in continues in the background. It will reopen when finished.",
+    lockFailed: "Could not lock the wallet. Try locking again before continuing.",
     reloadWindow: "Reload window",
     copyDetails: "Copy details",
     details: "Technical details",

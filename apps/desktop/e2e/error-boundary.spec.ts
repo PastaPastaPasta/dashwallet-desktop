@@ -3,7 +3,7 @@ import type { CommandName } from "../src/api/generated/commands";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { CONNECT_LINKS, deliverConnect, quoted } from "./connect";
-import { authorize, fixtureUrl, THEMES, trackPageErrors } from "./helpers";
+import { authorize, fixtureUrl, selectWallet, THEMES, trackPageErrors } from "./helpers";
 import { PSEUDO, untranslated } from "./pseudo";
 
 // Issue #2038: a render-time error in a screen, sheet, popover or shell must show a recoverable
@@ -280,9 +280,12 @@ test.describe("React error boundaries", () => {
     await page.clock.runFor(310_000);
     expect(await page.evaluate(() => window.__dwFixture!.world.lock.state)).toBe("unlocked");
 
-    // Advance past the 1-hour deadline: lock attempt fires and fails, surfacing the failure inside RootErrorFallback.
+    // Advance past the 1-hour deadline: lock attempt fires and fails, surfacing localized text (no raw backend error) inside RootErrorFallback.
     await page.clock.runFor(3_291_000);
-    await expect(page.getByTestId("app-error-lock-failed")).toBeVisible();
+    const lockAlert = page.getByTestId("app-error-lock-failed");
+    await expect(lockAlert).toBeVisible();
+    await expect(lockAlert).toHaveText("Could not lock the wallet. Try locking again before continuing.");
+    await expect(lockAlert).not.toContainText("fixture");
     expect(await page.evaluate(() => window.__dwFixture!.world.lock.state)).toBe("unlocked");
     expect(await seriousAxeViolations(page)).toEqual([]);
 
@@ -325,41 +328,38 @@ test.describe("React error boundaries", () => {
     expect(errors).toEqual([]);
   });
 
-  test("Reload window from the root fallback reboots cleanly and persists an armed Auto-Lock deadline", async ({ page }) => {
+  test("Reload window from the root fallback reboots cleanly and locks at the preserved Auto-Lock deadline", async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.clock.install();
-    await page.goto(fixtureUrl("funded", "light"));
+    await page.goto(fixtureUrl("funded", "light", "&autoLockSecs=60"));
     await page.getByTestId("hero").waitFor();
 
-    // Enable 1-minute Auto-Lock and let 20 seconds elapse before crashing.
-    await page.getByTestId("sidebar-settings").click();
-    await page.getByTestId("settings-tabs-security").click();
-    await page.getByTestId("settings-auto-lock").selectOption("60");
-    await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.settings.ui.autoLockSecs)).toBe(60);
-    await page.clock.runFor(20_000);
-
+    // Let 25s elapse before crashing and another 10s while crashed (~25s remaining of the 60s deadline).
+    await page.clock.runFor(25_000);
     await triggerRootCrash(page);
-    const nowBeforeReload = await page.evaluate(() => {
-      window.addEventListener("beforeunload", () => {
-        const stored = sessionStorage.getItem("dw-autolock-deadline");
-        if (stored !== null) sessionStorage.setItem("__e2e_saved_deadline", stored);
-      });
-      return Date.now();
-    });
+    await page.clock.runFor(10_000);
 
     await Promise.all([page.waitForNavigation(), page.getByTestId("app-error-reload-window").click()]);
     await page.getByTestId("hero").waitFor();
 
-    const { saved, afterBoot } = await page.evaluate(() => ({
-      saved: sessionStorage.getItem("__e2e_saved_deadline"),
-      afterBoot: sessionStorage.getItem("dw-autolock-deadline"),
-    }));
-    expect(saved).not.toBeNull();
-    const parsed = JSON.parse(saved!) as { deadlineAt: number };
-    // Remaining deadline is ~40s (not reset to a fresh 60s window).
-    expect(parsed.deadlineAt - nowBeforeReload).toBeGreaterThan(30_000);
-    expect(parsed.deadlineAt - nowBeforeReload).toBeLessThan(45_000);
-    expect(afterBoot).toBeNull();
+    // At +15s after reload (~50s total), vault is still unlocked.
+    await page.clock.runFor(15_000);
+    expect(await page.evaluate(() => window.__dwFixture!.world.lock.state)).toBe("unlocked");
+
+    // At +26s after reload (~61s total, well before a fresh 60s timer), the preserved deadline fires and locks.
+    await page.clock.runFor(11_000);
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.lock.state)).toBe("locked");
+    await expect(page.getByTestId("lock-screen")).toBeVisible();
+
+    // If a persisted deadline already elapsed during reload, the rebooted page locks immediately without a fresh 60s countdown.
+    await page.goto(fixtureUrl("funded", "light", "&autoLockSecs=60"));
+    await page.getByTestId("hero").waitFor();
+    await page.evaluate(() => {
+      sessionStorage.setItem("dw-autolock-deadline", JSON.stringify({ deadlineAt: Date.now() - 5_000 }));
+    });
+    await page.reload();
+    await expect(page.getByTestId("lock-screen")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.__dwFixture?.world.lock.state)).toBe("locked");
     expect(errors).toEqual([]);
   });
 
@@ -595,6 +595,146 @@ test.describe("React error boundaries", () => {
     await expect(page.getByTestId("connect-done")).toHaveText("You're signed in to “Yappr”.");
     await page.getByTestId("connect-close").click();
     await expect(page.getByTestId("connect-sheet")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("App Connect Hide for now unblocks subsequent requests, survives wallet switches, and re-surfaces its late outcome", async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.clock.install();
+    await page.goto(fixtureUrl("dashpay-dpns-two-wallets", "light"));
+    await page.getByTestId("hero").waitFor();
+
+    const appOwner = ("5YpprwnerMk2Lq9XzDhcP4fT" + "1".repeat(44)).slice(0, 44);
+    await page.evaluate((ownerId) => {
+      const dp = window.__dwFixture!.world.dashpay;
+      dp.identities.push({
+        ...dp.identities[0],
+        identity: ownerId,
+        names: null as unknown as string[],
+        mainName: null,
+        isMain: false,
+      });
+    }, appOwner);
+    const releaseOwner = await hold(page, "identity_find");
+    const releaseApprove = await hold(page, "app_connect_approve");
+
+    await deliverConnect(page, "ok");
+    await page.getByTestId("connect-sheet").waitFor();
+    await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
+    await quoted(page);
+
+    await page.getByTestId("connect-approve").click();
+    await authorize(page);
+    await expect(page.getByTestId("connect-body")).toHaveAttribute("data-phase", "approving");
+    await releaseOwner();
+
+    const sheetError = page.getByTestId("sheet-error");
+    await expect(sheetError).toBeVisible();
+    await page.clock.runFor(15_500);
+    await page.getByTestId("sheet-error-hide").click();
+    await expect(sheetError).toHaveCount(0);
+
+    // Switching to another wallet while hidden must NOT recreate or replace the hidden ConnectFlow.
+    await selectWallet(page, { label: "Savings" });
+    await expect(page.getByTestId("toolbar-wallet-picker")).toContainText("Savings");
+    await expect(page.getByTestId("connect-sheet")).toHaveCount(0);
+    await expect(sheetError).toHaveCount(0);
+
+    // A later App Connect request opens immediately rather than stalling behind the hidden hung call.
+    await deliverConnect(page, "stale");
+    await expect(page.getByTestId("connect-refusal")).toBeVisible();
+
+    // While the second request is open, let the hidden first approval settle: it must not stomp
+    // over the open sheet, and once the second sheet closes, the original flow re-surfaces on connect-done.
+    await page.evaluate((ownerId) => {
+      const dp = window.__dwFixture!.world.dashpay;
+      dp.identities = dp.identities.filter((i) => i.identity !== ownerId);
+    }, appOwner);
+    await releaseApprove();
+    await expect(page.getByTestId("connect-refusal")).toBeVisible();
+
+    await page.getByTestId("connect-close").click();
+    await expect(page.getByTestId("connect-done")).toHaveText("You're signed in to “Yappr”.");
+    await page.getByTestId("connect-close").click();
+    await expect(page.getByTestId("connect-sheet")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("SourceDetailSheet retry refetches shielded status and platform addresses, and TxDetailSheet retry refetches contacts", async ({ page }) => {
+    const errors = trackPageErrors(page);
+
+    // Part A: SourceDetailSheet (Platform address activity row consumes both shieldedStatus and platformAddresses).
+    await page.goto(fixtureUrl("funded", "light"));
+    await page.getByTestId("hero").waitFor();
+    await page.getByTestId("sidebar-activity").click();
+    await page.getByTestId("tx-list").waitFor();
+
+    const platformRow = page.locator('button[data-txid="platform:incoming:pa-2"]');
+    await platformRow.click();
+    await expect(page.getByTestId("source-detail")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_addresses").length)).toBeGreaterThanOrEqual(1);
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shielded_status").length)).toBeGreaterThanOrEqual(1);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("source-detail")).toHaveCount(0);
+
+    // Trigger a render error inside SourceDetailSheet only (via `found.record.address`), then retry.
+    await page.evaluate(() => {
+      const pa = window.__dwFixture!.world.pending.platform!.activity.find((a) => a.id === "pa-2")!;
+      (window as unknown as { __savedPaAddr?: string | null }).__savedPaAddr = pa.address;
+      Object.defineProperty(pa, "address", {
+        configurable: true,
+        get() {
+          throw new TypeError("corrupt platform record");
+        },
+      });
+    });
+    await platformRow.click();
+    await expect(page.getByTestId("sheet-error")).toBeVisible();
+    const beforeSource = await page.evaluate(() => ({
+      shieldedStatus: window.__dwFixture!.calls.filter((c) => c === "shielded_status").length,
+      platformAddresses: window.__dwFixture!.calls.filter((c) => c === "platform_addresses").length,
+    }));
+    await page.evaluate(() => {
+      const pa = window.__dwFixture!.world.pending.platform!.activity.find((a) => a.id === "pa-2")!;
+      Object.defineProperty(pa, "address", {
+        configurable: true,
+        writable: true,
+        value: (window as unknown as { __savedPaAddr: string | null }).__savedPaAddr,
+      });
+    });
+    await page.getByTestId("sheet-error-reload").click();
+    await expect(page.getByTestId("source-detail")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shielded_status").length)).toBeGreaterThan(beforeSource.shieldedStatus);
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_addresses").length)).toBeGreaterThan(beforeSource.platformAddresses);
+
+    // Part B: TxDetailSheet with a contact-attributed row refetches `dashpay_contacts` on retry.
+    await page.goto(fixtureUrl("dashpay-history-contacts", "light"));
+    await page.getByTestId("hero").waitFor();
+    const firstTx = page.locator('[data-testid^="tx-row-"]').first();
+    await firstTx.click();
+    await expect(page.getByTestId("tx-detail-contact")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dashpay_contacts").length)).toBeGreaterThanOrEqual(1);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("tx-detail")).toHaveCount(0);
+
+    // Open a second uncached contact-attributed row with a corrupt status so TxDetailSheet throws
+    // while `dashpay_contacts` is already cached with `staleTime: Infinity`.
+    const secondTx = page.locator('[data-testid^="tx-row-"]').nth(1);
+    await page.evaluate(() => {
+      const w = window.__dwFixture!.world.wallets[0];
+      (window as unknown as { __savedTxRow?: unknown }).__savedTxRow = w.rows[1];
+      w.rows[1] = { ...w.rows[1], status: null } as unknown as (typeof w.rows)[1];
+    });
+    await secondTx.click();
+    await expect(page.getByTestId("sheet-error")).toBeVisible();
+    const beforeContacts = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dashpay_contacts").length);
+    await page.evaluate(() => {
+      const w = window.__dwFixture!.world.wallets[0];
+      w.rows[1] = (window as unknown as { __savedTxRow: (typeof w.rows)[1] }).__savedTxRow;
+    });
+    await page.getByTestId("sheet-error-reload").click();
+    await expect(page.getByTestId("tx-detail-contact")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dashpay_contacts").length)).toBeGreaterThan(beforeContacts);
     expect(errors).toEqual([]);
   });
 

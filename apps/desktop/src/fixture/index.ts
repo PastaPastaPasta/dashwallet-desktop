@@ -98,6 +98,8 @@ export interface FixtureOptions {
    * fresh USD prices, 1.0.0 version label, and mainnet-shaped seeded addresses and masternode ports
    * on the initial fixture world). */
   mainnetLook?: boolean;
+  /** `autoLockSecs=<n>`: seeds `world.settings.ui.autoLockSecs` so reload tests preserve Auto-Lock across boots. */
+  autoLockSecs?: number;
   /** `wcConfigured=yes|no`: whether DW_WALLETCONNECT_PROJECT_ID is configured in the fixture world. */
   wcConfigured?: boolean;
   /** `wcPersistenceBlocked=yes|no`: simulate an unreadable saved WalletConnect state file. */
@@ -255,6 +257,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   if (!carried && opts.mainnetLook) applyMainnetLook(world);
   if (!carried && opts.savedLanguage) world.settings.ui = { ...world.settings.ui, language: opts.savedLanguage };
   if (opts.language) world.settings.ui = { ...world.settings.ui, language: opts.language };
+  if (opts.autoLockSecs !== undefined) world.settings.ui = { ...world.settings.ui, autoLockSecs: opts.autoLockSecs };
   if (opts.updates) world.updates.availability = opts.updates;
   if (opts.updateServes) world.updates.serves = opts.updateServes;
   if (opts.updateCandidate) {
@@ -475,6 +478,9 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
   const upgradeNotice = oneOf(p, "upgradeNotice", UPGRADE_NOTICE_NAMES);
   const restored = oneOf(p, "restored", ["yes"] as const) === "yes" || undefined;
   const mainnetLook = oneOf(p, "mainnetLook", ["1", "yes"] as const) !== undefined || undefined;
+  const autoLockRaw = p.get("autoLockSecs");
+  const autoLockNum = autoLockRaw === null ? undefined : Number(autoLockRaw);
+  const autoLockSecs = autoLockNum !== undefined && Number.isFinite(autoLockNum) && autoLockNum > 0 ? Math.floor(autoLockNum) : undefined;
   const wcCfg = oneOf(p, "wcConfigured", ["yes", "no"] as const);
   const wcBlocked = oneOf(p, "wcPersistenceBlocked", ["yes", "no"] as const);
   return {
@@ -502,6 +508,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     restoreAvailable: available === undefined ? undefined : available === "yes",
     restored,
     mainnetLook,
+    autoLockSecs,
     wcConfigured: wcCfg === undefined ? undefined : wcCfg === "yes",
     wcPersistenceBlocked: wcBlocked === undefined ? undefined : wcBlocked === "yes",
   };

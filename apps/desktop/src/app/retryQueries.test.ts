@@ -38,6 +38,13 @@ function seededClient() {
   client.setQueryData(keys.txDetail("w1", "tx2"), { txid: "tx2" });
   client.setQueryData(keys.events("w1", "id1"), { pages: [{ new: [], earlier: [] }] });
   client.setQueryData(keys.contactsAll("w1"), { sections: [] });
+  client.setQueryData(keys.contactsAll("w2"), { sections: [] });
+  client.setQueryData(keys.dashpayStatus("w1"), { state: "registered" });
+  client.setQueryData(keys.identities("w1"), [{ identity: "id1" }]);
+  client.setQueryData(keys.shieldedStatus("w1"), { held: [] });
+  client.setQueryData(keys.shieldedStatus("w2"), { held: [] });
+  client.setQueryData(keys.platformAddresses("w1"), [{ address: "tdash1a" }]);
+  client.setQueryData(keys.platformAddresses("w2"), [{ address: "tdash1b" }]);
   client.setQueryData(keys.unread("w1", "id1"), 3);
   client.setQueryData(keys.requests("w1", "id1"), 1);
   client.setQueryData(mnKeys.keychain("w1", "owner", 0, 20), [{ index: 0 }]);
@@ -69,17 +76,21 @@ describe("retryQueries", () => {
     expect(client.getQueryData(keys.historyAll("w1"))).toBeUndefined();
     expect(client.getQueryData(keys.txDetail("w1", "tx1"))).toBeUndefined();
     expect(client.getQueryData(keys.dexOrders("w1"))).toBeUndefined();
+    expect(client.getQueryData(keys.shieldedStatus("w1"))).toBeUndefined();
     expect(client.getQueryData(keys.historyAll("w2"))).toBeDefined();
     expect(client.getQueryData(keys.dexOrders("w2"))).toBeDefined();
+    expect(client.getQueryData(keys.shieldedStatus("w2"))).toBeDefined();
     expect(client.getQueryData(mnKeys.keychain("w1", "owner", 0, 20))).toBeDefined();
   });
 
-  it("resetScreenQueries resets DEX orders on Home and DEX assets on Pay while preserving other wallets", () => {
+  it("resetScreenQueries resets DEX orders and contacts on Home and DEX assets on Pay while preserving other wallets", () => {
     const homeClient = seededClient();
     resetScreenQueries(homeClient, "home", "w1");
     expectUnrefetchablePreserved(homeClient);
     expect(homeClient.getQueryData(keys.dexOrders("w1"))).toBeUndefined();
+    expect(homeClient.getQueryData(keys.contactsAll("w1"))).toBeUndefined();
     expect(homeClient.getQueryData(keys.dexOrders("w2"))).toBeDefined();
+    expect(homeClient.getQueryData(keys.contactsAll("w2"))).toBeDefined();
 
     const payClient = seededClient();
     resetScreenQueries(payClient, "pay", "w1");
@@ -87,7 +98,7 @@ describe("retryQueries", () => {
     expect(payClient.getQueryData(keys.dexAssets("w1"))).toBeUndefined();
   });
 
-  it("resetTxDetailQueries scopes to the failing transaction, wallet history and DEX orders while preserving session warnings", () => {
+  it("resetTxDetailQueries scopes to the failing transaction, contacts, shielded status, platform addresses, history and DEX orders while preserving session warnings", () => {
     const client = seededClient();
     resetTxDetailQueries(client, "w1", "tx1");
 
@@ -95,9 +106,17 @@ describe("retryQueries", () => {
     expect(client.getQueryData(keys.txDetail("w1", "tx1"))).toBeUndefined();
     expect(client.getQueryData(keys.historyAll("w1"))).toBeUndefined();
     expect(client.getQueryData(keys.dexOrders("w1"))).toBeUndefined();
+    expect(client.getQueryData(keys.contactsAll("w1"))).toBeUndefined();
+    expect(client.getQueryData(keys.dashpayStatus("w1"))).toBeUndefined();
+    expect(client.getQueryData(keys.identities("w1"))).toBeUndefined();
+    expect(client.getQueryData(keys.shieldedStatus("w1"))).toBeUndefined();
+    expect(client.getQueryData(keys.platformAddresses("w1"))).toBeUndefined();
     expect(client.getQueryData(keys.txDetail("w1", "tx2"))).toBeDefined();
     expect(client.getQueryData(keys.historyAll("w2"))).toBeDefined();
     expect(client.getQueryData(keys.dexOrders("w2"))).toBeDefined();
+    expect(client.getQueryData(keys.contactsAll("w2"))).toBeDefined();
+    expect(client.getQueryData(keys.shieldedStatus("w2"))).toBeDefined();
+    expect(client.getQueryData(keys.platformAddresses("w2"))).toBeDefined();
   });
 
   it("resetNotificationsPopoverQueries resets the bell feed and contacts without dropping session state", () => {

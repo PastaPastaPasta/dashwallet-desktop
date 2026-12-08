@@ -158,6 +158,7 @@ export function applyLink(route: LinkRoute) {
         ? { linkId: route.linkId, returnsTo: route.returnsTo, walletConnect: route.walletConnect }
         : { linkId: route.linkId, returnsTo: route.returnsTo };
       const { appConnect, appConnectQueue } = ui.get();
+      if (appConnect?.linkId === request.linkId || appConnectQueue.some((q) => q.linkId === request.linkId)) return;
       if (appConnect === null) ui.set({ appConnect: request, detail: null });
       else ui.set({ appConnectQueue: [...appConnectQueue, request] });
       return;
