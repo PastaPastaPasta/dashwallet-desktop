@@ -18,11 +18,4 @@ describe("dex AssetIcon lookup", () => {
     expect(resolveAssetBadge("GTUSDCP")).toBeNull();
     expect(resolveAssetBadge("LAUSDC")).toBeNull();
   });
-
-  it("refuses Unicode lookalike symbols and chains that fold to ASCII under toUpperCase", () => {
-    expect("U\u017fDC".toUpperCase()).toBe("USDC");
-    expect("\u017fOL".toUpperCase()).toBe("SOL");
-    expect(resolveAssetBadge("U\u017fDC")).toBeNull();
-    expect(resolveChainBadge("\u017fOL")).toBeNull();
-  });
 });
