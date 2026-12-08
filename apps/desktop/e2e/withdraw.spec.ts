@@ -109,7 +109,7 @@ test("IOS-070: a partial withdrawal to a pasted address quotes the amount as ent
   // 0.50 entered and the 0.004 fee on top; Core's fee comes out of the 0.50.
   await expect(page.getByTestId("withdraw-quote-total")).toHaveText("0.504 tDASH");
   await expect(page.getByTestId("withdraw-quote-duffs")).toHaveText("0.4999981 tDASH");
-  await expect(page.getByTestId("withdraw-quote-from-amount")).toHaveText("The network fee comes out of the amount.");
+  await expect(page.getByTestId("withdraw-quote-fee-note")).toHaveText("The Platform fee is added to the amount. The network fee comes out of the payout.");
   await expect(page.getByTestId("withdraw-quote-to")).toHaveText("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   await page.getByTestId("withdraw-go").click();
   await authorize(page);
