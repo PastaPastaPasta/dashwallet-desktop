@@ -158,7 +158,7 @@ export function preCheck(p: PlatformWorld, refusal = p.preCheck) {
 
 export interface PendingWorld {
   /** The network choice: the saved one and whether one was saved; `null`: the command is absent.
-   * `earlierData`: a network's data from an earlier start, on a build that saved no choice (#1867). */
+   * `earlierData`: a network's data from an earlier start, on a build that saved no choice (issue 1867). */
   networkChoice: { chosen: ChosenNetwork; saved: boolean; earlierData?: boolean } | null;
   /** The shielded pool (fixture/shielded.ts); `null`: its commands are absent. */
   shielded: ShieldedWorld | null;
@@ -890,7 +890,7 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
       keepWorlds(world);
       return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
     }
-    // A first run's choice of the window's own network (#1867): saved, and kept through the boot that follows.
+    // A first run's choice of the window's own network (issue 1867): saved, and kept through the boot that follows.
     world.pending.networkChoice = { chosen: network, saved: true };
     keepWorlds(world);
     return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };

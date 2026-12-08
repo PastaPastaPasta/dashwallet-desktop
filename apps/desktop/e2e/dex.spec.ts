@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import type { DexOrder, DexProvider } from "../src/api/generated/types";
 import { fixtureUrl, THEMES } from "./helpers";
 
 const SHOTS_DIR = process.env.DW_DEX_SHOTS_DIR || "";
@@ -11,34 +12,46 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: join(SHOTS_DIR, `${name}.png`) });
 }
 
-test("returning to Swap during authorization cannot start another deposit", async ({ page }) => {
-  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
-  await page.getByTestId("sidebar-swap").click();
-  await page.getByTestId("dex-start-sell").click();
-  await page.getByTestId("dex-sell-amount").fill("1.5");
-  await page.getByTestId("dex-sell-next-dest").click();
-  await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
-  await page.getByTestId("dex-sell-next-review").click();
-  await page.getByTestId("dex-sell-confirm").click();
-  const calls = (command: string) => page.evaluate((name) => window.__dwFixture!.calls.filter((c) => c === name).length, command);
-  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
-  const sheet = page.getByTestId("pay-confirm");
-  await sheet.getByTestId("pay-confirm-passphrase").fill("demo");
-  await sheet.getByTestId("pay-confirm-send").click();
-  await expect.poll(() => calls("authorize")).toBe(1);
-  await sheet.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(sheet).toHaveCount(0);
-  await page.getByTestId("sidebar-home").click();
-  await page.getByTestId("sidebar-swap").click();
-  await expect(page.getByTestId("dex-start-sell")).toBeDisabled({ timeout: 3000 });
-  expect(await calls("dex_sell_broadcast")).toBe(0);
+for (const lock of [false, true]) {
+  const title = lock ? "Lock revokes a dismissed Swap authorization before it can broadcast"
+    : "returning to Swap during authorization cannot start another deposit";
+  test(title, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await page.getByTestId("dex-sell-confirm").click();
+    const calls = (command: string) => page.evaluate((name) => window.__dwFixture!.calls.filter((c) => c === name).length, command);
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
+    const sheet = page.getByTestId("pay-confirm");
+    await sheet.getByTestId("pay-confirm-passphrase").fill("demo");
+    await sheet.getByTestId("pay-confirm-send").click();
+    await expect.poll(() => calls("authorize")).toBe(1);
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await page.getByTestId("sidebar-home").click();
+    if (lock) {
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+      const unlock = page.getByTestId("lock-field");
+      await unlock.fill("demo");
+      await unlock.press("Enter");
+      await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+    }
+    await page.getByTestId("sidebar-swap").click();
+    await expect(page.getByTestId("dex-start-sell")).toBeDisabled({ timeout: 3000 });
+    expect(await calls("dex_sell_broadcast")).toBe(0);
 
-  await release.evaluate((resume) => resume());
-  await expect(page.locator(".dex-order-row").filter({ hasText: "1.5 DASH" })).toHaveCount(1);
-  await expect(page.getByTestId("dex-start-sell")).toBeEnabled();
-  expect(await calls("dex_sell_broadcast")).toBe(1);
-  expect(await calls("dex_record_sell_order")).toBe(1);
-});
+    await release.evaluate((resume) => resume());
+    if (lock) await expect.poll(() => calls("revoke_grant")).toBeGreaterThan(0);
+    else await expect(page.locator(".dex-order-row").filter({ hasText: "1.5 DASH" })).toHaveCount(1);
+    await expect(page.getByTestId("dex-start-sell")).toBeEnabled();
+    expect(await calls("dex_sell_broadcast")).toBe(lock ? 0 : 1);
+    expect(await calls("dex_record_sell_order")).toBe(lock ? 0 : 1);
+  });
+}
 
 for (const theme of THEMES) {
   test(`Swap portal, Sell flow, and Buy deposit QR work cleanly (${theme})`, async ({ page }) => {
@@ -419,13 +432,20 @@ for (const theme of THEMES) {
     // While the network has not answered, Back stays shut.
     await expect(page.getByTestId("dex-sell-sent-in-flight")).toBeVisible();
     await expect(page.getByTestId("dex-sell-sent-back")).toBeDisabled();
+    const txid = await page.getByTestId("dex-sell-sent-txid").innerText();
     await shot(page, `dex-sell-sent-in-flight-${theme}`);
 
     // The broadcast lands and its order is saved: the swap is listed, and the portal is back.
     await release.evaluate((r) => r());
     await expect(page.getByTestId("dex-portal")).toBeVisible();
     await expect(page.getByTestId("dex-sell-sent-unknown")).toHaveCount(0);
-    await expect(page.locator(".dex-order-row").first()).toContainText("1.5 DASH");
+    const orderRow = page.locator(".dex-order-row").first();
+    await expect(orderRow).toContainText("1.5 DASH");
+    await orderRow.click();
+    const details = page.getByTestId("dex-order-detail");
+    await expect(details).toContainText(txid);
+    await page.getByTestId("dex-order-refresh").click();
+    await expect(details).toHaveAttribute("data-status", "swapping");
   });
 
   test(`A Pay hand-off while a swap's outcome is unread says why it was dropped (${theme})`, async ({ page }) => {
@@ -696,6 +716,245 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
   });
 }
+
+const SELL_DESTINATION = "0x000000000000000000000000000000000000f1c4";
+
+async function openArbitrumSell(page: Page) {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-swap").click();
+  await page.getByTestId("dex-start-sell").click();
+  await page.getByTestId(ARB_USDC).click();
+}
+
+async function enterArbitrumReview(page: Page) {
+  await page.getByTestId("dex-sell-next-dest").click();
+  await page.getByTestId("dex-sell-address").fill(SELL_DESTINATION);
+  await page.getByTestId("dex-sell-next-review").click();
+}
+
+async function reviewArbitrumSell(page: Page) {
+  await enterArbitrumReview(page);
+  await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+}
+
+async function setSellProvider(page: Page, provider: DexProvider) {
+  await page.evaluate((p) => {
+    window.__dwFixture!.world.dexSellProvider = p;
+  }, provider);
+}
+
+test("Sell shows the current provider while the estimate and Review change routes", async ({ page }) => {
+  const pauseTime = new Date("2026-01-01T12:00:00Z");
+  await page.clock.install({ time: pauseTime.getTime() - 60_000 });
+  await openArbitrumSell(page);
+  await setSellProvider(page, "maya");
+  const amount = page.getByTestId("dex-sell-amount");
+  const estimate = page.getByTestId("dex-sell-dry-quote");
+  await amount.fill("1");
+  await expect(estimate).toContainText("Maya Protocol");
+
+  await setSellProvider(page, "near");
+  await page.clock.pauseAt(pauseTime);
+  await amount.fill("2");
+  expect(await page.getByTestId("dex-sell-flow").getByText("Maya Protocol · ~2 min", { exact: true }).count()).toBe(0);
+  await page.clock.resume();
+  await expect(estimate).toContainText("NEAR Intents");
+  await expect(estimate).not.toContainText("Maya Protocol");
+
+  await reviewArbitrumSell(page);
+  const review = page.getByTestId("dex-sell-review");
+  await expect(review.getByText("NEAR Intents", { exact: true })).toBeVisible();
+
+  await setSellProvider(page, "maya");
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dex_quote"));
+  await review.getByRole("button", { name: "Refresh quote" }).click();
+  await expect(review.getByText("NEAR Intents", { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("dex-sell-confirm")).toBeDisabled();
+  await release.evaluate((done) => done());
+  await release.dispose();
+  await expect(review.getByText("Maya Protocol", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+});
+
+test("Sell sends and records the reviewed quote without requoting on reconnect", async ({ page }) => {
+  await openArbitrumSell(page);
+  await page.getByTestId("dex-sell-amount").fill("1");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("NEAR Intents");
+  await setSellProvider(page, "maya");
+  await reviewArbitrumSell(page);
+
+  const review = page.getByTestId("dex-sell-review");
+  await expect(review.getByText("Maya Protocol", { exact: true })).toBeVisible();
+  const deposit = await review.getByTestId("dex-sell-deposit-shown").innerText();
+  const memo = await review.locator(".detail-row").filter({ hasText: "Swap memo" }).locator(".dex-mono").innerText();
+  const summary = await review.getByTestId("dex-sell-summary-line").innerText();
+  const quoteCalls = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dex_quote").length);
+  const reviewedCalls = await quoteCalls();
+
+  await page.getByTestId("dex-sell-confirm").click();
+  await expect(page.getByTestId("pay-confirm")).toContainText(deposit);
+  await setSellProvider(page, "near");
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
+
+  const pass = page.getByTestId("pay-confirm-passphrase");
+  if (await pass.isVisible()) await pass.fill("demo");
+  await page.getByTestId("pay-confirm-send").click();
+  const orderDetail = page.getByTestId("dex-order-detail");
+  await expect(orderDetail).toHaveAttribute("data-status", "pending");
+  const order = await page.evaluate(async () => {
+    const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: unknown): Promise<DexOrder[]> } }).__TAURI_INTERNALS__;
+    const walletId = window.__dwFixture!.world.wallets[0]!.summary.walletId;
+    return (await invoke("dex_orders", { walletId }))[0]!;
+  });
+  expect(order).toMatchObject({
+    provider: "maya",
+    fromAmount: "1",
+    depositAddress: deposit,
+    depositMemo: memo,
+    toAddress: SELL_DESTINATION,
+  });
+  expect(summary).toBe(`${order.fromAmount} DASH → ≈ ${order.expectedToAmount} USDC`);
+  expect(order.explorerUrl).toBe(`https://www.mayascan.org/tx/${order.dashTxid!.toUpperCase()}`);
+  await orderDetail.getByTestId("dex-order-refresh").click();
+  await expect(orderDetail).toHaveAttribute("data-status", "swapping");
+  await expect(orderDetail.getByText("Maya Protocol", { exact: true })).toBeVisible();
+  expect(await quoteCalls()).toBe(reviewedCalls);
+});
+
+test("Sell discards a queued balance estimate when Review refreshes to another provider", async ({ page }) => {
+  await openArbitrumSell(page);
+  await page.getByTestId("dex-sell-amount").fill("1");
+  await reviewArbitrumSell(page);
+
+  const review = page.getByTestId("dex-sell-review");
+  await expect(review.getByText("NEAR Intents", { exact: true })).toBeVisible();
+  const nearDeposit = await review.getByTestId("dex-sell-deposit-shown").innerText();
+  const calls = (command: string) => page.evaluate((c) => window.__dwFixture!.calls.filter((call) => call === c).length, command);
+  const balanceUpdate = () => page.evaluate(() => {
+    const fixture = window.__dwFixture!;
+    const { walletId, balances } = fixture.world.wallets[0]!.summary;
+    fixture.emit({ kind: "balances", network: fixture.world.launch.network.dirName, walletId, balances });
+  });
+  const estimates = await calls("draft_estimate");
+  const closes = await calls("close_draft");
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("draft_estimate"));
+  await balanceUpdate();
+  await expect.poll(() => calls("draft_estimate")).toBe(estimates + 1);
+
+  const balances = await calls("balance");
+  await balanceUpdate();
+  await expect.poll(() => calls("balance")).toBeGreaterThan(balances);
+  expect(await calls("draft_estimate")).toBe(estimates + 1);
+
+  await setSellProvider(page, "maya");
+  await review.getByRole("button", { name: "Refresh quote" }).click();
+  await expect(review.getByText("Maya Protocol", { exact: true })).toBeVisible();
+  const mayaDeposit = await review.getByTestId("dex-sell-deposit-shown").innerText();
+  expect(mayaDeposit).not.toBe(nearDeposit);
+  await expect.poll(() => calls("close_draft")).toBe(closes + 1);
+  await release.evaluate((done) => done());
+  await release.dispose();
+
+  await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+  const draftAddresses = await page.evaluate(() =>
+    Object.values(window.__dwFixture!.world.send.drafts).map((draft) => draft.recipients[0]?.address),
+  );
+  expect(draftAddresses).toEqual([mayaDeposit]);
+  expect(await calls("draft_estimate")).toBe(estimates + 2);
+});
+
+test("Reopening Sell requests a fresh live quote while the previous visit's quote is pending", async ({ page }) => {
+  await openArbitrumSell(page);
+  const amount = page.getByTestId("dex-sell-amount");
+  await amount.fill("1");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("NEAR Intents");
+  const quotes = () => page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "dex_quote").length);
+  const beforeReview = await quotes();
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dex_quote"));
+  await enterArbitrumReview(page);
+  await expect(page.getByTestId("dex-sell-quoting")).toBeVisible();
+  await expect.poll(quotes).toBe(beforeReview + 1);
+  await page.getByRole("button", { name: "All swaps", exact: true }).click();
+
+  await setSellProvider(page, "maya");
+  await page.getByTestId("dex-start-sell").click();
+  await amount.fill("1");
+  await enterArbitrumReview(page);
+  const review = page.getByTestId("dex-sell-review");
+  await expect(review).toBeVisible();
+  await release.evaluate((done) => done());
+  await release.dispose();
+
+  await expect(review.getByText("Maya Protocol", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+});
+
+test("Reopening Sell estimates its own draft when the new quote has identical terms", async ({ page }) => {
+  await page.clock.setFixedTime(new Date());
+  await openArbitrumSell(page);
+  const amount = page.getByTestId("dex-sell-amount");
+  await amount.fill("1");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dex_prepare_sell_draft"));
+  const calls = (command: string) => page.evaluate((c) => window.__dwFixture!.calls.filter((call) => call === c).length, command);
+  await enterArbitrumReview(page);
+  const deposit = page.getByTestId("dex-sell-deposit-shown");
+  const firstDeposit = await deposit.innerText();
+  await expect.poll(() => calls("dex_prepare_sell_draft")).toBe(1);
+  await page.getByRole("button", { name: "All swaps", exact: true }).click();
+
+  await page.getByTestId("dex-start-sell").click();
+  await amount.fill("1");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
+  const quotes = await calls("dex_quote");
+  await enterArbitrumReview(page);
+  await expect.poll(() => calls("dex_quote")).toBe(quotes + 1);
+  await expect(deposit).toHaveText(firstDeposit);
+  await release.evaluate((done) => done());
+  await release.dispose();
+  await expect.poll(() => calls("close_draft")).toBe(1);
+
+  await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+  expect(await calls("dex_prepare_sell_draft")).toBe(2);
+});
+
+test("Reopening Sell does not show a payment result from a previous visit interrupted before broadcast", async ({ page }) => {
+  await page.clock.setFixedTime(new Date());
+  await openArbitrumSell(page);
+  await page.getByTestId("dex-sell-amount").fill("1");
+  await reviewArbitrumSell(page);
+  const deposit = page.getByTestId("dex-sell-deposit-shown");
+  const reviewedAddress = await deposit.innerText();
+  const calls = (command: string) => page.evaluate((c) => window.__dwFixture!.calls.filter((call) => call === c).length, command);
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
+  await page.getByTestId("dex-sell-confirm").click();
+  const pass = page.getByTestId("pay-confirm-passphrase");
+  if (await pass.isVisible()) await pass.fill("demo");
+  await page.getByTestId("pay-confirm-send").click();
+  await expect.poll(() => calls("authorize")).toBe(1);
+
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  const unlock = page.getByTestId("lock-field");
+  await unlock.fill("demo");
+  await unlock.press("Enter");
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await page.getByTestId("sidebar-swap").click();
+  await page.getByTestId("dex-start-sell").click();
+  await page.getByTestId(ARB_USDC).click();
+  await page.getByTestId("dex-sell-amount").fill("1");
+  await enterArbitrumReview(page);
+  await expect(deposit).toHaveText(reviewedAddress);
+
+  await release.evaluate((done) => done());
+  await release.dispose();
+  await expect.poll(() => calls("revoke_grant")).toBeGreaterThan(0);
+  await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+  await expect(page.getByTestId("pay-result-failed")).toHaveCount(0);
+  expect(await calls("dex_sell_broadcast")).toBe(0);
+});
 
 test("Swap shows Mainnet-only gate on testnet", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "dark", "&network=testnet"));

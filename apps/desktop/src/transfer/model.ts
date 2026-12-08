@@ -198,6 +198,7 @@ export interface Pools {
   coreCoins?: number | null;
   coreCoinRows?: readonly Utxo[];
   coreBalance?: number;
+  corePending?: number;
   /** The Core figure Mix an amount is bounded by: `null` until every read it rests on is in. */
   mixCore?: number | null;
   mixed?: { duffs: number; movable: number; held: number; mixing: boolean };

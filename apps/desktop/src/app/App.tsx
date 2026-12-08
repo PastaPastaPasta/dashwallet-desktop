@@ -500,7 +500,7 @@ function useShellProtection(backend: Backend, discreet: boolean, canLock: boolea
   }, [backend, discreet, canLock, secretShown, protectionTries]);
 }
 
-/** A first run before its network is chosen (#1867): Welcome and the first-run notice, with no
+/** A first run before its network is chosen (issue 1867): Welcome and the first-run notice, with no
  * network open, so nothing syncs and no network's folder is made until the choice opens one. */
 function FirstRun() {
   const backend = useBackend();
@@ -533,7 +533,7 @@ export function App() {
   useLanguageAttributes();
   const choice = useNetworkChoice();
   // Opening the network loads the wallet database; the splash is up meanwhile. A first run opens
-  // none until Welcome's Mainnet/Testnet choice (#1867).
+  // none until Welcome's Mainnet/Testnet choice (issue 1867).
   const firstRun = isFirstRun(choice);
   const network = useOpenNetwork(networkOpenAllowed(choice));
   useEffect(() => mark("shell"), []);

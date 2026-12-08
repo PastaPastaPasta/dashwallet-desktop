@@ -98,6 +98,7 @@ export function modeAfterResult(sent: SellSent | null, result: SellResult): Sell
 }
 
 const ALREADY_SENT: AppError = { code: "send.cancelled", message: "This swap was already sent. Its deposit address must not be paid again.", data: null };
+export const SWAP_DRAFT_CLOSED: AppError = { code: "send.cancelled", message: "The swap draft is not ready.", data: null };
 
 /** Quotes whose deposit this window broadcast or is broadcasting. */
 const sentQuotes = new Set<string>();
@@ -109,13 +110,14 @@ export type UnsettledSell = Extract<SellMode, { kind: "sent" }> & { inFlight: bo
  * read. Swap shows the oldest in place of its portal, whatever page sent it (a lock or a
  * navigation unmounts that page while the broadcast runs on). */
 const unsettled = new Map<string, readonly UnsettledSell[]>();
-const unsettledListeners = new Set<() => void>();
+const pending = new Map<string, SellDeposit>();
+const listeners = new Set<() => void>();
 
 function keepUnsettled(walletId: string, update: (list: readonly UnsettledSell[]) => readonly UnsettledSell[]) {
   const list = update(unsettled.get(walletId) ?? []);
   if (list.length > 0) unsettled.set(walletId, list);
   else unsettled.delete(walletId);
-  unsettledListeners.forEach((l) => l());
+  listeners.forEach((l) => l());
 }
 
 const putUnsettled = (walletId: string, entry: UnsettledSell) =>
@@ -126,10 +128,12 @@ const putUnsettled = (walletId: string, entry: UnsettledSell) =>
 
 const dropUnsettled = (walletId: string, txid: string) => keepUnsettled(walletId, (list) => list.filter((e) => e.txid !== txid));
 
-export const subscribeUnsettledSells = (listener: () => void) => {
-  unsettledListeners.add(listener);
-  return () => void unsettledListeners.delete(listener);
+export const subscribeSellDeposits = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
 };
+
+export const sellDepositPending = (walletId: string): boolean => pending.has(walletId);
 
 /** The oldest deposit of `walletId` Swap must show before it offers another swap. */
 export const unsettledSell = (walletId: string): UnsettledSell | null => unsettled.get(walletId)?.[0] ?? null;
@@ -141,6 +145,9 @@ export const acknowledgeSell = (walletId: string, txid: string) => dropUnsettled
 export class SellDeposit {
   readonly key: string;
   #sent: SellSent | null = null;
+  #lifetime: symbol | null = null;
+  #draft: Promise<number> | null = null;
+  #queue: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly api: Pick<Backend, "dexSellBroadcast" | "dexRecordSellOrder">,
@@ -153,6 +160,59 @@ export class SellDeposit {
 
   get sent(): SellSent | null {
     return this.#sent;
+  }
+
+  get active(): boolean {
+    return this.#lifetime !== null;
+  }
+
+  activate(): void {
+    this.#lifetime = Symbol();
+  }
+
+  beginPayment(): boolean {
+    if (!this.active || pending.has(this.walletId) || unsettledSell(this.walletId)) return false;
+    pending.set(this.walletId, this);
+    listeners.forEach((l) => l());
+    return true;
+  }
+
+  finishPayment(): void {
+    if (pending.get(this.walletId) !== this) return;
+    pending.delete(this.walletId);
+    listeners.forEach((l) => l());
+  }
+
+  retire(): Promise<number> | null {
+    this.#lifetime = null;
+    const pending = this.#draft;
+    this.#draft = null;
+    return pending;
+  }
+
+  withDraft<T>(
+    create: (reviewed: ReviewedSell) => Promise<number>,
+    locked: () => boolean,
+    job: (handle: number) => Promise<T>,
+  ): Promise<T> {
+    const lifetime = this.#lifetime;
+    if (!lifetime) return Promise.reject(SWAP_DRAFT_CLOSED);
+    const checkActive = () => {
+      if (this.#lifetime !== lifetime || locked()) throw SWAP_DRAFT_CLOSED;
+    };
+    const run = this.#queue.then(async () => {
+      checkActive();
+      this.refuseIfSent();
+      const pending = this.#draft ??= create(this.reviewed);
+      const handle = await pending.catch((e: unknown) => {
+        if (this.#draft === pending) this.#draft = null;
+        throw e;
+      });
+      checkActive();
+      return job(handle);
+    });
+    this.#queue = run.catch(() => undefined);
+    return run;
   }
 
   /** Refuses signing once this quote's deposit was broadcast or is being broadcast. */

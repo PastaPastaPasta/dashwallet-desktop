@@ -52,4 +52,10 @@ export const de: Record<string, Message> = {
   "pay.platform.done.confirmed": "Dash Platform hat die Zahlung bestätigt.",
   "pay.platform.done.debit": "Von deinem Platform-Guthaben wurden einschließlich Gebühr {amount} abgebucht.",
   "pay.platform.done.debitAbout": "Von deinem Platform-Guthaben wurden einschließlich Gebühr etwa {amount} abgebucht.",
+  "common.pendingAmount": "{amount} ausstehend",
+  "common.fundsConfirming": "{amount} wird noch bestätigt. Versuche es in ein paar Minuten erneut.",
+  "common.noSpendable": "Kein Dash zum Ausgeben verfügbar.",
+  "dex.sell.maxBelowMinimum": "Der Mindestbetrag für den Tausch ist {amount}.",
+  "dex.sell.maxAboveMaximum": "Der Höchstbetrag für den Tausch ist {amount}.",
+  "dex.sell.maxUnavailable": "Der Höchstbetrag konnte nicht berechnet werden. Versuche es erneut.",
 };

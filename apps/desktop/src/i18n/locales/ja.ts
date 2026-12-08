@@ -52,4 +52,10 @@ export const ja: Record<string, Message> = {
   "pay.platform.done.confirmed": "Dash Platform が支払いを確認しました。",
   "pay.platform.done.debit": "Platform の残高から手数料込みで {amount} が引き落とされました。",
   "pay.platform.done.debitAbout": "Platform の残高から手数料込みで約 {amount} が引き落とされました。",
+  "common.pendingAmount": "{amount} は承認待ち",
+  "common.fundsConfirming": "{amount} は承認待ちです。数分後にもう一度お試しください。",
+  "common.noSpendable": "使用できる Dash がありません。",
+  "dex.sell.maxBelowMinimum": "交換の最低額は {amount} です。",
+  "dex.sell.maxAboveMaximum": "交換の上限額は {amount} です。",
+  "dex.sell.maxUnavailable": "最大額を計算できませんでした。もう一度お試しください。",
 };

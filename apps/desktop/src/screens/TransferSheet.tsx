@@ -13,6 +13,7 @@ import { navigate, useUi } from "../app/ui";
 import { Chip, DashButton, Icon, VisuallyHidden } from "../components/basics";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
+import { pendingCoreDuffs, pendingShortfall } from "../format/spendable";
 import { useT } from "../i18n";
 import { corePools, known } from "../format/homeBalance";
 import { isSyncing } from "../format/sync";
@@ -85,6 +86,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
     coreCoins: coins.isError ? undefined : (coins.data?.filter((c) => !c.reserved && (!c.userLocked || (c.confirmations === 0 && !c.instantLocked && c.excluded === null))).reduce((n, c) => n + c.amount, 0) ?? null),
     coreCoinRows: coinRows,
     coreBalance: split?.core,
+    corePending: pendingCoreDuffs(balance),
     mixCore: rescanHold ? 0 : mixCore(balance, coinjoin, spendable.data),
     mixed: typeof split?.mixed === "number" ? {
       // Home's Mixed figure; the move takes the whole CoinJoin account (`movable`), said beside it.
@@ -157,8 +159,10 @@ function RunningLines({ t, here }: { t: TransferModel; here: RouteId | null }) {
 function End({ t, end, pools, fmt, pickerId, receive }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; pickerId: string; receive?: number | null }) {
   const tr = useT();
   const movesId = useId();
+  const pendingId = useId();
   const pool = t[end];
   const balance = pool === "core" ? pools.core : balanceOf(pool, pools);
+  const pending = end === "from" && pool === "core" ? pools.corePending ?? 0 : 0;
   const shown = end === "to" ? `+${fmt(receive ?? 0)}` : balance === null ? T.unknownBalance : fmt(balance);
   return (
     <button
@@ -168,7 +172,7 @@ function End({ t, end, pools, fmt, pickerId, receive }: { t: TransferModel; end:
       data-pool={pool}
       aria-expanded={t.picking === end}
       aria-controls={t.picking === end ? pickerId : undefined}
-      aria-describedby={end === "from" && pool === "mixed" && mixedMovesShown(pools) ? movesId : undefined}
+      aria-describedby={pending > 0 ? pendingId : end === "from" && pool === "mixed" && mixedMovesShown(pools) ? movesId : undefined}
       aria-label={tr("transfer.endLabel", { end: T[end], pool: T.pools[pool], balance: end === "to" || balance !== null ? shown : tr("transfer.balanceNotKnown"), pick: T.pick[end] })}
       onClick={() => t.togglePicker(end)}
     >
@@ -177,6 +181,7 @@ function End({ t, end, pools, fmt, pickerId, receive }: { t: TransferModel; end:
       <span className="transfer-end-balance">
         <bdi dir="ltr">{shown}</bdi>
       </span>
+      {pending > 0 && <span className="field-hint" id={pendingId}>{tr("common.pendingAmount", { amount: fmt(pending) })}</span>}
       {end === "from" && pool === "mixed" && pools.mixed?.mixing && (
         <span className="field-hint" data-testid="transfer-mixing">{tr("home.mixed.mixing")}</span>
       )}
@@ -324,7 +329,10 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   }, [t, route, amount, blocked, probe, text]);
   useEffect(() => line.clearWholeRefusal(), [line, coreCoinRows]);
   useEffect(() => () => line.set(null), [line]);
-  const amountProblem = text.trim() !== "" && amount === null ? T.invalidAmount : route === "coreToPlatform" && amount != null && probe !== null && amount > probe ? tr("transfer.notEnoughSpendable", { amount: fmt(probe) }) : null;
+  const coreShortfall = isCoreRoute(route) && amount != null && probe !== null && amount > probe
+    ? pendingShortfall(amount, probe, pools.corePending ?? 0, fmt) ?? tr("transfer.notEnoughSpendable", { amount: fmt(probe) })
+    : null;
+  const amountProblem = text.trim() !== "" && amount === null ? T.invalidAmount : coreShortfall;
   const mixing = useCoinJoinStatus(walletId).data;
   const pause = useMixingAction(walletId, network);
   // Max from the Dash wallet is the engine's Core Max while the field holds what it filled.
@@ -595,7 +603,7 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
           {unsupportedText(t.from, t.to, true)}
         </p>
       ) : route === "coreToMixing" ? (
-        <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.mixCore ?? null} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={t.closeAfterMixing()} onCancel={() => t.close()} />
+        <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.mixCore ?? null} pending={pools.corePending} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={t.closeAfterMixing()} onCancel={() => t.close()} />
       ) : route ? (
         <AmountForm key={route} t={t} route={route} pools={pools} why={why} network={network} walletId={walletId} status={status} />
       ) : null}

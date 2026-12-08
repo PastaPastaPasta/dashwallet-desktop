@@ -647,7 +647,7 @@ function importWallet(ctx: Ctx, phrase: string, name: string | null): string {
 
 // Contact payments (DP3-01, DP3-02): what send.ts asks of the DashPay state and the leases.
 
-/** A request that came privately cannot be answered from this app (#1298, requests.rs). */
+/** A request that came privately cannot be answered from this app (issue 1298, requests.rs). */
 const privateRequest = () => fail("contact.ineligible", "contact ineligible: PrivateRequest", { kind: "ineligible", reason: "privateRequest" });
 
 /** `TxDraft::set_contact_recipient`'s checks (DP3-01 D2) and `prepare`'s (D4), in the engine's

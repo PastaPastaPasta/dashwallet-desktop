@@ -52,4 +52,10 @@ export const ru: Record<string, Message> = {
   "pay.platform.done.confirmed": "Dash Platform подтвердила платёж.",
   "pay.platform.done.debit": "С вашего баланса Platform списано {amount} с учётом комиссии.",
   "pay.platform.done.debitAbout": "С вашего баланса Platform списано около {amount} с учётом комиссии.",
+  "common.pendingAmount": "{amount} ожидает подтверждения",
+  "common.fundsConfirming": "{amount} пока не подтверждено. Повторите попытку через несколько минут.",
+  "common.noSpendable": "Нет доступных для расходования Dash.",
+  "dex.sell.maxBelowMinimum": "Минимальная сумма обмена — {amount}.",
+  "dex.sell.maxAboveMaximum": "Максимальная сумма обмена — {amount}.",
+  "dex.sell.maxUnavailable": "Не удалось рассчитать максимум. Повторите попытку.",
 };

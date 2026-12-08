@@ -624,7 +624,14 @@ test.describe("Pay", () => {
         queueSize: 0,
       };
     });
-    await page.evaluate(`(() => { const f = window.__dwFixture; f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId }); })()`);
+    await page.evaluate(() => {
+      const fixture = window.__dwFixture!;
+      const network = fixture.world.launch.network.dirName;
+      const { walletId, balances } = fixture.world.wallets[0].summary;
+      if (!balances) throw new Error("The restored wallet must have a balance");
+      fixture.emit({ kind: "balances", network, walletId, balances });
+      fixture.emit({ kind: "coinJoin", network, walletId });
+    });
     await fillPayment(page, PAYEE, "0.05");
     const reason =
       "The amount exceeds the 0.00000000 tDASH a normal payment can spend. Denominations this wallet cannot mix stay apart; choose Advanced: coins, fee and change ▸ Selected coins to spend them, which can link your coins.";

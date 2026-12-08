@@ -5183,7 +5183,7 @@ select.verbatim,
   container: request-row / inline-size;
 }
 
-/* #1703: a narrow request row puts its chips and note under the name, so the name and the
+/* Issue 1703: a narrow request row puts its chips and note under the name, so the name and the
    username keep the row's width. */
 @container request-row (inline-size < 420px) {
   .contact-row > .contact-avatar {

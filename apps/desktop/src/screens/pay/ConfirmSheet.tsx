@@ -229,22 +229,22 @@ export function ConfirmSheet({
   // not run the accept, which cannot be undone, twice.
   const inFlight = useRef(false);
   const send = async () => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    try {
-      await sendOnce();
-    } finally {
-      inFlight.current = false;
-    }
-  };
-  const sendOnce = async () => {
-    if (!actions.send || busy || shortfall !== null || !policyKnown || !waitKnown || retryAt !== null || countdown > 0) return;
+    if (inFlight.current || !actions.send || busy || shortfall !== null || !policyKnown || !waitKnown || retryAt !== null || countdown > 0) return;
     if (prompt === "passphrase" && passphrase === "") {
       setError(t("pay.confirm.needPassphrase"));
       return;
     }
-    const attempt = onSend({ amount: estimate.totalSent, fee: estimate.fee });
-    if (!attempt) return;
+    inFlight.current = true;
+    let attempt: PayAttempt | null = null;
+    try {
+      attempt = onSend({ amount: estimate.totalSent, fee: estimate.fee });
+      if (attempt) await sendOnce(attempt);
+    } finally {
+      inFlight.current = false;
+      attempt?.finish?.();
+    }
+  };
+  const sendOnce = async (attempt: PayAttempt) => {
     holdFocus();
     setBusy(true);
     setError(null);

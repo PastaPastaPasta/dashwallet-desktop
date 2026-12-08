@@ -52,4 +52,10 @@ export const zh: Record<string, Message> = {
   "pay.platform.done.confirmed": "Dash Platform 已确认付款。",
   "pay.platform.done.debit": "您的 Platform 余额已扣除 {amount}（含手续费）。",
   "pay.platform.done.debitAbout": "您的 Platform 余额已扣除约 {amount}（含手续费）。",
+  "common.pendingAmount": "{amount} 待确认",
+  "common.fundsConfirming": "{amount} 仍在等待确认。请几分钟后重试。",
+  "common.noSpendable": "没有可用的达世币。",
+  "dex.sell.maxBelowMinimum": "最低兑换金额为 {amount}。",
+  "dex.sell.maxAboveMaximum": "最高兑换金额为 {amount}。",
+  "dex.sell.maxUnavailable": "无法计算最大金额。请重试。",
 };

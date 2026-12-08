@@ -52,4 +52,10 @@ export const tr: Record<string, Message> = {
   "pay.platform.done.confirmed": "Dash Platform ödemeyi onayladı.",
   "pay.platform.done.debit": "Ücret dahil {amount} Platform bakiyenizden düşüldü.",
   "pay.platform.done.debitAbout": "Ücret dahil yaklaşık {amount} Platform bakiyenizden düşüldü.",
+  "common.pendingAmount": "{amount} beklemede",
+  "common.fundsConfirming": "{amount} hâlâ onaylanıyor. Birkaç dakika sonra tekrar deneyin.",
+  "common.noSpendable": "Harcanabilir Dash yok.",
+  "dex.sell.maxBelowMinimum": "Takas için asgari tutar {amount}.",
+  "dex.sell.maxAboveMaximum": "Takas için azami tutar {amount}.",
+  "dex.sell.maxUnavailable": "Azami tutar hesaplanamadı. Tekrar deneyin.",
 };

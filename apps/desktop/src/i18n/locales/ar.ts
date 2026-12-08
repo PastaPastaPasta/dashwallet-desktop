@@ -52,4 +52,10 @@ export const ar: Record<string, Message> = {
   "pay.platform.done.confirmed": "أكدت Dash Platform الدفعة.",
   "pay.platform.done.debit": "خُصم مبلغ {amount} من رصيدك في Platform، بما في ذلك الرسوم.",
   "pay.platform.done.debitAbout": "خُصم نحو {amount} من رصيدك في Platform، بما في ذلك الرسوم.",
+  "common.pendingAmount": "{amount} قيد التأكيد",
+  "common.fundsConfirming": "لا يزال {amount} قيد التأكيد. أعد المحاولة بعد بضع دقائق.",
+  "common.noSpendable": "لا يتوفر داش قابل للإنفاق.",
+  "dex.sell.maxBelowMinimum": "الحد الأدنى للمبادلة هو {amount}.",
+  "dex.sell.maxAboveMaximum": "الحد الأقصى للمبادلة هو {amount}.",
+  "dex.sell.maxUnavailable": "تعذّر حساب الحد الأقصى. أعد المحاولة.",
 };

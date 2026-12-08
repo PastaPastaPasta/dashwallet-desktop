@@ -52,4 +52,10 @@ export const ko: Record<string, Message> = {
   "pay.platform.done.confirmed": "Dash Platform이 결제를 확인했습니다.",
   "pay.platform.done.debit": "Platform 잔액에서 수수료를 포함해 {amount}이 차감되었습니다.",
   "pay.platform.done.debitAbout": "Platform 잔액에서 수수료를 포함해 약 {amount}이 차감되었습니다.",
+  "common.pendingAmount": "{amount} 확인 대기 중",
+  "common.fundsConfirming": "{amount}의 확인이 진행 중입니다. 몇 분 후 다시 시도하세요.",
+  "common.noSpendable": "사용할 수 있는 Dash가 없습니다.",
+  "dex.sell.maxBelowMinimum": "스왑 최소 금액은 {amount}입니다.",
+  "dex.sell.maxAboveMaximum": "스왑 최대 금액은 {amount}입니다.",
+  "dex.sell.maxUnavailable": "최대 금액을 계산할 수 없습니다. 다시 시도하세요.",
 };

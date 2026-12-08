@@ -52,4 +52,10 @@ export const it: Record<string, Message> = {
   "pay.platform.done.confirmed": "Dash Platform ha confermato il pagamento.",
   "pay.platform.done.debit": "Dal tuo saldo Platform sono stati addebitati {amount}, commissione inclusa.",
   "pay.platform.done.debitAbout": "Dal tuo saldo Platform sono stati addebitati circa {amount}, commissione inclusa.",
+  "common.pendingAmount": "{amount} in sospeso",
+  "common.fundsConfirming": "{amount} è ancora in attesa di conferma. Riprova tra qualche minuto.",
+  "common.noSpendable": "Non ci sono Dash disponibili da spendere.",
+  "dex.sell.maxBelowMinimum": "L’importo minimo dello scambio è {amount}.",
+  "dex.sell.maxAboveMaximum": "L’importo massimo dello scambio è {amount}.",
+  "dex.sell.maxUnavailable": "Impossibile calcolare il massimo. Riprova.",
 };
