@@ -398,9 +398,8 @@ pub(crate) fn hold_legacy_inputs(network_dir: &Path) -> Result<PendingSpends, En
         let wallet: [u8; 32] = row.get(0).map_err(storage)?;
         let txid =
             Txid::from_slice(&row.get::<_, Vec<u8>>(1).map_err(storage)?).map_err(storage)?;
-        let blob: Option<Vec<u8>> = row.get(2).map_err(storage)?;
-        let inputs = if let Some(record) = blob.as_deref().and_then(|blob| decode_claim(blob, txid))
-        {
+        let blob = optional_blob(row, 2).map_err(storage)?;
+        let inputs = if let Some(record) = blob.and_then(|blob| decode_claim(blob, txid)) {
             record
                 .transaction
                 .input
@@ -416,6 +415,16 @@ pub(crate) fn hold_legacy_inputs(network_dir: &Path) -> Result<PendingSpends, En
         pending.reserve(WalletId(wallet), SpendOwner::LegacyRepair, inputs);
     }
     Ok(pending)
+}
+
+fn optional_blob<'a>(
+    row: &'a rusqlite::Row<'_>,
+    index: usize,
+) -> rusqlite::Result<Option<&'a [u8]>> {
+    match row.get_ref(index)? {
+        rusqlite::types::ValueRef::Blob(bytes) => Ok(Some(bytes)),
+        _ => Ok(None),
+    }
 }
 
 /// The open's repair of `network_dir`'s `wallet.sqlite`, before the
@@ -1110,7 +1119,7 @@ fn recheck(
             let txid = Txid::from_byte_array(r.get(2)?);
             let row = LegacyRow {
                 id: r.get(0)?,
-                record_blob: hex::encode(r.get::<_, Option<Vec<u8>>>(3)?.unwrap_or_default()),
+                record_blob: hex::encode(optional_blob(r, 3)?.unwrap_or_default()),
                 islock_blob: r.get::<_, Option<Vec<u8>>>(4)?.map(hex::encode),
                 islock_verified: r.get(5)?,
                 deleted_outputs: r.get::<_, Option<String>>(6)?.unwrap_or_default(),
