@@ -186,3 +186,39 @@ apps/desktop/src/screens/masternodes/SharedSetup.tsx
 apps/desktop/src/screens/masternodes/ChangeKeysSheet.tsx
 apps/desktop/src/screens/masternodes/KeysSheet.tsx
 apps/desktop/src/screens/masternodes/credential.tsx
+
+# Store upgrades and the shielded drain decide which coins stay spendable and which spends are re-sent.
+rust/crates/dw-store-upgrade/**
+rust/crates/dw-shielded-drain/**
+
+# Governance votes and proposals, and the signed update manifest that decides which build installs.
+rust/crates/dw-governance/**
+rust/crates/dw-update-manifest/**
+rust/crates/dw-app/src/updates.rs
+
+# App Connect and WalletConnect add identity keys and sign for other apps.
+rust/crates/dw-app/src/api/connect.rs
+rust/crates/dw-app/src/api/walletconnect**
+rust/crates/dw-walletconnect/**
+apps/desktop/src/dashpay/connect.ts
+apps/desktop/src/screens/dashpay/AppConnectSheet.tsx
+apps/desktop/src/screens/dashpay/ConnectAppSheet.tsx
+apps/desktop/src/walletconnect/ProposalSheet.tsx
+apps/desktop/src/walletconnect/WalletConnectPage.tsx
+apps/desktop/src/walletconnect/model.ts
+
+# Renderer flows that move, mix, shield or trade money, or reveal and restore the recovery phrase.
+apps/desktop/src/screens/masternodes/SharedMaintenance.tsx
+apps/desktop/src/screens/coinjoin/ReturnToCoreSheet.tsx
+apps/desktop/src/screens/coinjoin/MixAmountForm.tsx
+apps/desktop/src/coinjoin/mixAmount.ts
+apps/desktop/src/coinjoin/model.ts
+apps/desktop/src/screens/PlatformShieldBody.tsx
+apps/desktop/src/dashpay/marketplaceTrade.ts
+apps/desktop/src/screens/marketplace/TradeSheets.tsx
+apps/desktop/src/screens/RecoveryPhrase.tsx
+apps/desktop/src/screens/ForgotPassphrase.tsx
+apps/desktop/src/onboarding/forgot.ts
+apps/desktop/src/settings/wallets.ts
+apps/desktop/src/screens/settings/Wallets.tsx
+apps/desktop/src/screens/StoreRefusal.tsx
