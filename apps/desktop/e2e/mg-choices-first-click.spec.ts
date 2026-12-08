@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { FRIEND, HOME } from "../src/fixture/masternodes";
+import { FRIEND, HOME, SPARE } from "../src/fixture/masternodes";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { fixtureUrl, trackPageErrors } from "./helpers";
 
@@ -54,8 +54,14 @@ test("Change keys: the sheet stays put on blur, and one click picks a choice", a
   expect(errors).toEqual([]);
 });
 
-test("Track a masternode: results use no fieldset or legend, stay put on blur, and one click picks a choice", async ({ page }) => {
+test("Track a masternode: results use no fieldset or legend, stay put on blur, and one click picks an unselected choice", async ({ page }) => {
   const errors = await open(page, "mn-track");
+  // Give a second untracked masternode the same IP so lookup returns two selectable results and
+  // the second starts unselected (FRIEND is preselected by TrackSheet).
+  await page.evaluate((spare) => {
+    const entry = window.__dwFixture!.world.masternodes.listed.find((l) => l.proTxHash === spare);
+    if (entry) entry.facts.service = "198.51.100.42:19998";
+  }, SPARE);
   await page.getByTestId("mn-page-more").click();
   await page.getByTestId("mn-page-more-track").click();
   const sheet = page.getByTestId("mn-track-sheet");
@@ -64,8 +70,13 @@ test("Track a masternode: results use no fieldset or legend, stay put on blur, a
   await expect(sheet.getByTestId("mn-track-results")).toBeVisible();
   await expect(sheet.locator("fieldset, legend")).toHaveCount(0);
   await expect(sheet.getByTestId("mn-track-results")).toHaveAttribute("role", "radiogroup");
+  const firstRadio = sheet.getByTestId(`mn-track-result-${FRIEND}`).locator("input");
+  const secondRadio = sheet.getByTestId(`mn-track-result-${SPARE}`).locator("input");
+  await expect(firstRadio).toBeChecked();
+  await expect(secondRadio).not.toBeChecked();
   await steady(page, sheet);
-  await sheet.getByTestId(`mn-track-result-${FRIEND}`).click({ position: { x: 60, y: 10 } });
-  await expect(sheet.getByTestId(`mn-track-result-${FRIEND}`).locator("input")).toBeChecked();
+  await sheet.getByTestId(`mn-track-result-${SPARE}`).click({ position: { x: 60, y: 10 } });
+  await expect(secondRadio).toBeChecked();
+  await expect(firstRadio).not.toBeChecked();
   expect(errors).toEqual([]);
 });
