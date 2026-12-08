@@ -890,61 +890,80 @@ impl Pipeline {
             one => one,
         };
         let remembered_key = target.url_sha.clone();
-        let key = remembered_key.clone();
-        let row = match self.blocking(move |s| s.row(&key)).await {
-            Ok(row) => row,
-            Err(e) => return heard(Err(e)),
-        };
-        ticket.at("row").await;
-        if let Some(row) = row {
-            let verified = row.status == "ok"
-                && avatar_image::matches(
-                    row.content_sha.as_deref().unwrap_or(""),
-                    row.dhash.as_deref(),
-                    profile,
-                );
-            if verified {
-                let png = match self.blocking(move |s| s.thumbnail(&row, size)).await {
-                    Ok(None) => None,
-                    Ok(Some(Thumbnail::Encoded(png))) => Some(png),
-                    Ok(Some(Thumbnail::Disk(png))) => {
-                        // Release the URL lock before waiting for a check
-                        // worker so own and contact reads of a shared URL do
-                        // not block each other's pools.
-                        drop(one.take());
-                        match self.check_thumbnail(png, size, whose, ticket).await {
-                            Ok(Some(png)) => Some(png),
-                            Ok(None) => {
-                                if !network() {
-                                    return heard(Ok(None));
-                                }
-                                one = match ticket.unless_revoked("url lock", lock.lock()).await {
-                                    None => return heard(Ok(None)),
-                                    one => one,
-                                };
-                                None
-                            }
-                            Err(e) => return heard(Err(e)),
-                        }
-                    }
-                    Err(e) => return heard(Err(e)),
-                };
-                if let Some(png) = png {
-                    ticket.at("thumbnail").await;
-                    return heard(Ok(Some(png)));
-                }
-            } else if !network() {
-                return heard(Ok(None));
-            } else if fresh(&row, unix_now()) && (row.status != "ok" || row.dhash.is_some()) {
-                // The fetch that wrote the row already warned, except when
-                // that was another session: warn once here, then stay quiet.
-                let first = self.remember(&remembered_key);
-                return ReadOut {
-                    result: Err(refusal(&row.status)),
-                    status: None,
-                    quiet: !first,
-                };
+        let mut rejected_disk: Option<Vec<u8>> = None;
+        loop {
+            let key = remembered_key.clone();
+            let row = match self.blocking(move |s| s.row(&key)).await {
+                Ok(row) => row,
+                Err(e) => return heard(Err(e)),
+            };
+            if rejected_disk.is_none() {
+                ticket.at("row").await;
             }
+            if let Some(row) = row {
+                let verified = row.status == "ok"
+                    && avatar_image::matches(
+                        row.content_sha.as_deref().unwrap_or(""),
+                        row.dhash.as_deref(),
+                        profile,
+                    );
+                if verified {
+                    let png = match self.blocking(move |s| s.thumbnail(&row, size)).await {
+                        Ok(None) => None,
+                        Ok(Some(Thumbnail::Encoded(png))) => Some(png),
+                        Ok(Some(Thumbnail::Disk(png))) => {
+                            if rejected_disk.as_deref() == Some(png.as_slice()) {
+                                // Same unverified bytes we already rejected;
+                                // keep the URL lock and refetch once.
+                                None
+                            } else {
+                                // Release the URL lock before waiting for a check
+                                // worker so own and contact reads of a shared URL do
+                                // not block each other's pools.
+                                drop(one.take());
+                                let tried = png.clone();
+                                match self.check_thumbnail(png, size, whose, ticket).await {
+                                    Ok(Some(png)) => Some(png),
+                                    Ok(None) => {
+                                        if !network() {
+                                            return heard(Ok(None));
+                                        }
+                                        one = match ticket
+                                            .unless_revoked("url lock", lock.lock())
+                                            .await
+                                        {
+                                            None => return heard(Ok(None)),
+                                            one => one,
+                                        };
+                                        if rejected_disk.replace(tried).is_some() {
+                                            break;
+                                        }
+                                        continue;
+                                    }
+                                    Err(e) => return heard(Err(e)),
+                                }
+                            }
+                        }
+                        Err(e) => return heard(Err(e)),
+                    };
+                    if let Some(png) = png {
+                        ticket.at("thumbnail").await;
+                        return heard(Ok(Some(png)));
+                    }
+                } else if !network() {
+                    return heard(Ok(None));
+                } else if fresh(&row, unix_now()) && (row.status != "ok" || row.dhash.is_some()) {
+                    // The fetch that wrote the row already warned, except when
+                    // that was another session: warn once here, then stay quiet.
+                    let first = self.remember(&remembered_key);
+                    return ReadOut {
+                        result: Err(refusal(&row.status)),
+                        status: None,
+                        quiet: !first,
+                    };
+                }
+            }
+            break;
         }
         let fetch = self.fetch(&target, ticket.admission(), profile.avatar_hash.clone());
         let brought = ticket.unless_revoked("fetch", fetch).await;

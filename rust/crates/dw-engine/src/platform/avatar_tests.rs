@@ -2397,6 +2397,66 @@ async fn shared_url_thumbnail_checks_do_not_block_across_pools() {
     assert_eq!(rig.server.hits().len(), 1);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn corrupt_thumbnail_recheck_uses_repaired_cache_without_overwriting() {
+    let rig = Rig::new().await;
+    let bytes = png(40, 40);
+    rig.server.route("/repair.png", Route::ok(bytes.clone()));
+    let profile = profile_for(&rig.server.url("good.test", "/repair.png"), &bytes);
+    assert!(rig.read(&profile).await.unwrap().is_some());
+    assert_eq!(rig.server.hits().len(), 1);
+
+    let ingested = avatar_image::ingest(&bytes, None, false).unwrap();
+    let stem = super::avatar_cache::stem(&ingested.sha, None);
+    let small = rig.dir.join(format!("{stem}-128.png"));
+    std::fs::write(&small, b"corrupt-png").unwrap();
+
+    let (r1_reached_tx, r1_reached) = tokio::sync::oneshot::channel();
+    let (r1_release_tx, r1_release) = tokio::sync::oneshot::channel();
+    let (r2_reached_tx, r2_reached) = tokio::sync::oneshot::channel();
+    let (r2_release_tx, r2_release) = tokio::sync::oneshot::channel();
+    let slots = Mutex::new(vec![
+        (r2_reached_tx, r2_release),
+        (r1_reached_tx, r1_release),
+    ]);
+    rig.pictures.set_hook(Box::new(move |point| {
+        if point != "thumbnail check" {
+            return None;
+        }
+        let (reached, release) = slots.lock().unwrap().pop()?;
+        Some(Box::pin(async move {
+            let _ = reached.send(());
+            let _ = release.await;
+        }))
+    }));
+
+    let (done_tx, mut done_rx) = tokio::sync::mpsc::unbounded_channel();
+    let run_reader = || {
+        let done_tx = done_tx.clone();
+        let profile = &profile;
+        let rig = &rig;
+        async move {
+            let out = rig.read(profile).await;
+            let _ = done_tx.send(());
+            out
+        }
+    };
+    let drive = async {
+        r1_reached.await.unwrap();
+        r2_reached.await.unwrap();
+        r1_release_tx.send(()).unwrap();
+        done_rx.recv().await.unwrap();
+        rig.server.route("/repair.png", Route::status(500, &[]));
+        r2_release_tx.send(()).unwrap();
+    };
+    let (r1, r2, ()) = tokio::join!(run_reader(), run_reader(), drive);
+    assert!(r1.unwrap().is_some());
+    assert!(r2.unwrap().is_some());
+    assert_eq!(rig.server.hits().len(), 2);
+    assert!(rig.read(&profile).await.unwrap().is_some());
+    assert_eq!(rig.server.hits().len(), 2);
+}
+
 #[cfg(unix)]
 mod kill9;
 
