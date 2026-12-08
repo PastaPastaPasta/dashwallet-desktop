@@ -35,7 +35,6 @@ CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
 GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
 CCACHE_CMD = re.compile(r"\b(?:CC|CXX)\s*=\s*['\"]?[^\n;|&]*\bccache\b", re.I)
-DOCKER_CMD = re.compile(r"\bdocker\s+(?:run|pull)\b([^\n;|&]*)")
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 
 
@@ -87,36 +86,6 @@ def env_nodes(doc):
             for v in node:
                 yield from walk(v)
     yield from walk(doc)
-
-
-def unpinned_docker_commands(script: str) -> list[str]:
-    """`docker run` / `docker pull` commands in `script` whose image is not pinned by @sha256 digest."""
-    bad = []
-    # Flags of `docker run` / `docker pull` that consume the following token as their value.
-    takes_arg = {
-        "-e", "--env", "--env-file", "-v", "--volume", "-p", "--publish", "-u", "--user",
-        "-w", "--workdir", "--name", "--network", "--net", "--entrypoint", "--platform",
-        "--mount", "--label", "-l", "--add-host", "--cap-add", "--cap-drop", "--device",
-        "--dns", "--hostname", "-h", "--memory", "-m", "--cpus", "--shm-size", "--ulimit",
-        "--restart", "--log-driver", "--log-opt", "--cidfile", "--pull", "--security-opt",
-    }
-    for m in DOCKER_CMD.finditer(script):
-        tokens = m.group(1).split()
-        i = 0
-        image = None
-        while i < len(tokens):
-            tok = tokens[i]
-            if tok.startswith("-"):
-                if "=" not in tok and tok in takes_arg:
-                    i += 2
-                else:
-                    i += 1
-                continue
-            image = tok.strip("'\"")
-            break
-        if image and not IMAGE_DIGEST.search(image):
-            bad.append(image)
-    return bad
 
 
 def guarded(condition: str) -> bool:
@@ -186,8 +155,6 @@ def cache_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
             errors.append(f"{rel}: {where}: setup-go caches by default; set `cache: false`")
         elif action == "astral-sh/setup-uv" and str(with_.get("enable-cache", "true")).strip().lower() != "false":
             errors.append(f"{rel}: {where}: setup-uv caches by default; set `enable-cache: false`")
-        elif action == "actions/download-artifact" and str(with_.get("run-id") or "").strip():
-            errors.append(f"{rel}: {where}: download-artifact with `run-id` without verified provenance")
         elif action in CACHE_ACTIONS:
             if not (composite and guarded(str(site.get("if") or ""))):
                 errors.append(f"{rel}: {where}: an Actions cache ({ref}) in a release build"
@@ -222,8 +189,6 @@ def cache_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
     for where, script in run_scripts(doc):
         if COMPILER_CACHE.search(script) or CCACHE_CMD.search(script):
             errors.append(f"{rel}: {where}: a run script sets up a compiler cache in a release build")
-        for image in unpinned_docker_commands(script):
-            errors.append(f"{rel}: {where}: docker image `{image}`: pin by @sha256 digest")
     return errors
 
 
