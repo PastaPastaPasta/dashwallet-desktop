@@ -358,6 +358,12 @@ export const pay = {
       addressSource: "Enter a compatible address to pay from {source}.",
       transparentSource: "Enter a Dash address to pay from this balance.",
       mixedEmpty: "No fully mixed funds available to send.",
+      /** Mixed holds coins, none of them free to send, and some CoinJoin coins (mixed or not) are held after a mixing session. */
+      mixedHeld: "None of your mixed coins can be sent right now. Some of your CoinJoin coins are held after a mixing session: Return to Core in Settings ▸ CoinJoin moves them to your Dash wallet.",
+      /** Mixed holds coins, none of them free to send now, and none is held after a mixing session. */
+      mixedBusy: "None of your mixed coins can be sent right now: they are still confirming, locked in Coin Control, or held by mixing or a payment in progress.",
+      /** What Mixed can send did not read. */
+      mixedUnread: "Could not read what Mixed can send.",
       mixedAvailable: "{amount} available to send",
       notOffered: "Not available on this network yet.",
       empty: "No balance to pay with.",
