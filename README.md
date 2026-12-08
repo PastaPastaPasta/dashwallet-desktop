@@ -3,7 +3,7 @@
 | Capture | Source revision |
 | --- | --- |
 | Before | `6c046a656850a32539594cfd0e71c2c4ba641784` |
-| After | `dafa4c7f55337c997d060b9e08401630f199abb9` |
+| After | `6485ec31669a5e42fd0f1e499872761b404cd7b3` |
 
 Both revisions ran in Chromium at 1280 × 820 CSS pixels and 2× scale, with the same fixture wallet and synthetic DASH-to-Arbitrum-USDC quote. The Sell quote shows 1 DASH for an estimated 29.93 USDC. The amount edit shows the moment after changing 1 DASH to 2 DASH while a new quote is pending.
 
