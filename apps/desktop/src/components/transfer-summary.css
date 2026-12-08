@@ -81,6 +81,10 @@
   padding-top: 0;
 }
 
+.transfer-summary-disclosure .detail-list + .transfer-outcome-details {
+  margin-block-start: var(--dw-space-s);
+}
+
 .transfer-outcome {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

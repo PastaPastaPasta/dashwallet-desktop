@@ -79,7 +79,7 @@ async function sendHeld(page: Page) {
 
 const broadcasts = (page: Page) => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "draft_broadcast").length);
 
-test("keyboard only: Tab and Shift+Tab from a sheet that has focus and nothing to press keep focus on it", async ({ page }) => {
+test("keyboard only: Tab and Shift+Tab stay on Close while a payment is sending", async ({ page }) => {
   const errors = await open(page, "locked");
   await unlock(page);
   const release = await sendHeld(page);
@@ -87,10 +87,11 @@ test("keyboard only: Tab and Shift+Tab from a sheet that has focus and nothing t
   await unlock(page);
 
   const sending = page.getByTestId("pay-sending");
-  await expect(sending).toBeFocused();
+  const close = sending.getByRole("button", { name: "Close", exact: true });
+  await expect(close).toBeFocused();
   for (const key of ["Shift+Tab", "Tab", "Tab", "Shift+Tab"]) {
     await page.keyboard.press(key);
-    await expect.poll(() => focusIn(sending), key).toBe("dialog");
+    await expect(close, key).toBeFocused();
   }
   await release();
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
