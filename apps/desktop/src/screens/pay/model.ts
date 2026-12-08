@@ -9,6 +9,7 @@ import { RESCAN_TEXT } from "../../app/rescan";
 import { isRescanFirst, RESCAN_HOLD_TEXT } from "../../app/rescanHold";
 import type { AddressClass, AppError, ChangePolicy, ContactRecipient, CoinJoinStatus, CoinSource, EligibilityName, FeeMode, LockStatus, PreparedTxSummary, PsbtAnalysis, Recipient, TxEstimate, OutPoint, Utxo } from "../../api/generated/types";
 import { formatWithUnit, type Chain, type Unit } from "../../format/amount";
+import { pendingShortfall } from "../../format/spendable";
 import { t } from "../../i18n";
 import { en } from "../../i18n/en";
 
@@ -218,6 +219,19 @@ function overNormalFunds(spendable: string, { mixed, mixing, stalled }: MixHints
     );
   }
   return parts.join(" ");
+}
+
+/** A normal payment's balance refusal that funds still confirming would cover: says so, unless the
+ * refusal points denominations this wallet cannot mix to Selected coins, which waiting won't spend. */
+export function pendingRefusal(error: unknown, requested: number, pending: number, mix: MixHints | undefined, format: (duffs: number) => string): string | null {
+  if (pending <= 0 || !isAppError(error)) return null;
+  if (error.code === "send.amount_exceeds_balance" && error.data?.kind === "duffs") {
+    return mix?.stalled ? null : pendingShortfall(requested, error.data.available, pending, format);
+  }
+  if (error.code === "send.amount_with_fee_exceeds_balance" && error.data?.kind === "fee" && error.data.available !== null) {
+    return pendingShortfall(requested + error.data.fee, error.data.available, pending, format);
+  }
+  return null;
 }
 
 /** dash-qt's send-dialog text for a refusal (`SendCoinsDialog::processSendCoinsReturn`), and the
