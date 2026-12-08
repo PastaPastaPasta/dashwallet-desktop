@@ -19,7 +19,8 @@ const routes = routeUnion.split("|").map((literal) => JSON.parse(literal) as Rou
 
 async function open(page: Page, route: Route) {
   const scenario = route === "masternodes" ? "governance" : route === "receive" ? "fiat-contacts" : "dashpay-registered";
-  await page.goto(fixtureUrl(scenario, "light", route === "explore" ? EXPLORE_NETWORK : ""));
+  const network = route === "explore" || route === "swap" ? EXPLORE_NETWORK : "";
+  await page.goto(fixtureUrl(scenario, "light", network));
   await page.getByTestId("sidebar").waitFor();
   if (route === "explore") await openExplore(page);
   else if (route === "walletConnect") {
@@ -35,6 +36,9 @@ async function open(page: Page, route: Route) {
     coinJoin: () => page.getByTestId("coinjoin-status").waitFor(),
     contacts: () => page.getByTestId("contact-row").first().waitFor(),
     masternodes: () => page.getByTestId("proposal-list").waitFor(),
+    notifications: () => page.getByTestId("notifications").waitFor(),
+    marketplace: () => page.getByTestId("marketplace-for-sale").waitFor(),
+    swap: () => expect(page.getByTestId("dex-start-sell")).toBeEnabled(),
   };
   await ready[route]?.();
   if (route === "receive") {
@@ -42,7 +46,7 @@ async function open(page: Page, route: Route) {
     await page.getByTestId("request-amount-toggle").waitFor();
   }
   if (route === "contacts") await page.getByRole("button", { name: "Accept Grace Hopper" }).waitFor();
-  await expect(page.getByTestId(`page-${route}`).locator('[aria-busy="true"]')).toHaveCount(0);
+  await expect(page.getByTestId(`page-${route}`).locator('.loading-state, [aria-busy="true"]')).toHaveCount(0);
   await fontsReady(page);
 }
 
