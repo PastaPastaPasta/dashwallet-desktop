@@ -357,6 +357,7 @@ describe("sign and send copy", () => {
     expect(sharedErrorText(err("masternodes.shared_message", { kind: "sharedMessage", reason: "conflict", share: null }), ctx)).toContain("conflicts");
     expect(sharedErrorText(err("masternodes.unsupported", { kind: "unsupported", feature: "v24", field: null }), ctx)).not.toContain("{code}");
     expect(sharedErrorText(err("send.grant_exceeded"), ctx)).toBe("The amount changed. Check the figures again.");
+    expect(sharedErrorText(err("masternodes.update_abandoned_pending", { kind: "operation", operation: "op-1" }), ctx)).toMatch(/^An abandoned change to this masternode may still confirm/);
     // Issue 1663: never the raw code.
     // The engine names only what is available (dw-app error/nested.rs).
     expect(sharedErrorText(err("send.amount_exceeds_balance", { kind: "duffs", needed: null, available: 999_999_416 }), ctx)).toBe("This wallet doesn't have enough coins for this: 999999416 available.");

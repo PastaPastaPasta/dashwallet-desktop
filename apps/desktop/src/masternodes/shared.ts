@@ -659,6 +659,8 @@ export function sharedErrorText(e: unknown, ctx: { network: string; session?: Sh
       return t("masternodes.shared.error.actor_fee", { fee: ctx.dash(data.fee ?? 0) });
     case "masternodes.update_pending":
       return t("masternodes.myMasternodes.errors.update_pending");
+    case "masternodes.update_abandoned_pending":
+      return t("masternodes.myMasternodes.errors.update_abandoned_pending");
     case "masternodes.in_flight":
       return t("masternodes.myMasternodes.errors.in_flight");
     case "masternodes.share_not_mine":
