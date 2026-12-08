@@ -2,7 +2,7 @@
 // engine parses it, the live estimate of the draft and the refusal it brings, Max, and the footer
 // with the fee line and Review.
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import { keys, useBackend } from "../../api/queries";
@@ -173,18 +173,21 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
     };
     return { live, settled };
   };
+  const cancel = useCallback(() => setConfirm(null), []);
   const phase: Phase =
     stored?.kind === "result"
       ? { kind: "result", outcome: stored.outcome, retrying: stored.retrying }
       : (confirm ?? (stored && stored.kind !== "notice" ? { kind: "sending", sending: stored.sending } : { kind: "editing" }));
   return {
     phase,
+    /** Whether a payment attempt is actively running (`preparing` or `sending`), even while `ConfirmSheet` is still open. */
+    inFlight: stored?.kind === "preparing" || stored?.kind === "sending",
     /** What the last payment's refusal says on the form, until `dismissNotice` or another payment. */
     notice: stored?.kind === "notice" ? stored.notice : null,
     dismissNotice: () => dismissNotice(key),
     held: phase.kind === "confirm" || phase.kind === "sending" || (phase.kind === "result" && phase.outcome.kind !== "failed"),
     review: (confirmed: Confirmed, spec: DraftSpec, unsigned = false) => setConfirm({ kind: "confirm", confirmed, spec, unsigned }),
-    cancel: () => setConfirm(null),
+    cancel,
     /** Send was pressed, `sending` the payment as the review showed it. */
     begin: (sending: Sending): PayAttempt => {
       const { live, settled } = scoped();
