@@ -848,7 +848,7 @@ export function SellFlow({
 
   const sheets = usePaySheets(`dexSell:${walletId}:${pinned ? sellKey(pinned) : "none"}:${reviewIdentity}`, walletId, draft, () => {
     // Wait for ResultSheet dismissal (`onDone`) or direct recorded-order transition before leaving SellFlow.
-  });
+  }, null, "visit");
   const { phase } = sheets;
   const confirmBtn = useRef<HTMLButtonElement>(null);
 
