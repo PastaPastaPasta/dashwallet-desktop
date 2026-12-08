@@ -91,7 +91,7 @@ export function inDirectory(dir: string, file: string): string {
 
 // ------------------------------------------------------------------------------- back up (QT-110)
 
-type BackupApi = Pick<Backend, "backupWallet" | "backupDirectory">;
+type BackupApi = Pick<Backend, "backupWallet">;
 
 /** Back up a wallet: on an encrypted vault the file takes its passphrase, on an unencrypted one a
  * passphrase chosen here, typed twice. */
@@ -124,8 +124,7 @@ export class BackupModel extends Model {
     this.done = null;
     this.changed();
     try {
-      const dest = inDirectory(await this.api.backupDirectory(), fileName(name, this.now(), "backup"));
-      this.done = await this.api.backupWallet(walletId, dest, passphrase);
+      this.done = await this.api.backupWallet(walletId, fileName(name, this.now(), "backup"), passphrase);
       completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
     } catch (e) {
       this.error = failureText(e);
@@ -430,7 +429,7 @@ export function deletedByKeep(backups: BackupSummary[] | undefined, keep: number
 
 // ------------------------------------------------------------------- export for Dash Core (QT-109)
 
-type ExportApi = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "coreMnemonicCompatibility" | "authorize" | "exportForCore" | "backupDirectory" | "revokeGrant">;
+type ExportApi = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "coreMnemonicCompatibility" | "authorize" | "exportForCore" | "revokeGrant">;
 
 /** The wallet's compatibility first (its warnings show before the passphrase), then a
  * `revealSecret` grant and the export into the backup folder. */
@@ -513,8 +512,7 @@ export class ExportModel extends Model {
     this.step = "working";
     this.changed();
     try {
-      const dest = inDirectory(await this.api.backupDirectory(), fileName(this.name, this.now(), format));
-      this.done = await this.api.exportForCore(this.walletId, format, dest, grant);
+      this.done = await this.api.exportForCore(this.walletId, format, fileName(this.name, this.now(), format), grant);
       this.step = "done";
     } catch (e) {
       this.api.revokeGrant(grant).catch(() => {});
