@@ -393,6 +393,7 @@ export class PlatformSendFlow extends Model {
   /** Back to a fresh form: drops a seen result or refusal (not a running call). */
   reset() {
     if (this.running) return;
+    this.dismissed = false;
     this.step = "confirm";
     this.outcome = null;
     this.error = null;
@@ -442,6 +443,7 @@ export class PlatformSendFlow extends Model {
   async quoteRetry(held: { id: string; to: string }, asks: WithdrawAmount[]): Promise<{ quote: PlatformSendQuote; amount: WithdrawAmount } | null> {
     if (this.running) return null;
     this.running = true;
+    this.dismissed = false;
     this.noRetry = false;
     this.error = null;
     this.changed();
