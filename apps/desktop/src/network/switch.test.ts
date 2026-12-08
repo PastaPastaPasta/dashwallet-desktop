@@ -4,7 +4,6 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IpcBackend, liveListenerCount } from "../api/tauri";
-import { hideConnectEntry, registerConnectBackend, resetConnectSession } from "../dashpay/connectSession";
 import { STORE_SCREENS, storeRefusedError } from "../fixture/errors";
 import { bootAgain, switchOutcome, takeSwitchNote, trackNetworkSwitch } from "./switch";
 
@@ -22,7 +21,6 @@ beforeEach(() => {
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => stored.set(k, v), removeItem: (k: string) => stored.delete(k) });
 });
 afterEach(() => {
-  resetConnectSession();
   clearMocks();
   vi.unstubAllGlobals();
   takes.pending = Promise.resolve();
@@ -99,16 +97,6 @@ describe("a switch's reboot", () => {
     } finally {
       process.off("unhandledRejection", onUnhandled);
     }
-  });
-
-  it("releases hidden App Connect inbox entries via appConnectDismiss before reloading", async () => {
-    const dismiss = vi.fn(() => Promise.resolve(null));
-    registerConnectBackend({ appConnectDismiss: dismiss });
-    hideConnectEntry({ linkId: "hidden-switch-link", returnsTo: null }, "w1");
-    const reload = vi.fn();
-    await bootAgain(null, reload);
-    expect(dismiss).toHaveBeenCalledWith("hidden-switch-link");
-    expect(reload).toHaveBeenCalledOnce();
   });
 
   it("leaves the note for the next page, once", async () => {

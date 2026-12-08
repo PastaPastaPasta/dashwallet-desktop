@@ -3,7 +3,7 @@ import type { CommandName } from "../src/api/generated/commands";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { CONNECT_LINKS, deliverConnect, quoted } from "./connect";
-import { authorize, fixtureUrl, openTransfer, selectWallet, THEMES, trackPageErrors } from "./helpers";
+import { authorize, fixtureUrl, openTransfer, THEMES, trackPageErrors } from "./helpers";
 import { PSEUDO, untranslated } from "./pseudo";
 
 // Issue #2038: a render-time error in a screen, sheet, popover or shell must show a recoverable
@@ -87,7 +87,7 @@ test.describe("React error boundaries", () => {
     expect(detailsText).not.toMatch(/https?:\/\//);
 
     // Exactly one redacted diagnostic log (React 19's default raw onCaughtError dump is suppressed).
-    expect(consoleErrors.filter((line) => line.includes("[dashpay] render error (screen:activity)")).length).toBeGreaterThanOrEqual(1);
+    expect(consoleErrors.filter((line) => line.includes("[dashpay] render error (screen:activity)"))).toHaveLength(1);
     for (const line of consoleErrors) {
       expect(line).not.toContain("Cannot read properties");
     }
@@ -335,69 +335,14 @@ test.describe("React error boundaries", () => {
     expect(errors).toEqual([]);
   });
 
-  test("Reload window from the root fallback reboots cleanly and locks at the preserved Auto-Lock deadline", async ({ page }) => {
+  test("Reload window from the root fallback reboots cleanly", async ({ page }) => {
     const errors = trackPageErrors(page);
-    await page.clock.install();
-    await page.goto(fixtureUrl("funded", "light", "&autoLockSecs=60"));
+    await page.goto(fixtureUrl("funded", "light"));
     await page.getByTestId("hero").waitFor();
 
-    // Let 25s elapse before crashing and another 10s while crashed (~25s remaining of the 60s deadline).
-    await page.clock.runFor(25_000);
     await triggerRootCrash(page);
-    await page.clock.runFor(10_000);
-
     await Promise.all([page.waitForNavigation(), page.getByTestId("app-error-reload-window").click()]);
     await page.getByTestId("hero").waitFor();
-
-    // At +15s after reload (~50s total), vault is still unlocked.
-    await page.clock.runFor(15_000);
-    expect(await page.evaluate(() => window.__dwFixture!.world.lock.state)).toBe("unlocked");
-
-    // At +26s after reload (~61s total, well before a fresh 60s timer), the preserved deadline fires and locks.
-    await page.clock.runFor(11_000);
-    await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.lock.state)).toBe("locked");
-    await expect(page.getByTestId("lock-screen")).toBeVisible();
-
-    // If a persisted deadline already elapsed during reload, the rebooted page locks immediately without a fresh 60s countdown.
-    await page.goto(fixtureUrl("funded", "light", "&autoLockSecs=60"));
-    await page.getByTestId("hero").waitFor();
-    await page.evaluate(() => {
-      sessionStorage.setItem("dw-autolock-deadline", JSON.stringify({ deadlineAt: Date.now() - 5_000 }));
-    });
-    await page.reload();
-    await expect(page.getByTestId("lock-screen")).toBeVisible();
-    await expect.poll(() => page.evaluate(() => window.__dwFixture?.world.lock.state)).toBe("locked");
-    expect(errors).toEqual([]);
-  });
-
-  test("failed overdue Auto-Lock at boot keeps the wallet gate closed and blocks mounting the shell until locking succeeds", async ({ page }) => {
-    const errors = trackPageErrors(page);
-    await page.goto(fixtureUrl("funded", "light", "&autoLockSecs=60"));
-    await page.getByTestId("hero").waitFor();
-
-    // Seed an already-expired persisted deadline and reboot with `lock` failing on the normal boot path.
-    await page.evaluate(() => {
-      sessionStorage.setItem("dw-autolock-deadline", JSON.stringify({ deadlineAt: Date.now() - 5_000 }));
-    });
-    await page.goto(fixtureUrl("funded", "light", "&autoLockSecs=60&fail=lock:io"));
-
-    // The normal shell must NEVER mount unlocked while the overdue lock fails.
-    const lockAlert = page.getByTestId("app-error-lock-failed");
-    await expect(page.getByTestId("app-error")).toBeVisible();
-    await expect(lockAlert).toHaveText("Could not lock the wallet. Try locking again before continuing.");
-    await expect(page.getByTestId("hero")).toHaveCount(0);
-    await expect(page.getByTestId("page-home")).toHaveCount(0);
-
-    // Retrying while lock still fails keeps the shell unmounted.
-    await page.getByTestId("app-error-retry").click();
-    await expect(lockAlert).toBeVisible();
-    await expect(page.getByTestId("hero")).toHaveCount(0);
-
-    // Once locking succeeds, retry completes the lock and lands directly on the Lock Screen.
-    await page.evaluate(() => window.__dwFixture!.fail("lock", null));
-    await page.getByTestId("app-error-retry").click();
-    await expect(page.getByTestId("lock-screen")).toBeVisible();
-    await expect.poll(() => page.evaluate(() => window.__dwFixture?.world.lock.state)).toBe("locked");
     expect(errors).toEqual([]);
   });
 
@@ -571,9 +516,8 @@ test.describe("React error boundaries", () => {
     expect(errors).toEqual([]);
   });
 
-  test("App Connect hung approval reveals Hide for now after 15s, un-inerts the shell, and reopens on settlement", async ({ page }) => {
+  test("App Connect busy fallback offers Reload window without dismissing or denying the in-flight request", async ({ page }) => {
     const errors = trackPageErrors(page);
-    await page.clock.install();
     await page.goto(fixtureUrl("dashpay-registered", "light"));
     await page.getByTestId("hero").waitFor();
 
@@ -604,196 +548,107 @@ test.describe("React error boundaries", () => {
     const sheetError = page.getByTestId("sheet-error");
     await expect(sheetError).toBeVisible();
     await expect(page.getByTestId("sheet-error-close")).toHaveCount(0);
-    await expect(page.getByTestId("sheet-error-hide")).toHaveCount(0);
-
-    // Before the bounded 15s wait finishes, Hide for now stays absent.
-    await page.clock.runFor(10_000);
-    await expect(page.getByTestId("sheet-error-hide")).toHaveCount(0);
-
-    // After 15s, Hide for now appears without closing or cancelling the in-flight approval.
-    await page.clock.runFor(5_500);
-    await expect(page.getByTestId("sheet-error-hide")).toBeVisible();
+    await expect(page.getByTestId("sheet-error-reload-window")).toBeVisible();
     expect(await seriousAxeViolations(page)).toEqual([]);
 
-    await page.getByTestId("sheet-error-hide").click();
-    await expect(sheetError).toHaveCount(0);
-    await expect(page.getByTestId("toast")).toContainText("Sign-in continues in the background. It will reopen when finished.");
+    // Neither dismiss nor deny may have been called on the started approval.
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "app_connect_dismiss" || c === "app_connect_deny"))).toEqual([]);
 
-    // Shell underneath is un-inerted and usable while the approval finishes in the background.
-    await page.getByTestId("sidebar-settings").click();
-    await page.getByTestId("settings-tabs-general").waitFor();
-
-    // Once the approval settles, the sheet reopens automatically on its settled outcome.
-    await page.evaluate((ownerId) => {
-      const dp = window.__dwFixture!.world.dashpay;
-      dp.identities = dp.identities.filter((i) => i.identity !== ownerId);
-    }, appOwner);
-    await releaseApprove();
-
-    await expect(page.getByTestId("connect-done")).toHaveText("You're signed in to “Yappr”.");
-    await page.getByTestId("connect-close").click();
-    await expect(page.getByTestId("connect-sheet")).toHaveCount(0);
+    // Reload window reboots cleanly without calling dismiss or deny on the started approval.
+    await Promise.all([page.waitForNavigation(), page.getByTestId("sheet-error-reload-window").click()]);
+    await page.getByTestId("hero").waitFor();
+    await releaseApprove().catch(() => undefined);
     expect(errors).toEqual([]);
   });
 
-  test("App Connect Hide for now unblocks subsequent requests, survives wallet switches, and re-surfaces its late outcome", async ({ page }) => {
+  test("Transfer settled receipt error shows static Transfer submitted fallback without Try again and never reopens an empty form", async ({ page }) => {
     const errors = trackPageErrors(page);
-    await page.clock.install();
-    await page.goto(fixtureUrl("dashpay-dpns-two-wallets", "light"));
+
+    // Part A: Dash wallet -> Platform funding succeeds, then the settled receipt fails to render.
+    // The fallback must never offer Try again (which would restart an empty form for double-authorization).
+    await page.goto(fixtureUrl("funded", "light"));
     await page.getByTestId("hero").waitFor();
+    await page.evaluate(() => {
+      window.__dwFixture!.world.pending.platform!.nextFund = "done";
+    });
+    const releaseFund = await hold(page, "platform_fund");
 
-    const appOwner = ("5YpprwnerMk2Lq9XzDhcP4fT" + "1".repeat(44)).slice(0, 44);
-    await page.evaluate((ownerId) => {
-      const dp = window.__dwFixture!.world.dashpay;
-      dp.identities.push({
-        ...dp.identities[0],
-        identity: ownerId,
-        names: null as unknown as string[],
-        mainName: null,
-        isMain: false,
-      });
-    }, appOwner);
-    const releaseOwner = await hold(page, "identity_find");
-    const releaseApprove = await hold(page, "app_connect_approve");
-
-    await deliverConnect(page, "ok");
-    await page.getByTestId("connect-sheet").waitFor();
-    await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
-    await quoted(page);
-
-    await page.getByTestId("connect-approve").click();
+    await openTransfer(page, "coreToPlatform");
+    await page.getByTestId("transfer-amount").fill("1");
+    await page.getByTestId("transfer-continue").click();
+    await page.getByTestId("platform-fund-go").click();
     await authorize(page);
-    await expect(page.getByTestId("connect-body")).toHaveAttribute("data-phase", "approving");
-    await releaseOwner();
+
+    // Wait until platform_fund handler has pushed the settled activity row, then corrupt `estimated`
+    // (read only by PlatformFundSheet's settled Outcome, not Home's History list) so rendering the
+    // settled receipt throws inside TransferSheet while Home stays intact.
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity[0]?.id?.startsWith("fund-") ?? false)).toBe(true);
+    await page.evaluate(() => {
+      const row = window.__dwFixture!.world.pending.platform!.activity[0]!;
+      Object.setPrototypeOf(row, Object.create(Object.prototype));
+      Object.defineProperty(row, "estimated", {
+        configurable: true,
+        get() {
+          throw new TypeError("corrupt settled receipt");
+        },
+      });
+    });
+    await releaseFund();
 
     const sheetError = page.getByTestId("sheet-error");
     await expect(sheetError).toBeVisible();
-    await page.clock.runFor(15_500);
-    await page.getByTestId("sheet-error-hide").click();
+    await expect(sheetError).toContainText("Transfer submitted");
+    await expect(sheetError).toContainText("This transfer was already submitted. Check Activity to confirm its status.");
+    await expect(page.getByTestId("sheet-error-reload")).toHaveCount(0);
+    await expect(page.getByTestId("sheet-error-activity")).toBeVisible();
+    await expect(page.getByTestId("sheet-error-close")).toBeVisible();
+    await expect(page.getByTestId("page-home")).toBeVisible();
+    await expect(page.getByTestId("hero")).toBeVisible();
+    await expect(page.getByTestId("screen-error")).toHaveCount(0);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+
+    // Check Activity closes Transfer cleanly and opens Activity without reopening an empty form.
+    await page.getByTestId("sheet-error-activity").click();
     await expect(sheetError).toHaveCount(0);
+    await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("page-activity")).toBeVisible();
 
-    // Switching to another wallet while hidden must NOT recreate or replace the hidden ConnectFlow.
-    await selectWallet(page, { label: "Savings" });
-    await expect(page.getByTestId("toolbar-wallet-picker")).toContainText("Savings");
-    await expect(page.getByTestId("connect-sheet")).toHaveCount(0);
+    // Part B: Closing the settled Transfer fallback closes Transfer cleanly and returns focus to its trigger.
+    await page.goto(fixtureUrl("funded", "light"));
+    await page.getByTestId("hero").waitFor();
+    await page.evaluate(() => {
+      window.__dwFixture!.world.pending.platform!.nextFund = "done";
+    });
+    const releaseFund2 = await hold(page, "platform_fund");
+
+    const transferTrigger = page.getByTestId("shortcut-transfer");
+    await transferTrigger.focus();
+    await openTransfer(page, "coreToPlatform");
+    await page.getByTestId("transfer-amount").fill("1");
+    await page.getByTestId("transfer-continue").click();
+    await page.getByTestId("platform-fund-go").click();
+    await authorize(page);
+
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity[0]?.id?.startsWith("fund-") ?? false)).toBe(true);
+    await page.evaluate(() => {
+      const row = window.__dwFixture!.world.pending.platform!.activity[0]!;
+      Object.setPrototypeOf(row, Object.create(Object.prototype));
+      Object.defineProperty(row, "estimated", {
+        configurable: true,
+        get() {
+          throw new TypeError("corrupt settled receipt");
+        },
+      });
+    });
+    await releaseFund2();
+
+    await expect(sheetError).toBeVisible();
+    await expect(page.getByTestId("sheet-error-reload")).toHaveCount(0);
+    await page.getByTestId("sheet-error-close").click();
     await expect(sheetError).toHaveCount(0);
-
-    // A later App Connect request opens immediately rather than stalling behind the hidden hung call.
-    await deliverConnect(page, "stale");
-    await expect(page.getByTestId("connect-refusal")).toBeVisible();
-
-    // While the second request is open, let the hidden first approval settle: it must not stomp
-    // over the open sheet, and once the second sheet closes, the original flow re-surfaces on connect-done.
-    await page.evaluate((ownerId) => {
-      const dp = window.__dwFixture!.world.dashpay;
-      dp.identities = dp.identities.filter((i) => i.identity !== ownerId);
-    }, appOwner);
-    await releaseApprove();
-    await expect(page.getByTestId("connect-refusal")).toBeVisible();
-
-    await page.getByTestId("connect-close").click();
-    await expect(page.getByTestId("connect-done")).toHaveText("You're signed in to “Yappr”.");
-    await page.getByTestId("connect-close").click();
-    await expect(page.getByTestId("connect-sheet")).toHaveCount(0);
-    expect(errors).toEqual([]);
-  });
-
-  test("App Connect hidden outcome survives a root crash with its wallet pin intact and releases native inbox entries on lock", async ({ page }) => {
-    const errors = trackPageErrors(page);
-    await page.clock.install();
-    await page.goto(fixtureUrl("dashpay-dpns-two-wallets", "light"));
-    await page.getByTestId("hero").waitFor();
-
-    const appOwner = ("5YpprwnerMk2Lq9XzDhcP4fT" + "1".repeat(44)).slice(0, 44);
-    await page.evaluate((ownerId) => {
-      const dp = window.__dwFixture!.world.dashpay;
-      dp.identities.push({
-        ...dp.identities[0],
-        identity: ownerId,
-        names: null as unknown as string[],
-        mainName: null,
-        isMain: false,
-      });
-    }, appOwner);
-    const releaseOwner = await hold(page, "identity_find");
-    const releaseApprove = await hold(page, "app_connect_approve");
-
-    await deliverConnect(page, "ok");
-    await page.getByTestId("connect-sheet").waitFor();
-    await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
-    await quoted(page);
-
-    await page.getByTestId("connect-approve").click();
-    await authorize(page);
-    await expect(page.getByTestId("connect-body")).toHaveAttribute("data-phase", "approving");
-    await releaseOwner();
-
-    await expect(page.getByTestId("sheet-error")).toBeVisible();
-    await page.clock.runFor(15_500);
-    await page.getByTestId("sheet-error-hide").click();
-    await expect(page.getByTestId("sheet-error")).toHaveCount(0);
-
-    // Switch to Wallet 2 ("Savings"), open a second request, and settle Wallet 1's hidden flow behind it.
-    await selectWallet(page, { label: "Savings" });
-    await expect(page.getByTestId("toolbar-wallet-picker")).toContainText("Savings");
-    await deliverConnect(page, "stale");
-    await expect(page.getByTestId("connect-refusal")).toBeVisible();
-
-    await page.evaluate((ownerId) => {
-      const dp = window.__dwFixture!.world.dashpay;
-      dp.identities = dp.identities.filter((i) => i.identity !== ownerId);
-    }, appOwner);
-    await releaseApprove();
-    await expect(page.getByTestId("connect-refusal")).toBeVisible();
-
-    const sheetCallsBefore = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "app_connect_sheet").length);
-
-    // Trigger a root crash while Wallet 1's settled outcome is queued behind `stale` on Wallet 2.
-    await triggerRootCrash(page);
-    await restoreRootCrash(page);
-    await page.getByTestId("app-error-retry").click();
-    await expect(page.getByTestId("connect-refusal")).toBeVisible();
-
-    // Closing `stale` must re-surface Wallet 1's preserved ConnectFlow on `connect-done` without
-    // reading `app_connect_sheet` again or creating a fresh flow on Wallet 2.
-    await page.getByTestId("connect-close").click();
-    await expect(page.getByTestId("connect-done")).toHaveText("You're signed in to “Yappr”.");
-    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "app_connect_sheet").length)).toBe(sheetCallsBefore);
-    await page.getByTestId("connect-close").click();
-    await expect(page.getByTestId("connect-sheet")).toHaveCount(0);
-
-    // Hiding a hung approval and then locking the vault must dismiss the native inbox entry.
-    await page.goto(fixtureUrl("dashpay-registered", "light"));
-    await page.getByTestId("hero").waitFor();
-    await page.evaluate((ownerId) => {
-      const dp = window.__dwFixture!.world.dashpay;
-      dp.identities.push({
-        ...dp.identities[0],
-        identity: ownerId,
-        names: null as unknown as string[],
-        mainName: null,
-        isMain: false,
-      });
-    }, appOwner);
-    const releaseOwner2 = await hold(page, "identity_find");
-    const releaseApprove2 = await hold(page, "app_connect_approve");
-    await deliverConnect(page, "ok");
-    await page.getByTestId("connect-sheet").waitFor();
-    await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
-    await quoted(page);
-    await page.getByTestId("connect-approve").click();
-    await authorize(page);
-    await expect(page.getByTestId("connect-body")).toHaveAttribute("data-phase", "approving");
-    await releaseOwner2();
-    await expect(page.getByTestId("sheet-error")).toBeVisible();
-    await page.clock.runFor(15_500);
-    await page.getByTestId("sheet-error-hide").click();
-    await expect(page.getByTestId("sheet-error")).toHaveCount(0);
-
-    await page.getByTestId("toolbar-lock").click();
-    await expect(page.getByTestId("lock-screen")).toBeVisible();
-    await expect.poll(() => page.evaluate((id) => window.__dwFixture!.world.connect?.[id]?.dismissed, CONNECT_LINKS.ok)).toBe(true);
-    await releaseApprove2().catch(() => undefined);
+    await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("hero")).toBeVisible();
+    await expect(transferTrigger).toBeFocused();
     expect(errors).toEqual([]);
   });
 

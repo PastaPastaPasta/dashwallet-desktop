@@ -73,6 +73,7 @@ export function screenRetryPrefixes(route: Route, walletId: string | null | unde
       return w
         ? [
             keys.balance(w),
+            keys.coinsAll(w),
             keys.historyAll(w),
             keys.droppedNotices(w),
             keys.dexOrders(w),

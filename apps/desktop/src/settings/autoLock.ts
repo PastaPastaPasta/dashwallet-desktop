@@ -39,11 +39,6 @@ export class AutoLockTimer {
     return this.#secs !== null;
   }
 
-  /** Epoch ms when the armed timer will expire, or `null` when disarmed. */
-  get deadline(): number | null {
-    return this.#secs !== null ? this.#last + this.#secs * 1000 : null;
-  }
-
   /** Whether the armed timer's idle deadline has already passed (`now >= last + secs * 1000`). */
   expired(): boolean {
     return this.#secs !== null && this.#last + this.#secs * 1000 <= this.clock.now();
@@ -58,22 +53,12 @@ export class AutoLockTimer {
     return true;
   }
 
-  /** Arms with `secs` idle wait. When `deadlineAt` is given (for example a deadline preserved
-   * across a reload), the initial expiry is clamped to `min(deadlineAt, now + secs * 1000)` and
-   * fires immediately if already elapsed. */
-  arm(secs: number, onExpire: () => void, deadlineAt?: number) {
+  arm(secs: number, onExpire: () => void) {
     this.disarm();
     this.#secs = secs;
     this.#onExpire = onExpire;
-    const now = this.clock.now();
-    const cap = deadlineAt !== undefined ? Math.min(deadlineAt, now + secs * 1000) : now + secs * 1000;
-    this.#last = cap - secs * 1000;
-    const delay = cap - now;
-    if (delay <= 0) {
-      this.expireIfDue();
-      return;
-    }
-    this.#schedule(delay);
+    this.#last = this.clock.now();
+    this.#schedule(secs * 1000);
   }
 
   disarm() {

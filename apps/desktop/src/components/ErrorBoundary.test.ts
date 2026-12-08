@@ -316,20 +316,20 @@ describe("ErrorBoundary fallbacks", () => {
     );
     expect(inlineHtml).toContain("Could not display this panel");
 
-    // Busy sheet fallback reveals "Hide for now" only when eligible (after bounded wait), never Close.
-    const hiddenEligibleHtml = renderToStaticMarkup(
+    // Busy non-closable sheet fallback can offer Reload window, never Close.
+    const busyHtml = renderToStaticMarkup(
       createElement(SheetErrorFallback, {
         scope: "sheet:appConnect",
         error: err,
         componentStack: null,
         onReload: () => {},
         onClose: null,
-        onHide: () => {},
-        hideAfterMs: 0,
+        onReloadWindow: () => {},
       }),
     );
-    expect(hiddenEligibleHtml).toContain("Hide for now");
-    expect(hiddenEligibleHtml).not.toContain('data-testid="sheet-error-close"');
+    expect(busyHtml).toContain('data-testid="sheet-error-reload-window"');
+    expect(busyHtml).toContain("Reload window");
+    expect(busyHtml).not.toContain('data-testid="sheet-error-close"');
 
     const rootHtml = renderToStaticMarkup(
       createElement(RootErrorFallback, {

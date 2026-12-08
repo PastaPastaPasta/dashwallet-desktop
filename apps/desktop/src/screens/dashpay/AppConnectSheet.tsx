@@ -3,17 +3,18 @@
 // way back to the app. The flow is dashpay/connect.ts. The app's name is its own claim, so it is
 // never styled as trusted.
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ConnectBinding, ConnectGroup, NetworkInfo } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { resetAppConnectQueries } from "../../app/retryQueries";
+import { useVaultLockGuard } from "../../app/vaultLockGuard";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { SheetErrorBoundary } from "../../components/ErrorBoundary";
 import { Sheet } from "../../components/sheet";
-import { showShellToast } from "../../components/toast";
+import { bootAgain } from "../../network/switch";
 import {
   bindingText,
   CONNECT_STEPS,
@@ -29,7 +30,6 @@ import {
   tokenCostText,
   type ConnectStepsState,
 } from "../../dashpay/connect";
-import { canHideConnect, ensureConnectFlowLoaded, getOrCreateConnectFlow } from "../../dashpay/connectSession";
 import { platformAmount } from "../../dashpay/profile";
 import { identityShortfall } from "../../dashpay/topup";
 import { useDisplay } from "../../format/display";
@@ -488,26 +488,16 @@ function AppConnectSheetContent({
   );
 }
 
-/** How long a busy App Connect error fallback blocks hiding before offering a non-destructive
- * "Hide for now" escape (so a hung IPC never traps the user while normal approvals stay guarded). */
-export const BUSY_CONNECT_HIDE_MS = 15_000;
-
 /** The sheet of the request `linkId`, for the wallet `walletId`; `onClose` once it closed.
  * Keeps `ConnectFlow` above the sheet error boundary so Try again preserves an in-flight approval
  * or send, phase transitions recover automatically onto the outcome, and Close always goes through
- * `flow.close()` (guarding busy phases, cancelling grants and dismissing the native request).
- * If a busy fallback stays open past `BUSY_CONNECT_HIDE_MS` (for example a hung IPC), "Hide for
- * now" hides only the modal while keeping `ConnectFlow` mounted so the sheet reopens automatically
- * once the call settles. */
+ * `flow.close()` when idle while never dismissing or denying an in-flight request. */
 export function AppConnectSheet({
   walletId,
   linkId,
   returnsTo,
   walletConnect,
   network,
-  hidden = false,
-  onHide,
-  onSettled,
   onClose,
 }: {
   walletId: string;
@@ -515,33 +505,26 @@ export function AppConnectSheet({
   returnsTo: string | null;
   walletConnect?: { host: string; verified: boolean };
   network: NetworkInfo;
-  hidden?: boolean;
-  onHide?: () => void;
-  onSettled?: () => void;
   onClose: () => void;
 }) {
-  const tr = useT();
   const backend = useBackend();
   const client = useQueryClient();
-  const [flow] = useState(() => getOrCreateConnectFlow(backend, walletId, linkId, returnsTo, onClose));
+  const lockGuard = useVaultLockGuard();
+  const [flow] = useState(() => new ConnectFlow(backend, walletId, linkId, returnsTo, onClose));
   useModel(flow);
   useEffect(() => {
-    ensureConnectFlowLoaded(linkId);
-  }, [linkId]);
-  // Re-surface automatically once a hidden in-flight flow settles so its outcome is never lost.
-  const notifiedSettled = useRef(false);
-  useEffect(() => {
-    if (!hidden) {
-      notifiedSettled.current = false;
+    void flow.load();
+  }, [flow]);
+  const reloadWindow = () => {
+    const go = () => void bootAgain().catch(() => location.reload());
+    if (!lockGuard) {
+      go();
       return;
     }
-    if (flow.closable && !notifiedSettled.current) {
-      notifiedSettled.current = true;
-      onSettled?.();
-    }
-  }, [hidden, flow.closable, onSettled]);
-  if (hidden) return null;
-  const hideEligible = !flow.closable && !!onHide && canHideConnect(linkId);
+    void lockGuard.beforeRecover().then((ok) => {
+      if (ok) go();
+    });
+  };
   return (
     <SheetErrorBoundary
       scope="sheet:appConnect"
@@ -549,16 +532,7 @@ export function AppConnectSheet({
       onAutoReset={() => void resetAppConnectQueries(client, walletId)}
       onReload={() => resetAppConnectQueries(client, walletId)}
       onClose={flow.closable ? () => flow.close() : null}
-      hideAfterMs={BUSY_CONNECT_HIDE_MS}
-      onHide={
-        hideEligible
-          ? () => {
-              void resetAppConnectQueries(client, walletId);
-              showShellToast(tr("app.errorBoundary.connectBackgroundToast"));
-              onHide();
-            }
-          : null
-      }
+      onReloadWindow={!flow.closable ? reloadWindow : null}
     >
       <AppConnectSheetContent flow={flow} walletId={walletId} network={network} walletConnect={walletConnect} />
     </SheetErrorBoundary>

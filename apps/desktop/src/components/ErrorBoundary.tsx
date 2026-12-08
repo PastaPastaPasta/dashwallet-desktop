@@ -1,7 +1,7 @@
 // React error boundaries for the root app, individual screens, sheets and popovers so a
 // render-time exception shows a recoverable error state instead of blanking the whole window.
 
-import { Component, useEffect, useId, useRef, useState, type ErrorInfo, type ReactNode, type RefObject } from "react";
+import { Component, useEffect, useId, useRef, type ErrorInfo, type ReactNode, type RefObject } from "react";
 import { useThemeAttribute } from "../app/theme";
 import { useLanguageAttributes, useT } from "../i18n";
 import { bootAgain } from "../network/switch";
@@ -258,26 +258,36 @@ export function ScreenErrorFallback({
   );
 }
 
-/** Sheet-level error state: keeps the shell underneath intact and lets the user retry or close the broken modal. */
+export interface SheetFallbackAction {
+  label: string;
+  testId: string;
+  onClick: () => void;
+}
+
+/** Sheet-level error state: keeps the shell underneath intact and lets the user retry, navigate, or close the broken modal. */
 export function SheetErrorFallback({
   scope,
   error,
   componentStack,
+  title,
+  message,
+  primaryAction = null,
   onReload,
   onClose,
-  onHide = null,
-  hideAfterMs = 0,
+  onReloadWindow = null,
   inert = false,
   returnFocus,
 }: {
   scope: string;
   error: unknown;
   componentStack: string | null;
-  onReload: () => void;
+  title?: string;
+  message?: string;
+  primaryAction?: SheetFallbackAction | null;
+  onReload: (() => void) | null;
   onClose: (() => void) | null;
-  /** Non-destructive escape (e.g. hiding a hung busy sheet without cancelling or discarding its outcome) revealed after `hideAfterMs`. */
-  onHide?: (() => void) | null;
-  hideAfterMs?: number;
+  /** Optional Reload window escape for non-closable in-flight sheets (keeps main's native inbox behaviour). */
+  onReloadWindow?: (() => void) | null;
   inert?: boolean;
   /** Original trigger element captured before the wrapped sheet moved focus, so closing the fallback returns focus to it instead of `document.body`. */
   returnFocus?: () => HTMLElement | null;
@@ -286,37 +296,29 @@ export function SheetErrorFallback({
   const details = formatErrorDetails(scope, error, componentStack);
   const close = onClose ?? (() => undefined);
   const canClose = onClose !== null;
-  const hasHide = onHide !== null;
-  const [canHide, setCanHide] = useState(() => !canClose && hasHide && hideAfterMs <= 0);
-  useEffect(() => {
-    if (canClose || !hasHide) {
-      setCanHide(false);
-      return;
-    }
-    if (hideAfterMs <= 0) {
-      setCanHide(true);
-      return;
-    }
-    setCanHide(false);
-    const id = setTimeout(() => setCanHide(true), hideAfterMs);
-    return () => clearTimeout(id);
-  }, [canClose, hasHide, hideAfterMs]);
   return (
-    <Sheet title={tr("app.errorBoundary.sheetTitle")} width="small" testId="sheet-error" closable={onClose !== null} inert={inert} returnFocus={returnFocus} onClose={close}>
+    <Sheet title={title ?? tr("app.errorBoundary.sheetTitle")} width="small" testId="sheet-error" closable={canClose} inert={inert} returnFocus={returnFocus} onClose={close}>
       <div className="error-boundary-sheet" role="alert">
-        <p className="error-boundary-message">{tr(onClose !== null ? "app.errorBoundary.sheetMessage" : "app.errorBoundary.sheetMessageNoClose")}</p>
+        <p className="error-boundary-message">{message ?? tr(canClose ? "app.errorBoundary.sheetMessage" : "app.errorBoundary.sheetMessageNoClose")}</p>
         <div className="error-boundary-actions">
-          <DashButton variant="filledBlue" data-testid="sheet-error-reload" onClick={onReload}>
-            {tr("app.errorBoundary.tryAgain")}
-          </DashButton>
+          {primaryAction && (
+            <DashButton variant="filledBlue" data-testid={primaryAction.testId} onClick={primaryAction.onClick}>
+              {primaryAction.label}
+            </DashButton>
+          )}
+          {onReload && (
+            <DashButton variant={primaryAction ? "tintedGray" : "filledBlue"} data-testid="sheet-error-reload" onClick={onReload}>
+              {tr("app.errorBoundary.tryAgain")}
+            </DashButton>
+          )}
           {onClose && (
-            <DashButton variant="tintedGray" data-testid="sheet-error-close" onClick={onClose}>
+            <DashButton variant={!primaryAction && !onReload ? "filledBlue" : "tintedGray"} data-testid="sheet-error-close" onClick={onClose}>
               {tr("app.errorBoundary.close")}
             </DashButton>
           )}
-          {canHide && onHide && (
-            <DashButton variant="tintedGray" data-testid="sheet-error-hide" onClick={onHide}>
-              {tr("app.errorBoundary.hideForNow")}
+          {!canClose && onReloadWindow && (
+            <DashButton variant="tintedGray" data-testid="sheet-error-reload-window" onClick={onReloadWindow}>
+              {tr("app.errorBoundary.reloadWindow")}
             </DashButton>
           )}
           <CopyDashButton variant="tintedGray" data-testid="sheet-error-copy" text={details}>
@@ -335,21 +337,26 @@ export function SheetErrorFallback({
 export function SheetErrorBoundary({
   scope,
   resetKeys,
+  title,
+  message,
+  primaryAction = null,
   onAutoReset,
   onReload,
   onClose,
-  onHide = null,
-  hideAfterMs = 0,
+  onReloadWindow = null,
   inert = false,
   children,
 }: {
   scope: string;
   resetKeys?: readonly unknown[];
+  title?: string;
+  message?: string;
+  primaryAction?: SheetFallbackAction | null;
   onAutoReset?: () => void;
-  onReload?: () => void;
+  /** Pass `null` to omit Try again (for example on an in-flight or settled transfer that must never restart). */
+  onReload?: (() => void) | null;
   onClose: (() => void) | null;
-  onHide?: (() => void) | null;
-  hideAfterMs?: number;
+  onReloadWindow?: (() => void) | null;
   inert?: boolean;
   children: ReactNode;
 }) {
@@ -371,14 +378,20 @@ export function SheetErrorBoundary({
           scope={scope}
           error={error}
           componentStack={componentStack}
+          title={title}
+          message={message}
+          primaryAction={primaryAction}
           inert={inert}
-          onHide={onHide}
-          hideAfterMs={hideAfterMs}
+          onReloadWindow={onReloadWindow}
           returnFocus={returnFocus}
-          onReload={() => {
-            onReload?.();
-            reset();
-          }}
+          onReload={
+            onReload === null
+              ? null
+              : () => {
+                  onReload?.();
+                  reset();
+                }
+          }
           onClose={
             onClose
               ? () => {

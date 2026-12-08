@@ -32,6 +32,8 @@ function seededClient() {
   // View-scoped fetchable data.
   client.setQueryData(keys.balance("w1"), { confirmed: 100 });
   client.setQueryData(keys.balance("w2"), { confirmed: 200 });
+  client.setQueryData(keys.coinsAll("w1"), [{ txid: "coin1" }]);
+  client.setQueryData(keys.coinsAll("w2"), [{ txid: "coin2" }]);
   client.setQueryData(keys.historyAll("w1"), { pages: [{ rows: [{ txid: "tx1" }] }] });
   client.setQueryData(keys.historyAll("w2"), { pages: [{ rows: [{ txid: "tx2" }] }] });
   client.setQueryData(keys.dexOrders("w1"), [{ id: "ord1" }]);
@@ -86,12 +88,14 @@ describe("retryQueries", () => {
     expect(client.getQueryData(mnKeys.keychain("w1", "owner", 0, 20))).toBeDefined();
   });
 
-  it("resetScreenQueries resets DEX orders and contacts on Home and DEX assets on Pay while preserving other wallets", () => {
+  it("resetScreenQueries resets coins, DEX orders and contacts on Home and DEX assets on Pay while preserving other wallets", () => {
     const homeClient = seededClient();
     resetScreenQueries(homeClient, "home", "w1");
     expectUnrefetchablePreserved(homeClient);
+    expect(homeClient.getQueryData(keys.coinsAll("w1"))).toBeUndefined();
     expect(homeClient.getQueryData(keys.dexOrders("w1"))).toBeUndefined();
     expect(homeClient.getQueryData(keys.contactsAll("w1"))).toBeUndefined();
+    expect(homeClient.getQueryData(keys.coinsAll("w2"))).toBeDefined();
     expect(homeClient.getQueryData(keys.dexOrders("w2"))).toBeDefined();
     expect(homeClient.getQueryData(keys.contactsAll("w2"))).toBeDefined();
 

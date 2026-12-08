@@ -51,7 +51,7 @@ function GuardedRootFallback({
         if (busy.current) return;
         busy.current = true;
         void lockGuard
-          .beforeRecover("retry")
+          .beforeRecover()
           .then((ok) => {
             if (!ok) return;
             resetRootQueries(client);
@@ -66,7 +66,7 @@ function GuardedRootFallback({
         if (busy.current) return;
         busy.current = true;
         void lockGuard
-          .beforeRecover("reload")
+          .beforeRecover()
           .then(async (ok) => {
             if (!ok) return;
             await bootAgain().catch(() => location.reload());

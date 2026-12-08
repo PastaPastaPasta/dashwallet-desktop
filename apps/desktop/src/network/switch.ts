@@ -9,7 +9,6 @@ import type { ChosenNetwork } from "../api/generated/types";
 import { storeRefusal, type StoreRefusedData } from "../api/storeOpen";
 import { releaseListeners } from "../api/tauri";
 import { linksTaken } from "../app/shellBridge";
-import { releaseAllBackgroundConnects } from "../dashpay/connectSession";
 import { prefsWritten } from "../settings/prefs";
 import { NetworkText, type BusyItem } from "./choice";
 
@@ -101,7 +100,6 @@ export async function networkSwitchSettled(): Promise<void> {
 export async function bootAgain(note: string | null = null, reload: () => void = () => location.reload()) {
   if (note !== null) leaveSwitchNote(note);
   await networkSwitchSettled();
-  await releaseAllBackgroundConnects();
   await prefsWritten();
   await linksTaken();
   await releaseListeners();

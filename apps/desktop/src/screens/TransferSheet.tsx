@@ -705,8 +705,23 @@ function TransferSheetDialog({
   );
 }
 
+export type TransferFallbackMode = "retry" | "submitted" | "refused";
+
+/** Whether a render error inside `TransferSheet` can safely reset back to the route form (`"retry"`),
+ * or must show a static non-restarting fallback (`"submitted"` when a transfer is in flight or
+ * settled; `"refused"` when an attempt already ran and was refused) so a settled transfer is never
+ * turned back into an empty form where the same amount could be authorized again. */
+export function transferFallbackMode(t: Pick<TransferModel, "flowOf">, steps: RouteId | null): TransferFallbackMode {
+  if (steps === null || steps === "coreToMixing") return "retry";
+  const flow = t.flowOf(steps);
+  if (flow.running || flow.step === "running" || flow.step === "done") return "submitted";
+  if (flow.step === "refused") return "refused";
+  return "retry";
+}
+
 /** Home's Transfer sheet; it also carries the passphrase sheets of the Platform routes. */
 export function TransferSheet({ walletId, network }: { walletId: string; network: NetworkInfo }) {
+  const tr = useT();
   const b = useBackend();
   const client = useQueryClient();
   const t = useModel(transferFor(b, walletId));
@@ -751,17 +766,44 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
   const route = t.route;
   const here = steps ?? (route && route !== "unsupported" ? route : null);
   const stepName = steps === null ? "form" : steps === "coreToPlatform" ? fund.step : steps === "platformToCore" ? move.step : steps === "platformToShielded" ? platformShield.step : shielded.displayStep;
+  const fallbackMode = transferFallbackMode(t, steps);
+  const checkActivityAction =
+    fallbackMode === "retry"
+      ? null
+      : {
+          label: tr("app.errorBoundary.checkActivity"),
+          testId: "sheet-error-activity",
+          onClick: () => {
+            t.close();
+            navigate("activity");
+          },
+        };
   return (
     <>
       <SheetErrorBoundary
         scope="sheet:transfer"
         resetKeys={[walletId, here ?? route ?? "", stepName]}
-        onReload={() => {
-          const retryRoute = here ?? (route && route !== "unsupported" ? route : null);
-          t.close();
-          t.start(retryRoute);
-          resetTransferQueries(client, walletId);
-        }}
+        title={fallbackMode === "submitted" ? tr("app.errorBoundary.transferSubmittedTitle") : undefined}
+        message={
+          fallbackMode === "submitted"
+            ? tr("app.errorBoundary.transferSubmittedBody")
+            : fallbackMode === "refused"
+              ? tr("app.errorBoundary.transferRefusedBody")
+              : undefined
+        }
+        primaryAction={checkActivityAction}
+        onReload={
+          fallbackMode === "retry"
+            ? () => {
+                // Re-check live model state so a race into running/done can never restart a submitted move.
+                if (transferFallbackMode(t, t.stepFlow()) !== "retry") return;
+                const retryRoute = here ?? (route && route !== "unsupported" ? route : null);
+                t.close();
+                t.start(retryRoute);
+                resetTransferQueries(client, walletId);
+              }
+            : null
+        }
         onClose={() => t.close()}
       >
         <TransferSheetDialog
