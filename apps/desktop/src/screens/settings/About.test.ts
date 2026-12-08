@@ -1,9 +1,11 @@
 // Settings ▸ About's links: the warning under Report a problem, and a failed open's link to copy.
 
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ProjectLinkName } from "../../api/generated/types";
+import { CopyValue } from "../../components/detail";
 import { HANDLERS } from "../../fixture/handlers";
 import { t } from "../../i18n";
 import { failedLinkUrl, LinkOpener, ProjectLinksView } from "./About";
@@ -72,5 +74,16 @@ describe("About's links", () => {
   it("falls back to the generic line for a failure without a link", () => {
     expect(failedLinkUrl(new Error("x"))).toBeNull();
     expect(render({ url: null })).toContain(t("onboarding.error.generic"));
+  });
+
+  it("isolates paths and user agent left to right in CopyValue, About and General (#774)", () => {
+    const html = renderToStaticMarkup(createElement(CopyValue, { value: "/home/user/.local/share/dashwallet", action: "Copy data directory", mono: true, ltr: true } as never));
+    expect(html).toContain('<bdi dir="ltr">/home/user/.local/share/dashwallet</bdi>');
+    const aboutSrc = readFileSync(new URL("./About.tsx", import.meta.url), "utf8");
+    expect(aboutSrc).toMatch(/settings-about-agent[\s\S]*?<bdi dir="ltr">\{node\.data\.userAgent\}<\/bdi>/);
+    expect(aboutSrc).toMatch(/settings-about-data-dir[\s\S]*?<CopyValue[^>]*\bltr\b/);
+    expect(aboutSrc).toMatch(/settings-about-backups[\s\S]*?<CopyValue[^>]*\bltr\b/);
+    const generalSrc = readFileSync(new URL("./General.tsx", import.meta.url), "utf8");
+    expect(generalSrc).toMatch(/settings-data-dir[\s\S]*?<CopyValue[^>]*\bltr\b/);
   });
 });
