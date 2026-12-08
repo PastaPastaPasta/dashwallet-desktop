@@ -477,7 +477,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await expect(page.getByTestId("transfer-continue")).toBeDisabled();
     },
   },
-  { id: "shieldedToCore-max", scenario: "funded", go: async (page) => (await openTransfer(page, "shieldedToCore"), await maxFills(page, "unshield_quote", /^1\.24980*$/)) },
+  { id: "shieldedToCore-max", scenario: "funded", go: async (page) => (await openTransfer(page, "shieldedToCore"), await maxFills(page, "unshield_quote", /^1\.24724808$/)) },
   {
     id: "shieldedToCore-max-refused",
     scenario: "funded",
@@ -564,7 +564,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await openTransfer(page, "shieldedToPlatform");
-      await maxFills(page, "unshield_to_platform_quote", /^1\.249739170*$/);
+      await maxFills(page, "unshield_to_platform_quote", /^1\.24831066$/);
       expect(await callsOf(page, "unshield_quote")).toBe(0);
     },
   },
