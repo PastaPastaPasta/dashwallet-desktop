@@ -209,7 +209,7 @@ test.describe("Live transfer steps", () => {
     await page.evaluate(() => (window as unknown as { __settleMove: () => void }).__settleMove());
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     // The engine's balance lacks the new note until the background refresh finds it: no "New balance" yet.
-    await expect(page.getByTestId("shielded-body")).toContainText("refreshing in the background");
+    await expect(page.getByTestId("shielded-body")).toContainText("Your Shielded balance is refreshing.");
     await expect(page.getByTestId("shielded-body")).not.toContainText("New balance");
   });
 
@@ -218,10 +218,10 @@ test.describe("Live transfer steps", () => {
     await moveProgressAt(page, "coreToShielded", "platformSubmission");
     await release(page);
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
-    await expect(page.getByTestId("shielded-body")).toContainText("refreshing in the background");
+    await expect(page.getByTestId("shielded-body")).toContainText("Your Shielded balance is refreshing.");
     // The fixture's refresh runs 8 s; the estimate ends with it. The engine read its balance before
     // the pass found the new note, so it is never shown as new.
-    await expect(page.getByTestId("shielded-body")).not.toContainText("refreshing in the background", { timeout: 20_000 });
+    await expect(page.getByTestId("shielded-body")).not.toContainText("Your Shielded balance is refreshing.", { timeout: 20_000 });
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await expect(page.getByTestId("shielded-body")).not.toContainText("New balance");
   });
@@ -347,7 +347,8 @@ test.describe("Transfer grants", () => {
     await page.getByTestId("transfer-amount").fill("0.5");
     expect(await grantOf(page, "shielded-go")).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "50026082800" });
     // The fee is the spend's 20000000 plus the flat 6082800 of the Platform address it credits.
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^\+0\.50+ tDASH added to Platform$/);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved to Platform");
+    await expect(page.getByTestId("shielded-outcome-text")).toHaveText("0.50000000 tDASH was added to your Platform balance.");
     expect(await callsOf(page, "unshield_to_platform")).toBe(1);
     expect(await callsOf(page, "unshield_to_core")).toBe(0);
     // Platform's balance follows: Home's breakdown shows the 0.5 the move added.
@@ -618,7 +619,7 @@ test.describe("Transfer quotes", () => {
     await page.getByTestId("sidebar-home").click();
     await page.getByTestId("shielded-show").click();
     await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "shieldedToPlatform");
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Platform$/);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved to Platform");
     await page.getByTestId("shielded-done").click();
     // Seen: Finish and Pay from Shielded are offered again, and nothing ran in between.
     await expect(page.getByTestId("shielded-finish")).toBeEnabled();

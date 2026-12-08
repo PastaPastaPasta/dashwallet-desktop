@@ -583,8 +583,9 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "shieldedToPlatform");
-      await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Platform$/);
-      await expect(page.getByTestId("shielded-body")).toContainText("Moved to your Platform address");
+      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved to Platform");
+      await page.getByTestId("shielded-details").locator("summary").click();
+      await expect(page.getByTestId("shielded-details")).toContainText("Moved to your Platform address");
     },
   },
   {
@@ -622,7 +623,7 @@ export const TRANSFER_STATES: TransferState[] = [
     go: async (page) => {
       // Runs on mainnet as on test networks.
       await run(page, "shieldedToPlatform");
-      await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Platform$/);
+      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved to Platform");
       expect(await callsOf(page, "unshield_to_platform")).toBe(1);
     },
   },

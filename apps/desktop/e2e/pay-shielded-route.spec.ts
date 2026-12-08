@@ -141,7 +141,7 @@ test.describe("a Dash address paid from Shielded", () => {
     await expect(page.getByTestId("shielded-quote-memo")).toHaveCount(0);
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("On its way");
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0])).toMatchObject({ kind: "withdrawal", counterparty: DASH_ADDRESS, memo: null });
   });
 

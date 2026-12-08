@@ -5,6 +5,7 @@ export const transfer = {
   shortcut: "Transfer",
   from: "From",
   to: "To",
+  routeTo: "to",
   pick: { from: "Transfer from", to: "Transfer to" },
   swap: "Swap From and To",
   pools: { core: "Dash wallet", mixing: "Mixing", mixed: "Mixed", shielded: "Shielded", platform: "Platform" },

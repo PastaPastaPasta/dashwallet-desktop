@@ -631,11 +631,12 @@ function MixedTransfer({ t, pools, walletId, status }: { t: TransferModel; pools
 
 /** The route above its own steps. */
 function RouteHeader({ route }: { route: RouteId }) {
+  const t = useT();
   return (
     <p className="transfer-route" data-testid="transfer-route">
       <span>{T.pools[ROUTES[route].from]}</span>
       <span aria-hidden="true"> → </span>
-      <VisuallyHidden> to </VisuallyHidden>
+      <VisuallyHidden> {t("transfer.routeTo")} </VisuallyHidden>
       <span>{T.pools[ROUTES[route].to]}</span>
     </p>
   );

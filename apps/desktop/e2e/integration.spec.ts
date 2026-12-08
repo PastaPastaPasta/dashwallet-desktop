@@ -115,7 +115,8 @@ test.describe("item 3: movable and dust, the fee actually taken", () => {
     await moveFromPlatform(page);
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-text")).toContainText("The network fee was 0.00002000 tDASH.");
+    await page.getByTestId("platform-move-details").locator("summary").click();
+    await expect(page.getByTestId("platform-move-details")).toContainText("Platform fee paid: 0.00002000 tDASH");
   });
 });
 
