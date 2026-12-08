@@ -64,6 +64,9 @@ const ALLOWED: Record<string, string[]> = {
     "Sent to", "Payment to yourself", "Mined", "CoinJoin Mixing", "CoinJoin Collateral Payment",
     "CoinJoin Make Collateral Inputs", "CoinJoin Create Denominations", "CoinJoin Send", "Platform Transfer",
     "Dust Receive", "Data", "Masternode Registration", "Masternode Update", "Asset Lock", "Other", "(n/a)",
+    "Received", "Sent", "Internal transfer", "Mixing", "Masternode reward", "Provider transaction (ProTx)",
+    "Dash Platform funding", "Added to Shielded", "Pending", "InstantSend", "Conflicted", "Abandoned",
+    "Not accepted", "Locked", "Today", "Yesterday", "Username @", "to", "from",
   ],
   "history/sourceRows.ts": [
     "Received on Platform", "Sent from Platform", "Moved to Dash wallet", "Sent to a Platform address",
@@ -71,6 +74,7 @@ const ALLOWED: Record<string, string[]> = {
     "Recovered from an unfinished transfer", "Username payment refund", "Added to Shielded", "Moved to Platform",
     "Sent to Platform", "Received in Shielded", "Sent from Shielded", "Paid from Shielded", "Paid from Platform",
     "Cancel of an earlier move", "Cancel of an earlier payment",
+    "Replaced by a retry", "May still go through",
   ],
   // The route header's hidden " to " between two pool names: needs a whole-sentence key.
   "screens/TransferSheet.tsx": ["to"],
@@ -78,7 +82,8 @@ const ALLOWED: Record<string, string[]> = {
   "components/basics.tsx": ["Dash"],
   // The Open URI field's placeholder: the dash: scheme, typed as is in every language.
   "screens/ShellDialogs.tsx": ["dash:"],
-  // The proposal link's placeholder: the https:// scheme, typed as is in every language.
+  // The URL fields' placeholder: the https:// scheme, typed as is in every language.
+  "screens/dashpay/EditProfileSheet.tsx": ["https://"],
   "screens/masternodes/CreateProposalSheet.tsx": ["https://"],
 };
 
@@ -116,45 +121,186 @@ interface Node {
 interface Module {
   file: string;
   source: string;
-  values: Map<string, Node>;
+  values: Map<string, Node | null>;
   imports: Map<string, { from: string; name: string }>;
+  exports: Map<string, string>;
+  reexports: Map<string, { from: string; name: string }>;
+  exportAll: string[];
+}
+
+interface Scope {
+  parent?: Scope;
+  bindings: Map<string, Node | null>;
+}
+
+function bindPattern(pattern: Node | null | undefined, bindings: Map<string, Node | null>) {
+  if (!pattern) return;
+  switch (pattern.type) {
+    case "Identifier":
+      bindings.set(pattern.name as string, null);
+      break;
+    case "RestElement":
+      bindPattern(pattern.argument as Node, bindings);
+      break;
+    case "AssignmentPattern":
+      bindPattern(pattern.left as Node, bindings);
+      break;
+    case "ObjectPattern":
+      for (const prop of pattern.properties as Node[]) {
+        bindPattern((prop.type === "RestElement" ? prop.argument : prop.value) as Node, bindings);
+      }
+      break;
+    case "ArrayPattern":
+      for (const el of pattern.elements as (Node | null)[]) bindPattern(el, bindings);
+      break;
+  }
+}
+
+function collectDeclarations(statements: Node[], bindings: Map<string, Node | null>) {
+  for (const statement of statements) {
+    const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration as Node | null : statement;
+    if (declaration?.type === "VariableDeclaration") {
+      for (const binding of declaration.declarations as Node[]) {
+        const id = binding.id as Node;
+        if (id.type === "Identifier") bindings.set(id.name as string, (binding.init as Node | null) ?? null);
+        else bindPattern(id, bindings);
+      }
+    } else if (declaration?.type === "FunctionDeclaration" && declaration.id) {
+      bindings.set((declaration.id as Node).name as string, declaration);
+    } else if (declaration?.type === "ClassDeclaration" && declaration.id) {
+      bindings.set((declaration.id as Node).name as string, null);
+    }
+  }
+}
+
+function childScope(parent: Scope | undefined, fill: (bindings: Map<string, Node | null>) => void): Scope {
+  const bindings = new Map<string, Node | null>();
+  fill(bindings);
+  return { parent, bindings };
+}
+
+function blockScope(parent: Scope | undefined, statements: Node[]): Scope {
+  return childScope(parent, (bindings) => collectDeclarations(statements, bindings));
+}
+
+function fnScope(parent: Scope | undefined, fn: Node): Scope {
+  return childScope(parent, (bindings) => {
+    if (fn.type === "FunctionExpression" && fn.id) bindings.set((fn.id as Node).name as string, fn);
+    for (const param of fn.params as Node[]) bindPattern(param, bindings);
+  });
+}
+
+function exportName(node: Node): string | undefined {
+  return node.type === "Identifier" ? node.name as string : node.type === "Literal" && typeof node.value === "string" ? node.value : undefined;
 }
 
 function parseModule(file: string, source: string) {
   const { program, errors } = parseSync(file, source, { lang: file.endsWith(".tsx") ? "tsx" : "ts" });
   if (errors.length) throw new Error(`${file}: ${errors[0].message}`);
-  const module: Module = { file, source, values: new Map(), imports: new Map() };
-  for (const statement of program.body as unknown as Node[]) {
-    const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration as Node | null : statement;
-    if (declaration?.type === "VariableDeclaration") {
-      for (const binding of declaration.declarations as Node[]) {
-        const id = binding.id as Node;
-        if (id.type === "Identifier" && binding.init) module.values.set(id.name as string, binding.init as Node);
+  const body = program.body as unknown as Node[];
+  const module: Module = {
+    file,
+    source,
+    values: new Map(),
+    imports: new Map(),
+    exports: new Map(),
+    reexports: new Map(),
+    exportAll: [],
+  };
+  collectDeclarations(body, module.values);
+  for (const statement of body) {
+    if (statement.type === "ExportNamedDeclaration" && statement.exportKind !== "type") {
+      const declaration = statement.declaration as Node | null;
+      if (declaration?.type === "VariableDeclaration") {
+        for (const binding of declaration.declarations as Node[]) {
+          const id = binding.id as Node;
+          if (id.type === "Identifier") module.exports.set(id.name as string, id.name as string);
+        }
+      } else if (declaration?.type === "FunctionDeclaration" && declaration.id) {
+        const name = (declaration.id as Node).name as string;
+        module.exports.set(name, name);
+      } else if (statement.specifiers) {
+        const from = (statement.source as Node | null)?.value as string | undefined;
+        if (from && !from.startsWith(".")) continue;
+        for (const specifier of statement.specifiers as Node[]) {
+          if (specifier.type !== "ExportSpecifier" || specifier.exportKind === "type") continue;
+          const local = exportName(specifier.local as Node);
+          const exported = exportName(specifier.exported as Node);
+          if (!local || !exported) continue;
+          if (from) module.reexports.set(exported, { from, name: local });
+          else module.exports.set(exported, local);
+        }
       }
-    } else if (declaration?.type === "FunctionDeclaration" && declaration.id) {
-      module.values.set((declaration.id as Node).name as string, declaration);
+    } else if (statement.type === "ExportAllDeclaration" && statement.exportKind !== "type") {
+      const from = (statement.source as Node).value as string;
+      if (!from.startsWith(".")) continue;
+      if (!statement.exported) module.exportAll.push(from);
+    } else if (statement.type === "ExportDefaultDeclaration") {
+      const declaration = statement.declaration as Node;
+      if (declaration.type === "Identifier") {
+        module.exports.set("default", declaration.name as string);
+      } else if (declaration.type === "FunctionDeclaration" && declaration.id) {
+        const name = (declaration.id as Node).name as string;
+        module.values.set(name, declaration);
+        module.exports.set("default", name);
+      } else {
+        module.values.set("default", declaration);
+        module.exports.set("default", "default");
+      }
     } else if (statement.type === "ImportDeclaration" && statement.importKind !== "type") {
       const from = (statement.source as Node).value as string;
       if (!from.startsWith(".")) continue;
       for (const specifier of statement.specifiers as Node[]) {
-        const imported = specifier.imported as Node | undefined;
-        if (specifier.type === "ImportSpecifier" && specifier.importKind !== "type" && imported?.type === "Identifier")
-          module.imports.set((specifier.local as Node).name as string, { from, name: imported.name as string });
+        if (specifier.type === "ImportSpecifier" && specifier.importKind !== "type") {
+          const imported = exportName(specifier.imported as Node);
+          if (imported) module.imports.set((specifier.local as Node).name as string, { from, name: imported });
+        } else if (specifier.type === "ImportDefaultSpecifier") {
+          module.imports.set((specifier.local as Node).name as string, { from, name: "default" });
+        }
       }
     }
   }
   return { program, module };
 }
 
-function returnValues(statement: Node): Node[] {
+function returnValues(statement: Node, scope: Scope): { node: Node; scope: Scope }[] {
   switch (statement.type) {
-    case "ReturnStatement": return statement.argument ? [statement.argument as Node] : [];
-    case "BlockStatement": return (statement.body as Node[]).flatMap(returnValues);
-    case "IfStatement": return [statement.consequent, statement.alternate].flatMap((branch) => branch ? returnValues(branch as Node) : []);
-    case "SwitchStatement": return (statement.cases as Node[]).flatMap((branch) => (branch.consequent as Node[]).flatMap(returnValues));
-    case "TryStatement": return [statement.block, (statement.handler as Node | null)?.body, statement.finalizer]
-      .flatMap((branch) => branch ? returnValues(branch as Node) : []);
-    default: return [];
+    case "ReturnStatement":
+      return statement.argument ? [{ node: statement.argument as Node, scope }] : [];
+    case "BlockStatement": {
+      const inner = blockScope(scope, statement.body as Node[]);
+      return (statement.body as Node[]).flatMap((s) => returnValues(s, inner));
+    }
+    case "IfStatement":
+      return [statement.consequent, statement.alternate]
+        .flatMap((branch) => branch ? returnValues(branch as Node, scope) : []);
+    case "SwitchStatement": {
+      const statements = (statement.cases as Node[]).flatMap((branch) => branch.consequent as Node[]);
+      const inner = blockScope(scope, statements);
+      return statements.flatMap((s) => returnValues(s, inner));
+    }
+    case "TryStatement": {
+      const handler = statement.handler as Node | null;
+      const catchScope = handler ? childScope(scope, (b) => bindPattern(handler.param as Node | null, b)) : scope;
+      return [
+        ...returnValues(statement.block as Node, scope),
+        ...(handler?.body ? returnValues(handler.body as Node, catchScope) : []),
+        ...(statement.finalizer ? returnValues(statement.finalizer as Node, scope) : []),
+      ];
+    }
+    case "ForStatement":
+    case "ForInStatement":
+    case "ForOfStatement": {
+      const init = (statement.init ?? statement.left) as Node | null | undefined;
+      const inner = init?.type === "VariableDeclaration" ? blockScope(scope, [init]) : scope;
+      return returnValues(statement.body as Node, inner);
+    }
+    case "WhileStatement":
+    case "DoWhileStatement":
+    case "LabeledStatement":
+      return returnValues(statement.body as Node, scope);
+    default:
+      return [];
   }
 }
 
@@ -167,32 +313,85 @@ function unwrap(node: Node): Node {
 export function hardCoded(file: string, source: string, load = (path: string) => existsSync(path) ? readFileSync(path, "utf8") : undefined): string[] {
   const { program, module } = parseModule(file, source);
   const modules = new Map<string, Module | undefined>();
+  const moduleScopes = new Map<Module, Scope>();
+  const rootScope = (mod: Module): Scope => {
+    let scope = moduleScopes.get(mod);
+    if (!scope) {
+      scope = { bindings: mod.values };
+      moduleScopes.set(mod, scope);
+    }
+    return scope;
+  };
+  const loadModule = (fromFile: string, specifier: string): Module | undefined => {
+    const target = resolve(dirname(fromFile), specifier);
+    const candidates = target.endsWith(".ts") ? [target] : [target.replace(/\.js$/, "") + ".ts", join(target, "index.ts")];
+    for (const path of candidates) {
+      if (!modules.has(path)) {
+        const imported = load(path);
+        modules.set(path, imported === undefined ? undefined : parseModule(path, imported).module);
+      }
+      const imported = modules.get(path);
+      if (imported) return imported;
+    }
+  };
   const found: { origin: Module; at: number; text: string }[] = [];
   const visited = new Set<Node>();
   const add = (origin: Module, at: number, text: string) => {
     const trimmed = text.replace(/\s+/g, " ").trim();
     if (LETTER.test(trimmed)) found.push({ origin, at: at + text.search(/\S/), text: trimmed });
   };
-  const binding = (origin: Module, e: Node): { origin: Module; value: Node } | undefined => {
-    if (e.type !== "Identifier") return;
-    const name = e.name as string;
-    const local = origin === module ? undefined : origin.values.get(name);
-    if (local) return { origin, value: unwrap(local) };
-    const entry = origin.imports.get(name);
-    if (!entry) return;
-    const target = resolve(dirname(origin.file), entry.from);
-    const files = target.endsWith(".ts") ? [target] : [target.replace(/\.js$/, "") + ".ts", join(target, "index.ts")];
-    for (const path of files) {
-      if (!modules.has(path)) {
-        const imported = load(path);
-        modules.set(path, imported === undefined ? undefined : parseModule(path, imported).module);
+  const resolveImport = (
+    origin: Module,
+    entry: { from: string; name: string },
+    seen: Set<string>,
+  ): { origin: Module; value: Node; scope: Scope } | undefined => {
+    const target = loadModule(origin.file, entry.from);
+    return target ? resolveExport(target, entry.name, seen) : undefined;
+  };
+  const resolveExport = (
+    origin: Module,
+    name: string,
+    seen = new Set<string>(),
+  ): { origin: Module; value: Node; scope: Scope } | undefined => {
+    const key = `${origin.file}\0${name}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const localName = origin.exports.get(name);
+    if (localName !== undefined) {
+      if (origin.values.has(localName)) {
+        const value = origin.values.get(localName);
+        return value ? { origin, value: unwrap(value), scope: rootScope(origin) } : undefined;
       }
-      const imported = modules.get(path);
-      const value = imported?.values.get(entry.name);
-      if (imported && value) return { origin: imported, value: unwrap(value) };
+      const imported = origin.imports.get(localName);
+      if (imported) return resolveImport(origin, imported, seen);
+    }
+    const reexport = origin.reexports.get(name);
+    if (reexport) return resolveImport(origin, reexport, seen);
+    if (name !== "default") {
+      for (const from of origin.exportAll) {
+        const target = loadModule(origin.file, from);
+        const resolved = target ? resolveExport(target, name, seen) : undefined;
+        if (resolved) return resolved;
+      }
     }
   };
-  const literals = (origin: Module, raw: Node | null | undefined) => {
+  const binding = (
+    origin: Module,
+    e: Node,
+    scope: Scope,
+  ): { origin: Module; value: Node; scope: Scope } | undefined => {
+    if (e.type !== "Identifier") return;
+    const name = e.name as string;
+    for (let current: Scope | undefined = scope; current; current = current.parent) {
+      if (current.bindings.has(name)) {
+        const value = current.bindings.get(name);
+        return value ? { origin, value: unwrap(value), scope: current } : undefined;
+      }
+    }
+    const entry = origin.imports.get(name);
+    return entry ? resolveImport(origin, entry, new Set()) : undefined;
+  };
+  const literals = (origin: Module, raw: Node | null | undefined, scope: Scope) => {
     if (!raw) return;
     const e = unwrap(raw);
     if (visited.has(e)) return;
@@ -200,56 +399,88 @@ export function hardCoded(file: string, source: string, load = (path: string) =>
     if (e.type === "Literal" && typeof e.value === "string") add(origin, e.start, e.value);
     else if (e.type === "TemplateLiteral") {
       for (const q of e.quasis as { start: number; value: { cooked: string } }[]) add(origin, q.start, q.value.cooked);
-      for (const expression of e.expressions as Node[]) literals(origin, expression);
+      for (const expression of e.expressions as Node[]) literals(origin, expression, scope);
     } else if (e.type === "ConditionalExpression") {
-      literals(origin, e.consequent as Node);
-      literals(origin, e.alternate as Node);
+      literals(origin, e.consequent as Node, scope);
+      literals(origin, e.alternate as Node, scope);
     } else if (e.type === "LogicalExpression" || (e.type === "BinaryExpression" && e.operator === "+")) {
-      literals(origin, e.left as Node);
-      literals(origin, e.right as Node);
+      if (e.operator !== "&&") literals(origin, e.left as Node, scope);
+      literals(origin, e.right as Node, scope);
     } else if (e.type === "Identifier") {
-      const imported = binding(origin, e);
-      if (imported) literals(imported.origin, imported.value);
+      const resolved = binding(origin, e, scope);
+      if (resolved) literals(resolved.origin, resolved.value, resolved.scope);
     } else if (e.type === "CallExpression") {
-      const imported = binding(origin, e.callee as Node);
-      if (!imported || !["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"].includes(imported.value.type)) return;
-      const body = imported.value.body as Node;
+      const resolved = binding(origin, e.callee as Node, scope);
+      if (!resolved || !["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"].includes(resolved.value.type)) return;
+      const body = resolved.value.body as Node;
       if (visited.has(body)) return;
+      const innerScope = fnScope(resolved.scope, resolved.value);
       if (body.type === "BlockStatement") {
         visited.add(body);
-        for (const value of returnValues(body)) literals(imported.origin, value);
-      } else literals(imported.origin, body);
+        for (const { node, scope: retScope } of returnValues(body, innerScope)) literals(resolved.origin, node, retScope);
+      } else literals(resolved.origin, body, innerScope);
     } else if (e.type === "MemberExpression") {
-      const imported = binding(origin, e.object as Node);
-      if (imported?.value.type !== "ObjectExpression") return;
+      const resolved = binding(origin, e.object as Node, scope);
+      if (resolved?.value.type !== "ObjectExpression") return;
       const lookup = e.property as Node;
       const name = lookup.type === "Literal" ? lookup.value : !e.computed ? lookup.name : undefined;
-      for (const pair of imported.value.properties as Node[]) {
+      for (const pair of resolved.value.properties as Node[]) {
         if (pair.type !== "Property") continue;
         const key = pair.key as Node;
-        if (name === undefined || name === (key.name ?? key.value)) literals(imported.origin, pair.value as Node);
+        if (name === undefined || name === (key.name ?? key.value)) literals(resolved.origin, pair.value as Node, resolved.scope);
       }
     }
   };
-  const children = (nodes: Node[]) => {
-    for (const c of nodes) if (c.type === "JSXExpressionContainer") literals(module, c.expression as Node);
+  const walk = (node: unknown, scope: Scope) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, scope);
+      return;
+    }
+    const n = node as Node;
+    if (typeof n.type !== "string") return;
+    let nextScope = scope;
+    if (n.type === "BlockStatement") {
+      nextScope = blockScope(scope, n.body as Node[]);
+    } else if (n.type === "FunctionDeclaration" || n.type === "FunctionExpression" || n.type === "ArrowFunctionExpression") {
+      nextScope = fnScope(scope, n);
+    } else if (n.type === "CatchClause") {
+      nextScope = childScope(scope, (b) => bindPattern(n.param as Node | null, b));
+    } else if (n.type === "ForStatement" || n.type === "ForInStatement" || n.type === "ForOfStatement") {
+      const init = (n.init ?? n.left) as Node | null | undefined;
+      if (init?.type === "VariableDeclaration") nextScope = blockScope(scope, [init]);
+    } else if (n.type === "SwitchStatement") {
+      const statements = (n.cases as Node[]).flatMap((c) => c.consequent as Node[]);
+      nextScope = blockScope(scope, statements);
+    }
+    if (n.type === "CallExpression") {
+      const callee = n.callee as Node;
+      if (callee.type === "Identifier" && TEXT_CALLS.has(callee.name as string)) {
+        for (const a of n.arguments as Node[]) literals(module, a, nextScope);
+      }
+    } else if (n.type === "JSXText") {
+      add(module, n.start, n.value as string);
+    } else if (n.type === "JSXElement" || n.type === "JSXFragment") {
+      for (const c of n.children as Node[]) {
+        if (c.type === "JSXExpressionContainer") literals(module, c.expression as Node, nextScope);
+      }
+    } else if (n.type === "JSXAttribute") {
+      const attrName = n.name as Node;
+      const name = attrName.type === "JSXIdentifier"
+        ? attrName.name as string
+        : `${(attrName.namespace as Node).name}:${(attrName.name as Node).name}`;
+      if (TEXT_ATTRIBUTES.has(name) && n.value) {
+        const v = n.value as Node;
+        if (v.type === "Literal") literals(module, v, nextScope);
+        else if (v.type === "JSXExpressionContainer") literals(module, v.expression as Node, nextScope);
+      }
+    }
+    for (const [key, value] of Object.entries(n)) {
+      if (key === "type" || key === "start" || key === "end") continue;
+      walk(value, nextScope);
+    }
   };
-  new Visitor({
-    CallExpression: (n) => {
-      const callee = n.callee as unknown as Node;
-      if (callee.type === "Identifier" && TEXT_CALLS.has(callee.name as string)) for (const a of n.arguments as unknown as Node[]) literals(module, a);
-    },
-    JSXText: (n) => add(module, n.start, n.value),
-    JSXElement: (n) => children(n.children as unknown as Node[]),
-    JSXFragment: (n) => children(n.children as unknown as Node[]),
-    JSXAttribute: (n) => {
-      const name = n.name.type === "JSXIdentifier" ? n.name.name : `${n.name.namespace.name}:${n.name.name.name}`;
-      if (!TEXT_ATTRIBUTES.has(name) || !n.value) return;
-      const v = n.value as unknown as Node;
-      if (v.type === "Literal") literals(module, v);
-      else if (v.type === "JSXExpressionContainer") literals(module, v.expression as Node);
-    },
-  }).visit(program);
+  walk(program, rootScope(module));
   return found.sort((a, b) => a.origin.file.localeCompare(b.origin.file) || a.at - b.at).map(({ origin, at, text }) => {
     const line = origin.source.slice(0, at).split("\n").length;
     return origin === module ? `${line}: ${text}` : `${relative(src, origin.file)}:${line}: ${text}`;
@@ -357,6 +588,38 @@ describe("converted screens", () => {
       "model.ts:1: A fixed label",
       "model.ts:2: A fixed outcome",
       "model.ts:3: A fixed reason",
+    ]);
+  });
+
+  it("resolves function-local constants, local aliases, re-exports, and shadowed imports", () => {
+    const leaf = [
+      'export const shared = "From leaf";',
+      'export const shadowed = "Unused import";',
+      'export const aliased = "Through local alias";',
+      'export function helper() { const local = "Function local copy"; return local; }',
+    ].join("\n");
+    const barrel = [
+      'export { shared as forwarded } from "./leaf";',
+      'export * from "./leaf";',
+    ].join("\n");
+    const screen = [
+      'import { forwarded, aliased, helper } from "./barrel";',
+      'import { shadowed } from "./leaf";',
+      'const topAlias = aliased;',
+      'export const A = ({ shadowed }: { shadowed: string }) => {',
+      '  const localAlias = topAlias;',
+      '  return <div title={localAlias}>{forwarded}{helper()}{shadowed}</div>;',
+      '};',
+    ].join("\n");
+    const fixtures: Record<string, string> = {
+      [join(src, "leaf.ts")]: leaf,
+      [join(src, "barrel.ts")]: barrel,
+    };
+    const found = hardCoded(join(src, "probe.tsx"), screen, (file) => fixtures[file]);
+    expect(found).toEqual([
+      "leaf.ts:1: From leaf",
+      "leaf.ts:3: Through local alias",
+      "leaf.ts:4: Function local copy",
     ]);
   });
 
