@@ -2850,6 +2850,37 @@ async fn a_new_chain_keeps_its_backoff_on_a_full_map() {
     assert!(!rig.pipeline.fetches_one_at_a_time("good.test"));
 }
 
+/// Even after a host's 429 entry is evicted by [`HOST_BACKOFFS`] longer-lived
+/// 429s on other hosts, the published URL's own failure row still stops the
+/// next read within its clamped `Retry-After`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_per_url_row_outlives_an_evicted_host() {
+    use super::avatar_fetch::HOST_BACKOFFS;
+    let rig = Rig::new().await;
+    rig.script.answer("evicted.test", vec![vec![LOCAL]]);
+    let bytes = png(8, 8);
+    rig.server
+        .route("/evicted.png", Route::status(429, &[("Retry-After", "30")]));
+    let profile = profile_for(&rig.server.url("evicted.test", "/evicted.png"), &bytes);
+    assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    assert!(within(rig.pipeline.backoff_left("evicted.test"), 30));
+
+    for i in 0..HOST_BACKOFFS {
+        rig.pipeline
+            .seed_host_limit(&format!("longer{i}.test"), Duration::from_secs(600), true);
+    }
+    assert!(
+        rig.pipeline.backoff_left("evicted.test").is_none(),
+        "expected evicted.test to be evicted from host map: {:?}",
+        rig.pipeline.backoff_left("evicted.test")
+    );
+    assert!(!rig.pipeline.fetches_one_at_a_time("evicted.test"));
+
+    assert_eq!(rig.read(&profile).await, Err(AvatarError::FetchFailed));
+    let hits = rig.server.hits();
+    assert_eq!(hit_count(&hits, "/evicted.png"), 1, "{hits:?}");
+}
+
 /// The per-URL row lasts the clamped Retry-After, not the ten-minute
 /// failure window. The host wait is cleared so only the row can stop the
 /// middle read.
