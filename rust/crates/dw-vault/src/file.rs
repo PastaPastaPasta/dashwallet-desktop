@@ -5,7 +5,8 @@
 //! slot_p    passphrase slot: Argon2id params + salt + DEK sealed under the KEK
 //!           AAD = "dw-vault/slot-p/v1" ‖ vault_id ‖ network ‖ params ‖ salt
 //! slot_o    OS-store slot: where the DEK lives in the OS secret store
-//!           (only while the vault is unencrypted)
+//!           (while unencrypted, or until retirement finishes after `encrypt`
+//!           deletes the OS-store entry)
 //! throttle  failed passphrase attempts (UX throttling, IOS-012; not authenticated)
 //! records   record_id → XChaCha20-Poly1305(DEK, payload)
 //!           AAD = "dw-vault/record/v1" ‖ vault_id ‖ network ‖ schema_ver ‖ record_id
