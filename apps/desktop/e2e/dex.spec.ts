@@ -364,13 +364,20 @@ for (const theme of THEMES) {
     // While the network has not answered, Back stays shut.
     await expect(page.getByTestId("dex-sell-sent-in-flight")).toBeVisible();
     await expect(page.getByTestId("dex-sell-sent-back")).toBeDisabled();
+    const txid = await page.getByTestId("dex-sell-sent-txid").innerText();
     await shot(page, `dex-sell-sent-in-flight-${theme}`);
 
     // The broadcast lands and its order is saved: the swap is listed, and the portal is back.
     await release.evaluate((r) => r());
     await expect(page.getByTestId("dex-portal")).toBeVisible();
     await expect(page.getByTestId("dex-sell-sent-unknown")).toHaveCount(0);
-    await expect(page.locator(".dex-order-row").first()).toContainText("1.5 DASH");
+    const orderRow = page.locator(".dex-order-row").first();
+    await expect(orderRow).toContainText("1.5 DASH");
+    await orderRow.click();
+    const details = page.getByTestId("dex-order-detail");
+    await expect(details).toContainText(txid);
+    await page.getByTestId("dex-order-refresh").click();
+    await expect(details).toHaveAttribute("data-status", "swapping");
   });
 
   test(`A Pay hand-off while a swap's outcome is unread says why it was dropped (${theme})`, async ({ page }) => {
@@ -669,7 +676,8 @@ async function setSellProvider(page: Page, provider: DexProvider) {
 }
 
 test("Sell shows the current provider while the estimate and Review change routes", async ({ page }) => {
-  await page.clock.install();
+  const pauseTime = new Date("2026-01-01T12:00:00Z");
+  await page.clock.install({ time: pauseTime.getTime() - 60_000 });
   await openArbitrumSell(page);
   await setSellProvider(page, "maya");
   const amount = page.getByTestId("dex-sell-amount");
@@ -678,7 +686,7 @@ test("Sell shows the current provider while the estimate and Review change route
   await expect(estimate).toContainText("Maya Protocol");
 
   await setSellProvider(page, "near");
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 50));
+  await page.clock.pauseAt(pauseTime);
   await amount.fill("2");
   expect(await page.getByTestId("dex-sell-flow").getByText("Maya Protocol · ~2 min", { exact: true }).count()).toBe(0);
   await page.clock.resume();
@@ -843,6 +851,41 @@ test("Reopening Sell estimates its own draft when the new quote has identical te
 
   await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
   expect(await calls("dex_prepare_sell_draft")).toBe(2);
+});
+
+test("Reopening Sell does not show a payment result from a previous visit interrupted before broadcast", async ({ page }) => {
+  await page.clock.setFixedTime(new Date());
+  await openArbitrumSell(page);
+  await page.getByTestId("dex-sell-amount").fill("1");
+  await reviewArbitrumSell(page);
+  const deposit = page.getByTestId("dex-sell-deposit-shown");
+  const reviewedAddress = await deposit.innerText();
+  const calls = (command: string) => page.evaluate((c) => window.__dwFixture!.calls.filter((call) => call === c).length, command);
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
+  await page.getByTestId("dex-sell-confirm").click();
+  const pass = page.getByTestId("pay-confirm-passphrase");
+  if (await pass.isVisible()) await pass.fill("demo");
+  await page.getByTestId("pay-confirm-send").click();
+  await expect.poll(() => calls("authorize")).toBe(1);
+
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  const unlock = page.getByTestId("lock-field");
+  await unlock.fill("demo");
+  await unlock.press("Enter");
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await page.getByTestId("sidebar-swap").click();
+  await page.getByTestId("dex-start-sell").click();
+  await page.getByTestId(ARB_USDC).click();
+  await page.getByTestId("dex-sell-amount").fill("1");
+  await enterArbitrumReview(page);
+  await expect(deposit).toHaveText(reviewedAddress);
+
+  await release.evaluate((done) => done());
+  await release.dispose();
+  await expect.poll(() => calls("revoke_grant")).toBeGreaterThan(0);
+  await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+  await expect(page.getByTestId("pay-result-failed")).toHaveCount(0);
+  expect(await calls("dex_sell_broadcast")).toBe(0);
 });
 
 test("Swap shows Mainnet-only gate on testnet", async ({ page }) => {
