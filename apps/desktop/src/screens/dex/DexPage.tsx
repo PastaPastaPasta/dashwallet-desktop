@@ -16,7 +16,7 @@ import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput } from "../.
 import { AssetIcon } from "../../dex/AssetIcon";
 import { buyDepositStatus, buyRefreshOffered, quoteLive } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
-import { acknowledgeSell, modeAfterResult, modeAfterSend, pinReviewed, SellDeposit, sellKey, subscribeUnsettledSells, unsettledSell, type ReviewedSell, type SellMode, type SellSent } from "../../dex/sell";
+import { acknowledgeSell, modeAfterResult, modeAfterSend, pinReviewed, SellDeposit, sellKey, subscribeUnsettledSells, unsettledSell, SWAP_DRAFT_CLOSED, type ReviewedSell, type SellMode, type SellSent } from "../../dex/sell";
 import { amountAfterAssetChange, asciiUpper, assetContract, defaultBuyAsset, isCanonicalAsset, pickerRows, sameAssetId } from "../../dex/picker";
 import { buildDepositUri } from "../../dex/uri";
 import { useDisplay } from "../../format/display";
@@ -104,8 +104,6 @@ function useQuoteLive(expiresAt: number | null | undefined): boolean {
   return live;
 }
 
-const SWAP_DRAFT_CLOSED = { code: "send.cancelled", message: "The swap draft is not ready.", data: null };
-
 /** Custom DraftApi for Dash DEX Sell swaps using `dexPrepareSellDraft` (supports optional Maya OP_RETURN memo):
  * the deposit of the reviewed quote, broadcast once at most. */
 function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSell | null, onSent: (sent: SellSent) => void): DraftApi {
@@ -118,9 +116,6 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
     if (!reviewed) return null;
     return {
       deposit: new SellDeposit(b, walletId, reviewed, (sent) => onSentRef.current(sent)),
-      lifetime: null as symbol | null,
-      draft: null as Promise<number> | null,
-      queue: Promise.resolve() as Promise<unknown>,
       broadcasts: new Set<Promise<unknown>>(),
       txids: new Map<number, string>(),
       attempted: new Set<number>(),
@@ -129,10 +124,8 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
   const expiresAt = reviewed?.expiresAt ?? null;
 
   const close = useCallback(async () => {
-    if (!attempt?.lifetime) return;
-    attempt.lifetime = null;
-    const pending = attempt.draft;
-    attempt.draft = null;
+    if (!attempt) return;
+    const pending = attempt.deposit.retire();
     if (!pending) return;
     const handle = await pending.catch(() => null);
     if (handle === null) return;
@@ -148,32 +141,19 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
 
   useLayoutEffect(() => {
     if (!attempt) return;
-    attempt.lifetime = Symbol();
+    attempt.deposit.activate();
     return () => {
       void close();
     };
   }, [attempt, close]);
 
   const withDraft = useCallback(<T,>(job: (draft: number) => Promise<T>): Promise<T> => {
-    const lifetime = attempt?.lifetime;
-    if (!attempt || !lifetime) return Promise.reject(SWAP_DRAFT_CLOSED);
-    const checkActive = () => {
-      if (attempt.lifetime !== lifetime || lockedNow.current) throw SWAP_DRAFT_CLOSED;
-    };
-    const run = attempt.queue.then(async () => {
-      checkActive();
-      attempt.deposit.refuseIfSent();
-      const r = attempt.deposit.reviewed;
-      const pending = attempt.draft ??= b.dexPrepareSellDraft(walletId, r.depositAddress, r.amountDuffs, r.memo, r.expiresAt);
-      const handle = await pending.catch((e: unknown) => {
-        if (attempt.draft === pending) attempt.draft = null;
-        throw e;
-      });
-      checkActive();
-      return job(handle);
-    });
-    attempt.queue = run.catch(() => undefined);
-    return run;
+    if (!attempt) return Promise.reject(SWAP_DRAFT_CLOSED);
+    return attempt.deposit.withDraft(
+      (r) => b.dexPrepareSellDraft(walletId, r.depositAddress, r.amountDuffs, r.memo, r.expiresAt),
+      () => lockedNow.current,
+      job,
+    );
   }, [b, walletId, attempt]);
 
   const estimate = useCallback(
@@ -200,7 +180,7 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
 
   const broadcast = useCallback(
     (d: number, prepared: number) => {
-      if (!attempt?.lifetime) return Promise.reject(SWAP_DRAFT_CLOSED);
+      if (!attempt?.deposit.active) return Promise.reject(SWAP_DRAFT_CLOSED);
       const retry = attempt.attempted.has(prepared);
       attempt.attempted.add(prepared);
       const p = attempt.deposit.broadcast(d, prepared, attempt.txids.get(prepared) ?? "", retry);
@@ -823,7 +803,9 @@ export function SellFlow({
   const dryEstimate = dryQuote.isFetching ? undefined : dryQuote.data;
 
   // Only opening Review or pressing Refresh asks for a live quote.
+  const sellVisitId = useId();
   const [quoteNonce, setQuoteNonce] = useState(0);
+  const reviewIdentity = `${sellVisitId}:${quoteNonce}`;
   const [reviewed, setReviewed] = useState<ReviewedSell | null>(null);
   const [sent, setSent] = useState<SellSent | null>(null);
   const sentRef = useRef<SellSent | null>(null);
@@ -833,7 +815,7 @@ export function SellFlow({
     setStep(next);
   };
   const liveQuote = useQuery({
-    queryKey: ["dex", walletId, "sell-live", asset?.id, normalizedSellAmount, destination, quoteNonce],
+    queryKey: ["dex", walletId, "sell-live", asset?.id, normalizedSellAmount, destination, reviewIdentity],
     queryFn: () =>
       b.dexQuote(walletId, {
         direction: "sell",
@@ -901,7 +883,7 @@ export function SellFlow({
     DEFAULT_ADVANCED,
     locked || sheets.held || !pinned || sent !== null,
     shown,
-    `dex:${pinned ? sellKey(pinned) : ""}:${quoteNonce}`,
+    `dex:${reviewIdentity}:${pinned ? sellKey(pinned) : ""}`,
   );
 
   const txProblem = general ?? (estimate.isError ? failureText(estimate.error, shown.chain, shown.amountUnit) : null);

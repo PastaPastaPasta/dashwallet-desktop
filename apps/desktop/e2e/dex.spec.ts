@@ -651,10 +651,14 @@ async function openArbitrumSell(page: Page) {
   await page.getByTestId(ARB_USDC).click();
 }
 
-async function reviewArbitrumSell(page: Page) {
+async function enterArbitrumReview(page: Page) {
   await page.getByTestId("dex-sell-next-dest").click();
   await page.getByTestId("dex-sell-address").fill(SELL_DESTINATION);
   await page.getByTestId("dex-sell-next-review").click();
+}
+
+async function reviewArbitrumSell(page: Page) {
+  await enterArbitrumReview(page);
   await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
 }
 
@@ -784,6 +788,61 @@ test("Sell discards a queued balance estimate when Review refreshes to another p
   );
   expect(draftAddresses).toEqual([mayaDeposit]);
   expect(await calls("draft_estimate")).toBe(estimates + 2);
+});
+
+test("Reopening Sell requests a fresh live quote while the previous visit's quote is pending", async ({ page }) => {
+  await openArbitrumSell(page);
+  const amount = page.getByTestId("dex-sell-amount");
+  await amount.fill("1");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("NEAR Intents");
+  const quotes = () => page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "dex_quote").length);
+  const beforeReview = await quotes();
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dex_quote"));
+  await enterArbitrumReview(page);
+  await expect(page.getByTestId("dex-sell-quoting")).toBeVisible();
+  await expect.poll(quotes).toBe(beforeReview + 1);
+  await page.getByRole("button", { name: "All swaps", exact: true }).click();
+
+  await setSellProvider(page, "maya");
+  await page.getByTestId("dex-start-sell").click();
+  await amount.fill("1");
+  await enterArbitrumReview(page);
+  const review = page.getByTestId("dex-sell-review");
+  await expect(review).toBeVisible();
+  await release.evaluate((done) => done());
+  await release.dispose();
+
+  await expect(review.getByText("Maya Protocol", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+});
+
+test("Reopening Sell estimates its own draft when the new quote has identical terms", async ({ page }) => {
+  await page.clock.setFixedTime(new Date());
+  await openArbitrumSell(page);
+  const amount = page.getByTestId("dex-sell-amount");
+  await amount.fill("1");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dex_prepare_sell_draft"));
+  const calls = (command: string) => page.evaluate((c) => window.__dwFixture!.calls.filter((call) => call === c).length, command);
+  await enterArbitrumReview(page);
+  const deposit = page.getByTestId("dex-sell-deposit-shown");
+  const firstDeposit = await deposit.innerText();
+  await expect.poll(() => calls("dex_prepare_sell_draft")).toBe(1);
+  await page.getByRole("button", { name: "All swaps", exact: true }).click();
+
+  await page.getByTestId("dex-start-sell").click();
+  await amount.fill("1");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
+  const quotes = await calls("dex_quote");
+  await enterArbitrumReview(page);
+  await expect.poll(() => calls("dex_quote")).toBe(quotes + 1);
+  await expect(deposit).toHaveText(firstDeposit);
+  await release.evaluate((done) => done());
+  await release.dispose();
+  await expect.poll(() => calls("close_draft")).toBe(1);
+
+  await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+  expect(await calls("dex_prepare_sell_draft")).toBe(2);
 });
 
 test("Swap shows Mainnet-only gate on testnet", async ({ page }) => {
