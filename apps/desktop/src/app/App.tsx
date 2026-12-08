@@ -1,12 +1,12 @@
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage, hasCode, type Backend } from "../api/backend";
-import type { LockStatus, LaunchInfo, TxRow, WalletSummary } from "../api/generated/types";
+import type { LaunchInfo, TxRow, WalletSummary } from "../api/generated/types";
 import { closeWalletGate, forgetWalletContent, lockGeneration, useWalletGateClosed } from "../api/lockGate";
-import { isFirstRun, keys, networkOpenAllowed, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
+import { isFirstRun, networkOpenAllowed, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
 import { useSyncItems } from "../api/syncItems";
 import { DashButton, DashLogo } from "../components/basics";
-import { ErrorBoundary, InlineErrorFallback, ScreenErrorFallback, SheetErrorBoundary } from "../components/ErrorBoundary";
+import { ErrorBoundary, PopoverErrorFallback, ScreenErrorFallback, SheetErrorBoundary } from "../components/ErrorBoundary";
 import { EMPTY, walletListGate, walletReadyToOpen } from "../components/emptyStates";
 import { EmptyState, LoadingState } from "../components/history";
 import { SwitchingCard } from "../components/networkPicker";
@@ -48,14 +48,14 @@ import { Transactions } from "../screens/Transactions";
 import { TxDetailSheet } from "../screens/TxDetailSheet";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
 import { rowSource } from "../history/sourceRows";
-import { ACTIVITY_EVENTS, armedFor, AutoLockTimer } from "../settings/autoLock";
 import { useDisplay } from "../format/display";
-import { SecurityText } from "../settings/security";
 import { useStatusRegistration } from "../dashpay/queries";
 import { PictureScope, usePictureScopeValue } from "../dashpay/profileQueries";
 import { useMasternodesItem } from "../governance/queries";
+import { resetMasternodeKeysQueries, resetNotificationsPopoverQueries, resetScreenQueries, resetSyncSheetQueries, resetTxDetailQueries } from "./retryQueries";
 import { useSavedLinksOffer } from "./savedLinksOffer";
 import { focusPage, useShellBridge } from "./shellBridge";
+import { useVaultLockGuard } from "./vaultLockGuard";
 import { openFailure, type OpenFailure } from "./openFailure";
 import { mark } from "./startup";
 import { useThemeAttribute } from "./theme";
@@ -67,9 +67,6 @@ import { useModel } from "../onboarding/model";
 import { navigate, ui, useUi } from "./ui";
 
 const closeDialog = () => ui.set({ dialog: null, recoveryWallet: null, mnKeysRole: null });
-const SHELL_QUERY_ROOTS = new Set<unknown>([keys.network[0], keys.lockStatus[0], keys.wallets[0]]);
-const resetContentQueries = (client: QueryClient) =>
-  void client.resetQueries({ predicate: (q) => !SHELL_QUERY_ROOTS.has(q.queryKey[0]) });
 const closeOnboarding = () => ui.set({ onboarding: false });
 const closeForgot = () => ui.set({ forgotPassphrase: false });
 const closeConnect = () => {
@@ -116,32 +113,6 @@ function Splash({ error, retrying, onRetry }: { error: OpenFailure | null; retry
   );
 }
 
-/** Auto lock (U-04 D12): armed while an encrypted vault holds its key and a wait is chosen;
- * input in the window restarts it, and on expiry the vault locks as the Lock button locks it. */
-function useAutoLock(backend: Backend, client: QueryClient, status: LockStatus | undefined, secs: number | null) {
-  const armed = secs !== null && armedFor(status?.state, status?.encrypted);
-  useEffect(() => {
-    if (!armed || secs === null) return;
-    const timer = new AutoLockTimer();
-    timer.arm(secs, () => {
-      const since = lockGeneration();
-      return backend.lock().then(
-        () => {
-          closeWalletGate(client, since);
-          showShellToast(SecurityText.lockedAutomatically);
-        },
-        (e) => showShellToast(t("app.lockFailed", { error: errorMessage(e) })),
-      );
-    });
-    const onActivity = () => timer.activity();
-    for (const e of ACTIVITY_EVENTS) window.addEventListener(e, onActivity, { capture: true, passive: true });
-    return () => {
-      timer.disarm();
-      for (const e of ACTIVITY_EVENTS) window.removeEventListener(e, onActivity, { capture: true });
-    };
-  }, [backend, client, armed, secs]);
-}
-
 type WalletList = ReturnType<typeof useWallets>;
 
 /** The window's wallet as the shell shows it: its pages, toolbar, sidebar, status bar and the
@@ -168,6 +139,7 @@ function WalletChrome({
   canLock: boolean;
   onLock: () => void;
 }) {
+  const tr = useT();
   const launch = useLaunch();
   const client = useQueryClient();
   const { network } = launch;
@@ -254,12 +226,17 @@ function WalletChrome({
             scope="popover:notifications"
             resetKeys={[bellOwner]}
             fallback={({ error, componentStack, reset }) => (
-              <InlineErrorFallback
+              <PopoverErrorFallback
+                id={id}
+                title={tr("notifications.title")}
                 scope="popover:notifications"
                 error={error}
                 componentStack={componentStack}
-                onReload={reset}
-                onClose={() => close({ refocus: true })}
+                onReload={() => {
+                  resetNotificationsPopoverQueries(client, wallet.walletId, main);
+                  reset();
+                }}
+                onClose={close}
               />
             )}
           >
@@ -296,7 +273,7 @@ function WalletChrome({
                   error={error}
                   componentStack={componentStack}
                   onReload={() => {
-                    resetContentQueries(client);
+                    resetScreenQueries(client, route, wallet?.walletId);
                     reset();
                   }}
                   onGoHome={
@@ -337,7 +314,7 @@ function WalletChrome({
         <SheetErrorBoundary
           scope={rowSource({ txid: detail! }) ? "sheet:sourceDetail" : "sheet:txDetail"}
           resetKeys={[wallet!.walletId, detail]}
-          onReload={() => resetContentQueries(client)}
+          onReload={() => resetTxDetailQueries(client, wallet!.walletId, detail!)}
           onClose={() => ui.set({ detail: null })}
         >
           {rowSource({ txid: detail! }) ? (
@@ -414,18 +391,22 @@ function Shell() {
     }
   }, [locked, lockShown, wallet]);
 
+  const lockGuard = useVaultLockGuard();
   const canLock = lock.data?.encrypted === true && !locked;
   const lockNow = () => {
     if (!canLock) return;
-    // The answer closes the gate unless the lock state moved on before it came (its event, an unlock).
+    if (lockGuard) {
+      void lockGuard.lockNow("manual");
+      return;
+    }
+    // Fallback when Shell renders without the root guard (for example in isolated tests).
     const since = lockGeneration();
     backend.lock().then(
       () => closeWalletGate(client, since),
       (e) => showShellToast(t("app.lockFailed", { error: errorMessage(e) })),
     );
   };
-  useShellBridge(backend, network.dirName, launch.selftestLinkTrace, lockNow);
-  useAutoLock(backend, client, lock.data, useUi((s) => s.prefs.autoLockSecs));
+  useShellBridge(backend, network.dirName, launch.selftestLinkTrace, lockGuard ? null : lockNow);
   useShellProtection(backend, discreet, canLock, secretShown);
 
   // Onboarding (U-02 D1): a network without a wallet opens it, and it stays open until its
@@ -500,17 +481,15 @@ function Shell() {
         />
       )}
       {connect && connectWallet && (
-        <SheetErrorBoundary scope="sheet:appConnect" resetKeys={[connectWallet.walletId, connect.linkId]} onClose={closeConnect}>
-          <AppConnectSheet
-            key={`${connectWallet.walletId}-${connect.linkId}`}
-            walletId={connectWallet.walletId}
-            linkId={connect.linkId}
-            returnsTo={connect.returnsTo}
-            network={network}
-            walletConnect={connect.walletConnect}
-            onClose={closeConnect}
-          />
-        </SheetErrorBoundary>
+        <AppConnectSheet
+          key={`${connectWallet.walletId}-${connect.linkId}`}
+          walletId={connectWallet.walletId}
+          linkId={connect.linkId}
+          returnsTo={connect.returnsTo}
+          network={network}
+          walletConnect={connect.walletConnect}
+          onClose={closeConnect}
+        />
       )}
       {shown === "openUri" && (
         <SheetErrorBoundary scope="sheet:openUri" onClose={closeDialog}>
@@ -523,7 +502,12 @@ function Shell() {
         </SheetErrorBoundary>
       )}
       {shown === "mnKeys" && wallet && (
-        <SheetErrorBoundary scope="sheet:mnKeys" resetKeys={[wallet.walletId, mnKeysRole]} onClose={closeDialog}>
+        <SheetErrorBoundary
+          scope="sheet:mnKeys"
+          resetKeys={[wallet.walletId, mnKeysRole]}
+          onReload={() => resetMasternodeKeysQueries(client, wallet.walletId)}
+          onClose={closeDialog}
+        >
           <MasternodeKeysSheet key={wallet.walletId} walletId={wallet.walletId} watchOnly={wallet.watchOnly} role={mnKeysRole} onClose={closeDialog} />
         </SheetErrorBoundary>
       )}
@@ -533,7 +517,7 @@ function Shell() {
         </SheetErrorBoundary>
       )}
       {shown === "sync" && (
-        <SheetErrorBoundary scope="sheet:sync" resetKeys={[wallet?.walletId ?? null]} onClose={closeDialog}>
+        <SheetErrorBoundary scope="sheet:sync" resetKeys={[wallet?.walletId ?? null]} onReload={() => resetSyncSheetQueries(client)} onClose={closeDialog}>
           <SyncSheet walletId={wallet?.walletId ?? null} onClose={closeDialog} />
         </SheetErrorBoundary>
       )}
@@ -543,7 +527,7 @@ function Shell() {
         </SheetErrorBoundary>
       )}
       {onboarding && (
-        <SheetErrorBoundary scope="sheet:onboarding" onClose={noWallet ? null : closeOnboarding}>
+        <SheetErrorBoundary scope="sheet:onboarding" inert={notice || shown === "about"} onClose={noWallet ? null : closeOnboarding}>
           <Onboarding network={network} inert={notice || shown === "about"} onCancel={noWallet ? null : closeOnboarding} onDone={finishOnboarding} />
         </SheetErrorBoundary>
       )}
@@ -614,7 +598,9 @@ function FirstRun() {
   const notice = !noticeSaved && !noticeClosed;
   return (
     <>
-      <Onboarding network={launch.network} inert={notice} onCancel={null} onDone={() => undefined} />
+      <SheetErrorBoundary scope="sheet:onboarding" inert={notice} onClose={null}>
+        <Onboarding network={launch.network} inert={notice} onCancel={null} onDone={() => undefined} />
+      </SheetErrorBoundary>
       {notice && (
         <SheetErrorBoundary scope="sheet:preReleaseNotice" onClose={() => setNoticeClosed(true)}>
           <PreReleaseNotice

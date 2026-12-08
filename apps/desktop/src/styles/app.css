@@ -4897,6 +4897,10 @@ select.verbatim,
   padding: var(--dw-space-m);
 }
 
+.bell-popover .error-boundary-inline {
+  padding: 0;
+}
+
 .error-boundary-title {
   font-size: var(--dw-type-title3-size);
   font-weight: var(--dw-type-title3-weight);

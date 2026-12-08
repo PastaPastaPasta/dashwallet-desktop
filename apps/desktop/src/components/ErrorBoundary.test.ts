@@ -5,7 +5,9 @@ import { DEFAULT_PREFS, ui } from "../app/ui";
 import {
   ErrorBoundary,
   formatErrorDetails,
+  handleCaughtError,
   InlineErrorFallback,
+  PopoverErrorFallback,
   reportRenderError,
   resetKeysChanged,
   RootErrorFallback,
@@ -19,26 +21,88 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("ErrorBoundary helpers", () => {
-  it("formats Error instances with bounded stack and component stack", () => {
-    const err = new TypeError("Cannot read properties of null (reading 'kind')");
-    err.stack = Array.from({ length: 25 }, (_, i) => `    at frame${i} (app.js:${i + 1}:1)`).join("\n");
-    const comp = Array.from({ length: 20 }, (_, i) => `    at Comp${i}`).join("\n");
+describe("ErrorBoundary redacted diagnostics", () => {
+  it("formats allowlisted Error kinds with bounded sanitized frames and strips messages, paths and URLs", () => {
+    const secret = "abandon ability able about above absent XySecretDashAddr123";
+    const err = new TypeError(`Cannot read properties of null: ${secret}\n    at leakedFrame (secret.js:1:1)`);
+    err.stack = [
+      `TypeError: Cannot read properties of null: ${secret}`,
+      `    at leakedFrame (secret.js:1:1)`,
+      ...Array.from({ length: 25 }, (_, i) => `    at frame${i} (http://127.0.0.1:4173/assets/index-${i}.js?token=secretToken${i}:10${i}:5)`),
+      `    at renderRow (file:///Users/alice/private-wallet/src/Transactions.tsx:45:12)`,
+    ].join("\n");
+    const comp = Array.from({ length: 20 }, (_, i) => `    at Comp${i} (http://localhost:5173/src/private/Comp${i}.tsx:12:4)`).join("\n");
     const details = formatErrorDetails("screen:activity", err, comp);
+
     expect(details).toContain("Scope: screen:activity");
-    expect(details).toContain("Error: TypeError: Cannot read properties of null (reading 'kind')");
-    expect(details).toContain("frame0");
-    expect(details).toContain("frame11");
+    expect(details).toContain("Error: TypeError");
+    expect(details).toContain("at frame0 (index-0.js:100:5)");
+    expect(details).toContain("at frame11 (index-11.js:1011:5)");
     expect(details).not.toContain("frame12");
     expect(details).toContain("Component stack:");
-    expect(details).toContain("Comp0");
-    expect(details).toContain("Comp11");
+    expect(details).toContain("at Comp0");
+    expect(details).toContain("at Comp11");
     expect(details).not.toContain("Comp12");
+
+    // Zero leakage of raw error message, secrets, query strings, origins, or filesystem paths.
+    expect(details).not.toContain("abandon");
+    expect(details).not.toContain("XySecretDashAddr123");
+    expect(details).not.toContain("Cannot read properties");
+    expect(details).not.toContain("leakedFrame");
+    expect(details).not.toContain("secretToken");
+    expect(details).not.toContain("127.0.0.1");
+    expect(details).not.toContain("/Users/alice");
+    expect(details).not.toContain("localhost:5173");
   });
 
-  it("formats non-Error throws without leaking arbitrary object properties", () => {
-    expect(formatErrorDetails("app", "boom")).toBe("Scope: app\nError: boom");
-    expect(formatErrorDetails("app", { secret: "twelve words" })).toBe("Scope: app\nError: Unknown render error");
+  it("redacts arbitrary thrown strings, non-allowlisted custom Error names and object payloads", () => {
+    expect(formatErrorDetails("app", "twelve secret recovery words")).toBe("Scope: app\nError: Non-Error throw");
+    expect(formatErrorDetails("app", { secret: "twelve words" })).toBe("Scope: app\nError: Non-Error throw");
+
+    const custom = new Error("user@example.com balance 123 DASH");
+    custom.name = "SecretCustomErrorName";
+    custom.stack = "SecretCustomErrorName: user@example.com balance 123 DASH\nrenderRow@tauri://localhost/assets/main.js:77:9";
+    const formatted = formatErrorDetails("sheet:txDetail", custom);
+    expect(formatted).toContain("Scope: sheet:txDetail");
+    expect(formatted).toContain("Error: Error");
+    expect(formatted).toContain("at renderRow (main.js:77:9)");
+    expect(formatted).not.toContain("SecretCustomErrorName");
+    expect(formatted).not.toContain("user@example.com");
+    expect(formatted).not.toContain("123 DASH");
+    expect(formatted).not.toContain("tauri://");
+
+    // Unknown or unsafe scope characters collapse to "unknown".
+    expect(formatErrorDetails("screen:bad scope/secret?x=1", "boom")).toBe("Scope: unknown\nError: Non-Error throw");
+  });
+
+  it("logs redacted details through console.error and routes React 19 onCaughtError without raw dumps or duplicates", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const err = new RangeError("secret balance 42.5 DASH");
+    err.stack = "RangeError: secret balance 42.5 DASH\n    at PayForm (http://127.0.0.1:4173/assets/pay.js?k=v:9:3)";
+
+    reportRenderError("screen:pay", err, { componentStack: "\n    at PayPage (http://127.0.0.1:4173/src/Pay.tsx:1:1)" });
+    expect(spy).toHaveBeenCalledTimes(1);
+    const logged = String(spy.mock.calls[0]?.[0] ?? "");
+    expect(logged).toContain("[dashpay] render error (screen:pay)");
+    expect(logged).toContain("Error: RangeError");
+    expect(logged).toContain("at PayForm (pay.js:9:3)");
+    expect(logged).toContain("at PayPage");
+    expect(logged).not.toContain("secret balance");
+    expect(logged).not.toContain("42.5");
+    expect(logged).not.toContain("127.0.0.1");
+
+    // onCaughtError suppresses duplicate logging for our own ErrorBoundary instances.
+    const ownBoundary = new ErrorBoundary({ scope: "screen:pay", fallback: () => null, children: null });
+    handleCaughtError(err, { componentStack: "\n    at PayPage", errorBoundary: ownBoundary });
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    // Any other boundary still logs through the redacted path rather than React's raw default.
+    handleCaughtError("secret raw throw", { componentStack: "\n    at OtherComp", errorBoundary: {} });
+    expect(spy).toHaveBeenCalledTimes(2);
+    const otherLogged = String(spy.mock.calls[1]?.[0] ?? "");
+    expect(otherLogged).toContain("[dashpay] render error (caught)");
+    expect(otherLogged).toContain("Error: Non-Error throw");
+    expect(otherLogged).not.toContain("secret raw throw");
   });
 
   it("detects resetKeys changes using Object.is", () => {
@@ -50,15 +114,6 @@ describe("ErrorBoundary helpers", () => {
     expect(resetKeysChanged(["home"], ["home", "w1"])).toBe(true);
     expect(resetKeysChanged(undefined, ["home"])).toBe(true);
     expect(resetKeysChanged(undefined, undefined)).toBe(false);
-  });
-
-  it("logs render errors through console.error with scope and details", () => {
-    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    reportRenderError("screen:pay", new Error("bad dto"), { componentStack: "\n    at PayPage" });
-    expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy.mock.calls[0]?.[0]).toContain("[dashpay] render error (screen:pay)");
-    expect(spy.mock.calls[0]?.[0]).toContain("Error: bad dto");
-    expect(spy.mock.calls[0]?.[0]).toContain("at PayPage");
   });
 
   it("captures errors in getDerivedStateFromError and resets when resetKeys change", () => {
@@ -100,8 +155,8 @@ describe("ErrorBoundary helpers", () => {
 });
 
 describe("ErrorBoundary fallbacks", () => {
-  it("renders readable screen, sheet, inline and root error states in English", () => {
-    const err = new TypeError("Cannot read properties of null");
+  it("renders narrowed screen, sheet, popover and root copy without blanket funds claims or raw error messages", () => {
+    const err = new TypeError("secret raw message XyAddr");
     const screenHtml = renderToStaticMarkup(
       createElement(ScreenErrorFallback, {
         scope: "screen:activity",
@@ -112,11 +167,16 @@ describe("ErrorBoundary fallbacks", () => {
       }),
     );
     expect(screenHtml).toContain("Something went wrong on this screen");
+    expect(screenHtml).toContain("Any action already started continues in the background");
+    expect(screenHtml).not.toContain("Your wallet and funds are not affected");
+    expect(screenHtml).not.toContain("secret raw message");
+    expect(screenHtml).not.toMatch(/\bcredits\b/i);
     expect(screenHtml).toContain("Reload screen");
     expect(screenHtml).toContain("Go to Home");
     expect(screenHtml).toContain("Copy details");
     expect(screenHtml).toContain("Technical details");
     expect(screenHtml).toContain("Scope: screen:activity");
+    expect(screenHtml).toContain("Error: TypeError");
 
     const sheetHtml = renderToStaticMarkup(
       createElement(SheetErrorFallback, {
@@ -127,9 +187,46 @@ describe("ErrorBoundary fallbacks", () => {
         onClose: () => {},
       }),
     );
-    expect(sheetHtml).toContain("Could not open this panel");
+    expect(sheetHtml).toContain("Could not display this panel");
+    expect(sheetHtml).toContain("Try again or close this panel.");
+    expect(sheetHtml).not.toContain("Your wallet and funds are not affected");
     expect(sheetHtml).toContain("Try again");
     expect(sheetHtml).toContain("Close");
+
+    // Non-closable sheet fallback (onboarding / in-flight App Connect) omits Close and the close instruction, and preserves inert.
+    const nonClosableHtml = renderToStaticMarkup(
+      createElement(SheetErrorFallback, {
+        scope: "sheet:onboarding",
+        error: err,
+        componentStack: null,
+        onReload: () => {},
+        onClose: null,
+        inert: true,
+      }),
+    );
+    expect(nonClosableHtml).toContain("Try again to restore it.");
+    expect(nonClosableHtml).not.toContain("or close this panel");
+    expect(nonClosableHtml).not.toContain('data-testid="sheet-error-close"');
+    expect(nonClosableHtml).toContain('class="sheet-scrim" inert=""');
+
+    // Notifications popover fallback preserves the positioned, labelled dialog matching aria-controls.
+    const popoverHtml = renderToStaticMarkup(
+      createElement(PopoverErrorFallback, {
+        id: "bell-panel-42",
+        title: "Notifications",
+        scope: "popover:notifications",
+        error: err,
+        componentStack: null,
+        onReload: () => {},
+        onClose: () => {},
+      }),
+    );
+    expect(popoverHtml).toContain('class="bell-popover card-l1"');
+    expect(popoverHtml).toContain('id="bell-panel-42"');
+    expect(popoverHtml).toContain('role="dialog"');
+    expect(popoverHtml).toContain('aria-labelledby="bell-panel-42-title"');
+    expect(popoverHtml).toContain("Notifications");
+    expect(popoverHtml).toContain("Could not display this panel");
 
     const inlineHtml = renderToStaticMarkup(
       createElement(InlineErrorFallback, {
@@ -140,7 +237,7 @@ describe("ErrorBoundary fallbacks", () => {
         onClose: () => {},
       }),
     );
-    expect(inlineHtml).toContain("Could not open this panel");
+    expect(inlineHtml).toContain("Could not display this panel");
 
     const rootHtml = renderToStaticMarkup(
       createElement(RootErrorFallback, {
@@ -152,6 +249,9 @@ describe("ErrorBoundary fallbacks", () => {
       }),
     );
     expect(rootHtml).toContain("Something went wrong");
+    expect(rootHtml).toContain("Any action already started continues in the background");
+    expect(rootHtml).not.toContain("Your wallet and funds are not affected");
+    expect(rootHtml).not.toMatch(/\bcredits\b/i);
     expect(rootHtml).toContain("Reload window");
     expect(rootHtml).toContain("Try again");
     expect(rootHtml).toContain("Copy details");

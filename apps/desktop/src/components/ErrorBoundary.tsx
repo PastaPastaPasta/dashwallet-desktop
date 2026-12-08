@@ -1,7 +1,7 @@
 // React error boundaries for the root app, individual screens, sheets and popovers so a
 // render-time exception shows a recoverable error state instead of blanking the whole window.
 
-import { Component, useId, type ErrorInfo, type ReactNode } from "react";
+import { Component, useEffect, useId, useRef, type ErrorInfo, type ReactNode, type RefObject } from "react";
 import { useThemeAttribute } from "../app/theme";
 import { useLanguageAttributes, useT } from "../i18n";
 import { bootAgain } from "../network/switch";
@@ -10,6 +10,25 @@ import { CopyDashButton } from "./copy";
 import { Sheet } from "./sheet";
 
 const MAX_STACK_LINES = 12;
+const MAX_DETAILS_CHARS = 2_000;
+
+/** Allowlisted standard error class names. Custom error names, raw messages and arbitrary thrown
+ * values are never logged or copied so user/wallet data supplied with an exception cannot leak. */
+const SAFE_ERROR_NAMES: ReadonlySet<string> = new Set([
+  "Error",
+  "TypeError",
+  "RangeError",
+  "ReferenceError",
+  "SyntaxError",
+  "URIError",
+  "EvalError",
+  "AggregateError",
+  "DOMException",
+]);
+
+const SAFE_SCOPE_RE = /^[A-Za-z0-9:_-]{1,64}$/;
+const SAFE_IDENT_RE = /^[A-Za-z_$][A-Za-z0-9_$.]{0,48}$/;
+const SAFE_FILE_RE = /^[A-Za-z0-9._-]{1,64}$/;
 
 export interface ErrorFallbackProps {
   error: unknown;
@@ -31,39 +50,116 @@ interface BoundaryState {
   caught: { error: unknown; componentStack: string | null } | null;
 }
 
-/** Logs render errors through the renderer's console channel without exposing arbitrary state objects. */
-export function reportRenderError(scope: string, error: unknown, info?: { componentStack?: string | null }) {
-  const details = formatErrorDetails(scope, error, info?.componentStack ?? null);
-  console.error(`[dashpay] render error (${scope})\n${details}`);
+function sanitizeScope(scope: string): string {
+  const trimmed = scope.trim();
+  return SAFE_SCOPE_RE.test(trimmed) ? trimmed : "unknown";
 }
 
-/** Plain-text diagnostic summary suitable for copying into a bug report. */
+function sanitizeErrorKind(error: unknown): string {
+  if (error instanceof Error) return SAFE_ERROR_NAMES.has(error.name) ? error.name : "Error";
+  return "Non-Error throw";
+}
+
+function sanitizeFuncName(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/^(?:async|new)\s+/, "")
+    .replace(/\s+\[as [^\]]+\]$/, "");
+  return SAFE_IDENT_RE.test(cleaned) ? cleaned : "<anonymous>";
+}
+
+function sanitizeLocation(raw: string): string | null {
+  const loc = raw.trim();
+  if (loc === "<anonymous>" || loc === "[native code]") return loc;
+  const pos = /^(.*?):(\d+)(?::(\d+))?$/.exec(loc);
+  if (!pos) return null;
+  const pathPart = pos[1] ?? "";
+  const line = pos[2];
+  const col = pos[3];
+  const withoutQuery = pathPart.split(/[?#]/, 1)[0] ?? "";
+  const slash = Math.max(withoutQuery.lastIndexOf("/"), withoutQuery.lastIndexOf("\\"));
+  const base = withoutQuery.slice(slash + 1);
+  if (!SAFE_FILE_RE.test(base)) return null;
+  return col ? `${base}:${line}:${col}` : `${base}:${line}`;
+}
+
+function sanitizeStackFrame(line: string): string | null {
+  // V8: `    at fnName (url:line:col)`
+  const v8Named = /^\s*at\s+(.+?)\s+\(([^()]+)\)\s*$/.exec(line);
+  if (v8Named) {
+    const loc = sanitizeLocation(v8Named[2] ?? "");
+    return loc ? `    at ${sanitizeFuncName(v8Named[1] ?? "")} (${loc})` : null;
+  }
+  // V8: `    at url:line:col`
+  const v8Bare = /^\s*at\s+(\S+)\s*$/.exec(line);
+  if (v8Bare) {
+    const loc = sanitizeLocation(v8Bare[1] ?? "");
+    return loc ? `    at ${loc}` : null;
+  }
+  // WebKit / JSC: `fnName@url:line:col` or `@url:line:col`
+  const jsc = /^\s*([^@\s]*)@(\S+)\s*$/.exec(line);
+  if (jsc) {
+    const loc = sanitizeLocation(jsc[2] ?? "");
+    if (!loc) return null;
+    const fn = jsc[1] ?? "";
+    return fn ? `    at ${sanitizeFuncName(fn)} (${loc})` : `    at ${loc}`;
+  }
+  return null;
+}
+
+function sanitizeComponentFrame(line: string): string | null {
+  const v8 = /^\s*(?:at|in)\s+([A-Za-z_$][A-Za-z0-9_$.]{0,48})(?:\s|\(|$)/.exec(line);
+  if (v8) return `    at ${v8[1]}`;
+  const jsc = /^\s*([A-Za-z_$][A-Za-z0-9_$.]{0,48})@/.exec(line);
+  if (jsc) return `    at ${jsc[1]}`;
+  return null;
+}
+
+/** Single redacted diagnostic path for both console logging and copied details: allowlisted fields
+ * only (scope, standard error class, script basenames with line/col, component names), bounded in
+ * lines and length. Never logs or copies error messages, arbitrary thrown values, URLs or paths. */
 export function formatErrorDetails(scope: string, error: unknown, componentStack?: string | null): string {
-  const summary =
-    error instanceof Error
-      ? `${error.name || "Error"}: ${error.message || "(no message)"}`
-      : typeof error === "string" && error.trim() !== ""
-        ? error
-        : "Unknown render error";
-  const parts = [`Scope: ${scope}`, `Error: ${summary}`];
-  if (error instanceof Error && error.stack) {
-    const stack = error.stack
-      .split("\n")
-      .slice(0, MAX_STACK_LINES)
-      .join("\n")
-      .trim();
-    if (stack) parts.push("", stack);
+  const parts = [`Scope: ${sanitizeScope(scope)}`, `Error: ${sanitizeErrorKind(error)}`];
+  if (error instanceof Error && typeof error.stack === "string") {
+    let rawStack = error.stack;
+    if (typeof error.message === "string" && error.message.length > 0) {
+      const header = `${error.name || "Error"}: ${error.message}`;
+      if (rawStack.startsWith(header)) rawStack = rawStack.slice(header.length);
+    }
+    const frames: string[] = [];
+    for (const line of rawStack.split("\n")) {
+      if (frames.length >= MAX_STACK_LINES) break;
+      const safe = sanitizeStackFrame(line);
+      if (safe) frames.push(safe);
+    }
+    if (frames.length > 0) parts.push("", "Stack:", ...frames);
   }
-  const comp = componentStack?.trim();
-  if (comp) {
-    const lines = comp
-      .split("\n")
-      .slice(0, MAX_STACK_LINES)
-      .join("\n")
-      .trim();
-    if (lines) parts.push("", "Component stack:", lines);
+  if (typeof componentStack === "string" && componentStack.trim() !== "") {
+    const frames: string[] = [];
+    for (const line of componentStack.split("\n")) {
+      if (frames.length >= MAX_STACK_LINES) break;
+      const safe = sanitizeComponentFrame(line);
+      if (safe) frames.push(safe);
+    }
+    if (frames.length > 0) parts.push("", "Component stack:", ...frames);
   }
-  return parts.join("\n");
+  const out = parts.join("\n");
+  return out.length > MAX_DETAILS_CHARS ? `${out.slice(0, MAX_DETAILS_CHARS - 1)}…` : out;
+}
+
+/** Logs render errors through the single redacted diagnostic formatter. */
+export function reportRenderError(scope: string, error: unknown, info?: { componentStack?: string | null }) {
+  const safeScope = sanitizeScope(scope);
+  const details = formatErrorDetails(safeScope, error, info?.componentStack ?? null);
+  console.error(`[dashpay] render error (${safeScope})\n${details}`);
+}
+
+/** React 19 `createRoot` `onCaughtError` handler: replaces React's default raw `console.error(error)`
+ * so caught errors never bypass the redacted path (our own `ErrorBoundary` already logs with its
+ * exact scope in `componentDidCatch`; any other boundary logs redacted under `caught`). */
+export function handleCaughtError(error: unknown, info: { componentStack?: string | null; errorBoundary?: unknown }) {
+  if (info.errorBoundary instanceof ErrorBoundary) return;
+  reportRenderError("caught", error, info);
 }
 
 /** Whether two `resetKeys` arrays differ in length or at any position (compared with `Object.is`). */
@@ -74,6 +170,38 @@ export function resetKeysChanged(prev?: readonly unknown[], next?: readonly unkn
     if (!Object.is(prev[i], next[i])) return true;
   }
   return false;
+}
+
+/** Shared Escape, outside-click and focus-out dismissal for the toolbar bell popover and its error
+ * fallback so both preserve identical keyboard and pointer dismissal semantics. */
+export function usePopoverDismiss(root: RefObject<HTMLElement | null>, busy: boolean, close: (o?: { refocus?: boolean }) => void) {
+  useEffect(() => {
+    if (busy) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      close();
+    };
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      // The bell toggles on its own click.
+      if (!root.current?.contains(target) && !target?.closest?.("[data-bell]")) close();
+    };
+    const left = (target: Element | null) => !!target && target !== document.body && !root.current?.contains(target) && !target.closest?.('[data-bell], [aria-modal="true"]');
+    const onFocus = (e: FocusEvent) => {
+      if (left(e.target as Element | null)) close({ refocus: false });
+    };
+    // Focus may have left while an action ran.
+    if (left(document.activeElement)) return close({ refocus: false });
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("focusin", onFocus);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("focusin", onFocus);
+    };
+  }, [root, busy, close]);
 }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, BoundaryState> {
@@ -176,20 +304,22 @@ export function SheetErrorFallback({
   componentStack,
   onReload,
   onClose,
+  inert = false,
 }: {
   scope: string;
   error: unknown;
   componentStack: string | null;
   onReload: () => void;
   onClose: (() => void) | null;
+  inert?: boolean;
 }) {
   const tr = useT();
   const details = formatErrorDetails(scope, error, componentStack);
   const close = onClose ?? (() => undefined);
   return (
-    <Sheet title={tr("app.errorBoundary.sheetTitle")} width="small" testId="sheet-error" closable={onClose !== null} onClose={close}>
+    <Sheet title={tr("app.errorBoundary.sheetTitle")} width="small" testId="sheet-error" closable={onClose !== null} inert={inert} onClose={close}>
       <div className="error-boundary-sheet" role="alert">
-        <p className="error-boundary-message">{tr("app.errorBoundary.sheetMessage")}</p>
+        <p className="error-boundary-message">{tr(onClose !== null ? "app.errorBoundary.sheetMessage" : "app.errorBoundary.sheetMessageNoClose")}</p>
         <div className="error-boundary-actions">
           <DashButton variant="filledBlue" data-testid="sheet-error-reload" onClick={onReload}>
             {tr("app.errorBoundary.tryAgain")}
@@ -215,12 +345,14 @@ export function SheetErrorBoundary({
   resetKeys,
   onReload,
   onClose,
+  inert = false,
   children,
 }: {
   scope: string;
   resetKeys?: readonly unknown[];
   onReload?: () => void;
   onClose: (() => void) | null;
+  inert?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -232,6 +364,7 @@ export function SheetErrorBoundary({
           scope={scope}
           error={error}
           componentStack={componentStack}
+          inert={inert}
           onReload={() => {
             onReload?.();
             reset();
@@ -239,8 +372,8 @@ export function SheetErrorBoundary({
           onClose={
             onClose
               ? () => {
-                  reset();
                   onClose();
+                  reset();
                 }
               : null
           }
@@ -271,7 +404,7 @@ export function InlineErrorFallback({
   return (
     <div className="error-boundary-inline" role="alert" data-testid="inline-error">
       <p className="error-boundary-title">{tr("app.errorBoundary.sheetTitle")}</p>
-      <p className="error-boundary-message">{tr("app.errorBoundary.sheetMessage")}</p>
+      <p className="error-boundary-message">{tr(onClose ? "app.errorBoundary.sheetMessage" : "app.errorBoundary.sheetMessageNoClose")}</p>
       <div className="error-boundary-actions">
         <DashButton variant="filledBlue" size="small" data-testid="inline-error-reload" onClick={onReload}>
           {tr("app.errorBoundary.tryAgain")}
@@ -284,6 +417,50 @@ export function InlineErrorFallback({
         <CopyDashButton variant="tintedGray" size="small" data-testid="inline-error-copy" text={details}>
           {tr("app.errorBoundary.copyDetails")}
         </CopyDashButton>
+      </div>
+      <ErrorDetails details={details} testId="inline-error-details" />
+    </div>
+  );
+}
+
+/** Positioned, labelled popover dialog error state for toolbar popovers (keeps `aria-controls`
+ * target, positioning, heading focus, Escape and outside-click dismissal intact). */
+export function PopoverErrorFallback({
+  id,
+  title,
+  scope,
+  error,
+  componentStack,
+  onReload,
+  onClose,
+}: {
+  id: string;
+  title: string;
+  scope: string;
+  error: unknown;
+  componentStack: string | null;
+  onReload: () => void;
+  onClose: (o?: { refocus?: boolean }) => void;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+  usePopoverDismiss(root, false, onClose);
+  return (
+    <div className="bell-popover card-l1" id={id} role="dialog" aria-labelledby={`${id}-title`} ref={root} data-testid="bell-popover">
+      <h2 className="bell-title" id={`${id}-title`} tabIndex={-1} ref={heading}>
+        {title}
+      </h2>
+      <div className="bell-content">
+        <InlineErrorFallback
+          scope={scope}
+          error={error}
+          componentStack={componentStack}
+          onReload={onReload}
+          onClose={() => onClose({ refocus: true })}
+        />
       </div>
     </div>
   );
