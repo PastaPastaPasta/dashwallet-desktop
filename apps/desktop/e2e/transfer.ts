@@ -138,17 +138,18 @@ async function maxAfterTyped(page: Page) {
   await openTransfer(page, "coreToPlatform");
   const amount = page.getByTestId("transfer-amount");
   const fee = page.getByTestId("transfer-fee");
+  const pending = "0.00200000 tDASH is still confirming. Try again in a few minutes.";
   await amount.fill("0.001");
-  await expect(fee).toHaveText(/^Not enough spendable Dash: /);
+  await expect(fee).toHaveText(pending);
   await amount.fill("0.0010");
-  await expect(fee).toHaveText(/^Not enough spendable Dash: /);
+  await expect(fee).toHaveText(pending);
   await page.getByTestId("transfer-max").click();
   await expect(fee).toHaveText(MAX_ALL_ARRIVING);
   await expect(page.getByTestId("transfer-fee")).toHaveClass(/form-problem/);
   await expect(amount).toHaveValue("0.0010");
   await expect(page.getByTestId("transfer-continue")).toBeDisabled();
   await amount.fill("0.001");
-  await expect(page.getByTestId("transfer-fee")).toHaveText(/^Not enough spendable Dash: /);
+  await expect(page.getByTestId("transfer-fee")).toHaveText(pending);
   await expect(page.getByTestId("transfer-continue")).toBeDisabled();
 }
 

@@ -140,7 +140,7 @@ export const keys = {
 /** The network choice as read at boot: `data` is `null` when dw-app has no such command. */
 export type ChoiceRead = { status: "pending" | "error" | "success"; data?: NetworkChoiceView | null };
 
-/** A first run before Welcome's choice (#1867): no choice saved, no flag pinning the launch network
+/** A first run before Welcome's choice (issue 1867): no choice saved, no flag pinning the launch network
  * and no network's data from an earlier start. Nothing is opened, so nothing syncs. */
 export const isFirstRun = (choice: ChoiceRead): boolean => choice.status === "success" && choice.data?.firstRun === true;
 
@@ -246,9 +246,11 @@ export function useBalance(walletId: string) {
   return useQuery({ queryKey: keys.balance(walletId), queryFn: () => b.balance(walletId) });
 }
 
+export const plainSpendableKey = (walletId: string) => [...keys.coinsAll(walletId), "plainSpendable"] as const;
+
 export function usePlainSpendable(walletId: string) {
   const b = useBackend();
-  return useQuery({ queryKey: [...keys.coinsAll(walletId), "plainSpendable"], queryFn: () => b.maxSpendable(walletId, { kind: "any" }, { kind: "perKb", duffsPerKb: 1000 }) });
+  return useQuery({ queryKey: plainSpendableKey(walletId), queryFn: () => b.maxSpendable(walletId, { kind: "any" }, { kind: "perKb", duffsPerKb: 1000 }) });
 }
 
 /** The wallet's Platform addresses; `null` while dw-app has no such command (api/pending.ts). */

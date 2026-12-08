@@ -17,6 +17,7 @@
 import { hasCode, type Backend } from "../api/backend";
 import type { Balances, CoinJoinLimits, CoinJoinSettings, CoinJoinStatus } from "../api/generated/types";
 import { corePools } from "../format/homeBalance";
+import { pendingShortfall } from "../format/spendable";
 import { t } from "../i18n";
 import { Model } from "../onboarding/model";
 import { actionFailureText, settingsFailureText } from "./model";
@@ -52,6 +53,19 @@ export function mixableCore(coreDuffs: number, status: CoinJoinStatus): number {
   return Math.max(0, Math.min(coreDuffs, status.balances.plainMixable - plainEarmark(status)));
 }
 
+function targetRoom(status: CoinJoinStatus, targetDash: number): number {
+  const { fullyMixed, mixableUnfinished } = status.balances;
+  return Math.max(0, targetDash * DUFFS_PER_DASH - fullyMixed - mixableUnfinished - plainEarmark(status));
+}
+
+function mixingTargetCap(settings: CoinJoinSettings, limits: CoinJoinLimits, othersMixing: boolean): number {
+  return othersMixing ? Math.min(settings.targetAmountDash, limits.maxAmountDash) : limits.maxAmountDash;
+}
+
+export function mixAmountMax(coreDuffs: number, status: CoinJoinStatus, settings: CoinJoinSettings, limits: CoinJoinLimits, othersMixing: boolean): number {
+  return Math.min(mixableCore(coreDuffs, status), targetRoom(status, mixingTargetCap(settings, limits, othersMixing)));
+}
+
 /** The entered amount checked plainly before the move starts. `othersMixing`: another wallet on
  * the network mixes, so the shared target must not change. */
 export function mixAmountCheck(
@@ -62,11 +76,16 @@ export function mixAmountCheck(
   limits: CoinJoinLimits,
   fmt: (duffs: number) => string,
   othersMixing = false,
+  pending = 0,
 ): { ok: MixAmountPlan } | { text: string } {
   if (status.unavailable?.kind === "disabled") return { text: t("coinjoin.disabled") };
   if (status.unavailable?.kind === "watchOnly") return { text: t("coinjoin.watchOnly") };
   if (status.state === "stopping") return { text: t("coinjoin.mixAmount.stopping") };
   const usable = mixableCore(coreDuffs, status);
+  if (pending > 0 && amountDuffs >= limits.minMixingBalance && amountDuffs <= targetRoom(status, mixingTargetCap(settings, limits, othersMixing))) {
+    const confirming = pendingShortfall(amountDuffs, usable, pending, fmt);
+    if (confirming) return { text: confirming };
+  }
   if (usable <= 0) return { text: t("coinjoin.mixAmount.noCore") };
   if (amountDuffs > usable) return { text: t("coinjoin.mixAmount.aboveCore", { amount: fmt(usable) }) };
   if (amountDuffs < limits.minMixingBalance) return { text: t("coinjoin.mixAmount.belowMinimum", { amount: fmt(limits.minMixingBalance) }) };
@@ -75,8 +94,7 @@ export function mixAmountCheck(
   const coverDuffs = stock + earmark + amountDuffs;
   const coverDash = Math.ceil(coverDuffs / DUFFS_PER_DASH);
   if (coverDash > limits.maxAmountDash) {
-    const most = limits.maxAmountDash * DUFFS_PER_DASH - stock - earmark;
-    return { text: t("coinjoin.mixAmount.aboveMaximum", { amount: fmt(Math.max(0, most)) }) };
+    return { text: t("coinjoin.mixAmount.aboveMaximum", { amount: fmt(targetRoom(status, limits.maxAmountDash)) }) };
   }
   const fitted = Math.max(limits.minAmountDash, coverDash);
   const targetDash = status.state === "mixing" ? Math.max(settings.targetAmountDash, fitted) : fitted;

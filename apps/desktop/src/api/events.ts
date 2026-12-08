@@ -46,7 +46,7 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
       return [keys.wallets, keys.dashpayStatus(event.walletId)];
     case "walletRemoved":
       return [keys.wallets, keys.dashpayStatus(event.walletId), keys.restoreStatus];
-    // A wallet's load can bring back its Platform restore hold, and no sync may follow soon (#1021).
+    // A wallet's load can bring back its Platform restore hold, and no sync may follow soon (issue 1021).
     case "walletLoadChanged":
       return [keys.wallets, keys.dashpayStatus(event.walletId), keys.restoreStatus];
     // Sync ends `noIdentity`'s `waitingForSync` and sends no Platform signal (BL-153 D9); only

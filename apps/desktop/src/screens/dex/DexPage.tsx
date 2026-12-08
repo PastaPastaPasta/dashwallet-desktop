@@ -1,8 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isAppError } from "../../api/backend";
 import type { DexAsset, DexOrder, DexQuote, NetworkInfo, WalletSummary } from "../../api/generated/types";
-import { keys, useBackend, useBalance, useDexAssets, useLockStatus } from "../../api/queries";
+import { keys, useBackend, useBalance, useDexAssets, useLockStatus, usePlainSpendable } from "../../api/queries";
 import { closeSendDraft } from "../../api/send";
 import { navigate, ui, useUi, type DexPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
@@ -16,10 +16,12 @@ import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput } from "../.
 import { AssetIcon } from "../../dex/AssetIcon";
 import { buyDepositStatus, buyRefreshOffered, quoteLive } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
+import { sellMaxError } from "../../dex/max";
 import { acknowledgeSell, modeAfterResult, modeAfterSend, pinReviewed, SellDeposit, sellKey, subscribeUnsettledSells, unsettledSell, type ReviewedSell, type SellMode, type SellSent } from "../../dex/sell";
 import { amountAfterAssetChange, asciiUpper, assetContract, defaultBuyAsset, isCanonicalAsset, pickerRows, sameAssetId } from "../../dex/picker";
 import { buildDepositUri } from "../../dex/uri";
 import { useDisplay } from "../../format/display";
+import { pendingCoreDuffs, pendingShortfall } from "../../format/spendable";
 import { useT, type Translate } from "../../i18n";
 import { Page } from "../Routes";
 import { ConfirmSheet } from "../pay/ConfirmSheet";
@@ -783,22 +785,25 @@ export function SellFlow({
   const shown = useDisplay(network);
   const { walletId } = wallet;
   const locked = useLockStatus().data?.state === "locked";
-  const balance = useBalance(walletId).data;
-  const spendable = balance ? balance.confirmed + balance.unconfirmed : null;
+  const client = useQueryClient();
+  const spendable = usePlainSpendable(walletId).data;
+  const pending = pendingCoreDuffs(useBalance(walletId).data);
+  const [maxInput, setMaxInput] = useState(prefillBanner?.max ? amountText : null);
 
   const asset = useMemo(() => resolveCatalogAsset(assets, assetId), [assets, assetId]);
   const duffs = useMemo(() => dashStringToDuffs(amountText), [amountText]);
   const debouncedAmount = useDebounced(amountText.trim(), 350);
+  const amountForQuote = maxInput === amountText ? amountText : debouncedAmount;
   const addrError = asset ? validateDexAddress(asset.chain, destAddress) : null;
 
   const amountFormatProblem = amountText.trim() ? amountProblemText(t, amountText, "DASH", 8) : null;
   const amountInvalid = amountText.trim() !== "" && (amountFormatProblem !== null || duffs === null);
-  const amountProblem = !amountText.trim()
-    ? null
-    : amountFormatProblem ??
-      (duffs === null || (spendable !== null && duffs > spendable) ? t("dex.sell.exceedsBalance") : null);
+  const shortfall = duffs !== null && spendable !== undefined && duffs > spendable
+    ? pendingShortfall(duffs, spendable, pending, shown.withUnit) ?? t("dex.sell.exceedsBalance")
+    : null;
+  const amountProblem = amountFormatProblem ?? (amountText.trim() && duffs === null ? t("dex.sell.exceedsBalance") : shortfall);
 
-  const normalizedDebouncedSell = useMemo(() => normalizeDecimalInput(debouncedAmount), [debouncedAmount]);
+  const normalizedDebouncedSell = normalizeDecimalInput(amountForQuote);
   const normalizedSellAmount = useMemo(() => normalizeDecimalInput(amountText), [amountText]);
 
   const dryQuote = useQuery({
@@ -811,7 +816,7 @@ export function SellFlow({
         address: addrError === null ? destAddress.trim() : null,
         dry: true,
       }),
-    enabled: step === "amount" && !!asset && !asset.halted && dashStringToDuffs(debouncedAmount) !== null && normalizedDebouncedSell !== null && !amountInvalid,
+    enabled: step === "amount" && !!asset && !asset.halted && dashStringToDuffs(amountForQuote) !== null && normalizedDebouncedSell !== null && !amountInvalid,
     placeholderData: (prev, prevQuery) =>
       prevQuery?.queryKey[1] === walletId && prevQuery?.queryKey[3] === asset?.id && normalizedDebouncedSell !== null && !amountInvalid ? prev : undefined,
     retry: false,
@@ -830,8 +835,9 @@ export function SellFlow({
   };
   const liveQuote = useQuery({
     queryKey: ["dex", walletId, "sell-live", asset?.id, normalizedSellAmount, destAddress.trim(), quoteNonce],
-    queryFn: () =>
-      b.dexQuote(walletId, {
+    queryFn: () => maxInput === amountText && shortfall === null
+      ? b.dexSellMax(walletId, asset!.id, destAddress.trim(), duffs)
+      : b.dexQuote(walletId, {
         direction: "sell",
         assetId: asset!.id,
         amount: normalizedSellAmount!,
@@ -897,21 +903,46 @@ export function SellFlow({
     `dex:${pinned ? sellKey(pinned) : ""}:${quoteNonce}`,
   );
 
-  const txProblem = general ?? (estimate.isError ? failureText(estimate.error, shown.chain, shown.amountUnit) : null);
+  const txProblem = general ?? (estimate.isError ? failureText(estimate.error, shown.chain, shown.amountUnit) : ready ? null : shortfall);
+  const noMax = pendingShortfall(1, 0, pending, shown.withUnit) ?? t("common.noSpendable");
+  const reviewQuoteProblem = shortfall ?? (liveQuote.isError
+    ? maxInput === amountText ? sellMaxError(liveQuote.error, shown.withUnit) : errText(liveQuote.error, t("dex.sell.quoteError"))
+    : liveQuote.isSuccess ? (liveQuote.data === null ? noMax : t("dex.sell.quoteError")) : null);
+  const max = useMutation({
+    mutationFn: (selected: DexAsset) => b.dexSellMax(walletId, selected.id, addrError === null ? destAddress.trim() : null, null),
+  });
+  const maxRequest = useRef(0);
+  useLayoutEffect(() => () => {
+    maxRequest.current += 1;
+  }, [walletId, assetId, amountText, step]);
+  const resetMax = () => {
+    maxRequest.current += 1;
+    max.reset();
+  };
+  const maxProblem = max.isError
+    ? sellMaxError(max.error, shown.withUnit)
+    : max.isSuccess && max.data === null ? noMax : null;
 
   const selectAsset = (id: string) => {
+    resetMax();
+    if (!sameAssetId(asset?.id ?? assetId, id)) setMaxInput(null);
     setAmountText(amountAfterAssetChange("sell", asset?.id ?? assetId, id, amountText));
     setAssetId(id);
   };
 
-  const fillMax = async () => {
-    try {
-      const m = await b.maxSpendable(walletId, { kind: "any" }, { kind: "recommended", targetBlocks: 6 });
-      const usable = Math.max(0, m - 2_000);
-      if (usable > 0) setAmountText(duffsToDashString(usable));
-    } catch {
-      if (spendable && spendable > 2_000) setAmountText(duffsToDashString(spendable - 2_000));
-    }
+  const fillMax = () => {
+    if (!asset) return;
+    const request = ++maxRequest.current;
+    max.mutate(asset, {
+      onSuccess: (quote) => {
+        if (request !== maxRequest.current || !quote) return;
+        const amount = normalizeDecimalInput(quote.fromAmount);
+        if (!amount) return;
+        client.setQueryData(["dex", walletId, "sell-dry", asset.id, amount], quote);
+        setMaxInput(amount);
+        setAmountText(amount);
+      },
+    });
   };
 
   return (
@@ -922,7 +953,10 @@ export function SellFlow({
           <span className={`dex-step ${step === "destination" ? "is-active" : step === "review" ? "is-done" : ""}`}>2. {t("dex.sell.stepDestination")}</span>
           <span className={`dex-step ${step === "review" ? "is-active" : ""}`}>3. {t("dex.sell.stepReview")}</span>
         </div>
-        <DashButton variant="tintedGray" size="small" onClick={onBackToPortal}>{t("dex.sell.backToPortal")}</DashButton>
+        <DashButton variant="tintedGray" size="small" onClick={() => {
+          resetMax();
+          onBackToPortal();
+        }}>{t("dex.sell.backToPortal")}</DashButton>
       </div>
 
       {prefillBanner && (
@@ -963,14 +997,15 @@ export function SellFlow({
                 <label className="dex-field-label" htmlFor={amountId}>
                   {asset ? t("dex.sell.youSendFor", { symbol: asset.symbol }) : t("dex.sell.youSend")}
                 </label>
-                {spendable !== null && (
-                  <span className="dex-field-avail">
-                    <span>{t("pay.available.any")}: {shown.withUnit(spendable)}</span>
-                    <DashButton variant="tintedBlue" size="small" disabled={spendable <= 0} onClick={() => void fillMax()}>
-                      {t("pay.form.max")}
-                    </DashButton>
+                <span className="dex-field-avail">
+                  <span className="dex-balance-split">
+                    {spendable !== undefined && <span>{t("pay.form.availableLine", { label: t("pay.available.any"), amount: shown.full(spendable), unit: shown.name })}</span>}
+                    {pending > 0 && <span>{t("common.pendingAmount", { amount: shown.withUnit(pending) })}</span>}
                   </span>
-                )}
+                  <DashButton variant="tintedBlue" size="small" aria-busy={max.isPending} disabled={!asset || asset.halted || locked || wallet.watchOnly || max.isPending} onClick={fillMax}>
+                    {t("pay.form.max")}
+                  </DashButton>
+                </span>
               </div>
               <input
                 id={amountId}
@@ -978,12 +1013,16 @@ export function SellFlow({
                 data-testid="dex-sell-amount"
                 inputMode="decimal"
                 placeholder="0.00"
-                aria-invalid={!!amountProblem}
+                aria-invalid={!!(amountProblem || maxProblem)}
                 value={amountText}
-                onChange={(e) => setAmountText(e.target.value)}
+                onChange={(e) => {
+                  resetMax();
+                  setMaxInput(null);
+                  setAmountText(e.target.value);
+                }}
               />
               <div className="dex-field-feedback">
-                {amountProblem && <p className="field-error" role="alert">{amountProblem}</p>}
+                {(maxProblem ?? amountProblem) && <p className="field-error" role="alert">{maxProblem ?? amountProblem}</p>}
               </div>
             </div>
 
@@ -1023,7 +1062,7 @@ export function SellFlow({
               <DashButton
                 variant="filledBlue"
                 data-testid="dex-sell-next-dest"
-                disabled={!asset || asset.halted || duffs === null || amountProblem !== null || dryQuote.isError || wallet.watchOnly}
+                disabled={!asset || asset.halted || duffs === null || amountProblem !== null || maxProblem !== null || max.isPending || dryQuote.isError || wallet.watchOnly}
                 onClick={() => goStep("destination")}
               >
                 {t("dex.sell.continueToAddress")}
@@ -1086,10 +1125,9 @@ export function SellFlow({
           </div>
           <UnverifiedNotice asset={asset} />
 
-          {!quote && liveQuote.isFetching && <LoadingState testId="dex-sell-quoting" text={t("dex.sell.quoting")} />}
-          {!quote && liveQuote.isError && (
-            <p className="form-problem" role="alert">{errText(liveQuote.error, t("dex.sell.quoteError"))}</p>
-          )}
+          {!quote && (reviewQuoteProblem
+            ? <p className="form-problem" role="alert">{reviewQuoteProblem}</p>
+            : liveQuote.isFetching && <LoadingState testId="dex-sell-quoting" text={t("dex.sell.quoting")} />)}
 
           {quote && (
             <>
@@ -1130,7 +1168,7 @@ export function SellFlow({
                   </DetailRow>
                 )}
                 <DetailRow label={t("dex.sell.networkFee")}>
-                  {estimate.data ? shown.withUnit(estimate.data.fee) : t("dex.sell.preparing")}
+                  {txProblem ? "—" : estimate.data ? shown.withUnit(estimate.data.fee) : t("dex.sell.preparing")}
                 </DetailRow>
               </div>
 
@@ -1171,7 +1209,7 @@ export function SellFlow({
               ref={confirmBtn}
               variant="filledBlue"
               data-testid="dex-sell-confirm"
-              disabled={!quote || !quoteIsLive || !spec || !ready || !estimate.data || wallet.watchOnly || sent !== null}
+              disabled={!quote || !quoteIsLive || !spec || !ready || txProblem !== null || !estimate.data || wallet.watchOnly || sent !== null}
               onClick={() => {
                 if (!spec || !estimate.data || !quote || sentRef.current || !quoteLive(quote.expiresAt, Date.now())) return;
                 const confirmed = {

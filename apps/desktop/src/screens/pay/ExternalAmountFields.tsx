@@ -1,5 +1,4 @@
-import { useEffect, useId, useRef, useState, type Ref } from "react";
-import { errorMessage } from "../../api/backend";
+import { useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
 import type { DexAsset, DexCatalog } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { useDebounced } from "../../app/useDebounced";
@@ -9,6 +8,9 @@ import { useFiat } from "../../fiat/rates";
 import type { Display } from "../../format/display";
 import { minorUnits } from "../../format/fiat";
 import { useT } from "../../i18n";
+import { dashStringToDuffs } from "../../dex/amount";
+import { sellMaxError } from "../../dex/max";
+import { pendingShortfall } from "../../format/spendable";
 import {
   assetAmountToDuffs,
   buildExternalPricing,
@@ -22,10 +24,7 @@ import {
   type ExternalUnit,
 } from "./externalAmount";
 import { SETTLE_MS } from "./form";
-import { availableLabel, coinSource, DEFAULT_ADVANCED, feeMode, sendErrorText } from "./model";
-
-/** Fee reserve matched to DexPage's Sell `fillMax` (`dex_prepare_sell_draft` never subtracts fee). */
-const DEX_MAX_FEE_RESERVE = 2_000;
+import { availableLabel, DEFAULT_ADVANCED } from "./model";
 
 export interface ExternalPayAmount {
   unit: ExternalUnit;
@@ -33,6 +32,7 @@ export interface ExternalPayAmount {
   value: string;
   duffs: number | null;
   normalizedAssetAmount: string | null;
+  max: boolean;
   error: string | null;
   shownError: string | null;
   waitingForPrice: boolean;
@@ -44,6 +44,7 @@ export interface ExternalPayAmount {
   placeholder: string;
   secondary: string | null;
   availableText: string | null;
+  pendingText: string | null;
   maxError: string | null;
   maxDisabled: boolean;
   selectUnit: (next: ExternalUnit) => void;
@@ -65,7 +66,8 @@ export function useExternalPayAmount({
   isMainnet,
   discreet,
   available,
-  offerMax,
+  address,
+  pending,
 }: {
   walletId: string;
   externalKey: string | null;
@@ -80,7 +82,8 @@ export function useExternalPayAmount({
   isMainnet: boolean;
   discreet: boolean;
   available: number | undefined;
-  offerMax: (max: number) => number;
+  address: string | null;
+  pending: number;
 }): ExternalPayAmount {
   const t = useT();
   const b = useBackend();
@@ -99,7 +102,9 @@ export function useExternalPayAmount({
   const [pinned, setPinned] = useState<{ duffs: number; mode: "round" | "floor" } | null>(null);
   const [maxError, setMaxError] = useState<string | null>(null);
 
-  const activeKeyRef = useRef<string | null>(externalKey);
+  const maxScope = useMemo(() => ({ walletId, externalKey, assetKey, isMainnet }), [walletId, externalKey, assetKey, isMainnet]);
+  const activeMaxScope = useRef(maxScope);
+  activeMaxScope.current = maxScope;
   const maxSeqRef = useRef(0);
   const lastValidDuffsRef = useRef<number | null>(null);
 
@@ -125,9 +130,10 @@ export function useExternalPayAmount({
     }
   } else if (prevAssetKey !== assetKey) {
     setPrevAssetKey(assetKey);
-    if (unit === "asset" && pinned === null) {
+    setMaxError(null);
+    if (pinned?.mode === "floor" || (unit === "asset" && pinned === null)) {
+      setPinned(null);
       setText("");
-      setMaxError(null);
     }
   } else if (prevFiatCurrency !== pricing.fiatCurrency) {
     setPrevFiatCurrency(pricing.fiatCurrency);
@@ -138,7 +144,6 @@ export function useExternalPayAmount({
   }
 
   useEffect(() => {
-    activeKeyRef.current = externalKey;
     maxSeqRef.current += 1;
     lastValidDuffsRef.current = null;
   }, [externalKey]);
@@ -280,28 +285,24 @@ export function useExternalPayAmount({
     setText(next);
   };
 
-  const defaultFee = feeMode(DEFAULT_ADVANCED);
   const onMax = async () => {
     setMaxError(null);
-    if (!defaultFee || externalKey === null) return;
-    const startedKey = externalKey;
+    if (!asset || !address || !isMainnet) return;
     const seq = ++maxSeqRef.current;
     try {
-      const grossMax = offerMax(await b.maxSpendable(walletId, coinSource(DEFAULT_ADVANCED), defaultFee));
-      if (activeKeyRef.current !== startedKey || maxSeqRef.current !== seq) return;
-      const usable = Math.max(0, grossMax - DEX_MAX_FEE_RESERVE);
-      if (usable > 0) {
+      const quote = await b.dexSellMax(walletId, asset.id, address, null);
+      if (activeMaxScope.current !== maxScope || maxSeqRef.current !== seq) return;
+      const usable = quote ? dashStringToDuffs(quote.fromAmount) : null;
+      if (usable !== null) {
         const formatted = duffsToUnitInput(usable, unit, shown, pricing, "floor");
         if (formatted === "" && unit !== "dash") setUnit("dash");
         setPinned({ duffs: usable, mode: "floor" });
       } else {
-        setPinned(null);
-        setText("");
-        if (grossMax > 0) setMaxError(t("pay.external.amountTooSmall"));
+        setMaxError(pendingShortfall(1, 0, pending, shown.withUnit) ?? t("common.noSpendable"));
       }
     } catch (e) {
-      if (activeKeyRef.current !== startedKey || maxSeqRef.current !== seq) return;
-      setMaxError(sendErrorText(e, shown.chain, shown.amountUnit)?.text ?? errorMessage(e));
+      if (activeMaxScope.current !== maxScope || maxSeqRef.current !== seq) return;
+      setMaxError(sellMaxError(e, shown.withUnit));
     }
   };
 
@@ -319,6 +320,7 @@ export function useExternalPayAmount({
     value,
     duffs,
     normalizedAssetAmount,
+    max: pinned?.mode === "floor",
     error,
     shownError,
     waitingForPrice,
@@ -330,8 +332,9 @@ export function useExternalPayAmount({
     placeholder,
     secondary,
     availableText,
+    pendingText: pending > 0 ? t("common.pendingAmount", { amount: shown.withUnit(pending) }) : null,
     maxError,
-    maxDisabled: !defaultFee,
+    maxDisabled: !asset || asset.halted || !address || !isMainnet,
     selectUnit,
     onChange,
     onMax,
@@ -349,7 +352,7 @@ export function ExternalAmountFields({
 }) {
   const t = useT();
   const id = useId();
-  const fieldError = amount.shownError ?? amount.maxError;
+  const fieldError = amount.maxError ?? amount.shownError;
   const described = fieldError ? `${id}-error` : amount.availableText ? `${id}-hint` : undefined;
 
   return (
@@ -432,6 +435,7 @@ export function ExternalAmountFields({
       {amount.availableText && (
         <span id={`${id}-hint`} className="field-hint" data-testid="pay-external-available">
           {amount.availableText}
+          {amount.pendingText && <> · {amount.pendingText}</>}
         </span>
       )}
     </div>

@@ -154,6 +154,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+.dex-balance-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--dw-space-s);
+}
+
 .dex-input {
   width: 100%;
   padding: var(--dw-space-m) var(--dw-space-l);

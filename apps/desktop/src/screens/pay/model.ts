@@ -222,7 +222,7 @@ function overNormalFunds(spendable: string, { mixed, mixing, stalled }: MixHints
 
 /** dash-qt's send-dialog text for a refusal (`SendCoinsDialog::processSendCoinsReturn`), and the
  * field it belongs to; `null` when the error is not a send refusal. */
-/** A contact payment's `contact.ineligible` (DP3-06 D13; #1298's private request). */
+/** A contact payment's `contact.ineligible` (DP3-06 D13; private request in issue 1298). */
 function ineligibleText(reason: EligibilityName | null): string {
   if (reason === "pendingIncoming") return t("pay.error.pendingIncoming");
   if (reason === "privateRequest") return t("pay.error.privateRequest");

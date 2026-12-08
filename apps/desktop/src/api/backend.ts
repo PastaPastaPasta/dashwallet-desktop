@@ -237,6 +237,7 @@ export interface Backend {
   bitrefillGiftCardDraft(walletId: string, orderId: string): Promise<number>;
   bitrefillGiftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome>;
   dexAssets(walletId: string): Promise<DexCatalog>;
+  dexSellMax(walletId: string, assetId: string, address: string | null, limit: number | null): Promise<DexQuote | null>;
   dexQuote(walletId: string, request: DexQuoteRequest): Promise<DexQuote>;
   dexOrders(walletId: string): Promise<DexOrder[]>;
   dexRefreshOrder(walletId: string, orderId: string): Promise<DexOrder>;

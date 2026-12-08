@@ -33,6 +33,7 @@ const QR_MAX_CHARS = 255;
 export type BroadcastMode = "ok" | "unknown" | "rejected" | "noPeers";
 
 interface Draft {
+  swapMemo?: string;
   walletId: string;
   recipients: Recipient[];
   /** Set by `draft_set_contact_recipient` (DP3-01): `recipients` then holds its placeholder. */
@@ -403,12 +404,15 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
   const coins = sourceCoins(world, wallet, d.source);
   const available = coins.reduce((n, u) => n + u.amount, 0);
   const outputs = d.recipients.length;
+  const memoLength = d.swapMemo ? new TextEncoder().encode(d.swapMemo).length : 0;
+  const memoSize = memoLength > 0 ? memoLength + (memoLength > 75 ? 12 : 11) : 0;
   if (pay > available) {
     if (d.source.kind === "fullyMixedOnly") throw fail("send.insufficient_mixed_funds", "not enough mixed funds", { kind: "duffs", needed: pay, available });
     throw fail("send.amount_exceeds_balance", "amount exceeds balance", { kind: "duffs", needed: pay, available });
   }
   // Coin control spends every selected coin; otherwise the largest coins until they cover it.
-  const feeWith = (inputs: number, change: boolean) => feeFor(sizeOf(inputs, outputs + (change ? 1 : 0)), rate);
+  const bytesWith = (inputs: number, change: boolean) => sizeOf(inputs, outputs + (change ? 1 : 0)) + memoSize;
+  const feeWith = (inputs: number, change: boolean) => feeFor(bytesWith(inputs, change), rate);
   const inputs: Utxo[] = [];
   let sum = 0;
   for (const u of coins) {
@@ -443,7 +447,7 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
   const tooSmall = amounts.findIndex((a, i) => d.recipients[i].subtractFeeFromAmount && a < DUST);
   if (tooSmall >= 0) throw fail("send.amount_too_small_after_fee", "amount too small after the fee", { kind: "recipient", index: tooSmall });
   if (fee > MAX_TX_FEE) throw fail("send.absurd_fee", "absurd fee", { kind: "fee", fee, available: null });
-  const sizeBytes = sizeOf(inputs.length, outputs + (change === null ? 0 : 1));
+  const sizeBytes = bytesWith(inputs.length, change !== null);
   // The fee beyond the rate for the size: a dust rest, and a mixed spend's change (dw-engine `Plan::left_over`).
   const leftOver = Math.max(0, fee - feeFor(sizeBytes, rate));
   return { fee, sizeBytes, inputCount: inputs.length, change, totalSent, leftOver, inputs, amounts };
