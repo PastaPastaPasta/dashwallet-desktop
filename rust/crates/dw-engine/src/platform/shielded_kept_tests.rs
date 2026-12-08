@@ -10,7 +10,7 @@ use platform_wallet::wallet::shielded::{
     ShieldedDirection as Direction, ShieldedNote,
 };
 
-use super::shielded_kept::{merge, read, to_keep, write};
+use super::shielded_kept::{kept_withdrawals, merge, read, to_keep, write};
 use super::shielded_pool::mark_sends_to_self;
 use crate::WalletId;
 
@@ -264,6 +264,66 @@ fn kept_rows_survive_the_database() {
     back.sort_by_key(|r| r.id);
     assert_eq!(back, rows);
     assert!(read(&db, WalletId([6; 32])).unwrap().is_empty());
+}
+
+/// Issue 2090: an unlock another wallet of the install withdrew from
+/// Shielded is that wallet's payment, matched by its script and amount (the
+/// unlock pays the amount less Core's fee). One the wallet withdrew itself,
+/// one a failed spend named, or one of another amount is not.
+#[test]
+fn kept_withdrawals_name_another_wallets_unlock_by_script_and_amount() {
+    use dashcore::{PubkeyHash, ScriptBuf};
+    const DUFFS: u64 = 200_000_000;
+    let db = dw_appdb::AppDb::open_in_memory().unwrap();
+    let (a, b, c) = (WalletId([5; 32]), WalletId([6; 32]), WalletId([7; 32]));
+    let to = |n: u8| ScriptBuf::new_p2pkh(&PubkeyHash::from_byte_array([n; 20]));
+    let withdrawal = |id: u8, n: u8, status: Status| ShieldedActivityEntry {
+        id: [id; 32],
+        amount: DUFFS * 1_000,
+        status,
+        counterparty: Some(to(n).to_bytes()),
+        ..recorded()[1].clone()
+    };
+    let rows = [
+        withdrawal(1, 1, Status::Pending),
+        withdrawal(2, 2, Status::Confirmed),
+        withdrawal(4, 4, Status::Failed),
+        recorded()[0].clone(),
+    ];
+    write(&db, a, &rows).unwrap();
+    write(&db, b, &[withdrawal(3, 2, Status::Confirmed)]).unwrap();
+
+    let at_b = kept_withdrawals(&db, b).unwrap();
+    assert!(at_b.paid_by_another_wallet(&to(1), DUFFS - 1_900));
+    assert!(at_b.paid_by_another_wallet(&to(1), DUFFS));
+    assert!(
+        !at_b.paid_by_another_wallet(&to(1), DUFFS + 1),
+        "more than withdrawn"
+    );
+    assert!(
+        !at_b.paid_by_another_wallet(&to(1), DUFFS / 2),
+        "another amount"
+    );
+    assert!(
+        !at_b.paid_by_another_wallet(&to(2), DUFFS),
+        "its own as well"
+    );
+    assert!(
+        !at_b.paid_by_another_wallet(&to(4), DUFFS),
+        "a failed spend"
+    );
+    assert!(!at_b.paid_by_another_wallet(&to(7), DUFFS), "no row");
+    assert!(
+        !kept_withdrawals(&db, a)
+            .unwrap()
+            .paid_by_another_wallet(&to(1), DUFFS),
+        "its own"
+    );
+    assert!(
+        kept_withdrawals(&db, c)
+            .unwrap()
+            .paid_by_another_wallet(&to(2), DUFFS)
+    );
 }
 
 /// A send to the wallet's own address (its default one, or any whose

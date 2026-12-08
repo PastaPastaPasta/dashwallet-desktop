@@ -13,8 +13,10 @@
 //! row to the scan's. Display only: nothing here writes the library's store
 //! or reads a balance.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
+use dashcore::ScriptBuf;
+use dpp::balances::credits::CREDITS_PER_DUFF;
 use platform_wallet::wallet::shielded::{
     ShieldedActivityEntry, ShieldedActivityKind as Kind, ShieldedActivityStatus as Status,
     ShieldedDirection as Direction, sort_activity_for_display,
@@ -256,6 +258,71 @@ pub(crate) fn read(
             serde_json::from_str::<Stored>(&value).ok()?.entry(id)
         })
         .collect())
+}
+
+/// The most Core takes from a withdrawal's amount for its asset unlock, in
+/// duffs: the unlock pays the amount less at most this.
+const UNLOCK_FEE_MAX: u64 = 100_000;
+
+/// The Shielded withdrawals the wallets of this install kept (staged before
+/// each spend is sent): the script each paid and the duffs it withdrew,
+/// another wallet's apart from this wallet's own.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct KeptWithdrawals {
+    others: HashMap<ScriptBuf, Vec<u64>>,
+    own: HashMap<ScriptBuf, Vec<u64>>,
+}
+
+impl KeptWithdrawals {
+    /// Whether an asset unlock paying `value` to `script` is another
+    /// wallet's withdrawal and none of this wallet's own: a payment from
+    /// that wallet, not an own move (issue 2090).
+    pub(crate) fn paid_by_another_wallet(&self, script: &ScriptBuf, value: u64) -> bool {
+        let pays = |rows: &HashMap<ScriptBuf, Vec<u64>>| {
+            (rows.get(script).into_iter().flatten())
+                .any(|&duffs| value <= duffs && duffs - value <= UNLOCK_FEE_MAX)
+        };
+        pays(&self.others) && !pays(&self.own)
+    }
+}
+
+/// [`Stored`]'s status of a failed row.
+const FAILED: u8 = 2;
+
+/// What [`KeptWithdrawals`] reads of a kept row.
+#[derive(Deserialize)]
+struct KeptWithdrawal {
+    kind: u8,
+    amount: u64,
+    status: u8,
+    counterparty: Option<String>,
+}
+
+/// The Shielded withdrawals every wallet of this install kept, `wallet`'s
+/// own apart. A failed one paid nothing; a row that cannot be read is
+/// skipped.
+pub(crate) fn kept_withdrawals(
+    db: &dw_appdb::AppDb,
+    wallet: WalletId,
+) -> Result<KeptWithdrawals, dw_appdb::AppDbError> {
+    let this = wallet.to_string();
+    let mut kept = KeptWithdrawals::default();
+    for (owner, _, value) in db.local_settings_with_prefix(PREFIX)? {
+        let Some((script, credits)) = serde_json::from_str::<KeptWithdrawal>(&value)
+            .ok()
+            .filter(|r| r.kind == Kind::Withdrawal.tag() && r.status != FAILED)
+            .and_then(|r| Some((hex::decode(r.counterparty?).ok()?, r.amount)))
+        else {
+            continue;
+        };
+        let rows = if owner == this {
+            &mut kept.own
+        } else {
+            &mut kept.others
+        };
+        (rows.entry(ScriptBuf::from(script)).or_default()).push(credits / CREDITS_PER_DUFF);
+    }
+    Ok(kept)
 }
 
 /// Keeps `rows` for `wallet`, durably, replacing what it kept of each.

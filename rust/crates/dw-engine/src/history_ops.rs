@@ -2008,7 +2008,8 @@ impl NetworkSession {
     }
 
     /// Transaction and address labels of a wallet (dw-appdb), plus asset-lock
-    /// purposes from registration rows and settled shield funding locks.
+    /// purposes from registration rows and settled shield funding locks, and
+    /// the Shielded withdrawals the install's wallets kept.
     pub(crate) async fn labels(
         &self,
         appdb: &Arc<AppDb>,
@@ -2069,6 +2070,11 @@ impl NetworkSession {
                     }
                 }
             }
+            let withdrawals = crate::platform::shielded_kept::kept_withdrawals(&appdb, wallet)
+                .unwrap_or_else(|e| {
+                    tracing::warn!("labels: could not read the kept withdrawals for {w}: {e}");
+                    Default::default()
+                });
             Ok::<_, dw_appdb::AppDbError>(Labels {
                 tx: appdb.labels(&w, LabelKind::Tx)?.into_iter().collect(),
                 address: appdb.labels(&w, LabelKind::Address)?.into_iter().collect(),
@@ -2097,6 +2103,7 @@ impl NetworkSession {
                             .map(str::to_owned)
                     })
                     .collect(),
+                withdrawals,
             })
         })
         .await?
