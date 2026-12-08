@@ -246,11 +246,9 @@ export function useBalance(walletId: string) {
   return useQuery({ queryKey: keys.balance(walletId), queryFn: () => b.balance(walletId) });
 }
 
-export const plainSpendableKey = (walletId: string) => [...keys.coinsAll(walletId), "plainSpendable"] as const;
-
 export function usePlainSpendable(walletId: string) {
   const b = useBackend();
-  return useQuery({ queryKey: plainSpendableKey(walletId), queryFn: () => b.maxSpendable(walletId, { kind: "any" }, { kind: "perKb", duffsPerKb: 1000 }) });
+  return useQuery({ queryKey: [...keys.coinsAll(walletId), "plainSpendable"], queryFn: () => b.maxSpendable(walletId, { kind: "any" }, { kind: "perKb", duffsPerKb: 1000 }) });
 }
 
 /** The wallet's Platform addresses; `null` while dw-app has no such command (api/pending.ts). */

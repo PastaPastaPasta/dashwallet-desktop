@@ -5,7 +5,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, isAppError } from "../../api/backend";
-import { keys, plainSpendableKey, useBackend, useBalance } from "../../api/queries";
+import { keys, useBackend, useBalance } from "../../api/queries";
 import { navigate, ui } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { AmountText, DashButton } from "../../components/basics";
@@ -310,7 +310,7 @@ export function useAvailableRead(walletId: string, advanced: Advanced, hold: boo
   const source = coinSource(advanced);
   const none = advanced.coins === "selected" && advanced.selected.length === 0;
   const available = useQuery({
-    queryKey: source.kind === "any" ? plainSpendableKey(walletId) : [...keys.coinsAll(walletId), "available", source],
+    queryKey: [...keys.coinsAll(walletId), "available", source],
     queryFn: () => b.maxSpendable(walletId, source, feeMode(advanced) ?? feeMode(DEFAULT_ADVANCED)!),
     enabled: !none && !hold,
     retry: false,
