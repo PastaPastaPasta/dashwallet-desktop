@@ -13,13 +13,14 @@ import { createRoot } from "react-dom/client";
 import { bridgeEvents } from "./api/events";
 import { guardWhileLocked } from "./api/lockGate";
 import { readPlatformOffFrom } from "./api/platformHold";
-import { BackendContext, cachedPlatformOff } from "./api/queries";
+import { BackendContext, cachedPlatformOff, keys } from "./api/queries";
 import { inTauri, IpcBackend } from "./api/tauri";
 import { App, LaunchContext } from "./app/App";
 import { installContextMenuGuard } from "./app/contextMenuGuard";
 import { installDropGuard } from "./app/dropGuard";
 import { exposeSelftest, runTauriSelftest } from "./app/selftest";
 import { milestones } from "./app/startup";
+import { ErrorBoundary, reportRenderError, RootErrorFallback } from "./components/ErrorBoundary";
 import { loadPrefs } from "./settings/prefs";
 
 /** Inside Tauri: dw-app and the engine. In a fixture build (`vite dev`, `pnpm build:fixture`)
@@ -54,15 +55,32 @@ async function boot() {
   installDropGuard();
   // A release build (not `vite dev`) has no default context menu outside text fields (DEC-1058 #8).
   installContextMenuGuard(import.meta.env.PROD);
-  createRoot(document.getElementById("root")!).render(
+  createRoot(document.getElementById("root")!, {
+    onUncaughtError: (error, info) => reportRenderError("uncaught", error, info),
+  }).render(
     <StrictMode>
-      <QueryClientProvider client={client}>
-        <BackendContext.Provider value={backend}>
-          <LaunchContext.Provider value={launch}>
-            <App />
-          </LaunchContext.Provider>
-        </BackendContext.Provider>
-      </QueryClientProvider>
+      <ErrorBoundary
+        scope="app"
+        fallback={({ error, componentStack, reset }) => (
+          <RootErrorFallback
+            scope="app"
+            error={error}
+            componentStack={componentStack}
+            onRetry={() => {
+              void client.resetQueries({ predicate: (q) => q.queryKey[0] !== keys.network[0] });
+              reset();
+            }}
+          />
+        )}
+      >
+        <QueryClientProvider client={client}>
+          <BackendContext.Provider value={backend}>
+            <LaunchContext.Provider value={launch}>
+              <App />
+            </LaunchContext.Provider>
+          </BackendContext.Provider>
+        </QueryClientProvider>
+      </ErrorBoundary>
     </StrictMode>,
   );
   if (launch.selftest) void runTauriSelftest(backend, client, launch.selftestPauseMs, launch.selftestUnlock);
