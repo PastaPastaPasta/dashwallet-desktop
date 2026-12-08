@@ -606,12 +606,52 @@ describe("fixture pending commands", () => {
     expect(exit.credits).toBe("40000000000");
   });
 
+  it("multi-input held send records the execution plan's inputs when a non-fee-source input changes between quote and send", async () => {
+    platform().nextSend = "failed";
+    const sq = await backend.platformSendQuote(W, PLATFORM_PAYEE, credits("35000000000"), null);
+    const grant = await backend.authorizePlatformSend(W, sq.operation, passphrase);
+    // Replace the non-fee-source 0.30 tDASH input with another 0.30 tDASH address while keeping the
+    // fee source (0.10 tDASH, gives 0.05) unchanged: takes_fee_as still matches, so send executes
+    // with the replacement input and must record the executed plan's inputs.
+    const replacement = "tdash1q3repl7y5v9nmp3dfz0ht6l2wrk8s4xj7ga5c9e3v0u6y2pnt4qk5m8zr";
+    const feeSource = sq.feeSource!;
+    platform().addresses = [
+      { address: replacement, credits: "30000000000" },
+      { address: feeSource, credits: "10000000000" },
+    ];
+    const out = await backend.platformSend(W, sq.operation, grant.id);
+    expect(out).toMatchObject({ state: "failed", mayLand: true });
+    expect(platform().heldInputs?.[out.id]).toEqual([replacement, feeSource]);
+    const exit = await backend.platformMoveToCoreQuote(W, { kind: "all" });
+    expect(exit.exitOf).toBe(out.id);
+    expect(exit.credits).toBe("40000000000");
+  });
+
   it("an exit beside a held send and its identical retry runs and settles both (#1028 item 4)", async () => {
     platform().nextSend = "failed";
     const sq1 = await backend.platformSendQuote(W, PLATFORM_PAYEE, credits("10000000000"), null);
     const s1 = await backend.platformSend(W, sq1.operation, (await backend.authorizePlatformSend(W, sq1.operation, passphrase)).id);
     const sq2 = await backend.platformSendQuote(W, PLATFORM_PAYEE, credits("10000000000"), s1.id);
     const s2 = await backend.platformSend(W, sq2.operation, (await backend.authorizePlatformSend(W, sq2.operation, passphrase)).id);
+    const exit = await backend.platformMoveToCoreQuote(W, { kind: "all" });
+    expect(exit.exitOf).toBe(s2.id);
+    const moved = await backend.platformMoveToCore(W, { kind: "credits", credits: plannedWithdrawalCredits(exit) }, exit.to, exit.exitOf, (await opGrant(exit.grant.maxCredits)).id);
+    expect(moved.state).toBe("done");
+    const rows = (await backend.platformActivity(W)) ?? [];
+    for (const id of [s1.id, s2.id]) expect(rows.find((a) => a.id === id), id).toMatchObject({ state: "failed", mayLand: false });
+  });
+
+  it("identical held Max send retries keep their persisted group key across serialization and exit cleanly", async () => {
+    platform().nextSend = "failed";
+    const sq1 = await backend.platformSendQuote(W, PLATFORM_PAYEE, { kind: "all" }, null);
+    const s1 = await backend.platformSend(W, sq1.operation, (await backend.authorizePlatformSend(W, sq1.operation, passphrase)).id);
+    const sq2 = await backend.platformSendQuote(W, PLATFORM_PAYEE, { kind: "all" }, s1.id);
+    const s2 = await backend.platformSend(W, sq2.operation, (await backend.authorizePlatformSend(W, sq2.operation, passphrase)).id);
+    // Simulate relaunch serialization: object identity between p.terms[s1.id] and p.terms[s2.id] is broken.
+    fixture.world.pending.platform = JSON.parse(JSON.stringify(platform()));
+    // Exact retry quote still recognises the group after serialization.
+    expect(await backend.platformSendQuote(W, PLATFORM_PAYEE, { kind: "all" }, null)).toMatchObject({ retryOf: s2.id });
+    // Exit runs beside both held Max sends and settles both.
     const exit = await backend.platformMoveToCoreQuote(W, { kind: "all" });
     expect(exit.exitOf).toBe(s2.id);
     const moved = await backend.platformMoveToCore(W, { kind: "credits", credits: plannedWithdrawalCredits(exit) }, exit.to, exit.exitOf, (await opGrant(exit.grant.maxCredits)).id);
@@ -643,11 +683,11 @@ describe("fixture pending commands", () => {
     await backend.platformMoveToCore(W, { kind: "credits", credits: plannedWithdrawalCredits(mq) }, mq.to, mq.exitOf, (await opGrant(mq.grant.maxCredits)).id);
     const credited = platform().addresses.find((a) => a.address === first.to);
     expect(credited?.credits).toBe(String(BigInt(first.credits) - 6_500_000n));
-    // Unnamed exit beside a held item too small to cancel is refused.
+    // Unnamed exit beside a held item too small to cancel refuses with credits.quote_changed (matching platform_moves.rs:4918).
     fixture = installFixture({ scenario: "platform-move-too-small-may-land" });
     backend = new IpcBackend("fixture");
     const tsq = await backend.platformMoveToCoreQuote(W, { kind: "all" });
-    await expect(backend.platformMoveToCore(W, { kind: "all" }, tsq.to, null, (await opGrant(tsq.grant.maxCredits)).id)).rejects.toMatchObject({ code: "credits.move_pending", data: { artifact: "pm-small" } });
+    await expect(backend.platformMoveToCore(W, { kind: "all" }, tsq.to, null, (await opGrant(tsq.grant.maxCredits)).id)).rejects.toMatchObject({ code: "credits.quote_changed" });
     // Earlier held exit of a cancel stays held until the group settles, and settling this cancel's
     // exits leaves a held exit belonging to a different cancel untouched.
     fixture = installFixture({ scenario: "platform-cancel-failed-may-land" });
