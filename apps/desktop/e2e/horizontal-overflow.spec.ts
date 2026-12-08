@@ -138,20 +138,18 @@ test("Receive's two cards share a row at 1000px and its amount controls fit the 
 test("the incoming request's name and username are not collapsed at the minimum width", async ({ page }) => {
   await page.setViewportSize({ width: minWidth, height: minHeight });
   await open(page, "contacts");
-  const name = page.locator(".contact-row-name", { hasText: "Grace Hopper" }).first();
-  await expect(name).toBeVisible();
-  const box = (await name.boundingBox())!;
-  expect(box.width).toBeGreaterThan(0);
-  const fits = await name.evaluate((el) => {
-    const user = el.closest(".contact-row, li")?.querySelector(".contact-row-username");
-    return {
-      nameFits: el.scrollWidth <= el.clientWidth + 1,
-      userWidth: user?.getBoundingClientRect().width ?? 0,
-      userFits: user ? user.scrollWidth <= user.clientWidth + 1 : false,
-    };
-  });
-  expect(fits).toEqual({ nameFits: true, userWidth: expect.any(Number), userFits: true });
-  expect(fits.userWidth).toBeGreaterThan(0);
+  const row = page.getByTestId("contact-row").filter({ has: page.getByText("Grace Hopper", { exact: true }) });
+  const username = row.locator(".contact-row-username");
+  await expect(username.getByText("@grace", { exact: true })).toBeVisible();
+  for (const label of [row.locator(".contact-row-name"), username]) {
+    await expect(label).toBeVisible();
+    const { clientWidth, scrollWidth } = await label.evaluate((el) => ({
+      clientWidth: el.clientWidth,
+      scrollWidth: el.scrollWidth,
+    }));
+    expect(clientWidth).toBeGreaterThan(0);
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth + 1);
+  }
 });
 
 test("Receive request controls fit onscreen at 900px with the sidebar visible", async ({ page }) => {
