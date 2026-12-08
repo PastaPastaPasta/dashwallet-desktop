@@ -15,7 +15,16 @@ exec env "$@"
 EOF
 cat > "$work/bin/timeout" <<'EOF'
 #!/usr/bin/env bash
+[[ "$1" == --verbose && "$2" =~ ^[1-9][0-9]*$ ]] || { echo "bad timeout args: $*" >&2; exit 2; }
+deadline=$2
 shift 2
+if [[ "${FAKE_UPDATE_FAIL:-}" == yes && "$1" == apt-get && " $* " == *" update "* ]]; then
+  first=$(head -n 1 "$DW_APT_MIRRORS" 2>/dev/null || true)
+  if [[ "$first" == http://us-east-2.ec2.* ]]; then
+    echo "update timeout:$deadline" >> "$FAKE_LOG"
+    exit 124
+  fi
+fi
 exec "$@"
 EOF
 cat > "$work/bin/sed" <<'EOF'
@@ -29,11 +38,6 @@ cat > "$work/bin/apt-get" <<'EOF'
 #!/usr/bin/env bash
 first=$(head -n 1 "$DW_APT_MIRRORS" 2>/dev/null || true)
 case " $* " in
-  *" update "*)
-    if [[ "${FAKE_UPDATE_FAIL:-}" == yes && "$first" == http://us-east-2.ec2.* ]]; then
-      echo "update stalled" >> "$FAKE_LOG"
-      exit 124
-    fi ;;
   *" --download-only "*)
     echo "download ${first%%[[:space:]]*}" >> "$FAKE_LOG"
     [[ "$first" == "$FAKE_GOOD_MIRROR"* ]] ;;
@@ -167,7 +171,7 @@ done
 write_sources
 printf '%s\n%s\n%s\n' "$regional" "$main" "$security" > "$work/mirrors"
 FAKE_UPDATE_FAIL=yes run http://azure.archive. || fail "a stalled apt update: the script failed"
-expect_log "update stalled download http://azure.archive.ubuntu.com/ubuntu/ install " "a stalled apt update"
+expect_log "update timeout:120 download http://azure.archive.ubuntu.com/ubuntu/ install " "a stalled apt update"
 
 echo "linux-host-deps: mirror fallback ok"
 

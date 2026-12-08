@@ -11,6 +11,8 @@ files = [
     *ROOT.glob(".github/actions/*/action.yml"),
     *ROOT.glob("ci/github/*.sh"),
     *ROOT.glob("ci/linux/Dockerfile*"),
+    *ROOT.glob("regtest/scripts/*.sh"),
+    ROOT / "regtest/Dockerfile",
 ]
 failures = []
 count = 0

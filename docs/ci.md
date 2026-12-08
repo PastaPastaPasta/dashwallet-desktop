@@ -183,11 +183,13 @@ the network once the cache holds them:
   shared modules at a pinned commit and the sources they pin (the tray's AppIndicator libraries),
   nightly's `dash_hash` and Docker base images, plus cargo's registry and git sources when
   rust-cache has none. On a miss, each cache above downloads as before.
-- Release jobs fetch and verify the Tauri bundler tools before packaging. The AppImage job installs AppRun,
-  linuxdeploy and the AppImage plugin into its private Tauri tools directory. The Windows job checks both
-  NSIS archives before extraction and verifies the files Tauri checks at bundle time. Their SHA-256 pins
-  are in `ci/github/tauri-appimage-tools.sh` and `ci/github/tauri-nsis-tools.sh`. The release workflows
-  fetch these tools live under the release no-cache policy.
+- Release jobs fetch and verify the Tauri bundler tools before packaging. The AppImage job installs AppRun
+  and linuxdeploy into its private Tauri tools directory, and optionally pins the mutable `continuous`
+  AppImage plugin (falling back to linuxdeploy's built-in plugin on download failure or mismatch). The
+  Windows job checks both NSIS archives before extraction and verifies the files Tauri checks at bundle
+  time. Their SHA-256 pins are in `ci/github/tauri-appimage-tools.sh` and `ci/github/tauri-nsis-tools.sh`.
+  Residual for #386: release workflows still fetch these tools live under the release no-cache policy,
+  so a fresh runner has no verified outage fallback if upstream is unreachable.
 - Residual: if the checked Tenderdash archive fails to unzip, tenderdash-proto's build script deletes it
   and downloads it again (its second attempt) without our SHA-256 check. A checked archive that fails to
   unzip means a broken disk or runner, not a bad source.

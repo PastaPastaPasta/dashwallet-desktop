@@ -71,7 +71,7 @@ sha256_of() {
 
 if [ ! -f "$cache/$file" ] || [ "$(sha256_of "$cache/$file")" != "$want" ]; then
     echo "downloading $url" >&2
-    curl -fsSL --retry 3 -o "$cache/$file.part" "$url"
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 120 --retry-max-time 360 -o "$cache/$file.part" "$url"
     mv "$cache/$file.part" "$cache/$file"
 fi
 

@@ -14,8 +14,20 @@ echo 2.13.0
 STUB
 cat > "$work/bin/curl" <<'STUB'
 #!/usr/bin/env sh
-echo "Unexpected download: $*" >&2
-exit 1
+out=
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -o ]; then out=$2; shift 2; continue; fi
+  shift
+done
+case "$out" in
+  *linuxdeploy-plugin-appimage*) ;;
+  *) echo "Unexpected download: $out" >&2; exit 1 ;;
+esac
+case "${FAKE_PLUGIN_CURL:-fail}" in
+  good) printf '%s\n' 'verified plugin' > "$out" ;;
+  bad) printf '%s\n' 'mismatched plugin' > "$out" ;;
+  *) echo "Simulated download failure" >&2; exit 22 ;;
+esac
 STUB
 chmod +x "$work/bin/node" "$work/bin/curl"
 
@@ -27,23 +39,29 @@ fi
 case "$1" in
   *AppRun-x86_64) echo f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f ;;
   *linuxdeploy-07333c6-x86_64.AppImage) echo 36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62 ;;
-  *linuxdeploy-plugin-appimage.AppImage) echo 31e9f25d8f6169cd27cf443facf36232f95a47dd890b007adcda375cacc1b098 ;;
+  *linuxdeploy-plugin-appimage.AppImage*)
+    if [ "$(cat "$1")" = 'verified plugin' ] || [ "$(cat "$1")" = 'bundler tool' ]; then
+      echo 31e9f25d8f6169cd27cf443facf36232f95a47dd890b007adcda375cacc1b098
+    else
+      exec /usr/bin/sha256sum "$@"
+    fi ;;
   *) exit 1 ;;
 esac
 STUB
 chmod +x "$work/bin/sha256sum"
 
-tools=(
+required_tools=(
   AppRun-x86_64
   linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage
-  linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage
 )
-for path in "${tools[@]}"; do
+plugin_rel="linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage"
+plugin_file="$XDG_CACHE_HOME/tauri/$plugin_rel"
+for path in "${required_tools[@]}" "$plugin_rel"; do
   file="$XDG_CACHE_HOME/tauri/$path"
   mkdir -p "$(dirname "$file")"
   echo 'bundler tool' > "$file"
 done
-for path in "${tools[@]}"; do
+for path in "${required_tools[@]}"; do
   if BAD_TOOL="$path" "$here/tauri-appimage-tools.sh" > "$work/log" 2>&1; then
     echo "The AppImage preflight accepted a corrupt $path" >&2
     exit 1
@@ -51,7 +69,24 @@ for path in "${tools[@]}"; do
   grep -qF "SHA-256 mismatch for $path" "$work/log"
   grep -qF "delete $XDG_CACHE_HOME/tauri/$path" "$work/log"
 done
-BAD_TOOL= "$here/tauri-appimage-tools.sh"
+BAD_TOOL="" "$here/tauri-appimage-tools.sh"
+
+# The mutable continuous AppImage plugin is optional: download failure or SHA-256 mismatch
+# falls back to linuxdeploy's built-in plugin via a non-executable placeholder.
+rm -f "$plugin_file"
+BAD_TOOL="" FAKE_PLUGIN_CURL=fail "$here/tauri-appimage-tools.sh" > "$work/log" 2>&1
+grep -qF "falling back to linuxdeploy's built-in plugin" "$work/log"
+[ -f "$plugin_file" ] && [ ! -s "$plugin_file" ] && [ ! -x "$plugin_file" ]
+
+rm -f "$plugin_file"
+BAD_TOOL="" FAKE_PLUGIN_CURL=bad "$here/tauri-appimage-tools.sh" > "$work/log" 2>&1
+grep -qF "SHA-256 mismatch for $plugin_rel" "$work/log"
+grep -qF "falling back to linuxdeploy's built-in plugin" "$work/log"
+[ -f "$plugin_file" ] && [ ! -s "$plugin_file" ] && [ ! -x "$plugin_file" ] && [ ! -e "$plugin_file.part" ]
+
+rm -f "$plugin_file"
+BAD_TOOL="" FAKE_PLUGIN_CURL=good "$here/tauri-appimage-tools.sh" > "$work/log" 2>&1
+[ -s "$plugin_file" ] && [ -x "$plugin_file" ]
 
 cat > "$work/bin/cygpath" <<'STUB'
 #!/usr/bin/env sh
