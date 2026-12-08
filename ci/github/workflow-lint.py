@@ -38,7 +38,11 @@ GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 SIGNING_WORKFLOWS = ("release-sign.yml", "release-publish-signed.yml")
-BREW_SIGNING_TOOLS = re.compile(r"(?m)^\s*brew\s+(?:install|reinstall|upgrade)\s+[^\n]*\b(?:osslsigncode|gnupg)\b")
+BREW_SIGNING_TOOLS = re.compile(
+    r"(?:^|[;&|])[ \t]*(?:[A-Za-z_]\w*=[^\s;&|]*[ \t]+)*"
+    r"brew[ \t]+(?:install|reinstall|upgrade)[ \t]+[^\n;&|]*\b(?:osslsigncode|gnupg)\b",
+    re.MULTILINE,
+)
 
 
 class Loader(yaml.SafeLoader):

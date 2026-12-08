@@ -36,9 +36,11 @@ async function open(page: Page, route: Route) {
     coinJoin: () => page.getByTestId("coinjoin-status").waitFor(),
     contacts: () => page.getByTestId("contact-row").first().waitFor(),
     masternodes: () => page.getByTestId("proposal-list").waitFor(),
-    notifications: () => page.getByTestId("notifications").waitFor(),
+    notifications: () => page.getByTestId("notifications-new").getByTestId("bell-event")
+      .filter({ hasText: "Bob Builder sent you a payment" }).waitFor(),
     marketplace: () => page.getByTestId("marketplace-for-sale").waitFor(),
     swap: () => expect(page.getByTestId("dex-start-sell")).toBeEnabled(),
+    profile: () => page.getByTestId("profile-header").waitFor(),
   };
   await ready[route]?.();
   if (route === "receive") {

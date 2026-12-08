@@ -71,6 +71,12 @@ expect fail "signing installs unpinned tools" .github/workflows/release-sign.yml
   "      - run: brew install osslsigncode gnupg"
 expect fail "publishing installs unpinned tools across lines" .github/workflows/release-publish-signed.yml \
   "      - run: |" "          brew install \\" "            osslsigncode"
+expect fail "signing installs unpinned tools after an environment assignment" .github/workflows/release-sign.yml \
+  "      - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install gnupg"
+expect fail "publishing installs unpinned tools after another command" .github/workflows/release-publish-signed.yml \
+  "      - run: echo setup && brew install osslsigncode"
+expect pass "signing can read the Homebrew version" .github/workflows/release-sign.yml \
+  "      - run: brew --version"
 expect pass "signing uses the shared installer" .github/workflows/release-sign.yml \
   "      - run: bash ci/github/install-signing-tools.sh"
 expect fail "setup-node cache in flow style" "$rel" "      - {uses: 'actions/setup-node@$sha', with: {cache: npm}}"
