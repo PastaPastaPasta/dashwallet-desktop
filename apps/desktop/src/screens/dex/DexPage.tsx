@@ -16,7 +16,7 @@ import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput } from "../.
 import { AssetIcon } from "../../dex/AssetIcon";
 import { buyDepositStatus, buyRefreshOffered, quoteLive } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
-import { acknowledgeSell, modeAfterResult, modeAfterSend, pinReviewed, SellDeposit, sellKey, subscribeUnsettledSells, unsettledSell, type ReviewedSell, type SellMode, type SellSent } from "../../dex/sell";
+import { acknowledgeSell, modeAfterResult, modeAfterSend, pinReviewed, SellDeposit, sellKey, subscribeUnsettledSells, unsettledSell, SWAP_DRAFT_CLOSED, type ReviewedSell, type SellMode, type SellSent } from "../../dex/sell";
 import { amountAfterAssetChange, asciiUpper, assetContract, defaultBuyAsset, isCanonicalAsset, pickerRows, sameAssetId } from "../../dex/picker";
 import { buildDepositUri } from "../../dex/uri";
 import { useDisplay } from "../../format/display";
@@ -108,30 +108,28 @@ function useQuoteLive(expiresAt: number | null | undefined): boolean {
  * the deposit of the reviewed quote, broadcast once at most. */
 function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSell | null, onSent: (sent: SellSent) => void): DraftApi {
   const b = useBackend();
-  const draftRef = useRef<Promise<number> | null>(null);
-  const chainRef = useRef<Promise<unknown>>(Promise.resolve());
-  const broadcastsRef = useRef(new Set<Promise<unknown>>());
   const onSentRef = useRef(onSent);
   onSentRef.current = onSent;
-  const key = reviewed ? sellKey(reviewed) : null;
-  const deposit = useMemo(
-    () => (reviewed ? new SellDeposit(b, walletId, reviewed, (sent) => onSentRef.current(sent)) : null),
-    [b, walletId, key],
-  );
-  const expiresAt = deposit?.reviewed.expiresAt ?? null;
-
-  const serial = useCallback(<T,>(job: () => Promise<T>): Promise<T> => {
-    const run = chainRef.current.then(job, job);
-    chainRef.current = run.catch(() => undefined);
-    return run;
-  }, []);
+  const lockedNow = useRef(locked);
+  lockedNow.current = locked;
+  const attempt = useMemo(() => {
+    if (!reviewed) return null;
+    return {
+      deposit: new SellDeposit(b, walletId, reviewed, (sent) => onSentRef.current(sent)),
+      broadcasts: new Set<Promise<unknown>>(),
+      txids: new Map<number, string>(),
+      attempted: new Set<number>(),
+    };
+  }, [b, walletId, reviewed]);
+  const expiresAt = reviewed?.expiresAt ?? null;
 
   const close = useCallback(async () => {
-    const pending = draftRef.current;
-    draftRef.current = null;
-    const handle = await pending?.catch(() => null);
-    if (handle === null || handle === undefined) return;
-    const running = [...broadcastsRef.current];
+    if (!attempt) return;
+    const pending = attempt.deposit.retire();
+    if (!pending) return;
+    const handle = await pending.catch(() => null);
+    if (handle === null) return;
+    const running = [...attempt.broadcasts];
     await Promise.allSettled(running);
     try {
       const { warning } = await closeSendDraft(handle, running.length > 0);
@@ -139,68 +137,58 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
     } catch {
       // Handle dropped on network switch.
     }
-  }, []);
+  }, [attempt]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!attempt) return;
+    attempt.deposit.activate();
     return () => {
       void close();
     };
-  }, [close, walletId, deposit]);
+  }, [attempt, close]);
 
-  const ensureDraft = useCallback(async (): Promise<number> => {
-    if (locked || !deposit) {
-      throw { code: "send.cancelled", message: "The swap draft is not ready.", data: null };
-    }
-    deposit.refuseIfSent();
-    if (!draftRef.current) {
-      const r = deposit.reviewed;
-      draftRef.current = b.dexPrepareSellDraft(walletId, r.depositAddress, r.amountDuffs, r.memo, r.expiresAt);
-    }
-    const made = draftRef.current;
-    try {
-      return await made;
-    } catch (e) {
-      if (draftRef.current === made) draftRef.current = null;
-      throw e;
-    }
-  }, [b, walletId, locked, deposit]);
+  const withDraft = useCallback(<T,>(job: (draft: number) => Promise<T>): Promise<T> => {
+    if (!attempt) return Promise.reject(SWAP_DRAFT_CLOSED);
+    return attempt.deposit.withDraft(
+      (r) => b.dexPrepareSellDraft(walletId, r.depositAddress, r.amountDuffs, r.memo, r.expiresAt),
+      () => lockedNow.current,
+      job,
+    );
+  }, [b, walletId, attempt]);
 
   const estimate = useCallback(
-    (_spec: DraftSpec) => serial(async () => b.draftEstimate(await ensureDraft())),
-    [b, ensureDraft, serial],
+    (_spec: DraftSpec) => withDraft((handle) => b.draftEstimate(handle)),
+    [b, withDraft],
   );
 
-  const txids = useRef(new Map<number, string>());
   const prepare = useCallback(
     (_spec: DraftSpec, grantId: string) =>
-      serial(async () => {
-        const d = await ensureDraft();
+      withDraft(async (d) => {
         if (!quoteLive(expiresAt, Date.now())) {
           throw { code: "send.cancelled", message: "This swap quote has expired.", data: null };
         }
         const prepared = await b.draftPrepare(d, grantId);
-        txids.current.set(prepared.handle, prepared.summary.txid);
+        attempt?.txids.set(prepared.handle, prepared.summary.txid);
         return { draft: d, prepared };
       }),
-    [b, ensureDraft, serial, expiresAt],
+    [b, withDraft, expiresAt, attempt],
   );
 
   const createUnsigned = useCallback(async () => {
     throw { code: "invalid_argument", message: "Unsigned PSBT is not supported for DEX swaps.", data: null };
   }, []);
 
-  const attempted = useRef(new Set<number>());
   const broadcast = useCallback(
     (d: number, prepared: number) => {
-      if (!deposit) return Promise.reject({ code: "send.cancelled", message: "The swap draft is not ready.", data: null });
-      const retry = attempted.current.has(prepared);
-      attempted.current.add(prepared);
-      const p = deposit.broadcast(d, prepared, txids.current.get(prepared) ?? "", retry);
-      broadcastsRef.current.add(p);
-      void p.finally(() => broadcastsRef.current.delete(p)).catch(() => undefined);
+      if (!attempt?.deposit.active) return Promise.reject(SWAP_DRAFT_CLOSED);
+      const retry = attempt.attempted.has(prepared);
+      attempt.attempted.add(prepared);
+      const p = attempt.deposit.broadcast(d, prepared, attempt.txids.get(prepared) ?? "", retry);
+      attempt.broadcasts.add(p);
+      void p.finally(() => attempt.broadcasts.delete(p)).catch(() => undefined);
       return p;
     },
-    [deposit],
+    [attempt],
   );
 
   const abandon = useCallback(
@@ -659,7 +647,6 @@ function AssetPicker({
         <ul className="dex-asset-list" role="listbox" aria-label={label}>
           {filtered.map((a) => {
             const isSelected = sameAssetId(a.id, selectedId);
-            const isMayaOnly = a.nearAssetId === null && a.mayaAssetId !== null;
             const canonical = isCanonicalAsset(a);
             const contract = canonical ? null : assetContract(a.id);
             return (
@@ -685,13 +672,7 @@ function AssetPicker({
                   </span>
                   <span className="dex-asset-right">
                     <span>{fmtUsd(a.priceUsd)}</span>
-                    {a.halted ? (
-                      <span className="dex-route-tag is-halted">{t("dex.route.halted")}</span>
-                    ) : isMayaOnly ? (
-                      <span className="dex-route-tag is-maya">Maya</span>
-                    ) : (
-                      <span className="dex-route-tag is-near">NEAR</span>
-                    )}
+                    {a.halted && <span className="dex-route-tag is-halted">{t("dex.route.halted")}</span>}
                   </span>
                 </button>
               </li>
@@ -790,9 +771,9 @@ export function SellFlow({
   const duffs = useMemo(() => dashStringToDuffs(amountText), [amountText]);
   const debouncedAmount = useDebounced(amountText.trim(), 350);
   const addrError = asset ? validateDexAddress(asset.chain, destAddress) : null;
+  const destination = destAddress.trim();
 
   const amountFormatProblem = amountText.trim() ? amountProblemText(t, amountText, "DASH", 8) : null;
-  const amountInvalid = amountText.trim() !== "" && (amountFormatProblem !== null || duffs === null);
   const amountProblem = !amountText.trim()
     ? null
     : amountFormatProblem ??
@@ -800,26 +781,31 @@ export function SellFlow({
 
   const normalizedDebouncedSell = useMemo(() => normalizeDecimalInput(debouncedAmount), [debouncedAmount]);
   const normalizedSellAmount = useMemo(() => normalizeDecimalInput(amountText), [amountText]);
+  const canEstimate = !!asset && !asset.halted && duffs !== null && amountFormatProblem === null;
+  const dryAmount = canEstimate && normalizedDebouncedSell === normalizedSellAmount ? normalizedSellAmount : null;
+  const dryAddress = addrError === null && destination !== "" ? destination : null;
 
   const dryQuote = useQuery({
-    queryKey: ["dex", walletId, "sell-dry", asset?.id, normalizedDebouncedSell],
+    queryKey: ["dex", walletId, "sell-dry", asset?.id, dryAmount, dryAddress],
     queryFn: () =>
       b.dexQuote(walletId, {
         direction: "sell",
         assetId: asset!.id,
-        amount: normalizedDebouncedSell!,
-        address: addrError === null ? destAddress.trim() : null,
+        amount: dryAmount!,
+        address: dryAddress,
         dry: true,
       }),
-    enabled: step === "amount" && !!asset && !asset.halted && dashStringToDuffs(debouncedAmount) !== null && normalizedDebouncedSell !== null && !amountInvalid,
-    placeholderData: (prev, prevQuery) =>
-      prevQuery?.queryKey[1] === walletId && prevQuery?.queryKey[3] === asset?.id && normalizedDebouncedSell !== null && !amountInvalid ? prev : undefined,
+    enabled: step === "amount" && dryAmount !== null,
     retry: false,
     staleTime: 15_000,
   });
+  const dryQuoting = canEstimate && (dryAmount === null || dryQuote.isFetching);
+  const dryEstimate = dryQuote.isFetching ? undefined : dryQuote.data;
 
-  // Each visit to Review, and each Refresh, asks for a new quote and pins the first answer.
+  // Only opening Review or pressing Refresh asks for a live quote.
+  const sellVisitId = useId();
   const [quoteNonce, setQuoteNonce] = useState(0);
+  const reviewIdentity = `${sellVisitId}:${quoteNonce}`;
   const [reviewed, setReviewed] = useState<ReviewedSell | null>(null);
   const [sent, setSent] = useState<SellSent | null>(null);
   const sentRef = useRef<SellSent | null>(null);
@@ -829,22 +815,25 @@ export function SellFlow({
     setStep(next);
   };
   const liveQuote = useQuery({
-    queryKey: ["dex", walletId, "sell-live", asset?.id, normalizedSellAmount, destAddress.trim(), quoteNonce],
+    queryKey: ["dex", walletId, "sell-live", asset?.id, normalizedSellAmount, destination, reviewIdentity],
     queryFn: () =>
       b.dexQuote(walletId, {
         direction: "sell",
         assetId: asset!.id,
         amount: normalizedSellAmount!,
-        address: destAddress.trim(),
+        address: destination,
         dry: false,
       }),
     enabled: step === "review" && !!asset && duffs !== null && normalizedSellAmount !== null && addrError === null && !wallet.watchOnly,
     retry: false,
-    staleTime: 0,
+    staleTime: "static",
     gcTime: 0,
   });
 
-  const pinned = step === "review" ? pinReviewed(reviewed, liveQuote.data, asset, destAddress) : null;
+  const pinned = useMemo(
+    () => (step === "review" ? pinReviewed(reviewed, liveQuote.data, asset, destination) : null),
+    [step, reviewed, liveQuote.data, asset, destination],
+  );
   useEffect(() => {
     if (pinned && pinned !== reviewed) setReviewed(pinned);
   }, [pinned, reviewed]);
@@ -857,9 +846,9 @@ export function SellFlow({
   const draft = useDexSellDraft(walletId, locked, pinned, onDepositSent);
   const quoteIsLive = useQuoteLive(quote?.expiresAt);
 
-  const sheets = usePaySheets(`dexSell:${walletId}:${pinned ? sellKey(pinned) : "none"}:${quoteNonce}`, walletId, draft, () => {
+  const sheets = usePaySheets(`dexSell:${walletId}:${pinned ? sellKey(pinned) : "none"}:${reviewIdentity}`, walletId, draft, () => {
     // Wait for ResultSheet dismissal (`onDone`) or direct recorded-order transition before leaving SellFlow.
-  });
+  }, null, "visit");
   const { phase } = sheets;
   const confirmBtn = useRef<HTMLButtonElement>(null);
 
@@ -894,7 +883,7 @@ export function SellFlow({
     DEFAULT_ADVANCED,
     locked || sheets.held || !pinned || sent !== null,
     shown,
-    `dex:${pinned ? sellKey(pinned) : ""}:${quoteNonce}`,
+    `dex:${reviewIdentity}:${pinned ? sellKey(pinned) : ""}`,
   );
 
   const txProblem = general ?? (estimate.isError ? failureText(estimate.error, shown.chain, shown.amountUnit) : null);
@@ -988,8 +977,8 @@ export function SellFlow({
             </div>
 
             <div
-              className={`dex-quote-box${dryQuote.isFetching ? " is-loading" : ""}${!dryQuote.data && !dryQuote.isError ? " is-empty" : ""}`}
-              data-testid={dryQuote.data ? "dex-sell-dry-quote" : "dex-sell-quote-slot"}
+              className={`dex-quote-box${dryQuoting ? " is-loading" : ""}${!dryEstimate && !dryQuote.isError ? " is-empty" : ""}`}
+              data-testid={dryEstimate ? "dex-sell-dry-quote" : "dex-sell-quote-slot"}
             >
               <span className="field-hint">{t("dex.sell.youReceive")}</span>
               {dryQuote.isError ? (
@@ -999,20 +988,18 @@ export function SellFlow({
                     {t("dex.portal.retry")}
                   </DashButton>
                 </div>
-              ) : dryQuote.data && asset ? (
+              ) : dryEstimate && asset ? (
                 <>
-                  <span className="dex-quote-big">≈ {dryQuote.data.expectedToAmount} {asset.symbol}</span>
+                  <span className="dex-quote-big">≈ {dryEstimate.expectedToAmount} {asset.symbol}</span>
                   <span className="field-hint">
-                    {dryQuote.isFetching
-                      ? t("dex.sell.quoting")
-                      : `${dryQuote.data.provider === "near" ? t("dex.route.near") : t("dex.route.maya")} · ${fmtDuration(dryQuote.data.estimatedSeconds)}`}
+                    {dryEstimate.provider === "near" ? t("dex.route.near") : t("dex.route.maya")} · {fmtDuration(dryEstimate.estimatedSeconds)}
                   </span>
                 </>
               ) : (
                 <>
                   <span className="dex-quote-big is-placeholder">— {asset?.symbol ?? ""}</span>
                   <span className="field-hint" role="status">
-                    {dryQuote.isFetching ? t("dex.sell.quoting") : t("dex.sell.quotePlaceholder")}
+                    {dryQuoting ? t("dex.sell.quoting") : t("dex.sell.quotePlaceholder")}
                   </span>
                 </>
               )}
@@ -1055,10 +1042,6 @@ export function SellFlow({
             )}
           </FormField>
 
-          <div className="dex-banner dex-banner-info">
-            {asset.nearAssetId ? t("dex.route.nearDesc") : t("dex.route.mayaDesc")}
-          </div>
-
           <div className="dex-actions">
             <DashButton variant="tintedGray" onClick={() => goStep("amount")}>{t("dex.sell.back")}</DashButton>
             <DashButton
@@ -1093,7 +1076,7 @@ export function SellFlow({
 
           {quote && (
             <>
-              <div className={`dex-quote-box${liveQuote.isFetching ? " is-loading" : ""}`}>
+              <div className="dex-quote-box">
                 <span className="field-hint">{t("dex.sell.youSend")} → {t("dex.sell.youReceive")}</span>
                 <span className="dex-quote-big" data-testid="dex-sell-summary-line">
                   {quote.fromAmount} DASH → ≈ {quote.expectedToAmount} {asset.symbol}

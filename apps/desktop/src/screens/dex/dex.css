@@ -315,16 +315,6 @@
   color: var(--dw-role-text-secondary);
 }
 
-.dex-route-tag.is-near {
-  background: var(--dw-role-accent-tint);
-  color: var(--dw-role-text-link);
-}
-
-.dex-route-tag.is-maya {
-  background: var(--dw-role-success-tint);
-  color: var(--dw-role-success-text);
-}
-
 .dex-route-tag.is-halted {
   background: var(--dw-role-danger-tint);
   color: var(--dw-role-danger);
