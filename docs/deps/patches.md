@@ -239,9 +239,10 @@ from the platform fork at `f91a62bdb214273db1585d5aeed809e0ce1de724`
 (`tools/drive-disconnect-fee-probe/Cargo.toml`). The standalone probe manually
 meters the Disconnect fee bound. Copy its printed charges into dw-engine's
 `disconnect_fee_bound_covers_drives_metered_disable_charge` test after a
-repin. CI checks that the probe and Rust workspace use the same `drive` and
-`dpp` Git pins. Update the probe's `Cargo.lock` and run it with
-`cargo run --release --locked` when re-metering.
+repin, and record the revision and charges in the probe's `measured-fees.toml`.
+CI checks the `drive` and `dpp` pins against that revision and compares the
+recorded charges with the engine test. Update the probe's `Cargo.lock` and
+run it with `cargo run --release --locked` when re-metering.
 
 ## 5. `tools/trust-spike/{pin,dev}`
 
