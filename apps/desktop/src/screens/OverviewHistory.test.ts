@@ -268,6 +268,7 @@ describe("Overview empty-history card with optional sources", () => {
         .fetchInfiniteQuery({
           queryKey: keys.history(walletId, RECENT_FILTER, 100),
           initialPageParam: null as string | null,
+          getNextPageParam: () => null,
           queryFn: () => Promise.reject({ code: "internal", message: "core read failed", data: null }),
         })
         .catch(() => {});
@@ -305,7 +306,7 @@ describe("Overview empty-history card with optional sources", () => {
       ...(fixture.world.pending.platform ?? ({} as NonNullable<typeof fixture.world.pending.platform>)),
       activity: [PLATFORM_ROW],
     };
-    fixture.fail("history_page", { code: "internal", message: "core read failed", data: null });
+    fixture.fail("history_page", "none");
     const backend = new IpcBackend("fixture");
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const balances = (await backend.balance(walletId))!;
