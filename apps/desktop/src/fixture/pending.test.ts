@@ -202,6 +202,25 @@ describe("fixture pending commands", () => {
   };
   const platform = () => fixture.world.pending.platform!;
 
+  it("reports the full reserve on a done four-input move and keeps the unused fee on Platform", async () => {
+    const p = platform();
+    const source = p.addresses[0];
+    p.addresses = Array.from({ length: 4 }, (_, i) => ({
+      ...source,
+      address: `${source.address.slice(0, -1)}${i}`,
+      credits: "10000000000",
+    }));
+    const amount = { kind: "all" } as const;
+    const quote = await backend.platformMoveToCoreQuote(W, amount);
+    expect(quote).toMatchObject({ withdrawalCredits: "39990000000", feeCredits: "2000000" });
+    const grant = await opGrant(quote.grant.maxCredits);
+    const moved = await backend.platformMoveToCore(W, amount, quote.to, quote.exitOf, grant.id);
+    const done = { state: "done", credits: "40000000000", feeCredits: "2000000", expectedDuffs: quote.expectedDuffs };
+    expect(moved).toMatchObject(done);
+    expect((await backend.platformActivity(W))?.find((row) => row.id === moved.id)).toMatchObject(done);
+    expect(p.addresses.map((a) => a.credits)).toEqual(["8000000"]);
+  });
+
   it("quotes every send with its own single-use operation", async () => {
     const a = await backend.platformSendQuote(W, PLATFORM_PAYEE, credits("1000000000"), null);
     const b = await backend.platformSendQuote(W, PLATFORM_PAYEE, credits("1000000000"), null);

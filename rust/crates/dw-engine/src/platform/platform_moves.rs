@@ -2240,18 +2240,17 @@ impl Limits {
     }
 }
 
-/// What a move takes: each input's amount, the fee source (which keeps the
-/// fee estimate, or the band), and the estimate.
+/// What a move takes: each input's amount, the fee source, the fee estimate,
+/// and the reserve kept by the fee source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Plan {
     pub(crate) inputs: BTreeMap<PlatformAddress, u64>,
     pub(crate) fee_source: PlatformAddress,
     pub(crate) fee: u64,
-    /// What the fee source keeps that the fee may take, at the balances
-    /// planned on: for a withdrawal the estimate, for a transfer's amount
-    /// all it keeps (at least the band; nothing on Platform caps the fee
-    /// below it, and a later deposit adds to it); 0 when the output pays
-    /// the fee.
+    /// What the fee source keeps at the balances used by the plan. A
+    /// withdrawal keeps `Limits::keep(inputs.len())`. A transfer of a set
+    /// amount keeps the full remainder (at least the band), and a later
+    /// deposit adds to it. A transfer whose output pays the fee keeps none.
     pub(crate) reserve: u64,
     /// The one output pays the fee (a transfer's Max).
     pub(crate) fee_from_output: bool,
@@ -2264,9 +2263,8 @@ impl Plan {
         self.inputs.values().sum()
     }
 
-    /// The planned debit: what the inputs give and what the fee may take
-    /// of the fee source as planned (a withdrawal's estimate; a transfer's
-    /// remainder).
+    /// The planned debit: what the inputs give plus the fee reserve that
+    /// the fee source keeps.
     pub(crate) fn may_lose(&self) -> u64 {
         self.credits().saturating_add(self.reserve)
     }
