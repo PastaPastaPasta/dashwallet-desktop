@@ -2308,6 +2308,95 @@ async fn only_turning_pictures_off_cancels_an_own_thumbnail_check() {
     assert_eq!(rig.server.hits().len(), 1);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn turning_pictures_off_as_an_own_thumbnail_worker_finishes_discards_it() {
+    let rig = Rig::new().await;
+    let bytes = png(40, 40);
+    rig.server.route("/race.png", Route::ok(bytes.clone()));
+    let profile = profile_for(&rig.server.url("good.test", "/race.png"), &bytes);
+    assert!(rig.read(&profile).await.unwrap().is_some());
+
+    let pictures = Arc::clone(&rig.pictures);
+    rig.pictures.set_hook(Box::new(move |point| {
+        if point == "thumbnail check done" {
+            pictures.set(false);
+        }
+        None
+    }));
+
+    let result = rig
+        .pipeline
+        .for_profile(&profile, AvatarSize::Small, Whose::Own, rig.ticket())
+        .await
+        .unwrap();
+    assert_eq!(result, None);
+    assert_eq!(rig.server.hits().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_url_thumbnail_checks_do_not_block_across_pools() {
+    let rig = Rig::new().await;
+    let bytes = png(40, 40);
+    rig.server
+        .route("/shared-pool.png", Route::ok(bytes.clone()));
+    let profile = profile_for(&rig.server.url("good.test", "/shared-pool.png"), &bytes);
+    assert!(rig.read(&profile).await.unwrap().is_some());
+
+    {
+        let contact_pool = Arc::clone(rig.pipeline.contact_checks());
+        let available = u32::try_from(contact_pool.available_permits()).unwrap();
+        let occupied = contact_pool.acquire_many_owned(available).await.unwrap();
+        let (reached, release) = pause_at(&rig.pictures, "thumbnail check");
+        let contact =
+            rig.pipeline
+                .for_profile(&profile, AvatarSize::Small, Whose::Other, rig.ticket());
+        let own_while_contact_waits = async {
+            reached.await.unwrap();
+            release.send(()).unwrap();
+            tokio::task::yield_now().await;
+            let own =
+                rig.pipeline
+                    .for_profile(&profile, AvatarSize::Small, Whose::Own, rig.ticket());
+            let own_result = tokio::time::timeout(Duration::from_secs(5), own)
+                .await
+                .expect("own read of shared URL was blocked by contact read")
+                .unwrap();
+            assert!(own_result.is_some());
+            drop(occupied);
+        };
+        let (contact_result, ()) = tokio::join!(contact, own_while_contact_waits);
+        assert!(contact_result.unwrap().is_some());
+    }
+
+    {
+        let own_pool = Arc::clone(rig.pipeline.own_checks());
+        let available = u32::try_from(own_pool.available_permits()).unwrap();
+        let occupied = own_pool.acquire_many_owned(available).await.unwrap();
+        let (reached, release) = pause_at(&rig.pictures, "thumbnail check");
+        let own = rig
+            .pipeline
+            .for_profile(&profile, AvatarSize::Small, Whose::Own, rig.ticket());
+        let contact_while_own_waits = async {
+            reached.await.unwrap();
+            release.send(()).unwrap();
+            tokio::task::yield_now().await;
+            let contact =
+                rig.pipeline
+                    .for_profile(&profile, AvatarSize::Small, Whose::Other, rig.ticket());
+            let contact_result = tokio::time::timeout(Duration::from_secs(5), contact)
+                .await
+                .expect("contact read of shared URL was blocked by own read")
+                .unwrap();
+            assert!(contact_result.is_some());
+            drop(occupied);
+        };
+        let (own_result, ()) = tokio::join!(own, contact_while_own_waits);
+        assert!(own_result.unwrap().is_some());
+    }
+
+    assert_eq!(rig.server.hits().len(), 1);
+}
+
 #[cfg(unix)]
 mod kill9;
 

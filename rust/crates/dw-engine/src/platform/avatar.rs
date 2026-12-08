@@ -279,6 +279,12 @@ impl Stamp {
     fn permits(self, s: &Toggle) -> bool {
         self.on && s.on && s.epoch == self.epoch
     }
+
+    /// Whether the toggle was turned off after `self` began.
+    fn off_since(self, s: &Toggle) -> bool {
+        let off_epoch = self.epoch.saturating_add(if self.on { 1 } else { 2 });
+        s.epoch >= off_epoch
+    }
 }
 
 impl Toggle {
@@ -338,10 +344,17 @@ impl Ticket {
         self.allows().then_some(result)
     }
 
+    fn turned_off(&self) -> bool {
+        self.stamp.off_since(&self.pictures.state.borrow())
+    }
+
     async fn unless_off<T>(&self, point: &'static str, work: impl Future<Output = T>) -> Option<T> {
-        let epoch = self.stamp.epoch;
-        self.unless(point, |s| !s.on && s.epoch != epoch, work)
-            .await
+        if self.turned_off() {
+            return None;
+        }
+        let stamp = self.stamp;
+        let result = self.unless(point, |s| stamp.off_since(s), work).await?;
+        (!self.turned_off()).then_some(result)
     }
 
     async fn unless<T>(
@@ -628,6 +641,11 @@ impl Pipeline {
         &self.contact_checks
     }
 
+    #[cfg(test)]
+    pub(super) fn own_checks(&self) -> &Arc<Semaphore> {
+        &self.own_checks
+    }
+
     fn url_lock(&self, url_sha: &str) -> Arc<tokio::sync::Mutex<()>> {
         keyed_lock(&self.url_locks, &url_sha.to_owned())
     }
@@ -698,9 +716,14 @@ impl Pipeline {
             Whose::Own => &self.own_checks,
             Whose::Other => &self.contact_checks,
         };
-        let check = Self::decode_on_worker(permits, move || {
-            avatar_image::is_thumbnail(&bytes, size.px()).then_some(bytes)
-        });
+        let check = async {
+            let checked = Self::decode_on_worker(permits, move || {
+                avatar_image::is_thumbnail(&bytes, size.px()).then_some(bytes)
+            })
+            .await;
+            ticket.at("thumbnail check done").await;
+            checked
+        };
         let result = match whose {
             Whose::Own => ticket.unless_off("thumbnail check", check).await,
             Whose::Other => ticket.unless_revoked("thumbnail check", check).await,
@@ -862,7 +885,7 @@ impl Pipeline {
         let lock = self.url_lock(&target.url_sha);
         // Off, an own identity's read is of the cache only, which needs no
         // lock: it does not wait behind a fetch (D36).
-        let _one = match ticket.unless_revoked("url lock", lock.lock()).await {
+        let mut one = match ticket.unless_revoked("url lock", lock.lock()).await {
             None if whose == Whose::Other => return heard(Ok(None)),
             one => one,
         };
@@ -885,8 +908,22 @@ impl Pipeline {
                     Ok(None) => None,
                     Ok(Some(Thumbnail::Encoded(png))) => Some(png),
                     Ok(Some(Thumbnail::Disk(png))) => {
+                        // Release the URL lock before waiting for a check
+                        // worker so own and contact reads of a shared URL do
+                        // not block each other's pools.
+                        drop(one.take());
                         match self.check_thumbnail(png, size, whose, ticket).await {
-                            Ok(png) => png,
+                            Ok(Some(png)) => Some(png),
+                            Ok(None) => {
+                                if !network() {
+                                    return heard(Ok(None));
+                                }
+                                one = match ticket.unless_revoked("url lock", lock.lock()).await {
+                                    None => return heard(Ok(None)),
+                                    one => one,
+                                };
+                                None
+                            }
                             Err(e) => return heard(Err(e)),
                         }
                     }
@@ -910,7 +947,9 @@ impl Pipeline {
             }
         }
         let fetch = self.fetch(&target, ticket.admission(), profile.avatar_hash.clone());
-        let Some(brought) = ticket.unless_revoked("fetch", fetch).await else {
+        let brought = ticket.unless_revoked("fetch", fetch).await;
+        drop(one);
+        let Some(brought) = brought else {
             return heard(Ok(None));
         };
         let ingested = match brought.result {
