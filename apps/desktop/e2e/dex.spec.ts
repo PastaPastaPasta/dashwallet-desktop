@@ -744,6 +744,48 @@ test("Sell sends and records the reviewed quote without requoting on reconnect",
   expect(await quoteCalls()).toBe(reviewedCalls);
 });
 
+test("Sell discards a queued balance estimate when Review refreshes to another provider", async ({ page }) => {
+  await openArbitrumSell(page);
+  await page.getByTestId("dex-sell-amount").fill("1");
+  await reviewArbitrumSell(page);
+
+  const review = page.getByTestId("dex-sell-review");
+  await expect(review.getByText("NEAR Intents", { exact: true })).toBeVisible();
+  const nearDeposit = await review.getByTestId("dex-sell-deposit-shown").innerText();
+  const calls = (command: string) => page.evaluate((c) => window.__dwFixture!.calls.filter((call) => call === c).length, command);
+  const balanceUpdate = () => page.evaluate(() => {
+    const fixture = window.__dwFixture!;
+    const { walletId, balances } = fixture.world.wallets[0]!.summary;
+    fixture.emit({ kind: "balances", network: fixture.world.launch.network.dirName, walletId, balances });
+  });
+  const estimates = await calls("draft_estimate");
+  const closes = await calls("close_draft");
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("draft_estimate"));
+  await balanceUpdate();
+  await expect.poll(() => calls("draft_estimate")).toBe(estimates + 1);
+
+  const balances = await calls("balance");
+  await balanceUpdate();
+  await expect.poll(() => calls("balance")).toBeGreaterThan(balances);
+  expect(await calls("draft_estimate")).toBe(estimates + 1);
+
+  await setSellProvider(page, "maya");
+  await review.getByRole("button", { name: "Refresh quote" }).click();
+  await expect(review.getByText("Maya Protocol", { exact: true })).toBeVisible();
+  const mayaDeposit = await review.getByTestId("dex-sell-deposit-shown").innerText();
+  expect(mayaDeposit).not.toBe(nearDeposit);
+  await expect.poll(() => calls("close_draft")).toBe(closes + 1);
+  await release.evaluate((done) => done());
+  await release.dispose();
+
+  await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+  const draftAddresses = await page.evaluate(() =>
+    Object.values(window.__dwFixture!.world.send.drafts).map((draft) => draft.recipients[0]?.address),
+  );
+  expect(draftAddresses).toEqual([mayaDeposit]);
+  expect(await calls("draft_estimate")).toBe(estimates + 2);
+});
+
 test("Swap shows Mainnet-only gate on testnet", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "dark", "&network=testnet"));
   await page.getByTestId("sidebar-swap").click();

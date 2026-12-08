@@ -104,33 +104,39 @@ function useQuoteLive(expiresAt: number | null | undefined): boolean {
   return live;
 }
 
+const SWAP_DRAFT_CLOSED = { code: "send.cancelled", message: "The swap draft is not ready.", data: null };
+
 /** Custom DraftApi for Dash DEX Sell swaps using `dexPrepareSellDraft` (supports optional Maya OP_RETURN memo):
  * the deposit of the reviewed quote, broadcast once at most. */
 function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSell | null, onSent: (sent: SellSent) => void): DraftApi {
   const b = useBackend();
-  const draftRef = useRef<Promise<number> | null>(null);
-  const chainRef = useRef<Promise<unknown>>(Promise.resolve());
-  const broadcastsRef = useRef(new Set<Promise<unknown>>());
   const onSentRef = useRef(onSent);
   onSentRef.current = onSent;
-  const deposit = useMemo(
-    () => (reviewed ? new SellDeposit(b, walletId, reviewed, (sent) => onSentRef.current(sent)) : null),
-    [b, walletId, reviewed],
-  );
-  const expiresAt = deposit?.reviewed.expiresAt ?? null;
-
-  const serial = useCallback(<T,>(job: () => Promise<T>): Promise<T> => {
-    const run = chainRef.current.then(job, job);
-    chainRef.current = run.catch(() => undefined);
-    return run;
-  }, []);
+  const lockedNow = useRef(locked);
+  lockedNow.current = locked;
+  const attempt = useMemo(() => {
+    if (!reviewed) return null;
+    return {
+      deposit: new SellDeposit(b, walletId, reviewed, (sent) => onSentRef.current(sent)),
+      lifetime: null as symbol | null,
+      draft: null as Promise<number> | null,
+      queue: Promise.resolve() as Promise<unknown>,
+      broadcasts: new Set<Promise<unknown>>(),
+      txids: new Map<number, string>(),
+      attempted: new Set<number>(),
+    };
+  }, [b, walletId, reviewed]);
+  const expiresAt = reviewed?.expiresAt ?? null;
 
   const close = useCallback(async () => {
-    const pending = draftRef.current;
-    draftRef.current = null;
-    const handle = await pending?.catch(() => null);
-    if (handle === null || handle === undefined) return;
-    const running = [...broadcastsRef.current];
+    if (!attempt?.lifetime) return;
+    attempt.lifetime = null;
+    const pending = attempt.draft;
+    attempt.draft = null;
+    if (!pending) return;
+    const handle = await pending.catch(() => null);
+    if (handle === null) return;
+    const running = [...attempt.broadcasts];
     await Promise.allSettled(running);
     try {
       const { warning } = await closeSendDraft(handle, running.length > 0);
@@ -138,68 +144,71 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
     } catch {
       // Handle dropped on network switch.
     }
-  }, []);
+  }, [attempt]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!attempt) return;
+    attempt.lifetime = Symbol();
     return () => {
       void close();
     };
-  }, [close, walletId, deposit]);
+  }, [attempt, close]);
 
-  const ensureDraft = useCallback(async (): Promise<number> => {
-    if (locked || !deposit) {
-      throw { code: "send.cancelled", message: "The swap draft is not ready.", data: null };
-    }
-    deposit.refuseIfSent();
-    if (!draftRef.current) {
-      const r = deposit.reviewed;
-      draftRef.current = b.dexPrepareSellDraft(walletId, r.depositAddress, r.amountDuffs, r.memo, r.expiresAt);
-    }
-    const made = draftRef.current;
-    try {
-      return await made;
-    } catch (e) {
-      if (draftRef.current === made) draftRef.current = null;
-      throw e;
-    }
-  }, [b, walletId, locked, deposit]);
+  const withDraft = useCallback(<T,>(job: (draft: number) => Promise<T>): Promise<T> => {
+    const lifetime = attempt?.lifetime;
+    if (!attempt || !lifetime) return Promise.reject(SWAP_DRAFT_CLOSED);
+    const checkActive = () => {
+      if (attempt.lifetime !== lifetime || lockedNow.current) throw SWAP_DRAFT_CLOSED;
+    };
+    const run = attempt.queue.then(async () => {
+      checkActive();
+      attempt.deposit.refuseIfSent();
+      const r = attempt.deposit.reviewed;
+      const pending = attempt.draft ??= b.dexPrepareSellDraft(walletId, r.depositAddress, r.amountDuffs, r.memo, r.expiresAt);
+      const handle = await pending.catch((e: unknown) => {
+        if (attempt.draft === pending) attempt.draft = null;
+        throw e;
+      });
+      checkActive();
+      return job(handle);
+    });
+    attempt.queue = run.catch(() => undefined);
+    return run;
+  }, [b, walletId, attempt]);
 
   const estimate = useCallback(
-    (_spec: DraftSpec) => serial(async () => b.draftEstimate(await ensureDraft())),
-    [b, ensureDraft, serial],
+    (_spec: DraftSpec) => withDraft((handle) => b.draftEstimate(handle)),
+    [b, withDraft],
   );
 
-  const txids = useRef(new Map<number, string>());
   const prepare = useCallback(
     (_spec: DraftSpec, grantId: string) =>
-      serial(async () => {
-        const d = await ensureDraft();
+      withDraft(async (d) => {
         if (!quoteLive(expiresAt, Date.now())) {
           throw { code: "send.cancelled", message: "This swap quote has expired.", data: null };
         }
         const prepared = await b.draftPrepare(d, grantId);
-        txids.current.set(prepared.handle, prepared.summary.txid);
+        attempt?.txids.set(prepared.handle, prepared.summary.txid);
         return { draft: d, prepared };
       }),
-    [b, ensureDraft, serial, expiresAt],
+    [b, withDraft, expiresAt, attempt],
   );
 
   const createUnsigned = useCallback(async () => {
     throw { code: "invalid_argument", message: "Unsigned PSBT is not supported for DEX swaps.", data: null };
   }, []);
 
-  const attempted = useRef(new Set<number>());
   const broadcast = useCallback(
     (d: number, prepared: number) => {
-      if (!deposit) return Promise.reject({ code: "send.cancelled", message: "The swap draft is not ready.", data: null });
-      const retry = attempted.current.has(prepared);
-      attempted.current.add(prepared);
-      const p = deposit.broadcast(d, prepared, txids.current.get(prepared) ?? "", retry);
-      broadcastsRef.current.add(p);
-      void p.finally(() => broadcastsRef.current.delete(p)).catch(() => undefined);
+      if (!attempt?.lifetime) return Promise.reject(SWAP_DRAFT_CLOSED);
+      const retry = attempt.attempted.has(prepared);
+      attempt.attempted.add(prepared);
+      const p = attempt.deposit.broadcast(d, prepared, attempt.txids.get(prepared) ?? "", retry);
+      attempt.broadcasts.add(p);
+      void p.finally(() => attempt.broadcasts.delete(p)).catch(() => undefined);
       return p;
     },
-    [deposit],
+    [attempt],
   );
 
   const abandon = useCallback(
