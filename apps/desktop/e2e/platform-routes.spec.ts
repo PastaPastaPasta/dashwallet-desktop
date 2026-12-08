@@ -78,6 +78,28 @@ test.describe("Pay from Platform", () => {
     expect(errors).toEqual([]);
   });
 
+  test("Platform Pay closes during submission and sends exactly once", async ({ page }) => {
+    await open(page, "funded");
+    await payTo(page, PAYEE);
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").click();
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("platform_send"));
+    const sheet = page.getByTestId("platform-send-sheet");
+    await page.getByTestId("platform-send-go").click();
+    await authorize(page);
+    await expect(page.getByTestId("platform-send-body")).toHaveAttribute("data-step", "running");
+    await expect(sheet.getByRole("button", { name: "Close", exact: true })).toBeEnabled();
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    await release.evaluate((resume) => resume());
+    await expect(page.getByTestId("pay-address")).toHaveValue("");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByTestId("sidebar-activity").click();
+    await expect(page.getByText("Sent to a Platform address")).toBeVisible();
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_send"))).toHaveLength(1);
+  });
+
   test("ROW73 a send that leaves less than its amount shows no refusal behind its result, and Done starts a new payment", async ({ page }) => {
     await open(page, "funded");
     await payTo(page, PAYEE);

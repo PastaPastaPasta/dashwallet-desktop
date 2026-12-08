@@ -99,11 +99,11 @@ function SendSheet({
   const { step, outcome } = flow;
   const q = confirmed?.quote;
   const sent = step === "done" && sendWent(outcome, settled);
-  const close = () => onClose(sent);
+  const close = () => flow.running ? flow.dismiss() : onClose(sent);
   // Refused for good: nothing is held, so the payment can be sent again from the form.
   const notSent = settled === "refused" || (outcome?.state === "failed" && !outcome.mayLand);
   return (
-    <Sheet title={C.title} width="small" testId="platform-send-sheet" onClose={close} closable={!flow.running}>
+    <Sheet title={C.title} width="small" testId="platform-send-sheet" onClose={close} closable={!flow.running || step === "running"}>
       <div className="form-stack" data-testid="platform-send-body" data-step={step}>
         {step === "confirm" && q && confirmed && (
           <>
@@ -198,7 +198,6 @@ export function HeldPlatformSend({ walletId, network }: { walletId: string; netw
   const { credits } = useCredits(network);
   const activity = usePlatformActivity(walletId);
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
-  if (confirmed === null && !flow.running && flow.step === "confirm") return <GrantSheet grants={flow.grants} />;
   const retry = async () => {
     const got = await flow.retry("");
     if (got) setConfirmed({ ...got, seen: activity.data });
@@ -208,6 +207,13 @@ export function HeldPlatformSend({ walletId, network }: { walletId: string; netw
     flow.reset();
   };
   const settled = flow.step === "done" ? settledBy(flow.outcome, activity.data) : null;
+  const sentInBackground = flow.step === "done" && flow.dismissed && sendWent(flow.outcome, settled);
+  useEffect(() => {
+    if (sentInBackground) flow.reset();
+  }, [flow, sentInBackground]);
+  if (sentInBackground || (flow.running && flow.dismissed) || (confirmed === null && !flow.running && flow.step === "confirm")) {
+    return <GrantSheet grants={flow.grants} />;
+  }
   return (
     <>
       <SendSheet flow={flow} confirmed={confirmed} credits={credits} settled={settled} activity={activity.data} onClose={close} onRetry={() => void retry()} />
@@ -237,12 +243,12 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
   const off = addressSendsOff(balance.data);
   const quote = usePlatformSendQuote(walletId, to, off || waiting || showing ? null : asked, recipientRevision);
   const empty = balance.data === null || (balance.data !== undefined && BigInt(balance.data.credits) === 0n);
-  const sheetOpen = confirmed !== null || flow.running || flow.step !== "confirm";
+  const sheetOpen = flow.running ? !flow.dismissed : confirmed !== null || flow.step !== "confirm";
 
   const q = quote.data;
   const problem = waiting ? C.waiting : quote.isError ? (platformHoldText(quote.error, false) ?? sendErrorText(quote.error, credits, activity.data)) : (amount.error ?? null);
   // An operation is single use: after an attempt, Confirm waits for a quote taken since.
-  const ready = !recipientBusy && !waiting && !!q && !quote.isFetching && !quote.isError && asked !== null && !flow.isSpent(q.operation);
+  const ready = !flow.running && !recipientBusy && !waiting && !!q && !quote.isFetching && !quote.isError && asked !== null && !flow.isSpent(q.operation);
   const requote = quote.refetch;
   const handledAttempts = useRef(flow.attempts);
   useEffect(() => {
@@ -284,15 +290,18 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
   const settled = flow.step === "done" ? settledBy(flow.outcome, activity.data) : null;
   // A send that went ends the form at once, as Pay's Core forms do.
   const went = flow.step === "done" && sendWent(flow.outcome, settled);
+  const sentInBackground = went && flow.dismissed;
   useEffect(() => {
-    if (!went) return;
-    amount.setText("");
-    setMax(false);
-  }, [went]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (sentInBackground) close(true);
+    else if (went) {
+      amount.setText("");
+      setMax(false);
+    }
+  }, [went, sentInBackground]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sheet = (
     <>
-      {sheetOpen && <SendSheet flow={flow} confirmed={confirmed} credits={credits} settled={settled} activity={activity.data} onClose={close} onRetry={() => void retry()} />}
+      {sheetOpen && !sentInBackground && <SendSheet flow={flow} confirmed={confirmed} credits={credits} settled={settled} activity={activity.data} onClose={close} onRetry={() => void retry()} />}
       <GrantSheet grants={flow.grants} />
     </>
   );

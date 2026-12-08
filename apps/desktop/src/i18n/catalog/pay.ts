@@ -215,7 +215,6 @@ export const pay = {
     contactRequest: "Contact request",
     acceptedWith: "Accepted with this payment",
     note: "Note",
-    amount: "Amount",
     networkFee: "Network fee",
     feeRate: "Fee rate",
     feeRateValue: "{rate} {unit}/kB",

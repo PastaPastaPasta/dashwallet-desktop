@@ -805,7 +805,7 @@ export class TransferModel extends Model {
       this.flows.returnToCore.begin();
       return;
     }
-    route = this.runningRoute() ?? route;
+    route = this.runningRoute() ?? (this.flows.mix.problem !== null ? "coreToMixing" : route);
     this.open = true;
     this.picking = null;
     this.awaitingDefault = route === undefined;
@@ -850,7 +850,7 @@ export class TransferModel extends Model {
     this.reviewed = false;
     const r = this.begun ?? this.flowRoute();
     if (r === "coreToMixing") {
-      this.flows.mix.reset();
+      if (!this.flows.mix.busy) this.flows.mix.reset();
     } else if (r) {
       this.flowOf(r).close();
     }
@@ -868,8 +868,9 @@ export class TransferModel extends Model {
     const route = this.route;
     if (before && before === route) this.begun = before;
     else {
-      if (before === "coreToMixing") this.flows.mix.reset();
-      else if (before) this.flowOf(before).close();
+      if (before === "coreToMixing") {
+        if (!this.flows.mix.busy) this.flows.mix.reset();
+      } else if (before) this.flowOf(before).close();
       if (route && route !== "unsupported") this.beginRoute(route);
     }
     this.changed();

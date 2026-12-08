@@ -193,14 +193,14 @@ describe("Enter on a withdrawal", () => {
     expect(startsOn(html)).toBe("close");
   });
 
-  it("closes the finished result: OK is its only marked action, takes focus and reads the outcome", () => {
+  it("closes the finished result: Done is its only marked action, takes focus and reads the outcome", () => {
     const html = withdraw((f) => {
       f.step = "done";
       f.amount = { kind: "all" };
       f.destination = TO;
       f.outcome = { credits: "100000000000", expectedDuffs: 99_960_000, remainingCredits: "0", withdrawal: "Fhz4yzJbYXHSZ7XxGFfHm2XpKMk5Wnq9sZcG2VbE3Lbf" };
     });
-    soleResult(html, "withdraw-done", `Withdrawal queued 0.9996 tDASH is on its way to ${TO}.`);
+    soleResult(html, "withdraw-done", `Withdrawal queued About 0.9996 tDASH is on its way to ${TO}.`);
   });
 
   it("marks nothing on a refusal, which offers Back as well as Close", () => {

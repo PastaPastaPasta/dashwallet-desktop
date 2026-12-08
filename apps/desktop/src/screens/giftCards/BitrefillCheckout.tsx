@@ -160,7 +160,7 @@ export function BitrefillCheckout({
           onSend={sheets.begin}
         />
       )}
-      {phase.kind === "sending" && <SendingSheet sending={phase.sending} network={network} />}
+      {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
       {phase.kind === "result" && !paymentSent(phase.outcome) && (
         <ResultSheet
           outcome={expired && phase.outcome.kind === "unknown" ? { ...phase.outcome, retry: false } : phase.outcome}

@@ -13,6 +13,7 @@ import { useDebounced } from "../../app/useDebounced";
 import { useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { payoutFeeCredits, ReviewSummary } from "../../components/ReviewSummary";
+import { TransferOutcome } from "../../components/TransferOutcome";
 import { Sheet } from "../../components/sheet";
 import { creditBalance } from "../../dashpay/profile";
 import {
@@ -182,11 +183,10 @@ function ConfirmStep({ flow, walletId, credits, amount }: { flow: WithdrawFlow; 
 }
 
 export function WithdrawSheet({ flow, walletId, network, costs }: { flow: WithdrawFlow; walletId: string; network: NetworkInfo; costs: CostTable | undefined }) {
-  useT();
+  const t = useT();
   useModel(flow);
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  const outcomeId = useId();
   if (!flow.open) return <GrantSheet grants={flow.grants} />;
   const amount = (duffs: number) => (discreet ? shown.masked() : `${shown.compact(duffs)} ${shown.name}`);
   // A credit figure as Dash at the table's rate, else in credits (as the credits block).
@@ -209,20 +209,21 @@ export function WithdrawSheet({ flow, walletId, network, costs }: { flow: Withdr
             </div>
           )}
           {step === "done" && outcome && (
-            <div role="status" className="topup-outcome">
-              <p className="topup-title" id={`${outcomeId}-title`} data-testid="withdraw-outcome-title">
-                {C.done.title}
-              </p>
-              <p className="sheet-text" id={`${outcomeId}-text`} data-testid="withdraw-outcome-text">
-                {C.done.text(outcome.expectedDuffs === null ? credits(outcome.credits) : amount(outcome.expectedDuffs), flow.destination ?? "")}{" "}
-                {outcome.remainingCredits === null ? C.done.landed : C.done.balance(credits(outcome.remainingCredits))}
-              </p>
-              <div className="sheet-actions">
-                <DashButton variant="filledBlue" size="large" data-testid="withdraw-done" data-result-action aria-describedby={`${outcomeId}-title ${outcomeId}-text`} onClick={() => flow.close()}>
-                  {C.ok}
-                </DashButton>
-              </div>
-            </div>
+            <TransferOutcome
+              kind={network.kind}
+              prefix="withdraw"
+              success
+              title={C.done.title}
+              text={t.rich("dashpay.withdraw.done.text", {
+                amount: <bdi dir="ltr">{outcome.expectedDuffs === null ? credits(outcome.credits) : amount(outcome.expectedDuffs)}</bdi>,
+                to: <bdi dir="ltr">{flow.destination ?? ""}</bdi>,
+              })}
+              details={<>
+                <p>{C.done.timing}</p>
+                <p>{outcome.remainingCredits === null ? C.done.landed : C.done.balance(credits(outcome.remainingCredits))}</p>
+              </>}
+              onDone={() => flow.close()}
+            />
           )}
           {step === "refused" && (
             <>

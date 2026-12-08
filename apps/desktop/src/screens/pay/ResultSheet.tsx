@@ -159,11 +159,11 @@ export function ResultSheet({
 
 /** A payment whose broadcast is still running when its form comes back (after an unlock): held up
  * until the result replaces it, so nothing behind it looks unsent. */
-export function SendingSheet({ sending, network }: { sending: Sending; network: NetworkInfo }) {
+export function SendingSheet({ sending, network, onClose }: { sending: Sending; network: NetworkInfo; onClose: () => void }) {
   const t = useT();
   const shown = useDisplay(network);
   return (
-    <Sheet title={t("pay.result.sendingTitle")} width="small" testId="pay-sending" closable={false} onClose={() => undefined}>
+    <Sheet title={t("pay.result.sendingTitle")} width="small" testId="pay-sending" onClose={onClose}>
       <div className="result" role="status">
         <span className="spinner" aria-hidden="true" />
         <AmountText className="result-amount" text={shown.full(sending.amount)} unitName={shown.name} glyphFactor={0.8} />

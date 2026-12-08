@@ -922,7 +922,7 @@ export function SellFlow({
           <span className={`dex-step ${step === "destination" ? "is-active" : step === "review" ? "is-done" : ""}`}>2. {t("dex.sell.stepDestination")}</span>
           <span className={`dex-step ${step === "review" ? "is-active" : ""}`}>3. {t("dex.sell.stepReview")}</span>
         </div>
-        <DashButton variant="tintedGray" size="small" onClick={onBackToPortal}>{t("dex.sell.backToPortal")}</DashButton>
+        <DashButton variant="tintedGray" size="small" disabled={sheets.held} onClick={onBackToPortal}>{t("dex.sell.backToPortal")}</DashButton>
       </div>
 
       {prefillBanner && (
@@ -1164,8 +1164,8 @@ export function SellFlow({
 
           <div className="dex-actions">
             <div className="dex-actions-end">
-              <DashButton variant="tintedGray" disabled={sent !== null} onClick={() => goStep("destination")}>{t("dex.sell.back")}</DashButton>
-              <DashButton variant="tintedBlue" disabled={sent !== null} onClick={() => goStep("amount")}>{t("dex.sell.stepAmount")}</DashButton>
+              <DashButton variant="tintedGray" disabled={sheets.held || sent !== null} onClick={() => goStep("destination")}>{t("dex.sell.back")}</DashButton>
+              <DashButton variant="tintedBlue" disabled={sheets.held || sent !== null} onClick={() => goStep("amount")}>{t("dex.sell.stepAmount")}</DashButton>
             </div>
             <DashButton
               ref={confirmBtn}
@@ -1201,7 +1201,7 @@ export function SellFlow({
           onSend={sheets.begin}
         />
       )}
-      {phase.kind === "sending" && <SendingSheet sending={phase.sending} network={network} />}
+      {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
       {phase.kind === "result" && !(phase.outcome.kind === "sent" && sent?.orderId) && (
         <ResultSheet
           outcome={phase.outcome}

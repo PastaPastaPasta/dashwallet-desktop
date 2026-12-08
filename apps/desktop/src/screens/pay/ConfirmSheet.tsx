@@ -251,6 +251,10 @@ export function ConfirmSheet({
     setPassphrase("");
     const refused = (e: unknown) => {
       setBusy(false);
+      if (!mounted.current) {
+        attempt.outcome({ kind: "failed", text: failureText(e, chain, amountUnit) });
+        return;
+      }
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
       if (refusal.kind === "needsPassphrase") {
         attempt.release();
@@ -433,7 +437,7 @@ export function ConfirmSheet({
   };
 
   return (
-    <Sheet title={actions.unsignedFirst ? t("pay.confirm.titleUnsigned") : t("pay.confirm.title")} width="small" testId="pay-confirm" returnFocus={returnFocus} closable={!busy} onClose={onCancel}>
+    <Sheet title={actions.unsignedFirst ? t("pay.confirm.titleUnsigned") : t("pay.confirm.title")} width="small" testId="pay-confirm" returnFocus={returnFocus} closable={!busy || inFlight.current} onClose={onCancel}>
       <form
         ref={form}
         className="confirm"
@@ -442,9 +446,9 @@ export function ConfirmSheet({
           if (actions.send) void send();
         }}
       >
-        <div className="confirm-summary">
-          <AmountText className="confirm-amount" text={shown.full(total)} unitName={unit} glyphFactor={0.8} />
-          {value(total, "pay-confirm-fiat")}
+        <div className="confirm-summary" data-testid="pay-confirm-amount">
+          <AmountText className="confirm-amount" text={shown.full(estimate.totalSent)} unitName={unit} glyphFactor={0.8} />
+          {value(estimate.totalSent, "pay-confirm-fiat")}
           <p className="confirm-question">
             {contact?.acceptsToo
               ? t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })
@@ -486,10 +490,6 @@ export function ConfirmSheet({
             </DetailRow>
           )}
           {isContact(recipient) && recipient.note && <DetailRow label={t("pay.confirm.note")}>{recipient.note}</DetailRow>}
-          <DetailRow label={t("pay.confirm.amount")} testId="pay-confirm-amount">
-            <AmountText text={shown.full(estimate.totalSent)} unitName={unit} glyph={false} />
-            {value(estimate.totalSent, "pay-confirm-amount-fiat")}
-          </DetailRow>
           <DetailRow label={t("pay.confirm.networkFee")} testId="pay-confirm-fee">
             <AmountText text={shown.full(estimate.fee)} unitName={unit} glyph={false} />
             {value(estimate.fee, "pay-confirm-fee-fiat")}

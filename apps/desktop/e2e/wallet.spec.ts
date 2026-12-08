@@ -371,6 +371,26 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("pay-result-sent")).toBeVisible();
   });
 
+  test("Pay closes during broadcast and sends exactly once", async ({ page }) => {
+    await open(page);
+    await fillPayment(page, PAYEE, "0.5");
+    await review(page);
+    const sheet = page.getByTestId("pay-confirm");
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("draft_broadcast"));
+    await sendWithPassphrase(page);
+    await expect(sheet.getByRole("status").filter({ hasText: "Sending…" })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Close", exact: true })).toBeEnabled();
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    await release.evaluate((resume) => resume());
+    await expect(page.getByTestId("pay-address")).toHaveValue("");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByTestId("sidebar-activity").click();
+    await expect(page.getByTestId("tx-list")).toContainText("0.5");
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "draft_broadcast"))).toHaveLength(1);
+  });
+
   test("an unknown broadcast keeps the transaction for Try again", async ({ page }) => {
     await open(page);
     await world(page, (w) => (w.send.broadcast = "unknown"));

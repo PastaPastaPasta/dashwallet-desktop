@@ -113,6 +113,32 @@ afterEach(() => {
   resetPlatformShields();
 });
 
+it.each(["before", "after"])("reopens a mixing transfer %s its failed start settles", async (when) => {
+  const { t, mix, mixApi } = model();
+  const response = deferred<never>();
+  mixApi.coinjoinSettings.mockResolvedValue({ targetAmountDash: 2 });
+  mixApi.coinjoinLimits.mockResolvedValue({ minMixingBalance: 1, minAmountDash: 2, maxAmountDash: 1000, denominations: [100_000], maxCollateralAmount: 40_000 });
+  mixApi.coinjoinStatus.mockResolvedValue({ state: "idle", balances: { plainMixable: 500_000_000, fullyMixed: 0, mixableUnfinished: 0 } });
+  mixApi.listWallets.mockResolvedValue([]);
+  mixApi.startMixing.mockReturnValue(response.promise);
+  t.start("coreToMixing");
+  mix.setText("2");
+  const starting = mix.start(200_000_000, 500_000_000, String);
+  await vi.waitFor(() => expect(mixApi.startMixing).toHaveBeenCalledTimes(1));
+  t.close();
+  if (when === "before") {
+    t.start("coreToShielded");
+    expect(t.route).toBe("coreToMixing");
+    expect(mix.busy).toBe(true);
+  }
+  response.reject(new Error("Mixing could not start"));
+  await expect(starting).resolves.toBe(false);
+  if (when === "after") t.start("coreToShielded");
+  expect(t.route).toBe("coreToMixing");
+  expect(mix.problem).toBeTruthy();
+  expect(mix.text).toBe("2");
+});
+
 describe("pending transfers", () => {
   it.each([
     ["broadcast", "Sent. Don't send it again: Activity shows it until it's confirmed."],

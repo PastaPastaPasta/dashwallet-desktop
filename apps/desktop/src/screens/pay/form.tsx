@@ -26,15 +26,15 @@ type Shown = ReturnType<typeof useDisplay>;
 export type Phase =
   | { kind: "editing" }
   | { kind: "confirm"; confirmed: Confirmed; spec: DraftSpec; unsigned: boolean }
-  | { kind: "sending"; sending: Sending }
-  | { kind: "result"; outcome: Outcome; retrying: boolean };
+  | { kind: "sending"; sending: Sending; dismissed: boolean }
+  | { kind: "result"; outcome: Outcome; retrying: boolean; dismissed: boolean };
 
 /** One press of Send, from before its first call until its result sheet closes: signing
  * (`preparing`), handed to the broadcast (`sending`), then its result, with a Try again of it
  * running (`retrying`), or a notice on the form in place of a result, kept until it is dismissed. */
 type Kept =
-  | { kind: "preparing" | "sending"; attempt: number; sending: Sending }
-  | { kind: "result"; attempt: number; outcome: Outcome; retrying: boolean }
+  | { kind: "preparing" | "sending"; attempt: number; sending: Sending; dismissed: boolean }
+  | { kind: "result"; attempt: number; outcome: Outcome; retrying: boolean; dismissed: boolean }
   | { kind: "notice"; attempt: number; notice: PayNotice };
 
 /** Each form's payment by `payFormKey`: a lock takes the page down at once, and the unlock shows
@@ -81,12 +81,16 @@ export function payAttempt(key: string, attempt: number, live: () => boolean, on
   const mine = () => kept.get(key)?.attempt === attempt;
   return {
     broadcasting: (sending) => {
-      if (mine()) keep(key, { kind: "sending", attempt, sending });
+      const current = kept.get(key);
+      if (current?.attempt === attempt && (current.kind === "preparing" || current.kind === "sending")) {
+        keep(key, { ...current, kind: "sending", sending });
+      }
     },
     outcome: (o) => {
-      if (!mine()) return;
+      const current = kept.get(key);
+      if (current?.attempt !== attempt || current.kind === "notice") return;
       onSettled(o);
-      keep(key, { kind: "result", attempt, outcome: live() ? o : outliving(o), retrying: false });
+      keep(key, { kind: "result", attempt, outcome: live() ? o : outliving(o), retrying: false, dismissed: current.dismissed });
     },
     release: () => {
       if (mine() && kept.get(key)?.kind === "preparing") keep(key, null);
@@ -107,7 +111,7 @@ export function dismissNotice(key: string) {
 /** Starts a payment under `key`, in place of whatever was kept there. */
 export function beginPayment(key: string, sending: Sending): number {
   const attempt = ++attempts;
-  keep(key, { kind: "preparing", attempt, sending });
+  keep(key, { kind: "preparing", attempt, sending, dismissed: false });
   return attempt;
 }
 
@@ -175,8 +179,8 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
   };
   const phase: Phase =
     stored?.kind === "result"
-      ? { kind: "result", outcome: stored.outcome, retrying: stored.retrying }
-      : (confirm ?? (stored && stored.kind !== "notice" ? { kind: "sending", sending: stored.sending } : { kind: "editing" }));
+      ? { kind: "result", outcome: stored.outcome, retrying: stored.retrying, dismissed: stored.dismissed }
+      : (confirm ?? (stored && stored.kind !== "notice" ? { kind: "sending", sending: stored.sending, dismissed: stored.dismissed } : { kind: "editing" }));
   return {
     phase,
     /** What the last payment's refusal says on the form, until `dismissNotice` or another payment. */
@@ -184,7 +188,11 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
     dismissNotice: () => dismissNotice(key),
     held: phase.kind === "confirm" || phase.kind === "sending" || (phase.kind === "result" && phase.outcome.kind !== "failed"),
     review: (confirmed: Confirmed, spec: DraftSpec, unsigned = false) => setConfirm({ kind: "confirm", confirmed, spec, unsigned }),
-    cancel: () => setConfirm(null),
+    cancel: () => {
+      const current = kept.get(key);
+      if (current?.kind === "preparing" || current?.kind === "sending") keep(key, { ...current, dismissed: true });
+      setConfirm(null);
+    },
     /** Send was pressed, `sending` the payment as the review showed it. */
     begin: (sending: Sending): PayAttempt => {
       const { live, settled } = scoped();

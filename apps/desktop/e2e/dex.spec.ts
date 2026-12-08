@@ -335,6 +335,33 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-portal")).toBeVisible();
   });
 
+  test(`A swap confirmation shows the recipient amount first and the debit once (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await page.getByTestId("dex-sell-confirm").click();
+    const sheet = page.getByTestId("pay-confirm");
+    await expect(sheet.locator(".confirm-amount")).toContainText("1.50000000");
+    const debit = await sheet.getByTestId("pay-confirm-total").locator(".amount-number").textContent();
+    expect(debit).not.toBe("1.50000000");
+    expect((await sheet.innerText()).split(debit!)).toHaveLength(2);
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dex_sell_broadcast"));
+    const pass = page.getByTestId("pay-confirm-passphrase");
+    if (await pass.isVisible()) await pass.fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(sheet.getByRole("status").filter({ hasText: "Sending…" })).toBeVisible();
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByTestId("dex-sell-confirm")).toBeDisabled();
+    await release.evaluate((resume) => resume());
+    await expect(page.getByTestId("dex-order-detail")).toContainText("1.5 DASH");
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dex_sell_broadcast"))).toHaveLength(1);
+  });
+
   test(`A lock while a swap deposit is broadcasting opens Swap on it after unlock, and no new swap starts (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-swap").click();

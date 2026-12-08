@@ -125,7 +125,7 @@ export function CtxCheckout({
           network={network} draft={draft} returnFocus={backToReview} onCancel={sheets.cancel}
           onOutcome={sheets.outcome} onSend={sheets.begin} />
       )}
-      {phase.kind === "sending" && <SendingSheet sending={phase.sending} network={network} />}
+      {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
       {phase.kind === "result" && !paymentSent(phase.outcome) && (
         <ResultSheet outcome={phase.outcome} network={network} draft={draft} returnFocus={backToReview}
           retrying={phase.retrying} onRetry={sheets.retry} onDone={(show) => {
