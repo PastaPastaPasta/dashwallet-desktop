@@ -56,7 +56,7 @@ export function CameraScanSheet({ testId, onClose, onCodes }: { testId: string; 
   const state = model.state;
   const live = state.kind === "live";
   return (
-    <Sheet title={t("components.camera.title")} width="medium" testId={testId} focusKey={state.kind} onClose={onClose}>
+    <Sheet title={t("components.camera.title")} width="medium" testId={testId} onClose={onClose}>
       <div className={live ? "camera-scan-view is-live" : "camera-scan-view"} data-testid={`${testId}-view`} data-state={state.kind}>
         <video ref={video} className="camera-scan-video" muted playsInline aria-label={t("components.camera.preview")} hidden={!live} />
         {live && <span className="camera-scan-finder" aria-hidden="true" />}
@@ -82,7 +82,7 @@ export function CameraScanSheet({ testId, onClose, onCodes }: { testId: string; 
           {t("common.cancel")}
         </DashButton>
         {(state.kind === "denied" || state.kind === "noCamera" || state.kind === "unavailable" || state.kind === "paused") && (
-          <DashButton type="button" variant="filledBlue" data-testid={`${testId}-retry`} data-autofocus onClick={() => void model.retry()}>
+          <DashButton type="button" variant="filledBlue" data-testid={`${testId}-retry`} data-autofocus onClick={() => void model.start()}>
             {t("components.camera.tryAgain")}
           </DashButton>
         )}

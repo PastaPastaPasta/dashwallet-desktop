@@ -5,7 +5,7 @@
 //! are `avatar_fetch.rs`, `avatar_image.rs` and `avatar_cache.rs`. Not part
 //! of the facade.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::future::Future;
 use std::hash::Hash;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -22,7 +22,6 @@ use zeroize::Zeroizing;
 use super::avatar_cache::{AvatarStore, ThumbDir, stem};
 use super::avatar_fetch::{
     BlockingResolver, FetchError, FetchPolicy, Fetcher, MAX_BYTES, MAX_URL_LEN, NameResolver,
-    RATE_LIMIT_MAX, RATE_LIMIT_MIN,
 };
 use super::avatar_image::{self, Crop, Ingested};
 use super::contacts_model::identifier;
@@ -484,9 +483,11 @@ struct Classified {
     error: AvatarError,
     /// HTTP status, when the host answered.
     status: Option<u16>,
-    /// 429 or 503: clamped seconds the published URL waits before another
-    /// fetch. The host map is only the cross-URL back-off.
-    host_backoff: Option<u64>,
+    /// 429 or 503. The host map is only the cross-URL back-off; the URL's
+    /// own row lasts `limit_secs`.
+    host_backoff: bool,
+    /// Clamped seconds the published URL waits before another fetch.
+    limit_secs: Option<u64>,
     /// The warn line for this failure was already emitted.
     quiet: bool,
 }
@@ -496,13 +497,15 @@ fn classify(e: FetchError) -> Classified {
         FetchError::TooLarge => Classified {
             error: AvatarError::TooLarge,
             status: None,
-            host_backoff: None,
+            host_backoff: false,
+            limit_secs: None,
             quiet: false,
         },
         FetchError::Status(status) => Classified {
             error: AvatarError::FetchFailed,
             status: Some(status),
-            host_backoff: None,
+            host_backoff: false,
+            limit_secs: None,
             quiet: false,
         },
         FetchError::RateLimited {
@@ -512,17 +515,15 @@ fn classify(e: FetchError) -> Classified {
         } => Classified {
             error: AvatarError::FetchFailed,
             status: Some(status),
-            host_backoff: Some(
-                after
-                    .as_secs()
-                    .clamp(RATE_LIMIT_MIN.as_secs(), RATE_LIMIT_MAX.as_secs()),
-            ),
+            host_backoff: true,
+            limit_secs: Some(after.as_secs().clamp(30, RECHECK.as_secs())),
             quiet: repeat,
         },
         _ => Classified {
             error: AvatarError::FetchFailed,
             status: None,
-            host_backoff: None,
+            host_backoff: false,
+            limit_secs: None,
             quiet: false,
         },
     }
@@ -561,13 +562,7 @@ fn fresh(row: &AvatarRow, now: u64) -> bool {
 /// Seconds a `limited:<secs>` row stays fresh: the clamped `Retry-After`.
 fn limit_window(status: &str) -> Option<u64> {
     let secs: u64 = status.strip_prefix("limited:")?.parse().ok()?;
-    Some(secs.clamp(RATE_LIMIT_MIN.as_secs(), RATE_LIMIT_MAX.as_secs()))
-}
-
-#[derive(Default)]
-struct Remembered {
-    order: VecDeque<String>,
-    keys: HashSet<String>,
+    Some(secs.clamp(30, RECHECK.as_secs()))
 }
 
 /// Fetch, decode, cache: what a session shares between its reads.
@@ -584,7 +579,7 @@ pub(super) struct Pipeline {
     /// Failure rows already warned in this process, oldest first, capped so
     /// a long session cannot grow it without bound. A row written by an
     /// earlier session is warned once, then quiet until it is fetched again.
-    remembered: Mutex<Remembered>,
+    remembered: Mutex<VecDeque<String>>,
 }
 
 impl Pipeline {
@@ -690,13 +685,14 @@ impl Pipeline {
         drop(_permit);
         drop(turn);
         let crop = target.crop;
-        let (result, status, quiet, host_backoff) = match fetched {
+        let (result, status, quiet, host_backoff, limit_secs) = match fetched {
             Ok(bytes) => (
                 self.decoding(move || {
                     avatar_image::ingest_for_hash(&bytes, crop, expected_hash.as_deref())
                 })
                 .await,
                 None,
+                false,
                 false,
                 None,
             ),
@@ -708,24 +704,26 @@ impl Pipeline {
                     failed.status,
                     failed.quiet,
                     failed.host_backoff,
+                    failed.limit_secs,
                 )
             }
         };
         let (url_sha, now) = (target.url_sha.clone(), unix_now());
-        let recorded = match (&result, host_backoff) {
-            (Ok(i), _) => {
+        let recorded = match &result {
+            Ok(i) => {
                 let (i, stem) = (i.clone(), stem(&i.sha, target.crop.as_ref()));
                 self.blocking(move |s| s.record_ok(&url_sha, &stem, &i, now))
                     .await
             }
             // The host map can drop this URL's hosts. The row is what stops
             // the next read, for the clamped Retry-After and no longer.
-            (Err(_), Some(secs)) => {
+            Err(_) if host_backoff => {
+                let secs = limit_secs.unwrap_or(RECHECK.as_secs());
                 let status = format!("limited:{secs}");
                 self.blocking(move |s| s.record_failure(&url_sha, &status, now))
                     .await
             }
-            (Err(e), None) => {
+            Err(e) => {
                 let status = status_of(e);
                 self.blocking(move |s| s.record_failure(&url_sha, status, now))
                     .await
@@ -924,17 +922,13 @@ impl Pipeline {
     fn remember(&self, key: &str) -> bool {
         const CAP: usize = 256;
         let mut seen = self.remembered.lock().unwrap();
-        if seen.keys.contains(key) {
+        if seen.iter().any(|saved| saved == key) {
             return false;
         }
-        if seen.order.len() >= CAP
-            && let Some(oldest) = seen.order.pop_front()
-        {
-            seen.keys.remove(&oldest);
+        if seen.len() >= CAP {
+            seen.pop_front();
         }
-        let owned = key.to_owned();
-        seen.keys.insert(owned.clone());
-        seen.order.push_back(owned);
+        seen.push_back(key.to_owned());
         true
     }
 

@@ -45,9 +45,6 @@ function useCameraPresent(ask: boolean): boolean {
 export function QrSources({ testIds, primary = false, size = "small", fill = false, disabled = false, onCodes, onCameraOpen, onImage, screen }: QrSourcesProps) {
   const t = useT();
   const [camera, setCamera] = useState(false);
-  useEffect(() => {
-    if (disabled) setCamera(false);
-  }, [disabled]);
   const supported = cameraSupported();
   const present = useCameraPresent(primary && supported);
   const source = (testId: string, icon: ReactNode, label: string, onClick: () => void, filled = false, enabled = !disabled) => (
@@ -68,7 +65,7 @@ export function QrSources({ testIds, primary = false, size = "small", fill = fal
           ? source(testIds.screenCancel, <ScreenIcon />, t("components.qrSources.cancelScreen"), screen.onCancel, false, true)
           : source(testIds.screen, <ScreenIcon />, t("components.qrSources.screen"), screen.onScan))}
       {source(testIds.image, <ImageIcon />, t("components.qrSources.image"), onImage)}
-      {camera && !disabled && <CameraScanSheet testId={`${testIds.camera}-sheet`} onClose={() => setCamera(false)} onCodes={(texts) => { if (!disabled) onCodes(texts); }} />}
+      {camera && <CameraScanSheet testId={`${testIds.camera}-sheet`} onClose={() => setCamera(false)} onCodes={onCodes} />}
     </div>
   );
 }

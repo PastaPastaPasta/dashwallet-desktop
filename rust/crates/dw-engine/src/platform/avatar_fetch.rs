@@ -36,12 +36,10 @@ const CONNECT_TIME: Duration = Duration::from_secs(5);
 const MAX_REDIRECTS: usize = 3;
 /// A 429 or 503 waits at least this long, and at most this long, whatever
 /// `Retry-After` says (issue #1938).
-pub(super) const RATE_LIMIT_MIN: Duration = Duration::from_secs(30);
-pub(super) const RATE_LIMIT_MAX: Duration = Duration::from_secs(10 * 60);
-/// Hosts remembered for a 429 or 503. Expired non-429 entries are dropped
-/// immediately; an expired 429 stays one-at-a-time for [`RATE_LIMIT_MAX`]
-/// more before it is dropped. What remains is capped, evicting expired 429s
-/// and non-429s ahead of live 429s.
+const RATE_LIMIT_MIN: Duration = Duration::from_secs(30);
+const RATE_LIMIT_MAX: Duration = Duration::from_secs(10 * 60);
+/// Hosts remembered for a 429 or 503. Expired entries that are not fetched
+/// one at a time are dropped; what remains is capped.
 pub(super) const HOST_BACKOFFS: usize = 256;
 
 /// Why a fetch failed. All but `TooLarge` are `avatar.fetch_failed` to a
@@ -425,11 +423,10 @@ impl Fetcher {
     }
 
     fn serial_lock(&self, url: &Url) -> Option<Arc<AsyncMutex<()>>> {
-        let host = Self::host_key(url)?;
-        let hosts = self.hosts.lock().unwrap();
-        if !hosts.get(&host).is_some_and(|state| state.serial) {
+        if !self.is_serial(url) {
             return None;
         }
+        let host = Self::host_key(url)?;
         let mut turns = self.turns.lock().unwrap();
         Some(Arc::clone(
             turns
@@ -472,28 +469,23 @@ impl Fetcher {
         let protected: std::collections::HashSet<String> =
             chain.iter().filter_map(Self::host_key).collect();
         let now = std::time::Instant::now();
-        // Expired non-429 waits go first; an expired 429 keeps its one-at-a-time
-        // lock for RATE_LIMIT_MAX past its wait. A host just written for this
-        // chain stays, so a full map cannot drop the back-off or the
+        // Expired waits go first, of either kind. A host just written for
+        // this chain stays, so a full map cannot drop the back-off or the
         // one-at-a-time lock this answer created.
-        hosts.retain(|host, state| {
-            protected.contains(host)
-                || state.until > now
-                || (state.serial && now.saturating_duration_since(state.until) < RATE_LIMIT_MAX)
-        });
+        hosts.retain(|host, state| protected.contains(host) || state.until > now);
         if hosts.len() > HOST_BACKOFFS {
-            let mut ranked: Vec<((bool, bool, std::time::Instant), String)> = hosts
+            let mut ranked: Vec<(std::time::Instant, String)> = hosts
                 .iter()
                 .filter(|(host, _)| !protected.contains(*host))
-                .map(|(host, state)| ((state.until > now, state.serial, state.until), host.clone()))
+                .map(|(host, state)| (state.until, host.clone()))
                 .collect();
-            ranked.sort_by_key(|(rank, _)| *rank);
+            ranked.sort_by_key(|(until, _)| *until);
             let drop_n = hosts.len() - HOST_BACKOFFS;
             for (_, host) in ranked.into_iter().take(drop_n) {
                 hosts.remove(&host);
             }
         }
-        turns.retain(|host, _| hosts.get(host).is_some_and(|state| state.serial));
+        turns.retain(|host, _| hosts.contains_key(host));
     }
 
     #[cfg(test)]
@@ -518,10 +510,11 @@ impl Fetcher {
     pub(super) fn backoff_left(&self, host: &str) -> Option<Duration> {
         let hosts = self.hosts.lock().unwrap();
         let state = hosts.get(host)?;
-        let left = state
-            .until
-            .saturating_duration_since(std::time::Instant::now());
-        (!left.is_zero()).then_some(left)
+        Some(
+            state
+                .until
+                .saturating_duration_since(std::time::Instant::now()),
+        )
     }
 
     /// Drops the wait but keeps the one-at-a-time lock, for tests.
@@ -529,15 +522,6 @@ impl Fetcher {
     pub(super) fn expire_backoff(&self, host: &str) {
         if let Some(state) = self.hosts.lock().unwrap().get_mut(host) {
             state.until = std::time::Instant::now() - Duration::from_secs(1);
-        }
-    }
-
-    /// Ages `host`'s wait past [`RATE_LIMIT_MAX`] so its one-at-a-time lock
-    /// is pruned on the next write, for tests.
-    #[cfg(test)]
-    fn expire_serial(&self, host: &str) {
-        if let Some(state) = self.hosts.lock().unwrap().get_mut(host) {
-            state.until = std::time::Instant::now() - RATE_LIMIT_MAX - Duration::from_secs(1);
         }
     }
 
@@ -922,30 +906,21 @@ mod tests {
         assert!(fetcher.backoff_left("gone.test").is_none());
         assert!(fetcher.backoff_left("stay.test").is_some());
 
-        // An expired 429 drops its wait immediately, keeps its one-at-a-time
-        // lock for RATE_LIMIT_MAX past its wait, and is pruned once that
-        // window has passed.
+        // A just-written host is kept; the next write drops it once the
+        // wait has already passed, and drops its one-at-a-time lock too.
         fetcher.seed_limit("old429.test", Duration::ZERO, true);
         fetcher.seed_limit("later.test", Duration::from_secs(120), false);
         assert!(fetcher.backoff_left("old429.test").is_none());
-        assert!(fetcher.fetches_one_at_a_time("old429.test"));
-        assert_eq!(fetcher.turn_count(), 1);
-        assert!(fetcher.backoff_left("later.test").is_some());
-        fetcher.expire_serial("old429.test");
-        fetcher.seed_limit("later2.test", Duration::from_secs(120), false);
-        assert!(!fetcher.fetches_one_at_a_time("old429.test"));
         assert_eq!(fetcher.turn_count(), 0);
+        assert!(fetcher.backoff_left("later.test").is_some());
 
-        // An expired 429 keeps its one-at-a-time lock across writes until
-        // RATE_LIMIT_MAX has elapsed past its wait, then loses it.
+        // An expired 429 loses its wait and its one-at-a-time lock on the
+        // next write. The live entry stays.
         fetcher.seed_limit("was.test", Duration::from_secs(120), true);
         fetcher.expire_backoff("was.test");
         fetcher.seed_limit("now.test", Duration::from_secs(400), false);
         assert!(fetcher.backoff_left("was.test").is_none());
         assert!(fetcher.backoff_left("now.test").is_some());
-        assert!(fetcher.fetches_one_at_a_time("was.test"));
-        fetcher.expire_serial("was.test");
-        fetcher.seed_limit("now2.test", Duration::from_secs(400), false);
         assert!(!fetcher.fetches_one_at_a_time("was.test"));
 
         for i in 0..HOST_BACKOFFS + 40 {
@@ -953,44 +928,5 @@ mod tests {
         }
         assert_eq!(fetcher.limited_hosts(), HOST_BACKOFFS);
         assert_eq!(fetcher.turn_count(), HOST_BACKOFFS);
-    }
-
-    #[test]
-    fn non_429_hosts_are_evicted_before_429_hosts_and_expired_429_keeps_serial_lock() {
-        let fetcher = Fetcher::new(
-            FetchPolicy::STRICT,
-            Arc::new(BlockingResolver::new(|_| Ok(vec![]))),
-        );
-        // A 429 host with a shorter wait survives eviction when non-429 (503) hosts exist.
-        fetcher.seed_limit("serial.test", Duration::from_secs(60), true);
-        for i in 0..HOST_BACKOFFS - 1 {
-            fetcher.seed_limit(&format!("s503-{i}.test"), Duration::from_secs(500), false);
-        }
-        fetcher.seed_limit("overflow.test", Duration::from_secs(600), false);
-        assert_eq!(fetcher.limited_hosts(), HOST_BACKOFFS);
-        assert!(
-            fetcher.fetches_one_at_a_time("serial.test"),
-            "429 host should not be evicted ahead of 503 hosts"
-        );
-        assert!(fetcher.backoff_left("serial.test").is_some());
-
-        // An expired 429 host keeps its one-at-a-time lock across writes for other hosts
-        // until RATE_LIMIT_MAX has elapsed past its wait.
-        let fresh = Fetcher::new(
-            FetchPolicy::STRICT,
-            Arc::new(BlockingResolver::new(|_| Ok(vec![]))),
-        );
-        fresh.seed_limit("was429.test", Duration::from_secs(60), true);
-        fresh.expire_backoff("was429.test");
-        fresh.seed_limit("other.test", Duration::from_secs(120), false);
-        assert!(
-            fresh.fetches_one_at_a_time("was429.test"),
-            "expired 429 host should retain its serial lock within RATE_LIMIT_MAX"
-        );
-        assert!(fresh.backoff_left("was429.test").is_none());
-        fresh.expire_serial("was429.test");
-        fresh.seed_limit("another.test", Duration::from_secs(120), false);
-        assert!(!fresh.fetches_one_at_a_time("was429.test"));
-        assert_eq!(fresh.turn_count(), 0);
     }
 }
