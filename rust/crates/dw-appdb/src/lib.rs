@@ -1614,6 +1614,12 @@ impl AppDb {
         prefix: &str,
     ) -> Result<Vec<(String, String, String)>> {
         let conn = self.conn();
+        #[cfg(all(debug_assertions, any(test, feature = "fault-inject")))]
+        fault::hit_on(
+            &conn,
+            &format!("local_settings.read_{prefix}"),
+            fault::Stage::Before,
+        )?;
         let mut stmt = conn.prepare(
             "SELECT scope, key, value FROM settings_kv
              WHERE scope >= 'local:' AND scope < 'local;' AND substr(key, 1, ?2) = ?1

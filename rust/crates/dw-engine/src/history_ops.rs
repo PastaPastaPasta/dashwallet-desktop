@@ -2029,6 +2029,7 @@ impl NetworkSession {
             },
             _ => HashSet::new(),
         };
+        let withdrawals = crate::platform::shielded_kept::kept_withdrawals(self, wallet).await;
         tokio::task::spawn_blocking(move || {
             let w = wallet.to_string();
             let mut purpose = username_purposes(&appdb.registration_rows(&w)?);
@@ -2070,11 +2071,6 @@ impl NetworkSession {
                     }
                 }
             }
-            let withdrawals = crate::platform::shielded_kept::kept_withdrawals(&appdb, wallet)
-                .unwrap_or_else(|e| {
-                    tracing::warn!("labels: could not read the kept withdrawals for {w}: {e}");
-                    Default::default()
-                });
             Ok::<_, dw_appdb::AppDbError>(Labels {
                 tx: appdb.labels(&w, LabelKind::Tx)?.into_iter().collect(),
                 address: appdb.labels(&w, LabelKind::Address)?.into_iter().collect(),

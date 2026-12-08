@@ -258,8 +258,9 @@ fn an_abandon_refuses_an_unlock_a_rollback_made_minable_since_the_offer() {
     assert_eq!(status_of(&engine, &session, id), TxStatusKind::Unconfirmed);
 }
 
-/// What a withdrawal took for [`UNLOCKED`]: Core's fee on top.
-const WITHDRAWN: u64 = UNLOCKED + 1_900;
+/// What a withdrawal took for [`UNLOCKED`]: Core's 190-duff unlock fee on
+/// top.
+const WITHDRAWN: u64 = UNLOCKED + 190;
 
 /// The second wallet of the install, from its own recovery phrase.
 fn other_wallet(engine: &Engine, session: &Arc<NetworkSession>) -> WalletId {
@@ -277,11 +278,17 @@ fn other_wallet(engine: &Engine, session: &Arc<NetworkSession>) -> WalletId {
         .unwrap()
 }
 
-/// `wallet`'s Shielded spend of `duffs` to `to`, as the engine keeps it
-/// before the spend is sent.
-fn kept_withdrawal(session: &NetworkSession, wallet: WalletId, id: u8, to: &Address, duffs: u64) {
+/// `wallet`'s Shielded spend of `duffs` to `to`, as the engine keeps it.
+fn kept_withdrawal(
+    session: &NetworkSession,
+    wallet: WalletId,
+    id: u8,
+    to: &Address,
+    duffs: u64,
+    status: platform_wallet::wallet::shielded::ShieldedActivityStatus,
+) {
     use platform_wallet::wallet::shielded::{
-        ShieldedActivityEntry, ShieldedActivityKind, ShieldedActivityStatus, ShieldedDirection,
+        ShieldedActivityEntry, ShieldedActivityKind, ShieldedDirection,
     };
     let row = ShieldedActivityEntry {
         id: [id; 32],
@@ -292,7 +299,7 @@ fn kept_withdrawal(session: &NetworkSession, wallet: WalletId, id: u8, to: &Addr
         counterparty: Some(to.script_pubkey().to_bytes()),
         memo: None,
         block_height: None,
-        status: ShieldedActivityStatus::Pending,
+        status,
         created_at_ms: 1_796_400_000_000,
         min_note_position: None,
         note_cmxs: Vec::new(),
@@ -325,18 +332,55 @@ fn kind_of(
     (page.records[0].tx_type, page.records[0].category)
 }
 
+/// The journal's artifact of `wallet`'s spend `id`: the hook let it go.
+fn let_go(engine: &Engine, session: &Arc<NetworkSession>, wallet: WalletId, id: u8) {
+    use dw_appdb::dispatch::{ArtifactKind, ArtifactOrigin, NewShieldedArtifact};
+    let recorded = engine
+        .block_on(session.leases.record_shielded_artifact(
+            wallet,
+            NewShieldedArtifact {
+                activity: [id; 32],
+                origin: ArtifactOrigin::Dispatched,
+                st_hash: Some([id; 32]),
+                kind: Some(ArtifactKind::Withdraw),
+                anchor: Some([7; 32]),
+                identity_id: None,
+                selected: vec![[id; 32]],
+                published: vec![[id; 32]],
+            },
+        ))
+        .unwrap();
+    assert!(recorded);
+}
+
 /// Issue 2090: Shielded → Core from another wallet of this install to this
 /// wallet's address is a payment received here, in the list, the
-/// transaction's details and its notice, not an internal transfer.
+/// transaction's details and its notice, not an internal transfer. A read
+/// of the kept rows that fails leaves it as it was, and the history reads.
 #[test]
 fn an_unshield_from_another_wallet_of_the_install_reads_as_received() {
     use crate::history::{TxCategory, TxType};
+    use platform_wallet::wallet::shielded::ShieldedActivityStatus as Status;
     let (_dir, engine, session, id) = engine_wallet();
     let sender = other_wallet(&engine, &session);
     let to = receive_address(&engine, &session, id);
-    kept_withdrawal(&session, sender, 1, &to, WITHDRAWN);
+    kept_withdrawal(&session, sender, 1, &to, WITHDRAWN, Status::Confirmed);
     let tx = asset_unlock(&to);
     mempool(&engine, &session, id, &tx);
+
+    let path = session.data_dir().join(dw_appdb::APP_DB_FILE);
+    dw_appdb::fault::arm(
+        &path,
+        "local_settings.read_shielded.history_row.",
+        dw_appdb::fault::Stage::Before,
+    );
+    let unread = kind_of(&engine, &session, id);
+    dw_appdb::fault::disarm(&path);
+    assert_eq!(
+        unread,
+        (TxType::PlatformTransfer, TxCategory::Platform),
+        "unread"
+    );
 
     assert_eq!(
         kind_of(&engine, &session, id),
@@ -359,13 +403,61 @@ fn an_unshield_from_another_wallet_of_the_install_reads_as_received() {
     );
 }
 
+/// Another wallet's pending withdrawal counts only once its spend was let
+/// go: a row kept for a spend the hook never sent, or one the journal
+/// settled unexecuted, pays nothing.
+#[test]
+fn a_pending_unshield_from_another_wallet_reads_as_received_once_sent() {
+    use crate::history::{TxCategory, TxType};
+    use platform_wallet::wallet::shielded::ShieldedActivityStatus as Status;
+    let (_dir, engine, session, id) = engine_wallet();
+    let sender = other_wallet(&engine, &session);
+    let to = receive_address(&engine, &session, id);
+    kept_withdrawal(&session, sender, 1, &to, WITHDRAWN, Status::Pending);
+    mempool(&engine, &session, id, &asset_unlock(&to));
+    assert_eq!(
+        kind_of(&engine, &session, id),
+        (TxType::PlatformTransfer, TxCategory::Platform),
+        "never let go"
+    );
+
+    let_go(&engine, &session, sender, 1);
+    let settled = engine
+        .block_on(session.leases.settle_shielded_artifact(
+            sender,
+            [1; 32],
+            dw_appdb::dispatch::ArtifactStatus::NotExecuted,
+            Some(("not_executed", Some("refused"))),
+            false,
+        ))
+        .unwrap();
+    assert!(matches!(
+        settled,
+        dw_appdb::dispatch::ArtifactSettled::Settled
+    ));
+    assert_eq!(
+        kind_of(&engine, &session, id),
+        (TxType::PlatformTransfer, TxCategory::Platform),
+        "settled unexecuted"
+    );
+
+    kept_withdrawal(&session, sender, 2, &to, WITHDRAWN, Status::Pending);
+    let_go(&engine, &session, sender, 2);
+    assert_eq!(
+        kind_of(&engine, &session, id),
+        (TxType::RecvWithAddress, TxCategory::Received)
+    );
+}
+
 /// An unlock no wallet here recorded reads as before; so does one to an
 /// address another wallet of the install withdrew another amount to (this
-/// wallet's own move to the address it gave out), and the wallet's own
-/// Shielded → Core move, even when another wallet withdrew the same.
+/// wallet's own move to the address it gave out, Core's fee off by one
+/// duff too), and the wallet's own Shielded → Core move, even when another
+/// wallet withdrew the same.
 #[test]
 fn an_own_unshield_stays_an_internal_transfer() {
     use crate::history::{TxCategory, TxType};
+    use platform_wallet::wallet::shielded::ShieldedActivityStatus as Status;
     let internal = (TxType::PlatformTransfer, TxCategory::Platform);
     let (_dir, engine, session, id) = engine_wallet();
     let other = other_wallet(&engine, &session);
@@ -373,13 +465,15 @@ fn an_own_unshield_stays_an_internal_transfer() {
     mempool(&engine, &session, id, &asset_unlock(&to));
     assert_eq!(kind_of(&engine, &session, id), internal, "no record");
 
-    kept_withdrawal(&session, other, 2, &to, WITHDRAWN * 2);
+    kept_withdrawal(&session, other, 2, &to, WITHDRAWN * 2, Status::Confirmed);
+    kept_withdrawal(&session, other, 3, &to, WITHDRAWN + 1, Status::Confirmed);
+    kept_withdrawal(&session, other, 5, &to, WITHDRAWN - 1, Status::Confirmed);
     assert_eq!(
         kind_of(&engine, &session, id),
         internal,
         "another wallet's other amount"
     );
-    kept_withdrawal(&session, other, 3, &to, WITHDRAWN);
-    kept_withdrawal(&session, id, 4, &to, WITHDRAWN);
+    kept_withdrawal(&session, other, 6, &to, WITHDRAWN, Status::Confirmed);
+    kept_withdrawal(&session, id, 4, &to, WITHDRAWN, Status::Pending);
     assert_eq!(kind_of(&engine, &session, id), internal, "its own as well");
 }
