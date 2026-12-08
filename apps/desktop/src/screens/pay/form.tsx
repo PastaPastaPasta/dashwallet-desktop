@@ -139,9 +139,10 @@ export function acknowledge(key: string, attempt: number): Outcome | null {
  * estimates nothing (`held`), so the payment's own events re-check nothing behind them. A payment
  * that went, or may have, ends the form at once (`clear`); its draft stays open until the result
  * sheet closes, as unknown's Try again rebroadcasts through it. A failed one leaves the form as it was.
- * From Send the payment is kept under `key` (`payFormKey`), so a remounted form shows it;
+ * From Send the payment is kept under `key` (`payFormKey`), so a remounted form shows it.
+ * A visit-scoped key is discarded on retirement; Swap tracks deposits separately.
  * `filledBy: "link"`, the form Pay's prefill and coins fill, which the broadcast spends. */
-export function usePaySheets(key: string, walletId: string, draft: DraftApi, clear: () => void, filledBy: "link" | null = null) {
+export function usePaySheets(key: string, walletId: string, draft: DraftApi, clear: () => void, filledBy: "link" | null = null, retention: "remount" | "visit" = "remount") {
   const client = useQueryClient();
   const [confirm, setConfirm] = useState<Extract<Phase, { kind: "confirm" }> | null>(null);
   const stored = useSyncExternalStore(subscribeKept, () => kept.get(key) ?? null);
@@ -159,10 +160,10 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
     return () => {
       mounted.current = false;
       scope.current += 1;
-      // The page's draft closes with it.
-      draftClosed(key);
+      if (retention === "remount") draftClosed(key);
+      else if (kept.has(key)) keep(key, null);
     };
-  }, [key]);
+  }, [key, retention]);
   const scoped = () => {
     const started = scope.current;
     const live = () => mounted.current && scope.current === started;
@@ -202,6 +203,7 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
     },
     /** A result that is no payment's (Create Unsigned's "changed"). */
     outcome: (o: Outcome) => {
+      if (retention === "visit" && (!mounted.current || lastKey.current !== key)) return;
       const { live, settled } = scoped();
       payAttempt(key, beginPayment(key, { amount: 0, fee: 0 }), live, settled).outcome(o);
     },

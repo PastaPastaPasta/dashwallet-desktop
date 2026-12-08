@@ -383,8 +383,8 @@ export function dexHandlers(send: Handlers): Handlers {
       const usd = amt * DASH_PRICE_USD;
       const expectedOut = (usd / asset.priceUsd) * 0.994;
       const minOut = expectedOut * 0.99;
-      const isMayaOnly = asset.nearAssetId === null;
-      const min = isMayaOnly ? 10_000 : asset.id.startsWith("ARB.USDC-") ? 200_000 : 0;
+      const useMaya = asset.nearAssetId === null || (asset.mayaAssetId !== null && world.dexSellProvider === "maya");
+      const min = useMaya ? 10_000 : asset.id.startsWith("ARB.USDC-") ? 200_000 : 0;
       const max = asset.id.startsWith("ARB.USDC-") ? 100 * 100_000_000 : null;
       const amountDuffs = toDuffs(request.amount);
       if (amountDuffs < min || (max !== null && amountDuffs > max)) {
@@ -393,10 +393,10 @@ export function dexHandlers(send: Handlers): Handlers {
           data: { kind: "dexSellLimit", duffs: amountDuffs < min ? min : max!, minimum: amountDuffs < min },
         } satisfies AppError;
       }
-      const provider = isMayaOnly ? "maya" : "near";
+      const provider = useMaya ? "maya" : "near";
       const destAddr = request.address?.trim() || asset.exampleAddress || "";
-      const memo = isMayaOnly ? `=:${asset.id}:${destAddr}:${Math.floor(minOut * 1e8)}/1/0` : null;
-      const depositAddress = isMayaOnly ? MAYA_DASH_VAULT : NEAR_DASH_DEPOSIT;
+      const memo = useMaya ? `=:${asset.chain}.${asset.symbol}:${destAddr}:${Math.floor(minOut * 1e8)}/1/0` : null;
+      const depositAddress = useMaya ? MAYA_DASH_VAULT : NEAR_DASH_DEPOSIT;
       if (!request.dry) state.quotes.add(sellQuoteKey(depositAddress, toDuffs(fmtAmount(amt, 8)), memo, expiresAt));
 
       return {
@@ -406,8 +406,8 @@ export function dexHandlers(send: Handlers): Handlers {
         fromAmount: fmtAmount(amt, 8),
         expectedToAmount: fmtAmount(expectedOut, 6),
         minToAmount: fmtAmount(minOut, 6),
-        estimatedSeconds: isMayaOnly ? 120 : 35,
-        feeSummary: isMayaOnly ? `0.02 ${asset.symbol}` : null,
+        estimatedSeconds: useMaya ? 120 : 35,
+        feeSummary: useMaya ? `0.02 ${asset.symbol}` : null,
         requiresMemo: memo !== null,
         depositAddress: request.dry ? null : depositAddress,
         depositMemo: memo,
@@ -482,7 +482,7 @@ export function dexHandlers(send: Handlers): Handlers {
       if (state.paid.has(key)) throw fail(ALREADY_PAID);
       const handle = send.new_tx_draft!({ walletId }, ctx);
       state.drafts.set(handle, key);
-      if (memo) ctx.world.send.drafts[handle]!.swapMemo = memo;
+      if (memo) ctx.world.send.drafts[handle].swapMemo = memo;
       send.draft_set_recipients!(
         {
           draft: handle,
