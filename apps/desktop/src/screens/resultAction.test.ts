@@ -269,14 +269,14 @@ const moveDone = (state: "done" | "pending") => (f: PlatformMoveFlow) => {
 
 describe("Platform to Dash wallet", () => {
   it("does not press Move on the confirm step", () => {
-    const quote: MoveToCoreQuote = { credits: "40000000000", feeCredits: "10000000", expectedDuffs: 39_990_000, to: TO, grant, exitOf: null };
+    const quote: MoveToCoreQuote = { credits: "40000000000", feeCredits: "10000000", withdrawalCredits: "39990000000", expectedDuffs: 39_990_000, to: TO, grant, exitOf: null };
     const flow = moveFlow((f) => void (f.step = "confirm"));
     confirmStep(render(inSheet(createElement(MoveBody, { flow, walletId: WALLET, network, block: null })), (c) => c.setQueryData(keys.platformMoveQuote(WALLET), quote)), "platform-move-go");
   });
 
   it("Close is marked and reads the outcome, except where Transfer's Continue is beside it", () => {
     const move = (soleClose?: boolean) => render(inSheet(createElement(MoveBody, { flow: moveFlow(moveDone("done")), walletId: WALLET, network, block: null, soleClose })));
-    soleResult(move(), "platform-move-done", "About 0.39990000 tDASH on its way to your Dash wallet");
+    soleResult(move(), "platform-move-done", "On its way");
     expect(marked(move(false))).toEqual([]);
   });
 
@@ -393,7 +393,7 @@ describe("Move mixed coins", () => {
   });
 
   it("Close is marked on a move done and reads the outcome", () => {
-    soleResult(done(null, null), "move-mixed-close", "0.29999812 tDASH sent to your Dash wallet");
+    soleResult(done(null, null), "move-mixed-close", "Sent to Dash wallet");
   });
 
   it("not beside Resend after an unknown outcome; marked once the resend resolved it", () => {
@@ -442,7 +442,7 @@ describe("Return to Core", () => {
   });
 
   it("Close is marked on a return done and reads the outcome", () => {
-    soleResult(done(null, null), "return-to-core-close", "0.29999812 tDASH sent to your Dash wallet");
+    soleResult(done(null, null), "return-to-core-close", "Sent to Dash wallet");
   });
 
   it("not beside Again after a partial return", () => {

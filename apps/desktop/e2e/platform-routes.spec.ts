@@ -282,7 +282,7 @@ test.describe("Pay from Platform", () => {
     await page.getByTestId("platform-send-go").click();
     await authorize(page);
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Sent");
-    await expect(page.getByTestId("platform-send-outcome-text")).toContainText("That payment went through.");
+    await expect(page.getByTestId("platform-send-outcome-text")).toContainText("left your Platform balance");
     // Paid once: the recipient's debit was taken by the landed send only.
     expect(await credits()).toBe("38993500000");
     expect(await page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity.filter((a) => a.kind === "send").map((a) => a.state))).toEqual(["done"]);
@@ -327,7 +327,7 @@ test.describe("Pay from Platform", () => {
       const w = window.__dwFixture!.world;
       window.__dwFixture!.emit({ kind: "platform", network: w.launch.network.dirName, walletId: w.wallets[0].summary.walletId, change: { domain: "platformAddresses" } } as never);
     });
-    await expect(page.getByTestId("platform-send-outcome-text")).toHaveText("That payment went through. Activity shows it.");
+    await expect(page.getByTestId("platform-send-outcome-text")).toHaveText("Dash Platform confirmed the payment.");
     await expect(page.getByTestId("platform-send-retry")).toHaveCount(0);
   });
 
@@ -359,7 +359,7 @@ test.describe("Pay from Platform", () => {
     await page.getByTestId("transfer-continue").click();
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
+    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
   });
 
   test("a held send has no Home card, and the move Transfer offers is its exit", async ({ page }) => {

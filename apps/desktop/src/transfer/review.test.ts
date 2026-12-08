@@ -14,7 +14,7 @@ function quotes(n: bigint): ReviewQuote[] {
   const fund: PlatformFundQuote = { duffs: Number(n), feeDuffs: 2_270, totalDuffs: Number(n) + 2_270, feeCredits: "4500000", credits: String(n * CREDITS_PER_DUFF - 4_500_000n), grant } as unknown as PlatformFundQuote;
   const out: ShieldedSpendQuote = { credits: String(n * CREDITS_PER_DUFF), feeCredits: "3700000", totalCredits: String(n * CREDITS_PER_DUFF + 3_700_000n), expectedDuffs: Number(n) - 190, grant } as unknown as ShieldedSpendQuote;
   const toPlatform: ShieldedSpendQuote = { ...out, expectedDuffs: null } as ShieldedSpendQuote;
-  const move: MoveToCoreQuote = { credits: String(n * CREDITS_PER_DUFF + 400_500_000n), feeCredits: "400500000", expectedDuffs: Number(n) - 190, to: "yAddr", grant, exitOf: null };
+  const move: MoveToCoreQuote = { credits: String(n * CREDITS_PER_DUFF + 400_500_000n), feeCredits: "400500000", withdrawalCredits: String(n * CREDITS_PER_DUFF), expectedDuffs: Number(n) - 190, to: "yAddr", grant, exitOf: null };
   const platformShield: PlatformShieldQuote = { credits: String(n * CREDITS_PER_DUFF + 123n), poolFeeCredits: "2000000", feeReserveCredits: "4000000", debitCredits: "0", inputs: [], grant };
   return [
     { route: "coreToShielded", quote: shield },
@@ -54,7 +54,7 @@ describe("every Transfer direction's review", () => {
   it("fixes #1882's figures: the move's fee row took the Core payout fee out of the sum", () => {
     // The review showed taken 0.04585530, fee 0.00400500, receive 0.04585340: taken was the withdrawal
     // alone, and the fee row only Platform's.
-    const q: MoveToCoreQuote = { credits: String(4_585_530n * CREDITS_PER_DUFF + 400_500_000n), feeCredits: "400500000", expectedDuffs: 4_585_340, to: "yAddr", grant, exitOf: null };
+    const q: MoveToCoreQuote = { credits: String(4_585_530n * CREDITS_PER_DUFF + 400_500_000n), feeCredits: "400500000", withdrawalCredits: "4585530000", expectedDuffs: 4_585_340, to: "yAddr", grant, exitOf: null };
     const rows = moveReviewRows(q);
     expect(BigInt(rows.taken)).toBe(4_986_030n * CREDITS_PER_DUFF);
     expect(BigInt(rows.fees)).toBe(400_690n * CREDITS_PER_DUFF);

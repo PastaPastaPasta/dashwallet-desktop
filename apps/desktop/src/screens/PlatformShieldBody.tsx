@@ -15,7 +15,7 @@ import { moveCanRetry } from "../platform/move";
 import { PLATFORM_SHIELD_COPY as C, platformShieldErrorText, type PlatformShieldFlow } from "../platform/shield";
 import { reviewFigures } from "../transfer/review";
 
-export function PlatformShieldBody({ flow, walletId, network, onAnother }: { flow: PlatformShieldFlow; walletId: string; network: NetworkInfo; onAnother?: () => void }) {
+export function PlatformShieldBody({ flow, walletId, network }: { flow: PlatformShieldFlow; walletId: string; network: NetworkInfo }) {
   useModel(flow);
   const tr = useT();
   const shown = useDisplay(network);
@@ -52,7 +52,7 @@ export function PlatformShieldBody({ flow, walletId, network, onAnother }: { flo
               takenBound="about"
               duffs={amount}
               fees={[{ label: tr("transfer.review.platformFeeAbout"), credits: figures.fees, testId: "platform-shield-quote-fee" }]}
-              note={<p className="field-hint review-summary-note" data-testid="platform-shield-fee-note">{C.feeNote}</p>}
+              feeNote="platformOnTop"
             />
           )}
           <div className="sheet-actions">
@@ -74,7 +74,6 @@ export function PlatformShieldBody({ flow, walletId, network, onAnother }: { flo
           text={step === "running" ? C.running.text : pending ? C.pending.text : C.done.text(credits(flow.outcome!.credits))}
           identifiers={step === "done" && flow.outcome ? [{ value: flow.outcome.id }] : undefined}
           onDone={step === "done" ? () => flow.close() : undefined}
-          onAnother={onAnother}
         />
       )}
       {step === "refused" && (

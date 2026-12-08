@@ -181,7 +181,7 @@ describe("pending transfers", () => {
     t.start("platformToCore");
     t.review();
 
-    await move.move({ grant: { maxDuffs: 0, maxCredits: "1000" }, to: "fixture", exitOf: null, credits: "1000", feeCredits: "0" });
+    await move.move({ grant: { maxDuffs: 0, maxCredits: "1000" }, to: "fixture", exitOf: null, withdrawalCredits: "1000" });
 
     expect(t.shown).toBe(false);
     expect(showToast).toHaveBeenCalledExactlyOnceWith("Sent");
@@ -910,27 +910,15 @@ describe("the sheet over the routes' flows", () => {
     expect([t.route, shielded.open, shielded.kind, t.begunRoute]).toEqual(["shieldedToPlatform", true, "toPlatform", "shieldedToPlatform"]);
   });
 
-  it("leaves the shared Shielded flow alone while another of its moves runs", () => {
-    const { t, shielded } = model();
-    shielded.begin("out");
-    shielded.running = true;
-    shielded.close();
-    t.start("coreToShielded");
-    expect([shielded.open, shielded.kind, t.begunRoute]).toEqual([false, "out", null]);
-    t.pick("from", "shielded", POOLS);
-    expect([t.route, shielded.open, t.begunRoute]).toEqual(["shieldedToCore", true, "shieldedToCore"]);
-  });
-
-  it("offers another route without interrupting a running transfer", () => {
+  it("reopens the in-flight route instead of starting another transfer", () => {
     const { t, shielded, move } = model();
     t.start("coreToShielded");
     shielded.running = true;
     shielded.step = "running";
-    t.chooseRoute();
-    expect([t.shown, t.picking, t.stepFlow(), shielded.running, shielded.open]).toEqual([true, "from", null, true, false]);
-    t.pick("from", "platform", POOLS);
-    t.pick("to", "core", POOLS);
-    expect([t.route, move.open, shielded.running]).toEqual(["platformToCore", true, true]);
+    t.close();
+    expect([t.shown, shielded.running, shielded.open]).toEqual([false, true, false]);
+    t.start("platformToCore");
+    expect([t.shown, t.stepFlow(), shielded.running, move.open]).toEqual([true, "coreToShielded", true, false]);
   });
 
   it("shows Platform → Dash wallet's own confirmation only after Continue", () => {

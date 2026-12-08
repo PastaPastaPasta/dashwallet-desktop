@@ -433,7 +433,7 @@ export function ConfirmSheet({
   };
 
   return (
-    <Sheet title={actions.unsignedFirst ? t("pay.confirm.titleUnsigned") : t("pay.confirm.title")} width="small" testId="pay-confirm" returnFocus={returnFocus} onClose={() => !busy && onCancel()}>
+    <Sheet title={actions.unsignedFirst ? t("pay.confirm.titleUnsigned") : t("pay.confirm.title")} width="small" testId="pay-confirm" returnFocus={returnFocus} closable={!busy} onClose={onCancel}>
       <form
         ref={form}
         className="confirm"
@@ -608,7 +608,8 @@ export function ConfirmSheet({
             {t("pay.contact.watchOnly")}
           </p>
         )}
-        <div className="sheet-actions sheet-actions-fit">
+        {busy && <p className="sheet-text" role="status">{checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending")}</p>}
+        <div className="sheet-actions sheet-actions-fit" style={busy ? { display: "none" } : undefined}>
           <DashButton key="cancel" ref={cancel} variant="tintedGray" size="large" data-testid="pay-confirm-cancel" disabled={busy} onClick={onCancel}>
             {t("common.cancel")}
           </DashButton>

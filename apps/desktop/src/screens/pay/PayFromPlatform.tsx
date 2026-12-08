@@ -95,13 +95,15 @@ function SendSheet({
   onClose: (sent: boolean) => void;
   onRetry: () => void;
 }) {
+  const t = useT();
   const { step, outcome } = flow;
   const q = confirmed?.quote;
-  const close = () => onClose(step === "done" && sendWent(outcome, settled));
+  const sent = step === "done" && sendWent(outcome, settled);
+  const close = () => onClose(sent);
   // Refused for good: nothing is held, so the payment can be sent again from the form.
   const notSent = settled === "refused" || (outcome?.state === "failed" && !outcome.mayLand);
   return (
-    <Sheet title={C.title} width="small" testId="platform-send-sheet" onClose={close}>
+    <Sheet title={C.title} width="small" testId="platform-send-sheet" onClose={close} closable={!flow.running}>
       <div className="form-stack" data-testid="platform-send-body" data-step={step}>
         {step === "confirm" && q && confirmed && (
           <>
@@ -127,12 +129,16 @@ function SendSheet({
           </div>
         )}
         {step === "done" && outcome && (
-          <div className="form-stack" role="status">
+          <div className="form-stack" role="status" data-result-success={sent || undefined}>
             <p className="topup-title" data-testid="platform-send-outcome-title" data-state={outcome.state}>
               {sendOutcomeCopy(outcome, credits, settled, flow.retryOf !== null).title}
             </p>
             <p className="sheet-text" data-testid="platform-send-outcome-text">
-              {sendOutcomeCopy(outcome, credits, settled, flow.retryOf !== null).text}
+              {sent
+                ? settled === "went"
+                  ? t("pay.platform.done.confirmed")
+                  : t(outcome.feeFromAmount ? "pay.platform.done.debit" : "pay.platform.done.debitAbout", { amount: credits(outcome.credits) })
+                : sendOutcomeCopy(outcome, credits, settled, flow.retryOf !== null).text}
             </p>
             {flow.noRetry && (
               <p className="form-problem" role="alert" data-testid="platform-send-no-retry">
@@ -150,8 +156,8 @@ function SendSheet({
                   {C.retry}
                 </DashButton>
               )}
-              <DashButton variant="filledBlue" size="large" data-testid="platform-send-done" onClick={close}>
-                {notSent ? C.back : C.close}
+              <DashButton variant="filledBlue" size="large" data-testid="platform-send-done" data-result-action={sent ? "" : undefined} onClick={close}>
+                {sent ? t("transfer.outcome.done") : notSent ? C.back : C.close}
               </DashButton>
             </div>
           </div>

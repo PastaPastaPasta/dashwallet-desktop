@@ -21,6 +21,7 @@ import { FIXTURE_DATA_DIR } from "./settings";
 
 /** What a move costs the fixture's wallet, in credits. */
 const MOVE_FEE_CREDITS = 2_000_000n;
+const MULTI_INPUT_MOVE_RESERVE = 10_000_000n;
 /** A send's fee estimate (dpp's: 500,000 per input, 6,000,000 for the output, one input); the least
  * a send pays (dpp's minimum output). The fee is taken from its source address, whatever it holds then. */
 const SEND_FEE_CREDITS = 6_500_000n;
@@ -414,12 +415,16 @@ export function contactPayout(world: Ctx["world"], walletId: string, credits: st
   return { reference, state };
 }
 
+function moveReserve(p: PlatformWorld): bigint {
+  return moveSources(p).filter((a) => BigInt(a.credits) > 0n).length >= 4 ? MULTI_INPUT_MOVE_RESERVE : MOVE_FEE_CREDITS;
+}
+
 /** The credits a move of `amount` takes: all of them, or that many (the quote's refusals). */
 function moveCredits(p: PlatformWorld, amount: WithdrawAmount): bigint {
   const available = sum(moveSources(p));
-  // An amount is the withdrawal, as the engine's: the move also keeps its fee.
-  const credits = amount.kind === "all" ? available : BigInt(amount.credits) + MOVE_FEE_CREDITS;
-  if (available === 0n || credits <= MOVE_FEE_CREDITS) throw fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(MOVE_FEE_CREDITS + 1n), available: String(available) });
+  const reserve = moveReserve(p);
+  const credits = amount.kind === "all" ? available : BigInt(amount.credits) + reserve;
+  if (credits <= reserve) throw fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(reserve + 1n), available: String(available) });
   if (credits > available) throw fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(credits), available: String(available) });
   return credits;
 }
@@ -450,7 +455,10 @@ function quote(ctx: Ctx, walletId: string, amount: WithdrawAmount): MoveToCoreQu
     }
   }
   const to = HANDLERS.current_receive_address!({ walletId }, ctx).address;
-  return { credits: String(credits), feeCredits: String(MOVE_FEE_CREDITS), expectedDuffs: Number((credits - MOVE_FEE_CREDITS) / CREDITS_PER_DUFF), to, grant: { maxDuffs: 0, maxCredits: String(credits) }, exitOf: namedExitOf(p)?.id ?? null };
+  const reserve = moveReserve(p);
+  const withdrawal = credits - reserve;
+  const networkFee = reserve > MOVE_FEE_CREDITS ? 190 : 0;
+  return { credits: String(credits), feeCredits: String(MOVE_FEE_CREDITS), withdrawalCredits: String(withdrawal), expectedDuffs: Number(withdrawal / CREDITS_PER_DUFF) - networkFee, to, grant: { maxDuffs: 0, maxCredits: String(credits) }, exitOf: namedExitOf(p)?.id ?? null };
 }
 
 /** A shield from the Platform addresses' rules (credits, C-routes C1-4): the pool's flat fee, which input 0
@@ -1116,13 +1124,16 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     // held item too small to cancel, the move or that item.
     const winner = state === "done" ? id : state === "failed" ? (p.nextMove === "lostToCancel" ? newestCancel : (cancelled ?? direct)) : null;
     const feeCredits = state === "done" ? q.feeCredits : null;
+    const debited = feeCredits === null ? q.credits : String(BigInt(q.withdrawalCredits) + BigInt(feeCredits));
+    const unspent = BigInt(q.credits) - BigInt(debited);
+    const feeSource = unspent > 0n ? moveSources(p)[0] : undefined;
     const exit = exitInputs(p);
     const lost = state === "failed" ? heldTopUp(p)?.id : undefined;
     // The exit of a held send: its document says which of the two went through; neither is replaced.
     const send = exitOf != null && exited?.kind === "send" ? exited.id : null;
     // Of a group of moves at the same inputs at most one executes: the new one replaces the held ones.
     p.activity = [
-      { id, kind: "moveToCore", state, pendingDispatch, credits: q.credits, address: null, to: q.to, expectedDuffs, feeCredits, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: state === "pending", estimated: false },
+      { id, kind: "moveToCore", state, pendingDispatch, credits: debited, address: null, to: q.to, expectedDuffs, feeCredits, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: state === "pending", estimated: false },
       // A held top-up and its exit: at most one executes. Once the exit is done (C3-9) the top-up can no
       // longer; while the exit is pending either may still.
       ...p.activity.map((a) =>
@@ -1139,7 +1150,10 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     ];
     // A move that is `done` has emptied the addresses it took from; a lost exit's top-up landed as a done
     // one does; a `pending` one has not been seen yet.
-    if (state === "done") p.addresses = exit ? p.addresses.filter((a) => !exit.includes(a.address)) : [];
+    if (state === "done") {
+      p.addresses = exit ? p.addresses.filter((a) => !exit.includes(a.address)) : [];
+      if (feeSource) p.addresses.push({ ...feeSource, credits: String(unspent) });
+    }
     if (lost) landHeldTopUp(ctx, lost);
     // A lost exit of a send: the send went through, its recipient paid. Of a cancel: the cancel went
     // through (the amount less its fee back on its own address), or what it cancels did. Of an item too
@@ -1148,7 +1162,7 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
       spend(p, BigInt(exited.credits));
       if (winner === exited.id && cancelled !== null && exited.to) p.addresses = [...p.addresses, { address: exited.to, credits: String(BigInt(exited.credits) - SEND_FEE_CREDITS) }];
     } else if (state === "failed" && send) landSend(p, send);
-    return { id, credits: q.credits, expectedDuffs, to: q.to, state, pendingDispatch, feeCredits };
+    return { id, credits: debited, expectedDuffs, to: q.to, state, pendingDispatch, feeCredits };
   },
   platform_cancel_quote: ({ walletId, of }: { walletId: string; of: string }, ctx: Ctx) => cancelQuote(ctx, walletId, of),
   // As the engine: the cancel signs the held item's inputs at its nonces to the quote's own address. As

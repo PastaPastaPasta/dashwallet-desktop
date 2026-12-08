@@ -349,7 +349,7 @@ for (const theme of THEMES) {
     const pass = page.getByTestId("pay-confirm-passphrase");
     if (await pass.isVisible()) await pass.fill("demo");
     await page.getByTestId("pay-confirm-send").click();
-    await expect(page.getByRole("button", { name: "Sending…" })).toBeVisible();
+    await expect(page.getByTestId("pay-confirm").getByRole("status").filter({ hasText: "Sending…" })).toBeVisible();
 
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
     await expect(page.getByTestId("lock-field")).toBeVisible();

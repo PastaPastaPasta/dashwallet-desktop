@@ -249,8 +249,9 @@ const STATES: Record<string, State> = {
       await expect(page.getByTestId("shielded-progress")).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
-      await openTransfer(page, "platformToCore");
-      await expect(page.getByTestId("transfer-running")).toBeVisible();
+      await page.getByTestId("shortcut-transfer").click();
+      await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "coreToShielded");
+      await expect(page.getByTestId("shielded-progress")).toBeVisible();
     },
   },
   "send-form": {

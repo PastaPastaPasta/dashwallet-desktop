@@ -8,7 +8,6 @@ import { requestRestore } from "../api/generated/commands";
 import { IpcBackend } from "../api/tauri";
 import { OpenFailureActions } from "../screens/StoreRefusal";
 import { installFixture, type FixtureHandle } from "./index";
-import { plannedWithdrawalCredits } from "../platform/move";
 import { landSend, PLATFORM_PAYEE } from "./pending";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID as W } from "./scenarios";
 
@@ -433,7 +432,7 @@ describe("fixture pending commands", () => {
     platform().nextSend = "failed";
     const { outcome } = await pay(credits("1000000000"));
     const exit = await backend.platformMoveToCoreQuote(W, { kind: "all" });
-    const moved = await backend.platformMoveToCore(W, { kind: "credits", credits: plannedWithdrawalCredits(exit) }, exit.to, exit.exitOf, (await opGrant(exit.grant.maxCredits)).id);
+    const moved = await backend.platformMoveToCore(W, { kind: "credits", credits: exit.withdrawalCredits }, exit.to, exit.exitOf, (await opGrant(exit.grant.maxCredits)).id);
     expect(moved.state).toBe("done");
     const rows = (await backend.platformActivity(W)) ?? [];
     expect(rows.find((a) => a.id === outcome.id)).toMatchObject({ state: "failed", mayLand: false });
@@ -446,7 +445,7 @@ describe("fixture pending commands", () => {
     const { outcome } = await pay(credits("1000000000"));
     const exit = await backend.platformMoveToCoreQuote(W, { kind: "all" });
     platform().nextMove = "lost";
-    const moved = await backend.platformMoveToCore(W, { kind: "credits", credits: plannedWithdrawalCredits(exit) }, exit.to, exit.exitOf, (await opGrant(exit.grant.maxCredits)).id);
+    const moved = await backend.platformMoveToCore(W, { kind: "credits", credits: exit.withdrawalCredits }, exit.to, exit.exitOf, (await opGrant(exit.grant.maxCredits)).id);
     expect(moved.state).toBe("failed");
     expect((await backend.platformActivity(W))?.find((a) => a.id === outcome.id)).toMatchObject({ state: "done", mayLand: false });
   });
@@ -475,7 +474,7 @@ describe("fixture pending commands", () => {
       // A move that names nothing waits for the cancel.
       await expect(backend.platformMoveToCore(W, { kind: "all" }, q.to, null, (await opGrant(q.grant.maxCredits)).id)).rejects.toMatchObject({ code: "credits.move_pending", data: { artifact: "pc-held" } });
       platform().nextMove = next;
-      const moved = await backend.platformMoveToCore(W, { kind: "credits", credits: plannedWithdrawalCredits(q) }, q.to, q.exitOf, (await opGrant(q.grant.maxCredits)).id);
+      const moved = await backend.platformMoveToCore(W, { kind: "credits", credits: q.withdrawalCredits }, q.to, q.exitOf, (await opGrant(q.grant.maxCredits)).id);
       expect(moved.state).toBe(next === "done" ? "done" : "failed");
       const rows = (await backend.platformActivity(W)) ?? [];
       const winner = { done: moved.id, lost: "pm-held", lostToCancel: "pc-held" }[next];
@@ -494,7 +493,7 @@ describe("fixture pending commands", () => {
     await expect(backend.platformCancel(W, "pm-held", q.to, (await opGrant(q.grant.maxCredits)).id)).rejects.toMatchObject({ code: "credits.rules_unsupported" });
     const exit = await backend.platformMoveToCoreQuote(W, { kind: "all" });
     expect(exit.exitOf).toBe("pc-held");
-    expect(await backend.platformMoveToCore(W, { kind: "credits", credits: plannedWithdrawalCredits(exit) }, exit.to, exit.exitOf, (await opGrant(exit.grant.maxCredits)).id)).toMatchObject({ state: "done" });
+    expect(await backend.platformMoveToCore(W, { kind: "credits", credits: exit.withdrawalCredits }, exit.to, exit.exitOf, (await opGrant(exit.grant.maxCredits)).id)).toMatchObject({ state: "done" });
   });
 
   it("a held move or payment too small to cancel: no cancel, and the move quoted beside it is its exit", async () => {
@@ -504,7 +503,7 @@ describe("fixture pending commands", () => {
       await expect(backend.platformCancelQuote(W, id)).rejects.toMatchObject({ code: "credits.send_out_of_range" });
       const q = await backend.platformMoveToCoreQuote(W, { kind: "all" });
       expect(q.exitOf).toBe(id);
-      expect(await backend.platformMoveToCore(W, { kind: "credits", credits: plannedWithdrawalCredits(q) }, q.to, q.exitOf, (await opGrant(q.grant.maxCredits)).id)).toMatchObject({ state: "done" });
+      expect(await backend.platformMoveToCore(W, { kind: "credits", credits: q.withdrawalCredits }, q.to, q.exitOf, (await opGrant(q.grant.maxCredits)).id)).toMatchObject({ state: "done" });
     }
     // One with a cancel is quoted unnamed, as before.
     fixture = installFixture({ scenario: "platform-move-failed-may-land" });
@@ -521,7 +520,7 @@ describe("fixture pending commands", () => {
         const q = await backend.platformMoveToCoreQuote(W, { kind: "all" });
         expect(q.exitOf).toBe(id);
         platform().nextMove = next;
-        const moved = await backend.platformMoveToCore(W, { kind: "credits", credits: plannedWithdrawalCredits(q) }, q.to, q.exitOf, (await opGrant(q.grant.maxCredits)).id);
+        const moved = await backend.platformMoveToCore(W, { kind: "credits", credits: q.withdrawalCredits }, q.to, q.exitOf, (await opGrant(q.grant.maxCredits)).id);
         const rows = (await backend.platformActivity(W)) ?? [];
         const item = rows.find((a) => a.id === id)!;
         expect(moved.state, `${scenario} ${next}`).toBe(next === "done" ? "done" : "failed");
@@ -535,7 +534,7 @@ describe("fixture pending commands", () => {
     fixture = installFixture({ scenario: "platform-payout-too-small-may-land" });
     backend = new IpcBackend("fixture");
     const q = await backend.platformMoveToCoreQuote(W, { kind: "all" });
-    await backend.platformMoveToCore(W, { kind: "credits", credits: plannedWithdrawalCredits(q) }, q.to, q.exitOf, (await opGrant(q.grant.maxCredits)).id);
+    await backend.platformMoveToCore(W, { kind: "credits", credits: q.withdrawalCredits }, q.to, q.exitOf, (await opGrant(q.grant.maxCredits)).id);
     expect((await backend.platformActivity(W))?.some((a) => a.mayLand)).toBe(false);
   });
 
@@ -565,7 +564,7 @@ describe("fixture pending commands", () => {
       const q = await backend.platformMoveToCoreQuote(W, { kind: "all" });
       expect(q.exitOf).toBe("pc-held");
       platform().nextMove = next;
-      const moved = await backend.platformMoveToCore(W, { kind: "credits", credits: plannedWithdrawalCredits(q) }, q.to, q.exitOf, (await opGrant(q.grant.maxCredits)).id);
+      const moved = await backend.platformMoveToCore(W, { kind: "credits", credits: q.withdrawalCredits }, q.to, q.exitOf, (await opGrant(q.grant.maxCredits)).id);
       const rows = (await backend.platformActivity(W)) ?? [];
       const won = { done: moved.id, lost: "pm-held", lostToCancel: "pc-again" }[next];
       for (const id of [moved.id, "pm-held", "pc-again"]) expect(rows.find((a) => a.id === id), `${next} ${id}`).toMatchObject({ state: id === won ? "done" : "failed", mayLand: false });

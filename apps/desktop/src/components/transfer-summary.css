@@ -148,3 +148,8 @@
 .transfer-outcome-actions {
   min-block-size: 36px;
 }
+
+.sheet:has(> .sheet-body [data-result-success="true"]) > .sheet-header .sheet-close,
+.transfer:has([data-result-success="true"]) > .transfer-route {
+  display: none;
+}

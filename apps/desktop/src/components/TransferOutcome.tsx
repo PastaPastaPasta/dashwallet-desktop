@@ -9,7 +9,7 @@ import { SummaryDisclosure } from "./ReviewSummary";
 
 export function TransferOutcome({
   title, text, balance, refreshing, success = false, details, identifiers = [],
-  kind, prefix, onDone, onAnother, focusDone = true, doneId, progressTextId, currentStep, detailsOpen = false,
+  kind, prefix, onDone, focusDone = true, doneId, progressTextId, currentStep, detailsOpen = false,
 }: {
   title: ReactNode;
   text?: ReactNode;
@@ -27,7 +27,6 @@ export function TransferOutcome({
   currentStep?: string;
   detailsOpen?: boolean;
   onDone?: () => void;
-  onAnother?: () => void;
 }) {
   const t = useT();
   const id = useId();
@@ -35,22 +34,22 @@ export function TransferOutcome({
   const [explorerFailed, setExplorerFailed] = useState<string | null>(null);
 
   return (
-    <section className="transfer-outcome">
+    <section className="transfer-outcome" data-result-success={success || undefined}>
       <div className="transfer-outcome-hero" role="status">
         <div className="transfer-outcome-mark" data-success={success} aria-hidden="true">
           {success ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="m5 12 4 4 10-9" /></svg> : <span className="spinner" />}
         </div>
         <p className="transfer-outcome-title" id={`${id}-title`} data-testid={success ? `${prefix}-outcome-title` : undefined}>{title}</p>
         <div className="transfer-outcome-secondary" id={`${id}-text`}>
-          {balance && <p>{t.rich("transfer.outcome.balance", { balance: <bdi dir="ltr">{balance}</bdi> })}</p>}
           {currentStep && <p>{currentStep}</p>}
           {text && <p data-testid={success ? `${prefix}-outcome-text` : progressTextId}>{text}</p>}
-          {refreshing && <p data-testid={`${prefix}-refreshing`}>{typeof refreshing === "string" ? refreshing : t("transfer.outcome.refreshing")}</p>}
         </div>
       </div>
-      {details || identifiers.length > 0 ? (
-        <SummaryDisclosure open={detailsOpen} testId={`${prefix}-details`} summary={t("transfer.outcome.details")}>
+      {detailsOpen ? details : details || balance || refreshing || identifiers.length > 0 ? (
+        <SummaryDisclosure testId={`${prefix}-details`} summary={t("transfer.outcome.details")}>
           <div className="transfer-outcome-details">
+            {balance && <p>{t.rich("transfer.outcome.balance", { balance: <bdi dir="ltr">{balance}</bdi> })}</p>}
+            {refreshing && <p data-testid={`${prefix}-refreshing`}>{typeof refreshing === "string" ? refreshing : t("transfer.outcome.refreshing")}</p>}
             {details}
             {identifiers.map(({ value, transaction }) => (
               <div className="transfer-outcome-id" key={value}>
@@ -71,7 +70,6 @@ export function TransferOutcome({
       <div className="sheet-actions sheet-actions-fit transfer-outcome-actions" aria-hidden={!onDone || undefined}>
         {onDone && (
           <>
-            {onAnother && <DashButton variant="tintedGray" size="medium" data-testid="transfer-choose-route" onClick={onAnother}>{t("transfer.another")}</DashButton>}
             <DashButton variant="filledBlue" size="medium" data-testid={doneId ?? `${prefix}-done`} data-result-action={focusDone ? "" : undefined} aria-describedby={`${id}-title ${id}-text`} onClick={onDone}>{t("transfer.outcome.done")}</DashButton>
           </>
         )}

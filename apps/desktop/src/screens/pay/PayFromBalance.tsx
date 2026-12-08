@@ -9,6 +9,7 @@ import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
 import { shieldedHold, useBackend, useShieldedStatus } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { SummaryDisclosure } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
 import type { Display as Shown } from "../../format/display";
 import { FiatSecondary, FiatToggle } from "../../fiat/entry";
@@ -265,29 +266,34 @@ export function BalancePaySheet({
             </div>
           )}
           {(step === "done" || step === "lost") && state && text && (
-            <div role="status">
+            <div role="status" data-result-success={state === "sent" || undefined}>
               <p className="topup-title" data-testid="pay-balance-outcome-title" data-state={step === "lost" ? "lost" : state}>
                 {text.title}
               </p>
               <p className="sheet-text" data-testid="pay-balance-outcome-text">
                 {text.text}
               </p>
+              {state === "sent" && (
+                <SummaryDisclosure summary={t("transfer.outcome.details")}>
+                  <DashButton variant="tintedBlue" size="medium" data-testid="pay-balance-show" onClick={() => {
+                    close();
+                    navigate("activity");
+                  }}>
+                    {t("pay.result.show")}
+                  </DashButton>
+                </SummaryDisclosure>
+              )}
               <div className="sheet-actions">
-                {state !== "notSent" && (
-                  <DashButton
-                    variant="tintedGray"
-                    size="large"
-                    data-testid="pay-balance-show"
-                    onClick={() => {
-                      close();
-                      navigate("activity");
-                    }}
-                  >
+                {state === "pending" && (
+                  <DashButton variant="tintedGray" size="large" data-testid="pay-balance-show" onClick={() => {
+                    close();
+                    navigate("activity");
+                  }}>
                     {t("pay.result.show")}
                   </DashButton>
                 )}
-                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-done" onClick={close}>
-                  {state === "notSent" ? t("pay.result.back") : t("pay.result.close")}
+                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-done" data-result-action={state === "sent" ? "" : undefined} onClick={close}>
+                  {state === "sent" ? t("transfer.outcome.done") : state === "notSent" ? t("pay.result.back") : t("pay.result.close")}
                 </DashButton>
               </div>
             </div>

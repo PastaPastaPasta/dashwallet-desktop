@@ -10,7 +10,7 @@ import { useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { MoveSteps } from "../components/MoveSteps";
 import { TransferOutcome } from "../components/TransferOutcome";
-import { reviewDuffs, ReviewSummary } from "../components/ReviewSummary";
+import { ReviewSummary } from "../components/ReviewSummary";
 import { useDisplay } from "../format/display";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
 import { useT } from "../i18n";
@@ -39,6 +39,7 @@ function ConfirmStep({ flow, walletId, fmt }: { flow: PlatformFundFlow; walletId
   const quote = usePlatformFundQuote(walletId, request ? fundAmount(request) : null);
   const q = quote.data;
   const { duffs, credits } = fmt;
+  const notes = q && request?.all ? coreMaxNotes(q.max, duffs) : [];
   // The fees (the lock's and Platform's) against what is added.
   const warning = q ? feeWarning(BigInt(q.feeDuffs) * CREDITS_PER_DUFF + BigInt(q.feeCredits), BigInt(q.duffs) * CREDITS_PER_DUFF) : null;
   return (
@@ -64,19 +65,18 @@ function ConfirmStep({ flow, walletId, fmt }: { flow: PlatformFundFlow; walletId
           receivedBound="atLeast"
           taken={BigInt(q.totalDuffs) * CREDITS_PER_DUFF}
           takenId="platform-fund-confirm-total"
+          takenBound={q.max ? "exact" : "atMost"}
           duffs={duffs}
           fees={[
-            { label: tr("transfer.review.networkFee"), credits: fees(q)[0], testId: "platform-fund-confirm-fee" },
+            { label: tr(q.max ? "transfer.review.networkFee" : "transfer.review.networkFeeAtMost"), credits: fees(q)[0], testId: "platform-fund-confirm-fee" },
             { label: tr("transfer.review.platformFeeAtMost"), credits: fees(q)[1], testId: "platform-fund-confirm-platform-fee" },
           ]}
-          amount={{ credits: BigInt(q.duffs) * CREDITS_PER_DUFF, testId: "platform-fund-confirm-amount" }}
-          fromAmount={q.max ? "networkPlatform" : "platform"}
+          feeNote="networkOnTopPlatformDeducted"
         />
       )}
-      {q && request?.all && (
+      {notes.length > 0 && (
         <div className="core-max-confirm" data-testid="core-max-confirm">
-          <p className="sheet-text">{tr("transfer.fund.confirm.maxAll", { total: duffs(q.totalDuffs), fee: duffs(q.feeDuffs), platformFee: duffs(Number(reviewDuffs(BigInt(q.totalDuffs) * CREDITS_PER_DUFF, fees(q), BigInt(q.credits)).fees[1])), receive: credits(q.credits) })}</p>
-          {coreMaxNotes(q.max, duffs).map((note) => (
+          {notes.map((note) => (
             <p key={note} className="field-hint" data-testid="core-max-note">
               {note}
             </p>
@@ -107,7 +107,7 @@ function ConfirmStep({ flow, walletId, fmt }: { flow: PlatformFundFlow; walletId
   );
 }
 
-function Outcome({ flow, fmt, pending, network, onAnother }: { flow: PlatformFundFlow; fmt: Formats; pending: readonly PendingPlatformFund[] | null | undefined; network: NetworkInfo; onAnother?: () => void }) {
+function Outcome({ flow, fmt, pending, network }: { flow: PlatformFundFlow; fmt: Formats; pending: readonly PendingPlatformFund[] | null | undefined; network: NetworkInfo }) {
   const tr = useT();
   const outcomeId = useId();
   const balance = usePlatformAddresses(flow.walletId);
@@ -136,11 +136,11 @@ function Outcome({ flow, fmt, pending, network, onAnother }: { flow: PlatformFun
     const fresh = !balance.isFetching && balance.dataUpdatedAt >= appliedAt.current ? balance.data : null;
     return <TransferOutcome
       success kind={network.kind} prefix="platform-fund"
-      title={applied ? tr.rich("transfer.outcome.addedPlatform", { amount: <bdi dir="ltr">{fmt.credits(applied.credits)}</bdi> }) : C.done.applied.title}
-      text={applied ? undefined : C.done.applied.text(fmt.credits(s.credits))}
+      title={C.done.applied.title}
+      text={applied ? tr("transfer.outcome.addedToPlatform", { amount: fmt.credits(applied.credits) }) : C.done.applied.text(fmt.credits(s.credits))}
       balance={fresh ? fmt.credits(fresh.credits) : undefined}
       details={progress} identifiers={[{ value: o.txid, transaction: true }]}
-      onDone={() => flow.close()} onAnother={onAnother}
+      onDone={() => flow.close()}
     />;
   }
   const r = flow.request;
@@ -174,7 +174,7 @@ function Outcome({ flow, fmt, pending, network, onAnother }: { flow: PlatformFun
 
 /** The steps of an add after its form (Transfer's, TransferSheet.tsx): the quote's confirmation,
  * progress and outcome, and Finish for a lock its approval left unapplied. */
-export function FundBody({ flow, walletId, network, onAnother }: { flow: PlatformFundFlow; walletId: string; network: NetworkInfo; onAnother?: () => void }) {
+export function FundBody({ flow, walletId, network }: { flow: PlatformFundFlow; walletId: string; network: NetworkInfo }) {
   useModel(flow);
   const fmt = useFormats(network);
   const pending = usePendingPlatformFunds(walletId).data;
@@ -187,7 +187,7 @@ export function FundBody({ flow, walletId, network, onAnother }: { flow: Platfor
   return (
     <div className="move-body" data-testid="platform-fund-body" data-step={step}>
       {step === "confirm" && <ConfirmStep flow={flow} walletId={walletId} fmt={fmt} />}
-      {(step === "running" || step === "done") && <Outcome flow={flow} fmt={fmt} pending={pending} network={network} onAnother={onAnother} />}
+      {(step === "running" || step === "done") && <Outcome flow={flow} fmt={fmt} pending={pending} network={network} />}
       {step === "refused" && (
         <>
           <MoveSteps steps={steps} testId="platform-fund-progress" refusal={{ text: refusal, testId: "platform-fund-refusal" }} />

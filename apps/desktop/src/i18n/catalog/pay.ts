@@ -366,7 +366,7 @@ export const pay = {
       confirm: "Pay {name} {amount} from your {source}. They receive about {received}. Network fee {fee}.",
       /** `total` the amount and the network fee, with its unit. */
       total: "About {total} leaves your {source}: {amount} to {contact} and about {fee} in Platform fees.",
-      sent: "Payment sent. It arrives in {name}’s wallet once the Dash network processes it. This can take a while.",
+      sent: "The payment is on its way to {name}’s wallet.",
       unknown: "We could not confirm this payment. It may still go through. Do not pay again until this is settled.",
       notSent: "The payment was not sent. You can pay this contact again.",
       belowMinimum: "The smallest payment from here is {min}. Pay a smaller amount from your Dash wallet.",
@@ -423,6 +423,9 @@ export const pay = {
     running: { title: "Sending…", text: "Dash Platform confirms the payment. You can close this: Activity shows it." },
     done: {
       title: "Sent",
+      confirmed: "Dash Platform confirmed the payment.",
+      debit: "{amount} left your Platform balance, including the fee.",
+      debitAbout: "About {amount} left your Platform balance, including the fee.",
       text: "{taken} left your Platform balance, the fee included. Activity shows the payment.",
       textAbout: "About {taken} left your Platform balance, the fee included. Activity shows the payment.",
     },

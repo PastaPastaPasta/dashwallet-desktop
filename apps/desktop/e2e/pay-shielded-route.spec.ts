@@ -88,7 +88,7 @@ test.describe("a Shielded address in Pay to", () => {
     await expect(page.getByTestId("shielded-quote-memo")).toHaveText("Lunch");
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/tDASH sent/);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0])).toMatchObject({ kind: "sent", counterparty: SHIELDED_ADDRESS, memo: "Lunch" });
     // A sent payment clears the form once its result is seen.
     await page.getByTestId("shielded-done").click();
@@ -141,7 +141,7 @@ test.describe("a Dash address paid from Shielded", () => {
     await expect(page.getByTestId("shielded-quote-memo")).toHaveCount(0);
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/tDASH sent/);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0])).toMatchObject({ kind: "withdrawal", counterparty: DASH_ADDRESS, memo: null });
   });
 

@@ -23,7 +23,7 @@ import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
 
-export function ReturnToCoreSheet({ flow, network, onAnother }: { flow: ReturnToCoreFlow; network: NetworkInfo; onAnother?: () => void }) {
+export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; network: NetworkInfo }) {
   const t = useT();
   useModel(flow);
   const plain = useCoinJoinAmount(network);
@@ -68,7 +68,7 @@ export function ReturnToCoreSheet({ flow, network, onAnother }: { flow: ReturnTo
                 takenId="return-to-core-amount"
                 duffs={amount}
                 fees={[{ label: MOVE_COPY.confirm.fee, credits: BigInt(planFee(plan)) * CREDITS_PER_DUFF, testId: "return-to-core-fee" }]}
-                fromAmount="network"
+                feeNote="networkFromCoins"
               />
               {plan.fullyMixed > 0 && (
                 <p className="sheet-text" data-testid="return-to-core-combined">
@@ -111,11 +111,12 @@ export function ReturnToCoreSheet({ flow, network, onAnother }: { flow: ReturnTo
           {(step === "running" || outcome?.kind === "done") && (
             <TransferOutcome kind={network.kind} prefix="return-to-core" detailsOpen={step === "running"} success={outcome?.kind === "done"}
               title={result && outcome?.kind === "done"
-                ? t.rich("transfer.outcome.toWallet", { amount: <bdi dir="ltr">{amount(result.received)}</bdi> })
+                ? t("transfer.outcome.sentToWallet")
                 : RETURN_COPY.running.title}
-              text={outcome?.text ?? MOVE_COPY.running.text}
+              text={result && outcome?.kind === "done" ? t("transfer.outcome.toWallet", { amount: amount(result.received) }) : MOVE_COPY.running.text}
+              details={result && outcome?.kind === "done" && <p>{t("transfer.outcome.networkFeePaid", { fee: amount(result.fee) })}</p>}
               identifiers={result?.txids.map((value) => ({ value, transaction: true }))}
-              doneId="return-to-core-close" onDone={outcome?.kind === "done" ? () => flow.close() : undefined} onAnother={onAnother && (() => { flow.close(); onAnother(); })}
+              doneId="return-to-core-close" onDone={outcome?.kind === "done" ? () => flow.close() : undefined}
             />
           )}
           {outcome && outcome.kind !== "done" && (

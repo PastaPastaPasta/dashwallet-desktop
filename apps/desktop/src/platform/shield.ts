@@ -19,9 +19,6 @@ export const PLATFORM_SHIELD_COPY = {
   get intro() {
     return t("transfer.platformShield.intro");
   },
-  get feeNote() {
-    return t("transfer.platformShield.feeNote");
-  },
   get quoting() {
     return t("transfer.platformShield.quoting");
   },

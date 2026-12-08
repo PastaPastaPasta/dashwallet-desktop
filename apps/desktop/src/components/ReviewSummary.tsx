@@ -19,7 +19,7 @@ export const payoutFeeCredits = (credits: string, expectedDuffs: number): string
 export type ReviewFee = { label: string; credits: bigint; testId?: string };
 export type ReviewSource = "core" | "platform" | "shielded" | "mixed" | "identity";
 /** The fees that come out of the amount rather than on top of it. */
-export type FromAmount = "network" | "platform" | "pool" | "networkPlatform" | "networkPool";
+type FeeNote = "networkFromCoins" | "networkOnTopPoolDeducted" | "networkOnTopPlatformDeducted" | "platformOnTop" | "platformOnTopNetworkDeducted" | "platformFromBalance" | "platformFromBalanceOnly" | "coinJoinShield";
 type Bound = "exact" | "about" | "atLeast";
 
 const duffsOf = (credits: bigint) => credits / CREDITS_PER_DUFF;
@@ -45,7 +45,7 @@ export function reviewDuffs(taken: bigint, fees: readonly bigint[], received: bi
  * that make what leaves, each fee on its own line. */
 export function ReviewSummary({
   testId, source, destination, destinationId, address, addressId, received, receivedId, receivedBound = "exact",
-  recipient = false, amount, fees, fromAmount, taken, takenId, takenBound = "exact", duffs, details, rows, note,
+  recipient = false, fees, feeNote, taken, takenId, takenBound = "exact", duffs, details,
 }: {
   testId: string;
   source: ReviewSource;
@@ -60,10 +60,8 @@ export function ReviewSummary({
   receivedBound?: Bound;
   /** A send: someone else receives. */
   recipient?: boolean;
-  /** The amount asked for, in credits, where a fee comes out of it (so it differs from both what arrives and the total). */
-  amount?: { credits: bigint; testId?: string };
   fees: readonly ReviewFee[];
-  fromAmount?: FromAmount;
+  feeNote?: FeeNote;
   /** What leaves `source`, fees included, in credits. */
   taken: bigint;
   takenId?: string;
@@ -72,10 +70,6 @@ export function ReviewSummary({
   duffs: (duffs: number) => string;
   /** Rows under To (a memo). */
   details?: ReactNode;
-  /** Rows under the total (what it is made of). */
-  rows?: ReactNode;
-  /** A line under the rows. */
-  note?: ReactNode;
 }) {
   const t = useT();
   const d = reviewDuffs(taken, fees.map((f) => f.credits), received);
@@ -98,14 +92,6 @@ export function ReviewSummary({
           </span>
         </DetailRow>
         {details}
-        {amount && (
-          <DetailRow label={t("transfer.review.rows.amount")}>
-            <bdi dir="ltr" data-testid={amount.testId}>{shown(duffsOf(amount.credits))}</bdi>
-          </DetailRow>
-        )}
-        <DetailRow label={t(`transfer.review.rows.${who}.${receivedBound}`)}>
-          <bdi dir="ltr">{shown(d.received)}</bdi>
-        </DetailRow>
         {fees.map((fee, i) => (
           <DetailRow key={fee.label} label={fee.label}>
             <bdi dir="ltr" data-testid={fee.testId}>{shown(d.fees[i])}</bdi>
@@ -115,10 +101,8 @@ export function ReviewSummary({
           <dt className="detail-label">{t(takenBound === "about" ? "transfer.review.rows.totalAbout" : takenBound === "atMost" ? "transfer.review.rows.totalAtMost" : "transfer.review.rows.total")}</dt>
           <dd className="detail-value"><bdi dir="ltr" data-testid={takenId}>{shown(d.taken)}</bdi></dd>
         </div>
-        {rows}
       </dl>
-      {fromAmount && <p className="field-hint review-summary-note" data-testid={`${testId}-from-amount`}>{t(`transfer.review.fromAmount.${fromAmount}`)}</p>}
-      {note}
+      {feeNote && <p className="field-hint review-summary-note" data-testid={`${testId}-fee-note`}>{t(`transfer.review.feeNote.${feeNote}`)}</p>}
     </section>
   );
 }

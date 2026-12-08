@@ -642,18 +642,17 @@ function RouteHeader({ route }: { route: RouteId }) {
 }
 
 function Steps({ t, route, walletId, network, status, block }: { t: TransferModel; route: RouteId; walletId: string; network: NetworkInfo; status: ShieldedStatus | null; block: MoveBlock | null }) {
-  const another = () => t.chooseRoute();
   switch (route) {
     case "coreToShielded":
     case "shieldedToCore":
     case "shieldedToPlatform":
-      return <ShieldedBody flow={t.flows.shielded} walletId={walletId} network={network} status={status} onAnother={another} />;
+      return <ShieldedBody flow={t.flows.shielded} walletId={walletId} network={network} status={status} />;
     case "coreToPlatform":
-      return <FundBody flow={t.flows.fund} walletId={walletId} network={network} onAnother={another} />;
+      return <FundBody flow={t.flows.fund} walletId={walletId} network={network} />;
     case "platformToCore":
-      return <MoveBody flow={t.flows.move} walletId={walletId} network={network} block={block} onAnother={another} />;
+      return <MoveBody flow={t.flows.move} walletId={walletId} network={network} block={block} />;
     case "platformToShielded":
-      return <PlatformShieldBody flow={t.flows.platformShield} walletId={walletId} network={network} onAnother={another} />;
+      return <PlatformShieldBody flow={t.flows.platformShield} walletId={walletId} network={network} />;
     case "coreToMixing":
       return null;
   }
@@ -669,6 +668,7 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
   useModel(fund);
   useModel(move);
   useModel(platformShield);
+  const mixing = useModel(t.flows.mix).busy;
   const hold = usePlatformHold(walletId, move);
   const pools = useTransferPools(walletId, network, hold);
   const status = useShieldedStatus(walletId).data ?? null;
@@ -695,8 +695,8 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
   );
   const mixedMove = (
     <>
-      <MoveMixedSheet flow={moveMixedFor(b, walletId)} network={network} onAnother={() => t.chooseRoute()} />
-      <ReturnToCoreSheet flow={returnToCoreFor(b, walletId)} network={network} onAnother={() => t.chooseRoute()} />
+      <MoveMixedSheet flow={moveMixedFor(b, walletId)} network={network} />
+      <ReturnToCoreSheet flow={returnToCoreFor(b, walletId)} network={network} />
     </>
   );
   if (!t.shown) return <>{grants}{mixedMove}</>;
@@ -709,12 +709,11 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
     <>
       <Sheet title={T.title} width="small" testId="transfer-sheet" onClose={() => t.close()} focusKey={`${here ?? ""}:${stepName}`}>
         <div ref={body} className="transfer" data-testid="transfer-body" data-route={here ?? route ?? ""} data-view={steps ? "steps" : "form"}>
-          <RunningLines t={t} here={here} />
-          {steps ? (
+          {!steps && !mixing && <RunningLines t={t} here={here} />}
+          {mixing ? <p role="status" className="sheet-text">{tr("coinjoin.starting")}</p> : steps ? (
             <>
-              <RouteHeader route={steps} />
+              {stepName !== "confirm" && <RouteHeader route={steps} />}
               <Steps t={t} route={steps} walletId={walletId} network={network} status={status} block={block} />
-              {((t.flowOf(steps).running && stepName !== "confirmedRefreshing") || t.flowOf(steps).unseen) && <DashButton variant="tintedBlue" data-testid="transfer-choose-route" onClick={() => t.chooseRoute()}>{tr("transfer.another")}</DashButton>}
             </>
           ) : (
             <TransferForm t={t} pools={pools} network={network} walletId={walletId} status={status} />

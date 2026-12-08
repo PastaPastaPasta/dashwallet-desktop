@@ -99,11 +99,9 @@ async function maxConfirm(page: Page, route: "coreToShielded" | "coreToPlatform"
   await expect(page.getByTestId("transfer-continue")).toBeEnabled();
   await page.getByTestId("transfer-continue").click();
   await view(page, route, "steps");
-  const fees = route === "coreToShielded"
-    ? "and the Platform pool fee \\(about .+\\) come out of it, so Shielded gets about .+"
-    : "and the Platform fee \\(at most .+\\) come out of it, so your Platform address gets at least .+";
-  const to = route === "coreToShielded" ? "Shielded" : "your Platform address";
-  await expect(page.getByTestId("core-max-confirm").locator(".sheet-text")).toHaveText(new RegExp(`^Move .+ from your Dash wallet to ${to}\\? That's everything Max can move\\. The network fee \\(about .+\\) ${fees}\\.$`));
+  const quote = page.getByTestId(route === "coreToShielded" ? "shielded-quote" : "platform-fund-confirm");
+  await expect(quote.locator(".review-summary-caption")).toHaveText(/You’ll receive (about|at least)/);
+  await expect(quote.locator(".review-summary-note")).toHaveText(/^The network fee is added to the amount\./);
   await expect(page.getByTestId("core-max-note")).toHaveText(notes);
   await expect(page.getByTestId(GO[route])).toBeEnabled();
 }
@@ -502,7 +500,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "shieldedToCore");
-      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved");
+      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("On its way");
     },
   },
   {
@@ -710,7 +708,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "platformToCore");
-      await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
+      await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
     },
   },
   {
@@ -802,7 +800,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await page.getByTestId("platform-shield-go").click();
       await authorize(page);
       await expect(page.getByTestId("platform-shield-outcome-title")).toHaveText("Moved to Shielded");
-      await expect(page.getByTestId("platform-shield-outcome-text")).toHaveText("0.10000000 tDASH is in your Shielded balance after its next sync.");
+      await expect(page.getByTestId("platform-shield-outcome-text")).toHaveText("0.10000000 tDASH is now in Shielded.");
       expect(await callsOf(page, "platform_shield")).toBe(1);
       expect(await callsOf(page, "platform_move_to_core")).toBe(0);
       expect(await callsOf(page, "shield_from_core")).toBe(0);
@@ -833,9 +831,16 @@ export const TRANSFER_STATES: TransferState[] = [
       await inProgress(page, "coreToShielded", "shield_from_core", (p) => expect(p.getByTestId("shielded-progress")).toHaveCount(1));
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
-      await openTransfer(page, "platformToCore");
-      await expect(page.getByTestId("transfer-running")).toHaveText(/^Running: Add to Shielded\./);
-      await expect(page.getByTestId("transfer-running")).toHaveAttribute("data-route", "coreToShielded");
+      await page.getByTestId("shortcut-transfer").click();
+      const dialog = page.getByTestId("transfer-sheet");
+      await expect(dialog.getByTestId("transfer-body")).toHaveAttribute("data-route", "coreToShielded");
+      await expect(dialog.getByRole("button")).toHaveCount(1);
+      await expect(dialog.getByRole("button", { name: "Close" })).toBeVisible();
+      expect(await callsOf(page, "shield_from_core")).toBe(1);
+      await release(page);
+      await expect(dialog.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+      await expect(dialog.getByRole("button", { name: "Done" })).toBeVisible();
+      expect(await callsOf(page, "shield_from_core")).toBe(1);
     },
   },
   {

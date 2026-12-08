@@ -161,13 +161,12 @@ function ConfirmStep({ flow, walletId, credits, amount }: { flow: WithdrawFlow; 
           taken={BigInt(q.credits) + BigInt(q.feeCredits)}
           takenId="withdraw-quote-total"
           takenBound="atMost"
-          amount={{ credits: BigInt(q.credits), testId: "withdraw-quote-credits" }}
           duffs={amount}
           fees={[
             { label: t("transfer.review.platformFeeAtMost"), credits: BigInt(q.feeCredits), testId: "withdraw-quote-fee" },
             { label: t("transfer.review.networkFeeAbout"), credits: payoutFee, testId: "withdraw-quote-core-fee" },
           ]}
-          fromAmount={payoutFee > 0n ? "network" : undefined}
+          feeNote={payoutFee > 0n ? "platformOnTopNetworkDeducted" : "platformOnTop"}
         />
       )}
       <div className="sheet-actions">

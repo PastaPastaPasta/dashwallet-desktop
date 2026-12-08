@@ -9,6 +9,7 @@ import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending
 import { RESCAN_HOLD_TEXT } from "../app/rescanHold";
 import { messageTable, t } from "../i18n";
 import { Model } from "../onboarding/model";
+import { moveMixedFor, returnToCoreFor, type MoveMixedApi, type MoveMixedFlow, type ReturnToCoreApi, type ReturnToCoreFlow } from "../coinjoin/move";
 import { mixAmountFor, type MixAmountApi, type MixAmountFlow } from "../coinjoin/mixAmount";
 import { fundFor, type PlatformFundApi, type PlatformFundFlow } from "../platform/fund";
 import { MAINNET_OFF_COPY } from "../platform/mainnetOff";
@@ -311,6 +312,8 @@ export interface Flows {
   platformShield: PlatformShieldFlow;
   /** Dash wallet → Mixing: the mix-an-amount form, cleared when the sheet closes or leaves it. */
   mix: MixAmountFlow;
+  mixed?: MoveMixedFlow;
+  returnToCore?: ReturnToCoreFlow;
 }
 
 /** The route's flow is running or holds a result not seen yet: the sheet opens at its step. */
@@ -639,7 +642,7 @@ export function feeText(route: AmountRouteId, state: LineState<unknown>, fmt: (d
   return TRANSFER_COPY.fee(credits(f.fees), credits(f.received));
 }
 
-export type TransferApi = ShieldedApi & PlatformFundApi & PlatformMoveApi & PlatformShieldApi & MixAmountApi & Pick<Backend, "shieldQuote" | "unshieldQuote" | "unshieldToPlatformQuote" | "platformFundQuote">;
+export type TransferApi = ShieldedApi & PlatformFundApi & PlatformMoveApi & PlatformShieldApi & MixAmountApi & MoveMixedApi & ReturnToCoreApi & Pick<Backend, "shieldQuote" | "unshieldQuote" | "unshieldToPlatformQuote" | "platformFundQuote">;
 
 export interface Lines {
   coreToShielded: QuoteLine<ShieldQuote>;
@@ -780,9 +783,29 @@ export class TransferModel extends Model {
     }
   }
 
+  private runningRoute(): RouteId | null {
+    const { shielded, fund, move, platformShield } = this.flows;
+    const shieldedMove = shieldedRoute(shielded.kind);
+    if (shielded.running && shieldedMove !== "send") return shieldedMove;
+    if (fund.running) return "coreToPlatform";
+    if (move.running) return "platformToCore";
+    if (platformShield.running) return "platformToShielded";
+    if (this.flows.mix.busy) return "coreToMixing";
+    return null;
+  }
+
   /** Opens the sheet at `route` (`null`: where it was, or nowhere when nothing can be moved;
    * `undefined`: the default route is not known yet, `settleDefault` picks it). */
   start(route: RouteId | null | undefined) {
+    if (this.flows.mixed?.running) {
+      this.flows.mixed.begin();
+      return;
+    }
+    if (this.flows.returnToCore?.running) {
+      this.flows.returnToCore.begin();
+      return;
+    }
+    route = this.runningRoute() ?? route;
     this.open = true;
     this.picking = null;
     this.awaitingDefault = route === undefined;
@@ -832,13 +855,6 @@ export class TransferModel extends Model {
       this.flowOf(r).close();
     }
     this.begun = null;
-    this.changed();
-  }
-
-  chooseRoute() {
-    this.close();
-    this.open = true;
-    this.picking = "from";
     this.changed();
   }
 
@@ -969,7 +985,15 @@ const models = new Map<string, TransferModel>();
 export function transferFor(api: TransferApi, walletId: string): TransferModel {
   let m = models.get(walletId);
   if (!m) {
-    m = new TransferModel({ shielded: shieldedFor(api, walletId), fund: fundFor(api, walletId), move: moveFor(api, walletId), platformShield: platformShieldFor(api, walletId), mix: mixAmountFor(api, walletId, "transfer") }, api, walletId);
+    m = new TransferModel({
+      shielded: shieldedFor(api, walletId),
+      fund: fundFor(api, walletId),
+      move: moveFor(api, walletId),
+      platformShield: platformShieldFor(api, walletId),
+      mix: mixAmountFor(api, walletId, "transfer"),
+      mixed: moveMixedFor(api, walletId),
+      returnToCore: returnToCoreFor(api, walletId),
+    }, api, walletId);
     models.set(walletId, m);
   }
   return m;

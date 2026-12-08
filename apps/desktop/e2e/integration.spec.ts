@@ -241,7 +241,7 @@ test.describe("item 10: a wallet with an unrecorded spend asks before it sends (
     await page.getByTestId("shielded-go").click();
     await page.getByTestId("shielded-unrecorded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/tDASH sent/);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
   });
 
   test("a move to the Dash wallet asks the same, and its button says Move anyway", async ({ page }) => {
@@ -250,7 +250,7 @@ test.describe("item 10: a wallet with an unrecorded spend asks before it sends (
     await expect(page.getByTestId("shielded-unrecorded-go")).toHaveText("Move anyway");
     await page.getByTestId("shielded-unrecorded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("On its way");
   });
 
   test("a shield is not held back, and a send with no confirmation shows the engine's refusal text", async ({ page }) => {

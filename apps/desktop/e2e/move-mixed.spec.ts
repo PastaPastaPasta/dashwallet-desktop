@@ -41,7 +41,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("grant-sheet")).toBeVisible();
     await authorize(page);
     await expect(body(page)).toHaveAttribute("data-outcome", "done");
-    await expect(page.getByTestId("move-mixed-outcome-title")).toHaveText(/sent to your Dash wallet/);
+    await expect(page.getByTestId("move-mixed-outcome-title")).toHaveText("Sent to Dash wallet");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("move-mixed-close").click();
     await expect(page.getByTestId("move-mixed-sheet")).toHaveCount(0);
@@ -249,7 +249,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("grant-sheet")).toBeVisible();
     await authorize(page);
     await expect(page.getByTestId("return-to-core-body")).toHaveAttribute("data-outcome", "done");
-    await expect(page.getByTestId("return-to-core-outcome-title")).toHaveText(/sent to your Dash wallet/);
+    await expect(page.getByTestId("return-to-core-outcome-title")).toHaveText("Sent to Dash wallet");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("return-to-core-close").click();
     await expect(page.getByTestId("return-to-core-sheet")).toHaveCount(0);

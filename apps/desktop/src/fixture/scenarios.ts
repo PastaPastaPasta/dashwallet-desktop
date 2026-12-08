@@ -1240,6 +1240,16 @@ const SCENARIOS = {
     p.terms["ps-held"] = sendTerms(PLATFORM_PAYEE, 1_000_000_000n);
     return w;
   },
+  "platform-move-reserve": (t) => {
+    const w = base(t);
+    const p = w.pending.platform!;
+    p.addresses = [
+      ...p.addresses.map((a) => ({ ...a, credits: "10000000000" })),
+      { address: p.receive.address, credits: "10000000000" },
+      { address: PLATFORM_PAYEE, credits: "10000000000" },
+    ];
+    return w;
+  },
   /** A move that failed by height and may still land: Move stays offered (a move at the same inputs follows it). */
   "platform-move-failed-may-land": (t) => {
     const w = base(t);

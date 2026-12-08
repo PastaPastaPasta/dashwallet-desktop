@@ -4061,10 +4061,12 @@ pub(crate) async fn quote(
         .await
         .map_err(PlatformError::from)?;
     let credits = planned.may_lose();
+    let withdrawal_credits = planned.credits();
     Ok(MoveToCoreQuote {
         credits,
         fee_credits: planned.fee,
-        expected_duffs: withdrawal::expected_duffs(planned.credits(), version)?,
+        withdrawal_credits,
+        expected_duffs: withdrawal::expected_duffs(withdrawal_credits, version)?,
         to: to.to_string(),
         grant: GrantRequest {
             max_duffs: 0,
