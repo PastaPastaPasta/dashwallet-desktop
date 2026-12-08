@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 use zeroize::Zeroizing;
 
-use super::avatar_cache::{AvatarStore, ThumbDir, stem};
+use super::avatar_cache::{AvatarStore, ThumbDir, Thumbnail, stem};
 use super::avatar_fetch::{
     BlockingResolver, FetchError, FetchPolicy, Fetcher, MAX_BYTES, MAX_URL_LEN, NameResolver,
 };
@@ -39,6 +39,7 @@ const RECHECK: Duration = Duration::from_secs(600);
 /// Fetches at once per session, and decodes.
 const FETCHES: usize = 4;
 const DECODES: usize = 2;
+const CONTACT_THUMBNAIL_CHECKS: usize = 2;
 /// Candidates kept, and for how long (design: "Sources").
 const CANDIDATES: usize = 16;
 const CANDIDATE_LIFE: Duration = Duration::from_secs(30 * 60);
@@ -330,9 +331,27 @@ impl Ticket {
         if !self.allows() {
             return None;
         }
-        let mut state = self.pictures.state.subscribe();
         let epoch = self.stamp.epoch;
-        let revoked = state.wait_for(|s| !(s.on && s.epoch == epoch));
+        let result = self
+            .unless(point, |s| !(s.on && s.epoch == epoch), work)
+            .await?;
+        self.allows().then_some(result)
+    }
+
+    async fn unless_off<T>(&self, point: &'static str, work: impl Future<Output = T>) -> Option<T> {
+        let epoch = self.stamp.epoch;
+        self.unless(point, |s| !s.on && s.epoch != epoch, work)
+            .await
+    }
+
+    async fn unless<T>(
+        &self,
+        point: &'static str,
+        stop: impl FnMut(&Toggle) -> bool,
+        work: impl Future<Output = T>,
+    ) -> Option<T> {
+        let mut state = self.pictures.state.subscribe();
+        let revoked = state.wait_for(stop);
         let work = async {
             self.pictures.at(point).await;
             work.await
@@ -340,7 +359,7 @@ impl Ticket {
         tokio::select! {
             biased;
             _ = revoked => None,
-            done = work => self.allows().then_some(done),
+            done = work => Some(done),
         }
     }
 
@@ -573,6 +592,8 @@ pub(super) struct Pipeline {
     url_locks: Locks<String>,
     fetches: Semaphore,
     decodes: Arc<Semaphore>,
+    contact_checks: Arc<Semaphore>,
+    own_checks: Arc<Semaphore>,
     /// Held by each store call's blocking task: the close waits for those a
     /// revoked read left running (issue #190).
     calls: Arc<tokio::sync::RwLock<()>>,
@@ -595,9 +616,16 @@ impl Pipeline {
             url_locks: Mutex::default(),
             fetches: Semaphore::new(FETCHES),
             decodes: Arc::new(Semaphore::new(DECODES)),
+            contact_checks: Arc::new(Semaphore::new(CONTACT_THUMBNAIL_CHECKS)),
+            own_checks: Arc::new(Semaphore::new(1)),
             calls: Arc::default(),
             remembered: Mutex::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn contact_checks(&self) -> &Arc<Semaphore> {
+        &self.contact_checks
     }
 
     fn url_lock(&self, url_sha: &str) -> Arc<tokio::sync::Mutex<()>> {
@@ -632,10 +660,21 @@ impl Pipeline {
         &self,
         work: impl FnOnce() -> Result<T, AvatarError> + Send + 'static,
     ) -> Result<T, AvatarError> {
-        // The permit goes with the work: a dropped caller does not free it
-        // while the decode still runs.
-        let permit = (Arc::clone(&self.decodes).acquire_owned().await)
-            .map_err(|_| AvatarError::Unsupported)?;
+        Self::decode_on_worker(&self.decodes, work)
+            .await
+            .map_err(|_| AvatarError::Unsupported)?
+            .unwrap_or(Err(AvatarError::Unsupported))
+    }
+
+    async fn decode_on_worker<T: Send + 'static>(
+        permits: &Arc<Semaphore>,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<Option<T>, AvatarError> {
+        let no_worker = |detail: String| PlatformError::Internal { detail };
+        let permit = Arc::clone(permits)
+            .acquire_owned()
+            .await
+            .map_err(|e| no_worker(format!("avatar decode permit: {e}")))?;
         let (sent, received) = tokio::sync::oneshot::channel();
         std::thread::Builder::new()
             .name("dw-avatar-decode".into())
@@ -644,8 +683,29 @@ impl Pipeline {
                 let _permit = permit;
                 let _ = sent.send(work());
             })
-            .map_err(|_| AvatarError::Unsupported)?;
-        received.await.unwrap_or(Err(AvatarError::Unsupported))
+            .map_err(|e| no_worker(format!("avatar decode worker: {e}")))?;
+        Ok(received.await.ok())
+    }
+
+    async fn check_thumbnail(
+        &self,
+        bytes: Vec<u8>,
+        size: AvatarSize,
+        whose: Whose,
+        ticket: &Ticket,
+    ) -> Result<Option<Vec<u8>>, AvatarError> {
+        let permits = match whose {
+            Whose::Own => &self.own_checks,
+            Whose::Other => &self.contact_checks,
+        };
+        let check = Self::decode_on_worker(permits, move || {
+            avatar_image::is_thumbnail(&bytes, size.px()).then_some(bytes)
+        });
+        let result = match whose {
+            Whose::Own => ticket.unless_off("thumbnail check", check).await,
+            Whose::Other => ticket.unless_revoked("thumbnail check", check).await,
+        };
+        result.unwrap_or(Ok(None)).map(Option::flatten)
     }
 
     /// Fetches and ingests `target`, with its dHashes for a candidate or a
@@ -822,7 +882,14 @@ impl Pipeline {
                 );
             if verified {
                 let png = match self.blocking(move |s| s.thumbnail(&row, size)).await {
-                    Ok(png) => png,
+                    Ok(None) => None,
+                    Ok(Some(Thumbnail::Encoded(png))) => Some(png),
+                    Ok(Some(Thumbnail::Disk(png))) => {
+                        match self.check_thumbnail(png, size, whose, ticket).await {
+                            Ok(png) => png,
+                            Err(e) => return heard(Err(e)),
+                        }
+                    }
                     Err(e) => return heard(Err(e)),
                 };
                 if let Some(png) = png {

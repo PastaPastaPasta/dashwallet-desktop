@@ -2204,6 +2204,110 @@ fn an_avatar_decode_that_panics_leaves_the_engine_unpoisoned() {
     assert!(!crate::engine_poisoned());
 }
 
+#[test]
+fn a_thumbnail_check_that_panics_leaves_the_engine_unpoisoned() {
+    use std::sync::atomic::Ordering::SeqCst;
+
+    let name = "platform::avatar_tests::a_thumbnail_check_that_panics_leaves_the_engine_unpoisoned";
+    if !in_child(name, "DW_THUMBNAIL_PANIC_CHILD") {
+        return;
+    }
+    let tmp = dw_testutil::private_tempdir();
+    let engine = poisonable_engine(tmp.path());
+    engine.block_on(on_an_engine_worker(async {
+        let rig = Rig::new().await;
+        let bytes = png(300, 200);
+        rig.server.route("/me.png", Route::ok(bytes.clone()));
+        let profile = profile_for(&rig.server.url("good.test", "/me.png"), &bytes);
+        assert!(rig.read(&profile).await.unwrap().is_some());
+
+        avatar_image::PANIC_IN_THUMBNAIL.store(true, SeqCst);
+        let retried = rig.read(&profile).await;
+        avatar_image::PANIC_IN_THUMBNAIL.store(false, SeqCst);
+        assert!(retried.unwrap().is_some());
+        assert_eq!(rig.server.hits().len(), 2);
+        assert!(!crate::engine_poisoned());
+        assert!(rig.read(&profile).await.unwrap().is_some());
+        assert_eq!(rig.server.hits().len(), 2);
+    }));
+    assert!(!crate::engine_poisoned());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_own_thumbnail_check_has_a_reserved_worker() {
+    let rig = Rig::new().await;
+    let bytes = png(40, 40);
+    rig.server.route("/own.png", Route::ok(bytes.clone()));
+    let profile = profile_for(&rig.server.url("good.test", "/own.png"), &bytes);
+    assert!(rig.read(&profile).await.unwrap().is_some());
+    let pool = Arc::clone(rig.pipeline.contact_checks());
+    let available = u32::try_from(pool.available_permits()).unwrap();
+    let _occupied = pool.acquire_many_owned(available).await.unwrap();
+    let own = rig
+        .pipeline
+        .for_profile(&profile, AvatarSize::Small, Whose::Own, rig.ticket());
+    assert!(
+        tokio::time::timeout(Duration::from_secs(30), own)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(rig.server.hits().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_turning_pictures_off_cancels_an_own_thumbnail_check() {
+    let rig = Rig::new().await;
+    let bytes = png(40, 40);
+    rig.server.route("/own.png", Route::ok(bytes.clone()));
+    let profile = profile_for(&rig.server.url("good.test", "/own.png"), &bytes);
+    assert!(rig.read(&profile).await.unwrap().is_some());
+    let pictures = &rig.pictures;
+    let own = || async {
+        rig.pipeline
+            .for_profile(&profile, AvatarSize::Small, Whose::Own, rig.ticket())
+            .await
+    };
+    let toggle = |on| async move {
+        pictures
+            .begin_transition()
+            .await
+            .apply(on, async { Ok::<_, ()>(()) })
+            .await
+            .unwrap();
+    };
+
+    for cancel in [false, true] {
+        toggle(false).await;
+        let (reached, release) = pause_at(pictures, "thumbnail check");
+        let changes = async {
+            reached.await.unwrap();
+            toggle(true).await;
+            if cancel {
+                let turn = pictures.begin_transition().await;
+                let off = turn.apply(false, async { Ok::<_, ()>(()) });
+                let next_on = async {
+                    let turn = pictures.begin_transition().await;
+                    assert!(release.send(()).is_err(), "off has drained the paused read");
+                    turn.apply(true, async { Ok::<_, ()>(()) }).await.unwrap();
+                };
+                let (result, ()) = tokio::join!(off, next_on);
+                result.unwrap();
+            } else {
+                release.send(()).expect("turning on left the read running");
+            }
+        };
+        let (result, ()) = tokio::time::timeout(Duration::from_secs(30), async {
+            tokio::join!(own(), changes)
+        })
+        .await
+        .unwrap();
+        assert_eq!(result.unwrap().is_some(), !cancel);
+    }
+    assert_eq!(rig.server.hits().len(), 1);
+}
+
 #[cfg(unix)]
 mod kill9;
 
