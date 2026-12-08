@@ -36,17 +36,17 @@ export const coinjoin = {
   more: "Session details and settings",
   announcement: "{title}. {line}",
   levelTitle: "Select mixing level",
-  levelSubtitle: "You can change or stop the mixing level at any time",
+  levelSubtitle: "You can change the level or stop mixing at any time.",
   levelLive: "A new level applies from the next mixing session.",
   level: {
     intermediate: {
       title: "Intermediate",
-      description: "Advanced users who have a very high level of technical expertise can determine your transaction history",
+      description: "Good privacy for everyday use. A determined expert might still trace some of your history.",
       time: "up to {minutes} minutes",
     },
     advanced: {
       title: "Advanced",
-      description: "It would be very difficult for advanced users with any level of technical expertise to determine your transaction history",
+      description: "Strongest privacy. Tracing your history becomes extremely difficult, even for experts.",
       time: "Multiple hours",
     },
   },
