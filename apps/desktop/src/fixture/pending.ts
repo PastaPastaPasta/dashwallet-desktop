@@ -7,7 +7,7 @@
 import type { AppError, AuthGrant, CredentialSpec, FundAmount, PaymentSourceName, WithdrawAmount, MoveToCoreOutcome, MoveToCoreQuote, ChosenNetwork, NetworkChoiceView, NetworkInfo, NetworkSwitch, PlatformActivity, PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PendingPlatformFund, PlatformFundOutcome, PlatformFundQuote, PlatformSendOutcome, PlatformSendQuote, PlatformShieldOutcome, PlatformShieldQuote, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, RestoreStatus } from "../api/generated/types";
 import type { CommandArgs } from "../api/generated/commands";
 import { PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
-import { exitLinkOf, heldExitOp, isHeldCancel, isHeldOp, isHeldSend } from "../platform/move";
+import { heldExitOp, isHeldCancel, isHeldOp, isHeldSend } from "../platform/move";
 import { classifyAddress, isAssetLockSpendable } from "./send";
 import { authorizeSet, checkGrant, HANDLERS, landHeldTopUp, openedNetwork, payeeOfPayout, payoutOnContact, restoredNetwork, useGrant, wallet, type Ctx } from "./handlers";
 import { applyFund, CREDITS_PER_DUFF, FUND_FEE_CREDITS, FUND_MIN_DUFFS, fundCredits, newRecoveryWorld, RECOVERY_HANDLERS, REMAINDER_HANDLERS, type RecoveryWorld } from "./recovery";
@@ -79,12 +79,11 @@ export interface SendOperation {
   source: SendSource | null;
 }
 
-/** A send's fee source: the address, what it gives/keeps, and every input address the send signs. */
+/** A send's fee source: the address and what it gives to the inputs. */
 export interface SendSource {
   address: string;
   gives: bigint;
   keeps: bigint;
-  inputs: string[];
 }
 
 /** How a send of `credits` is planned on the balances now: inputs largest first; the fee comes from
@@ -92,17 +91,11 @@ export interface SendSource {
 function sendPlan(p: PlatformWorld, credits: bigint): SendSource | null {
   let left = credits;
   let source: SendSource | null = null;
-  const inputs: string[] = [];
   for (const a of [...p.addresses].sort((x, y) => Number(BigInt(y.credits) - BigInt(x.credits)))) {
     const gives = left < BigInt(a.credits) ? left : BigInt(a.credits);
     left -= gives;
     const keeps = BigInt(a.credits) - gives;
-    if (gives > 0n) inputs.push(a.address);
-    if (source === null && keeps >= SEND_FEE_CREDITS) {
-      if (!inputs.includes(a.address)) inputs.push(a.address);
-      source = { address: a.address, gives, keeps, inputs };
-    }
-    if (left === 0n && source !== null) break;
+    if (source === null && keeps >= SEND_FEE_CREDITS) source = { address: a.address, gives, keeps };
   }
   return left > 0n ? null : source;
 }
@@ -436,9 +429,9 @@ function quote(ctx: Ctx, walletId: string, amount: WithdrawAmount): MoveToCoreQu
   const p = platformOf(ctx.world, "platform_move_to_core_quote");
   // On mainnet only a held move's exit passes.
   if (!p.activity.some(isHeldOp)) refuseSendsOff(ctx.world);
-  // As the engine's quote: a send, move or cancel Platform has not answered holds the next move,
-  // refused before any passphrase. A held send's or cancel's exit is this move.
-  const sending = p.activity.find((a) => (a.kind === "send" || a.kind === "moveToCore") && a.state === "pending");
+  // As the engine's quote: a send or cancel Platform has not answered holds the next move, refused before
+  // any passphrase. A held send's or cancel's exit is this move.
+  const sending = p.activity.find((a) => a.kind === "send" && a.state === "pending");
   if (sending) throw moveHeld(sending.id);
   // Any other held cancel than the named one and its identical re-sends holds it too.
   const named = namedExitOf(p);
@@ -535,11 +528,9 @@ function cancelQuote(ctx: Ctx, walletId: string, of: string): PlatformCancelQuot
   const held = p.activity.find((a) => a.id === of && (a.kind === "moveToCore" || a.kind === "contactPayment") && isHeldOp(a));
   if (!held) throw fail("credits.quote_changed", "that move or payment no longer holds");
   if (held.state === "pending") throw moveHeld(held.id);
-  // Its own held cancels are quoted again on that cancel's terms.
+  // Its own held cancel is quoted again on that cancel's terms.
   const resend = p.activity.find((a) => a.cancels === of && isHeldOp(a) && a.state !== "pending");
-  const isResendOf = (a: PlatformActivity) =>
-    !!resend && a.cancels === of && isHeldOp(a) && a.state !== "pending" && a.credits === resend.credits && a.feeCredits === resend.feeCredits && a.to === resend.to;
-  const other = p.activity.find((a) => a.id !== of && !isResendOf(a) && isHeldOp(a) && (a.state === "pending" || !!a.cancels || (a.kind !== "moveToCore" && a.kind !== "contactPayment")));
+  const other = p.activity.find((a) => a.id !== of && a !== resend && isHeldOp(a) && (a.state === "pending" || !!a.cancels || (a.kind !== "moveToCore" && a.kind !== "contactPayment")));
   if (other) throw moveHeld(other.id);
   if (total(p) < BigInt(held.credits)) throw fail("credits.quote_changed", "the held inputs no longer carry its amount");
   if (resend) return { of, credits: resend.credits, feeCredits: resend.feeCredits ?? String(SEND_FEE_CREDITS), to: resend.to ?? p.receive.address, grant: { maxDuffs: 0, maxCredits: resend.credits } };
@@ -577,12 +568,6 @@ const sameAmount = (a: WithdrawAmount, b: WithdrawAmount) => (a.kind === "all" ?
 /** Whether `to` and `amount` are the exact retry of the send with these terms (the engine's `retried_by`). */
 const retriedBy = (t: SendTerms | undefined, to: string, amount: WithdrawAmount) => !!t && t.to === to && sameAmount(t.amount, amount);
 
-/** Whether two sends share the same persisted input-group key (`SendTerms.inputs`), surviving JSON serialization. */
-const sameSendGroup = (p: PlatformWorld, a: string, b: string): boolean => {
-  const ga = p.terms[a]?.inputs;
-  return ga !== undefined && ga === p.terms[b]?.inputs;
-};
-
 /** The held send (failed by height, may still land) `to` and `amount` is the exact retry of. */
 function retryTarget(p: PlatformWorld, to: string, amount: WithdrawAmount): PlatformActivity | null {
   return p.activity.find((a) => a.kind === "send" && a.state === "failed" && a.mayLand && retriedBy(p.terms[a.id], to, amount)) ?? null;
@@ -597,7 +582,7 @@ function holdFor(p: PlatformWorld, to: string, amount: WithdrawAmount): Platform
   const held = p.activity.filter(isHeldOp);
   if (held.length === 0) return null;
   const retry = retryTarget(p, to, amount);
-  const blocking = held.find((a) => !retry || !sameSendGroup(p, a.id, retry.id));
+  const blocking = held.find((a) => !retry || p.terms[a.id] !== p.terms[retry.id]);
   if (blocking) throw moveHeld(blocking.id);
   return retry;
 }
@@ -605,7 +590,8 @@ function holdFor(p: PlatformWorld, to: string, amount: WithdrawAmount): Platform
 /** Settles the group of the send `done` (it executed): every other member that still holds is
  * replaced, as the engine's `settle` does once a member's nonces are taken. */
 function replaceOthers(p: PlatformWorld, done: string): void {
-  p.activity = p.activity.map((a) => (a.id !== done && sameSendGroup(p, a.id, done) && isHeldOp(a) ? { ...a, state: "replaced" as const, mayLand: false } : a));
+  const terms = p.terms[done];
+  p.activity = p.activity.map((a) => (a.id !== done && p.terms[a.id] === terms && isHeldOp(a) ? { ...a, state: "replaced" as const, mayLand: false } : a));
 }
 
 /** The send a quote names with `retryOf`, whatever it became: it must be a send of these terms. */
@@ -956,18 +942,17 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
       throw fail("platform.grant_exceeded", "grant exceeded", { kind: "budget", purpose: "credits", needed: q.credits, remaining: g.grant.purpose.maxCredits });
     const held = p.activity.filter(isHeldOp);
     const target = q.retryOf === null ? null : (p.activity.find((a) => a.id === q.retryOf) ?? null);
-    let executedPlan: SendSource | null = null;
     if (target === null) {
       // A new send, or a hold that appeared after its quote.
       if (held.length > 0) throw moveHeld(held[0].id);
-      // As the engine (`takes_fee_as`): a new send takes its fee as its Confirm showed, or is quoted again.
-      executedPlan = op.source ? sendPlan(p, BigInt(q.amountCredits)) : null;
-      if (op.source && (executedPlan?.address !== op.source.address || executedPlan.gives !== op.source.gives))
+      // As the engine: a new send takes its fee as its Confirm showed, or is quoted again.
+      const now = op.source && sendPlan(p, BigInt(q.amountCredits));
+      if (op.source && (now?.address !== op.source.address || now.gives !== op.source.gives))
         throw fail("credits.quote_changed", "the balances changed since this send was quoted");
     } else if (target.state === "pending") throw moveHeld(target.id);
     else if (!isHeldOp(target)) {
       // It landed, was replaced by its identical retry, or can never land: its settled outcome, nothing signed or paid.
-      const landed = target.state === "replaced" ? p.activity.find((a) => a.state === "done" && sameSendGroup(p, a.id, target.id)) : undefined;
+      const landed = target.state === "replaced" ? p.activity.find((a) => a.state === "done" && p.terms[a.id] === p.terms[target.id]) : undefined;
       return sendOutcome(p, landed ?? target);
     }
     preCheck(p);
@@ -998,10 +983,7 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
       estimated: state === "done" && !q.feeFromAmount && !proved,
     };
     p.activity = [row, ...p.activity];
-    p.terms[id] = target ? { ...p.terms[target.id] } : { to: q.to, amount: q.feeFromAmount ? { kind: "all" } : { kind: "credits", credits: q.amountCredits }, inputs: `in-${id}`, quote: (({ operation: _o, retryOf: _r, ...rest }) => rest)(q) };
-    // Record the inputs from the plan actually signed at execution (or the target's inputs on a retry).
-    const signedInputs = target ? p.heldInputs?.[target.id] : (executedPlan?.inputs ?? p.addresses.map((a) => a.address));
-    if (signedInputs && signedInputs.length > 0) p.heldInputs = { ...p.heldInputs, [id]: [...signedInputs] };
+    p.terms[id] = target ? p.terms[target.id] : { to: q.to, amount: q.feeFromAmount ? { kind: "all" } : { kind: "credits", credits: q.amountCredits }, inputs: `in-${id}`, quote: (({ operation: _o, retryOf: _r, ...rest }) => rest)(q) };
     // Of a group at most one executes: a retry replaces the sends it re-signed only once it is done.
     // Until a member settles, every member may still land as itself.
     if (state === "done") {
@@ -1097,39 +1079,19 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     // Only to one of the wallet's own receiving addresses (the quote's).
     if (to !== q.to) throw fail("invalid_argument", "not an address of this wallet", { kind: "reason", reason: "not an address of this wallet" });
     const p = platformOf(world, "platform_move_to_core");
-    // The named cancel's identical re-sends, or the named send's identical-terms group: its exit runs
-    // beside them and settles them with it.
-    const cancelResends = exitOf != null && exited ? p.activity.filter((a) => isHeldOp(a) && resendOf(exited, a)).map((a) => a.id) : [];
-    const sendGroup =
-      exitOf != null && exited && exited.kind === "send" && !exited.cancels
-        ? p.activity.filter((a) => a.kind === "send" && !a.cancels && isHeldOp(a) && (a.id === exited.id || sameSendGroup(p, a.id, exited.id))).map((a) => a.id)
-        : [];
-    const resends = cancelResends;
-    // As the engine (`platform_moves.rs:4918`): an unnamed move beside a held item too small to cancel
-    // is not the exit Confirm showed, so refuse with `credits.quote_changed` to let the UI re-quote.
-    const tooSmall = exitOf == null ? tooSmallOf(p) : null;
-    if (tooSmall) throw fail("credits.quote_changed", "the held item too small to cancel must be exited by name");
+    // The named cancel's identical re-sends that hold beside it: its exit runs beside them and settles them with it.
+    const resends = exitOf != null && exited ? p.activity.filter((a) => isHeldOp(a) && resendOf(exited, a)).map((a) => a.id) : [];
     // A send that may still land, or a move Platform has not answered, holds the next move (it waits until it
     // settles). A move that failed by height does not: the next one signs at the same inputs and frees it.
-    const holding = p.activity.find((a) => isHeldOp(a) && ((a.kind === "send" && a.id !== exitOf && !resends.includes(a.id) && !sendGroup.includes(a.id)) || a.state === "pending"));
+    const holding = p.activity.find((a) => isHeldOp(a) && ((a.kind === "send" && a.id !== exitOf && !resends.includes(a.id)) || a.state === "pending"));
     if (holding) throw moveHeld(holding.id);
     ctx.moveStage?.("buildPlatformWithdrawal");
     preCheck(p);
     // The move or payment a held cancel cancels, which the exit's document settles with it.
     const cancelled = exitOf != null ? (exited?.cancels ?? null) : null;
-    // The linked cancel and its identical retry group: earlier exits of this group stay held until
-    // the group settles, and exits of any other cancel are never touched by this move.
-    const groupCancels =
-      cancelled !== null && exited ? p.activity.filter((a) => a.id === exited.id || resendOf(exited, a)).map((a) => a.id) : [];
-    const sameCancelExit = (a: PlatformActivity) => {
-      const linked = exitLinkOf(a.id);
-      return cancelled !== null && linked !== null && groupCancels.includes(linked);
-    };
     // A held move or payment too small to cancel that the move is the exit of: their documents say which went through.
     const direct = exitOf != null && (exited?.kind === "moveToCore" || exited?.kind === "contactPayment") ? exited.id : null;
-    const supersedes = p.activity
-      .filter((a) => a.kind === "moveToCore" && isHeldOp(a) && a.id !== cancelled && a.id !== direct && !(cancelled !== null && exitLinkOf(a.id) !== null))
-      .map((a) => a.id);
+    const supersedes = p.activity.filter((a) => a.kind === "moveToCore" && isHeldOp(a) && a.id !== cancelled && a.id !== direct).map((a) => a.id);
     const g = checkGrant(world, grant, walletId, ["platformOp"]);
     if (g?.grant.purpose.kind !== "platformOp") throw fail("platform.grant_invalid", "grant invalid");
     if (BigInt(g.grant.purpose.maxCredits) < BigInt(q.credits))
@@ -1158,8 +1120,6 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     const lost = state === "failed" ? heldTopUp(p)?.id : undefined;
     // The exit of a held send: its document says which of the two went through; neither is replaced.
     const send = exitOf != null && exited?.kind === "send" ? exited.id : null;
-    // Earlier exits of this cancel (or its identical retry group) settle only once the group settles.
-    const earlierExits = cancelled !== null && state !== "pending" ? p.activity.filter((a) => a.kind === "moveToCore" && isHeldOp(a) && sameCancelExit(a)).map((a) => a.id) : [];
     // Of a group of moves at the same inputs at most one executes: the new one replaces the held ones.
     p.activity = [
       { id, kind: "moveToCore", state, pendingDispatch, credits: q.credits, address: null, to: q.to, expectedDuffs, feeCredits, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: state === "pending", estimated: false },
@@ -1168,15 +1128,13 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
       ...p.activity.map((a) =>
         supersedes.includes(a.id)
           ? { ...a, state: "replaced" as const, mayLand: false }
-          : earlierExits.includes(a.id)
+          : (cancelled !== null || direct !== null) && winner && (a.id === send || a.id === cancelled || a.id === direct || resends.includes(a.id))
+            ? { ...a, state: a.id === winner ? ("done" as const) : !ofPayment && cancels.includes(a.id) && cancels.includes(winner) ? ("replaced" as const) : ("failed" as const), mayLand: false }
+            : state === "done" && (a.kind === "toIdentity" || a.id === send) && isHeldOp(a)
             ? { ...a, state: "failed" as const, mayLand: false }
-            : (cancelled !== null || direct !== null) && winner && (a.id === send || a.id === cancelled || a.id === direct || resends.includes(a.id))
-              ? { ...a, state: a.id === winner ? ("done" as const) : !ofPayment && cancels.includes(a.id) && cancels.includes(winner) ? ("replaced" as const) : ("failed" as const), mayLand: false }
-              : state === "done" && (a.kind === "toIdentity" || a.id === send || sendGroup.includes(a.id)) && isHeldOp(a)
-                ? { ...a, state: "failed" as const, mayLand: false }
-                : state === "failed" && a.kind === "toIdentity" && isHeldOp(a)
-                  ? { ...a, state: "done" as const, mayLand: false }
-                  : a,
+            : state === "failed" && a.kind === "toIdentity" && isHeldOp(a)
+              ? { ...a, state: "done" as const, mayLand: false }
+              : a,
       ),
     ];
     // A move that is `done` has emptied the addresses it took from; a lost exit's top-up landed as a done
@@ -1188,8 +1146,7 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     // small to cancel: that item went through.
     if (state === "failed" && (cancelled !== null || direct !== null) && exited) {
       spend(p, BigInt(exited.credits));
-      const winningCancel = winner && cancels.includes(winner) ? p.activity.find((a) => a.id === winner) : null;
-      if (winningCancel && cancelled !== null && winningCancel.to) p.addresses = [...p.addresses, { address: winningCancel.to, credits: String(BigInt(winningCancel.credits) - SEND_FEE_CREDITS) }];
+      if (winner === exited.id && cancelled !== null && exited.to) p.addresses = [...p.addresses, { address: exited.to, credits: String(BigInt(exited.credits) - SEND_FEE_CREDITS) }];
     } else if (state === "failed" && send) landSend(p, send);
     return { id, credits: q.credits, expectedDuffs, to: q.to, state, pendingDispatch, feeCredits };
   },
