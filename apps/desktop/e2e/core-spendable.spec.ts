@@ -37,6 +37,78 @@ async function openSwap(page: Page, confirmed: number, pending: number) {
   await page.getByTestId(/^dex-asset-ARB\.USDC-/).first().click();
 }
 
+async function openExternalPayWithMixing(page: Page) {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-pay").click();
+  await setFunds(page, 300_000_000, 0);
+  await page.evaluate(() => {
+    const fixture = window.__dwFixture!;
+    const walletId = fixture.world.wallets[0].summary.walletId;
+    fixture.world.coinjoin.settings.targetAmountDash = 2;
+    fixture.world.coinjoin.mixers[walletId] = {
+      state: "mixing",
+      stopReason: null,
+      status: { kind: "idle" },
+      progress: { overallPercent: 0, denominatedPercent: 0, partiallyMixedPercent: 0, mixedPercent: 0, averageRounds: 0 },
+      sessions: [],
+      queueSize: 0,
+    };
+    fixture.emit({ kind: "coinJoin", walletId, network: fixture.world.launch.network.dirName });
+  });
+  await page.getByTestId("pay-address").fill(evm);
+  await expect(page.getByTestId("pay-external-banner")).toBeVisible();
+}
+
+test("Review round: external Pay blocks typed amounts above its mixing budget", async ({ page }) => {
+  await openExternalPayWithMixing(page);
+  await page.getByTestId("pay-amount").fill("2");
+  await expect(page.getByTestId("pay-continue-dex")).toBeDisabled();
+  await expect(page.getByTestId("pay-external-available")).toContainText("1.00000000 DASH");
+  await page.getByTestId("pay-amount").fill("0.5");
+  await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
+});
+
+test("Review round: external Pay Max includes the deposit fee in its mixing budget", async ({ page }) => {
+  await openExternalPayWithMixing(page);
+  await page.getByTestId("pay-max").click();
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.99999774");
+  await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
+  await page.getByTestId("pay-continue-dex").click();
+  await expect(page.getByTestId("dex-sell-summary-line")).toContainText("0.99999774 DASH");
+  await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+});
+
+test("Review round: a refused Swap Max leaves a valid typed quote usable", async ({ page }) => {
+  await openSwap(page, 300_000_000, 0);
+  const amount = page.getByTestId("dex-sell-amount");
+  await amount.fill("1");
+  const estimate = page.getByTestId("dex-sell-dry-quote");
+  await expect(estimate).toContainText("USDC");
+  await page.evaluate(() => window.__dwFixture!.fail("dex_sell_max", "none"));
+  await page.getByRole("button", { name: "Max", exact: true }).click();
+  await expect(page.getByTestId("dex-sell-step1").getByRole("alert")).toBeVisible();
+  await expect(estimate).toContainText("USDC");
+  await expect(amount).toHaveValue("1");
+  const next = page.getByTestId("dex-sell-next-dest");
+  await expect(next).toBeEnabled();
+  await expect(amount).toHaveAttribute("aria-invalid", "false");
+  await next.click();
+  await expect(page.getByTestId("dex-sell-address")).toBeVisible();
+});
+
+test("Review round: Swap retires an empty Max result when funds confirm", async ({ page }) => {
+  await openSwap(page, 0, reportBalance);
+  const max = page.getByRole("button", { name: "Max", exact: true });
+  const step = page.getByTestId("dex-sell-step1");
+  await max.click();
+  await expect(step.getByRole("alert")).toContainText("is still confirming");
+  await setFunds(page, reportBalance, 0);
+  await expect(step.getByText(/Available: 1\.99999810 DASH/)).toBeVisible();
+  await expect(step.getByRole("alert")).toHaveCount(0);
+  await max.click();
+  await expect(page.getByTestId("dex-sell-amount")).toHaveValue("1.99999618");
+});
+
 test("Swap Available excludes pending funds", async ({ page }) => {
   await openSwap(page, 50_000_000, 149_999_810);
   const amount = page.getByTestId("dex-sell-step1");

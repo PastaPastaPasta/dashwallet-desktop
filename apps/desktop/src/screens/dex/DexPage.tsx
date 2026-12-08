@@ -16,7 +16,7 @@ import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput } from "../.
 import { AssetIcon } from "../../dex/AssetIcon";
 import { buyDepositStatus, buyRefreshOffered, quoteLive } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
-import { sellMaxError } from "../../dex/max";
+import { quoteSellMax, sellMaxError } from "../../dex/max";
 import { acknowledgeSell, modeAfterResult, modeAfterSend, pinReviewed, SellDeposit, sellKey, subscribeUnsettledSells, unsettledSell, SWAP_DRAFT_CLOSED, type ReviewedSell, type SellMode, type SellSent } from "../../dex/sell";
 import { amountAfterAssetChange, asciiUpper, assetContract, defaultBuyAsset, isCanonicalAsset, pickerRows, sameAssetId } from "../../dex/picker";
 import { buildDepositUri } from "../../dex/uri";
@@ -769,12 +769,13 @@ export function SellFlow({
   const client = useQueryClient();
   const spendable = usePlainSpendable(walletId).data;
   const pending = pendingCoreDuffs(useBalance(walletId).data);
-  const [maxInput, setMaxInput] = useState(prefillBanner?.max ? amountText : null);
+  const [maxInput, setMaxInput] = useState(prefillBanner?.max ? { text: amountText, budget: prefillBanner.maxBudget ?? null } : null);
 
   const asset = useMemo(() => resolveCatalogAsset(assets, assetId), [assets, assetId]);
   const duffs = useMemo(() => dashStringToDuffs(amountText), [amountText]);
   const debouncedAmount = useDebounced(amountText.trim(), 350);
-  const amountForQuote = maxInput === amountText ? amountText : debouncedAmount;
+  const isMaxInput = maxInput?.text === amountText;
+  const amountForQuote = isMaxInput ? amountText : debouncedAmount;
   const addrError = asset ? validateDexAddress(asset.chain, destAddress) : null;
   const destination = destAddress.trim();
 
@@ -821,8 +822,8 @@ export function SellFlow({
   };
   const liveQuote = useQuery({
     queryKey: ["dex", walletId, "sell-live", asset?.id, normalizedSellAmount, destination, reviewIdentity],
-    queryFn: () => maxInput === amountText && shortfall === null
-      ? b.dexSellMax(walletId, asset!.id, destination, duffs)
+    queryFn: () => isMaxInput && shortfall === null
+      ? quoteSellMax(b, walletId, asset!, destination, duffs, maxInput.budget)
       : b.dexQuote(walletId, {
         direction: "sell",
         assetId: asset!.id,
@@ -895,18 +896,22 @@ export function SellFlow({
   const txProblem = general ?? (estimate.isError ? failureText(estimate.error, shown.chain, shown.amountUnit) : ready ? null : shortfall);
   const noMax = pendingShortfall(1, 0, pending, shown.withUnit) ?? t("common.noSpendable");
   const reviewQuoteProblem = shortfall ?? (liveQuote.isError
-    ? maxInput === amountText ? sellMaxError(liveQuote.error, shown.withUnit) : errText(liveQuote.error, t("dex.sell.quoteError"))
+    ? isMaxInput ? sellMaxError(liveQuote.error, shown.withUnit) : errText(liveQuote.error, t("dex.sell.quoteError"))
     : liveQuote.isSuccess ? (liveQuote.data === null ? noMax : t("dex.sell.quoteError")) : null);
   const max = useMutation({
     mutationFn: (selected: DexAsset) => b.dexSellMax(walletId, selected.id, dryAddress, null),
   });
+  const { reset: resetMaxResult } = max;
   const maxRequest = useRef(0);
   useLayoutEffect(() => () => {
     maxRequest.current += 1;
-  }, [walletId, assetId, amountText, step]);
+  }, [walletId, assetId, amountText, step, spendable]);
+  useLayoutEffect(() => {
+    resetMaxResult();
+  }, [resetMaxResult, spendable]);
   const resetMax = () => {
     maxRequest.current += 1;
-    max.reset();
+    resetMaxResult();
   };
   const maxProblem = max.isError
     ? sellMaxError(max.error, shown.withUnit)
@@ -928,7 +933,7 @@ export function SellFlow({
         const amount = normalizeDecimalInput(quote.fromAmount);
         if (!amount) return;
         client.setQueryData(["dex", walletId, "sell-dry", asset.id, amount, dryAddress], quote);
-        setMaxInput(amount);
+        setMaxInput({ text: amount, budget: null });
         setAmountText(amount);
       },
     });
@@ -1002,7 +1007,7 @@ export function SellFlow({
                 data-testid="dex-sell-amount"
                 inputMode="decimal"
                 placeholder="0.00"
-                aria-invalid={!!(amountProblem || maxProblem)}
+                aria-invalid={!!amountProblem}
                 value={amountText}
                 onChange={(e) => {
                   resetMax();
@@ -1049,7 +1054,7 @@ export function SellFlow({
               <DashButton
                 variant="filledBlue"
                 data-testid="dex-sell-next-dest"
-                disabled={!asset || asset.halted || duffs === null || amountProblem !== null || maxProblem !== null || max.isPending || dryQuote.isError || wallet.watchOnly}
+                disabled={!asset || asset.halted || duffs === null || amountProblem !== null || max.isPending || dryQuote.isError || wallet.watchOnly}
                 onClick={() => goStep("destination")}
               >
                 {t("dex.sell.continueToAddress")}

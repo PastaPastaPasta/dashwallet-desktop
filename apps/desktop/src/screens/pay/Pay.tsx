@@ -516,7 +516,8 @@ export function Pay({
     () => (externalChoice ? resolveCatalogAsset(dexCatalog.data?.assets ?? [], externalChoice.assetId, externalChoice) : null),
     [dexCatalog.data?.assets, externalChoice],
   );
-  const externalAvailable = externalRawAvailable;
+  const externalAvailable = plainOffer(externalRawAvailable, DEFAULT_ADVANCED.coins, core?.core, coinjoin?.state);
+  const externalMaxBudget = coinjoin && coinjoin.state !== "idle" ? core?.core ?? null : null;
   const externalAmount = useExternalPayAmount({
     walletId,
     externalKey: external ? `${external.address}:${external.externalAmount ?? ""}` : null,
@@ -531,6 +532,7 @@ export function Pay({
     isMainnet: network.kind === "mainnet",
     discreet,
     available: externalAvailable,
+    maxBudget: externalMaxBudget,
     address: external?.address ?? null,
     pending: pendingCore,
   });
@@ -555,6 +557,7 @@ export function Pay({
         address: external.address,
         dashDuffs: externalAmount.duffs,
         max: externalAmount.max,
+        maxBudget: externalMaxBudget,
         externalAmount: externalAmount.unit === "asset" ? externalAmount.normalizedAssetAmount : null,
       },
     });

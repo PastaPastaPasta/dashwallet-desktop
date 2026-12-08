@@ -9,7 +9,7 @@ import type { Display } from "../../format/display";
 import { minorUnits } from "../../format/fiat";
 import { useT } from "../../i18n";
 import { dashStringToDuffs } from "../../dex/amount";
-import { sellMaxError } from "../../dex/max";
+import { quoteSellMax, sellMaxError } from "../../dex/max";
 import { pendingShortfall } from "../../format/spendable";
 import {
   assetAmountToDuffs,
@@ -66,6 +66,7 @@ export function useExternalPayAmount({
   isMainnet,
   discreet,
   available,
+  maxBudget,
   address,
   pending,
 }: {
@@ -82,6 +83,7 @@ export function useExternalPayAmount({
   isMainnet: boolean;
   discreet: boolean;
   available: number | undefined;
+  maxBudget: number | null;
   address: string | null;
   pending: number;
 }): ExternalPayAmount {
@@ -102,7 +104,7 @@ export function useExternalPayAmount({
   const [pinned, setPinned] = useState<{ duffs: number; mode: "round" | "floor" } | null>(null);
   const [maxError, setMaxError] = useState<string | null>(null);
 
-  const maxScope = useMemo(() => ({ walletId, externalKey, assetKey, isMainnet }), [walletId, externalKey, assetKey, isMainnet]);
+  const maxScope = useMemo(() => ({ walletId, externalKey, assetKey, isMainnet, maxBudget }), [walletId, externalKey, assetKey, isMainnet, maxBudget]);
   const activeMaxScope = useRef(maxScope);
   activeMaxScope.current = maxScope;
   const maxSeqRef = useRef(0);
@@ -290,7 +292,7 @@ export function useExternalPayAmount({
     if (!asset || !address || !isMainnet) return;
     const seq = ++maxSeqRef.current;
     try {
-      const quote = await b.dexSellMax(walletId, asset.id, address, null);
+      const quote = await quoteSellMax(b, walletId, asset, address, null, maxBudget);
       if (activeMaxScope.current !== maxScope || maxSeqRef.current !== seq) return;
       const usable = quote ? dashStringToDuffs(quote.fromAmount) : null;
       if (usable !== null) {
