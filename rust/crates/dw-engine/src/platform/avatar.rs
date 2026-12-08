@@ -889,8 +889,10 @@ impl Pipeline {
             None if whose == Whose::Other => return heard(Ok(None)),
             one => one,
         };
+        const MAX_UNLOCKED_CHECKS: u8 = 2;
         let remembered_key = target.url_sha.clone();
         let mut rejected_disk: Option<Vec<u8>> = None;
+        let mut unlocked_checks = 0u8;
         loop {
             let key = remembered_key.clone();
             let row = match self.blocking(move |s| s.row(&key)).await {
@@ -916,7 +918,7 @@ impl Pipeline {
                                 // Same unverified bytes we already rejected;
                                 // keep the URL lock and refetch once.
                                 None
-                            } else {
+                            } else if unlocked_checks < MAX_UNLOCKED_CHECKS {
                                 // Release the URL lock before waiting for a check
                                 // worker so own and contact reads of a shared URL do
                                 // not block each other's pools.
@@ -935,10 +937,23 @@ impl Pipeline {
                                             None => return heard(Ok(None)),
                                             one => one,
                                         };
-                                        if rejected_disk.replace(tried).is_some() {
-                                            break;
-                                        }
+                                        rejected_disk = Some(tried);
+                                        unlocked_checks += 1;
                                         continue;
+                                    }
+                                    Err(e) => return heard(Err(e)),
+                                }
+                            } else {
+                                // Final bounded pass: keep the URL lock while checking
+                                // changed bytes so a subsequent fetch never runs on a
+                                // stale cache view.
+                                match self.check_thumbnail(png, size, whose, ticket).await {
+                                    Ok(Some(png)) => Some(png),
+                                    Ok(None) => {
+                                        if !network() {
+                                            return heard(Ok(None));
+                                        }
+                                        None
                                     }
                                     Err(e) => return heard(Err(e)),
                                 }
