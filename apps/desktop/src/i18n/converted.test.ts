@@ -57,7 +57,7 @@ const ALLOWED: Record<string, string[]> = {
   // URLs and the wallet file extension are data, including when used as a tooltip.
   "format/explorer.ts": ["https://insight.dash.org/insight/tx/", "https://insight.testnet.networks.dash.org/insight/tx/"],
   "format/walletName.ts": [".dash"],
-  // Existing Activity copy pending its catalog conversion. Allow individual strings
+  // Existing Activity copy pending its catalog conversion (#2074). Allow individual strings
   // so new copy in these modules still fails the check.
   "format/tx.ts": [
     "Sent to yourself", "Received with", "Received from", "Received via CoinJoin",
@@ -76,7 +76,7 @@ const ALLOWED: Record<string, string[]> = {
     "Cancel of an earlier move", "Cancel of an earlier payment",
     "Replaced by a retry", "May still go through",
   ],
-  // The route header's hidden " to " between two pool names: needs a whole-sentence key.
+  // The route header's hidden " to " between two pool names: needs a whole-sentence key (#2074).
   "screens/TransferSheet.tsx": ["to"],
   // The brand, the wordmark's name in every language (glossary).
   "components/basics.tsx": ["Dash"],
@@ -391,6 +391,47 @@ export function hardCoded(file: string, source: string, load = (path: string) =>
     const entry = origin.imports.get(name);
     return entry ? resolveImport(origin, entry, new Set()) : undefined;
   };
+  const resolveExpr = (
+    origin: Module,
+    raw: Node,
+    scope: Scope,
+    seen = new Set<Node>(),
+  ): { origin: Module; value: Node; scope: Scope } | undefined => {
+    const e = unwrap(raw);
+    if (seen.has(e)) return;
+    seen.add(e);
+    if (e.type === "Identifier") {
+      const resolved = binding(origin, e, scope);
+      if (!resolved) return;
+      return resolved.value.type === "Identifier" || resolved.value.type === "MemberExpression"
+        ? resolveExpr(resolved.origin, resolved.value, resolved.scope, seen)
+        : resolved;
+    }
+    if (e.type === "MemberExpression") {
+      const parent = resolveExpr(origin, e.object as Node, scope, seen);
+      if (parent?.value.type !== "ObjectExpression") return;
+      const lookup = e.property as Node;
+      const name = lookup.type === "Literal" ? lookup.value : !e.computed ? lookup.name : undefined;
+      if (name === undefined) return;
+      for (const pair of parent.value.properties as Node[]) {
+        if (pair.type !== "Property" || pair.kind !== "init") continue;
+        const key = pair.key as Node;
+        if (name === (key.name ?? key.value)) {
+          return { origin: parent.origin, value: unwrap(pair.value as Node), scope: parent.scope };
+        }
+      }
+    }
+  };
+  const functionReturns = (origin: Module, fn: Node, scope: Scope) => {
+    if (!["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"].includes(fn.type)) return;
+    const body = fn.body as Node;
+    if (visited.has(body)) return;
+    const innerScope = fnScope(scope, fn);
+    if (body.type === "BlockStatement") {
+      visited.add(body);
+      for (const { node, scope: retScope } of returnValues(body, innerScope)) literals(origin, node, retScope);
+    } else literals(origin, body, innerScope);
+  };
   const literals = (origin: Module, raw: Node | null | undefined, scope: Scope) => {
     if (!raw) return;
     const e = unwrap(raw);
@@ -410,24 +451,20 @@ export function hardCoded(file: string, source: string, load = (path: string) =>
       const resolved = binding(origin, e, scope);
       if (resolved) literals(resolved.origin, resolved.value, resolved.scope);
     } else if (e.type === "CallExpression") {
-      const resolved = binding(origin, e.callee as Node, scope);
-      if (!resolved || !["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"].includes(resolved.value.type)) return;
-      const body = resolved.value.body as Node;
-      if (visited.has(body)) return;
-      const innerScope = fnScope(resolved.scope, resolved.value);
-      if (body.type === "BlockStatement") {
-        visited.add(body);
-        for (const { node, scope: retScope } of returnValues(body, innerScope)) literals(resolved.origin, node, retScope);
-      } else literals(resolved.origin, body, innerScope);
+      const resolved = resolveExpr(origin, e.callee as Node, scope);
+      if (resolved) functionReturns(resolved.origin, resolved.value, resolved.scope);
     } else if (e.type === "MemberExpression") {
-      const resolved = binding(origin, e.object as Node, scope);
+      const resolved = resolveExpr(origin, e.object as Node, scope);
       if (resolved?.value.type !== "ObjectExpression") return;
       const lookup = e.property as Node;
       const name = lookup.type === "Literal" ? lookup.value : !e.computed ? lookup.name : undefined;
       for (const pair of resolved.value.properties as Node[]) {
         if (pair.type !== "Property") continue;
         const key = pair.key as Node;
-        if (name === undefined || name === (key.name ?? key.value)) literals(resolved.origin, pair.value as Node, resolved.scope);
+        if (name === undefined || name === (key.name ?? key.value)) {
+          if (pair.kind === "get") functionReturns(resolved.origin, pair.value as Node, resolved.scope);
+          else literals(resolved.origin, pair.value as Node, resolved.scope);
+        }
       }
     }
   };
@@ -620,6 +657,31 @@ describe("converted screens", () => {
       "leaf.ts:1: From leaf",
       "leaf.ts:3: Through local alias",
       "leaf.ts:4: Function local copy",
+    ]);
+  });
+
+  it("finds copy returned by imported getters and nested object getters", () => {
+    const copy = [
+      'export const CoinJoinText = {',
+      '  get subtitle() { return "Fixed getter subtitle"; },',
+      '  get localized() { return t("coinjoin.subtitle"); },',
+      '  nested: { get note() { const text = "Nested getter note"; return text; } },',
+      '  helper: () => "Method copy",',
+      '};',
+    ].join("\n");
+    const screen = [
+      'import { CoinJoinText } from "./copy";',
+      'export const A = () => (',
+      '  <p title={CoinJoinText.nested.note}>',
+      '    {CoinJoinText.subtitle}{CoinJoinText.localized}{CoinJoinText.helper()}',
+      '  </p>',
+      ');',
+    ].join("\n");
+    const found = hardCoded(join(src, "probe.tsx"), screen, (file) => file === join(src, "copy.ts") ? copy : undefined);
+    expect(found).toEqual([
+      "copy.ts:2: Fixed getter subtitle",
+      "copy.ts:4: Nested getter note",
+      "copy.ts:5: Method copy",
     ]);
   });
 
