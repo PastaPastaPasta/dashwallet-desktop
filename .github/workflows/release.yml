@@ -159,6 +159,8 @@ jobs:
       - run: scripts/sign-stable-release-test.sh
       - run: ci/github/workflow-lint-test.sh
       - run: ci/github/linux-host-deps-test.sh
+      - run: python3 -I ci/github/download-retries-test.py
+      - run: ci/github/tauri-bundler-tools-test.sh
       - run: ci/github/release-build-facts-test.sh
 
   script-tests-macos:
@@ -557,6 +559,11 @@ jobs:
       - name: pnpm install
         working-directory: apps/desktop
         run: pnpm install --frozen-lockfile
+      - name: Install pinned AppImage bundler tools
+        run: |
+          export XDG_CACHE_HOME="$RUNNER_TEMP/tauri-release-cache"
+          ci/github/tauri-appimage-tools.sh
+          echo "XDG_CACHE_HOME=$XDG_CACHE_HOME" >> "$GITHUB_ENV"
       - name: pnpm tauri build (appimage, deb)
         working-directory: apps/desktop
         env:

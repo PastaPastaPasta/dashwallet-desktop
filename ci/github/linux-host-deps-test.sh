@@ -10,6 +10,7 @@ mkdir "$work/bin" "$work/parts"
 
 cat > "$work/bin/sudo" <<'EOF'
 #!/usr/bin/env bash
+if [[ "${FAKE_TEE_FAIL:-}" == yes && "$1" == tee ]]; then exit 1; fi
 exec env "$@"
 EOF
 cat > "$work/bin/timeout" <<'EOF'
@@ -17,11 +18,22 @@ cat > "$work/bin/timeout" <<'EOF'
 shift 2
 exec "$@"
 EOF
+cat > "$work/bin/sed" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${FAKE_SED_FAIL:-}" == yes && "$1" == '/^$/d' ]]; then exit 1; fi
+exec /usr/bin/sed "$@"
+EOF
+
 # A download succeeds only from the mirror named in FAKE_GOOD_MIRROR, as if every other one stalled.
 cat > "$work/bin/apt-get" <<'EOF'
 #!/usr/bin/env bash
 first=$(head -n 1 "$DW_APT_MIRRORS" 2>/dev/null || true)
 case " $* " in
+  *" update "*)
+    if [[ "${FAKE_UPDATE_FAIL:-}" == yes && "$first" == http://us-east-2.ec2.* ]]; then
+      echo "update stalled" >> "$FAKE_LOG"
+      exit 124
+    fi ;;
   *" --download-only "*)
     echo "download ${first%%[[:space:]]*}" >> "$FAKE_LOG"
     [[ "$first" == "$FAKE_GOOD_MIRROR"* ]] ;;
@@ -42,7 +54,7 @@ cat > "$work/apt-cache" <<'FAKE'
 echo "$1" >> "$FAKE_LOG"
 [[ "$1" != verify || "${FAKE_VERIFY:-}" != fail ]]
 FAKE
-chmod +x "$work/bin/sudo" "$work/bin/timeout" "$work/bin/apt-get" "$work/bin/dpkg-query" "$work/apt-cache"
+chmod +x "$work/bin/sudo" "$work/bin/timeout" "$work/bin/apt-get" "$work/bin/dpkg-query" "$work/bin/sed" "$work/apt-cache"
 
 regional=$'http://us-east-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:1'
 main=$'https://archive.ubuntu.com/ubuntu/\tpriority:2'
@@ -143,6 +155,19 @@ run http://azure.archive. || fail "no sources file: the script failed"
 rm "$work/mirrors"
 if run nowhere; then fail "no mirror list: the script passed"; fi
 [ ! -e "$work/mirrors" ] || fail "no mirror list: the script created one"
+
+for fault in FAKE_SED_FAIL FAKE_TEE_FAIL; do
+  write_sources
+  printf '%s\n%s\n%s\n' "$regional" "$main" "$security" > "$work/mirrors"
+  if (export "$fault=yes"; run nowhere); then fail "$fault: the script passed"; fi
+  expect_log "download http://us-east-2.ec2.archive.ubuntu.com/ubuntu/ download http://us-east-2.ec2.archive.ubuntu.com/ubuntu/ download http://us-east-2.ec2.archive.ubuntu.com/ubuntu/ " "$fault"
+  [ "$(grep -cF 'could not switch apt mirrors' "$work/err")" -eq 3 ] || fail "$fault: the mirror failure was not logged"
+done
+
+write_sources
+printf '%s\n%s\n%s\n' "$regional" "$main" "$security" > "$work/mirrors"
+FAKE_UPDATE_FAIL=yes run http://azure.archive. || fail "a stalled apt update: the script failed"
+expect_log "update stalled download http://azure.archive.ubuntu.com/ubuntu/ install " "a stalled apt update"
 
 echo "linux-host-deps: mirror fallback ok"
 
