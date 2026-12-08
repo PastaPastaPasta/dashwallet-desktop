@@ -133,11 +133,13 @@ export function TrackSheet({ rows, onClose, onTracked }: { rows: MasternodeRow[]
           </span>
         </label>
         {found && found.length > 0 && (
-          <fieldset className="mg-choices" disabled={busy} data-testid="mn-track-results">
-            <legend className="mg-section-title">{t("masternodes.myMasternodes.track.results")}</legend>
+          <div className="mg-choices" role="radiogroup" aria-labelledby={`${id}-results-title`} data-testid="mn-track-results">
+            <span className="mg-section-title" id={`${id}-results-title`}>
+              {t("masternodes.myMasternodes.track.results")}
+            </span>
             {found.map((l) => (
               <label key={l.proTxHash} className="mg-choice" data-testid={`mn-track-result-${l.proTxHash}`}>
-                <input type="radio" name="mn-track-pick" checked={picked === l.proTxHash} disabled={l.tracked} onChange={() => setPicked(l.proTxHash)} />
+                <input type="radio" name="mn-track-pick" checked={picked === l.proTxHash} disabled={busy || l.tracked} onChange={() => setPicked(l.proTxHash)} />
                 <span className="mg-choice-text">
                   <span>{t("masternodes.myMasternodes.rowSub", { kind: kindText(l.facts.kind), service: l.facts.service ?? t("masternodes.myMasternodes.notInList") })}</span>
                   <span className="mg-muted mg-small">
@@ -150,7 +152,7 @@ export function TrackSheet({ rows, onClose, onTracked }: { rows: MasternodeRow[]
                 </span>
               </label>
             ))}
-          </fieldset>
+          </div>
         )}
         {found && picked && (
           <label className="mg-field">

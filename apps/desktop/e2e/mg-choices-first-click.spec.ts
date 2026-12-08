@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { HOME } from "../src/fixture/masternodes";
+import { FRIEND, HOME } from "../src/fixture/masternodes";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { fixtureUrl, trackPageErrors } from "./helpers";
 
@@ -51,5 +51,21 @@ test("Change keys: the sheet stays put on blur, and one click picks a choice", a
   await steady(page, sheet);
   await page.getByTestId("mn-change-operator-keychain").click({ position: { x: 60, y: 10 } });
   await expect(page.getByTestId("mn-change-operator-keychain").locator("input")).toBeChecked();
+  expect(errors).toEqual([]);
+});
+
+test("Track a masternode: results use no fieldset or legend, stay put on blur, and one click picks a choice", async ({ page }) => {
+  const errors = await open(page, "mn-track");
+  await page.getByTestId("mn-page-more").click();
+  await page.getByTestId("mn-page-more-track").click();
+  const sheet = page.getByTestId("mn-track-sheet");
+  await sheet.getByTestId("mn-track-query").fill("198.51.100.42");
+  await sheet.getByTestId("mn-track-find").click();
+  await expect(sheet.getByTestId("mn-track-results")).toBeVisible();
+  await expect(sheet.locator("fieldset, legend")).toHaveCount(0);
+  await expect(sheet.getByTestId("mn-track-results")).toHaveAttribute("role", "radiogroup");
+  await steady(page, sheet);
+  await sheet.getByTestId(`mn-track-result-${FRIEND}`).click({ position: { x: 60, y: 10 } });
+  await expect(sheet.getByTestId(`mn-track-result-${FRIEND}`).locator("input")).toBeChecked();
   expect(errors).toEqual([]);
 });
