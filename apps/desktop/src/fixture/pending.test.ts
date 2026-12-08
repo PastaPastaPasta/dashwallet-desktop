@@ -594,6 +594,103 @@ describe("fixture pending commands", () => {
     expect(await backend.platformSendQuote(W, PLATFORM_PAYEE, credits("1000000000"), null)).toMatchObject({ retryOf: "ps-held" });
   });
 
+  it("multi-input held send records all inputs so its exit moves the full held debit (#1028 item 1)", async () => {
+    platform().nextSend = "failed";
+    const sq = await backend.platformSendQuote(W, PLATFORM_PAYEE, credits("35000000000"), null);
+    const grant = await backend.authorizePlatformSend(W, sq.operation, passphrase);
+    const out = await backend.platformSend(W, sq.operation, grant.id);
+    expect(out).toMatchObject({ state: "failed", mayLand: true });
+    expect(platform().heldInputs?.[out.id]).toEqual(platform().addresses.map((a) => a.address));
+    const exit = await backend.platformMoveToCoreQuote(W, { kind: "all" });
+    expect(exit.exitOf).toBe(out.id);
+    expect(exit.credits).toBe("40000000000");
+  });
+
+  it("an exit beside a held send and its identical retry runs and settles both (#1028 item 4)", async () => {
+    platform().nextSend = "failed";
+    const sq1 = await backend.platformSendQuote(W, PLATFORM_PAYEE, credits("10000000000"), null);
+    const s1 = await backend.platformSend(W, sq1.operation, (await backend.authorizePlatformSend(W, sq1.operation, passphrase)).id);
+    const sq2 = await backend.platformSendQuote(W, PLATFORM_PAYEE, credits("10000000000"), s1.id);
+    const s2 = await backend.platformSend(W, sq2.operation, (await backend.authorizePlatformSend(W, sq2.operation, passphrase)).id);
+    const exit = await backend.platformMoveToCoreQuote(W, { kind: "all" });
+    expect(exit.exitOf).toBe(s2.id);
+    const moved = await backend.platformMoveToCore(W, { kind: "credits", credits: plannedWithdrawalCredits(exit) }, exit.to, exit.exitOf, (await opGrant(exit.grant.maxCredits)).id);
+    expect(moved.state).toBe("done");
+    const rows = (await backend.platformActivity(W)) ?? [];
+    for (const id of [s1.id, s2.id]) expect(rows.find((a) => a.id === id), id).toMatchObject({ state: "failed", mayLand: false });
+  });
+
+  it("a done cancel settles every held move retry in the same input group and leaves unrelated records alone (#1028 item 5)", async () => {
+    fixture = installFixture({ scenario: "platform-move-failed-may-land" });
+    backend = new IpcBackend("fixture");
+    const held = platform().activity.find((a) => a.id === "pm-held")!;
+    platform().activity = [{ ...held, id: "pm-retry", at: held.at + 60 }, ...platform().activity];
+    const q = await backend.platformCancelQuote(W, "pm-held");
+    const out = await backend.platformCancel(W, "pm-held", q.to, (await opGrant(q.grant.maxCredits)).id);
+    expect(out.state).toBe("done");
+    const rows = (await backend.platformActivity(W)) ?? [];
+    expect(rows.find((a) => a.id === "pm-held")).toMatchObject({ state: "failed", mayLand: false });
+    expect(rows.find((a) => a.id === "pm-retry")).toMatchObject({ state: "failed", mayLand: false });
+    await expect(backend.platformCancelQuote(W, "pm-retry")).rejects.toMatchObject({ code: "credits.quote_changed" });
+  });
+
+  it("cancel spends only the held item's inputs, and cp-held seeds heldInputs (#1028 item 6)", async () => {
+    fixture = installFixture({ scenario: "platform-payout-failed-may-land" });
+    backend = new IpcBackend("fixture");
+    expect(platform().heldInputs?.["cp-held"]).toBeDefined();
+    const otherAddr = platform().addresses[0].address;
+    const heldAddr = platform().addresses[1].address;
+    platform().heldInputs = { "cp-held": [heldAddr] };
+    const beforeOther = platform().addresses.find((a) => a.address === otherAddr)!.credits;
+    const beforeHeld = BigInt(platform().addresses.find((a) => a.address === heldAddr)!.credits);
+    const q = await backend.platformCancelQuote(W, "cp-held");
+    await backend.platformCancel(W, "cp-held", q.to, (await opGrant(q.grant.maxCredits)).id);
+    expect(platform().addresses.find((a) => a.address === otherAddr)?.credits).toBe(beforeOther);
+    expect(platform().addresses.find((a) => a.address === heldAddr)?.credits).toBe(String(beforeHeld - BigInt(q.credits)));
+  });
+
+  it("move quote refuses a pending moveToCore (#799 item 4)", async () => {
+    fixture = installFixture({ scenario: "funded" });
+    backend = new IpcBackend("fixture");
+    const q = await backend.platformMoveToCoreQuote(W, { kind: "all" });
+    platform().nextMove = "pending";
+    const pending = await backend.platformMoveToCore(W, { kind: "all" }, q.to, q.exitOf, (await opGrant(q.grant.maxCredits)).id);
+    expect(pending.state).toBe("pending");
+    await expect(backend.platformMoveToCoreQuote(W, { kind: "all" })).rejects.toMatchObject({ code: "credits.move_pending", data: { artifact: pending.id } });
+  });
+
+  it("cancel quote accepts multiple identical held re-sends, lostToCancel credits the winning re-send, and unnamed exit of too-small item refuses (#1065 items 6 & 8)", async () => {
+    // Multiple identical held re-sends accepted by cancelQuote, and lostToCancel credits newestCancel.
+    fixture = installFixture({ scenario: "platform-cancel-failed-may-land" });
+    backend = new IpcBackend("fixture");
+    const first = platform().activity.find((a) => a.id === "pc-held")!;
+    platform().activity = [{ ...first, id: "pc-again", at: first.at + 60 }, ...platform().activity];
+    const cq = await backend.platformCancelQuote(W, "pm-held");
+    expect(cq).toMatchObject({ of: "pm-held", credits: first.credits, to: first.to });
+    const mq = await backend.platformMoveToCoreQuote(W, { kind: "all" });
+    platform().nextMove = "lostToCancel";
+    await backend.platformMoveToCore(W, { kind: "credits", credits: plannedWithdrawalCredits(mq) }, mq.to, mq.exitOf, (await opGrant(mq.grant.maxCredits)).id);
+    const credited = platform().addresses.find((a) => a.address === first.to);
+    expect(credited?.credits).toBe(String(BigInt(first.credits) - 6_500_000n));
+    // Unnamed exit beside a held item too small to cancel is refused.
+    fixture = installFixture({ scenario: "platform-move-too-small-may-land" });
+    backend = new IpcBackend("fixture");
+    const tsq = await backend.platformMoveToCoreQuote(W, { kind: "all" });
+    await expect(backend.platformMoveToCore(W, { kind: "all" }, tsq.to, null, (await opGrant(tsq.grant.maxCredits)).id)).rejects.toMatchObject({ code: "credits.move_pending", data: { artifact: "pm-small" } });
+    // Earlier held exit of a cancel stays held until the group settles.
+    fixture = installFixture({ scenario: "platform-cancel-failed-may-land" });
+    backend = new IpcBackend("fixture");
+    const ex1 = await backend.platformMoveToCoreQuote(W, { kind: "all" });
+    platform().nextMove = "pending";
+    const firstExit = await backend.platformMoveToCore(W, { kind: "credits", credits: plannedWithdrawalCredits(ex1) }, ex1.to, ex1.exitOf, (await opGrant(ex1.grant.maxCredits)).id);
+    // Simulate firstExit answered failed+mayLand (held).
+    platform().activity = platform().activity.map((a) => (a.id === firstExit.id ? { ...a, state: "failed" as const, mayLand: true } : a));
+    const ex2 = await backend.platformMoveToCoreQuote(W, { kind: "all" });
+    platform().nextMove = "pending";
+    await backend.platformMoveToCore(W, { kind: "credits", credits: plannedWithdrawalCredits(ex2) }, ex2.to, ex2.exitOf, (await opGrant(ex2.grant.maxCredits)).id);
+    expect(platform().activity.find((a) => a.id === firstExit.id)).toMatchObject({ state: "failed", mayLand: true });
+  });
+
   it("exports the history as dash-qt's CSV: one quoted line per record, the header first", async () => {
     const all = await backend.historyPage(W, { sort: "newestFirst", cursor: null, limit: 500, categories: [], text: null });
     const csv = await backend.exportHistoryCsv(W, { categories: [], text: null }, "newestFirst", "dash", [], 0);
