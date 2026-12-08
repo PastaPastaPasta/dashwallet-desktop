@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveAssetBadge, resolveChainBadge } from "./AssetIcon";
+import { resolveAssetBadge, resolveChainBadge } from "../dex/AssetIcon";
 
 describe("dex AssetIcon ASCII-only lookup", () => {
   it("refuses Unicode lookalike symbols and chains that fold to ASCII under toUpperCase", () => {
