@@ -836,9 +836,13 @@ fn share_update(txid: Txid) -> UpdateShareRequest {
 
 /// Refused `update_abandoned_pending` naming `operation`, before anything
 /// is handed off.
-fn assert_abandoned_pending(f: &Fx, r: Result<ProTxOperation, MasternodesError>, operation: &str) {
+fn assert_abandoned_pending(
+    f: &Fx,
+    call: impl FnOnce() -> Result<ProTxOperation, MasternodesError>,
+    operation: &str,
+) {
     let handed = f.net.sent().len();
-    let e = r.unwrap_err();
+    let e = call().unwrap_err();
     assert!(
         matches!(&e, MasternodesError::UpdateAbandonedPending { operation: o } if o == operation),
         "{e:?}"
@@ -861,13 +865,15 @@ fn an_abandoned_payout_change_holds_the_next_until_conflicted() {
     f.credit(0, 10, COIN);
     assert_abandoned_pending(
         &f,
-        f.run(
-            f.mn()
-                .update_share(f.wallets[0], share_update(txid), f.grant(0, COIN)),
-        ),
+        || {
+            f.run(
+                f.mn()
+                    .update_share(f.wallets[0], share_update(txid), f.grant(0, COIN)),
+            )
+        },
         &update.id,
     );
-    assert_abandoned_pending(&f, dissolve_now(&f, txid, 0), &update.id);
+    assert_abandoned_pending(&f, || dissolve_now(&f, txid, 0), &update.id);
 
     let rival = Transaction {
         version: 2,
@@ -895,9 +901,10 @@ fn an_abandoned_payout_change_holds_the_next_until_conflicted() {
     assert_eq!(next.state, ProTxOperationState::Sent);
 }
 
-/// #563: the abandoned payout change is mined anyway. Once its block is
-/// ChainLocked it reads `confirmed` and holds nothing: the next payout
-/// change is sent.
+/// #563: the abandoned payout change is mined anyway. In a block a reorg
+/// may undo it holds the next payout change as `update_pending`; once that
+/// block is ChainLocked it holds nothing, and the next payout change is
+/// sent.
 #[test]
 fn an_abandoned_payout_change_mined_anyway_lets_the_next_through() {
     let f = fx(3, true);
@@ -906,19 +913,29 @@ fn an_abandoned_payout_change_mined_anyway_lets_the_next_through() {
     f.credit(0, 10, COIN);
     assert_abandoned_pending(
         &f,
-        f.run(
-            f.mn()
-                .update_share(f.wallets[0], share_update(txid), f.grant(0, COIN)),
-        ),
+        || {
+            f.run(
+                f.mn()
+                    .update_share(f.wallets[0], share_update(txid), f.grant(0, COIN)),
+            )
+        },
         &update.id,
     );
 
-    confirm(&f, 0, u, 105);
-    f.tip(112);
+    mine_unlocked(&f, 0, u, 105);
+    f.tip(107);
     assert_eq!(
         op_state_of(&f, &update.id),
         ProTxOperationState::Confirmed { height: 105 }
     );
+    let e = f
+        .run(
+            f.mn()
+                .update_share(f.wallets[0], share_update(txid), f.grant(0, COIN)),
+        )
+        .unwrap_err();
+    assert_update_pending(e, &update.id);
+    f.chainlock(105);
     let next = f
         .run(
             f.mn()

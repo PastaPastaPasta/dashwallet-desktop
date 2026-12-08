@@ -1482,7 +1482,7 @@ a hash's shape (D23).
   `operation` (an update of the same masternode in a loaded wallet) reads `abandoned`: Core may still mine it after
   this one, and it would undo it. A preview isn't refused. It ends once `operation` reads `conflicted` (one of its
   coins spent in a block) or `confirmed` (MG-10 §1.10, D49). Also an `update_share`, a `dissolve` (alone, together or
-  a standby), a key change's start, approval and send, or the resend of an `update_share` or a `dissolve`, while an
+  a standby), a key change's start, approval, send and resend, or the resend of an `update_share` or a `dissolve`, while an
   `update_share` of the same masternode reads `abandoned`; it ends as above, once that one is `confirmed` in a block
   MG-04b D80's `buried` rule counts (MG-04b D23).
 - `masternodes.update_superseded{operation}`: `resend_operation` of a ProUpRegTx that `operation`, a later update of
