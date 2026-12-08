@@ -231,22 +231,3 @@ export function resetSyncSheetQueries(client: QueryClient) {
 export function resetAppConnectQueries(client: QueryClient, walletId: string) {
   resetMatching(client, [["app-connect-owner", walletId]], SESSION_SHELL_QUERY_ROOTS);
 }
-
-/** Resets fetchable balance and pool queries backing Home's Transfer sheet for `walletId`. */
-export function resetTransferQueries(client: QueryClient, walletId: string) {
-  resetMatching(
-    client,
-    [
-      keys.balance(walletId),
-      keys.coinsAll(walletId),
-      keys.shieldedAll,
-      keys.platformAddresses(walletId),
-      keys.platformActivity(walletId),
-      keys.unfinishedTransfers(walletId),
-      keys.pendingPlatformFunds(walletId),
-      keys.coinjoinStatus(walletId),
-      keys.ratesAll,
-    ],
-    SESSION_SHELL_QUERY_ROOTS,
-  );
-}

@@ -6,7 +6,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ShellEvent } from "../api/generated/commands";
 import type { LockOutcome, LockStatus } from "../api/generated/types";
-import { closeWalletGate, followLockStatus, lockGeneration, resetWalletGate, seedLockStatus, walletGateClosed } from "../api/lockGate";
+import { closeWalletGate, confirmLockState, disposeConfirm, followLockStatus, lockGeneration, resetWalletGate, seedLockStatus, walletGateClosed } from "../api/lockGate";
 import { keys } from "../api/queries";
 import type { AutoLockClock } from "../settings/autoLock";
 import { DEFAULT_PREFS, ui } from "./ui";
@@ -72,6 +72,14 @@ function unlockedStatus(): LockStatus {
   return { state: "unlocked", encrypted: true, quickUnlockEnrolled: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
 }
 
+function lockedStatus(): LockStatus {
+  return { ...unlockedStatus(), state: "locked" };
+}
+
+function unencryptedStatus(): LockStatus {
+  return { state: "unlocked", encrypted: false, quickUnlockEnrolled: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
+}
+
 function lockOutcome(): LockOutcome {
   return {
     status: { ...unlockedStatus(), state: "locked" },
@@ -133,6 +141,7 @@ function setup(
 
 afterEach(() => {
   ui.set(initialUi);
+  disposeConfirm();
   resetWalletGate(false);
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -252,10 +261,10 @@ describe("VaultLockGuard", () => {
 
     // Simulate event-queue overflow (`confirmLockState` writes provisional `locked` then reads `unlocked`).
     // Must NOT clear the expired Auto-Lock or re-arm a fresh countdown.
-    closeWalletGate(client);
-    seedLockStatus(client, unlockedStatus(), lockGeneration());
+    confirmLockState(client, async () => unlockedStatus());
     await flushMicrotasks();
     expect(guard.armed).toBe(false);
+    expect(walletGateClosed()).toBe(false);
 
     // Recovery remains blocked while lock keeps failing.
     expect(await guard.beforeRecover()).toBe(false);
@@ -270,6 +279,132 @@ describe("VaultLockGuard", () => {
     expect(guard.lockError).toBeNull();
     unsub();
     guard.dispose();
+  });
+
+  it("clears expired Auto-Lock on an authoritative locked -> unlocked transition so unlock re-arms the countdown", async () => {
+    const { backend, clock, guard, client } = setup({
+      autoLockSecs: 60,
+      followGate: true,
+      lockImpl: () => Promise.reject(new Error("transient lock error")),
+    });
+
+    // Auto-Lock expires and fails: lockExpired is set and Auto-Lock is disarmed.
+    clock.advance(60_000);
+    await flushMicrotasks();
+    expect(backend.lock).toHaveBeenCalledTimes(1);
+    expect(guard.armed).toBe(false);
+    expect(guard.lockError).toBe("Could not lock the wallet. Try locking again before continuing.");
+
+    // Authoritative external lock (for example Console walletlock -> vaultLockState locked) followed by unlock.
+    closeWalletGate(client);
+    seedLockStatus(client, lockedStatus(), lockGeneration());
+    await flushMicrotasks();
+    expect(walletGateClosed()).toBe(true);
+    expect(guard.lockError).toBeNull();
+
+    seedLockStatus(client, unlockedStatus(), lockGeneration());
+    await flushMicrotasks();
+    expect(walletGateClosed()).toBe(false);
+    expect(guard.armed).toBe(true);
+
+    // The newly armed countdown fires after 60s on the next idle period.
+    clock.advance(60_000);
+    await flushMicrotasks();
+    expect(backend.lock).toHaveBeenCalledTimes(2);
+    guard.dispose();
+  });
+
+  it("clears expired Auto-Lock when event-overflow confirmation confirms the vault actually locked", async () => {
+    const { clock, guard, client } = setup({
+      autoLockSecs: 60,
+      followGate: true,
+      lockImpl: () => Promise.reject(new Error("transient lock error")),
+    });
+
+    clock.advance(60_000);
+    await flushMicrotasks();
+    expect(guard.armed).toBe(false);
+
+    // Overflow confirms the vault really did lock, then the user unlocks: Auto-Lock re-arms.
+    confirmLockState(client, async () => lockedStatus());
+    await flushMicrotasks();
+    expect(walletGateClosed()).toBe(true);
+    expect(guard.lockError).toBeNull();
+
+    seedLockStatus(client, unlockedStatus(), lockGeneration());
+    await flushMicrotasks();
+    expect(walletGateClosed()).toBe(false);
+    expect(guard.armed).toBe(true);
+    guard.dispose();
+  });
+
+  it("beforeReload locks an unlocked encrypted wallet before allowing reload and waits for lock to succeed", async () => {
+    let resolveLock!: (v: LockOutcome) => void;
+    const { backend, clock, guard } = setup({
+      autoLockSecs: 60,
+      lockImpl: () =>
+        new Promise<LockOutcome>((resolve) => {
+          resolveLock = resolve;
+        }),
+    });
+
+    // Click Reload window 59s into a 60s idle period (not expired yet): must still lock first and wait.
+    clock.advance(59_000);
+    guard.onRootCrash();
+    let settled = false;
+    const reloading = guard.beforeReload().then((ok) => {
+      settled = true;
+      return ok;
+    });
+    await flushMicrotasks();
+    expect(backend.lock).toHaveBeenCalledTimes(1);
+    expect(settled).toBe(false);
+
+    resolveLock(lockOutcome());
+    expect(await reloading).toBe(true);
+    expect(walletGateClosed()).toBe(true);
+    guard.dispose();
+
+    // Even with Auto-Lock disabled (`null`), an unlocked encrypted wallet still locks before reload.
+    const noTimer = setup({ autoLockSecs: null });
+    expect(await noTimer.guard.beforeReload()).toBe(true);
+    expect(noTimer.backend.lock).toHaveBeenCalledTimes(1);
+    expect(walletGateClosed()).toBe(true);
+    noTimer.guard.dispose();
+  });
+
+  it("beforeReload blocks reload with localized lockError on failure and skips lock when already locked or unencrypted", async () => {
+    const failing = setup({
+      autoLockSecs: 60,
+      lockImpl: () => Promise.reject(new Error("raw backend secret /tmp/vault")),
+    });
+    expect(await failing.guard.beforeReload()).toBe(false);
+    expect(failing.backend.lock).toHaveBeenCalledTimes(1);
+    expect(failing.guard.lockError).toBe("Could not lock the wallet. Try locking again before continuing.");
+    expect(failing.guard.lockError).not.toContain("raw backend secret");
+    failing.guard.dispose();
+
+    // Already authoritatively locked: no extra lock call needed.
+    const alreadyLocked = setup({ autoLockSecs: 60, seedStatus: false, gateClosed: true });
+    alreadyLocked.client.setQueryData(keys.lockStatus, lockedStatus());
+    expect(await alreadyLocked.guard.beforeReload()).toBe(true);
+    expect(alreadyLocked.backend.lock).not.toHaveBeenCalled();
+    alreadyLocked.guard.dispose();
+
+    // Unencrypted wallet: no lock call needed.
+    const plain = setup({ autoLockSecs: 60, seedStatus: false });
+    plain.client.setQueryData(keys.lockStatus, unencryptedStatus());
+    expect(await plain.guard.beforeReload()).toBe(true);
+    expect(plain.backend.lock).not.toHaveBeenCalled();
+    plain.guard.dispose();
+
+    // Provisional overflow (`lockUnconfirmed` while confirming): still locks before reload.
+    const overflow = setup({ autoLockSecs: 60, followGate: true });
+    confirmLockState(overflow.client, () => new Promise<LockStatus>(() => undefined));
+    expect(await overflow.guard.beforeReload()).toBe(true);
+    expect(overflow.backend.lock).toHaveBeenCalledTimes(1);
+    disposeConfirm();
+    overflow.guard.dispose();
   });
 
   it("waits for an in-flight lock during beforeRecover before allowing recovery", async () => {

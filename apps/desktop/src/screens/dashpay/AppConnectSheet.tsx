@@ -3,7 +3,7 @@
 // way back to the app. The flow is dashpay/connect.ts. The app's name is its own claim, so it is
 // never styled as trusted.
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ConnectBinding, ConnectGroup, NetworkInfo } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
@@ -515,15 +515,24 @@ export function AppConnectSheet({
   useEffect(() => {
     void flow.load();
   }, [flow]);
+  const reloadBusy = useRef(false);
   const reloadWindow = () => {
+    if (reloadBusy.current) return;
+    reloadBusy.current = true;
     const go = () => void bootAgain().catch(() => location.reload());
     if (!lockGuard) {
       go();
+      reloadBusy.current = false;
       return;
     }
-    void lockGuard.beforeRecover().then((ok) => {
-      if (ok) go();
-    });
+    void lockGuard
+      .beforeReload()
+      .then((ok) => {
+        if (ok) go();
+      })
+      .finally(() => {
+        reloadBusy.current = false;
+      });
   };
   return (
     <SheetErrorBoundary

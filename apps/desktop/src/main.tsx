@@ -66,7 +66,7 @@ function GuardedRootFallback({
         if (busy.current) return;
         busy.current = true;
         void lockGuard
-          .beforeRecover()
+          .beforeReload()
           .then(async (ok) => {
             if (!ok) return;
             await bootAgain().catch(() => location.reload());

@@ -11,7 +11,7 @@ import { QueryObserver, type QueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import type { Backend } from "../api/backend";
 import type { LockStatus } from "../api/generated/types";
-import { closeWalletGate, lockGeneration, subscribeWalletGate, walletGateClosed } from "../api/lockGate";
+import { closeWalletGate, lockGeneration, lockUnconfirmed, subscribeWalletGate, walletGateClosed } from "../api/lockGate";
 import { keys } from "../api/queries";
 import { inTauri } from "../api/tauri";
 import { showShellToast } from "../components/toast";
@@ -26,8 +26,10 @@ export interface VaultLockGuard {
   lockNow: (source?: "manual" | "auto") => Promise<boolean>;
   /** Called when the root ErrorBoundary catches a crash: pauses idle extension and locks immediately if the idle deadline has already passed. */
   onRootCrash: () => void;
-  /** Called before Try again or Reload window: requires a confirmed lock if Auto-Lock expired, returning `false` if locking failed so recovery does not proceed. */
+  /** Called before Try again: requires a confirmed lock if Auto-Lock expired, returning `false` if locking failed so recovery does not proceed. */
   beforeRecover: () => Promise<boolean>;
+  /** Called before Reload window: if the vault is unlocked (or a lock is overdue/unconfirmed), locks it first and waits for success, returning `false` on failure so the window does not reload. */
+  beforeReload: () => Promise<boolean>;
   /** Called once the root fallback resets back to App. */
   onRecover: () => void;
   /** Subscribes to `lockError` updates so the root fallback can surface lock failures without `ToastHost`. */
@@ -155,9 +157,10 @@ export function startVaultLockGuard(
   const syncAutoLock = () => {
     if (disposed) return;
     const status = currentStatus();
-    // Only clear an expired Auto-Lock when the vault has no passphrase (`encrypted === false`);
-    // provisional `locked` cache entries written during event-overflow recovery must never clear it.
-    if (status?.encrypted === false) {
+    // Clear an expired Auto-Lock when the vault has no passphrase or reports an authoritative
+    // `locked` state; provisional `locked` writes during event-overflow confirmation
+    // (`lockUnconfirmed`) must never clear it.
+    if (status !== undefined && (status.encrypted === false || (status.state === "locked" && !lockUnconfirmed()))) {
       lockExpired = false;
       setLockError(null);
     }
@@ -261,6 +264,18 @@ export function startVaultLockGuard(
       if (lockExpired) {
         const ok = await executeLock("auto");
         if (!ok) return false;
+      }
+      return true;
+    },
+    beforeReload: async (): Promise<boolean> => {
+      if (pendingLock !== null) {
+        const ok = await pendingLock;
+        if (!ok) return false;
+      }
+      const status = currentStatus();
+      const needsLock = lockExpired || (status?.encrypted === true && (status.state !== "locked" || lockUnconfirmed()));
+      if (needsLock) {
+        return executeLock("manual");
       }
       return true;
     },

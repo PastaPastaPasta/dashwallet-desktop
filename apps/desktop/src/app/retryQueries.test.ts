@@ -12,7 +12,6 @@ import {
   resetNotificationsPopoverQueries,
   resetRootQueries,
   resetScreenQueries,
-  resetTransferQueries,
   resetTxDetailQueries,
 } from "./retryQueries";
 
@@ -156,18 +155,6 @@ describe("retryQueries", () => {
     expectUnrefetchablePreserved(client);
     expect(client.getQueryData(["app-connect-owner", "w1", "owner1"])).toBeUndefined();
     expect(client.getQueryData(keys.historyAll("w1"))).toBeDefined();
-  });
-
-  it("resetTransferQueries resets balance, shielded and platform queries for that wallet while preserving other wallets and shell state", () => {
-    const client = seededClient();
-    resetTransferQueries(client, "w1");
-
-    expectUnrefetchablePreserved(client);
-    expect(client.getQueryData(keys.balance("w1"))).toBeUndefined();
-    expect(client.getQueryData(keys.shieldedStatus("w1"))).toBeUndefined();
-    expect(client.getQueryData(keys.platformAddresses("w1"))).toBeUndefined();
-    expect(client.getQueryData(keys.balance("w2"))).toBeDefined();
-    expect(client.getQueryData(keys.platformAddresses("w2"))).toBeDefined();
   });
 
   it("resetRootQueries resets fetchable wallet/lock-report data while preserving upgradeNotice, lockDrain, historyGap, network and lockStatus", () => {

@@ -335,13 +335,28 @@ test.describe("React error boundaries", () => {
     expect(errors).toEqual([]);
   });
 
-  test("Reload window from the root fallback reboots cleanly", async ({ page }) => {
+  test("Reload window from the root fallback locks an unlocked wallet before rebooting and blocks reload if locking fails", async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("funded", "light"));
     await page.getByTestId("hero").waitFor();
 
     await triggerRootCrash(page);
-    await Promise.all([page.waitForNavigation(), page.getByTestId("app-error-reload-window").click()]);
+
+    // If locking fails, Reload window must not navigate and must show the localized lock-failure message.
+    await page.evaluate(() => window.__dwFixture!.fail("lock", "io"));
+    await page.getByTestId("app-error-reload-window").click();
+    await expect(page.getByTestId("app-error")).toBeVisible();
+    await expect(page.getByTestId("app-error-lock-failed")).toHaveText("Could not lock the wallet. Try locking again before continuing.");
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "lock").length)).toBe(1);
+
+    // Once locking succeeds, Reload window locks the vault first and then reboots cleanly.
+    await page.evaluate(() => window.__dwFixture!.fail("lock", null));
+    const releaseLock = await hold(page, "lock");
+    const nav = page.waitForNavigation();
+    await page.getByTestId("app-error-reload-window").click();
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "lock").length)).toBe(2);
+    await releaseLock();
+    await nav;
     await page.getByTestId("hero").waitFor();
     expect(errors).toEqual([]);
   });
@@ -561,11 +576,11 @@ test.describe("React error boundaries", () => {
     expect(errors).toEqual([]);
   });
 
-  test("Transfer settled receipt error shows static Transfer submitted fallback without Try again and never reopens an empty form", async ({ page }) => {
+  test("Transfer error shows one neutral fallback without Try again, offers Check Activity and Close, and never resets or duplicates transfers", async ({ page }) => {
     const errors = trackPageErrors(page);
 
     // Part A: Dash wallet -> Platform funding succeeds, then the settled receipt fails to render.
-    // The fallback must never offer Try again (which would restart an empty form for double-authorization).
+    // The fallback uses neutral copy with Check Activity, Close and Copy details — never Try again.
     await page.goto(fixtureUrl("funded", "light"));
     await page.getByTestId("hero").waitFor();
     await page.evaluate(() => {
@@ -597,21 +612,23 @@ test.describe("React error boundaries", () => {
 
     const sheetError = page.getByTestId("sheet-error");
     await expect(sheetError).toBeVisible();
-    await expect(sheetError).toContainText("Transfer submitted");
-    await expect(sheetError).toContainText("This transfer was already submitted. Check Activity to confirm its status.");
+    await expect(sheetError).toContainText("Something went wrong showing this transfer. Check Activity to see whether it was sent.");
+    await expect(sheetError).not.toContainText("Transfer submitted");
     await expect(page.getByTestId("sheet-error-reload")).toHaveCount(0);
     await expect(page.getByTestId("sheet-error-activity")).toBeVisible();
     await expect(page.getByTestId("sheet-error-close")).toBeVisible();
+    await expect(page.getByTestId("sheet-error-copy")).toBeVisible();
     await expect(page.getByTestId("page-home")).toBeVisible();
     await expect(page.getByTestId("hero")).toBeVisible();
     await expect(page.getByTestId("screen-error")).toHaveCount(0);
     expect(await seriousAxeViolations(page)).toEqual([]);
 
-    // Check Activity closes Transfer cleanly and opens Activity without reopening an empty form.
+    // Check Activity closes Transfer cleanly and opens Activity without duplicating the transfer.
     await page.getByTestId("sheet-error-activity").click();
     await expect(sheetError).toHaveCount(0);
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     await expect(page.getByTestId("page-activity")).toBeVisible();
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_fund").length)).toBe(1);
 
     // Part B: Closing the settled Transfer fallback closes Transfer cleanly and returns focus to its trigger.
     await page.goto(fixtureUrl("funded", "light"));
@@ -649,10 +666,11 @@ test.describe("React error boundaries", () => {
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     await expect(page.getByTestId("hero")).toBeVisible();
     await expect(transferTrigger).toBeFocused();
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_fund").length)).toBe(1);
     expect(errors).toEqual([]);
   });
 
-  test("closing a crashed already-mounted sheet returns focus to its trigger, and a Transfer confirmation error stays contained to the sheet", async ({ page }) => {
+  test("closing a crashed already-mounted sheet returns focus to its trigger, and a Transfer confirmation error offers no Try again", async ({ page }) => {
     const errors = trackPageErrors(page);
 
     // Part A: An already-mounted sheet crashes after moving focus inside itself; closing its fallback returns focus to its original trigger.
@@ -684,7 +702,7 @@ test.describe("React error boundaries", () => {
     await expect(platformRow).toBeFocused();
 
     // Part B: A Transfer confirmation crash stays contained to the Transfer sheet (Home stays intact),
-    // Try again resets cleanly to the route form instead of reopening the broken confirmation, and Close returns focus to Transfer.
+    // shows the single neutral fallback with NO Try again, and Close returns focus to Transfer.
     await page.goto(fixtureUrl("funded", "light"));
     await page.getByTestId("hero").waitFor();
     await page.evaluate(() => {
@@ -698,22 +716,20 @@ test.describe("React error boundaries", () => {
     await page.getByTestId("transfer-amount").fill("1");
     await page.getByTestId("transfer-continue").click();
 
-    await expect(page.getByTestId("sheet-error")).toBeVisible();
+    const sheetError = page.getByTestId("sheet-error");
+    await expect(sheetError).toBeVisible();
+    await expect(sheetError).toContainText("Something went wrong showing this transfer. Check Activity to see whether it was sent.");
+    await expect(page.getByTestId("sheet-error-reload")).toHaveCount(0);
+    await expect(page.getByTestId("sheet-error-activity")).toBeVisible();
+    await expect(page.getByTestId("sheet-error-close")).toBeVisible();
+    await expect(page.getByTestId("sheet-error-copy")).toBeVisible();
     await expect(page.getByTestId("page-home")).toBeVisible();
     await expect(page.getByTestId("hero")).toBeVisible();
     await expect(page.getByTestId("screen-error")).toHaveCount(0);
 
-    // Try again resets the broken confirmation back to the form instead of looping on the broken step.
-    await page.getByTestId("sheet-error-reload").click();
-    await expect(page.getByTestId("sheet-error")).toHaveCount(0);
-    await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-view", "form");
-
-    // Re-enter the broken confirmation and close: Home stays intact and focus returns to the Transfer shortcut.
-    await page.getByTestId("transfer-amount").fill("1");
-    await page.getByTestId("transfer-continue").click();
-    await expect(page.getByTestId("sheet-error")).toBeVisible();
+    // Closing the fallback hides Transfer cleanly without resetting or duplicating anything and returns focus to Transfer.
     await page.getByTestId("sheet-error-close").click();
-    await expect(page.getByTestId("sheet-error")).toHaveCount(0);
+    await expect(sheetError).toHaveCount(0);
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     await expect(page.getByTestId("hero")).toBeVisible();
     await expect(transferTrigger).toBeFocused();
