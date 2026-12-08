@@ -393,6 +393,11 @@ impl Ctx {
                 return Err(fail("CTX refused access. Sign in again."));
             }
             s if s.is_success() => {}
+            _ if matches!(path, ["login"] | ["verify-email"] | ["refresh-token"]) => {
+                return Err(fail(
+                    "CTX could not sign in. Check the details and try again.",
+                ));
+            }
             _ => {
                 let mut err_bytes = Vec::new();
                 while let Ok(Some(chunk)) = resp.chunk().await {

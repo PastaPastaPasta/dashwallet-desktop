@@ -1650,6 +1650,26 @@ impl AppDb {
         self.set_scoped_settings_durable(&writes)
     }
 
+    /// Removes matching settings from every scope in one durable transaction.
+    pub fn delete_settings_matching_durable(&self, keys: &[&str], prefixes: &[&str]) -> Result<()> {
+        self.durably(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            {
+                let mut delete = tx.prepare("DELETE FROM settings_kv WHERE key = ?1")?;
+                for key in keys {
+                    delete.execute([key])?;
+                }
+                let mut delete =
+                    tx.prepare("DELETE FROM settings_kv WHERE substr(key, 1, length(?1)) = ?1")?;
+                for prefix in prefixes {
+                    delete.execute([prefix])?;
+                }
+            }
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
     /// [`Self::set_settings_durable`] across scopes: each `(scope, key,
     /// value)` in one transaction, all of them or none.
     pub fn set_scoped_settings_durable(&self, writes: &[(&str, &str, Option<&str>)]) -> Result<()> {

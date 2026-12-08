@@ -26,6 +26,7 @@ import {
   pickOffersForAmount,
   presetAmountsForRange,
   providerCatalogs,
+  quoteBlocker,
   quotedShortfall,
   resolveAmountOptions,
   savingsCents,
@@ -313,16 +314,19 @@ export function PurchasePane({
         )
       : null;
   const short = estimatedShort ?? quotedShort;
+  const blocker = quoteBlocker(chosen, {
+    busy,
+    watchOnly: wallet.watchOnly,
+    comparing: comparingRates,
+    estimatedShort: estimatedShort !== null,
+    guestEmail,
+  });
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!chosen || cents === null || working.current || wallet.watchOnly || comparingRates || estimatedShort) return;
+    if (!chosen || cents === null || working.current || blocker !== null) return;
     if (!chosen.signedIn) {
       setAuthNeeded(chosen.provider);
-      return;
-    }
-    if (needsBitrefillGuestEmail && !guestEmail.trim()) {
-      setError(t("giftCards.bitrefill.receiptEmailHint"));
       return;
     }
     working.current = true;
@@ -517,6 +521,8 @@ export function PurchasePane({
                             aria-pressed={selected}
                             data-testid={`gift-amount-${c}`}
                             onClick={() => {
+                              userPickedMode.current = true;
+                              setMode("fixed");
                               setFixedCents(c);
                               setError(null);
                             }}
@@ -565,6 +571,8 @@ export function PurchasePane({
                       maxLength={8}
                       data-testid="gift-custom-input"
                       onChange={(e) => {
+                        userPickedMode.current = true;
+                        setMode("custom");
                         setCustomInput(e.target.value);
                         setError(null);
                       }}
@@ -582,6 +590,8 @@ export function PurchasePane({
                             className={`gift-preset-btn${cents === c ? " is-selected" : ""}`}
                             data-testid={`gift-preset-${c}`}
                             onClick={() => {
+                              userPickedMode.current = true;
+                              setMode("custom");
                               setCustomInput(
                                 options.range!.wholeDollarsOnly
                                   ? String(Math.round(c / 100))
@@ -724,17 +734,22 @@ export function PurchasePane({
             variant="filledBlue"
             size="large"
             className="gift-cta-full"
-            disabled={busy || comparingRates || !chosen || wallet.watchOnly || estimatedShort !== null || (needsBitrefillGuestEmail && !guestEmail.trim())}
+            disabled={blocker !== null}
             why={
-              !busy && !comparingRates && !wallet.watchOnly && activeMode === "custom" && customInput.trim() !== "" && !chosen
-                ? amountWhy ?? undefined
-                : undefined
+              blocker === "receipt"
+                ? t("giftCards.bitrefill.receiptEmailRequired")
+                : blocker === "amount"
+                  ? activeMode === "custom" && customInput.trim() !== ""
+                    ? amountWhy ?? t("giftCards.chooseValue")
+                    : t("giftCards.chooseValue")
+                  : undefined
             }
             data-testid="gift-quote-submit"
           >
-            {busy ? t("giftCards.gettingQuote") : comparingRates ? t("giftCards.comparingRates") : t("giftCards.quote")}
+            {busy ? t("giftCards.gettingQuote") : blocker === "comparing" ? t("giftCards.comparingRates") : t("giftCards.quote")}
           </DashButton>
-          {altBitrefillOffer && !busy && !comparingRates && (
+          {chosen && comparingRates && <p className="field-hint" role="status">{t("giftCards.comparingRates")}</p>}
+          {altBitrefillOffer && !busy && (
             <DashButton
               variant="tintedGray"
               size="small"

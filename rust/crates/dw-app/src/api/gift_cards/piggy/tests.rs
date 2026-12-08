@@ -9,7 +9,7 @@ use dw_engine::{NetworkSession, WalletId};
 use dw_vault::{MemoryOsStore, OsSecretStore};
 
 use super::*;
-use crate::api::gift_cards::store::{Account, Change, Order, WalletStore};
+use crate::api::gift_cards::store::{AccessToken, Account, Change, Order, PiggySession, WalletStore};
 use crate::api::gift_cards::{Context, GiftAccount, GiftCards, GiftInvoice, GiftOrder};
 use crate::ipc_tests::Demo;
 
@@ -210,7 +210,6 @@ fn otp_sign_in_catalog_invoice_and_claim_follow_the_provider_contract() {
         ),
         login(),
         login(),
-        login(),
     ]);
 
     let (_demo, session, wallet) = wallet_session();
@@ -273,7 +272,7 @@ fn otp_sign_in_catalog_invoice_and_claim_follow_the_provider_contract() {
         ));
         assert!(ctx.active_session().await.is_err());
         drop(ctx);
-        // A restart keeps no token, only the sealed account and its password;
+        // A signed-out wallet keeps the account;
         // explicit sign-out persists across restart so auto-resume stays off.
         let restarted = GiftCards::default();
         let ctx = context(&restarted, &piggy, &session, wallet);
@@ -289,18 +288,10 @@ fn otp_sign_in_catalog_invoice_and_claim_follow_the_provider_contract() {
             GiftAccount::SignedIn { .. }
         ));
         drop(ctx);
-        // Restarting while signed in marks the saved account eligible for auto-resume.
         let restarted_again = GiftCards::default();
         let ctx = context(&restarted_again, &piggy, &session, wallet);
         assert!(matches!(
             ctx.account_status().await.unwrap(),
-            GiftAccount::CanSignIn {
-                auto_resume: true,
-                ..
-            }
-        ));
-        assert!(matches!(
-            ctx.sign_in(None).await.unwrap(),
             GiftAccount::SignedIn { .. }
         ));
     });
@@ -652,20 +643,24 @@ fn paid_and_unpaid_orders(demo: &Demo, session: &Arc<NetworkSession>, wallet: Wa
     };
     let paid = fixture_order("paid-order", &account.key(), 2);
     let unpaid = fixture_order("unpaid-order", &account.key(), 1);
+    let signed_in = PiggySession {
+        account: account.key(),
+        access: AccessToken::new(Zeroizing::new("fixture-token".into()), 3600, 15),
+    };
     tauri::async_runtime::block_on(async {
         let ctx = context(&state.gift_cards, piggy, session, wallet);
         ctx.store
             .write(&[
                 Change::Account(&account),
                 Change::Active(Some(account.key())),
+                Change::AutoResume(true),
+                Change::Session(Some(&signed_in)),
                 Change::Order(&paid),
                 Change::Order(&unpaid),
             ])
             .await
             .unwrap();
     });
-    let token = super::super::Token::new(Zeroizing::new("fixture-token".into()), 3600, true);
-    state.gift_cards.keep_token(wallet, account.key(), token);
     dw_engine::test_support::bind_invoice_payment(session, paid.key(), PAID_TXID);
     paid
 }
@@ -991,10 +986,7 @@ fn unmarked_upgraded_account_requires_manual_sign_in_before_auto_resume() {
         let ctx = context(&restarted, &piggy, &session, wallet);
         assert!(matches!(
             ctx.account_status().await.unwrap(),
-            GiftAccount::CanSignIn {
-                auto_resume: true,
-                ..
-            }
+            GiftAccount::SignedIn { .. }
         ));
     });
     server.join().unwrap();

@@ -334,12 +334,12 @@ function Shell() {
   const wallets = useWallets(!locked);
   // Platform's refusals read the session's platformOff from it, on whatever page (api/platformHold.ts).
   useRestoreStatus(!locked);
-  const wallet = locked ? undefined : (wallets.data?.find((w) => w.walletId === walletId) ?? wallets.data?.[0]);
+  const wallet = locked ? undefined : (wallets.data?.find((w) => w.walletId === (walletId ?? lastWalletId)) ?? wallets.data?.[0]);
   useEffect(() => {
     if (!wallet?.walletId) return;
     setLastWalletId(wallet.walletId);
     try {
-    localStorage.setItem(`dashpay.last-wallet:${network.dirName}`, wallet.walletId);
+      localStorage.setItem(`dashpay.last-wallet:${network.dirName}`, wallet.walletId);
     } catch {
       // Some webviews disable storage. The in-memory value still covers this session.
     }

@@ -9,7 +9,7 @@ import { EmptyState, LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
 import { Page } from "../Routes";
-import { BitrefillAccountPanel, CtxAccountPanel, PiggyAccountPanel, signedOutProviders } from "./AccountForms";
+import { BitrefillAccountPanel, CtxAccountPanel, PiggyAccountPanel } from "./AccountForms";
 import { MerchantLogo } from "./MerchantLogo";
 import { MerchantProviders, ProviderIdentity } from "./ProviderIdentity";
 import {
@@ -49,6 +49,26 @@ function openGiftCardSettings() {
 
 function problem(error: unknown, fallback: string): string {
   return isAppError(error) ? error.message : fallback;
+}
+
+function AccountReadError({ name, message, fetching, retry }: {
+  name: string;
+  message: string;
+  fetching: boolean;
+  retry: () => void;
+}) {
+  const t = useT();
+  return (
+    <div className="card-l1 gift-panel form-stack">
+      <h3>{name}</h3>
+      <p className="form-problem" role="alert">{message}</p>
+      <div className="gift-actions">
+        <DashButton variant="tintedBlue" size="small" disabled={fetching} onClick={retry}>
+          {t("giftCards.retry")}
+        </DashButton>
+      </div>
+    </div>
+  );
 }
 
 export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
@@ -166,60 +186,6 @@ function UnifiedGiftCards({
     }
     prevBitrefillSignedIn.current = bitrefillSignedIn;
   }, [bitrefillSignedIn, walletId, client]);
-
-  const piggyAutoTried = useRef(false);
-  const ctxAutoTried = useRef(false);
-  const bitrefillAutoTried = useRef(false);
-  const [piggyResuming, setPiggyResuming] = useState(false);
-
-  useEffect(() => {
-    if (!piggySupported || piggyAccount.data?.kind !== "canSignIn" || !piggyAccount.data.autoResume) return;
-    if (piggyAutoTried.current || signedOutProviders.has(`${walletId}:piggy`)) return;
-    piggyAutoTried.current = true;
-    setPiggyResuming(true);
-    void b
-      .giftCardSignIn(walletId, null)
-      .then((next) => {
-        client.setQueryData(["giftCards", walletId, "account"], next);
-        void client.invalidateQueries({ queryKey: ["giftCards", walletId] });
-      })
-      .catch(() => {
-        // Leave the saved account in `canSignIn` so the user can retry manually.
-      })
-      .finally(() => {
-        setPiggyResuming(false);
-      });
-  }, [piggySupported, piggyAccount.data, walletId, b, client]);
-
-  useEffect(() => {
-    if (!ctxEnabled || ctxAccount.data?.kind !== "canSignIn") return;
-    if (ctxAutoTried.current || signedOutProviders.has(`${walletId}:ctx`)) return;
-    ctxAutoTried.current = true;
-    void b
-      .ctxGiftCardSignIn(walletId)
-      .then((next) => {
-        client.setQueryData(["ctxGiftCards", walletId, "account"], next);
-        void client.invalidateQueries({ queryKey: ["ctxGiftCards", walletId] });
-      })
-      .catch(() => {
-        // Leave the saved account in `canSignIn` so the user can retry or switch accounts.
-      });
-  }, [ctxEnabled, ctxAccount.data?.kind, walletId, b, client]);
-
-  useEffect(() => {
-    if (!bitrefillSupported || bitrefillAccount.data?.kind !== "canSignIn") return;
-    if (bitrefillAutoTried.current || signedOutProviders.has(`${walletId}:bitrefill`)) return;
-    bitrefillAutoTried.current = true;
-    void b
-      .bitrefillGiftCardResume(walletId)
-      .then((next) => {
-        client.setQueryData(["bitrefillGiftCards", walletId, "account"], next);
-        void client.invalidateQueries({ queryKey: ["bitrefillGiftCards", walletId] });
-      })
-      .catch(() => {
-        // Leave Bitrefill in guest/canSignIn state.
-      });
-  }, [bitrefillSupported, bitrefillAccount.data?.kind, walletId, b, client]);
 
   const isUs = country === "US";
 
@@ -366,7 +332,7 @@ function UnifiedGiftCards({
 
   // PiggyCards-only mode before sign-in: show account setup/sign-in directly.
   if (piggySupported && !ctxEnabled && !bitrefillSupported && !piggySignedIn) {
-    if (piggyAccount.isPending || piggyResuming) {
+    if (piggyAccount.isPending) {
       return <LoadingState testId="gift-account-loading" text={t("giftCards.checkingAccount")} />;
     }
     if (!piggyAccount.data) {
@@ -391,12 +357,17 @@ function UnifiedGiftCards({
     ((ctxEnabled && isUs && ctxMerchants.isPending)
       || (piggySignedIn && isUs && piggyBrands.isPending)
       || (bitrefillSupported && bitrefillMerchants.isPending));
-  const catalogError =
-    allMerchants.length === 0
-      ? (ctxEnabled && isUs && ctxMerchants.isError ? problem(ctxMerchants.error, t("giftCards.ctx.providerError")) : null) ??
-        (piggySignedIn && isUs && piggyBrands.isError ? problem(piggyBrands.error, t("giftCards.providerError")) : null) ??
-        (bitrefillSupported && bitrefillMerchants.isError ? problem(bitrefillMerchants.error, t("giftCards.bitrefill.providerError")) : null)
-      : null;
+  const failedCatalogs = [
+    ctxEnabled && isUs && ctxMerchants.isError
+      ? { provider: t("giftCards.ctxName"), message: problem(ctxMerchants.error, t("giftCards.ctx.providerError")), retry: ctxMerchants.refetch }
+      : null,
+    piggySignedIn && isUs && piggyBrands.isError
+      ? { provider: t("giftCards.piggyName"), message: problem(piggyBrands.error, t("giftCards.providerError")), retry: piggyBrands.refetch }
+      : null,
+    bitrefillSupported && bitrefillMerchants.isError
+      ? { provider: t("giftCards.bitrefillName"), message: problem(bitrefillMerchants.error, t("giftCards.bitrefill.providerError")), retry: bitrefillMerchants.refetch }
+      : null,
+  ].filter((catalog) => catalog !== null);
 
   const visibleOrder =
     activeOrder &&
@@ -533,34 +504,40 @@ function UnifiedGiftCards({
               <PiggyAccountPanel walletId={walletId} status={piggyAccount.data} stored={piggyStored.data ?? []} />
             )}
             {piggySupported && piggyAccount.isError && (
-              <div className="card-l1 gift-panel form-stack">
-                <h3>{t("giftCards.piggyName")}</h3>
-                <p className="form-problem" role="alert">{problem(piggyAccount.error, t("giftCards.providerError"))}</p>
-              </div>
+              <AccountReadError
+                name={t("giftCards.piggyName")}
+                message={problem(piggyAccount.error, t("giftCards.providerError"))}
+                fetching={piggyAccount.isFetching}
+                retry={() => void piggyAccount.refetch()}
+              />
             )}
             {ctxEnabled && ctxAccount.data && (
               <CtxAccountPanel walletId={walletId} status={ctxAccount.data} />
             )}
             {ctxEnabled && ctxAccount.isError && (
-              <div className="card-l1 gift-panel form-stack">
-                <h3>{t("giftCards.ctxName")}</h3>
-                <p className="form-problem" role="alert">{problem(ctxAccount.error, t("giftCards.ctx.providerError"))}</p>
-              </div>
+              <AccountReadError
+                name={t("giftCards.ctxName")}
+                message={problem(ctxAccount.error, t("giftCards.ctx.providerError"))}
+                fetching={ctxAccount.isFetching}
+                retry={() => void ctxAccount.refetch()}
+              />
             )}
             {bitrefillSupported && bitrefillAccount.data && (
               <BitrefillAccountPanel walletId={walletId} status={bitrefillAccount.data} />
             )}
             {bitrefillSupported && bitrefillAccount.isError && (
-              <div className="card-l1 gift-panel form-stack">
-                <h3>{t("giftCards.bitrefillName")}</h3>
-                <p className="form-problem" role="alert">{problem(bitrefillAccount.error, t("giftCards.bitrefill.providerError"))}</p>
-              </div>
+              <AccountReadError
+                name={t("giftCards.bitrefillName")}
+                message={problem(bitrefillAccount.error, t("giftCards.bitrefill.providerError"))}
+                fetching={bitrefillAccount.isFetching}
+                retry={() => void bitrefillAccount.refetch()}
+              />
             )}
           </div>
         </Sheet>
       )}
 
-      {piggySupported && (ctxEnabled || bitrefillSupported) && isUs && !piggySignedIn && !piggyResuming && !showAccounts && tab === "shop" && (
+      {piggySupported && (ctxEnabled || bitrefillSupported) && isUs && !piggySignedIn && !piggyAccount.isPending && !showAccounts && tab === "shop" && (
         <div className="gift-banner" data-testid="gift-piggy-banner">
           <p>{t("giftCards.piggySignInBanner")}</p>
           <DashButton variant="tintedBlue" size="small" onClick={() => setShowAccounts(true)}>
@@ -574,27 +551,19 @@ function UnifiedGiftCards({
           {tab === "shop" ? (
             <>
               {catalogLoading && <LoadingState testId="gift-brands-loading" text={t("giftCards.loadingMerchants")} />}
-              {catalogError && (
-                <EmptyState
-                  title={t("giftCards.merchants")}
-                  message={catalogError}
-                  testId="gift-catalog-error"
-                  action={
-                    <DashButton
-                      variant="tintedBlue"
-                      size="small"
-                      onClick={() => {
-                        if (ctxEnabled && isUs) void ctxMerchants.refetch();
-                        if (piggySignedIn && isUs) void piggyBrands.refetch();
-                        if (bitrefillSupported) void bitrefillMerchants.refetch();
-                      }}
-                    >
-                      {t("giftCards.retry")}
-                    </DashButton>
-                  }
-                />
+              {failedCatalogs.length > 0 && (
+                <div className="gift-banner" data-testid="gift-catalog-error">
+                  <div role="status">
+                    {failedCatalogs.map(({ provider, message }) => (
+                      <p key={provider}>{t("giftCards.catalogUnavailable", { provider, detail: message })}</p>
+                    ))}
+                  </div>
+                  <DashButton variant="tintedBlue" size="small" onClick={() => failedCatalogs.forEach(({ retry }) => void retry())}>
+                    {t("giftCards.retry")}
+                  </DashButton>
+                </div>
               )}
-              {!catalogLoading && !catalogError && visibleMerchants.length === 0 && (
+              {!catalogLoading && failedCatalogs.length === 0 && visibleMerchants.length === 0 && (
                 <EmptyState
                   art="search"
                   title={t("giftCards.noMatches")}
