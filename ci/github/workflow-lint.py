@@ -33,7 +33,9 @@ DOCKER = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
 RELEASE_WORKFLOWS = ("release.yml", "release-sign.yml", "release-publish-signed.yml")
 CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
 GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
-COMPILER_CACHE = re.compile(r"RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
+COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
+CCACHE_CMD = re.compile(r"\b(?:CC|CXX)\s*=\s*['\"]?[^\n;|&]*\bccache\b", re.I)
+DOCKER_CMD = re.compile(r"\bdocker\s+(?:run|pull)\b([^\n;|&]*)")
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 
 
@@ -73,18 +75,48 @@ def uses_sites(doc):
                 yield f"runs.steps[{i}]", step["uses"], step
 
 
-def env_items(doc):
-    """Every env mapping in the file (workflow, job, step)."""
+def env_nodes(doc):
+    """Every `env:` value in the file (workflow, job, step), mapping or expression."""
     def walk(node):
         if isinstance(node, dict):
             for k, v in node.items():
-                if k == "env" and isinstance(v, dict):
+                if k == "env":
                     yield v
                 yield from walk(v)
         elif isinstance(node, list):
             for v in node:
                 yield from walk(v)
     yield from walk(doc)
+
+
+def unpinned_docker_commands(script: str) -> list[str]:
+    """`docker run` / `docker pull` commands in `script` whose image is not pinned by @sha256 digest."""
+    bad = []
+    # Flags of `docker run` / `docker pull` that consume the following token as their value.
+    takes_arg = {
+        "-e", "--env", "--env-file", "-v", "--volume", "-p", "--publish", "-u", "--user",
+        "-w", "--workdir", "--name", "--network", "--net", "--entrypoint", "--platform",
+        "--mount", "--label", "-l", "--add-host", "--cap-add", "--cap-drop", "--device",
+        "--dns", "--hostname", "-h", "--memory", "-m", "--cpus", "--shm-size", "--ulimit",
+        "--restart", "--log-driver", "--log-opt", "--cidfile", "--pull", "--security-opt",
+    }
+    for m in DOCKER_CMD.finditer(script):
+        tokens = m.group(1).split()
+        i = 0
+        image = None
+        while i < len(tokens):
+            tok = tokens[i]
+            if tok.startswith("-"):
+                if "=" not in tok and tok in takes_arg:
+                    i += 2
+                else:
+                    i += 1
+                continue
+            image = tok.strip("'\"")
+            break
+        if image and not IMAGE_DIGEST.search(image):
+            bad.append(image)
+    return bad
 
 
 def guarded(condition: str) -> bool:
@@ -132,7 +164,7 @@ def with_of(site) -> dict:
 
 
 def has_cache_steps(doc) -> bool:
-    return any(str(ref).split("@", 1)[0].lower() in CACHE_ACTIONS for _, ref, _ in uses_sites(doc))
+    return any(str(ref).split("@", 1)[0].rstrip("/").lower() in CACHE_ACTIONS for _, ref, _ in uses_sites(doc))
 
 
 def cache_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
@@ -142,11 +174,20 @@ def cache_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
     for where, ref, site in uses_sites(doc):
         ref = str(ref)
         with_ = with_of(site)
-        action = ref.split("@", 1)[0].lower()
+        action = ref.split("@", 1)[0].rstrip("/").lower()
         if action == "swatinem/rust-cache":
             errors.append(f"{rel}: {where}: restores a Rust cache ({ref})")
-        elif action == "actions/setup-node" and str(with_.get("cache") or "").strip():
-            errors.append(f"{rel}: {where}: restores a package-manager cache (setup-node `cache: {with_['cache']}`)")
+        elif action == "actions/setup-node" and (
+            str(with_.get("cache") or "").strip()
+            or str(with_.get("package-manager-cache", "false")).strip().lower() not in ("", "false")
+        ):
+            errors.append(f"{rel}: {where}: restores a package-manager cache (setup-node)")
+        elif action == "actions/setup-go" and str(with_.get("cache", "true")).strip().lower() != "false":
+            errors.append(f"{rel}: {where}: setup-go caches by default; set `cache: false`")
+        elif action == "astral-sh/setup-uv" and str(with_.get("enable-cache", "true")).strip().lower() != "false":
+            errors.append(f"{rel}: {where}: setup-uv caches by default; set `enable-cache: false`")
+        elif action == "actions/download-artifact" and str(with_.get("run-id") or "").strip():
+            errors.append(f"{rel}: {where}: download-artifact with `run-id` without verified provenance")
         elif action in CACHE_ACTIONS:
             if not (composite and guarded(str(site.get("if") or ""))):
                 errors.append(f"{rel}: {where}: an Actions cache ({ref}) in a release build"
@@ -168,13 +209,21 @@ def cache_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
             for where, image in images:
                 if not IMAGE_DIGEST.search(str(image or "")):
                     errors.append(f"{rel}: jobs.{name}.{where}: {image}: pin the image by @sha256 digest")
-    for env in env_items(doc):
-        for key in env:
-            if COMPILER_CACHE.search(str(key)):
-                errors.append(f"{rel}: env {key}: a compiler cache in a release build")
+    for env in env_nodes(doc):
+        if not isinstance(env, dict):
+            errors.append(f"{rel}: env: expression-valued env mapping is not allowed in a release build")
+            continue
+        for key, val in env.items():
+            key_s = str(key)
+            if COMPILER_CACHE.search(key_s):
+                errors.append(f"{rel}: env {key_s}: a compiler cache in a release build")
+            elif key_s.upper() in ("CC", "CXX") and re.search(r"\bccache\b", str(val or ""), re.I):
+                errors.append(f"{rel}: env {key_s}: ccache in a release build")
     for where, script in run_scripts(doc):
-        if COMPILER_CACHE.search(script):
+        if COMPILER_CACHE.search(script) or CCACHE_CMD.search(script):
             errors.append(f"{rel}: {where}: a run script sets up a compiler cache in a release build")
+        for image in unpinned_docker_commands(script):
+            errors.append(f"{rel}: {where}: docker image `{image}`: pin by @sha256 digest")
     return errors
 
 
