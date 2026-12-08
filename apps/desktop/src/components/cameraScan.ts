@@ -186,6 +186,11 @@ export class CameraScanModel extends Model {
     return this.#start(this.#device, true);
   }
 
+  /** Try Again from paused or a failed state: a paused sheet reopens the camera the user picked. */
+  retry(): Promise<void> {
+    return this.state.kind === "paused" ? this.resume() : this.start();
+  }
+
   /** The sheet closed: the camera stops now and nothing more is decoded. */
   close() {
     this.#release();

@@ -305,6 +305,11 @@ describe("Scan with Camera", () => {
     await model.resume();
     expect(getUserMedia).toHaveBeenLastCalledWith(expect.objectContaining({ video: expect.objectContaining({ deviceId: { exact: "usb" } }) }));
     expect(model.state).toMatchObject({ kind: "live", deviceId: "usb" });
+    // Try Again from paused also keeps the camera the user picked.
+    model.pause();
+    await model.retry();
+    expect(getUserMedia).toHaveBeenLastCalledWith(expect.objectContaining({ video: expect.objectContaining({ deviceId: { exact: "usb" } }) }));
+    expect(model.state).toMatchObject({ kind: "live", deviceId: "usb" });
     // The USB camera unplugged: asked again, it is gone, so the default camera takes over.
     getUserMedia.mockRejectedValueOnce(domError("OverconstrainedError"));
     tracks.at(-1)!.end();
