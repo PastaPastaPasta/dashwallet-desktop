@@ -536,33 +536,29 @@ test.describe("Transfer quotes", () => {
     expect(await callsOf(page, "shield_quote")).toBe(2);
   });
 
-  test("a route's own run has no Running line; another route's has one, and its Show opens it", async ({ page }) => {
+  test("closing a Platform withdrawal lets it run once and reopening shows its progress", async ({ page }) => {
     await open(page, "funded");
     await hold(page, "platform_move_to_core");
     await openTransfer(page, "platformToCore");
     await page.getByTestId("transfer-continue").click();
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-view", "steps");
-    await expect(page.getByTestId("transfer-running")).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
-    // Dash wallet → Shielded runs too: on its own steps, only Platform's line shows.
-    await hold(page, "shield_from_core");
-    await openTransfer(page, "coreToShielded");
-    await expect(page.getByTestId("transfer-running")).toHaveAttribute("data-route", "platformToCore");
-    await page.getByTestId("transfer-amount").fill("0.001");
-    await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
-    await expect(page.getByTestId("shielded-progress")).toHaveCount(1);
-    await expect(page.getByTestId("transfer-running")).toHaveCount(1);
-    await expect(page.getByTestId("transfer-running")).toHaveAttribute("data-route", "platformToCore");
-    await page.getByTestId("transfer-running-show").click();
-    await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "platformToCore");
-    await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-view", "steps");
-    await expect(page.getByTestId("transfer-running")).toHaveAttribute("data-route", "coreToShielded");
-    await expect(page.getByTestId("transfer-running")).toHaveCount(1);
+    const dialog = page.getByTestId("transfer-sheet");
+    const close = dialog.getByRole("button", { name: "Close" });
+    await expect(dialog.getByTestId("platform-move-progress")).toBeVisible();
+    await expect(dialog.getByRole("button")).toHaveCount(1);
+    await close.click();
+    await expect(dialog).toHaveCount(0);
+
+    await page.getByTestId("shortcut-transfer").click();
+    await expect(dialog.getByTestId("transfer-body")).toHaveAttribute("data-route", "platformToCore");
+    await expect(dialog.getByTestId("transfer-continue")).toHaveCount(0);
+    await expect(dialog.getByTestId("platform-move-progress")).toBeVisible();
+    expect(await callsOf(page, "platform_move_to_core")).toBe(1);
+    await release(page);
+    await expect(dialog.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
+    await expect(dialog.getByRole("button")).toHaveText("Done");
+    expect(await callsOf(page, "platform_move_to_core")).toBe(1);
   });
 
   test("Max never skips the confirmation", async ({ page }) => {
@@ -702,7 +698,7 @@ for (const [route, quote, go, note] of [
     await expect(review.locator(".review-summary-note")).toHaveText(note);
     const duffs = (display: string) => Math.round(Number(display.replace(/[^\d.]/g, "")) * 1e8);
     const received = duffs(await review.locator(".review-summary-amount").innerText());
-    const numbers = (await review.locator(".review-summary-rows bdi").allInnerTexts()).map(duffs);
+    const numbers = (await review.locator(".review-summary-rows dd > bdi").allInnerTexts()).map(duffs);
     const total = numbers.pop();
     expect(received + numbers.reduce((sum, fee) => sum + fee, 0)).toBe(total);
     await expect(review.locator("dt").filter({ hasText: /^(Amount|You receive)/ })).toHaveCount(0);
