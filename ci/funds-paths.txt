@@ -230,3 +230,15 @@ apps/desktop/src/dashpay/connectedApps.ts
 apps/desktop/src/screens/settings/ConnectedApps.tsx
 apps/desktop/src/screens/dashpay/Claim.tsx
 rust/crates/dw-app/src/api/updates.rs
+
+# The update signing keys every build pins (stable and candidate), and the screens that install an update.
+docs/release/release-key.asc
+docs/release/release-backup-key.asc
+docs/release/ci-release-key.asc
+docs/release/signing-identities.json
+rust/crates/dw-app/dashpay-desktop-rc-updater.pub
+apps/desktop/src/settings/updates.ts
+apps/desktop/src/screens/settings/Updates.tsx
+
+# The invitation claim behind Claim.tsx.
+apps/desktop/src/dashpay/claim.ts
