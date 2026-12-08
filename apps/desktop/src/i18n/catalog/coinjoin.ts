@@ -46,7 +46,7 @@ export const coinjoin = {
     },
     advanced: {
       title: "Advanced",
-      description: "Strongest privacy. Tracing your history becomes extremely difficult, even for experts.",
+      description: "Strongest privacy. Extra mixing rounds make your coins much harder to trace.",
       time: "Multiple hours",
     },
   },
