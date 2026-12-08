@@ -73,20 +73,47 @@ BAD_TOOL="" "$here/tauri-appimage-tools.sh"
 
 # The mutable continuous AppImage plugin is optional: download failure or SHA-256 mismatch
 # falls back to linuxdeploy's built-in plugin via a non-executable placeholder.
+assert_placeholder() {
+  local file=$1
+  if [ ! -f "$file" ]; then
+    echo "Expected placeholder file at $file" >&2
+    exit 1
+  fi
+  if [ -s "$file" ]; then
+    echo "Expected empty placeholder at $file" >&2
+    exit 1
+  fi
+  if [ -x "$file" ]; then
+    echo "Expected non-executable placeholder at $file" >&2
+    exit 1
+  fi
+  if [ -e "$file.part" ]; then
+    echo "Unexpected staging file left at $file.part" >&2
+    exit 1
+  fi
+}
+
 rm -f "$plugin_file"
 BAD_TOOL="" FAKE_PLUGIN_CURL=fail "$here/tauri-appimage-tools.sh" > "$work/log" 2>&1
 grep -qF "falling back to linuxdeploy's built-in plugin" "$work/log"
-[ -f "$plugin_file" ] && [ ! -s "$plugin_file" ] && [ ! -x "$plugin_file" ]
+assert_placeholder "$plugin_file"
 
 rm -f "$plugin_file"
 BAD_TOOL="" FAKE_PLUGIN_CURL=bad "$here/tauri-appimage-tools.sh" > "$work/log" 2>&1
 grep -qF "SHA-256 mismatch for $plugin_rel" "$work/log"
 grep -qF "falling back to linuxdeploy's built-in plugin" "$work/log"
-[ -f "$plugin_file" ] && [ ! -s "$plugin_file" ] && [ ! -x "$plugin_file" ] && [ ! -e "$plugin_file.part" ]
+assert_placeholder "$plugin_file"
 
 rm -f "$plugin_file"
 BAD_TOOL="" FAKE_PLUGIN_CURL=good "$here/tauri-appimage-tools.sh" > "$work/log" 2>&1
-[ -s "$plugin_file" ] && [ -x "$plugin_file" ]
+if [ ! -s "$plugin_file" ]; then
+  echo "Expected non-empty verified plugin at $plugin_file" >&2
+  exit 1
+fi
+if [ ! -x "$plugin_file" ]; then
+  echo "Expected executable verified plugin at $plugin_file" >&2
+  exit 1
+fi
 
 cat > "$work/bin/cygpath" <<'STUB'
 #!/usr/bin/env sh
