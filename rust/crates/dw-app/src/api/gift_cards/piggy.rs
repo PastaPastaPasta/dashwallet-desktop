@@ -13,6 +13,8 @@ use crate::error::AppError;
 const BASE: &str = "https://api.piggy.cards/dash/v1/";
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
 const SERVICE_FEE_BPS: i64 = 150;
+pub(super) const ACCESS_REFUSED: &str =
+    "PiggyCards refused access. Check your code or sign in again.";
 
 pub(super) struct Piggy {
     client: Client,
@@ -180,7 +182,7 @@ impl Piggy {
         Self::at(Url::parse(BASE).expect("fixed provider URL"))
     }
 
-    fn at(base: Url) -> Result<Self, AppError> {
+    pub(super) fn at(base: Url) -> Result<Self, AppError> {
         #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = Client::builder()
@@ -222,9 +224,7 @@ impl Piggy {
         let mut response = request.send().await.map_err(|_| unreachable())?;
         match response.status() {
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
-                return Err(fail(
-                    "PiggyCards refused access. Check your code or sign in again.",
-                ));
+                return Err(fail(ACCESS_REFUSED));
             }
             status if status.is_success() => {}
             _ => {

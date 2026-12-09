@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fixtureUrl, THEMES, type Theme } from "./helpers";
+import { fixtureUrl, selectWallet, THEMES, type Theme } from "./helpers";
 
 const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental PiggyCards gift cards" });
 const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental CTX gift cards" });
@@ -704,4 +704,61 @@ test("CTX and Bitrefill confirmation sheets stay up when a quote expires mid-sen
   await expect(page.getByText(/This payment quote expired/)).toHaveCount(0);
   await page.evaluate(() => (window as unknown as { __release?: () => void }).__release?.());
   await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
+});
+
+test("CTX offers stay visible when switching A to B and back", async ({ page }) => {
+  await page.goto(fixtureUrl("two-wallets", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-settings").click();
+  await ctxToggle(page).check();
+  await bitrefillToggle(page).check();
+  await page.getByTestId("sidebar-explore").click();
+  const picker = page.getByTestId("toolbar-wallet-picker");
+  const row = page.getByTestId("gift-merchant-fixture groceries");
+
+  const assertProviders = async () => {
+    await expect(row.getByTestId("gift-provider-ctx")).toBeVisible();
+    await expect(row.getByTestId("gift-provider-bitrefill")).toBeVisible();
+    await expect(page.getByTestId("gift-merchant-fixture coffee")).toBeVisible();
+  };
+  await assertProviders();
+  await selectWallet(page, { index: 1 });
+  await assertProviders();
+  await selectWallet(page, { index: 0 });
+  await assertProviders();
+  await selectWallet(page, { index: 1 });
+  const selected = await picker.getAttribute("data-wallet-id");
+  await page.reload();
+  await expect(picker).toHaveAttribute("data-wallet-id", selected!);
+});
+
+test("a $100 CTX amount can be quoted while Bitrefill details are loading", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-settings").click();
+  await ctxToggle(page).check();
+  await bitrefillToggle(page).check();
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("gift-accounts-toggle").click();
+  const ctx = page.getByTestId("ctx-account-panel");
+  await ctx.getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await ctx.getByRole("button", { name: "Send login code" }).click();
+  await ctx.getByLabel("Verification code", { exact: true }).fill("123456");
+  await ctx.getByRole("button", { name: "Verify", exact: true }).click();
+  await expect(ctx.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  await page.getByTestId("gift-accounts-drawer").getByRole("button", { name: "Close", exact: true }).click();
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("bitrefill_gift_card_merchant"));
+  try {
+    const row = page.getByTestId("gift-merchant-fixture groceries");
+    await expect(row.getByTestId("gift-provider-bitrefill")).toBeVisible();
+    await row.click();
+    await page.getByTestId("gift-custom-input").fill("100");
+    await expect(page.getByTestId("gift-summary")).toContainText("$100.00");
+    await expect(page.getByText("Comparing provider rates…", { exact: true })).toBeVisible();
+    await page.getByTestId("gift-quote-submit").click();
+    const order = page.getByTestId("gift-order-pane");
+    await expect(order).toContainText("Sold by CTX");
+    await expect(order).toContainText("$100.00");
+    await expect(order.getByRole("button", { name: "Continue to Pay" })).toBeEnabled();
+  } finally {
+    await release.evaluate((done) => done());
+  }
 });
