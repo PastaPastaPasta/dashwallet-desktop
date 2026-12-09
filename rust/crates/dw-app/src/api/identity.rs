@@ -751,6 +751,7 @@ commands! {
     /// to the wallet's own Dash wallet and what step 2 pays.
     #[facade(
         "NetworkSession::route_check_recipient",
+        "NetworkSession::route_refuse_off",
         "DashPay::move_to_core_quote",
         "DashPay::unshield_quote"
     )]
@@ -761,7 +762,10 @@ commands! {
         recipient: String,
         amount_duffs: u64,
     ) -> SendRouteQuote {
-        state.session().await?.route_check_recipient(&recipient, amount_duffs)?;
+        let wallet = parse_wallet_id(&wallet_id)?;
+        let session = state.session().await?;
+        session.route_refuse_off(wallet)?;
+        session.route_check_recipient(&recipient, amount_duffs)?;
         let dashpay = state.dashpay(&wallet_id).await?;
         send_route::quote(&dashpay, source, recipient, amount_duffs).await
     }
@@ -771,7 +775,9 @@ commands! {
     /// quote's caps). Refused when step 1 would now take more than
     /// `step1_credits`, or while another two-step payment is unfinished.
     #[facade(
+        "NetworkSession::route_refuse_off",
         "NetworkSession::route_records",
+        "NetworkSession::route_views",
         "NetworkSession::route_begin",
         "NetworkSession::route_note_step1",
         "DashPay::move_to_core",

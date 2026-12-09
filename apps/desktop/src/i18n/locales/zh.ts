@@ -22,6 +22,7 @@ export const zh: Record<string, Message> = {
   "pay.route.moveFirst.toShielded": "{source} 无法直接向 Shielded 地址发送。请先将资金转入你的 Shielded 余额，再从那里发送。",
   "pay.route.moveFirst.toPlatform": "{source} 无法直接向 Platform 地址发送。请先将资金转入你的 Platform 余额，再从那里发送。",
   "pay.route.moveFirst.mixedToPlatform": "已混合的资金无法直接转到 Platform。请先将其转入你的 Shielded 余额，或从你的 Dash 钱包发送。",
+  "pay.route.oneRecipient": "两步发送一次只能发给一个收款人。要从 {source} 发送，请移除其他收款人。",
   "pay.route.moveFirst.actionShielded": "转入 Shielded",
   "pay.route.moveFirst.actionPlatform": "转入 Platform",
   "pay.route.confirm.title": "分两步发送",

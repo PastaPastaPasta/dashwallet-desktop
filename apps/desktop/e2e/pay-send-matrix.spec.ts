@@ -91,6 +91,23 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("pay-continue")).toHaveText("Send directly anyway");
     await fontsReady(page);
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-warning-shielded.png`), fullPage: true });
+    // Enter in a field takes the route, not the direct send.
+    await page.getByTestId("pay-amount").press("Enter");
+    await expect(page.getByTestId("pay-route-sheet")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Send from Shielded" })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test(`SEND-MATRIX the two-step route pays one recipient, and says to remove the others (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
+    await page.getByTestId("pay-add-recipient").click();
+    await page.getByTestId("pay-from-platform").getByRole("radio").check();
+    await expect(page.getByTestId("pay-more-2")).toBeVisible();
+    await expect(page.getByTestId("pay-route-start")).toBeDisabled();
+    await expect(page.getByTestId("pay-route-warning")).toContainText("Two-step sends go to one recipient at a time. Remove the other recipients to send from your Platform balance.");
+    await page.getByTestId("pay-amount").press("Enter");
+    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 

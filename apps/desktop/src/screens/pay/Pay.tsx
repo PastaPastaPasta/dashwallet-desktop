@@ -38,7 +38,7 @@ import { acceptsToo, blocks, payBanner, payeeOf, resolveText, type Banner, type 
 import { useResolveLock } from "./contactQueries";
 import { AmountFields, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useAvailableRead, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
 import { defaultSource, type SourceChoice } from "./defaultSource";
-import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, type PaySource } from "./fromBalance";
+import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, sourceLabel, type PaySource } from "./fromBalance";
 import { pendingCoreDuffs, pendingShortfall } from "../../format/spendable";
 import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, recipientOf, reviewBlockedReason, type Advanced } from "./model";
 import { editRecipient, type RecipientEntry, type FoundHit } from "./recipient";
@@ -407,7 +407,9 @@ export function Pay({
   const routeFromPlatform = pair?.kind === "twoStep" && source === "platform";
   const shieldedRouted = shieldedActive && pair?.kind === "twoStep";
   const routeSource = routeFromPlatform ? "platform" as const : shieldedRouted ? "shielded" as const : null;
-  const routeRowWhy = routeSource === null ? null : shieldedRouted && multi && more.length > 0 ? t("pay.shielded.oneRecipient") : chosenReason(rows, routeSource);
+  const routeRowWhy = routeSource === null ? null
+    : multi && more.length > 0 ? (shieldedRouted ? t("pay.shielded.oneRecipient") : t("pay.route.oneRecipient", { source: sourceLabel(routeSource) }))
+    : chosenReason(rows, routeSource);
   const routeDuffs = routeSource && amount.settled && !amount.fiat.error && typeof duffs === "number" && duffs > 0 ? duffs : null;
   const routeQuote = useSendRouteQuote(walletId, routeRowWhy === null ? routeSource : null, address?.address ?? null, routeDuffs);
   const routeWhy = routeSource === null ? null
@@ -608,8 +610,8 @@ export function Pay({
         } else if (routeFromPlatform) {
           openRoute();
         } else if (shieldedActive) {
-          // A Dash address: Enter takes the two-step route the warning leads with; the footer's button is
-          // the direct send, the second choice.
+          // A Dash address: Enter takes the two-step route (the warning's button is the form's first
+          // submit button); the footer's button is the direct send, the second choice.
           const direct = (e.nativeEvent as SubmitEvent).submitter === reviewButton.current;
           if (shieldedRouted && !direct) openRoute();
           else if (shielded.ready) shielded.review();
@@ -732,7 +734,7 @@ export function Pay({
             )}
             {platformPay && <section className="pay-section"><FromStep rows={rows} source={source} onChange={selectSource} /></section>}
             {routeSource && (
-              <RouteWarning source={routeSource} onRoute={openRoute} routeWhy={routeWhy} />
+              <RouteWarning source={routeSource} routeWhy={routeWhy} />
             )}
             {shieldedActive && shieldedPayTo?.route === "shielded" && (
               <section className="pay-section">
@@ -761,7 +763,7 @@ export function Pay({
               </details>
             )}
             {!external && multi && more.map((row, i) => (
-              <div key={row.id} hidden={platform || routeFromPlatform}>
+              <div key={row.id} hidden={platform}>
                 <MoreRecipient
                   row={row}
                   number={i + 2}

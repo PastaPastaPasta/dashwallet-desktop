@@ -17,9 +17,8 @@ import { routeErrorText, routeOpen, routeText, sendRouteFor, type SendRouteFlow 
 /** The large warning when the Shielded or Platform balance pays a Dash address: the two-step route
  * first. Shielded's direct send is the form's own Review below it, the second choice; Platform has
  * none (the engine pays its withdrawals only to the wallet's own addresses). */
-export function RouteWarning({ source, onRoute, routeWhy }: {
+export function RouteWarning({ source, routeWhy }: {
   source: "shielded" | "platform";
-  onRoute: () => void;
   /** Why the route cannot start yet (no amount, its quote refused), else `null`. */
   routeWhy: string | null;
 }) {
@@ -32,7 +31,7 @@ export function RouteWarning({ source, onRoute, routeWhy }: {
       </h3>
       <p className="pay-route-warning-text">{t("pay.route.warning.text", { source: sourceName })}</p>
       <div className="pay-route-warning-actions">
-        <DashButton variant="filledBlue" size="large" data-testid="pay-route-start" disabled={routeWhy !== null} why={routeWhy ?? undefined} onClick={onRoute}>
+        <DashButton variant="filledBlue" size="large" data-testid="pay-route-start" type="submit" disabled={routeWhy !== null} why={routeWhy ?? undefined}>
           {t("pay.route.warning.route")}
         </DashButton>
       </div>

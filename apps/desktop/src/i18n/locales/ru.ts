@@ -22,6 +22,7 @@ export const ru: Record<string, Message> = {
   "pay.route.moveFirst.toShielded": "«{source}» не может отправить на адрес Shielded напрямую. Переведите средства на баланс Shielded и отправляйте оттуда.",
   "pay.route.moveFirst.toPlatform": "«{source}» не может отправить на адрес Platform напрямую. Переведите средства на баланс Platform и отправляйте оттуда.",
   "pay.route.moveFirst.mixedToPlatform": "Смешанные средства нельзя отправить в Platform напрямую. Сначала переведите их на баланс Shielded или отправьте из кошелька Dash.",
+  "pay.route.oneRecipient": "Отправка в два шага идёт только одному получателю за раз. Удалите остальных получателей, чтобы отправить из «{source}».",
   "pay.route.moveFirst.actionShielded": "Перевести в Shielded",
   "pay.route.moveFirst.actionPlatform": "Перевести в Platform",
   "pay.route.confirm.title": "Отправка в два шага",

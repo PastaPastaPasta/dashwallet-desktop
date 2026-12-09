@@ -512,6 +512,8 @@ export const pay = {
       actionShielded: "Move to Shielded",
       actionPlatform: "Move to Platform",
     },
+    /** The route pays one recipient; the form holds more. */
+    oneRecipient: "Two-step sends go to one recipient at a time. Remove the other recipients to send from your {source}.",
     confirm: {
       title: "Send in two steps",
       to: "To",

@@ -188,6 +188,29 @@ async fn step1_quote(
     })
 }
 
+/// The first of `quote`'s answers whose arrival (`expected`) covers
+/// `need_duffs`: each round asks for the shortfall on top.
+async fn size_to<T, F, Fut>(
+    need_duffs: u64,
+    mut quote: F,
+    expected: impl Fn(&T) -> u64,
+) -> Result<T, AppError>
+where
+    F: FnMut(u64) -> Fut,
+    Fut: std::future::Future<Output = Result<T, AppError>>,
+{
+    let mut credits = need_duffs.saturating_mul(CREDITS_PER_DUFF);
+    for _ in 0..QUOTE_ROUNDS {
+        let q = quote(credits).await?;
+        let arrives = expected(&q);
+        if arrives >= need_duffs {
+            return Ok(q);
+        }
+        credits = credits.saturating_add((need_duffs - arrives).saturating_mul(CREDITS_PER_DUFF));
+    }
+    Err(dw_engine::EngineError::Internal("step 1 of the two-step payment could not be sized".into()).into())
+}
+
 /// Step 1 sized so that what reaches the Dash wallet covers the amount and
 /// step 2's fee.
 async fn sized_step1(
@@ -195,15 +218,7 @@ async fn sized_step1(
     source: SendRouteSource,
     need_duffs: u64,
 ) -> Result<Step1Quote, AppError> {
-    let mut credits = need_duffs.saturating_mul(CREDITS_PER_DUFF);
-    for _ in 0..QUOTE_ROUNDS {
-        let q = step1_quote(dashpay, source, credits).await?;
-        if q.expected >= need_duffs {
-            return Ok(q);
-        }
-        credits = credits.saturating_add((need_duffs - q.expected) * CREDITS_PER_DUFF);
-    }
-    Err(dw_engine::EngineError::Internal("step 1 of the two-step payment could not be sized".into()).into())
+    size_to(need_duffs, |credits| step1_quote(dashpay, source, credits), |q| q.expected).await
 }
 
 fn step2_fee() -> u64 {
@@ -239,58 +254,92 @@ pub(crate) async fn quote(
     })
 }
 
-/// Each source's evidence of the unnoted step 1 of `records`: whether it
-/// holds a record of a move to the route's own address (the sources record
-/// before they sign). A failed move that can no longer land moved nothing.
+/// Shielded history is read in pages of this many rows, up to
+/// [`HISTORY_PAGES`] pages; a longer history reads as unknown.
+const HISTORY_PAGE: u32 = 500;
+const HISTORY_PAGES: u32 = 40;
+
+/// What a source's rows of moves to the route's address say: one that went
+/// or may still land (`true`), seen; only rows that failed and can no longer
+/// land, failed; none, not seen.
+fn settle(rows: impl IntoIterator<Item = bool>) -> Step1Evidence {
+    let mut any = false;
+    for live in rows {
+        if live {
+            return Step1Evidence::Seen;
+        }
+        any = true;
+    }
+    if any {
+        Step1Evidence::Failed
+    } else {
+        Step1Evidence::NotSeen
+    }
+}
+
+async fn shielded_rows(dashpay: &DashPay) -> Option<Vec<engine::ShieldedActivity>> {
+    let mut rows = Vec::new();
+    for page in 0..HISTORY_PAGES {
+        let got = dashpay
+            .shielded_history(page * HISTORY_PAGE, HISTORY_PAGE)
+            .await
+            .ok()?;
+        let last = got.len() < HISTORY_PAGE as usize;
+        rows.extend(got);
+        if last {
+            return Some(rows);
+        }
+    }
+    None
+}
+
+/// Each source's evidence of step 1 of the routes it may still settle
+/// (every route not noted as having moved nothing): whether it holds a
+/// record of a move to the route's own address (the sources record before
+/// they sign), and whether every such record failed for good.
 async fn evidence(
     session: &Arc<NetworkSession>,
     dashpay: &DashPay,
     wallet: WalletId,
 ) -> Result<HashMap<String, Step1Evidence>, AppError> {
     let records = session.route_records(wallet).await?;
-    let unnoted: Vec<_> = records
+    let open: Vec<_> = records
         .into_iter()
-        .filter(|r| r.step1 == RouteStep1::Recorded)
+        .filter(|r| !matches!(r.step1, RouteStep1::Refused { .. }))
         .collect();
     let mut found = HashMap::new();
-    if unnoted.is_empty() {
+    if open.is_empty() {
         return Ok(found);
     }
-    let platform = if unnoted.iter().any(|r| r.source == RouteSource::Platform) {
+    let platform = if open.iter().any(|r| r.source == RouteSource::Platform) {
         dashpay.platform_activity().await.ok()
     } else {
         None
     };
-    let shielded = if unnoted.iter().any(|r| r.source == RouteSource::Shielded) {
-        dashpay.shielded_history(0, 500).await.ok()
+    let shielded = if open.iter().any(|r| r.source == RouteSource::Shielded) {
+        shielded_rows(dashpay).await
     } else {
         None
     };
-    for r in unnoted {
-        let seen = match r.source {
+    for r in open {
+        let own = Some(r.own_address.as_str());
+        let e = match r.source {
             RouteSource::Platform => platform.as_ref().map(|rows| {
-                (rows.iter())
-                    .filter(|a| {
-                        a.kind == engine::PlatformActivityKind::MoveToCore
-                            && a.to.as_deref() == Some(r.own_address.as_str())
-                    })
-                    .any(|a| a.state != engine::PlatformActivityState::Failed || a.may_land)
+                settle(
+                    (rows.iter())
+                        .filter(|a| a.kind == engine::PlatformActivityKind::MoveToCore && a.to.as_deref() == own)
+                        .map(|a| a.state != engine::PlatformActivityState::Failed || a.may_land),
+                )
             }),
             RouteSource::Shielded => shielded.as_ref().map(|rows| {
-                (rows.iter())
-                    .filter(|a| {
-                        a.kind == engine::ShieldedActivityKind::Withdrawal
-                            && a.counterparty.as_deref() == Some(r.own_address.as_str())
-                    })
-                    .any(|a| a.status != engine::ShieldedActivityStatus::Failed)
+                settle(
+                    (rows.iter())
+                        .filter(|a| a.kind == engine::ShieldedActivityKind::Withdrawal && a.counterparty.as_deref() == own)
+                        .map(|a| a.status != engine::ShieldedActivityStatus::Failed),
+                )
             }),
         };
-        let e = match seen {
-            Some(true) => Step1Evidence::Seen,
-            Some(false) => Step1Evidence::NotSeen,
-            None => Step1Evidence::Unknown,
-        };
-        found.insert(r.id, e);
+        found.insert(r.id, e.unwrap_or(Step1Evidence::Unknown));
     }
     Ok(found)
 }
@@ -330,13 +379,17 @@ pub(crate) async fn start(
     (source, recipient, amount_duffs, step1_credits): (SendRouteSource, String, u64, u64),
     grant: String,
 ) -> Result<SendRouteView, AppError> {
+    session.route_refuse_off(wallet)?;
+    let evidence = evidence(session, dashpay, wallet).await?;
+    if (session.route_views(wallet, &evidence).await?.iter()).any(|v| v.state.open()) {
+        return Err(refused("open"));
+    }
     let fee2 = step2_fee();
     let q = sized_step1(dashpay, source, amount_duffs.saturating_add(fee2)).await?;
     if q.total > step1_credits {
         return Err(refused("changed"));
     }
     let own = session.next_receive_address(wallet, None).await?.address;
-    let evidence = evidence(session, dashpay, wallet).await?;
     let plan = RoutePlan {
         source: source.into(),
         recipient,
@@ -422,4 +475,47 @@ pub(crate) async fn dismiss(
     let e = evidence(session, dashpay, wallet).await?;
     let e = e.get(id).copied().unwrap_or(Step1Evidence::Unknown);
     Ok(session.route_dismiss(wallet, id, e).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_source_settles_step1_by_its_rows_of_the_move() {
+        assert_eq!(settle([]), Step1Evidence::NotSeen);
+        assert_eq!(settle([false]), Step1Evidence::Failed);
+        assert_eq!(settle([false, false]), Step1Evidence::Failed);
+        assert_eq!(settle([false, true]), Step1Evidence::Seen);
+        assert_eq!(settle([true]), Step1Evidence::Seen);
+    }
+
+    async fn sized(need: u64, fee: u64) -> (Result<u64, AppError>, Vec<u64>) {
+        let asked = std::sync::Mutex::new(Vec::new());
+        let quote = |credits: u64| {
+            asked.lock().unwrap().push(credits);
+            async move { Ok::<_, AppError>((credits / CREDITS_PER_DUFF).saturating_sub(fee)) }
+        };
+        let got = size_to(need, quote, |arrives: &u64| *arrives).await;
+        (got, asked.into_inner().unwrap())
+    }
+
+    #[tokio::test]
+    async fn step1_is_sized_up_until_what_arrives_covers_the_payment_and_its_fee() {
+        // A flat fee on the way: the second quote asks for the shortfall on top.
+        let (got, asked) = sized(100_000, 2_000).await;
+        assert_eq!(got.unwrap(), 100_000);
+        assert_eq!(asked, vec![100_000_000, 102_000_000]);
+        // Nothing to take: the first quote covers it.
+        let (got, asked) = sized(100_000, 0).await;
+        assert_eq!(got.unwrap(), 100_000);
+        assert_eq!(asked.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_quote_that_never_covers_the_payment_is_refused() {
+        let (got, asked) = sized(100_000, u64::MAX).await;
+        assert!(got.is_err());
+        assert_eq!(asked.len(), QUOTE_ROUNDS);
+    }
 }

@@ -22,6 +22,7 @@ export const it: Record<string, Message> = {
   "pay.route.moveFirst.toShielded": "Il tuo {source} non può inviare direttamente a un indirizzo Shielded. Sposta i fondi nel tuo saldo Shielded, poi invia da lì.",
   "pay.route.moveFirst.toPlatform": "Il tuo {source} non può inviare direttamente a un indirizzo Platform. Sposta i fondi nel tuo saldo Platform, poi invia da lì.",
   "pay.route.moveFirst.mixedToPlatform": "I fondi mixati non possono andare direttamente su Platform. Spostali prima nel tuo saldo Shielded oppure invia dal tuo portafoglio Dash.",
+  "pay.route.oneRecipient": "Un invio in due passaggi va a un solo destinatario alla volta. Rimuovi gli altri destinatari per inviare dal tuo {source}.",
   "pay.route.moveFirst.actionShielded": "Sposta su Shielded",
   "pay.route.moveFirst.actionPlatform": "Sposta su Platform",
   "pay.route.confirm.title": "Invia in due passaggi",

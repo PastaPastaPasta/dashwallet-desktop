@@ -94,6 +94,28 @@ impl Fixture {
         })
     }
 
+    /// Takes the coin at `outpoint` out of the wallet, as a spend would.
+    fn spend(&self, outpoint: OutPoint) {
+        let session = Arc::clone(&self.session);
+        let id = self.wallet;
+        let inner = Arc::clone(&session);
+        self.engine.block_on(async move {
+            session
+                .on_runtime(async move {
+                    let wallet = inner.wallet(&id).await?;
+                    let mut state = wallet.state_mut().await;
+                    (state.core_wallet.accounts.standard_bip44_accounts)
+                        .get_mut(&0)
+                        .expect("BIP44 account 0")
+                        .utxos
+                        .remove(&outpoint);
+                    Ok::<_, EngineError>(())
+                })
+                .await
+                .unwrap()
+        })
+    }
+
     fn begin(&self, own: &str) -> Result<(RouteRecord, Step1Running), EngineError> {
         self.engine.block_on(
             self.session
@@ -464,4 +486,84 @@ fn an_open_route_survives_a_restart_and_holds_a_second_one() {
         ),
         "moving"
     );
+}
+
+#[test]
+fn funds_once_ready_stay_ready_when_spent_from_the_dash_wallet() {
+    let f = fixture(false);
+    let own = f.own_address();
+    let (record, running) = f.begin(&own).unwrap();
+    f.note(&record.id, RouteStep1::Sent { reference: None });
+    drop(running);
+    let coin = f.credit_at(&own, 13, EXPECTED, true);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Ready
+    );
+    // The coin leaves the address (a send from the Dash wallet, or mixing):
+    // the route stays ready, across a restart too, and stays the open one.
+    f.spend(coin);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Ready
+    );
+    let f = f.reopen();
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Failed),
+        RouteState::Ready
+    );
+    assert_eq!(refusal(f.begin(&f.own_address())), "open");
+}
+
+#[test]
+fn a_noted_step1_that_failed_at_its_source_moved_nothing_for_good() {
+    let f = fixture(false);
+    let own = f.own_address();
+    let (record, running) = f.begin(&own).unwrap();
+    f.note(
+        &record.id,
+        RouteStep1::Sent {
+            reference: Some("m".into()),
+        },
+    );
+    drop(running);
+    assert_eq!(f.state(&record.id, Step1Evidence::Seen), RouteState::Moving);
+    // The pending move failed and can no longer land.
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Failed),
+        RouteState::NotMoved
+    );
+    let f = f.reopen();
+    // Noted for good: coins that reach the address later never ready it,
+    // whatever the source says, so a new route for the same payment is the
+    // only one that can pay.
+    f.credit_at(&own, 14, EXPECTED, true);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Seen),
+        RouteState::NotMoved
+    );
+    assert_eq!(refusal(f.finish(&record.id)), "notMoved");
+    f.begin(&f.own_address()).unwrap();
+}
+
+#[test]
+fn unconfirmed_funds_without_an_instantsend_lock_are_not_ready() {
+    let f = fixture(false);
+    let own = f.own_address();
+    let (record, running) = f.begin(&own).unwrap();
+    f.note(&record.id, RouteStep1::Sent { reference: None });
+    drop(running);
+    f.credit_at(&own, 15, EXPECTED, false);
+    let views = f
+        .engine
+        .block_on(f.session.route_views(f.wallet, &HashMap::new()))
+        .unwrap();
+    let view = views
+        .into_iter()
+        .find(|v| v.record.id == record.id)
+        .unwrap();
+    assert_eq!(view.state, RouteState::Moving);
+    assert_eq!(view.arrived_duffs, 0);
+    assert!(!view.record.arrived);
+    assert_eq!(refusal(f.finish(&record.id)), "moving");
 }
