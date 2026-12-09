@@ -55,7 +55,7 @@ export const lock = {
     profileEdit: "Profile update",
     contactRequest: "Contact request",
     accept: "Accepting a request",
-    acceptAndPay: "Accept and pay",
+    acceptAndPay: "Accept and send",
     privateDetails: "Private contact details",
     enableDashPayKeys: "Enabling DashPay keys",
     contactPayment: "Contact payment",
