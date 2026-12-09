@@ -278,7 +278,7 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
   const restoreOnly = useRestored().data === true;
   const picker = useNetworkPicker();
   const showPicker = onCancel === null && (picker.available || picker.loading);
-  // A first run opens no network until the choice (#1867): neither action goes on before it.
+  // A first run opens no network until the choice (issue 1867): neither action goes on before it.
   const wait = showPicker && (picker.loading || picker.switching !== null || picker.firstRun);
   return (
     <>

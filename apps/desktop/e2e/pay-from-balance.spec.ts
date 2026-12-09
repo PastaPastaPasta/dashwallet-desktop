@@ -274,6 +274,17 @@ for (const theme of THEMES) {
 }
 
 
+test("PAY-FROM mixed coins held after a mixing session: the Mixed row shows them and says they are held, not that there are none", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("coinjoin-held", "light"));
+  await page.getByTestId("shortcut-send").click();
+  await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.10000100 tDASH");
+  await expect(page.getByTestId("pay-from-mixed-reason")).toHaveText("None of your mixed coins can be sent right now. Some of your CoinJoin coins are held after a mixing session: Return to Core in Settings ▸ CoinJoin moves them to your Dash wallet.");
+  await expect(page.getByTestId("pay-from-mixed").getByRole("radio")).toBeDisabled();
+  await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
+  expect(errors).toEqual([]);
+});
+
 test("PAY-FROM an address payment uses the Mixed source", async ({ page }) => {
   await page.goto(fixtureUrl("coinjoin-mixing", "light"));
   await page.getByTestId("shortcut-send").click();

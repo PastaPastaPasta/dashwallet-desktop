@@ -1322,7 +1322,7 @@ export type ErrorCode = AppCode | EngineCode | VaultCode | SignerCode | SendCode
  * Fields some codes carry. Credit amounts are decimal strings (see
  * `dto::credits`); duff amounts are numbers.
  */
-export type ErrorData = { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
+export type ErrorData = { "kind": "dexSellLimit", duffs: number, minimum: boolean, } | { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
 /**
  * The Platform flows holding a lease.
  */
@@ -2107,7 +2107,7 @@ export type MasternodesTab = "myMasternodes" | "governance" | "names";
 export type MixedCoinsChunk = { inputs: number, amount: number, fee: number, };
 
 /**
- * The consolidation round before a move to Shielded (iOS #1221): the
+ * The consolidation round before a move to Shielded (iOS issue 1221): the
  * CoinJoin account's final coins combined, at most 500 per transaction,
  * each onto one fresh address of the same CoinJoin account.
  */

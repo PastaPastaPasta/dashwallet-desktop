@@ -211,6 +211,7 @@ export class IpcBackend implements Backend {
   bitrefillGiftCardDraft = cmd.bitrefillGiftCardDraft;
   bitrefillGiftCardBroadcast = cmd.bitrefillGiftCardBroadcast;
   dexAssets = cmd.dexAssets;
+  dexSellMax = cmd.dexSellMax;
   dexQuote = cmd.dexQuote;
   dexOrders = cmd.dexOrders;
   dexRefreshOrder = cmd.dexRefreshOrder;

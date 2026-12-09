@@ -8,4 +8,10 @@ export const ja: Record<string, Message> = {
   "app.file.dialog": "ファイルダイアログを表示できませんでした。", "app.file.read": "ファイルを読み込めませんでした。", "app.file.write": "ファイルを保存できませんでした。",
   "onboarding.phrase.wordCount": "リカバリーフレーズは 12、15、18、21、24 個の単語です。", "onboarding.phrase.unknownWords": { one: "単語 {words} は単語リストにありません。", other: "単語 {words} は単語リストにありません。" }, "onboarding.forgot.title": "パスフレーズをリセット", "onboarding.unfinished.title": "未完了の転送",
   "pay.coins.fee": "取引手数料", "pay.coins.recommended": "推奨", "pay.coins.custom": "カスタム", "pay.coins.targetLabel": "確認時間の目標",
+  "common.pendingAmount": "{amount} は承認待ち",
+  "common.fundsConfirming": "{amount} は承認待ちです。数分後にもう一度お試しください。",
+  "common.noSpendable": "使用できる Dash がありません。",
+  "dex.sell.maxBelowMinimum": "交換の最低額は {amount} です。",
+  "dex.sell.maxAboveMaximum": "交換の上限額は {amount} です。",
+  "dex.sell.maxUnavailable": "最大額を計算できませんでした。もう一度お試しください。",
 };

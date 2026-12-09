@@ -316,6 +316,7 @@ commands! {
     #[facade(
         "Engine::open_network",
         "Engine::close_network",
+        "Engine::clear_gift_card_sessions",
         "NetworkSession::upgrade_notice"
     )]
     fn open_network(
@@ -340,11 +341,17 @@ commands! {
         let session = match &*slot {
             Some(s) if *s.network() == network => Arc::clone(s),
             active => {
-                if let Some(old) = active {
-                    let old = old.network().clone();
-                    close_active(&state, &mut slot, engine.close_network(old).await)?;
+                let previous = active.as_ref().map(|s| s.network().clone());
+                if let Some(old) = &previous {
+                    close_active(&state, &mut slot, engine.close_network(old.clone()).await)?;
                 }
                 let s = open_any_network(&state, &network, settings).await?;
+                if let Some(old) = &previous
+                    && let Err(error) = engine.clear_gift_card_sessions(old).await
+                {
+                    engine.close_network(network.clone()).await?;
+                    return Err(AppError::from(error));
+                }
                 *slot = Some(Arc::clone(&s));
                 s
             }
@@ -375,6 +382,7 @@ commands! {
     ///
     /// [`Engine::close_network_unless_busy`]: dw_engine::Engine::close_network_unless_busy
     #[facade(
+        "Engine::clear_gift_card_sessions",
         "Engine::close_network_unless_busy",
         "NetworkSession::leases",
         "NetworkSession::mixing_busy"
@@ -406,6 +414,7 @@ commands! {
                 s
             }
             active => {
+                let previous = active.as_ref().map(|s| s.network().clone());
                 if let Some(s) = active {
                     let old = s.network().clone();
                     drop(s);
@@ -441,7 +450,17 @@ commands! {
                     }
                     state.walletconnect.on_network_closed().await;
                 }
-                match open_window_network(&state, &target, SessionSettings::default(), true).await {
+                let opened = async {
+                    let session = open_window_network(&state, &target, SessionSettings::default(), true).await?;
+                    if let Some(old) = previous.as_ref()
+                        && let Err(error) = engine.clear_gift_card_sessions(old).await
+                    {
+                        engine.close_network(target.clone()).await?;
+                        return Err(AppError::from(error));
+                    }
+                    Ok(session)
+                }.await;
+                match opened {
                     Ok(s) => {
                         *slot = Some(Arc::clone(&s));
                         s
@@ -957,6 +976,7 @@ pub(crate) fn close_active(
         return closed.map_err(Into::into);
     }
     *slot = None;
+    state.gift_cards.network_closed();
     state.clear_handles();
     Ok(closed?)
 }

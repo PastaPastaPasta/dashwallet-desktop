@@ -8,4 +8,10 @@ export const ru: Record<string, Message> = {
   "app.file.dialog": "Не удалось показать диалог файлов.", "app.file.read": "Не удалось прочитать файл.", "app.file.write": "Не удалось сохранить файл.",
   "onboarding.phrase.wordCount": "Фразы восстановления содержат 12, 15, 18, 21 или 24 слова.", "onboarding.phrase.unknownWords": { one: "Слово {words} отсутствует в списке.", few: "Слова {words} отсутствуют в списке.", many: "Слов {words} нет в списке.", other: "Слово {words} отсутствует в списке." }, "onboarding.forgot.title": "Сбросить пароль", "onboarding.unfinished.title": "Незавершённые переводы",
   "pay.coins.fee": "Комиссия транзакции", "pay.coins.recommended": "Рекомендуемая", "pay.coins.custom": "Своя", "pay.coins.targetLabel": "Целевое время подтверждения",
+  "common.pendingAmount": "{amount} ожидает подтверждения",
+  "common.fundsConfirming": "{amount} пока не подтверждено. Повторите попытку через несколько минут.",
+  "common.noSpendable": "Нет доступных для расходования Dash.",
+  "dex.sell.maxBelowMinimum": "Минимальная сумма обмена — {amount}.",
+  "dex.sell.maxAboveMaximum": "Максимальная сумма обмена — {amount}.",
+  "dex.sell.maxUnavailable": "Не удалось рассчитать максимум. Повторите попытку.",
 };

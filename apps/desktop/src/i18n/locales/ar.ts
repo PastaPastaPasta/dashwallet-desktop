@@ -8,4 +8,10 @@ export const ar: Record<string, Message> = {
   "app.file.dialog": "تعذر عرض مربع حوار الملفات.", "app.file.read": "تعذر قراءة الملف.", "app.file.write": "تعذر حفظ الملف.",
   "onboarding.phrase.wordCount": "تتكون عبارات الاسترداد من 12 أو 15 أو 18 أو 21 أو 24 كلمة.", "onboarding.phrase.unknownWords": { one: "الكلمة {words} ليست في قائمة الكلمات.", other: "الكلمات {words} ليست في قائمة الكلمات." }, "onboarding.forgot.title": "إعادة تعيين عبارة المرور", "onboarding.unfinished.title": "التحويلات غير المكتملة",
   "pay.coins.fee": "رسوم المعاملة", "pay.coins.recommended": "موصى به", "pay.coins.custom": "مخصص", "pay.coins.targetLabel": "الوقت المستهدف للتأكيد",
+  "common.pendingAmount": "{amount} قيد التأكيد",
+  "common.fundsConfirming": "لا يزال {amount} قيد التأكيد. أعد المحاولة بعد بضع دقائق.",
+  "common.noSpendable": "لا يتوفر داش قابل للإنفاق.",
+  "dex.sell.maxBelowMinimum": "الحد الأدنى للمبادلة هو {amount}.",
+  "dex.sell.maxAboveMaximum": "الحد الأقصى للمبادلة هو {amount}.",
+  "dex.sell.maxUnavailable": "تعذّر حساب الحد الأقصى. أعد المحاولة.",
 };
