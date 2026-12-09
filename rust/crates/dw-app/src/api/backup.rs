@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 
 use dw_engine::backup::BackupHeader;
 use dw_engine::{
-    BackupInfo, BackupPolicy, CoreExportFormat, CoreMnemonicCompatibility, ExportReport,
+    BackupFailure, BackupInfo, BackupPolicy, CompatFailure, CoreExportFormat, CoreMnemonicCompatibility, ExportReport,
     ExportWarning, ImportReport, KeyMaterial, WalletFileKind,
 };
 use serde::{Deserialize, Serialize};
@@ -401,22 +401,40 @@ fn backup_destination(dir: &Path, file_name: &str) -> Result<PathBuf, AppError> 
     }
 }
 
-/// Creates the session's `backups` directory (0700 on Unix) when absent so a
+/// Creates the session's backup directory (0700 on Unix) when missing, so a
 /// manual backup or Dash Core export works before the first automatic backup
-/// has run (or when automatic backups are off). An existing entry (including a
-/// non-directory or symlink) is left untouched for the engine's own check.
-async fn ensure_backup_directory(session: &dw_engine::NetworkSession) {
+/// has run (or when automatic backups are off), and refuses it, with
+/// `unwritable`'s error, unless it is the folder itself: a symlink or
+/// junction there would send the file somewhere else.
+async fn prepare_backup_directory(
+    session: &dw_engine::NetworkSession,
+    unwritable: fn(String) -> dw_engine::EngineError,
+) -> Result<(), AppError> {
     let data_dir = session.data_dir().to_path_buf();
-    let backup_dir = session.backup_directory();
-    let _ = tauri::async_runtime::spawn_blocking(move || {
-        if matches!(
-            std::fs::symlink_metadata(&backup_dir),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound
-        ) {
-            let _ = dw_fs::create_owned_dir(&data_dir, Path::new(dw_engine::backup::BACKUP_DIR));
+    let dir = session.backup_directory();
+    let prepared = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let name = dir.display();
+        let linked = || {
+            format!("{name} is a link; backups and exports are written only to the wallet's own folder")
+        };
+        let is_link = |meta: &std::fs::Metadata| meta.file_type().is_symlink();
+        if std::fs::symlink_metadata(&dir).is_ok_and(|meta| is_link(&meta)) {
+            return Err(linked());
         }
+        dw_fs::create_owned_dir(&data_dir, Path::new(dw_engine::backup::BACKUP_DIR))
+            .map_err(|e| format!("{name}: {e}"))?;
+        let meta = std::fs::symlink_metadata(&dir).map_err(|e| format!("{name}: {e}"))?;
+        if is_link(&meta) {
+            return Err(linked());
+        }
+        if !meta.is_dir() {
+            return Err(format!("{name} is not a directory"));
+        }
+        Ok(())
     })
-    .await;
+    .await
+    .map_err(dw_engine::EngineError::from)?;
+    prepared.map_err(|e| unwritable(e).into())
 }
 
 commands! {
@@ -439,7 +457,7 @@ commands! {
         let id = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
         let dest = backup_destination(&session.backup_directory(), &file_name)?;
-        ensure_backup_directory(&session).await;
+        prepare_backup_directory(&session, |e| BackupFailure::DestinationUnwritable(e).into()).await?;
         Ok(session
             .backup_wallet(id, dest, passphrase)
             .await?
@@ -629,7 +647,7 @@ commands! {
         let id = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
         let dest = backup_destination(&session.backup_directory(), &file_name)?;
-        ensure_backup_directory(&session).await;
+        prepare_backup_directory(&session, |e| CompatFailure::DestinationUnwritable(e).into()).await?;
         Ok(session
             .export_for_core(id, format.into(), dest, grant_id)
             .await?
@@ -743,7 +761,11 @@ mod tests {
             backup_destination(dir, "Main-2026-10-06-09-05-00-dumpwallet.txt").unwrap(),
             dir.join("Main-2026-10-06-09-05-00-dumpwallet.txt")
         );
+        let longest = "é".repeat(MAX_BACKUP_FILE_NAME_BYTES / 2);
+        assert!(backup_destination(dir, &longest).is_ok());
+        assert!(backup_destination(dir, "\u{feff}x.dwbackup").is_ok());
         let too_long = "a".repeat(MAX_BACKUP_FILE_NAME_BYTES + 1);
+        let too_long_unicode = "é".repeat(MAX_BACKUP_FILE_NAME_BYTES / 2 + 1);
         for bad in [
             "",
             " ",
@@ -765,6 +787,11 @@ mod tests {
             "bad\0name.dwbackup",
             "bad\nname.dwbackup",
             too_long.as_str(),
+            too_long_unicode.as_str(),
+            "x\u{85}",
+            "x\u{80}y.dwbackup",
+            "x\u{3000}",
+            "\u{2028}x.dwbackup",
         ] {
             let err = backup_destination(dir, bad).unwrap_err();
             assert_eq!(err.code_str(), "invalid_argument", "accepted {bad:?}");

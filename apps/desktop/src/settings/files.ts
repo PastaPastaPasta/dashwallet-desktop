@@ -65,13 +65,19 @@ export const FilesText = {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** Letters, digits, `-` and `_`; anything else becomes `-`. "wallet" when nothing is left. */
+/** The longest stem: with the time and the longest suffix, well inside the backend's 200-byte name. */
+const MAX_STEM = 64;
+
+/** Letters, digits, `-` and `_`; anything else becomes `-`. At most `MAX_STEM` characters (one
+ * character can normalize to several letters). "wallet" when nothing is left. */
 export function fileStem(name: string): string {
   const stem = name
     .normalize("NFKD")
     .replace(/\p{M}/gu, "")
     .replace(/[^A-Za-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-+/, "")
+    .slice(0, MAX_STEM)
+    .replace(/-+$/, "");
   return stem || "wallet";
 }
 

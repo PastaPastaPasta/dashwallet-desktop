@@ -99,6 +99,15 @@ describe("fixture settings engine", () => {
     await expect(cmd.importWatchOnly(xpub, { name: null, birthHeight: null, lookahead: null })).rejects.toMatchObject({ code: "wallet_already_exists" });
   });
 
+  it("takes the same bare file names as the backend", async () => {
+    for (const bad of ["é".repeat(101), "x\u0085", "x\u0080y.dwbackup", "x\u3000", "\u2028x.dwbackup", "a:b.dwbackup", "a\\b.dwbackup"]) {
+      await expect(cmd.backupWallet(W, bad, null)).rejects.toMatchObject({ code: "invalid_argument" });
+    }
+    for (const good of ["é".repeat(100), "\ufeffx.dwbackup"]) {
+      expect(await cmd.backupWallet(W, good, null)).toMatchObject({ path: `${FIXTURE_BACKUP_DIR}/${good}` });
+    }
+  });
+
   it("backs up with the vault's passphrase and restores with it", async () => {
     const file = "Main-manual.dwbackup";
     const dest = `${FIXTURE_BACKUP_DIR}/${file}`;

@@ -540,16 +540,20 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
 /** A closed wallet answers `wallet_not_found` to every wallet-scoped call (QT-101). */
 export const isClosed = (w: World, walletId: string) => w.settings.closed.includes(walletId);
 
-/** Resolves a bare file name inside `FIXTURE_BACKUP_DIR`, matching dw-app's `backup_destination`. */
+/** Rust's `char::is_whitespace` (Unicode White_Space): `str::trim` strips these, and only these. */
+const EDGE_SPACE = /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]|[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]$/;
+
+/** Resolves a bare file name inside `FIXTURE_BACKUP_DIR`, matching dw-app's `backup_destination`
+ * (a UTF-8 byte limit, Rust's whitespace and Unicode control characters). */
 function backupDestination(fileName: string): string {
   if (
     fileName.length === 0 ||
-    fileName.length > 200 ||
-    fileName.trim() !== fileName ||
+    new TextEncoder().encode(fileName).length > 200 ||
+    EDGE_SPACE.test(fileName) ||
     fileName.startsWith(".") ||
     fileName.endsWith(".") ||
-    /[/\\:\0]/.test(fileName) ||
-    /[\u0000-\u001f\u007f]/.test(fileName)
+    /[/\\:]/.test(fileName) ||
+    /[\u0000-\u001f\u007f-\u009f]/.test(fileName)
   ) {
     throw fail("invalid_argument", "fileName must be a bare file name without path separators");
   }
