@@ -341,6 +341,7 @@ export function Pay({
   const live = liveSources(network.kind);
   const rows = fromRows({
     coreDuffs: coreRowDuffs(advanced.coins === "selected", available, core?.core), mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
+    mixedFailed: mixedAvailableRead.failed, mixedHeld: coinjoin?.balances.heldFromMixing,
     coreReason: recipientPool ? t("pay.contact.from.transparentSource") : undefined,
     directAddress: contact === null, recipientPool, shielded: pools.shielded, platform: pools.platform,
     amount: (d) => shown.withUnit(d), discreet, acceptsToo: accepts, shieldedHold: pools.shieldedHold,
