@@ -192,7 +192,7 @@ test.describe("Shielded spends off", () => {
     await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
     await page.getByTestId("pay-add-recipient").click();
     await page.getByTestId("pay-more-2-address").fill(SHIELDED_ADDRESS);
-    await expect(page.getByTestId("pay-more-2").locator(".field-error").first()).toHaveText("This is a shielded address. This wallet cannot pay shielded addresses yet.");
+    await expect(page.getByTestId("pay-more-2").locator(".field-error").first()).toHaveText("This is a shielded address. This wallet cannot send to shielded addresses yet.");
     expect(errors).toEqual([]);
   });
 
