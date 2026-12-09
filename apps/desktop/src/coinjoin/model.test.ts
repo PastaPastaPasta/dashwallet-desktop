@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import type { AppError } from "../api/generated/commands";
-import type { CoinJoinLimits, CoinJoinStatus } from "../api/generated/types";
+import type { CoinJoinLimits, CoinJoinPoolMessage, CoinJoinStatus } from "../api/generated/types";
 import {
   actionFailureText,
   announcement,
@@ -15,6 +15,8 @@ import {
   levelOf,
   lockLine,
   pageFacts,
+  poolMessageLine,
+  resumeView,
   settingsFailureText,
   START_WINDOW_MS,
   statusLine,
@@ -140,7 +142,8 @@ describe("coinjoinView", () => {
 
   it("S6 finished: running at 100 %, also while it waits for new coins", () => {
     const full = { ...status().progress, overallPercent: 100 };
-    expect(view(status({ state: "mixing", status: { kind: "mixingInProgress" }, progress: full }))).toMatchObject({
+    const mixedAll = { ...status().balances, fullyMixed: 100_000_000 };
+    expect(view(status({ state: "mixing", status: { kind: "mixingInProgress" }, progress: full, balances: mixedAll }))).toMatchObject({
       state: "finished",
       title: CoinJoinText.fullyMixed,
       percent: 100,
@@ -151,11 +154,41 @@ describe("coinjoinView", () => {
     expect(view(status({ state: "mixing", status: { kind: "idle" }, progress: full }))).toMatchObject({ state: "finished", busy: false, line: null });
   });
 
-  it("S7 mixing: percent floored, mixed of total, Core's line", () => {
+  it("S7 mixing: the percent is the mixed amount of the target, floored, beside Core's line", () => {
     const v = view(status({ state: "mixing", status: { kind: "waitingInQueue" } }));
-    expect(v).toMatchObject({ state: "mixing", title: CoinJoinText.mixing, percent: 42, line: "Submitted to masternode, waiting in queue ." });
+    expect(v).toMatchObject({ state: "mixing", title: CoinJoinText.mixing, percent: 25, line: "Submitted to masternode, waiting in queue ." });
     expect(v.mixed).toBe("0.25000000 tDASH of 1.00000000 tDASH");
-    expect(view(status({ state: "mixing", status: { kind: "masternode", message: "queueFull" } })).line).toBe("Masternode: Masternode queue is full.");
+  });
+
+  describe("the percent and the amount agree (dash-qt's completion only says whether mixing has begun)", () => {
+    const at = (fullyMixed: number, overallPercent: number, target = 116_901_169) =>
+      view(
+        status({
+          state: "mixing",
+          status: { kind: "mixingInProgress" },
+          balances: { ...status().balances, fullyMixed },
+          amountAndRounds: { amount: target, rounds: 4, insufficientInputs: false },
+          progress: { ...status().progress, overallPercent },
+        }),
+      );
+
+    it("nothing fully mixed reads 0 %, though partly mixed coins move dash-qt's completion to 14 %", () => {
+      expect(at(0, 14.3)).toMatchObject({ percent: 0, mixed: "0.00000000 tDASH of 1.16901169 tDASH", progressed: true, state: "mixing" });
+    });
+
+    it("partly mixed: the share of the target that is fully mixed, floored", () => {
+      expect(at(58_450_584, 71)).toMatchObject({ percent: 49, mixed: "0.58450584 tDASH of 1.16901169 tDASH" });
+      expect(at(58_450_585, 71).percent).toBe(50);
+    });
+
+    it("fully mixed reads 100 %, and above a lowered target too", () => {
+      expect(at(116_901_169, 100)).toMatchObject({ percent: 100, state: "finished", mixed: "1.16901169 tDASH of 1.16901169 tDASH" });
+      expect(at(300_000_000, 100)).toMatchObject({ percent: 100, mixed: "1.16901169 tDASH of 1.16901169 tDASH" });
+    });
+
+    it("a zero target reads 0 %", () => {
+      expect(at(0, 0, 0).percent).toBe(0);
+    });
   });
 
   it("D3: a target lowered below the mixed balance shows the target as mixed (review Sol r1 #2)", () => {
@@ -168,6 +201,7 @@ describe("coinjoinView", () => {
     });
     expect(view(lowered)).toMatchObject({ state: "finished", mixed: "2.00000000 tDASH of 2.00000000 tDASH" });
     expect(view({ ...lowered, state: "idle" }).mixed).toBe("2.00000000 tDASH of 2.00000000 tDASH");
+    expect(view(lowered).percent).toBe(100);
   });
 
   it("masks the amounts in discreet mode", () => {
@@ -202,7 +236,7 @@ describe("coinjoinView", () => {
   });
 
   it("S13 done and S14 off; a stop asked for or by Settings is not news", () => {
-    expect(view(status({ progress: { ...status().progress, overallPercent: 100 } }))).toMatchObject({ state: "done", title: CoinJoinText.fullyMixed, onHome: false });
+    expect(view(status({ progress: { ...status().progress, overallPercent: 100 }, balances: { ...status().balances, fullyMixed: 100_000_000 } }))).toMatchObject({ state: "done", title: CoinJoinText.fullyMixed, onHome: false });
     const fresh = { ...status().progress, overallPercent: 0, denominatedPercent: 0, partiallyMixedPercent: 0, mixedPercent: 0, averageRounds: 0 };
     for (const stopReason of [null, "disabled"] as const)
       expect(view(status({ stopReason, progress: fresh })), String(stopReason)).toMatchObject({ state: "off", title: CoinJoinText.notStarted, action: { kind: "start" }, onHome: false });
@@ -216,6 +250,109 @@ describe("coinjoinView", () => {
   it("0.1.x row 25: after the user's own Stop the title is Mixing stopped, with no line, not on Home, Start offered", () => {
     const v = view(status({ stopReason: "userRequested" }));
     expect(v).toMatchObject({ state: "off", title: CoinJoinText.stopped, line: null, action: { kind: "start", disabled: false }, onHome: false, dismissable: false });
+  });
+});
+
+describe("a masternode's message (poolMessageLine)", () => {
+  const all: CoinJoinPoolMessage[] = [
+    "alreadyHave", "denom", "entriesFull", "existingTx", "fees", "invalidCollateral", "invalidInput", "invalidScript", "invalidTx", "maximum", "mnList", "mode",
+    "nonStandardPubkey", "notAMasternode", "queueFull", "recent", "session", "missingTx", "version", "noError", "success", "entriesAdded", "sizeMismatch",
+  ];
+  const line = (message: CoinJoinPoolMessage) => view(status({ state: "mixing", status: { kind: "masternode", message } })).line;
+
+  it("says nothing when all is well: no error, success, entries added", () => {
+    for (const m of ["noError", "success", "entriesAdded"] as const) {
+      expect(poolMessageLine(m), m).toBeNull();
+      expect(line(m), m).toBeNull();
+      expect(statusLine({ kind: "masternode", message: m }), m).toBeNull();
+    }
+  });
+
+  it("says a real problem in plain words, with what mixing does about it", () => {
+    expect(line("queueFull")).toBe("A masternode was busy. Mixing tries another one on its own.");
+    expect(line("recent")).toBe("A masternode was busy. Mixing tries another one on its own.");
+    expect(line("entriesFull")).toBe("A masternode was busy. Mixing tries another one on its own.");
+    expect(line("denom")).toBe("No matching mixing session was found this time. Mixing keeps looking on its own.");
+    expect(line("session")).toBe("A mixing session ended before it finished. Mixing tries again on its own.");
+    expect(line("version")).toBe("A masternode would not mix with this version of DashPay Desktop. Mixing tries another one; if this keeps happening, update DashPay Desktop.");
+    for (const m of ["nonStandardPubkey", "notAMasternode", "invalidCollateral", "fees", "mnList"] as const)
+      expect(line(m), m).toBe("A masternode turned down this mixing step. Mixing tries again on its own; you don't need to do anything.");
+  });
+
+  it("never shows Core's protocol text or a Masternode: prefix", () => {
+    for (const m of all) {
+      const text = poolMessageLine(m);
+      if (text === null) continue;
+      expect(text, m).not.toMatch(/^Masternode:|!|Unknown response|Session not complete|No errors detected/);
+    }
+  });
+
+  it("a paused mixer keeps its waiting line", () => {
+    expect(view(status({ state: "mixing", status: { kind: "noMasternodes" } })).line).toBe("No Masternodes detected.");
+  });
+});
+
+describe("resumeView (Home's Mixing tile and its info sheet)", () => {
+  const inputs = { lock: "unlocked" as const, syncing: false, amount };
+
+  it("offers Resume mixing once mixing has stopped, with nothing in the way", () => {
+    for (const stopReason of ["userRequested", "vaultLocked", "sessionClosed", "walletUnloaded", null] as const)
+      expect(resumeView(status({ stopReason }), inputs), String(stopReason)).toEqual({ kind: "resume", short: null, reason: null });
+    expect(resumeView(status(), { ...inputs, lock: "unlockedMixingOnly" })?.kind).toBe("resume");
+    expect(resumeView(status(), { ...inputs, lock: "unencrypted" })?.kind).toBe("resume");
+  });
+
+  it("offers nothing while the mixer runs or winds down, or before the status is read", () => {
+    expect(resumeView(status({ state: "mixing" }), inputs)).toBeNull();
+    expect(resumeView(status({ state: "stopping" }), inputs)).toBeNull();
+    expect(resumeView(undefined, inputs)).toBeNull();
+  });
+
+  it("locked: Unlock to resume, and why", () => {
+    expect(resumeView(status(), { ...inputs, lock: "locked" })).toEqual({ kind: "unlock", short: null, reason: "The wallet is locked. Unlock it, at least for mixing, to resume mixing." });
+  });
+
+  it("syncing: Resume mixing, saying the mixer waits for the sync", () => {
+    expect(resumeView(status(), { ...inputs, syncing: true })).toEqual({
+      kind: "resume",
+      short: null,
+      reason: "The wallet is still syncing. Mixing resumes now and takes its next step once syncing finishes.",
+    });
+  });
+
+  it("not enough to mix: the minimum, no button", () => {
+    expect(resumeView(status({ unavailable: { kind: "insufficientFunds", minDuffs: 140_001 } }), inputs)).toEqual({
+      kind: "tooLittle",
+      short: "Not enough to mix",
+      reason: "CoinJoin requires at least 0.00140001 tDASH to use.",
+    });
+    // The lock does not help: the funds are the reason.
+    expect(resumeView(status({ unavailable: { kind: "insufficientFunds", minDuffs: 140_001 } }), { ...inputs, lock: "locked" })?.kind).toBe("tooLittle");
+  });
+
+  it("coins still held from an earlier round and nothing else to mix: Return to Core on the CoinJoin page first", () => {
+    const held = { ...status().balances, heldFromMixing: 20_000_200, plainMixable: 0, mixableUnfinished: 0 };
+    const expected = {
+      kind: "held",
+      short: "Coins still held",
+      reason: "0.20000200 tDASH is still held from an earlier mixing round, and there is nothing else to mix. Return it to Core on the CoinJoin page, then resume mixing.",
+    };
+    expect(resumeView(status({ balances: held }), inputs)).toEqual(expected);
+    expect(resumeView(status({ balances: { ...held, plainMixable: 100_000_000 }, unavailable: { kind: "insufficientFunds", minDuffs: 140_001 } }), inputs)).toEqual(expected);
+    // Held coins beside coins mixing can use: it resumes with those, and the held ones wait.
+    expect(resumeView(status({ balances: { ...held, plainMixable: 100_000_000 } }), inputs)?.kind).toBe("resume");
+    expect(resumeView(status({ balances: { ...held, mixableUnfinished: 1 } }), inputs)?.kind).toBe("resume");
+  });
+
+  it("turned off in Settings: Open Settings; watch-only: why, no button", () => {
+    expect(resumeView(status({ unavailable: { kind: "disabled" } }), inputs)).toEqual({ kind: "settings", short: CoinJoinText.disabledTitle, reason: CoinJoinText.disabled });
+    expect(resumeView(status({ unavailable: { kind: "watchOnly" } }), inputs)).toEqual({ kind: "watchOnly", short: CoinJoinText.watchOnly, reason: CoinJoinText.watchOnly });
+  });
+
+  it("a refused start says why (D9), for each refusal the engine has", () => {
+    expect(actionFailureText(appError("coinjoin.vault_locked"), amount)).toBe("Unlock the wallet, at least for mixing, and try again.");
+    expect(actionFailureText(appError("coinjoin.move_running"), amount)).toBe(CoinJoinText.moveRunning);
+    expect(actionFailureText(appError("coinjoin.insufficient_funds"), amount)).toBe("CoinJoin requires at least the minimum balance to use.");
   });
 });
 
@@ -320,9 +457,15 @@ describe("pageFacts (the CoinJoin page's status)", () => {
   it("keeps the progress once mixing has made some, after a stop by the user, a lock or an error", () => {
     const stopped = view(status({ stopReason: "userRequested" }));
     expect(pageFacts(stopped, amount(25_000_000))).toBe(stopped);
-    expect(pageFacts(stopped, amount(25_000_000))).toMatchObject({ percent: 42, mixed: "0.25000000 tDASH of 1.00000000 tDASH" });
+    expect(pageFacts(stopped, amount(25_000_000))).toMatchObject({ percent: 25, mixed: "0.25000000 tDASH of 1.00000000 tDASH" });
     const locked = view(status({ stopReason: "vaultLocked" }));
-    expect(pageFacts(locked, amount(25_000_000))).toMatchObject({ state: "locked", percent: 42 });
+    expect(pageFacts(locked, amount(25_000_000))).toMatchObject({ state: "locked", percent: 25 });
+  });
+
+  it("keeps the progress when only partly mixed coins show it: 0 % of the target, not the mixed balance alone", () => {
+    const partly = view(status({ stopReason: "userRequested", balances: { ...status().balances, fullyMixed: 0 }, progress: { ...status().progress, overallPercent: 14 } }));
+    expect(partly).toMatchObject({ title: CoinJoinText.stopped, percent: 0 });
+    expect(pageFacts(partly, amount(0))).toBe(partly);
   });
 
   it("says nothing while there is no status", () => {
