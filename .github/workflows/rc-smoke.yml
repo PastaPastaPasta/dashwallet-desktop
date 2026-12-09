@@ -99,14 +99,20 @@ jobs:
         run: |
           git rev-parse HEAD; codesign -dv "$APP" 2>&1 | grep -E "Identifier|Signature|flags" || true
           rc=0
-          for launch in open exec; do
-            for m in image others; do
-              echo "::group::$launch $m"
-              LAUNCH=$launch ci/qr-image-repro/macos.sh "$APP" "$RUNNER_TEMP/out/$launch-$m" "$m" || rc=1
-              pkill -f "[D]ashPay Desktop.app/Contents/MacOS" || true; sleep 3
-              echo "::endgroup::"
-            done
-          done
+          # launch mode net discreet dwell
+          while read -r launch m net discreet dwell; do
+            name="$launch-$m-$net-d$discreet"
+            echo "::group::$name"
+            LAUNCH=$launch NET=$net DISCREET=$discreet DWELL=$dwell ci/qr-image-repro/macos.sh "$APP" "$RUNNER_TEMP/out/$name" "$m" || rc=1
+            pkill -f "[D]ashPay Desktop.app/Contents/MacOS" || true; sleep 3
+            echo "::endgroup::"
+          done <<'EOF'
+          open image testnet 0 60
+          open image testnet 1 60
+          open others testnet 0 2
+          open image offline 0 2
+          exec image offline 0 2
+          EOF
           exit $rc
       - name: Crash reports
         if: always()

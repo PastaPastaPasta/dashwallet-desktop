@@ -29,7 +29,12 @@ pass="qr repro ${GITHUB_RUN_ID:-local} pass!"
 data="${RUNNER_TEMP:-$out}/dw-qr-data-$mode"
 rm -rf "$data"; mkdir -m 700 -p "$data"
 exe="$app/Contents/MacOS/$(defaults read "$app/Contents/Info.plist" CFBundleExecutable)"
-args=(--datadir "$data" --network regtest --no-platform --dapi https://127.0.0.1:1 --window-size 1280x800)
+# NET=testnet: the real testnet, syncing while the dialog is up; else regtest with no network.
+if [[ "${NET:-offline}" == testnet ]]; then
+  args=(--datadir "$data" --network testnet --window-size 1280x800)
+else
+  args=(--datadir "$data" --network regtest --no-platform --dapi https://127.0.0.1:1 --window-size 1280x800)
+fi
 # LAUNCH=open: through LaunchServices, as Finder or the Dock starts it; else run directly.
 if [[ "${LAUNCH:-exec}" == open ]]; then
   open -n -a "$app" --stdout "$out/app.log" --stderr "$out/app.err.log" --env RUST_BACKTRACE=1 --env DW_LOG=info --args "${args[@]}"
@@ -105,6 +110,7 @@ create_wallet() {
   echo "wallet created and open"
 }
 open_send() {
+  if [[ "${DISCREET:-0}" == 1 ]]; then "$ax" press "$pid" '^Hide balance' 20 AXCheckBox || return 1; fi
   "$ax" press "$pid" '^(Send|Pay)$' 30 || return 1
   "$ax" wait "$pid" '^Image$' 60 || return 1
   echo "Send form with the scan sources"
@@ -140,6 +146,8 @@ camera() {
 }
 image_cancel() {
   "$ax" press "$pid" '^Image$' 30 AXButton || return 1
+  "$ax" wait "$pid" '^Open QR Code Image$' 20 >/dev/null || { stays_alive 1; return 1; }
+  stays_alive "${DWELL:-2}" || return 1
   "$ax" sheet-press "$pid" '^Cancel$' 30 || { stays_alive 1; return 1; }
   stays_alive 3 || return 1
   "$ax" dump "$pid" "$out/ax-after-cancel.txt" >/dev/null
