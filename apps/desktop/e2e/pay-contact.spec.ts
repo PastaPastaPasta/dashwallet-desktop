@@ -379,7 +379,7 @@ test("IOS-074 the pane's Pay and Accept and pay open the tab on that contact", a
   // dave's lock: the pane says so and Pay leads to the banner.
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
   await row("dave").click();
-  await expect(page.getByTestId("contact-pane-note")).toHaveText("A payment to this contact may have been sent. Send shows it and checks it again.");
+  await expect(page.getByTestId("contact-pane-note")).toHaveText("A payment to this contact may have been sent. The Send screen shows it and checks it again.");
   await page.getByTestId("contact-pay").click();
   await expect(page.getByTestId("pay-banner")).toHaveAttribute("data-kind", "paymentLock");
 });

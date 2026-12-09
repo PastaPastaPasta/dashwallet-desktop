@@ -118,7 +118,7 @@ export const contacts = {
     unreadable: "Could not read this contact: {error}",
     acceptPay: "Accept and send",
     sentNote: "Contact request sent. You become contacts once they accept it.",
-    lockedNote: "A payment to this contact may have been sent. Send shows it and checks it again.",
+    lockedNote: "A payment to this contact may have been sent. The Send screen shows it and checks it again.",
     pay: "Send",
     ignoredNote: "You ignored this contact request.",
     unignore: "Unignore",
