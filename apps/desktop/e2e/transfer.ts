@@ -91,6 +91,23 @@ async function maxFills(page: Page, quote: string, value: RegExp, fee: RegExp | 
 /** Max refused because the account has more than 50 coins. */
 const MAX_TOO_MANY = /^Max needs at most 50 coins; this wallet has \d+\. Enter an amount instead\.$/;
 
+/** A Dash wallet Max's confirmation: the network fee comes out of the coins it moves, then the route's
+ * own fee out of the rest. */
+const MAX_REVIEW = {
+  coreToShielded: {
+    testId: "shielded-quote",
+    caption: "You’ll receive about",
+    secondFee: "Platform pool fee",
+    note: "The network fee comes out of the coins you’re moving. The pool fee is deducted before the rest reaches Shielded.",
+  },
+  coreToPlatform: {
+    testId: "platform-fund-confirm",
+    caption: "You’ll receive at least",
+    secondFee: "Platform fee, at most",
+    note: "The network fee comes out of the coins you’re moving. The Platform fee comes out of the rest.",
+  },
+} as const;
+
 /** A Dash wallet Max through Continue: the confirmation names everything it moves and its fee, and
  * each amount it leaves behind (`notes`), none at 0. */
 async function maxConfirm(page: Page, route: "coreToShielded" | "coreToPlatform", notes: RegExp[]) {
@@ -99,9 +116,11 @@ async function maxConfirm(page: Page, route: "coreToShielded" | "coreToPlatform"
   await expect(page.getByTestId("transfer-continue")).toBeEnabled();
   await page.getByTestId("transfer-continue").click();
   await view(page, route, "steps");
-  const quote = page.getByTestId(route === "coreToShielded" ? "shielded-quote" : "platform-fund-confirm");
-  await expect(quote.locator(".review-summary-caption")).toHaveText(/You’ll receive (about|at least)/);
-  await expect(quote.locator(".review-summary-note")).toHaveText(/^The network fee is added to the amount\./);
+  const review = MAX_REVIEW[route];
+  const quote = page.getByTestId(review.testId);
+  await expect(quote.locator(".review-summary-caption")).toHaveText(review.caption);
+  await expect(quote.locator("dt")).toHaveText(["From", "To", "Network fee, at most", review.secondFee, "Total, at most"]);
+  await expect(quote.locator(".review-summary-note")).toHaveText(review.note);
   await expect(page.getByTestId("core-max-note")).toHaveText(notes);
   await expect(page.getByTestId(GO[route])).toBeEnabled();
 }
