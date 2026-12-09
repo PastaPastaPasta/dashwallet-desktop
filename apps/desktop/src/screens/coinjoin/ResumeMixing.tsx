@@ -85,7 +85,7 @@ export function ResumeTileAction({ r, onRefused }: { r: ResumeMixing; onRefused:
   const label = buttonLabel(resume, t);
   return (
     <DashButton
-      variant="tintedWhite"
+      variant="filledWhiteBlue"
       size="small"
       data-testid="breakdown-mixing-resume"
       data-kind={resume.kind}

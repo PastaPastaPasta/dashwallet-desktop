@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { seedExplainerDismissed } from "./coinjoin";
 import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
@@ -58,10 +59,10 @@ for (const theme of THEMES) {
 
 test("a resume the engine refuses opens the sheet, which says why; the tile keeps the real state", async ({ page }) => {
   const errors = await open(page, "coinjoin-resume");
-  // The vault locked behind the page's back: the engine refuses the start.
-  await page.evaluate(() => void (window.__dwFixture!.world.lock.state = "locked"));
+  // A move of mixed coins started behind the page's back: the engine refuses the start.
+  await page.evaluate((w) => void (window.__dwFixture!.world.coinjoin.sweeping = [w]), FIXTURE_WALLET_ID);
   await tileResume(page).click();
-  await expect(sheet(page).getByTestId("balance-info-resume-problem")).toHaveText("Unlock the wallet, at least for mixing, and try again.");
+  await expect(sheet(page).getByTestId("balance-info-resume-problem")).toHaveText("A move of your mixed coins is running. Start mixing once it ends.");
   await expect(sheet(page).getByTestId("balance-info-mixing-state")).toHaveText("Mixing stopped");
   await expect(sheet(page).getByTestId("balance-info-resume")).toBeEnabled();
   await expect(tileSubtitle(page)).toHaveText("Mixing stopped");

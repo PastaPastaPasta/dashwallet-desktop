@@ -61,6 +61,8 @@ export interface CoinJoinWorld {
   restoredOutpoints?: string[];
   /** CoinJoin-account outpoints (`txid:vout`) held by a coordinator hand-off (`Legacy` / `FinalInputs` / `Collateral`). */
   heldOutpoints?: string[];
+  /** Wallets whose move of mixed coins is running: Start is refused `coinjoin.move_running`, as the engine's is. */
+  sweeping?: string[];
 }
 
 /** The step of the fixture's drain left possibly sent. */
@@ -383,6 +385,7 @@ export function coinjoinHandlers({ wallet, grant, useGrant }: CoinJoinDeps): Han
       if (world.lock.state === "locked" || world.lock.state === "noVault") throw fail("coinjoin.vault_locked", "vault locked");
       const m = (world.coinjoin.mixers[walletId] ??= idleMixer());
       if (m.state === "mixing") return null;
+      if (world.coinjoin.sweeping?.includes(walletId)) throw fail("coinjoin.move_running", "a move of mixed coins is running");
       if ((w.summary.balances?.confirmed ?? 0) < COINJOIN_LIMITS.minMixingBalance)
         throw fail("coinjoin.insufficient_funds", "balance below the mixing minimum", { kind: "limit", duffs: COINJOIN_LIMITS.minMixingBalance });
       Object.assign(m, { state: "mixing", stopReason: null, status: { kind: "idle" } });
