@@ -228,6 +228,30 @@ test("Home's document never scrolls, whatever the history and notices hold", asy
   expect(errors).toEqual([]);
 });
 
+test("History stays put when mixing stops with nothing left to mix, so the Mixing tile goes", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await seedExplainerDismissed(page);
+  await page.goto(fixtureUrl("coinjoin-mixing", "light"));
+  await expect(page.getByTestId("coinjoin-card")).toHaveAttribute("data-state", "mixing");
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const rounds = f.world.coinjoin.settings.rounds;
+    for (const u of f.world.wallets[0].coins) if (u.coinjoinDenominated) u.coinjoinRounds = rounds;
+    f.emit({ kind: "eventsOverflowed" });
+  });
+  await expect(page.getByTestId("breakdown-mixed")).toContainText("0.300003");
+  await expect(page.getByTestId("breakdown-mixing")).toBeVisible();
+  await fontsReady(page);
+  const mixing = await historyBoxes(page);
+  await page.getByTestId("coinjoin-card-action").click();
+  await page.getByTestId("coinjoin-stop-confirm").click();
+  await expect(page.getByTestId("coinjoin-card")).toHaveCount(0);
+  await expect(page.getByTestId("breakdown-mixing")).toHaveCount(0);
+  await expect(page.getByTestId("breakdown-mixed")).toBeVisible();
+  expect(await historyBoxes(page)).toEqual(mixing);
+  expect(errors).toEqual([]);
+});
+
 test("the CoinJoin and unfinished-transfer cards sit with the notices, so History stays put as they change", async ({ page }) => {
   const errors = trackPageErrors(page);
   await seedExplainerDismissed(page);
