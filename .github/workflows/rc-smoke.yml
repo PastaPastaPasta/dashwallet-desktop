@@ -63,12 +63,15 @@ jobs:
       # As release.yml: per user and silent into a private directory (/D= last, unquoted). The
       # installer starts the app when it finishes; that copy and its WebView2 processes are stopped.
       - name: Install the NSIS installer (silent)
+        id: install
         run: |
           dest="$RUNNER_TEMP\\dw-install"
           exe="$(cygpath -u "$dest")/dashpay-desktop.exe"
           MSYS2_ARG_CONV_EXCL='*' "$ASSET" /S "/D=$dest" >/dev/null 2>&1 </dev/null &
+          installer=$!
           for _ in $(seq 120); do [[ -f "$exe" ]] && break; sleep 1; done
           [[ -f "$exe" ]] || { echo "::error::the installer left no dashpay-desktop.exe in $dest"; exit 1; }
+          wait "$installer" || true
           sleep 15
           taskkill //IM dashpay-desktop.exe //F || true
           taskkill //IM msedgewebview2.exe //F || true
@@ -93,7 +96,9 @@ jobs:
           Write-Host $line; $line | Set-Content (Join-Path $env:OUT 'stack-reserve.txt')
           if ($reserve -lt 8388608) { Write-Host "::error::the installed exe reserves $reserve bytes of main-thread stack, less than 8388608"; exit 1 }
 
+      # Runs after a failed stack check too, so the job shows how such a build behaves.
       - name: Create, restore, exit and relaunch the installed app (UI Automation)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         timeout-minutes: 30
         shell: powershell
         run: ci/rc-smoke/windows-flow.ps1 -Exe $env:INSTALLED_EXE -Out (Join-Path $env:OUT 'flow')

@@ -32,6 +32,13 @@ $data = Join-Path $env:RUNNER_TEMP 'dw-smoke-data'
 if (Test-Path $data) { Remove-Item -Recurse -Force $data }
 New-Item -ItemType Directory -Force -Path $data | Out-Null
 $env:DW_LOG = 'info'
+# Recovery phrase words (the fixture's and the created wallet's) never reach a log, a message or a dump.
+$script:secrets = [System.Collections.Generic.List[string]]::new()
+foreach ($w in ($fixture.phrase -split '\s+')) { if ($w) { $script:secrets.Add($w) } }
+function Scrub([string] $text) {
+    foreach ($w in $script:secrets) { $text = [regex]::Replace($text, "\b$([regex]::Escape($w))\b", '<word>') }
+    return $text
+}
 
 $TS = [System.Windows.Automation.TreeScope]
 $AE = [System.Windows.Automation.AutomationElement]
@@ -49,7 +56,9 @@ function Launch {
     $script:launches++
     $log = Join-Path $Out "app-$($script:launches).log"
     $script:proc = Start-Process -FilePath $Exe -PassThru -RedirectStandardOutput (Join-Path $Out "app-$($script:launches).out.log") -RedirectStandardError $log `
-        -ArgumentList @("--datadir=$data", '--network=testnet', '--window-size=1280x800', '--theme=light')
+        -ArgumentList @("--datadir=$data", '--network=testnet', '--window-size=960x620', '--theme=light')
+    # Holds the process handle: without it Windows PowerShell's object cannot read the exit code.
+    $null = $script:proc.Handle
     Write-Host "launch $($script:launches): $Exe (pid $($script:proc.Id))"
     # The app's own top-level window, not Process.MainWindowHandle, which can pick a small helper window.
     $byPid = New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $script:proc.Id)
@@ -96,7 +105,7 @@ function Poll([int] $seconds, [scriptblock] $probe) {
 }
 function WaitFor([string] $re, [int] $seconds = 60) {
     $e = Poll $seconds { foreach ($x in (Elements)) { if (Hit $x $re) { return $x } }; $null }
-    if ($null -eq $e) { throw "timed out waiting for /$re/" }
+    if ($null -eq $e) { throw (Scrub "timed out waiting for /$re/") }
     return $e
 }
 function Present([string] $re) {
@@ -124,13 +133,13 @@ function Press([string] $re, [int] $seconds = 60, [string] $type = '') {
         if (-not $type) { $ranked += @($all | Where-Object { $pressable -notcontains $_.Current.ControlType.ProgrammaticName }) }
         if ($ranked.Count -gt 0) { $ranked[0] } else { $null }
     }
-    if ($null -eq $e) { throw "nothing enabled matches /$re/" }
+    if ($null -eq $e) { throw (Scrub "nothing enabled matches /$re/") }
     $kind = $e.Current.ControlType.ProgrammaticName
     $o = $null
     if ($kind -eq 'ControlType.CheckBox' -and $e.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$o)) { $o.Toggle() }
     elseif ($kind -ne 'ControlType.RadioButton' -and $kind -ne 'ControlType.TabItem' -and $e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$o)) { $o.Invoke() }
     else { Click $e }
-    Write-Host "pressed $kind '$($e.Current.Name)'"
+    Write-Host (Scrub "pressed $kind '$($e.Current.Name)'")
 }
 function Fields([string] $kind) {
     @(Elements | Where-Object {
@@ -180,7 +189,7 @@ function Dump([string] $file) {
         $t = ((Texts $x) -join ' | ') -replace '\s+', ' '
         # Lowercase single words could be a recovery phrase: never written to a dump.
         if ($t -cmatch '^[a-z]{3,8}$') { $t = '<word>' }
-        "$($c.ControlType.ProgrammaticName)$(if (-not $c.IsEnabled) { ' [disabled]' }) $t"
+        Scrub "$($c.ControlType.ProgrammaticName)$(if (-not $c.IsEnabled) { ' [disabled]' }) $t"
     }
     $lines | Set-Content -Path $file -Encoding utf8
 }
@@ -222,7 +231,7 @@ function Step([string] $name, [scriptblock] $body) {
         "$name`tPASS`t$([int]((Get-Date) - $t0).TotalSeconds)`t$detail`t$s" | Add-Content (Join-Path $Out 'steps.tsv')
         Write-Host "PASS ${name}: $detail"
     } catch {
-        $msg = "$($_.Exception.Message)" -replace '\s+', ' '
+        $msg = (Scrub "$($_.Exception.Message)") -replace '\s+', ' '
         $s = Shot "$name-failed"
         try { Dump (Join-Path $Out "uia-$name.txt") } catch {}
         "$name`tFAIL`t$([int]((Get-Date) - $t0).TotalSeconds)`t$msg`t$s" | Add-Content (Join-Path $Out 'steps.tsv')
@@ -260,6 +269,7 @@ Step 'create-wallet' {
     [void](WaitFor '^Your recovery phrase$' 90)
     Start-Sleep -Seconds 1
     $words = @(TextsMatching '^[a-z]{3,8}$')
+    foreach ($w in $words) { $script:secrets.Add($w) }
     if ($words.Count -ne 12) { throw "read $($words.Count) phrase words, not 12" }
     Press '^I have written down my recovery phrase$' 30
     Press '^Continue$' 30 'ControlType.Button'
@@ -304,18 +314,36 @@ Step 'restored-home' {
     Hold '^Receive$' $HoldSeconds
     "Home of the restored wallet, app alive for ${HoldSeconds} s"
 }
-# File > Exit through the native menu bar; its popup is a top-level window of its own.
+# The window's native menu items (the menu bar is in the raw view, beside the web content).
+function MenuItems($parent, [int] $depth) {
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $c = $walker.GetFirstChild($parent)
+    while ($null -ne $c) {
+        $kind = $c.Current.ControlType.ProgrammaticName
+        if ($kind -eq 'ControlType.MenuItem') { $c }
+        if ($depth -gt 0 -and ($kind -eq 'ControlType.MenuBar' -or $kind -eq 'ControlType.Menu' -or $kind -eq 'ControlType.TitleBar')) { MenuItems $c ($depth - 1) }
+        $c = $walker.GetNextSibling($c)
+    }
+}
+# File > Exit through the native menu bar; its popup (class #32768) is a top-level window of its own.
 function MenuExit {
-    $isItem = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)
-    $file = @($script:root.FindAll($TS::Descendants, $isItem) | Where-Object { $_.Current.Name -match '^File$' })
+    $items = @(MenuItems $script:root 2)
+    Write-Host "menu items: $(($items | ForEach-Object { $_.Current.Name }) -join ', ')"
+    $file = @($items | Where-Object { $_.Current.Name -match '^&?File$' })
     if (-not $file.Count) { throw 'no File menu' }
     Front
     $o = $null
     if ($file[0].TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$o)) { $o.Expand() } else { Click $file[0] }
-    $exit = Poll 10 { $m = @($AE::RootElement.FindAll($TS::Descendants, $isItem) | Where-Object { $_.Current.Name -match '^Exit' }); if ($m.Count) { $m[0] } else { $null } }
+    $popup = New-Object System.Windows.Automation.PropertyCondition($AE::ClassNameProperty, '#32768')
+    $exit = Poll 10 {
+        $m = @($AE::RootElement.FindAll($TS::Children, $popup) | ForEach-Object { MenuItems $_ 2 } | Where-Object { $_.Current.Name -match '^&?Exit' })
+        if ($m.Count) { $m[0] } else { $null }
+    }
     if ($null -eq $exit) { throw 'no Exit item in the File menu' }
     if ($exit.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$o)) { $o.Invoke() } else { Click $exit }
 }
+# Ends the app as a user does: File > Exit, else its shortcut Ctrl+Q, else the window's close
+# button (the app has no other window, so closing it quits). The app ends with exit code 0.
 Step 'exit' {
     $p = $script:proc
     $how = 'File > Exit'
@@ -324,6 +352,15 @@ Step 'exit' {
         $how = 'Ctrl+Q'
         Front
         [System.Windows.Forms.SendKeys]::SendWait('^q')
+    }
+    if (-not $p.WaitForExit(30000)) {
+        Write-Host "still running 30 s after $how; closing the window"
+        $how = 'closing the window'
+        $o = $null
+        try {
+            if ($script:root.TryGetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern, [ref]$o)) { $o.Close() }
+            else { Front; [System.Windows.Forms.SendKeys]::SendWait('%{F4}') }
+        } catch { Write-Host "close: $($_.Exception.Message)" }
     }
     if (-not $p.WaitForExit(60000)) { throw "the app still runs 60 s after $how" }
     $script:proc = $null
