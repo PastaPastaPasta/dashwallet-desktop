@@ -1058,13 +1058,6 @@ impl Vault {
         }
     }
 
-    fn os_key_retirement_pending(&self) -> bool {
-        self.inner()
-            .file
-            .as_ref()
-            .is_some_and(|f| f.slot_p.is_some() && f.slot_o.is_some())
-    }
-
     /// Current state. In-memory read; also drops expired grants.
     pub fn status(&self) -> VaultStatus {
         let now = self.now();
@@ -1239,12 +1232,10 @@ impl Vault {
             // so a failed delete or crash never orphans the key without a record.
             self.persist(&writer, next)
         })?;
-        let mut status = {
+        {
             let ops = self.epoch_guard();
-            let mut inner = self.inner();
-            inner.forget_key(&ops);
-            self.status_of(&inner)
-        };
+            self.inner().forget_key(&ops);
+        }
         drop(writer);
 
         if let Some(o) = old_slot {
@@ -1269,8 +1260,9 @@ impl Vault {
                 }
             }
         }
-        status.os_key_retirement_pending = self.os_key_retirement_pending();
-        Ok(status)
+        // One snapshot after the OS-store call, which runs with no vault lock
+        // held: a lock, unlock or retirement meanwhile shows as it is.
+        Ok(self.status())
     }
 
     fn delete_retired_slot_o(&self, o: &OsSlot) -> Result<(), VaultError> {
@@ -1336,7 +1328,7 @@ impl Vault {
         let writer = self.writer();
         let (dek, backup_kek) = self.check_passphrase(&writer, passphrase)?;
         let link_dek = Zeroizing::new(*dek);
-        let (mut status, vault_id) = {
+        let vault_id = {
             let ops = self.epoch_guard();
             let mut inner = self.inner();
             inner.install_key(dek, scope, &ops);
@@ -1346,16 +1338,16 @@ impl Vault {
             } else {
                 clear_signing_window(&mut inner);
             }
-            let vault_id = inner.file.as_ref().map(|f| f.vault_id.clone());
-            (self.status_of(&inner), vault_id)
+            inner.file.as_ref().map(|f| f.vault_id.clone())
         };
         if let Some(vault_id) = vault_id {
-            status.unsealed_links = self.sync_links_after_key(&link_dek, &vault_id);
+            self.sync_links_after_key(&link_dek, &vault_id);
         }
         drop(writer);
         self.try_retire_slot_o();
-        status.os_key_retirement_pending = self.os_key_retirement_pending();
-        Ok(status)
+        // One snapshot after the OS-store call (see `encrypt`): a `lock()`
+        // while it ran reports `Locked`, not the state before it.
+        Ok(self.status())
     }
 
     /// Drops the data key, revokes every grant and invalidates every
@@ -1451,7 +1443,7 @@ impl Vault {
             wrapped_dek: crypto::seal(&kek, &dek[..], &aad)?,
         });
         self.persist(&writer, next)?;
-        let mut status = {
+        {
             let ops = self.epoch_guard();
             let mut inner = self.inner();
             inner.revoke(&ops);
@@ -1460,12 +1452,11 @@ impl Vault {
             if inner.dek.is_some() {
                 inner.backup_kek = Some(BackupKek::of(kdf, &salt, &kek));
             }
-            self.status_of(&inner)
-        };
+        }
         drop(writer);
         self.try_retire_slot_o();
-        status.os_key_retirement_pending = self.os_key_retirement_pending();
-        Ok(status)
+        // One snapshot after the OS-store call (see `encrypt`).
+        Ok(self.status())
     }
 
     /// What identifies slot P: the vault and its wrapped data key, which

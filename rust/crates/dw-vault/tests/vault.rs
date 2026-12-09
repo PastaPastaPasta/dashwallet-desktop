@@ -587,6 +587,38 @@ fn encrypt_keeps_slot_o_on_delete_failure_and_retries_on_unlock() {
     assert_eq!(&revealed.phrase[..], b"phrase-1");
 }
 
+/// `unlock` retries the OS-store delete with no vault lock held, so a lock
+/// can land while it runs. The status it returns is one snapshot taken after
+/// the retry: `Locked` with retirement done, never `Unlocked` with it done.
+#[test]
+fn unlock_reports_a_lock_that_overlapped_slot_o_retirement() {
+    let fx = Fixture::new();
+    let os = Arc::new(FlakyDeleteOsStore::new(false));
+    let v = open_with_flaky_os(&fx, &os);
+    v.create(None).unwrap();
+    v.store_wallet_secret(&wallet(1), &secret(1)).unwrap();
+    let grant = v
+        .authorize(GrantPurpose::ChangeCredential, None, Credential::None)
+        .unwrap();
+    os.set_fail_delete(true);
+    assert!(
+        v.encrypt(PASS, &grant.id)
+            .unwrap()
+            .os_key_retirement_pending
+    );
+
+    os.set_fail_delete(false);
+    let locker = v.clone();
+    os.set_after_delete(move || {
+        locker.lock();
+    });
+    let status = v.unlock(PASS, UnlockScope::Full).unwrap();
+    assert!(!status.os_key_retirement_pending);
+    assert_eq!(status.state, LockState::Locked);
+    assert_eq!(status, v.status());
+    assert_eq!(os.len(), 0);
+}
+
 /// Reopening a vault with a pending `slot_o` must NOT call the OS store or
 /// retire `slot_o` until `slot_p` is proven by a valid passphrase (#2055).
 #[test]
