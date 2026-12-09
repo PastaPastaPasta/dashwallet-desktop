@@ -29,8 +29,17 @@ pass="qr repro ${GITHUB_RUN_ID:-local} pass!"
 data="${RUNNER_TEMP:-$out}/dw-qr-data-$mode"
 rm -rf "$data"; mkdir -m 700 -p "$data"
 exe="$app/Contents/MacOS/$(defaults read "$app/Contents/Info.plist" CFBundleExecutable)"
-RUST_BACKTRACE=1 DW_LOG=info "$exe" --datadir "$data" --network regtest --no-platform --dapi https://127.0.0.1:1 --window-size 1280x800 >"$out/app.log" 2>&1 &
-pid=$!
+args=(--datadir "$data" --network regtest --no-platform --dapi https://127.0.0.1:1 --window-size 1280x800)
+# LAUNCH=open: through LaunchServices, as Finder or the Dock starts it; else run directly.
+if [[ "${LAUNCH:-exec}" == open ]]; then
+  open -n -a "$app" --stdout "$out/app.log" --stderr "$out/app.err.log" --env RUST_BACKTRACE=1 --env DW_LOG=info --args "${args[@]}"
+  pid=""
+  for _ in $(seq 40); do pid="$(pgrep -n -f "^$exe" || true)"; [[ -n "$pid" ]] && break; sleep 0.5; done
+  [[ -n "$pid" ]] || { echo "no process for $exe"; exit 1; }
+else
+  RUST_BACKTRACE=1 DW_LOG=info "$exe" "${args[@]}" >"$out/app.log" 2>&1 &
+  pid=$!
+fi
 echo "launched $exe (pid $pid)"
 
 : >"$out/steps.tsv"
@@ -131,23 +140,32 @@ camera() {
 }
 image_cancel() {
   "$ax" press "$pid" '^Image$' 30 AXButton || return 1
-  stays_alive 8 || return 1
-  "$ax" dump "$pid" "$out/ax-image-dialog.txt" >/dev/null
-  grep -E "AXSheet|Open QR Code Image|AXOpenPanel|Cancel" "$out/ax-image-dialog.txt" | head -5
-  "$ax" key "$pid" 53 >/dev/null
+  "$ax" sheet-press "$pid" '^Cancel$' 30 || { stays_alive 1; return 1; }
+  stays_alive 3 || return 1
+  "$ax" dump "$pid" "$out/ax-after-cancel.txt" >/dev/null
+  grep -q "AXSheet" "$out/ax-after-cancel.txt" && { echo "the dialog is still open"; return 1; }
+  "$ax" press "$pid" '^Image$' 20 AXButton >/dev/null || { echo "Image did not come back"; return 1; }
+  "$ax" sheet-press "$pid" '^Cancel$' 30 >/dev/null || return 1
   stays_alive 5 || return 1
-  echo "dialog shown and cancelled; process $pid alive"
+  "$ax" wait "$pid" '^Image$' 10 >/dev/null || return 1
+  echo "dialog shown and cancelled twice; process $pid alive"
 }
 image_choose() {
+  cp "$qr" "$HOME/Documents/qr-2107.png"; cp "$qr" "$HOME/Desktop/qr-2107.png"
   "$ax" press "$pid" '^Image$' 30 AXButton || return 1
-  stays_alive 6 || return 1
-  "$ax" key "$pid" 5 cmd,shift >/dev/null
-  sleep 2
-  "$ax" type "$pid" "$qr" >/dev/null
-  sleep 1
-  "$ax" key "$pid" 36 >/dev/null
-  sleep 2
-  "$ax" key "$pid" 36 >/dev/null
+  "$ax" sheet-press "$pid" '^Cancel$' 30 >/dev/null || return 1
+  "$ax" press "$pid" '^Image$' 30 AXButton || return 1
+  sleep 3
+  "$ax" dump "$pid" "$out/ax-choose-dialog.txt" >/dev/null
+  if "$ax" sheet-select "$pid" '^qr-2107' 15; then
+    sleep 1
+  else
+    osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $pid) to true" -e 'delay 1' \
+      -e 'tell application "System Events" to keystroke "g" using {command down, shift down}' -e 'delay 2' \
+      -e "tell application \"System Events\" to keystroke \"$HOME/Documents/qr-2107.png\"" -e 'delay 1' \
+      -e 'tell application "System Events" to key code 36' -e 'delay 2' || true
+  fi
+  "$ax" sheet-press "$pid" '^Open$' 10 || osascript -e 'tell application "System Events" to key code 36' || true
   stays_alive 5 || return 1
   filled
 }

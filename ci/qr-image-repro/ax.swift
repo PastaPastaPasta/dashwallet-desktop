@@ -11,6 +11,8 @@
 //   ax buttons PID REGEX                     button titles that match
 //   ax key PID CODE [cmd,shift,...]          one key press posted to the app
 //   ax type PID TEXT                         key events for TEXT
+//   ax sheet-press PID REGEX [SECONDS]       AXPress a button of an open sheet or dialog
+//   ax sheet-select PID REGEX [SECONDS]      select the row of an open sheet whose text matches
 //   ax clip-png PID FILE                     put FILE (a PNG) on the general pasteboard
 import AppKit
 import ApplicationServices
@@ -190,6 +192,35 @@ case "type":
     guard a.count >= 4 else { die("type PID TEXT") }
     typeText(pid, a[3])
     print("typed \(a[3].count) characters")
+case "sheet-press", "sheet-select":
+    let r = re(a[3]), secs = a.count > 4 ? Double(a[4])! : 30
+    func sheetEls() -> [AXUIElement] {
+        var out: [AXUIElement] = []
+        let app = AXUIElementCreateApplication(pid)
+        for w in (attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? [] {
+            walk(w) { e, _ in
+                if role(e) == "AXSheet" || (role(e) == "AXWindow" && subrole(e) == "AXDialog") { walk(e) { k, _ in out.append(k) } }
+            }
+        }
+        return out
+    }
+    if a[1] == "sheet-press" {
+        guard let el = poll(secs, { sheetEls().first { role($0) == "AXButton" && hit(r, $0) && enabled($0) } }) else { die("no enabled sheet button /\(a[3])/") }
+        let err = AXUIElementPerformAction(el, kAXPressAction as CFString)
+        print("pressed sheet button \(label(el)) (\(err.rawValue))")
+        if err != .success { die("AXPress failed") }
+    } else {
+        guard let el = poll(secs, { sheetEls().first { (role($0) == "AXStaticText" || role($0) == "AXTextField") && hit(r, $0) } }) else { die("no sheet text /\(a[3])/") }
+        var row: AXUIElement? = el
+        while let cur = row, role(cur) != "AXRow" {
+            var parent: AnyObject?
+            row = AXUIElementCopyAttributeValue(cur, kAXParentAttribute as CFString, &parent) == .success ? (parent as! AXUIElement) : nil
+        }
+        guard let target = row else { die("no row holds /\(a[3])/") }
+        let err = AXUIElementSetAttributeValue(target, kAXSelectedAttribute as CFString, kCFBooleanTrue)
+        print("selected row \(label(el)) (\(err.rawValue))")
+        if err != .success { die("AXSelected failed") }
+    }
 case "clip-png":
     guard a.count >= 4, let data = FileManager.default.contents(atPath: a[3]) else { die("clip-png PID FILE") }
     let pb = NSPasteboard.general
