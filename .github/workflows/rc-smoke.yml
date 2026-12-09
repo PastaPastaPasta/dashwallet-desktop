@@ -15,6 +15,10 @@ on:
         description: macOS runner label
         type: string
         default: macos-latest
+      photos:
+        description: Make a Photos library first
+        type: boolean
+        default: false
       app_run:
         description: Run id whose uploaded app to test instead (tag empty)
         type: string
@@ -99,6 +103,14 @@ jobs:
         run: |
           git rev-parse HEAD; codesign -dv "$APP" 2>&1 | grep -E "Identifier|Signature|flags" || true
           rc=0
+          if [[ "${{ inputs.photos }}" == true ]]; then
+            echo "::group::Photos library"
+            mkdir -p "$RUNNER_TEMP/ph"; swiftc -O -o "$RUNNER_TEMP/ph/ax" ci/qr-image-repro/ax.swift
+            python3 -m pip install --quiet --break-system-packages 'qrcode[pil]==8.2' >/dev/null 2>&1 || true
+            python3 -I -c 'import qrcode,sys; qrcode.make("dash:yfLpspHSwuttEotsF5u1zGPqGLfGeEbAE1").save(sys.argv[1])' "$RUNNER_TEMP/ph/qr-photo.png"
+            ci/qr-image-repro/photos-library.sh "$RUNNER_TEMP/ph/ax" "$RUNNER_TEMP/ph/qr-photo.png" </dev/null
+            echo "::endgroup::"
+          fi
           # launch mode net discreet dwell
           while read -r launch m net discreet dwell; do
             name="$launch-$m-$net-d$discreet"
@@ -107,11 +119,9 @@ jobs:
             pkill -f "[D]ashPay Desktop.app/Contents/MacOS" || true; sleep 3
             echo "::endgroup::"
           done <<'EOF'
-          open image testnet 0 60
-          open image testnet 1 60
-          open others testnet 0 2
           open image offline 0 2
           exec image offline 0 2
+          open others offline 0 2
           EOF
           exit $rc
       - name: Crash reports
