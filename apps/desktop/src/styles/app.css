@@ -1688,11 +1688,17 @@ select.verbatim,
   display: flex;
   flex-direction: column;
   align-items: center;
-  height: calc(var(--dw-layout-hero-height) + var(--hero-held-line));
+  height: calc(var(--dw-layout-hero-height) + var(--hero-held-line) + var(--hero-tile-action));
   padding: var(--dw-space-l) var(--dw-layout-page-padding-h) 0;
   background: var(--dw-role-hero);
   color: var(--dw-role-text-on-hero);
   --hero-held-line: 0px;
+  --hero-tile-action: 0px;
+}
+
+/* A tile's own action row (Resume mixing): one small button's height under the tile. */
+.hero-band:has(.breakdown-action) {
+  --hero-tile-action: calc(var(--dw-type-footnote-medium-line) + 2 * var(--dw-space-xs) + var(--dw-space-sm));
 }
 
 /* The line of coins a dropped payment holds: the band grows by it while it shows. */
@@ -1754,7 +1760,7 @@ select.verbatim,
 
 /* MP-01: the fiat row under the hero amount; the band grows by its line only while it shows. */
 .hero-band:has(.hero-fiat) {
-  height: calc(var(--dw-layout-hero-height) + var(--dw-type-footnote-line) + var(--hero-held-line));
+  height: calc(var(--dw-layout-hero-height) + var(--dw-type-footnote-line) + var(--hero-held-line) + var(--hero-tile-action));
 }
 
 .hero-held {
@@ -1844,6 +1850,63 @@ select.verbatim,
   padding: var(--dw-space-sm) var(--dw-space-l);
 }
 
+/* A tile with its own action (Resume mixing): the tile opens its sheet, the action sits under it. */
+.breakdown-slot {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.breakdown-slot > .breakdown-cell {
+  flex: 1 1 auto;
+}
+
+.breakdown-action {
+  display: flex;
+  align-items: center;
+  block-size: calc(var(--dw-type-footnote-medium-line) + 2 * var(--dw-space-xs));
+  padding: 0 var(--dw-space-l) var(--dw-space-sm);
+  box-sizing: content-box;
+}
+
+/* One line, as the band grows by one button: a long label ends in an ellipsis, its title whole. */
+.breakdown-action .dash-button {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding-block: var(--dw-space-xs);
+  line-height: var(--dw-type-footnote-medium-line);
+}
+
+/* The AA accent: the button's own light blue is below 4.5:1 at this size. */
+.breakdown-action .dash-button-filledWhiteBlue {
+  color: var(--dw-role-accent);
+}
+
+.breakdown-action .breakdown-why {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.breakdown-why {
+  font-size: var(--dw-type-caption2-size);
+  font-weight: var(--dw-type-caption2-weight);
+  line-height: var(--dw-type-caption2-line);
+  opacity: var(--dw-opacity-hero-secondary-text);
+}
+
+.balance-info-mixing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+  margin-top: var(--dw-space-m);
+}
+
 @media (min-width: 980px) {
   .hero-breakdown:has(> :nth-child(7)) .breakdown-cell {
     grid-template-columns: minmax(0, 1fr);
@@ -1860,7 +1923,8 @@ select.verbatim,
     max-width: none;
   }
 
-  .hero-breakdown:has(> :nth-child(9)) .breakdown-cell {
+  .hero-breakdown:has(> :nth-child(9)) .breakdown-cell,
+  .hero-breakdown:has(> :nth-child(9)) .breakdown-action {
     padding-inline: var(--dw-space-m);
   }
 
@@ -1940,7 +2004,7 @@ select.verbatim,
   .hero-breakdown {
     flex-direction: column;
   }
-  .breakdown-cell {
+  .breakdown-cell, .breakdown-slot {
     flex-basis: auto;
   }
   .breakdown-divider {

@@ -61,6 +61,8 @@ export interface CoinJoinWorld {
   restoredOutpoints?: string[];
   /** CoinJoin-account outpoints (`txid:vout`) held by a coordinator hand-off (`Legacy` / `FinalInputs` / `Collateral`). */
   heldOutpoints?: string[];
+  /** Wallets whose move of mixed coins is running: Start is refused `coinjoin.move_running`, as the engine's is. */
+  sweeping?: string[];
 }
 
 /** The step of the fixture's drain left possibly sent. */
@@ -103,7 +105,9 @@ export function coinjoinStatusOf(world: World, w: FixtureWallet): CoinJoinStatus
   const dip9Denom = Math.floor((total * m.progress.denominatedPercent) / 100);
   const dip9Mixed = Math.floor((total * m.progress.mixedPercent) / 100);
   const fullyMixed = dip9Mixed + restoredMixed;
-  const mixableUnfinished = Math.max(0, dip9Denom - dip9Mixed);
+  // As the engine's: held denominations not fully mixed count as unfinished too.
+  const heldUnfinished = w.coins.filter((u) => isHeldCoinJoinCoin(world, u) && u.coinjoinDenominated && (u.coinjoinRounds ?? 0) < settings.rounds && u.confirmations > 0).reduce((n, u) => n + u.amount, 0);
+  const mixableUnfinished = Math.max(0, dip9Denom - dip9Mixed) + heldUnfinished;
   const poolCoins = w.coins.filter((u) => (u.coinjoinRounds !== null || u.coinjoinDenominated) && (u.confirmations > 0 || u.instantLocked) && !u.userLocked && !u.excluded);
   const poolBalance = poolCoins.reduce((sum, u) => sum + u.amount, 0);
   const mixedBalance = poolCoins.filter((u) => (u.coinjoinRounds ?? -1) >= settings.rounds).reduce((sum, u) => sum + u.amount, 0);
@@ -381,6 +385,7 @@ export function coinjoinHandlers({ wallet, grant, useGrant }: CoinJoinDeps): Han
       if (world.lock.state === "locked" || world.lock.state === "noVault") throw fail("coinjoin.vault_locked", "vault locked");
       const m = (world.coinjoin.mixers[walletId] ??= idleMixer());
       if (m.state === "mixing") return null;
+      if (world.coinjoin.sweeping?.includes(walletId)) throw fail("coinjoin.move_running", "a move of mixed coins is running");
       if ((w.summary.balances?.confirmed ?? 0) < COINJOIN_LIMITS.minMixingBalance)
         throw fail("coinjoin.insufficient_funds", "balance below the mixing minimum", { kind: "limit", duffs: COINJOIN_LIMITS.minMixingBalance });
       Object.assign(m, { state: "mixing", stopReason: null, status: { kind: "idle" } });
@@ -595,6 +600,51 @@ export function coinjoinScenarios(base: Base) {
       w.coinjoin.sweepFailure = { kind: "unknown", at: 0 };
       return w;
     },
+    /** Home's Mixing tile after the user's own Stop: Resume mixing, with the saved settings. */
+    "coinjoin-resume": (t: ThemeName | null) => withMixedCoins(mixing(base(t), { state: "idle", stopReason: "userRequested", progress: PROGRESS_42 }), 3),
+    /** The same while the wallet is still syncing: Resume mixing says the mixer waits for the sync. */
+    "coinjoin-resume-syncing": (t: ThemeName | null) => {
+      const w = withMixedCoins(mixing(base(t), { state: "idle", stopReason: "userRequested", progress: PROGRESS_42 }), 3);
+      const main = w.wallets[0];
+      main.summary = { ...main.summary, balances: { ...main.summary.balances!, catchingUp: true } };
+      return w;
+    },
+    /** The same with CoinJoin turned off in Settings: Open Settings in place of Resume mixing. */
+    "coinjoin-resume-disabled": (t: ThemeName | null) => {
+      const w = withMixedCoins(mixing(base(t), { state: "idle", stopReason: "userRequested", progress: PROGRESS_42 }), 3);
+      w.coinjoin.settings = { ...w.coinjoin.settings, enabled: false };
+      return w;
+    },
+    /** Stopped with a partly mixed coin and less than the mixing minimum in the wallet: Not enough to mix. */
+    "coinjoin-resume-too-little": (t: ThemeName | null) => {
+      const w = mixing(base(t), { state: "idle", stopReason: "userRequested", progress: PROGRESS_42 });
+      const main = w.wallets[0];
+      const coin: Utxo = { ...main.coins[0], outpoint: { txid: "c7".repeat(32), vout: 0 }, amount: 100_001, label: null, reserved: false, coinjoinDenominated: true, coinjoinRounds: w.coinjoin.settings.rounds - 1 };
+      main.coins = [coin];
+      const b = main.summary.balances!;
+      main.summary = { ...main.summary, balances: { ...b, confirmed: coin.amount, unconfirmed: 0, coinjoin: coin.amount, total: coin.amount + b.immature + b.locked } };
+      return w;
+    },
+    /** Stopped with only coins an earlier round still holds: Return to Core on the CoinJoin page first. */
+    "coinjoin-resume-held": (t: ThemeName | null) => {
+      const w = mixing(base(t), { state: "idle", stopReason: "userRequested", progress: NO_PROGRESS });
+      const main = w.wallets[0];
+      const rounds = w.coinjoin.settings.rounds;
+      const held: Utxo[] = [rounds, rounds - 1].map((r, i) => ({ ...main.coins[0], outpoint: { txid: `d${i + 4}`.repeat(32), vout: 0 }, amount: 10_000_100, label: null, reserved: true, coinjoinDenominated: true, coinjoinRounds: r }));
+      const sum = held.reduce((n, u) => n + u.amount, 0);
+      main.coins = held;
+      w.coinjoin.heldOutpoints = held.map((u) => `${u.outpoint.txid}:${u.outpoint.vout}`);
+      const b = main.summary.balances!;
+      main.summary = { ...main.summary, balances: { ...b, confirmed: sum, unconfirmed: 0, coinjoin: sum, total: sum + b.immature + b.locked } };
+      return w;
+    },
+    /** Mixing, the masternode's last message "No errors detected.": no line under the state. */
+    "coinjoin-pool-ok": (t: ThemeName | null) => withMixedCoins(mixing(base(t), { status: { kind: "masternode", message: "noError" }, progress: PROGRESS_42 }), 3, true),
+    /** Mixing, a session that ended unfinished ("Session not complete!"): a plain-words line. */
+    "coinjoin-pool-problem": (t: ThemeName | null) => withMixedCoins(mixing(base(t), { status: { kind: "masternode", message: "session" }, progress: PROGRESS_42 }), 3, true),
+    /** Mixing with coins denominated and partly mixed, none fully: dash-qt's completion is 14 %, the card 0 %. */
+    "coinjoin-partly-mixed": (t: ThemeName | null) =>
+      mixing(base(t), { status: { kind: "mixingInProgress" }, progress: { overallPercent: 14.3, denominatedPercent: 100, partiallyMixedPercent: 25, mixedPercent: 0, averageRounds: 1 } }),
     /** S13 with a custom level: 6 rounds set in Settings, mixing done and stopped. */
     "coinjoin-custom": (t: ThemeName | null) => {
       const w = mixing(base(t), { state: "idle", stopReason: "userRequested", progress: PROGRESS_100 });

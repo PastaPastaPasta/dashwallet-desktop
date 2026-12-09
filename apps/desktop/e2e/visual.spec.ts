@@ -1927,6 +1927,31 @@ for (const theme of THEMES) {
     await shoot(page, "home-mixed-stopped", theme);
   });
 
+  // Home's Mixing tile once mixing has stopped: Resume mixing, or why not; then its info sheet.
+  for (const scenario of ["coinjoin-resume", "coinjoin-resume-too-little", "coinjoin-resume-held", "coinjoin-resume-disabled"]) {
+    test(`visual home ${scenario} ${theme}`, async ({ page }) => {
+      await page.goto(fixtureUrl(scenario, theme));
+      await page.getByTestId("breakdown-mixing-action").waitFor();
+      await page.mouse.move(0, 0);
+      await shoot(page, `home-${scenario}`, theme);
+      await page.getByTestId("breakdown-mixing").click();
+      await page.getByTestId("balance-info-mixing").waitFor();
+      await shoot(page, `home-${scenario}-sheet`, theme);
+    });
+  }
+
+  // The Mixing card: no line for the masternode's "No errors detected.", plain words for a
+  // problem, and 0 % while coins are only partly mixed.
+  for (const scenario of ["coinjoin-pool-ok", "coinjoin-pool-problem", "coinjoin-partly-mixed"]) {
+    test(`visual ${scenario} card ${theme}`, async ({ page }) => {
+      await page.goto(fixtureUrl(scenario, theme));
+      const card = page.getByTestId("coinjoin-card");
+      await card.waitFor();
+      await fontsReady(page);
+      await expect(card).toHaveScreenshot(`${theme}-${scenario}-card.png`, SHOT);
+    });
+  }
+
   test(`visual pay and transfer mixed sources ${theme}`, async ({ page }) => {
     await page.goto(fixtureUrl("coinjoin-move", theme));
     await page.getByTestId("shortcut-send").click();
