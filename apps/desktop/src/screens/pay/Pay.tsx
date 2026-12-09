@@ -335,7 +335,7 @@ export function Pay({
   const sourceNow = useRef(source);
   sourceNow.current = source;
   const selectSource = (next: PaySource) => {
-    if (recipientPool) return;
+    if (recipientPool || sheets.held) return;
     setExplicitSource({ key: sourceKey, source: next === "mixed" ? "core" : next });
     if (next === "mixed") setAdvanced({ ...advanced, coins: "mixed" });
     if (next === "core" && advanced.coins === "mixed") setAdvanced({ ...advanced, coins: "any" });
@@ -574,6 +574,7 @@ export function Pay({
     <>
       <form className="pay-form pay-panel card-l1" data-testid={contact === null ? "pay-address-form" : "pay-contact-form"} aria-label={t("pay.recipient.form")} onSubmit={(e) => {
         e.preventDefault();
+        if (sheets.held) return;
         if (external) {
           continueInDex();
         } else if (shieldedActive) {
@@ -687,10 +688,10 @@ export function Pay({
                   )}
                   {!balance.active && !shieldedActive && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
                 </div>
-                <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={chosenForYou} />
+                <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={chosenForYou} disabled={sheets.held} />
               </section>
             )}
-            {platform && <section className="pay-section"><FromStep rows={rows} source={source} onChange={selectSource} /></section>}
+            {platform && <section className="pay-section"><FromStep rows={rows} source={source} onChange={selectSource} disabled={sheets.held} /></section>}
             {shieldedActive && shieldedPayTo?.route === "shielded" && (
               <section className="pay-section">
                 <ShieldedMemo memo={memo} onChange={setMemo} />

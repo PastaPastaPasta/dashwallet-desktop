@@ -209,7 +209,10 @@ export function HeldPlatformSend({ walletId, network }: { walletId: string; netw
   const settled = flow.step === "done" ? settledBy(flow.outcome, activity.data) : null;
   const sentInBackground = flow.step === "done" && flow.dismissed && sendWent(flow.outcome, settled);
   useEffect(() => {
-    if (sentInBackground) flow.reset();
+    if (sentInBackground) {
+      setConfirmed(null);
+      flow.reset();
+    }
   }, [flow, sentInBackground]);
   if (sentInBackground || (flow.running && flow.dismissed) || (confirmed === null && !flow.running && flow.step === "confirm")) {
     return <GrantSheet grants={flow.grants} />;

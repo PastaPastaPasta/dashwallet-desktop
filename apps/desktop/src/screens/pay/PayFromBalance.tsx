@@ -22,13 +22,14 @@ import { platformHoldText } from "../../api/platformHold";
 
 /** The sources, each on one compact line with its balance and, when it cannot pay, its reason
  * (P16). `chosenForYou`: the form started on this source because it is the one with funds that can
- * pay, said under the list so the choice is never a silent one. */
-export function FromStep({ rows, source, onChange, chosenForYou = false }: { rows: readonly FromRow[]; source: PaySource; onChange: (s: PaySource) => void; chosenForYou?: boolean }) {
+ * pay, said under the list so the choice is never a silent one. `disabled`: a payment from the form
+ * is still under way, so its source stays. */
+export function FromStep({ rows, source, onChange, chosenForYou = false, disabled = false }: { rows: readonly FromRow[]; source: PaySource; onChange: (s: PaySource) => void; chosenForYou?: boolean; disabled?: boolean }) {
   const t = useT();
   const id = useId();
   const chosen = rows.find((r) => r.source === source);
   return (
-    <fieldset className="pay-from" data-testid="pay-from" aria-labelledby={`${id}-title`} aria-describedby={chosenForYou ? `${id}-chosen` : undefined}>
+    <fieldset className="pay-from" data-testid="pay-from" disabled={disabled} aria-labelledby={`${id}-title`} aria-describedby={chosenForYou ? `${id}-chosen` : undefined}>
       <legend className="field-label" id={`${id}-title`}>
         {t("pay.contact.from.title")}
       </legend>

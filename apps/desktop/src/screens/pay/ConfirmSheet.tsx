@@ -236,12 +236,17 @@ export function ConfirmSheet({
     }
     inFlight.current = true;
     let attempt: PayAttempt | null = null;
+    let release: (() => void) | undefined;
     try {
       attempt = onSend({ amount: estimate.totalSent, fee: estimate.fee });
-      if (attempt) await sendOnce(attempt);
+      if (attempt) {
+        release = draft.own?.();
+        await sendOnce(attempt);
+      }
     } finally {
       inFlight.current = false;
       attempt?.finish?.();
+      release?.();
     }
   };
   const sendOnce = async (attempt: PayAttempt) => {
