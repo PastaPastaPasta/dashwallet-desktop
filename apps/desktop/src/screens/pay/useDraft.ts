@@ -16,6 +16,8 @@ import { useCallback, useEffect, useRef } from "react";
 import { hasCode } from "../../api/backend";
 import type { BroadcastOutcome, ChangePolicy, CoinSource, FeeMode, PreparedTxHandle, AppError, TxEstimate } from "../../api/generated/types";
 import { closeSendDraft } from "../../api/send";
+import { subscribeWalletGate, walletGateClosed } from "../../api/lockGate";
+import { ui } from "../../app/ui";
 import { useBackend } from "../../api/queries";
 import { showToast } from "../../components/toast";
 import type { Recipient } from "../../api/generated/types";
@@ -52,7 +54,8 @@ export interface DraftApi {
   /** Closes the draft (if any); the next write makes a new one. */
   close(): Promise<void>;
   /** Keeps the draft for a payment from Send until it settles: a page that goes meanwhile closes it
-   * when the returned release runs, not before. A lock or another wallet still closes it at once. */
+   * when the returned release runs, not before. A lock or another wallet shown still closes it at once,
+   * whether or not the page is still there. */
   own?(): () => void;
 }
 
@@ -69,6 +72,8 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
   const disposed = useRef(false);
   /** Payments started from this draft that have not settled (`own`). */
   const owners = useRef(0);
+  /** Ends the watch for a lock or another wallet kept while a gone page's payment settles. */
+  const unwatch = useRef<(() => void) | null>(null);
   /** A locked vault signs nothing: no draft is made for it either. */
   const lockedNow = useRef(locked);
   lockedNow.current = locked;
@@ -193,18 +198,37 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
       if (released) return;
       released = true;
       owners.current--;
-      if (owners.current === 0 && disposed.current) void close();
+      if (owners.current === 0 && disposed.current) {
+        unwatch.current?.();
+        void close();
+      }
     };
   }, [close]);
 
-  // The page goes: its draft goes too, once no payment it started is still settling.
+  // The page goes: its draft goes too, once no payment it started is still settling. A lock or
+  // another wallet (which take the page down too) closes it at once.
   useEffect(() => {
     disposed.current = false;
+    unwatch.current?.();
     return () => {
       disposed.current = true;
-      if (owners.current === 0) void close();
+      const invalidated = () => {
+        const shown = ui.get().walletId;
+        return walletGateClosed() || (shown !== null && shown !== walletId);
+      };
+      if (owners.current === 0 || invalidated()) return void close();
+      const check = () => {
+        if (!invalidated()) return;
+        unwatch.current?.();
+        void close();
+      };
+      const stops = [subscribeWalletGate(check), ui.subscribe(check)];
+      unwatch.current = () => {
+        stops.forEach((stop) => stop());
+        unwatch.current = null;
+      };
     };
-  }, [close]);
+  }, [close, walletId]);
   // Another wallet: the draft goes at once.
   const shownWallet = useRef(walletId);
   useEffect(() => {

@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Backend } from "../../api/backend";
 import { BackendContext } from "../../api/queries";
+import { resetWalletGate } from "../../api/lockGate";
+import { ui } from "../../app/ui";
 import { useDraft, type DraftApi, type DraftSpec } from "./useDraft";
 
 const closed: number[] = [];
@@ -60,6 +62,8 @@ let draft!: DraftApi;
 
 beforeEach(() => {
   closed.length = 0;
+  resetWalletGate(false);
+  ui.set({ walletId: "w" });
   const noop = () => {};
   vi.stubGlobal("window", { HTMLIFrameElement: class {} });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -110,18 +114,37 @@ it("a payment left while it authorizes signs on a draft that closes once it sett
   expect(made()).toBe(1);
 });
 
-it("a lock still closes the draft of a payment under way", async () => {
+it("a lock still closes the draft of a payment under way, though its page went", async () => {
   const signing = deferred<void>();
   const { b } = fakeBackend(signing.promise);
   await mount(b);
   const api = draft;
   const release = api.own!();
-  await api.estimate(SPEC).catch(() => null);
   const prepared = api.prepare(SPEC, "grant");
-  await mount(b, true);
+  await act(async () => root.unmount());
+  expect(closed).toEqual([]);
+  resetWalletGate(true);
+  await vi.waitFor(() => expect(closed).toEqual([1]));
   signing.resolve();
   await expect(prepared).rejects.toBeDefined();
-  await vi.waitFor(() => expect(closed).toEqual([1]));
   release();
+  await Promise.resolve();
+  expect(closed).toEqual([1]);
+});
+
+it("another wallet shown closes the draft of a payment under way at once", async () => {
+  const signing = deferred<void>();
+  const { b, made } = fakeBackend(signing.promise);
+  await mount(b);
+  const api = draft;
+  const release = api.own!();
+  await api.estimate(SPEC).catch(() => null);
+  const prepared = api.prepare(SPEC, "grant");
+  ui.set({ walletId: "v" });
   await act(async () => root.unmount());
+  await vi.waitFor(() => expect(closed).toEqual([1]));
+  signing.resolve();
+  await expect(prepared).rejects.toBeDefined();
+  release();
+  expect(made()).toBe(1);
 });
