@@ -62,7 +62,7 @@ test.describe("Shielded spends off", () => {
 
       await page.getByTestId("sidebar-pay").click();
       await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("Not available in this version");
-      await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeDisabled();
+      await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeEnabled();
       await shot(page, `${theme}-pay-send-off`);
 
       await page.getByTestId("pay-amount").fill("0.2");
@@ -181,7 +181,7 @@ test.describe("Shielded spends off", () => {
       await page.getByTestId("pay-contacts").click();
       await page.getByTestId("pay-frequent-chip").first().click();
       await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("Not available in this version");
-      await expect(page.getByTestId("pay-from").getByRole("radio", { name: /Shielded balance/ })).toBeDisabled();
+      await expect(page.getByTestId("pay-from").getByRole("radio", { name: /Shielded balance/ })).toBeEnabled();
     }
     expect(errors).toEqual([]);
   });

@@ -4,7 +4,7 @@ import type { ShieldedSpendOutcome, ContactPayQuoteInfo, PlatformActivity } from
 import { resetShielded, shieldedEstimate, shieldedFor } from "../../shielded/flow";
 import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { fakeVault } from "../../tools/testApi";
-import { chosenReason, ContactPayFlow, coreRowDuffs, fromErrorText, fromRows, liveSources, outcomeText, plainOffer, sourceLabel, totalText, type FromInputs } from "./fromBalance";
+import { chosenReason, ContactPayFlow, coreRowDuffs, fromErrorText, fromRows, liveSources, outcomeText, plainOffer, totalText, type FromInputs } from "./fromBalance";
 
 /** The words a rich message renders, and whether a verbatim name is among them. */
 function plain(node: ReactNode): string {
@@ -61,13 +61,26 @@ describe("the From step (C-funding P16)", () => {
     ]);
   });
 
-  it("offers Shielded for a Dash or Shielded address, and only Platform for a Platform address", () => {
-    const reasons = (recipientPool?: "platform" | "shielded") => fromRows({ ...base, directAddress: true, recipientPool }).map((r) => [r.source, r.reason]);
-    expect(reasons().filter(([s]) => s !== "mixed")).toEqual([["core", null], ["shielded", null], ["platform", "Enter a compatible address to pay from Platform balance."]]);
-    expect(reasons("shielded").slice(2)).toEqual([["shielded", null], ["platform", "Enter a compatible address to pay from Platform balance."]]);
-    expect(reasons("platform").slice(2)).toEqual([["shielded", "Enter a compatible address to pay from Shielded balance."], ["platform", null]]);
+  it("lets every source be picked for every kind of address, and says how one that moves first pays it", () => {
+    const rows = (dest?: "core" | "shielded" | "platform") =>
+      fromRows({ ...base, mixedDuffs: 2e8, mixedAvailable: 2e8, directAddress: true, dest, recipientPool: dest === "core" ? undefined : dest }).map((r) => [r.source, r.reason, r.next ?? null]);
+    // No address yet, or a Dash address: every source pays it (Shielded and Platform in two steps, Pay.tsx).
+    expect(rows()).toEqual([["core", null, null], ["mixed", null, null], ["shielded", null, null], ["platform", null, null]]);
+    expect(rows("core")).toEqual([["core", null, null], ["mixed", null, null], ["shielded", null, null], ["platform", null, null]]);
+    expect(rows("shielded")).toEqual([
+      ["core", "Dash wallet can't pay a Shielded address directly. Move funds to your Shielded balance, then pay from there.", "coreToShielded"],
+      ["mixed", "Mixed can't pay a Shielded address directly. Move funds to your Shielded balance, then pay from there.", "mixedToShielded"],
+      ["shielded", null, null],
+      ["platform", "Platform balance can't pay a Shielded address directly. Move funds to your Shielded balance, then pay from there.", "platformToShielded"],
+    ]);
+    expect(rows("platform")).toEqual([
+      ["core", "Dash wallet can't pay a Platform address directly. Move funds to your Platform balance, then pay from there.", "coreToPlatform"],
+      ["mixed", "Mixed funds can't go to Platform directly. Move them to your Shielded balance first, or pay from your Dash wallet.", "mixedToShielded"],
+      ["shielded", "Shielded balance can't pay a Platform address directly. Move funds to your Platform balance, then pay from there.", "shieldedToPlatform"],
+      ["platform", null, null],
+    ]);
     // A build that cannot spend from Shielded says so for an address too.
-    expect(fromRows({ ...base, directAddress: true, shieldedSpendsOff: true })[2].reason).toBe("Not available in this version");
+    expect(fromRows({ ...base, directAddress: true, dest: "core", shieldedSpendsOff: true })[2].reason).toBe("Not available in this version");
   });
 
   it("lists a source that cannot pay with its reason, never hides it", () => {
@@ -95,7 +108,7 @@ describe("the From step (C-funding P16)", () => {
     const rows = fromRows({ ...base, live: liveSources("mainnet"), directAddress: true, recipientPool: "platform" });
     expect(rows.find((r) => r.source === "platform")?.reason).toBeNull();
     expect(chosenReason(rows, "platform")).toBeNull();
-    expect(fromRows({ ...base, live: liveSources("mainnet"), directAddress: true, recipientPool: "shielded" }).find((r) => r.source === "platform")?.reason).toBe(`Enter a compatible address to pay from ${sourceLabel("platform")}.`);
+    expect(fromRows({ ...base, live: liveSources("mainnet"), directAddress: true, recipientPool: "shielded", dest: "shielded" }).find((r) => r.source === "platform")?.next).toBe("platformToShielded");
   });
 
   it("leaves Accept and pay to the Dash wallet", () => {
