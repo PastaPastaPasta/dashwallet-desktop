@@ -21,7 +21,7 @@ export const ja: Record<string, Message> = {
   "pay.route.warning.directOff": "Platform 残高から Dash アドレスへは直接送金できないため、先に Dash ウォレットへ移動します。",
   "pay.route.moveFirst.toShielded": "{source} から Shielded アドレスへは直接送金できません。資金を Shielded 残高に移動してから、そこから送金してください。",
   "pay.route.moveFirst.toPlatform": "{source} から Platform アドレスへは直接送金できません。資金を Platform 残高に移動してから、そこから送金してください。",
-  "pay.route.moveFirst.mixedToPlatform": "ミックス済みの資金は Platform へ直接送れません。先に Shielded 残高へ移動するか、Dash ウォレットから送金してください。",
+  "pay.route.moveFirst.mixedToPlatform": "ミックス済みの資金は Platform へ直接送れません。先に Shielded 残高へ移動し、そこから Platform 残高へ移動してください。",
   "pay.route.oneRecipient": "2 段階の送金は一度に 1 人の受取人にしか送れません。{source} から送金するには、ほかの受取人を削除してください。",
   "pay.route.moveFirst.actionShielded": "Shielded へ移動",
   "pay.route.moveFirst.actionPlatform": "Platform へ移動",

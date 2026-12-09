@@ -508,7 +508,7 @@ export const pay = {
     moveFirst: {
       toShielded: "{source} can't send to a Shielded address directly. Move funds to your Shielded balance, then send from there.",
       toPlatform: "{source} can't send to a Platform address directly. Move funds to your Platform balance, then send from there.",
-      mixedToPlatform: "Mixed funds can't go to Platform directly. Move them to your Shielded balance first, or send from your Dash wallet.",
+      mixedToPlatform: "Mixed funds can't go to Platform directly. Move them to your Shielded balance first, then from there to your Platform balance.",
       actionShielded: "Move to Shielded",
       actionPlatform: "Move to Platform",
     },

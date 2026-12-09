@@ -21,7 +21,7 @@ export const ar: Record<string, Message> = {
   "pay.route.warning.directOff": "لا يمكن لرصيد Platform الإرسال إلى عنوان Dash مباشرةً، لذا تُنقل الأموال إلى محفظة Dash الخاصة بك أولًا.",
   "pay.route.moveFirst.toShielded": "لا يمكن الإرسال من {source} إلى عنوان Shielded مباشرةً. انقل الأموال إلى رصيد Shielded الخاص بك ثم أرسل منه.",
   "pay.route.moveFirst.toPlatform": "لا يمكن الإرسال من {source} إلى عنوان Platform مباشرةً. انقل الأموال إلى رصيد Platform الخاص بك ثم أرسل منه.",
-  "pay.route.moveFirst.mixedToPlatform": "لا يمكن إرسال الأموال المخلوطة إلى Platform مباشرةً. انقلها أولًا إلى رصيد Shielded الخاص بك، أو أرسل من محفظة Dash الخاصة بك.",
+  "pay.route.moveFirst.mixedToPlatform": "لا يمكن إرسال الأموال المخلوطة إلى Platform مباشرةً. انقلها أولًا إلى رصيد Shielded الخاص بك، ثم من هناك إلى رصيد Platform الخاص بك.",
   "pay.route.oneRecipient": "يذهب الإرسال على خطوتين إلى مستلم واحد في كل مرة. أزل المستلمين الآخرين للإرسال من {source}.",
   "pay.route.moveFirst.actionShielded": "نقل إلى Shielded",
   "pay.route.moveFirst.actionPlatform": "نقل إلى Platform",

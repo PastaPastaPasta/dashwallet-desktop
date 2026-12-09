@@ -13,7 +13,7 @@
 //   that balance, after which the user sends from it (the engine sends to a Shielded or Platform
 //   address only from that balance);
 // - `mixedToPlatform`: no command moves mixed coins into the Platform balance: the next step is to
-//   move them to Shielded (private) or pay from the Dash wallet.
+//   move them to Shielded, and from there to Platform.
 
 import { t } from "../../i18n";
 import type { RouteId } from "../../transfer/model";

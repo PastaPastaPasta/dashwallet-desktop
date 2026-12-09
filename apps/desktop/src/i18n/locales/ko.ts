@@ -21,7 +21,7 @@ export const ko: Record<string, Message> = {
   "pay.route.warning.directOff": "Platform 잔액으로는 Dash 주소로 바로 보낼 수 없으므로 먼저 Dash 지갑으로 옮깁니다.",
   "pay.route.moveFirst.toShielded": "{source}에서는 Shielded 주소로 바로 보낼 수 없습니다. 자금을 Shielded 잔액으로 옮긴 다음 거기에서 보내세요.",
   "pay.route.moveFirst.toPlatform": "{source}에서는 Platform 주소로 바로 보낼 수 없습니다. 자금을 Platform 잔액으로 옮긴 다음 거기에서 보내세요.",
-  "pay.route.moveFirst.mixedToPlatform": "믹싱된 자금은 Platform으로 바로 보낼 수 없습니다. 먼저 Shielded 잔액으로 옮기거나 Dash 지갑에서 보내세요.",
+  "pay.route.moveFirst.mixedToPlatform": "믹싱된 자금은 Platform으로 바로 보낼 수 없습니다. 먼저 Shielded 잔액으로 옮긴 다음 거기에서 Platform 잔액으로 옮기세요.",
   "pay.route.oneRecipient": "두 단계로 보내기는 한 번에 한 명의 받는 사람에게만 보낼 수 있습니다. {source}에서 보내려면 다른 받는 사람을 삭제하세요.",
   "pay.route.moveFirst.actionShielded": "Shielded로 옮기기",
   "pay.route.moveFirst.actionPlatform": "Platform으로 옮기기",

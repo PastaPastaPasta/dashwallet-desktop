@@ -21,7 +21,7 @@ export const pt: Record<string, Message> = {
   "pay.route.warning.directOff": "Seu saldo Platform não pode enviar para um endereço Dash diretamente, então primeiro os fundos vão para sua carteira Dash.",
   "pay.route.moveFirst.toShielded": "{source} não pode enviar para um endereço Shielded diretamente. Mova fundos para seu saldo Shielded e envie a partir dele.",
   "pay.route.moveFirst.toPlatform": "{source} não pode enviar para um endereço Platform diretamente. Mova fundos para seu saldo Platform e envie a partir dele.",
-  "pay.route.moveFirst.mixedToPlatform": "Fundos misturados não podem ir diretamente para a Platform. Mova-os primeiro para seu saldo Shielded ou envie da sua carteira Dash.",
+  "pay.route.moveFirst.mixedToPlatform": "Fundos misturados não podem ir diretamente para a Platform. Mova-os primeiro para seu saldo Shielded e de lá para seu saldo Platform.",
   "pay.route.oneRecipient": "Um envio em duas etapas vai para um destinatário de cada vez. Remova os outros destinatários para enviar de {source}.",
   "pay.route.moveFirst.actionShielded": "Mover para Shielded",
   "pay.route.moveFirst.actionPlatform": "Mover para Platform",

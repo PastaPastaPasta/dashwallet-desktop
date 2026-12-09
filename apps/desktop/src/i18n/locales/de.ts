@@ -21,7 +21,7 @@ export const de: Record<string, Message> = {
   "pay.route.warning.directOff": "Dein Platform-Guthaben kann nicht direkt an eine Dash-Adresse senden, daher wird zuerst in deine Dash-Wallet verschoben.",
   "pay.route.moveFirst.toShielded": "„{source}“ kann nicht direkt an eine Shielded-Adresse senden. Verschiebe Mittel in dein Shielded-Guthaben und sende dann von dort.",
   "pay.route.moveFirst.toPlatform": "„{source}“ kann nicht direkt an eine Platform-Adresse senden. Verschiebe Mittel in dein Platform-Guthaben und sende dann von dort.",
-  "pay.route.moveFirst.mixedToPlatform": "Gemischte Mittel können nicht direkt zu Platform gehen. Verschiebe sie zuerst in dein Shielded-Guthaben oder sende aus deiner Dash-Wallet.",
+  "pay.route.moveFirst.mixedToPlatform": "Gemischte Mittel können nicht direkt zu Platform gehen. Verschiebe sie zuerst in dein Shielded-Guthaben und von dort in dein Platform-Guthaben.",
   "pay.route.oneRecipient": "Ein Senden in zwei Schritten geht jeweils an einen Empfänger. Entferne die anderen Empfänger, um aus „{source}“ zu senden.",
   "pay.route.moveFirst.actionShielded": "Zu Shielded verschieben",
   "pay.route.moveFirst.actionPlatform": "Zu Platform verschieben",

@@ -21,7 +21,7 @@ export const tr: Record<string, Message> = {
   "pay.route.warning.directOff": "Platform bakiyeniz bir Dash adresine doğrudan gönderim yapamaz, bu nedenle fonlar önce Dash cüzdanınıza taşınır.",
   "pay.route.moveFirst.toShielded": "{source} kaynağı bir Shielded adresine doğrudan gönderim yapamaz. Fonları Shielded bakiyenize taşıyın, ardından oradan gönderin.",
   "pay.route.moveFirst.toPlatform": "{source} kaynağı bir Platform adresine doğrudan gönderim yapamaz. Fonları Platform bakiyenize taşıyın, ardından oradan gönderin.",
-  "pay.route.moveFirst.mixedToPlatform": "Karıştırılmış fonlar doğrudan Platform'a gidemez. Önce bunları Shielded bakiyenize taşıyın veya Dash cüzdanınızdan gönderin.",
+  "pay.route.moveFirst.mixedToPlatform": "Karıştırılmış fonlar doğrudan Platform'a gidemez. Önce bunları Shielded bakiyenize, ardından oradan Platform bakiyenize taşıyın.",
   "pay.route.oneRecipient": "İki adımlı gönderim aynı anda yalnızca bir alıcıya gider. {source} kaynağından göndermek için diğer alıcıları kaldırın.",
   "pay.route.moveFirst.actionShielded": "Shielded'a taşı",
   "pay.route.moveFirst.actionPlatform": "Platform'a taşı",
