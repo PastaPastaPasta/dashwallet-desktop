@@ -1688,11 +1688,17 @@ select.verbatim,
   display: flex;
   flex-direction: column;
   align-items: center;
-  height: calc(var(--dw-layout-hero-height) + var(--hero-held-line));
+  height: calc(var(--dw-layout-hero-height) + var(--hero-held-line) + var(--hero-tile-action));
   padding: var(--dw-space-l) var(--dw-layout-page-padding-h) 0;
   background: var(--dw-role-hero);
   color: var(--dw-role-text-on-hero);
   --hero-held-line: 0px;
+  --hero-tile-action: 0px;
+}
+
+/* A tile's own action row (Resume mixing): one small button's height under the tile. */
+.hero-band:has(.breakdown-action) {
+  --hero-tile-action: calc(var(--dw-type-footnote-medium-line) + 2 * var(--dw-space-xs) + var(--dw-space-sm));
 }
 
 /* The line of coins a dropped payment holds: the band grows by it while it shows. */
@@ -1754,7 +1760,7 @@ select.verbatim,
 
 /* MP-01: the fiat row under the hero amount; the band grows by its line only while it shows. */
 .hero-band:has(.hero-fiat) {
-  height: calc(var(--dw-layout-hero-height) + var(--dw-type-footnote-line) + var(--hero-held-line));
+  height: calc(var(--dw-layout-hero-height) + var(--dw-type-footnote-line) + var(--hero-held-line) + var(--hero-tile-action));
 }
 
 .hero-held {
@@ -1858,16 +1864,27 @@ select.verbatim,
 
 .breakdown-action {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--dw-space-s);
+  align-items: center;
+  block-size: calc(var(--dw-type-footnote-medium-line) + 2 * var(--dw-space-xs));
   padding: 0 var(--dw-space-l) var(--dw-space-sm);
+  box-sizing: content-box;
 }
 
+/* One line, as the band grows by one button: a long label ends in an ellipsis, its title whole. */
 .breakdown-action .dash-button {
+  display: block;
   max-width: 100%;
-  white-space: normal;
-  text-align: start;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding-block: var(--dw-space-xs);
+  line-height: var(--dw-type-footnote-medium-line);
+}
+
+.breakdown-action .breakdown-why {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .breakdown-why {

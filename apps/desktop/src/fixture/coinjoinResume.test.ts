@@ -16,7 +16,7 @@ function read(name: ScenarioName) {
   const status = coinjoinStatusOf(world, wallet);
   const balances = wallet.summary.balances!;
   const view = coinjoinView({ status, readFailed: false, amount, masked: null, now: 0 });
-  const resume = resumeView(status, { lock: world.lock.state, syncing: balances.catchingUp, amount });
+  const resume = resumeView(status, { lock: world.lock.state, syncing: balances.catchingUp, amount, masked: null });
   return { status, view, resume, mixingTile: corePools(balances, status).mixing };
 }
 

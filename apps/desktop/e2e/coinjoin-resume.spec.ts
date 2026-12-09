@@ -56,16 +56,15 @@ for (const theme of THEMES) {
   });
 }
 
-test("a refused resume says why and the tile keeps the real state", async ({ page }) => {
+test("a resume the engine refuses opens the sheet, which says why; the tile keeps the real state", async ({ page }) => {
   const errors = await open(page, "coinjoin-resume");
   // The vault locked behind the page's back: the engine refuses the start.
   await page.evaluate(() => void (window.__dwFixture!.world.lock.state = "locked"));
   await tileResume(page).click();
-  await expect(page.getByTestId("breakdown-mixing-resume-problem")).toHaveText("Unlock the wallet, at least for mixing, and try again.");
-  await expect(tileSubtitle(page)).toHaveText("Mixing stopped");
-  await expect(tileResume(page)).toBeEnabled();
-  await tile(page).click();
   await expect(sheet(page).getByTestId("balance-info-resume-problem")).toHaveText("Unlock the wallet, at least for mixing, and try again.");
+  await expect(sheet(page).getByTestId("balance-info-mixing-state")).toHaveText("Mixing stopped");
+  await expect(sheet(page).getByTestId("balance-info-resume")).toBeEnabled();
+  await expect(tileSubtitle(page)).toHaveText("Mixing stopped");
   expect(await calls(page)).toEqual(["start_mixing"]);
   expect(errors).toEqual([]);
 });

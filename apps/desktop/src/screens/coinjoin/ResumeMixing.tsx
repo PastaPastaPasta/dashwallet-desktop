@@ -15,8 +15,10 @@ export interface ResumeMixing {
   /** The mixer is idle: the tile and the sheet say Mixing stopped. */
   stopped: boolean;
   resume: ResumeView | null;
-  press: () => void;
+  /** Resume mixing, or what helps; resolves `false` when the engine refused the start. */
+  press: () => Promise<boolean>;
   busy: boolean;
+  /** Why the last start was refused, while Resume mixing is still what is offered. */
   problem: string | null;
 }
 
@@ -26,20 +28,25 @@ export function useResumeMixing(walletId: string, network: NetworkInfo, syncing:
   const amount = useCoinJoinAmount(network);
   const masked = useMaskedAmount(network);
   const mixing = useMixingAction(walletId, network);
-  const resume = resumeView(status, { lock: lock.data?.state, syncing, amount: (duffs) => masked ?? amount(duffs) });
-  const press = () => {
+  const resume = resumeView(status, { lock: lock.data?.state, syncing, amount, masked });
+  const press = async () => {
     switch (resume?.kind) {
       case "resume":
-        return void mixing.run("start");
+        return mixing.run("start");
       case "unlock":
-        return ui.set({ dialog: "unlock" });
+        ui.set({ dialog: "unlock" });
+        break;
       case "settings":
-        return navigate("settings", { settingsTab: "coinjoin" });
+        navigate("settings", { settingsTab: "coinjoin" });
+        break;
       case "held":
-        return navigate("coinJoin");
+        navigate("coinJoin");
+        break;
     }
+    return true;
   };
-  return { view, stopped: status?.state === "idle", resume, press, busy: mixing.busy, problem: mixing.problem };
+  const offered = resume?.kind === "resume" || resume?.kind === "unlock";
+  return { view, stopped: status?.state === "idle", resume, press, busy: mixing.busy, problem: offered ? mixing.problem : null };
 }
 
 /** The tile's subtitle: Mixing stopped, or the running mixer's state where it is news. */
@@ -63,30 +70,31 @@ const buttonLabel = (r: ResumeView, t: ReturnType<typeof useT>): string | null =
   }
 };
 
-/** Under the Mixing tile: Resume mixing or Unlock to resume, else the reason in a few words (the
- * info sheet has the whole of it), and a refused start's reason. */
-export function ResumeTileAction({ r }: { r: ResumeMixing }) {
+/** Under the Mixing tile: Resume mixing or Unlock to resume, else the reason in a few words. The
+ * info sheet has the whole of it; a start the engine refuses opens the sheet, which says why. */
+export function ResumeTileAction({ r, onRefused }: { r: ResumeMixing; onRefused: () => void }) {
   const t = useT();
   const { resume } = r;
   if (!resume) return null;
-  const button = resume.kind === "resume" || resume.kind === "unlock";
+  if (resume.kind !== "resume" && resume.kind !== "unlock")
+    return (
+      <span className="breakdown-why" data-testid="breakdown-mixing-resume-why" data-kind={resume.kind}>
+        {resume.short}
+      </span>
+    );
+  const label = buttonLabel(resume, t);
   return (
-    <>
-      {button ? (
-        <DashButton variant="tintedWhite" size="small" data-testid="breakdown-mixing-resume" data-kind={resume.kind} disabled={r.busy} onClick={r.press}>
-          {buttonLabel(resume, t)}
-        </DashButton>
-      ) : (
-        <span className="breakdown-why" data-testid="breakdown-mixing-resume-why" data-kind={resume.kind}>
-          {resume.short}
-        </span>
-      )}
-      {r.problem && (
-        <span className="breakdown-why" role="alert" data-testid="breakdown-mixing-resume-problem">
-          {r.problem}
-        </span>
-      )}
-    </>
+    <DashButton
+      variant="tintedWhite"
+      size="small"
+      data-testid="breakdown-mixing-resume"
+      data-kind={resume.kind}
+      title={label ?? undefined}
+      disabled={r.busy}
+      onClick={() => void r.press().then((ok) => ok || onRefused())}
+    >
+      {label}
+    </DashButton>
   );
 }
 
@@ -96,11 +104,14 @@ export function ResumeSheetPart({ r }: { r: ResumeMixing }) {
   const { resume, view } = r;
   const title = r.stopped ? CoinJoinText.stopped : view.title;
   if (!title) return null;
+  // The reason, where there is one, says what the view's line says, and more.
+  const line = resume?.reason ? null : view.line;
+  const state = r.stopped && line ? line : line ? `${title}: ${line}` : title;
   const label = resume && buttonLabel(resume, t);
   return (
     <div className="balance-info-mixing" data-testid="balance-info-mixing">
-      <p className="field-hint" data-testid="balance-info-mixing-state">
-        {r.stopped && view.line ? view.line : view.line ? `${title}: ${view.line}` : title}
+      <p className="field-hint" role="status" data-testid="balance-info-mixing-state">
+        {state}
       </p>
       {resume?.reason && (
         <p className="field-hint" data-testid="balance-info-resume-why" data-kind={resume.kind}>
@@ -113,7 +124,7 @@ export function ResumeSheetPart({ r }: { r: ResumeMixing }) {
         </p>
       )}
       {resume && label && (
-        <DashButton variant={resume.kind === "resume" ? "filledBlue" : "tintedBlue"} size="small" data-testid="balance-info-resume" data-kind={resume.kind} disabled={r.busy} onClick={r.press}>
+        <DashButton variant={resume.kind === "resume" ? "filledBlue" : "tintedBlue"} size="small" data-testid="balance-info-resume" data-kind={resume.kind} disabled={r.busy} onClick={() => void r.press()}>
           {label}
         </DashButton>
       )}

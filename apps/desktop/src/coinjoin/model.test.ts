@@ -149,9 +149,9 @@ describe("coinjoinView", () => {
       percent: 100,
       action: { kind: "stop" },
     });
-    expect(view(status({ state: "mixing", status: { kind: "notEnoughFunds" }, progress: full })).state).toBe("finished");
+    expect(view(status({ state: "mixing", status: { kind: "notEnoughFunds" }, progress: full, balances: mixedAll })).state).toBe("finished");
     // Above the target the engine's step does nothing and reports idle: not "Starting…" (review r1 #1).
-    expect(view(status({ state: "mixing", status: { kind: "idle" }, progress: full }))).toMatchObject({ state: "finished", busy: false, line: null });
+    expect(view(status({ state: "mixing", status: { kind: "idle" }, progress: full, balances: mixedAll }))).toMatchObject({ state: "finished", busy: false, line: null });
   });
 
   it("S7 mixing: the percent is the mixed amount of the target, floored, beside Core's line", () => {
@@ -179,6 +179,10 @@ describe("coinjoinView", () => {
     it("partly mixed: the share of the target that is fully mixed, floored", () => {
       expect(at(58_450_584, 71)).toMatchObject({ percent: 49, mixed: "0.58450584 tDASH of 1.16901169 tDASH" });
       expect(at(58_450_585, 71).percent).toBe(50);
+    });
+
+    it("dash-qt's completion at 100 before the last of the target is mixed is not Fully Mixed yet", () => {
+      expect(at(116_820_000, 100)).toMatchObject({ percent: 99, state: "mixing", title: CoinJoinText.mixing });
     });
 
     it("fully mixed reads 100 %, and above a lowered target too", () => {
@@ -293,7 +297,7 @@ describe("a masternode's message (poolMessageLine)", () => {
 });
 
 describe("resumeView (Home's Mixing tile and its info sheet)", () => {
-  const inputs = { lock: "unlocked" as const, syncing: false, amount };
+  const inputs = { lock: "unlocked" as const, syncing: false, amount, masked: null };
 
   it("offers Resume mixing once mixing has stopped, with nothing in the way", () => {
     for (const stopReason of ["userRequested", "vaultLocked", "sessionClosed", "walletUnloaded", null] as const)
@@ -338,10 +342,15 @@ describe("resumeView (Home's Mixing tile and its info sheet)", () => {
       reason: "0.20000200 tDASH is still held from an earlier mixing round, and there is nothing else to mix. Return it to Core on the CoinJoin page, then resume mixing.",
     };
     expect(resumeView(status({ balances: held }), inputs)).toEqual(expected);
-    expect(resumeView(status({ balances: { ...held, plainMixable: 100_000_000 }, unavailable: { kind: "insufficientFunds", minDuffs: 140_001 } }), inputs)).toEqual(expected);
+    // The engine counts held denominations as unfinished too: up to the held amount, they may all be held.
+    expect(resumeView(status({ balances: { ...held, mixableUnfinished: 10_000_100 } }), inputs)).toEqual(expected);
+    // Discreet mode masks the held amount.
+    expect(resumeView(status({ balances: held }), { ...inputs, masked: "*** tDASH" })?.reason).toMatch(/^\*\*\* tDASH is still held/);
     // Held coins beside coins mixing can use: it resumes with those, and the held ones wait.
     expect(resumeView(status({ balances: { ...held, plainMixable: 100_000_000 } }), inputs)?.kind).toBe("resume");
-    expect(resumeView(status({ balances: { ...held, mixableUnfinished: 1 } }), inputs)?.kind).toBe("resume");
+    expect(resumeView(status({ balances: { ...held, mixableUnfinished: 30_000_000 } }), inputs)?.kind).toBe("resume");
+    // Too little in the wallet comes first: returning held coins to Core does not add to it.
+    expect(resumeView(status({ balances: held, unavailable: { kind: "insufficientFunds", minDuffs: 140_001 } }), inputs)?.kind).toBe("tooLittle");
   });
 
   it("turned off in Settings: Open Settings; watch-only: why, no button", () => {

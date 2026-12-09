@@ -222,7 +222,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
                   testId={`breakdown-${row.pool}`}
                   fiat={known(reading) && <FiatLine fiat={fiat} duffs={reading} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
                   onOpen={() => setInfoPool(row.pool)}
-                  action={row.pool === "mixing" && resume.resume ? <ResumeTileAction r={resume} /> : undefined}
+                  action={row.pool === "mixing" && resume.resume ? <ResumeTileAction r={resume} onRefused={() => setInfoPool("mixing")} /> : undefined}
                 />
               </Fragment>
             );

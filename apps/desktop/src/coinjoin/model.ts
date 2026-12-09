@@ -438,7 +438,8 @@ export function coinjoinView({ status, readFailed, readError, amount, masked, to
   const progressed = status.progress.overallPercent > 0;
   const facts = { ...base, percent, progressed, mixed: CoinJoinText.mixedOf(shown(mixedOfTarget), shown(target)) };
   const line = statusLine(status.status);
-  const full = status.progress.overallPercent >= 100;
+  // On the amounts too: dash-qt's completion rounds its parts up and reaches 100 a little early.
+  const full = target > 0 && status.balances.fullyMixed >= target;
   const running = (state: ViewState, title: string, withLine: boolean, act = action("stop")): CoinJoinView => ({
     ...facts,
     state,
@@ -543,20 +544,25 @@ export interface ResumeInputs {
   lock: LockStateName | undefined;
   /** The wallet is still catching up with the chain. */
   syncing: boolean;
+  /** An amount with its unit. */
   amount: (duffs: number) => string;
+  /** Discreet mode: the wallet's own amounts show as this instead. */
+  masked: string | null;
 }
 
 /** `null` while the mixer runs or winds down, or before its status is read. Mixing cannot use coins
- * an earlier round still holds: with nothing else to mix, Return to Core comes first. */
-export function resumeView(status: CoinJoinStatus | undefined, { lock, syncing, amount }: ResumeInputs): ResumeView | null {
+ * an earlier round still holds: with no plain coins to mix, and no unfinished denominations beyond
+ * what may be held (the engine counts held ones as unfinished too), Return to Core comes first. Too
+ * little in the wallet comes before that: returning coins to Core does not add to it. */
+export function resumeView(status: CoinJoinStatus | undefined, { lock, syncing, amount, masked }: ResumeInputs): ResumeView | null {
   if (!status || status.state !== "idle") return null;
   const u = status.unavailable;
   const b = status.balances;
   if (u?.kind === "watchOnly") return { kind: "watchOnly", short: CoinJoinText.watchOnly, reason: CoinJoinText.watchOnly };
   if (u?.kind === "disabled") return { kind: "settings", short: CoinJoinText.disabledTitle, reason: CoinJoinText.disabled };
-  const heldOnly = b.heldFromMixing > 0 && (u?.kind === "insufficientFunds" || b.plainMixable + b.mixableUnfinished === 0);
-  if (heldOnly) return { kind: "held", short: t("coinjoin.resume.heldShort"), reason: t("coinjoin.resume.held", { amount: amount(b.heldFromMixing) }) };
   if (u?.kind === "insufficientFunds") return { kind: "tooLittle", short: t("coinjoin.resume.tooLittleShort"), reason: CoinJoinText.minimumBalance(amount(u.minDuffs)) };
+  const heldOnly = b.heldFromMixing > 0 && b.plainMixable === 0 && b.mixableUnfinished <= b.heldFromMixing;
+  if (heldOnly) return { kind: "held", short: t("coinjoin.resume.heldShort"), reason: t("coinjoin.resume.held", { amount: masked ?? amount(b.heldFromMixing) }) };
   if (lock === "locked") return { kind: "unlock", short: null, reason: t("coinjoin.resume.locked") };
   return { kind: "resume", short: null, reason: syncing ? t("coinjoin.resume.syncing") : null };
 }
