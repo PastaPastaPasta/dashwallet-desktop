@@ -720,7 +720,8 @@ export class ShieldedFlow extends Model {
     this.progress = null;
     this.progressInterrupted = false;
     this.optimisticMove = optimistic !== undefined ? optimistic : defaultOptimisticMove(request);
-    this.quotedAmountCredits = this.optimisticMove?.amountCredits ?? null;
+    // A Max add credits what its drain leaves, not its quote: no amount is said for it.
+    this.quotedAmountCredits = request.kind === "add" && request.all ? null : (this.optimisticMove?.amountCredits ?? null);
     this.dismissedWhileRefreshing = false;
     this.awaitingFinalProgress = false;
     this.changed();

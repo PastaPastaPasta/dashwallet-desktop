@@ -801,7 +801,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await page.getByTestId("platform-shield-go").click();
       await authorize(page);
       await expect(page.getByTestId("platform-shield-outcome-title")).toHaveText("Moved to Shielded");
-      await expect(page.getByTestId("platform-shield-outcome-text")).toHaveText("0.10000000 tDASH is now in Shielded.");
+      await expect(page.getByTestId("platform-shield-outcome-text")).toHaveText("0.10000000 tDASH is in your Shielded balance after its next sync.");
       expect(await callsOf(page, "platform_shield")).toBe(1);
       expect(await callsOf(page, "platform_move_to_core")).toBe(0);
       expect(await callsOf(page, "shield_from_core")).toBe(0);

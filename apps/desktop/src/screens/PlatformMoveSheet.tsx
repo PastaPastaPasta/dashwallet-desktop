@@ -9,7 +9,7 @@ import { navigate, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { useT } from "../i18n";
 import { TransferOutcome } from "../components/TransferOutcome";
-import { payoutFeeCredits, ReviewSummary } from "../components/ReviewSummary";
+import { paysCoreFee, payoutFeeCredits, ReviewSummary } from "../components/ReviewSummary";
 import { MoveSteps } from "../components/MoveSteps";
 import { useDisplay } from "../format/display";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
@@ -82,7 +82,7 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
             { label: tr(capped ? "transfer.review.platformFeeAtMost" : "transfer.review.platformFeeAbout"), credits: reserve, testId: "platform-move-quote-fee" },
             { label: tr("transfer.review.networkFeeAbout"), credits: networkFee, testId: "platform-move-quote-core-fee" },
           ]}
-          feeNote={networkFee > 0n ? "platformFromBalance" : "platformFromBalanceOnly"}
+          feeNote={paysCoreFee(networkFee) ? "platformFromBalance" : "platformFromBalanceOnly"}
         />
       )}
       {warning && (

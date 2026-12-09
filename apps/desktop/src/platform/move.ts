@@ -18,6 +18,7 @@ import { isAddressSendsOff, MAINNET_OFF_COPY } from "./mainnetOff";
 import { platformHoldText } from "../api/platformHold";
 import { MoveProgress, PLATFORM_TO_CORE_STAGES, type MoveProgressEvent } from "../transfer/progress";
 import { reviewFigures } from "../transfer/review";
+import { CREDITS_PER_DUFF } from "../api/pending";
 
 export type PlatformMoveApi = Pick<Backend, "platformMoveToCore" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly">;
 
@@ -566,4 +567,10 @@ export function resetPlatformMoves() {
 export function moveReviewRows(q: Pick<MoveToCoreQuote, "credits" | "feeCredits" | "expectedDuffs">): { taken: string; fees: string; received: string } {
   const f = reviewFigures({ route: "platformToCore", quote: q as MoveToCoreQuote });
   return { taken: String(f.taken), fees: String(f.fees), received: String(f.received) };
+}
+
+/** A move's fees as estimated (credits): Platform's fee estimate and the payout's Core fee. A reserve
+ * kept beyond the estimate stays on Platform unless the metered fee needs it. */
+export function moveFeeEstimate(q: Pick<MoveToCoreQuote, "feeCredits" | "withdrawalCredits" | "expectedDuffs">): string {
+  return String(BigInt(q.feeCredits) + BigInt(q.withdrawalCredits) - BigInt(q.expectedDuffs) * CREDITS_PER_DUFF);
 }

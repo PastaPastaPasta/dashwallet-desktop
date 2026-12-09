@@ -309,6 +309,7 @@ describe("Transfer, Platform to Shielded: the move's Close", () => {
       f.outcome = { id: "ps-1", credits: "100000000", feeCredits: state === "done" ? "2000000" : null, state, mayLand: state === "pending" };
       const html = render(createElement(TransferSheet, { walletId: `${WALLET}-${state}`, network }));
       expect(marked(html), state).toEqual(["platform-shield-done"]);
+      if (state === "done") expect(html).toContain("is in your Shielded balance after its next sync.");
     }
   });
 });

@@ -52,7 +52,7 @@ export function PlatformShieldBody({ flow, walletId, network }: { flow: Platform
               takenBound="about"
               duffs={amount}
               fees={[{ label: tr("transfer.review.platformFeeAbout"), credits: figures.fees, testId: "platform-shield-quote-fee" }]}
-              feeNote="platformOnTop"
+              feeNote="platformOnTopMetered"
             />
           )}
           <div className="sheet-actions">

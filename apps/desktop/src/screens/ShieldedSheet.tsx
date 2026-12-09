@@ -10,7 +10,7 @@ import { ui, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { MoveSteps } from "../components/MoveSteps";
 import { TransferOutcome } from "../components/TransferOutcome";
-import { payoutFeeCredits, ReviewSummary } from "../components/ReviewSummary";
+import { paysCoreFee, payoutFeeCredits, ReviewSummary } from "../components/ReviewSummary";
 import { CopyValue, DetailRow } from "../components/detail";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
@@ -71,13 +71,13 @@ export function ShieldedReview({ quote: q, request, fmt }: {
         receivedBound="about"
         taken={taken}
         takenId="shielded-quote-total"
-        takenBound={quote.max ? "exact" : "atMost"}
+        takenBound="atMost"
         duffs={duffs}
         fees={[
-          { label: t(quote.max ? "transfer.review.networkFee" : "transfer.review.networkFeeAtMost"), credits: fees[0], testId: "shielded-quote-fee" },
+          { label: t("transfer.review.networkFeeAtMost"), credits: fees[0], testId: "shielded-quote-fee" },
           { label: t("transfer.review.poolFee"), credits: fees[1], testId: "shielded-quote-pool-fee" },
         ]}
-        feeNote="networkOnTopPoolDeducted"
+        feeNote={quote.max ? "coinJoinShield" : "networkOnTopPoolDeducted"}
       />
     );
   }
@@ -106,7 +106,7 @@ export function ShieldedReview({ quote: q, request, fmt }: {
         { label: t("transfer.review.platformFee"), credits: BigInt(quote.feeCredits), testId: "shielded-quote-fee" },
         ...(unshield ? [{ label: t("transfer.review.networkFeeAbout"), credits: payoutFee, testId: "shielded-quote-core-fee" }] : []),
       ]}
-      feeNote={payoutFee > 0n ? "platformOnTopNetworkDeducted" : "platformOnTop"}
+      feeNote={paysCoreFee(payoutFee) ? "platformOnTopNetworkDeducted" : "platformOnTop"}
       details={send?.kind === "send" && send.memo && <DetailRow label={C.confirm.memo}><bdi data-testid="shielded-quote-memo">{send.memo}</bdi></DetailRow>}
     />
   );

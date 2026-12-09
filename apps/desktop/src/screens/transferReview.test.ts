@@ -6,7 +6,7 @@ import type { MixedCoinsSweepPlan, MixedShieldQuote, PlatformFundQuote, MoveToCo
 import { creditsToDuffs, fundAmount } from "../api/pending";
 import { keys } from "../api/queries";
 import * as copyModule from "../components/copy";
-import { payoutFeeCredits, reviewDuffs } from "../components/ReviewSummary";
+import { paysCoreFee, payoutFeeCredits, reviewDuffs } from "../components/ReviewSummary";
 import { copyWithToast } from "../components/toast";
 import { MoveMixedFlow, planFee, planReceives, ReturnToCoreFlow, type MoveMixedApi, type ReturnToCoreApi } from "../coinjoin/move";
 import { compact, full } from "../format/amount";
@@ -17,6 +17,8 @@ import { ReturnToCoreSheet } from "./coinjoin/ReturnToCoreSheet";
 import { FundBody } from "./PlatformFundSheet";
 import { MoveBody } from "./PlatformMoveSheet";
 import { ShieldedReview } from "./ShieldedSheet";
+import { PlatformShieldFlow } from "../platform/shield";
+import { PlatformShieldBody } from "./PlatformShieldBody";
 import { renderWith } from "./testMarkup";
 
 const walletId = "fixture";
@@ -104,9 +106,20 @@ it("shows the Platform debit and Core payout from the withdrawal quote", () => {
   expect(rows(html, "platform-move-quote").map(([label]) => label)).toEqual(["From", "To", "Platform fee, about", "Network fee, about", "Total, about"]);
 });
 
-it("excludes fractions smaller than a duff from the network fee", () => {
-  expect(payoutFeeCredits("50000000999", 50_000_000)).toBe(0n);
-  expect(payoutFeeCredits("50000000999", 49_999_810)).toBe(190_000n);
+it("says no network fee is deducted for fractions smaller than a duff", () => {
+  expect(payoutFeeCredits("50000000999", 50_000_000)).toBe(999n);
+  expect(paysCoreFee(payoutFeeCredits("50000000999", 50_000_000))).toBe(false);
+  expect(payoutFeeCredits("50000000999", 49_999_810)).toBe(190_999n);
+  expect(paysCoreFee(payoutFeeCredits("50000000999", 49_999_810))).toBe(true);
+});
+
+it("adds a withdrawal's rows up to its total when the withdrawal holds part of a duff", () => {
+  const taken = 40_000_000_000n;
+  const withdrawal = "39997999500";
+  const expected = 39_997_809;
+  const d = reviewDuffs(taken, [taken - BigInt(withdrawal), payoutFeeCredits(withdrawal, expected)], BigInt(expected) * 1000n);
+  expect(d.received + d.fees.reduce((a, f) => a + f, 0n)).toBe(d.taken);
+  expect(d).toEqual({ taken: 40_000_000n, fees: [2_000n, 191n], received: 39_997_809n });
 });
 
 it("keeps the Platform fee reserve out of the network fee", () => {
@@ -197,6 +210,15 @@ it("shows a send's outside address in full, never cut, and copies it", async () 
   expect(writeText).toHaveBeenCalledExactlyOnceWith(to);
 });
 
+it("explains the reserve a Platform to Shielded approval allows beyond the fee estimate", () => {
+  const flow = new PlatformShieldFlow(b as never, walletId);
+  flow.step = "confirm";
+  flow.quote = { credits: "100000000", poolFeeCredits: "2000000", feeReserveCredits: "4000000", debitCredits: "106000000", inputs: [], grant: { maxDuffs: 0, maxCredits: "106000000" } };
+  const html = renderWith(b, createElement(PlatformShieldBody, { flow, walletId, network }));
+  addsUp(html, "platform-shield-quote", shownDuffs);
+  expect(html).toContain(">You pay the Platform fee in addition to the amount. Dash Platform charges the fee it measures, so the approval allows a little more in case it’s higher.</p>");
+});
+
 it("reads a Dash wallet to Platform Max review, with both fees taken from the amount", () => {
   const flow = new PlatformFundFlow(b, walletId);
   flow.next(0, true);
@@ -213,7 +235,20 @@ it("reads a Dash wallet to Platform Max review, with both fees taken from the am
   value(html, "platform-fund-confirm-fee", duffs(q.feeDuffs));
   value(html, "platform-fund-confirm-platform-fee", credits(q.feeCredits));
   addsUp(html, "platform-fund-confirm", shownDuffs);
-  expect(html).toContain(">The network fee is added to the amount. The Platform fee comes out of it.</p>");
+  expect(rows(html, "platform-fund-confirm").map(([label]) => label)).toEqual(["From", "To", "Network fee, at most", "Platform fee, at most", "Total, at most"]);
+  expect(html).toContain(">The network fee comes out of the coins you’re moving. The Platform fee comes out of the rest.</p>");
+});
+
+it("reads a Dash wallet to Shielded Max review with its fee and total as bounds", () => {
+  const q: ShieldQuote = {
+    duffs: 100_000, feeDuffs: 1_044, totalDuffs: 101_044, poolFeeCredits: "10000000",
+    credits: "90000000", grant: { maxDuffs: 101_044, maxCredits: "0" },
+    max: { inputs: 2, leftDuffs: 0, arrivingDuffs: 0, coinSet: "set" },
+  };
+  const html = renderToStaticMarkup(createElement(ShieldedReview, { quote: { kind: "add", quote: q }, request: { kind: "add", duffs: q.duffs, all: true }, fmt }));
+  addsUp(html, "shielded-quote", shownDuffs);
+  expect(rows(html, "shielded-quote").map(([label]) => label)).toEqual(["From", "To", "Network fee, at most", "Platform pool fee", "Total, at most"]);
+  expect(html).toContain(">The network fee comes out of the coins you’re moving. The pool fee is deducted before the rest reaches Shielded.</p>");
 });
 
 const mixed = (duffsValue: number) => `${compact(duffsValue, false)} tDASH`;

@@ -65,13 +65,13 @@ function ConfirmStep({ flow, walletId, fmt }: { flow: PlatformFundFlow; walletId
           receivedBound="atLeast"
           taken={BigInt(q.totalDuffs) * CREDITS_PER_DUFF}
           takenId="platform-fund-confirm-total"
-          takenBound={q.max ? "exact" : "atMost"}
+          takenBound="atMost"
           duffs={duffs}
           fees={[
-            { label: tr(q.max ? "transfer.review.networkFee" : "transfer.review.networkFeeAtMost"), credits: fees(q)[0], testId: "platform-fund-confirm-fee" },
+            { label: tr("transfer.review.networkFeeAtMost"), credits: fees(q)[0], testId: "platform-fund-confirm-fee" },
             { label: tr("transfer.review.platformFeeAtMost"), credits: fees(q)[1], testId: "platform-fund-confirm-platform-fee" },
           ]}
-          feeNote="networkOnTopPlatformDeducted"
+          feeNote={q.max ? "networkFromCoinsPlatformDeducted" : "networkOnTopPlatformDeducted"}
         />
       )}
       {notes.length > 0 && (

@@ -12,7 +12,7 @@ import { useBackend, useReceiveAddress } from "../../api/queries";
 import { useDebounced } from "../../app/useDebounced";
 import { useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
-import { payoutFeeCredits, ReviewSummary } from "../../components/ReviewSummary";
+import { paysCoreFee, payoutFeeCredits, ReviewSummary } from "../../components/ReviewSummary";
 import { TransferOutcome } from "../../components/TransferOutcome";
 import { Sheet } from "../../components/sheet";
 import { creditBalance } from "../../dashpay/profile";
@@ -167,7 +167,7 @@ function ConfirmStep({ flow, walletId, credits, amount }: { flow: WithdrawFlow; 
             { label: t("transfer.review.platformFeeAtMost"), credits: BigInt(q.feeCredits), testId: "withdraw-quote-fee" },
             { label: t("transfer.review.networkFeeAbout"), credits: payoutFee, testId: "withdraw-quote-core-fee" },
           ]}
-          feeNote={payoutFee > 0n ? "platformOnTopNetworkDeducted" : "platformOnTop"}
+          feeNote={paysCoreFee(payoutFee) ? "platformOnTopNetworkDeducted" : "platformOnTop"}
         />
       )}
       <div className="sheet-actions">

@@ -712,7 +712,7 @@ for (const [route, quote, go, note] of [
   ["coreToPlatform", "platform-fund-confirm", "platform-fund-go", "The network fee is added to the amount. The Platform fee comes out of it."],
   ["shieldedToCore", "shielded-quote", "shielded-go", "You pay the Platform fee in addition to the amount."],
   ["shieldedToPlatform", "shielded-quote", "shielded-go", "You pay the Platform fee in addition to the amount."],
-  ["platformToShielded", "platform-shield-quote", "platform-shield-go", "You pay the Platform fee in addition to the amount."],
+  ["platformToShielded", "platform-shield-quote", "platform-shield-go", "You pay the Platform fee in addition to the amount. Dash Platform charges the fee it measures, so the approval allows a little more in case it’s higher."],
   ["platformToCore", "platform-move-quote", "platform-move-go", "Your Platform balance covers the Platform fee."],
 ] as const) {
   test(`${route} confirm shows the received amount once and explains its fees`, async ({ page }) => {

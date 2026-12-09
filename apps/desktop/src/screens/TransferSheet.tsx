@@ -21,7 +21,7 @@ import { useModel } from "../onboarding/model";
 import { FROM_PLATFORM_COPY } from "../dashpay/topupSource";
 import { FUND_COPY, fundErrorText, fundRowView } from "../platform/fund";
 import { addressSendsOff, MAINNET_OFF_COPY } from "../platform/mainnetOff";
-import { heldExitOps, MOVE_COPY, moveErrorText, moveReviewRows, type MoveBlock } from "../platform/move";
+import { heldExitOps, MOVE_COPY, moveErrorText, moveFeeEstimate, moveReviewRows, type MoveBlock } from "../platform/move";
 import { PLATFORM_SHIELD_COPY, platformShieldErrorText } from "../platform/shield";
 import { SHIELDED_COPY, shieldedErrorText } from "../shielded/flow";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../shielded/spends";
@@ -508,7 +508,7 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
         {T.wholeBalance}
       </p>
       <p className={refusal ? "form-problem" : "field-hint"} id={`${id}-fee`} role="status" data-testid="transfer-fee">
-        {blocked ? "" : (refusal ?? (q ? T.fee(credits(moveReviewRows(q).fees), fmt(q.expectedDuffs)) : T.quoting))}
+        {blocked ? "" : (refusal ?? (q ? T.fee(credits(moveFeeEstimate(q)), fmt(q.expectedDuffs)) : T.quoting))}
       </p>
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" type="button" data-testid="transfer-cancel" onClick={() => t.close()}>
