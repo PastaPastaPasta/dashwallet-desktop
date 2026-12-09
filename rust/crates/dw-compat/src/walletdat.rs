@@ -1589,19 +1589,42 @@ pub fn write_descriptor_wallet(
     }
     tx.commit()
         .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
-    let bytes = {
-        let mut data = conn
-            .serialize(rusqlite::MAIN_DB)
-            .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
-        let bytes = Zeroizing::new(data.to_vec());
-        if let rusqlite::serialize::Data::Owned(ref mut owned) = data {
-            owned.zeroize();
-        }
-        bytes
-    };
-    let _ = conn.execute_batch("PRAGMA secure_delete = ON; DELETE FROM main;");
+    let bytes = conn
+        .serialize(rusqlite::MAIN_DB)
+        .map(|mut data| {
+            let bytes = Zeroizing::new(data.to_vec());
+            if let rusqlite::serialize::Data::Owned(ref mut owned) = data {
+                owned.zeroize();
+            }
+            bytes
+        })
+        .map_err(|e| WalletDatError::Unreadable(e.to_string()));
+    wipe_in_memory_db(&conn)?;
     let count = addresses.len() as u32;
-    Ok((bytes, count))
+    Ok((bytes?, count))
+}
+
+/// Overwrites every record of the in-memory export database with zeros
+/// before the connection frees its pages.
+///
+/// The rollback journal goes off first: an in-memory database journals to heap
+/// chunks that SQLite frees without wiping, so a journaled `DELETE` would save
+/// a copy of each page it erases.
+#[doc(hidden)]
+pub fn wipe_in_memory_db(conn: &rusqlite::Connection) -> Result<(), WalletDatError> {
+    let failed = |e: rusqlite::Error| WalletDatError::Unreadable(format!("export cleanup: {e}"));
+    let mode: String = conn
+        .pragma_update_and_check(None, "journal_mode", "OFF", |row| row.get(0))
+        .map_err(failed)?;
+    let secure: i64 = conn
+        .pragma_update_and_check(None, "secure_delete", 1, |row| row.get(0))
+        .map_err(failed)?;
+    if !mode.eq_ignore_ascii_case("off") || secure != 1 {
+        return Err(WalletDatError::Unreadable(format!(
+            "export cleanup: journal_mode {mode}, secure_delete {secure}"
+        )));
+    }
+    conn.execute_batch("DELETE FROM main;").map_err(failed)
 }
 
 fn db_key(kind: &str) -> Vec<u8> {

@@ -22,46 +22,44 @@ const GENERATOR: [u64; 5] = [
     0x644d626ffd,
 ];
 
-fn polymod(symbols: impl IntoIterator<Item = u64>) -> u64 {
-    let mut chk: u64 = 1;
-    for value in symbols {
-        let top = chk >> 35;
-        chk = ((chk & 0x7_ffff_ffff) << 5) ^ value;
-        for (i, g) in GENERATOR.iter().enumerate() {
-            if (top >> i) & 1 == 1 {
-                chk ^= g;
-            }
+fn polymod_step(chk: u64, value: u64) -> u64 {
+    let top = chk >> 35;
+    let mut chk = ((chk & 0x7_ffff_ffff) << 5) ^ value;
+    for (i, g) in GENERATOR.iter().enumerate() {
+        if (top >> i) & 1 == 1 {
+            chk ^= g;
         }
     }
     chk
 }
 
-fn expand(s: &str) -> Option<Vec<u64>> {
-    let mut symbols = Vec::with_capacity(s.len() * 2);
-    let mut groups = Vec::with_capacity(3);
-    for c in s.chars() {
-        let v = INPUT_CHARSET.find(c)? as u64;
-        symbols.push(v & 31);
-        groups.push(v >> 5);
-        if groups.len() == 3 {
-            symbols.push(groups[0] * 9 + groups[1] * 3 + groups[2]);
-            groups.clear();
-        }
-    }
-    match groups.len() {
-        1 => symbols.push(groups[0]),
-        2 => symbols.push(groups[0] * 3 + groups[1]),
-        _ => {}
-    }
-    Some(symbols)
-}
-
 /// The 8-character checksum of `desc` (without `#`). `None` when `desc` has a
 /// character outside Core's input charset.
 pub fn checksum(desc: &str) -> Option<String> {
-    let mut symbols = expand(desc)?;
-    symbols.extend([0u64; 8]);
-    let c = polymod(symbols) ^ 1;
+    // Core expands the descriptor into a symbol list before checksumming it.
+    // That list holds the whole input, private key included, so the symbols
+    // are fed straight into the checksum state instead of being stored.
+    let mut chk = 1u64;
+    let mut group = 0u64;
+    let mut grouped = 0;
+    for c in desc.chars() {
+        let v = INPUT_CHARSET.find(c)? as u64;
+        chk = polymod_step(chk, v & 31);
+        group = group * 3 + (v >> 5);
+        grouped += 1;
+        if grouped == 3 {
+            chk = polymod_step(chk, group);
+            group = 0;
+            grouped = 0;
+        }
+    }
+    if grouped > 0 {
+        chk = polymod_step(chk, group);
+    }
+    for _ in 0..8 {
+        chk = polymod_step(chk, 0);
+    }
+    let c = chk ^ 1;
     Some(
         (0..8)
             .map(|i| char::from(CHECKSUM_CHARSET[((c >> (5 * (7 - i))) & 31) as usize]))
@@ -353,11 +351,13 @@ fn write_json_string(out: &mut String, s: &str) {
 /// descriptors are private.
 pub fn import_descriptors_json(requests: &[ImportRequest]) -> Zeroizing<String> {
     use std::fmt::Write as _;
-    // Pre-allocate enough space for every descriptor line so `out` never
-    // reallocates while holding private keys.
+    // Reserve an upper bound before writing any private key, so `out` never
+    // reallocates and frees a copy of one. A descriptor adds 17 bytes to its
+    // key and path, a JSON escape writes at most six bytes per input byte, and
+    // the rest of a line is under 160 bytes.
     let cap: usize = 4 + requests
         .iter()
-        .map(|r| 160 + r.descriptor.key.len() * 2 + r.descriptor.path.len() * 2)
+        .map(|r| 160 + 6 * (17 + r.descriptor.key.len() + r.descriptor.path.len()))
         .sum::<usize>();
     let mut out = Zeroizing::new(String::with_capacity(cap));
     out.push_str("[\n");
