@@ -11,6 +11,10 @@ on:
         description: Release tag whose dmg to test; empty builds the ref
         type: string
         default: ""
+      runner:
+        description: macOS runner label
+        type: string
+        default: macos-latest
       app_run:
         description: Run id whose uploaded app to test instead (tag empty)
         type: string
@@ -35,7 +39,7 @@ env:
 
 jobs:
   repro:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,7 +116,10 @@ jobs:
             find "$d" -type f -newermt '-3 hours' \( -iname '*dashpay*' -o -iname '*DashPay*' \) -exec cp {} "$RUNNER_TEMP/out/crash/" \; 2>/dev/null || true
           done
           ls -la "$RUNNER_TEMP/out/crash"
-          for f in "$RUNNER_TEMP"/out/crash/*; do [[ -f "$f" ]] && { echo "== $f"; head -c 60000 "$f"; echo; }; done
+          sw_vers
+          log show --last 90m --style compact --predicate 'process == "tccd" OR eventMessage CONTAINS[c] "privacy"' 2>/dev/null \
+            | grep -iE "dashpay|kTCCServicePhotos|usage description" | tail -n 120 | tee "$RUNNER_TEMP/out/crash/tcc.log"
+          for f in "$RUNNER_TEMP"/out/crash/*.ips; do [[ -f "$f" ]] && { echo "== $f"; head -c 60000 "$f"; echo; }; done
           for d in "$RUNNER_TEMP"/out/*-*/; do echo "== $d app logs, last 60 lines"; tail -n 60 "$d/app.log" "$d/app.err.log" 2>/dev/null; done
       - name: Summary
         if: always()

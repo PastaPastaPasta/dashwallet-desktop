@@ -169,6 +169,15 @@ image_choose() {
   stays_alive 5 || return 1
   filled
 }
+image_photos() {
+  "$ax" press "$pid" '^Image$' 30 AXButton || return 1
+  "$ax" sheet-select "$pid" '^Photos$' 20 || { stays_alive 1; return 1; }
+  stays_alive 15 || return 1
+  "$ax" dump "$pid" "$out/ax-photos.txt" >/dev/null
+  "$ax" sheet-press "$pid" '^Cancel$' 20 >/dev/null || return 1
+  stays_alive 3 || return 1
+  echo "Media ▸ Photos shown in the dialog; process $pid alive"
+}
 
 step first-launch first_launch || { kill "$pid" 2>/dev/null; exit 1; }
 step create-wallet create_wallet || { kill "$pid" 2>/dev/null; exit 1; }
@@ -176,6 +185,7 @@ step open-send open_send || { kill "$pid" 2>/dev/null; exit 1; }
 if [[ "$mode" == image ]]; then
   step image-cancel image_cancel
   alive >/dev/null && step image-choose image_choose
+  alive >/dev/null && step image-photos image_photos
 else
   step paste-image paste_image
   clear_recipient
