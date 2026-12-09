@@ -289,6 +289,8 @@ export async function run(
       }
       ledger.outcome = kind;
       if (kind !== "sent") throw new Error(`the payment's result is ${kind}: ${await textOf(tid("pay-result-text"))}`);
+      // A sent result keeps its transaction id, note and Show in Activity under Details.
+      await wd.press(`${tid("pay-result-details")} > summary`);
       ledger.txid = (await textOf(tid("pay-result-txid"))).match(/[0-9a-f]{64}/)?.[0];
       if (!ledger.txid) throw new Error("the result sheet shows no transaction id");
       ledger.state = "sent";
