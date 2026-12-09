@@ -193,17 +193,35 @@ fn a_crash_before_step1_hand_off_moved_nothing_and_never_pays() {
         f.state(&record.id, Step1Evidence::NotSeen),
         RouteState::NotMoved
     );
+    // Step 2 reads no source: a route not proven to have moved nothing is
+    // refused as still moving, never paid.
     assert_eq!(
         refusal(
             f.engine
                 .block_on(f.session.route_draft(f.wallet, &record.id))
         ),
-        "notMoved"
+        "moving"
+    );
+    assert_eq!(refusal(f.finish(&record.id)), "moving");
+    // A route that moved nothing does not block a new one.
+    let evidence = HashMap::from([(record.id.clone(), Step1Evidence::NotSeen)]);
+    let (next, _) = f
+        .engine
+        .block_on(
+            f.session
+                .route_begin(f.wallet, plan(&f.own_address()), &evidence),
+        )
+        .unwrap();
+    assert_ne!(next.id, record.id);
+    // Starting the new route noted the old one for good: funds that reach
+    // its address later (the source's record was missed) never ready it, so
+    // only the new route can pay the recipient.
+    f.credit_at(&own, 16, EXPECTED, true);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Seen),
+        RouteState::NotMoved
     );
     assert_eq!(refusal(f.finish(&record.id)), "notMoved");
-    // A route that moved nothing does not block a new one.
-    let (next, _) = f.begin(&f.own_address()).unwrap();
-    assert_ne!(next.id, record.id);
 }
 
 #[test]
@@ -221,6 +239,9 @@ fn step1_running_with_no_record_at_the_source_yet_is_moving() {
         f.state(&record.id, Step1Evidence::NotSeen),
         RouteState::NotMoved
     );
+    // A missing record at the source is not noted: a later read that finds
+    // it (a read that missed it) moves the route on.
+    assert_eq!(f.state(&record.id, Step1Evidence::Seen), RouteState::Moving);
 }
 
 #[test]

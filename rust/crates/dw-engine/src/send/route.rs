@@ -24,11 +24,13 @@
 //!   earlier read: [`RouteState::Ready`];
 //! - otherwise [`RouteState::Moving`].
 //!
-//! Two of those facts are noted on the record the first time a read sees
-//! them, so they hold whatever happens later: the funds arrived (spending
-//! them from the Dash wallet does not take the route back to Moving), and
-//! step 1 moved nothing (funds that reach the address later never ready it,
-//! so a route given up for a new one can never pay too).
+//! Facts that must hold whatever happens later are noted on the record:
+//! - the funds arrived, at the first read that sees them (spending them from
+//!   the Dash wallet does not take the route back to Moving);
+//! - step 1 moved nothing, at the first read where its source says the move
+//!   failed for good, and when a new route starts beside a route that reads
+//!   as not moved: funds that reach the old route's address later never
+//!   ready it, so a route given up for a new one can never pay too.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -231,25 +233,44 @@ pub(crate) fn derive(
     }
 }
 
-/// The record with the fact `state` shows and it does not note yet: the
-/// funds arrived, or step 1 moved nothing. Cancelled routes keep their
-/// record as it is.
-fn noted_fact(record: &RouteRecord, state: &RouteState) -> Option<RouteRecord> {
+/// The record with step 1 noted as having moved nothing.
+fn noted_not_moved(record: &RouteRecord) -> RouteRecord {
+    RouteRecord {
+        step1: RouteStep1::Refused {
+            code: "notMoved".into(),
+        },
+        ..record.clone()
+    }
+}
+
+/// The record with the fact a read shows and it does not note yet: the
+/// funds arrived, or step 1's source says the move failed for good (an
+/// absent record at the source is not noted: a read can miss one).
+/// Cancelled routes keep their record as it is.
+fn noted_fact(
+    record: &RouteRecord,
+    state: &RouteState,
+    evidence: Step1Evidence,
+) -> Option<RouteRecord> {
     match state {
         RouteState::Ready if !record.arrived => Some(RouteRecord {
             arrived: true,
             ..record.clone()
         }),
-        RouteState::NotMoved if !matches!(record.step1, RouteStep1::Refused { .. }) => {
-            Some(RouteRecord {
-                step1: RouteStep1::Refused {
-                    code: "notMoved".into(),
-                },
-                ..record.clone()
-            })
+        RouteState::NotMoved
+            if evidence == Step1Evidence::Failed
+                && !matches!(record.step1, RouteStep1::Refused { .. }) =>
+        {
+            Some(noted_not_moved(record))
         }
         _ => None,
     }
+}
+
+/// Whether the route's step 1 runs in this process now. A source's lack of
+/// a record of it says nothing while it does.
+pub fn route_in_flight(id: &str) -> bool {
+    IN_FLIGHT.lock().unwrap().contains(id)
 }
 
 /// The key step 2's transaction is bound to.
@@ -347,7 +368,7 @@ impl NetworkSession {
         Ok(coins
             .iter()
             .filter(|c| c.address == address && c.spendable)
-            .filter(|c| c.confirmations > 0 || c.instant_locked)
+            .filter(|c| c.block_height.is_some() || c.instant_locked)
             .map(|c| c.amount)
             .sum())
     }
@@ -370,18 +391,15 @@ impl NetworkSession {
         };
         let in_flight = IN_FLIGHT.lock().unwrap().contains(&record.id);
         let state = derive(&record, evidence, in_flight, arrived, bound);
-        if let Some(noted) = noted_fact(&record, &state) {
-            let guard = if locked {
-                None
-            } else {
-                ROUTE_LOCK.try_lock().ok()
+        if let Some(noted) = noted_fact(&record, &state, evidence) {
+            let _guard = match locked {
+                true => None,
+                false => Some(ROUTE_LOCK.lock().await),
             };
-            if locked || guard.is_some() {
-                match self.route_replace(wallet, &record, Some(&noted)).await {
-                    Ok(()) => record = noted,
-                    Err(e) => {
-                        tracing::debug!(error = %e, "a two-step payment's fact is noted at a later read")
-                    }
+            match self.route_replace(wallet, &record, Some(&noted)).await {
+                Ok(()) => record = noted,
+                Err(e) => {
+                    tracing::debug!(error = %e, "a two-step payment's fact is noted at a later read")
                 }
             }
         }
@@ -470,13 +488,17 @@ impl NetworkSession {
         }
         let fee_per_kb = super::MIN_FEE_PER_KB;
         let _write = ROUTE_LOCK.lock().await;
-        if self
-            .route_views_as(wallet, evidence, true)
-            .await?
-            .iter()
-            .any(|v| v.state.open())
-        {
+        let views = self.route_views_as(wallet, evidence, true).await?;
+        if views.iter().any(|v| v.state.open()) {
             return Err(refused("open"));
+        }
+        for view in views {
+            let unnoted = !matches!(view.record.step1, RouteStep1::Refused { .. });
+            if view.state == RouteState::NotMoved && unnoted {
+                let noted = noted_not_moved(&view.record);
+                self.route_replace(wallet, &view.record, Some(&noted))
+                    .await?;
+            }
         }
         let record = RouteRecord {
             id: hex::encode(rand::random::<[u8; 16]>()),
@@ -759,20 +781,32 @@ mod tests {
     }
 
     #[test]
-    fn a_read_notes_arrival_and_nothing_moved_once() {
+    fn a_read_notes_arrival_and_a_failed_move_once_but_never_a_missing_record() {
+        use Step1Evidence::{Failed, NotSeen, Seen, Unknown};
         let r = record(SENT, false);
-        let ready = noted_fact(&r, &RouteState::Ready).unwrap();
+        let ready = noted_fact(&r, &RouteState::Ready, Unknown).unwrap();
         assert!(ready.arrived);
-        assert_eq!(noted_fact(&ready, &RouteState::Ready), None);
-        let gone = noted_fact(&r, &RouteState::NotMoved).unwrap();
+        assert_eq!(noted_fact(&ready, &RouteState::Ready, Unknown), None);
+        let gone = noted_fact(&r, &RouteState::NotMoved, Failed).unwrap();
         assert!(matches!(gone.step1, RouteStep1::Refused { .. }));
-        assert_eq!(noted_fact(&gone, &RouteState::NotMoved), None);
+        assert_eq!(noted_fact(&gone, &RouteState::NotMoved, Failed), None);
+        // No record at the source is not proof: a read can miss one.
+        for e in [NotSeen, Seen, Unknown] {
+            assert_eq!(
+                noted_fact(
+                    &record(RouteStep1::Recorded, false),
+                    &RouteState::NotMoved,
+                    e
+                ),
+                None
+            );
+        }
         for s in [
             RouteState::Moving,
             RouteState::Sent { txid: "t".into() },
             RouteState::Cancelled { moved: false },
         ] {
-            assert_eq!(noted_fact(&r, &s), None);
+            assert_eq!(noted_fact(&r, &s, Failed), None);
         }
     }
 

@@ -257,7 +257,7 @@ pub(crate) async fn quote(
 /// Shielded history is read in pages of this many rows, up to
 /// [`HISTORY_PAGES`] pages; a longer history reads as unknown.
 const HISTORY_PAGE: u32 = 500;
-const HISTORY_PAGES: u32 = 40;
+const HISTORY_PAGES: u32 = 10;
 
 /// What a source's rows of moves to the route's address say: one that went
 /// or may still land (`true`), seen; only rows that failed and can no longer
@@ -277,6 +277,9 @@ fn settle(rows: impl IntoIterator<Item = bool>) -> Step1Evidence {
     }
 }
 
+/// The Shielded history, or `None` where it can't settle anything: unread,
+/// longer than the pages read, or empty (an account not bound yet reads as
+/// empty, and a route's step 1 needed Shielded funds that left rows).
 async fn shielded_rows(dashpay: &DashPay) -> Option<Vec<engine::ShieldedActivity>> {
     let mut rows = Vec::new();
     for page in 0..HISTORY_PAGES {
@@ -287,27 +290,31 @@ async fn shielded_rows(dashpay: &DashPay) -> Option<Vec<engine::ShieldedActivity
         let last = got.len() < HISTORY_PAGE as usize;
         rows.extend(got);
         if last {
-            return Some(rows);
+            return (!rows.is_empty()).then_some(rows);
         }
     }
     None
 }
 
 /// Each source's evidence of step 1 of the routes it may still settle
-/// (every route not noted as having moved nothing): whether it holds a
-/// record of a move to the route's own address (the sources record before
-/// they sign), and whether every such record failed for good.
+/// (every route not noted as having moved nothing, or as arrived): whether
+/// it holds a record of a move to the route's own address (the sources
+/// record before they sign), and whether every such record failed for good.
+/// A route whose step 1 runs when the sources are read is unknown: the
+/// source may not have written its record yet.
 async fn evidence(
     session: &Arc<NetworkSession>,
     dashpay: &DashPay,
     wallet: WalletId,
 ) -> Result<HashMap<String, Step1Evidence>, AppError> {
     let records = session.route_records(wallet).await?;
-    let open: Vec<_> = records
+    let (running, open): (Vec<_>, Vec<_>) = records
         .into_iter()
-        .filter(|r| !matches!(r.step1, RouteStep1::Refused { .. }))
+        .filter(|r| !r.arrived && !matches!(r.step1, RouteStep1::Refused { .. }))
+        .partition(|r| dw_engine::route_in_flight(&r.id));
+    let mut found: HashMap<_, _> = (running.into_iter())
+        .map(|r| (r.id, Step1Evidence::Unknown))
         .collect();
-    let mut found = HashMap::new();
     if open.is_empty() {
         return Ok(found);
     }
