@@ -4,7 +4,7 @@
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { errorMessage, isAppError } from "../../api/backend";
+import { errorMessage } from "../../api/backend";
 import { keys, useBackend, useBalance } from "../../api/queries";
 import { navigate, ui } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
@@ -13,7 +13,7 @@ import { FiatSecondary, FiatToggle, useFiatEntry } from "../../fiat/entry";
 import type { useDisplay } from "../../format/display";
 import { pendingCoreDuffs, pendingShortfall } from "../../format/spendable";
 import { useT, t } from "../../i18n";
-import { availableLabel, changePolicy, coinSource, DEFAULT_ADVANCED, estimateRefusal, feeMode, incompleteText, isContact, mixedFeeText, sendErrorText, withSubtractFee, type Advanced, type CoinChoice, type Confirmed, type Outcome, type PayForm, type PayNotice, type PayRecipient, type Sending } from "./model";
+import { availableLabel, changePolicy, coinSource, DEFAULT_ADVANCED, estimateRefusal, feeMode, incompleteText, isContact, mixedFeeText, pendingRefusal, sendErrorText, withSubtractFee, type Advanced, type CoinChoice, type Confirmed, type Outcome, type PayForm, type PayNotice, type PayRecipient, type Sending } from "./model";
 import type { Recipient } from "../../api/generated/types";
 import type { DraftApi, DraftSpec } from "./useDraft";
 
@@ -359,12 +359,9 @@ export function useEstimate(walletId: string, draft: DraftApi, spec: DraftSpec |
   const pending = pendingCoreDuffs(useBalance(walletId).data);
   const error = estimate.error;
   let refusal = estimate.isError ? sendErrorText(error, chain, amountUnit, hints) : null;
-  if (normal && spec && pending > 0 && isAppError(error)) {
+  if (normal && spec) {
     const requested = spec.recipient.amount + spec.more.reduce((sum, recipient) => sum + recipient.amount, 0);
-    const balanceError = error.code === "send.amount_exceeds_balance" && error.data?.kind === "duffs" ? error.data : null;
-    const feeError = error.code === "send.amount_with_fee_exceeds_balance" && error.data?.kind === "fee" ? error.data : null;
-    const available = balanceError?.available ?? feeError?.available;
-    const shortfall = available == null ? null : pendingShortfall(requested + (feeError?.fee ?? 0), available, pending, shown.withUnit);
+    const shortfall = pendingRefusal(error, requested, pending, hints, shown.withUnit);
     if (shortfall) refusal = { text: shortfall, field: "amount" };
   }
   // A fully mixed payment refused as an absurd fee: offer Subtract fee with what it would send,

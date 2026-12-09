@@ -559,6 +559,24 @@ export function pickOffersForAmount(
   return offers;
 }
 
+export function quoteBlocker(
+  offer: ProviderOffer | null,
+  { busy, watchOnly, comparing, estimatedShort, guestEmail }: {
+    busy: boolean;
+    watchOnly: boolean;
+    comparing: boolean;
+    estimatedShort: boolean;
+    guestEmail: string;
+  },
+) {
+  if (busy) return "busy";
+  if (watchOnly) return "watchOnly";
+  if (!offer) return comparing ? "comparing" : "amount";
+  if (estimatedShort) return "funds";
+  if (offer.provider === "bitrefill" && !offer.accountSignedIn && !guestEmail.trim()) return "receipt";
+  return null;
+}
+
 export interface ProviderCatalog {
   provider: ProviderId;
   /** The best discount any of its listings gives; `null` when unknown. */

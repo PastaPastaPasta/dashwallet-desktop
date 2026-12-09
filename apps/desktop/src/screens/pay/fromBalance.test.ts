@@ -34,9 +34,22 @@ describe("the From step (C-funding P16)", () => {
     expect(fromRows({ ...base, mixedDuffs: 2e8, mixedAvailable: 1e8 })[1]).toMatchObject({
       source: "mixed", balance: "2 tDASH", detail: "1 tDASH available to send", reason: null,
     });
-    expect(fromRows({ ...base, mixedDuffs: 2e8, mixedAvailable: 0 })[1]).toMatchObject({
+    expect(fromRows({ ...base, mixedDuffs: 0, mixedAvailable: 0 })[1]).toMatchObject({
       source: "mixed", reason: "No fully mixed funds available to send.",
     });
+  });
+
+  it("says why a Mixed balance none of which can be sent cannot pay, never that there are no mixed funds (#2085)", () => {
+    const mixed = (i: Partial<FromInputs>) => fromRows({ ...base, mixedDuffs: 4_200_042_000, ...i })[1];
+    expect(mixed({ mixedAvailable: 0, mixedHeld: 4_200_042_000 })).toMatchObject({
+      balance: "42.00042 tDASH", reason: "None of your mixed coins can be sent right now. Some of your CoinJoin coins are held after a mixing session: Return to Core in Settings ▸ CoinJoin moves them to your Dash wallet.",
+    });
+    expect(mixed({ mixedAvailable: 0, mixedHeld: 0 }).reason).toBe("None of your mixed coins can be sent right now: they are still confirming, locked in Coin Control, or held by mixing or a payment in progress.");
+    expect(mixed({ mixedAvailable: undefined })).toMatchObject({ reason: null, detail: undefined });
+    expect(mixed({ mixedAvailable: undefined, mixedFailed: true }).reason).toBe("Could not read what Mixed can send.");
+    expect(mixed({ mixedAvailable: 1e8, mixedHeld: 4_100_042_000 })).toMatchObject({ reason: null, detail: "1 tDASH available to send" });
+    expect(mixed({ mixedDuffs: 0, mixedAvailable: undefined }).reason).toBe("No fully mixed funds available to send.");
+    expect(mixed({ mixedDuffs: 0, mixedAvailable: 0, mixedHeld: 40_000 }).reason).toBe("No fully mixed funds available to send.");
   });
 
   it("lists the four sources in order", () => {

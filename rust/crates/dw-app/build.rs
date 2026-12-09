@@ -45,6 +45,16 @@ fn main() {
         println!("cargo:rustc-link-arg=-Wl,--export-dynamic-symbol=g_dbus_proxy_new_for_bus_sync");
         println!("cargo:rustc-link-arg=-Wl,--wrap=dbus_connection_send_with_reply_and_block");
     }
+    // Windows reserves 1 MiB for the main thread, Linux and macOS 8 MiB. It
+    // runs the event loop and WebView2's callbacks, Tauri's IPC handler among
+    // them: the app's own binary gets the same 8 MiB (#2094).
+    if std::env::var("CARGO_CFG_TARGET_OS").ok().as_deref() == Some("windows") {
+        match std::env::var("CARGO_CFG_TARGET_ENV").ok().as_deref() {
+            Some("msvc") => println!("cargo:rustc-link-arg-bins=/STACK:8388608"),
+            Some("gnu") => println!("cargo:rustc-link-arg-bins=-Wl,--stack,8388608"),
+            _ => {}
+        }
+    }
     println!("cargo:rerun-if-changed=capabilities");
     println!("cargo:rerun-if-changed=capabilities-selftest");
     let mut commands = granted_commands(Path::new("capabilities"));
