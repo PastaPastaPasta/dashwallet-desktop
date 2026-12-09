@@ -221,6 +221,11 @@ case "sheet-press", "sheet-select":
         print("selected row \(label(el)) (\(err.rawValue))")
         if err != .success { die("AXSelected failed") }
     }
+case "fullscreen":
+    let app = AXUIElementCreateApplication(pid)
+    guard let w = ((attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []).first else { die("no window") }
+    let err = AXUIElementSetAttributeValue(w, "AXFullScreen" as CFString, kCFBooleanTrue)
+    print("AXFullScreen set (\(err.rawValue))")
 case "clip-png":
     guard a.count >= 4, let data = FileManager.default.contents(atPath: a[3]) else { die("clip-png PID FILE") }
     let pb = NSPasteboard.general

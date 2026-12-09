@@ -111,17 +111,17 @@ jobs:
             ci/qr-image-repro/photos-library.sh "$RUNNER_TEMP/ph/ax" "$RUNNER_TEMP/ph/qr-photo.png" </dev/null
             echo "::endgroup::"
           fi
-          # launch mode net discreet dwell
-          while read -r launch m net discreet dwell; do
-            name="$launch-$m-$net-d$discreet"
+          # launch mode net discreet dwell relaunch fullscreen
+          while read -r launch m net discreet dwell relaunch fullscreen; do
+            name="$launch-$m-$net-d$discreet-r$relaunch-f$fullscreen"
             echo "::group::$name"
-            LAUNCH=$launch NET=$net DISCREET=$discreet DWELL=$dwell ci/qr-image-repro/macos.sh "$APP" "$RUNNER_TEMP/out/$name" "$m" || rc=1
+            LAUNCH=$launch NET=$net DISCREET=$discreet DWELL=$dwell RELAUNCH=$relaunch FULLSCREEN=$fullscreen ci/qr-image-repro/macos.sh "$APP" "$RUNNER_TEMP/out/$name" "$m" || rc=1
             pkill -f "[D]ashPay Desktop.app/Contents/MacOS" || true; sleep 3
             echo "::endgroup::"
           done <<'EOF'
-          open image offline 0 2
-          exec image offline 0 2
-          open others offline 0 2
+          open image offline 0 2 1 0
+          open image offline 0 2 0 1
+          open image testnet 0 30 1 1
           EOF
           exit $rc
       - name: Crash reports

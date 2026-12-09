@@ -31,10 +31,12 @@ rm -rf "$data"; mkdir -m 700 -p "$data"
 exe="$app/Contents/MacOS/$(defaults read "$app/Contents/Info.plist" CFBundleExecutable)"
 # NET=testnet: the real testnet, syncing while the dialog is up; else regtest with no network.
 if [[ "${NET:-offline}" == testnet ]]; then
-  args=(--datadir "$data" --network testnet --window-size 1280x800)
+  args=(--datadir "$data" --network testnet)
 else
-  args=(--datadir "$data" --network regtest --no-platform --dapi https://127.0.0.1:1 --window-size 1280x800)
+  args=(--datadir "$data" --network regtest --no-platform --dapi https://127.0.0.1:1)
 fi
+[[ "${RELAUNCH:-0}" == 1 ]] || args+=(--window-size 1280x800)
+launch_app() {
 # LAUNCH=open: through LaunchServices, as Finder or the Dock starts it; else run directly.
 if [[ "${LAUNCH:-exec}" == open ]]; then
   open -n -a "$app" --stdout "$out/app.log" --stderr "$out/app.err.log" --env RUST_BACKTRACE=1 --env DW_LOG=info --args "${args[@]}"
@@ -42,10 +44,12 @@ if [[ "${LAUNCH:-exec}" == open ]]; then
   for _ in $(seq 40); do pid="$(pgrep -n -f "^$exe" || true)"; [[ -n "$pid" ]] && break; sleep 0.5; done
   [[ -n "$pid" ]] || { echo "no process for $exe"; exit 1; }
 else
-  RUST_BACKTRACE=1 DW_LOG=info "$exe" "${args[@]}" >"$out/app.log" 2>&1 &
+  RUST_BACKTRACE=1 DW_LOG=info "$exe" "${args[@]}" >>"$out/app.log" 2>&1 &
   pid=$!
 fi
-echo "launched $exe (pid $pid)"
+  echo "launched $exe (pid $pid)"
+}
+launch_app
 
 : >"$out/steps.tsv"
 shot() {
@@ -108,6 +112,24 @@ create_wallet() {
   "$ax" press "$pid" '^Open wallet$' 30 || return 1
   "$ax" wait "$pid" '^Receive$' 60 || return 1
   echo "wallet created and open"
+}
+relaunch_unlock() {
+  osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $pid) to true" >/dev/null 2>&1 || true
+  osascript -e 'tell application "System Events" to keystroke "q" using {command down}' >/dev/null 2>&1 || kill "$pid"
+  for _ in $(seq 60); do alive >/dev/null 2>&1 || break; sleep 1; done
+  alive >/dev/null 2>&1 && { kill "$pid"; sleep 5; }
+  launch_app
+  for _ in $(seq 120); do [[ -n "$("$bin/window-id" "$pid" 2>/dev/null)" ]] && break; alive || return 1; sleep 1; done
+  "$ax" wait "$pid" '^Unlock' 120 || return 1
+  "$ax" set "$pid" secure:0 "$pass" || return 1
+  "$ax" press "$pid" '^Unlock' 30 AXButton || return 1
+  "$ax" wait "$pid" '^Receive$' 90 || return 1
+  echo "relaunched (pid $pid) and unlocked"
+}
+go_fullscreen() {
+  "$ax" fullscreen "$pid" || return 1
+  sleep 4
+  echo "window in full screen"
 }
 open_send() {
   if [[ "${DISCREET:-0}" == 1 ]]; then "$ax" press "$pid" '^Hide balance' 20 AXCheckBox || return 1; fi
@@ -189,6 +211,8 @@ image_photos() {
 
 step first-launch first_launch || { kill "$pid" 2>/dev/null; exit 1; }
 step create-wallet create_wallet || { kill "$pid" 2>/dev/null; exit 1; }
+if [[ "${RELAUNCH:-0}" == 1 ]]; then step relaunch relaunch_unlock || { kill "$pid" 2>/dev/null; exit 1; }; fi
+if [[ "${FULLSCREEN:-0}" == 1 ]]; then step fullscreen go_fullscreen; fi
 step open-send open_send || { kill "$pid" 2>/dev/null; exit 1; }
 if [[ "$mode" == image ]]; then
   step image-cancel image_cancel
