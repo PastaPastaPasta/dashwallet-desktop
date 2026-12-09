@@ -125,7 +125,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   // An instant username registered this session from credits (D13) while the own vote runs.
   const instantFor =
     wiz.named?.result.kind === "registered" && wiz.mode.kind === "credits" && wiz.mode.instant === true && status?.kind === "contestPending" ? status.label : null;
-  // Add username on an existing identity: not a join (#1776).
+  // Add username on an existing identity: not a join (issue 1776).
   const pageTitle = (row ? isExistingNamePair(row) : wiz.mode.kind === "credits" && wiz.mode.extra === true) ? PROFILE_COPY.addUsername : undefined;
   const shown = row?.draft;
   useEffect(() => {
@@ -200,7 +200,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         leave();
         if (returnTo === "settings") return navigate("settings", { settingsTab: "advanced" });
         if (returnTo === "profile" || (row && isExistingNamePair(row))) return navigate("profile");
-        // A new join's vote: Home's voting card, not the Join page's pitch (#1701).
+        // A new join's vote: Home's voting card, not the Join page's pitch (issue 1701).
         return navigate("home");
       }
       case "profile":

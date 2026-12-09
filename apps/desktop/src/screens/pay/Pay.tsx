@@ -39,6 +39,7 @@ import { useResolveLock } from "./contactQueries";
 import { AmountFields, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useAvailableRead, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
 import { defaultSource, type SourceChoice } from "./defaultSource";
 import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, type PaySource } from "./fromBalance";
+import { pendingCoreDuffs, pendingShortfall } from "../../format/spendable";
 import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, recipientOf, reviewBlockedReason, type Advanced } from "./model";
 import { editRecipient, type RecipientEntry, type FoundHit } from "./recipient";
 import { PayScanModel, type Scanned } from "./scan";
@@ -313,6 +314,7 @@ export function Pay({
   const available = availableRead.duffs;
   const pools = usePoolBalances(walletId);
   const walletBalance = useBalance(walletId).data;
+  const pendingCore = pendingCoreDuffs(walletBalance);
   const coinjoinRead = useCoinJoinStatus(walletId);
   const coinjoin = coinjoinRead.data;
   const plainRead = usePlainSpendable(walletId);
@@ -339,6 +341,7 @@ export function Pay({
   const live = liveSources(network.kind);
   const rows = fromRows({
     coreDuffs: coreRowDuffs(advanced.coins === "selected", available, core?.core), mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
+    mixedFailed: mixedAvailableRead.failed, mixedHeld: coinjoin?.balances.heldFromMixing,
     coreReason: recipientPool ? t("pay.contact.from.transparentSource") : undefined,
     directAddress: contact === null, recipientPool, shielded: pools.shielded, platform: pools.platform,
     amount: (d) => shown.withUnit(d), discreet, acceptsToo: accepts, shieldedHold: pools.shieldedHold,
@@ -515,6 +518,7 @@ export function Pay({
     [dexCatalog.data?.assets, externalChoice],
   );
   const externalAvailable = plainOffer(externalRawAvailable, DEFAULT_ADVANCED.coins, core?.core, coinjoin?.state);
+  const externalMaxBudget = coinjoin && coinjoin.state !== "idle" ? core?.core ?? null : null;
   const externalAmount = useExternalPayAmount({
     walletId,
     externalKey: external ? `${external.address}:${external.externalAmount ?? ""}` : null,
@@ -529,7 +533,9 @@ export function Pay({
     isMainnet: network.kind === "mainnet",
     discreet,
     available: externalAvailable,
-    offerMax: (most) => plainOffer(most, DEFAULT_ADVANCED.coins, core?.core, coinjoin?.state) ?? most,
+    maxBudget: externalMaxBudget,
+    address: external?.address ?? null,
+    pending: pendingCore,
   });
   const externalBlocked = !external ? null
     : network.kind !== "mainnet" ? t("pay.external.mainnetOnly")
@@ -539,7 +545,7 @@ export function Pay({
     ?? (externalAmount.duffs === null || externalAmount.duffs <= 0
       ? t("pay.external.enterAmount", { unit: externalAmount.activeUnitLabel })
       : externalAvailable != null && externalAmount.duffs > externalAvailable
-        ? t("pay.external.exceedsBalance")
+        ? pendingShortfall(externalAmount.duffs, externalAvailable, pendingCore, shown.withUnit) ?? t("pay.external.exceedsBalance")
         : null);
   const continueInDex = () => {
     if (!external || !externalChoice || externalBlocked !== null || externalAmount.duffs === null || externalAmount.duffs <= 0) return;
@@ -551,6 +557,8 @@ export function Pay({
         symbol: externalChoice.symbol,
         address: external.address,
         dashDuffs: externalAmount.duffs,
+        max: externalAmount.max,
+        maxBudget: externalMaxBudget,
         externalAmount: externalAmount.unit === "asset" ? externalAmount.normalizedAssetAmount : null,
       },
     });
@@ -669,7 +677,7 @@ export function Pay({
                       {shielded.held && <p className="field-hint" data-testid="pay-shielded-held">{shielded.held}</p>}
                     </>
                   ) : balance.active ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
-                    <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} />
+                    <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} />
                   )}
                   {!balance.active && !shieldedActive && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
                 </div>

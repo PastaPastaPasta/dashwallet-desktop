@@ -8,4 +8,10 @@ export const fr: Record<string, Message> = {
   "app.file.dialog": "La boîte de dialogue de fichiers n’a pas pu s’afficher.", "app.file.read": "Le fichier n’a pas pu être lu.", "app.file.write": "Le fichier n’a pas pu être enregistré.",
   "onboarding.phrase.wordCount": "Les phrases de récupération comportent 12, 15, 18, 21 ou 24 mots.", "onboarding.phrase.unknownWords": { one: "Le mot {words} n’est pas dans la liste.", other: "Les mots {words} ne sont pas dans la liste." }, "onboarding.forgot.title": "Réinitialiser le mot de passe", "onboarding.unfinished.title": "Transferts inachevés",
   "pay.coins.fee": "Frais de transaction", "pay.coins.recommended": "Recommandé", "pay.coins.custom": "Personnalisé", "pay.coins.targetLabel": "Objectif de délai de confirmation",
+  "common.pendingAmount": "{amount} en attente",
+  "common.fundsConfirming": "{amount} est en cours de confirmation. Réessayez dans quelques minutes.",
+  "common.noSpendable": "Aucun Dash disponible à dépenser.",
+  "dex.sell.maxBelowMinimum": "Le montant minimum de l’échange est de {amount}.",
+  "dex.sell.maxAboveMaximum": "Le montant maximum de l’échange est de {amount}.",
+  "dex.sell.maxUnavailable": "Impossible de calculer le maximum. Réessayez.",
 };

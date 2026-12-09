@@ -6,7 +6,7 @@
 import { PORTRAIT_AVATARS } from "./avatarFixtures";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
-import type { AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal } from "../api/generated/types";
+import type { AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
 import { sampleConnectedApps } from "./connect";
@@ -54,6 +54,7 @@ export const AVATAR_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQ
 
 /** What the fixture's engine knows. Handlers mutate it, like the engine's own state. */
 export interface World {
+  dexSellProvider?: DexProvider;
   /** The username marketplace; seeded on first read when a scenario leaves it unset. */
   marketplace?: MarketplaceWorld;
   /** Platform tokens and the wallet's token list; seeded empty on first read when unset. */
@@ -937,7 +938,7 @@ const SCENARIOS = {
     w.pending.networkChoice = { chosen: "mainnet", saved: false };
     return w;
   },
-  /** A returning user on mainnet whose build saved no choice (#1867): its data is there, so it opens as before. */
+  /** A returning user on mainnet whose build saved no choice (issue 1867): its data is there, so it opens as before. */
   "returning-no-choice-mainnet": (t) => {
     const w = base(t);
     w.launch = { ...w.launch, network: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" } };
@@ -1513,7 +1514,7 @@ const SCENARIOS = {
     return w;
   },
   /** A payment to the wallet's own Shielded address with a memo (only its fee left the balance), then
-   * one to an outside Dash address (#1963). */
+   * one to an outside Dash address (issue 1963). */
   "shielded-paid-self": (t) => {
     const w = base(t);
     const s = w.pending.shielded!;
@@ -2060,7 +2061,7 @@ const SCENARIOS = {
     w.dashpay.startup = { ...w.dashpay.startup, startup: "partialAccountsPending", contactAccountsPending: 3 };
     return w;
   },
-  /** A username registered in this session (#1705): the bring-up's outcome is still the scan's
+  /** A username registered in this session (issue 1705): the bring-up's outcome is still the scan's
    * "no identity", and the status names the new identity. */
   "dashpay-info-registered-here": (t) => {
     const w = withSyncInfo(t, { source: "spv", trustedOnly: false });
@@ -2304,7 +2305,7 @@ const SCENARIOS = {
     w.dashpay.identities = w.dashpay.identities.map((i) => ({ ...i, hasDashpayKeys: false }));
     return w;
   },
-  /** #1298: Grace's waiting request came privately, so it can be ignored but not accepted or paid. */
+  /** Issue 1298: Grace's waiting request came privately, so it can be ignored but not accepted or paid. */
   "dashpay-private-request": (t) => {
     const w = base(t);
     w.dashpay = { ...registered(), privateRequests: [IDENTITY.grace] };
@@ -2381,7 +2382,7 @@ const SCENARIOS = {
   // DP1-10: My Profile's credits block, top-ups and the request card.
   /** "alice" at or below the low threshold: the low warning and Home's card (C2, S19). */
   "dashpay-credits-low": (t) => withAlice(base(t), { balance: "1000000000", creditLevel: "low" }),
-  /** A balance that buys one contact request and one profile update (#1772). */
+  /** A balance that buys one contact request and one profile update (issue 1772). */
   "dashpay-credits-one": (t) => withAlice(base(t), { balance: "120000000", creditLevel: "low" }),
   /** The balance not read yet (C4). */
   "dashpay-credits-unknown": (t) => withAlice(base(t), { balance: null, balanceAsOf: null, balanceStale: true, creditLevel: null }),

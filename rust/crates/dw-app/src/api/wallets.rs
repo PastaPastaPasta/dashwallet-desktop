@@ -478,7 +478,7 @@ commands! {
         if result.is_ok() {
             state.walletconnect.wallet_removed(&session, id).await;
         }
-        state.gift_cards.forget_wallet(id).await;
+        state.gift_cards.forget_wallet(session.network(), id).await;
         result?;
         Ok(())
     }

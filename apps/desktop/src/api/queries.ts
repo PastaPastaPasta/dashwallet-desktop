@@ -140,7 +140,7 @@ export const keys = {
 /** The network choice as read at boot: `data` is `null` when dw-app has no such command. */
 export type ChoiceRead = { status: "pending" | "error" | "success"; data?: NetworkChoiceView | null };
 
-/** A first run before Welcome's choice (#1867): no choice saved, no flag pinning the launch network
+/** A first run before Welcome's choice (issue 1867): no choice saved, no flag pinning the launch network
  * and no network's data from an earlier start. Nothing is opened, so nothing syncs. */
 export const isFirstRun = (choice: ChoiceRead): boolean => choice.status === "success" && choice.data?.firstRun === true;
 

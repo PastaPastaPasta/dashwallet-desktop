@@ -424,7 +424,7 @@ test("ROW73 coins that change while the confirm sheet is up re-check nothing beh
   const available = page.getByText(/^Available: /);
   await expect(available).toBeVisible();
   const before = await available.textContent();
-  await fillAmount(page, "0.01");
+  await fillAmount(page, "0.25");
   // Every coin goes (another device spent them), and the engine says so.
   await page.evaluate(`(() => {
     const f = window.__dwFixture;

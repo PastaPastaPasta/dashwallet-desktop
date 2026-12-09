@@ -19,7 +19,7 @@ use super::bitrefill::{
     ApiError, Bitrefill, InvoiceOrderCard, InvoiceStatusData, PkceFlow, TokenError,
     await_loopback_callback,
 };
-use super::store::WalletStore;
+use super::store::{AccessToken, WalletScope, WalletStore};
 use super::{
     BitrefillAccount, BitrefillCardSecret, BitrefillMerchant, BitrefillMerchantDetails,
     BitrefillOrder, BitrefillOrderDetails, BitrefillOrderStatus, BitrefillPurchase, GiftInvoice,
@@ -29,6 +29,7 @@ use crate::error::AppError;
 use crate::settings;
 use crate::state::{AppState, parse_wallet_id};
 
+const SESSION: &str = "giftcards.session.bitrefill";
 const BITREFILL_AUTH: &str = "giftcards.bitrefill.auth";
 const BITREFILL_ORDER: &str = "giftcards.bitrefill.order.";
 const BITREFILL_AUTH_PURPOSE: &str = "giftcards.bitrefill.auth";
@@ -44,6 +45,10 @@ struct StoredAuth {
     redirect_uri: Option<String>,
     refresh_token: Option<Zeroizing<String>>,
     guest_email: Option<String>,
+    #[serde(default)]
+    access: Option<AccessToken>,
+    #[serde(default)]
+    sign_in_cancelled: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -67,13 +72,11 @@ pub(in crate::api) struct CachedCatalog {
     pub fetched: tokio::time::Instant,
 }
 
-fn check_bitrefill_enabled(state: &AppState, session: &Arc<NetworkSession>) -> Result<(), AppError> {
-    if !state
-        .session_now()
-        .is_some_and(|active| Arc::ptr_eq(&active, session))
-    {
-        return Err(fail("The wallet network changed."));
-    }
+fn check_bitrefill_enabled(
+    state: &AppState,
+    session: &Arc<NetworkSession>,
+) -> Result<(), AppError> {
+    super::check_session(state, session)?;
     let dir_name = session.network().dir_name();
     if !settings::read(&state.data_root)
         .bitrefill_gift_cards_networks
@@ -284,30 +287,73 @@ impl<'a> BitrefillContext<'a> {
             .gift_card_rows(self.store.wallet())
             .await
             .map_err(|_| super::store::storage_error())?;
-        let Some((_, sealed)) = rows.into_iter().find(|(k, _)| k == BITREFILL_AUTH) else {
-            return Ok(StoredAuth::default());
-        };
         let store = self.store.clone();
-        tokio::task::spawn_blocking(move || store.open_ctx(BITREFILL_AUTH_PURPOSE, &sealed))
-            .await
-            .map_err(|_| super::store::storage_error())?
+        let had_auth = rows
+            .iter()
+            .any(|(key, _)| key == SESSION || key == BITREFILL_AUTH);
+        let auth = super::store::blocking(move || {
+            if let Some((_, sealed)) = rows.iter().find(|(k, _)| k == SESSION) {
+                return store.open_session(SESSION, sealed);
+            }
+            if let Some((_, sealed)) = rows.iter().find(|(k, _)| k == BITREFILL_AUTH) {
+                return store.open_legacy_session(BITREFILL_AUTH_PURPOSE, sealed);
+            }
+            Ok(None)
+        })
+        .await?;
+        if had_auth && auth.is_none() {
+            let wallet = self.store.wallet();
+            self.session
+                .write_gift_card_rows(vec![
+                    (wallet, SESSION.to_owned(), None),
+                    (wallet, BITREFILL_AUTH.to_owned(), None),
+                ])
+                .await
+                .map_err(|_| super::store::storage_error())?;
+        }
+        Ok(auth.unwrap_or_default())
     }
 
     async fn write_auth(&self, auth: &StoredAuth) -> Result<(), AppError> {
         let store = self.store.clone();
         let data = auth.clone();
-        let sealed =
-            tokio::task::spawn_blocking(move || store.seal_ctx(BITREFILL_AUTH_PURPOSE, &data))
-                .await
-                .map_err(|_| super::store::storage_error())??;
+        let sealed = super::store::blocking(move || store.seal_session(SESSION, &data)).await?;
+        let wallet = self.store.wallet();
         self.session
-            .write_gift_card_rows(vec![(
-                self.store.wallet(),
-                BITREFILL_AUTH.to_owned(),
-                Some(sealed),
-            )])
+            .write_gift_card_rows(vec![
+                (wallet, SESSION.to_owned(), Some(sealed)),
+                (wallet, BITREFILL_AUTH.to_owned(), None),
+            ])
             .await
             .map_err(|_| super::store::storage_error())
+    }
+
+    async fn live_stored_access(&self) -> Result<Option<Zeroizing<String>>, AppError> {
+        Ok(self
+            .read_auth()
+            .await?
+            .access
+            .as_ref()
+            .and_then(AccessToken::live))
+    }
+
+    async fn forget_access(&self, is_user: bool, token: &str) -> Result<(), AppError> {
+        if !is_user {
+            self.state
+                .gift_cards
+                .bitrefill_forget_guest_token(&self.store.scope(), Some(token));
+            return Ok(());
+        }
+        let mut auth = self.read_auth().await?;
+        if auth
+            .access
+            .as_ref()
+            .is_some_and(|access| access.value.as_str() == token)
+        {
+            auth.access = None;
+            self.write_auth(&auth).await?;
+        }
+        Ok(())
     }
 
     async fn read_orders(&self) -> Result<Vec<StoredOrder>, AppError> {
@@ -423,7 +469,12 @@ impl<'a> BitrefillContext<'a> {
         let redirect_uri = "http://127.0.0.1:8098/callback";
         let cid = client.register_client(redirect_uri).await?;
         let _commit = self.state.gift_cards.bitrefill_auth_commit.lock().await;
-        if self.state.gift_cards.bitrefill_wallet_generation(wallet) != start_gen
+        if !self.session.is_open()
+            || self
+                .state
+                .gift_cards
+                .bitrefill_wallet_generation(&self.store.scope())
+                != start_gen
             || self.session.wallet_info(&wallet).is_err()
         {
             return Err(fail("This wallet is no longer available."));
@@ -448,8 +499,14 @@ impl<'a> BitrefillContext<'a> {
         pending: Option<&Arc<watch::Sender<bool>>>,
     ) -> Result<Option<Zeroizing<String>>, AppError> {
         let wallet = self.store.wallet();
-        let start_gen = self.state.gift_cards.bitrefill_wallet_generation(wallet);
+        let start_gen = self
+            .state
+            .gift_cards
+            .bitrefill_wallet_generation(&self.store.scope());
         let auth = self.read_auth().await?;
+        if pending.is_none() && auth.sign_in_cancelled {
+            return Ok(None);
+        }
         let (Some(client_id), Some(refresh)) =
             (auth.client_id.clone(), auth.refresh_token.clone())
         else {
@@ -459,7 +516,11 @@ impl<'a> BitrefillContext<'a> {
         match client.refresh_token(&client_id, &refresh).await {
             Ok(tok) => {
                 let _commit = self.state.gift_cards.bitrefill_auth_commit.lock().await;
-                if self.state.gift_cards.bitrefill_wallet_generation(wallet) != start_gen
+                if self
+                    .state
+                    .gift_cards
+                    .bitrefill_wallet_generation(&self.store.scope())
+                    != start_gen
                     || self.session.wallet_info(&wallet).is_err()
                 {
                     return Err(fail("This wallet is no longer available."));
@@ -473,51 +534,42 @@ impl<'a> BitrefillContext<'a> {
                 }
                 if let Some(rotated) = tok.refresh_token {
                     latest.refresh_token = Some(rotated);
-                    self.write_auth(&latest).await?;
                 }
-                if pending.is_some_and(|tx| {
+                let cancelled = pending.is_some_and(|tx| {
                     !self
                         .state
                         .gift_cards
-                        .bitrefill_is_pending_auth_current(wallet, tx)
-                }) {
+                        .bitrefill_is_pending_auth_current(&self.store.scope(), tx)
+                });
+                latest.sign_in_cancelled = cancelled;
+                latest.access = (!cancelled)
+                    .then(|| AccessToken::new(tok.access_token.clone(), tok.expires_in, 30));
+                self.write_auth(&latest).await?;
+                if cancelled {
                     return Err(fail("Bitrefill sign-in was cancelled."));
                 }
-                let access = tok.access_token.clone();
-                self.state
+                Ok(Some(tok.access_token))
+            }
+            Err(error @ (TokenError::InvalidGrant(_) | TokenError::InvalidClient(_))) => {
+                let _commit = self.state.gift_cards.bitrefill_auth_commit.lock().await;
+                if self
+                    .state
                     .gift_cards
-                    .bitrefill_keep_user_token(wallet, tok.access_token, tok.expires_in);
-                Ok(Some(access))
-            }
-            Err(TokenError::InvalidGrant(_)) => {
-                let _commit = self.state.gift_cards.bitrefill_auth_commit.lock().await;
-                if self.state.gift_cards.bitrefill_wallet_generation(wallet) == start_gen
+                    .bitrefill_wallet_generation(&self.store.scope())
+                    == start_gen
                     && self.session.wallet_info(&wallet).is_ok()
                     && let Ok(mut latest) = self.read_auth().await
                     && latest.client_id.as_deref() == Some(client_id.as_str())
                     && latest.refresh_token.as_deref().map(String::as_str)
                         == Some(refresh.as_str())
                 {
+                    if matches!(error, TokenError::InvalidClient(_)) {
+                        latest.client_id = None;
+                        latest.redirect_uri = None;
+                    }
                     latest.refresh_token = None;
+                    latest.access = None;
                     let _ = self.write_auth(&latest).await;
-                    self.state.gift_cards.bitrefill_forget_user_token(wallet);
-                }
-                Ok(None)
-            }
-            Err(TokenError::InvalidClient(_)) => {
-                let _commit = self.state.gift_cards.bitrefill_auth_commit.lock().await;
-                if self.state.gift_cards.bitrefill_wallet_generation(wallet) == start_gen
-                    && self.session.wallet_info(&wallet).is_ok()
-                    && let Ok(mut latest) = self.read_auth().await
-                    && latest.client_id.as_deref() == Some(client_id.as_str())
-                    && latest.refresh_token.as_deref().map(String::as_str)
-                        == Some(refresh.as_str())
-                {
-                    latest.client_id = None;
-                    latest.redirect_uri = None;
-                    latest.refresh_token = None;
-                    let _ = self.write_auth(&latest).await;
-                    self.state.gift_cards.bitrefill_forget_user_token(wallet);
                 }
                 Ok(None)
             }
@@ -525,12 +577,17 @@ impl<'a> BitrefillContext<'a> {
         }
     }
 
-    async fn live_guest_access(&self, force_fresh: bool) -> Result<Zeroizing<String>, AppError> {
+    async fn live_guest_access(&self) -> Result<Zeroizing<String>, AppError> {
         let wallet = self.store.wallet();
-        let start_gen = self.state.gift_cards.bitrefill_wallet_generation(wallet);
-        if force_fresh {
-            self.state.gift_cards.bitrefill_forget_guest_token(wallet);
-        } else if let Some(tok) = self.state.gift_cards.bitrefill_live_guest_token(wallet) {
+        let start_gen = self
+            .state
+            .gift_cards
+            .bitrefill_wallet_generation(&self.store.scope());
+        if let Some(tok) = self
+            .state
+            .gift_cards
+            .bitrefill_live_guest_token(&self.store.scope())
+        {
             return Ok(tok);
         }
         let cid = self.ensure_guest_client_id(start_gen, false).await?;
@@ -548,22 +605,26 @@ impl<'a> BitrefillContext<'a> {
         };
         let access = tok.access_token.clone();
         let _commit = self.state.gift_cards.bitrefill_auth_commit.lock().await;
-        if self.state.gift_cards.bitrefill_wallet_generation(wallet) != start_gen
+        if !self.session.is_open()
+            || self
+                .state
+                .gift_cards
+                .bitrefill_wallet_generation(&self.store.scope())
+                != start_gen
             || self.session.wallet_info(&wallet).is_err()
         {
             return Err(fail("This wallet is no longer available."));
         }
-        self.state
-            .gift_cards
-            .bitrefill_keep_guest_token(wallet, tok.access_token, tok.expires_in);
+        self.state.gift_cards.bitrefill_keep_guest_token(
+            &self.store.scope(),
+            tok.access_token,
+            tok.expires_in,
+        );
         Ok(access)
     }
 
-    async fn live_user_access(&self, force_fresh: bool) -> Result<Zeroizing<String>, AppError> {
-        let wallet = self.store.wallet();
-        if force_fresh {
-            self.state.gift_cards.bitrefill_forget_user_token(wallet);
-        } else if let Some(tok) = self.state.gift_cards.bitrefill_live_user_token(wallet) {
+    async fn live_user_access(&self) -> Result<Zeroizing<String>, AppError> {
+        if let Some(tok) = self.live_stored_access().await? {
             return Ok(tok);
         }
         if let Some(user_tok) = self.refresh_user_session().await? {
@@ -578,14 +639,13 @@ impl<'a> BitrefillContext<'a> {
     /// otherwise mints/reuses a 6-hour guest `client_credentials` token (re-registering
     /// the dynamic client once if Bitrefill returns `invalid_client`).
     async fn live_access(&self) -> Result<(Zeroizing<String>, bool), AppError> {
-        let wallet = self.store.wallet();
-        if let Some(tok) = self.state.gift_cards.bitrefill_live_user_token(wallet) {
+        if let Some(tok) = self.live_stored_access().await? {
             return Ok((tok, true));
         }
         if let Some(user_tok) = self.refresh_user_session().await? {
             return Ok((user_tok, true));
         }
-        let guest_tok = self.live_guest_access(false).await?;
+        let guest_tok = self.live_guest_access().await?;
         Ok((guest_tok, false))
     }
 
@@ -604,22 +664,17 @@ impl<'a> BitrefillContext<'a> {
     {
         let (tok, is_user) = match mode {
             McpAuthMode::Auto => self.live_access().await?,
-            McpAuthMode::GuestOnly => (self.live_guest_access(false).await?, false),
-            McpAuthMode::UserOnly => (self.live_user_access(false).await?, true),
+            McpAuthMode::GuestOnly => (self.live_guest_access().await?, false),
+            McpAuthMode::UserOnly => (self.live_user_access().await?, true),
         };
-        match f(tok, is_user).await {
+        match f(tok.clone(), is_user).await {
             Ok(v) => Ok(v),
             Err(ApiError::Unauthorized) => {
-                let wallet = self.store.wallet();
-                if is_user {
-                    self.state.gift_cards.bitrefill_forget_user_token(wallet);
-                } else {
-                    self.state.gift_cards.bitrefill_forget_guest_token(wallet);
-                }
+                self.forget_access(is_user, &tok).await?;
                 let (fresh, fresh_user) = match mode {
                     McpAuthMode::Auto => self.live_access().await?,
-                    McpAuthMode::GuestOnly => (self.live_guest_access(true).await?, false),
-                    McpAuthMode::UserOnly => (self.live_user_access(true).await?, true),
+                    McpAuthMode::GuestOnly => (self.live_guest_access().await?, false),
+                    McpAuthMode::UserOnly => (self.live_user_access().await?, true),
                 };
                 f(fresh, fresh_user).await.map_err(ApiError::into_app)
             }
@@ -661,59 +716,32 @@ pub(super) async fn bitrefill_account_status(
     wallet_id: &str,
 ) -> Result<BitrefillAccount, AppError> {
     let context = BitrefillContext::open(state, wallet_id).await?;
-    let mut auth = context.read_auth().await?;
-    if state
-        .gift_cards
-        .bitrefill_is_signed_in(context.store.wallet())
-    {
-        return Ok(BitrefillAccount::SignedIn {
-            guest_email: auth.guest_email,
-        });
+    let auth = context.read_auth().await?;
+    if auth.access.as_ref().and_then(AccessToken::live).is_some() {
+        return Ok(BitrefillAccount::SignedIn { guest_email: auth.guest_email });
     }
     if auth.refresh_token.is_some() && auth.client_id.is_some() {
-        // Refresh a lapsed access token silently before reporting CanSignIn (matching CTX #1617).
         if matches!(context.refresh_user_session().await, Ok(Some(_))) {
-            return Ok(BitrefillAccount::SignedIn {
-                guest_email: auth.guest_email,
-            });
+            return Ok(BitrefillAccount::SignedIn { guest_email: auth.guest_email });
         }
-        auth = context.read_auth().await?;
+        let auth = context.read_auth().await?;
         if auth.refresh_token.is_some() && auth.client_id.is_some() {
-            return Ok(BitrefillAccount::CanSignIn {
-                guest_email: auth.guest_email,
-            });
+            return Ok(BitrefillAccount::CanSignIn { guest_email: auth.guest_email });
         }
     }
-    Ok(BitrefillAccount::Guest {
-        guest_email: auth.guest_email,
-    })
+    Ok(BitrefillAccount::Guest { guest_email: auth.guest_email })
 }
 
-/// Silent refresh-only auto-resume on launch (never opens a browser window).
 pub(super) async fn bitrefill_resume(
     state: &AppState,
     wallet_id: &str,
 ) -> Result<BitrefillAccount, AppError> {
-    let context = BitrefillContext::open(state, wallet_id).await?;
-    let _ = context.refresh_user_session().await?;
-    let auth = context.read_auth().await?;
-    if state
-        .gift_cards
-        .bitrefill_is_signed_in(context.store.wallet())
-    {
-        Ok(BitrefillAccount::SignedIn {
-            guest_email: auth.guest_email,
-        })
-    } else {
-        Ok(BitrefillAccount::Guest {
-            guest_email: auth.guest_email,
-        })
-    }
+    bitrefill_account_status(state, wallet_id).await
 }
 
 struct PendingAuthGuard<'a> {
     state: &'a AppState,
-    wallet: WalletId,
+    scope: WalletScope,
     cancel_tx: Arc<watch::Sender<bool>>,
 }
 
@@ -721,7 +749,7 @@ impl Drop for PendingAuthGuard<'_> {
     fn drop(&mut self) {
         self.state
             .gift_cards
-            .bitrefill_clear_pending_auth(self.wallet, &self.cancel_tx);
+            .bitrefill_clear_pending_auth(&self.scope, &self.cancel_tx);
     }
 }
 
@@ -733,18 +761,20 @@ pub(super) async fn bitrefill_sign_in(
     wallet_id: &str,
 ) -> Result<BitrefillAccount, AppError> {
     let wallet = parse_wallet_id(wallet_id)?;
+    let (session, _) = bitrefill_session(state).await?;
+    let scope = (session.network().clone(), wallet);
     let (tx, mut cancel_rx) = watch::channel(false);
     let cancel_tx = Arc::new(tx);
     let start_gen = {
         let _commit = state.gift_cards.bitrefill_auth_commit.lock().await;
         state
             .gift_cards
-            .bitrefill_set_pending_auth(wallet, Arc::clone(&cancel_tx));
-        state.gift_cards.bitrefill_wallet_generation(wallet)
+            .bitrefill_set_pending_auth(&scope, Arc::clone(&cancel_tx));
+        state.gift_cards.bitrefill_wallet_generation(&scope)
     };
     let _pending_guard = PendingAuthGuard {
         state,
-        wallet,
+        scope: scope.clone(),
         cancel_tx: Arc::clone(&cancel_tx),
     };
 
@@ -752,15 +782,27 @@ pub(super) async fn bitrefill_sign_in(
         let context = BitrefillContext::open_wallet(state, wallet).await?;
         if !state
             .gift_cards
-            .bitrefill_is_pending_auth_current(wallet, &cancel_tx)
+            .bitrefill_is_pending_auth_current(&scope, &cancel_tx)
         {
             return Err(fail("Bitrefill sign-in was cancelled."));
         }
-        if context.refresh_user_session_for(Some(&cancel_tx)).await?.is_some() {
+        super::check_session(state, &session)?;
+        if context.live_stored_access().await?.is_some()
+            || matches!(
+                context.refresh_user_session_for(Some(&cancel_tx)).await,
+                Ok(Some(_))
+            )
+        {
             let auth = context.read_auth().await?;
             return Ok(BitrefillAccount::SignedIn {
                 guest_email: auth.guest_email,
             });
+        }
+        if !state
+            .gift_cards
+            .bitrefill_is_pending_auth_current(&scope, &cancel_tx)
+        {
+            return Err(fail("Bitrefill sign-in was cancelled."));
         }
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -782,7 +824,7 @@ pub(super) async fn bitrefill_sign_in(
         };
         if !state
             .gift_cards
-            .bitrefill_is_pending_auth_current(wallet, &cancel_tx)
+            .bitrefill_is_pending_auth_current(&scope, &cancel_tx)
         {
             return Err(fail("Bitrefill sign-in was cancelled."));
         }
@@ -796,7 +838,7 @@ pub(super) async fn bitrefill_sign_in(
     {
         if !state
             .gift_cards
-            .bitrefill_is_pending_auth_current(wallet, &cancel_tx)
+            .bitrefill_is_pending_auth_current(&scope, &cancel_tx)
         {
             return Err(fail("Bitrefill sign-in was cancelled."));
         }
@@ -817,10 +859,11 @@ pub(super) async fn bitrefill_sign_in(
     let context = BitrefillContext::open_wallet(state, wallet).await?;
     if !state
         .gift_cards
-        .bitrefill_is_pending_auth_current(wallet, &cancel_tx)
+        .bitrefill_is_pending_auth_current(&scope, &cancel_tx)
     {
         return Err(fail("Bitrefill sign-in was cancelled."));
     }
+    super::check_session(state, &session)?;
     let client = bitrefill_client(state)?;
     let tok = client
         .exchange_code(&client_id, &code, &pkce.verifier, &redirect_uri)
@@ -828,8 +871,8 @@ pub(super) async fn bitrefill_sign_in(
     let _commit = state.gift_cards.bitrefill_auth_commit.lock().await;
     if !state
         .gift_cards
-        .bitrefill_is_pending_auth_current(wallet, &cancel_tx)
-        || state.gift_cards.bitrefill_wallet_generation(wallet) != start_gen
+        .bitrefill_is_pending_auth_current(&scope, &cancel_tx)
+        || state.gift_cards.bitrefill_wallet_generation(&scope) != start_gen
         || context.session.wallet_info(&wallet).is_err()
     {
         return Err(fail("Bitrefill sign-in was cancelled."));
@@ -838,10 +881,10 @@ pub(super) async fn bitrefill_sign_in(
     auth.client_id = Some(client_id);
     auth.redirect_uri = Some(redirect_uri);
     auth.refresh_token = tok.refresh_token;
+    auth.access = Some(AccessToken::new(tok.access_token, tok.expires_in, 30));
+    auth.sign_in_cancelled = false;
     context.write_auth(&auth).await?;
-    state
-        .gift_cards
-        .bitrefill_keep_user_token(wallet, tok.access_token, tok.expires_in);
+    state.gift_cards.forget_bitrefill_catalog(&scope);
     Ok(BitrefillAccount::SignedIn {
         guest_email: auth.guest_email,
     })
@@ -852,8 +895,11 @@ pub(super) async fn bitrefill_cancel_sign_in(
     wallet_id: &str,
 ) -> Result<(), AppError> {
     let wallet = parse_wallet_id(wallet_id)?;
+    let session = state.session().await?;
     let _commit = state.gift_cards.bitrefill_auth_commit.lock().await;
-    state.gift_cards.bitrefill_cancel_pending_auth(wallet);
+    state
+        .gift_cards
+        .bitrefill_cancel_pending_auth(&(session.network().clone(), wallet));
     Ok(())
 }
 
@@ -863,10 +909,11 @@ pub(super) async fn bitrefill_sign_out(
 ) -> Result<BitrefillAccount, AppError> {
     let context = BitrefillContext::open(state, wallet_id).await?;
     let wallet = context.store.wallet();
-    let start_gen = state.gift_cards.bitrefill_wallet_generation(wallet);
+    let scope = context.store.scope();
+    let start_gen = state.gift_cards.bitrefill_wallet_generation(&scope);
     {
         let _commit = state.gift_cards.bitrefill_auth_commit.lock().await;
-        state.gift_cards.bitrefill_cancel_pending_auth(wallet);
+        state.gift_cards.bitrefill_cancel_pending_auth(&scope);
     }
     let auth = context.read_auth().await?;
     if let (Some(cid), Some(refresh)) = (auth.client_id.as_deref(), auth.refresh_token.as_deref())
@@ -875,9 +922,8 @@ pub(super) async fn bitrefill_sign_out(
         let _ = client.revoke_token(cid, refresh, "refresh_token").await;
     }
     let _commit = state.gift_cards.bitrefill_auth_commit.lock().await;
-    state.gift_cards.bitrefill_cancel_pending_auth(wallet);
-    state.gift_cards.bitrefill_forget_user_token(wallet);
-    if state.gift_cards.bitrefill_wallet_generation(wallet) != start_gen
+    state.gift_cards.bitrefill_cancel_pending_auth(&scope);
+    if state.gift_cards.bitrefill_wallet_generation(&scope) != start_gen
         || context.session.wallet_info(&wallet).is_err()
     {
         return Err(fail("This wallet is no longer available."));
@@ -886,7 +932,10 @@ pub(super) async fn bitrefill_sign_out(
     latest.client_id = None;
     latest.redirect_uri = None;
     latest.refresh_token = None;
+    latest.access = None;
+    latest.sign_in_cancelled = false;
     context.write_auth(&latest).await?;
+    state.gift_cards.forget_bitrefill_catalog(&scope);
     Ok(BitrefillAccount::Guest {
         guest_email: latest.guest_email,
     })
@@ -903,10 +952,11 @@ pub(super) async fn bitrefill_merchants(
     if session.wallet_info(&wallet).is_err() || !session.vault().has_wallet_secret(&wallet.0) {
         return Err(fail("Choose a wallet that can send DASH to buy a gift card."));
     }
+    let cache_key = ((session.network().clone(), wallet), country.clone());
     // Serve from in-memory per-country cache if fresh (only after session/settings/wallet gates pass).
     {
-        let cache = state.gift_cards.bitrefill_catalog.lock().await;
-        if let Some(entry) = cache.get(&country)
+        let cache = state.gift_cards.bitrefill_catalog();
+        if let Some(entry) = cache.get(&cache_key)
             && entry.fetched.elapsed() < CATALOG_TTL
         {
             return Ok(entry.merchants.clone());
@@ -915,6 +965,7 @@ pub(super) async fn bitrefill_merchants(
     let client = bitrefill_client(state)?;
     let (tok, is_user) = {
         let context = BitrefillContext::open_wallet(state, wallet).await?;
+        super::check_session(state, &session)?;
         context.live_access().await?
     };
     let pairs = match client.search_gift_cards(&tok, &country).await {
@@ -922,9 +973,8 @@ pub(super) async fn bitrefill_merchants(
         Err(ApiError::Unauthorized) => {
             let (fresh, _) = {
                 let context = BitrefillContext::open_wallet(state, wallet).await?;
-                state
-                    .gift_cards
-                    .bitrefill_forget_token_if_matches(wallet, is_user, &tok);
+                super::check_session(state, &session)?;
+                context.forget_access(is_user, &tok).await?;
                 context.live_access().await?
             };
             client
@@ -944,11 +994,16 @@ pub(super) async fn bitrefill_merchants(
         merchants.push(m);
     }
     merchants.sort_by_key(|a| a.name.to_lowercase());
-    state.gift_cards.bitrefill_logos.merge_sources(logo_sources).await;
+    check_bitrefill_enabled(state, &session)?;
+    state
+        .gift_cards
+        .bitrefill_logos
+        .merge_sources(logo_sources)
+        .await;
     {
-        let mut cache = state.gift_cards.bitrefill_catalog.lock().await;
+        let mut cache = state.gift_cards.bitrefill_catalog();
         cache.insert(
-            country,
+            cache_key,
             CachedCatalog {
                 merchants: merchants.clone(),
                 fetched: tokio::time::Instant::now(),
@@ -1024,7 +1079,9 @@ pub(super) async fn bitrefill_purchase(
 
     let context = BitrefillContext::open(state, wallet_id).await?;
     let wallet = context.store.wallet();
-    let start_gen = state.gift_cards.bitrefill_wallet_generation(wallet);
+    let start_gen = state
+        .gift_cards
+        .bitrefill_wallet_generation(&context.store.scope());
     let client = bitrefill_client(state)?;
     let network = context.session.network().core_network();
     let validated_email = match email.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -1139,7 +1196,10 @@ pub(super) async fn bitrefill_purchase(
 
     if is_guest && let Some(em) = validated_email {
         let _commit = state.gift_cards.bitrefill_auth_commit.lock().await;
-        if state.gift_cards.bitrefill_wallet_generation(wallet) == start_gen
+        if state
+            .gift_cards
+            .bitrefill_wallet_generation(&context.store.scope())
+            == start_gen
             && context.session.wallet_info(&wallet).is_ok()
             && let Ok(mut auth) = context.read_auth().await
             && auth.guest_email.as_deref() != Some(em.as_str())
@@ -1166,14 +1226,10 @@ pub(super) async fn bitrefill_orders(
     }
 
     // If signed in (or holding a refreshable user session), also merge recent account invoices.
-    let has_user_session = state
-        .gift_cards
-        .bitrefill_is_signed_in(context.store.wallet())
-        || context
-            .read_auth()
-            .await
-            .ok()
-            .is_some_and(|a| a.refresh_token.is_some() && a.client_id.is_some());
+    let has_user_session = context.read_auth().await.ok().is_some_and(|auth| {
+        auth.access.as_ref().and_then(AccessToken::live).is_some()
+            || (auth.refresh_token.is_some() && auth.client_id.is_some())
+    });
     if has_user_session
         && let Ok(client) = bitrefill_client(state)
         && let Ok(remote) = context
@@ -1603,6 +1659,9 @@ pub(super) async fn bitrefill_broadcast(
 }
 
 #[cfg(test)]
+mod session_tests;
+
+#[cfg(test)]
 mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener as StdTcpListener;
@@ -1618,6 +1677,14 @@ mod tests {
     const ADDR: &str = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
     const URI: &str = "dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.12345678";
     const REGTEST_ADDR: &str = "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV";
+
+    async fn seed_user_access(state: &AppState, wallet: &str, value: Option<&str>) {
+        let context = BitrefillContext::open(state, wallet).await.unwrap();
+        let mut auth = context.read_auth().await.unwrap();
+        auth.access =
+            value.map(|value| AccessToken::new(Zeroizing::new(value.to_owned()), 3600, 30));
+        context.write_auth(&auth).await.unwrap();
+    }
 
     #[test]
     fn bitrefill_invoice_key_is_namespaced_and_deterministic() {
@@ -2023,6 +2090,7 @@ mod tests {
                 redirect_uri: Some("http://127.0.0.1:9999/callback".into()),
                 refresh_token: Some(Zeroizing::new("rt-secret".into())),
                 guest_email: None,
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -2280,25 +2348,28 @@ mod tests {
         let state = demo.state();
 
         tauri::async_runtime::block_on(async {
-            let gen0 = state.gift_cards.bitrefill_wallet_generation(wallet);
-            state.gift_cards.bitrefill_keep_user_token(
-                wallet,
-                Zeroizing::new("user-token-secret".into()),
-                3600,
-            );
+            let scope = (dw_engine::DashNetwork::Regtest, wallet);
+            let gen0 = state.gift_cards.bitrefill_wallet_generation(&scope);
             state.gift_cards.bitrefill_keep_guest_token(
-                wallet,
+                &scope,
                 Zeroizing::new("guest-token-secret".into()),
                 3600,
             );
-            assert!(state.gift_cards.bitrefill_is_signed_in(wallet));
-            assert!(state.gift_cards.bitrefill_live_guest_token(wallet).is_some());
+            assert!(
+                state
+                    .gift_cards
+                    .bitrefill_live_guest_token(&scope)
+                    .is_some()
+            );
 
-            state.gift_cards.forget_wallet(wallet).await;
-            assert!(!state.gift_cards.bitrefill_is_signed_in(wallet));
-            assert!(state.gift_cards.bitrefill_live_user_token(wallet).is_none());
-            assert!(state.gift_cards.bitrefill_live_guest_token(wallet).is_none());
-            assert_ne!(state.gift_cards.bitrefill_wallet_generation(wallet), gen0);
+            state.gift_cards.forget_wallet(&scope.0, wallet).await;
+            assert!(
+                state
+                    .gift_cards
+                    .bitrefill_live_guest_token(&scope)
+                    .is_none()
+            );
+            assert_ne!(state.gift_cards.bitrefill_wallet_generation(&scope), gen0);
         });
     }
 
@@ -2482,7 +2553,6 @@ mod tests {
         demo.ok("create_vault", json!({ "passphrase": null }));
         let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
         let wallet_id = created["walletId"].as_str().unwrap().to_owned();
-        let wallet: WalletId = wallet_id.parse().unwrap();
         let state = demo.state();
         let mut ui = settings::read(&state.data_root);
         let dir_name = tauri::async_runtime::block_on(async {
@@ -2496,11 +2566,7 @@ mod tests {
 
         tauri::async_runtime::block_on(async {
             // Sign the wallet in to Bitrefill first.
-            state.gift_cards.bitrefill_keep_user_token(
-                wallet,
-                Zeroizing::new("user-secret-token".into()),
-                3600,
-            );
+            seed_user_access(&state, &wallet_id, Some("user-secret-token")).await;
             // Over-precision range denomination "25.001" is rejected even though product has range 5..=50 step 1.
             assert!(
                 bitrefill_purchase(
@@ -2547,7 +2613,10 @@ mod tests {
             );
             assert_eq!(guest_tokens_minted.load(Ordering::SeqCst), 2);
             // User session remained intact.
-            assert!(state.gift_cards.bitrefill_is_signed_in(wallet));
+            assert!(matches!(
+                bitrefill_account_status(&state, &wallet_id).await.unwrap(),
+                BitrefillAccount::SignedIn { .. }
+            ));
 
             // Checking order details repeatedly and opening a Pay draft for a stored guest order
             // while signed in reuses the cached guest token (no extra /token mints) and never
@@ -2680,6 +2749,7 @@ mod tests {
                     redirect_uri: Some("http://127.0.0.1:42424/callback".into()),
                     refresh_token: Some(Zeroizing::new("rt-old".into())),
                     guest_email: Some("buyer@example.com".into()),
+                    ..Default::default()
                 })
                 .await
                 .unwrap();
@@ -2703,11 +2773,12 @@ mod tests {
                 redirect_uri: Some("http://127.0.0.1:42424/callback".into()),
                 refresh_token: None,
                 guest_email: None,
+                ..Default::default()
             })
             .await
             .unwrap();
 
-            let tok = ctx.live_guest_access(false).await.unwrap();
+            let tok = ctx.live_guest_access().await.unwrap();
             assert_eq!(tok.as_str(), "guest-tok-dedicated");
             assert_eq!(registrations.load(Ordering::SeqCst), 1);
             {
@@ -2769,11 +2840,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             // Even when signed in, a corrupted/unreadable local order row MUST fail closed
             // without sending the invoice ID under the user's bearer token.
-            state.gift_cards.bitrefill_keep_user_token(
-                wallet,
-                Zeroizing::new("user-secret-token".into()),
-                3600,
-            );
+            seed_user_access(&state, &wallet_id, Some("user-secret-token")).await;
             let (session, _) = state.session_and_epoch().await.unwrap();
             let row_key = format!(
                 "{BITREFILL_ORDER}{}",
@@ -2832,9 +2899,9 @@ mod tests {
                 .await
                 .unwrap();
             }
-            state.gift_cards.bitrefill_forget_user_token(wallet);
+            seed_user_access(&state, &wallet_id, None).await;
             state.gift_cards.bitrefill_keep_guest_token(
-                wallet,
+                &(dw_engine::DashNetwork::Regtest, wallet),
                 Zeroizing::new("guest-live-token".into()),
                 3600,
             );
@@ -2858,11 +2925,7 @@ mod tests {
 
             // Transposing a sealed order value under another order's row key MUST fail closed
             // without sending network calls or deleting the original order.
-            state.gift_cards.bitrefill_keep_user_token(
-                wallet,
-                Zeroizing::new("user-secret-token".into()),
-                3600,
-            );
+            seed_user_access(&state, &wallet_id, Some("user-secret-token")).await;
             let acct_row_key = format!(
                 "{BITREFILL_ORDER}{}",
                 hex::encode(bitrefill_invoice_key("inv-acct-1"))
@@ -2910,7 +2973,7 @@ mod tests {
 
             // And a missing local row while signed out requires a user session (UserOnly)
             // rather than making a guest lookup.
-            state.gift_cards.bitrefill_forget_user_token(wallet);
+            seed_user_access(&state, &wallet_id, None).await;
             assert!(
                 bitrefill_order_details(&state, &wallet_id, "inv-remote-only-1".into())
                     .await

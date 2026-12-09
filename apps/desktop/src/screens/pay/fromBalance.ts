@@ -44,7 +44,12 @@ export interface FromInputs {
   coreDuffs: number | undefined;
   coreReason?: string;
   mixedDuffs?: number;
+  /** What Mixed can send (`maxSpendable` of the fully mixed coins); `undefined` while unread or failed. */
   mixedAvailable?: number;
+  /** The read of `mixedAvailable` failed. */
+  mixedFailed?: boolean;
+  /** CoinJoin coins held after a mixing session (`heldFromMixing`): counted in Mixed, never sent from it. */
+  mixedHeld?: number;
   recipientPool?: "platform" | "shielded";
   directAddress?: boolean;
   shielded: PoolReading;
@@ -90,6 +95,15 @@ const LABEL: Record<PaySource, string> = {
 
 export const sourceLabel = (source: PaySource): string => LABEL[source];
 
+/** Why Mixed cannot pay, or `null`: no reason while what it can send is unread. A balance that none
+ * of it can send says why, rather than that there are no mixed funds. */
+function mixedUnsendable(duffs: number, available: number | undefined, failed = false, held = 0): string | null {
+  if (available !== undefined && available > 0) return null;
+  if (duffs === 0) return t("pay.contact.from.mixedEmpty");
+  if (available === undefined) return failed ? t("pay.contact.from.mixedUnread") : null;
+  return held > 0 ? t("pay.contact.from.mixedHeld") : t("pay.contact.from.mixedBusy");
+}
+
 /** One row per source in the design order. */
 export function fromRows(i: FromInputs): FromRow[] {
   const live = i.live ?? LIVE_SOURCES;
@@ -109,7 +123,7 @@ export function fromRows(i: FromInputs): FromRow[] {
     const duffs = typeof reading === "number" ? reading : reading === "absent" ? 0 : undefined;
     return { source, label: LABEL[source], balance: shown(duffs), duffs, reason: poolReason(source, duffs) };
   };
-  const mixedReason = i.coreReason ?? (i.mixedDuffs === undefined ? null : !i.mixedAvailable ? t("pay.contact.from.mixedEmpty") : null);
+  const mixedReason = i.coreReason ?? (i.mixedDuffs === undefined ? null : mixedUnsendable(i.mixedDuffs, i.mixedAvailable, i.mixedFailed, i.mixedHeld));
   const mixedDetail = !mixedReason && !i.discreet && i.mixedAvailable !== undefined && i.mixedAvailable !== i.mixedDuffs
     ? t("pay.contact.from.mixedAvailable", { amount: i.amount(i.mixedAvailable) })
     : undefined;

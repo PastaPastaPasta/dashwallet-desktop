@@ -34,7 +34,7 @@ export interface DashPayWorld {
   /** Users on the network whose identity has no DashPay keys: `eligibility` answers
    * `contactCannotReceive` (DP2-08). */
   cannotReceive: string[];
-  /** Senders whose waiting request came privately (#1298): `eligibility` answers
+  /** Senders whose waiting request came privately (issue 1298): `eligibility` answers
    * `privateRequest`, and an accept or a payment to them is `contact.ineligible{privateRequest}`. */
   privateRequests?: string[];
   /** The `dapk` scans `verify_scanned` kept, as the engine's `Scans` (DP2-03): spent once sent. */

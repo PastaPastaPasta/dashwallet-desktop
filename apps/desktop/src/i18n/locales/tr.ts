@@ -8,4 +8,10 @@ export const tr: Record<string, Message> = {
   "app.file.dialog": "Dosya iletişim kutusu gösterilemedi.", "app.file.read": "Dosya okunamadı.", "app.file.write": "Dosya kaydedilemedi.",
   "onboarding.phrase.wordCount": "Kurtarma ifadeleri 12, 15, 18, 21 veya 24 kelimeden oluşur.", "onboarding.phrase.unknownWords": { one: "{words} kelimesi kelime listesinde yok.", other: "{words} kelimeleri kelime listesinde yok." }, "onboarding.forgot.title": "Parolayı sıfırla", "onboarding.unfinished.title": "Tamamlanmamış aktarımlar",
   "pay.coins.fee": "İşlem ücreti", "pay.coins.recommended": "Önerilen", "pay.coins.custom": "Özel", "pay.coins.targetLabel": "Onay süresi hedefi",
+  "common.pendingAmount": "{amount} beklemede",
+  "common.fundsConfirming": "{amount} hâlâ onaylanıyor. Birkaç dakika sonra tekrar deneyin.",
+  "common.noSpendable": "Harcanabilir Dash yok.",
+  "dex.sell.maxBelowMinimum": "Takas için asgari tutar {amount}.",
+  "dex.sell.maxAboveMaximum": "Takas için azami tutar {amount}.",
+  "dex.sell.maxUnavailable": "Azami tutar hesaplanamadı. Tekrar deneyin.",
 };
