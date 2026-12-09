@@ -348,14 +348,14 @@ impl NetworkSession {
         Ok(())
     }
 
-    /// Spendable and trusted at `address` in the wallet now: an unconfirmed
+    /// Spendable and trusted at `address` in the wallet now (an unconfirmed
     /// coin without an InstantSend lock does not count, as step 2's coin
-    /// selection would not spend it.
+    /// selection would not spend it), and whether any coin is there at all.
     async fn route_arrived(
         self: &Arc<Self>,
         wallet: WalletId,
         address: &str,
-    ) -> Result<u64, EngineError> {
+    ) -> Result<(u64, bool), EngineError> {
         let coins = self
             .utxos(
                 wallet,
@@ -365,12 +365,13 @@ impl NetworkSession {
                 },
             )
             .await?;
-        Ok(coins
-            .iter()
-            .filter(|c| c.address == address && c.spendable)
+        let at: Vec<_> = (coins.iter()).filter(|c| c.address == address).collect();
+        let trusted = (at.iter())
+            .filter(|c| c.spendable)
             .filter(|c| c.block_height.is_some() || c.instant_locked)
             .map(|c| c.amount)
-            .sum())
+            .sum();
+        Ok((trusted, !at.is_empty()))
     }
 
     /// The route's view. A fact the record does not note yet (the funds
@@ -385,9 +386,14 @@ impl NetworkSession {
         locked: bool,
     ) -> Result<RouteView, EngineError> {
         let bound = self.invoice_payment(route_key(wallet, &record.id)).await?;
-        let arrived = match bound {
-            Some(_) => 0,
+        let (arrived, any_coin) = match bound {
+            Some(_) => (0, false),
             None => self.route_arrived(wallet, &record.own_address).await?,
+        };
+        // A coin at the route's own fresh address, trusted or not, is step 1's.
+        let evidence = match any_coin {
+            true => Step1Evidence::Seen,
+            false => evidence,
         };
         let in_flight = IN_FLIGHT.lock().unwrap().contains(&record.id);
         let state = derive(&record, evidence, in_flight, arrived, bound);

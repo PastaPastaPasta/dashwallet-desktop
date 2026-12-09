@@ -295,10 +295,9 @@ fn funds_that_arrived_before_a_restart_are_ready_after_it() {
         RouteState::Ready
     );
     let f = f.reopen();
-    // The record survives the restart; the wallet loads its coins again.
-    if f.state(&record.id, Step1Evidence::Unknown) != RouteState::Ready {
-        f.credit_at(&own, 9, EXPECTED, true);
-    }
+    // The record survives the restart, ready as noted; the wallet loads its
+    // coins again (the fixture's are injected, so again by hand).
+    f.credit_at(&own, 9, EXPECTED, true);
     assert_eq!(
         f.state(&record.id, Step1Evidence::Unknown),
         RouteState::Ready
@@ -587,4 +586,26 @@ fn unconfirmed_funds_without_an_instantsend_lock_are_not_ready() {
     assert_eq!(view.arrived_duffs, 0);
     assert!(!view.record.arrived);
     assert_eq!(refusal(f.finish(&record.id)), "moving");
+}
+
+#[test]
+fn an_unconfirmed_coin_at_the_address_proves_step1_went_out() {
+    let f = fixture(false);
+    let own = f.own_address();
+    let (record, running) = f.begin(&own).unwrap();
+    drop(running);
+    f.credit_at(&own, 17, EXPECTED, false);
+    // The source's record was missed, but the coin says step 1 went out: the
+    // route is moving, not ready, and it still holds a second route.
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::NotSeen),
+        RouteState::Moving
+    );
+    let evidence = HashMap::from([(record.id.clone(), Step1Evidence::NotSeen)]);
+    let again = f.engine.block_on(f.session.route_begin(
+        f.wallet,
+        plan(&f.own_address()),
+        &evidence,
+    ));
+    assert_eq!(refusal(again), "open");
 }
