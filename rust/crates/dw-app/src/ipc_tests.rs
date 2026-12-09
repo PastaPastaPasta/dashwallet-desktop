@@ -3627,18 +3627,7 @@ fn export_for_core_writes_only_a_new_bare_file_name_inside_backup_directory() {
     let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
     let backup_dir =
         std::path::PathBuf::from(demo.ok("backup_directory", json!({})).as_str().unwrap());
-    let reveal = || {
-        demo.ok(
-            "authorize",
-            json!({
-                "purpose": { "kind": "revealSecret" },
-                "walletId": wallet,
-                "credential": { "kind": "passphrase", "passphrase": "pw" },
-            }),
-        )["id"]
-            .clone()
-    };
-    let grant = reveal();
+    let grant = reveal_grant(&demo, &wallet);
 
     let outside = dw_testutil::private_tempdir();
     let nested = outside.path().join("nested");
@@ -3688,7 +3677,7 @@ fn export_for_core_writes_only_a_new_bare_file_name_inside_backup_directory() {
     let original = std::fs::read(&expected).unwrap();
 
     // Existing file in the backup directory is never overwritten.
-    let second_grant = reveal();
+    let second_grant = reveal_grant(&demo, &wallet);
     demo.err(
         "export_for_core",
         json!({

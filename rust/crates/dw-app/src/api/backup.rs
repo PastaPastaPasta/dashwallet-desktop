@@ -10,8 +10,9 @@ use std::path::{Component, Path, PathBuf};
 
 use dw_engine::backup::BackupHeader;
 use dw_engine::{
-    BackupFailure, BackupInfo, BackupPolicy, CompatFailure, CoreExportFormat, CoreMnemonicCompatibility, ExportReport,
-    ExportWarning, ImportReport, KeyMaterial, WalletFileKind,
+    BackupFailure, BackupInfo, BackupPolicy, CompatFailure, CoreExportFormat,
+    CoreMnemonicCompatibility, ExportReport, ExportWarning, ImportReport, KeyMaterial,
+    WalletFileKind,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -415,7 +416,9 @@ async fn prepare_backup_directory(
     let prepared = tokio::task::spawn_blocking(move || -> Result<(), String> {
         let name = dir.display();
         let linked = || {
-            format!("{name} is a link; backups and exports are written only to the wallet's own folder")
+            format!(
+                "{name} is a link; backups and exports are written only to the wallet's own folder"
+            )
         };
         let is_link = |meta: &std::fs::Metadata| meta.file_type().is_symlink();
         if std::fs::symlink_metadata(&dir).is_ok_and(|meta| is_link(&meta)) {
