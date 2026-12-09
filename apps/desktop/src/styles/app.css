@@ -1881,6 +1881,11 @@ select.verbatim,
   line-height: var(--dw-type-footnote-medium-line);
 }
 
+/* The AA accent: the button's own light blue is below 4.5:1 at this size. */
+.breakdown-action .dash-button-filledWhiteBlue {
+  color: var(--dw-role-accent);
+}
+
 .breakdown-action .breakdown-why {
   overflow: hidden;
   white-space: nowrap;
