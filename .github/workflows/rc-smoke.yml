@@ -1,25 +1,16 @@
-# Installed-app smoke of a published release on a GitHub-hosted Windows runner. It tests the
-# downloaded release asset, not a build: checksum against the release's SHA256SUMS, the stack the
-# installed exe reserves for its main thread, a silent per-user NSIS install, then
-# ci/rc-smoke/windows-flow.ps1 drives the installed app through UI Automation on testnet: create a
-# wallet through onboarding to Home, restore the throwaway phrase of testnet-restore.json to Home,
-# Exit, relaunch and unlock. The job fails if the app exits on its own at any step.
-# Screenshots, the app logs and any crash records land in the artifact rc-smoke-windows.
+# Temporary (#2107): on a GitHub macOS runner, gives the app's Send screen a QR code each way and
+# checks the app survives. tag set: the release's dmg; tag empty: an aarch64 build of the ref.
 #
-#   gh workflow run rc-smoke.yml -f tag=v1.0.0-rc.27 -f sha=<commit the tag points at>
-name: RC installed-app smoke
+#   gh workflow run rc-smoke.yml --ref <branch> [-f tag=v1.0.0-rc.28]
+name: QR image repro (macOS)
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to test
+        description: Release tag whose dmg to test; empty builds the ref
         type: string
-        required: true
-      sha:
-        description: Commit the tag must point at
-        type: string
-        required: true
+        default: ""
 
 permissions:
   contents: read
@@ -30,109 +21,88 @@ defaults:
 
 env:
   TAG: ${{ inputs.tag }}
-  EXPECTED_SHA: ${{ inputs.sha }}
   REPO: ${{ github.repository }}
   GH_TOKEN: ${{ github.token }}
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  PROTOC_VERSION: "29.3"
 
 jobs:
-  windows:
-    name: Installed windows
-    runs-on: windows-latest
-    timeout-minutes: 45
+  repro:
+    runs-on: macos-latest
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Download the installer and verify it against SHA256SUMS
+      - name: Release dmg
+        if: ${{ inputs.tag != '' }}
         run: |
-          out="$RUNNER_TEMP/rc-smoke"; mkdir -p "$out" "$RUNNER_TEMP/assets"
-          echo "OUT=$out" >> "$GITHUB_ENV"
-          tag_sha=$(gh api "repos/$REPO/commits/$TAG" --jq .sha)
-          echo "$TAG -> $tag_sha"
-          [[ "$tag_sha" == "$EXPECTED_SHA" ]] || { echo "::error::$TAG points at $tag_sha, not $EXPECTED_SHA"; exit 1; }
-          gh release view "$TAG" -R "$REPO" --json isPrerelease,publishedAt,url | tee "$out/release.json"
-          pattern='*-windows-x64-setup.exe'
-          cd "$RUNNER_TEMP/assets"
-          gh release download "$TAG" -R "$REPO" -p "$pattern" -p SHA256SUMS
-          file=$(ls $pattern)
-          line=$(grep -E "^[0-9a-f]{64}  $file\$" SHA256SUMS) || { echo "::error::$file is not in SHA256SUMS"; exit 1; }
-          echo "$line" | sha256sum -c - | tee "$out/checksum.txt"
-          cp SHA256SUMS "$out/"
-          echo "ASSET=$(pwd)/$file" >> "$GITHUB_ENV"
-
-      # As release.yml: per user and silent into a private directory (/D= last, unquoted). The
-      # installer starts the app when it finishes; that copy and its WebView2 processes are stopped.
-      - name: Install the NSIS installer (silent)
-        id: install
+          mkdir -p "$RUNNER_TEMP/assets" && cd "$RUNNER_TEMP/assets"
+          gh release download "$TAG" -R "$REPO" -p '*-macos-universal.dmg' -p SHA256SUMS
+          file=$(ls *-macos-universal.dmg)
+          grep -E "^[0-9a-f]{64}  $file\$" SHA256SUMS | shasum -a 256 -c -
+          mnt="$RUNNER_TEMP/dmg-mnt"; mkdir -p "$mnt"
+          hdiutil attach "$file" -mountpoint "$mnt" -nobrowse -readonly
+          cp -R "$mnt/DashPay Desktop.app" "$RUNNER_TEMP/"
+          hdiutil detach "$mnt"
+          echo "APP=$RUNNER_TEMP/DashPay Desktop.app" >> "$GITHUB_ENV"
+      - name: Rust toolchain
+        if: ${{ inputs.tag == '' }}
+        working-directory: rust
+        run: rustup toolchain install && rustup target add aarch64-apple-darwin
+      - uses: ./.github/actions/pinned-sources
+        if: ${{ inputs.tag == '' }}
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        if: ${{ inputs.tag == '' }}
+        with:
+          package_json_file: apps/desktop/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: ${{ inputs.tag == '' }}
+        with:
+          node-version: 24
+      - name: Build the app (aarch64, release)
+        if: ${{ inputs.tag == '' }}
+        working-directory: apps/desktop
         run: |
-          dest="$RUNNER_TEMP\\dw-install"
-          exe="$(cygpath -u "$dest")/dashpay-desktop.exe"
-          MSYS2_ARG_CONV_EXCL='*' "$ASSET" /S "/D=$dest" >/dev/null 2>&1 </dev/null &
-          installer=$!
-          for _ in $(seq 120); do [[ -f "$exe" ]] && break; sleep 1; done
-          [[ -f "$exe" ]] || { echo "::error::the installer left no dashpay-desktop.exe in $dest"; exit 1; }
-          wait "$installer" || true
-          sleep 15
-          taskkill //IM dashpay-desktop.exe //F || true
-          taskkill //IM msedgewebview2.exe //F || true
-          sleep 10
-          ls -la "$(cygpath -u "$dest")" | tee "$OUT/install-windows.txt"
-          echo "INSTALLED_EXE=$dest\\dashpay-desktop.exe" >> "$GITHUB_ENV"
-
-      # Windows gives a program's main thread the stack its PE header reserves; IPC command bodies
-      # overflowed the 1 MiB default (#2094). dw-app links with /STACK:8388608.
-      - name: Check the main-thread stack reserve of the installed exe
-        shell: pwsh
+          pnpm install --frozen-lockfile
+          ../../ci/github/tauri-build.sh --target aarch64-apple-darwin --bundles app
+          app=$(ls -d ../../rust/target/aarch64-apple-darwin/release/bundle/macos/*.app)
+          cp -R "$app" "$RUNNER_TEMP/"
+          echo "APP=$RUNNER_TEMP/$(basename "$app")" >> "$GITHUB_ENV"
+      - name: Image (Accessibility API)
+        id: image
+        continue-on-error: true
+        timeout-minutes: 15
         run: |
-          $fs = [IO.File]::OpenRead($env:INSTALLED_EXE)
-          $h = New-Object byte[] 4096; [void]$fs.Read($h, 0, $h.Length); $fs.Dispose()
-          $pe = [BitConverter]::ToInt32($h, 0x3C)
-          if ([BitConverter]::ToUInt32($h, $pe) -ne 0x4550) { throw 'no PE signature' }
-          $opt = $pe + 24
-          $magic = [BitConverter]::ToUInt16($h, $opt)
-          # SizeOfStackReserve is at offset 72 of the optional header: 8 bytes in PE32+, 4 in PE32.
-          $reserve = if ($magic -eq 0x20b) { [BitConverter]::ToUInt64($h, $opt + 72) } else { [BitConverter]::ToUInt32($h, $opt + 72) }
-          $line = "SizeOfStackReserve $reserve (optional header magic 0x$('{0:x}' -f $magic))"
-          Write-Host $line; $line | Set-Content (Join-Path $env:OUT 'stack-reserve.txt')
-          if ($reserve -lt 8388608) { Write-Host "::error::the installed exe reserves $reserve bytes of main-thread stack, less than 8388608"; exit 1 }
-
-      # Runs after a failed stack check too, so the job shows how such a build behaves.
-      - name: Create, restore, exit and relaunch the installed app (UI Automation)
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        timeout-minutes: 30
-        shell: powershell
-        run: ci/rc-smoke/windows-flow.ps1 -Exe $env:INSTALLED_EXE -Out (Join-Path $env:OUT 'flow')
-
-      - name: Crash records of the app
+          git rev-parse HEAD; codesign -dv "$APP" 2>&1 | grep -E "Identifier|Signature" || true
+          ci/qr-image-repro/macos.sh "$APP" "$RUNNER_TEMP/out/image" image
+      - name: Paste and Camera (Accessibility API)
+        id: others
+        continue-on-error: true
+        timeout-minutes: 15
+        run: ci/qr-image-repro/macos.sh "$APP" "$RUNNER_TEMP/out/others" others
+      - name: Crash reports
         if: always()
-        shell: pwsh
         run: |
-          $since = (Get-Date).AddHours(-2)
-          $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $since } -ErrorAction SilentlyContinue |
-              Where-Object { $_.ProviderName -in 'Application Error', 'Windows Error Reporting', '.NET Runtime' -and $_.Message -match 'dashpay-desktop' })
-          $file = Join-Path $env:OUT 'crash-events.txt'
-          if ($events.Count -eq 0) { 'no Application Error or Windows Error Reporting event names dashpay-desktop' | Set-Content $file }
-          else { $events | Format-List TimeCreated, ProviderName, Id, Message | Out-String -Width 400 | Set-Content $file }
-          Get-Content $file
-      - name: Desktop screenshot at the end
-        if: always()
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-          $bmp.Save((Join-Path $env:OUT 'zz-desktop-end.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+          mkdir -p "$RUNNER_TEMP/out/crash"
+          for d in ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports; do
+            find "$d" -type f -newermt '-3 hours' \( -iname '*dashpay*' -o -iname '*DashPay*' \) -exec cp {} "$RUNNER_TEMP/out/crash/" \; 2>/dev/null || true
+          done
+          ls -la "$RUNNER_TEMP/out/crash"
+          for f in "$RUNNER_TEMP"/out/crash/*; do [[ -f "$f" ]] && { echo "== $f"; head -c 60000 "$f"; echo; }; done
+          for m in image others; do echo "== app.log ($m), last 80 lines"; tail -n 80 "$RUNNER_TEMP/out/$m/app.log" 2>/dev/null; done
       - name: Summary
         if: always()
         run: |
-          { echo "## windows: $TAG (installed release asset)"; echo
-            cat "$OUT/checksum.txt" 2>/dev/null; echo; cat "$OUT/stack-reserve.txt" 2>/dev/null; echo
-            cat "$OUT/flow/summary.md" 2>/dev/null; echo; echo '```'; cat "$OUT/crash-events.txt" 2>/dev/null; echo '```'
+          { echo "## ${TAG:-build of $(git rev-parse HEAD)}"; echo
+            for m in image others; do echo "### $m"; cat "$RUNNER_TEMP/out/$m/summary.md" 2>/dev/null; cat "$RUNNER_TEMP/out/$m/exit-status.txt" 2>/dev/null; echo; done
+            echo "crash reports: $(ls "$RUNNER_TEMP/out/crash" | wc -l)"
           } >> "$GITHUB_STEP_SUMMARY"
+          [[ "${{ steps.image.outcome }}" == success && "${{ steps.others.outcome }}" == success ]]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: rc-smoke-windows
-          path: ${{ runner.temp }}/rc-smoke/
+          name: qr-image-repro
+          path: ${{ runner.temp }}/out/
           if-no-files-found: warn
