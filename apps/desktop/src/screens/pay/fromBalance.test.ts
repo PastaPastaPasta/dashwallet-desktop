@@ -63,9 +63,9 @@ describe("the From step (C-funding P16)", () => {
 
   it("offers Shielded for a Dash or Shielded address, and only Platform for a Platform address", () => {
     const reasons = (recipientPool?: "platform" | "shielded") => fromRows({ ...base, directAddress: true, recipientPool }).map((r) => [r.source, r.reason]);
-    expect(reasons().filter(([s]) => s !== "mixed")).toEqual([["core", null], ["shielded", null], ["platform", "Enter a compatible address to pay from Platform balance."]]);
-    expect(reasons("shielded").slice(2)).toEqual([["shielded", null], ["platform", "Enter a compatible address to pay from Platform balance."]]);
-    expect(reasons("platform").slice(2)).toEqual([["shielded", "Enter a compatible address to pay from Shielded balance."], ["platform", null]]);
+    expect(reasons().filter(([s]) => s !== "mixed")).toEqual([["core", null], ["shielded", null], ["platform", "Enter a compatible address to send from Platform balance."]]);
+    expect(reasons("shielded").slice(2)).toEqual([["shielded", null], ["platform", "Enter a compatible address to send from Platform balance."]]);
+    expect(reasons("platform").slice(2)).toEqual([["shielded", "Enter a compatible address to send from Shielded balance."], ["platform", null]]);
     // A build that cannot spend from Shielded says so for an address too.
     expect(fromRows({ ...base, directAddress: true, shieldedSpendsOff: true })[2].reason).toBe("Not available in this version");
   });
@@ -73,7 +73,7 @@ describe("the From step (C-funding P16)", () => {
   it("lists a source that cannot pay with its reason, never hides it", () => {
     const rows = fromRows({ ...base, platform: "absent" });
     expect(rows.find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");
-    expect(rows.find((r) => r.source === "platform")?.reason).toBe("No balance to pay with.");
+    expect(rows.find((r) => r.source === "platform")?.reason).toBe("No balance to send from.");
     expect(rows.find((r) => r.source === "core")?.reason).toBeNull();
     expect(rows).toHaveLength(4);
   });
@@ -95,16 +95,16 @@ describe("the From step (C-funding P16)", () => {
     const rows = fromRows({ ...base, live: liveSources("mainnet"), directAddress: true, recipientPool: "platform" });
     expect(rows.find((r) => r.source === "platform")?.reason).toBeNull();
     expect(chosenReason(rows, "platform")).toBeNull();
-    expect(fromRows({ ...base, live: liveSources("mainnet"), directAddress: true, recipientPool: "shielded" }).find((r) => r.source === "platform")?.reason).toBe(`Enter a compatible address to pay from ${sourceLabel("platform")}.`);
+    expect(fromRows({ ...base, live: liveSources("mainnet"), directAddress: true, recipientPool: "shielded" }).find((r) => r.source === "platform")?.reason).toBe(`Enter a compatible address to send from ${sourceLabel("platform")}.`);
   });
 
   it("leaves Accept and pay to the Dash wallet", () => {
-    expect(fromRows({ ...base, acceptsToo: true }).find((r) => r.source === "platform")?.reason).toBe("Accept and pay can only use your Dash wallet balance.");
+    expect(fromRows({ ...base, acceptsToo: true }).find((r) => r.source === "platform")?.reason).toBe("Accept and send can only use your Dash wallet balance.");
   });
 
   it("says an empty balance has nothing to pay with, in MG's words", () => {
-    expect(fromRows({ ...base, platform: 0 }).find((r) => r.source === "platform")?.reason).toBe("No balance to pay with.");
-    expect(fromRows({ ...base, platform: 0, acceptsToo: true }).find((r) => r.source === "platform")?.reason).toBe("Accept and pay can only use your Dash wallet balance.");
+    expect(fromRows({ ...base, platform: 0 }).find((r) => r.source === "platform")?.reason).toBe("No balance to send from.");
+    expect(fromRows({ ...base, platform: 0, acceptsToo: true }).find((r) => r.source === "platform")?.reason).toBe("Accept and send can only use your Dash wallet balance.");
   });
 
   it("shows no balance in discreet mode or while unread", () => {
@@ -116,14 +116,14 @@ describe("the From step (C-funding P16)", () => {
     expect(chosenReason(fromRows(base), "platform")).toBeNull();
     // A balance read late, or refreshed to nothing, after Platform was chosen.
     expect(chosenReason(fromRows({ ...base, platform: "loading" }), "platform")).toBeNull();
-    expect(chosenReason(fromRows({ ...base, platform: 0 }), "platform")).toBe("No balance to pay with.");
+    expect(chosenReason(fromRows({ ...base, platform: 0 }), "platform")).toBe("No balance to send from.");
     expect(chosenReason(fromRows(base), "shielded")).toBe("Not available in this version");
     expect(chosenReason(fromRows({ ...base, platform: 0 }), "core")).toBeNull();
   });
 });
 
 describe("a Shielded payment waiting on a hold", () => {
-  const HELD = "An earlier shielded payment may still go through, so part of your Shielded balance is held and can't be used yet. You can pay from Shielded once that payment goes through, or once the network shows it can no longer go through. DashPay Desktop keeps checking while it's open.";
+  const HELD = "An earlier shielded payment may still go through, so part of your Shielded balance is held and can't be used yet. You can send from Shielded once that payment goes through, or once the network shows it can no longer go through. DashPay Desktop keeps checking while it's open.";
   const live = new Set(["core", "shielded", "platform"] as const);
   const hold = { count: 1, credits: "300000000000", duffs: 3e8 };
   const short = (needed: string, available: string) => appError("shielded.insufficient_funds", { kind: "credits", needed, available });
@@ -131,10 +131,10 @@ describe("a Shielded payment waiting on a hold", () => {
   it("an empty Shielded balance a hold took says so, not that there is nothing to pay with", () => {
     const shielded = (i: Partial<FromInputs>) => fromRows({ ...base, live, ...i }).find((r) => r.source === "shielded")?.reason;
     expect(shielded({ shielded: 0, shieldedHold: hold })).toBe(HELD);
-    expect(shielded({ shielded: 0 })).toBe("No balance to pay with.");
+    expect(shielded({ shielded: 0 })).toBe("No balance to send from.");
     expect(shielded({ shieldedHold: hold })).toBeNull();
-    expect(shielded({ shielded: 0, shieldedHold: hold, acceptsToo: true })).toBe("Accept and pay can only use your Dash wallet balance.");
-    expect(fromRows({ ...base, live, platform: 0, shieldedHold: hold }).find((r) => r.source === "platform")?.reason).toBe("No balance to pay with.");
+    expect(shielded({ shielded: 0, shieldedHold: hold, acceptsToo: true })).toBe("Accept and send can only use your Dash wallet balance.");
+    expect(fromRows({ ...base, live, platform: 0, shieldedHold: hold }).find((r) => r.source === "platform")?.reason).toBe("No balance to send from.");
   });
 
   it("more notes than one move carries says how much fits", () => {
@@ -163,7 +163,7 @@ describe("a payment from a balance's copy (D-C5 Copy)", () => {
 
   it("names the minimum below it, and a pending Platform transfer", () => {
     const range = { code: "credits.withdrawal_out_of_range", message: "", data: { kind: "creditRange", min: "1190000", max: "50000000000000" } };
-    expect(fromErrorText(range, "1000", credits)).toBe("The smallest payment from here is 0.0000119 tDASH. Pay a smaller amount from your Dash wallet.");
+    expect(fromErrorText(range, "1000", credits)).toBe("The smallest payment from here is 0.0000119 tDASH. Send a smaller amount from your Dash wallet.");
     expect(fromErrorText({ code: "credits.move_pending", message: "", data: null }, "1", credits)).toBe("Another Platform transfer is still being confirmed. Try again when it is done.");
     expect(fromErrorText({ code: "platform.feature_off", message: "", data: null }, "1", credits)).toBe("Not available on this network yet.");
   });

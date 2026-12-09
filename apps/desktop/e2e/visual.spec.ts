@@ -1968,7 +1968,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("sidebar-contacts-badge")).toHaveText("2");
     await page.getByTestId("sidebar-toggle").click();
     await page.getByTestId("sidebar-pay").hover();
-    await expect(page.locator(".sidebar-tooltip:visible")).toHaveText("Pay");
+    await expect(page.locator(".sidebar-tooltip:visible")).toHaveText("Send");
     await shoot(page, "shell-collapsed-tooltip", theme);
   });
 }

@@ -34,7 +34,7 @@ test.describe("a Shielded address in Pay to", () => {
     await expect(field.locator(".field-hint")).toHaveText("This is a Shielded address. It is paid from your Shielded balance.");
     await expect(field.locator(".field-error")).toHaveCount(0);
     await expect(page.getByTestId("pay-address")).toHaveAttribute("aria-invalid", "false");
-    await expect(page.getByText(/cannot pay shielded addresses/)).toHaveCount(0);
+    await expect(page.getByText(/cannot send to shielded addresses/)).toHaveCount(0);
     await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
     await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("1.25000000 tDASH");
     await expect(page.getByTestId("pay-amount")).toHaveValue("0.2");
@@ -56,7 +56,7 @@ test.describe("a Shielded address in Pay to", () => {
     await page.getByTestId("pay-continue").click();
     const sheet = page.getByTestId("shielded-sheet");
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByRole("heading", { name: "Pay from Shielded" })).toBeVisible();
+    await expect(sheet.getByRole("heading", { name: "Send from Shielded" })).toBeVisible();
     await expect(page.getByTestId("shielded-quote-to")).toHaveText(SHIELDED_ADDRESS);
     await expect(page.getByTestId("shielded-quote-amount")).toContainText("0.2");
     // Back is Pay's form again, as it was.
@@ -100,13 +100,13 @@ test.describe("a Shielded address in Pay to", () => {
     await payTo(page, "funded", DASH_ADDRESS);
     await page.getByTestId("pay-add-recipient").click();
     await page.getByTestId("pay-more-2-address").fill(SHIELDED_ADDRESS);
-    await expect(page.getByTestId("pay-more-2").locator(".field-error").first()).toHaveText("A shielded address can't be one of several recipients. Pay it on its own from your Shielded balance.");
+    await expect(page.getByTestId("pay-more-2").locator(".field-error").first()).toHaveText("A shielded address can't be one of several recipients. Send to it on its own from your Shielded balance.");
   });
 
   test("still says it cannot be paid when Shielded is not on", async ({ page }) => {
     await payTo(page, "shielded-inactive", SHIELDED_ADDRESS);
     const field = page.getByTestId("pay-address-form").locator(".form-field").first();
-    await expect(field.locator(".field-error")).toHaveText("This is a shielded address. This wallet cannot pay shielded addresses yet.");
+    await expect(field.locator(".field-error")).toHaveText("This is a shielded address. This wallet cannot send to shielded addresses yet.");
     await expect(page.getByTestId("pay-shielded-memo")).toHaveCount(0);
   });
 
@@ -151,7 +151,7 @@ test.describe("a Dash address paid from Shielded", () => {
     await page.getByTestId("pay-from-shielded").getByRole("radio").check();
     await expect(page.getByTestId("pay-more-2")).toBeVisible();
     await expect(page.getByTestId("pay-add-recipient")).toHaveCount(0);
-    await expect.poll(() => reasonOf(page, "pay-continue")).toBe("Shielded pays one recipient at a time. Remove the other recipients to pay from Shielded.");
+    await expect.poll(() => reasonOf(page, "pay-continue")).toBe("Shielded sends to one recipient at a time. Remove the other recipients to send from Shielded.");
     await page.getByTestId("pay-more-2-remove").click();
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
   });
@@ -176,7 +176,7 @@ test.describe("a Dash address paid from Shielded", () => {
 
   test("a Platform address is not paid from Shielded, and says why", async ({ page }) => {
     await payTo(page, "funded", "tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h");
-    await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("Enter a compatible address to pay from Shielded balance.");
+    await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("Enter a compatible address to send from Shielded balance.");
     await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeDisabled();
   });
 });
