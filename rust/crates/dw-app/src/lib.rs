@@ -484,7 +484,8 @@ pub fn run() {
         {
             shell::quit::hide_for_exit(handle);
             // Flush and release every wallet database before the process ends.
-            if let Err(e) = tauri::async_runtime::block_on(state.shutdown_engine()) {
+            // Boxed: this is the main thread (#2094).
+            if let Err(e) = tauri::async_runtime::block_on(Box::pin(state.shutdown_engine())) {
                 eprintln!("dashpay-desktop: engine shutdown: {e}");
             }
         }

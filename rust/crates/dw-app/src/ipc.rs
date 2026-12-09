@@ -31,7 +31,8 @@
 //! The first parameter names the `State<AppState>` binding; the others are
 //! the IPC arguments, which the renderer passes in camelCase. Every command
 //! is async: Tauri runs sync commands on the main thread, and no engine call
-//! may block it.
+//! may block it. Its body runs boxed, so the future Tauri's handler builds on
+//! the main thread is a few words, not the engine's state machine (#2094).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -151,6 +152,12 @@ fn export_with_imports<T: TS + 'static>(cfg: &Config, exports: &mut Exports) -> 
     visit.result
 }
 
+/// The size of what `f` returns.
+#[cfg(test)]
+pub(crate) fn output_size<A, R>(_: impl FnOnce(A) -> R) -> usize {
+    std::mem::size_of::<R>()
+}
+
 /// See the module documentation.
 macro_rules! commands {
     // `#![cfg(..)]` first in the block compiles the functions and registers
@@ -172,13 +179,43 @@ macro_rules! commands {
                 $state: ::tauri::State<'_, $crate::state::AppState>,
                 $($arg: $ty),*
             ) -> ::std::result::Result<$ret, $crate::error::AppError> {
-                let _ = &$state;
-                $body
+                async fn command_body(
+                    $state: ::tauri::State<'_, $crate::state::AppState>,
+                    $($arg: $ty),*
+                ) -> ::std::result::Result<$ret, $crate::error::AppError> {
+                    let _ = &$state;
+                    $body
+                }
+                // On the heap: Tauri's handler builds this future and moves
+                // it into the async runtime on the thread that received the
+                // request, Windows' 1 MiB main thread (#2094).
+                ::std::boxed::Box::pin(command_body($state, $($arg),*)).await
             }
         )*
 
         /// The commands this module declares.
         pub(crate) const NAMES: &[&str] = &[$(stringify!($name)),*];
+
+        /// The size of each command's future, which Tauri's handler builds
+        /// and moves on the thread that received the request.
+        #[cfg(all(test, $cfg))]
+        pub(crate) fn future_sizes() -> Vec<(&'static str, usize)> {
+            vec![$((
+                stringify!($name),
+                $crate::ipc::output_size(
+                    |($state, $($arg,)*): (
+                        ::tauri::State<'static, $crate::state::AppState>,
+                        $($ty,)*
+                    )| $name($state, $($arg),*),
+                ),
+            )),*]
+        }
+
+        /// Without the condition no command is compiled.
+        #[cfg(all(test, not($cfg)))]
+        pub(crate) fn future_sizes() -> Vec<(&'static str, usize)> {
+            Vec::new()
+        }
 
         /// Runs one of [`NAMES`]; `false` for any other command.
         #[cfg($cfg)]

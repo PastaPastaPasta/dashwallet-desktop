@@ -807,7 +807,7 @@ export interface StandbySend {
   stillPenalty: boolean;
 }
 
-/** §2.8 Validity: the one send a stored standby offers now, from the engine's `sendable` verdict (#1001).
+/** §2.8 Validity: the one send a stored standby offers now, from the engine's `sendable` verdict (issue 1001).
  * Absent where the engine would refuse it (`sendable === null`, e.g. immature full-only or dust actor
  * output) or an amount is unknown (D14): an immediate variant whose penalty is null gets none. */
 export function standbySend(s: Standby, fullValidNow: boolean, mine: boolean): StandbySend | null {

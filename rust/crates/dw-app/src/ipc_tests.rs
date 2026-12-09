@@ -52,19 +52,27 @@ impl Demo {
         dir: tempfile::TempDir,
         edit: impl FnOnce(&mut LaunchOptions, &std::path::Path),
     ) -> Self {
-        Self::start(dir, edit, true)
+        Self::start(dir, edit, true, KdfParams::TEST)
+    }
+
+    pub(crate) fn launched_with_kdf(
+        edit: impl FnOnce(&mut LaunchOptions, &std::path::Path),
+        kdf: KdfParams,
+    ) -> Self {
+        Self::start(dw_testutil::private_tempdir(), edit, true, kdf)
     }
 
     /// Like [`Self::launched_in`], without waiting for the engine. A test that
     /// holds the build uses this so `run_iteration` can return first.
     pub(crate) fn open_unready(edit: impl FnOnce(&mut LaunchOptions, &std::path::Path)) -> Self {
-        Self::start(dw_testutil::private_tempdir(), edit, false)
+        Self::start(dw_testutil::private_tempdir(), edit, false, KdfParams::TEST)
     }
 
     fn start(
         dir: tempfile::TempDir,
         edit: impl FnOnce(&mut LaunchOptions, &std::path::Path),
         wait_engine: bool,
+        kdf: KdfParams,
     ) -> Self {
         let mut launch = LaunchOptions {
             data_dir: Some(dir.path().join("data")),
@@ -73,7 +81,7 @@ impl Demo {
         };
         edit(&mut launch, dir.path());
         let vault = VaultConfig {
-            kdf: KdfPolicy::Fixed(KdfParams::TEST),
+            kdf: KdfPolicy::Fixed(kdf),
             os_store: Arc::new(MemoryOsStore::new()),
             ..VaultConfig::default()
         };

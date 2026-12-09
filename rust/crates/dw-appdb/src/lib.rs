@@ -1606,6 +1606,38 @@ impl AppDb {
         Ok(out)
     }
 
+    /// The settings whose key starts with `prefix` in every wallet's `local:`
+    /// scope ([`local_scope`]), as `(wallet id, key, value)` in scope and key
+    /// order. A row whose scope, key or value is not UTF-8 text is skipped.
+    pub fn local_settings_with_prefix(
+        &self,
+        prefix: &str,
+    ) -> Result<Vec<(String, String, String)>> {
+        let conn = self.conn();
+        #[cfg(all(debug_assertions, any(test, feature = "fault-inject")))]
+        fault::hit_on(
+            &conn,
+            &format!("local_settings.read_{prefix}"),
+            fault::Stage::Before,
+        )?;
+        let mut stmt = conn.prepare(
+            "SELECT scope, key, value FROM settings_kv
+             WHERE scope >= 'local:' AND scope < 'local;' AND substr(key, 1, ?2) = ?1
+             ORDER BY scope, key",
+        )?;
+        let mut rows = stmt.query(params![prefix, prefix.chars().count() as i64])?;
+        let mut out = Vec::new();
+        while let Some(r) = rows.next()? {
+            let text = |i: usize| r.get_ref(i).ok().and_then(|v| v.as_str().ok());
+            if let (Some(scope), Some(key), Some(value)) = (text(0), text(1), text(2))
+                && let Some(wallet) = scope.strip_prefix("local:")
+            {
+                out.push((wallet.to_owned(), key.to_owned(), value.to_owned()));
+            }
+        }
+        Ok(out)
+    }
+
     /// Sets `key` of `scope` (`None` deletes it) and deletes `cleared` from
     /// every wallet's `local:` scope, in one transaction.
     pub fn set_setting_clearing_local(
@@ -1648,6 +1680,26 @@ impl AppDb {
             .map(|(key, value)| (scope, *key, *value))
             .collect();
         self.set_scoped_settings_durable(&writes)
+    }
+
+    /// Removes matching settings from every scope in one durable transaction.
+    pub fn delete_settings_matching_durable(&self, keys: &[&str], prefixes: &[&str]) -> Result<()> {
+        self.durably(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            {
+                let mut delete = tx.prepare("DELETE FROM settings_kv WHERE key = ?1")?;
+                for key in keys {
+                    delete.execute([key])?;
+                }
+                let mut delete =
+                    tx.prepare("DELETE FROM settings_kv WHERE substr(key, 1, length(?1)) = ?1")?;
+                for prefix in prefixes {
+                    delete.execute([prefix])?;
+                }
+            }
+            tx.commit()?;
+            Ok(())
+        })
     }
 
     /// [`Self::set_settings_durable`] across scopes: each `(scope, key,
@@ -3265,6 +3317,29 @@ mod tests {
             ]
         );
         assert!(db.settings_with_prefix(W, "none").unwrap().is_empty());
+    }
+
+    #[test]
+    fn local_settings_with_a_prefix_read_every_wallets_local_scope_only() {
+        let db = AppDb::open_in_memory().unwrap();
+        db.set_setting(&local_scope(W2), "p.b", Some("2")).unwrap();
+        db.set_setting(&local_scope(W), "p.a", Some("1")).unwrap();
+        db.set_setting(&local_scope(W), "q.a", Some("x")).unwrap();
+        db.set_setting(W, "p.a", Some("wallet")).unwrap();
+        db.set_setting("", "p.a", Some("app")).unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO settings_kv (scope, key, value) VALUES ('local:cc', 'p.c', CAST(?1 AS TEXT))",
+                params![b"\xff".to_vec()],
+            )
+            .unwrap();
+        assert_eq!(
+            db.local_settings_with_prefix("p.").unwrap(),
+            vec![
+                (W.to_string(), "p.a".to_string(), "1".to_string()),
+                (W2.to_string(), "p.b".to_string(), "2".to_string())
+            ]
+        );
     }
 
     #[test]

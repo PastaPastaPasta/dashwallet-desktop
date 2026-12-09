@@ -1224,7 +1224,7 @@ export function txDetailExtras(walletId: string, txid: string): Promise<TxDetail
  * ChainLocked block of the SPV header chain spends one of its inputs,
  * nothing descending from it is in a block, locked or finalized, the
  * wallet holds no record of it in a block or locked (in the session it
- * was locked in, until a restart; #329), the history load was complete
+ * was locked in, until a restart; issue 329), the history load was complete
  * and the scan has passed the ChainLock with no replay pending; then
  * only inputs proven unspent are released.
  * `rescanFirst` instead when all of that holds and the only inputs
@@ -1235,10 +1235,10 @@ export function txDetailExtras(walletId: string, txid: string): Promise<TxDetail
  * locked (or in a block). One that is not InstantSend-locked itself is
  * refused (`settledDescendant`) when a later transaction spending from
  * it is InstantSend-locked, in a block or finalized, unless a ChainLocked
- * spend of one of its inputs beat it and those are only locked (#446).
+ * spend of one of its inputs beat it and those are only locked (issue 446).
  * One not under the ChainLock exception is refused (`recordUnreadable`)
  * while a saved transaction of any loaded wallet didn't read at its
- * load (#611).
+ * load (issue 611).
  */
 export function abandonTransaction(walletId: string, txid: string): Promise<null> {
   return invoke<null>("abandon_transaction", { walletId, txid });
@@ -4194,6 +4194,14 @@ export function dexQuote(walletId: string, request: DexQuoteRequest): Promise<De
 }
 
 /**
+ * Quotes the largest Sell deposit the wallet can fund, including its network fee.
+ * Supplying a limit requests a live quote for the actual destination, up to that amount.
+ */
+export function dexSellMax(walletId: string, assetId: string, address: string | null, limit: number | null): Promise<DexQuote | null> {
+  return invoke<DexQuote | null>("dex_sell_max", { walletId, assetId, address, limit });
+}
+
+/**
  * Lists all persisted Dash DEX orders (Buy and Sell) for this wallet, newest first.
  */
 export function dexOrders(walletId: string): Promise<Array<DexOrder>> {
@@ -4904,6 +4912,7 @@ export type CommandArgs = {
   bitrefill_gift_card_broadcast: { orderId: string; draft: number; prepared: number };
   dex_assets: { walletId: string };
   dex_quote: { walletId: string; request: DexQuoteRequest };
+  dex_sell_max: { walletId: string; assetId: string; address: string | null; limit: number | null };
   dex_orders: { walletId: string };
   dex_refresh_order: { walletId: string; orderId: string };
   dex_prepare_sell_draft: { walletId: string; depositAddress: string; amountDuffs: number; memo: string | null; expiresAt: number };
@@ -5404,6 +5413,7 @@ export type CommandResults = {
   bitrefill_gift_card_broadcast: BroadcastOutcome;
   dex_assets: DexCatalog;
   dex_quote: DexQuote;
+  dex_sell_max: DexQuote | null;
   dex_orders: Array<DexOrder>;
   dex_refresh_order: DexOrder;
   dex_prepare_sell_draft: number;
@@ -5906,6 +5916,7 @@ export const COMMANDS: Record<CommandName, string> = {
   bitrefill_gift_card_broadcast: "gift_cards",
   dex_assets: "dex",
   dex_quote: "dex",
+  dex_sell_max: "dex",
   dex_orders: "dex",
   dex_refresh_order: "dex",
   dex_prepare_sell_draft: "dex",

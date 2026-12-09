@@ -279,7 +279,7 @@ pub(super) const MEMO_BYTES: usize = 36;
 /// spend to two), which the library's selection and fee assume.
 pub(crate) const MIN_ACTIONS: usize = 2;
 /// The Core fee rate an unshield asks for, Platform's minimum.
-const CORE_FEE_PER_BYTE: u32 =
+pub(super) const CORE_FEE_PER_BYTE: u32 =
     dpp::state_transition::identity_credit_withdrawal_transition::MIN_CORE_FEE_PER_BYTE;
 /// How long `resume_shield` waits for a lock's proof.
 const RESUME_PROOF_WAIT: Duration = Duration::from_secs(30);
