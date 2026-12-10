@@ -47,7 +47,6 @@ async function payee(page: Page, tab: "address" | "contact") {
 
 async function mixedCoins(page: Page) {
   await openPaySection(page, "pay-more-options");
-  await page.getByTestId("pay-advanced").locator("summary").click();
   await page.getByTestId("coin-choice-mixed").check();
 }
 
