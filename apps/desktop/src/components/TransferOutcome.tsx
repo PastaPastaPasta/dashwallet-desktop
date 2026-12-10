@@ -5,7 +5,7 @@ import { explorerUrl } from "../format/explorer";
 import { useT } from "../i18n";
 import { DashButton } from "./basics";
 import { CopyValue } from "./detail";
-import { FeeLine, SummaryDisclosure, type FeeLineData } from "./ReviewSummary";
+import { DetailsPanel, FeeLine, type FeeLineData } from "./ReviewSummary";
 
 export function TransferOutcome({
   title, text, balance, refreshing, success = false, details, identifiers = [],
@@ -49,11 +49,11 @@ export function TransferOutcome({
       </div>
       {success && fees && (
         <dl className="detail-list card-l1 review-summary-rows transfer-outcome-fees" data-testid={`${prefix}-outcome-fee-line`}>
-          <FeeLine line={fees.line} duffs={fees.duffs} testId={`${prefix}-outcome`} />
+          <FeeLine line={fees.line} duffs={fees.duffs} testId={`${prefix}-outcome`} cover />
         </dl>
       )}
       {detailsOpen ? details : details || balance || refreshing || identifiers.length > 0 ? (
-        <SummaryDisclosure testId={`${prefix}-details`} summary={t("transfer.outcome.details")}>
+        <DetailsPanel testId={`${prefix}-details`} summary={t("transfer.outcome.details")}>
           <div className="transfer-outcome-details">
             <div role="status">
               {balance && <p>{t.rich("transfer.outcome.balance", { balance: <bdi dir="ltr">{balance}</bdi> })}</p>}
@@ -77,7 +77,7 @@ export function TransferOutcome({
               );
             })}
           </div>
-        </SummaryDisclosure>
+        </DetailsPanel>
       ) : null}
       <div className="sheet-actions sheet-actions-fit transfer-outcome-actions" aria-hidden={!onDone || undefined}>
         {onDone && (

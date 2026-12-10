@@ -259,7 +259,7 @@ test.describe("Pay", () => {
     // The spend grant was capped at the confirmed total.
     expect(await world(page, (w) => w.grants.map((g) => [g.grant.purpose, g.used]))).toEqual([[{ kind: "spend", maxDuffs: 50_000_226 }, true]]);
 
-    await page.getByTestId("pay-result-details").locator("summary").click();
+    await page.getByTestId("pay-result-details-toggle").click();
     await page.getByTestId("pay-result-show").click();
     await expect(page.getByTestId("page-activity")).toBeVisible();
     await page.getByTestId("tx-detail-explorer").click();
@@ -896,7 +896,7 @@ test.describe("Activity", () => {
     await fillPayment(page, PAYEE, "0.5");
     await review(page);
     await sendWithPassphrase(page);
-    await page.getByTestId("pay-result-details").locator("summary").click();
+    await page.getByTestId("pay-result-details-toggle").click();
     await page.getByTestId("pay-result-show").click();
     await expect(page.getByTestId("tx-detail-facts")).toBeVisible();
 

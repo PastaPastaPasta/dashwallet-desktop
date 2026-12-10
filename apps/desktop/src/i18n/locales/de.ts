@@ -46,6 +46,7 @@ export const de: Record<string, Message> = {
   "transfer.review.rows.total": "Gesamt",
   "transfer.review.rows.totalAbout": "Gesamt, etwa",
   "transfer.review.rows.totalAtMost": "Gesamt, bis zu",
+  "transfer.review.feesLine": "{label}: {amount}",
   "transfer.review.sources.mixed": "CoinJoin-Guthaben",
   "transfer.review.sources.identity": "Identitätsguthaben",
   "transfer.review.networkFee": "Netzwerkgebühr",
