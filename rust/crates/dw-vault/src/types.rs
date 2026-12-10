@@ -59,6 +59,11 @@ pub struct VaultStatus {
     /// stopped it (DP5-01 D26). The vault works as usual; the next unlock or
     /// stash call that has the key or `stash.pub` seals it.
     pub unsealed_links: bool,
+    /// An encrypted vault still has a retiring OS-store copy of a previous
+    /// data key recorded in `vault.dwv` because deleting it (or clearing the
+    /// record) did not finish yet. The vault is encrypted; retirement retries
+    /// after `slot_p` opens on unlock, passphrase change, recovery or destroy.
+    pub os_key_retirement_pending: bool,
 }
 
 /// Credential presented to [`crate::Vault::authorize`].
