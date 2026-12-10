@@ -32,6 +32,8 @@ ignore = [
     # secret integers); verification handles only the public key, the signature and the signed bytes, and
     # nothing in this workspace signs or decrypts with pgp. Remove both when the lock has no
     # rsa < 0.10 and no crypto-bigint < 0.7.9 (0.7.6 to 0.7.8 were yanked).
+    # dw-bip70 also uses rsa 0.9 as a dev-dependency only: its tests sign BIP70 `x509+sha1`/`x509+sha256`
+    # requests with throwaway keys made at test time; no shipped code links rsa through it.
     { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 Marvin timing leak of a private key; only through pgp, used for public-key signature verification" },
     { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 timing on secret integers; only through pgp, used for public-key signature verification" },
 ]
@@ -41,6 +43,6 @@ multiple-versions = "allow"
 wildcards = "allow"
 deny = [
     { crate = "curve25519-dalek@>=5.0.0, <5.1.0", reason = "RUSTSEC-2026-0620 is fixed in 5.1.0; the advisory ignore exists only for 4.1.3, which has no patched 4.x" },
-    { crate = "rsa:<0.10.0", wrappers = ["pgp"], reason = "RUSTSEC-2023-0071 is accepted only through pgp for public-key manifest verification" },
+    { crate = "rsa:<0.10.0", wrappers = ["pgp", "dw-bip70"], reason = "RUSTSEC-2023-0071 is accepted only through pgp for public-key manifest verification, and in dw-bip70's tests (a dev-dependency, never shipped)" },
     { crate = "crypto-bigint:<0.7.9", wrappers = ["cx448", "elliptic-curve"], reason = "RUSTSEC-2026-0387 is accepted only through pgp's elliptic-curve stack for public-key manifest verification" },
 ]

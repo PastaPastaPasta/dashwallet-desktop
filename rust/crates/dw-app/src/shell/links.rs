@@ -44,7 +44,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use zeroize::Zeroizing;
 
-use crate::api::send::uri::{self, PaymentUri, UriParse, UriRejected};
+use crate::api::send::uri::{self, PaymentRequestLink, PaymentUri, UriParse, UriRejected};
 use crate::error::AppError;
 
 /// The schemes the app registers with the OS (`tauri.conf.json`
@@ -913,6 +913,11 @@ pub enum LinkRoute {
         uri: PaymentUri,
         username: Option<String>,
     },
+    /// A BIP70/BIP72 payment request (`r=`, with or without an address):
+    /// the request screen, which fetches it once it opens.
+    PaymentRequest {
+        request: PaymentRequestLink,
+    },
     /// `dashwallet://scanqr`: Pay ▸ To an address, ready for a QR code.
     ScanQr,
     /// `dashpay://user`: Contacts ▸ Add contact, prefilled. The username
@@ -959,6 +964,7 @@ impl LinkRoute {
     pub fn kind_name(&self) -> &'static str {
         match self {
             LinkRoute::Pay { .. } => "pay",
+            LinkRoute::PaymentRequest { .. } => "paymentRequest",
             LinkRoute::ScanQr => "scanQr",
             LinkRoute::AddContact { .. } => "addContact",
             LinkRoute::Invitation { .. } => "invitation",
@@ -981,8 +987,6 @@ pub enum UnsupportedLink {
     DashConnect,
     /// An exchange integration callback (Uphold).
     Integration,
-    /// A BIP70/BIP72 payment request (`r=` without an address).
-    PaymentRequest,
 }
 
 /// Why a link was not routed.
@@ -1097,7 +1101,11 @@ impl Inbox {
                 }
             },
             (
-                Routed::Route(r @ (LinkRoute::Pay { .. } | LinkRoute::AddContact { .. })),
+                Routed::Route(
+                    r @ (LinkRoute::Pay { .. }
+                    | LinkRoute::PaymentRequest { .. }
+                    | LinkRoute::AddContact { .. }),
+                ),
                 Some(s),
             ) if s.wallet_infos().is_ok_and(|w| w.is_empty()) => match stash(s).await {
                 Ok(link) => LinkRoute::Saved { link: link.into() },
@@ -1233,11 +1241,7 @@ fn payment_link(network: &str, req: dw_uri::ext::PaymentRequest) -> Result<LinkR
 fn pay(network: &str, dash_uri: &str, username: Option<String>) -> Result<LinkRoute, AppError> {
     Ok(match uri::parse_payment_uri(network, dash_uri)? {
         UriParse::Accepted { uri } => LinkRoute::Pay { uri, username },
-        UriParse::Rejected {
-            reason: UriRejected::Bip70Unsupported,
-        } => LinkRoute::Unsupported {
-            what: UnsupportedLink::PaymentRequest,
-        },
+        UriParse::PaymentRequest { request } => LinkRoute::PaymentRequest { request },
         UriParse::Rejected { reason } => LinkRoute::rejected(LinkRejected::Payment { reason }),
     })
 }
@@ -1323,12 +1327,28 @@ mod tests {
                 }
             }
         ));
+        // A payment request wins over the address beside it (BIP72), and
+        // `pay:` reads as `dash:`.
+        let request = |uri: &str| LinkRoute::PaymentRequest {
+            request: PaymentRequestLink {
+                uri: uri.into(),
+                host: Some("merchant.example".into()),
+            },
+        };
         assert_eq!(
             r("dash:?r=https://merchant.example/pr"),
-            LinkRoute::Unsupported {
-                what: UnsupportedLink::PaymentRequest
-            }
+            request("dash:?r=https://merchant.example/pr")
         );
+        assert_eq!(
+            r(&format!(
+                "pay:{ADDR}?amount=1&r=https%3A%2F%2Fmerchant.example%2Fpr"
+            )),
+            request(&format!(
+                "dash:{ADDR}?amount=1&r=https%3A%2F%2Fmerchant.example%2Fpr"
+            ))
+        );
+        // An empty `r=` is no request.
+        assert_eq!(r(&format!("dash:{ADDR}?r=")), pay_route(ADDR, None, None));
     }
 
     #[test]

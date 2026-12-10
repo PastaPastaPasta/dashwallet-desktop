@@ -435,3 +435,20 @@ describe("fixture text helpers", () => {
     expect(() => qrMatrix("x".repeat(256))).toThrow();
   });
 });
+
+describe("bip70_open link reading", () => {
+  it("opens no request for another req- key or a link the readings could split", async () => {
+    const r = "https://shop.example/pr";
+    for (const uri of [
+      `dash:${PAYEE}?amount=0.5&req-foo=1&r=${r}`,
+      `dash:${PAYEE}&?req-foo=1&amount=0.5&r=${r}`,
+      `dash:${PAYEE}&x=1?req-foo=1&amount=0.5&r=${r}`,
+      `dash:${PAYEE}?amount=0.5&%72eq-foo%FF=1&r=${r}`,
+      `dash:${PAYEE}?amount=0.5&r=${r}#&req-foo=1`,
+    ]) {
+      expect(await cmd.bip70Open(uri), uri).toEqual({ kind: "failed", reason: { kind: "invalidLink" }, fallback: null });
+    }
+    const known = await cmd.bip70Open(`pay:${PAYEE}?req-amount=0.15&req-label=Shop&r=${r}`);
+    expect(known.kind).toBe("ready");
+  });
+});

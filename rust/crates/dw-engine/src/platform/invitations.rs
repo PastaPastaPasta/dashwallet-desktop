@@ -133,7 +133,14 @@ pub(crate) fn stash_kind(link: &str) -> Option<StashedLinkKind> {
         return None;
     }
     match classify_link(link) {
-        DeepLink::Payment(req) => req.address.is_some().then_some(StashedLinkKind::Payment),
+        // A `dash:`/`pay:` payment request (`r=`) is a payment too: its
+        // request is fetched only once the user opens it (BIP70, MP-05).
+        DeepLink::Payment(req)
+            if req.address.is_some()
+                || (req.kind == dw_uri::ext::PaymentKind::PaymentUri && req.r.is_some()) =>
+        {
+            Some(StashedLinkKind::Payment)
+        }
         DeepLink::DashPayUser(_) => Some(StashedLinkKind::Contact),
         DeepLink::Invitation(normalized) => {
             drop(Zeroizing::new(normalized));
@@ -463,5 +470,30 @@ impl InvitationNet for SdkInvitations {
 
     fn pause(&self) -> BoxFuture<()> {
         Box::pin(tokio::time::sleep(super::invitation_check::FETCH_PAUSE))
+    }
+}
+
+#[cfg(test)]
+mod stash_kind_tests {
+    use super::*;
+
+    #[test]
+    fn payment_requests_are_stashed_as_payments() {
+        let addr = "XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg";
+        assert_eq!(
+            stash_kind(&format!("dash:{addr}")),
+            Some(StashedLinkKind::Payment)
+        );
+        assert_eq!(
+            stash_kind("dash:?r=https://merchant.example/pr"),
+            Some(StashedLinkKind::Payment)
+        );
+        assert_eq!(
+            stash_kind("pay:?r=https%3A%2F%2Fmerchant.example%2Fpr"),
+            Some(StashedLinkKind::Payment)
+        );
+        // No request and no address; a bare BIP73 URL opens nothing.
+        assert_eq!(stash_kind("dash:?r="), None);
+        assert_eq!(stash_kind("https://merchant.example/pr"), None);
     }
 }

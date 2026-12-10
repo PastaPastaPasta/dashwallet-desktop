@@ -95,6 +95,7 @@ pub struct AppState {
     pub(crate) earlier_network_data: bool,
     pub(crate) gift_cards: crate::api::gift_cards::GiftCards,
     pub(crate) dex: crate::api::dex::Dex,
+    pub(crate) bip70: crate::api::bip70::Bip70State,
     pub(crate) walletconnect: Arc<crate::api::walletconnect::WalletConnectHost>,
     /// Gives the main window an appearance (`None`: the system's).
     pub apply_theme: Box<dyn Fn(Option<ThemeName>) + Send + Sync>,
@@ -692,6 +693,7 @@ impl AppState {
             earlier_network_data,
             gift_cards: Default::default(),
             dex: Default::default(),
+            bip70: Default::default(),
             walletconnect,
             apply_theme: Box::new(move |theme| {
                 if let Some(w) = window.get_webview_window("main") {

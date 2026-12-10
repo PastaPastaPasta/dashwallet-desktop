@@ -175,6 +175,14 @@ codes! {
         /// The text exceeds a QR code's 255 characters (QT-084); dash-qt
         /// asks to shorten the label or message.
         TooLongForQr = "uri.too_long_for_qr",
+        /// A payment request (BIP70) expired before it was signed or sent.
+        PaymentRequestExpired = "uri.payment_request_expired",
+        /// The payment request's order already has a payment in this wallet:
+        /// it is not paid twice.
+        PaymentRequestPaid = "uri.payment_request_paid",
+        /// The payment request is no longer open (closed, replaced or
+        /// another network), or the signed transaction is not what it asks.
+        PaymentRequestChanged = "uri.payment_request_changed",
     }
 }
 

@@ -1,0 +1,40 @@
+/* Pay ▸ Payment request (BIP70) and its rows on the confirm sheet. */
+.request-panel {
+  display: grid;
+  gap: var(--dw-space-l);
+  padding: var(--dw-space-xl);
+  border-radius: var(--dw-radius-card);
+}
+
+.request-panel > h2,
+.request-panel > p {
+  margin: 0;
+}
+
+.request-merchant {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-s);
+  min-width: 0;
+}
+
+.request-merchant .confirm-label {
+  display: inline;
+  overflow-wrap: anywhere;
+}
+
+.request-output {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--dw-space-xs) var(--dw-space-m);
+}
+
+.pay-request-offer {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-s);
+}

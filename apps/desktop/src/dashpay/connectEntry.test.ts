@@ -70,7 +70,7 @@ describe("openLinkText with only: appConnect", () => {
       { kind: "pay", uri: { address: "yQ5k111111111111111111111111111111", amount: null, label: null, message: null }, username: null },
       { kind: "addContact", identity: "ID", username: "bob" },
       { kind: "scanQr" },
-      { kind: "unsupported", what: "paymentRequest" },
+      { kind: "paymentRequest", request: { uri: "dash:?r=https://shop.example/pr", host: "shop.example" } },
       { kind: "rejected", reason: { kind: "notALink" } },
     ];
     for (const route of routes) {

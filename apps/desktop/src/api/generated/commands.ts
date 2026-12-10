@@ -23,6 +23,8 @@ import type {
   BackupPolicyInfo,
   BackupSummary,
   Balances,
+  Bip70Open,
+  Bip70Payment,
   BitrefillAccount,
   BitrefillMerchant,
   BitrefillMerchantDetails,
@@ -4316,6 +4318,39 @@ export function dexOpenExplorer(url: string): Promise<null> {
 }
 
 /**
+ * Fetches and verifies the payment request a `dash:`/`pay:` URI names
+ * (`r=`), for the open network. Only when the user opened the link or
+ * chose to pay it: never for a link waiting in the stash. A failure is
+ * data; a merchant that does not answer leaves the URI's own address
+ * as a fallback when it is valid on the network.
+ */
+export function bip70Open(uri: string): Promise<Bip70Open> {
+  return invoke<Bip70Open>("bip70_open", { uri });
+}
+
+/**
+ * A draft for a wallet bound to an open payment request: refused once
+ * the request expired or its order already has a payment. The draft is
+ * prepared with `draftPrepare` (which writes the request's outputs
+ * into it before signing) and sent with `bip70Broadcast`.
+ */
+export function bip70Draft(walletId: string, requestId: string): Promise<number> {
+  return invoke<number>("bip70_draft", { walletId, requestId });
+}
+
+/**
+ * Broadcasts a payment request's prepared transaction, at most one
+ * transaction per order: the engine records the order key with it
+ * before the hand-off, and hands it off only before the request
+ * expires. Then posts the `Payment` to the request's payment URL and
+ * reads the `PaymentACK`. A failure to tell the merchant leaves the
+ * payment sent (`ack` says so); nothing is signed again.
+ */
+export function bip70Broadcast(requestId: string, draft: number, prepared: number): Promise<Bip70Payment> {
+  return invoke<Bip70Payment>("bip70_broadcast", { requestId, draft, prepared });
+}
+
+/**
  * Reports whether WalletConnect is supported on the window's network,
  * enabled in Settings, and configured with `DW_WALLETCONNECT_PROJECT_ID`.
  * Never opens a relay connection.
@@ -4991,6 +5026,9 @@ export type CommandArgs = {
   dex_sell_broadcast: { draft: number; prepared: number };
   dex_record_sell_order: { walletId: string; input: DexRecordSellInput };
   dex_open_explorer: { url: string };
+  bip70_open: { uri: string };
+  bip70_draft: { walletId: string; requestId: string };
+  bip70_broadcast: { requestId: string; draft: number; prepared: number };
   walletconnect_status: {  };
   walletconnect_pair: { uri: string };
   walletconnect_proposals: {  };
@@ -5499,6 +5537,9 @@ export type CommandResults = {
   dex_sell_broadcast: BroadcastOutcome;
   dex_record_sell_order: DexOrder;
   dex_open_explorer: null;
+  bip70_open: Bip70Open;
+  bip70_draft: number;
+  bip70_broadcast: Bip70Payment;
   walletconnect_status: WalletConnectStatus;
   walletconnect_pair: WalletConnectPairing;
   walletconnect_proposals: Array<WalletConnectProposal>;
@@ -6009,6 +6050,9 @@ export const COMMANDS: Record<CommandName, string> = {
   dex_sell_broadcast: "dex",
   dex_record_sell_order: "dex",
   dex_open_explorer: "dex",
+  bip70_open: "bip70",
+  bip70_draft: "bip70",
+  bip70_broadcast: "bip70",
   walletconnect_status: "walletconnect",
   walletconnect_pair: "walletconnect",
   walletconnect_proposals: "walletconnect",
@@ -6220,6 +6264,9 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "masternode.vault_locked",
   "masternode.grant_invalid",
   "uri.too_long_for_qr",
+  "uri.payment_request_expired",
+  "uri.payment_request_paid",
+  "uri.payment_request_changed",
   "console.parse_error",
   "console.rpc_error",
   "console.not_available",

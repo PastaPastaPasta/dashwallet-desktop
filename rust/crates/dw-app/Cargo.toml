@@ -59,6 +59,8 @@ iana-time-zone = "0.1.65"
 dunce = "1"
 bech32 = { version = "0.11.1", default-features = false, features = ["alloc"] }
 dashcore = { workspace = true }
+# BIP70/BIP72 payment requests: decoding, verification, Payment and ACK (api/bip70.rs).
+dw-bip70 = { workspace = true }
 dw-coinjoin = { workspace = true }
 dw-console = { workspace = true }
 # QR codes in images and the screen-region picker (api/scan.rs, DP2-08).
@@ -118,6 +120,8 @@ rfd = { version = "0.18", default-features = false, features = ["common-controls
 tauri-plugin-single-instance = "2.5"
 
 [dev-dependencies]
+# Test certificate chains and http to a loopback stub (api/bip70_tests.rs).
+dw-bip70 = { workspace = true, features = ["test-support"] }
 # PK-03: a throwaway key pair made at test time signs the test feed entries.
 minisign = "0.10"
 tauri = { version = "2.13", features = ["test", "tray-icon"] }

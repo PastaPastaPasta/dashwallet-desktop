@@ -16,7 +16,7 @@ import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
 import { keys, useBackend, useFeePolicy, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
-import { AmountText, DashButton } from "../../components/basics";
+import { AmountText, Chip, DashButton } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
@@ -26,6 +26,7 @@ import { feeWarningText, payFeeWarning } from "../../format/feeWarning";
 import { messageTable, t as tr, useT } from "../../i18n";
 import { full } from "../../format/amount";
 import { swapQuoteRefused } from "../../dex/expiry";
+import { expiryText, paymentRequestRefused, requestErrorText, requestLive, type RequestFacts } from "./paymentRequest";
 import { Avatar } from "../contacts/Avatar";
 import { useActionToast } from "../contacts/afterAction";
 import { targetTitle } from "./CoinControl";
@@ -57,6 +58,7 @@ import {
 } from "./model";
 import type { PayAttempt } from "./form";
 import type { DraftApi, DraftSpec } from "./useDraft";
+import "./paymentRequest.css";
 
 const USING: Readonly<Record<Advanced["coins"], string>> = messageTable("pay.confirm.using", ["any", "mixed", "selected"]);
 
@@ -117,7 +119,16 @@ export function ConfirmSheet({
   const watchOnlyKnown = wallets.data?.find((w) => w.walletId === walletId)?.watchOnly;
   // Read and not there, or not readable: Send stays hidden, and the sheet says why.
   const walletUnknown = watchOnlyKnown === undefined && (wallets.isError || wallets.isSuccess);
-  const giftCard = draft.giftOrderId !== undefined || draft.dexSwap === true;
+  const request = draft.paymentRequest;
+  const giftCard = draft.giftOrderId !== undefined || draft.dexSwap === true || request !== undefined;
+  // A payment request's expiry, counted down while the sheet is open.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (request?.expiresAt == null) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [request?.expiresAt]);
+  const requestExpired = request !== undefined && !requestLive(request.expiresAt, nowMs);
   const actions = contact || giftCard ? contactConfirmActions(watchOnlyKnown) : confirmActions(unsigned, watchOnlyKnown);
   const [askAnyway, setAskAnyway] = useState(false);
   const [passphrase, setPassphrase] = useState("");
@@ -342,7 +353,7 @@ export function ConfirmSheet({
             }
           }
         }
-        if (swapQuoteRefused(draft, Date.now())) {
+        if (swapQuoteRefused(draft, Date.now()) || paymentRequestRefused(draft, Date.now())) {
           attempt.outcome({ kind: "failed", text: t("pay.error.changed") });
           return;
         }
@@ -385,13 +396,14 @@ export function ConfirmSheet({
     attempt.broadcasting(sent);
     try {
       const { txid } = await draft.broadcast(d, prepared.handle);
-      attempt.outcome({ kind: "sent", txid, ...sent });
+      const note = draft.sentNote?.(prepared.handle);
+      attempt.outcome({ kind: "sent", txid, ...sent, ...(note && { note }) });
     } catch (e) {
       // "Not sent" only when the engine released it, held it back before its hand-off, or the
       // window locked before it was asked (then it is abandoned here); nothing else is abandoned
       // after a broadcast.
       const never = refusedWhileLocked(e);
-      const invoiceRefused = giftCard && hasCode(e, "invalid_argument");
+      const invoiceRefused = giftCard && (hasCode(e, "invalid_argument") || requestErrorText(e) !== null);
       const o = invoiceRefused ? ({ kind: "failed", text: failureText(e, chain, amountUnit) } as const) : never ? ({ kind: "failed", text: t("pay.error.lockedBeforeSend") } as const) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
       if (o.kind === "failed") {
         const engineHolds = toContact || never || invoiceRefused || hasCode(e, UNRECORDED);
@@ -467,6 +479,7 @@ export function ConfirmSheet({
           </p>
         </div>
         <dl className="detail-list card-l1" data-testid="pay-confirm-facts">
+          {request && <RequestRows request={request} nowMs={nowMs} />}
           {isContact(recipient) ? (
             <DetailRow label={t("pay.confirm.payTo")} testId="pay-confirm-contact">
               {contact && (
@@ -520,6 +533,16 @@ export function ConfirmSheet({
             {value(total, "pay-confirm-total-fiat")}
           </DetailRow>
         </dl>
+        {request?.merchant.kind === "unverified" && (
+          <p className="fee-warning" data-testid="pay-confirm-request-unverified">
+            {t("pay.request.unverifiedNote", { host: request.requestHost })}
+          </p>
+        )}
+        {requestExpired && (
+          <p className="form-problem" role="alert" data-testid="pay-confirm-request-expired">
+            {t("pay.request.expired")}
+          </p>
+        )}
         {feeWarn && (
           <p className="fee-warning" role="alert" data-testid="pay-confirm-fee-warning">
             {feeWarningText(feeWarn)}
@@ -636,7 +659,7 @@ export function ConfirmSheet({
             </DashButton>
           )}
           {actions.send && (
-            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" disabled={busy || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
+            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" disabled={busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
               {busy
                 ? (checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending"))
                 : contact?.acceptsToo
@@ -659,5 +682,41 @@ export function ConfirmSheet({
         />
       )}
     </Sheet>
+  );
+}
+
+/** A payment request's rows (BIP70): who asks, from where, its message and its expiry. */
+export function RequestRows({ request, nowMs }: { request: RequestFacts; nowMs: number }) {
+  const t = useT();
+  const { merchant } = request;
+  return (
+    <>
+      <DetailRow label={t("pay.request.merchant")} testId="pay-confirm-request-merchant">
+        {merchant.kind === "verified" ? (
+          <span className="request-merchant">
+            <span className="confirm-label verbatim" data-testid="pay-confirm-request-name">{merchant.name}</span>
+            <Chip tone="info">{t("pay.request.verified")}</Chip>
+          </span>
+        ) : (
+          <span className="request-merchant">
+            <span className="confirm-label verbatim">{request.requestHost}</span>
+            <Chip tone="warning">{t("pay.request.unverified")}</Chip>
+          </span>
+        )}
+      </DetailRow>
+      {merchant.kind === "verified" && (
+        <DetailRow label={t("pay.request.requestedFrom")} testId="pay-confirm-request-host">
+          <span className="verbatim">{request.requestHost}</span>
+        </DetailRow>
+      )}
+      {request.memo && (
+        <DetailRow label={t("pay.request.memo")} testId="pay-confirm-request-memo">
+          <span className="verbatim">{request.memo}</span>
+        </DetailRow>
+      )}
+      <DetailRow label={t("pay.request.expires")} testId="pay-confirm-request-expiry">
+        {expiryText(request.expiresAt, nowMs)}
+      </DetailRow>
+    </>
   );
 }

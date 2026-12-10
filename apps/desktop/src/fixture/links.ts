@@ -17,7 +17,17 @@ function payment(rest: string): LinkRoute {
   const address = q < 0 ? rest : rest.slice(0, q);
   const params = new URLSearchParams(q < 0 ? "" : rest.slice(q + 1));
   if ([...params.keys()].some((k) => k.startsWith("req-"))) return rejected({ kind: "unparsable" });
-  if (!address && params.has("r")) return { kind: "unsupported", what: "paymentRequest" };
+  // A payment request (BIP72): it wins over the address beside it; an empty `r=` is none.
+  const r = params.get("r");
+  if (r) {
+    let host: string | null = null;
+    try {
+      host = new URL(r).hostname || null;
+    } catch {
+      host = null;
+    }
+    return { kind: "paymentRequest", request: { uri: `dash:${rest}`, host } };
+  }
   if (!TESTNET_ADDRESS.test(address)) return rejected({ kind: "invalidAddress", problem: { kind: "invalidBase58Prefix" } });
   let amount: number | null = null;
   const a = params.get("amount");
@@ -76,6 +86,7 @@ const MAX_STASHED = 16;
 
 const STASH_KIND: Partial<Record<LinkRoute["kind"], StashedLinkKindName>> = {
   pay: "payment",
+  paymentRequest: "payment",
   addContact: "contact",
   invitation: "invitation",
 };
@@ -102,6 +113,6 @@ export function stashRoute(stash: FixtureStashedLink[], route: LinkRoute, nowSec
  * contact link while the network has no wallet; the rest route at once. */
 export function intake(stash: FixtureStashedLink[], route: LinkRoute, hasWallet: boolean): LinkRoute {
   if (route.kind === "invitation") return { kind: "invitation", linkId: stashRoute(stash, route).id };
-  if ((route.kind === "pay" || route.kind === "addContact") && !hasWallet) return { kind: "saved", link: stashRoute(stash, route) };
+  if ((route.kind === "pay" || route.kind === "paymentRequest" || route.kind === "addContact") && !hasWallet) return { kind: "saved", link: stashRoute(stash, route) };
   return route;
 }
