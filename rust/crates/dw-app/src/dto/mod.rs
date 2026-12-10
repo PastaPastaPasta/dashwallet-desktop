@@ -519,6 +519,12 @@ pub struct LockStatus {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub unsealed_links: bool,
+    /// An encrypted vault still has a retiring OS-store copy of a previous
+    /// data key recorded in `vault.dwv` because deleting it (or clearing the
+    /// record) did not finish yet. Absent when `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub os_key_retirement_pending: bool,
 }
 
 impl From<VaultStatus> for LockStatus {
@@ -531,6 +537,7 @@ impl From<VaultStatus> for LockStatus {
             retry_after_secs,
             wallets_with_secrets,
             unsealed_links,
+            os_key_retirement_pending,
         } = s;
         LockStatus {
             state: state.into(),
@@ -540,6 +547,7 @@ impl From<VaultStatus> for LockStatus {
             retry_after_secs,
             wallets_with_secrets: wallets_with_secrets.iter().map(hex::encode).collect(),
             unsealed_links,
+            os_key_retirement_pending,
         }
     }
 }
@@ -771,5 +779,27 @@ mod tests {
             B(vec![0, 255, 7])
         );
         assert!(serde_json::from_str::<B>(r#""not base64!""#).is_err());
+    }
+
+    #[test]
+    fn lock_status_carries_os_key_retirement_pending_only_when_true() {
+        let base = VaultStatus {
+            state: LockState::Locked,
+            encrypted: true,
+            quick_unlock_enrolled: false,
+            failed_attempts: 0,
+            retry_after_secs: None,
+            wallets_with_secrets: vec![],
+            unsealed_links: false,
+            os_key_retirement_pending: false,
+        };
+        let clean = serde_json::to_value(LockStatus::from(base.clone())).unwrap();
+        assert!(clean.get("osKeyRetirementPending").is_none(), "{clean}");
+        let pending = serde_json::to_value(LockStatus::from(VaultStatus {
+            os_key_retirement_pending: true,
+            ..base
+        }))
+        .unwrap();
+        assert_eq!(pending["osKeyRetirementPending"], true, "{pending}");
     }
 }

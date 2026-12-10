@@ -1325,15 +1325,16 @@ export function openTxInExplorer(txid: string): Promise<null> {
 
 /**
  * dash-qt "Backup Wallet" (QT-110): writes a `.dwbackup` of the wallet
- * to `destPath` (never over an existing file). Encrypted vault: the
- * file is wrapped with the vault's passphrase slot and needs the vault
- * unlocked; `backupPassphrase` must be `null` (`invalid_argument`
- * otherwise). Unencrypted vault: `backupPassphrase` is required
+ * to `fileName` inside the session's backup directory (bare file name
+ * only, never over an existing file). Encrypted vault: the file is
+ * wrapped with the vault's passphrase slot and needs the vault unlocked;
+ * `backupPassphrase` must be `null` (`invalid_argument` otherwise).
+ * Unencrypted vault: `backupPassphrase` is required
  * (`backup.passphrase_required`), must not be empty, and wraps the
  * file. Watch-only wallets have nothing to back up (`not_implemented`).
  */
-export function backupWallet(walletId: string, destPath: string, backupPassphrase: string | null): Promise<BackupSummary> {
-  return invoke<BackupSummary>("backup_wallet", { walletId, destPath, backupPassphrase });
+export function backupWallet(walletId: string, fileName: string, backupPassphrase: string | null): Promise<BackupSummary> {
+  return invoke<BackupSummary>("backup_wallet", { walletId, fileName, backupPassphrase });
 }
 
 /**
@@ -1445,12 +1446,13 @@ export function coreMnemonicCompatibility(walletId: string): Promise<CoreMnemoni
 }
 
 /**
- * Writes the wallet for dash-qt to `destPath` (mode 0600, never over an
- * existing file). The file holds private keys: needs a `revealSecret`
- * grant for the wallet (`grantId`), redeemed after the checks.
+ * Writes the wallet for dash-qt to `fileName` inside the session's backup
+ * directory (bare file name only, mode 0600, never over an existing
+ * file). The file holds private keys: needs a `revealSecret` grant for
+ * the wallet (`grantId`), redeemed after the checks.
  */
-export function exportForCore(walletId: string, format: CoreExportFormatName, destPath: string, grantId: string): Promise<CoreExportReport> {
-  return invoke<CoreExportReport>("export_for_core", { walletId, format, destPath, grantId });
+export function exportForCore(walletId: string, format: CoreExportFormatName, fileName: string, grantId: string): Promise<CoreExportReport> {
+  return invoke<CoreExportReport>("export_for_core", { walletId, format, fileName, grantId });
 }
 
 /**
@@ -4605,7 +4607,7 @@ export type CommandArgs = {
   dismiss_dropped_notices: { walletId: string; txids: Array<string> };
   is_coinjoin_internal: { txType: TxTypeName };
   open_tx_in_explorer: { txid: string };
-  backup_wallet: { walletId: string; destPath: string; backupPassphrase: string | null };
+  backup_wallet: { walletId: string; fileName: string; backupPassphrase: string | null };
   restore_backup: { path: string; passphrase: string | null };
   automatic_backups: { walletId: string | null };
   automatic_backup_failures: {  };
@@ -4619,7 +4621,7 @@ export type CommandArgs = {
   import_wallet_dat: { path: string; walletPassphrase: string | null; options: ImportOptions };
   import_key_material: { material: KeyMaterialInput; options: ImportOptions };
   core_mnemonic_compatibility: { walletId: string };
-  export_for_core: { walletId: string; format: CoreExportFormatName; destPath: string; grantId: string };
+  export_for_core: { walletId: string; format: CoreExportFormatName; fileName: string; grantId: string };
   new_tx_draft: { walletId: string };
   close_draft: { draft: number };
   max_spendable: { walletId: string; source: CoinSource; fee: FeeMode };

@@ -2236,6 +2236,33 @@ impl NetworkSession {
         .await
     }
 
+    /// The txids (display hex) of the wallet's asset unlocks: Platform's
+    /// payouts to Core, which a swap never pays (issue 2098).
+    pub async fn asset_unlock_txids(
+        self: &Arc<Self>,
+        wallet: WalletId,
+    ) -> Result<HashSet<String>, EngineError> {
+        use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
+        let this = Arc::clone(self);
+        self.on_runtime(async move {
+            let _op = this.enter().await?;
+            let live = this.live()?;
+            this.with_view(&live.manager, wallet, |view| {
+                (view.history.iter())
+                    .filter(|(_, e)| {
+                        matches!(
+                            e.tx.special_transaction_payload,
+                            Some(TransactionPayload::AssetUnlockPayloadType(_))
+                        )
+                    })
+                    .map(|(txid, _)| txid.to_string())
+                    .collect()
+            })
+            .await
+        })
+        .await
+    }
+
     /// Every dash-qt record of a wallet, unsorted. Records of a watch-only
     /// wallet are marked `involves_watch_only` (m2-engine.md §5). Caller
     /// holds the operation guard.

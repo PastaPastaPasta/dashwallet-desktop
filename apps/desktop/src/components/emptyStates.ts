@@ -132,9 +132,10 @@ export function isUnsupportedOptionalSource(error: unknown): boolean {
 }
 
 export function optionalHistorySource(
-  q: { isPending: boolean; isError: boolean; isSuccess: boolean; isFetching: boolean; data: unknown; error?: unknown },
+  q: { isPending: boolean; isError: boolean; isSuccess: boolean; isFetching: boolean; fetchStatus?: "fetching" | "paused" | "idle"; data: unknown; error?: unknown },
   rowCount: number,
 ): ListSource | null {
+  if (q.isPending && q.fetchStatus === "idle") return null;
   if (q.isSuccess && q.data === null) return null;
   if (q.isError && q.data === undefined && isUnsupportedOptionalSource(q.error)) return null;
   return {

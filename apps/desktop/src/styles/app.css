@@ -1655,7 +1655,7 @@ select.verbatim,
 /* A disabled button stays readable in both themes (DEC-1058): the generated disabled tokens are
  * 40 % ink, and in the dark theme dark ink on a dark card. Text takes the tertiary role colour
  * (AA on both surfaces) on a neutral tint, whatever the style. */
-.dash-button:disabled:not(.dash-button-plainBlue):not(.dash-button-plainRed):not(.dash-button-plainWhite):not(.dash-button-tintedWhite) {
+.dash-button:disabled:not(.dash-button-plainBlue):not(.dash-button-plainRed):not(.dash-button-tintedWhite) {
   background: var(--dw-c-button-tinted-gray-background);
   color: var(--dw-role-text-tertiary);
 }
@@ -1663,11 +1663,6 @@ select.verbatim,
 .dash-button-plainBlue:disabled,
 .dash-button-plainRed:disabled {
   color: var(--dw-role-text-tertiary);
-}
-
-.dash-button-plainWhite {
-  background: transparent;
-  color: var(--dw-c-button-plain-white-content);
 }
 
 .dash-button-tintedWhite {
@@ -5032,6 +5027,92 @@ select.verbatim,
   max-width: var(--dw-layout-form-max-width);
   color: var(--dw-role-danger);
   text-align: center;
+}
+
+/* ------------------------------------------------------------------ error boundary */
+
+.error-boundary-root {
+  padding: var(--dw-space-xxl);
+  overflow: auto;
+}
+
+.error-boundary-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+  width: 100%;
+  max-width: var(--dw-layout-form-max-width);
+  margin: var(--dw-space-xl) auto;
+  padding: var(--dw-space-xxl);
+  border-radius: var(--dw-radius-card);
+  border: 1px solid var(--dw-role-card-border);
+  background: var(--dw-role-card);
+  box-shadow: var(--dw-shadow-card);
+}
+
+.error-boundary-root .error-boundary-card {
+  margin: 0;
+}
+
+.error-boundary-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-l);
+}
+
+.error-boundary-inline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  padding: var(--dw-space-m);
+}
+
+.bell-popover .error-boundary-inline {
+  padding: 0;
+}
+
+.error-boundary-title {
+  font-size: var(--dw-type-title3-size);
+  font-weight: var(--dw-type-title3-weight);
+  line-height: var(--dw-type-title3-line);
+  color: var(--dw-role-text-primary);
+}
+
+.error-boundary-message {
+  color: var(--dw-role-text-secondary);
+}
+
+.error-boundary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space-s);
+  margin-top: var(--dw-space-xs);
+}
+
+.error-boundary-details {
+  border-top: 1px solid var(--dw-role-separator);
+  padding-top: var(--dw-space-m);
+}
+
+.error-boundary-summary {
+  cursor: pointer;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.error-boundary-pre {
+  margin: var(--dw-space-s) 0 0;
+  padding: var(--dw-space-m);
+  border-radius: var(--dw-radius-small);
+  border: 1px solid var(--dw-role-field-stroke);
+  background: var(--dw-role-field-fill);
+  color: var(--dw-role-text-primary);
+  max-height: 220px; /* caps long stacks inside the card without scrolling the whole window */
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* ------------------------------------------------------------------ Tools (U-05) */
@@ -9753,10 +9834,6 @@ button.hero-amount:hover:not(:disabled) {
 
 .dash-button-plainRed:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--dw-role-danger-tint);
-}
-
-.dash-button-plainWhite:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--dw-c-white-alpha15);
 }
 
 .dash-button-tintedWhite:hover:not(:disabled):not([aria-disabled="true"]) {

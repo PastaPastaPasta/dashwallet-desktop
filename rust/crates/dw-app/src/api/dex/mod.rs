@@ -1031,13 +1031,29 @@ async fn load_received_history(session: &Arc<NetworkSession>, wid: WalletId) -> 
         cursor: None,
         limit: WALLET_MATCH_HISTORY_LIMIT,
     };
-    match session.history_page(wid, query).await {
+    let records = match session.history_page(wid, query).await {
         Ok(page) => page.records,
         Err(e) => {
             tracing::debug!("dex: could not read wallet receive history: {e}");
+            return Vec::new();
+        }
+    };
+    match session.asset_unlock_txids(wid).await {
+        Ok(unlocks) => without_unlocks(records, &unlocks),
+        Err(e) => {
+            tracing::debug!("dex: could not read the wallet's asset unlocks: {e}");
             Vec::new()
         }
     }
+}
+
+/// `records` less those of asset unlocks: Platform pays them, never a swap,
+/// though one another wallet of this install paid reads as received
+/// (issue 2098).
+fn without_unlocks(records: Vec<TxRecord>, unlocks: &HashSet<String>) -> Vec<TxRecord> {
+    (records.into_iter())
+        .filter(|r| !unlocks.contains(&normalize_txid(&r.txid)))
+        .collect()
 }
 
 fn allowed_explorer_url(raw: &str) -> Result<reqwest::Url, AppError> {
@@ -1612,6 +1628,7 @@ commands! {
         "Vault::status",
         "NetworkSession::dex_rows",
         "NetworkSession::history_page",
+        "NetworkSession::asset_unlock_txids",
         "NetworkSession::write_dex_rows",
         "Vault::open_wallet_data",
         "Vault::seal_wallet_data"
@@ -1638,6 +1655,7 @@ commands! {
         "Vault::status",
         "NetworkSession::dex_rows",
         "NetworkSession::history_page",
+        "NetworkSession::asset_unlock_txids",
         "NetworkSession::write_dex_rows",
         "Vault::open_wallet_data",
         "Vault::seal_wallet_data"
@@ -2375,6 +2393,25 @@ mod tests {
         assert_eq!(orders[0].dash_txid.as_deref(), Some("aa11"));
         assert_eq!(orders[0].actual_to_amount.as_deref(), Some("0.58540811"));
         assert_eq!(orders[0].updated_at, 10_024);
+    }
+
+    /// Issue 2098: an asset unlock another wallet of the install paid reads
+    /// as received, at the quote's address and amount, yet never completes
+    /// a Buy: Platform paid it, not the swap.
+    #[test]
+    fn buy_order_never_completes_on_an_asset_unlock() {
+        let mut orders = vec![buy_order("ord-1", DexOrderStatus::Swapping, 10_000, "0.58540811")];
+        let unlock = receive_record("AA11", BUY_ADDR, 58_540_811, Some(10_023), false, 1);
+        let unlocks = HashSet::from(["aa11".to_owned()]);
+        let received = without_unlocks(vec![unlock], &unlocks);
+        assert!(reconcile_buy_orders(&mut orders, &received, 10_024).is_empty());
+        assert_eq!(orders[0].status, DexOrderStatus::Swapping);
+        assert_eq!(orders[0].dash_txid, None);
+
+        let payout = receive_record("bb22", BUY_ADDR, 58_540_811, Some(10_023), true, 0);
+        let received = without_unlocks(vec![payout], &unlocks);
+        assert_eq!(reconcile_buy_orders(&mut orders, &received, 10_024), vec![0]);
+        assert_eq!(orders[0].dash_txid.as_deref(), Some("bb22"));
     }
 
     #[test]

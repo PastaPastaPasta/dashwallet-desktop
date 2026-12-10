@@ -4,7 +4,7 @@
 // call that uses them; a model keeps none past its step.
 
 import { hasCode, type Backend } from "../api/backend";
-import { forgetBip39Restore } from "../app/bip39Restore";
+import { forgetWalletLocalState } from "../app/walletLocalState";
 import type { CredentialSpec, LockStatus } from "../api/generated/types";
 import { walletDisplayName } from "../format/walletName";
 import { LockModel } from "../onboarding/lock";
@@ -22,6 +22,7 @@ export const SecurityText = withTable(
     "notEncrypted",
     "encryptHint",
     "encryptedLocked",
+    "oldKeyNotRemoved",
     "passphraseChanged",
     "sameAsOld",
     "quickUnlockUnavailable",
@@ -478,7 +479,7 @@ export class WipeModel extends Model {
         try {
           grant ??= (await this.api.authorize({ kind: "wipe" }, w.walletId, vaultCredential(this.encrypted, p))).id;
           await this.api.removeWallet(w.walletId, grant);
-          forgetBip39Restore(w.walletId);
+          forgetWalletLocalState(w.walletId);
         } catch (e) {
           if (grant) this.api.revokeGrant(grant).catch(() => {});
           return this.#stop(SecurityText.wipeStopped(w.name, failureText(e), i));
