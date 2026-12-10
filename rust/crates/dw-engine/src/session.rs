@@ -495,6 +495,8 @@ pub struct NetworkSession {
     pub(crate) spends: crate::send::PendingSpends,
     /// One coin fence per wallet (`coins.rs`, E0-04 §2a.6).
     pub(crate) coin_fences: crate::coins::CoinFences,
+    /// Two-step payments' automatic step 2 (`send::route`).
+    pub(crate) route_auto: crate::send::route::RouteAutoRuntime,
     /// Tests: replaces [`SpvBroadcaster`] in [`Self::broadcast_psbt`] so the
     /// success, `NoPeers`, `Rejected`, and `BroadcastUnknown` paths can be
     /// exercised directly.
@@ -1088,6 +1090,7 @@ impl NetworkSession {
             pump: Mutex::new(None),
             spends,
             coin_fences: Default::default(),
+            route_auto: Default::default(),
             #[cfg(test)]
             psbt_broadcaster: Mutex::new(None),
             username_gate: Default::default(),

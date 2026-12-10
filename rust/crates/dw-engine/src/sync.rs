@@ -486,7 +486,7 @@ impl SyncTracker {
             phases,
             active_phase,
             tip_height: self.tip_height(),
-            tip_time: self.tip_time,
+            tip_time: self.current_tip_time(),
             chainlock_height: r.chainlock_height,
             connected_peers: if self.running {
                 u32::try_from(self.peers.len()).unwrap_or(u32::MAX)
@@ -781,5 +781,25 @@ mod tests {
         assert_eq!(peers[0].address, b.to_string());
         assert!(peers[0].connected_since.is_some());
         assert!(peers[0].user_agent.is_none());
+    }
+
+    #[test]
+    fn snapshot_omits_tip_time_when_height_advances_before_lookup() {
+        let mut t = running();
+        let mut p = SyncProgress::default();
+        p.update_headers(headers(SyncState::Syncing, 100, 1000));
+        t.on_progress(&p);
+        t.set_tip_time(100, Some(1_700_000_000));
+        assert_eq!(t.snapshot().tip_height, Some(100));
+        assert_eq!(t.snapshot().tip_time, Some(1_700_000_000));
+
+        p.update_headers(headers(SyncState::Syncing, 101, 1000));
+        t.on_progress(&p);
+        let snap = t.snapshot();
+        assert_eq!(snap.tip_height, Some(101));
+        assert_eq!(snap.tip_time, None);
+
+        t.set_tip_time(101, Some(1_700_000_150));
+        assert_eq!(t.snapshot().tip_time, Some(1_700_000_150));
     }
 }

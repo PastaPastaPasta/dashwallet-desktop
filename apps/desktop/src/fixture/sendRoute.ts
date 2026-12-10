@@ -61,11 +61,16 @@ function quote(ctx: Ctx, walletId: string, source: SendRouteSource, recipient: s
   };
 }
 
+/** As dw-engine `route_views`: nothing runs on its own while an encrypted wallet asks for the passphrase every payment. */
+function shown(ctx: Ctx, v: SendRouteView): SendRouteView {
+  return v.auto.kind === "armed" && ctx.world.paymentAuth && ctx.world.lock.encrypted ? { ...v, auto: { kind: "off" } } : v;
+}
+
 export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown> = {
   send_route_quote: ({ walletId, source, recipient, amountDuffs }: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number }, ctx: Ctx) =>
     quote(ctx, walletId, source, recipient, amountDuffs),
   send_route_start: (
-    { walletId, source, recipient, amountDuffs, step1Credits, grant }: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; grant: string },
+    { walletId, source, recipient, amountDuffs, step1Credits, auto, grant }: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; auto: boolean; grant: string },
     ctx: Ctx,
   ): SendRouteView => {
     const routes = routesOf(ctx, walletId);
@@ -95,11 +100,13 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
       state: { kind: "moving" },
       arrivedDuffs: 0,
       step1Known: true,
+      // Start arms step 2 to run on its own only when its confirm note said so (dw-engine `route_begin`).
+      auto: auto ? { kind: "armed" } : { kind: "off" },
     };
     routes.unshift(view);
-    return view;
+    return shown(ctx, view);
   },
-  send_routes: ({ walletId }: { walletId: string }, ctx: Ctx) => routesOf(ctx, walletId),
+  send_routes: ({ walletId }: { walletId: string }, ctx: Ctx) => routesOf(ctx, walletId).map((v) => shown(ctx, v)),
   send_route_finish: ({ walletId, id, grant }: { walletId: string; id: string; grant: string }, ctx: Ctx): SendRouteView => {
     const v = routesOf(ctx, walletId).find((r) => r.id === id);
     if (!v) throw refused("notFound");
@@ -110,6 +117,7 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
     if (refusal) throw refusal;
     useGrant(ctx.world, grant);
     v.state = { kind: "sent", txid: "5e".repeat(32) };
+    v.auto = { kind: "off" };
     return v;
   },
   send_route_cancel: ({ walletId, id }: { walletId: string; id: string }, ctx: Ctx): SendRouteView => {
@@ -117,6 +125,7 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
     if (!v) throw refused("notFound");
     if (v.state.kind === "sent") throw refused("sent");
     if (open(v)) v.state = { kind: "cancelled", moved: true };
+    v.auto = { kind: "off" };
     return v;
   },
   send_route_dismiss: ({ walletId, id }: { walletId: string; id: string }, ctx: Ctx) => {
@@ -144,5 +153,7 @@ export function seededRoute(source: SendRouteSource, state: SendRouteView["state
     state,
     arrivedDuffs: state.kind === "ready" ? 25_000_000 + ROUTE_STEP2_FEE : 0,
     step1Known: true,
+    // As a relaunch finds it: nothing armed before the user unlocks.
+    auto: { kind: "off" },
   };
 }

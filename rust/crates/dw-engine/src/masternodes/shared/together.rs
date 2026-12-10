@@ -286,14 +286,28 @@ impl Discard {
     }
 }
 
+#[cfg(test)]
+pub(crate) static HANDED_OFF_SCANS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, usize>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
 fn discard_rule(t: &Together, mn: Option<&SharedMn>, v: &TogetherView) -> Discard {
+    discard_rule_with(t, mn, v, || handed_off(t, v).is_some())
+}
+
+fn discard_rule_with(
+    t: &Together,
+    mn: Option<&SharedMn>,
+    v: &TogetherView,
+    is_handed_off: impl FnOnce() -> bool,
+) -> Discard {
     if mn.is_some_and(|mn| v.list_gone(t, mn) && !v.scanned_to_list()) {
         return Discard::TooEarly;
     }
     if t.row.out_at.is_none() {
         return Discard::Unsent;
     }
-    if handed_off(t, v).is_some() {
+    if is_handed_off() {
         return Discard::HandedOff;
     }
     match t.row.txid.clone() {
@@ -306,6 +320,14 @@ fn discard_rule(t: &Together, mn: Option<&SharedMn>, v: &TogetherView) -> Discar
 /// carry its `txid`.
 fn handed_off<'a>(t: &Together, v: &'a TogetherView) -> Option<&'a MasternodeOpRow> {
     let txid = t.row.txid.as_deref()?;
+    #[cfg(test)]
+    {
+        *HANDED_OFF_SCANS
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .entry(t.row.id.clone())
+            .or_default() += 1;
+    }
     v.ops
         .iter()
         .find(|r| signed_tx(r).is_some_and(|tx| tx.txid().to_string() == txid))
@@ -479,12 +501,13 @@ impl NetworkSession {
         let mn = known
             .as_ref()
             .map(|(height, p)| known_mn(t.hash, *height, p));
-        let op_state = match handed_off(t, v) {
+        let handed = handed_off(t, v);
+        let op_state = match handed {
             Some(row) => Some(self.op_state(wallet, row).await?),
             None => None,
         };
         let stage = derive_stage(t, mn.as_ref(), v, op_state);
-        let discardable = discard_rule(t, mn.as_ref(), v).allowed();
+        let discardable = discard_rule_with(t, mn.as_ref(), v, || handed.is_some()).allowed();
         Ok(view(
             t,
             mn.as_ref(),

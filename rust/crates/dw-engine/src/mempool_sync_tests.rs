@@ -782,3 +782,66 @@ fn a_chain_view_reads_the_history_store_in_place() {
         .unwrap();
     assert_eq!(viewed, store);
 }
+
+#[test]
+fn history_confirmations_count_from_header_tip_during_replay() {
+    use dash_spv::{BlockHeadersProgress, SyncProgress, SyncState};
+
+    let (_dir, engine, session, id) = engine_wallet();
+    let to = receive_address(&engine, &session, id);
+    let tx = payment(&to);
+    mined(&engine, &session, id, 900, vec![tx.clone()]);
+
+    // Rewind the wallet below 900 (to 500), simulating a replay.
+    let wallet = engine.block_on(session.wallet(&id)).unwrap();
+    engine.block_on(async {
+        let mut state = wallet.state_mut().await;
+        crate::events::set_checkpoint(&mut state.core_wallet, 500);
+        state.core_wallet.metadata.last_processed_height = 500;
+    });
+    session.hub.update_wallet_state(id, |s| {
+        s.synced_height = 500;
+        s.processed_height = 500;
+    });
+
+    // Advance the header tracker's tip to 1000, then 1005.
+    let set_tip = |tip: u32| {
+        let mut p = SyncProgress::default();
+        let mut h = BlockHeadersProgress::default();
+        h.set_state(SyncState::Synced);
+        h.update_tip_height(tip);
+        h.update_target_height(tip);
+        p.update_headers(h);
+        let mut t = session.hub.tracker();
+        t.set_running(true);
+        t.on_progress(&p);
+    };
+    set_tip(1_000);
+    let detail = engine
+        .block_on(session.tx_detail(id, tx.txid().to_string()))
+        .unwrap();
+    assert_eq!(detail.status.confirmations, 101);
+
+    set_tip(1_005);
+    let detail = engine
+        .block_on(session.tx_detail(id, tx.txid().to_string()))
+        .unwrap();
+    assert_eq!(detail.status.confirmations, 106);
+
+    // Coinbase maturity gating spending still uses the wallet's own height (500).
+    let cb_utxo = key_wallet::Utxo::new(
+        dashcore::OutPoint::new(tx.txid(), 0),
+        tx.output[0].clone(),
+        to,
+        450,
+        true,
+    );
+    let snapshot_height = {
+        let info = engine
+            .block_on(crate::wallet_read::info_of(&wallet))
+            .unwrap();
+        info.core_wallet.metadata.last_processed_height
+    };
+    assert_eq!(snapshot_height, 500);
+    assert!(!cb_utxo.is_spendable(snapshot_height));
+}

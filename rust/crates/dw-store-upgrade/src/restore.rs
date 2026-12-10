@@ -264,6 +264,7 @@ pub fn request_restore(network_dir: &Path, snapshot: &SnapshotInfo) -> Result<()
         dir: snapshot.dir().to_path_buf(),
         detail: "not a completed snapshot in this directory's upgrade-backups".into(),
     };
+    fsx::check_private_dir(snapshot.dir()).map_err(|_| invalid())?;
     let in_root =
         snapshot.dir().parent().and_then(|p| p.canonicalize().ok()) == root.canonicalize().ok();
     let name = file_name_of(snapshot.dir());
@@ -448,6 +449,7 @@ fn verify_request(network_dir: &Path) -> std::result::Result<SnapshotInfo, Refus
     let text = String::from_utf8(text).map_err(|_| RefusalCause::GarbledMarker)?;
     let request = parse_request(&text).ok_or(RefusalCause::GarbledMarker)?;
     let dir = root.join(&request.snapshot);
+    fsx::check_private_dir(&dir).map_err(|_| RefusalCause::MismatchedBackup)?;
     if !dir.is_dir() || !dir.join(snapshot::MARKER).exists() {
         return Err(RefusalCause::MissingBackup);
     }
@@ -464,13 +466,14 @@ fn verify_request(network_dir: &Path) -> std::result::Result<SnapshotInfo, Refus
     Ok(info)
 }
 
-fn snapshot_files_missing(dir: &Path) -> bool {
-    fs::read_to_string(dir.join(snapshot::MARKER)).is_ok_and(|text| {
-        text.lines()
-            .filter_map(|l| l.strip_prefix("file "))
-            .filter_map(|r| r.split(' ').next())
-            .any(|name| !dir.join(name).exists())
-    })
+pub(crate) fn snapshot_files_missing(dir: &Path) -> bool {
+    fsx::check_private_dir(dir).is_ok()
+        && fs::read_to_string(dir.join(snapshot::MARKER)).is_ok_and(|text| {
+            text.lines()
+                .filter_map(|l| l.strip_prefix("file "))
+                .filter_map(|r| r.split(' ').next())
+                .any(|name| !dir.join(name).exists())
+        })
 }
 
 /// MG (k): the refusal shows once. The request is removed; nothing else is
@@ -1951,7 +1954,9 @@ fn load_journal(
             return Err(mismatch());
         }
     }
-    let snapshot = snapshot::read_snapshot(&root.join(&journal.snapshot), true)
+    let snapshot_dir = root.join(&journal.snapshot);
+    fsx::check_private_dir(&snapshot_dir).map_err(|e| incomplete(&e, "check before-upgrade"))?;
+    let snapshot = snapshot::read_snapshot(&snapshot_dir, true)
         .map_err(|d| incomplete_other(format!("the before-upgrade backup: {d}")))?;
     if snapshot.manifest_sha256() != journal.manifest {
         return Err(incomplete_other(

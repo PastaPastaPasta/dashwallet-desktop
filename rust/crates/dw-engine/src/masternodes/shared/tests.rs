@@ -4219,3 +4219,93 @@ fn test_QT_126_mainnet_refuses_shared_registration_and_key_change_sends() {
         assert!(!refusal(&r), "testnet {call} refused as mainnet: {r:?}");
     }
 }
+
+#[test]
+fn pasting_another_sessions_reply_or_standby_into_a_registration_sheet_leaves_sessions_unchanged() {
+    let f = fx(2, true);
+    f.credit(0, 1, 1_100 * COIN);
+    f.credit(0, 3, 1_100 * COIN);
+    f.credit(1, 2, 1_100 * COIN);
+    let w0 = f.wallets[0];
+    let mn = f.mn();
+
+    let a = start(&f, 0, request(&[("A", 500), ("B", 500)], FEE)).unwrap();
+    let b = start(&f, 0, request(&[("A", 500), ("B", 500)], FEE)).unwrap();
+    let (id_a, id_b) = (a.session.id.clone(), b.session.id.clone());
+    assert_ne!(id_a, id_b);
+
+    // Participant joins session B, producing a valid reply for B at revision + 1.
+    f.imported(1, &b.message.text);
+    let b_reply = f
+        .run(mn.join_shared(
+            f.wallets[1],
+            id_b.clone(),
+            crate::masternodes::JoinSharedRequest {
+                share_index: Some(1),
+                reward: RewardChoice::NewAddress,
+            },
+        ))
+        .unwrap();
+
+    let a_before = f.session_of(0, &id_a);
+    let b_before = f.session_of(0, &id_b);
+
+    // Pasting B's reply into session A's sheet must refuse and leave both A and B unchanged.
+    let err = f
+        .run(mn.import_shared_message(w0, b_reply.message.text.clone(), Some(id_a.clone())))
+        .unwrap_err();
+    assert_message(err, "other_session");
+    assert_eq!(f.session_of(0, &id_a).revision, a_before.revision);
+    assert_eq!(f.session_of(0, &id_b).revision, b_before.revision);
+
+    // Pasting a standby into session A's sheet must refuse and store no standby.
+    let g = fx(3, true);
+    let (_, pro_tx_hash) = dissolve::listed(&g);
+    g.run(g.mn().create_standby(
+        g.wallets[0],
+        pro_tx_hash.to_string(),
+        1_000,
+        g.grant(0, 2 * COIN),
+    ))
+    .unwrap();
+    let standby = g
+        .run(g.mn().export_standby_at(
+            g.wallets[0],
+            pro_tx_hash.to_string(),
+            0,
+            1_000,
+            g.grant(0, 0),
+            1_700_000_000,
+        ))
+        .unwrap();
+    let standby_hex = standby
+        .text
+        .lines()
+        .skip_while(|l| !l.starts_with("IMMEDIATE"))
+        .nth(1)
+        .unwrap()
+        .to_string();
+    let standby_before = g
+        .run(g.mn().standby(g.wallets[1], pro_tx_hash.to_string()))
+        .unwrap();
+    let reg_in_g = {
+        g.credit(1, 99, 600 * COIN);
+        let mut req = request(&[("A", 500), ("B", 500)], FEE);
+        req.terms.service = "1.2.3.5:19999".into();
+        start(&g, 1, req).unwrap().session.id
+    };
+    let err = g
+        .run(
+            g.mn()
+                .import_shared_message(g.wallets[1], standby_hex, Some(reg_in_g)),
+        )
+        .unwrap_err();
+    assert_message(err, "other_session");
+    let standby_after = g
+        .run(g.mn().standby(g.wallets[1], pro_tx_hash.to_string()))
+        .unwrap();
+    assert_eq!(
+        standby_after, standby_before,
+        "standby must not be stored into target wallet"
+    );
+}

@@ -707,6 +707,14 @@ fn an_edited_or_missing_platform_funding_sizes_no_grant() {
             format!("[{},{}]", one(&a, 1, FUNDING), one(&a, 2, 1)),
             "an address twice",
         ),
+        (
+            format!(
+                "[{},{}]",
+                one(&a, 1, FUNDING - 1),
+                one(&a.to_ascii_uppercase(), 2, 1)
+            ),
+            "one address in two spellings",
+        ),
         (format!("[{}]", one(&a, 0, FUNDING)), "nonce 0"),
         (
             format!("[{},{}]", one(&a, 1, FUNDING), one(&b, 1, 0)),

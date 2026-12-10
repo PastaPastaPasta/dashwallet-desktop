@@ -2326,9 +2326,11 @@ export function sendRouteQuote(walletId: string, source: SendRouteSource, recipi
  * address of the wallet under `grant` (a `platformOp` grant of the
  * quote's caps). Refused when step 1 would now take more than
  * `step1_credits`, or while another two-step payment is unfinished.
+ * `auto`: the confirm sheet said step 2 runs on its own. Step 2 is
+ * armed only then, and only if the wallet's settings agree.
  */
-export function sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, grant: string): Promise<SendRouteView> {
-  return invoke<SendRouteView>("send_route_start", { walletId, source, recipient, amountDuffs, step1Credits, grant });
+export function sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, auto: boolean, grant: string): Promise<SendRouteView> {
+  return invoke<SendRouteView>("send_route_start", { walletId, source, recipient, amountDuffs, step1Credits, auto, grant });
 }
 
 /**
@@ -4741,7 +4743,7 @@ export type CommandArgs = {
   platform_shield: { walletId: string; amount: WithdrawAmount; grant: string };
   platform_move_to_core: { walletId: string; amount: WithdrawAmount; to: string; exitOf: string | null; grant: string; progressId: number | null };
   send_route_quote: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number };
-  send_route_start: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; grant: string };
+  send_route_start: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; auto: boolean; grant: string };
   send_routes: { walletId: string };
   send_route_finish: { walletId: string; id: string; grant: string };
   send_route_cancel: { walletId: string; id: string };

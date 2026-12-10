@@ -195,7 +195,10 @@ impl NetworkSession {
             if !this.leases.refresh_funding(wallet_id).await {
                 return Err(StuckFundingRefusal::RowsUnknown.into());
             }
-            let rows = this.leases.check_stuck_funding(wallet_id, &step)?;
+            let check = this
+                .leases
+                .check_stuck_funding_for_repair(wallet_id, &step)?;
+            let (rows, other_lock_inputs) = (check.locks, check.other_lock_inputs);
             let wallet = this.wallet(&wallet_id).await?;
             // The coins are read under the fence; the draft's prepare reads
             // them again under its own, so a coin locked in between is
@@ -256,6 +259,7 @@ impl NetworkSession {
             // would conflict with that funding too.
             let spendable = (snapshot.coins.iter()).filter(|c| {
                 c.utxo.is_spendable(snapshot.height)
+                    && !other_lock_inputs.contains(&c.utxo.outpoint)
                     && (!c.lock_input || recorded.contains(&c.utxo.outpoint))
             });
             let coins: Vec<_> = if coinjoin {
@@ -272,6 +276,7 @@ impl NetworkSession {
                     .filter(|c| {
                         c.send_account
                             && c.utxo.is_spendable(snapshot.height)
+                            && !other_lock_inputs.contains(&c.utxo.outpoint)
                             && (c.user_locked || (c.reserved && !c.lock_input))
                             && !coins.iter().any(|p| p.utxo.outpoint == c.utxo.outpoint)
                     })
@@ -279,6 +284,13 @@ impl NetworkSession {
                 coins.extend(stops);
                 coins
             };
+            let outpoints: HashSet<OutPoint> = coins.iter().map(|c| c.utxo.outpoint).collect();
+            if let Some((txid, _)) = rows
+                .iter()
+                .find(|(_, inputs)| !inputs.iter().any(|o| outpoints.contains(o)))
+            {
+                return Err(StuckFundingRefusal::LockInputsSpent(*txid).into());
+            }
             if coins.is_empty() {
                 return Err(EngineError::InvalidArgument(
                     "the wallet holds no coin to spend to itself".into(),
@@ -289,13 +301,6 @@ impl NetworkSession {
                 .filter(|c| c.lock_input && recorded.contains(&c.utxo.outpoint))
                 .map(|c| c.utxo.outpoint)
                 .collect();
-            let outpoints: HashSet<OutPoint> = coins.iter().map(|c| c.utxo.outpoint).collect();
-            if let Some((txid, _)) = rows
-                .iter()
-                .find(|(_, inputs)| !inputs.iter().any(|o| outpoints.contains(o)))
-            {
-                return Err(StuckFundingRefusal::LockInputsSpent(*txid).into());
-            }
             let total: u64 = coins.iter().map(|c| c.utxo.value()).sum();
             let outpoints = outpoints.into_iter().collect();
             let address = wallet.core().next_receive_address_for_account(0).await?;

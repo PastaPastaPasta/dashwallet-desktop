@@ -2062,6 +2062,7 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             | PlatformError::GrantInvalid
             | PlatformError::SignerUnavailable => Step::Park(self.authority_wait()),
             PlatformError::Unavailable
+            | PlatformError::SessionOff
             | PlatformError::Timeout
             | PlatformError::ContextUnavailable => Step::Wait(RegistrationWait::Network),
             other => Step::Fail(other.code(), true),

@@ -175,10 +175,13 @@ macro_rules! commands {
             $(#[doc = $doc])*
             #[cfg($cfg)]
             #[tauri::command]
+            // The state handle counts too: a command of seven arguments has eight.
+            #[allow(clippy::too_many_arguments)]
             pub async fn $name(
                 $state: ::tauri::State<'_, $crate::state::AppState>,
                 $($arg: $ty),*
             ) -> ::std::result::Result<$ret, $crate::error::AppError> {
+                #[allow(clippy::too_many_arguments)]
                 async fn command_body(
                     $state: ::tauri::State<'_, $crate::state::AppState>,
                     $($arg: $ty),*
