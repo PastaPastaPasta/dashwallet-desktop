@@ -9,6 +9,7 @@ import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
 import { shieldedHold, useBackend, useShieldedStatus } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { SummaryDisclosure } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
 import type { Display as Shown } from "../../format/display";
 import { FiatSecondary, FiatToggle } from "../../fiat/entry";
@@ -25,8 +26,9 @@ import { nextMoveText } from "./sendMatrix";
  * tiles, whose room is kept: why it cannot pay (it holds Review), what part of it can be sent, the
  * move that comes first when it pays through another balance (`onNext`), or that the form started
  * on it (`chosenForYou`), so the choice is never a silent one. A tile that is not picked keeps its
- * reason for a screen reader and as its tooltip. */
-export function FromStep({ rows, source, onChange, chosenForYou = false, onNext, held = null }: {
+ * reason for a screen reader and as its tooltip. `disabled`: a payment from the form is still under way,
+ * so its source stays. */
+export function FromStep({ rows, source, onChange, chosenForYou = false, onNext, held = null, disabled = false }: {
   rows: readonly FromRow[];
   source: PaySource;
   onChange: (s: PaySource) => void;
@@ -34,12 +36,13 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
   onNext?: (move: NonNullable<FromRow["next"]>) => void;
   /** What part of the picked Shielded balance waits on an earlier payment. */
   held?: string | null;
+  disabled?: boolean;
 }) {
   const t = useT();
   const id = useId();
   const chosen = rows.find((r) => r.source === source);
   return (
-    <fieldset className="pay-from" data-testid="pay-from" aria-labelledby={`${id}-title`} aria-describedby={chosenForYou ? `${id}-chosen` : undefined}>
+    <fieldset className="pay-from" data-testid="pay-from" disabled={disabled} aria-labelledby={`${id}-title`} aria-describedby={chosenForYou ? `${id}-chosen` : undefined}>
       <legend className="field-label" id={`${id}-title`}>
         {t("pay.contact.from.title")}
       </legend>
@@ -308,29 +311,34 @@ export function BalancePaySheet({
             </div>
           )}
           {(step === "done" || step === "lost") && state && text && (
-            <div role="status">
+            <div role="status" data-result-success={state === "sent" || undefined}>
               <p className="topup-title" data-testid="pay-balance-outcome-title" data-state={step === "lost" ? "lost" : state}>
                 {text.title}
               </p>
               <p className="sheet-text" data-testid="pay-balance-outcome-text">
                 {text.text}
               </p>
+              {state === "sent" && (
+                <SummaryDisclosure summary={t("transfer.outcome.details")}>
+                  <DashButton variant="tintedBlue" size="medium" data-testid="pay-balance-show" onClick={() => {
+                    close();
+                    navigate("activity");
+                  }}>
+                    {t("pay.result.show")}
+                  </DashButton>
+                </SummaryDisclosure>
+              )}
               <div className="sheet-actions">
-                {state !== "notSent" && (
-                  <DashButton
-                    variant="tintedGray"
-                    size="large"
-                    data-testid="pay-balance-show"
-                    onClick={() => {
-                      close();
-                      navigate("activity");
-                    }}
-                  >
+                {state === "pending" && (
+                  <DashButton variant="tintedGray" size="large" data-testid="pay-balance-show" onClick={() => {
+                    close();
+                    navigate("activity");
+                  }}>
                     {t("pay.result.show")}
                   </DashButton>
                 )}
-                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-done" onClick={close}>
-                  {state === "notSent" ? t("pay.result.back") : t("pay.result.close")}
+                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-done" data-result-action={state === "sent" ? "" : undefined} onClick={close}>
+                  {state === "sent" ? t("transfer.outcome.done") : state === "notSent" ? t("pay.result.back") : t("pay.result.close")}
                 </DashButton>
               </div>
             </div>

@@ -2489,8 +2489,9 @@ fn repair_self_spends_every_coin_recorded_before_its_broadcast() {
     );
     assert_eq!(permit.finish(false), FlowOutcome::MaybeSent);
     assert_eq!(status(), Some(DispatchState::MaybeSent));
-    // Another funding's lock, Built and never sent, holds `a` too.
-    f.track_lock(50, 3, &[a], AssetLockStatus::Built);
+    // Another funding's lock, Built and never sent, holds its own coin.
+    let other = f.credit(3, COIN / 4);
+    f.track_lock(50, 3, &[other], AssetLockStatus::Built);
     // The step's own lock, Built and withheld.
     f.track_lock(51, 0, &[a], AssetLockStatus::Built);
     let (leases, w) = (Arc::clone(&s.leases), f.wallet);

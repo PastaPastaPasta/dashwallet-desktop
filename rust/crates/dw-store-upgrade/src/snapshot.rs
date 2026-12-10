@@ -280,6 +280,7 @@ pub(crate) fn check_snapshot(
     dir: &Path,
     verify_hashes: bool,
 ) -> std::result::Result<SnapshotInfo, SnapshotFault> {
+    fsx::check_private_dir(dir).map_err(snapshot_fault("check snapshot directory"))?;
     match fs::symlink_metadata(dir.join(NOT_THIS_WALLET)) {
         Ok(_) => {
             return Err(SnapshotFault::Defect(
@@ -300,6 +301,7 @@ fn check_snapshot_contents(
     dir: &Path,
     verify_hashes: bool,
 ) -> std::result::Result<SnapshotInfo, SnapshotFault> {
+    fsx::check_private_dir(dir).map_err(snapshot_fault("check snapshot directory"))?;
     #[cfg(test)]
     if let Some(kind) = SNAPSHOT_READ_FOR_TEST.with(|k| {
         k.borrow()
@@ -837,9 +839,16 @@ fn dirs_named(network_dir: &Path, prefix: &str) -> io::Result<Vec<PathBuf>> {
     for entry in entries {
         let entry = entry?;
         let name = entry.file_name();
-        if name.to_string_lossy().starts_with(&format!("{prefix}-")) && entry.file_type()?.is_dir()
-        {
-            dirs.push(entry.path());
+        if !name.to_string_lossy().starts_with(&format!("{prefix}-")) {
+            continue;
+        }
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            match fsx::check_private_dir(&path) {
+                Ok(()) => dirs.push(path),
+                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {}
+                Err(e) => return Err(e),
+            }
         }
     }
     dirs.sort();
@@ -938,7 +947,8 @@ pub fn upgrade_copy_present(network_dir: &Path, store: &str) -> io::Result<bool>
         return Ok(false);
     };
     let dir = backups_dir(network_dir).join(name);
-    if dir.join(MARKER).exists()
+    if fsx::check_private_dir(&dir).is_ok()
+        && dir.join(MARKER).exists()
         && read_snapshot(&dir, true).is_ok_and(|i| i.manifest_sha256 == manifest && lists(&i))
     {
         return Ok(true);
@@ -1532,6 +1542,14 @@ enum Found {
 /// [`StoreUpgradeError::Io`] or [`StoreUpgradeError::Sqlite`]: it says
 /// nothing about the copy.
 fn inspect(dir: &Path, live: &LiveState) -> Result<Found> {
+    if let Err(e) = fsx::check_private_dir(dir) {
+        return match snapshot_fault("check snapshot directory")(e) {
+            SnapshotFault::Defect(_) => Ok(Found::Defective),
+            SnapshotFault::Io(e) => {
+                Err(StoreUpgradeError::io("verify an upgrade snapshot", true)(e))
+            }
+        };
+    }
     if fs::symlink_metadata(dir.join(NOT_THIS_WALLET)).is_ok() {
         return Ok(Found::Other { marked: true });
     }

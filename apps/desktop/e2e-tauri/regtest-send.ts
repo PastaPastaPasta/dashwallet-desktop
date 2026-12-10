@@ -126,6 +126,8 @@ async function main() {
     await wd.waitFor(`${tid("pay-result-sent")}, ${tid("pay-result-unknown")}`, "the payment's result", LOAD_WAIT_MS);
     evidence.result = (await wd.find(tid("pay-result-sent"))) ? "pay-result-sent" : "pay-result-unknown";
     await wd.screenshot("4-result");
+    // A sent result keeps its transaction id and Show in Activity under Details.
+    if (evidence.result === "pay-result-sent") await wd.press(`${tid("pay-result-details")} > summary`);
     // Under load the broadcast's own wait can end before SPV sees the block: "status unknown",
     // which the block settles (dw-engine's e0_04_bl76_regtest allows the same).
     if (evidence.result === "pay-result-sent" && !(await textOf(tid("pay-result-txid"))).includes(txid))

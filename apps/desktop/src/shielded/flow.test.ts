@@ -65,6 +65,19 @@ describe("the shielded flow", () => {
     expect(flow.moveSteps.map((row) => row.state)).toEqual(["done", "done", "failed", "upcoming"]);
   });
 
+  it("says the quoted amount of an add, and none for a Max add, whose drain credits what is left after the fee", async () => {
+    const { flow } = setup();
+    flow.begin("add");
+    flow.next({ kind: "add", duffs: 100_000 });
+    await flow.run({ maxDuffs: 101_000, maxCredits: "0" });
+    expect(flow.quotedAmountCredits).toBe("100000000");
+    flow.close();
+    flow.begin("add");
+    flow.next({ kind: "add", duffs: 199_998_956, all: true });
+    await flow.run({ maxDuffs: 200_000_000, maxCredits: "0" });
+    expect(flow.quotedAmountCredits).toBeNull();
+  });
+
   it("reveals a successful outcome only after the settled event, even when the command answers first", async () => {
     const { flow, api } = setup();
     flow.begin("add");

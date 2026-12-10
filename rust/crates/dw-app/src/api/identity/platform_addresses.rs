@@ -242,6 +242,9 @@ pub struct MoveToCoreQuote {
     #[ts(type = "string")]
     #[serde(with = "crate::dto::credits")]
     pub fee_credits: u64,
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub withdrawal_credits: u64,
     pub expected_duffs: u64,
     /// The wallet's own Core receive address: `platformMoveToCore` pays it.
     pub to: String,
@@ -295,6 +298,7 @@ impl From<engine::MoveToCoreQuote> for MoveToCoreQuote {
         let engine::MoveToCoreQuote {
             credits,
             fee_credits,
+            withdrawal_credits,
             expected_duffs,
             to,
             grant,
@@ -303,6 +307,7 @@ impl From<engine::MoveToCoreQuote> for MoveToCoreQuote {
         MoveToCoreQuote {
             credits,
             fee_credits,
+            withdrawal_credits,
             expected_duffs,
             to,
             grant: grant.into(),

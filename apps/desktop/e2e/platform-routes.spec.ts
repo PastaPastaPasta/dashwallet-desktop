@@ -78,6 +78,28 @@ test.describe("Pay from Platform", () => {
     expect(errors).toEqual([]);
   });
 
+  test("Platform Pay closes during submission and sends exactly once", async ({ page }) => {
+    await open(page, "funded");
+    await payTo(page, PAYEE);
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").click();
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("platform_send"));
+    const sheet = page.getByTestId("platform-send-sheet");
+    await page.getByTestId("platform-send-go").click();
+    await authorize(page);
+    await expect(page.getByTestId("platform-send-body")).toHaveAttribute("data-step", "running");
+    await expect(sheet.getByRole("button", { name: "Close", exact: true })).toBeEnabled();
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    await release.evaluate((resume) => resume());
+    await expect(page.getByTestId("pay-address")).toHaveValue("");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByTestId("sidebar-activity").click();
+    await expect(page.getByText("Sent to a Platform address")).toBeVisible();
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_send"))).toHaveLength(1);
+  });
+
   test("ROW73 a send that leaves less than its amount shows no refusal behind its result, and Done starts a new payment", async ({ page }) => {
     await open(page, "funded");
     await payTo(page, PAYEE);
@@ -282,7 +304,7 @@ test.describe("Pay from Platform", () => {
     await page.getByTestId("platform-send-go").click();
     await authorize(page);
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Sent");
-    await expect(page.getByTestId("platform-send-outcome-text")).toContainText("That payment went through.");
+    await expect(page.getByTestId("platform-send-outcome-text")).toContainText("left your Platform balance");
     // Paid once: the recipient's debit was taken by the landed send only.
     expect(await credits()).toBe("38993500000");
     expect(await page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity.filter((a) => a.kind === "send").map((a) => a.state))).toEqual(["done"]);
@@ -327,7 +349,7 @@ test.describe("Pay from Platform", () => {
       const w = window.__dwFixture!.world;
       window.__dwFixture!.emit({ kind: "platform", network: w.launch.network.dirName, walletId: w.wallets[0].summary.walletId, change: { domain: "platformAddresses" } } as never);
     });
-    await expect(page.getByTestId("platform-send-outcome-text")).toHaveText("That payment went through. Activity shows it.");
+    await expect(page.getByTestId("platform-send-outcome-text")).toHaveText("Dash Platform confirmed the payment.");
     await expect(page.getByTestId("platform-send-retry")).toHaveCount(0);
   });
 
@@ -359,7 +381,7 @@ test.describe("Pay from Platform", () => {
     await page.getByTestId("transfer-continue").click();
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
+    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
   });
 
   test("a held send has no Home card, and the move Transfer offers is its exit", async ({ page }) => {

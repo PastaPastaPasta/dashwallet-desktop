@@ -359,6 +359,7 @@ export class PlatformSendFlow extends Model {
   outcome: PlatformSendOutcome | null = null;
   error: unknown = null;
   running = false;
+  dismissed = false;
   /** Sends that ran (their operation is used): the form quotes again before the next Confirm. */
   attempts = 0;
   /** The send the last attempt's quote retried (`null`: a new payment). */
@@ -383,9 +384,16 @@ export class PlatformSendFlow extends Model {
     return this.#spent.has(operation);
   }
 
+  dismiss() {
+    if (!this.running) return;
+    this.dismissed = true;
+    this.changed();
+  }
+
   /** Back to a fresh form: drops a seen result or refusal (not a running call). */
   reset() {
     if (this.running) return;
+    this.dismissed = false;
     this.step = "confirm";
     this.outcome = null;
     this.error = null;
@@ -397,9 +405,10 @@ export class PlatformSendFlow extends Model {
   /** Confirm & send: a grant issued for the quote's operation, then `platformSend` for it
    * (one call at a time). The operation is single use, so any attempt that ran spends it. */
   async send(quote: PlatformSendQuote): Promise<void> {
-    if (this.running) return;
+    if (this.running || this.isSpent(quote.operation)) return;
     let ran = false;
     this.running = true;
+    this.dismissed = false;
     this.error = null;
     this.changed();
     try {
@@ -434,6 +443,7 @@ export class PlatformSendFlow extends Model {
   async quoteRetry(held: { id: string; to: string }, asks: WithdrawAmount[]): Promise<{ quote: PlatformSendQuote; amount: WithdrawAmount } | null> {
     if (this.running) return null;
     this.running = true;
+    this.dismissed = false;
     this.noRetry = false;
     this.error = null;
     this.changed();

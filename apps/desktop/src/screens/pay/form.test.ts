@@ -35,7 +35,7 @@ describe("a payment that outlives its form", () => {
 
   it("is kept from Send on, before anything was signed", () => {
     const a = beginPayment(KEY, SENDING);
-    expect(keptPayment(KEY)).toEqual({ kind: "preparing", attempt: a, sending: SENDING });
+    expect(keptPayment(KEY)).toEqual({ kind: "preparing", attempt: a, sending: SENDING, dismissed: false });
     payAttempt(KEY, a, () => true).release();
     expect(keptPayment(KEY)).toBeNull();
   });
@@ -49,7 +49,7 @@ describe("a payment that outlives its form", () => {
     a.outcome({ kind: "failed", text: "The payment form was closed." });
     a.broadcasting(SENDING);
     a.release();
-    expect(keptPayment(KEY)).toEqual({ kind: "result", attempt: bId, outcome: sent, retrying: false });
+    expect(keptPayment(KEY)).toEqual({ kind: "result", attempt: bId, outcome: sent, retrying: false, dismissed: false });
     expect(acknowledge(KEY, bId - 1)).toBeNull();
     expect(acknowledge(KEY, bId)).toEqual(sent);
     expect(keptPayment(KEY)).toBeNull();
@@ -83,7 +83,7 @@ describe("a payment that outlives its form", () => {
     expect(keptPayment(KEY)).toBeNull();
     payAttempt(KEY, beginPayment(KEY, SENDING), () => true).notice(notice);
     const next = beginPayment(KEY, SENDING);
-    expect(keptPayment(KEY)).toEqual({ kind: "preparing", attempt: next, sending: SENDING });
+    expect(keptPayment(KEY)).toEqual({ kind: "preparing", attempt: next, sending: SENDING, dismissed: false });
   });
 
   it("ignores an older payment's late notice, and a notice once the payment went to the broadcast", () => {
@@ -91,13 +91,13 @@ describe("a payment that outlives its form", () => {
     const old = payAttempt(KEY, beginPayment(KEY, SENDING), () => true);
     const id = beginPayment(KEY, SENDING);
     old.notice(notice);
-    expect(keptPayment(KEY)).toEqual({ kind: "preparing", attempt: id, sending: SENDING });
+    expect(keptPayment(KEY)).toEqual({ kind: "preparing", attempt: id, sending: SENDING, dismissed: false });
     const current = payAttempt(KEY, id, () => true);
     current.broadcasting(SENDING);
     current.notice(notice);
-    expect(keptPayment(KEY)).toEqual({ kind: "sending", attempt: id, sending: SENDING });
+    expect(keptPayment(KEY)).toEqual({ kind: "sending", attempt: id, sending: SENDING, dismissed: false });
     dismissNotice(KEY);
-    expect(keptPayment(KEY)).toEqual({ kind: "sending", attempt: id, sending: SENDING });
+    expect(keptPayment(KEY)).toEqual({ kind: "sending", attempt: id, sending: SENDING, dismissed: false });
   });
 });
 
@@ -124,6 +124,7 @@ it("releases the sheets of three interrupted Sell Reviews with identical terms",
       const review = sheets;
       await act(async () => {
         const attempt = review.begin(SENDING);
+        if (!attempt) throw new Error("The new visit must start a payment");
         lateReplies.push(() => {
           attempt.outcome(failed);
           review.outcome(failed);

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MoveToCoreQuote, PlatformFundQuote, PlatformShieldQuote, ShieldedSpendQuote, ShieldQuote } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
-import { moveReviewRows } from "../platform/move";
+import { moveFeeEstimate, moveReviewRows } from "../platform/move";
 import { PlatformShieldFlow, platformShieldErrorText, resetPlatformShields } from "../platform/shield";
 import { feeText, ROUTES, routeOf, type RouteId } from "./model";
 import { reviewFigures, type ReviewQuote } from "./review";
@@ -14,7 +14,7 @@ function quotes(n: bigint): ReviewQuote[] {
   const fund: PlatformFundQuote = { duffs: Number(n), feeDuffs: 2_270, totalDuffs: Number(n) + 2_270, feeCredits: "4500000", credits: String(n * CREDITS_PER_DUFF - 4_500_000n), grant } as unknown as PlatformFundQuote;
   const out: ShieldedSpendQuote = { credits: String(n * CREDITS_PER_DUFF), feeCredits: "3700000", totalCredits: String(n * CREDITS_PER_DUFF + 3_700_000n), expectedDuffs: Number(n) - 190, grant } as unknown as ShieldedSpendQuote;
   const toPlatform: ShieldedSpendQuote = { ...out, expectedDuffs: null } as ShieldedSpendQuote;
-  const move: MoveToCoreQuote = { credits: String(n * CREDITS_PER_DUFF + 400_500_000n), feeCredits: "400500000", expectedDuffs: Number(n) - 190, to: "yAddr", grant, exitOf: null };
+  const move: MoveToCoreQuote = { credits: String(n * CREDITS_PER_DUFF + 400_500_000n), feeCredits: "400500000", withdrawalCredits: String(n * CREDITS_PER_DUFF), expectedDuffs: Number(n) - 190, to: "yAddr", grant, exitOf: null };
   const platformShield: PlatformShieldQuote = { credits: String(n * CREDITS_PER_DUFF + 123n), poolFeeCredits: "2000000", feeReserveCredits: "4000000", debitCredits: "0", inputs: [], grant };
   return [
     { route: "coreToShielded", quote: shield },
@@ -54,12 +54,19 @@ describe("every Transfer direction's review", () => {
   it("fixes #1882's figures: the move's fee row took the Core payout fee out of the sum", () => {
     // The review showed taken 0.04585530, fee 0.00400500, receive 0.04585340: taken was the withdrawal
     // alone, and the fee row only Platform's.
-    const q: MoveToCoreQuote = { credits: String(4_585_530n * CREDITS_PER_DUFF + 400_500_000n), feeCredits: "400500000", expectedDuffs: 4_585_340, to: "yAddr", grant, exitOf: null };
+    const q: MoveToCoreQuote = { credits: String(4_585_530n * CREDITS_PER_DUFF + 400_500_000n), feeCredits: "400500000", withdrawalCredits: "4585530000", expectedDuffs: 4_585_340, to: "yAddr", grant, exitOf: null };
     const rows = moveReviewRows(q);
     expect(BigInt(rows.taken)).toBe(4_986_030n * CREDITS_PER_DUFF);
     expect(BigInt(rows.fees)).toBe(400_690n * CREDITS_PER_DUFF);
     expect(BigInt(rows.taken) - BigInt(rows.fees)).toBe(BigInt(rows.received));
     expect(BigInt(rows.received)).toBe(4_585_340n * CREDITS_PER_DUFF);
+  });
+
+  it("says a move's estimated fees on its form, not the reserve kept beyond the estimate", () => {
+    const withdrawal = 39_990_000n * CREDITS_PER_DUFF;
+    const q: MoveToCoreQuote = { credits: String(withdrawal + 10_000n * CREDITS_PER_DUFF), feeCredits: String(2_000n * CREDITS_PER_DUFF), withdrawalCredits: String(withdrawal), expectedDuffs: 39_989_810, to: "yAddr", grant, exitOf: null };
+    expect(BigInt(moveFeeEstimate(q))).toBe(2_190n * CREDITS_PER_DUFF);
+    expect(BigInt(moveReviewRows(q).fees)).toBe(10_190n * CREDITS_PER_DUFF);
   });
 
   it("is what each amount route's fee line says", () => {

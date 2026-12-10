@@ -249,8 +249,9 @@ const STATES: Record<string, State> = {
       await expect(page.getByTestId("shielded-progress")).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
-      await openTransfer(page, "platformToCore");
-      await expect(page.getByTestId("transfer-running")).toBeVisible();
+      await page.getByTestId("shortcut-transfer").click();
+      await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "coreToShielded");
+      await expect(page.getByTestId("shielded-progress")).toBeVisible();
     },
   },
   "send-form": {
@@ -340,6 +341,14 @@ async function inOrder(root: Locator, what: string, re: RegExp = AMOUNT_UNIT) {
 
 test.describe("amounts keep their order under ar-XB", () => {
   const open = (page: Page, scenario = "funded") => openHome(page, scenario, "light", "ar-XB");
+  /** Opens a confirmation's fee breakdown, when it has one, so each fee's row can be read. */
+  async function showFees(page: Page, prefix: string) {
+    const toggle = page.getByTestId(`${prefix}-fees-toggle`);
+    if (await toggle.count()) {
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    }
+  }
 
   test("the From end's balance comes before its unit", async ({ page }) => {
     await open(page);
@@ -381,24 +390,27 @@ test.describe("amounts keep their order under ar-XB", () => {
     await inOrder(page.getByTestId("transfer-fee"), "the available amount");
   });
 
-  for (const row of ["total", "fee", "duffs"])
+  for (const row of ["total", "fees-total", "fee", "duffs"])
     test(`Platform → Dash wallet's confirm row ${row}`, async ({ page }) => {
       await open(page);
       await confirm(page, "platformToCore");
+      await showFees(page, "platform-move-quote");
       await inOrder(page.getByTestId(`platform-move-quote-${row}`), row);
     });
 
-  for (const row of ["amount", "fee", "total", "platform-fee", "receive"])
+  for (const row of ["fees-total", "fee", "total", "platform-fee", "receive"])
     test(`Dash wallet → Platform's confirm row ${row}`, async ({ page }) => {
       await open(page);
       await confirm(page, "coreToPlatform");
+      await showFees(page, "platform-fund-confirm");
       await inOrder(page.getByTestId(`platform-fund-confirm-${row}`), row);
     });
 
-  for (const row of ["amount", "fee", "total", "pool-fee", "gain"])
+  for (const row of ["fees-total", "fee", "total", "pool-fee", "gain"])
     test(`Dash wallet → Shielded's quote row ${row}`, async ({ page }) => {
       await open(page);
       await confirm(page, "coreToShielded");
+      await showFees(page, "shielded-quote");
       await inOrder(page.getByTestId(`shielded-quote-${row}`), row);
     });
 
@@ -406,6 +418,7 @@ test.describe("amounts keep their order under ar-XB", () => {
     test(`Shielded → Dash wallet's quote row ${row}`, async ({ page }) => {
       await open(page);
       await confirm(page, "shieldedToCore");
+      await showFees(page, "shielded-quote");
       await inOrder(page.getByTestId(`shielded-quote-${row}`), row);
     });
 

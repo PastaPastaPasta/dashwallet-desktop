@@ -278,6 +278,45 @@ fn a_done_move_takes_the_fee_on_its_fee_source() {
     assert_eq!((r.fee_taken, r.inputs[0].unseen), (None, 650));
 }
 
+#[test]
+fn done_contact_payout_reports_actual_debit_or_estimated_fee() {
+    let mut r = record("p1", 1, &[("a", 1), ("b", 1)]);
+    r.kind = MoveKind::ToContact;
+    r.credits = 1_250; // budget: 1_100 + 3 * 50
+    r.fee_credits = 50;
+    (
+        r.inputs[0].before,
+        r.inputs[0].credits,
+        r.inputs[0].fee_source,
+    ) = (1_000, 600, true);
+    (r.inputs[1].before, r.inputs[1].credits) = (500, 500);
+
+    // While pending, activity still shows the budget and is not marked estimated.
+    let pending_act = r.activity();
+    assert_eq!(pending_act.credits, 1_250);
+    assert!(!pending_act.estimated);
+
+    // Done with metered fee (20) differing from the reserve (150) and estimate (50).
+    let after = Seen {
+        height: 3,
+        at: [("a".into(), Some((1, 380))), ("b".into(), Some((1, 0)))].into(),
+    };
+    r.done(&after);
+    let done_act = r.activity();
+    assert_eq!(r.fee_taken, Some(20));
+    assert_eq!(done_act.credits, 1_120);
+    assert_eq!(done_act.fee_credits, Some(20));
+    assert!(!done_act.estimated);
+
+    // Done with unobserved fee: shows amount + estimate and is marked estimated.
+    r.inputs[1].before = 0;
+    r.done(&after);
+    let est_act = r.activity();
+    assert_eq!(r.fee_taken, None);
+    assert_eq!(est_act.credits, 1_150);
+    assert!(est_act.estimated);
+}
+
 fn address(byte: u8) -> PlatformAddress {
     PlatformAddress::P2pkh([byte; 20])
 }
@@ -3580,8 +3619,16 @@ fn a_metered_fee_above_the_estimate_stays_within_the_grant() {
     }
     let four = WithdrawAmount::Credits { credits: 4 * DASH };
     let q = w.quote(four).unwrap();
-    let estimate = Limits::at(PlatformVersion::latest()).unwrap().fee(4);
+    let version = PlatformVersion::latest();
+    let limits = Limits::at(version).unwrap();
+    let estimate = limits.fee(4);
     assert_eq!(q.fee_credits, estimate);
+    assert_eq!(q.withdrawal_credits, 4 * DASH);
+    assert_eq!(q.credits - q.withdrawal_credits, limits.keep(4));
+    assert_eq!(
+        q.expected_duffs,
+        withdrawal::expected_duffs(4 * DASH, version).unwrap()
+    );
     let metered = estimate + 7_000_000;
     w.net.set_fee(metered);
     w.net.then(Act::FeeSourceFundedThenExecutes(DASH));
@@ -5192,4 +5239,36 @@ fn fund_record_and_from_shielded_record_pending_dispatch_labels() {
         DASH,
     );
     assert_eq!(registration.activity().pending_dispatch, None);
+}
+
+#[test]
+fn shared_planner_skips_last_nonce_and_signs_penultimate_at_max() {
+    let w = World::new();
+    let (a, b) = (w.address(0), w.address(1));
+    {
+        let mut state = w.net.state.lock().unwrap();
+        state.insert(a, (u32::MAX, 2 * DASH));
+        state.insert(b, (u32::MAX - 1, 2 * DASH));
+    }
+    w.net.tick();
+
+    let quoted = w.quote(WithdrawAmount::All).unwrap();
+    assert!(
+        quoted.credits <= 2 * DASH,
+        "u32::MAX address must be left out of the quote (got {} credits)",
+        quoted.credits
+    );
+
+    let moved = w
+        .move_to(WithdrawAmount::All, &w.to, &w.f.grant(5 * DASH))
+        .unwrap();
+    assert_eq!(moved.state, PlatformActivityState::Done);
+    let sent = w.net.sent.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert!(!sent[0].contains_key(&a), "u32::MAX address must not sign");
+    assert_eq!(
+        sent[0].get(&b).map(|(nonce, _)| *nonce),
+        Some(u32::MAX),
+        "u32::MAX - 1 address must sign at u32::MAX"
+    );
 }

@@ -17,7 +17,7 @@ const render = (identifiers: readonly { value: string; transaction?: boolean }[]
         success: true,
         kind: "testnet",
         prefix: "transfer",
-        detailsOpen: true,
+        detailsOpen: false,
         identifiers,
       }),
     ),
