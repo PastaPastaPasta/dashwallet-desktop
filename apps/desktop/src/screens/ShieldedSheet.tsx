@@ -295,6 +295,7 @@ function ShieldedTransferOutcome({ flow, fmt, network }: {
       text={t.rich(flow.kind === "send" ? "transfer.outcome.arrivesForRecipient" : "transfer.outcome.arrivesInWallet", { amount: <bdi dir="ltr">{amount ?? fmt.credits(outcome.credits)}</bdi> })}
       details={<><p>{t("transfer.outcome.withdrawalMined")}</p>{progress}</>} />;
   }
+  if (result?.kind === "spend" && result.outcome.state === "pending") return <Outcome flow={flow} fmt={fmt} steps={flow.moveSteps} />;
   if (refreshing) {
     if (flow.kind === "out") {
       return <TransferOutcome {...common} {...actions} success refreshing={refreshLine}
