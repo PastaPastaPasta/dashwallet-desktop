@@ -825,7 +825,13 @@ fn an_undated_row_between_two_dated_anchors_is_bracketed_both_ways() {
     let sent = scanned_sent(99, sent_amount, &[20], &[10], Some(TRANSFER_FEE));
     let sent_id = sent.id;
     let rows = vec![
-        scanned(Kind::Received, Direction::In, ADDED + later_added, &[10, 50], &[]),
+        scanned(
+            Kind::Received,
+            Direction::In,
+            ADDED + later_added,
+            &[10, 50],
+            &[],
+        ),
         sent,
     ];
     let legs = CoreLegs {
@@ -913,7 +919,12 @@ fn sent_matching_and_bounds_run_even_when_shield_was_already_recorded() {
     };
     let sent = scanned_sent(99, amount, &[], &[], None);
     let sent_id = sent.id;
-    let r = restore(vec![recorded_shield, sent], &notes, &CoreLegs::default(), &Testnet);
+    let r = restore(
+        vec![recorded_shield, sent],
+        &notes,
+        &CoreLegs::default(),
+        &Testnet,
+    );
     let found = r.rows.iter().find(|e| e.id == sent_id).unwrap();
     assert_eq!(found.fee, Some(TRANSFER_FEE));
     assert_eq!(found.spent_nullifiers, [nullifier(10)]);
@@ -941,7 +952,13 @@ fn a_four_note_max_send_matches_the_full_unexplained_pool() {
     let sent = scanned_sent(99, amount, &[], &[], None);
     let sent_id = sent.id;
     let rows = vec![
-        scanned(Kind::Received, Direction::In, v.iter().sum(), &[1, 2, 3, 4], &[]),
+        scanned(
+            Kind::Received,
+            Direction::In,
+            v.iter().sum(),
+            &[1, 2, 3, 4],
+            &[],
+        ),
         sent,
     ];
     let legs = CoreLegs {

@@ -521,7 +521,12 @@ pub(crate) fn bounds_of(
             .iter()
             .filter_map(|c| by_cmx.get(c).map(|n| n.position))
             .collect();
-        if let Some(min_pos) = own_positions.iter().copied().chain(e.min_note_position).min() {
+        if let Some(min_pos) = own_positions
+            .iter()
+            .copied()
+            .chain(e.min_note_position)
+            .min()
+        {
             for &(pos, t) in &dated_positions {
                 if pos < min_pos {
                     bump_max(&mut not_before, t);
@@ -536,7 +541,12 @@ pub(crate) fn bounds_of(
                 bump_min(&mut not_after, t);
             }
         }
-        if let Some(max_pos) = own_positions.iter().copied().chain(e.min_note_position).max() {
+        if let Some(max_pos) = own_positions
+            .iter()
+            .copied()
+            .chain(e.min_note_position)
+            .max()
+        {
             for &(pos, t) in &dated_positions {
                 if pos > max_pos {
                     bump_min(&mut not_after, t);
