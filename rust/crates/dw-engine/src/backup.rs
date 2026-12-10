@@ -1395,10 +1395,14 @@ impl NetworkSession {
 
     /// Starts an automatic backup of `id` in the background.
     pub(crate) fn schedule_automatic_backup(self: &Arc<Self>, id: WalletId) {
+        #[cfg(test)]
+        self.backups.scheduled.fetch_add(1, Ordering::SeqCst);
         let this = Arc::clone(self);
         self.rt.spawn(async move {
             let Ok(_op) = this.enter().await else { return };
             this.automatic_backup(id).await;
+            #[cfg(test)]
+            this.backups.scheduled_done.fetch_add(1, Ordering::SeqCst);
         });
     }
 
@@ -1538,6 +1542,12 @@ pub(crate) struct BackupRuntime {
     pub(crate) runs: std::sync::atomic::AtomicUsize,
     #[cfg(test)]
     pub(crate) runs_done: std::sync::atomic::AtomicUsize,
+    /// Tests: how many backups [`NetworkSession::schedule_automatic_backup`]
+    /// started, and how many of them ended.
+    #[cfg(test)]
+    scheduled: std::sync::atomic::AtomicUsize,
+    #[cfg(test)]
+    scheduled_done: std::sync::atomic::AtomicUsize,
     /// Tests: holds the next automatic backup after its same-minute check.
     #[cfg(test)]
     pub(crate) pause: std::sync::Mutex<Option<Arc<crate::coins::TestPause>>>,
@@ -1561,6 +1571,15 @@ impl BackupRuntime {
         #[cfg(test)]
         self.policy_waiting.fetch_sub(1, Ordering::SeqCst);
         guard
+    }
+
+    /// Tests: every automatic backup the session started has ended, so none
+    /// still waits to take the wallet lifecycle lock. Not on a closing
+    /// session: a backup its gate or its manager refused never ends.
+    #[cfg(test)]
+    pub(crate) fn settled(&self) -> bool {
+        self.scheduled_done.load(Ordering::SeqCst) == self.scheduled.load(Ordering::SeqCst)
+            && self.runs_done.load(Ordering::SeqCst) == self.runs.load(Ordering::SeqCst)
     }
 
     /// Tests: how many wait for the policy lock.
