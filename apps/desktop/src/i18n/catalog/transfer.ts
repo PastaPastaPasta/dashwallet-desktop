@@ -9,9 +9,15 @@ export const transfer = {
   pick: { from: "Transfer from", to: "Transfer to" },
   swap: "Swap From and To",
   pools: { core: "Dash wallet", mixing: "Mixing", mixed: "Mixed", shielded: "Shielded", platform: "Platform" },
+  destinationDescription: {
+    mixing: "Mix Dash with CoinJoin.",
+    shielded: "Hold Dash for private payments.",
+    platform: "Hold Dash on Platform to top up your DashPay identity.",
+  },
   unknownBalance: "—",
   /** An end's button: which end, its pool, its balance (or what it receives), and what the button does. */
   endLabel: "{end}: {pool}, {balance}. {pick}",
+  endLabelWithoutAmount: "{end}: {pool}. {pick}",
   balanceNotKnown: "balance not known",
   mixedIntro: "Transfer the coins this wallet can move from CoinJoin.",
   mixedToPlatform: "Move your CoinJoin funds to your Dash wallet before transferring to Platform.",
