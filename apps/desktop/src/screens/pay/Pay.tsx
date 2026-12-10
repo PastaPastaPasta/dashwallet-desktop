@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import type { ContactDetailInfo, ContactRecipient, NetworkInfo } from "../../api/generated/types";
@@ -289,6 +289,17 @@ export function Pay({
     return retryButton.current ?? (reviewButton.current?.disabled === false ? reviewButton.current : contact ? amountField.current : recipientField.current);
   };
   const address = entry.address;
+  // Picking a balance can end the card sooner (a balance that pays through another has no amount
+  // and no Review). The room the card took stays until the recipient changes, so a page scrolled
+  // to its end does not scroll back and move the balances under the pointer.
+  const pageKeep = useRef<HTMLDivElement>(null);
+  const keepHeight = () => {
+    const keep = pageKeep.current;
+    if (keep) keep.style.minHeight = `${Math.ceil(keep.getBoundingClientRect().height)}px`;
+  };
+  useLayoutEffect(() => {
+    if (pageKeep.current) pageKeep.current.style.minHeight = "";
+  }, [entry.revision, contact]);
   const shieldedStatus = useShieldedStatus(walletId).data ?? null;
   const shieldedRoute = shieldedStatus?.active ? shieldedStatus : null;
   const spendsOff = shieldedSpendsOff(shieldedStatus);
@@ -347,6 +358,7 @@ export function Pay({
   const sourceNow = useRef(source);
   sourceNow.current = source;
   const selectSource = (next: PaySource) => {
+    keepHeight();
     setExplicitSource({ key: pickKey, source: next === "mixed" ? "core" : next });
     if (next === "mixed") setAdvanced({ ...advanced, coins: "mixed" });
     if (next === "core" && advanced.coins === "mixed") setAdvanced({ ...advanced, coins: "any" });
@@ -635,7 +647,7 @@ export function Pay({
   );
 
   return (
-    <>
+    <div ref={pageKeep}>
       <form className="pay-form pay-panel card-l1" data-testid={contact === null ? "pay-address-form" : "pay-contact-form"} aria-label={t("pay.recipient.form")} onSubmit={(e) => {
         e.preventDefault();
         if (external) {
@@ -946,6 +958,6 @@ export function Pay({
           onClose={() => setDuplicateAsk(null)}
         />
       )}
-    </>
+    </div>
   );
 }

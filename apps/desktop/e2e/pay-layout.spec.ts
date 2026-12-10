@@ -240,6 +240,36 @@ for (const [kind, own, address, scenario] of OWN_BALANCE) {
   });
 }
 
+// A balance that pays through another ends the card sooner. In a window too short for the card,
+// scrolled to its end, the page keeps the room the card took: it does not scroll back and move
+// the tiles under the pointer.
+for (const [kind, address] of [["Dash", PAYEE], ["Shielded", OWN_BALANCE[0][2]], ["Platform", OWN_BALANCE[2][2]]] as const) {
+  test(`a ${kind} address in a short window scrolled to its end keeps the balances under the pointer whichever one is picked`, async ({ page }) => {
+    const errors = await openSend(page);
+    await page.setViewportSize(SHELL_WIDTHS.narrow);
+    await page.getByTestId("pay-address").fill(address);
+    await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
+    const sources = ["core", "mixed", "shielded", "platform"] as const;
+    const tiles = sources.map((s) => `pay-from-${s}`);
+    const scroller = page.getByTestId("page-pay");
+    const scrolled = () => scroller.evaluate((el) => el.scrollTop);
+    await scroller.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    const top = await scrolled();
+    expect(top, "the card is taller than the window").toBeGreaterThan(0);
+    const before = await boxes(page, tiles);
+    for (const box of before) expect(box).not.toBeNull();
+    // A click as the pointer makes it: the page is not scrolled to bring the tile into view first.
+    for (const source of [...sources, ...sources]) {
+      const radio = page.getByTestId(`pay-from-${source}`).getByRole("radio");
+      await radio.evaluate((el: HTMLInputElement) => el.click());
+      await expect(radio).toBeChecked();
+      expect(await boxes(page, tiles), `${source} picked`).toEqual(before);
+      expect(await scrolled(), `the page with ${source} picked`).toBe(top);
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
 test("Send mirrors in a right-to-left language", async ({ page }) => {
   const errors = await openSend(page, { lang: "ar" });
   const right = async (id: string) => { const b = (await page.getByTestId(id).boundingBox())!; return Math.round(b.x + b.width); };
