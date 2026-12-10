@@ -253,6 +253,7 @@ export function startVaultLockGuard(
     lockNow,
     onRootCrash: () => {
       crashed = true;
+      if (!lockExpired) setLockError(null);
       timer.expireIfDue();
     },
     beforeRecover: async (): Promise<boolean> => {

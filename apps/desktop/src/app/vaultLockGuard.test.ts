@@ -434,4 +434,21 @@ describe("VaultLockGuard", () => {
     expect(walletGateClosed()).toBe(true);
     guard.dispose();
   });
+
+  it("a root crash after a failed manual lock does not show the old lock failure, but keeps an overdue Auto-Lock failure", async () => {
+    const manual = setup({ autoLockSecs: 600, lockImpl: () => Promise.reject(new Error("refused")) });
+    expect(await manual.guard.lockNow("manual")).toBe(false);
+    expect(manual.guard.lockError).toBe("Could not lock the wallet. Try locking again before continuing.");
+    manual.guard.onRootCrash();
+    expect(manual.guard.lockError).toBeNull();
+    manual.guard.dispose();
+
+    const overdue = setup({ autoLockSecs: 60, lockImpl: () => Promise.reject(new Error("refused")) });
+    overdue.clock.advance(60_000);
+    await flushMicrotasks();
+    expect(overdue.guard.lockError).toBe("Could not lock the wallet. Try locking again before continuing.");
+    overdue.guard.onRootCrash();
+    expect(overdue.guard.lockError).toBe("Could not lock the wallet. Try locking again before continuing.");
+    overdue.guard.dispose();
+  });
 });
