@@ -135,6 +135,9 @@ test.describe("a Dash address paid from Shielded", () => {
     await expect(page.getByTestId("pay-shielded-memo")).toHaveCount(0);
     await expect(page.getByTestId("pay-more-options")).toHaveCount(0);
     await expect(page.getByTestId("pay-fee-line")).toBeVisible();
+    // The warning leads with the two-step route; the direct send is the second choice.
+    await expect(page.getByTestId("pay-route-warning")).toBeVisible();
+    await expect(page.getByTestId("pay-continue")).toHaveText("Send directly anyway");
     await page.getByTestId("pay-continue").click();
     await expect(page.getByTestId("shielded-sheet")).toBeVisible();
     await expect(page.getByTestId("shielded-quote-to")).toHaveText(DASH_ADDRESS);
@@ -174,9 +177,12 @@ test.describe("a Dash address paid from Shielded", () => {
     await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeEnabled();
   });
 
-  test("a Platform address is not paid from Shielded, and says why", async ({ page }) => {
+  test("a Platform address picked from Shielded says to move to Platform first, and opens that move", async ({ page }) => {
     await payTo(page, "funded", "tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h");
-    await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("Enter a compatible address to send from Shielded balance.");
-    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeDisabled();
+    await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
+    await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("Shielded balance can't send to a Platform address directly. Move funds to your Platform balance, then send from there.");
+    await page.getByTestId("pay-from-shielded-next").click();
+    await expect(page.getByTestId("transfer-sheet")).toBeVisible();
   });
 });

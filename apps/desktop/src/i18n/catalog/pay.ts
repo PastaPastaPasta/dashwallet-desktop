@@ -135,6 +135,8 @@ export const pay = {
     form: "Payment",
     placeholder: "Name, username or Dash address",
     contacts: "Contacts",
+    /** Opens Transfer: a move between the wallet's own balances. */
+    myself: "Myself",
     suggestions: "Recipient suggestions",
     recent: "Recent contacts",
     network: "Dash usernames",
@@ -354,8 +356,6 @@ export const pay = {
       core: "Dash wallet",
       shielded: "Shielded balance",
       platform: "Platform balance",
-      addressSource: "Enter a compatible address to send from {source}.",
-      transparentSource: "Enter a Dash address to send from this balance.",
       mixedEmpty: "No fully mixed funds available to send.",
       /** Mixed holds coins, none of them free to send, and some CoinJoin coins (mixed or not) are held after a mixing session. */
       mixedHeld: "None of your mixed coins can be sent right now. Some of your CoinJoin coins are held after a mixing session: Return to Core in Settings ▸ CoinJoin moves them to your Dash wallet.",
@@ -495,5 +495,66 @@ export const pay = {
     amountTooSmall: "Amount is too small to swap.",
     exceedsBalance: "Amount exceeds your spendable balance.",
     watchOnly: "This watch-only wallet cannot sign Dash DEX swaps.",
+  },
+  /** Every source to every kind of address (sendMatrix.ts, SendRoute.tsx). */
+  route: {
+    /** Shielded or Platform balance paying a Dash address: the large warning above Review. */
+    warning: {
+      title: "Many merchants and exchanges won't recognize this payment",
+      text: "Sending to a Dash address straight from your {source} sends the funds out of Dash Platform, not as an ordinary Dash transaction. Shops and exchanges often can't match a payment like this to an order or a deposit. To be safe, move the funds to your Dash wallet first and send them from there.",
+      route: "Move to my Dash wallet, then send",
+      direct: "Send directly anyway",
+      directOff: "Your Platform balance can't send to a Dash address directly, so the move to your Dash wallet comes first.",
+    },
+    /** A source that pays this kind of address only through the address's own balance. */
+    moveFirst: {
+      toShielded: "{source} can't send to a Shielded address directly. Move funds to your Shielded balance, then send from there.",
+      toPlatform: "{source} can't send to a Platform address directly. Move funds to your Platform balance, then send from there.",
+      mixedToPlatform: "Mixed funds can't go to Platform directly. Move them to your Shielded balance first, then from there to your Platform balance.",
+      actionShielded: "Move to Shielded",
+      actionPlatform: "Move to Platform",
+    },
+    /** The route pays one recipient; the form holds more. */
+    oneRecipient: "Two-step sends go to one recipient at a time. Remove the other recipients to send from your {source}.",
+    confirm: {
+      title: "Send in two steps",
+      to: "To",
+      amount: "Amount",
+      from: "From",
+      step1Title: "1. Move to your Dash wallet",
+      step1Text: "{total} leaves your {source}, including a fee of about {fee}. About {arrives} arrives at a new address in your Dash wallet.",
+      step2Title: "2. Send from your Dash wallet",
+      step2Text: "Once those funds can be spent, the recipient gets exactly {amount}. Your Dash wallet pays the network fee of about {fee}.",
+      leftOver: "About {amount} left over stays in your Dash wallet.",
+      finishNote: "Step 2 waits for you: when the funds arrive, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
+      back: "Back",
+      go: "Start step 1",
+      starting: "Moving…",
+    },
+    card: {
+      title: "Two-step payments",
+      to: "{amount} from your {source}",
+      moving: "Step 1: moving the funds to your Dash wallet. This can take a few minutes.",
+      ready: "The funds are in your Dash wallet. Finish to send them to the recipient.",
+      sent: "Sent. The recipient was paid from your Dash wallet.",
+      notMoved: "Step 1 didn't go through. Nothing was sent, and the funds stayed where they were.",
+      cancelledMoved: "Cancelled. The funds stay in your Dash wallet; nothing was sent to the recipient.",
+      cancelledNotMoved: "Cancelled. Nothing was moved or sent.",
+      finish: "Finish",
+      finishing: "Sending…",
+      cancel: "Cancel",
+      dismiss: "Dismiss",
+    },
+    cancelAsk: {
+      title: "Cancel this payment?",
+      text: "The recipient won't be paid. Funds that already moved stay in your Dash wallet, where you can spend them as usual.",
+      confirm: "Cancel payment",
+    },
+    refused: {
+      open: "Another two-step payment is still open. Finish or cancel it first.",
+      changed: "The fees changed. Check the amounts and start again.",
+      cancelled: "This payment was cancelled.",
+      retry: "This step can't run now. Try again in a moment.",
+    },
   },
 } as const satisfies Tree;

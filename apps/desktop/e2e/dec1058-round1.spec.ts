@@ -368,7 +368,7 @@ test.describe("disabled reasons are visible and described", () => {
     await page.getByTestId("transfer-cancel").click();
     // Pay's From lists Shielded with why it can't pay.
     await page.getByTestId("sidebar-pay").click();
-    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeDisabled();
+    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeEnabled();
     await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("No balance to send from.");
   });
 
@@ -393,7 +393,7 @@ test.describe("disabled reasons are visible and described", () => {
     await expect(page.getByTestId("shielded-card-why")).toHaveCount(0);
     await page.getByTestId("sidebar-pay").click();
     await page.getByTestId("pay-address").waitFor();
-    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeDisabled();
+    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeEnabled();
     await expect(page.getByTestId("pay-shielded-memo")).toHaveCount(0);
   });
 

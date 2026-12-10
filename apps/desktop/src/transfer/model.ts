@@ -815,6 +815,14 @@ export class TransferModel extends Model {
     else this.changed();
   }
 
+  /** Opens the sheet on a pair of pools, for a move that has no route of its own (Mixed to Shielded). */
+  startAt(from: Pool, to: Pool) {
+    this.open = true;
+    this.picking = null;
+    this.awaitingDefault = false;
+    this.select(from, to);
+  }
+
   /** The pools were read: a sheet waiting for its default route opens on it. */
   settleDefault(route: RouteId | null | undefined) {
     if (!this.awaitingDefault || route === undefined) return;

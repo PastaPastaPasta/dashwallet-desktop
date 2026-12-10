@@ -147,6 +147,7 @@ pub(crate) fn error_code(e: &EngineError) -> String {
         F::Cancelled => "cancelled",
         F::HeldUntilRestart => "held_until_restart",
         F::RecordUnreadable => "record_unreadable",
+        F::RouteRefused { .. } => "route_refused",
     };
     format!("send.{name}")
 }
