@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { LinkRoute } from "../src/api/generated/types";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP2-07: the Contacts split view on the fixture backend, whose `dashpay_contacts` sorts and
 // filters as the engine does (src/fixture/contacts.test.ts). Tests are named by parity ID:
@@ -117,8 +117,16 @@ test("IOS-072 filters the list as the user types, opens Hidden for matches, says
   await search(page).fill(IDENTITY.dave.slice(0, 4));
   await expect(names(page, "contacts")).toHaveText(["dave"]);
 
+  // No contact and no one else on DashPay: the one card says so, across the page, with its way out.
   await search(page).fill("zzz");
-  await expect(page.getByTestId("contacts-no-match")).toContainText("There are no contacts that match “zzz”");
+  const none = page.getByTestId("contacts-no-match");
+  await expect(none).toContainText("No contacts or others on DashPay match “zzz”");
+  await expect(none).toContainText("Try another name or username.");
+  await expect(none.getByRole("button", { name: "Clear search" })).toBeVisible();
+  await expect(page.getByTestId("contacts-network")).toHaveCount(0);
+  await expect(page.getByTestId("contacts-no-saved-match")).toHaveCount(0);
+  await expect(page.getByTestId("contacts-split")).toHaveClass(/is-solo/);
+  await expect(page.getByTestId("contacts-pane")).toHaveCount(0);
 
   await search(page).press("Escape");
   await expect(search(page)).toHaveValue("");
@@ -130,14 +138,20 @@ test("IOS-072 filters the list as the user types, opens Hidden for matches, says
 test("IOS-072 searches the network from two characters: three new usernames, Show more and a pick open Add contact", async ({ page }) => {
   await openContacts(page);
   await search(page).fill("m");
-  await expect(page.getByTestId("contacts-no-match")).toBeVisible();
+  await expect(page.getByTestId("contacts-no-match")).toContainText("There are no contacts that match “m”");
   await expect(page.getByTestId("contacts-network")).toHaveCount(0);
 
+  // No contact matches "ma" and DashPay has users who do: they are the result, under a line that
+  // says so, and the card that says nothing matches is not shown.
   await search(page).fill("ma");
   const network = page.getByTestId("contacts-network");
   await expect(network.getByRole("heading")).toHaveText("Others on DashPay");
   await expect(network.getByTestId("network-row").locator(".contact-row-name")).toHaveText(["Mallory", "Marta", "mateo"]);
+  await expect(network.getByTestId("network-row").locator(".contact-row-username")).toHaveText(["@mallory", "@marta"]);
   await expect(network.getByTestId("network-row").nth(2).locator(".chip")).toHaveText("Unverified");
+  await expect(page.getByTestId("contacts-no-saved-match")).toHaveText("None of your contacts match “ma”.");
+  await expect(page.getByTestId("contacts-no-match")).toHaveCount(0);
+  await expect(network.getByRole("button", { name: /^Add contact / })).toHaveText(["Add contact", "Add contact", "Add contact"]);
 
   // Add Contact (DP2-08) takes the search, or the row's hit.
   await page.getByTestId("contacts-network-more").click();
@@ -158,8 +172,10 @@ test("IOS-072 network search shows strangers only: the identity itself and its c
   await search(page).fill("bo");
   await expect(names(page, "contacts")).toHaveText(["Bob Builder"]);
   await expect(page.getByTestId("contacts-network-none")).toHaveText("No usernames found");
+  // "al" finds only @alice, the identity itself: no contact and no one else, so the one card says so.
   await search(page).fill("al");
-  await expect(page.getByTestId("contacts-network-none")).toBeVisible();
+  await expect(page.getByTestId("contacts-no-match")).toContainText("No contacts or others on DashPay match “al”");
+  await expect(page.getByTestId("contacts-network")).toHaveCount(0);
 });
 
 test("IOS-072 a failed network search says so and offers Try again", async ({ page }) => {
@@ -168,8 +184,9 @@ test("IOS-072 a failed network search says so and offers Try again", async ({ pa
   const error = page.getByTestId("contacts-network-error");
   await expect(error).toContainText("Could not search the Dash network.");
   await expect(error.getByRole("button", { name: "Try again" })).toBeVisible();
-  // The local list still answers.
-  await expect(page.getByTestId("contacts-no-match")).toBeVisible();
+  // The local list still answers, and the screen does not say that no one matches.
+  await expect(page.getByTestId("contacts-no-saved-match")).toHaveText("None of your contacts match “ma”.");
+  await expect(page.getByTestId("contacts-no-match")).toHaveCount(0);
   // DAPI answers again: Try again shows the search running, then the hits.
   await page.evaluate(() => {
     window.__dwFixture!.world.dashpay.searchOffline = false;
@@ -177,6 +194,167 @@ test("IOS-072 a failed network search says so and offers Try again", async ({ pa
   await error.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByTestId("network-row")).toHaveCount(3);
   await expect(error).toHaveCount(0);
+});
+
+/** A user on the network, added to the fixture's directory. */
+const addUser = (page: Page, user: { identity: string; username: string; displayName: string | null }) =>
+  page.evaluate((u) => {
+    window.__dwFixture!.world.dashpay.directory.push({ ...u, avatarUrl: null, relation: "stranger", unverified: false });
+  }, user);
+
+test("a search only DashPay answers: rows with avatar, name, username and Add contact, across the page", async ({ page }) => {
+  const errors = await openContacts(page, "dashpay-avatars");
+  await search(page).fill("234");
+  const network = page.getByTestId("contacts-network");
+  const rows = network.getByTestId("network-row");
+  await expect(rows.locator(".contact-row-name")).toHaveText(["234", "Priya Nair", "Tom Ruiz"]);
+  // A user with no display name shows the username once.
+  await expect(rows.nth(0).locator(".contact-row-username")).toHaveCount(0);
+  await expect(rows.nth(1).locator(".contact-row-username")).toHaveText("@2345");
+  await expect(rows.nth(2).locator(".contact-row-username")).toHaveText("@23456789876543234567");
+  // The pictures come the way a contact's do; a name with no letter falls back to "?".
+  await expect(rows.nth(1).locator(".contact-avatar[data-picture] img")).toBeVisible();
+  await expect(page.getByTestId("contacts-no-saved-match")).toHaveText("None of your contacts match “234”.");
+  await expect(page.getByTestId("contacts-no-match")).toHaveCount(0);
+  // Nothing is selected, so the results take the page's width.
+  await expect(page.getByTestId("contacts-split")).toHaveClass(/is-solo/);
+  const [list, split] = await Promise.all([page.getByTestId("contacts-list").boundingBox(), page.getByTestId("contacts-split").boundingBox()]);
+  expect(list!.width).toBe(split!.width);
+
+  // Add contact opens that user's card beside the list, with Send Contact Request.
+  await network.getByRole("button", { name: "Add contact Priya Nair" }).click();
+  await expect(page.getByTestId("add-contact-name")).toHaveText("Priya Nair");
+  await expect(page.getByTestId("add-contact-username")).toHaveText("@2345");
+  await expect(page.getByTestId("add-contact-identity").locator("bdi[title]")).toHaveAttribute("title", IDENTITY.two345);
+  await expect(page.getByTestId("contacts-split")).not.toHaveClass(/is-solo/);
+  await page.getByTestId("add-contact-send").click();
+  await authorize(page);
+  // The request is sent: Priya is a pending request of the list now, and no longer a result.
+  await expect(page.getByTestId("add-contact-line")).toBeVisible();
+  await search(page).fill("");
+  await expect(row(page, "Priya Nair").locator(".contact-row-note")).toHaveText("Request sent");
+  await search(page).fill("234");
+  await expect(names(page, "pending")).toHaveText(["Priya Nair"]);
+  await expect(rows.locator(".contact-row-name")).toHaveText(["234", "Tom Ruiz"]);
+  await expect(page.getByTestId("contacts-no-saved-match")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("a search both lists answer: the contacts first, others on DashPay under them, beside the slot", async ({ page }) => {
+  const errors = await openContacts(page);
+  await addUser(page, { identity: "Er1kaQ7mPq2RsT5uVw8YzA3bC6dE7fG1hJ4kL9nMpQx", username: "erika", displayName: "Erika Mustermann" });
+  await search(page).fill("eri");
+  await expect(names(page, "contacts")).toHaveText(["Erin"]);
+  const network = page.getByTestId("contacts-network");
+  await expect(network.getByTestId("network-row").locator(".contact-row-name")).toHaveText(["Erika Mustermann"]);
+  await expect(page.getByTestId("contacts-no-saved-match")).toHaveCount(0);
+  await expect(page.getByTestId("contacts-no-match")).toHaveCount(0);
+  // A contact can be chosen, so the slot stays beside the list with its prompt.
+  await expect(page.getByTestId("contacts-split")).not.toHaveClass(/is-solo/);
+  await expect(page.getByTestId("contact-pane-empty")).toContainText("Choose a contact");
+  // The groups come first, in the order they read.
+  const [contacts, others] = await Promise.all([group(page, "contacts").boundingBox(), network.boundingBox()]);
+  expect(contacts!.y + contacts!.height).toBeLessThanOrEqual(others!.y);
+  await row(page, "Erin").click();
+  await expect(page.getByTestId("contact-detail").getByRole("heading", { level: 2 })).toHaveText("Erin");
+  expect(errors).toEqual([]);
+});
+
+test("a network search still out keeps the room its rows take, and says nothing matches only once it knows", async ({ page }) => {
+  const errors = await openContacts(page);
+  await fontsReady(page);
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("search_users"));
+  await search(page).fill("ma");
+  const network = page.getByTestId("contacts-network");
+  const loading = page.getByTestId("contacts-network-loading");
+  await expect(loading.locator("li")).toHaveCount(3);
+  await expect(network).toHaveAttribute("aria-busy", "true");
+  await expect(network.getByRole("status")).toHaveText("Searching…");
+  await expect(page.getByTestId("contacts-no-saved-match")).toHaveText("None of your contacts match “ma”.");
+  await expect(page.getByTestId("contacts-no-match")).toHaveCount(0);
+  const before = await Promise.all([network.boundingBox(), loading.locator("li").first().boundingBox(), loading.locator("li").last().boundingBox(), page.getByTestId("contacts-no-saved-match").boundingBox()]);
+
+  await release.evaluate((resume) => resume());
+  const rows = network.getByTestId("network-row");
+  await expect(rows).toHaveCount(3);
+  await expect(network).toHaveAttribute("aria-busy", "false");
+  const item = (i: number) => rows.nth(i).locator("xpath=..");
+  const after = await Promise.all([network.boundingBox(), item(0).boundingBox(), item(2).boundingBox(), page.getByTestId("contacts-no-saved-match").boundingBox()]);
+  expect(after).toEqual(before);
+
+  // A search no one answers: the card comes once the network has said so, not while it is asked.
+  const again = await page.evaluateHandle(() => window.__dwFixture!.hold("search_users"));
+  await search(page).fill("zq");
+  await expect(loading.locator("li")).toHaveCount(3);
+  await expect(page.getByTestId("contacts-no-match")).toHaveCount(0);
+  await again.evaluate((resume) => resume());
+  await expect(page.getByTestId("contacts-no-match")).toContainText("No contacts or others on DashPay match “zq”");
+  // A longer text can find no more: the card stays while that search runs.
+  const third = await page.evaluateHandle(() => window.__dwFixture!.hold("search_users"));
+  await search(page).fill("zqx");
+  await expect(page.getByTestId("contacts-no-match")).toContainText("“zqx”");
+  await expect(loading).toHaveCount(0);
+  await third.evaluate((resume) => resume());
+  await expect(page.getByTestId("contacts-no-match")).toContainText("“zqx”");
+  expect(errors).toEqual([]);
+});
+
+test("the network card waits for the list's own answer, so it opens where it stays", async ({ page }) => {
+  const errors = await openContacts(page);
+  // The list's answer for "ma" is late; the network was asked meanwhile.
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dashpay_contacts"));
+  await search(page).fill("ma");
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("search_users"))).toBe(true);
+  expect(await page.getByTestId("contacts-network").count()).toBe(0);
+  await expect(page.getByTestId("contact-row")).toHaveCount(7);
+  await release.evaluate((resume) => resume());
+  await expect(page.getByTestId("contacts-no-saved-match")).toBeVisible();
+  await expect(page.getByTestId("network-row")).toHaveCount(3);
+  expect(errors).toEqual([]);
+});
+
+test("clearing the search and typing at once does not bring the cleared search back", async ({ page }) => {
+  await openContacts(page);
+  await search(page).fill("zzz");
+  await expect(page.getByTestId("contacts-no-match")).toBeVisible();
+  await search(page).press("Escape");
+  await expect(page.getByTestId("contact-row")).toHaveCount(7);
+  await search(page).pressSequentially("b");
+  // Before the new text is searched for, the list is still the whole list, not the old "zzz".
+  expect(await page.getByTestId("contacts-no-match").count()).toBe(0);
+  await expect(names(page, "contacts")).toHaveText(["Bob Builder"]);
+  await expect(page.getByTestId("contacts-no-match")).toHaveCount(0);
+});
+
+test("a request row's Ignore during a search hands focus to the heading, not to a network row", async ({ page }) => {
+  await openContacts(page);
+  await addUser(page, { identity: "He1drunQ7mPq2RsT5uVw8YzA3bC6dE7fG1hJ4kL9nMp", username: "heidrun", displayName: "Heidrun" });
+  await search(page).fill("hei");
+  await expect(names(page, "requests")).toHaveText(["heidi"]);
+  await expect(page.getByTestId("network-row").locator(".contact-row-name")).toHaveText(["Heidrun"]);
+  await page.getByTestId("contact-row-ignore").focus();
+  await page.keyboard.press("Enter");
+  await expect(group(page, "requests")).toHaveCount(0);
+  await expect(page.getByTestId("page-contacts").locator("h1")).toBeFocused();
+});
+
+test("the keyboard moves between the network rows, and Enter opens the one in focus", async ({ page }) => {
+  await openContacts(page);
+  await search(page).fill("ma");
+  const rows = page.getByTestId("network-row");
+  await expect(rows).toHaveCount(3);
+  await rows.nth(0).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(rows.nth(1)).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(rows.nth(2)).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(rows.nth(0)).toBeFocused();
+  // Tab reaches the row's own Add contact.
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Add contact Mallory" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("add-contact-name")).toHaveText("Mallory");
 });
 
 test("IOS-072 the setup hint: finishing while unlocked, Unlock when unlocked for mixing only", async ({ page }) => {
@@ -288,8 +466,9 @@ test("D11 a selection the search hides leaves the slot when another identity bec
     const walletId = f.world.wallets[0].summary.walletId;
     f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId, change: { domain: "identities" } });
   });
-  await expect(page.getByTestId("contacts-no-match")).toBeVisible();
-  // The list says no one matched; the slot says nothing more.
+  // The new identity has no contact named Grace: she is found on DashPay, and the slot is gone.
+  await expect(page.getByTestId("contacts-no-saved-match")).toBeVisible();
+  await expect(page.getByTestId("network-row").locator(".contact-row-name")).toHaveText(["Grace Hopper"]);
   await expect(page.getByTestId("contact-pane-empty")).toHaveCount(0);
   await expect(detail).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -476,6 +655,28 @@ const STATES: Record<string, { scenario: string; go: (page: Page) => Promise<voi
     },
   },
   "mixing-only": { scenario: "dashpay-contacts-mixing-only", go: (page) => page.getByTestId("contacts-setup-unlock").waitFor() },
+  "network-only": {
+    scenario: "dashpay-avatars",
+    go: async (page) => {
+      await search(page).fill("234");
+      await page.getByTestId("network-row").nth(2).waitFor();
+    },
+  },
+  searching: {
+    scenario: "dashpay-registered",
+    go: async (page) => {
+      await page.evaluate(() => void window.__dwFixture!.hold("search_users"));
+      await search(page).fill("ma");
+      await page.getByTestId("contacts-network-loading").waitFor();
+    },
+  },
+  "no-match": {
+    scenario: "dashpay-registered",
+    go: async (page) => {
+      await search(page).fill("zzz");
+      await page.getByTestId("contacts-no-match").waitFor();
+    },
+  },
   offline: {
     scenario: "dashpay-search-offline",
     go: async (page) => {

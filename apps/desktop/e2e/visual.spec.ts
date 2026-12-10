@@ -513,6 +513,32 @@ for (const theme of THEMES) {
   });
 }
 
+// The Contacts search when no contact matches: others on DashPay as the result, across the page,
+// with their pictures; and the one card when no one matches anywhere.
+for (const theme of THEMES) {
+  test(`visual contacts-search-network ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-avatars", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
+    await page.getByTestId("contacts-search").locator("input").fill("234");
+    await expect(page.getByTestId("network-row")).toHaveCount(3);
+    await page.getByTestId("network-row").nth(1).locator(".contact-avatar[data-picture]").waitFor();
+    await page.getByTestId("contacts-no-saved-match").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "contacts-search-network", theme);
+  });
+
+  test(`visual contacts-search-none ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-registered", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
+    await page.getByTestId("contacts-search").locator("input").fill("zzz");
+    await page.getByTestId("contacts-no-match").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "contacts-search-none", theme);
+  });
+}
+
 // DP1-08: every Home card state and identity chip (element shots), the Join DashPay page's
 // readiness states, the voting info and the FAQ.
 const SHOT = { animations: "disabled", caret: "hide" } as const;

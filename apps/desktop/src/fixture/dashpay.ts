@@ -215,6 +215,9 @@ export const IDENTITY = {
   mateo: "MaTEo9hZ4xT1QpfR8d6yNKzVWbg5sJ3CcL2nYmUaHr7",
   maxine: "MaXiNe4bF6tR2eWq8zH1nJd9kL3mP5sV7xC2yG4uA6B",
   mayumi: "MaYuMi8pK2wE5rT7yU9iQ1pA3sD6fG8hJ2kL4zX6cVb",
+  two34: "Two34NHx4weTZnXxzsFHPQYgy5HURfk2RrRjJpKo2iR",
+  two345: "Two345L88moeppLGLFUwBgvqU1KvFeQiiz6gDLrf1sP",
+  two34long: "Two34Longyz679ndwAo4L5XiS85B444Ssmp5RKRTpCZ",
 } as const;
 
 /** Users on the network with no relation to the wallet (`search_users`' strangers besides Mallory). */
@@ -223,6 +226,10 @@ const STRANGERS: Pick<UserHit, "identity" | "username" | "displayName" | "unveri
   { identity: IDENTITY.mateo, username: "mateo", displayName: null, unverified: true },
   { identity: IDENTITY.maxine, username: "maxine", displayName: "Maxine", unverified: false },
   { identity: IDENTITY.mayumi, username: "mayumi", displayName: "Mayumi", unverified: false },
+  // Numeric usernames no contact's name holds: the Contacts search's network-only result.
+  { identity: IDENTITY.two34, username: "234", displayName: null, unverified: false },
+  { identity: IDENTITY.two345, username: "2345", displayName: "Priya Nair", unverified: false },
+  { identity: IDENTITY.two34long, username: "23456789876543234567", displayName: "Tom Ruiz", unverified: false },
 ];
 
 const at = (daysAgo: number, hours = 0) => secs(FIXTURE_NOW) - daysAgo * 86_400 - hours * 3_600;

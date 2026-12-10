@@ -18,6 +18,7 @@ import {
   NETWORK_DEBOUNCE_MS,
   networkHits,
   networkPrefix,
+  networkSearchState,
   SEARCH_DEBOUNCE_MS,
   setupHint,
   SORTS,
@@ -160,7 +161,8 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
   useEffect(() => () => dropDetailFocusUnless(null), []);
   const intent = useUi((s) => s.addContact);
   const prefill = useUi((s) => s.contactPrefill);
-  const text = useDebounced(search.trim(), SEARCH_DEBOUNCE_MS);
+  // A cleared field shows the whole list at once, as it hides the network rows at once (D6).
+  const text = useDebounced(search.trim(), SEARCH_DEBOUNCE_MS, (typed) => typed === "");
   // The network prefix waits longer; clearing the field hides its rows at once (D6).
   const prefix = useDebounced(networkPrefix(search), NETWORK_DEBOUNCE_MS);
   const typedPrefix = networkPrefix(search);
@@ -187,7 +189,26 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
   // identity still relates to it (D11).
   const selected = findContact(list.data, selectedId) ?? (text !== "" ? findContact(all.data, selectedId) : null);
   const hint = setupHint(pending.data, lock.data?.state);
-  const hits = networkHits(net.data, all.data);
+  // The answer on screen is the typed prefix's: an earlier prefix's rows go as the user types on.
+  const hits = networkHits(prefix === typedPrefix ? net.data : undefined, all.data);
+  // A prefix the network answered with no one: a longer one finds no one either, so typing on
+  // keeps what the screen says instead of showing the search running again.
+  const noneFor = useRef<string | null>(null);
+  if (prefix !== null && net.data?.length === 0) noneFor.current = prefix;
+  const asked = networkSearchState({
+    typed: typedPrefix,
+    asked: prefix,
+    pending: net.isPending,
+    failed: net.isError,
+    fetching: net.isFetching,
+    noneFor: noneFor.current,
+  });
+  // The network search joins the screen once the list has answered for the text typed, so its card
+  // opens where it stays; from then on it follows the typing until the field is too short again.
+  const networkOpen = useRef(false);
+  if (asked === "off") networkOpen.current = false;
+  else if (shownText.current === search.trim()) networkOpen.current = true;
+  const found = networkOpen.current ? asked : "off";
   const updating = list.data?.updating === true;
   const display = contactsDisplay({
     pending: list.isPending,
@@ -207,7 +228,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
   const pageHeading = () => document.querySelector<HTMLElement>(".app-body > main h1");
   const arm = useRefocus(
     (contact) => requests.some((c) => c.contact === contact),
-    (i) => document.querySelectorAll<HTMLElement>(".contact-row-item.has-actions > .contact-row")[i] ?? pageHeading(),
+    (i) => document.querySelectorAll<HTMLElement>('[data-testid="contacts-groups"] .contact-row-item.has-actions > .contact-row')[i] ?? pageHeading(),
   );
   const rowDone = (c: ContactSummaryInfo) => (o: ActionOutcome | null) => {
     toast(o, false);
@@ -219,6 +240,9 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
     if (o?.ok) armEnable("enable");
   };
 
+  // Nothing to show for a search: no contact matches, and the network search (run from two
+  // characters) found no one else. While it is out or has failed, the screen does not say so.
+  const nobody = display.kind === "search" && (found === "off" || (found === "done" && hits.count === 0));
   let body;
   if (display.kind === "arriving" && list.isPending) body = <LoadingState testId="contacts-loading" text={t("contacts.loading")} />;
   else if (display.kind === "failed")
@@ -235,13 +259,20 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
       />
     );
   else if (display.kind === "arriving") body = <LoadingState testId="contacts-updating" text={t("contacts.updating")} />;
+  else if (display.kind === "search" && !nobody)
+    // The network search is the result (or still out, or failed): a line says no contact matched.
+    body = (
+      <p className="contacts-search-note" data-testid="contacts-no-saved-match">
+        {t("contacts.noSavedMatch", { text })}
+      </p>
+    );
   else if (display.kind === "search")
     body = (
       <EmptyState
         testId="contacts-no-match"
         art="search"
-        title={t("contacts.noMatch", { text })}
-        message={t("contacts.noMatchHint")}
+        title={t(found === "off" ? "contacts.noMatch" : "contacts.noMatchAnywhere", { text })}
+        message={t(found === "off" ? "contacts.noMatchHint" : "contacts.noMatchAnywhereHint")}
         action={
           <DashButton
             variant="filledBlue"
@@ -293,8 +324,9 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
   // The feedback row takes room from the first banner or hint on, never before (app.css).
   const [feedbackUsed, setFeedbackUsed] = useState(false);
   if (!feedbackUsed && (banner || hint)) setFeedbackUsed(true);
-  const noContacts = display.kind === "empty";
-  const solo = noContacts && !prefill && !add;
+  // The list takes the page's width while the detail slot has nothing to say: no contacts yet, or
+  // a search that matched none of them (its results, or its empty card, are the whole answer).
+  const solo = (display.kind === "empty" || display.kind === "search") && !prefill && !add && !selected;
   return (
     <>
       <div className="tx-filter-bar">
@@ -343,15 +375,14 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
       <div className={solo ? "contacts-split is-solo" : "contacts-split"} data-testid="contacts-split">
         <div className="contacts-list" data-testid="contacts-list">
           {body}
-          {prefix !== null && typedPrefix !== null && (
+          {found !== "off" && !nobody && (
             <NetworkResults
-              // Try again shows the search running, not the old error.
-              state={net.isPending || (net.isError && net.isFetching) ? "loading" : net.isError ? "error" : "done"}
+              state={found}
               shown={hits.shown}
               more={hits.more}
               onRetry={() => void net.refetch()}
-              onPick={(h) => openAdd({ walletId, query: prefix, hit: { identity: h.identity, username: h.username } })}
-              onMore={() => openAdd({ walletId, query: prefix, hit: null })}
+              onPick={(h) => openAdd({ walletId, query: typedPrefix!, hit: { identity: h.identity, username: h.username } })}
+              onMore={() => openAdd({ walletId, query: typedPrefix!, hit: null })}
             />
           )}
         </div>
@@ -369,7 +400,6 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
             }
             selected={selected}
             pane={{ walletId, identity, network, actions, hasKeys }}
-            quiet={display.kind === "search"}
           />
         )}
       </div>

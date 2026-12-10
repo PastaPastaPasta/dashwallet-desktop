@@ -17,6 +17,7 @@ async function openContacts(page: Page, theme: Theme, lang: string, scenario = "
 const row = (page: Page, name: string) => page.getByTestId("contact-row").filter({ has: page.locator(".contact-row-name", { hasText: name }) });
 const hit = (page: Page, name: string) => page.getByTestId("add-contact-hit").filter({ has: page.locator(".contact-row-name", { hasText: name }) });
 const field = (page: Page) => page.getByTestId("add-contact-search").locator("input");
+const search = (page: Page) => page.getByTestId("contacts-search").locator("input");
 
 async function openAdd(page: Page, theme: Theme, lang: string, query: string) {
   await openContacts(page, theme, lang);
@@ -32,7 +33,7 @@ async function pickMallory(page: Page, theme: Theme, lang: string) {
 
 /** The fixture's people, their usernames, initials and identity ids. */
 const PEOPLE = [
-  /^(heidi|Grace Hopper|Bob Builder|Carol|dave|Erin|Frank|Ivan|Judy \(work\)|Mallory|mallory|Marta|mateo|Maxine|Mayumi)$/,
+  /^(heidi|Grace Hopper|Bob Builder|Carol|dave|Erin|Frank|Ivan|Judy \(work\)|Mallory|mallory|Marta|mateo|Maxine|Mayumi|Priya Nair|Tom Ruiz)$/,
   /^\p{Lu}{2}$/u,
   /^[1-9A-HJ-NP-Za-km-z]{32,}$/,
 ];
@@ -69,6 +70,38 @@ const STATES: Record<string, { open: (page: Page, theme: Theme, lang: string) =>
     open: async (page, theme, lang) => {
       await openContacts(page, theme, lang, "dashpay-no-keys");
       await expect(page.getByTestId("contacts-enable-fee")).toBeVisible();
+    },
+  },
+  // A search no contact matches: the DashPay results with their line and Add contact, the
+  // placeholder rows while the network is asked, and the one card when no one matches anywhere.
+  "search-network": {
+    open: async (page, theme, lang) => {
+      await openContacts(page, theme, lang);
+      await search(page).fill("234");
+      await expect(page.getByTestId("network-row")).toHaveCount(3);
+      await expect(page.getByTestId("contacts-no-saved-match")).toBeVisible();
+    },
+  },
+  "search-pending": {
+    open: async (page, theme, lang) => {
+      await openContacts(page, theme, lang);
+      await page.evaluate(() => void window.__dwFixture!.hold("search_users"));
+      await search(page).fill("234");
+      await expect(page.getByTestId("contacts-network-loading")).toBeVisible();
+    },
+  },
+  "search-failed": {
+    open: async (page, theme, lang) => {
+      await openContacts(page, theme, lang, "dashpay-search-offline");
+      await search(page).fill("234");
+      await expect(page.getByTestId("contacts-network-error")).toBeVisible();
+    },
+  },
+  "search-none": {
+    open: async (page, theme, lang) => {
+      await openContacts(page, theme, lang);
+      await search(page).fill("zzzz");
+      await expect(page.getByTestId("contacts-no-match")).toBeVisible();
     },
   },
   "add-scan": {
