@@ -278,6 +278,11 @@ impl Persisted {
 /// (`unreadable`). A database error is unreadable evidence of that txid; a
 /// record that is absent or names another transaction is missing evidence
 /// (#1221).
+#[cfg(test)]
+pub(crate) static RECORD_READ_PASSES: std::sync::LazyLock<
+    std::sync::Mutex<HashMap<WalletId, usize>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+
 fn read_records<'a, E: std::fmt::Display>(
     wallet: WalletId,
     txids: impl IntoIterator<Item = &'a Txid>,
@@ -286,25 +291,41 @@ fn read_records<'a, E: std::fmt::Display>(
     let mut clean = true;
     let mut missing = false;
     let mut unreadable = HashSet::new();
+    #[cfg(test)]
+    let mut had_any = false;
     let records = (txids.into_iter())
-        .filter_map(|t| match read(t) {
-            Ok(Some(r)) if r.txid == *t && r.transaction.txid() == *t => Some(r),
-            Ok(found) => {
-                tracing::warn!(%wallet, txid = %t, found = ?found.map(|r| r.txid), "a listed transaction record is missing or another's");
-                clean = false;
-                missing = true;
-                None
+        .filter_map(|t| {
+            #[cfg(test)]
+            {
+                had_any = true;
             }
-            Err(e) => {
-                tracing::warn!(%wallet, txid = %t, error = %e, "unreadable transaction record");
-                clean = false;
-                unreadable.insert(*t);
-                #[cfg(test)]
-                note_fault();
-                None
+            match read(t) {
+                Ok(Some(r)) if r.txid == *t && r.transaction.txid() == *t => Some(r),
+                Ok(found) => {
+                    tracing::warn!(%wallet, txid = %t, found = ?found.map(|r| r.txid), "a listed transaction record is missing or another's");
+                    clean = false;
+                    missing = true;
+                    None
+                }
+                Err(e) => {
+                    tracing::warn!(%wallet, txid = %t, error = %e, "unreadable transaction record");
+                    clean = false;
+                    unreadable.insert(*t);
+                    #[cfg(test)]
+                    note_fault();
+                    None
+                }
             }
         })
         .collect();
+    #[cfg(test)]
+    if had_any {
+        *RECORD_READ_PASSES
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .entry(wallet)
+            .or_default() += 1;
+    }
     (records, clean, unreadable, missing)
 }
 
@@ -1910,6 +1931,14 @@ impl NetworkSession {
         let network = self.network.core_network();
         let stored = tokio::task::spawn_blocking(move || {
             let mut history = crate::history::WalletHistory::default();
+            let (mut sent, sent_read) = crate::tx_actions::read_sent(&appdb, wallet);
+            if sent_read == crate::tx_actions::SentRead::Failed {
+                tracing::warn!(%wallet, "stored spends incomplete: none claimed before the history load");
+                return (history, crate::tx_actions::Sent::new());
+            }
+            if sent.is_empty() {
+                return (history, sent);
+            }
             let mut listing = match persisted_txids(&db_path) {
                 Ok(listing) => listing,
                 Err(e) => {
@@ -1952,7 +1981,6 @@ impl NetworkSession {
                 &mut history.defeats_swept,
             );
             history.hold_defeats();
-            let (mut sent, sent_read) = crate::tx_actions::read_sent(&appdb, wallet);
             let (dropped_here, dropped_read) = crate::tx_actions::load_dropped(&appdb, wallet);
             let store_read = persisted.add_store_dropped(&appdb, wallet);
             sent.retain(|t, _| {
@@ -1965,10 +1993,7 @@ impl NetworkSession {
             if !unreadable.is_empty()
                 || missing
                 || winner_unread
-                || !(marks_read
-                    && dropped_read
-                    && store_read
-                    && sent_read != crate::tx_actions::SentRead::Failed)
+                || !(marks_read && dropped_read && store_read)
             {
                 tracing::warn!(%wallet, "stored spends incomplete: none claimed before the history load");
                 return (history, crate::tx_actions::Sent::new());
@@ -2113,13 +2138,15 @@ impl NetworkSession {
         let meta = &info.core_wallet.metadata;
         let owned = owned_scripts(info);
         let drops = self.drop_states(info, wallet, &owned);
+        let tracker_tip = self.hub.tracker().tip_height().unwrap_or(0);
         ViewParts {
             owned,
             payees: self.payees(info, wallet),
             tip: meta
                 .last_processed_height
                 .max(meta.synced_height)
-                .max(self.hub.wallet_state(wallet).map_or(0, |s| s.tip())),
+                .max(self.hub.wallet_state(wallet).map_or(0, |s| s.tip()))
+                .max(tracker_tip),
             chainlock_height: self.chainlock_height(&info.core_wallet),
             drops,
         }
