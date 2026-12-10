@@ -171,6 +171,12 @@ pub struct RouteView {
     pub state: RouteState,
     /// Spendable at the route's address now.
     pub arrived_duffs: u64,
+    /// Whether what the state says of step 1 (moved or not) rests on
+    /// something seen: funds at the address, step 1's noted outcome, or the
+    /// source's own answer. `false` while the source cannot be read, and
+    /// for a route given up for a new one while its source held no record
+    /// of it: a read can miss one.
+    pub step1_known: bool,
 }
 
 /// Routes whose step 1 runs in this process: the source may not have
@@ -233,13 +239,41 @@ pub(crate) fn derive(
     }
 }
 
-/// The record with step 1 noted as having moved nothing.
-fn noted_not_moved(record: &RouteRecord) -> RouteRecord {
+/// The code noted when step 1's source said the move failed for good.
+const STEP1_FAILED: &str = "failed";
+
+/// The code noted when a new route gave this one up while its source held
+/// no record of step 1: likely never signed, but a read can miss a record.
+const STEP1_GIVEN_UP: &str = "givenUp";
+
+/// The code an earlier build noted for either of the two above.
+const STEP1_NOT_MOVED: &str = "notMoved";
+
+/// The record with step 1 noted as having moved nothing, for `code`.
+fn noted_not_moved(record: &RouteRecord, code: &str) -> RouteRecord {
     RouteRecord {
-        step1: RouteStep1::Refused {
-            code: "notMoved".into(),
-        },
+        step1: RouteStep1::Refused { code: code.into() },
         ..record.clone()
+    }
+}
+
+/// Whether what the route's state says of step 1 rests on something seen
+/// ([`RouteView::step1_known`]).
+fn step1_known(
+    record: &RouteRecord,
+    evidence: Step1Evidence,
+    in_flight: bool,
+    arrived: u64,
+) -> bool {
+    if record.arrived || arrived > 0 {
+        return true;
+    }
+    match &record.step1 {
+        RouteStep1::Sent { .. } => true,
+        RouteStep1::Refused { code } => code != STEP1_GIVEN_UP && code != STEP1_NOT_MOVED,
+        RouteStep1::Recorded => {
+            !in_flight && matches!(evidence, Step1Evidence::Seen | Step1Evidence::Failed)
+        }
     }
 }
 
@@ -261,7 +295,7 @@ fn noted_fact(
             if evidence == Step1Evidence::Failed
                 && !matches!(record.step1, RouteStep1::Refused { .. }) =>
         {
-            Some(noted_not_moved(record))
+            Some(noted_not_moved(record, STEP1_FAILED))
         }
         _ => None,
     }
@@ -397,6 +431,7 @@ impl NetworkSession {
         };
         let in_flight = IN_FLIGHT.lock().unwrap().contains(&record.id);
         let state = derive(&record, evidence, in_flight, arrived, bound);
+        let known = step1_known(&record, evidence, in_flight, arrived);
         if let Some(noted) = noted_fact(&record, &state, evidence) {
             let _guard = match locked {
                 true => None,
@@ -410,6 +445,7 @@ impl NetworkSession {
             }
         }
         Ok(RouteView {
+            step1_known: known,
             record,
             state,
             arrived_duffs: arrived,
@@ -501,7 +537,9 @@ impl NetworkSession {
         for view in views {
             let unnoted = !matches!(view.record.step1, RouteStep1::Refused { .. });
             if view.state == RouteState::NotMoved && unnoted {
-                let noted = noted_not_moved(&view.record);
+                let failed = evidence.get(&view.record.id) == Some(&Step1Evidence::Failed);
+                let code = if failed { STEP1_FAILED } else { STEP1_GIVEN_UP };
+                let noted = noted_not_moved(&view.record, code);
                 self.route_replace(wallet, &view.record, Some(&noted))
                     .await?;
             }
@@ -838,6 +876,45 @@ mod tests {
             ),
             RouteState::Cancelled { moved: false }
         );
+    }
+
+    #[test]
+    fn step1_is_known_only_from_what_was_seen() {
+        use Step1Evidence::{Failed, NotSeen, Seen, Unknown};
+        let unnoted = record(RouteStep1::Recorded, true);
+        // The source can't be read, or step 1 still runs: a cancel reads as
+        // moved, but that is not known.
+        assert!(!step1_known(&unnoted, Unknown, false, 0));
+        assert!(!step1_known(&unnoted, Seen, true, 0));
+        // No record at the source is not proof either.
+        assert!(!step1_known(&unnoted, NotSeen, false, 0));
+        assert!(step1_known(&unnoted, Seen, false, 0));
+        assert!(step1_known(&unnoted, Failed, false, 0));
+        assert!(step1_known(&unnoted, Unknown, false, 1));
+        assert!(step1_known(&record(SENT, true), Unknown, false, 0));
+        let given_up = noted_not_moved(&unnoted, STEP1_GIVEN_UP);
+        assert!(!step1_known(&given_up, Seen, false, 0));
+        assert!(!step1_known(
+            &noted_not_moved(&unnoted, STEP1_NOT_MOVED),
+            Seen,
+            false,
+            0
+        ));
+        assert!(step1_known(
+            &noted_not_moved(&unnoted, STEP1_FAILED),
+            Unknown,
+            false,
+            0
+        ));
+        assert!(step1_known(
+            &RouteRecord {
+                arrived: true,
+                ..given_up
+            },
+            Unknown,
+            false,
+            0
+        ));
     }
 
     #[test]
