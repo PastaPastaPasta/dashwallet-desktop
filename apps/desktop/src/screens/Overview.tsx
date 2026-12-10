@@ -193,7 +193,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
       )}
       {home && <HeroFiat fiat={fiat} duffs={home.total} hidden={discreet} />}
       {home && balances && (
-        <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={home.pools.mixing !== "absent" || home.pools.mixed !== "absent" || !!coinjoin?.stopReason || undefined}>
+        <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={home.pools.mixing !== "absent" || (!!coinjoin && coinjoin.state !== "idle") || !!coinjoin?.stopReason || undefined}>
           {breakdownRows(home.pools).map((row, i) => {
             const reading = home.pools[row.pool];
             let subtitle = "";

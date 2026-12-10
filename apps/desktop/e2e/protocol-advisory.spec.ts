@@ -252,6 +252,58 @@ test("History stays put when mixing stops with nothing left to mix, so the Mixin
   expect(errors).toEqual([]);
 });
 
+test("History stays put when mixing finishes while Home is open, though the Mixing tile goes", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await seedExplainerDismissed(page);
+  await page.goto(fixtureUrl("coinjoin-mixing", "light"));
+  await expect(page.getByTestId("coinjoin-card")).toHaveAttribute("data-state", "mixing");
+  await expect(page.getByTestId("breakdown-mixing")).toBeVisible();
+  await fontsReady(page);
+  const mixing = await historyBoxes(page);
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const { coinjoin } = f.world;
+    const main = f.world.wallets[0];
+    for (const u of main.coins) if (u.coinjoinDenominated) u.coinjoinRounds = coinjoin.settings.rounds;
+    coinjoin.settings = { ...coinjoin.settings, targetAmountDash: 2 };
+    Object.assign(coinjoin.mixers[main.summary.walletId], {
+      status: { kind: "notEnoughFunds" },
+      progress: { overallPercent: 100, denominatedPercent: 100, partiallyMixedPercent: 100, mixedPercent: 100, averageRounds: 4 },
+      sessions: [],
+      queueSize: 0,
+    });
+    f.emit({ kind: "eventsOverflowed" });
+  });
+  await expect(page.getByTestId("coinjoin-card")).toHaveAttribute("data-state", "finished");
+  await expect(page.getByTestId("breakdown-mixing")).toHaveCount(0);
+  await expect(page.getByTestId("breakdown-mixed")).toBeVisible();
+  expect(await historyBoxes(page)).toEqual(mixing);
+  expect(errors).toEqual([]);
+});
+
+test("an idle wallet with only Mixed coins keeps no room for Resume mixing under the strip", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await seedExplainerDismissed(page);
+  await page.goto(fixtureUrl("coinjoin-restarted", "light"));
+  await expect(page.getByTestId("breakdown-mixing-resume")).toBeVisible();
+  await fontsReady(page);
+  const header = page.getByTestId("history-header");
+  const withResume = (await header.boundingBox())!.y;
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const rounds = f.world.coinjoin.settings.rounds;
+    for (const u of f.world.wallets[0].coins) if (u.coinjoinDenominated) u.coinjoinRounds = rounds;
+    f.emit({ kind: "eventsOverflowed" });
+  });
+  await expect(page.getByTestId("breakdown-mixing")).toHaveCount(0);
+  await expect(page.getByTestId("breakdown-mixed")).toBeVisible();
+  const strip = page.getByTestId("hero-breakdown");
+  await expect(strip).not.toHaveAttribute("data-action-row");
+  await expect(strip).toHaveCSS("padding-bottom", "0px");
+  expect((await header.boundingBox())!.y).toBeLessThan(withResume);
+  expect(errors).toEqual([]);
+});
+
 test("the CoinJoin and unfinished-transfer cards sit with the notices, so History stays put as they change", async ({ page }) => {
   const errors = trackPageErrors(page);
   await seedExplainerDismissed(page);

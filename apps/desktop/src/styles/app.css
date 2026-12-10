@@ -1696,7 +1696,7 @@ select.verbatim,
   --hero-tile-action: 0px;
 }
 
-/* A tile's own action row (Resume mixing): one small button's height, kept while CoinJoin shows. */
+/* A tile's own action row (Resume mixing): one small button's height, kept while mixing can stop or resume. */
 .hero-band:has(.hero-breakdown[data-action-row]) {
   --hero-tile-action: calc(var(--dw-type-footnote-medium-line) + 2 * var(--dw-space-xs) + var(--dw-space-sm));
 }
