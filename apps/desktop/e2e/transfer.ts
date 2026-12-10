@@ -138,6 +138,13 @@ export async function breakdownInPlace(page: Page, prefix: string, action: Locat
   expect(await boxes(), "the toggle and the action stay where they were").toEqual(before);
   await expect(parts).toHaveAccessibleName(/^Fees/);
   await expect(parts).toHaveRole("group");
+  await page.keyboard.press("Escape");
+  await expect(parts).toBeHidden();
+  await expect(toggle).toBeFocused();
+  await expect(action).toBeVisible();
+
+  await toggle.click();
+  await expect(parts).toBeVisible();
 
   await parts.click();
   await expect(parts).toBeVisible();

@@ -358,7 +358,6 @@ test.describe("amounts keep their order under ar-XB", () => {
     test(`the withdraw confirmation's ${row.slice(4)}: the amount comes before its unit`, async ({ page }) => {
       await open(page);
       await withdrawQuote(page);
-      // The two fees are in the breakdown under the fees line.
       if (id === "fee" || id === "core-fee") {
         await page.getByTestId("withdraw-quote-fees-toggle").click();
         await expect(page.getByTestId("withdraw-quote-fees-toggle")).toHaveAttribute("aria-expanded", "true");

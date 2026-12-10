@@ -115,7 +115,7 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
               title={result && outcome?.kind === "done"
                 ? t("transfer.outcome.sentToWallet")
                 : RETURN_COPY.running.title}
-              text={result && outcome?.kind === "done" ? t.rich("transfer.outcome.toWallet", { amount: <bdi dir="ltr">{amount(result.received)}</bdi> }) : MOVE_COPY.running.text}
+              text={result && outcome?.kind === "done" ? t.rich("transfer.outcome.toWallet", { amount: <bdi dir="ltr">{exact(result.received)}</bdi> }) : MOVE_COPY.running.text}
               fees={result && outcome?.kind === "done" ? { line: paidFee(t("transfer.review.networkFee"), result.fee, "return-to-core-outcome-fee"), duffs: exact } : null}
               identifiers={result?.txids.map((value) => ({ value, transaction: true }))}
               doneId="return-to-core-close" onDone={outcome?.kind === "done" ? () => flow.close() : undefined}

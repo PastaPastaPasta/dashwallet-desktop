@@ -69,13 +69,14 @@ export function confirmedFees(owner: object, key: unknown): FeeLineData | null {
 }
 
 /** One line with every fee: a single fee under its own label; more than one under "Fees", the breakdown a
- * click (or Enter or Space) away. The breakdown opens over the rows above the line, so nothing moves: Escape,
- * a press outside or focus leaving closes it, and Escape gives focus back to the line. */
+ * click (or Enter or Space) away. The breakdown opens over the rows above the line, so nothing moves: Escape
+ * (wherever focus is), a press outside or focus leaving closes it, and Escape gives focus back to the line. */
 export function FeeLine({ line, duffs, testId }: { line: FeeLineData; duffs: (duffs: number) => string; testId: string }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
+  const popover = useRef<HTMLDivElement>(null);
   const shown = (v: bigint) => duffs(Number(v));
   const single = line.parts.length === 1 ? line.parts[0] : null;
   useEffect(() => {
@@ -83,8 +84,21 @@ export function FeeLine({ line, duffs, testId }: { line: FeeLineData; duffs: (du
     const outside = (e: PointerEvent) => {
       if (!anchor.current?.contains(e.target as Node)) setOpen(false);
     };
+    // Captured before the sheet's own Escape: a clicked button keeps no focus in WebKit, so focus may be anywhere.
+    const escape = (e: KeyboardEvent) => {
+      if (e.isComposing || e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      toggle.current?.focus();
+    };
+    popover.current?.scrollIntoView?.({ block: "nearest" });
     document.addEventListener("pointerdown", outside, true);
-    return () => document.removeEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", escape, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", escape, true);
+    };
   }, [open]);
   return (
     <div className="detail-row review-summary-fees" data-testid={`${testId}-fees`}>
@@ -92,13 +106,6 @@ export function FeeLine({ line, duffs, testId }: { line: FeeLineData; duffs: (du
       <dd
         className="detail-value"
         ref={anchor}
-        onKeyDown={(e) => {
-          if (e.key !== "Escape" || !open) return;
-          e.stopPropagation();
-          e.preventDefault();
-          setOpen(false);
-          toggle.current?.focus();
-        }}
         onBlur={(e) => {
           if (open && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
         }}
@@ -110,7 +117,7 @@ export function FeeLine({ line, duffs, testId }: { line: FeeLineData; duffs: (du
             <button ref={toggle} type="button" className="review-fee-toggle" data-testid={`${testId}-fees-toggle`} aria-expanded={open} aria-controls={`${id}-parts`} aria-label={`${line.label}: ${shown(line.total)}`} onClick={() => setOpen(!open)}>
               <bdi dir="ltr" data-testid={`${testId}-fees-total`}>{shown(line.total)}</bdi>
             </button>
-            <div id={`${id}-parts`} className="review-fee-popover" role="group" aria-label={line.label} tabIndex={-1} hidden={!open} data-testid={`${testId}-fees-parts`}>
+            <div ref={popover} id={`${id}-parts`} className="review-fee-popover" role="group" aria-label={line.label} tabIndex={-1} hidden={!open} data-testid={`${testId}-fees-parts`}>
               <dl className="review-fee-parts">
                 {line.parts.map((part) => (
                   <div key={part.label} className="detail-row review-fee-part">
