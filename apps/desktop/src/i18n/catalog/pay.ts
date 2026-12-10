@@ -534,10 +534,20 @@ export const pay = {
       to: "{amount} from your {source}",
       moving: "Step 1: moving the funds to your Dash wallet. This can take a few minutes.",
       ready: "The funds are in your Dash wallet. Finish to send them to the recipient.",
+      /** Ready, but less is spendable at the route's address than step 2 pays: step 2 draws on other coins, if there are any. */
+      readyShort: "Step 1's funds reached your Dash wallet, but less is left at their address than this payment needs: they were spent, or arrived short. Finish can still pay exactly {amount} if other funds in your Dash wallet cover the rest.",
       sent: "Sent. The recipient was paid from your Dash wallet.",
       notMoved: "Step 1 didn't go through. Nothing was sent, and the funds stayed where they were.",
-      cancelledMoved: "Cancelled. The funds stay in your Dash wallet; nothing was sent to the recipient.",
+      /** Not moved, yet coins reached the route's address. */
+      notMovedArrived: "Nothing was sent to the recipient. Funds from step 1 did reach your Dash wallet, and they stay there.",
+      /** Not moved by the lack of a record at the source, which a read can miss. */
+      notMovedUnknown: "Nothing was sent to the recipient. Your {source} shows no record of step 1, so nothing is known to have moved. Anything from it that does reach your Dash wallet stays there.",
+      cancelledMoved: "Cancelled. Nothing was sent to the recipient. What step 1 moved goes to your Dash wallet.",
       cancelledNotMoved: "Cancelled. Nothing was moved or sent.",
+      /** Cancelled while step 1 may have gone out: the source couldn't be read yet. */
+      cancelledUnknown: "Cancelled. Nothing was sent to the recipient. It isn't known yet whether step 1 moved anything; if it did, the funds go to your Dash wallet.",
+      /** Cancelled, the source holding no record of step 1, which a read can miss. */
+      cancelledNoRecord: "Cancelled. Nothing was sent to the recipient. Your {source} shows no record of step 1; anything from it that does reach your Dash wallet stays there.",
       finish: "Finish",
       finishing: "Sending…",
       cancel: "Cancel",
@@ -553,6 +563,10 @@ export const pay = {
       changed: "The fees changed. Check the amounts and start again.",
       cancelled: "This payment was cancelled.",
       retry: "This step can't run now. Try again in a moment.",
+      /** Finish refused for want of funds in the Dash wallet. */
+      short: "Your Dash wallet doesn't have enough to pay the recipient: the moved funds were spent or arrived short. Add funds to your Dash wallet and Finish again, or Cancel.",
+      /** Finish refused for a reason with no words of its own. */
+      failed: "Step 2 didn't go through. Finish to try again, or Cancel.",
     },
   },
 } as const satisfies Tree;

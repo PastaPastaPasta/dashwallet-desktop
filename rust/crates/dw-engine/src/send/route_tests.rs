@@ -7,8 +7,8 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::send::route::{
-    RoutePlan, RouteRecord, RouteSource, RouteState, RouteStep1, Step1Evidence, Step1Running,
-    route_key,
+    RoutePlan, RouteRecord, RouteSource, RouteState, RouteStep1, RouteView, Step1Evidence,
+    Step1Running, route_key,
 };
 
 const AMOUNT: u64 = 20_000_000;
@@ -123,13 +123,17 @@ impl Fixture {
         )
     }
 
-    fn state(&self, id: &str, evidence: Step1Evidence) -> RouteState {
+    fn view(&self, id: &str, evidence: Step1Evidence) -> RouteView {
         let evidence = HashMap::from([(id.to_owned(), evidence)]);
         let views = self
             .engine
             .block_on(self.session.route_views(self.wallet, &evidence))
             .unwrap();
-        views.into_iter().find(|v| v.record.id == id).unwrap().state
+        views.into_iter().find(|v| v.record.id == id).unwrap()
+    }
+
+    fn state(&self, id: &str, evidence: Step1Evidence) -> RouteState {
+        self.view(id, evidence).state
     }
 
     fn note(&self, id: &str, step1: RouteStep1) {
@@ -215,7 +219,11 @@ fn a_crash_before_step1_hand_off_moved_nothing_and_never_pays() {
     assert_ne!(next.id, record.id);
     // Starting the new route noted the old one for good: funds that reach
     // its address later (the source's record was missed) never ready it, so
-    // only the new route can pay the recipient.
+    // only the new route can pay the recipient. That it moved nothing rests
+    // on a missing record, which a read can miss: not known.
+    let old = f.view(&record.id, Step1Evidence::Seen);
+    assert_eq!(old.state, RouteState::NotMoved);
+    assert!(!old.step1_known);
     f.credit_at(&own, 16, EXPECTED, true);
     assert_eq!(
         f.state(&record.id, Step1Evidence::Seen),
@@ -548,11 +556,10 @@ fn a_noted_step1_that_failed_at_its_source_moved_nothing_for_good() {
     );
     drop(running);
     assert_eq!(f.state(&record.id, Step1Evidence::Seen), RouteState::Moving);
-    // The pending move failed and can no longer land.
-    assert_eq!(
-        f.state(&record.id, Step1Evidence::Failed),
-        RouteState::NotMoved
-    );
+    // The pending move failed and can no longer land: known from the source.
+    let failed = f.view(&record.id, Step1Evidence::Failed);
+    assert_eq!(failed.state, RouteState::NotMoved);
+    assert!(failed.step1_known);
     let f = f.reopen();
     // Noted for good: coins that reach the address later never ready it,
     // whatever the source says, so a new route for the same payment is the
@@ -608,4 +615,35 @@ fn an_unconfirmed_coin_at_the_address_proves_step1_went_out() {
         &evidence,
     ));
     assert_eq!(refusal(again), "open");
+}
+
+#[test]
+fn a_cancel_while_the_source_cannot_be_read_does_not_claim_funds_moved() {
+    let f = fixture(false);
+    let own = f.own_address();
+    let (record, running) = f.begin(&own).unwrap();
+    drop(running);
+    let view = f
+        .engine
+        .block_on(
+            f.session
+                .route_cancel(f.wallet, &record.id, Step1Evidence::Unknown),
+        )
+        .unwrap();
+    // Step 1 may have gone out, so the cancel keeps what it moved in the
+    // Dash wallet; but whether it moved anything is not known yet.
+    assert_eq!(view.state, RouteState::Cancelled { moved: true });
+    assert!(!view.step1_known);
+    // A read that reaches the source settles it.
+    let seen = f.view(&record.id, Step1Evidence::Seen);
+    assert_eq!(seen.state, RouteState::Cancelled { moved: true });
+    assert!(seen.step1_known);
+    let none = f.view(&record.id, Step1Evidence::Failed);
+    assert_eq!(none.state, RouteState::Cancelled { moved: false });
+    assert!(none.step1_known);
+    // Funds at the address are known to have moved.
+    f.credit_at(&own, 18, EXPECTED, true);
+    let arrived = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(arrived.state, RouteState::Cancelled { moved: true });
+    assert!(arrived.step1_known);
 }

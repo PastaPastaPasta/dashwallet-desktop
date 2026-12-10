@@ -375,7 +375,8 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     },
 
     // Backups (QT-110, QT-116)
-    backup_wallet: ({ walletId, destPath, backupPassphrase }, { world }) => {
+    backup_wallet: ({ walletId, fileName, backupPassphrase }, { world }) => {
+      const destPath = backupDestination(fileName);
       const w = wallet(world, walletId);
       if (w.summary.watchOnly) throw fail("not_implemented", "a watch-only wallet has nothing to back up");
       let passphrase: string;
@@ -505,7 +506,8 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       const found = warnings(world, walletId);
       return { coreCompatible: found.length === 0, warnings: found };
     },
-    export_for_core: ({ walletId, format, destPath, grantId }, { world }) => {
+    export_for_core: ({ walletId, format, fileName, grantId }, { world }) => {
+      const destPath = backupDestination(fileName);
       const w = wallet(world, walletId);
       if (w.summary.watchOnly) throw fail("compat.watch_only", "a watch-only wallet has no keys to export");
       if (world.settings.files[destPath]) throw fail("compat.destination_unwritable", `${destPath} exists`);
@@ -537,3 +539,23 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
 
 /** A closed wallet answers `wallet_not_found` to every wallet-scoped call (QT-101). */
 export const isClosed = (w: World, walletId: string) => w.settings.closed.includes(walletId);
+
+/** Rust's `char::is_whitespace` (Unicode White_Space): `str::trim` strips these, and only these. */
+const EDGE_SPACE = /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]|[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]$/;
+
+/** Resolves a bare file name inside `FIXTURE_BACKUP_DIR`, matching dw-app's `backup_destination`
+ * (a UTF-8 byte limit, Rust's whitespace and Unicode control characters). */
+function backupDestination(fileName: string): string {
+  if (
+    fileName.length === 0 ||
+    new TextEncoder().encode(fileName).length > 200 ||
+    EDGE_SPACE.test(fileName) ||
+    fileName.startsWith(".") ||
+    fileName.endsWith(".") ||
+    /[/\\:]/.test(fileName) ||
+    /[\u0000-\u001f\u007f-\u009f]/.test(fileName)
+  ) {
+    throw fail("invalid_argument", "fileName must be a bare file name without path separators");
+  }
+  return `${FIXTURE_BACKUP_DIR}/${fileName}`;
+}

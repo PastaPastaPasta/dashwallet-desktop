@@ -23,6 +23,9 @@ export interface Backend {
   unlockMixingOnly(passphrase: string): Promise<LockStatus>;
   /** Locks the vault; the report says what the lock did to running flows (E0-13 D3). */
   lock(): Promise<LockOutcome>;
+  /** The auto-lock: `lock`, except while a wallet mixes, when the vault locks for everything but
+   * mixing (`mixingContinues` in the status) and locks fully once mixing ends. */
+  autoLock(): Promise<LockOutcome>;
   /** The network's last lock report since its session opened, whatever locked it. */
   lastLockReport(): Promise<LockOutcome | null>;
   leases(): Promise<Lease[]>;
@@ -334,7 +337,7 @@ export interface Backend {
   removeWallet(walletId: string, grantId: string): Promise<null>;
   importWatchOnly(xpub: string, options: WatchOnlyOptions): Promise<string>;
   accountXpub(walletId: string, account: number): Promise<AccountXpub>;
-  backupWallet(walletId: string, destPath: string, backupPassphrase: string | null): Promise<BackupSummary>;
+  backupWallet(walletId: string, fileName: string, backupPassphrase: string | null): Promise<BackupSummary>;
   /** Restores the wallets of a `.dwbackup`; returns their ids. */
   restoreBackup(path: string, passphrase: string | null): Promise<string[]>;
   automaticBackups(walletId: string | null): Promise<BackupSummary[]>;
@@ -353,7 +356,7 @@ export interface Backend {
   importKeyMaterial(material: KeyMaterialInput, options: ImportOptions): Promise<CoreImportReport>;
   coreMnemonicCompatibility(walletId: string): Promise<CoreMnemonicCheck>;
   /** Writes the wallet's keys for Dash Core with a `revealSecret` grant (QT-109). */
-  exportForCore(walletId: string, format: CoreExportFormatName, destPath: string, grantId: string): Promise<CoreExportReport>;
+  exportForCore(walletId: string, format: CoreExportFormatName, fileName: string, grantId: string): Promise<CoreExportReport>;
   /** Whether the wallet's own unconfirmed change is spendable (QT-065). */
   spendUnconfirmedChange(): Promise<boolean>;
   setSpendUnconfirmedChange(on: boolean): Promise<null>;

@@ -205,6 +205,8 @@ const LATER: Record<string, { scenario: string; go: (page: Page) => Promise<void
     },
   },
   "lock-wait": { scenario: "locked-throttled", go: (page) => page.getByTestId("lock-error").getByText("try again").waitFor() },
+  // Auto lock while mixing: locked, and mixing goes on.
+  "lock-mixing": { scenario: "coinjoin-locked-mixing", go: (page) => page.getByTestId("lock-mixing-continues").waitFor() },
   forgot: {
     scenario: "locked-two-wallets",
     go: async (page) => {

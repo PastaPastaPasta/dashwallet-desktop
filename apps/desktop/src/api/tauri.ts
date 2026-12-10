@@ -70,6 +70,7 @@ export class IpcBackend implements Backend {
   unlock = (passphrase: string) => cmd.unlock(passphrase);
   unlockMixingOnly = (passphrase: string) => cmd.unlockMixingOnly(passphrase);
   lock = () => cmd.lock();
+  autoLock = () => cmd.autoLock();
   lastLockReport = () => cmd.lastLockReport();
   leases = () => cmd.leases();
   createVault = cmd.createVault;

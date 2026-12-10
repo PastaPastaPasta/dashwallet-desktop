@@ -114,8 +114,11 @@ async fn unjournaled(
         .collect()
 }
 
+/// The key prefix of a start mark, in its wallet's local scope.
+pub(super) const STARTED_PREFIX: &str = "shielded_dispatch_started/";
+
 fn started_key(st_hash: [u8; 32]) -> String {
-    format!("shielded_dispatch_started/{}", hex::encode(st_hash))
+    format!("{STARTED_PREFIX}{}", hex::encode(st_hash))
 }
 
 /// Marks the spend of transition `st_hash` started (module doc), durably.

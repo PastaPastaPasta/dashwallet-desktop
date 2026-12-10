@@ -33,6 +33,7 @@ const ALLOWED_PLAIN_RED = new Set([
   "walletconnect/WalletConnectPage.tsx\0wc-reset-saved-sessions",
   "walletconnect/WalletConnectPage.tsx\0wc-reset-confirm",
   "walletconnect/WalletConnectPage.tsx\0wc-session-disconnect",
+  "walletconnect/ProposalSheet.tsx\0wc-proposal-approve",
   "screens/tools/Repair.tsx\0repair-reset-chain",
   "screens/settings/Wallets.tsx\0`${testId}-remove`",
   "screens/settings/Wallets.tsx\0settings-remove-anyway",

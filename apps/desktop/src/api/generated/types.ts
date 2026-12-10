@@ -2000,7 +2000,19 @@ walletsWithSecrets: Array<string>,
  * it: its seal failed or a crash stopped it (DP5-01 D26). The next
  * unlock or stash call seals it. Absent when `false`.
  */
-unsealedLinks?: boolean, };
+unsealedLinks?: boolean,
+/**
+ * Locked while CoinJoin mixing continues (auto-lock while mixing):
+ * `state` is `locked`, and the vault keeps its key for mixing alone
+ * until mixing ends, then locks fully. Absent when `false`.
+ */
+mixingContinues?: boolean,
+/**
+ * An encrypted vault still has a retiring OS-store copy of a previous
+ * data key recorded in `vault.dwv` because deleting it (or clearing the
+ * record) did not finish yet. Absent when `false`.
+ */
+osKeyRetirementPending?: boolean, };
 
 /**
  * What `mn_shared_send_maintenance` handed off: a dissolution as a ProTx
@@ -3786,7 +3798,15 @@ ownAddress: string, createdAt: number, state: SendRouteState,
 /**
  * What is spendable at `ownAddress` now.
  */
-arrivedDuffs: number, };
+arrivedDuffs: number,
+/**
+ * Whether what `state` says of step 1 (moved or not) rests on
+ * something seen: funds at `ownAddress`, step 1's noted outcome, or the
+ * source's own answer. `false` while the source can't be read, and for
+ * a route given up for a new one while its source held no record of
+ * step 1.
+ */
+step1Known: boolean, };
 
 /**
  * Thousands separators (dash-qt `SeparatorStyle`), U+2009 thin spaces.
