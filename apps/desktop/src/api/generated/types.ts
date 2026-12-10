@@ -2002,6 +2002,12 @@ walletsWithSecrets: Array<string>,
  */
 unsealedLinks?: boolean,
 /**
+ * Locked while CoinJoin mixing continues (auto-lock while mixing):
+ * `state` is `locked`, and the vault keeps its key for mixing alone
+ * until mixing ends, then locks fully. Absent when `false`.
+ */
+mixingContinues?: boolean,
+/**
  * An encrypted vault still has a retiring OS-store copy of a previous
  * data key recorded in `vault.dwv` because deleting it (or clearing the
  * record) did not finish yet. Absent when `false`.

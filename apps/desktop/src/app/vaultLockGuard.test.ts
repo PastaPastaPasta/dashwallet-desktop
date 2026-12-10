@@ -11,6 +11,13 @@ import { keys } from "../api/queries";
 import type { AutoLockClock } from "../settings/autoLock";
 import { DEFAULT_PREFS, ui } from "./ui";
 import { startVaultLockGuard } from "./vaultLockGuard";
+import { showShellToast } from "../components/toast";
+import { SecurityText } from "../settings/security";
+
+vi.mock("../components/toast", async (original) => ({
+  ...(await original<typeof import("../components/toast")>()),
+  showShellToast: vi.fn(),
+}));
 
 const initialUi = ui.get();
 
@@ -93,6 +100,7 @@ function setup(
   options: {
     autoLockSecs?: number | null;
     lockImpl?: () => Promise<LockOutcome>;
+    autoLockImpl?: () => Promise<LockOutcome>;
     clockStart?: number;
     seedStatus?: boolean;
     gateClosed?: boolean;
@@ -110,9 +118,15 @@ function setup(
 
   const shellListeners = new Set<(event: ShellEvent) => void>();
   const lock = vi.fn(() => (options.lockImpl ? options.lockImpl() : Promise.resolve(lockOutcome())));
+  // An auto lock counts as a lock too: the tests below count every lock the guard makes.
+  const autoLock = vi.fn(() => {
+    const counted = lock();
+    return options.autoLockImpl ? options.autoLockImpl() : counted;
+  });
   const shellSync = vi.fn(() => Promise.resolve(null));
   const backend = {
     lock,
+    autoLock,
     shellSync,
     onShellEvent: vi.fn(async (listener: (event: ShellEvent) => void) => {
       shellListeners.add(listener);
@@ -152,6 +166,32 @@ const flushMicrotasks = async () => {
 };
 
 describe("VaultLockGuard", () => {
+  it("auto-locks with autoLock, says when mixing continues, and locks manually with lock", async () => {
+    const mixing = setup({
+      autoLockSecs: 60,
+      autoLockImpl: () => Promise.resolve({ ...lockOutcome(), status: { ...lockedStatus(), mixingContinues: true } }),
+    });
+    mixing.clock.advance(60_000);
+    await flushMicrotasks();
+    expect(mixing.backend.autoLock).toHaveBeenCalledTimes(1);
+    expect(showShellToast).toHaveBeenCalledWith(SecurityText.lockedMixingContinues);
+    mixing.guard.dispose();
+
+    vi.mocked(showShellToast).mockClear();
+    const plain = setup({ autoLockSecs: 60 });
+    plain.clock.advance(60_000);
+    await flushMicrotasks();
+    expect(plain.backend.autoLock).toHaveBeenCalledTimes(1);
+    expect(showShellToast).toHaveBeenCalledWith(SecurityText.lockedAutomatically);
+    plain.guard.dispose();
+
+    const manual = setup({ autoLockSecs: null });
+    await manual.guard.lockNow("manual");
+    expect(manual.backend.lock).toHaveBeenCalledTimes(1);
+    expect(manual.backend.autoLock).not.toHaveBeenCalled();
+    manual.guard.dispose();
+  });
+
   it("keeps Auto-Lock armed across a root crash and locks when idle time expires", async () => {
     const { backend, clock, target, guard, client } = setup({ autoLockSecs: 60 });
     expect(guard.armed).toBe(true);

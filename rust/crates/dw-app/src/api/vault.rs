@@ -194,6 +194,18 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: `lock` goes through NetworkSession::lock_vault, which revokes the leases around the vault's own lock",
     ),
     (
+        "Vault::lock_for_mixing",
+        "internal: `autoLock` goes through NetworkSession::auto_lock_vault, which revokes the leases around it",
+    ),
+    (
+        "Vault::end_lock_for_mixing",
+        "internal: the engine locks fully once mixing ends (NetworkSession::auto_lock_vault)",
+    ),
+    (
+        "Vault::mixing_continues",
+        "internal: `Vault::status` carries it (`mixingContinues`)",
+    ),
+    (
         "Vault::lock_state",
         "internal: `Vault::status` carries the state",
     ),
@@ -950,6 +962,21 @@ commands! {
         state.walletconnect.on_vault_locked().await;
         let result: Result<_, AppError> = async {
             Ok(state.session().await?.lock_vault().await?)
+        }
+        .await;
+        state.gift_cards.cancel_all_bitrefill_sign_ins().await;
+        Ok(result?.into())
+    }
+
+    /// The auto-lock: `lock`, except while a wallet mixes toward its
+    /// target. Then the vault locks for everything but mixing, which goes
+    /// on (`mixingContinues` in the status), and locks fully once mixing
+    /// finishes, stops or fails.
+    #[facade("NetworkSession::auto_lock_vault")]
+    fn auto_lock(state) -> LockOutcome {
+        state.walletconnect.on_vault_locked().await;
+        let result: Result<_, AppError> = async {
+            Ok(state.session().await?.auto_lock_vault().await?)
         }
         .await;
         state.gift_cards.cancel_all_bitrefill_sign_ins().await;
