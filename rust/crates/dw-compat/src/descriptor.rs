@@ -22,46 +22,44 @@ const GENERATOR: [u64; 5] = [
     0x644d626ffd,
 ];
 
-fn polymod(symbols: impl IntoIterator<Item = u64>) -> u64 {
-    let mut chk: u64 = 1;
-    for value in symbols {
-        let top = chk >> 35;
-        chk = ((chk & 0x7_ffff_ffff) << 5) ^ value;
-        for (i, g) in GENERATOR.iter().enumerate() {
-            if (top >> i) & 1 == 1 {
-                chk ^= g;
-            }
+fn polymod_step(chk: u64, value: u64) -> u64 {
+    let top = chk >> 35;
+    let mut chk = ((chk & 0x7_ffff_ffff) << 5) ^ value;
+    for (i, g) in GENERATOR.iter().enumerate() {
+        if (top >> i) & 1 == 1 {
+            chk ^= g;
         }
     }
     chk
 }
 
-fn expand(s: &str) -> Option<Vec<u64>> {
-    let mut symbols = Vec::with_capacity(s.len() * 2);
-    let mut groups = Vec::with_capacity(3);
-    for c in s.chars() {
-        let v = INPUT_CHARSET.find(c)? as u64;
-        symbols.push(v & 31);
-        groups.push(v >> 5);
-        if groups.len() == 3 {
-            symbols.push(groups[0] * 9 + groups[1] * 3 + groups[2]);
-            groups.clear();
-        }
-    }
-    match groups.len() {
-        1 => symbols.push(groups[0]),
-        2 => symbols.push(groups[0] * 3 + groups[1]),
-        _ => {}
-    }
-    Some(symbols)
-}
-
 /// The 8-character checksum of `desc` (without `#`). `None` when `desc` has a
 /// character outside Core's input charset.
 pub fn checksum(desc: &str) -> Option<String> {
-    let mut symbols = expand(desc)?;
-    symbols.extend([0u64; 8]);
-    let c = polymod(symbols) ^ 1;
+    // Core expands the descriptor into a symbol list before checksumming it.
+    // That list holds the whole input, private key included, so the symbols
+    // are fed straight into the checksum state instead of being stored.
+    let mut chk = 1u64;
+    let mut group = 0u64;
+    let mut grouped = 0;
+    for c in desc.chars() {
+        let v = INPUT_CHARSET.find(c)? as u64;
+        chk = polymod_step(chk, v & 31);
+        group = group * 3 + (v >> 5);
+        grouped += 1;
+        if grouped == 3 {
+            chk = polymod_step(chk, group);
+            group = 0;
+            grouped = 0;
+        }
+    }
+    if grouped > 0 {
+        chk = polymod_step(chk, group);
+    }
+    for _ in 0..8 {
+        chk = polymod_step(chk, 0);
+    }
+    let c = chk ^ 1;
     Some(
         (0..8)
             .map(|i| char::from(CHECKSUM_CHARSET[((c >> (5 * (7 - i))) & 31) as usize]))
@@ -170,11 +168,19 @@ impl PkhDescriptor {
 
     /// `pkh(KEY/path/*)#checksum`. Contains the private key when `key` is one.
     pub fn to_string_with_checksum(&self) -> Zeroizing<String> {
-        let body = Zeroizing::new(format!("pkh({}/{}/*)", self.key.as_str(), self.path));
+        use std::fmt::Write as _;
+        // Pre-allocate the exact final length ("pkh(" + key + "/" + path + "/*)#" + 8-char checksum)
+        // so the buffer never reallocates and abandons an unzeroed copy of `key`.
+        let mut out = Zeroizing::new(String::with_capacity(
+            4 + self.key.len() + 1 + self.path.len() + 3 + 9,
+        ));
+        let _ = write!(out, "pkh({}/{}/*)", self.key.as_str(), self.path);
         // Base58 keys, digits, `h`, `/`, `*` and parentheses are all in the
         // input charset, so the checksum always exists.
-        let sum = checksum(&body).unwrap_or_default();
-        Zeroizing::new(format!("{}#{sum}", body.as_str()))
+        let sum = checksum(&out).unwrap_or_default();
+        out.push('#');
+        out.push_str(&sum);
+        out
     }
 
     /// The `m/…` path of the chain (`m/44'/1'/0'/0`).
@@ -319,29 +325,62 @@ pub struct ImportRequest {
     pub next_index: u32,
 }
 
-fn json_string(s: &str) -> String {
-    serde_json::Value::String(s.to_owned()).to_string()
+fn write_json_string(out: &mut String, s: &str) {
+    use std::fmt::Write as _;
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{08}' => out.push_str("\\b"),
+            '\u{0c}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
 }
 
 /// The `importdescriptors` request array, one object per line, as dashd's
 /// `importdescriptors '<json>'` takes it. Contains private keys when the
 /// descriptors are private.
 pub fn import_descriptors_json(requests: &[ImportRequest]) -> Zeroizing<String> {
-    let mut out = Zeroizing::new(String::from("[\n"));
+    use std::fmt::Write as _;
+    // Reserve an upper bound before writing any private key, so `out` never
+    // reallocates and frees a copy of one. A descriptor adds 17 bytes to its
+    // key and path, a JSON escape writes at most six bytes per input byte, and
+    // the rest of a line is under 160 bytes.
+    let cap: usize = 4 + requests
+        .iter()
+        .map(|r| 160 + 6 * (17 + r.descriptor.key.len() + r.descriptor.path.len()))
+        .sum::<usize>();
+    let mut out = Zeroizing::new(String::with_capacity(cap));
+    out.push_str("[\n");
     for (i, r) in requests.iter().enumerate() {
-        let ts = r
-            .timestamp
-            .map_or_else(|| "\"now\"".to_owned(), |t| t.to_string());
         let desc = r.descriptor.to_string_with_checksum();
-        out.push_str(&format!(
-            " {{\"desc\": {}, \"timestamp\": {ts}, \"active\": {}, \"internal\": {}, \"range\": [0, {}], \"next_index\": {}}}{}\n",
-            json_string(&desc),
+        out.push_str(" {\"desc\": ");
+        write_json_string(&mut out, &desc);
+        out.push_str(", \"timestamp\": ");
+        match r.timestamp {
+            Some(t) => {
+                let _ = write!(out, "{t}");
+            }
+            None => out.push_str("\"now\""),
+        }
+        let _ = writeln!(
+            out,
+            ", \"active\": {}, \"internal\": {}, \"range\": [0, {}], \"next_index\": {}}}{}",
             r.active,
             r.internal,
             r.range_end,
             r.next_index,
             if i + 1 < requests.len() { "," } else { "" },
-        ));
+        );
     }
     out.push_str("]\n");
     out
@@ -418,5 +457,19 @@ mod tests {
         assert!(strip_checksum(d).is_ok());
         assert_eq!(v[0]["range"][1], 999);
         assert_eq!(v[0]["timestamp"], 1_700_000_000u64);
+    }
+
+    #[test]
+    fn write_json_string_matches_serde_json() {
+        for sample in [
+            "pkh(tprv8ZgxMBicQKsPd/44h/1h/0h/0/*)#abcd1234",
+            "quote\"slash\\ctrl\x00\x08\x0c\n\r\t\x1f",
+            "café 🚀",
+        ] {
+            let mut got = String::new();
+            write_json_string(&mut got, sample);
+            let want = serde_json::Value::String(sample.to_owned()).to_string();
+            assert_eq!(got, want, "sample={sample:?}");
+        }
     }
 }

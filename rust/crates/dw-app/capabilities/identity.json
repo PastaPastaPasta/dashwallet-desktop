@@ -110,6 +110,12 @@
     "allow-dashpay-status",
     "allow-dashpay-sync-now",
     "allow-dashpay-sync-status",
-    "allow-protocol-compatibility"
+    "allow-protocol-compatibility",
+    "allow-send-route-quote",
+    "allow-send-route-start",
+    "allow-send-routes",
+    "allow-send-route-finish",
+    "allow-send-route-cancel",
+    "allow-send-route-dismiss"
   ]
 }

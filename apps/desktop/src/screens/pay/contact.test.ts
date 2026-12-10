@@ -78,7 +78,7 @@ describe("IOS-050 the picker (D4)", () => {
           ["dave", "Payments cannot be sent right now"],
         ],
       ],
-      ["requests", "Contact Requests", [["Grace", "Accept and pay"]]],
+      ["requests", "Contact Requests", [["Grace", "Accept and send"]]],
     ]);
     expect(pickerGroups({ updating: true, sections: [] })).toEqual([]);
     expect(pickerGroups(undefined)).toEqual([]);
@@ -113,9 +113,9 @@ describe("IOS-050 the banner (D6)", () => {
     expect(blocks(setup)).toBe(false);
     expect(payBanner(input({ detail: detail({ channel: "notEstablished" }) }))).toMatchObject({ kind: "note", text: expect.stringContaining("not set up yet") });
     const request = payBanner(input({ detail: detail({ relation: "pendingIncoming", channel: "notEstablished" }) }));
-    expect(request).toMatchObject({ kind: "note", text: expect.stringContaining("Accept and pay") });
+    expect(request).toMatchObject({ kind: "note", text: expect.stringContaining("Accept and send") });
     expect(blocks(payBanner(input({ detail: detail({ relation: "pendingIncoming" }), hasKeys: false })))).toBe(true);
-    expect(payBanner(input({ detail: detail({ relation: "pendingIncoming" }), hasKeys: false }))).toMatchObject({ kind: "enable", text: "Enable DashPay first. Then you can accept and pay." });
+    expect(payBanner(input({ detail: detail({ relation: "pendingIncoming" }), hasKeys: false }))).toMatchObject({ kind: "enable", text: "Enable DashPay first. Then you can accept and send." });
   });
 
   it("reads the Enable and broken-channel texts in the language in use", () => {
@@ -274,7 +274,7 @@ describe("IOS-050 U-03's promise and refusals for a contact (D9, D13)", () => {
     const text = (e: AppError) => sendErrorText(e, "test")?.text;
     expect(text(err("contact.payment_locked", { kind: "txid", txid: "d4".repeat(32) }))).toMatch(/Another payment to this contact/);
     expect(text(err("contact.channel_broken"))).toBe("Payments to this contact cannot be sent right now.");
-    expect(text(err("contact.ineligible", { kind: "ineligible", reason: "pendingIncoming" }))).toBe("Accept the contact request first, or use Accept and pay.");
+    expect(text(err("contact.ineligible", { kind: "ineligible", reason: "pendingIncoming" }))).toBe("Accept the contact request first, or use Accept and send.");
     expect(text(err("contact.ineligible", { kind: "ineligible", reason: "privateRequest" }))).toBe("They sent you a private contact request. DashPay Desktop can't reply to private requests yet, so it can't pay them. You can ignore the request in Contacts.");
     expect(text(err("contact.ineligible", { kind: "ineligible", reason: "isSelf" }))).toBe("This contact cannot be paid now.");
     expect(text(err("contact.self"))).toBe("This is you.");

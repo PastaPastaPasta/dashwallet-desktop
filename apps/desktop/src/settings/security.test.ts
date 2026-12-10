@@ -12,6 +12,8 @@ import { LockText } from "../onboarding/lock";
 import { WRONG_PASSPHRASE } from "../onboarding/model";
 import { PassphraseText } from "../onboarding/passphrase";
 import { DEFAULT_PREFS, ui } from "../app/ui";
+import { noteFunded } from "../app/backupReminder";
+import { readTxNote, writeTxNote } from "../history/notes";
 import { AUTO_LOCK_CHOICES, ChangePassphraseModel, EncryptModel, PaymentAuthModel, SecurityText, SpendLimitModel, WipeModel } from "./security";
 
 let fixture: FixtureHandle;
@@ -426,5 +428,31 @@ describe("wipe", () => {
     await model.wipe("");
     expect(model.step).toBe("done");
     expect(fixture.world.lock.state).toBe("noVault");
+  });
+
+  it("IOS109_wipePurgesLocalWalletNotesAndMetadata", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      get length() {
+        return store.size;
+      },
+      key: (i: number) => [...store.keys()][i] ?? null,
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+    const wid = fixture.world.wallets[0].summary.walletId;
+    writeTxNote(wid, "tx-1", "Sensitive note");
+    noteFunded(wid, 1000);
+    localStorage.setItem(`dashpay.coinjoin.explainer.seen:${wid}`, "1");
+    localStorage.setItem("dashpay.last-wallet:testnet", wid);
+
+    const model = await wipeReady();
+    await model.wipe(PASS);
+    expect(model.step).toBe("done");
+    expect(readTxNote(wid, "tx-1")).toBe("");
+    expect(store.has("dashwallet.backup-reminders")).toBe(false);
+    expect(store.has(`dashpay.coinjoin.explainer.seen:${wid}`)).toBe(false);
+    expect(store.has("dashpay.last-wallet:testnet")).toBe(false);
   });
 });

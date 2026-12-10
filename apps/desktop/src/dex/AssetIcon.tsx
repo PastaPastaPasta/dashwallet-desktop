@@ -81,14 +81,16 @@ const CHAIN_BADGE: Record<string, string> = {
   DASH: "DASH",
 };
 
+const asciiUpper = (s: string): string => s.replace(/[a-z]/g, (c) => c.toUpperCase());
+
 export function resolveAssetBadge(symbol: string): string | null {
-  const upper = symbol.trim().toUpperCase();
+  const upper = asciiUpper(symbol.trim());
   const key = ICON_URLS[upper] ? upper : SYMBOL_ALIAS[upper];
   return key ? ICON_URLS[key] ?? null : null;
 }
 
 export function resolveChainBadge(chain: string): string | null {
-  const upper = chain.trim().toUpperCase();
+  const upper = asciiUpper(chain.trim());
   const key = CHAIN_BADGE[upper];
   return key ? ICON_URLS[key] ?? null : null;
 }
@@ -167,11 +169,11 @@ export function AssetIcon({
       className="dex-asset-icon"
       style={{ width: size, height: size }}
       aria-hidden="true"
-      data-asset-symbol={symbol.toUpperCase()}
-      data-asset-chain={chain.toUpperCase()}
+      data-asset-symbol={asciiUpper(symbol)}
+      data-asset-chain={asciiUpper(chain)}
     >
       <span className="dex-asset-icon-main">
-        <CoinVisual src={assetSrc} fallbackLabel={symbol} fallbackKey={`asset:${symbol.toUpperCase()}`} size={size} />
+        <CoinVisual src={assetSrc} fallbackLabel={symbol} fallbackKey={`asset:${asciiUpper(symbol)}`} size={size} />
       </span>
       {showNetwork && (
         <span
@@ -179,7 +181,7 @@ export function AssetIcon({
           style={{ width: badgeSize, height: badgeSize }}
           title={chain}
         >
-          <CoinVisual src={chainSrc} fallbackLabel={chain} fallbackKey={`chain:${chain.toUpperCase()}`} size={badgeSize} />
+          <CoinVisual src={chainSrc} fallbackLabel={chain} fallbackKey={`chain:${asciiUpper(chain)}`} size={badgeSize} />
         </span>
       )}
     </span>
