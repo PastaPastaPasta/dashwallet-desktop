@@ -133,4 +133,14 @@ describe("AppConnectSheet", () => {
     expect(defensiveHtml).not.toContain('data-testid="connect-return-failed"');
     expect(defensiveHtml).toContain('data-testid="connect-close"');
   });
+
+  it("renders verified WalletConnect origin when walletConnect.verified is true", () => {
+    const html = renderSheet({
+      returnsTo: null,
+      walletConnect: { host: "wc-test.localhost", verified: true },
+      phase: "done",
+    });
+    expect(html).toContain('data-testid="connect-walletconnect-origin"');
+    expect(html).toContain("Requested over WalletConnect by wc-test.localhost — verified domain");
+  });
 });

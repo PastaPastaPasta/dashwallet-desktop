@@ -14,7 +14,7 @@ ARG DASH_HASH_SHA256=2490feb0bb186a03956a140bb077d196fa4e2b0c22c5df0517c5f1bbd6c
 RUN apt-get update -qq \
     && apt-get install -y -qq --no-install-recommends gcc libc6-dev curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-RUN curl -fsSL --retry 3 -o /tmp/dash_hash.tar.gz \
+RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 120 --retry-max-time 360 -o /tmp/dash_hash.tar.gz \
         "https://github.com/dashpay/dash_hash/archive/refs/tags/${DASH_HASH_VERSION}.tar.gz" \
     && echo "${DASH_HASH_SHA256}  /tmp/dash_hash.tar.gz" | sha256sum -c - \
     && pip wheel --no-deps --wheel-dir /wheels /tmp/dash_hash.tar.gz

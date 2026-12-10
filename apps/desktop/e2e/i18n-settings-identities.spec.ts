@@ -270,17 +270,25 @@ test.describe("usernames and amounts keep their order under ar-XB", () => {
     await inOrder(page.getByTestId("toolbar-menu-registering"), "the registering menu item");
   });
 
-  test("the build version reads left to right in About, Settings and Information", async ({ page }) => {
+  test("the build version, paths and user agent read left to right in About, Settings and Information", async ({ page }) => {
     const VERSION = /(0)\.1\.0-(d)ev/;
+    const PATH = /(\/)home\/user\/\.local\/share\/(d)ashwallet/;
+    const AGENT = /(\/)dashpay-desktop:(0)\.1\.0\//;
     await open(page, "funded");
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "about" }));
     await inOrder(page.getByTestId("about-version"), "the About sheet", VERSION);
     await page.keyboard.press("Escape");
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
+    await inOrder(page.getByTestId("settings-data-dir"), "Settings ▸ General data directory", PATH);
     await page.getByTestId("settings-tabs-about").click();
     await inOrder(page.getByTestId("settings-about-version"), "Settings ▸ About", VERSION);
+    await inOrder(page.getByTestId("settings-about-agent"), "Settings ▸ About user agent", AGENT);
+    await inOrder(page.getByTestId("settings-about-data-dir"), "Settings ▸ About data directory", PATH);
+    await inOrder(page.getByTestId("settings-about-backups"), "Settings ▸ About backups", PATH);
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "information" }));
-    await inOrder(page.getByTestId("information-general"), "Tools ▸ Information", VERSION);
+    await inOrder(page.getByTestId("information-general"), "Tools ▸ Information version", VERSION);
+    await inOrder(page.getByTestId("information-general"), "Tools ▸ Information user agent", AGENT);
+    await inOrder(page.getByTestId("information-general"), "Tools ▸ Information data directory", PATH);
   });
 
   test("the toolbar wallet button's accessible name isolates the whole username", async ({ page }) => {

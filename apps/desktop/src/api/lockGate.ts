@@ -220,7 +220,7 @@ export function followLockStatus(client: QueryClient): () => void {
  * lock status is read): Quit, Restart, Report a problem and the restore's calls, which run before the
  * stores open and touch no keys or funds. A first run reads the network choice and makes it
  * before any network is open, so no lock status is read and the gate stays closed: the switch
- * itself opens the chosen network and closes the vault of the one it leaves (#1867). */
+ * itself opens the chosen network and closes the vault of the one it leaves (issue 1867). */
 export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "launchInfo",
   "openNetwork",

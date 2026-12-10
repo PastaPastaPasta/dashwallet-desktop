@@ -559,6 +559,24 @@ export function pickOffersForAmount(
   return offers;
 }
 
+export function quoteBlocker(
+  offer: ProviderOffer | null,
+  { busy, watchOnly, comparing, estimatedShort, guestEmail }: {
+    busy: boolean;
+    watchOnly: boolean;
+    comparing: boolean;
+    estimatedShort: boolean;
+    guestEmail: string;
+  },
+) {
+  if (busy) return "busy";
+  if (watchOnly) return "watchOnly";
+  if (!offer) return comparing ? "comparing" : "amount";
+  if (estimatedShort) return "funds";
+  if (offer.provider === "bitrefill" && !offer.accountSignedIn && !guestEmail.trim()) return "receipt";
+  return null;
+}
+
 export interface ProviderCatalog {
   provider: ProviderId;
   /** The best discount any of its listings gives; `null` when unknown. */
@@ -641,11 +659,16 @@ export function formatDiscountBps(bps: number): string {
   return `${pct.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")}%`;
 }
 
-export function formatMoney(cents: number, currency = "USD"): string {
+/** Converts 1/100th major units (`cents`) to ISO 4217 minor units for `currency`. */
+export function centsToIsoMinor(cents: number, currency = "USD"): bigint {
   const code = currency.trim().toUpperCase() || "USD";
   const decimals = minorUnits(code);
-  const scaled = decimals === 0 ? BigInt(Math.round(cents / 100)) : BigInt(Math.round(cents)) * 10n ** BigInt(Math.max(0, decimals - 2));
-  return formatMinor(scaled, code);
+  return decimals === 0 ? BigInt(Math.round(cents / 100)) : BigInt(Math.round(cents)) * 10n ** BigInt(Math.max(0, decimals - 2));
+}
+
+export function formatMoney(cents: number, currency = "USD"): string {
+  const code = currency.trim().toUpperCase() || "USD";
+  return formatMinor(centsToIsoMinor(cents, code), code);
 }
 
 /** Formats money with the ISO code suffix only when `formatMoney` does not already include it (e.g. avoids "CHF 25.00 CHF"). */
@@ -946,11 +969,15 @@ export function estimateDuffs(
   nowMs: number,
 ): bigint | null {
   if (paymentMinor === null || paymentMinor <= 0 || !Number.isSafeInteger(paymentMinor)) return null;
-  const rate = rates?.find((r) => r.code === currency);
+  const code = currency.trim().toUpperCase();
+  if (!code) return null;
+  const rate = rates?.find((r) => r.code === code);
   if (!rate) return null;
   const age = nowMs - rate.rateAt * 1000;
   if (age < 0 || age > ESTIMATE_RATE_MAX_AGE_MS) return null;
-  return minorToDuffs(BigInt(paymentMinor), rate.price, currency);
+  const isoMinor = centsToIsoMinor(paymentMinor, code);
+  if (isoMinor <= 0n) return null;
+  return minorToDuffs(isoMinor, rate.price, code);
 }
 
 export interface Shortfall {

@@ -441,7 +441,7 @@ test.describe("Pay", () => {
     await expect(page.locator(".field-error", { hasText: /^Not enough fully mixed funds: 0\.00.* available\.$/ })).toBeVisible();
 
     await page.getByTestId("coin-choice-selected").check();
-    await expect(page.getByTestId("pay-problem")).toHaveText("Choose the coins to pay with.");
+    await expect(page.getByTestId("pay-problem")).toHaveText("Choose the coins to send with.");
     const rows = page.getByTestId("coin-table").locator("tbody tr");
     await expect(rows).toHaveCount(5);
     // The unconfirmed coin cannot be chosen.

@@ -1655,7 +1655,7 @@ select.verbatim,
 /* A disabled button stays readable in both themes (DEC-1058): the generated disabled tokens are
  * 40 % ink, and in the dark theme dark ink on a dark card. Text takes the tertiary role colour
  * (AA on both surfaces) on a neutral tint, whatever the style. */
-.dash-button:disabled:not(.dash-button-plainBlue):not(.dash-button-plainRed):not(.dash-button-plainWhite):not(.dash-button-tintedWhite) {
+.dash-button:disabled:not(.dash-button-plainBlue):not(.dash-button-plainRed):not(.dash-button-tintedWhite) {
   background: var(--dw-c-button-tinted-gray-background);
   color: var(--dw-role-text-tertiary);
 }
@@ -1663,11 +1663,6 @@ select.verbatim,
 .dash-button-plainBlue:disabled,
 .dash-button-plainRed:disabled {
   color: var(--dw-role-text-tertiary);
-}
-
-.dash-button-plainWhite {
-  background: transparent;
-  color: var(--dw-c-button-plain-white-content);
 }
 
 .dash-button-tintedWhite {
@@ -1688,11 +1683,17 @@ select.verbatim,
   display: flex;
   flex-direction: column;
   align-items: center;
-  height: calc(var(--dw-layout-hero-height) + var(--hero-held-line));
+  height: calc(var(--dw-layout-hero-height) + var(--hero-held-line) + var(--hero-tile-action));
   padding: var(--dw-space-l) var(--dw-layout-page-padding-h) 0;
   background: var(--dw-role-hero);
   color: var(--dw-role-text-on-hero);
   --hero-held-line: 0px;
+  --hero-tile-action: 0px;
+}
+
+/* A tile's own action row (Resume mixing): one small button's height, kept while mixing can stop or resume. */
+.hero-band:has(.hero-breakdown[data-action-row]) {
+  --hero-tile-action: calc(var(--dw-type-footnote-medium-line) + 2 * var(--dw-space-xs) + var(--dw-space-sm));
 }
 
 /* The line of coins a dropped payment holds: the band grows by it while it shows. */
@@ -1754,7 +1755,7 @@ select.verbatim,
 
 /* MP-01: the fiat row under the hero amount; the band grows by its line only while it shows. */
 .hero-band:has(.hero-fiat) {
-  height: calc(var(--dw-layout-hero-height) + var(--dw-type-footnote-line) + var(--hero-held-line));
+  height: calc(var(--dw-layout-hero-height) + var(--dw-type-footnote-line) + var(--hero-held-line) + var(--hero-tile-action));
 }
 
 .hero-held {
@@ -1844,6 +1845,63 @@ select.verbatim,
   padding: var(--dw-space-sm) var(--dw-space-l);
 }
 
+/* A tile with its own action (Resume mixing): the tile opens its sheet, the action sits under it. */
+.breakdown-slot {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.breakdown-slot > .breakdown-cell {
+  flex: 1 1 auto;
+}
+
+.breakdown-action {
+  display: flex;
+  align-items: center;
+  block-size: calc(var(--dw-type-footnote-medium-line) + 2 * var(--dw-space-xs));
+  padding: 0 var(--dw-space-l) var(--dw-space-sm);
+  box-sizing: content-box;
+}
+
+/* One line, as the band grows by one button: a long label ends in an ellipsis, its title whole. */
+.breakdown-action .dash-button {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding-block: var(--dw-space-xs);
+  line-height: var(--dw-type-footnote-medium-line);
+}
+
+/* The AA accent: the button's own light blue is below 4.5:1 at this size. */
+.breakdown-action .dash-button-filledWhiteBlue {
+  color: var(--dw-role-accent);
+}
+
+.breakdown-action .breakdown-why {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.breakdown-why {
+  font-size: var(--dw-type-caption2-size);
+  font-weight: var(--dw-type-caption2-weight);
+  line-height: var(--dw-type-caption2-line);
+  opacity: var(--dw-opacity-hero-secondary-text);
+}
+
+.balance-info-mixing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+  margin-top: var(--dw-space-m);
+}
+
 @media (min-width: 980px) {
   .hero-breakdown:has(> :nth-child(7)) .breakdown-cell {
     grid-template-columns: minmax(0, 1fr);
@@ -1860,7 +1918,8 @@ select.verbatim,
     max-width: none;
   }
 
-  .hero-breakdown:has(> :nth-child(9)) .breakdown-cell {
+  .hero-breakdown:has(> :nth-child(9)) .breakdown-cell,
+  .hero-breakdown:has(> :nth-child(9)) .breakdown-action {
     padding-inline: var(--dw-space-m);
   }
 
@@ -1871,6 +1930,10 @@ select.verbatim,
   .hero-breakdown:has(> :nth-child(9)) .breakdown-amount {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+
+  .hero-breakdown[data-action-row]:not(:has(.breakdown-action)) {
+    padding-bottom: var(--hero-tile-action);
   }
 }
 
@@ -1940,7 +2003,7 @@ select.verbatim,
   .hero-breakdown {
     flex-direction: column;
   }
-  .breakdown-cell {
+  .breakdown-cell, .breakdown-slot {
     flex-basis: auto;
   }
   .breakdown-divider {
@@ -3308,8 +3371,115 @@ select.verbatim,
   line-height: var(--dw-type-caption1-line);
 }
 
-.pay-from-row[data-disabled] :is(.pay-from-name, .pay-from-balance) {
+.pay-from-row[data-blocked] :is(.pay-from-name, .pay-from-balance) {
   color: var(--dw-role-text-secondary);
+}
+
+.pay-from-next {
+  grid-column: 2 / -1;
+  justify-self: start;
+}
+
+/* Shielded or Platform to a Dash address: the warning and its two choices (SendRoute.tsx). */
+.pay-route-warning {
+  display: grid;
+  gap: var(--dw-space-m);
+  margin-top: var(--dw-space-m);
+  padding: var(--dw-space-l);
+  border-radius: var(--dw-radius-standard);
+  background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card);
+  border: 1px solid var(--dw-role-warning);
+}
+
+.pay-route-warning-title {
+  margin: 0;
+  color: var(--dw-role-warning);
+  font-size: var(--dw-type-title3-size);
+  font-weight: var(--dw-type-title3-medium-weight);
+  line-height: var(--dw-type-title3-line);
+}
+
+.pay-route-warning-text,
+.pay-route-warning > .field-hint {
+  margin: 0;
+}
+
+.pay-route-warning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space-s);
+}
+
+.pay-route-step {
+  display: grid;
+  gap: var(--dw-space-xs);
+}
+
+.pay-route-step-title {
+  margin: 0;
+  font-size: var(--dw-type-headline-size);
+  font-weight: var(--dw-type-headline-weight);
+  line-height: var(--dw-type-headline-line);
+}
+
+.pay-route-step .sheet-text,
+.pay-route-step .field-hint {
+  margin: 0;
+}
+
+/* Two-step payments still open or just ended: on Pay and Home, across restarts. */
+.pay-routes {
+  display: grid;
+  gap: var(--dw-space-m);
+  margin-top: var(--dw-space-l);
+  padding: var(--dw-layout-card-padding);
+}
+
+.pay-routes-title {
+  margin: 0;
+  font-size: var(--dw-type-headline-size);
+  font-weight: var(--dw-type-headline-weight);
+  line-height: var(--dw-type-headline-line);
+}
+
+.pay-routes-list {
+  display: grid;
+  gap: var(--dw-space-m);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pay-route-row {
+  display: grid;
+  gap: var(--dw-space-xs);
+}
+
+.pay-route-row + .pay-route-row {
+  padding-top: var(--dw-space-m);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.pay-route-row > p {
+  margin: 0;
+}
+
+.pay-route-row-title {
+  font-weight: var(--dw-type-headline-weight);
+}
+
+.pay-route-row-to {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  overflow-wrap: anywhere;
+}
+
+.pay-route-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space-s);
+  margin-top: var(--dw-space-xs);
 }
 
 .pay-from-chosen {
@@ -5183,7 +5353,7 @@ select.verbatim,
   container: request-row / inline-size;
 }
 
-/* #1703: a narrow request row puts its chips and note under the name, so the name and the
+/* Issue 1703: a narrow request row puts its chips and note under the name, so the name and the
    username keep the row's width. */
 @container request-row (inline-size < 420px) {
   .contact-row > .contact-avatar {
@@ -9578,10 +9748,6 @@ button.hero-amount:hover:not(:disabled) {
 
 .dash-button-plainRed:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--dw-role-danger-tint);
-}
-
-.dash-button-plainWhite:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--dw-c-white-alpha15);
 }
 
 .dash-button-tintedWhite:hover:not(:disabled):not([aria-disabled="true"]) {

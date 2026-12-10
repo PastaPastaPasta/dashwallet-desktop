@@ -39,7 +39,7 @@
 use dw_uri::Network;
 use dw_uri::keyio;
 use std::fmt::Write as _;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 /// The four header lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -399,8 +399,42 @@ fn script_sort_key(s: &ScriptEntry, network: Network) -> [u8; 20] {
 /// order (time then key id; script id), whatever order `dump` holds them in.
 /// The result is `Zeroizing` because it contains every private key.
 pub fn write(dump: &DumpFile, network: Network) -> Zeroizing<String> {
-    let mut out = Zeroizing::new(String::new());
     let h = &dump.header;
+    // Pre-allocate an upper bound so `out` never reallocates while holding
+    // mnemonics, seeds, xprvs or WIF private keys.
+    let header_cap = 256
+        + h.created_by.len()
+        + h.created_on.len()
+        + h.best_block_hash.len()
+        + h.best_block_time.len();
+    let hd_cap = dump.hd.as_ref().map_or(0, |hd| {
+        256 + hd.mnemonic.len()
+            + hd.mnemonic_passphrase.len()
+            + hd.hd_seed_hex.len()
+            + hd.xprv.len()
+            + hd.xpub.len()
+            + hd.accounts.len() * 80
+    });
+    let keys_cap: usize = dump
+        .keys
+        .iter()
+        .map(|k| {
+            let role_len = match &k.role {
+                KeyRole::Label(l) => 6 + l.len() * 3,
+                KeyRole::Reserve | KeyRole::Change => 9,
+            };
+            let path_len = k.hdkeypath.as_ref().map_or(0, |p| 11 + p.len());
+            16 + k.wif.len() + k.time.len() + role_len + k.address.len() + path_len
+        })
+        .sum();
+    let scripts_cap: usize = dump
+        .scripts
+        .iter()
+        .map(|s| 32 + s.script_hex.len() + s.time.as_deref().unwrap_or("0").len() + s.address.len())
+        .sum();
+    let mut out = Zeroizing::new(String::with_capacity(
+        header_cap + hd_cap + keys_cap + scripts_cap + 32,
+    ));
     let _ = writeln!(out, "# Wallet dump created by {}", h.created_by);
     let _ = writeln!(out, "# * Created on {}", h.created_on);
     let _ = writeln!(
@@ -481,14 +515,19 @@ pub fn hd_section_from_seed(
     accounts: Vec<HdAccount>,
     network: Network,
 ) -> Result<HdSection, key_wallet::bip32::Error> {
-    let master = key_wallet::ExtendedPrivKey::new_master(network, seed)?;
+    let mut master = key_wallet::ExtendedPrivKey::new_master(network, seed)?;
     let xpub = key_wallet::ExtendedPubKey::from_priv(&master);
-    let hex: String = seed.iter().map(|b| format!("{b:02x}")).collect();
+    let xprv = Zeroizing::new(master.to_string());
+    master.private_key.zeroize();
+    let mut hex = Zeroizing::new(String::with_capacity(seed.len() * 2));
+    for b in seed {
+        let _ = write!(hex, "{b:02x}");
+    }
     Ok(HdSection {
         mnemonic: Zeroizing::new(mnemonic.to_owned()),
         mnemonic_passphrase: Zeroizing::new(mnemonic_passphrase.to_owned()),
-        hd_seed_hex: Zeroizing::new(hex),
-        xprv: Zeroizing::new(master.to_string()),
+        hd_seed_hex: hex,
+        xprv,
         xpub: xpub.to_string(),
         accounts,
     })
