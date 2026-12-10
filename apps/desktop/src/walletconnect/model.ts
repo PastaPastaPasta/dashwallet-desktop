@@ -42,6 +42,11 @@ export function verifyStatusText(status: WalletConnectVerifyStatus): string {
   return t(`walletconnect.verify.${status}`);
 }
 
+/** Suspicious proposals (`scam`, `domainMismatch`) make Reject the primary action and demote Approve. */
+export function rejectIsPrimary(status: WalletConnectVerifyStatus): boolean {
+  return status === "scam" || status === "domainMismatch";
+}
+
 export function peerInitial(name: string): string {
   const trimmed = name.trim();
   return trimmed.length > 0 ? trimmed[0].toUpperCase() : "?";

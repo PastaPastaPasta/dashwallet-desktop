@@ -250,7 +250,15 @@ test.describe("Live transfer steps", () => {
       expect(BigInt(unseen!)).toBeGreaterThan(0n);
       // The background refresh ends (the fixture's runs 8 s): the hint goes with the next read.
       await expect(shielded).not.toContainText("Syncing", { timeout: 20_000 });
-      expect(await amount.textContent()).toBe(during);
+      const after = await amount.textContent();
+      if (route === "shieldedToCore") {
+        // The v13 withdrawal fee (275,191,200 credits) has a 200-credit sub-duff remainder, so the
+        // duff-floored estimate during refresh can sit 1 duff above the credit-floored settled balance.
+        expect(during).toBe("0.74724809 tDASH");
+        expect(after).toBe("0.74724808 tDASH");
+      } else {
+        expect(after).toBe(during);
+      }
       await expect(page.getByTestId("shielded-unseen")).toHaveCount(0);
     });
   }
@@ -337,7 +345,8 @@ test.describe("Transfer grants", () => {
     await open(page, "funded");
     await openTransfer(page, "shieldedToCore");
     await page.getByTestId("transfer-amount").fill("0.5");
-    expect(await grantOf(page, "shielded-go")).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "50020000000" });
+    // v13 two-action base 162,851,200 + withdrawal document 112,340,000 = 275,191,200 credits.
+    expect(await grantOf(page, "shielded-go")).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "50275191200" });
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("On its way");
   });
 
@@ -345,8 +354,8 @@ test.describe("Transfer grants", () => {
     await open(page, "funded");
     await openTransfer(page, "shieldedToPlatform");
     await page.getByTestId("transfer-amount").fill("0.5");
-    expect(await grantOf(page, "shielded-go")).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "50026082800" });
-    // The fee is the spend's 20000000 plus the flat 6082800 of the Platform address it credits.
+    // v13 two-action base 162,851,200 + address surcharge 6,082,800 = 168,934,000 credits.
+    expect(await grantOf(page, "shielded-go")).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "50168934000" });
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved to Platform");
     await expect(page.getByTestId("shielded-outcome-text")).toHaveText("0.50000000 tDASH was added to your Platform balance.");
     expect(await callsOf(page, "unshield_to_platform")).toBe(1);
@@ -565,7 +574,7 @@ test.describe("Transfer quotes", () => {
     await open(page, "funded");
     await openTransfer(page, "shieldedToCore");
     await page.getByTestId("transfer-max").click();
-    await expect(page.getByTestId("transfer-amount")).toHaveValue(/^1\.24980*$/);
+    await expect(page.getByTestId("transfer-amount")).toHaveValue(/^1\.24724808$/);
     const grants = await page.evaluate(() => window.__dwFixture!.world.grants.length);
     await page.getByTestId("transfer-continue").click();
     await expect(page.getByTestId("shielded-quote")).toBeVisible();

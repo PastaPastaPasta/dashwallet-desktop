@@ -14,12 +14,22 @@ import { isAssetLockSpendable } from "./send";
 import { FIXTURE_NOW } from "./wallet";
 
 const CREDITS_PER_DUFF = 1000n;
-/** Platform's flat fee for a shield, a shielded transfer and a withdrawal, in credits. */
+/** Platform's flat fee for a shield, in credits. */
 const POOL_FEE_CREDITS = 10_000_000n;
-const TRANSFER_FEE_CREDITS = 20_000_000n;
+/** Platform's storage rate (disk 27,000 + processing 400 credits/byte) and v13 shielded spend fee constants
+ * matching `dpp::shielded::compute_minimum_shielded_fee`, `compute_shielded_unshield_fee`, and
+ * `compute_shielded_withdrawal_fee` (protocol version 13). */
+const STORAGE_CREDIT_PER_BYTE = 27_400n;
+const PROOF_VERIFICATION_FEE_CREDITS = 100_000_000n;
+const PER_ACTION_PROCESSING_FEE_CREDITS = 22_000_000n;
+const STORAGE_BYTES_PER_ACTION = 344n;
+const PROTOCOL_PER_ACTION_FEE_CREDITS = PER_ACTION_PROCESSING_FEE_CREDITS + STORAGE_BYTES_PER_ACTION * STORAGE_CREDIT_PER_BYTE;
 /** An unshield to Platform's flat cost on top of the spend's fee (`compute_shielded_unshield_fee`): the
  * address it credits, 222 bytes at 27,000 + 400 credits a byte. */
-export const UNSHIELD_ADDRESS_FEE_CREDITS = 222n * 27_400n;
+export const UNSHIELD_ADDRESS_FEE_CREDITS = 222n * STORAGE_CREDIT_PER_BYTE;
+/** A withdrawal to Core's flat cost on top of the spend's fee (`compute_shielded_withdrawal_fee`): the
+ * withdrawal document it writes, 4,100 bytes at 27,000 + 400 credits a byte. */
+export const WITHDRAWAL_DOCUMENT_FEE_CREDITS = 4_100n * STORAGE_CREDIT_PER_BYTE;
 /** The lock's fee bound, in duffs. */
 const LOCK_FEE_DUFFS = 1_000;
 /** The smallest lock whose credits clear the pool fee. */
@@ -290,6 +300,10 @@ function drainQuote(ctx: Ctx, walletId: string, call: string): { quote: MixedShi
 export const ACTION_FEE_CREDITS = 10_000_000n;
 const MIN_ACTIONS = 2;
 const actionsFee = (notes: number) => ACTION_FEE_CREDITS * BigInt(Math.max(notes, MIN_ACTIONS));
+/** Base shielded spend fee at the fixture's protocol version (v13): proof verification plus per-action
+ * processing and storage (`compute_minimum_shielded_fee`). Two actions = 162,851,200 credits. */
+export const protocolBaseFee = (notes: number): bigint =>
+  PROOF_VERIFICATION_FEE_CREDITS + PROTOCOL_PER_ACTION_FEE_CREDITS * BigInt(Math.max(notes, MIN_ACTIONS));
 
 /** The most notes one spend takes: a seventh action's proof puts the transition over Platform's
  * 20,480-byte limit (the engine's `shielded_bound::max_notes` at protocols 14 and 15). */
@@ -299,12 +313,12 @@ export const MAX_SPEND_NOTES = 6;
  * out (note_selection.rs): largest notes first, from the fee of `MIN_ACTIONS`, re-selected with the
  * fee of the notes taken. A shortfall names `amount` plus the fee it had reached, not the fee of every
  * note. Throws `{ needed }`. */
-export function noteSelectionFee(notes: readonly bigint[], amount: bigint, flat = 0n): bigint {
-  return noteSelection(notes, amount, flat).fee;
+export function noteSelectionFee(notes: readonly bigint[], amount: bigint, flat = 0n, baseFee: (n: number) => bigint = actionsFee): bigint {
+  return noteSelection(notes, amount, flat, baseFee).fee;
 }
 
 /** `noteSelectionFee`'s selection: its fee and how many notes it takes. */
-export function noteSelection(notes: readonly bigint[], amount: bigint, flat = 0n): { fee: bigint; taken: number } {
+export function noteSelection(notes: readonly bigint[], amount: bigint, flat = 0n, baseFee: (n: number) => bigint = actionsFee): { fee: bigint; taken: number } {
   const sorted = [...notes].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
   const all = sorted.reduce((n, v) => n + v, 0n);
   const select = (fee: bigint) => {
@@ -319,10 +333,10 @@ export function noteSelection(notes: readonly bigint[], amount: bigint, flat = 0
     }
     return { sum, taken };
   };
-  let estimate = actionsFee(MIN_ACTIONS) + flat;
+  let estimate = baseFee(MIN_ACTIONS) + flat;
   for (let i = 0; i < 6; i++) {
     const { sum, taken } = select(estimate);
-    const exact = actionsFee(taken) + flat;
+    const exact = baseFee(taken) + flat;
     if (sum >= amount + exact) return { fee: exact, taken };
     estimate = exact;
   }
@@ -330,13 +344,13 @@ export function noteSelection(notes: readonly bigint[], amount: bigint, flat = 0
 }
 
 /** The most one spend moves from `notes`: the largest `MAX_SPEND_NOTES` or fewer, less their fee. */
-export function mostInOneMove(notes: readonly bigint[], flat: bigint): bigint {
+export function mostInOneMove(notes: readonly bigint[], flat: bigint, baseFee: (n: number) => bigint = actionsFee): bigint {
   const sorted = [...notes].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0)).slice(0, MAX_SPEND_NOTES);
   let sum = 0n;
   let most = 0n;
   sorted.forEach((v, i) => {
     sum += v;
-    const left = sum - actionsFee(i + 1) - flat;
+    const left = sum - baseFee(i + 1) - flat;
     if (left > most) most = left;
   });
   return most;
@@ -357,15 +371,15 @@ function spendQuote(ctx: Ctx, walletId: string, credits: string, expected: boole
   if (c <= 0n) raise(SHIELDED_CODES.belowMinimum, "below the minimum", { kind: "number", value: 1 });
   const short = (needed: bigint) => raise(SHIELDED_CODES.insufficientFunds, "insufficient funds", { kind: "credits", needed: String(needed), available: s.balance });
   const notes = notesOf(s);
-  let fee = TRANSFER_FEE_CREDITS + flat;
+  let fee = protocolBaseFee(MIN_ACTIONS) + flat;
   if (notes) {
     let taken = 0;
     try {
-      ({ fee, taken } = noteSelection(notes, c, flat));
+      ({ fee, taken } = noteSelection(notes, c, flat, protocolBaseFee));
     } catch (e) {
       short((e as { needed: bigint }).needed);
     }
-    if (taken > MAX_SPEND_NOTES) raise(SHIELDED_CODES.tooManyNotes, "too many notes for one transition", { kind: "spendNotes", notes: taken, max: MAX_SPEND_NOTES, most: String(mostInOneMove(notes, flat)) });
+    if (taken > MAX_SPEND_NOTES) raise(SHIELDED_CODES.tooManyNotes, "too many notes for one transition", { kind: "spendNotes", notes: taken, max: MAX_SPEND_NOTES, most: String(mostInOneMove(notes, flat, protocolBaseFee)) });
   }
   const total = c + fee;
   if (total > BigInt(s.balance)) short(total);
@@ -574,12 +588,12 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
   },
   unshield_quote: ({ walletId, credits }: { walletId: string; credits: string; to: string | null }, ctx: Ctx) => {
     refuseSpendsOff(ctx, walletId, "unshield_quote");
-    return spendQuote(ctx, walletId, credits, true, "unshield_quote");
+    return spendQuote(ctx, walletId, credits, true, "unshield_quote", WITHDRAWAL_DOCUMENT_FEE_CREDITS);
   },
   unshield_to_core: ({ walletId, credits, to: payTo, grant, confirmUnrecorded }: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean }, ctx: Ctx): ShieldedSpendOutcome => {
     refuseSpendsOff(ctx, walletId, "unshield_to_core");
     gateUnrecorded(ctx, walletId, "unshield_to_core", confirmUnrecorded);
-    const q = spendQuote(ctx, walletId, credits, true, "unshield_to_core");
+    const q = spendQuote(ctx, walletId, credits, true, "unshield_to_core", WITHDRAWAL_DOCUMENT_FEE_CREDITS);
     const s = ctx.world.pending.shielded!;
     if (s.poolTooSmall && !s.poolTooSmallHeld) {
       ctx.moveStage?.("shieldedProof");

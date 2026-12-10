@@ -62,8 +62,8 @@ test.describe("Pay from Shielded: Max", () => {
       await page.getByTestId("pay-address").fill(TO);
       await expect(page.getByTestId("pay-max")).toBeEnabled();
       await shot(page, `${theme}-send-form`);
-      // 1.25 less the fixture's fee of 0.0002: the whole quote, then one re-quote of what it leaves.
-      await max(page, "1.24980000", 2);
+      // 1.25 less the v13 two-action fee of 162,851,200 credits (0.001628512 tDASH), floored to whole duffs.
+      await max(page, "1.24837148", 2);
       await shot(page, `${theme}-send-max`);
       expect(await seriousAxeViolations(page)).toEqual([]);
       expect(errors).toEqual([]);
@@ -71,16 +71,16 @@ test.describe("Pay from Shielded: Max", () => {
 
     test(`Confirm quotes Max's amount again and sends no more than that quote (${theme})`, async ({ page }) => {
       const errors = await payTo(page, "funded", theme);
-      await max(page, "1.24980000", 2);
+      await max(page, "1.24837148", 2);
       await page.getByTestId("pay-continue").click();
-      await expect(page.getByTestId("shielded-quote-total")).toContainText("1.25");
+      await expect(page.getByTestId("shielded-quote-total")).toContainText("1.24999999");
       await shot(page, `${theme}-send-max-confirm`);
       if (theme === "dark") return;
       await page.getByTestId("shielded-go").click();
       await authorize(page);
       await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
-      expect(await lastGrant(page)).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "125000000000" });
-      await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.balance)).toBe("0");
+      expect(await lastGrant(page)).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "124999999200" });
+      await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.balance)).toBe("800");
       expect(errors).toEqual([]);
     });
   }
@@ -88,18 +88,18 @@ test.describe("Pay from Shielded: Max", () => {
   for (const theme of THEMES) {
     test(`over three notes takes the fee of all three: one more quote, and the send spends the balance exactly (${theme})`, async ({ page }) => {
       const errors = await payTo(page, "shielded-three-notes", theme);
-      // 1.25 less 0.0003 (three actions): the first refusal names the two-action fee, the second the three.
-      await max(page, "1.24970000", 3);
+      // 1.25 less the v13 three-action fee of 194,276,800 credits (0.001942768 tDASH), floored to whole duffs.
+      await max(page, "1.24805723", 3);
       await shot(page, `${theme}-send-max-three-notes`);
       if (theme === "dark") return;
       await page.getByTestId("pay-continue").click();
-      await expect(page.getByTestId("shielded-quote-fee")).toContainText("0.0003");
-      await expect(page.getByTestId("shielded-quote-total")).toContainText("1.25");
+      await expect(page.getByTestId("shielded-quote-fee")).toContainText("0.00194276");
+      await expect(page.getByTestId("shielded-quote-total")).toContainText("1.24999999");
       await page.getByTestId("shielded-go").click();
       await authorize(page);
       await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
-      expect(await lastGrant(page)).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "125000000000" });
-      await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.balance)).toBe("0");
+      expect(await lastGrant(page)).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "124999999800" });
+      await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.balance)).toBe("200");
       expect(errors).toEqual([]);
     });
   }
@@ -108,7 +108,8 @@ test.describe("Pay from Shielded: Max", () => {
     await page.goto(fixtureUrl("shielded-three-notes", "light"));
     await openTransfer(page, "shieldedToCore");
     await page.getByTestId("transfer-max").click();
-    await expect(page.getByTestId("transfer-amount")).toHaveValue("1.24970000");
+    // 1.25 less v13 three-action withdrawal fee (194,276,800 + 112,340,000 = 306,616,800 credits), floored to whole duffs.
+    await expect(page.getByTestId("transfer-amount")).toHaveValue("1.24693383");
     expect(await callsOf(page, "unshield_quote")).toBe(3);
     await expect(page.getByTestId("transfer-continue")).toBeEnabled();
   });

@@ -17,9 +17,6 @@ export function SummaryDisclosure({ summary, children, testId, open }: { summary
 export const payoutFeeCredits = (credits: string, expectedDuffs: number): bigint =>
   BigInt(credits) - BigInt(expectedDuffs) * CREDITS_PER_DUFF;
 
-/** The payout carries a Core fee: a duff or more, not only the fraction of a duff no payout keeps. */
-export const paysCoreFee = (fee: bigint): boolean => fee >= CREDITS_PER_DUFF;
-
 export type FeeBound = "exact" | "about" | "atMost";
 /** One fee of a review. `bound`: the fee is an estimate, or a limit the charge stays within. */
 export type ReviewFee = { label: string; credits: bigint; testId?: string; bound?: FeeBound };

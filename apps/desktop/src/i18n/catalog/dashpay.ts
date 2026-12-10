@@ -930,6 +930,7 @@ export const dashpay = {
     },
     returnsTo: "Returns you to {host}",
     walletConnectOrigin: "Requested over WalletConnect by {host} — domain not verified",
+    walletConnectOriginVerified: "Requested over WalletConnect by {host} — verified domain",
     signInAs: "Sign in as",
     asks: "The app asks for:",
     grant: {

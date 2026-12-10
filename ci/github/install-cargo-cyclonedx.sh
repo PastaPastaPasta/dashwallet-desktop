@@ -21,7 +21,7 @@ if [[ -n "$cache" && -f "$tarball" ]]; then
   from="the Actions cache"
 else
   mkdir -p "$(dirname "$tarball")"
-  curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 -o "$tarball.part" "$from"
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 120 --retry-max-time 360 -o "$tarball.part" "$from"
   mv "$tarball.part" "$tarball"
 fi
 actual=$(sha256sum < "$tarball")

@@ -60,19 +60,22 @@ export function TransferOutcome({
               {refreshing && <p data-testid={`${prefix}-refreshing`}>{typeof refreshing === "string" ? refreshing : t("transfer.outcome.refreshing")}</p>}
             </div>
             {details}
-            {identifiers.map(({ value, transaction }) => (
+            {identifiers.map(({ value, transaction }, i) => {
+              const explorerTestId = identifiers.length === 1 ? "transfer-outcome-explorer" : `transfer-outcome-explorer-${i}`;
+              return (
               <div className="transfer-outcome-id" key={value}>
                 <span className="detail-label">{t(transaction ? "transfer.outcome.txid" : "transfer.outcome.reference")}</span>
                 <CopyValue value={value} action={t(transaction ? "transfer.outcome.copyTxid" : "transfer.outcome.copyReference")} truncate mono />
                 {transaction && explorerUrl(kind, value) && (
-                  <DashButton variant="plainBlue" size="small" data-testid="transfer-outcome-explorer" onClick={() => {
+                  <DashButton variant="plainBlue" size="small" data-testid={explorerTestId} onClick={() => {
                     setExplorerFailed(null);
                     void backend.openTxInExplorer(value).catch(() => setExplorerFailed(value));
                   }}>{t("transfer.outcome.explorer")}</DashButton>
                 )}
                 {explorerFailed === value && <p className="form-problem" role="alert">{t("transfer.outcome.explorerFailed")}</p>}
               </div>
-            ))}
+              );
+            })}
           </div>
         </SummaryDisclosure>
       ) : null}
