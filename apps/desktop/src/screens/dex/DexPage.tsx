@@ -240,7 +240,8 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
       attempt.walletSwitched = false;
       attempt.unwatch?.();
       attempt.unwatch = ui.subscribe(() => {
-        if (ui.get().walletId !== walletId) attempt.walletSwitched = true;
+        const shown = ui.get().walletId;
+        if (shown !== null && shown !== walletId) attempt.walletSwitched = true;
       });
       return true;
     },

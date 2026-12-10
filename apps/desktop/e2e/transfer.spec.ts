@@ -566,7 +566,7 @@ test.describe("Transfer quotes", () => {
     expect(await callsOf(page, "platform_move_to_core")).toBe(1);
     await release(page);
     await expect(dialog.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
-    await expect(dialog.getByRole("button")).toHaveText("Done");
+    await expect(dialog.locator(".transfer-outcome-actions").getByRole("button")).toHaveText(["Done"]);
     expect(await callsOf(page, "platform_move_to_core")).toBe(1);
   });
 
