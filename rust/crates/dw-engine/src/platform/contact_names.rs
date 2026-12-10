@@ -30,7 +30,7 @@ use crate::{NetworkSession, PlatformChange, WalletId};
 
 /// The wallet-scoped setting that holds the name a contact was added by:
 /// the key is this and the contact's Base58 id, the value the name.
-pub(crate) const CHOSEN_PREFIX: &str = "dp_contact_name/";
+pub(super) const CHOSEN_PREFIX: &str = "dp_contact_name/";
 
 /// How long a fetched name is shown before it is asked for again.
 const FRESH: Duration = Duration::from_secs(3600);
@@ -91,10 +91,10 @@ fn ordered(mut names: Vec<String>) -> Vec<String> {
 /// added any other way shows.
 pub(super) fn pick<'a>(labels: &'a [String], chosen: Option<&str>) -> Option<&'a str> {
     let first = labels.first()?;
-    let normalized = chosen.map(convert_to_homograph_safe_chars);
-    let Some(named) =
-        (labels.iter()).find(|l| Some(convert_to_homograph_safe_chars(l)) == normalized)
-    else {
+    let Some(named) = chosen.and_then(|c| {
+        let c = convert_to_homograph_safe_chars(c);
+        (labels.iter()).find(|l| convert_to_homograph_safe_chars(l) == c)
+    }) else {
         return Some(first);
     };
     if is_contested_username(named) {
@@ -408,9 +408,7 @@ impl NetworkSession {
             }
         });
     }
-}
 
-impl NetworkSession {
     /// Loads wallet `id`'s chosen names from app.sqlite in the background,
     /// once; `identity` gets a `Contacts` signal when they land.
     fn load_chosen_names(&self, id: WalletId, identity: &str) {
@@ -462,7 +460,7 @@ impl NetworkSession {
 }
 
 /// The `CHOSEN_PREFIX` key of `contact`.
-pub(crate) fn chosen_key(contact: &Identifier) -> String {
+fn chosen_key(contact: &Identifier) -> String {
     format!("{CHOSEN_PREFIX}{}", contact.to_string(Encoding::Base58))
 }
 
@@ -564,7 +562,7 @@ mod tests {
             let provenance = Arc::new(Provenance::open(appdb));
             let b = Mutex::new(None);
             names.claim([bob], waiter("a"));
-            names.land(bob, Ok(vec!["bob".into()]), &|contact, label| {
+            names.land(bob, Ok(vec!["bob".into()]), &|contact, labels| {
                 assert!(names.states.try_lock().is_err(), "published unlocked");
                 // Worker B.
                 let (b_names, b_provenance) = (names.clone(), Arc::clone(&provenance));
