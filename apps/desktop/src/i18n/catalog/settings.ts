@@ -394,6 +394,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     minutes: { one: "{amount} minute", other: "{amount} minutes" },
     hours: { one: "{amount} hour", other: "{amount} hours" },
     lockedAutomatically: "Locked automatically.",
+    lockedMixingContinues: "Locked automatically. Mixing continues.",
     privacy: "Privacy",
     autohideBalance: "Hide balances when the app starts",
     payments: "Payments",

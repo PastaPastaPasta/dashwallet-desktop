@@ -14,4 +14,7 @@ export const pt: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "O valor mínimo da troca é {amount}.",
   "dex.sell.maxAboveMaximum": "O valor máximo da troca é {amount}.",
   "dex.sell.maxUnavailable": "Não foi possível calcular o máximo. Tente novamente.",
+  "lock.mixingContinues": "Bloqueada, a mistura continua. A carteira é bloqueada por completo quando a mistura termina ou para.",
+  "settings.security.lockedMixingContinues": "Bloqueada automaticamente. A mistura continua.",
+  "coinjoin.autoLock": "O bloqueio automático está ativado ({after}): quando ele bloqueia a carteira, a mistura continua e todo o resto precisa da sua senha.",
 };

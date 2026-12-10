@@ -14,4 +14,7 @@ export const de: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "Der Mindestbetrag für den Tausch ist {amount}.",
   "dex.sell.maxAboveMaximum": "Der Höchstbetrag für den Tausch ist {amount}.",
   "dex.sell.maxUnavailable": "Der Höchstbetrag konnte nicht berechnet werden. Versuche es erneut.",
+  "lock.mixingContinues": "Gesperrt, das Mischen läuft weiter. Die Wallet wird vollständig gesperrt, wenn das Mischen endet oder stoppt.",
+  "settings.security.lockedMixingContinues": "Automatisch gesperrt. Das Mischen läuft weiter.",
+  "coinjoin.autoLock": "Automatische Sperre ist an ({after}): Wenn sie die Wallet sperrt, läuft das Mischen weiter, und alles andere braucht dein Passwort.",
 };

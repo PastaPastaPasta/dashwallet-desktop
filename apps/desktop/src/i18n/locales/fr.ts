@@ -14,4 +14,7 @@ export const fr: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "Le montant minimum de l’échange est de {amount}.",
   "dex.sell.maxAboveMaximum": "Le montant maximum de l’échange est de {amount}.",
   "dex.sell.maxUnavailable": "Impossible de calculer le maximum. Réessayez.",
+  "lock.mixingContinues": "Verrouillé, le mélange continue. Le portefeuille se verrouille entièrement quand le mélange se termine ou s’arrête.",
+  "settings.security.lockedMixingContinues": "Verrouillé automatiquement. Le mélange continue.",
+  "coinjoin.autoLock": "Le verrouillage automatique est activé ({after}) : quand il verrouille le portefeuille, le mélange continue et tout le reste demande votre mot de passe.",
 };

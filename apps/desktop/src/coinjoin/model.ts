@@ -567,10 +567,10 @@ export function resumeView(status: CoinJoinStatus | undefined, { lock, syncing, 
   return { kind: "resume", short: null, reason: syncing ? t("coinjoin.resume.syncing") : null };
 }
 
-/** What may stop mixing, said under the CoinJoin page's button (the design's "Lock and
+/** What the lock does to mixing, said under the CoinJoin page's button (the design's "Lock and
  * passphrase"), each on its own line: the lock state's line, and whether auto lock is on and
  * armed, which it is only while an encrypted vault is unlocked, fully or for mixing only
- * (settings/autoLock.ts): exactly when it would lock the wallet and stop mixing. */
+ * (settings/autoLock.ts): exactly when it would lock the wallet, with mixing going on. */
 export function coinjoinCaveats(lock: LockStateName | undefined, encrypted: boolean | undefined, autoLockSecs: number | null): { lock: string | null; autoLock: boolean } {
   return { lock: lockLine(lock), autoLock: autoLockSecs !== null && armedFor(lock, encrypted) };
 }

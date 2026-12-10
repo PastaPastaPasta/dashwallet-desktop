@@ -14,4 +14,7 @@ export const zh: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "最低兑换金额为 {amount}。",
   "dex.sell.maxAboveMaximum": "最高兑换金额为 {amount}。",
   "dex.sell.maxUnavailable": "无法计算最大金额。请重试。",
+  "lock.mixingContinues": "已锁定，混币继续进行。混币完成或停止后，钱包将完全锁定。",
+  "settings.security.lockedMixingContinues": "已自动锁定。混币继续进行。",
+  "coinjoin.autoLock": "自动锁定已开启（{after}）：锁定钱包时混币会继续，其他所有操作都需要输入密码。",
 };

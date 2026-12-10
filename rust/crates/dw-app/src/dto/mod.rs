@@ -519,6 +519,12 @@ pub struct LockStatus {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub unsealed_links: bool,
+    /// Locked while CoinJoin mixing continues (auto-lock while mixing):
+    /// `state` is `locked`, and the vault keeps its key for mixing alone
+    /// until mixing ends, then locks fully. Absent when `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub mixing_continues: bool,
 }
 
 impl From<VaultStatus> for LockStatus {
@@ -531,6 +537,7 @@ impl From<VaultStatus> for LockStatus {
             retry_after_secs,
             wallets_with_secrets,
             unsealed_links,
+            mixing_continues,
         } = s;
         LockStatus {
             state: state.into(),
@@ -540,6 +547,7 @@ impl From<VaultStatus> for LockStatus {
             retry_after_secs,
             wallets_with_secrets: wallets_with_secrets.iter().map(hex::encode).collect(),
             unsealed_links,
+            mixing_continues,
         }
     }
 }

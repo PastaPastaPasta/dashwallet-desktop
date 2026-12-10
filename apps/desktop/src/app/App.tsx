@@ -121,10 +121,10 @@ function useAutoLock(backend: Backend, client: QueryClient, status: LockStatus |
     const timer = new AutoLockTimer();
     timer.arm(secs, () => {
       const since = lockGeneration();
-      return backend.lock().then(
-        () => {
+      return backend.autoLock().then(
+        (report) => {
           closeWalletGate(client, since);
-          showShellToast(SecurityText.lockedAutomatically);
+          showShellToast(report.status.mixingContinues ? SecurityText.lockedMixingContinues : SecurityText.lockedAutomatically);
         },
         (e) => showShellToast(t("app.lockFailed", { error: errorMessage(e) })),
       );

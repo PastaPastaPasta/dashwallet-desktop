@@ -34,6 +34,7 @@ export const SecurityText = withTable(
     "encryptFirst",
     "autohideBalance",
     "lockedAutomatically",
+    "lockedMixingContinues",
     "wipeTitle",
     "wipeMessage",
     "wipeAcceptPhrase",

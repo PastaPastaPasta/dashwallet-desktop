@@ -14,4 +14,7 @@ export const it: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "L’importo minimo dello scambio è {amount}.",
   "dex.sell.maxAboveMaximum": "L’importo massimo dello scambio è {amount}.",
   "dex.sell.maxUnavailable": "Impossibile calcolare il massimo. Riprova.",
+  "lock.mixingContinues": "Bloccato, il mixing continua. Il wallet si blocca del tutto quando il mixing finisce o si ferma.",
+  "settings.security.lockedMixingContinues": "Bloccato automaticamente. Il mixing continua.",
+  "coinjoin.autoLock": "Il blocco automatico è attivo ({after}): quando blocca il wallet, il mixing continua e tutto il resto richiede la tua password.",
 };

@@ -14,4 +14,7 @@ export const tr: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "Takas için asgari tutar {amount}.",
   "dex.sell.maxAboveMaximum": "Takas için azami tutar {amount}.",
   "dex.sell.maxUnavailable": "Azami tutar hesaplanamadı. Tekrar deneyin.",
+  "lock.mixingContinues": "Kilitli, karıştırma devam ediyor. Karıştırma bittiğinde veya durduğunda cüzdan tamamen kilitlenir.",
+  "settings.security.lockedMixingContinues": "Otomatik olarak kilitlendi. Karıştırma devam ediyor.",
+  "coinjoin.autoLock": "Otomatik kilit açık ({after}): cüzdanı kilitlediğinde karıştırma devam eder ve diğer her şey için parolanız gerekir.",
 };

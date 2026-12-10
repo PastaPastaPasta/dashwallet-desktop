@@ -14,4 +14,7 @@ export const ar: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "الحد الأدنى للمبادلة هو {amount}.",
   "dex.sell.maxAboveMaximum": "الحد الأقصى للمبادلة هو {amount}.",
   "dex.sell.maxUnavailable": "تعذّر حساب الحد الأقصى. أعد المحاولة.",
+  "lock.mixingContinues": "مقفلة، والخلط مستمر. تُقفل المحفظة بالكامل عند انتهاء الخلط أو توقفه.",
+  "settings.security.lockedMixingContinues": "قُفلت تلقائيًا. الخلط مستمر.",
+  "coinjoin.autoLock": "القفل التلقائي مفعّل ({after}): عندما يقفل المحفظة يستمر الخلط، ويحتاج كل ما عداه إلى كلمة المرور.",
 };

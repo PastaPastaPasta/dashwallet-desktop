@@ -14,4 +14,7 @@ export const ko: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "스왑 최소 금액은 {amount}입니다.",
   "dex.sell.maxAboveMaximum": "스왑 최대 금액은 {amount}입니다.",
   "dex.sell.maxUnavailable": "최대 금액을 계산할 수 없습니다. 다시 시도하세요.",
+  "lock.mixingContinues": "잠겼지만 믹싱은 계속됩니다. 믹싱이 끝나거나 멈추면 지갑이 완전히 잠깁니다.",
+  "settings.security.lockedMixingContinues": "자동으로 잠겼습니다. 믹싱은 계속됩니다.",
+  "coinjoin.autoLock": "자동 잠금이 켜져 있습니다({after}): 지갑을 잠가도 믹싱은 계속되며, 그 외의 모든 작업에는 암호가 필요합니다.",
 };

@@ -2000,7 +2000,13 @@ walletsWithSecrets: Array<string>,
  * it: its seal failed or a crash stopped it (DP5-01 D26). The next
  * unlock or stash call seals it. Absent when `false`.
  */
-unsealedLinks?: boolean, };
+unsealedLinks?: boolean,
+/**
+ * Locked while CoinJoin mixing continues (auto-lock while mixing):
+ * `state` is `locked`, and the vault keeps its key for mixing alone
+ * until mixing ends, then locks fully. Absent when `false`.
+ */
+mixingContinues?: boolean, };
 
 /**
  * What `mn_shared_send_maintenance` handed off: a dissolution as a ProTx

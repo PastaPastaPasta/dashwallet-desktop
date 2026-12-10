@@ -14,4 +14,7 @@ export const es: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "El importe mínimo del intercambio es {amount}.",
   "dex.sell.maxAboveMaximum": "El importe máximo del intercambio es {amount}.",
   "dex.sell.maxUnavailable": "No se pudo calcular el máximo. Inténtalo de nuevo.",
+  "lock.mixingContinues": "Bloqueada, la mezcla continúa. La billetera se bloquea por completo cuando la mezcla termina o se detiene.",
+  "settings.security.lockedMixingContinues": "Bloqueada automáticamente. La mezcla continúa.",
+  "coinjoin.autoLock": "El bloqueo automático está activado ({after}): cuando bloquea la billetera, la mezcla continúa y todo lo demás necesita tu contraseña.",
 };

@@ -14,4 +14,7 @@ export const ja: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "交換の最低額は {amount} です。",
   "dex.sell.maxAboveMaximum": "交換の上限額は {amount} です。",
   "dex.sell.maxUnavailable": "最大額を計算できませんでした。もう一度お試しください。",
+  "lock.mixingContinues": "ロック中ですが、ミキシングは続いています。ミキシングが完了または停止すると、ウォレットは完全にロックされます。",
+  "settings.security.lockedMixingContinues": "自動的にロックされました。ミキシングは続いています。",
+  "coinjoin.autoLock": "自動ロックはオンです（{after}）：ウォレットをロックしてもミキシングは続き、それ以外の操作にはパスフレーズが必要です。",
 };
