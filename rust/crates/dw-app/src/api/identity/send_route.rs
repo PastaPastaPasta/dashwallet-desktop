@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use dw_engine::platform::{self as engine, DashPay};
 use dw_engine::{
-    NetworkSession, RoutePlan, RouteSource, RouteState, RouteStep1, RouteView, Step1Evidence,
-    WalletId,
+    NetworkSession, RouteAuto, RoutePlan, RouteSource, RouteState, RouteStep1, RouteView,
+    Step1Evidence, WalletId,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -100,8 +100,34 @@ impl From<RouteState> for SendRouteState {
     }
 }
 
+/// Whether step 2 runs on its own once the funds are ready. `off`: Finish
+/// sends it (the route was not armed since the app started and the vault was
+/// fully unlocked, or the wallet asks for the passphrase for every payment).
+/// `armed`: it sends on its own once the funds arrive while the vault is
+/// fully unlocked. `refused`: the automatic attempt met `error`; Finish may
+/// still send it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SendRouteAuto {
+    Off,
+    Armed,
+    Refused { error: AppError },
+}
+
+impl From<RouteAuto> for SendRouteAuto {
+    fn from(a: RouteAuto) -> Self {
+        match a {
+            RouteAuto::Off => SendRouteAuto::Off,
+            RouteAuto::Armed => SendRouteAuto::Armed,
+            RouteAuto::Refused(r) => SendRouteAuto::Refused {
+                error: r.error().into(),
+            },
+        }
+    }
+}
+
 /// A two-step payment as Pay and Home show it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SendRouteView {
     pub id: String,
@@ -128,6 +154,8 @@ pub struct SendRouteView {
     /// a route given up for a new one while its source held no record of
     /// step 1.
     pub step1_known: bool,
+    /// Whether step 2 runs on its own.
+    pub auto: SendRouteAuto,
 }
 
 impl From<RouteView> for SendRouteView {
@@ -147,6 +175,7 @@ impl From<RouteView> for SendRouteView {
             state: v.state.into(),
             arrived_duffs: v.arrived_duffs,
             step1_known: v.step1_known,
+            auto: v.auto.into(),
         }
     }
 }
@@ -461,8 +490,7 @@ pub(crate) async fn finish(
     id: &str,
     grant: String,
 ) -> Result<SendRouteView, AppError> {
-    let draft = session.route_draft(wallet, id).await?;
-    session.route_send(wallet, id, draft, grant).await?;
+    session.route_finish(wallet, id, grant).await?;
     view_of(session, dashpay, wallet, id).await
 }
 
@@ -489,6 +517,36 @@ pub(crate) async fn dismiss(
     let e = evidence(session, dashpay, wallet).await?;
     let e = e.get(id).copied().unwrap_or(Step1Evidence::Unknown);
     Ok(session.route_dismiss(wallet, id, e).await?)
+}
+
+/// The engine events after which a ready route's step 2 may run on its own:
+/// coins changed (the funds may have arrived or been InstantSend-locked), a
+/// wallet loaded, or the vault was fully unlocked (which arms every open
+/// route, so a restart sends nothing before the user unlocks).
+pub(crate) fn wakes_auto_finish(event: &crate::bridge::AppEvent) -> bool {
+    use crate::bridge::AppEvent as E;
+    use crate::dto::LockStateName;
+    matches!(
+        event,
+        E::Balances { .. }
+            | E::NewTransactions { .. }
+            | E::HistoryChanged { .. }
+            | E::WalletLoadChanged { .. }
+            | E::VaultLockState {
+                state: LockStateName::Unlocked,
+                ..
+            }
+    )
+}
+
+/// One automatic pass of the open session (`NetworkSession::route_auto_finish`).
+pub(crate) async fn auto_finish(session: Arc<NetworkSession>) {
+    for (_, id, outcome) in session.route_auto_finish().await {
+        match outcome {
+            Ok(_) => tracing::info!(route = %id, "a two-step payment's step 2 ran on its own"),
+            Err(e) => tracing::info!(route = %id, error = %e, "a two-step payment's automatic step 2 was refused"),
+        }
+    }
 }
 
 #[cfg(test)]

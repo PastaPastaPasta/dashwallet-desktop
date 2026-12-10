@@ -15,7 +15,7 @@ mod marketplace;
 mod names;
 mod platform_addresses;
 mod registration;
-mod send_route;
+pub(crate) mod send_route;
 mod shielded;
 mod startup;
 mod tokens;

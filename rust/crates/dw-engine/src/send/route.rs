@@ -31,8 +31,20 @@
 //!   failed for good, and when a new route starts beside a route that reads
 //!   as not moved: funds that reach the old route's address later never
 //!   ready it, so a route given up for a new one can never pay too.
+//!
+//! Step 2 runs on its own once the route is ready (one click: the user's
+//! Start is the consent), through [`NetworkSession::route_finish`], the same
+//! call Finish makes. A route is armed for it when Start records it, and
+//! every open route is armed again when the vault is fully unlocked; after a
+//! restart nothing is armed until that unlock. [`NetworkSession::
+//! route_auto_finish`] runs one pass: it signs only while the vault is fully
+//! unlocked (or unencrypted) and the wallet does not ask for the passphrase
+//! for every payment, under a credential-free `Spend` grant the vault issues
+//! by its own rules. Each armed route gets one attempt per arming; a refused
+//! one is kept for the card, which offers Finish.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use dashcore::hashes::sha256;
@@ -42,6 +54,7 @@ use super::{FeeMode, Recipient, SendFailure, TxDraft, validate_recipients};
 use crate::coins::CoinFilter;
 use crate::session::NetworkSession;
 use crate::{EngineError, WalletId};
+use dw_vault::{Credential, GrantPurpose, LockState, VaultError};
 
 /// Settings key prefix of a route record in its wallet's scope.
 pub(crate) const ROUTE_PREFIX: &str = "send-route:";
@@ -165,10 +178,117 @@ impl RouteState {
     }
 }
 
+/// Why the automatic step 2 of a route did not pay: the refusal Finish
+/// would have met.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RouteAutoRefusal {
+    Send(SendFailure),
+    Vault(VaultError),
+    Other(String),
+}
+
+impl RouteAutoRefusal {
+    fn of(e: &EngineError) -> Self {
+        match e {
+            EngineError::Send(f) => Self::Send(f.clone()),
+            EngineError::Vault(v) => Self::Vault(v.clone()),
+            other => Self::Other(other.to_string()),
+        }
+    }
+
+    /// The refusal as the error Finish returns.
+    pub fn error(&self) -> EngineError {
+        match self {
+            Self::Send(f) => EngineError::Send(f.clone()),
+            Self::Vault(v) => EngineError::Vault(v.clone()),
+            Self::Other(s) => EngineError::Internal(s.clone()),
+        }
+    }
+}
+
+/// Whether step 2 runs on its own when the route is ready.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RouteAuto {
+    /// It does not: the route was not armed in this session (a restart
+    /// before the next full unlock), or the wallet asks for the passphrase
+    /// for every payment. Finish sends it.
+    Off,
+    /// It does, once the funds are ready and the vault is fully unlocked.
+    Armed,
+    /// Its attempt was refused; Finish may still send it.
+    Refused(RouteAutoRefusal),
+}
+
+/// A route's key in the session's automatic step 2 state.
+type AutoKey = (WalletId, String);
+
+/// The session's automatic step 2 (one click), in memory only: a restart
+/// arms nothing until the vault is fully unlocked.
+#[derive(Default)]
+pub(crate) struct RouteAutoRuntime {
+    /// Routes whose ready funds step 2 sends without Finish.
+    armed: Mutex<HashSet<AutoKey>>,
+    /// The refusal of a route's last automatic attempt.
+    refused: Mutex<HashMap<AutoKey, RouteAutoRefusal>>,
+    /// The vault was fully unlocked since the last pass: the next one arms
+    /// every open route.
+    unlocked: AtomicBool,
+    /// One pass at a time; `again`: a pass was asked for while one ran.
+    pass: tokio::sync::Mutex<()>,
+    again: AtomicBool,
+    /// Tests: the broadcaster of the automatic step 2's draft.
+    #[cfg(test)]
+    pub(crate) broadcaster: Mutex<Option<Arc<dyn super::TestBroadcaster>>>,
+    /// Tests: holds the next automatic step 2 after its grant, before
+    /// Finish's call (reached, release).
+    #[cfg(test)]
+    #[allow(clippy::type_complexity)]
+    pub(crate) before_finish: Mutex<
+        Option<(
+            std::sync::mpsc::Sender<()>,
+            tokio::sync::oneshot::Receiver<()>,
+        )>,
+    >,
+}
+
+impl RouteAutoRuntime {
+    fn arm(&self, key: AutoKey) {
+        self.refused.lock().unwrap().remove(&key);
+        self.armed.lock().unwrap().insert(key);
+    }
+
+    /// Ends the route's automatic step 2: it was sent, cancelled or ended.
+    fn forget(&self, key: &AutoKey) {
+        self.armed.lock().unwrap().remove(key);
+        self.refused.lock().unwrap().remove(key);
+    }
+
+    fn state(&self, key: &AutoKey) -> RouteAuto {
+        if let Some(r) = self.refused.lock().unwrap().get(key) {
+            return RouteAuto::Refused(r.clone());
+        }
+        match self.armed.lock().unwrap().contains(key) {
+            true => RouteAuto::Armed,
+            false => RouteAuto::Off,
+        }
+    }
+}
+
+/// The `Spend` cap of step 2: the route's amount and room for its network
+/// fee (the renderer's Finish asks for the same).
+pub fn route_finish_cap(record: &RouteRecord) -> u64 {
+    record.amount_duffs + (record.step2_fee_duffs * 10).max(FINISH_FEE_ROOM)
+}
+
+/// The least room step 2's grant leaves for its fee.
+const FINISH_FEE_ROOM: u64 = 10_000;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RouteView {
     pub record: RouteRecord,
     pub state: RouteState,
+    /// Whether step 2 runs on its own.
+    pub auto: RouteAuto,
     /// Spendable at the route's address now.
     pub arrived_duffs: u64,
     /// Whether what the state says of step 1 (moved or not) rests on
@@ -444,8 +564,10 @@ impl NetworkSession {
                 }
             }
         }
+        let auto = self.route_auto.state(&(wallet, record.id.clone()));
         Ok(RouteView {
             step1_known: known,
+            auto,
             record,
             state,
             arrived_duffs: arrived,
@@ -460,7 +582,21 @@ impl NetworkSession {
         wallet: WalletId,
         evidence: &HashMap<String, Step1Evidence>,
     ) -> Result<Vec<RouteView>, EngineError> {
-        self.route_views_as(wallet, evidence, false).await
+        let mut views = self.route_views_as(wallet, evidence, false).await?;
+        if views.iter().any(|v| v.auto == RouteAuto::Armed) && !self.route_auto_allowed().await? {
+            for v in &mut views {
+                if v.auto == RouteAuto::Armed {
+                    v.auto = RouteAuto::Off;
+                }
+            }
+        }
+        Ok(views)
+    }
+
+    /// Whether the wallet's settings let step 2 sign on its own: not while
+    /// it asks for the passphrase for every payment (an encrypted vault).
+    async fn route_auto_allowed(self: &Arc<Self>) -> Result<bool, EngineError> {
+        Ok(!self.vault().status().encrypted || !self.payment_authentication().await?.on)
     }
 
     async fn route_views_as(
@@ -567,6 +703,9 @@ impl NetworkSession {
             serde_json::to_string(&record).map_err(|e| EngineError::Internal(e.to_string()))?;
         self.appdb_op(move |db| db.set_setting_durable(&scope, &key, Some(&value)))
             .await?;
+        // The user's Start is the consent to step 2: it runs on its own once
+        // the funds are ready.
+        self.route_auto.arm((wallet, record.id.clone()));
         Ok((record, running))
     }
 
@@ -613,6 +752,7 @@ impl NetworkSession {
             ..before.clone()
         };
         self.route_replace(wallet, &before, Some(&after)).await?;
+        self.route_auto.forget(&(wallet, id.to_owned()));
         self.route_view(wallet, after, evidence, true).await
     }
 
@@ -629,7 +769,9 @@ impl NetworkSession {
         if view.state.open() {
             return Err(refused(view.state.reason()));
         }
-        self.route_replace(wallet, &view.record, None).await
+        self.route_replace(wallet, &view.record, None).await?;
+        self.route_auto.forget(&(wallet, id.to_owned()));
+        Ok(())
     }
 
     /// Step 2's draft: the recipient and exactly the route's amount, the
@@ -693,8 +835,176 @@ impl NetworkSession {
         draft
             .broadcast_invoice(prepared, route_key(wallet, id))
             .await?;
+        self.route_auto.forget(&(wallet, id.to_owned()));
         self.route_view(wallet, record, Step1Evidence::Unknown, true)
             .await
+    }
+
+    /// Finish: step 2 of a ready route under `grant` (a `Spend` grant of at
+    /// least [`route_finish_cap`]), as [`Self::route_draft`] then
+    /// [`Self::route_send`]. The user's Finish and the automatic step 2 both
+    /// go through here.
+    pub async fn route_finish(
+        self: &Arc<Self>,
+        wallet: WalletId,
+        id: &str,
+        grant: String,
+    ) -> Result<RouteView, EngineError> {
+        let draft = self.route_draft(wallet, id).await?;
+        #[cfg(test)]
+        if let Some(b) = self.route_auto.broadcaster.lock().unwrap().clone() {
+            *draft.broadcaster.lock().unwrap() = Some(b);
+        }
+        self.route_send(wallet, id, draft, grant).await
+    }
+
+    /// Notes a full unlock of the vault: the next automatic pass arms every
+    /// open route (a restart arms none before it).
+    pub(crate) fn route_note_unlock(&self) {
+        self.route_auto.unlocked.store(true, Ordering::SeqCst);
+    }
+
+    /// One automatic pass: step 2 of every armed route that is ready, while
+    /// the vault is fully unlocked (or unencrypted) and the wallet does not
+    /// ask for the passphrase for every payment. Each ready route gets one
+    /// attempt per arming, through [`Self::route_finish`] under a
+    /// credential-free `Spend` grant the vault issues by its own rules
+    /// (never while locked or unlocked for mixing only). A route still
+    /// moving stays armed. Returns each attempt's outcome. A pass asked for
+    /// while one runs makes that one run again.
+    pub async fn route_auto_finish(
+        self: &Arc<Self>,
+    ) -> Vec<(WalletId, String, Result<RouteView, EngineError>)> {
+        let auto = &self.route_auto;
+        let Ok(_pass) = auto.pass.try_lock() else {
+            auto.again.store(true, Ordering::SeqCst);
+            return Vec::new();
+        };
+        let mut outcomes = Vec::new();
+        loop {
+            auto.again.store(false, Ordering::SeqCst);
+            match self.route_auto_pass().await {
+                Ok(mut done) => outcomes.append(&mut done),
+                Err(e) => {
+                    tracing::debug!(error = %e, "the automatic step 2 waits for a later pass")
+                }
+            }
+            if !auto.again.load(Ordering::SeqCst) {
+                return outcomes;
+            }
+        }
+    }
+
+    async fn route_auto_pass(
+        self: &Arc<Self>,
+    ) -> Result<Vec<(WalletId, String, Result<RouteView, EngineError>)>, EngineError> {
+        let auto = &self.route_auto;
+        if auto.unlocked.swap(false, Ordering::SeqCst) {
+            let this = Arc::clone(self);
+            let infos = self
+                .rt
+                .spawn_blocking(move || this.wallet_infos())
+                .await
+                .map_err(|e| EngineError::Internal(e.to_string()))??;
+            for wallet in infos.into_iter().map(|i| i.wallet_id) {
+                for record in self.route_records(wallet).await? {
+                    let given_up = matches!(record.step1, RouteStep1::Refused { .. });
+                    if !record.cancelled && !given_up {
+                        auto.arm((wallet, record.id));
+                    }
+                }
+            }
+        }
+        let armed: Vec<AutoKey> = auto.armed.lock().unwrap().iter().cloned().collect();
+        if armed.is_empty() {
+            return Ok(Vec::new());
+        }
+        if !matches!(
+            self.vault().status().state,
+            LockState::Unlocked | LockState::Unencrypted
+        ) || !self.route_auto_allowed().await?
+        {
+            return Ok(Vec::new());
+        }
+        let mut outcomes = Vec::new();
+        for key in armed {
+            if let Some(outcome) = self.route_auto_attempt(&key).await {
+                outcomes.push((key.0, key.1, outcome));
+            }
+        }
+        Ok(outcomes)
+    }
+
+    /// The automatic step 2 of one armed route: `None` while it is not
+    /// ready (still moving it stays armed; ended, it is forgotten).
+    async fn route_auto_attempt(
+        self: &Arc<Self>,
+        key: &AutoKey,
+    ) -> Option<Result<RouteView, EngineError>> {
+        let (wallet, id) = (key.0, key.1.as_str());
+        let view = match self.route_record(wallet, id).await {
+            Ok(record) => {
+                self.route_view(wallet, record, Step1Evidence::Unknown, false)
+                    .await
+            }
+            Err(e) => Err(e),
+        };
+        let view = match view {
+            Ok(v) => v,
+            Err(e) => {
+                self.route_auto.forget(key);
+                return Some(Err(e));
+            }
+        };
+        match view.state {
+            RouteState::Moving => return None,
+            RouteState::Ready => {}
+            _ => {
+                self.route_auto.forget(key);
+                return None;
+            }
+        }
+        // One attempt per arming: a refusal waits for Finish or the next unlock.
+        self.route_auto.armed.lock().unwrap().remove(key);
+        let cap = route_finish_cap(&view.record);
+        let wallet_key = wallet.0;
+        let grant = self
+            .vault_op(move |v| {
+                v.authorize(
+                    GrantPurpose::Spend { max_duffs: cap },
+                    Some(&wallet_key),
+                    Credential::None,
+                )
+            })
+            .await;
+        let outcome = match grant {
+            Ok(grant) => {
+                #[cfg(test)]
+                let held = self.route_auto.before_finish.lock().unwrap().take();
+                #[cfg(test)]
+                if let Some((reached, release)) = held {
+                    let _ = reached.send(());
+                    let _ = release.await;
+                }
+                let id_of_grant = grant.id.clone();
+                let out = self.route_finish(wallet, id, grant.id).await;
+                if out.is_err() {
+                    self.vault().revoke_grant(&id_of_grant);
+                }
+                out
+            }
+            Err(e) => Err(e),
+        };
+        if let Err(e) = &outcome {
+            // Cancelled, sent or no longer ready meanwhile: that answer is the card's.
+            let route_answer = matches!(e, EngineError::Send(SendFailure::RouteRefused { .. }));
+            if !route_answer {
+                tracing::info!(error = %e, "the automatic step 2 was refused; Finish is offered");
+                (self.route_auto.refused.lock().unwrap())
+                    .insert(key.clone(), RouteAutoRefusal::of(e));
+            }
+        }
+        Some(outcome)
     }
 }
 

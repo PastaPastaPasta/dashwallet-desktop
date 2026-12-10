@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SendRouteView } from "../../api/generated/types";
 import { appError } from "../../onboarding/testWorld";
-import { finishCap, routeErrorText, routeOpen, routeText, SendRouteFlow, type SendRouteApi } from "./sendRoute";
+import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeText, SendRouteFlow, type SendRouteApi } from "./sendRoute";
 
 const view = (state: SendRouteView["state"], source: SendRouteView["source"] = "platform"): SendRouteView => ({
   id: "r1",
@@ -20,6 +20,7 @@ const view = (state: SendRouteView["state"], source: SendRouteView["source"] = "
   state,
   arrivedDuffs: 0,
   step1Known: true,
+  auto: { kind: "off" },
 });
 const amount = (d: number) => `${d / 1e8} tDASH`;
 const refused = (reason: string) => appError("send.route_refused", { kind: "reason", reason });
@@ -99,6 +100,26 @@ describe("two-step payment words", () => {
     for (const code of ["send.amount_exceeds_balance", "send.no_peers", "send.tx_too_large", "send.grant_exceeded", "send.something_new", "storage"]) {
       expect(routeErrorText(appError(code as never), "finish", fmt)).not.toMatch(/send\.|_|stopped with/);
     }
+  });
+
+  it("says step 2 sends on its own while it is armed, and Finish otherwise", () => {
+    const armed = (state: SendRouteView["state"], arrivedDuffs = 25_001_000) => routeText({ ...view(state), arrivedDuffs, auto: { kind: "armed" } }, amount).text;
+    expect(armed({ kind: "moving" }, 0)).toBe("Step 1: moving the funds to your Dash wallet. Sends automatically when the funds arrive.");
+    expect(armed({ kind: "ready" })).toBe("The funds are in your Dash wallet. They're sent to the recipient automatically while your wallet is unlocked, or Finish to send them now.");
+    // After a restart (nothing armed before the unlock), or a wallet that asks every payment: Finish.
+    expect(routeText({ ...view({ kind: "moving" }) }, amount).text).toBe("Step 1: moving the funds to your Dash wallet. This can take a few minutes.");
+    expect(routeText({ ...view({ kind: "ready" }), arrivedDuffs: 25_001_000 }, amount).text).toBe("The funds are in your Dash wallet. Finish to send them to the recipient.");
+  });
+
+  it("gives a refused automatic step 2's reason in Finish's plain words, only while Finish is offered", () => {
+    const refusedAuto = (state: SendRouteView["state"], code: string): SendRouteView => ({ ...view(state), auto: { kind: "refused", error: appError(code as never) } });
+    expect(autoRefusalText(refusedAuto({ kind: "ready" }, "send.amount_with_fee_exceeds_balance"), fmt)).toBe(
+      "Couldn't send automatically. Your Dash wallet doesn't have enough to pay the recipient: the moved funds were spent or arrived short. Add funds to your Dash wallet and Finish again, or Cancel.",
+    );
+    expect(autoRefusalText(refusedAuto({ kind: "ready" }, "send.no_peers"), fmt)).toBe("Couldn't send automatically. No connection to the Dash network. The payment was not sent.");
+    expect(autoRefusalText(refusedAuto({ kind: "ready" }, "vault.credential_required"), fmt)).not.toMatch(/vault\.|_/);
+    expect(autoRefusalText(refusedAuto({ kind: "sent", txid: "a" }, "send.no_peers"), fmt)).toBeNull();
+    expect(autoRefusalText({ ...view({ kind: "ready" }), auto: { kind: "armed" } }, fmt)).toBeNull();
   });
 
   it("is open while moving or ready only", () => {

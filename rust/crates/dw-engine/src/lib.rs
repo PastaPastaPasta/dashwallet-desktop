@@ -140,8 +140,8 @@ pub use receive::{AddressFilter, AddressInfo, ReceiveRequest};
 pub use restore_gate::{RestoreStatus, RestoreWait};
 pub use send::psbt::{PsbtAnalysis, PsbtFailure, PsbtOutputInfo, PsbtSignability};
 pub use send::route::{
-    RoutePlan, RouteRecord, RouteSource, RouteState, RouteStep1, RouteView, Step1Evidence,
-    Step1Running, route_in_flight, route_step2_fee,
+    RouteAuto, RouteAutoRefusal, RoutePlan, RouteRecord, RouteSource, RouteState, RouteStep1,
+    RouteView, Step1Evidence, Step1Running, route_finish_cap, route_in_flight, route_step2_fee,
 };
 pub use send::{
     BroadcastOutcome, ChangePolicy, CoinSource, ContactRecipient, FeeMode, MAX_TX_FEE,

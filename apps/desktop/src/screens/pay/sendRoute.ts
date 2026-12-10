@@ -78,11 +78,12 @@ export function routeText(v: SendRouteView, amount: (duffs: number) => string): 
   const title = t("pay.route.card.to", { amount: amount(v.amountDuffs), source });
   switch (v.state.kind) {
     case "moving":
-      return { title, text: t("pay.route.card.moving") };
+      return { title, text: v.auto.kind === "armed" ? t("pay.route.card.movingAuto") : t("pay.route.card.moving") };
     case "ready":
       // Ready stays ready once the funds arrived: they may have been spent since, or arrived short.
       // Below the amount itself, step 2 needs other coins for more than its fee.
-      return { title, text: v.arrivedDuffs >= v.amountDuffs ? t("pay.route.card.ready") : t("pay.route.card.readyShort", { amount: amount(v.amountDuffs) }) };
+      if (v.arrivedDuffs < v.amountDuffs) return { title, text: t("pay.route.card.readyShort", { amount: amount(v.amountDuffs) }) };
+      return { title, text: v.auto.kind === "armed" ? t("pay.route.card.readyAuto") : t("pay.route.card.ready") };
     case "sent":
       return { title, text: t("pay.route.card.sent") };
     case "notMoved":
@@ -92,6 +93,13 @@ export function routeText(v: SendRouteView, amount: (duffs: number) => string): 
       if (!v.step1Known) return { title, text: v.state.moved ? t("pay.route.card.cancelledUnknown") : t("pay.route.card.cancelledNoRecord", { source }) };
       return { title, text: v.state.moved ? t("pay.route.card.cancelledMoved") : t("pay.route.card.cancelledNotMoved") };
   }
+}
+
+/** Why step 2 did not run on its own, as Finish's refusal reads; `null` unless it was refused
+ * while the route is still open (Finish is offered). */
+export function autoRefusalText(v: SendRouteView, f: RouteErrorFormat): string | null {
+  if (v.auto.kind !== "refused" || !routeOpen(v)) return null;
+  return t("pay.route.card.autoRefused", { reason: routeErrorText(v.auto.error, "finish", f) });
 }
 
 export type Busy = "start" | "finish" | "cancel" | "dismiss";

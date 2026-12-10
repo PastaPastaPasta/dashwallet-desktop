@@ -7,8 +7,8 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::send::route::{
-    RoutePlan, RouteRecord, RouteSource, RouteState, RouteStep1, RouteView, Step1Evidence,
-    Step1Running, route_key,
+    RouteAuto, RoutePlan, RouteRecord, RouteSource, RouteState, RouteStep1, RouteView,
+    Step1Evidence, Step1Running, route_key,
 };
 
 const AMOUNT: u64 = 20_000_000;
@@ -646,4 +646,417 @@ fn a_cancel_while_the_source_cannot_be_read_does_not_claim_funds_moved() {
     let arrived = f.view(&record.id, Step1Evidence::Unknown);
     assert_eq!(arrived.state, RouteState::Cancelled { moved: true });
     assert!(arrived.step1_known);
+}
+
+/// A network hand-off that stops where the app would crash: after step 2 is
+/// signed and before its sent mark (`after_record`), or after the mark and
+/// before the network (`before_entry`). It says when it got there.
+struct Crash {
+    after_record: bool,
+    reached: std::sync::mpsc::Sender<()>,
+}
+
+impl crate::send::TestBroadcaster for Crash {
+    fn before_entry(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+        if self.after_record {
+            return Box::pin(async {});
+        }
+        let _ = self.reached.send(());
+        Box::pin(std::future::pending())
+    }
+
+    fn after_record(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+        if !self.after_record {
+            return Box::pin(async {});
+        }
+        let _ = self.reached.send(());
+        Box::pin(std::future::pending())
+    }
+
+    fn broadcast(
+        &self,
+        tx: &Transaction,
+        _first: bool,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<
+                    Output = Result<dashcore::Txid, platform_wallet::PlatformWalletError>,
+                > + Send,
+        >,
+    > {
+        let txid = tx.txid();
+        Box::pin(async move { Ok(txid) })
+    }
+}
+
+type AutoOutcome = Vec<(WalletId, String, Result<RouteView, EngineError>)>;
+
+impl Fixture {
+    /// The automatic step 2 hands off to a network that accepts it.
+    fn accept_auto(&self) {
+        *self.session.route_auto.broadcaster.lock().unwrap() = Some(Arc::new(AcceptBroadcast));
+    }
+
+    /// One automatic pass.
+    fn auto(&self) -> AutoOutcome {
+        self.engine.block_on(self.session.route_auto_finish())
+    }
+
+    /// A route whose step 1 went out and whose funds are spendable at its
+    /// address: ready.
+    fn ready_route(&self) -> (RouteRecord, OutPoint) {
+        let own = self.own_address();
+        let (record, running) = self.begin(&own).unwrap();
+        self.note(&record.id, RouteStep1::Sent { reference: None });
+        drop(running);
+        let coin = self.credit_at(&own, 40, EXPECTED, true);
+        (record, coin)
+    }
+
+    fn bound(&self, id: &str) -> Option<String> {
+        self.engine
+            .block_on(self.session.invoice_payment(route_key(self.wallet, id)))
+            .unwrap()
+    }
+
+    fn unlock(&self, scope: dw_vault::UnlockScope) {
+        self.engine
+            .block_on(
+                self.session
+                    .vault_op(move |v| v.unlock(b"pass phrase", scope).map(|_| ())),
+            )
+            .unwrap();
+    }
+
+    /// The vault locked, then fully unlocked (the signing window opens).
+    fn relock_and_unlock(&self) {
+        self.session.lock_vault_sync().unwrap();
+        self.unlock(dw_vault::UnlockScope::Full);
+    }
+
+    /// An automatic pass on the engine's runtime that stops at `crash`'s
+    /// point; returns once it got there, the task still held there.
+    fn auto_until_crash(&self, after_record: bool) -> tokio::task::JoinHandle<AutoOutcome> {
+        let (reached, at) = std::sync::mpsc::channel();
+        *self.session.route_auto.broadcaster.lock().unwrap() = Some(Arc::new(Crash {
+            after_record,
+            reached,
+        }));
+        let session = Arc::clone(&self.session);
+        let task = self
+            .session
+            .rt
+            .spawn(async move { session.route_auto_finish().await });
+        at.recv_timeout(Duration::from_secs(60))
+            .expect("the automatic step 2 reached the crash point");
+        task
+    }
+}
+
+fn sent(outcome: &AutoOutcome, id: &str) -> bool {
+    outcome.iter().any(|(_, i, r)| {
+        i == id && matches!(r, Ok(v) if matches!(v.state, RouteState::Sent { .. }))
+    })
+}
+
+#[test]
+fn step2_runs_on_its_own_once_the_funds_are_ready() {
+    let f = fixture(false);
+    f.accept_auto();
+    let own = f.own_address();
+    let (record, running) = f.begin(&own).unwrap();
+    f.note(&record.id, RouteStep1::Sent { reference: None });
+    drop(running);
+    // Start armed it; the funds are not there yet: nothing runs, it stays armed.
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, RouteState::Moving);
+    assert_eq!(view.auto, RouteAuto::Armed);
+    assert!(f.auto().is_empty());
+    // Not trusted yet: still waiting.
+    f.credit_at(&own, 41, EXPECTED, false);
+    assert!(f.auto().is_empty());
+    f.credit_at(&own, 42, EXPECTED, true);
+    let outcome = f.auto();
+    assert!(sent(&outcome, &record.id), "{outcome:?}");
+    let txid = f.bound(&record.id).expect("step 2 is bound to the route");
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, RouteState::Sent { txid });
+    assert_eq!(view.auto, RouteAuto::Off);
+    // Once: no second pass, no Finish, pays again.
+    assert!(f.auto().is_empty());
+    assert_eq!(refusal(f.finish(&record.id)), "sent");
+}
+
+#[test]
+fn no_automatic_step2_while_locked_or_unlocked_for_mixing_only() {
+    let f = fixture(true);
+    f.relock_and_unlock();
+    f.accept_auto();
+    let (record, _) = f.ready_route();
+    f.session.lock_vault_sync().unwrap();
+    // Locked: nothing is signed, nothing is tried, the route stays ready and armed.
+    assert!(f.auto().is_empty());
+    assert_eq!(f.bound(&record.id), None);
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, RouteState::Ready);
+    assert_eq!(view.auto, RouteAuto::Armed);
+    // Unlocked for mixing only: still nothing.
+    f.unlock(dw_vault::UnlockScope::MixingOnly);
+    assert!(f.auto().is_empty());
+    assert_eq!(f.bound(&record.id), None);
+    assert_eq!(
+        f.view(&record.id, Step1Evidence::Unknown).auto,
+        RouteAuto::Armed
+    );
+    // Fully unlocked: it pays, once.
+    f.unlock(dw_vault::UnlockScope::Full);
+    assert!(sent(&f.auto(), &record.id));
+    assert!(f.bound(&record.id).is_some());
+}
+
+#[test]
+fn no_automatic_step2_while_the_wallet_asks_for_the_passphrase_every_payment() {
+    let f = fixture(true);
+    f.relock_and_unlock();
+    f.accept_auto();
+    let (record, _) = f.ready_route();
+    let grant = f.engine.block_on(f.session.vault_op(|v| {
+        v.authorize(
+            GrantPurpose::ChangeCredential,
+            None,
+            Credential::Passphrase(b"pass phrase"),
+        )
+    }));
+    f.engine
+        .block_on(
+            f.session
+                .set_payment_authentication(true, grant.unwrap().id),
+        )
+        .unwrap();
+    assert!(f.auto().is_empty());
+    assert_eq!(f.bound(&record.id), None);
+    // The card offers Finish: step 2 does not run on its own.
+    assert_eq!(
+        f.view(&record.id, Step1Evidence::Unknown).auto,
+        RouteAuto::Off
+    );
+}
+
+#[test]
+fn a_restart_sends_nothing_before_the_user_unlocks() {
+    // Restart, then the event: step 1 went out, the app stopped, and the
+    // funds arrive after the restart.
+    let f = fixture(true);
+    f.relock_and_unlock();
+    let own = f.own_address();
+    let (record, running) = f.begin(&own).unwrap();
+    f.note(&record.id, RouteStep1::Sent { reference: None });
+    drop(running);
+    let f = f.reopen();
+    f.accept_auto();
+    f.credit_at(&own, 43, EXPECTED, true);
+    assert_eq!(
+        f.view(&record.id, Step1Evidence::Unknown).auto,
+        RouteAuto::Off
+    );
+    assert!(f.auto().is_empty());
+    // The vault opens unlocked for the test's own reads? Either way, nothing
+    // is armed until the user unlocks.
+    if f.session.vault().status().state == dw_vault::LockState::Unlocked {
+        assert!(f.auto().is_empty());
+        assert_eq!(f.bound(&record.id), None);
+        f.session.lock_vault_sync().unwrap();
+    }
+    assert_eq!(f.bound(&record.id), None);
+    // The user unlocks: the open route is armed again and pays, once.
+    f.unlock(dw_vault::UnlockScope::Full);
+    assert!(sent(&f.auto(), &record.id));
+    assert!(f.auto().is_empty());
+    assert_eq!(refusal(f.finish(&record.id)), "sent");
+}
+
+#[test]
+fn funds_that_arrived_before_a_restart_wait_for_the_unlock() {
+    // The event, then the restart: the funds arrived while the vault was
+    // locked, and the app stopped before anything ran.
+    let f = fixture(true);
+    f.relock_and_unlock();
+    f.accept_auto();
+    let (record, _) = f.ready_route();
+    f.session.lock_vault_sync().unwrap();
+    assert!(f.auto().is_empty());
+    let f = f.reopen();
+    f.accept_auto();
+    f.credit_at(&record.own_address, 40, EXPECTED, true);
+    assert!(f.auto().is_empty());
+    assert_eq!(f.bound(&record.id), None);
+    f.unlock(dw_vault::UnlockScope::Full);
+    assert!(sent(&f.auto(), &record.id));
+    assert_eq!(refusal(f.finish(&record.id)), "sent");
+}
+
+#[test]
+fn an_unencrypted_wallet_after_a_restart_waits_for_finish() {
+    let f = fixture(false);
+    let (record, _) = f.ready_route();
+    let f = f.reopen();
+    f.accept_auto();
+    f.credit_at(&record.own_address, 40, EXPECTED, true);
+    // No unlock ever comes: Finish sends it.
+    assert!(f.auto().is_empty());
+    assert_eq!(
+        f.view(&record.id, Step1Evidence::Unknown).auto,
+        RouteAuto::Off
+    );
+    let tx = f.finish(&record.id).unwrap();
+    assert_eq!(paid_to(&tx, FOREIGN), AMOUNT);
+}
+
+#[test]
+fn a_cancel_before_step2_starts_wins_over_the_automatic_step2() {
+    let f = fixture(false);
+    f.accept_auto();
+    let (record, _) = f.ready_route();
+    // The pass read the route ready and holds its grant; the user cancels
+    // before Finish's call runs.
+    let (reached, at) = std::sync::mpsc::channel();
+    let (release, hold) = tokio::sync::oneshot::channel();
+    *f.session.route_auto.before_finish.lock().unwrap() = Some((reached, hold));
+    let session = Arc::clone(&f.session);
+    let pass = f
+        .session
+        .rt
+        .spawn(async move { session.route_auto_finish().await });
+    at.recv_timeout(Duration::from_secs(60)).unwrap();
+    let cancelled = f
+        .engine
+        .block_on(
+            f.session
+                .route_cancel(f.wallet, &record.id, Step1Evidence::Unknown),
+        )
+        .unwrap();
+    assert_eq!(cancelled.state, RouteState::Cancelled { moved: true });
+    release.send(()).unwrap();
+    let outcome = f.engine.block_on(pass).unwrap();
+    // Exactly one outcome: cancelled, never paid.
+    assert_eq!(outcome.len(), 1);
+    assert_eq!(refusal(outcome.into_iter().next().unwrap().2), "cancelled");
+    assert_eq!(f.bound(&record.id), None);
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, RouteState::Cancelled { moved: true });
+    assert_eq!(view.auto, RouteAuto::Off);
+}
+
+#[test]
+fn a_cancel_racing_a_running_step2_is_refused_once_it_was_marked() {
+    let f = fixture(false);
+    let (record, _) = f.ready_route();
+    // Step 2 is marked and bound, its hand-off still running: a cancel
+    // waits for it and is refused, so the payment is the one outcome.
+    let pass = f.auto_until_crash(false);
+    let session = Arc::clone(&f.session);
+    let id = record.id.clone();
+    let wallet = f.wallet;
+    let cancel = f.session.rt.spawn(async move {
+        session
+            .route_cancel(wallet, &id, Step1Evidence::Unknown)
+            .await
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!cancel.is_finished(), "the cancel waits for step 2");
+    pass.abort();
+    let _ = f.engine.block_on(pass);
+    assert_eq!(refusal(f.engine.block_on(cancel).unwrap()), "sent");
+    assert!(matches!(
+        f.view(&record.id, Step1Evidence::Unknown).state,
+        RouteState::Sent { .. }
+    ));
+}
+
+#[test]
+fn a_crash_after_the_automatic_step2_signed_before_its_mark_pays_once() {
+    let f = fixture(false);
+    let (record, _) = f.ready_route();
+    let pass = f.auto_until_crash(true);
+    pass.abort();
+    let _ = f.engine.block_on(pass);
+    assert_eq!(f.bound(&record.id), None);
+    let f = f.reopen();
+    f.credit_at(&record.own_address, 40, EXPECTED, true);
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, RouteState::Ready);
+    // After the restart nothing runs on its own; Finish pays, exactly once.
+    f.accept_auto();
+    assert!(f.auto().is_empty());
+    let tx = f.finish(&record.id).unwrap();
+    assert_eq!(paid_to(&tx, FOREIGN), AMOUNT);
+    assert_eq!(refusal(f.finish(&record.id)), "sent");
+}
+
+#[test]
+fn a_crash_after_the_automatic_step2_was_marked_never_pays_twice() {
+    let f = fixture(false);
+    let (record, _) = f.ready_route();
+    let pass = f.auto_until_crash(false);
+    let txid = f
+        .bound(&record.id)
+        .expect("marked and bound before the hand-off");
+    pass.abort();
+    let _ = f.engine.block_on(pass);
+    let f = f.reopen();
+    f.credit_at(&record.own_address, 40, EXPECTED, true);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Sent { txid }
+    );
+    f.accept_auto();
+    assert!(f.auto().is_empty());
+    assert_eq!(refusal(f.finish(&record.id)), "sent");
+}
+
+#[test]
+fn a_refused_automatic_step2_falls_back_to_finish_with_its_reason() {
+    let f = fixture(false);
+    f.accept_auto();
+    let own = f.own_address();
+    let (record, running) = f.begin(&own).unwrap();
+    f.note(&record.id, RouteStep1::Sent { reference: None });
+    drop(running);
+    // The funds arrived (a read notes it), then were spent from the Dash
+    // wallet before any pass ran: the route stays ready, the wallet can't pay.
+    let coin = f.credit_at(&own, 44, EXPECTED, true);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Ready
+    );
+    f.spend(coin);
+    let outcome = f.auto();
+    assert_eq!(outcome.len(), 1);
+    assert!(outcome[0].2.is_err());
+    assert_eq!(f.bound(&record.id), None);
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, RouteState::Ready);
+    let RouteAuto::Refused(reason) = view.auto else {
+        panic!("the refusal is kept for the card: {:?}", view.auto)
+    };
+    assert!(
+        matches!(
+            reason.error(),
+            EngineError::Send(
+                SendFailure::AmountExceedsBalance { .. }
+                    | SendFailure::AmountWithFeeExceedsBalance { .. }
+            )
+        ),
+        "{reason:?}"
+    );
+    // One attempt per arming: no retry on the next event.
+    assert!(f.auto().is_empty());
+    // Finish, once funds are there again, pays it.
+    f.credit(46, COIN);
+    let tx = f.finish(&record.id).unwrap();
+    assert_eq!(paid_to(&tx, FOREIGN), AMOUNT);
+    assert_eq!(
+        f.view(&record.id, Step1Evidence::Unknown).auto,
+        RouteAuto::Off
+    );
 }

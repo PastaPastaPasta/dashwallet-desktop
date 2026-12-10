@@ -5,14 +5,14 @@
 import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SendRouteQuote, SendRouteView } from "../../api/generated/types";
-import { keys, useBackend, useSendRoutes } from "../../api/queries";
+import { keys, useBackend, useLockStatus, usePaymentAuthentication, useSendRoutes } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { QuestionSheet, Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
 import { useFormats } from "../ShieldedSheet";
-import { routeErrorText, routeOpen, routeText, sendRouteFor, type SendRouteFlow } from "./sendRoute";
+import { autoRefusalText, routeErrorText, routeOpen, routeText, sendRouteFor, type SendRouteFlow } from "./sendRoute";
 
 /** The large warning when the Shielded or Platform balance pays a Dash address: the two-step route
  * first. Shielded's direct send is the form's own Review below it, the second choice; Platform has
@@ -66,6 +66,10 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
   const flow = useModel(sendRouteFor(b, walletId));
   const fmt = useFormats(network);
   const sourceName = quote.source === "shielded" ? t("pay.contact.from.shielded") : t("pay.contact.from.platform");
+  // Step 2 runs on its own unless the wallet asks for the passphrase for every payment.
+  const lock = useLockStatus().data;
+  const asksEveryPayment = usePaymentAuthentication(lock?.encrypted === true).data;
+  const auto = lock !== undefined && (!lock.encrypted || asksEveryPayment === false);
   const refused = flow.error !== null && flow.error.id === null ? routeErrorText(flow.error.error, flow.error.call, { credits: fmt.credits, chain: fmt.shown.chain, unit: fmt.shown.amountUnit }) : null;
   const start = async () => {
     const view = await flow.start(quote);
@@ -97,7 +101,9 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
           <p className="sheet-text">{t("pay.route.confirm.step2Text", { amount: fmt.duffs(quote.amountDuffs), fee: fmt.duffs(quote.step2FeeDuffs) })}</p>
           {quote.leftOverDuffs > 0 && <p className="field-hint" data-testid="pay-route-left-over">{t("pay.route.confirm.leftOver", { amount: fmt.duffs(quote.leftOverDuffs) })}</p>}
         </section>
-        <p className="field-hint" data-testid="pay-route-finish-note">{t("pay.route.confirm.finishNote")}</p>
+        <p className="field-hint" data-testid="pay-route-finish-note" data-auto={auto}>
+          {auto ? t("pay.route.confirm.finishNoteAuto") : t("pay.route.confirm.finishNote")}
+        </p>
         {refused && (
           <p className="form-problem" role="alert" data-testid="pay-route-refused">
             {refused}
@@ -121,10 +127,12 @@ function RouteRow({ view, flow, network, onCancel }: { view: SendRouteView; flow
   const client = useQueryClient();
   const fmt = useFormats(network);
   const { title, text } = routeText(view, fmt.duffs);
-  const refused = flow.error?.id === view.id ? routeErrorText(flow.error.error, flow.error.call, { credits: fmt.credits, chain: fmt.shown.chain, unit: fmt.shown.amountUnit }) : null;
+  const format = { credits: fmt.credits, chain: fmt.shown.chain, unit: fmt.shown.amountUnit };
+  const refused = flow.error?.id === view.id ? routeErrorText(flow.error.error, flow.error.call, format) : null;
+  const autoRefused = refused === null ? autoRefusalText(view, format) : null;
   const after = () => void client.invalidateQueries({ queryKey: keys.sendRoutes(flow.walletId) });
   return (
-    <li className="pay-route-row" data-testid="pay-route-row" data-state={view.state.kind}>
+    <li className="pay-route-row" data-testid="pay-route-row" data-state={view.state.kind} data-auto={view.auto.kind}>
       <p className="pay-route-row-title">{title}</p>
       <p className="pay-route-row-to verbatim" data-testid="pay-route-row-to">{view.recipient}</p>
       <p className="sheet-text" data-testid="pay-route-row-text" role="status">
@@ -133,6 +141,11 @@ function RouteRow({ view, flow, network, onCancel }: { view: SendRouteView; flow
       {refused && (
         <p className="form-problem" role="alert" data-testid="pay-route-row-refused">
           {refused}
+        </p>
+      )}
+      {autoRefused && (
+        <p className="form-problem" role="alert" data-testid="pay-route-row-auto-refused">
+          {autoRefused}
         </p>
       )}
       <div className="pay-route-row-actions">

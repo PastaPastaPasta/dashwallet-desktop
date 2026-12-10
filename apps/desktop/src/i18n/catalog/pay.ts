@@ -525,6 +525,8 @@ export const pay = {
       step2Text: "Once those funds can be spent, the recipient gets exactly {amount}. Your Dash wallet pays the network fee of about {fee}.",
       leftOver: "About {amount} left over stays in your Dash wallet.",
       finishNote: "Step 2 waits for you: when the funds arrive, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
+      /** Step 2 runs on its own (the wallet doesn't ask for the passphrase for every payment). */
+      finishNoteAuto: "Step 2 runs on its own: when the funds arrive, they're sent to the recipient while your wallet is unlocked. If it's locked then, unlock it or Finish to send them. You can cancel before then and keep the funds in your Dash wallet.",
       back: "Back",
       go: "Start step 1",
       starting: "Moving…",
@@ -533,7 +535,13 @@ export const pay = {
       title: "Two-step payments",
       to: "{amount} from your {source}",
       moving: "Step 1: moving the funds to your Dash wallet. This can take a few minutes.",
+      /** Moving, step 2 armed to run on its own. */
+      movingAuto: "Step 1: moving the funds to your Dash wallet. Sends automatically when the funds arrive.",
       ready: "The funds are in your Dash wallet. Finish to send them to the recipient.",
+      /** Ready, step 2 armed to run on its own (it waits for a full unlock). */
+      readyAuto: "The funds are in your Dash wallet. They're sent to the recipient automatically while your wallet is unlocked, or Finish to send them now.",
+      /** The automatic step 2 was refused: Finish is offered; `reason` is Finish's own words. */
+      autoRefused: "Couldn't send automatically. {reason}",
       /** Ready, but less is spendable at the route's address than step 2 pays: step 2 draws on other coins, if there are any. */
       readyShort: "Step 1's funds reached your Dash wallet, but less is left at their address than this payment needs: they were spent, or arrived short. Finish can still pay exactly {amount} if other funds in your Dash wallet cover the rest.",
       sent: "Sent. The recipient was paid from your Dash wallet.",

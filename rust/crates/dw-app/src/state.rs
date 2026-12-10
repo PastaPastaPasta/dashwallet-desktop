@@ -650,10 +650,24 @@ impl AppState {
         let sink_wc = Arc::clone(&walletconnect);
         let engine_build: EngineBuild = std::sync::Arc::new(move || {
             let wc = Arc::clone(&sink_wc);
+            let route_app = sink_app.clone();
             let sink = Arc::new(TauriSink::new_with_observer(
                 sink_app.clone(),
                 Arc::clone(&sink_memory),
-                Some(Arc::new(move |event| wc.observe_engine_event(event))),
+                Some(Arc::new(move |event| {
+                    wc.observe_engine_event(event);
+                    // A two-step payment's step 2 runs on its own once its
+                    // funds are ready (dw-engine `send::route`).
+                    if crate::api::identity::send_route::wakes_auto_finish(event) {
+                        let app = route_app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let session = app.try_state::<AppState>().and_then(|s| s.session_now());
+                            if let Some(session) = session {
+                                crate::api::identity::send_route::auto_finish(session).await;
+                            }
+                        });
+                    }
+                })),
             )?);
             Engine::new(config.clone(), sink).map_err(AppError::from)
         });
