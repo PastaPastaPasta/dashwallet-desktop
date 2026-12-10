@@ -192,6 +192,17 @@ describe("VaultLockGuard", () => {
     manual.guard.dispose();
   });
 
+  it("a failed autoLock alone reports the lock failure and blocks recovery", async () => {
+    const { clock, guard } = setup({ autoLockSecs: 60, autoLockImpl: () => Promise.reject(new Error("raw backend secret")) });
+    guard.onRootCrash();
+    clock.advance(60_000);
+    await flushMicrotasks();
+    expect(guard.lockError).toBe("Could not lock the wallet. Try locking again before continuing.");
+    expect(await guard.beforeRecover()).toBe(false);
+    expect(walletGateClosed()).toBe(false);
+    guard.dispose();
+  });
+
   it("keeps Auto-Lock armed across a root crash and locks when idle time expires", async () => {
     const { backend, clock, target, guard, client } = setup({ autoLockSecs: 60 });
     expect(guard.armed).toBe(true);
