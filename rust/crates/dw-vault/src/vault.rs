@@ -615,8 +615,10 @@ struct Inner {
     /// The data key while the vault is locked with mixing continuing
     /// ([`Vault::lock_for_mixing`]); `dek` is `None` then. Only signers
     /// carrying [`KeySource::Mixing`] read it, and only the mixing signers
-    /// carry that, so to every other caller the vault is locked.
-    mixing_dek: Option<Key32>,
+    /// carry that, so to every other caller the vault is locked. Boxed, and
+    /// copied from `dek` rather than moved: a move would leave the key's
+    /// bytes behind in `dek`, where dropping its `None` wipes nothing.
+    mixing_dek: Option<Box<Key32>>,
     /// Bumped whenever the vault locks, the unlock scope changes or the
     /// passphrase changes. Grants, grant tokens and signers from an older
     /// epoch are refused.
@@ -1387,7 +1389,14 @@ impl Vault {
         let mut inner = self.inner();
         let encrypted = inner.file.as_ref().is_some_and(|f| f.slot_p.is_some());
         let kept = if encrypted {
-            inner.dek.take().or_else(|| inner.mixing_dek.take())
+            match inner.dek.as_deref() {
+                Some(dek) => {
+                    let mut kept = Box::new(Zeroizing::new([0u8; 32]));
+                    kept.copy_from_slice(dek);
+                    Some(kept)
+                }
+                None => inner.mixing_dek.take(),
+            }
         } else {
             None
         };
@@ -3209,7 +3218,7 @@ impl Vault {
             None => {
                 let inner = self.inner();
                 let held = match key {
-                    KeySource::Mixing => inner.mixing_dek.as_ref(),
+                    KeySource::Mixing => inner.mixing_dek.as_deref(),
                     _ => inner.dek.as_ref(),
                 };
                 Zeroizing::new(**held.ok_or(SignerError::Locked)?)
@@ -4268,6 +4277,68 @@ mod tests {
         max_duffs: 1,
         max_credits: 1,
     };
+
+    /// Whether the 32 bytes of `key` appear anywhere in the vault's `Inner`,
+    /// the fields included whose value was moved out or dropped.
+    fn inner_holds(v: &Vault, key: &[u8; 32]) -> bool {
+        let inner = v.inner();
+        let base = std::ptr::from_ref::<Inner>(&inner).cast::<u8>();
+        let bytes: Zeroizing<Vec<u8>> = Zeroizing::new(
+            (0..std::mem::size_of::<Inner>())
+                // SAFETY: every offset is inside `*inner`, which the guard
+                // keeps alive and unchanged; volatile, so the read happens.
+                .map(|i| unsafe { base.add(i).read_volatile() })
+                .collect(),
+        );
+        bytes.windows(32).any(|w| w == key)
+    }
+
+    #[test]
+    fn no_copy_of_the_data_key_stays_in_the_vault_after_a_lock() {
+        const PASS: &[u8] = b"correct horse";
+        let dir = tempfile::tempdir().unwrap();
+        let v = vault_with_wallet(dir.path(), Some(PASS), 7);
+        let key = Zeroizing::new(**v.inner().dek.as_ref().unwrap());
+        let unlock = || {
+            v.unlock(PASS, UnlockScope::Full).unwrap();
+            assert!(inner_holds(&v, &key), "the unlocked vault holds its key");
+        };
+        let leaks = std::cell::RefCell::new(Vec::new());
+        let assert_wiped = |when: &'static str| {
+            if inner_holds(&v, &key) {
+                leaks.borrow_mut().push(when);
+            }
+        };
+
+        assert!(inner_holds(&v, &key), "the new vault holds its key");
+        v.lock();
+        assert_wiped("after a lock");
+
+        unlock();
+        v.lock_for_mixing();
+        assert!(v.mixing_continues());
+        assert_wiped("in the vault's own memory after the lock for mixing");
+        assert!(v.end_lock_for_mixing());
+        assert_wiped("after the full lock that ends mixing");
+
+        unlock();
+        v.lock_for_mixing();
+        v.lock_for_mixing();
+        v.lock();
+        assert_wiped("after a manual lock while mixing");
+
+        unlock();
+        v.lock_for_mixing();
+        unlock();
+        assert!(!v.mixing_continues());
+        v.lock();
+        assert_wiped("after an unlock from the lock for mixing, then a lock");
+        assert_eq!(
+            leaks.into_inner(),
+            Vec::<&str>::new(),
+            "a copy of the key stays"
+        );
+    }
 
     fn redeem(v: &Vault, purpose: GrantPurpose, credential: Credential<'_>) -> GrantToken {
         let grant = v.authorize(purpose, Some(&[1; 32]), credential).unwrap();
