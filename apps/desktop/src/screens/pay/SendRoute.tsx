@@ -12,7 +12,7 @@ import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
 import { useFormats } from "../ShieldedSheet";
-import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeText, sendRouteFor, type SendRouteFlow } from "./sendRoute";
+import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeText, sendRouteFor, type SendRouteFlow } from "./sendRouteFlow";
 
 /** The large warning when the Shielded or Platform balance pays a Dash address: the two-step route
  * first. Shielded's direct send is the form's own Review below it, the second choice; Platform has
