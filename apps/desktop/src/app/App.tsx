@@ -370,12 +370,12 @@ function Shell() {
   const wallets = useWallets(!locked);
   // Platform's refusals read the session's platformOff from it, on whatever page (api/platformHold.ts).
   useRestoreStatus(!locked);
-  const wallet = locked ? undefined : (wallets.data?.find((w) => w.walletId === walletId) ?? wallets.data?.[0]);
+  const wallet = locked ? undefined : (wallets.data?.find((w) => w.walletId === (walletId ?? lastWalletId)) ?? wallets.data?.[0]);
   useEffect(() => {
     if (!wallet?.walletId) return;
     setLastWalletId(wallet.walletId);
     try {
-    localStorage.setItem(`dashpay.last-wallet:${network.dirName}`, wallet.walletId);
+      localStorage.setItem(`dashpay.last-wallet:${network.dirName}`, wallet.walletId);
     } catch {
       // Some webviews disable storage. The in-memory value still covers this session.
     }
@@ -585,7 +585,7 @@ function useShellProtection(backend: Backend, discreet: boolean, canLock: boolea
   }, [backend, discreet, canLock, secretShown, protectionTries]);
 }
 
-/** A first run before its network is chosen (#1867): Welcome and the first-run notice, with no
+/** A first run before its network is chosen (issue 1867): Welcome and the first-run notice, with no
  * network open, so nothing syncs and no network's folder is made until the choice opens one. */
 function FirstRun() {
   const backend = useBackend();
@@ -622,7 +622,7 @@ export function App() {
   useLanguageAttributes();
   const choice = useNetworkChoice();
   // Opening the network loads the wallet database; the splash is up meanwhile. A first run opens
-  // none until Welcome's Mainnet/Testnet choice (#1867).
+  // none until Welcome's Mainnet/Testnet choice (issue 1867).
   const firstRun = isFirstRun(choice);
   const network = useOpenNetwork(networkOpenAllowed(choice));
   useEffect(() => mark("shell"), []);

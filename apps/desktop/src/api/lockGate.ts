@@ -31,8 +31,10 @@ import { keys } from "./queries";
 // Read when first asked: queries.ts imports this module too.
 let kept: Set<unknown> | undefined;
 
-export const keptWhileLocked = (key: QueryKey): boolean =>
-  (kept ??= new Set<unknown>([keys.network[0], keys.lockStatus[0], keys.lastLockReport[0], keys.lockReconcile[0], keys.lockDrain[0], keys.upgradeNotice[0], keys.receiveAddress("_")[0]])).has(key[0]);
+export const keptWhileLocked = (key: QueryKey): boolean => {
+  if (key[0] === keys.receiveAddress("_")[0]) return key.length === 3 && key[2] === keys.receiveAddress("_")[2];
+  return (kept ??= new Set<unknown>([keys.network[0], keys.lockStatus[0], keys.lastLockReport[0], keys.lockReconcile[0], keys.lockDrain[0], keys.upgradeNotice[0]])).has(key[0]);
+};
 
 /** Removes every query the lock screen does not read. A read still under way is cancelled with
  * its query, so its answer lands nowhere. */
@@ -219,7 +221,7 @@ export function followLockStatus(client: QueryClient): () => void {
  * lock status is read): Quit, Restart, Report a problem and the restore's calls, which run before the
  * stores open and touch no keys or funds. A first run reads the network choice and makes it
  * before any network is open, so no lock status is read and the gate stays closed: the switch
- * itself opens the chosen network and closes the vault of the one it leaves (#1867). */
+ * itself opens the chosen network and closes the vault of the one it leaves (issue 1867). */
 export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "launchInfo",
   "openNetwork",

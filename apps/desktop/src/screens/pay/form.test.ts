@@ -1,6 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { acknowledge, amountFieldError, beginPayment, beginRetry, dismissNotice, draftClosed, keptPayment, outliving, payAttempt, payFormKey, resetKeptPayments } from "./form";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { acknowledge, amountFieldError, beginPayment, beginRetry, dismissNotice, draftClosed, keptPayment, outliving, payAttempt, payFormKey, resetKeptPayments, usePaySheets } from "./form";
 import type { Outcome, PayNotice } from "./model";
+import type { DraftApi } from "./useDraft";
 
 const KEY = payFormKey("w");
 const SENDING = { amount: 5, fee: 1 };
@@ -95,4 +99,42 @@ describe("a payment that outlives its form", () => {
     dismissNotice(KEY);
     expect(keptPayment(KEY)).toEqual({ kind: "sending", attempt: id, sending: SENDING });
   });
+});
+
+it("releases the sheets of three interrupted Sell Reviews with identical terms", async () => {
+  const noop = () => {};
+  vi.stubGlobal("window", { HTMLIFrameElement: class {} });
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const doc = { addEventListener: noop, removeEventListener: noop };
+  const root = createRoot({ nodeType: 1, tagName: "DIV", textContent: "", ownerDocument: doc, addEventListener: noop, removeEventListener: noop } as unknown as Element);
+  const client = new QueryClient();
+  const draft = {} as DraftApi;
+  let sheets!: ReturnType<typeof usePaySheets>;
+  function Review({ paymentKey }: { paymentKey: string }) {
+    sheets = usePaySheets(paymentKey, "w", draft, noop, null, "visit");
+    return null;
+  }
+
+  const keys = [1, 2, 3].map((visit) => `dexSell:w:same-quote:${visit}:1`);
+  const lateReplies: (() => void)[] = [];
+  const failed: Outcome = { kind: "failed", text: "The authorization expired." };
+  try {
+    for (const paymentKey of keys) {
+      await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Review, { paymentKey }))));
+      const review = sheets;
+      await act(async () => {
+        const attempt = review.begin(SENDING);
+        lateReplies.push(() => {
+          attempt.outcome(failed);
+          review.outcome(failed);
+        });
+      });
+    }
+    await act(async () => root.render(null));
+    lateReplies.forEach((reply) => reply());
+    expect(keys.filter((key) => keptPayment(key))).toHaveLength(0);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
 });

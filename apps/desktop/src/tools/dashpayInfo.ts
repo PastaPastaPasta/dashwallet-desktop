@@ -140,7 +140,7 @@ const CHIP: Readonly<Record<DashPayInfoState, string>> = messageTable("tools.das
   "running",
 ]);
 
-/** The bring-up outcomes that say the scan found no identity: a status that names one overrides them (#1705). */
+/** The bring-up outcomes that say the scan found no identity: a status that names one overrides them (issue 1705). */
 const NO_IDENTITY: ReadonlySet<StartupStatus> = new Set(["noIdentity", "partialNoIdentity"]);
 
 /** The bring-up outcomes that are failures while no identity is known, as the Home card reads them

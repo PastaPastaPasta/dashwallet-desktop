@@ -1322,7 +1322,7 @@ export type ErrorCode = AppCode | EngineCode | VaultCode | SignerCode | SendCode
  * Fields some codes carry. Credit amounts are decimal strings (see
  * `dto::credits`); duff amounts are numbers.
  */
-export type ErrorData = { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
+export type ErrorData = { "kind": "dexSellLimit", duffs: number, minimum: boolean, } | { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
 /**
  * The Platform flows holding a lease.
  */
@@ -2107,7 +2107,7 @@ export type MasternodesTab = "myMasternodes" | "governance" | "names";
 export type MixedCoinsChunk = { inputs: number, amount: number, fee: number, };
 
 /**
- * The consolidation round before a move to Shielded (iOS #1221): the
+ * The consolidation round before a move to Shielded (iOS issue 1221): the
  * CoinJoin account's final coins combined, at most 500 per transaction,
  * each onto one fresh address of the same CoinJoin account.
  */
@@ -3751,7 +3751,42 @@ export type SecurityLevelName = "master" | "critical" | "high" | "medium";
 /**
  * `SendFailure`: a payment could not be drafted, prepared or sent.
  */
-export type SendCode = "send.no_recipients" | "send.invalid_address" | "send.platform_address" | "send.invalid_amount" | "send.dust_amount" | "send.duplicate_address" | "send.amount_exceeds_balance" | "send.amount_with_fee_exceeds_balance" | "send.amount_too_small_after_fee" | "send.insufficient_mixed_funds" | "send.outpoint_unavailable" | "send.absurd_fee" | "send.tx_too_large" | "send.invalid_change_address" | "send.watch_only" | "send.restored" | "send.vault_locked" | "send.grant_invalid" | "send.grant_exceeded" | "send.prepared_tx_spent" | "send.no_peers" | "send.broadcast_rejected" | "send.broadcast_unknown" | "send.cancelled" | "send.held_until_restart" | "send.record_unreadable";
+export type SendCode = "send.no_recipients" | "send.invalid_address" | "send.platform_address" | "send.invalid_amount" | "send.dust_amount" | "send.duplicate_address" | "send.amount_exceeds_balance" | "send.amount_with_fee_exceeds_balance" | "send.amount_too_small_after_fee" | "send.insufficient_mixed_funds" | "send.outpoint_unavailable" | "send.absurd_fee" | "send.tx_too_large" | "send.invalid_change_address" | "send.watch_only" | "send.restored" | "send.vault_locked" | "send.grant_invalid" | "send.grant_exceeded" | "send.prepared_tx_spent" | "send.no_peers" | "send.broadcast_rejected" | "send.broadcast_unknown" | "send.cancelled" | "send.held_until_restart" | "send.record_unreadable" | "send.route_refused";
+
+/**
+ * What a two-step payment takes. Step 1 moves `step1Credits` (its fee
+ * `step1FeeCredits` included) from the source; about `step1ExpectedDuffs`
+ * reach the Dash wallet. Step 2 pays the recipient exactly `amountDuffs`
+ * from the Dash wallet, its network fee (about `step2FeeDuffs`) out of what
+ * step 1 moved; `leftOverDuffs` stays in the Dash wallet.
+ */
+export type SendRouteQuote = { source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, step1FeeCredits: string, step1ExpectedDuffs: number, step2FeeDuffs: number, leftOverDuffs: number,
+/**
+ * Step 1's grant: `sendRouteStart` runs it under a `platformOp` grant
+ * with these caps.
+ */
+grant: GrantRequest, };
+
+export type SendRouteSource = "shielded" | "platform";
+
+/**
+ * Where a two-step payment stands. `cancelled.moved`: step 1 went out, or
+ * may have, so its funds are (or will be) in the Dash wallet.
+ */
+export type SendRouteState = { "kind": "moving" } | { "kind": "ready" } | { "kind": "sent", txid: string, } | { "kind": "notMoved" } | { "kind": "cancelled", moved: boolean, };
+
+/**
+ * A two-step payment as Pay and Home show it.
+ */
+export type SendRouteView = { id: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, step1FeeCredits: string, step1ExpectedDuffs: number, step2FeeDuffs: number,
+/**
+ * The wallet's own address step 1 pays.
+ */
+ownAddress: string, createdAt: number, state: SendRouteState,
+/**
+ * What is spendable at `ownAddress` now.
+ */
+arrivedDuffs: number, };
 
 /**
  * Thousands separators (dash-qt `SeparatorStyle`), U+2009 thin spaces.

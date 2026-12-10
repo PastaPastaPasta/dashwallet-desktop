@@ -87,7 +87,7 @@ function AppHeader({ flow, walletConnect }: { flow: ConnectFlow; walletConnect?:
       )}
       {walletConnect ? (
         <p className="field-hint" data-testid="connect-walletconnect-origin">
-          {t("dashpay.connect.walletConnectOrigin", { host: walletConnect.host })}
+          {t(walletConnect.verified ? "dashpay.connect.walletConnectOriginVerified" : "dashpay.connect.walletConnectOrigin", { host: walletConnect.host })}
         </p>
       ) : returnsTo !== null && (
         <p className="field-hint" data-testid="connect-returns-to">

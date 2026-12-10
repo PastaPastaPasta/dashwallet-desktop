@@ -84,7 +84,7 @@ pub const ITEMS: &[Item] = &[
     item("file.exit", "Exit", Some("CmdOrCtrl+Q"), Action::Quit),
     // View
     item("view.home", "Home", Some("CmdOrCtrl+1"), nav(Route::Home)),
-    item("view.pay", "Pay", Some("CmdOrCtrl+2"), nav(Route::Pay)),
+    item("view.pay", "Send", Some("CmdOrCtrl+2"), nav(Route::Pay)),
     item(
         "view.receive",
         "Receive",
@@ -199,7 +199,7 @@ pub const ITEMS: &[Item] = &[
         None,
         Action::ToggleWindow,
     ),
-    item("tray.pay", "Pay…", None, nav(Route::Pay)),
+    item("tray.pay", "Send…", None, nav(Route::Pay)),
     item("tray.receive", "Receive…", None, nav(Route::Receive)),
     item("tray.activity", "Activity", None, nav(Route::Activity)),
     item(

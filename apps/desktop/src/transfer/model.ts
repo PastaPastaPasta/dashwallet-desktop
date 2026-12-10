@@ -197,6 +197,7 @@ export interface Pools {
   coreCoins?: number | null;
   coreCoinRows?: readonly Utxo[];
   coreBalance?: number;
+  corePending?: number;
   /** The Core figure Mix an amount is bounded by: `null` until every read it rests on is in. */
   mixCore?: number | null;
   mixed?: { duffs: number; movable: number; held: number; mixing: boolean };
@@ -788,6 +789,14 @@ export class TransferModel extends Model {
     this.awaitingDefault = route === undefined;
     if (route) this.select(ROUTES[route].from, ROUTES[route].to);
     else this.changed();
+  }
+
+  /** Opens the sheet on a pair of pools, for a move that has no route of its own (Mixed to Shielded). */
+  startAt(from: Pool, to: Pool) {
+    this.open = true;
+    this.picking = null;
+    this.awaitingDefault = false;
+    this.select(from, to);
   }
 
   /** The pools were read: a sheet waiting for its default route opens on it. */

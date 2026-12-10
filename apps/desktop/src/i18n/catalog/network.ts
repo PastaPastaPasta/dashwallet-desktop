@@ -35,7 +35,7 @@ export const network = {
     profileEdit: "profile update",
     contactRequest: "contact request",
     accept: "accepting a request",
-    acceptAndPay: "accept and pay",
+    acceptAndPay: "accept and send",
     privateDetails: "private contact details",
     enableDashPayKeys: "enabling DashPay keys",
     contactPayment: "contact payment",

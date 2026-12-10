@@ -138,17 +138,18 @@ async function maxAfterTyped(page: Page) {
   await openTransfer(page, "coreToPlatform");
   const amount = page.getByTestId("transfer-amount");
   const fee = page.getByTestId("transfer-fee");
+  const pending = "0.00200000 tDASH is still confirming. Try again in a few minutes.";
   await amount.fill("0.001");
-  await expect(fee).toHaveText(/^Not enough spendable Dash: /);
+  await expect(fee).toHaveText(pending);
   await amount.fill("0.0010");
-  await expect(fee).toHaveText(/^Not enough spendable Dash: /);
+  await expect(fee).toHaveText(pending);
   await page.getByTestId("transfer-max").click();
   await expect(fee).toHaveText(MAX_ALL_ARRIVING);
   await expect(page.getByTestId("transfer-fee")).toHaveClass(/form-problem/);
   await expect(amount).toHaveValue("0.0010");
   await expect(page.getByTestId("transfer-continue")).toBeDisabled();
   await amount.fill("0.001");
-  await expect(page.getByTestId("transfer-fee")).toHaveText(/^Not enough spendable Dash: /);
+  await expect(page.getByTestId("transfer-fee")).toHaveText(pending);
   await expect(page.getByTestId("transfer-continue")).toBeDisabled();
 }
 
@@ -477,7 +478,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await expect(page.getByTestId("transfer-continue")).toBeDisabled();
     },
   },
-  { id: "shieldedToCore-max", scenario: "funded", go: async (page) => (await openTransfer(page, "shieldedToCore"), await maxFills(page, "unshield_quote", /^1\.24980*$/)) },
+  { id: "shieldedToCore-max", scenario: "funded", go: async (page) => (await openTransfer(page, "shieldedToCore"), await maxFills(page, "unshield_quote", /^1\.24724808$/)) },
   {
     id: "shieldedToCore-max-refused",
     scenario: "funded",
@@ -564,7 +565,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await openTransfer(page, "shieldedToPlatform");
-      await maxFills(page, "unshield_to_platform_quote", /^1\.249739170*$/);
+      await maxFills(page, "unshield_to_platform_quote", /^1\.24831066$/);
       expect(await callsOf(page, "unshield_quote")).toBe(0);
     },
   },

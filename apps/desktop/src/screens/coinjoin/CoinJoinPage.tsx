@@ -5,6 +5,7 @@
 
 import { useId, useRef, useState, type ReactNode } from "react";
 import type { CoinJoinStatus, NetworkInfo } from "../../api/generated/types";
+import { pendingCoreDuffs } from "../../format/spendable";
 import { useBackend, useBalance, useLockStatus, usePlainSpendable, useShieldedStatus } from "../../api/queries";
 import { MIX_AMOUNT_COPY, mixAmountFor, mixCore } from "../../coinjoin/mixAmount";
 import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, showsMoveCard } from "../../coinjoin/move";
@@ -156,7 +157,7 @@ function MixAmountCard({ walletId, network, level, primary, keepPrimary, primary
       <h2 className="card-title" id={`${id}-title`}>
         {MIX_AMOUNT_COPY.title}
       </h2>
-      <MixAmountForm flow={mixAmountFor(b, walletId, "coinjoin")} walletId={walletId} network={network} coreDuffs={core} intro={MIX_AMOUNT_COPY.intro} level={level} idleAction={primary ?? undefined} keepIdleAction={keepPrimary} idleNote={primaryNote} caveat={caveat} />
+      <MixAmountForm flow={mixAmountFor(b, walletId, "coinjoin")} walletId={walletId} network={network} coreDuffs={core} pending={pendingCoreDuffs(balance)} intro={MIX_AMOUNT_COPY.intro} level={level} idleAction={primary ?? undefined} keepIdleAction={keepPrimary} idleNote={primaryNote} caveat={caveat} />
     </section>
   );
 }

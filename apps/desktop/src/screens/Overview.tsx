@@ -13,7 +13,7 @@ import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, Icon, NetworkCapsule, VisuallyHidden } from "../components/basics";
-import { historyEmptyCopy, listDisplay, optionalHistorySource, type ListArrival } from "../components/emptyStates";
+import { historyEmptyCopy, listDisplay, optionalHistorySource, sourceGap, type ListArrival, type ListSource } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
 import { Sheet } from "../components/sheet";
 import type { UsedIcon } from "../components/icons";
@@ -25,11 +25,12 @@ import { RatesConsentCard } from "../fiat/consent";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
-import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, shieldedRow, withShieldedLegs } from "../history/sourceRows";
+import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
 import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { firstShownRows } from "../format/tx";
 import { CoinJoinCard } from "./coinjoin/CoinJoinCard";
+import { mixingTileSubtitle, ResumeSheetPart, ResumeTileAction, useResumeMixing } from "./coinjoin/ResumeMixing";
 import { useCoinJoinStatus } from "../coinjoin/queries";
 import { DashPayCard, defaultCardAction, moveToDashWallet } from "./dashpay/DashPayCard";
 import { identityCardAction } from "./dashpay/MyProfile";
@@ -47,6 +48,7 @@ import { ShieldedClosedNotice } from "./ShieldedClosedNotice";
 import { usePlatformHold } from "./PlatformMoveSheet";
 import { TransferSheet, useTransferPools } from "./TransferSheet";
 import { UnfinishedTransfersCard } from "./UnfinishedTransfersCard";
+import { SendRoutesCard } from "./pay/SendRoute";
 import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
 import { SAVED_LINKS_KEY } from "./SavedLinks";
@@ -68,11 +70,11 @@ const POOL_INFO = {
 
 
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
-function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void }) {
+function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode }) {
   const tr = useT();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
-  return (
+  const cell = (
     <div
       className="breakdown-cell"
       data-testid={testId}
@@ -107,6 +109,16 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
       )}
       <span className="breakdown-subtitle">{subtitle}</span>
       {detail && <span className="breakdown-tooltip" role="tooltip" id={detailId}>{detail}</span>}
+    </div>
+  );
+  // The tile opens its info sheet: its own action sits beside it, not inside it.
+  if (!action) return cell;
+  return (
+    <div className="breakdown-slot">
+      {cell}
+      <div className="breakdown-action" data-testid={`${testId}-action`}>
+        {action}
+      </div>
     </div>
   );
 }
@@ -157,6 +169,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const fiat = useFiat();
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
+  const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
   return (
     <section className="hero" data-testid="hero" aria-label={tr("home.hero.label")}>
       {network.kind === "mainnet" ? <span className="network-capsule-slot" /> : <NetworkCapsule network={network} testId="hero-capsule" />}
@@ -181,7 +194,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
       )}
       {home && <HeroFiat fiat={fiat} duffs={home.total} hidden={discreet} />}
       {home && balances && (
-        <div className="hero-breakdown" data-testid="hero-breakdown">
+        <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
           {breakdownRows(home.pools).map((row, i) => {
             const reading = home.pools[row.pool];
             let subtitle = "";
@@ -190,7 +203,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
               subtitle = corePending(balances, fmt);
               detail = coreDetails(balances, fmt);
             }
-            if (row.pool === "mixing" && coinjoin && coinjoin.state === "idle") subtitle = tr("coinjoin.stopped");
+            if (row.pool === "mixing" && coinjoin) subtitle = mixingTileSubtitle(resume);
             if (row.pool === "shielded" && known(reading)) subtitle = shieldedSyncing ? tr("home.shielded.syncing") : shieldedStale ? tr("home.shielded.stale") : subtitle;
             if (!discreet && row.pool === "shielded") detail = shieldedDetails(shieldedHold, (duffs) => `${fmt(duffs)} ${unit}`, shieldedPendingCredits);
             if (!discreet && row.pool === "platform" && known(reading)) {
@@ -210,6 +223,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
                   testId={`breakdown-${row.pool}`}
                   fiat={known(reading) && <FiatLine fiat={fiat} duffs={reading} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
                   onOpen={() => setInfoPool(row.pool)}
+                  action={row.pool === "mixing" && resume.resume ? <ResumeTileAction r={resume} onRefused={() => setInfoPool("mixing")} /> : undefined}
                 />
               </Fragment>
             );
@@ -220,6 +234,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
       {infoPool && info && (
         <Sheet title={info.title} width="small" testId="balance-info-sheet" onClose={() => setInfoPool(null)}>
           <p className="sheet-text" data-testid="balance-info-text">{info.text}</p>
+          {infoPool === "mixing" && <ResumeSheetPart r={resume} />}
           {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit) && (
             <p className="field-hint" data-testid="balance-info-status">
               {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit)}
@@ -411,6 +426,19 @@ function HistoryEmpty({ arrival, recheck, bip39Hint = false }: { arrival: ListAr
   );
 }
 
+const WHEEL_LINE_PX = 16;
+
+/** Pixel deltas to forward from the notices bar to the scrolling history, or `null` for pinch zoom. */
+export function wheelDeltaPixels(
+  e: { ctrlKey?: boolean; deltaMode: number; deltaX: number; deltaY: number },
+  page: { clientHeight: number; clientWidth: number },
+): { top: number; left: number } | null {
+  if (e.ctrlKey) return null;
+  if (e.deltaMode === 1) return { top: e.deltaY * WHEEL_LINE_PX, left: e.deltaX * WHEEL_LINE_PX };
+  if (e.deltaMode === 2) return { top: e.deltaY * page.clientHeight, left: e.deltaX * page.clientWidth };
+  return { top: e.deltaY, left: e.deltaX };
+}
+
 export function Overview({ walletId, network, onOpen }: { walletId: string; network: NetworkInfo; onOpen: (row: TxRow) => void }) {
   const tr = useT();
   const balance = useBalance(walletId);
@@ -450,21 +478,34 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   }, [short, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   const decorate = (row: TxRow) => decorateActivityRow(row, pendingShields, dexOrders);
   const ctx = useRowContext(network);
+  const platformCount = extra.filter((r) => rowSource(r) === "platform").length;
+  const shieldedCount = extra.filter((r) => rowSource(r) === "shielded").length;
+  type Retryable = { error: unknown; refetch: () => unknown };
+  const optional = [
+    { query: platform as Retryable, source: optionalHistorySource(platform, platformCount) },
+    { query: shielded as Retryable, source: optionalHistorySource(shielded, shieldedCount) },
+  ].filter((x): x is { query: Retryable; source: ListSource } => x.source !== null);
   const historyList = listDisplay({
-    rowCount: rows.length,
+    rowCount: coreRows.length,
     pending: recent.isPending,
     failed: recent.isError,
     hasSnapshot: recent.data !== undefined,
     refreshing: recent.isFetching,
     arrival,
+    extras: optional.map((x) => x.source),
   });
+  const coreSource: ListSource = { pending: recent.isPending, failed: recent.isError, hasSnapshot: recent.data !== undefined, rowCount: coreRows.length };
+  const gaps: Retryable[] = [...(sourceGap(coreSource) ? [recent] : []), ...optional.filter((x) => sourceGap(x.source)).map((x) => x.query)];
+  const retryGaps = () => {
+    for (const q of gaps) void q.refetch();
+  };
   const bip39Hint =
     historyList.kind === "empty" &&
     showsBip39EmptyHint(restoredWithBip39(walletId), {
       history: historyList,
       core: balance.data,
       pools: [pools.shielded, pools.platform],
-      extras: [optionalHistorySource(platform, platform.data?.length ?? 0), optionalHistorySource(shielded, shielded.data?.length ?? 0)],
+      extras: optional.map((x) => x.source),
     });
   const syncing = !!sync.data && isSyncing(sync.data);
   const percent = sync.data ? syncPercent(sync.data) : null;
@@ -476,9 +517,13 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const scroller = useRef<HTMLDivElement>(null);
   // The page does not scroll, so a wheel over notices that cannot scroll further scrolls the history.
   const wheelPastNotices = (e: WheelEvent<HTMLDivElement>) => {
+    const target = scroller.current;
+    if (!target) return;
+    const delta = wheelDeltaPixels(e, target);
+    if (!delta) return;
     const tray = e.currentTarget;
-    const room = e.deltaY > 0 ? tray.scrollHeight - tray.clientHeight - tray.scrollTop : tray.scrollTop;
-    if (room < 1) scroller.current?.scrollBy({ top: e.deltaY, left: e.deltaX });
+    const room = delta.top > 0 ? tray.scrollHeight - tray.clientHeight - tray.scrollTop : tray.scrollTop;
+    if (room < 1) target.scrollBy(delta);
   };
 
   // Cold start (U5): the first frame that shows the balance and history (`mark` is idempotent).
@@ -523,31 +568,36 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
           </div>
           {discreet ? (
             <EmptyState testId="history-hidden" title={tr("home.history.hidden")} />
-          ) : historyList.kind === "failed" ? (
-            <EmptyState
-              testId="history-error"
-              title={tr("home.history.failed")}
-              message={errorMessage(recent.error)}
-              action={
-                <DashButton variant="tintedBlue" data-testid="history-retry" onClick={() => void recent.refetch()}>
-                  {tr("home.history.tryAgain")}
-                </DashButton>
-              }
-            />
-          ) : historyList.kind === "arriving" && historyList.why === "pending" ? (
-            <LoadingState testId="history-loading" text={tr("home.history.loading")} />
-          ) : historyList.kind === "arriving" && historyList.why !== "pending" ? (
-            <HistoryEmpty arrival={historyList.why} recheck={recheck} />
-          ) : historyList.kind === "empty" ? (
-            <HistoryEmpty arrival="settled" recheck={recheck} bip39Hint={bip39Hint} />
           ) : (
             <>
-              <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" decorate={decorate} />
-              <div className="see-all" data-testid="see-all">
-                <DashButton variant="tintedBlue" size="medium" onClick={() => navigate("activity")}>
-                  {tr("home.history.seeAll")}
-                </DashButton>
-              </div>
+              {gaps.length > 0 && (
+                <EmptyState
+                  testId="history-error"
+                  title={tr("home.history.failed")}
+                  message={errorMessage(gaps[0].error)}
+                  action={
+                    <DashButton variant="tintedBlue" data-testid="history-retry" onClick={retryGaps}>
+                      {tr("home.history.tryAgain")}
+                    </DashButton>
+                  }
+                />
+              )}
+              {historyList.kind === "failed" ? null : historyList.kind === "arriving" && historyList.why === "pending" ? (
+                <LoadingState testId="history-loading" text={tr("home.history.loading")} />
+              ) : historyList.kind === "arriving" && historyList.why !== "pending" ? (
+                <HistoryEmpty arrival={historyList.why} recheck={recheck} />
+              ) : historyList.kind === "empty" ? (
+                <HistoryEmpty arrival="settled" recheck={recheck} bip39Hint={bip39Hint} />
+              ) : (
+                <>
+                  <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" decorate={decorate} />
+                  <div className="see-all" data-testid="see-all">
+                    <DashButton variant="tintedBlue" size="medium" onClick={() => navigate("activity")}>
+                      {tr("home.history.seeAll")}
+                    </DashButton>
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>
@@ -563,6 +613,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <HomeInvitationCard />
         <DroppedNoticeBanner walletId={walletId} network={network} />
         <UnfinishedTransfersCard walletId={walletId} network={network} />
+        <SendRoutesCard walletId={walletId} network={network} />
         <ExportStagingBanner />
         <RatesConsentCard network={network} />
         <BackupReminder walletId={walletId} />

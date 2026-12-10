@@ -139,6 +139,20 @@ describe("list display", () => {
     });
   });
 
+  it("treats a disabled pending optional query (fetchStatus idle) as absent, while an active load holds empty", () => {
+    const idle = optionalHistorySource(
+      { isPending: true, isError: false, isSuccess: false, isFetching: false, fetchStatus: "idle", data: undefined } as Parameters<typeof optionalHistorySource>[0],
+      0,
+    );
+    expect(idle).toBeNull();
+    const loading = optionalHistorySource(
+      { isPending: true, isError: false, isSuccess: false, isFetching: true, fetchStatus: "fetching", data: undefined } as Parameters<typeof optionalHistorySource>[0],
+      0,
+    );
+    expect(loading).toEqual({ pending: true, failed: false, hasSnapshot: false, rowCount: 0, refreshing: true });
+    expect(listDisplay({ ...base, extras: [loading!] })).toEqual({ kind: "arriving", why: "syncing" });
+  });
+
   it("counts zero only for a complete row list, or a filter on a confirmed empty list", () => {
     expect(listShowsCount({ kind: "rows", incomplete: false }, false)).toBe(true);
     expect(listShowsCount({ kind: "rows", incomplete: true }, false)).toBe(false);

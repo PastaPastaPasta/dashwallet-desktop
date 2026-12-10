@@ -38,7 +38,8 @@ fn listed(f: &SendFailure) {
         | F::BroadcastUnknown { .. }
         | F::Cancelled
         | F::HeldUntilRestart
-        | F::RecordUnreadable => {}
+        | F::RecordUnreadable
+        | F::RouteRefused { .. } => {}
     }
 }
 
@@ -77,6 +78,7 @@ fn failures() -> Vec<SendFailure> {
         F::Cancelled,
         F::HeldUntilRestart,
         F::RecordUnreadable,
+        F::RouteRefused { reason: "r".into() },
     ]
 }
 

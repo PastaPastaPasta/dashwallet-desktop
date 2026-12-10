@@ -2,7 +2,7 @@ import type { Tree } from "../core";
 
 export const routes = {
   home: "Home",
-  pay: "Pay",
+  pay: "Send",
   receive: "Receive",
   contacts: "Contacts",
   activity: "Activity",

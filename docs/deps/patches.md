@@ -24,7 +24,7 @@ grep -o 'source = "git+[^"]*"' rust/Cargo.lock | sort -u   # incl. transitive
 | 8 crates from a fork of `dashpay/platform` | `PastaPastaPasta/platform` rev `f91a62bdb2` | `v5.1.1` merged into `v5.2-dev@646273dd29`, plus desktop integration topics | 80 non-merge commits (105 with merges) past current `v5.2-dev`; 2 topics have no upstream PR | Merge the open upstream PRs in §1, file the 2 unfiled topics, then repin to an upstream revision (own funds-path PR, checks per #1030) |
 | 5 crates from a fork of `dashpay/rust-dashcore` (+ repeats in 3 crates) | `PastaPastaPasta/rust-dashcore` rev `6d86b334c4` | `dev@385d0d05e6` (2026-12-02) plus 16 commits; lockfile version `0.47.0` | 16 commits, all tied to upstream PRs #1509–#1523 (§2) | #1509 has merged upstream; the rest wait on their PRs/stacks. Next pin bump moves to a `dev` revision containing them (own funds-path PR) |
 | `grovedb-commitment-tree` (dev-dependency) | `dashpay/grovedb` tag `v7.0.0` | The tag is the current upstream release; platform pins the same tag | None — not a fork | Follow platform's grovedb pin; use crates.io if grovedb publishes 7.x there (§3) |
-| `tools/drive-disconnect-fee-probe` | fork platform rev `7f0a1b0c37` | Previous desktop integration head; ancestor of the app pin | None of its own | Live manual tool; bring its rev back in line with `rust/Cargo.toml` at the next fee re-metering (§4) |
+| `tools/drive-disconnect-fee-probe` | fork platform rev `f91a62bdb2` | Same as the app pin | None of its own | Live manual tool with a CI pin check (§4) |
 | `tools/trust-spike/pin` and `tools/trust-spike/dev` | upstream platform `bc41f1bc23`, upstream rust-dashcore `40268cc040` and `c19973abb0` | All three are plain upstream commits | None — no forks | Frozen research probes; keep for reproducibility, delete only with the research report (§5) |
 | 5 transitive git sources in `rust/Cargo.lock` | via the platform and rust-dashcore pins | Upstream `dashpay/*` repos | None of ours | They follow the two fork pins; nothing to drop here directly (§6) |
 
@@ -235,19 +235,14 @@ publishing 7.x crates.
 ## 4. `tools/drive-disconnect-fee-probe`
 
 Standalone crate (its own empty `[workspace]`), pinning `drive` and `dpp`
-from the platform fork at `7f0a1b0c378c23057d1cc060b61a094fda8f0bc9`
-(`tools/drive-disconnect-fee-probe/Cargo.toml:11-12`). It is not in the Rust
-workspace, not built by any CI workflow or script, and not shipped.
-
-It is not dead: it is the manual meter for the Disconnect fee bound whose
-printed charges are copied into dw-engine's
+from the platform fork at `f91a62bdb214273db1585d5aeed809e0ce1de724`
+(`tools/drive-disconnect-fee-probe/Cargo.toml`). The standalone probe manually
+meters the Disconnect fee bound. Copy its printed charges into dw-engine's
 `disconnect_fee_bound_covers_drives_metered_disable_charge` test after a
-repin. Its own header says to keep its rev equal to the platform pin in
-`rust/Cargo.toml`; it is currently one repin behind (`7f0a1b0c37` is the
-previous integration head and an ancestor of `f91a62bdb2`). Nothing needs
-dropping — the pin carries no patches — but the rev and its `Cargo.lock`
-should be brought back in line the next time the fee bound is re-metered,
-and checked by actually building the probe then.
+repin, and record the revision and charges in the probe's `measured-fees.toml`.
+CI checks the `drive` and `dpp` pins against that revision and compares the
+recorded charges with the engine test. Update the probe's `Cargo.lock` and
+run it with `cargo run --release --locked` when re-metering.
 
 ## 5. `tools/trust-spike/{pin,dev}`
 
@@ -299,8 +294,8 @@ Candidates considered for immediate removal, and why each stays:
   lacks — a behaviour change to take in the repin, with tests).
 - **`grovedb` tag `v7.0.0`** — already the upstream release tag, byte-equal
   with the platform pin; no crates.io 7.x exists to switch to.
-- **`tools/drive-disconnect-fee-probe`** — still the source of the numbers
-  in a live dw-engine fee-bound test; stale by one repin, not dead (§4).
+- **`tools/drive-disconnect-fee-probe`** — the source of the measured charges
+  in the dw-engine Disconnect fee-bound test (§4).
 - **`tools/trust-spike`** — finished but load-bearing as the research
   report's reproducibility record; its pins are upstream revs, not forks (§5).
 - **Repeated rust-dashcore pins in `dw-compat`, `dw-message`, `dw-uri`** —

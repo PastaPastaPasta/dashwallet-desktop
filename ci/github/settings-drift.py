@@ -257,7 +257,7 @@ def main() -> int:
 
     if args.admin:
         # One outcome line for every failure. The workflow passes its own token in place of an unset secret
-        # (so the step's env shows both masked): as the baseline that is not JSON and fails like any other.
+        # (so the step's env shows both masked): used as the baseline it is not JSON, so it fails like any other.
         try:
             _, admin = snapshots(get)
             reasons = [f"not readable: {p}" for p in unreadable_paths(admin)]
