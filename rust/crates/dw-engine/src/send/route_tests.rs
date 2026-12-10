@@ -682,6 +682,23 @@ fn a_cancel_while_the_source_cannot_be_read_does_not_claim_funds_moved() {
 struct Crash {
     after_record: bool,
     reached: std::sync::mpsc::Sender<()>,
+    /// Dropped by [`Fixture::crash`]: the held hand-off task dies there.
+    kill: std::sync::Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+}
+
+impl Crash {
+    /// Holds the task at the crash point until the test crashes it: the
+    /// task then unwinds, so nothing after this point runs.
+    fn stop_here(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+        let kill = self.kill.lock().unwrap().take();
+        let _ = self.reached.send(());
+        Box::pin(async move {
+            if let Some(kill) = kill {
+                let _ = kill.await;
+            }
+            panic!("the app stopped here");
+        })
+    }
 }
 
 impl crate::send::TestBroadcaster for Crash {
@@ -689,16 +706,14 @@ impl crate::send::TestBroadcaster for Crash {
         if self.after_record {
             return Box::pin(async {});
         }
-        let _ = self.reached.send(());
-        Box::pin(std::future::pending())
+        self.stop_here()
     }
 
     fn after_record(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
         if !self.after_record {
             return Box::pin(async {});
         }
-        let _ = self.reached.send(());
-        Box::pin(std::future::pending())
+        self.stop_here()
     }
 
     fn broadcast(
@@ -786,11 +801,13 @@ impl Fixture {
 
     /// An automatic pass on the engine's runtime that stops at `crash`'s
     /// point; returns once it got there, the task still held there.
-    fn auto_until_crash(&self, after_record: bool) -> tokio::task::JoinHandle<AutoOutcome> {
+    fn auto_until_crash(&self, after_record: bool) -> Crashing {
         let (reached, at) = std::sync::mpsc::channel();
+        let (kill, killed) = tokio::sync::oneshot::channel();
         *self.session.route_auto.broadcaster.lock().unwrap() = Some(Arc::new(Crash {
             after_record,
             reached,
+            kill: std::sync::Mutex::new(Some(killed)),
         }));
         let session = Arc::clone(&self.session);
         let task = self
@@ -799,8 +816,23 @@ impl Fixture {
             .spawn(async move { session.route_auto_finish().await });
         at.recv_timeout(Duration::from_secs(60))
             .expect("the automatic step 2 reached the crash point");
-        task
+        Crashing { pass: task, kill }
     }
+
+    /// The app stops at the crash point: the pass, and the hand-off task it
+    /// holds on the session's runtime, end there without running further
+    /// (a reopen then waits for that task to let go of the session).
+    fn crash(&self, crashing: Crashing) {
+        crashing.pass.abort();
+        let _ = self.engine.block_on(crashing.pass);
+        drop(crashing.kill);
+    }
+}
+
+/// An automatic pass held at a crash point.
+struct Crashing {
+    pass: tokio::task::JoinHandle<AutoOutcome>,
+    kill: tokio::sync::oneshot::Sender<()>,
 }
 
 fn sent(outcome: &AutoOutcome, id: &str) -> bool {
@@ -1055,8 +1087,7 @@ fn a_cancel_racing_a_running_step2_is_refused_once_it_was_marked() {
     });
     std::thread::sleep(Duration::from_millis(200));
     assert!(!cancel.is_finished(), "the cancel waits for step 2");
-    pass.abort();
-    let _ = f.engine.block_on(pass);
+    f.crash(pass);
     assert_eq!(refusal(f.engine.block_on(cancel).unwrap()), "sent");
     assert!(matches!(
         f.view(&record.id, Step1Evidence::Unknown).state,
@@ -1069,8 +1100,7 @@ fn a_crash_after_the_automatic_step2_signed_before_its_mark_pays_once() {
     let f = fixture(false);
     let (record, _) = f.ready_route();
     let pass = f.auto_until_crash(true);
-    pass.abort();
-    let _ = f.engine.block_on(pass);
+    f.crash(pass);
     assert_eq!(f.bound(&record.id), None);
     let f = f.reopen();
     f.credit_at(&record.own_address, 40, EXPECTED, true);
@@ -1092,8 +1122,7 @@ fn a_crash_after_the_automatic_step2_was_marked_never_pays_twice() {
     let txid = f
         .bound(&record.id)
         .expect("marked and bound before the hand-off");
-    pass.abort();
-    let _ = f.engine.block_on(pass);
+    f.crash(pass);
     let f = f.reopen();
     f.credit_at(&record.own_address, 40, EXPECTED, true);
     assert_eq!(
@@ -1111,8 +1140,7 @@ fn a_crash_before_the_mark_then_a_restart_and_unlock_pays_once() {
     f.relock_and_unlock();
     let (record, _) = f.ready_route();
     let pass = f.auto_until_crash(true);
-    pass.abort();
-    let _ = f.engine.block_on(pass);
+    f.crash(pass);
     assert_eq!(f.bound(&record.id), None);
     let f = f.reopen();
     f.accept_auto();
@@ -1134,8 +1162,7 @@ fn a_crash_after_the_mark_then_a_restart_and_unlock_never_pays_twice() {
     let (record, _) = f.ready_route();
     let pass = f.auto_until_crash(false);
     let txid = f.bound(&record.id).expect("marked and bound");
-    pass.abort();
-    let _ = f.engine.block_on(pass);
+    f.crash(pass);
     let f = f.reopen();
     f.accept_auto();
     f.relock_and_unlock();
@@ -1165,13 +1192,14 @@ fn a_ready_route_short_of_its_amount_waits_for_finish() {
         RouteState::Ready
     );
     f.spend(coin);
-    f.credit(45, COIN);
     assert!(f.auto().is_empty());
     assert_eq!(f.bound(&record.id), None);
     assert_eq!(
         f.view(&record.id, Step1Evidence::Unknown).auto,
         RouteAuto::Off
     );
+    // Finish pays it from other coins.
+    f.credit(45, COIN);
     let tx = f.finish(&record.id).unwrap();
     assert_eq!(paid_to(&tx, FOREIGN), AMOUNT);
 }
