@@ -9,9 +9,11 @@ import type { Backend } from "../../api/backend";
 import { isAppError } from "../../api/backend";
 import type { AuthGrant, SendRouteQuote, SendRouteSource, SendRouteView } from "../../api/generated/types";
 import { t } from "../../i18n";
+import type { Chain, Unit } from "../../format/amount";
 import { failureText, Model } from "../../onboarding/model";
 import { moveErrorText } from "../../platform/move";
 import { GrantModel, PAYMENT_PROMPT } from "../../tools/grant";
+import { sendErrorText } from "./model";
 
 export type SendRouteApi = Pick<Backend, "sendRouteStart" | "sendRouteFinish" | "sendRouteCancel" | "sendRouteDismiss" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly">;
 
@@ -28,8 +30,20 @@ export const routeOpen = (v: SendRouteView): boolean => v.state.kind === "moving
 /** The source's name as Pay's From says it. */
 const sourceName = (s: SendRouteSource) => (s === "shielded" ? t("pay.contact.from.shielded") : t("pay.contact.from.platform"));
 
-/** A refusal of a route call, as the route card says it. */
-export function routeErrorText(e: unknown, amount: (credits: string) => string): string {
+/** How a refusal's amounts read: credits for step 1's move, duffs for step 2's payment. */
+export interface RouteErrorFormat {
+  credits: (credits: string) => string;
+  chain: Chain;
+  unit: Unit;
+}
+
+/** Step 2's refusals that mean the Dash wallet lacks the funds: those step 1 moved were spent or
+ * arrived short, and nothing else covers the payment. */
+const SHORT = ["send.amount_exceeds_balance", "send.amount_with_fee_exceeds_balance", "send.insufficient_mixed_funds"];
+
+/** A refusal of a route call, as the route card says it. `call`: the call refused. Step 1's are the
+ * move's own words; the others (Finish, Cancel, Dismiss) are the Send screen's, never a bare code. */
+export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat): string {
   if (isAppError(e) && e.code === "send.route_refused") {
     const reason = e.data?.kind === "reason" ? e.data.reason : "";
     switch (reason) {
@@ -49,34 +63,44 @@ export function routeErrorText(e: unknown, amount: (credits: string) => string):
         return t("pay.route.refused.retry");
     }
   }
-  if (isAppError(e)) return moveErrorText(e, amount);
-  return failureText(e);
+  if (call === "start") {
+    if (!isAppError(e)) return failureText(e);
+    return (e.code.startsWith("send.") ? sendErrorText(e, f.chain, f.unit)?.text : null) ?? moveErrorText(e, f.credits);
+  }
+  if (isAppError(e) && SHORT.includes(e.code)) return t("pay.route.refused.short");
+  return sendErrorText(e, f.chain, f.unit)?.text ?? t("pay.route.refused.failed");
 }
 
-/** What a route's card says: its title line and its state's text. */
+/** What a route's card says: its title line and its state's text, claiming of step 1 and of the
+ * funds only what the engine saw (`step1Known`, `arrivedDuffs`). */
 export function routeText(v: SendRouteView, amount: (duffs: number) => string): { title: string; text: string } {
-  const title = t("pay.route.card.to", { amount: amount(v.amountDuffs), source: sourceName(v.source) });
+  const source = sourceName(v.source);
+  const title = t("pay.route.card.to", { amount: amount(v.amountDuffs), source });
   switch (v.state.kind) {
     case "moving":
       return { title, text: t("pay.route.card.moving") };
     case "ready":
-      return { title, text: t("pay.route.card.ready") };
+      // Ready stays ready once the funds arrived: they may have been spent since, or arrived short.
+      // Below the amount itself, step 2 needs other coins for more than its fee.
+      return { title, text: v.arrivedDuffs >= v.amountDuffs ? t("pay.route.card.ready") : t("pay.route.card.readyShort", { amount: amount(v.amountDuffs) }) };
     case "sent":
       return { title, text: t("pay.route.card.sent") };
     case "notMoved":
-      return { title, text: t("pay.route.card.notMoved") };
+      if (v.arrivedDuffs > 0) return { title, text: t("pay.route.card.notMovedArrived") };
+      return { title, text: v.step1Known ? t("pay.route.card.notMoved") : t("pay.route.card.notMovedUnknown", { source }) };
     case "cancelled":
+      if (!v.step1Known) return { title, text: v.state.moved ? t("pay.route.card.cancelledUnknown") : t("pay.route.card.cancelledNoRecord", { source }) };
       return { title, text: v.state.moved ? t("pay.route.card.cancelledMoved") : t("pay.route.card.cancelledNotMoved") };
   }
 }
 
-type Busy = "start" | "finish" | "cancel" | "dismiss";
+export type Busy = "start" | "finish" | "cancel" | "dismiss";
 
 /** A wallet's two-step payments: one call at a time, each under the grant it needs. */
 export class SendRouteFlow extends Model {
   busy: Busy | null = null;
-  /** The route the last call was for, and its refusal; `null` when it ended well. */
-  error: { id: string | null; error: unknown } | null = null;
+  /** The route the last call was for, which call it was, and its refusal; `null` when it ended well. */
+  error: { id: string | null; call: Busy; error: unknown } | null = null;
   readonly grants: GrantModel;
 
   constructor(
@@ -97,7 +121,7 @@ export class SendRouteFlow extends Model {
     try {
       return await call();
     } catch (e) {
-      this.error = { id, error: e };
+      this.error = { id, call: busy, error: e };
       return null;
     } finally {
       this.busy = null;

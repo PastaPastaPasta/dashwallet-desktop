@@ -5,6 +5,7 @@ export const lock = {
   prompt: "Enter your passphrase to unlock your wallet.",
   passphrase: "Passphrase",
   mixingOnly: "For mixing only",
+  mixingContinues: "Locked, mixing continues. The wallet locks fully when mixing finishes or stops.",
   unlock: "Unlock",
   unlocking: "Unlocking…",
   forgot: "Forgot passphrase?",

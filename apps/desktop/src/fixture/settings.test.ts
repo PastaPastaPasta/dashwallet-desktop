@@ -99,12 +99,25 @@ describe("fixture settings engine", () => {
     await expect(cmd.importWatchOnly(xpub, { name: null, birthHeight: null, lookahead: null })).rejects.toMatchObject({ code: "wallet_already_exists" });
   });
 
+  it("takes the same bare file names as the backend", async () => {
+    for (const bad of ["é".repeat(101), "x\u0085", "x\u0080y.dwbackup", "x\u3000", "\u2028x.dwbackup", "a:b.dwbackup", "a\\b.dwbackup"]) {
+      await expect(cmd.backupWallet(W, bad, null)).rejects.toMatchObject({ code: "invalid_argument" });
+    }
+    for (const good of ["é".repeat(100), "\ufeffx.dwbackup"]) {
+      expect(await cmd.backupWallet(W, good, null)).toMatchObject({ path: `${FIXTURE_BACKUP_DIR}/${good}` });
+    }
+  });
+
   it("backs up with the vault's passphrase and restores with it", async () => {
-    const dest = `${FIXTURE_BACKUP_DIR}/Main-manual.dwbackup`;
-    await expect(cmd.backupWallet(W, dest, "extra")).rejects.toMatchObject({ code: "invalid_argument" });
-    const summary = await cmd.backupWallet(W, dest, null);
+    const file = "Main-manual.dwbackup";
+    const dest = `${FIXTURE_BACKUP_DIR}/${file}`;
+    for (const bad of ["..", "../outside.dwbackup", "sub/nested.dwbackup", "/tmp/abs.dwbackup", dest]) {
+      await expect(cmd.backupWallet(W, bad, null)).rejects.toMatchObject({ code: "invalid_argument" });
+    }
+    await expect(cmd.backupWallet(W, file, "extra")).rejects.toMatchObject({ code: "invalid_argument" });
+    const summary = await cmd.backupWallet(W, file, null);
     expect(summary).toMatchObject({ path: dest, walletId: W, automatic: false });
-    await expect(cmd.backupWallet(W, dest, null)).rejects.toMatchObject({ code: "backup.destination_unwritable" });
+    await expect(cmd.backupWallet(W, file, null)).rejects.toMatchObject({ code: "backup.destination_unwritable" });
     expect(await cmd.readBackupHeader(dest)).toMatchObject({ network: "testnet", walletIds: [W], automatic: false });
     expect(await cmd.inspectWalletFile(dest)).toMatchObject({ kind: "dwBackup", walletCount: 1 });
     await expect(cmd.restoreBackup(dest, "wrong")).rejects.toMatchObject({ code: "backup.wrong_passphrase" });
@@ -117,10 +130,11 @@ describe("fixture settings engine", () => {
 
   it("asks an unencrypted vault for a backup passphrase", async () => {
     install("unencrypted");
-    const dest = `${FIXTURE_BACKUP_DIR}/Main.dwbackup`;
-    await expect(cmd.backupWallet(W, dest, null)).rejects.toMatchObject({ code: "backup.passphrase_required" });
-    await expect(cmd.backupWallet(W, dest, "")).rejects.toMatchObject({ code: "invalid_argument" });
-    await cmd.backupWallet(W, dest, "backup-pass");
+    const file = "Main.dwbackup";
+    const dest = `${FIXTURE_BACKUP_DIR}/${file}`;
+    await expect(cmd.backupWallet(W, file, null)).rejects.toMatchObject({ code: "backup.passphrase_required" });
+    await expect(cmd.backupWallet(W, file, "")).rejects.toMatchObject({ code: "invalid_argument" });
+    await cmd.backupWallet(W, file, "backup-pass");
     expect(fixture.world.settings.files[dest].passphrase).toBe("backup-pass");
   });
 
@@ -177,14 +191,18 @@ describe("fixture settings engine", () => {
   });
 
   it("exports for Dash Core with a reveal grant and reports the phrase warning", async () => {
-    const dest = `${FIXTURE_BACKUP_DIR}/Main-dumpwallet.txt`;
+    const file = "Main-dumpwallet.txt";
+    const dest = `${FIXTURE_BACKUP_DIR}/${file}`;
     const wipe = await cmd.authorize({ kind: "wipe" }, W, PASS);
-    await expect(cmd.exportForCore(W, "dumpWallet", dest, wipe.id)).rejects.toMatchObject({ code: "vault.grant_invalid" });
+    await expect(cmd.exportForCore(W, "dumpWallet", file, wipe.id)).rejects.toMatchObject({ code: "vault.grant_invalid" });
     fixture.world.settings.coreIncompatible = [W];
     expect(await cmd.coreMnemonicCompatibility(W)).toEqual({ coreCompatible: false, warnings: ["mnemonicNotCoreCompatible"] });
     const grant = await cmd.authorize({ kind: "revealSecret" }, W, PASS);
-    expect(await cmd.exportForCore(W, "dumpWallet", dest, grant.id)).toMatchObject({ path: dest, keyCount: 62, warnings: ["mnemonicNotCoreCompatible"] });
-    await expect(cmd.exportForCore(W, "dumpWallet", dest, (await cmd.authorize({ kind: "revealSecret" }, W, PASS)).id)).rejects.toMatchObject({
+    for (const bad of ["..", "../outside.txt", "sub/nested.txt", "/tmp/abs.txt", dest]) {
+      await expect(cmd.exportForCore(W, "dumpWallet", bad, grant.id)).rejects.toMatchObject({ code: "invalid_argument" });
+    }
+    expect(await cmd.exportForCore(W, "dumpWallet", file, grant.id)).toMatchObject({ path: dest, keyCount: 62, warnings: ["mnemonicNotCoreCompatible"] });
+    await expect(cmd.exportForCore(W, "dumpWallet", file, (await cmd.authorize({ kind: "revealSecret" }, W, PASS)).id)).rejects.toMatchObject({
       code: "compat.destination_unwritable",
     });
   });

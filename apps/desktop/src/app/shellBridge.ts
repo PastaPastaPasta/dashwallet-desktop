@@ -158,6 +158,7 @@ export function applyLink(route: LinkRoute) {
         ? { linkId: route.linkId, returnsTo: route.returnsTo, walletConnect: route.walletConnect }
         : { linkId: route.linkId, returnsTo: route.returnsTo };
       const { appConnect, appConnectQueue } = ui.get();
+      if (appConnect?.linkId === request.linkId || appConnectQueue.some((q) => q.linkId === request.linkId)) return;
       if (appConnect === null) ui.set({ appConnect: request, detail: null });
       else ui.set({ appConnectQueue: [...appConnectQueue, request] });
       return;
@@ -326,8 +327,9 @@ function takeHeldLinks(): HeldLinks | null {
 /** Takes the queued links now and whenever the shell says more wait, one take at a time, and
  * runs the menus' commands. With `--selftest-link-trace` each route is reported, and `ready` once the first
  * take has run. */
-export function useShellBridge(backend: Backend, network: string, trace: boolean, lock: () => void) {
-  const lockNow = useEffectEvent(lock);
+export function useShellBridge(backend: Backend, network: string, trace: boolean, lock: (() => void) | null) {
+  const lockNow = useEffectEvent(() => lock?.());
+  const handlesLock = lock !== null;
   useEffect(() => {
     const report = (line: string) => {
       if (trace) tauriTools.selftestLinkRouted(line).catch(() => {});
@@ -363,7 +365,7 @@ export function useShellBridge(backend: Backend, network: string, trace: boolean
     const take = () => (drains = drains.then(drain));
     const unlisten = backend.onShellEvent((event) => {
       if (event.kind === "linksPending") void take();
-      else if (event.kind === "command") runCommand(event.command, lockNow);
+      else if (event.kind === "command" && (handlesLock || event.command.kind !== "lock")) runCommand(event.command, lockNow);
     });
     // The first take once the listener is in: a link queued in between still gets heard.
     void unlisten
@@ -371,7 +373,7 @@ export function useShellBridge(backend: Backend, network: string, trace: boolean
       .then(() => report("ready"));
     const onKey = (e: KeyboardEvent) => {
       const command = shortcutFor(e);
-      if (!command) return;
+      if (!command || (!handlesLock && command.kind === "lock")) return;
       e.preventDefault();
       runCommand(command, lockNow);
     };
@@ -408,5 +410,5 @@ export function useShellBridge(backend: Backend, network: string, trace: boolean
       live = false;
       stopWatching();
     };
-  }, [backend, network, trace]);
+  }, [backend, network, trace, handlesLock]);
 }

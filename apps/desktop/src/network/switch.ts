@@ -4,7 +4,7 @@
 // through, or it failed after the close) always boots again, with a note for the next page.
 
 import type { Backend } from "../api/backend";
-import { errorMessage, isAppError } from "../api/backend";
+import { isAppError } from "../api/backend";
 import type { ChosenNetwork } from "../api/generated/types";
 import { storeRefusal, type StoreRefusedData } from "../api/storeOpen";
 import { releaseListeners } from "../api/tauri";
@@ -46,9 +46,9 @@ export function switchOutcome(e: unknown, target: ChosenNetwork, from: ChosenNet
     const data = e.data;
     if (e.code === "app.network_switch_failed" && data?.kind === "networkSwitch")
       return { reboot: data.rolledBack ? NetworkText.backOn(target, from) : NetworkText.noneOpen(target, from) };
-    return { problem: NetworkText.notSwitchedBecause(errorMessage(e), e.code) };
+    return { problem: NetworkText.notSwitched };
   }
-  return { problem: NetworkText.notSwitchedBecause(errorMessage(e)) };
+  return { problem: NetworkText.notSwitched };
 }
 
 /** A close refusal's lines; a reason without one says the engine's error. */
@@ -70,10 +70,36 @@ export function closeRefusal(e: unknown, canLock = false, text: CloseRefusalText
   return null;
 }
 
-/** Boots the page again on the window's network: after the settings write in flight, with every
- * event subscription ended (Tauri keeps a listener's entry across a reload otherwise). */
+let activeSwitch: Promise<unknown> | null = null;
+
+/** Tracks an in-flight `switch_network` IPC call so `bootAgain()` waits for it to settle instead
+ * of reloading the webview mid-switch. The barrier settles cleanly on either outcome so a handled
+ * refusal on the original promise never emits an unhandled rejection. */
+export function trackNetworkSwitch<T>(pending: Promise<T>): Promise<T> {
+  const tracked = pending
+    .then(
+      () => undefined,
+      () => undefined,
+    )
+    .finally(() => {
+      if (activeSwitch === tracked) activeSwitch = null;
+    });
+  activeSwitch = tracked;
+  return pending;
+}
+
+/** Resolves once any in-flight `switch_network` call has settled. */
+export async function networkSwitchSettled(): Promise<void> {
+  const pending = activeSwitch;
+  if (!pending) return;
+  await pending.catch(() => undefined);
+}
+
+/** Boots the page again on the window's network: after any in-flight network switch and settings
+ * write, with every event subscription ended (Tauri keeps a listener's entry across a reload otherwise). */
 export async function bootAgain(note: string | null = null, reload: () => void = () => location.reload()) {
   if (note !== null) leaveSwitchNote(note);
+  await networkSwitchSettled();
   await prefsWritten();
   await linksTaken();
   await releaseListeners();

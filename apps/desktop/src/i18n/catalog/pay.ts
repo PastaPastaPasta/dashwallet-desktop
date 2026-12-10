@@ -22,12 +22,12 @@ export const pay = {
   },
   overNormal: {
     exceeds: "The amount exceeds the {spendable} a normal payment can spend.",
-    mixed: "To spend fully mixed coins, choose Advanced: coins, fee and change ▸ Fully mixed funds only (CoinJoin).",
+    mixed: "To spend fully mixed coins, choose Advanced ▸ Fully mixed funds only (CoinJoin).",
     mixingWithMixed: "Coins still being mixed can be spent that way once mixing finishes.",
     mixing: "Coins still being mixed stay apart from normal payments; once mixing finishes them, they can be spent with Fully mixed funds only (CoinJoin).",
     stalledWithMixed: "Denominations this wallet cannot mix use Selected coins there, which can link your coins.",
-    stalledWithMixing: "Denominations this wallet cannot mix use Advanced: coins, fee and change ▸ Selected coins, which can link your coins.",
-    stalled: "Denominations this wallet cannot mix stay apart; choose Advanced: coins, fee and change ▸ Selected coins to spend them, which can link your coins.",
+    stalledWithMixing: "Denominations this wallet cannot mix use Advanced ▸ Selected coins, which can link your coins.",
+    stalled: "Denominations this wallet cannot mix stay apart; choose Advanced ▸ Selected coins to spend them, which can link your coins.",
   },
   /** The engine's send refusals, by code (dash-qt's send-dialog texts). */
   error: {
@@ -165,14 +165,13 @@ export const pay = {
     noPayment: "There is no Dash address or payment link in this QR code.",
   },
   psbt: {
-    summary: "Advanced: unsigned transaction (PSBT)",
+    summary: "Unsigned transaction (PSBT)",
     watchOnly:
       "This wallet is watch-only, so it cannot sign. Create an unsigned transaction and sign it in the wallet that holds the keys, for example an offline Dash Core wallet.",
     note: "Nothing is signed or sent. You can copy or save the PSBT and sign it in another wallet, for example an offline Dash Core wallet.",
     create: "Create unsigned transaction (PSBT)",
   },
   coins: {
-    summary: "Advanced: coins, fee and change",
     payWith: "Send with",
     choice: {
       any: "Any available funds",
@@ -240,7 +239,7 @@ export const pay = {
       noChange: "Mixed payments have no change: the {amount} left over after the payment goes to the network fee.",
       largeLeftOver: "The {amount} left over after this payment goes to the network fee, because mixed payments have no change. To lose less, raise the amount so more of it goes to the recipient.",
     },
-    unmixed: "This payment uses coins that aren't mixed, so it can be traced back to where they came from. To pay privately, choose Advanced: coins, fee and change ▸ Fully mixed funds only (CoinJoin).",
+    unmixed: "This payment uses coins that aren't mixed, so it can be traced back to where they came from. To pay privately, choose Advanced ▸ Fully mixed funds only (CoinJoin).",
     checkingPolicy: "Checking the payment settings",
     passphrase: "Passphrase",
     wait: "Too many attempts. Try again in {secs} s.",
@@ -534,10 +533,20 @@ export const pay = {
       to: "{amount} from your {source}",
       moving: "Step 1: moving the funds to your Dash wallet. This can take a few minutes.",
       ready: "The funds are in your Dash wallet. Finish to send them to the recipient.",
+      /** Ready, but less is spendable at the route's address than step 2 pays: step 2 draws on other coins, if there are any. */
+      readyShort: "Step 1's funds reached your Dash wallet, but less is left at their address than this payment needs: they were spent, or arrived short. Finish can still pay exactly {amount} if other funds in your Dash wallet cover the rest.",
       sent: "Sent. The recipient was paid from your Dash wallet.",
       notMoved: "Step 1 didn't go through. Nothing was sent, and the funds stayed where they were.",
-      cancelledMoved: "Cancelled. The funds stay in your Dash wallet; nothing was sent to the recipient.",
+      /** Not moved, yet coins reached the route's address. */
+      notMovedArrived: "Nothing was sent to the recipient. Funds from step 1 did reach your Dash wallet, and they stay there.",
+      /** Not moved by the lack of a record at the source, which a read can miss. */
+      notMovedUnknown: "Nothing was sent to the recipient. Your {source} shows no record of step 1, so nothing is known to have moved. Anything from it that does reach your Dash wallet stays there.",
+      cancelledMoved: "Cancelled. Nothing was sent to the recipient. What step 1 moved goes to your Dash wallet.",
       cancelledNotMoved: "Cancelled. Nothing was moved or sent.",
+      /** Cancelled while step 1 may have gone out: the source couldn't be read yet. */
+      cancelledUnknown: "Cancelled. Nothing was sent to the recipient. It isn't known yet whether step 1 moved anything; if it did, the funds go to your Dash wallet.",
+      /** Cancelled, the source holding no record of step 1, which a read can miss. */
+      cancelledNoRecord: "Cancelled. Nothing was sent to the recipient. Your {source} shows no record of step 1; anything from it that does reach your Dash wallet stays there.",
       finish: "Finish",
       finishing: "Sending…",
       cancel: "Cancel",
@@ -553,6 +562,10 @@ export const pay = {
       changed: "The fees changed. Check the amounts and start again.",
       cancelled: "This payment was cancelled.",
       retry: "This step can't run now. Try again in a moment.",
+      /** Finish refused for want of funds in the Dash wallet. */
+      short: "Your Dash wallet doesn't have enough to pay the recipient: the moved funds were spent or arrived short. Add funds to your Dash wallet and Finish again, or Cancel.",
+      /** Finish refused for a reason with no words of its own. */
+      failed: "Step 2 didn't go through. Finish to try again, or Cancel.",
     },
   },
 } as const satisfies Tree;

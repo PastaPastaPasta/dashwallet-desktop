@@ -166,6 +166,17 @@ impl Fixture {
         self.chain.install(&self.session);
     }
 
+    /// The lock states the session's `VaultLockState` events reported, in
+    /// order.
+    pub(crate) fn lock_events(&self) -> Vec<dw_vault::LockState> {
+        (self.rec.events().into_iter())
+            .filter_map(|e| match e {
+                crate::EngineEvent::VaultLockState { state, .. } => Some(state),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub(crate) fn grant(&self, purpose: GrantPurpose, credential: Credential<'_>) -> String {
         self.session
             .vault()
@@ -568,12 +579,12 @@ impl Fixture {
             .count()
     }
 
-    fn draft(&self, amount: u64) -> Arc<crate::send::TxDraft> {
+    pub(crate) fn draft(&self, amount: u64) -> Arc<crate::send::TxDraft> {
         self.draft_to(FOREIGN.into(), amount)
     }
 
     /// A fresh receive address of the wallet.
-    fn own_address(&self) -> String {
+    pub(crate) fn own_address(&self) -> String {
         let session = Arc::clone(&self.session);
         let id = self.wallet;
         let inner = Arc::clone(&session);

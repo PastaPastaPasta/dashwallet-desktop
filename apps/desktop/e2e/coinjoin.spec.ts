@@ -274,6 +274,33 @@ test("a lock while mixing stops it; mixing-only unlock lets it start again (S10,
   expect(errors).toEqual([]);
 });
 
+test("auto lock while mixing locks for everything but mixing; the passphrase brings the wallet back still mixing", async ({ page }) => {
+  await page.clock.install();
+  const errors = await open(page, "coinjoin-mixing");
+  await expect(card(page)).toHaveAttribute("data-state", "mixing");
+  await navigate(page, "settings");
+  await page.getByTestId("settings-tabs-security").click();
+  await page.getByTestId("settings-auto-lock").selectOption("60");
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.settings.ui.autoLockSecs)).toBe(60);
+  await page.clock.runFor(61_000);
+  await expect(page.getByTestId("lock-screen")).toBeVisible();
+  await expect(page.getByText("Locked automatically. Mixing continues.")).toBeVisible();
+  await expect(page.getByTestId("lock-mixing-continues")).toHaveText("Locked, mixing continues. The wallet locks fully when mixing finishes or stops.");
+  const mixer = () => page.evaluate(() => Object.values(window.__dwFixture!.world.coinjoin.mixers).map((m) => m.state));
+  expect(await mixer()).toEqual(["mixing"]);
+  await page.getByTestId("lock-field").fill("demo");
+  await page.getByTestId("lock-submit").click();
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await navigate(page, "home");
+  await expect(card(page)).toHaveAttribute("data-state", "mixing");
+  // The Lock button still stops mixing and locks fully.
+  await page.getByTestId("toolbar-lock").click();
+  await expect(page.getByTestId("lock-screen")).toBeVisible();
+  await expect(page.getByTestId("lock-mixing-continues")).toHaveCount(0);
+  expect(await mixer()).toEqual(["idle"]);
+  expect(errors).toEqual([]);
+});
+
 test("D9: a refused start says why and keeps the state", async ({ page }) => {
   await openPage(page, "funded");
   // CoinJoin turned off behind the page's back: the engine refuses.
@@ -494,7 +521,7 @@ test("with auto lock on, the page warns of it whether the wallet is fully unlock
   const autoLock = page.getByTestId("coinjoin-auto-lock");
   // (a) Fully unlocked: both what the mixing-only unlock offers and that auto lock stops mixing.
   await expect(page.getByTestId("coinjoin-lock-line")).toHaveText("To mix while sending stays locked, lock the wallet and unlock it with “For mixing only”.");
-  await expect(autoLock).toHaveText("Auto lock is on (5 minutes): when it locks the wallet, mixing stops.");
+  await expect(autoLock).toHaveText("Auto lock is on (5 minutes): when it locks the wallet, mixing continues and everything else needs your passphrase.");
   // (b) Unlocked for mixing only: auto lock still runs, so the warning stays.
   await page.getByTestId("toolbar-lock").click();
   await page.getByTestId("lock-field").fill("demo");

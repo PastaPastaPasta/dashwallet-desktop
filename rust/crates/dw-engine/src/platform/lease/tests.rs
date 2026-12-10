@@ -199,6 +199,8 @@ pub(super) fn status() -> dw_vault::VaultStatus {
         retry_after_secs: None,
         wallets_with_secrets: Vec::new(),
         unsealed_links: false,
+        mixing_continues: false,
+        os_key_retirement_pending: false,
     }
 }
 

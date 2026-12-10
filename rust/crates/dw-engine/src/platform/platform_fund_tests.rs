@@ -3680,6 +3680,43 @@ fn the_background_check_reads_each_restored_fund_lock_once_and_applies_none() {
     assert!(again.is_empty(), "nothing due again yet: {again:?}");
 }
 
+#[test]
+fn the_background_check_prunes_recheck_entries_for_resolved_locks() {
+    use super::unfinished_auto as auto;
+    let fx = Fixture::new(0);
+    let lib = Arc::new(FakeFund::new(&fx));
+    for n in 1..=3 {
+        lib.track(lib.lock(n, 1_000_000, AssetLockStatus::RecoveredFromChain, true));
+    }
+    let (used, unused, unread) = (lib.outpoint(0), lib.outpoint(1), lib.outpoint(2));
+    lib.proves(used, SpentRead::Consumed);
+    lib.proves(unused, SpentRead::Unspent);
+    lib.proves(unread, SpentRead::Unread);
+    let wallet = fx.wallet;
+    let after_first = run(&fx, &lib, move |s, lib| async move {
+        let checks = s
+            .platform
+            .auto_checks
+            .of(wallet, LockKindId::PlatformAddress);
+        auto::check_all(&FundLocks::new(&s, wallet, &*lib), &checks).await;
+        checks.remembered()
+    });
+    assert_eq!(after_first, 2, "resolved used lock entry must be pruned");
+
+    lib.proves(unused, SpentRead::Consumed);
+    lib.proves(unread, SpentRead::Consumed);
+    let after_second = run(&fx, &lib, move |s, lib| async move {
+        let checks = s
+            .platform
+            .auto_checks
+            .of(wallet, LockKindId::PlatformAddress);
+        checks.age(auto::RECHECK_AFTER);
+        auto::check_all(&FundLocks::new(&s, wallet, &*lib), &checks).await;
+        checks.remembered()
+    });
+    assert_eq!(after_second, 0, "all resolved lock entries must be pruned");
+}
+
 /// A restored fund lock Platform proves partly used is no lock the kind
 /// keeps: it stays Checking with Check again, and the background check
 /// still ends, reading it once, not again and again.

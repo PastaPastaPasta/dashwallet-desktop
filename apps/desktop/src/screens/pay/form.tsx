@@ -2,7 +2,7 @@
 // engine parses it, the live estimate of the draft and the refusal it brings, Max, and the footer
 // with the fee line and Review.
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import { keys, useBackend, useBalance } from "../../api/queries";
@@ -175,18 +175,21 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
     };
     return { live, settled };
   };
+  const cancel = useCallback(() => setConfirm(null), []);
   const phase: Phase =
     stored?.kind === "result"
       ? { kind: "result", outcome: stored.outcome, retrying: stored.retrying }
       : (confirm ?? (stored && stored.kind !== "notice" ? { kind: "sending", sending: stored.sending } : { kind: "editing" }));
   return {
     phase,
+    /** Whether a payment attempt is actively running (`preparing` or `sending`), even while `ConfirmSheet` is still open. */
+    inFlight: stored?.kind === "preparing" || stored?.kind === "sending",
     /** What the last payment's refusal says on the form, until `dismissNotice` or another payment. */
     notice: stored?.kind === "notice" ? stored.notice : null,
     dismissNotice: () => dismissNotice(key),
     held: phase.kind === "confirm" || phase.kind === "sending" || (phase.kind === "result" && phase.outcome.kind !== "failed"),
     review: (confirmed: Confirmed, spec: DraftSpec, unsigned = false) => setConfirm({ kind: "confirm", confirmed, spec, unsigned }),
-    cancel: () => setConfirm(null),
+    cancel,
     /** Send was pressed, `sending` the payment as the review showed it. */
     begin: (sending: Sending): PayAttempt => {
       const { live, settled } = scoped();
@@ -230,29 +233,43 @@ export function FormField({
   label,
   error,
   hint,
+  aside,
+  kept = false,
   children,
 }: {
   label: string;
   error?: string | null;
   hint?: ReactNode;
+  /** A small control on the line under the field, beside the error or hint (the amount's "Subtract fee"). */
+  aside?: ReactNode;
+  /** Keeps that line's room while the field has nothing to say, so what follows it does not move. */
+  kept?: boolean;
   children: (props: { id: string; "aria-invalid": boolean; "aria-describedby": string | undefined }) => ReactNode;
 }) {
   const id = useId();
   const described = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
+  const said = error ? (
+    <span id={`${id}-error`} className="field-error">
+      {error}
+    </span>
+  ) : (
+    hint && (
+      <span id={`${id}-hint`} className="field-hint">
+        {hint}
+      </span>
+    )
+  );
   return (
     <div className="form-field">
       <label htmlFor={id}>{label}</label>
       {children({ id, "aria-invalid": !!error, "aria-describedby": described })}
-      {error ? (
-        <span id={`${id}-error`} className="field-error">
-          {error}
-        </span>
+      {aside || kept ? (
+        <div className="form-field-foot">
+          <span className="form-field-said">{said}</span>
+          {aside}
+        </div>
       ) : (
-        hint && (
-          <span id={`${id}-hint`} className="field-hint">
-            {hint}
-          </span>
-        )
+        said
       )}
     </div>
   );
@@ -457,47 +474,47 @@ export function AmountFields({
   const t = useT();
   const { fiat } = amount;
   return (
-    <>
-      <FormField
-        label={t("pay.form.amount", { unit: fiat.unitName })}
-        error={fiat.error ?? amount.error ?? error ?? max.error}
-        hint={
-          (available !== undefined || fiat.toggle.shown) && (
-            <>
-              <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" />
-              {available !== undefined && t("pay.form.availableLine", { label: availableLabel(coins), amount: shown.full(available), unit: shown.name })}
-              {available !== undefined && pending > 0 && <> · {t("common.pendingAmount", { amount: shown.withUnit(pending) })}</>}
-            </>
-          )
-        }
-      >
-        {(p) => (
-          <span className="amount-entry">
-            <input
-              {...p}
-              ref={inputRef}
-              data-testid="pay-amount"
-              value={fiat.value}
-              inputMode="decimal"
-              autoComplete="off"
-              placeholder={fiat.placeholder}
-              onChange={(e) => {
-                max.clearError();
-                fiat.onChange(e.target.value);
-              }}
-            />
-            <FiatToggle entry={fiat} shown={shown} testId="pay-amount-toggle" />
-            <DashButton variant="tintedBlue" size="small" data-testid="pay-max" onClick={() => void max.run()} disabled={max.disabled}>
-              {t("pay.form.max")}
-            </DashButton>
-          </span>
-        )}
-      </FormField>
-      <label className="checkbox-row">
-        <input type="checkbox" data-testid="pay-subtract-fee" checked={subtractFee} onChange={(e) => onSubtractFee(e.target.checked)} />
-        {t("pay.form.subtractFee")}
-      </label>
-    </>
+    <FormField
+      label={t("pay.form.amount", { unit: fiat.unitName })}
+      error={fiat.error ?? amount.error ?? error ?? max.error}
+      hint={
+        (available !== undefined || fiat.toggle.shown) && (
+          <>
+            <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" />
+            {available !== undefined && t("pay.form.availableLine", { label: availableLabel(coins), amount: shown.full(available), unit: shown.name })}
+            {available !== undefined && pending > 0 && <> · {t("common.pendingAmount", { amount: shown.withUnit(pending) })}</>}
+          </>
+        )
+      }
+      aside={
+        <label className="checkbox-row pay-subtract-fee">
+          <input type="checkbox" data-testid="pay-subtract-fee" checked={subtractFee} onChange={(e) => onSubtractFee(e.target.checked)} />
+          {t("pay.form.subtractFee")}
+        </label>
+      }
+    >
+      {(p) => (
+        <span className="amount-entry">
+          <input
+            {...p}
+            ref={inputRef}
+            data-testid="pay-amount"
+            value={fiat.value}
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder={fiat.placeholder}
+            onChange={(e) => {
+              max.clearError();
+              fiat.onChange(e.target.value);
+            }}
+          />
+          <FiatToggle entry={fiat} shown={shown} testId="pay-amount-toggle" />
+          <DashButton variant="tintedBlue" size="small" data-testid="pay-max" onClick={() => void max.run()} disabled={max.disabled}>
+            {t("pay.form.max")}
+          </DashButton>
+        </span>
+      )}
+    </FormField>
   );
 }
 

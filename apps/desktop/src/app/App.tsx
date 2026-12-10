@@ -1,11 +1,12 @@
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage, hasCode, type Backend } from "../api/backend";
-import type { LockStatus, LaunchInfo, TxRow, WalletSummary } from "../api/generated/types";
+import type { LaunchInfo, TxRow, WalletSummary } from "../api/generated/types";
 import { closeWalletGate, forgetWalletContent, lockGeneration, useWalletGateClosed } from "../api/lockGate";
 import { isFirstRun, networkOpenAllowed, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
 import { useSyncItems } from "../api/syncItems";
 import { DashButton, DashLogo } from "../components/basics";
+import { ErrorBoundary, PopoverErrorFallback, ScreenErrorFallback, SheetErrorBoundary } from "../components/ErrorBoundary";
 import { EMPTY, walletListGate, walletReadyToOpen } from "../components/emptyStates";
 import { EmptyState, LoadingState } from "../components/history";
 import { SwitchingCard } from "../components/networkPicker";
@@ -47,14 +48,14 @@ import { Transactions } from "../screens/Transactions";
 import { TxDetailSheet } from "../screens/TxDetailSheet";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
 import { rowSource } from "../history/sourceRows";
-import { ACTIVITY_EVENTS, armedFor, AutoLockTimer } from "../settings/autoLock";
 import { useDisplay } from "../format/display";
-import { SecurityText } from "../settings/security";
 import { useStatusRegistration } from "../dashpay/queries";
 import { PictureScope, usePictureScopeValue } from "../dashpay/profileQueries";
 import { useMasternodesItem } from "../governance/queries";
+import { resetMasternodeKeysQueries, resetNotificationsPopoverQueries, resetScreenQueries, resetSyncSheetQueries, resetTxDetailQueries } from "./retryQueries";
 import { useSavedLinksOffer } from "./savedLinksOffer";
 import { focusPage, useShellBridge } from "./shellBridge";
+import { useVaultLockGuard } from "./vaultLockGuard";
 import { openFailure, type OpenFailure } from "./openFailure";
 import { mark } from "./startup";
 import { useThemeAttribute } from "./theme";
@@ -112,32 +113,6 @@ function Splash({ error, retrying, onRetry }: { error: OpenFailure | null; retry
   );
 }
 
-/** Auto lock (U-04 D12): armed while an encrypted vault holds its key and a wait is chosen;
- * input in the window restarts it, and on expiry the vault locks as the Lock button locks it. */
-function useAutoLock(backend: Backend, client: QueryClient, status: LockStatus | undefined, secs: number | null) {
-  const armed = secs !== null && armedFor(status?.state, status?.encrypted);
-  useEffect(() => {
-    if (!armed || secs === null) return;
-    const timer = new AutoLockTimer();
-    timer.arm(secs, () => {
-      const since = lockGeneration();
-      return backend.lock().then(
-        () => {
-          closeWalletGate(client, since);
-          showShellToast(SecurityText.lockedAutomatically);
-        },
-        (e) => showShellToast(t("app.lockFailed", { error: errorMessage(e) })),
-      );
-    });
-    const onActivity = () => timer.activity();
-    for (const e of ACTIVITY_EVENTS) window.addEventListener(e, onActivity, { capture: true, passive: true });
-    return () => {
-      timer.disarm();
-      for (const e of ACTIVITY_EVENTS) window.removeEventListener(e, onActivity, { capture: true });
-    };
-  }, [backend, client, armed, secs]);
-}
-
 type WalletList = ReturnType<typeof useWallets>;
 
 /** The window's wallet as the shell shows it: its pages, toolbar, sidebar, status bar and the
@@ -164,7 +139,9 @@ function WalletChrome({
   canLock: boolean;
   onLock: () => void;
 }) {
+  const tr = useT();
   const launch = useLaunch();
+  const client = useQueryClient();
   const { network } = launch;
   const unitName = useDisplay(network).name;
   const route = useUi((s) => s.route);
@@ -244,7 +221,28 @@ function WalletChrome({
   const bellOwner = wallet && main ? `${wallet.walletId}:${main}` : undefined;
   const bellPanel =
     wallet && main
-      ? (id: string, close: (o?: { refocus?: boolean }) => void) => <NotificationsPopover key={bellOwner} walletId={wallet.walletId} identity={main} network={network} id={id} close={close} />
+      ? (id: string, close: (o?: { refocus?: boolean }) => void) => (
+          <ErrorBoundary
+            scope="popover:notifications"
+            resetKeys={[bellOwner]}
+            fallback={({ error, componentStack, reset }) => (
+              <PopoverErrorFallback
+                id={id}
+                title={tr("notifications.title")}
+                scope="popover:notifications"
+                error={error}
+                componentStack={componentStack}
+                onReload={() => {
+                  resetNotificationsPopoverQueries(client, wallet.walletId, main);
+                  reset();
+                }}
+                onClose={close}
+              />
+            )}
+          >
+            <NotificationsPopover key={bellOwner} walletId={wallet.walletId} identity={main} network={network} id={id} close={close} />
+          </ErrorBoundary>
+        )
       : undefined;
   const joined = !sidebarJoins(dashpay.status);
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
@@ -266,7 +264,31 @@ function WalletChrome({
           />
           <div className="app-body">
             <Sidebar joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} walletConnect={walletConnect} />
-            {content}
+            <ErrorBoundary
+              scope={`screen:${route}`}
+              resetKeys={[route, wallet?.walletId ?? null]}
+              fallback={({ error, componentStack, reset }) => (
+                <ScreenErrorFallback
+                  scope={`screen:${route}`}
+                  error={error}
+                  componentStack={componentStack}
+                  onReload={() => {
+                    resetScreenQueries(client, route, wallet?.walletId);
+                    reset();
+                  }}
+                  onGoHome={
+                    route === "home"
+                      ? undefined
+                      : () => {
+                          reset();
+                          navigate("home");
+                        }
+                  }
+                />
+              )}
+            >
+              {content}
+            </ErrorBoundary>
             <StatusBar
               sync={sync.data}
               items={syncItems}
@@ -275,19 +297,33 @@ function WalletChrome({
               hd={wallet?.hd ?? false}
               onUnlock={() => ui.set({ dialog: "unlock" })}
               onSync={() => ui.set({ dialog: "sync" })}
-              governance={wallet && masternodesItem.shown ? <GovernanceStatusItem key={wallet.walletId} walletId={wallet.walletId} /> : null}
+              governance={
+                wallet && masternodesItem.shown ? (
+                  <ErrorBoundary scope="status:governance" resetKeys={[wallet.walletId]} fallback={() => null}>
+                    <GovernanceStatusItem key={wallet.walletId} walletId={wallet.walletId} />
+                  </ErrorBoundary>
+                ) : null
+              }
             />
           </div>
         </SheetLayer.Provider>
       </div>
       {/* Sheets opened inside the shell (Pay, Receive): above it, below onboarding, which covers it (U-02 D31). */}
       <div className="sheet-layer" ref={setLayer} inert={layerInert} />
-      {sheet &&
-        (rowSource({ txid: detail! }) ? (
-          <SourceDetailSheet key={`${wallet!.walletId}:${detail}`} walletId={wallet!.walletId} txid={detail!} network={network} />
-        ) : (
-          <TxDetailSheet key={`${wallet!.walletId}:${detail}`} walletId={wallet!.walletId} txid={detail!} network={network} />
-        ))}
+      {sheet && (
+        <SheetErrorBoundary
+          scope={rowSource({ txid: detail! }) ? "sheet:sourceDetail" : "sheet:txDetail"}
+          resetKeys={[wallet!.walletId, detail]}
+          onReload={() => resetTxDetailQueries(client, wallet!.walletId, detail!)}
+          onClose={() => ui.set({ detail: null })}
+        >
+          {rowSource({ txid: detail! }) ? (
+            <SourceDetailSheet key={`${wallet!.walletId}:${detail}`} walletId={wallet!.walletId} txid={detail!} network={network} />
+          ) : (
+            <TxDetailSheet key={`${wallet!.walletId}:${detail}`} walletId={wallet!.walletId} txid={detail!} network={network} />
+          )}
+        </SheetErrorBoundary>
+      )}
     </>
   );
 }
@@ -355,18 +391,22 @@ function Shell() {
     }
   }, [locked, lockShown, wallet]);
 
+  const lockGuard = useVaultLockGuard();
   const canLock = lock.data?.encrypted === true && !locked;
   const lockNow = () => {
     if (!canLock) return;
-    // The answer closes the gate unless the lock state moved on before it came (its event, an unlock).
+    if (lockGuard) {
+      void lockGuard.lockNow("manual");
+      return;
+    }
+    // Fallback when Shell renders without the root guard (for example in isolated tests).
     const since = lockGeneration();
     backend.lock().then(
       () => closeWalletGate(client, since),
       (e) => showShellToast(t("app.lockFailed", { error: errorMessage(e) })),
     );
   };
-  useShellBridge(backend, network.dirName, launch.selftestLinkTrace, lockNow);
-  useAutoLock(backend, client, lock.data, useUi((s) => s.prefs.autoLockSecs));
+  useShellBridge(backend, network.dirName, launch.selftestLinkTrace, lockGuard ? null : lockNow);
   useShellProtection(backend, discreet, canLock, secretShown);
 
   // Onboarding (U-02 D1): a network without a wallet opens it, and it stays open until its
@@ -424,7 +464,9 @@ function Shell() {
     // Whose avatars every list may show (DP4-03 D12): the window's wallet, others' only with
     // "Load contact pictures" on.
     <PictureScope.Provider value={pictures}>
-      <ReceivedToaster network={network} walletId={wallet?.walletId} wallets={wallets.data} />
+      <ErrorBoundary scope="toaster:received" resetKeys={[wallet?.walletId ?? null]} fallback={() => null}>
+        <ReceivedToaster network={network} walletId={wallet?.walletId} wallets={wallets.data} />
+      </ErrorBoundary>
       {!locked && (
         <WalletChrome
           wallets={wallets}
@@ -449,26 +491,69 @@ function Shell() {
           onClose={closeConnect}
         />
       )}
-      {shown === "openUri" && <OpenUriSheet network={network.dirName} />}
-      {shown === "recoveryPhrase" && <RecoveryPhraseSheet walletId={recoveryWallet ?? wallet?.walletId ?? null} onClose={closeDialog} />}
-      {shown === "mnKeys" && wallet && <MasternodeKeysSheet key={wallet.walletId} walletId={wallet.walletId} watchOnly={wallet.watchOnly} role={mnKeysRole} onClose={closeDialog} />}
-      {shown === "unlock" && <UnlockSheet onClose={closeDialog} />}
-      {shown === "sync" && <SyncSheet walletId={wallet?.walletId ?? null} onClose={closeDialog} />}
-      {shown === "savedLinks" && <SavedLinksSheet onClose={closeDialog} />}
-      {onboarding && <Onboarding network={network} inert={notice || shown === "about"} onCancel={noWallet ? null : closeOnboarding} onDone={finishOnboarding} />}
+      {shown === "openUri" && (
+        <SheetErrorBoundary scope="sheet:openUri" onClose={closeDialog}>
+          <OpenUriSheet network={network.dirName} />
+        </SheetErrorBoundary>
+      )}
+      {shown === "recoveryPhrase" && (
+        <SheetErrorBoundary scope="sheet:recoveryPhrase" resetKeys={[recoveryWallet ?? wallet?.walletId ?? null]} onClose={closeDialog}>
+          <RecoveryPhraseSheet walletId={recoveryWallet ?? wallet?.walletId ?? null} onClose={closeDialog} />
+        </SheetErrorBoundary>
+      )}
+      {shown === "mnKeys" && wallet && (
+        <SheetErrorBoundary
+          scope="sheet:mnKeys"
+          resetKeys={[wallet.walletId, mnKeysRole]}
+          onReload={() => resetMasternodeKeysQueries(client, wallet.walletId)}
+          onClose={closeDialog}
+        >
+          <MasternodeKeysSheet key={wallet.walletId} walletId={wallet.walletId} watchOnly={wallet.watchOnly} role={mnKeysRole} onClose={closeDialog} />
+        </SheetErrorBoundary>
+      )}
+      {shown === "unlock" && (
+        <SheetErrorBoundary scope="sheet:unlock" onClose={closeDialog}>
+          <UnlockSheet onClose={closeDialog} />
+        </SheetErrorBoundary>
+      )}
+      {shown === "sync" && (
+        <SheetErrorBoundary scope="sheet:sync" resetKeys={[wallet?.walletId ?? null]} onReload={() => resetSyncSheetQueries(client)} onClose={closeDialog}>
+          <SyncSheet walletId={wallet?.walletId ?? null} onClose={closeDialog} />
+        </SheetErrorBoundary>
+      )}
+      {shown === "savedLinks" && (
+        <SheetErrorBoundary scope="sheet:savedLinks" onClose={closeDialog}>
+          <SavedLinksSheet onClose={closeDialog} />
+        </SheetErrorBoundary>
+      )}
+      {onboarding && (
+        <SheetErrorBoundary scope="sheet:onboarding" inert={notice || shown === "about"} onClose={noWallet ? null : closeOnboarding}>
+          <Onboarding network={network} inert={notice || shown === "about"} onCancel={noWallet ? null : closeOnboarding} onDone={finishOnboarding} />
+        </SheetErrorBoundary>
+      )}
       {/* In place of the wallet's views, not over them: a locked window holds nothing of the wallet. */}
       {locked && lockShown && <LockScreen network={network} walletId={lastWalletId} covered={forgot || notice || shown === "about"} onForgot={() => ui.set({ forgotPassphrase: true })} />}
-      {shown === "about" && <AboutSheet launch={launch} />}
+      {shown === "about" && (
+        <SheetErrorBoundary scope="sheet:about" onClose={closeDialog}>
+          <AboutSheet launch={launch} />
+        </SheetErrorBoundary>
+      )}
       {/* Over the lock screen, and still open once the recovery unlocked the vault (U-02 D11). */}
-      {forgot && !onboarding && !notice && <ForgotPassphraseSheet onClose={closeForgot} />}
+      {forgot && !onboarding && !notice && (
+        <SheetErrorBoundary scope="sheet:forgotPassphrase" onClose={closeForgot}>
+          <ForgotPassphraseSheet onClose={closeForgot} />
+        </SheetErrorBoundary>
+      )}
       {/* Over everything, the lock screen too: the first thing a new install shows. */}
       {notice && (
-        <PreReleaseNotice
-          onDismiss={() => {
-            setNoticeClosed(true);
-            void savePrefs(backend, launch, { preReleaseNoticeDismissed: true }).catch(() => undefined);
-          }}
-        />
+        <SheetErrorBoundary scope="sheet:preReleaseNotice" onClose={() => setNoticeClosed(true)}>
+          <PreReleaseNotice
+            onDismiss={() => {
+              setNoticeClosed(true);
+              void savePrefs(backend, launch, { preReleaseNoticeDismissed: true }).catch(() => undefined);
+            }}
+          />
+        </SheetErrorBoundary>
       )}
     </PictureScope.Provider>
   );
@@ -513,14 +598,18 @@ function FirstRun() {
   const notice = !noticeSaved && !noticeClosed;
   return (
     <>
-      <Onboarding network={launch.network} inert={notice} onCancel={null} onDone={() => undefined} />
+      <SheetErrorBoundary scope="sheet:onboarding" inert={notice} onClose={null}>
+        <Onboarding network={launch.network} inert={notice} onCancel={null} onDone={() => undefined} />
+      </SheetErrorBoundary>
       {notice && (
-        <PreReleaseNotice
-          onDismiss={() => {
-            setNoticeClosed(true);
-            void savePrefs(backend, launch, { preReleaseNoticeDismissed: true }).catch(() => undefined);
-          }}
-        />
+        <SheetErrorBoundary scope="sheet:preReleaseNotice" onClose={() => setNoticeClosed(true)}>
+          <PreReleaseNotice
+            onDismiss={() => {
+              setNoticeClosed(true);
+              void savePrefs(backend, launch, { preReleaseNoticeDismissed: true }).catch(() => undefined);
+            }}
+          />
+        </SheetErrorBoundary>
       )}
     </>
   );
