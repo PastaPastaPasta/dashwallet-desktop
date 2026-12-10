@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # Cache layout from tauri-bundler 2.11.0, linux/appimage/linuxdeploy.rs.
+# Also fetches the pinned AppImage type-2 runtime (appimage-runtime.pin) and prints
+# LDAI_RUNTIME_FILE=<path> on stdout, for $GITHUB_ENV: without it, either AppImage plugin
+# downloads the mutable `continuous` runtime with no digest check.
 set -euo pipefail
 umask 077
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=appimage-runtime.pin
+. "$root/ci/github/appimage-runtime.pin"
 cli_version=2.13.0
 installed=$(node -p "require(process.argv[1]).version" "$root/apps/desktop/node_modules/@tauri-apps/cli/package.json")
 if [[ "$installed" != "$cli_version" || "$(uname -m)" != x86_64 ]]; then
@@ -21,7 +26,7 @@ place() {
   staging=$file
   if [[ ! -f "$file" ]]; then
     staging=$file.part
-    if ! curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 120 --retry-max-time 360 -o "$staging" "$url"; then
+    if ! curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 300 --retry-max-time 900 -o "$staging" "$url"; then
       rm -f "$staging"
       if [[ "$mode" == optional ]]; then
         echo "::warning::tauri-appimage-tools: download of $path failed; falling back to linuxdeploy's built-in plugin" >&2
@@ -48,6 +53,8 @@ place() {
   chmod u+x "$file"
 }
 
+runtime=appimage-runtime-$APPIMAGE_RUNTIME_VERSION/runtime-x86_64
+place required "$runtime" "$APPIMAGE_RUNTIME_URL" "$APPIMAGE_RUNTIME_SHA256"
 place required AppRun-x86_64 "$releases/apprun-old/AppRun-x86_64" \
   f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
 place required "$linuxdeploy/$linuxdeploy.AppImage" "$releases/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage" \
@@ -57,3 +64,5 @@ place required "$linuxdeploy/$linuxdeploy.AppImage" "$releases/linuxdeploy-07333
 place optional "linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage" \
   https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage \
   31e9f25d8f6169cd27cf443facf36232f95a47dd890b007adcda375cacc1b098
+
+printf 'LDAI_RUNTIME_FILE=%s\n' "$tools/$runtime"

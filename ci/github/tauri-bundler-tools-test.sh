@@ -7,6 +7,10 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/cache/tauri"
 export XDG_CACHE_HOME="$work/cache" PATH="$work/bin:$PATH"
+# shellcheck source=appimage-runtime.pin
+. "$here/appimage-runtime.pin"
+export APPIMAGE_RUNTIME_SHA256
+runtime_rel="appimage-runtime-$APPIMAGE_RUNTIME_VERSION/runtime-x86_64"
 
 cat > "$work/bin/node" <<'STUB'
 #!/usr/bin/env sh
@@ -38,6 +42,7 @@ if [ "$1" = "$XDG_CACHE_HOME/tauri/$BAD_TOOL" ]; then
 fi
 case "$1" in
   *AppRun-x86_64) echo f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f ;;
+  */appimage-runtime-*/runtime-x86_64) echo "$APPIMAGE_RUNTIME_SHA256" ;;
   *linuxdeploy-07333c6-x86_64.AppImage) echo 36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62 ;;
   *linuxdeploy-plugin-appimage.AppImage*)
     if [ "$(cat "$1")" = 'verified plugin' ] || [ "$(cat "$1")" = 'bundler tool' ]; then
@@ -51,6 +56,7 @@ STUB
 chmod +x "$work/bin/sha256sum"
 
 required_tools=(
+  "$runtime_rel"
   AppRun-x86_64
   linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage
 )
@@ -69,7 +75,21 @@ for path in "${required_tools[@]}"; do
   grep -qF "SHA-256 mismatch for $path" "$work/log"
   grep -qF "delete $XDG_CACHE_HOME/tauri/$path" "$work/log"
 done
-BAD_TOOL="" "$here/tauri-appimage-tools.sh"
+BAD_TOOL="" "$here/tauri-appimage-tools.sh" > "$work/out"
+[ "$(cat "$work/out")" = "LDAI_RUNTIME_FILE=$XDG_CACHE_HOME/tauri/$runtime_rel" ]
+
+# The pinned runtime is required: a failed download fails the preflight and prints no LDAI_RUNTIME_FILE,
+# so the plugin never falls back to downloading the mutable `continuous` runtime.
+rm -f "$XDG_CACHE_HOME/tauri/$runtime_rel"
+if BAD_TOOL="" "$here/tauri-appimage-tools.sh" > "$work/out" 2> "$work/log"; then
+  echo "The AppImage preflight succeeded without the pinned runtime" >&2
+  exit 1
+fi
+if [ -s "$work/out" ] || [ -e "$XDG_CACHE_HOME/tauri/$runtime_rel" ] || [ -e "$XDG_CACHE_HOME/tauri/$runtime_rel.part" ]; then
+  echo "The AppImage preflight left a runtime or LDAI_RUNTIME_FILE after a failed download" >&2
+  exit 1
+fi
+echo 'bundler tool' > "$XDG_CACHE_HOME/tauri/$runtime_rel"
 
 # The mutable continuous AppImage plugin is optional: download failure or SHA-256 mismatch
 # falls back to linuxdeploy's built-in plugin via a non-executable placeholder.

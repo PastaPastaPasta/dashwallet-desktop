@@ -161,6 +161,7 @@ jobs:
       - run: ci/github/linux-host-deps-test.sh
       - run: python3 -I ci/github/download-retries-test.py
       - run: ci/github/tauri-bundler-tools-test.sh
+      - run: python3 -I ci/github/appimage-runtime-test.py
       - run: ci/github/release-build-facts-test.sh
 
   script-tests-macos:
@@ -558,10 +559,12 @@ jobs:
       - name: pnpm install
         working-directory: apps/desktop
         run: pnpm install --frozen-lockfile
-      - name: Install pinned AppImage bundler tools
+      # The AppImage runtime is pinned too (ci/github/appimage-runtime.pin): the plugin reads it from
+      # LDAI_RUNTIME_FILE instead of downloading the mutable `continuous` runtime.
+      - name: Install pinned AppImage bundler tools and runtime
         run: |
           export XDG_CACHE_HOME="$RUNNER_TEMP/tauri-release-cache"
-          ci/github/tauri-appimage-tools.sh
+          ci/github/tauri-appimage-tools.sh >> "$GITHUB_ENV"
           echo "XDG_CACHE_HOME=$XDG_CACHE_HOME" >> "$GITHUB_ENV"
       - name: pnpm tauri build (appimage, deb)
         working-directory: apps/desktop
@@ -569,7 +572,9 @@ jobs:
           DW_BUILD_VERSION: ${{ env.VERSION }}
           DW_ENABLE_UPDATER: ${{ needs.decide.outputs.signed_stable == 'true' && '1' || '0' }}
           DW_RC_UPDATER: ${{ needs.decide.outputs.rc_feed == 'true' && '1' || '0' }}
-        run: ../../ci/github/tauri-build.sh --bundles appimage,deb
+        run: |
+          python3 -I ../../ci/github/appimage-runtime.py file "${LDAI_RUNTIME_FILE:-}"
+          ../../ci/github/tauri-build.sh --bundles appimage,deb
       # The engine reads DW_BUILD_VERSION at compile time to decide the test-build warning; a lost
       # stamp would make every release warn. A dev or rc VERSION is unique to the run, so this
       # catches a broken pass-through on the next main push, before any tag.
@@ -593,6 +598,8 @@ jobs:
           ci/github/release-stage.sh "$RUNNER_TEMP/dist" "$VERSION" linux-amd64.deb 'release/bundle/deb/*.deb'
           chmod +x "$appimage"
           echo "APPIMAGE=$appimage" >> "$GITHUB_ENV"
+      - name: The AppImage embeds the pinned runtime
+        run: python3 -I ci/github/appimage-runtime.py appimage "$APPIMAGE"
       - name: Launch the AppImage under Xvfb and take a screenshot
         run: |
           read -ra args <<<"$LAUNCH_ARGS"
