@@ -281,7 +281,12 @@ test.describe("React error boundaries", () => {
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.settings.ui.autoLockSecs)).toBe(3600);
 
     await triggerRootCrash(page);
-    await page.evaluate(() => window.__dwFixture!.fail("lock", "io"));
+    // The idle lock calls `auto_lock`; Reload window locks with `lock`. A vault that cannot lock fails both.
+    await page.evaluate(() => {
+      window.__dwFixture!.fail("auto_lock", "io");
+      window.__dwFixture!.fail("lock", "io");
+    });
+    const lockCalls = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "auto_lock" || c === "lock"));
 
     // Cross the 5-minute GC window first: vault must stay unlocked until the 1-hour timer expires.
     await page.clock.runFor(310_000);
@@ -293,6 +298,7 @@ test.describe("React error boundaries", () => {
     await expect(lockAlert).toBeVisible();
     await expect(lockAlert).toHaveText("Could not lock the wallet. Try locking again before continuing.");
     await expect(lockAlert).not.toContainText("fixture");
+    expect(await lockCalls()).toEqual(["auto_lock"]);
     expect(await page.evaluate(() => window.__dwFixture!.world.lock.state)).toBe("unlocked");
     expect(await seriousAxeViolations(page)).toEqual([]);
 
@@ -306,11 +312,16 @@ test.describe("React error boundaries", () => {
     await page.getByTestId("app-error-reload-window").click();
     await expect(page.getByTestId("app-error")).toBeVisible();
     await expect(page.getByTestId("app-error-lock-failed")).toBeVisible();
+    expect(await lockCalls()).toEqual(["auto_lock", "auto_lock", "lock"]);
 
     // Once locking succeeds again, Try again completes the overdue lock and lands on the Lock Screen.
-    await page.evaluate(() => window.__dwFixture!.fail("lock", null));
+    await page.evaluate(() => {
+      window.__dwFixture!.fail("auto_lock", null);
+      window.__dwFixture!.fail("lock", null);
+    });
     await page.getByTestId("app-error-retry").click();
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.lock.state)).toBe("locked");
+    expect((await lockCalls()).at(-1)).toBe("auto_lock");
     await expect(page.getByTestId("lock-screen")).toBeVisible();
     expect(errors).toEqual([]);
   });
