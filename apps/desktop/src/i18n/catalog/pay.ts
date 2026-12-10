@@ -525,8 +525,10 @@ export const pay = {
       step2Text: "Once those funds can be spent, the recipient gets exactly {amount}. Your Dash wallet pays the network fee of about {fee}.",
       leftOver: "About {amount} left over stays in your Dash wallet.",
       finishNote: "Step 2 waits for you: when the funds arrive, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
-      /** Step 2 runs on its own (the wallet doesn't ask for the passphrase for every payment). */
-      finishNoteAuto: "Step 2 runs on its own: when the funds arrive, they're sent to the recipient while your wallet is unlocked. If it's locked then, unlock it or Finish to send them. You can cancel before then and keep the funds in your Dash wallet.",
+      /** Step 2 runs on its own (an encrypted wallet that doesn't ask for the passphrase for every payment, and whose spending limit covers step 2). */
+      finishNoteAuto: "Step 2 runs on its own: if the funds arrive within 5 minutes of an unlock and within your spending limit, they're sent to the recipient right away; otherwise they're sent when you next unlock, or Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
+      /** Step 2 runs on its own (an unencrypted wallet: nothing to unlock; after a restart Finish sends it). */
+      finishNoteAutoOpen: "Step 2 runs on its own: when the funds arrive, they're sent to the recipient. If DashPay Desktop was closed in between, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
       back: "Back",
       go: "Start step 1",
       starting: "Moving…",
@@ -538,8 +540,10 @@ export const pay = {
       /** Moving, step 2 armed to run on its own. */
       movingAuto: "Step 1: moving the funds to your Dash wallet. Sends automatically when the funds arrive.",
       ready: "The funds are in your Dash wallet. Finish to send them to the recipient.",
-      /** Ready, step 2 armed to run on its own (it waits for a full unlock). */
-      readyAuto: "The funds are in your Dash wallet. They're sent to the recipient automatically while your wallet is unlocked, or Finish to send them now.",
+      /** Ready, step 2 armed, encrypted wallet: it waits for the next unlock (a fresh signing window). */
+      readyAuto: "The funds are in your Dash wallet. They're sent to the recipient on their own when you next unlock, or Finish to send them now.",
+      /** Ready, step 2 armed, unencrypted wallet: it waits only for the network. */
+      readyAutoOpen: "The funds are in your Dash wallet. They're sent to the recipient on their own once your wallet reaches the Dash network, or Finish to send them now.",
       /** The automatic step 2 was refused: Finish is offered; `reason` is Finish's own words. */
       autoRefused: "Couldn't send automatically. {reason}",
       /** Ready, but less is spendable at the route's address than step 2 pays: step 2 draws on other coins, if there are any. */
@@ -575,6 +579,8 @@ export const pay = {
       short: "Your Dash wallet doesn't have enough to pay the recipient: the moved funds were spent or arrived short. Add funds to your Dash wallet and Finish again, or Cancel.",
       /** Finish refused for a reason with no words of its own. */
       failed: "Step 2 didn't go through. Finish to try again, or Cancel.",
+      /** Step 2's grant needs the passphrase (the signing window closed). */
+      passphrase: "Step 2 needs your passphrase. Finish to send it, or Cancel.",
     },
   },
 } as const satisfies Tree;

@@ -103,9 +103,13 @@ describe("two-step payment words", () => {
   });
 
   it("says step 2 sends on its own while it is armed, and Finish otherwise", () => {
-    const armed = (state: SendRouteView["state"], arrivedDuffs = 25_001_000) => routeText({ ...view(state), arrivedDuffs, auto: { kind: "armed" } }, amount).text;
+    const armed = (state: SendRouteView["state"], arrivedDuffs = 25_001_000, encrypted = true) => routeText({ ...view(state), arrivedDuffs, auto: { kind: "armed" } }, amount, encrypted).text;
     expect(armed({ kind: "moving" }, 0)).toBe("Step 1: moving the funds to your Dash wallet. Sends automatically when the funds arrive.");
-    expect(armed({ kind: "ready" })).toBe("The funds are in your Dash wallet. They're sent to the recipient automatically while your wallet is unlocked, or Finish to send them now.");
+    // Still armed once ready: an encrypted wallet's signing window didn't cover it, so the next unlock sends it.
+    expect(armed({ kind: "ready" })).toBe("The funds are in your Dash wallet. They're sent to the recipient on their own when you next unlock, or Finish to send them now.");
+    expect(armed({ kind: "ready" }, 25_001_000, false)).toBe("The funds are in your Dash wallet. They're sent to the recipient on their own once your wallet reaches the Dash network, or Finish to send them now.");
+    // Short of the amount: never sent on its own, Finish asks.
+    expect(armed({ kind: "ready" }, 1_000)).toMatch(/^Step 1's funds reached your Dash wallet, but less is left/);
     // After a restart (nothing armed before the unlock), or a wallet that asks every payment: Finish.
     expect(routeText({ ...view({ kind: "moving" }) }, amount).text).toBe("Step 1: moving the funds to your Dash wallet. This can take a few minutes.");
     expect(routeText({ ...view({ kind: "ready" }), arrivedDuffs: 25_001_000 }, amount).text).toBe("The funds are in your Dash wallet. Finish to send them to the recipient.");
@@ -117,7 +121,7 @@ describe("two-step payment words", () => {
       "Couldn't send automatically. Your Dash wallet doesn't have enough to pay the recipient: the moved funds were spent or arrived short. Add funds to your Dash wallet and Finish again, or Cancel.",
     );
     expect(autoRefusalText(refusedAuto({ kind: "ready" }, "send.no_peers"), fmt)).toBe("Couldn't send automatically. No connection to the Dash network. The payment was not sent.");
-    expect(autoRefusalText(refusedAuto({ kind: "ready" }, "vault.credential_required"), fmt)).not.toMatch(/vault\.|_/);
+    expect(autoRefusalText(refusedAuto({ kind: "ready" }, "vault.credential_required"), fmt)).toBe("Couldn't send automatically. Step 2 needs your passphrase. Finish to send it, or Cancel.");
     expect(autoRefusalText(refusedAuto({ kind: "sent", txid: "a" }, "send.no_peers"), fmt)).toBeNull();
     expect(autoRefusalText({ ...view({ kind: "ready" }), auto: { kind: "armed" } }, fmt)).toBeNull();
   });

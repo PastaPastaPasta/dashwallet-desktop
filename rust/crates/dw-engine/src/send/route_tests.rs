@@ -37,6 +37,34 @@ impl crate::send::TestBroadcaster for AcceptBroadcast {
     }
 }
 
+/// A hand-off the library refuses with its reason.
+struct Refuse(&'static str);
+
+impl crate::send::TestBroadcaster for Refuse {
+    fn before_entry(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+        Box::pin(async {})
+    }
+
+    fn broadcast(
+        &self,
+        _tx: &Transaction,
+        _first: bool,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<
+                    Output = Result<dashcore::Txid, platform_wallet::PlatformWalletError>,
+                > + Send,
+        >,
+    > {
+        let reason = self.0.to_owned();
+        Box::pin(async move {
+            Err(platform_wallet::PlatformWalletError::TransactionBroadcast(
+                reason,
+            ))
+        })
+    }
+}
+
 fn plan(own: &str) -> RoutePlan {
     RoutePlan {
         source: RouteSource::Platform,
@@ -697,6 +725,28 @@ impl Fixture {
         *self.session.route_auto.broadcaster.lock().unwrap() = Some(Arc::new(AcceptBroadcast));
     }
 
+    /// "Ask for my passphrase for every payment", set with the passphrase.
+    fn asks_every_payment(&self, on: bool) {
+        let grant = self.engine.block_on(self.session.vault_op(|v| {
+            v.authorize(
+                GrantPurpose::ChangeCredential,
+                None,
+                Credential::Passphrase(b"pass phrase"),
+            )
+        }));
+        self.engine
+            .block_on(
+                self.session
+                    .set_payment_authentication(on, grant.unwrap().id),
+            )
+            .unwrap();
+    }
+
+    /// The automatic step 2's hand-off fails with `reason`.
+    fn broadcast_refusing(&self, reason: &'static str) {
+        *self.session.route_auto.broadcaster.lock().unwrap() = Some(Arc::new(Refuse(reason)));
+    }
+
     /// One automatic pass.
     fn auto(&self) -> AutoOutcome {
         self.engine.block_on(self.session.route_auto_finish())
@@ -815,6 +865,27 @@ fn no_automatic_step2_while_locked_or_unlocked_for_mixing_only() {
 }
 
 #[test]
+fn step2_waits_for_the_next_unlock_once_the_signing_window_closed() {
+    let f = fixture(true);
+    f.relock_and_unlock();
+    f.accept_auto();
+    let (record, _) = f.ready_route();
+    // The funds arrive after the window after the unlock ended (time, sleep):
+    // nothing is asked of the vault, the route stays armed.
+    f.session.vault().end_signing_window();
+    assert!(f.auto().is_empty());
+    assert_eq!(f.bound(&record.id), None);
+    assert_eq!(
+        f.view(&record.id, Step1Evidence::Unknown).auto,
+        RouteAuto::Armed
+    );
+    // The next full unlock opens a fresh window: it pays, once.
+    f.relock_and_unlock();
+    assert!(sent(&f.auto(), &record.id));
+    assert!(f.auto().is_empty());
+}
+
+#[test]
 fn no_automatic_step2_while_the_wallet_asks_for_the_passphrase_every_payment() {
     let f = fixture(true);
     f.relock_and_unlock();
@@ -840,6 +911,26 @@ fn no_automatic_step2_while_the_wallet_asks_for_the_passphrase_every_payment() {
         f.view(&record.id, Step1Evidence::Unknown).auto,
         RouteAuto::Off
     );
+}
+
+#[test]
+fn a_route_started_while_every_payment_asked_waits_for_finish_after_the_setting_changes() {
+    let f = fixture(true);
+    f.relock_and_unlock();
+    f.accept_auto();
+    f.asks_every_payment(true);
+    // Its confirm note said Finish sends step 2: Start records no consent.
+    let (record, _) = f.ready_route();
+    f.asks_every_payment(false);
+    f.relock_and_unlock();
+    assert!(f.auto().is_empty());
+    assert_eq!(f.bound(&record.id), None);
+    assert_eq!(
+        f.view(&record.id, Step1Evidence::Unknown).auto,
+        RouteAuto::Off
+    );
+    let tx = f.finish(&record.id).unwrap();
+    assert_eq!(paid_to(&tx, FOREIGN), AMOUNT);
 }
 
 #[test]
@@ -1015,7 +1106,51 @@ fn a_crash_after_the_automatic_step2_was_marked_never_pays_twice() {
 }
 
 #[test]
-fn a_refused_automatic_step2_falls_back_to_finish_with_its_reason() {
+fn a_crash_before_the_mark_then_a_restart_and_unlock_pays_once() {
+    let f = fixture(true);
+    f.relock_and_unlock();
+    let (record, _) = f.ready_route();
+    let pass = f.auto_until_crash(true);
+    pass.abort();
+    let _ = f.engine.block_on(pass);
+    assert_eq!(f.bound(&record.id), None);
+    let f = f.reopen();
+    f.accept_auto();
+    f.credit_at(&record.own_address, 40, EXPECTED, true);
+    assert!(f.auto().is_empty());
+    // The unlock arms it again: the signed step 2 was never handed off, so
+    // this one pays, once.
+    f.relock_and_unlock();
+    assert!(sent(&f.auto(), &record.id));
+    assert!(f.bound(&record.id).is_some());
+    assert!(f.auto().is_empty());
+    assert_eq!(refusal(f.finish(&record.id)), "sent");
+}
+
+#[test]
+fn a_crash_after_the_mark_then_a_restart_and_unlock_never_pays_twice() {
+    let f = fixture(true);
+    f.relock_and_unlock();
+    let (record, _) = f.ready_route();
+    let pass = f.auto_until_crash(false);
+    let txid = f.bound(&record.id).expect("marked and bound");
+    pass.abort();
+    let _ = f.engine.block_on(pass);
+    let f = f.reopen();
+    f.accept_auto();
+    f.relock_and_unlock();
+    f.credit_at(&record.own_address, 40, EXPECTED, true);
+    // Armed again by the unlock, the route reads sent: nothing is tried.
+    assert!(f.auto().is_empty());
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Sent { txid: txid.clone() }
+    );
+    assert_eq!(f.bound(&record.id), Some(txid));
+}
+
+#[test]
+fn a_ready_route_short_of_its_amount_waits_for_finish() {
     let f = fixture(false);
     f.accept_auto();
     let own = f.own_address();
@@ -1023,13 +1158,29 @@ fn a_refused_automatic_step2_falls_back_to_finish_with_its_reason() {
     f.note(&record.id, RouteStep1::Sent { reference: None });
     drop(running);
     // The funds arrived (a read notes it), then were spent from the Dash
-    // wallet before any pass ran: the route stays ready, the wallet can't pay.
+    // wallet before any pass ran: paying now would draw on other coins.
     let coin = f.credit_at(&own, 44, EXPECTED, true);
     assert_eq!(
         f.state(&record.id, Step1Evidence::Unknown),
         RouteState::Ready
     );
     f.spend(coin);
+    f.credit(45, COIN);
+    assert!(f.auto().is_empty());
+    assert_eq!(f.bound(&record.id), None);
+    assert_eq!(
+        f.view(&record.id, Step1Evidence::Unknown).auto,
+        RouteAuto::Off
+    );
+    let tx = f.finish(&record.id).unwrap();
+    assert_eq!(paid_to(&tx, FOREIGN), AMOUNT);
+}
+
+#[test]
+fn a_refused_automatic_step2_falls_back_to_finish_with_its_reason() {
+    let f = fixture(false);
+    let (record, _) = f.ready_route();
+    f.broadcast_refusing("rejected: bad-txns-something");
     let outcome = f.auto();
     assert_eq!(outcome.len(), 1);
     assert!(outcome[0].2.is_err());
@@ -1042,21 +1193,41 @@ fn a_refused_automatic_step2_falls_back_to_finish_with_its_reason() {
     assert!(
         matches!(
             reason.error(),
-            EngineError::Send(
-                SendFailure::AmountExceedsBalance { .. }
-                    | SendFailure::AmountWithFeeExceedsBalance { .. }
-            )
+            EngineError::Send(SendFailure::BroadcastRejected { .. })
         ),
         "{reason:?}"
     );
     // One attempt per arming: no retry on the next event.
     assert!(f.auto().is_empty());
-    // Finish, once funds are there again, pays it.
-    f.credit(46, COIN);
+    // Finish pays it, once.
+    f.accept_auto();
     let tx = f.finish(&record.id).unwrap();
     assert_eq!(paid_to(&tx, FOREIGN), AMOUNT);
     assert_eq!(
         f.view(&record.id, Step1Evidence::Unknown).auto,
         RouteAuto::Off
     );
+    assert_eq!(refusal(f.finish(&record.id)), "sent");
+}
+
+#[test]
+fn an_automatic_step2_with_no_peers_stays_armed_and_pays_once_they_connect() {
+    let f = fixture(false);
+    let (record, _) = f.ready_route();
+    f.broadcast_refusing("no peers connected");
+    let outcome = f.auto();
+    assert_eq!(outcome.len(), 1);
+    assert!(matches!(
+        outcome[0].2,
+        Err(EngineError::Send(SendFailure::NoPeers))
+    ));
+    assert_eq!(f.bound(&record.id), None);
+    assert_eq!(
+        f.view(&record.id, Step1Evidence::Unknown).auto,
+        RouteAuto::Armed
+    );
+    f.accept_auto();
+    assert!(sent(&f.auto(), &record.id));
+    assert!(f.auto().is_empty());
+    assert_eq!(refusal(f.finish(&record.id)), "sent");
 }

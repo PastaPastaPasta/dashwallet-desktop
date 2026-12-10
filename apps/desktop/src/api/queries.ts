@@ -350,7 +350,8 @@ export function useSendRoutes(walletId: string) {
     queryKey: keys.sendRoutes(walletId),
     queryFn: () => b.sendRoutes(walletId),
     retry: false,
-    refetchInterval: (q) => (q.state.data?.some((r) => r.state.kind === "moving") ? SEND_ROUTE_POLL_MS : false),
+    // Moving, or open with step 2 armed: the engine's automatic step 2 sends no event of its own.
+    refetchInterval: (q) => (q.state.data?.some((r) => r.state.kind === "moving" || (r.state.kind === "ready" && r.auto.kind === "armed")) ? SEND_ROUTE_POLL_MS : false),
   });
 }
 

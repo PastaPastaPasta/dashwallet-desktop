@@ -61,9 +61,9 @@ function quote(ctx: Ctx, walletId: string, source: SendRouteSource, recipient: s
   };
 }
 
-/** As dw-engine `route_views`: nothing runs on its own while the wallet asks for the passphrase every payment. */
+/** As dw-engine `route_views`: nothing runs on its own while an encrypted wallet asks for the passphrase every payment. */
 function shown(ctx: Ctx, v: SendRouteView): SendRouteView {
-  return v.auto.kind === "armed" && ctx.world.paymentAuth ? { ...v, auto: { kind: "off" } } : v;
+  return v.auto.kind === "armed" && ctx.world.paymentAuth && ctx.world.lock.encrypted ? { ...v, auto: { kind: "off" } } : v;
 }
 
 export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown> = {

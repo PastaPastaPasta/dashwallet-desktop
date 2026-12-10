@@ -5,14 +5,14 @@
 import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SendRouteQuote, SendRouteView } from "../../api/generated/types";
-import { keys, useBackend, useLockStatus, usePaymentAuthentication, useSendRoutes } from "../../api/queries";
+import { keys, useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useSendRoutes } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { QuestionSheet, Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
 import { useFormats } from "../ShieldedSheet";
-import { autoRefusalText, routeErrorText, routeOpen, routeText, sendRouteFor, type SendRouteFlow } from "./sendRoute";
+import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeText, sendRouteFor, type SendRouteFlow } from "./sendRoute";
 
 /** The large warning when the Shielded or Platform balance pays a Dash address: the two-step route
  * first. Shielded's direct send is the form's own Review below it, the second choice; Platform has
@@ -66,10 +66,14 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
   const flow = useModel(sendRouteFor(b, walletId));
   const fmt = useFormats(network);
   const sourceName = quote.source === "shielded" ? t("pay.contact.from.shielded") : t("pay.contact.from.platform");
-  // Step 2 runs on its own unless the wallet asks for the passphrase for every payment.
+  // As dw-engine `route_auto_usable`: step 2 runs on its own on an unencrypted wallet, or on an
+  // encrypted one that doesn't ask for the passphrase every payment and whose spending limit covers it.
   const lock = useLockStatus().data;
-  const asksEveryPayment = usePaymentAuthentication(lock?.encrypted === true).data;
-  const auto = lock !== undefined && (!lock.encrypted || asksEveryPayment === false);
+  const encrypted = lock?.encrypted === true;
+  const asksEveryPayment = usePaymentAuthentication(encrypted).data;
+  const quick = useQuickUnlockPolicy(encrypted).data;
+  const auto = lock !== undefined && (!encrypted || (asksEveryPayment === false && quick !== undefined && finishCap(quote) <= quick.spendLimitDuffs));
+  const finishNote = !auto ? t("pay.route.confirm.finishNote") : encrypted ? t("pay.route.confirm.finishNoteAuto") : t("pay.route.confirm.finishNoteAutoOpen");
   const refused = flow.error !== null && flow.error.id === null ? routeErrorText(flow.error.error, flow.error.call, { credits: fmt.credits, chain: fmt.shown.chain, unit: fmt.shown.amountUnit }) : null;
   const start = async () => {
     const view = await flow.start(quote);
@@ -102,7 +106,7 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
           {quote.leftOverDuffs > 0 && <p className="field-hint" data-testid="pay-route-left-over">{t("pay.route.confirm.leftOver", { amount: fmt.duffs(quote.leftOverDuffs) })}</p>}
         </section>
         <p className="field-hint" data-testid="pay-route-finish-note" data-auto={auto}>
-          {auto ? t("pay.route.confirm.finishNoteAuto") : t("pay.route.confirm.finishNote")}
+          {finishNote}
         </p>
         {refused && (
           <p className="form-problem" role="alert" data-testid="pay-route-refused">
@@ -126,7 +130,7 @@ function RouteRow({ view, flow, network, onCancel }: { view: SendRouteView; flow
   const t = useT();
   const client = useQueryClient();
   const fmt = useFormats(network);
-  const { title, text } = routeText(view, fmt.duffs);
+  const { title, text } = routeText(view, fmt.duffs, useLockStatus().data?.encrypted !== false);
   const format = { credits: fmt.credits, chain: fmt.shown.chain, unit: fmt.shown.amountUnit };
   const refused = flow.error?.id === view.id ? routeErrorText(flow.error.error, flow.error.call, format) : null;
   const autoRefused = refused === null ? autoRefusalText(view, format) : null;

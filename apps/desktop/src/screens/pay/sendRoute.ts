@@ -68,12 +68,14 @@ export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat): str
     return (e.code.startsWith("send.") ? sendErrorText(e, f.chain, f.unit)?.text : null) ?? moveErrorText(e, f.credits);
   }
   if (isAppError(e) && SHORT.includes(e.code)) return t("pay.route.refused.short");
+  if (isAppError(e) && e.code === "vault.credential_required") return t("pay.route.refused.passphrase");
   return sendErrorText(e, f.chain, f.unit)?.text ?? t("pay.route.refused.failed");
 }
 
 /** What a route's card says: its title line and its state's text, claiming of step 1 and of the
- * funds only what the engine saw (`step1Known`, `arrivedDuffs`). */
-export function routeText(v: SendRouteView, amount: (duffs: number) => string): { title: string; text: string } {
+ * funds only what the engine saw (`step1Known`, `arrivedDuffs`). An armed ready route waits for the
+ * next unlock on an `encrypted` wallet (a fresh signing window), for the network otherwise. */
+export function routeText(v: SendRouteView, amount: (duffs: number) => string, encrypted = true): { title: string; text: string } {
   const source = sourceName(v.source);
   const title = t("pay.route.card.to", { amount: amount(v.amountDuffs), source });
   switch (v.state.kind) {
@@ -83,7 +85,8 @@ export function routeText(v: SendRouteView, amount: (duffs: number) => string): 
       // Ready stays ready once the funds arrived: they may have been spent since, or arrived short.
       // Below the amount itself, step 2 needs other coins for more than its fee.
       if (v.arrivedDuffs < v.amountDuffs) return { title, text: t("pay.route.card.readyShort", { amount: amount(v.amountDuffs) }) };
-      return { title, text: v.auto.kind === "armed" ? t("pay.route.card.readyAuto") : t("pay.route.card.ready") };
+      if (v.auto.kind !== "armed") return { title, text: t("pay.route.card.ready") };
+      return { title, text: encrypted ? t("pay.route.card.readyAuto") : t("pay.route.card.readyAutoOpen") };
     case "sent":
       return { title, text: t("pay.route.card.sent") };
     case "notMoved":

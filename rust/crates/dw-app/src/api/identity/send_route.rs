@@ -521,14 +521,16 @@ pub(crate) async fn dismiss(
 
 /// The engine events after which a ready route's step 2 may run on its own:
 /// coins changed (the funds may have arrived or been InstantSend-locked), a
-/// wallet loaded, or the vault was fully unlocked (which arms every open
-/// route, so a restart sends nothing before the user unlocks).
+/// wallet loaded, sync moved (peers may have connected), or the vault was
+/// fully unlocked (which arms every open route whose Start consented, so a
+/// restart sends nothing before the user unlocks).
 pub(crate) fn wakes_auto_finish(event: &crate::bridge::AppEvent) -> bool {
     use crate::bridge::AppEvent as E;
     use crate::dto::LockStateName;
     matches!(
         event,
         E::Balances { .. }
+            | E::Sync { .. }
             | E::NewTransactions { .. }
             | E::HistoryChanged { .. }
             | E::WalletLoadChanged { .. }
