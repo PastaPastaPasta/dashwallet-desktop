@@ -42,10 +42,11 @@ test("PAY-FROM the form opens on the Dash wallet, every source listed with its b
   const errors = await openBob(page);
   const from = page.getByTestId("pay-from");
   await expect(from.getByRole("radio", { name: /Dash wallet/ })).toBeChecked();
-  await expect(from.getByRole("radio", { name: /Mixed/ })).toBeDisabled();
+  // Every source can be picked; one that cannot pay says why beside it.
+  await expect(from.getByRole("radio", { name: /Mixed/ })).toBeEnabled();
   await expect(page.getByTestId("pay-from-platform-balance")).toHaveText("0.40000000 tDASH");
   await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("Not available in this version");
-  await expect(from.getByRole("radio", { name: /Shielded balance/ })).toBeDisabled();
+  await expect(from.getByRole("radio", { name: /Shielded balance/ })).toBeEnabled();
   // The Dash wallet's form is the one it always was.
   await expect(page.getByTestId("pay-max")).toBeVisible();
   expect(await seriousAxeViolations(page)).toEqual([]);
@@ -280,7 +281,7 @@ test("PAY-FROM mixed coins held after a mixing session: the Mixed row shows them
   await page.getByTestId("shortcut-send").click();
   await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.10000100 tDASH");
   await expect(page.getByTestId("pay-from-mixed-reason")).toHaveText("None of your mixed coins can be sent right now. Some of your CoinJoin coins are held after a mixing session: Return to Core in Settings ▸ CoinJoin moves them to your Dash wallet.");
-  await expect(page.getByTestId("pay-from-mixed").getByRole("radio")).toBeDisabled();
+  await expect(page.getByTestId("pay-from-mixed").getByRole("radio")).toBeEnabled();
   await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
   expect(errors).toEqual([]);
 });
