@@ -43,7 +43,8 @@ use ts_rs::TS;
 
 use self::transport::{FetchFailure, Transport};
 use super::send::{self, BroadcastOutcome};
-use crate::api::send::uri::{PaymentUri, UriParse, parse_payment_uri, request_uri};
+use crate::api::send::uri::{PaymentUri, request_uri};
+use crate::dto::parse_network;
 use crate::error::{AppError, UriCode};
 use crate::state::{AppState, parse_wallet_id};
 
@@ -350,19 +351,10 @@ impl From<Bip70Error> for Bip70Failure {
     }
 }
 
-/// A `dash:` or `pay:` URI's payment request URL (`r=`), and its own
-/// address as a plain payment URI when it has one valid on `network`.
+/// A `dash:` or `pay:` URI's payment request URL (`r=`), and the plain
+/// payment the URI makes on `network`, if any (see `request_uri`).
 pub(crate) fn request_link(network: &str, text: &str) -> Option<(String, Option<PaymentUri>)> {
-    let (req, r) = request_uri(text)?;
-    let fallback = req.address.and_then(|address| {
-        let uri = super::send::uri::build_payment_uri(address, req.amount, req.label, req.message, None)
-            .ok()?;
-        match parse_payment_uri(network, &uri).ok()? {
-            UriParse::Accepted { uri } => Some(uri),
-            _ => None,
-        }
-    });
-    Some((r, fallback))
+    request_uri(parse_network(network).ok()?.core_network(), text)
 }
 
 /// The host of a request URL, for display before the fetch.

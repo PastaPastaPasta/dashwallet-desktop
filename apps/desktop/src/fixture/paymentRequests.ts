@@ -79,11 +79,19 @@ function stateOf(world: World): State {
   return s;
 }
 
-/** The `r=` URL and the address of a `dash:`/`pay:` link. */
+/** dash-qt's `req-` keys (dw-uri `REQUIRED_KEYS`); any other is no request. */
+const REQUIRED_KEYS = ["label", "IS", "message", "amount"];
+
+/**
+ * The `r=` URL and the address of a `dash:`/`pay:` link. Stricter than dw-app: a link with
+ * another `req-` key, an `&` before the `?`, or a `#` is no request.
+ */
 function parseLink(uri: string): { r: URL | null; address: string } | null {
-  const m = /^(dash|pay):([^?]*)(?:\?(.*))?$/i.exec(uri.trim());
+  const m = /^(dash|pay):([^?&#]*)(?:\?([^#]*))?$/i.exec(uri.trim());
   if (!m) return null;
-  const r = new URLSearchParams(m[3] ?? "").get("r");
+  const params = new URLSearchParams(m[3] ?? "");
+  if ([...params.keys()].some((k) => k.startsWith("req-") && !REQUIRED_KEYS.includes(k.slice(4)))) return null;
+  const r = params.get("r");
   if (!r) return null;
   try {
     return { r: new URL(r), address: m[2] };

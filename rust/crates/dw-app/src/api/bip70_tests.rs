@@ -10,6 +10,7 @@ use dw_bip70::Message;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::api::send::uri::{UriParse, UriRejected, parse_payment_uri, parse_plain_payment_uri};
 use crate::ipc_tests::Demo;
 
 const REGTEST_A: &str = "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV";
@@ -603,23 +604,33 @@ fn request_links_read_dash_and_pay_with_r() {
 
 /// BIP21: a `req-` key the wallet does not know must not be acted on. A
 /// link with one is no payment request and leaves no address to pay: it
-/// is refused as dash-qt refuses the plain URI. dash-qt's own `req-` keys
-/// and `req-r` still read as a request.
+/// is refused as dash-qt refuses the plain URI. That holds for the key as
+/// dash-qt reads it too: after an `&` before the `?`, or with an escape the
+/// iOS-style parser cannot decode. dash-qt's own `req-` keys still read as a
+/// request; `req-r` does not, as dash-qt refuses it.
 #[test]
 fn an_unknown_required_key_is_no_request_and_no_fallback() {
-    let unparsable = UriParse::Rejected { reason: crate::api::send::uri::UriRejected::Unparsable };
+    let unparsable = UriParse::Rejected { reason: UriRejected::Unparsable };
+    let not_dash = UriParse::Rejected { reason: UriRejected::NotDashUri };
     for uri in [
         format!("dash:{REGTEST_A}?amount=0.5&req-foo=1&r=https://m.example/pr"),
         format!("dash:{REGTEST_A}?req-foo=1&amount=0.5&r=https%3A%2F%2Fm.example%2Fpr"),
         "dash:?r=https://m.example/pr&req-flux=1".to_owned(),
         format!("dash:{REGTEST_A}?amount=0.5&req-user=bob&r=https://m.example/pr"),
+        format!("dash:{REGTEST_A}&?req-foo=1&amount=0.5&r=https://m.example/pr"),
+        format!("dash:{REGTEST_A}&x=1?req-foo=1&amount=0.5&r=https://m.example/pr"),
+        format!("dash:{REGTEST_A}?amount=0.5&%72eq-foo%FF=1&r=https://m.example/pr"),
+        format!("dash:{REGTEST_A}?amount=0.5&req%2Dfoo=1&r=https://m.example/pr"),
+        format!("dash:{REGTEST_A}?amount=0.5&req-r=https://m.example/pr"),
     ] {
         assert_eq!(parse_payment_uri("regtest", &uri).unwrap(), unparsable, "{uri}");
         assert_eq!(request_link("regtest", &uri), None, "{uri}");
-        assert_eq!(request_link("regtest", &uri.replacen("dash:", "pay:", 1)), None, "{uri}");
+        let pay = uri.replacen("dash:", "pay:", 1);
+        assert_eq!(parse_payment_uri("regtest", &pay).unwrap(), not_dash, "{pay}");
+        assert_eq!(request_link("regtest", &pay), None, "{pay}");
     }
     let known = format!(
-        "dash:{REGTEST_A}?req-amount=0.5&req-label=Shop&req-message=hi&req-IS=1&req-r=https://m.example/pr"
+        "dash:{REGTEST_A}?req-amount=0.5&req-label=Shop&req-message=hi&req-IS=1&r=https://m.example/pr"
     );
     assert!(matches!(
         parse_payment_uri("regtest", &known).unwrap(),
@@ -633,11 +644,97 @@ fn an_unknown_required_key_is_no_request_and_no_fallback() {
     let pki = TestPki::new("Sticker Shop Ltd");
     let (demo, _) = demo_with_wallet(&pki);
     let (base, seen) = stub(vec![]);
-    assert_eq!(
-        open(&demo, &format!("dash:{REGTEST_A}?amount=0.5&req-foo=1&r={base}/pr")),
-        json!({ "kind": "failed", "reason": { "kind": "invalidLink" }, "fallback": null })
-    );
+    for uri in [
+        format!("dash:{REGTEST_A}?amount=0.5&req-foo=1&r={base}/pr"),
+        format!("dash:{REGTEST_A}&?req-foo=1&amount=0.5&r={base}/pr"),
+        format!("dash:{REGTEST_A}&x=1?req-foo=1&amount=0.5&r={base}/pr"),
+        format!("dash:{REGTEST_A}?amount=0.5&%72eq-foo%FF=1&r={base}/pr"),
+    ] {
+        assert_eq!(
+            open(&demo, &uri),
+            json!({ "kind": "failed", "reason": { "kind": "invalidLink" }, "fallback": null }),
+            "{uri}"
+        );
+    }
     assert!(seen.lock().unwrap().is_empty());
+}
+
+/// A link is a payment request only where the plain handler (main's whole
+/// answer for a link) accepts it, or refuses it as its own BIP70 case: an
+/// `r` beside an address not valid on the network. The fallback is exactly
+/// what the plain handler accepted, and a link that is no request gets the
+/// plain handler's answer. `pay:` is checked as the `dash:` link it reads as.
+#[test]
+fn a_request_is_offered_only_where_the_plain_handler_takes_the_link() {
+    const U: &str = "https://m.example/pr";
+    let a = REGTEST_A;
+    let rows: Vec<(String, bool)> = vec![
+        (format!("dash:{a}?amount=0.5&r={U}"), true),
+        (format!("pay:{a}?amount=0.5&r={U}"), true),
+        (format!("DASH:{a}?r={U}"), true),
+        (format!("dash:?r={U}"), true),
+        (format!("dash:XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg?amount=1&r={U}"), true),
+        (format!("dash:{a}?amount=0.5&r=https%3A%2F%2Fm.example%2Fpr"), true),
+        // `&` before `?`.
+        (format!("dash:{a}&?req-foo=1&amount=0.5&r={U}"), false),
+        (format!("dash:{a}&x=1?req-foo=1&amount=0.5&r={U}"), false),
+        (format!("dash:{a}&x=1?amount=0.5&r={U}"), true),
+        (format!("dash:{a}&amount=0.5&r={U}"), false),
+        (format!("pay:{a}&?req-foo=1&amount=0.5&r={U}"), false),
+        (format!("pay:{a}&x=1?amount=0.5&r={U}"), true),
+        // Percent-escapes in keys.
+        (format!("dash:{a}?amount=0.5&%72={U}"), true),
+        (format!("dash:{a}?amount=0.5&req%2Dfoo=1&r={U}"), false),
+        (format!("dash:{a}?req-%61mount=0.5&r={U}"), true),
+        (format!("dash:{a}?amount=0.5&%72eq-foo%FF=1&r={U}"), false),
+        (format!("dash:{a}?label=50%&r=https%3A%2F%2Fm.example%2Fpr"), false),
+        // Non-UTF-8.
+        (format!("dash:{a}?amount=0.5&%FFx=1&r={U}"), true),
+        (format!("dash:{a}?amount=0.5&req-%FF=1&r={U}"), false),
+        (format!("dash:{a}?label=%FF&r={U}"), true),
+        // Duplicate keys.
+        (format!("dash:{a}?amount=0.5&amount=0.7&r={U}"), true),
+        (format!("dash:{a}?r=https://other.example/pr&r={U}"), true),
+        (format!("dash:{a}?r={U}&r="), false),
+        (format!("dash:{a}?req-foo=1&req-foo=2&r={U}"), false),
+        (format!("dash:{a}?req-label=x&req-label=y&r={U}"), true),
+        // `#` fragments.
+        (format!("dash:{a}?amount=0.5&r={U}#&req-foo=1"), false),
+        (format!("dash:{a}?amount=0.5#&r={U}"), false),
+        (format!("dash:{a}?amount=0.5&r={U}#frag"), false),
+        (format!("dash:{a}#?r={U}"), false),
+        // Other refusals.
+        (format!("dash:{a}?amount=-1&r={U}"), false),
+        (format!("dash:{a}?amount=abc&r={U}"), false),
+        (format!("dash://{a}?r={U}"), false),
+        (format!("dash:{a}?req-r={U}"), false),
+        (format!("dash:{a}?amount=0.5"), false),
+        (format!("bitcoin:{a}?r={U}"), false),
+    ];
+    for (link, offered) in rows {
+        let dash = format!("dash:{}", link.split_once(':').unwrap().1);
+        let parsed = parse_payment_uri("regtest", &link).unwrap();
+        let request = request_link("regtest", &link);
+        assert_eq!(request.is_some(), offered, "{link}");
+        assert_eq!(matches!(parsed, UriParse::PaymentRequest { .. }), offered, "{link}");
+        let Some((r, fallback)) = request else {
+            let plain = parse_plain_payment_uri(Network::Regtest, &link).unwrap();
+            assert_eq!(parsed, plain, "{link}");
+            continue;
+        };
+        assert_eq!(r, U, "{link}");
+        match parse_plain_payment_uri(Network::Regtest, &dash).unwrap() {
+            UriParse::Accepted { uri } => assert_eq!(fallback, Some(uri), "{link}"),
+            _ => {
+                assert_eq!(
+                    dw_uri::core::handle_uri(&dash, Network::Regtest),
+                    Err(dw_uri::core::UriRejection::Bip70Unsupported),
+                    "{link}"
+                );
+                assert_eq!(fallback, None, "{link}");
+            }
+        }
+    }
 }
 
 /// The Payment (with its refund address) goes to the payment URL only: a
