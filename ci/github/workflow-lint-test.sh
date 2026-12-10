@@ -128,4 +128,15 @@ else
   echo "FAIL: rust-cache in a reusable workflow a release workflow calls"; fail=1
 fi
 
+expect fail "setup-go default cache" "$rel" "      - uses: actions/setup-go@$sha" "        with: {go-version: '1.24'}"
+expect pass "setup-go with cache false" "$rel" "      - uses: actions/setup-go@$sha" "        with: {go-version: '1.24', cache: false}"
+expect fail "setup-uv default enable-cache" "$rel" "      - uses: astral-sh/setup-uv@$sha" "        with: {version: '0.6'}"
+expect pass "setup-uv with enable-cache false" "$rel" "      - uses: astral-sh/setup-uv@$sha" "        with: {version: '0.6', enable-cache: false}"
+expect fail "setup-node package-manager-cache" "$rel" "      - uses: actions/setup-node@$sha" "        with: {node-version: 24, package-manager-cache: true}"
+expect fail "RUSTC_WORKSPACE_WRAPPER in env" "$rel" "    env: {RUSTC_WORKSPACE_WRAPPER: sccache}"
+expect fail "ccache through CC in env" "$rel" "    env: {CC: 'ccache gcc'}"
+expect fail "ccache through CXX in run" "$rel" "      - run: export CXX=\"ccache g++\""
+expect fail "env given as an expression" "$rel" "    env: \${{ fromJSON(vars.X) }}"
+expect fail "actions/cache/restore with trailing slash" "$rel" "      - uses: actions/cache/restore/@$sha" "        with: {path: x, key: y}"
+
 exit "$fail"

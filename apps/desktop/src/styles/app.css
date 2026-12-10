@@ -1655,7 +1655,7 @@ select.verbatim,
 /* A disabled button stays readable in both themes (DEC-1058): the generated disabled tokens are
  * 40 % ink, and in the dark theme dark ink on a dark card. Text takes the tertiary role colour
  * (AA on both surfaces) on a neutral tint, whatever the style. */
-.dash-button:disabled:not(.dash-button-plainBlue):not(.dash-button-plainRed):not(.dash-button-plainWhite):not(.dash-button-tintedWhite) {
+.dash-button:disabled:not(.dash-button-plainBlue):not(.dash-button-plainRed):not(.dash-button-tintedWhite) {
   background: var(--dw-c-button-tinted-gray-background);
   color: var(--dw-role-text-tertiary);
 }
@@ -1663,11 +1663,6 @@ select.verbatim,
 .dash-button-plainBlue:disabled,
 .dash-button-plainRed:disabled {
   color: var(--dw-role-text-tertiary);
-}
-
-.dash-button-plainWhite {
-  background: transparent;
-  color: var(--dw-c-button-plain-white-content);
 }
 
 .dash-button-tintedWhite {
@@ -9753,10 +9748,6 @@ button.hero-amount:hover:not(:disabled) {
 
 .dash-button-plainRed:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--dw-role-danger-tint);
-}
-
-.dash-button-plainWhite:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--dw-c-white-alpha15);
 }
 
 .dash-button-tintedWhite:hover:not(:disabled):not([aria-disabled="true"]) {
