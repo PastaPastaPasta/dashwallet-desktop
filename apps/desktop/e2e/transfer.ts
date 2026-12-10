@@ -97,7 +97,7 @@ export const shownDuffs = (shown: string) => Math.round(Number(shown.replace(/[^
 export async function reconciles(review: Locator) {
   await expect(review.locator(".review-summary-amount")).toHaveCount(1);
   const received = shownDuffs(await review.locator(".review-summary-amount").innerText());
-  const fees = shownDuffs(await review.locator(".review-summary-fees dd").innerText());
+  const fees = shownDuffs(await review.locator(".review-summary-fees > dd").innerText());
   const total = shownDuffs(await review.locator(".review-summary-total dd").innerText());
   expect(total - fees, "Total less the fees is what arrives").toBe(received);
   await expect(review.locator(".review-summary-note")).toHaveCount(0);
@@ -117,6 +117,49 @@ export async function reconciles(review: Locator) {
   expect(shown.reduce((a, f) => a + f, 0), "the breakdown adds up to the fees").toBe(fees);
   await toggle.press(" ");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
+}
+
+/** Opening the fees line's breakdown moves nothing: the toggle and `action` keep their boxes while it shows.
+ * The breakdown is named for the fees line; a press inside keeps it open, and Escape closes it alone (the
+ * dialog stays) and gives focus back to the toggle. A press outside closes it too. */
+export async function breakdownInPlace(page: Page, prefix: string, action: Locator) {
+  const toggle = page.getByTestId(`${prefix}-fees-toggle`);
+  const parts = page.getByTestId(`${prefix}-fees-parts`);
+  const boxes = async () => [await toggle.boundingBox(), await action.boundingBox()];
+  await expect(parts).toBeHidden();
+  await expect(action).toBeVisible();
+  const before = await boxes();
+  expect(before[0]).not.toBeNull();
+  expect(before[1]).not.toBeNull();
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(parts).toBeVisible();
+  expect(await boxes(), "the toggle and the action stay where they were").toEqual(before);
+  await expect(parts).toHaveAccessibleName(/^Fees/);
+  await expect(parts).toHaveRole("group");
+
+  await parts.click();
+  await expect(parts).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(parts).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toBeFocused();
+  await expect(action).toBeVisible();
+  expect(await boxes(), "closing it moves nothing either").toEqual(before);
+
+  await toggle.press("Enter");
+  await expect(parts).toBeVisible();
+  await toggle.press("Escape");
+  await expect(parts).toBeHidden();
+  await expect(toggle).toBeFocused();
+  await expect(action).toBeVisible();
+
+  await toggle.click();
+  await expect(parts).toBeVisible();
+  await page.locator(".sheet-title").last().click();
+  await expect(parts).toBeHidden();
+  await expect(action).toBeVisible();
 }
 
 /** Max refused because the account has more than 50 coins. */

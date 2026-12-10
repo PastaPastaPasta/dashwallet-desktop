@@ -19,6 +19,7 @@ import {
   type ReturnToCoreFlow,
 } from "../../coinjoin/move";
 import { useCoinJoinAmount, useMaskedAmount } from "../../coinjoin/queries";
+import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
@@ -29,6 +30,8 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
   const plain = useCoinJoinAmount(network);
   const masked = useMaskedAmount(network);
   const amount = (duffs: number) => masked ?? plain(duffs);
+  const display = useDisplay(network);
+  const exact = (duffs: number) => masked ?? `${display.full(duffs)} ${display.name}`;
   const outcomeId = useId();
   if (!flow.open) return <GrantSheet grants={flow.grants} />;
   const { step, plan, result } = flow;
@@ -66,7 +69,7 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
                 receivedBound="about"
                 taken={BigInt(plan.total) * CREDITS_PER_DUFF}
                 takenId="return-to-core-amount"
-                duffs={amount}
+                duffs={exact}
                 fees={[{ label: t("transfer.review.networkFee"), credits: BigInt(planFee(plan)) * CREDITS_PER_DUFF, testId: "return-to-core-fee" }]}
               />
               {plan.fullyMixed > 0 && (
@@ -112,8 +115,8 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
               title={result && outcome?.kind === "done"
                 ? t("transfer.outcome.sentToWallet")
                 : RETURN_COPY.running.title}
-              text={result && outcome?.kind === "done" ? t("transfer.outcome.toWallet", { amount: amount(result.received) }) : MOVE_COPY.running.text}
-              fees={result && outcome?.kind === "done" ? { line: paidFee(t("transfer.review.networkFee"), result.fee, "return-to-core-outcome-fee"), duffs: amount } : null}
+              text={result && outcome?.kind === "done" ? t.rich("transfer.outcome.toWallet", { amount: <bdi dir="ltr">{amount(result.received)}</bdi> }) : MOVE_COPY.running.text}
+              fees={result && outcome?.kind === "done" ? { line: paidFee(t("transfer.review.networkFee"), result.fee, "return-to-core-outcome-fee"), duffs: exact } : null}
               identifiers={result?.txids.map((value) => ({ value, transaction: true }))}
               doneId="return-to-core-close" onDone={outcome?.kind === "done" ? () => flow.close() : undefined}
             />

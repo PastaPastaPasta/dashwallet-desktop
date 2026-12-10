@@ -275,14 +275,14 @@ function ShieldedTransferOutcome({ flow, fmt, network }: {
   const refreshLine = refreshing && t("transfer.shielded.done.backgroundRefresh");
   if (result?.kind === "shield" && result.outcome.state.kind === "applied") {
     return <TransferOutcome {...common} {...actions} success refreshing={refreshLine}
-      title={C.done.add.title} text={amount ? t("transfer.outcome.addedToShielded", { amount }) : C.done.add.text}
+      title={C.done.add.title} text={amount ? t.rich("transfer.outcome.addedToShielded", { amount: <bdi dir="ltr">{amount}</bdi> }) : C.done.add.text}
       identifiers={[{ value: result.outcome.txid, transaction: true }]} />;
   }
   if (result?.kind === "spend" && result.outcome.state === "done") {
     const { outcome } = result;
     if (flow.kind === "toPlatform") {
       return <TransferOutcome {...common} {...actions} success refreshing={refreshLine}
-        title={C.done.toPlatform.title} text={t("transfer.outcome.addedToPlatform", { amount: fmt.credits(outcome.credits) })}
+        title={C.done.toPlatform.title} text={t.rich("transfer.outcome.addedToPlatform", { amount: <bdi dir="ltr">{fmt.credits(outcome.credits)}</bdi> })}
         details={<>{progress}<p>{C.done.toPlatform.text(outcome.to)}</p></>}
         identifiers={"record" in outcome && typeof outcome.record === "string" ? [{ value: outcome.record }] : undefined} />;
     }
@@ -292,7 +292,7 @@ function ShieldedTransferOutcome({ flow, fmt, network }: {
     }
     return <TransferOutcome {...common} {...actions} success refreshing={refreshLine}
       title={C.done.out.title}
-      text={t(flow.kind === "send" ? "transfer.outcome.arrivesForRecipient" : "transfer.outcome.arrivesInWallet", { amount: amount ?? fmt.credits(outcome.credits) })}
+      text={t.rich(flow.kind === "send" ? "transfer.outcome.arrivesForRecipient" : "transfer.outcome.arrivesInWallet", { amount: <bdi dir="ltr">{amount ?? fmt.credits(outcome.credits)}</bdi> })}
       details={<><p>{t("transfer.outcome.withdrawalMined")}</p>{progress}</>} />;
   }
   if (refreshing) {
@@ -304,7 +304,7 @@ function ShieldedTransferOutcome({ flow, fmt, network }: {
     const toPlatform = flow.kind === "toPlatform";
     return <TransferOutcome {...common} {...actions} success refreshing={refreshLine}
       title={toPlatform ? C.done.toPlatform.title : C.done.add.title}
-      text={amount && t(toPlatform ? "transfer.outcome.addedToPlatform" : "transfer.outcome.addedToShielded", { amount })} />;
+      text={amount && t.rich(toPlatform ? "transfer.outcome.addedToPlatform" : "transfer.outcome.addedToShielded", { amount: <bdi dir="ltr">{amount}</bdi> })} />;
   }
   return <Outcome flow={flow} fmt={fmt} steps={flow.moveSteps} />;
 }

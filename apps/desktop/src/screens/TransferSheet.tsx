@@ -443,8 +443,8 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
   const quote = usePlatformMoveQuote(walletId, !blocked);
   const q = quote.data;
   const credits = (c: string) => fmt(creditsToDuffs(c));
-  // A fee reserve above the estimate is a limit: the line says "up to" and counts it, as the confirmation does,
-  // so the fees and what arrives add up to what leaves.
+  // A fee reserve above the estimate counts in full, as the confirmation does, so the fee and what arrives add
+  // up to what leaves.
   const moveFeeLine = (quoted: NonNullable<typeof q>) => T.fee(
     credits(BigInt(quoted.credits) - BigInt(quoted.withdrawalCredits) > BigInt(quoted.feeCredits) ? moveReviewRows(quoted).fees : moveFeeEstimate(quoted)),
     fmt(quoted.expectedDuffs),

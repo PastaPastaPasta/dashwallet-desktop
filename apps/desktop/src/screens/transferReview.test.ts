@@ -9,7 +9,7 @@ import * as copyModule from "../components/copy";
 import { payoutFeeCredits, reviewDuffs } from "../components/ReviewSummary";
 import { copyWithToast } from "../components/toast";
 import { MoveMixedFlow, planFee, planReceives, ReturnToCoreFlow, type MoveMixedApi, type ReturnToCoreApi } from "../coinjoin/move";
-import { compact, full } from "../format/amount";
+import { full } from "../format/amount";
 import { PlatformFundFlow } from "../platform/fund";
 import { PlatformMoveFlow } from "../platform/move";
 import { MoveMixedSheet } from "./coinjoin/MoveMixedSheet";
@@ -34,9 +34,12 @@ function value(html: string, id: string, expected: string) {
   expect(html).toContain(`data-testid="${id}">${expected}</bdi>`);
 }
 
+/** The review with its fee breakdown read in place: the popover's rows follow the fees line as rows of their own. */
+const flat = (html: string) => html.replace(/<div[^>]*class="review-fee-popover"[^>]*><dl class="review-fee-parts">(.*?)<\/dl><\/div><\/dd><\/div>/g, "</dd></div>$1");
+
 /** The review's rows, label and value, in order. */
 function rows(html: string, id: string): [string, string][] {
-  const list = html.match(new RegExp(`<dl[^>]*data-testid="${id}-rows"[^>]*>(.*?)</dl>`))?.[1] ?? "";
+  const list = flat(html).match(new RegExp(`<dl[^>]*data-testid="${id}-rows"[^>]*>(.*?)</dl>`))?.[1] ?? "";
   const text = (h: string) => h.replace(/<[^>]+>/g, "");
   return [...list.matchAll(/<dt class="detail-label">(.*?)<\/dt><dd class="detail-value">(.*?)<\/dd>/g)].map((m) => [text(m[1]), text(m[2])]);
 }
@@ -45,7 +48,7 @@ function rows(html: string, id: string): [string, string][] {
  * the fees' breakdown adds up to the fees line. Nothing under the rows repeats a figure. */
 function addsUp(html: string, id: string, parse: (shown: string) => number) {
   const text = (h: string) => h.replace(/<[^>]+>/g, "");
-  const section = html.match(new RegExp(`<section class="review-summary" data-testid="${id}">(.*?)</section>`))?.[1] ?? "";
+  const section = flat(html).match(new RegExp(`<section class="review-summary" data-testid="${id}">(.*?)</section>`))?.[1] ?? "";
   const headlines = [...section.matchAll(/class="review-summary-amount"><bdi[^>]*>(.*?)<\/bdi>/g)].map((m) => m[1]);
   expect(headlines).toHaveLength(1);
   const fees = section.match(/class="detail-row review-summary-fees"[^>]*><dt class="detail-label">.*?<\/dt><dd class="detail-value">(.*?)<\/dd>/)?.[1];
@@ -252,8 +255,6 @@ it("reads a Dash wallet to Shielded Max review with its fee and total as bounds"
   expect(rows(html, "shielded-quote").map(([label]) => label)).toEqual(["From", "To", "Fees, up to", "Network fee, up to", "Platform pool fee", "Total, up to"]);
 });
 
-const mixed = (duffsValue: number) => `${compact(duffsValue, false)} tDASH`;
-
 it("reads the mixed coins to Dash wallet review from the sweep plan", () => {
   const flow = new MoveMixedFlow(b as unknown as MoveMixedApi, walletId);
   flow.open = true;
@@ -261,11 +262,11 @@ it("reads the mixed coins to Dash wallet review from the sweep plan", () => {
   const plan = { destination: "wallet", total: 30_000_300, chunks: [{ inputs: 2, amount: 20_000_000, fee: 400 }, { inputs: 1, amount: 10_000_300, fee: 226 }], fullyMixed: 20_000_200, notFullyMixed: 10_000_100, unconfirmed: 0, quoteId: "q" } as MixedCoinsSweepPlan;
   flow.plan = plan;
   const html = renderWith(b, createElement(MoveMixedSheet, { flow, network }));
-  value(html, "move-mixed-receive", mixed(planReceives(plan)));
+  value(html, "move-mixed-receive", duffs(planReceives(plan)));
   expect(planReceives(plan)).toBe(plan.total - 626);
-  value(html, "move-mixed-total", mixed(plan.total));
+  value(html, "move-mixed-total", duffs(plan.total));
   expect(rows(html, "move-mixed-plan")[0]).toEqual(["From", "CoinJoin balance"]);
-  value(html, "move-mixed-fee", mixed(planFee(plan)));
+  value(html, "move-mixed-fee", duffs(planFee(plan)));
   addsUp(html, "move-mixed-plan", shownDuffs);
 });
 
@@ -277,11 +278,11 @@ it("reads the mixed coins to Shielded review from the quote", () => {
   const q: MixedShieldQuote = { inputs: 3, totalDuffs: 30_000_300, feeDuffs: 1_044, duffs: 29_999_256, poolFeeCredits: "10000000", credits: "29989256000", fullyMixedDuffs: 20_000_200, notFullyMixedDuffs: 10_000_100 };
   flow.shieldQuote = q;
   const html = renderWith(b, createElement(MoveMixedSheet, { flow, network }));
-  value(html, "move-mixed-receive", mixed(creditsToDuffs(q.credits)));
+  value(html, "move-mixed-receive", duffs(creditsToDuffs(q.credits)));
   expect(html).toContain("You’ll receive at least</p>");
-  value(html, "move-mixed-total", mixed(q.totalDuffs));
-  value(html, "move-mixed-fee", mixed(q.feeDuffs));
-  value(html, "move-mixed-pool-fee", mixed(creditsToDuffs(q.poolFeeCredits)));
+  value(html, "move-mixed-total", duffs(q.totalDuffs));
+  value(html, "move-mixed-fee", duffs(q.feeDuffs));
+  value(html, "move-mixed-pool-fee", duffs(creditsToDuffs(q.poolFeeCredits)));
   addsUp(html, "move-mixed-plan", shownDuffs);
 });
 
@@ -292,9 +293,9 @@ it("reads the Return to Core review from the sweep plan", () => {
   const plan = { destination: "wallet", total: 12_345_678, chunks: [{ inputs: 4, amount: 12_345_678, fee: 712 }], fullyMixed: 0, notFullyMixed: 12_345_678, unconfirmed: 0, quoteId: "q" } as MixedCoinsSweepPlan;
   flow.plan = plan;
   const html = renderWith(b, createElement(ReturnToCoreSheet, { flow, network }));
-  value(html, "return-to-core-receive", mixed(plan.total - 712));
-  value(html, "return-to-core-amount", mixed(plan.total));
-  value(html, "return-to-core-fee", mixed(712));
+  value(html, "return-to-core-receive", duffs(plan.total - 712));
+  value(html, "return-to-core-amount", duffs(plan.total));
+  value(html, "return-to-core-fee", duffs(712));
   addsUp(html, "return-to-core-plan", shownDuffs);
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { useT } from "../i18n";
 import { CopyValue, DetailRow } from "./detail";
@@ -69,33 +69,61 @@ export function confirmedFees(owner: object, key: unknown): FeeLineData | null {
 }
 
 /** One line with every fee: a single fee under its own label; more than one under "Fees", the breakdown a
- * click (or Enter or Space) away. */
+ * click (or Enter or Space) away. The breakdown opens over the rows above the line, so nothing moves: Escape,
+ * a press outside or focus leaving closes it, and Escape gives focus back to the line. */
 export function FeeLine({ line, duffs, testId }: { line: FeeLineData; duffs: (duffs: number) => string; testId: string }) {
   const id = useId();
   const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
   const shown = (v: bigint) => duffs(Number(v));
   const single = line.parts.length === 1 ? line.parts[0] : null;
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: PointerEvent) => {
+      if (!anchor.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    return () => document.removeEventListener("pointerdown", outside, true);
+  }, [open]);
   return (
-    <>
-      <div className="detail-row review-summary-fees" data-testid={`${testId}-fees`}>
-        <dt className="detail-label">{line.label}</dt>
-        <dd className="detail-value">
-          {single ? (
-            <bdi dir="ltr" data-testid={single.testId}>{shown(line.total)}</bdi>
-          ) : (
-            <button type="button" className="review-fee-toggle" data-testid={`${testId}-fees-toggle`} aria-expanded={open} aria-controls={line.parts.map((_, i) => `${id}-fee-${i}`).join(" ")} aria-label={`${line.label}: ${shown(line.total)}`} onClick={() => setOpen(!open)}>
+    <div className="detail-row review-summary-fees" data-testid={`${testId}-fees`}>
+      <dt className="detail-label">{line.label}</dt>
+      <dd
+        className="detail-value"
+        ref={anchor}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || !open) return;
+          e.stopPropagation();
+          e.preventDefault();
+          setOpen(false);
+          toggle.current?.focus();
+        }}
+        onBlur={(e) => {
+          if (open && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+        }}
+      >
+        {single ? (
+          <bdi dir="ltr" data-testid={single.testId}>{shown(line.total)}</bdi>
+        ) : (
+          <>
+            <button ref={toggle} type="button" className="review-fee-toggle" data-testid={`${testId}-fees-toggle`} aria-expanded={open} aria-controls={`${id}-parts`} aria-label={`${line.label}: ${shown(line.total)}`} onClick={() => setOpen(!open)}>
               <bdi dir="ltr" data-testid={`${testId}-fees-total`}>{shown(line.total)}</bdi>
             </button>
-          )}
-        </dd>
-      </div>
-      {!single && line.parts.map((part, i) => (
-        <div key={part.label} id={`${id}-fee-${i}`} className="detail-row review-fee-part" hidden={!open}>
-          <dt className="detail-label">{part.label}</dt>
-          <dd className="detail-value"><bdi dir="ltr" data-testid={part.testId}>{shown(part.duffs)}</bdi></dd>
-        </div>
-      ))}
-    </>
+            <div id={`${id}-parts`} className="review-fee-popover" role="group" aria-label={line.label} tabIndex={-1} hidden={!open} data-testid={`${testId}-fees-parts`}>
+              <dl className="review-fee-parts">
+                {line.parts.map((part) => (
+                  <div key={part.label} className="detail-row review-fee-part">
+                    <dt className="detail-label">{part.label}</dt>
+                    <dd className="detail-value"><bdi dir="ltr" data-testid={part.testId}>{shown(part.duffs)}</bdi></dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </>
+        )}
+      </dd>
+    </div>
   );
 }
 

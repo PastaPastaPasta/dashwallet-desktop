@@ -38,9 +38,12 @@ interface Shown {
   after: string;
 }
 
+/** The review with its fee breakdown read in place: the popover's rows follow the fees line as rows of their own. */
+const flat = (html: string) => html.replace(/<div[^>]*class="review-fee-popover"[^>]*><dl class="review-fee-parts">(.*?)<\/dl><\/div><\/dd><\/div>/g, "</dd></div>$1");
+
 /** The review as shown: its headline, fees line, breakdown, Total, and what follows its rows. */
 function read(html: string, id: string): Shown {
-  const section = html.match(new RegExp(`<section class="review-summary" data-testid="${id}">(.*?)</section>`))?.[1];
+  const section = flat(html).match(new RegExp(`<section class="review-summary" data-testid="${id}">(.*?)</section>`))?.[1];
   expect(section, id).toBeDefined();
   const row = (cls: string) => section!.match(new RegExp(`class="detail-row ${cls}"[^>]*><dt class="detail-label">(.*?)</dt><dd class="detail-value">(.*?)</dd>`));
   const fees = row("review-summary-fees");

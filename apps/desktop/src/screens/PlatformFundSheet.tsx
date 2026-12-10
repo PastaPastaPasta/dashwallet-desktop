@@ -146,7 +146,7 @@ function Outcome({ flow, fmt, pending, network }: { flow: PlatformFundFlow; fmt:
     return <TransferOutcome
       success kind={network.kind} prefix="platform-fund"
       title={C.done.applied.title}
-      text={applied ? tr("transfer.outcome.addedToPlatform", { amount: fmt.credits(applied.credits) }) : C.done.applied.text(fmt.credits(s.credits))}
+      text={applied ? tr.rich("transfer.outcome.addedToPlatform", { amount: <bdi dir="ltr">{fmt.credits(applied.credits)}</bdi> }) : C.done.applied.text(fmt.credits(s.credits))}
       balance={fresh ? fmt.credits(fresh.credits) : undefined}
       details={progress} identifiers={[{ value: o.txid, transaction: true }]}
       fees={line && { line, duffs: fmt.duffs }}

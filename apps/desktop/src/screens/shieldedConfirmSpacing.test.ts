@@ -20,8 +20,11 @@ describe("a Transfer review's layout", () => {
     expect(SUMMARY).not.toMatch(/<p className="[^"]*review-summary-note/);
   });
 
-  it("keeps a closed breakdown out of the layout", () => {
-    expect(declarations(".review-summary-rows > .review-fee-part[hidden]")).toContain("display: none");
+  it("opens the breakdown over the rows, out of the layout, so nothing moves", () => {
+    expect(declarations(".review-fee-popover")).toContain("position: absolute");
+    expect(declarations(".review-fee-popover")).toContain("inset-block-end: calc(100% + var(--dw-space-xxs))");
+    expect(declarations(".review-summary-fees")).toContain("position: relative");
+    expect(declarations(".review-fee-popover[hidden]")).toContain("display: none");
     expect(declarations(".review-summary")).toContain("gap: var(--dw-space-l)");
   });
 });

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { CORE_TO_PLATFORM_STAGES, PLATFORM_TO_CORE_STAGES, RESUME_PLATFORM_FUND_STAGES } from "../src/transfer/progress";
 import { authorize, fixtureUrl, openTransfer, trackPageErrors } from "./helpers";
-import { amountsInClear, callsOf, FEE_ON_NEXT_STEP, hold, lastGrant, moveProgressAt, reconciles, release, TRANSFER_STATES } from "./transfer";
+import { amountsInClear, breakdownInPlace, callsOf, FEE_ON_NEXT_STEP, hold, lastGrant, moveProgressAt, reconciles, release, TRANSFER_STATES } from "./transfer";
 
 /** A Shielded address of the fixture's network, for Pay from Shielded. */
 const SHIELDED_TO = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
@@ -768,6 +768,28 @@ for (const [route, quote, go, prefix, done] of [
     await expect(actions).toHaveText("Done");
     await expect(page.getByTestId(done)).toBeVisible();
     await expect(page.getByRole("button", { name: /another/i })).toHaveCount(0);
+  });
+}
+
+for (const [route, quote, go, prefix, done] of [
+  ["coreToShielded", "shielded-quote", "shielded-go", "shielded", "shielded-done"],
+  ["coreToPlatform", "platform-fund-confirm", "platform-fund-go", "platform-fund", "platform-fund-done"],
+] as const) {
+  test(`${route}: the fee breakdown opens over the rows, and the confirm and done dialogs keep still`, async ({ page }) => {
+    await open(page, "funded");
+    await openTransfer(page, route);
+    await page.getByTestId("transfer-amount").fill("0.5");
+    await page.getByTestId("transfer-continue").click();
+    await expect(page.getByTestId(go)).toBeEnabled();
+    await breakdownInPlace(page, quote, page.getByTestId(go));
+    await expect(page.getByTestId(quote)).toBeVisible();
+
+    await page.getByTestId(go).click();
+    await authorize(page);
+    await expect(page.getByTestId(`${prefix}-outcome-title`)).toBeVisible();
+    await expect(page.getByTestId(done)).toBeVisible();
+    await breakdownInPlace(page, `${prefix}-outcome`, page.getByTestId(done));
+    await expect(page.getByTestId(`${prefix}-outcome-title`)).toBeVisible();
   });
 }
 
