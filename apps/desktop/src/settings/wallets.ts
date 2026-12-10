@@ -5,7 +5,7 @@
 // on it (issue 113).
 
 import { hasCode, type Backend } from "../api/backend";
-import { forgetBip39Restore } from "../app/bip39Restore";
+import { forgetWalletLocalState } from "../app/walletLocalState";
 import type { ShieldedHoldReason } from "../api/generated/types";
 import { withTable } from "../dashpay/status";
 import { hasRefusedNameCharacter } from "../format/walletName";
@@ -339,7 +339,7 @@ export class RemoveWalletModel extends Model {
     this.changed();
     try {
       await this.api.removeWallet(this.walletId, grant);
-      forgetBip39Restore(this.walletId);
+      forgetWalletLocalState(this.walletId);
       this.step = "done";
     } catch (e) {
       this.api.revokeGrant(grant).catch(() => {});
