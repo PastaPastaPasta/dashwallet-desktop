@@ -5,7 +5,7 @@
 # and a bad response fails the build with "hash mismatch of downloaded file".
 #
 # URLs, pins and layout are tauri-bundler 2.11.0's (the version @tauri-apps/cli 2.13.0 pins),
-# src/bundle/windows/nsis/mod.rs: NSIS_CACHE_DIRECTORY, NSIS_URL/NSIS_SHA1, NSIS_EXE_SHA1,
+# src/bundle/windows/nsis/mod.rs: NSIS_CACHE_DIRECTORY, NSIS_URL, NSIS_EXE_SHA1,
 # NSIS_PLUGINS (url, sha256, dll_sha256), get_and_extract_nsis and prepare_nsis_plugins. The tools
 # directory is dirs::cache_dir()/tauri, since tauri.conf.json leaves bundle.useLocalToolsDir off.
 # A CLI bump needs these checked against its bundler; until then this script fails.
@@ -21,7 +21,7 @@ set -euo pipefail
 cli_version=2.13.0
 nsis_version=3.13
 nsis_url=https://github.com/tauri-apps/binary-releases/releases/download/nsis-$nsis_version/nsis-$nsis_version.zip
-nsis_sha1=db14f8af2ea346b786c6ae19343f61aaf5e09b8e
+nsis_sha256=ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8
 # The bundler re-downloads the whole toolset unless NSIS.exe has this SHA-1 (NSIS_EXE_SHA1).
 nsis_exe_sha1=6d45d4e8ccf18fe1fdac9164058f356102a2ecf2
 utils_version=0.6.1
@@ -69,14 +69,17 @@ sha256() { local h; h=$(sha256sum < "$1"); echo "${h%% *}"; }
 # (curl retries failed requests; a failed or mismatched download is tried twice more).
 fetch() {
   local file="$cache/$1" actual attempt
-  if [[ -f "$file" && "$("$3" "$file")" == "$4" ]]; then
+  if [[ -f "$file" ]]; then
+    if [[ "$("$3" "$file")" != "$4" ]]; then
+      echo "::error::tauri-nsis-tools: $3 mismatch for $1; delete $file and rerun" >&2
+      exit 1
+    fi
     echo "tauri-nsis-tools: $1 from the Actions cache, $3 matches the pin"
     return
   fi
-  rm -f "$file"
   for attempt in 1 2 3; do
     (( attempt == 1 )) || sleep 5
-    if ! curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 -o "$file.part" "$2"; then
+    if ! curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 120 --retry-max-time 360 -o "$file.part" "$2"; then
       echo "::warning::tauri-nsis-tools: download of $1 from $2 failed (attempt $attempt)"
       continue
     fi
@@ -93,7 +96,7 @@ fetch() {
   exit 1
 }
 
-fetch "nsis-$nsis_version.zip" "$nsis_url" sha1 "$nsis_sha1"
+fetch "nsis-$nsis_version.zip" "$nsis_url" sha256 "$nsis_sha256"
 fetch "nsis_tauri_utils-$utils_version.zip" "$utils_url" sha256 "$utils_sha256"
 
 # Windows' own tar (bsdtar) reads zip archives; Git Bash's GNU tar does not.

@@ -189,7 +189,7 @@ test("the balance pay sheet keeps a username in the title, the confirm, and the 
   await page.getByTestId("pay-fee-line").waitFor();
   await page.getByTestId("pay-continue").click();
   const sheet = page.getByTestId("pay-balance-sheet");
-  await expect(sheet.locator(".sheet-title")).toContainText(`Pay ${CONTACT_NAME}`);
+  await expect(sheet.locator(".sheet-title")).toContainText(`Send to ${CONTACT_NAME}`);
   await keepsOwnCharacters(page, sheet.locator(".sheet-title .verbatim"));
   const confirm = sheet.getByTestId("pay-balance-confirm");
   await expect(confirm).toContainText(CONTACT_NAME);

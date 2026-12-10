@@ -6,7 +6,7 @@
 import { PORTRAIT_AVATARS } from "./avatarFixtures";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
-import type { AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal } from "../api/generated/types";
+import type { AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
 import { sampleConnectedApps } from "./connect";
@@ -14,7 +14,8 @@ import { stashRoute, type FixtureStashedLink } from "./links";
 import { contestedRow, coreActivity, IDENTITY, noIdentity, registered, registering, type DashPayWorld } from "./dashpay";
 import { identitiesWorld } from "./identities";
 import { newCreditsWorld, topUpStep, withdrawalId, withdrawPayout, type CreditsWorld } from "./topup";
-import { buildCoins, newReceiveWorld, newSendWorld, type ReceiveWorld, type SendWorld } from "./send";
+import { buildCoins, newReceiveWorld, newSendWorld, receiveAddress, type ReceiveWorld, type SendWorld } from "./send";
+import { seededRoute } from "./sendRoute";
 import { newToolsWorld, type ToolsWorld } from "./tools";
 import { newSettingsWorld, withAutomaticBackups, withRestoreBackup, type SettingsWorld } from "./settings";
 import { partlyUsedLock, restoredFundLock, restoredLock, restoredMany } from "./recovery";
@@ -206,6 +207,8 @@ export interface World {
   updates: UpdatesWorld;
   /** The commands dw-app does not have yet: network choice, shielded and Platform balances (pending.ts). */
   pending: PendingWorld;
+  /** Two-step payments by wallet (sendRoute.ts); unset: none. */
+  sendRoutes?: Record<string, SendRouteView[]>;
   /** Gift card order reads (PiggyCards, CTX, Bitrefill) don't confirm the stored quote (giftCards.ts); unset: they do. */
   giftCardQuoteUnconfirmed?: boolean;
 }
@@ -897,6 +900,13 @@ function walletBehind(t: ThemeName | null, stopped: boolean, empty: boolean): Wo
   return w;
 }
 
+/** `w` with one two-step payment (sendRoute.ts) at the wallet's own receive address. */
+function withRoute(w: World, source: SendRouteSource, state: SendRouteView["state"]): World {
+  const own = receiveAddress(w.wallets[0], 0, null).address;
+  w.sendRoutes = { [FIXTURE_WALLET_ID]: [seededRoute(source, state, own)] };
+  return w;
+}
+
 const SCENARIOS = {
   /** The reference wallet: balance, a month of history, caught up, unlocked. */
   funded: (t) => base(t, "default", true),
@@ -1199,6 +1209,12 @@ const SCENARIOS = {
     w.pending.shielded!.closed = "no_upgrade_copy";
     return w;
   },
+  /** A two-step payment from Platform whose step 1 is still on its way, as a relaunch finds it. */
+  "two-step-moving": (t) => withRoute(base(t), "platform", { kind: "moving" }),
+  /** A two-step payment from Platform whose funds arrived in the Dash wallet: Finish pays the recipient. */
+  "two-step-ready": (t) => withRoute(base(t), "platform", { kind: "ready" }),
+  /** A two-step payment from Shielded cancelled after step 1: the funds stay in the Dash wallet. */
+  "two-step-cancelled": (t) => withRoute(base(t), "shielded", { kind: "cancelled", moved: true }),
   /** Platform addresses holding only what is too small to move: Home counts none of it. */
   "platform-dust": (t) => {
     const w = base(t);

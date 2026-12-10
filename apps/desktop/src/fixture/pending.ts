@@ -13,6 +13,7 @@ import { authorizeSet, checkGrant, HANDLERS, landHeldTopUp, openedNetwork, payee
 import { applyFund, CREDITS_PER_DUFF, FUND_FEE_CREDITS, FUND_MIN_DUFFS, fundCredits, newRecoveryWorld, RECOVERY_HANDLERS, REMAINDER_HANDLERS, type RecoveryWorld } from "./recovery";
 import { SHIELD_LOCK_INPUTS } from "./coinjoin";
 import { coreMaxPlan, lockInputs, newShieldedWorld, SHIELDED_HANDLERS, type ShieldedWorld } from "./shielded";
+import { SEND_ROUTE_HANDLERS } from "./sendRoute";
 import { restarted } from "./registration";
 import { buildWorld, startOverInNewFolder, type World } from "./scenarios";
 import { FIXTURE_NOW } from "./wallet";
@@ -888,6 +889,7 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
   },
   ...SHIELDED_HANDLERS,
+  ...SEND_ROUTE_HANDLERS,
   ...RECOVERY_HANDLERS,
   ...REMAINDER_HANDLERS,
   platform_addresses: ({ walletId }: { walletId: string }, { world }: Ctx) => {

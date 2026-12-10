@@ -35,7 +35,7 @@ if [[ -n "$cache" && -f "$zip" ]]; then
 else
   mkdir -p "$(dirname "$zip")"
   # Retried: a runner that cannot reach the host for a few seconds must not fail the job.
-  curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 -o "$zip.part" "$from"
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 120 --retry-max-time 360 -o "$zip.part" "$from"
   mv "$zip.part" "$zip"
 fi
 # From stdin: given a path with backslashes, Git Bash's sha256sum prefixes the hash with "\".

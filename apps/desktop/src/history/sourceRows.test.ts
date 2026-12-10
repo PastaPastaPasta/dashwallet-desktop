@@ -13,6 +13,7 @@ import { BackendContext, keys } from "../api/queries";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
 import { activityRowTitle, decorateActivityRow, dedupeCoreWithdrawals, filterExtra, pairedExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
+import { t } from "../i18n";
 import { TxTitle, txTitle } from "../format/tx";
 
 const act = (id: string, over: Partial<PlatformActivity> = {}): PlatformActivity => ({
@@ -465,6 +466,15 @@ describe("shielded activity rows", () => {
     // Its details find the record and keep the state.
     const found = findSourceRecord("shielded:sent:h:mayland", [], [shield("h", { ...sent, status: "unknown" })], held);
     expect(found?.row.txid).toBe("shielded:sent:h:mayland");
+  });
+
+  it("Shielded held refusal copy does not promise already-spent notes return (#917)", () => {
+    const withAmount = t("activity.sourceDetail.refusal.held", { amount: "0.10020000 tDASH" });
+    const noAmount = t("activity.sourceDetail.refusal.heldNoAmount");
+    for (const copy of [withAmount, noAmount]) {
+      expect(copy).not.toContain("the funds become spendable again");
+      expect(copy).toContain("the hold ends, and any of those funds that another payment hasn't spent become spendable again.");
+    }
   });
 });
 

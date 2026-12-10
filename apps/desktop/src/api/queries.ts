@@ -3,7 +3,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { FundAmount, RestoreStatus, Balances, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress } from "./generated/types";
+import type { SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress } from "./generated/types";
 import type { Backend } from "./backend";
 import { freshLockStatus, lockGeneration, seedLockStatus } from "./lockGate";
 import { creditsToDuffs, fundAmount } from "./pending";
@@ -66,6 +66,9 @@ export const keys = {
   platformFundQuote: (walletId: string, amount: FundAmount) => ["platformFundQuote", walletId, amount] as const,
   // Under "dashpay" so the settle invalidation (events.ts) re-reads the unfinished locks.
   pendingPlatformFunds: (walletId: string) => ["dashpay", "pendingPlatformFunds", walletId] as const,
+  // Under "dashpay": a Platform or Shielded event re-reads the routes, whose step 1 they settle.
+  sendRoutes: (walletId: string) => ["dashpay", "sendRoutes", walletId] as const,
+  sendRouteQuote: (walletId: string, source: string, recipient: string, duffs: number) => ["sendRouteQuote", walletId, source, recipient, duffs] as const,
   platformSendQuote: (walletId: string, to: string, amount: string) => ["platformSendQuote", walletId, to, amount] as const,
   networkChoice: ["networkChoice"] as const,
   sync: ["sync"] as const,
@@ -322,6 +325,33 @@ export function usePlatformFundQuote(walletId: string, amount: FundAmount | null
 export function usePendingPlatformFunds(walletId: string) {
   const b = useBackend();
   return useQuery({ queryKey: keys.pendingPlatformFunds(walletId), queryFn: () => b.pendingPlatformFunds(walletId), retry: false });
+}
+
+/** A two-step payment's quote for `duffs` to `recipient` from `source`; `null` arguments: none yet. */
+export function useSendRouteQuote(walletId: string, source: SendRouteSource | null, recipient: string | null, duffs: number | null) {
+  const b = useBackend();
+  return useQuery({
+    queryKey: keys.sendRouteQuote(walletId, source ?? "", recipient ?? "", duffs ?? 0),
+    queryFn: () => b.sendRouteQuote(walletId, source!, recipient!, duffs!),
+    enabled: source !== null && recipient !== null && duffs !== null && duffs > 0,
+    retry: false,
+    gcTime: 0,
+  });
+}
+
+/** How often the two-step payments are read again while one waits for step 1's funds: their arrival
+ * in the Dash wallet comes with a balance event, this is the backstop. */
+export const SEND_ROUTE_POLL_MS = 15_000;
+
+/** The wallet's two-step payments. */
+export function useSendRoutes(walletId: string) {
+  const b = useBackend();
+  return useQuery({
+    queryKey: keys.sendRoutes(walletId),
+    queryFn: () => b.sendRoutes(walletId),
+    retry: false,
+    refetchInterval: (q) => (q.state.data?.some((r) => r.state.kind === "moving") ? SEND_ROUTE_POLL_MS : false),
+  });
 }
 
 /** How often a view that shows Shielded's sync re-reads the status while a pass runs or the account

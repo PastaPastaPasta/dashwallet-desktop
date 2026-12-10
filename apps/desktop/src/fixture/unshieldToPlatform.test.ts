@@ -8,7 +8,7 @@ import { IpcBackend } from "../api/tauri";
 import { installFixture, type FixtureHandle } from "./index";
 import { PLATFORM_PAYEE } from "./pending";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID as W } from "./scenarios";
-import { noteSelectionFee, UNSHIELD_ADDRESS_FEE_CREDITS } from "./shielded";
+import { noteSelectionFee, protocolBaseFee, UNSHIELD_ADDRESS_FEE_CREDITS } from "./shielded";
 
 let fixture: FixtureHandle;
 let backend: IpcBackend;
@@ -35,10 +35,21 @@ describe("fixture Shielded → Platform", () => {
     const q = await backend.unshieldToPlatformQuote(W, "10000000000", null);
     expect(q).toMatchObject({ credits: "10000000000", expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: q.totalCredits } });
     expect(BigInt(q.totalCredits)).toBe(10000000000n + BigInt(q.feeCredits));
-    // The engine's unshield fee: the spend's, plus the flat cost of the address it credits.
+    // Engine v13 reference vectors: 2-action base = 162,851,200; unshield-to-Platform adds 6,082,800 = 168,934,000;
+    // withdrawal-to-Core adds 112,340,000 = 275,191,200 (#638).
+    const send = await backend.shieldedSendQuote(W, "tdash1zq0k8y", "10000000000");
     const toCore = await backend.unshieldQuote(W, "10000000000", null);
     expect(UNSHIELD_ADDRESS_FEE_CREDITS).toBe(6_082_800n);
-    expect(BigInt(q.feeCredits)).toBe(BigInt(toCore.feeCredits) + UNSHIELD_ADDRESS_FEE_CREDITS);
+    expect(BigInt(send.feeCredits)).toBe(162_851_200n);
+    expect(BigInt(q.feeCredits)).toBe(168_934_000n);
+    expect(BigInt(q.feeCredits)).toBe(BigInt(send.feeCredits) + UNSHIELD_ADDRESS_FEE_CREDITS);
+    expect(BigInt(toCore.feeCredits)).toBe(275_191_200n);
+    // Max and grant for a two-action move at v13 equal the reference vector.
+    const balance = BigInt(shielded().balance);
+    const maxAmount = balance - 168_934_000n;
+    const maxQuote = await backend.unshieldToPlatformQuote(W, String(maxAmount), null);
+    expect(maxQuote).toMatchObject({ credits: String(maxAmount), feeCredits: "168934000", totalCredits: String(balance), grant: { maxDuffs: 0, maxCredits: String(balance) } });
+    await expect(backend.unshieldToPlatformQuote(W, String(maxAmount + 1n), null)).rejects.toMatchObject({ code: SHIELDED_CODES.insufficientFunds });
     // The wallet's own Platform addresses are taken; anyone else's is refused before the grant.
     await expect(backend.unshieldToPlatformQuote(W, "10000000000", platform().addresses[0].address)).resolves.toMatchObject({ credits: "10000000000" });
     await expect(backend.unshieldToPlatformQuote(W, "10000000000", PLATFORM_PAYEE)).rejects.toMatchObject({ code: SHIELDED_CODES.invalidAddress });
@@ -79,7 +90,7 @@ describe("fixture Shielded → Platform", () => {
     shielded().notes = ["60000000000", "40000000000", "25000000000"];
     shielded().next = "unknown";
     const q = await backend.unshieldToPlatformQuote(W, "50000000000", null);
-    expect(BigInt(q.feeCredits)).toBe(noteSelectionFee([60000000000n, 40000000000n, 25000000000n], 50000000000n, UNSHIELD_ADDRESS_FEE_CREDITS));
+    expect(BigInt(q.feeCredits)).toBe(noteSelectionFee([60000000000n, 40000000000n, 25000000000n], 50000000000n, UNSHIELD_ADDRESS_FEE_CREDITS, protocolBaseFee));
     await backend.unshieldToPlatform(W, "50000000000", null, (await opGrant(q.totalCredits)).id, false);
     expect([shielded().notes, shielded().balance]).toEqual([["40000000000", "25000000000"], "65000000000"]);
   });

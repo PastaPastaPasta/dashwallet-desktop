@@ -238,10 +238,9 @@ is run again. A Windows signature that fails its check is made again and pushed,
 new commit. A fault in a script or in a pin needs a fix on `main` and the next candidate, because both are read
 from the tagged commit.
 
-The `sign` job installs `osslsigncode` and `gnupg` from Homebrew at their current versions, as the signer's Mac
-does. Those two packages and what they depend on therefore run in a job that holds CI's PGP key and the Apple
-certificate, and the approved tag does not fix their versions. That is the same trust the local runbook places in Homebrew, and it is not yet
-removed here (issue #1156).
+The signing and publishing jobs build the same SHA-256-pinned `osslsigncode` source archive.
+Both jobs use OpenSSL 4 and GnuPG as supplied by the `macos-15` runner image. The keyless macOS
+release-script tests use the same setup to exercise detached-signature verification.
 
 ## Rotating and revoking
 
