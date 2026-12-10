@@ -174,21 +174,29 @@ async function edges(page: Page, selector: string) {
   return { left: Math.round(b.x), right: Math.round(b.x + b.width) };
 }
 
-// Pay's folded sections and CoinJoin's session details line up with the rows around them: their
-// hairlines span the card as the footer's does, and their label and rows sit on the rows' edge.
-test("Pay's Add a note and More options line up with the card's rows and footer", async ({ page }) => {
+// Pay's folded sections line up with the rows around them: their buttons sit on the rows' edge in
+// one row, each section opens under that row at the rows' width, and the row itself never moves.
+// CoinJoin's session details line up with their card's rows: hairlines span the card.
+test("Pay's Add note and Advanced sit on the rows' edge, and open under their row without moving it", async ({ page }) => {
   await page.setViewportSize(SHELL_WIDTHS.default);
   await page.goto(fixtureUrl("funded", "light"));
   await page.getByTestId("toolbar").waitFor();
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await page.getByTestId("pay-from-core-balance").waitFor();
+  const row = await edges(page, "[data-testid=pay-recipient]");
+  const card = await edges(page, "[data-testid=pay-address-form]");
+  expect(await edges(page, "[data-testid=pay-footer]"), "the footer's hairline spans the card").toEqual(card);
+  const toggles = ["pay-add-note-toggle", "pay-add-recipient", "pay-more-options-toggle"];
+  const boxes = () => Promise.all(toggles.map((id) => page.getByTestId(id).boundingBox()));
+  const before = await boxes();
+  expect(Math.round(before[0]!.x), "the first button on the rows' edge").toBe(row.left);
+  expect(new Set(before.map((b) => Math.round(b!.y + b!.height / 2))).size, "the buttons share one row").toBe(1);
   await openPaySection(page, "pay-add-note");
   await openPaySection(page, "pay-more-options");
-  const footer = await edges(page, "[data-testid=pay-footer]");
-  const row = await edges(page, "[data-testid=pay-recipient]");
+  expect(await boxes(), "the row stays where it was").toEqual(before);
   for (const id of ["pay-add-note", "pay-more-options"]) {
-    expect(await edges(page, `[data-testid=${id}]`), `${id}: its hairline spans the card, as the footer's does`).toEqual(footer);
-    expect((await edges(page, `[data-testid=${id}] > summary`)).left, `${id}: its label on the rows' edge`).toBe(row.left);
-    expect((await edges(page, `[data-testid=${id}] > .pay-disclosure-body`)).left, `${id}: its fields on the rows' edge`).toBe(row.left);
+    expect(await edges(page, `[data-testid=${id}]`), `${id}: as wide as the rows`).toEqual(row);
+    expect((await page.getByTestId(id).boundingBox())!.y, `${id}: under its row`).toBeGreaterThan(before[0]!.y + before[0]!.height);
   }
 });
 

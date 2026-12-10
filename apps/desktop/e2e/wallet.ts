@@ -23,7 +23,6 @@ export async function showWalletView(page: Page, view: WalletView, theme: Theme)
   }
   if (view === "payAdvanced") {
     await openPaySection(page, "pay-more-options");
-    await page.getByTestId("pay-advanced").locator("summary").click();
     await page.getByTestId("coin-choice-selected").check();
     await page.getByTestId("coin-table").locator("tbody tr").first().locator("input").check();
     await page.getByTestId("coin-summary").waitFor();

@@ -129,14 +129,14 @@ describe("the engine's refusals", () => {
     const over = err("send.amount_exceeds_balance", { kind: "duffs", needed: null, available: 65_276_809 });
     const plain = "The amount exceeds your balance.";
     const base = "The amount exceeds the 0.65276809 tDASH a normal payment can spend.";
-    const where = "To spend fully mixed coins, choose Advanced: coins, fee and change ▸ Fully mixed funds only (CoinJoin).";
+    const where = "To spend fully mixed coins, choose Advanced ▸ Fully mixed funds only (CoinJoin).";
     // No mixing or mixed coins, or another source: the refusal keeps its plain text.
     const none = { mixed: false, mixing: false, stalled: false };
     const stalledAlone =
-      "Denominations this wallet cannot mix stay apart; choose Advanced: coins, fee and change ▸ Selected coins to spend them, which can link your coins.";
+      "Denominations this wallet cannot mix stay apart; choose Advanced ▸ Selected coins to spend them, which can link your coins.";
     const stalledAfterMixed = "Denominations this wallet cannot mix use Selected coins there, which can link your coins.";
     const stalledAfterMixing =
-      "Denominations this wallet cannot mix use Advanced: coins, fee and change ▸ Selected coins, which can link your coins.";
+      "Denominations this wallet cannot mix use Advanced ▸ Selected coins, which can link your coins.";
     const finishingAlone =
       "Coins still being mixed stay apart from normal payments; once mixing finishes them, they can be spent with Fully mixed funds only (CoinJoin).";
     const finishingBeside = "Coins still being mixed can be spent that way once mixing finishes.";

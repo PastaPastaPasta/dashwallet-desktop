@@ -22,12 +22,12 @@ export const pay = {
   },
   overNormal: {
     exceeds: "The amount exceeds the {spendable} a normal payment can spend.",
-    mixed: "To spend fully mixed coins, choose Advanced: coins, fee and change ▸ Fully mixed funds only (CoinJoin).",
+    mixed: "To spend fully mixed coins, choose Advanced ▸ Fully mixed funds only (CoinJoin).",
     mixingWithMixed: "Coins still being mixed can be spent that way once mixing finishes.",
     mixing: "Coins still being mixed stay apart from normal payments; once mixing finishes them, they can be spent with Fully mixed funds only (CoinJoin).",
     stalledWithMixed: "Denominations this wallet cannot mix use Selected coins there, which can link your coins.",
-    stalledWithMixing: "Denominations this wallet cannot mix use Advanced: coins, fee and change ▸ Selected coins, which can link your coins.",
-    stalled: "Denominations this wallet cannot mix stay apart; choose Advanced: coins, fee and change ▸ Selected coins to spend them, which can link your coins.",
+    stalledWithMixing: "Denominations this wallet cannot mix use Advanced ▸ Selected coins, which can link your coins.",
+    stalled: "Denominations this wallet cannot mix stay apart; choose Advanced ▸ Selected coins to spend them, which can link your coins.",
   },
   /** The engine's send refusals, by code (dash-qt's send-dialog texts). */
   error: {
@@ -165,14 +165,13 @@ export const pay = {
     noPayment: "There is no Dash address or payment link in this QR code.",
   },
   psbt: {
-    summary: "Advanced: unsigned transaction (PSBT)",
+    summary: "Unsigned transaction (PSBT)",
     watchOnly:
       "This wallet is watch-only, so it cannot sign. Create an unsigned transaction and sign it in the wallet that holds the keys, for example an offline Dash Core wallet.",
     note: "Nothing is signed or sent. You can copy or save the PSBT and sign it in another wallet, for example an offline Dash Core wallet.",
     create: "Create unsigned transaction (PSBT)",
   },
   coins: {
-    summary: "Advanced: coins, fee and change",
     payWith: "Send with",
     choice: {
       any: "Any available funds",
@@ -239,7 +238,7 @@ export const pay = {
       noChange: "Mixed payments have no change: the {amount} left over after the payment goes to the network fee.",
       largeLeftOver: "The {amount} left over after this payment goes to the network fee, because mixed payments have no change. To lose less, raise the amount so more of it goes to the recipient.",
     },
-    unmixed: "This payment uses coins that aren't mixed, so it can be traced back to where they came from. To pay privately, choose Advanced: coins, fee and change ▸ Fully mixed funds only (CoinJoin).",
+    unmixed: "This payment uses coins that aren't mixed, so it can be traced back to where they came from. To pay privately, choose Advanced ▸ Fully mixed funds only (CoinJoin).",
     checkingPolicy: "Checking the payment settings",
     passphrase: "Passphrase",
     wait: "Too many attempts. Try again in {secs} s.",

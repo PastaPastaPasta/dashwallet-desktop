@@ -41,8 +41,8 @@ test.describe("a Shielded address in Pay to", () => {
     await expect(page.getByTestId("pay-max")).toBeVisible();
     await expect(page.getByTestId("pay-shielded-memo")).toBeVisible();
     // Nothing of a Core payment, and no second window or link.
-    await expect(page.getByTestId("pay-add-note")).toHaveCount(0);
-    await expect(page.getByTestId("pay-more-options")).toHaveCount(0);
+    await expect(page.getByTestId("pay-add-note-toggle")).toHaveCount(0);
+    await expect(page.getByTestId("pay-more-options-toggle")).toHaveCount(0);
     await expect(page.getByTestId("pay-add-recipient")).toHaveCount(0);
     await expect(page.getByTestId("shielded-send")).toHaveCount(0);
     await expect(page.getByTestId("pay-shielded-route")).toHaveCount(0);
@@ -133,7 +133,7 @@ test.describe("a Dash address paid from Shielded", () => {
     await page.getByTestId("pay-from-shielded").getByRole("radio").check();
     await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
     await expect(page.getByTestId("pay-shielded-memo")).toHaveCount(0);
-    await expect(page.getByTestId("pay-more-options")).toHaveCount(0);
+    await expect(page.getByTestId("pay-more-options-toggle")).toHaveCount(0);
     await expect(page.getByTestId("pay-fee-line")).toBeVisible();
     // The warning leads with the two-step route; the direct send is the second choice.
     await expect(page.getByTestId("pay-route-warning")).toBeVisible();

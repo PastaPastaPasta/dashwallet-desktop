@@ -21,17 +21,21 @@ import { contactsUpdatingNotice } from "./model";
 import { platformHoldText } from "../../api/platformHold";
 import { nextMoveText } from "./sendMatrix";
 
-/** The sources, each on one compact line with its balance and, when it cannot pay, its reason
- * (P16). Every row can be picked: a picked row with a reason holds Review and says why, and
- * one that pays through another balance offers that move (`onNext`). `chosenForYou`: the form started
- * on this source because it is the one with funds that can pay, said under the list so the choice is
- * never a silent one. `disabled`: a payment from the form is still under way, so its source stays. */
-export function FromStep({ rows, source, onChange, chosenForYou = false, onNext, disabled = false }: {
+/** The sources as one row of tiles, each a radio with its name and, quieter under it, its balance
+ * (P16). Every tile can be picked. What the picked source needs said sits in one line under the
+ * tiles, whose room is kept: why it cannot pay (it holds Review), what part of it can be sent, the
+ * move that comes first when it pays through another balance (`onNext`), or that the form started
+ * on it (`chosenForYou`), so the choice is never a silent one. A tile that is not picked keeps its
+ * reason for a screen reader and as its tooltip. `disabled`: a payment from the form is still under way,
+ * so its source stays. */
+export function FromStep({ rows, source, onChange, chosenForYou = false, onNext, held = null, disabled = false }: {
   rows: readonly FromRow[];
   source: PaySource;
   onChange: (s: PaySource) => void;
   chosenForYou?: boolean;
   onNext?: (move: NonNullable<FromRow["next"]>) => void;
+  /** What part of the picked Shielded balance waits on an earlier payment. */
+  held?: string | null;
   disabled?: boolean;
 }) {
   const t = useT();
@@ -42,43 +46,68 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
       <legend className="field-label" id={`${id}-title`}>
         {t("pay.contact.from.title")}
       </legend>
-      <div className="pay-from-list">
-        {rows.map((r) => (
-          <label key={r.source} className="pay-from-row" data-testid={`pay-from-${r.source}`} data-blocked={r.reason !== null || undefined}>
-            <input
-              type="radio"
-              name={`${id}-source`}
-              checked={source === r.source}
-              aria-describedby={r.reason !== null ? `${id}-${r.source}-reason` : undefined}
-              onChange={() => onChange(r.source)}
-            />
-            <span className="pay-from-name">{r.label}</span>
-            {r.balance !== null && (
-              <span className="pay-from-balance" data-testid={`pay-from-${r.source}-balance`}>
-                <bdi dir="ltr">{r.balance}</bdi>
-              </span>
-            )}
-            {r.detail && <span className="pay-from-note">{r.detail}</span>}
-            {r.reason !== null && (
-              <span className="pay-from-note pay-with-reason" id={`${id}-${r.source}-reason`} data-testid={`pay-from-${r.source}-reason`}>
-                {r.reason}
-              </span>
-            )}
-            {r.next && onNext && source === r.source && (
-              <span className="pay-from-next">
-                <DashButton variant="tintedBlue" size="small" data-testid={`pay-from-${r.source}-next`} onClick={() => onNext(r.next!)}>
-                  {nextMoveText(r.next)}
-                </DashButton>
-              </span>
-            )}
-          </label>
-        ))}
+      <div className="pay-from-list" data-count={rows.length}>
+        {rows.map((r) => {
+          const picked = source === r.source;
+          return (
+            <label key={r.source} className="pay-from-row" data-testid={`pay-from-${r.source}`} data-blocked={r.reason !== null || undefined} title={picked ? undefined : (r.reason ?? r.detail)}>
+              <input
+                type="radio"
+                name={`${id}-source`}
+                checked={picked}
+                aria-describedby={r.reason !== null ? `${id}-${r.source}-reason` : r.detail ? `${id}-${r.source}-detail` : undefined}
+                onChange={() => onChange(r.source)}
+              />
+              <span className="pay-from-name">{r.label}</span>
+              {r.balance !== null && (
+                <span className="pay-from-balance" data-testid={`pay-from-${r.source}-balance`}>
+                  <bdi dir="ltr">{r.balance}</bdi>
+                </span>
+              )}
+              {!picked && r.reason !== null && (
+                <span className="sr-only" id={`${id}-${r.source}-reason`} data-testid={`pay-from-${r.source}-reason`}>
+                  {r.reason}
+                </span>
+              )}
+              {!picked && r.reason === null && r.detail && (
+                <span className="sr-only" id={`${id}-${r.source}-detail`}>
+                  {r.detail}
+                </span>
+              )}
+            </label>
+          );
+        })}
       </div>
-      {chosenForYou && chosen && (
-        <p className="field-hint pay-from-chosen" id={`${id}-chosen`} data-testid="pay-from-chosen">
-          {t("pay.contact.from.chosenForYou", { source: chosen.label })}
-        </p>
-      )}
+      <div className="pay-from-said" data-testid="pay-from-said">
+        {chosen && chosen.reason !== null ? (
+          <span className="pay-from-note pay-with-reason" id={`${id}-${chosen.source}-reason`} data-testid={`pay-from-${chosen.source}-reason`}>
+            {chosen.reason}
+          </span>
+        ) : (
+          chosen?.detail && (
+            <span className="pay-from-note" id={`${id}-${chosen.source}-detail`}>
+              {chosen.detail}
+            </span>
+          )
+        )}
+        {chosenForYou && chosen && (
+          <span className="pay-from-note pay-from-chosen" id={`${id}-chosen`} data-testid="pay-from-chosen">
+            {t("pay.contact.from.chosenForYou", { source: chosen.label })}
+          </span>
+        )}
+        {chosen?.next && onNext && (
+          <span className="pay-from-next">
+            <DashButton variant="tintedBlue" size="small" data-testid={`pay-from-${chosen.source}-next`} onClick={() => onNext(chosen.next!)}>
+              {nextMoveText(chosen.next)}
+            </DashButton>
+          </span>
+        )}
+        {held && (
+          <span className="pay-from-note pay-from-held" data-testid="pay-shielded-held">
+            {held}
+          </span>
+        )}
+      </div>
     </fieldset>
   );
 }
@@ -96,7 +125,7 @@ export function BalanceAmount({ shown, amount, inputRef, max, error = null }: {
   const t = useT();
   const { fiat } = amount;
   return (
-    <FormField label={t("pay.form.amount", { unit: fiat.unitName })} error={fiat.error ?? amount.error ?? error} hint={fiat.toggle.shown ? <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" /> : undefined}>
+    <FormField kept label={t("pay.form.amount", { unit: fiat.unitName })} error={fiat.error ?? amount.error ?? error} hint={fiat.toggle.shown ? <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" /> : undefined}>
       {(p) => (
         <span className="amount-entry">
           <input {...p} ref={inputRef} data-testid="pay-amount" value={fiat.value} inputMode="decimal" autoComplete="off" placeholder={fiat.placeholder} onChange={(e) => fiat.onChange(e.target.value)} />
