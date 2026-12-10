@@ -1011,8 +1011,13 @@ fn ep_registered_together_call_sites_preserve_refusal_order() {
 fn together_session_scans_operation_history_at_most_once() {
     let f = fx(3, true);
     let (_, txid) = listed(&f);
-    // Distinct fee gives a session id unique to this test so parallel tests never collide.
-    let a = start(&f, 0, txid, 0, FEE_T + 17).unwrap();
+    let fee = FEE_T + 486;
+    let a = f
+        .run(
+            f.mn()
+                .start_dissolve_together(f.wallets[0], request(txid, 0, fee), f.grant(0, fee)),
+        )
+        .unwrap();
     let id = a.session.id;
     f.imported(1, &a.message.text);
     let b = approve(&f, 1, &id, 0, false).unwrap();
