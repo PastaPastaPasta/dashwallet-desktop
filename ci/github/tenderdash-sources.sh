@@ -37,7 +37,7 @@ if [[ -f "$zip" ]]; then
   from="the Actions cache"
 else
   from="https://github.com/dashpay/tenderdash/archive/$version.zip"
-  curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 -o "$zip.part" "$from"
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 120 --retry-max-time 360 -o "$zip.part" "$from"
   mv "$zip.part" "$zip"
 fi
 if command -v sha256sum >/dev/null; then actual="$(sha256sum <"$zip")"; else actual="$(shasum -a 256 <"$zip")"; fi
