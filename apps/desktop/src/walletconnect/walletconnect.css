@@ -141,10 +141,17 @@
   margin: 0;
 }
 
+.wc-verify-danger {
+  margin: 0;
+  color: var(--dw-role-text-primary);
+  background: var(--dw-role-danger-tint);
+  border: 1px solid var(--dw-role-danger);
+}
+
 .wc-verify[data-status="domainMismatch"],
 .wc-verify[data-status="scam"] {
-  color: var(--dw-c-error-text);
-  background: var(--dw-c-red-alpha10);
+  color: var(--dw-role-danger);
+  background: var(--dw-role-danger-tint);
 }
 
 .wc-proposal-body {

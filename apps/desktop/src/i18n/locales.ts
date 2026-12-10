@@ -42,3 +42,10 @@ export function messagesFor(overrides: Record<string, Message>): Map<string, Mes
   for (const [key, message] of Object.entries(overrides)) if (english.has(key)) messages.set(key, message);
   return messages;
 }
+
+/** The keys genuinely translated by `overrides` (excluding English fallback entries). */
+export function translatedKeysFor(overrides: Record<string, Message>): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const key of Object.keys(overrides)) if (english.has(key)) keys.add(key);
+  return keys;
+}

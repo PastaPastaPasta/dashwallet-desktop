@@ -98,6 +98,7 @@ export function modeAfterResult(sent: SellSent | null, result: SellResult): Sell
 }
 
 const ALREADY_SENT: AppError = { code: "send.cancelled", message: "This swap was already sent. Its deposit address must not be paid again.", data: null };
+export const SWAP_DRAFT_CLOSED: AppError = { code: "send.cancelled", message: "The swap draft is not ready.", data: null };
 
 /** Quotes whose deposit this window broadcast or is broadcasting. */
 const sentQuotes = new Set<string>();
@@ -141,6 +142,9 @@ export const acknowledgeSell = (walletId: string, txid: string) => dropUnsettled
 export class SellDeposit {
   readonly key: string;
   #sent: SellSent | null = null;
+  #lifetime: symbol | null = null;
+  #draft: Promise<number> | null = null;
+  #queue: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly api: Pick<Backend, "dexSellBroadcast" | "dexRecordSellOrder">,
@@ -153,6 +157,46 @@ export class SellDeposit {
 
   get sent(): SellSent | null {
     return this.#sent;
+  }
+
+  get active(): boolean {
+    return this.#lifetime !== null;
+  }
+
+  activate(): void {
+    this.#lifetime = Symbol();
+  }
+
+  retire(): Promise<number> | null {
+    this.#lifetime = null;
+    const pending = this.#draft;
+    this.#draft = null;
+    return pending;
+  }
+
+  withDraft<T>(
+    create: (reviewed: ReviewedSell) => Promise<number>,
+    locked: () => boolean,
+    job: (handle: number) => Promise<T>,
+  ): Promise<T> {
+    const lifetime = this.#lifetime;
+    if (!lifetime) return Promise.reject(SWAP_DRAFT_CLOSED);
+    const checkActive = () => {
+      if (this.#lifetime !== lifetime || locked()) throw SWAP_DRAFT_CLOSED;
+    };
+    const run = this.#queue.then(async () => {
+      checkActive();
+      this.refuseIfSent();
+      const pending = this.#draft ??= create(this.reviewed);
+      const handle = await pending.catch((e: unknown) => {
+        if (this.#draft === pending) this.#draft = null;
+        throw e;
+      });
+      checkActive();
+      return job(handle);
+    });
+    this.#queue = run.catch(() => undefined);
+    return run;
   }
 
   /** Refuses signing once this quote's deposit was broadcast or is being broadcast. */

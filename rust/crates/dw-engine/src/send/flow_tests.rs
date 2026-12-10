@@ -8378,3 +8378,6 @@ fn swap_memo_enforces_size_and_maya_output_order() {
         "Maya change output must return to VIN0's scriptPubKey"
     );
 }
+
+#[path = "route_tests.rs"]
+mod route_tests;

@@ -1,7 +1,7 @@
 import { useId, type ButtonHTMLAttributes, type Ref } from "react";
 
 // The styles and sizes the gate screens use; the rest of DashUIKit's catalogue comes with the screens that need it.
-export type ButtonStyle = "plainBlue" | "plainRed" | "plainWhite" | "filledWhiteBlue" | "filledBlue" | "tintedBlue" | "tintedGray" | "tintedWhite";
+export type ButtonStyle = "plainBlue" | "plainRed" | "filledWhiteBlue" | "filledBlue" | "tintedBlue" | "tintedGray" | "tintedWhite";
 export type ButtonSize = "large" | "medium" | "small";
 
 export function DashButton({

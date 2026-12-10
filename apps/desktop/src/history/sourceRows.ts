@@ -152,9 +152,9 @@ export function platformRow(a: PlatformActivity, all?: readonly PlatformActivity
  * spend the engine holds open (`refusal: held`: refused, or its outcome not known yet), or with no refusal whose
  * notes are held (`held`, the status's `heldSpends`), may still go through: unconfirmed, with its
  * amount, never "Not accepted". A released refusal reads as released whatever `held` says. A payment out that was not refused
- * shows what left the balance, its fee included, as a Core payment does (#1725). */
+ * shows what left the balance, its fee included, as a Core payment does (issue 1725). */
 export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): ActivityRow {
-  // A send to the wallet's own shielded address: only its fee left the balance (#1963).
+  // A send to the wallet's own shielded address: only its fee left the balance (issue 1963).
   const toSelf = a.kind === "sent" && a.direction === "selfTransfer";
   const internal = !toSelf && (a.kind === "shield" || a.kind === "shieldFromCore" || (a.kind === "withdrawal" && a.counterparty === null) || a.direction === "selfTransfer");
   const received = a.direction === "in";
@@ -290,7 +290,7 @@ const UNTIMED = Number.MAX_SAFE_INTEGER;
 
 /** Drops confirmed Shielded adds from Core whose Core asset lock is listed: the lock covers the
  * amount added plus at most `SHIELD_FEES_MAX`, and the add was recorded in the lock's window;
- * closest in time first (#1718). */
+ * closest in time first (issue 1718). */
 function dedupeCoreShields(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
   if (extra.length === 0) return extra;
   const locks = coreRows.flatMap((r, idx) => (r.txType === "assetLock" && r.purpose?.kind === "shield" && r.amount < 0 ? [{ idx, locked: -r.amount, timestamp: r.timestamp }] : []));
