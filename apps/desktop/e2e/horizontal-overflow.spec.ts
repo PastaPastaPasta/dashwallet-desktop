@@ -19,7 +19,8 @@ const routes = routeUnion.split("|").map((literal) => JSON.parse(literal) as Rou
 
 async function open(page: Page, route: Route) {
   const scenario = route === "masternodes" ? "governance" : route === "receive" ? "fiat-contacts" : "dashpay-registered";
-  await page.goto(fixtureUrl(scenario, "light", route === "explore" ? EXPLORE_NETWORK : ""));
+  const network = route === "explore" || route === "swap" ? EXPLORE_NETWORK : "";
+  await page.goto(fixtureUrl(scenario, "light", network));
   await page.getByTestId("sidebar").waitFor();
   if (route === "explore") await openExplore(page);
   else if (route === "walletConnect") {
@@ -32,9 +33,19 @@ async function open(page: Page, route: Route) {
     home: () => page.getByTestId("hero").waitFor(),
     pay: () => page.getByTestId("pay-address").waitFor(),
     activity: () => page.locator("[data-txid]").first().waitFor(),
-    coinJoin: () => page.getByTestId("coinjoin-status").waitFor(),
+    coinJoin: () => expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "off"),
     contacts: () => page.getByTestId("contact-row").first().waitFor(),
     masternodes: () => page.getByTestId("proposal-list").waitFor(),
+    notifications: () => page.getByTestId("notifications-new").getByTestId("bell-event")
+      .filter({ hasText: "Bob Builder sent you a payment" }).waitFor(),
+    marketplace: () => expect(page.getByTestId("marketplace-name-alice-art")).toContainText("Yours"),
+    swap: () => expect(page.getByTestId("dex-start-sell")).toBeEnabled(),
+    profile: async () => {
+      await expect(page.getByTestId("profile-share")).toBeVisible();
+      await expect(page.getByTestId("profile-outcomes")).toBeVisible();
+      await expect(page.getByTestId("tokens-empty")).toBeVisible();
+    },
+    joinDashPay: () => expect(page.getByTestId("join-joined")).toContainText("@alice"),
   };
   await ready[route]?.();
   if (route === "receive") {
@@ -42,7 +53,7 @@ async function open(page: Page, route: Route) {
     await page.getByTestId("request-amount-toggle").waitFor();
   }
   if (route === "contacts") await page.getByRole("button", { name: "Accept Grace Hopper" }).waitFor();
-  await expect(page.getByTestId(`page-${route}`).locator('[aria-busy="true"]')).toHaveCount(0);
+  await expect(page.getByTestId(`page-${route}`).locator('.loading-state, [aria-busy="true"]')).toHaveCount(0);
   await fontsReady(page);
 }
 
@@ -129,24 +140,69 @@ test("Receive's two cards share a row at 1000px and its amount controls fit the 
   expect(await horizontalOverflow(page)).toEqual([]);
 });
 
-test("the incoming request's name and username are not collapsed at the minimum width", async ({ page }) => {
+async function openIncomingContact(page: Page) {
   await page.setViewportSize({ width: minWidth, height: minHeight });
   await open(page, "contacts");
-  const name = page.locator(".contact-row-name", { hasText: "Grace Hopper" }).first();
-  await expect(name).toBeVisible();
-  const box = (await name.boundingBox())!;
-  expect(box.width).toBeGreaterThan(0);
-  const fits = await name.evaluate((el) => {
-    const user = el.closest(".contact-row, li")?.querySelector(".contact-row-username");
-    return {
-      nameFits: el.scrollWidth <= el.clientWidth + 1,
-      userWidth: user?.getBoundingClientRect().width ?? 0,
-      userFits: user ? user.scrollWidth <= user.clientWidth + 1 : false,
-    };
-  });
-  expect(fits).toEqual({ nameFits: true, userWidth: expect.any(Number), userFits: true });
-  expect(fits.userWidth).toBeGreaterThan(0);
+  const row = page.getByTestId("contact-row").filter({ has: page.getByText("Grace Hopper", { exact: true }) });
+  const username = row.locator(".contact-row-username");
+  const usernameText = username.getByText("@grace", { exact: true });
+  await expect(usernameText).toBeVisible();
+  await usernameText.scrollIntoViewIfNeeded();
+  return { row, username, usernameText };
+}
+
+function usernameCentreIsVisible(text: Element): boolean {
+  const row = text.closest('[data-testid="contact-row"]');
+  if (!row || !text.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  const bounds = range.getBoundingClientRect();
+  const x = bounds.left + bounds.width / 2;
+  const y = bounds.top + bounds.height / 2;
+  if (!row.contains(document.elementFromPoint(x, y))) return false;
+
+  // WebKit can hit inline text even when its inset clip hides it.
+  const pixels = (offset: string, size: number) => offset.endsWith("%")
+    ? Number.parseFloat(offset) * size / 100
+    : Number.parseFloat(offset);
+  for (let node: Element | null = text; node && row.contains(node); node = node.parentElement) {
+    const inset = /^inset\(([^()]*)\)(?: border-box)?$/.exec(getComputedStyle(node).clipPath)?.[1];
+    if (!inset) continue;
+    const [top, right = top, bottom = top, left = right] = inset.split(" round ", 1)[0].trim().split(/\s+/);
+    const box = node.getBoundingClientRect();
+    if (x <= box.left + pixels(left, box.width) || x >= box.right - pixels(right, box.width)
+      || y <= box.top + pixels(top, box.height) || y >= box.bottom - pixels(bottom, box.height)) return false;
+  }
+  return true;
+}
+
+test("the incoming request's name and username are not collapsed at the minimum width", async ({ page }) => {
+  const { row, username, usernameText } = await openIncomingContact(page);
+  expect(await usernameText.evaluate(usernameCentreIsVisible), "the centre of the username text is visible").toBe(true);
+  for (const label of [row.locator(".contact-row-name"), username]) {
+    await expect(label).toBeVisible();
+    const { clientWidth, scrollWidth } = await label.evaluate((el) => ({
+      clientWidth: el.clientWidth,
+      scrollWidth: el.scrollWidth,
+    }));
+    expect(clientWidth).toBeGreaterThan(0);
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth + 1);
+  }
 });
+
+for (const [name, target, property, value, visible] of [
+  ["pointer events pass through the text", "text", "pointer-events", "none", true],
+  ["an inset extends beyond the text", "text", "clip-path", "inset(-100px)", true],
+  ["an inset hides the text", "text", "clip-path", "inset(50%)", false],
+  ["an inset hides the wrapper", "wrapper", "clip-path", "inset(50%)", false],
+] as const) {
+  test(`incoming username visibility when ${name}`, async ({ page }) => {
+    const { username, usernameText } = await openIncomingContact(page);
+    const element = target === "text" ? usernameText : username;
+    await element.evaluate((el, { property, value }) => el.style.setProperty(property, value), { property, value });
+    expect(await usernameText.evaluate(usernameCentreIsVisible)).toBe(visible);
+  });
+}
 
 test("Receive request controls fit onscreen at 900px with the sidebar visible", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: minHeight });

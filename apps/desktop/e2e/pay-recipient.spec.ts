@@ -8,7 +8,7 @@ const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 async function pay(page: Page) {
   await page.goto(fixtureUrl("dashpay-registered", "light"));
   await page.getByTestId("sidebar-pay").click();
-  return page.getByRole("combobox", { name: "Pay to" });
+  return page.getByRole("combobox", { name: "Send to" });
 }
 
 test("a pasted payment URI reviews and sends the exact address and amount", async ({ page }) => {
@@ -125,7 +125,7 @@ for (const scenario of ["dashpay-registered", "funded"]) {
   test(`a name that is a saved address's label is offered with the suggestions, not called invalid (${scenario})`, async ({ page }) => {
     await page.goto(fixtureUrl(scenario, "light"));
     await page.getByTestId("sidebar-pay").click();
-    const field = page.getByRole("combobox", { name: "Pay to" });
+    const field = page.getByRole("combobox", { name: "Send to" });
     const amount = page.getByTestId("pay-amount");
     const before = await amount.boundingBox();
     await field.fill("Bob's shop");

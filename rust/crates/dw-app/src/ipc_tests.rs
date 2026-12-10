@@ -3841,3 +3841,39 @@ fn backup_and_export_refuse_a_linked_backup_directory() {
     assert!(backup_dir.join("linked-dumpwallet.txt").is_file());
     assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
 }
+
+/// Two-step payments over IPC: a wallet has none at first, a route it does
+/// not hold is refused by every route command, and a quote for something
+/// that is not a Dash address is refused before anything moves.
+#[test]
+fn send_routes_over_ipc() {
+    let demo = Demo::new();
+    demo.open();
+    demo.ok("create_vault", json!({ "passphrase": null }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    assert_eq!(
+        demo.ok("send_routes", json!({ "walletId": wallet })),
+        json!([])
+    );
+    for cmd in ["send_route_cancel", "send_route_dismiss"] {
+        demo.err(
+            cmd,
+            json!({ "walletId": wallet, "id": "no-such-route" }),
+            "send.route_refused",
+        );
+    }
+    demo.err(
+        "send_route_finish",
+        json!({ "walletId": wallet, "id": "no-such-route", "grant": "no-grant" }),
+        "send.route_refused",
+    );
+    let refused = demo.call(
+        "send_route_quote",
+        json!({ "walletId": wallet, "source": "platform", "recipient": "not an address", "amountDuffs": 100_000 }),
+    );
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(
+        demo.ok("send_routes", json!({ "walletId": wallet })),
+        json!([])
+    );
+}

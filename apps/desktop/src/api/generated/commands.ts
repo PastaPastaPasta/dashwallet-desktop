@@ -225,6 +225,9 @@ import type {
   RevealedMnemonic,
   ScannedContactInfo,
   ScreenScanMode,
+  SendRouteQuote,
+  SendRouteSource,
+  SendRouteView,
   SessionSettings,
   SharedCapability,
   SharedImport,
@@ -2297,6 +2300,56 @@ export function platformShield(walletId: string, amount: WithdrawAmount, grant: 
  */
 export function platformMoveToCore(walletId: string, amount: WithdrawAmount, to: string, exitOf: string | null, grant: string, progressId: number | null): Promise<MoveToCoreOutcome> {
   return invoke<MoveToCoreOutcome>("platform_move_to_core", { walletId, amount, to, exitOf, grant, progressId });
+}
+
+/**
+ * Pay ▸ a two-step payment of `amount_duffs` from the Shielded or
+ * Platform balance to the Dash address `recipient`: what step 1 moves
+ * to the wallet's own Dash wallet and what step 2 pays.
+ */
+export function sendRouteQuote(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number): Promise<SendRouteQuote> {
+  return invoke<SendRouteQuote>("send_route_quote", { walletId, source, recipient, amountDuffs });
+}
+
+/**
+ * Records the two-step payment, then runs step 1 to a fresh receiving
+ * address of the wallet under `grant` (a `platformOp` grant of the
+ * quote's caps). Refused when step 1 would now take more than
+ * `step1_credits`, or while another two-step payment is unfinished.
+ */
+export function sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, grant: string): Promise<SendRouteView> {
+  return invoke<SendRouteView>("send_route_start", { walletId, source, recipient, amountDuffs, step1Credits, grant });
+}
+
+/**
+ * The wallet's two-step payments, oldest first, each with its state.
+ */
+export function sendRoutes(walletId: string): Promise<Array<SendRouteView>> {
+  return invoke<Array<SendRouteView>>("send_routes", { walletId });
+}
+
+/**
+ * Step 2 of a ready two-step payment: pays the recipient the route's
+ * amount from the Dash wallet under `grant` (a `spend` grant), at most
+ * once.
+ */
+export function sendRouteFinish(walletId: string, id: string, grant: string): Promise<SendRouteView> {
+  return invoke<SendRouteView>("send_route_finish", { walletId, id, grant });
+}
+
+/**
+ * Cancels an unfinished two-step payment: step 2 never runs, and what
+ * step 1 moved stays in the Dash wallet.
+ */
+export function sendRouteCancel(walletId: string, id: string): Promise<SendRouteView> {
+  return invoke<SendRouteView>("send_route_cancel", { walletId, id });
+}
+
+/**
+ * Forgets a two-step payment that ended.
+ */
+export function sendRouteDismiss(walletId: string, id: string): Promise<null> {
+  return invoke<null>("send_route_dismiss", { walletId, id });
 }
 
 /**
@@ -4676,6 +4729,12 @@ export type CommandArgs = {
   platform_shield_quote: { walletId: string; amount: WithdrawAmount };
   platform_shield: { walletId: string; amount: WithdrawAmount; grant: string };
   platform_move_to_core: { walletId: string; amount: WithdrawAmount; to: string; exitOf: string | null; grant: string; progressId: number | null };
+  send_route_quote: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number };
+  send_route_start: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; grant: string };
+  send_routes: { walletId: string };
+  send_route_finish: { walletId: string; id: string; grant: string };
+  send_route_cancel: { walletId: string; id: string };
+  send_route_dismiss: { walletId: string; id: string };
   platform_cancel_quote: { walletId: string; of: string };
   platform_cancel: { walletId: string; of: string; to: string; grant: string };
   platform_receive_address: { walletId: string };
@@ -5177,6 +5236,12 @@ export type CommandResults = {
   platform_shield_quote: PlatformShieldQuote;
   platform_shield: PlatformShieldOutcome;
   platform_move_to_core: MoveToCoreOutcome;
+  send_route_quote: SendRouteQuote;
+  send_route_start: SendRouteView;
+  send_routes: Array<SendRouteView>;
+  send_route_finish: SendRouteView;
+  send_route_cancel: SendRouteView;
+  send_route_dismiss: null;
   platform_cancel_quote: PlatformCancelQuote;
   platform_cancel: PlatformSendOutcome;
   platform_receive_address: PlatformReceiveAddress;
@@ -5680,6 +5745,12 @@ export const COMMANDS: Record<CommandName, string> = {
   platform_shield_quote: "identity",
   platform_shield: "identity",
   platform_move_to_core: "identity",
+  send_route_quote: "identity",
+  send_route_start: "identity",
+  send_routes: "identity",
+  send_route_finish: "identity",
+  send_route_cancel: "identity",
+  send_route_dismiss: "identity",
   platform_cancel_quote: "identity",
   platform_cancel: "identity",
   platform_receive_address: "identity",
@@ -6078,6 +6149,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "send.cancelled",
   "send.held_until_restart",
   "send.record_unreadable",
+  "send.route_refused",
   "labels.invalid_address",
   "labels.duplicate_address",
   "labels.own_address",
