@@ -47,6 +47,33 @@ function refusal(run: () => unknown): unknown {
 }
 
 describe("a Sell swap's deposit", () => {
+  it("retires both the estimate awaiting a draft and the one queued behind it", async () => {
+    const deposit = new SellDeposit(api(saved), "w", reviewSell(quote(), BTC, DEST)!, () => undefined);
+    let opened!: (handle: number) => void;
+    const opening = new Promise<number>((resolve) => { opened = resolve; });
+    const create = vi.fn(async () => 8).mockReturnValueOnce(opening);
+    const estimate = vi.fn(async (handle: number) => handle);
+    const unlocked = () => false;
+
+    deposit.activate();
+    const awaitingDraft = deposit.withDraft(create, unlocked, estimate);
+    await Promise.resolve();
+    expect(create).toHaveBeenCalledTimes(1);
+    const queued = deposit.withDraft(create, unlocked, estimate);
+
+    const retiredDraft = deposit.retire();
+    deposit.activate();
+    const next = deposit.withDraft(create, unlocked, estimate);
+    opened(7);
+
+    await expect(retiredDraft).resolves.toBe(7);
+    await expect(awaitingDraft).rejects.toMatchObject({ code: "send.cancelled" });
+    await expect(queued).rejects.toMatchObject({ code: "send.cancelled" });
+    await expect(next).resolves.toBe(8);
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(estimate).toHaveBeenCalledExactlyOnceWith(8);
+  });
+
   it("leaves Review once broadcast when its order record fails to save, and never pays again", async () => {
     const reviewed = reviewSell(quote(), BTC, DEST)!;
     const b = api(async () => {

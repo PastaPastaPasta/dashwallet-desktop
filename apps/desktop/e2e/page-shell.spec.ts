@@ -234,9 +234,9 @@ test("the sidebar collapses to an icon rail by its button or Ctrl+B, keeps each 
   await expect(toggle).toHaveAccessibleName(/^Expand sidebar/);
   const rail = (await page.getByTestId("sidebar").boundingBox())!.width;
   expect(rail).toBe(64);
-  await expect(page.getByTestId("sidebar-pay")).toHaveAccessibleName("Pay");
+  await expect(page.getByTestId("sidebar-pay")).toHaveAccessibleName("Send");
   await page.getByTestId("sidebar-pay").hover();
-  await expect(page.getByTestId("sidebar").locator('[role="tooltip"]:visible')).toHaveText("Pay");
+  await expect(page.getByTestId("sidebar").locator('[role="tooltip"]:visible')).toHaveText("Send");
   await page.reload();
   await page.getByTestId("toolbar").waitFor();
   await expect(page.getByTestId("sidebar-toggle")).toHaveAttribute("aria-expanded", "false");

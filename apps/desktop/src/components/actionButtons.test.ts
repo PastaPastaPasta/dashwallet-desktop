@@ -23,7 +23,7 @@ const ALLOWED_PLAIN_BLUE = new Set([
   "screens/settings/About.tsx\0settings-link-issues",
   "screens/settings/About.tsx\0settings-link-sourceCode",
   "screens/settings/About.tsx\0settings-link-website",
-  "components/TransferOutcome.tsx\0transfer-outcome-explorer",
+  "components/TransferOutcome.tsx\0explorerTestId",
   "screens/StoreRefusal.tsx\0`${testId}-button-${b.key}`",
 ]);
 
@@ -498,4 +498,11 @@ describe("action buttons must not use bare link styling", () => {
     expect(missing(ALLOWED_PLAIN_BLUE, hits.blue)).toEqual([]);
     expect(missing(ALLOWED_PLAIN_RED, hits.red)).toEqual([]);
   }, 30_000);
+
+  it("retires the plainWhite button variant from button.tsx and app.css", () => {
+    const buttonTsx = readFileSync(join(SRC_ROOT, "components/button.tsx"), "utf8");
+    const appCss = readFileSync(join(SRC_ROOT, "styles/app.css"), "utf8");
+    expect(buttonTsx).not.toContain("plainWhite");
+    expect(appCss).not.toContain("dash-button-plainWhite");
+  });
 });

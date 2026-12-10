@@ -25,6 +25,17 @@ export const coinjoin = {
   stoppedLocked: "Mixing stopped because the wallet was locked.",
   stoppedSession: "The network session closed.",
   stoppedWallet: "The wallet was closed.",
+  /** Home's Mixing tile and its info sheet once mixing has stopped (`resumeView`). */
+  resume: {
+    action: "Resume mixing",
+    unlock: "Unlock to resume",
+    openCoinJoin: "Open CoinJoin",
+    locked: "The wallet is locked. Unlock it, at least for mixing, to resume mixing.",
+    syncing: "The wallet is still syncing. Mixing resumes now and takes its next step once syncing finishes.",
+    heldShort: "Coins still held",
+    held: "{amount} is still held from an earlier mixing round, and there is nothing else to mix. Return it to Core on the CoinJoin page, then resume mixing.",
+    tooLittleShort: "Not enough to mix",
+  },
   minimumBalance: "CoinJoin requires at least {amount} to use.",
   minimumBalanceUnknown: "CoinJoin requires at least the minimum balance to use.",
   mixedOf: "{mixed} of {of}",
@@ -36,17 +47,17 @@ export const coinjoin = {
   more: "Session details and settings",
   announcement: "{title}. {line}",
   levelTitle: "Select mixing level",
-  levelSubtitle: "You can change or stop the mixing level at any time",
+  levelSubtitle: "You can change the level or stop mixing at any time.",
   levelLive: "A new level applies from the next mixing session.",
   level: {
     intermediate: {
       title: "Intermediate",
-      description: "Advanced users who have a very high level of technical expertise can determine your transaction history",
+      description: "Good privacy for everyday use. A determined expert might still trace some of your history.",
       time: "up to {minutes} minutes",
     },
     advanced: {
       title: "Advanced",
-      description: "It would be very difficult for advanced users with any level of technical expertise to determine your transaction history",
+      description: "Stronger privacy. Extra mixing rounds make your coins much harder to trace.",
       time: "Multiple hours",
     },
   },
@@ -137,7 +148,14 @@ export const coinjoin = {
     failedToStartQueue: "Failed to start a new mixing queue",
     waitingInQueue: "Submitted to masternode, waiting in queue .",
     signing: "Found enough users, signing…",
-    masternode: "Masternode: {message}",
+  },
+  /** A masternode's message that needs saying, in plain words (`poolMessageLine`). */
+  poolProblem: {
+    busy: "A masternode was busy. Mixing tries another one on its own.",
+    noMatch: "No matching mixing session was found this time. Mixing keeps looking on its own.",
+    session: "A mixing session ended before it finished. Mixing tries again on its own.",
+    version: "A masternode would not mix with this version of DashPay Desktop. Mixing tries another one; if this keeps happening, update DashPay Desktop.",
+    refused: "A masternode turned down this mixing step. Mixing tries again on its own; you don't need to do anything.",
   },
   poolMessage: {
     alreadyHave: "Already have that input.",

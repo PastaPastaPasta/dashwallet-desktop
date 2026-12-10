@@ -3505,6 +3505,9 @@ pub(crate) struct Labels {
     pub fiat: HashMap<String, crate::rates::TxFiat>,
     pub purpose: HashMap<String, TxPurpose>,
     pub coinjoin_sends: HashSet<String>,
+    /// The install's kept Shielded withdrawals: an asset unlock another
+    /// wallet's paid is a payment received, not an own move.
+    pub withdrawals: crate::platform::shielded_kept::KeptWithdrawals,
 }
 
 /// The asset-lock txids of registrations that took a username, by txid.
@@ -3575,6 +3578,20 @@ pub(crate) fn spend_depth(txid: &Txid, history: &HashMap<Txid, TxEntry>) -> u32 
     depth[txid]
 }
 
+/// `p`'s type, but a received payment for an asset unlock output that
+/// another wallet of this install withdrew from Shielded: the unlock carries
+/// no sender, and only an own move is internal (issue 2090).
+fn received_from_other_wallet(entry: &TxEntry, p: &Part, labels: &Labels) -> TxType {
+    let paid_by_other = || {
+        (p.vout.and_then(|v| entry.tx.output.get(v as usize)))
+            .is_some_and(|o| (labels.withdrawals).paid_by_another_wallet(&o.script_pubkey, o.value))
+    };
+    match p.tx_type {
+        TxType::PlatformTransfer if paid_by_other() => TxType::RecvWithAddress,
+        t => t,
+    }
+}
+
 /// Every record of one transaction.
 pub(crate) fn records_of(
     txid: &Txid,
@@ -3592,16 +3609,18 @@ pub(crate) fn records_of(
     let tx_label = labels.tx.get(&txid_s).cloned();
     let sides = view.payees.sides(txid, &entry.tx, &d.parts);
     let spend_depth = spend_depth(txid, view.history);
+    let types = (d.parts.iter()).map(|p| received_from_other_wallet(entry, p, labels));
     let records = d
         .parts
         .iter()
         .zip(&sides)
+        .zip(types)
         .enumerate()
-        .map(|(i, (p, side))| TxRecord {
+        .map(|(i, ((p, side), tx_type))| TxRecord {
             txid: txid_s.clone(),
             record_index: i as u32,
-            tx_type: p.tx_type,
-            category: p.tx_type.category(),
+            tx_type,
+            category: tx_type.category(),
             status: status.clone(),
             timestamp: timestamp_of(entry),
             block_height: entry.context.block_info().map(|b| b.height()),

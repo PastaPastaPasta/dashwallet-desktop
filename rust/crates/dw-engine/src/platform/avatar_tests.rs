@@ -2204,6 +2204,330 @@ fn an_avatar_decode_that_panics_leaves_the_engine_unpoisoned() {
     assert!(!crate::engine_poisoned());
 }
 
+#[test]
+fn a_thumbnail_check_that_panics_leaves_the_engine_unpoisoned() {
+    use std::sync::atomic::Ordering::SeqCst;
+
+    let name = "platform::avatar_tests::a_thumbnail_check_that_panics_leaves_the_engine_unpoisoned";
+    if !in_child(name, "DW_THUMBNAIL_PANIC_CHILD") {
+        return;
+    }
+    let tmp = dw_testutil::private_tempdir();
+    let engine = poisonable_engine(tmp.path());
+    engine.block_on(on_an_engine_worker(async {
+        let rig = Rig::new().await;
+        let bytes = png(300, 200);
+        rig.server.route("/me.png", Route::ok(bytes.clone()));
+        let profile = profile_for(&rig.server.url("good.test", "/me.png"), &bytes);
+        assert!(rig.read(&profile).await.unwrap().is_some());
+
+        avatar_image::PANIC_IN_THUMBNAIL.store(true, SeqCst);
+        let retried = rig.read(&profile).await;
+        avatar_image::PANIC_IN_THUMBNAIL.store(false, SeqCst);
+        assert!(retried.unwrap().is_some());
+        assert_eq!(rig.server.hits().len(), 2);
+        assert!(!crate::engine_poisoned());
+        assert!(rig.read(&profile).await.unwrap().is_some());
+        assert_eq!(rig.server.hits().len(), 2);
+    }));
+    assert!(!crate::engine_poisoned());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_own_thumbnail_check_has_a_reserved_worker() {
+    let rig = Rig::new().await;
+    let bytes = png(40, 40);
+    rig.server.route("/own.png", Route::ok(bytes.clone()));
+    let profile = profile_for(&rig.server.url("good.test", "/own.png"), &bytes);
+    assert!(rig.read(&profile).await.unwrap().is_some());
+    let pool = Arc::clone(rig.pipeline.contact_checks());
+    let available = u32::try_from(pool.available_permits()).unwrap();
+    let _occupied = pool.acquire_many_owned(available).await.unwrap();
+    let own = rig
+        .pipeline
+        .for_profile(&profile, AvatarSize::Small, Whose::Own, rig.ticket());
+    assert!(
+        tokio::time::timeout(Duration::from_secs(30), own)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(rig.server.hits().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_turning_pictures_off_cancels_an_own_thumbnail_check() {
+    let rig = Rig::new().await;
+    let bytes = png(40, 40);
+    rig.server.route("/own.png", Route::ok(bytes.clone()));
+    let profile = profile_for(&rig.server.url("good.test", "/own.png"), &bytes);
+    assert!(rig.read(&profile).await.unwrap().is_some());
+    let pictures = &rig.pictures;
+    let own = || async {
+        rig.pipeline
+            .for_profile(&profile, AvatarSize::Small, Whose::Own, rig.ticket())
+            .await
+    };
+    let toggle = |on| async move {
+        pictures
+            .begin_transition()
+            .await
+            .apply(on, async { Ok::<_, ()>(()) })
+            .await
+            .unwrap();
+    };
+
+    for cancel in [false, true] {
+        toggle(false).await;
+        let (reached, release) = pause_at(pictures, "thumbnail check");
+        let changes = async {
+            reached.await.unwrap();
+            toggle(true).await;
+            if cancel {
+                let turn = pictures.begin_transition().await;
+                let off = turn.apply(false, async { Ok::<_, ()>(()) });
+                let next_on = async {
+                    let turn = pictures.begin_transition().await;
+                    assert!(release.send(()).is_err(), "off has drained the paused read");
+                    turn.apply(true, async { Ok::<_, ()>(()) }).await.unwrap();
+                };
+                let (result, ()) = tokio::join!(off, next_on);
+                result.unwrap();
+            } else {
+                release.send(()).expect("turning on left the read running");
+            }
+        };
+        let (result, ()) = tokio::time::timeout(Duration::from_secs(30), async {
+            tokio::join!(own(), changes)
+        })
+        .await
+        .unwrap();
+        assert_eq!(result.unwrap().is_some(), !cancel);
+    }
+    assert_eq!(rig.server.hits().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn turning_pictures_off_as_an_own_thumbnail_worker_finishes_discards_it() {
+    let rig = Rig::new().await;
+    let bytes = png(40, 40);
+    rig.server.route("/race.png", Route::ok(bytes.clone()));
+    let profile = profile_for(&rig.server.url("good.test", "/race.png"), &bytes);
+    assert!(rig.read(&profile).await.unwrap().is_some());
+
+    let pictures = Arc::clone(&rig.pictures);
+    rig.pictures.set_hook(Box::new(move |point| {
+        if point == "thumbnail check done" {
+            pictures.set(false);
+        }
+        None
+    }));
+
+    let result = rig
+        .pipeline
+        .for_profile(&profile, AvatarSize::Small, Whose::Own, rig.ticket())
+        .await
+        .unwrap();
+    assert_eq!(result, None);
+    assert_eq!(rig.server.hits().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_url_thumbnail_checks_do_not_block_across_pools() {
+    let rig = Rig::new().await;
+    let bytes = png(40, 40);
+    rig.server
+        .route("/shared-pool.png", Route::ok(bytes.clone()));
+    let profile = profile_for(&rig.server.url("good.test", "/shared-pool.png"), &bytes);
+    assert!(rig.read(&profile).await.unwrap().is_some());
+
+    {
+        let contact_pool = Arc::clone(rig.pipeline.contact_checks());
+        let available = u32::try_from(contact_pool.available_permits()).unwrap();
+        let occupied = contact_pool.acquire_many_owned(available).await.unwrap();
+        let (reached, release) = pause_at(&rig.pictures, "thumbnail check");
+        let contact =
+            rig.pipeline
+                .for_profile(&profile, AvatarSize::Small, Whose::Other, rig.ticket());
+        let own_while_contact_waits = async {
+            reached.await.unwrap();
+            release.send(()).unwrap();
+            tokio::task::yield_now().await;
+            let own =
+                rig.pipeline
+                    .for_profile(&profile, AvatarSize::Small, Whose::Own, rig.ticket());
+            let own_result = tokio::time::timeout(Duration::from_secs(5), own)
+                .await
+                .expect("own read of shared URL was blocked by contact read")
+                .unwrap();
+            assert!(own_result.is_some());
+            drop(occupied);
+        };
+        let (contact_result, ()) = tokio::join!(contact, own_while_contact_waits);
+        assert!(contact_result.unwrap().is_some());
+    }
+
+    {
+        let own_pool = Arc::clone(rig.pipeline.own_checks());
+        let available = u32::try_from(own_pool.available_permits()).unwrap();
+        let occupied = own_pool.acquire_many_owned(available).await.unwrap();
+        let (reached, release) = pause_at(&rig.pictures, "thumbnail check");
+        let own = rig
+            .pipeline
+            .for_profile(&profile, AvatarSize::Small, Whose::Own, rig.ticket());
+        let contact_while_own_waits = async {
+            reached.await.unwrap();
+            release.send(()).unwrap();
+            tokio::task::yield_now().await;
+            let contact =
+                rig.pipeline
+                    .for_profile(&profile, AvatarSize::Small, Whose::Other, rig.ticket());
+            let contact_result = tokio::time::timeout(Duration::from_secs(5), contact)
+                .await
+                .expect("contact read of shared URL was blocked by own read")
+                .unwrap();
+            assert!(contact_result.is_some());
+            drop(occupied);
+        };
+        let (own_result, ()) = tokio::join!(own, contact_while_own_waits);
+        assert!(own_result.unwrap().is_some());
+    }
+
+    assert_eq!(rig.server.hits().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn corrupt_thumbnail_recheck_uses_repaired_cache_without_overwriting() {
+    let rig = Rig::new().await;
+    let bytes = png(40, 40);
+    rig.server.route("/repair.png", Route::ok(bytes.clone()));
+    let profile = profile_for(&rig.server.url("good.test", "/repair.png"), &bytes);
+    assert!(rig.read(&profile).await.unwrap().is_some());
+    assert_eq!(rig.server.hits().len(), 1);
+
+    let ingested = avatar_image::ingest(&bytes, None, false).unwrap();
+    let stem = super::avatar_cache::stem(&ingested.sha, None);
+    let small = rig.dir.join(format!("{stem}-128.png"));
+    std::fs::write(&small, b"corrupt-png").unwrap();
+
+    let (r1_reached_tx, r1_reached) = tokio::sync::oneshot::channel();
+    let (r1_release_tx, r1_release) = tokio::sync::oneshot::channel();
+    let (r2_reached_tx, r2_reached) = tokio::sync::oneshot::channel();
+    let (r2_release_tx, r2_release) = tokio::sync::oneshot::channel();
+    let slots = Mutex::new(vec![
+        (r2_reached_tx, r2_release),
+        (r1_reached_tx, r1_release),
+    ]);
+    rig.pictures.set_hook(Box::new(move |point| {
+        if point != "thumbnail check" {
+            return None;
+        }
+        let (reached, release) = slots.lock().unwrap().pop()?;
+        Some(Box::pin(async move {
+            let _ = reached.send(());
+            let _ = release.await;
+        }))
+    }));
+
+    let (done_tx, mut done_rx) = tokio::sync::mpsc::unbounded_channel();
+    let run_reader = || {
+        let done_tx = done_tx.clone();
+        let profile = &profile;
+        let rig = &rig;
+        async move {
+            let out = rig.read(profile).await;
+            let _ = done_tx.send(());
+            out
+        }
+    };
+    let drive = async {
+        r1_reached.await.unwrap();
+        r2_reached.await.unwrap();
+        r1_release_tx.send(()).unwrap();
+        done_rx.recv().await.unwrap();
+        rig.server.route("/repair.png", Route::status(500, &[]));
+        r2_release_tx.send(()).unwrap();
+    };
+    let (r1, r2, ()) = tokio::join!(run_reader(), run_reader(), drive);
+    assert!(r1.unwrap().is_some());
+    assert!(r2.unwrap().is_some());
+    assert_eq!(rig.server.hits().len(), 2);
+    assert!(rig.read(&profile).await.unwrap().is_some());
+    assert_eq!(rig.server.hits().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn second_corrupt_thumbnail_recheck_uses_repaired_cache_without_overwriting() {
+    let rig = Rig::new().await;
+    let bytes = png(40, 40);
+    rig.server.route("/repair2.png", Route::ok(bytes.clone()));
+    let profile = profile_for(&rig.server.url("good.test", "/repair2.png"), &bytes);
+    let expected = rig.read(&profile).await.unwrap().unwrap();
+    assert_eq!(rig.server.hits().len(), 1);
+
+    let ingested = avatar_image::ingest(&bytes, None, false).unwrap();
+    let stem = super::avatar_cache::stem(&ingested.sha, None);
+    let small = rig.dir.join(format!("{stem}-128.png"));
+    std::fs::write(&small, b"corrupt-png-x").unwrap();
+
+    let (r1_x_reached_tx, r1_x_reached) = tokio::sync::oneshot::channel();
+    let (r1_x_release_tx, r1_x_release) = tokio::sync::oneshot::channel();
+    let (r2_x_reached_tx, r2_x_reached) = tokio::sync::oneshot::channel();
+    let (r2_x_release_tx, r2_x_release) = tokio::sync::oneshot::channel();
+    let (r2_y_reached_tx, r2_y_reached) = tokio::sync::oneshot::channel();
+    let (r2_y_release_tx, r2_y_release) = tokio::sync::oneshot::channel();
+    let slots = Mutex::new(vec![
+        (r2_y_reached_tx, r2_y_release),
+        (r2_x_reached_tx, r2_x_release),
+        (r1_x_reached_tx, r1_x_release),
+    ]);
+    rig.pictures.set_hook(Box::new(move |point| {
+        if point != "thumbnail check" {
+            return None;
+        }
+        let (reached, release) = slots.lock().unwrap().pop()?;
+        Some(Box::pin(async move {
+            let _ = reached.send(());
+            let _ = release.await;
+        }))
+    }));
+
+    let (done_tx, mut done_rx) = tokio::sync::mpsc::unbounded_channel();
+    let run_reader = || {
+        let done_tx = done_tx.clone();
+        let profile = &profile;
+        let rig = &rig;
+        async move {
+            let out = rig.read(profile).await;
+            let _ = done_tx.send(());
+            out
+        }
+    };
+    let drive = async {
+        // Both readers have dropped the URL lock to check corrupt bytes X.
+        r1_x_reached.await.unwrap();
+        r2_x_reached.await.unwrap();
+        // Change the corrupt bytes on disk from X to Y before reader 2 re-reads.
+        std::fs::write(&small, b"corrupt-png-y").unwrap();
+        r2_x_release_tx.send(()).unwrap();
+        // Reader 2 re-read Y and dropped the URL lock again to check Y.
+        r2_y_reached.await.unwrap();
+        // Release reader 1 so it finishes checking X and Y and repairs the cache.
+        r1_x_release_tx.send(()).unwrap();
+        done_rx.recv().await.unwrap();
+        // Any subsequent fetch must fail; reader 2 must reuse the repaired cache.
+        rig.server.route("/repair2.png", Route::status(500, &[]));
+        r2_y_release_tx.send(()).unwrap();
+    };
+    let (r1, r2, ()) = tokio::join!(run_reader(), run_reader(), drive);
+    assert_eq!(r1.unwrap(), Some(expected.clone()));
+    assert_eq!(r2.unwrap(), Some(expected.clone()));
+    assert_eq!(rig.server.hits().len(), 2);
+    assert_eq!(rig.read(&profile).await.unwrap(), Some(expected));
+    assert_eq!(rig.server.hits().len(), 2);
+}
+
 #[cfg(unix)]
 mod kill9;
 
