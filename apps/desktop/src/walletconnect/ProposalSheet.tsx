@@ -82,6 +82,17 @@ export function ProposalSheet({ proposal, busy, error, onApprove, onReject, onCl
           </p>
         )}
 
+        {(proposal.verifyStatus === "domainMismatch" || proposal.verifyStatus === "scam") && (
+          <p
+            className="sheet-warning wc-verify-danger"
+            role="alert"
+            data-status={proposal.verifyStatus}
+            data-testid="wc-proposal-verify-warning"
+          >
+            {t(proposal.verifyStatus === "scam" ? "walletconnect.proposal.scamNote" : "walletconnect.proposal.domainMismatchNote")}
+          </p>
+        )}
+
         {proposal.icon && (
           <div className="wc-proposal-section">
             <h3>{t("walletconnect.proposal.iconLabel")}</h3>
