@@ -30,6 +30,12 @@ async function confirmAndSend(page: Page) {
   await send.click();
 }
 
+// The merchant's answer is on the result's Details panel, beside the fee and the txid.
+async function openResultDetails(page: Page) {
+  await page.getByTestId("pay-result-details-toggle").click();
+  await expect(page.getByTestId("pay-result-note")).toBeVisible();
+}
+
 test("IOS-049 a verified payment request: merchant, memo, outputs, expiry; paid once, with the merchant's answer", async ({ page }) => {
   const errors = trackPageErrors(page);
   await openFunded(page);
@@ -44,6 +50,7 @@ test("IOS-049 a verified payment request: merchant, memo, outputs, expiry; paid 
   await expect(page.getByTestId("pay-request-expiry")).toContainText(/^Expires\s*in \d+:\d\d$/);
   await confirmAndSend(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+  await openResultDetails(page);
   await expect(page.getByTestId("pay-result-note")).toHaveText("The merchant confirmed the payment: “Thank you! Your order is confirmed.”");
   await page.getByTestId("pay-result-close").click();
   // The order has its payment: no second one is offered.
@@ -76,6 +83,7 @@ test("IOS-049 a merchant that does not acknowledge: sent, and said so", async ({
   await openUri(page, "dash:?r=https://nack.example/pr/1043");
   await confirmAndSend(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+  await openResultDetails(page);
   await expect(page.getByTestId("pay-result-note")).toContainText("the merchant may not have been notified");
 });
 
@@ -166,12 +174,12 @@ for (const theme of THEMES) {
     await openUri(page, "dash:?r=https://shop.example/pr/1042");
     await expect(page.getByTestId("pay-request-review")).toBeVisible();
     await confirmAndSend(page);
-    await expect(page.getByTestId("pay-result-note")).toBeVisible();
+    await openResultDetails(page);
     await shot("sent-acknowledged", "pay-result");
     await page.getByTestId("pay-result-close").click();
     await openUri(page, "dash:?r=https://nack.example/pr/1043");
     await confirmAndSend(page);
-    await expect(page.getByTestId("pay-result-note")).toBeVisible();
+    await openResultDetails(page);
     await shot("sent-not-acknowledged", "pay-result");
     await page.getByTestId("pay-result-close").click();
     // The link's own address was paid by those requests: offering it again warns.
