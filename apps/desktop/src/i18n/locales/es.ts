@@ -38,6 +38,8 @@ export const es: Record<string, Message> = {
   "pay.route.confirm.finishNote": "El paso 2 te espera: cuando lleguen los fondos, Finalizar los envía. Antes de eso puedes cancelar y conservar los fondos en tu billetera Dash.",
   "pay.route.confirm.finishNoteAuto": "El paso 2 se ejecuta solo: si los fondos llegan en los 5 minutos siguientes a un desbloqueo y dentro de lo que queda de tu límite de gasto, se envían al destinatario enseguida; si no, se envían cuando vuelvas a desbloquear, o los envía Finalizar. Puedes cancelar antes y conservar los fondos en tu billetera Dash.",
   "pay.route.confirm.finishNoteAutoOpen": "El paso 2 se ejecuta solo: cuando lleguen los fondos, se envían al destinatario. Si DashPay Desktop se cerró mientras tanto, los envía Finalizar. Puedes cancelar antes y conservar los fondos en tu billetera Dash.",
+  "pay.route.confirm.finishNoteChecking": "Comprobando si el paso 2 puede ejecutarse solo…",
+  "pay.route.confirm.finishNoteUnknown": "No se pudo comprobar si el paso 2 puede ejecutarse solo, así que te espera: cuando lleguen los fondos, Finalizar los envía. Antes de eso puedes cancelar y conservar los fondos en tu billetera Dash.",
   "pay.route.confirm.back": "Atrás",
   "pay.route.confirm.go": "Iniciar paso 1",
   "pay.route.confirm.starting": "Moviendo…",

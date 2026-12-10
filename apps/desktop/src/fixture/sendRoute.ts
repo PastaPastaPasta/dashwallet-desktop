@@ -70,7 +70,7 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
   send_route_quote: ({ walletId, source, recipient, amountDuffs }: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number }, ctx: Ctx) =>
     quote(ctx, walletId, source, recipient, amountDuffs),
   send_route_start: (
-    { walletId, source, recipient, amountDuffs, step1Credits, grant }: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; grant: string },
+    { walletId, source, recipient, amountDuffs, step1Credits, auto, grant }: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; auto: boolean; grant: string },
     ctx: Ctx,
   ): SendRouteView => {
     const routes = routesOf(ctx, walletId);
@@ -100,8 +100,8 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
       state: { kind: "moving" },
       arrivedDuffs: 0,
       step1Known: true,
-      // Start arms step 2 to run on its own (dw-engine `route_begin`).
-      auto: { kind: "armed" },
+      // Start arms step 2 to run on its own only when its confirm note said so (dw-engine `route_begin`).
+      auto: auto ? { kind: "armed" } : { kind: "off" },
     };
     routes.unshift(view);
     return shown(ctx, view);

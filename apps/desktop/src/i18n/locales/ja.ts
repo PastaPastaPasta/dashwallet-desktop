@@ -38,6 +38,8 @@ export const ja: Record<string, Message> = {
   "pay.route.confirm.finishNote": "ステップ 2 はあなたの操作を待ちます。資金が届いたら「完了」で送金されます。それまではキャンセルして、資金を Dash ウォレットに残しておくこともできます。",
   "pay.route.confirm.finishNoteAuto": "ステップ 2 は自動で行われます。ロック解除から 5 分以内に、利用限度額の残りの範囲で資金が届けば、すぐに受取人に送金されます。そうでなければ次にロックを解除したときに送金されるか、「完了」で送金できます。それまではキャンセルでき、資金は Dash ウォレットに残ります。",
   "pay.route.confirm.finishNoteAutoOpen": "ステップ 2 は自動で行われます。資金が届くと受取人に送金されます。その間に DashPay Desktop を閉じていた場合は、「完了」で送金してください。それまではキャンセルでき、資金は Dash ウォレットに残ります。",
+  "pay.route.confirm.finishNoteChecking": "ステップ 2 を自動で行えるか確認しています…",
+  "pay.route.confirm.finishNoteUnknown": "ステップ 2 を自動で行えるか確認できなかったため、ステップ 2 はあなたの操作を待ちます。資金が届いたら「完了」で送金されます。それまではキャンセルして、資金を Dash ウォレットに残しておくこともできます。",
   "pay.route.confirm.back": "戻る",
   "pay.route.confirm.go": "ステップ 1 を開始",
   "pay.route.confirm.starting": "移動中…",

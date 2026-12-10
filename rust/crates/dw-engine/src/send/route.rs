@@ -136,6 +136,10 @@ pub struct RoutePlan {
     pub step1_credits: String,
     pub step1_fee_credits: String,
     pub step1_expected_duffs: u64,
+    /// The confirm sheet the user started from said step 2 runs on its
+    /// own. Start records consent only when this is set and the wallet's
+    /// settings agree; a note that said Finish sends it is never upgraded.
+    pub auto: bool,
 }
 
 /// Whether step 1's source holds a record of a move to the route's address:
@@ -237,6 +241,8 @@ pub(crate) struct RouteAutoRuntime {
     /// The vault was fully unlocked since the last pass: the next one arms
     /// every open route.
     unlocked: AtomicBool,
+    /// A pass is arming every open route after a full unlock.
+    rearming: AtomicBool,
     /// One pass at a time; `again`: a pass was asked for while one ran.
     pass: tokio::sync::Mutex<()>,
     again: AtomicBool,
@@ -253,6 +259,19 @@ pub(crate) struct RouteAutoRuntime {
             tokio::sync::oneshot::Receiver<()>,
         )>,
     >,
+    /// Tests: holds the next [`NetworkSession::route_finish`] after its
+    /// draft, before `route_send` takes the route lock (reached, release).
+    #[cfg(test)]
+    #[allow(clippy::type_complexity)]
+    pub(crate) before_send: Mutex<
+        Option<(
+            std::sync::mpsc::Sender<()>,
+            tokio::sync::oneshot::Receiver<()>,
+        )>,
+    >,
+    /// Tests: told when the next Cancel waits for the route lock.
+    #[cfg(test)]
+    pub(crate) cancel_waits: Mutex<Option<std::sync::mpsc::Sender<()>>>,
 }
 
 impl RouteAutoRuntime {
@@ -265,6 +284,13 @@ impl RouteAutoRuntime {
     fn forget(&self, key: &AutoKey) {
         self.armed.lock().unwrap().remove(key);
         self.refused.lock().unwrap().remove(key);
+    }
+
+    /// A full unlock was noted and the pass that arms open routes has not
+    /// armed them yet. That pass may still forget a route it reads short of
+    /// its amount, or keep a refusal for it.
+    fn rearm_pending(&self) -> bool {
+        self.unlocked.load(Ordering::SeqCst) || self.rearming.load(Ordering::SeqCst)
     }
 
     fn state(&self, key: &AutoKey) -> RouteAuto {
@@ -580,7 +606,13 @@ impl NetworkSession {
                 }
             }
         }
-        let auto = self.route_auto.state(&(wallet, record.id.clone()));
+        let auto = match self.route_auto.state(&(wallet, record.id.clone())) {
+            // A full unlock since the last pass: the next pass arms it.
+            RouteAuto::Off if record.auto && state.open() && self.route_auto.rearm_pending() => {
+                RouteAuto::Armed
+            }
+            auto => auto,
+        };
         Ok(RouteView {
             step1_known: known,
             auto,
@@ -691,6 +723,7 @@ impl NetworkSession {
             return Err(refused("notReady"));
         }
         let fee_per_kb = super::MIN_FEE_PER_KB;
+        let shown_auto = plan.auto;
         let _write = ROUTE_LOCK.lock().await;
         let views = self.route_views_as(wallet, evidence, true).await?;
         if views.iter().any(|v| v.state.open()) {
@@ -724,7 +757,7 @@ impl NetworkSession {
             auto: false,
         };
         let record = RouteRecord {
-            auto: self.route_auto_usable(&record).await?,
+            auto: shown_auto && self.route_auto_usable(&record).await?,
             ..record
         };
         IN_FLIGHT.lock().unwrap().insert(record.id.clone());
@@ -770,7 +803,7 @@ impl NetworkSession {
         id: &str,
         evidence: Step1Evidence,
     ) -> Result<RouteView, EngineError> {
-        let _write = ROUTE_LOCK.lock().await;
+        let _write = self.route_cancel_lock().await;
         let record = self.route_record(wallet, id).await?;
         let view = self.route_view(wallet, record, evidence, true).await?;
         if let RouteState::Sent { .. } = view.state {
@@ -805,6 +838,18 @@ impl NetworkSession {
         self.route_replace(wallet, &view.record, None).await?;
         self.route_auto.forget(&(wallet, id.to_owned()));
         Ok(())
+    }
+
+    /// The route lock as Cancel takes it, waiting out a step 2 that holds it.
+    async fn route_cancel_lock(&self) -> tokio::sync::MutexGuard<'static, ()> {
+        if let Ok(write) = ROUTE_LOCK.try_lock() {
+            return write;
+        }
+        #[cfg(test)]
+        if let Some(waits) = self.route_auto.cancel_waits.lock().unwrap().take() {
+            let _ = waits.send(());
+        }
+        ROUTE_LOCK.lock().await
     }
 
     /// Step 2's draft: the recipient and exactly the route's amount, the
@@ -888,6 +933,14 @@ impl NetworkSession {
         if let Some(b) = self.route_auto.broadcaster.lock().unwrap().clone() {
             *draft.broadcaster.lock().unwrap() = Some(b);
         }
+        #[cfg(test)]
+        {
+            let held = self.route_auto.before_send.lock().unwrap().take();
+            if let Some((reached, release)) = held {
+                let _ = reached.send(());
+                let _ = release.await;
+            }
+        }
         self.route_send(wallet, id, draft, grant).await
     }
 
@@ -935,12 +988,17 @@ impl NetworkSession {
         self: &Arc<Self>,
     ) -> Result<Vec<(WalletId, String, Result<RouteView, EngineError>)>, EngineError> {
         let auto = &self.route_auto;
-        if auto.unlocked.swap(false, Ordering::SeqCst)
-            && let Err(e) = self.route_auto_rearm().await
-        {
+        // Pending until the routes are armed, so a card read meanwhile says so.
+        auto.rearming.store(true, Ordering::SeqCst);
+        let rearm = match auto.unlocked.swap(false, Ordering::SeqCst) {
+            true => self.route_auto_rearm().await,
+            false => Ok(()),
+        };
+        if rearm.is_err() {
             auto.unlocked.store(true, Ordering::SeqCst);
-            return Err(e);
         }
+        auto.rearming.store(false, Ordering::SeqCst);
+        rearm?;
         let armed: Vec<AutoKey> = auto.armed.lock().unwrap().iter().cloned().collect();
         if armed.is_empty() {
             return Ok(Vec::new());

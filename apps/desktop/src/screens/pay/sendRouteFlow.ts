@@ -24,6 +24,27 @@ const FINISH_FEE_ROOM = 10_000;
 /** The `spend` cap of step 2: the amount and room for its network fee. */
 export const finishCap = (v: Pick<SendRouteView, "amountDuffs" | "step2FeeDuffs">): number => v.amountDuffs + Math.max(v.step2FeeDuffs * 10, FINISH_FEE_ROOM);
 
+/** One read the confirm note rests on: its value once loaded, and whether it failed. */
+export interface NoteInput<T> {
+  data: T | undefined;
+  isError: boolean;
+}
+
+/** What the confirm sheet's step 2 note says. `checking`: a read is still loading (Start waits);
+ * `unknown`: a read failed, so step 2 waits for Finish; `auto`/`autoOpen`: it runs on its own (an
+ * encrypted wallet's signing window, an unencrypted wallet); `finish`: Finish sends it. As dw-engine
+ * `route_auto_usable`, which Start's answer must also pass: only `auto`/`autoOpen` consent. */
+export type ConfirmNote = "checking" | "unknown" | "finish" | "auto" | "autoOpen";
+
+export function confirmNote(q: Pick<SendRouteQuote, "amountDuffs" | "step2FeeDuffs">, lock: NoteInput<{ encrypted: boolean }>, asksEveryPayment: NoteInput<boolean>, quick: NoteInput<{ spendLimitDuffs: number }>): ConfirmNote {
+  if (lock.isError) return "unknown";
+  if (lock.data === undefined) return "checking";
+  if (!lock.data.encrypted) return "autoOpen";
+  if (asksEveryPayment.isError || quick.isError) return "unknown";
+  if (asksEveryPayment.data === undefined || quick.data === undefined) return "checking";
+  return asksEveryPayment.data === false && finishCap(q) <= quick.data.spendLimitDuffs ? "auto" : "finish";
+}
+
 /** A route still to finish or cancel. */
 export const routeOpen = (v: SendRouteView): boolean => v.state.kind === "moving" || v.state.kind === "ready";
 
@@ -140,11 +161,12 @@ export class SendRouteFlow extends Model {
     }
   }
 
-  /** Step 1 of `q` under a `platformOp` grant of its caps. `null`: the grant was declined or the call refused. */
-  start(q: SendRouteQuote): Promise<SendRouteView | null> {
+  /** Step 1 of `q` under a `platformOp` grant of its caps; `auto`: the confirm note said step 2 runs
+   * on its own. `null`: the grant was declined or the call refused. */
+  start(q: SendRouteQuote, auto: boolean): Promise<SendRouteView | null> {
     return this.run("start", null, async () => {
       const grant = { kind: "platformOp" as const, maxDuffs: q.grant.maxDuffs, maxCredits: q.grant.maxCredits };
-      const got = await this.grants.withGrant(grant, this.walletId, (g: AuthGrant) => this.api.sendRouteStart(this.walletId, q.source, q.recipient, q.amountDuffs, q.step1Credits, g.id));
+      const got = await this.grants.withGrant(grant, this.walletId, (g: AuthGrant) => this.api.sendRouteStart(this.walletId, q.source, q.recipient, q.amountDuffs, q.step1Credits, auto, g.id));
       return got?.value ?? null;
     });
   }

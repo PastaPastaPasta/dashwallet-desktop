@@ -529,6 +529,10 @@ export const pay = {
       finishNoteAuto: "Step 2 runs on its own: if the funds arrive within 5 minutes of an unlock and within what's left of your spending limit, they're sent to the recipient right away; otherwise they're sent when you next unlock, or Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
       /** Step 2 runs on its own (an unencrypted wallet: nothing to unlock; after a restart Finish sends it). */
       finishNoteAutoOpen: "Step 2 runs on its own: when the funds arrive, they're sent to the recipient. If DashPay Desktop was closed in between, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
+      /** While the reads the note rests on load: Start waits. */
+      finishNoteChecking: "Checking whether step 2 can run on its own…",
+      /** A read the note rests on failed: step 2 waits for Finish. */
+      finishNoteUnknown: "Couldn't check whether step 2 can run on its own, so it waits for you: when the funds arrive, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
       back: "Back",
       go: "Start step 1",
       starting: "Moving…",

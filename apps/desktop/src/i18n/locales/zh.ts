@@ -38,6 +38,8 @@ export const zh: Record<string, Message> = {
   "pay.route.confirm.finishNote": "第 2 步会等待你操作：资金到账后，点击“完成”即可发送。在此之前，你可以取消，资金将保留在你的 Dash 钱包中。",
   "pay.route.confirm.finishNoteAuto": "第 2 步会自动进行：如果资金在解锁后 5 分钟内、且在你剩余的支出限额内到达，会立即发送给收款方；否则会在你下次解锁时发送，或点击“完成”发送。在此之前你可以取消，资金会保留在你的 Dash 钱包中。",
   "pay.route.confirm.finishNoteAutoOpen": "第 2 步会自动进行：资金到达后会发送给收款方。如果期间 DashPay Desktop 被关闭，请点击“完成”发送。在此之前你可以取消，资金会保留在你的 Dash 钱包中。",
+  "pay.route.confirm.finishNoteChecking": "正在检查第 2 步能否自动进行…",
+  "pay.route.confirm.finishNoteUnknown": "无法确认第 2 步能否自动进行，因此它会等待你操作：资金到账后，点击“完成”即可发送。在此之前，你可以取消，资金将保留在你的 Dash 钱包中。",
   "pay.route.confirm.back": "返回",
   "pay.route.confirm.go": "开始第 1 步",
   "pay.route.confirm.starting": "正在转移…",

@@ -38,6 +38,8 @@ export const it: Record<string, Message> = {
   "pay.route.confirm.finishNote": "Il passaggio 2 aspetta te: quando arrivano i fondi, Completa li invia. Fino ad allora puoi annullare e tenere i fondi nel tuo portafoglio Dash.",
   "pay.route.confirm.finishNoteAuto": "Il passaggio 2 avviene da solo: se i fondi arrivano entro 5 minuti da uno sblocco ed entro quanto resta del tuo limite di spesa, vengono inviati subito al destinatario; altrimenti al prossimo sblocco, oppure li invia Completa. Puoi annullare prima e tenere i fondi nel tuo portafoglio Dash.",
   "pay.route.confirm.finishNoteAutoOpen": "Il passaggio 2 avviene da solo: quando arrivano i fondi, vengono inviati al destinatario. Se nel frattempo DashPay Desktop è stato chiuso, li invia Completa. Puoi annullare prima e tenere i fondi nel tuo portafoglio Dash.",
+  "pay.route.confirm.finishNoteChecking": "Verifica in corso: il passaggio 2 può avvenire da solo…",
+  "pay.route.confirm.finishNoteUnknown": "Impossibile verificare se il passaggio 2 può avvenire da solo, quindi aspetta te: quando arrivano i fondi, Completa li invia. Fino ad allora puoi annullare e tenere i fondi nel tuo portafoglio Dash.",
   "pay.route.confirm.back": "Indietro",
   "pay.route.confirm.go": "Avvia il passaggio 1",
   "pay.route.confirm.starting": "Spostamento…",

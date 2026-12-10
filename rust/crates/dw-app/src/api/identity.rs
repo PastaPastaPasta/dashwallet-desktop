@@ -778,6 +778,8 @@ commands! {
     /// address of the wallet under `grant` (a `platformOp` grant of the
     /// quote's caps). Refused when step 1 would now take more than
     /// `step1_credits`, or while another two-step payment is unfinished.
+    /// `auto`: the confirm sheet said step 2 runs on its own. Step 2 is
+    /// armed only then, and only if the wallet's settings agree.
     #[facade(
         "NetworkSession::route_refuse_off",
         "NetworkSession::route_records",
@@ -794,6 +796,7 @@ commands! {
         recipient: String,
         amount_duffs: u64,
         step1_credits: String,
+        auto: bool,
         grant: String,
     ) -> SendRouteView {
         let wallet = parse_wallet_id(&wallet_id)?;
@@ -802,7 +805,7 @@ commands! {
         let credits = shielded::parse_credits(&step1_credits)?;
         let _in_flight = state.broadcasting();
         let args = (source, recipient, amount_duffs, credits);
-        send_route::start(&session, &dashpay, wallet, args, grant).await
+        send_route::start(&session, &dashpay, wallet, args, auto, grant).await
     }
 
     /// The wallet's two-step payments, oldest first, each with its state.

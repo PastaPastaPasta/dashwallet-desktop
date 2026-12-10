@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SendRouteView } from "../../api/generated/types";
 import { appError } from "../../onboarding/testWorld";
-import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeText, SendRouteFlow, type SendRouteApi } from "./sendRouteFlow";
+import { autoRefusalText, confirmNote, finishCap, routeErrorText, routeOpen, routeText, SendRouteFlow, type SendRouteApi } from "./sendRouteFlow";
 
 const view = (state: SendRouteView["state"], source: SendRouteView["source"] = "platform"): SendRouteView => ({
   id: "r1",
@@ -100,6 +100,30 @@ describe("two-step payment words", () => {
     for (const code of ["send.amount_exceeds_balance", "send.no_peers", "send.tx_too_large", "send.grant_exceeded", "send.something_new", "storage"]) {
       expect(routeErrorText(appError(code as never), "finish", fmt)).not.toMatch(/send\.|_|stopped with/);
     }
+  });
+
+  it("says step 2 runs on its own on the confirm sheet only once every read it rests on said so", () => {
+    const q = { amountDuffs: 25_000_000, step2FeeDuffs: 1_000 };
+    const ok = <T,>(data: T) => ({ data, isError: false });
+    const loading = { data: undefined, isError: false };
+    const failed = { data: undefined, isError: true };
+    const encrypted = ok({ encrypted: true });
+    const limit = ok({ spendLimitDuffs: finishCap(q) });
+    expect(confirmNote(q, ok({ encrypted: false }), loading, loading)).toBe("autoOpen");
+    expect(confirmNote(q, encrypted, ok(false), limit)).toBe("auto");
+    // Still loading: Start waits, nothing is promised either way.
+    expect(confirmNote(q, loading, loading, loading)).toBe("checking");
+    expect(confirmNote(q, encrypted, loading, limit)).toBe("checking");
+    expect(confirmNote(q, encrypted, ok(false), loading)).toBe("checking");
+    // A failed read: Finish sends step 2, never automatic.
+    expect(confirmNote(q, failed, loading, loading)).toBe("unknown");
+    expect(confirmNote(q, encrypted, failed, limit)).toBe("unknown");
+    expect(confirmNote(q, encrypted, ok(false), failed)).toBe("unknown");
+    // A failed read wins over a cached value from before.
+    expect(confirmNote(q, encrypted, { data: false, isError: true }, limit)).toBe("unknown");
+    // Asks every payment, or a limit below step 2's cap: Finish.
+    expect(confirmNote(q, encrypted, ok(true), limit)).toBe("finish");
+    expect(confirmNote(q, encrypted, ok(false), ok({ spendLimitDuffs: finishCap(q) - 1 }))).toBe("finish");
   });
 
   it("says step 2 sends on its own while it is armed, and Finish otherwise", () => {

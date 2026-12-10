@@ -80,6 +80,8 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
         mnKeys.sharedUnreadable(event.walletId),
         mnKeys.list(event.walletId),
         [...mnKeys.detailAll, event.walletId],
+        // A two-step payment's step 2 sent on its own (dw-engine `route_auto_finish`) sends no event of its own.
+        keys.sendRoutes(event.walletId),
       ];
     // A registration parks for an unlock or an authorization without writing its row, so
     // without a Platform signal (DP1-08 D19).
@@ -88,7 +90,8 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
       if (event.state === "locked") return [keys.lockStatus, keys.lockReconcile];
       // Masternode rows and panes carry the attached keys, `null` while locked (MG-10 §3.5 names only the pane).
       // A full unlock lets Shielded bind its viewing key: its status and address are read again.
-      return [keys.lockStatus, keys.wallets, keys.lockReconcile, dashpayKeys.registrationsAll, mnKeys.listAll, mnKeys.detailAll, keys.shieldedAll];
+      // It also arms open two-step payments whose Start consented, so their cards say so.
+      return [keys.lockStatus, keys.wallets, keys.lockReconcile, dashpayKeys.registrationsAll, mnKeys.listAll, mnKeys.detailAll, keys.shieldedAll, keys.sendRoutesAll];
     case "lockProgress":
       // `done` carries the report itself (bridgeEvents sets it).
       return event.progress.kind === "done" ? [keys.lockStatus, keys.lockReconcile] : [];

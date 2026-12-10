@@ -43,12 +43,12 @@ describe("fixture two-step payment", () => {
     const before = fixture.world.pending.platform!.activity.length;
     const q = await backend.sendRouteQuote(W, "platform", PAYEE, 10_000_000);
     const grant = await backend.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits: q.grant.maxCredits }, W, passphrase);
-    const v = await backend.sendRouteStart(W, "platform", PAYEE, 10_000_000, q.step1Credits, grant.id);
+    const v = await backend.sendRouteStart(W, "platform", PAYEE, 10_000_000, q.step1Credits, true, grant.id);
     expect(v).toMatchObject({ recipient: PAYEE, amountDuffs: 10_000_000, state: { kind: "moving" } });
     expect(fixture.world.pending.platform!.activity.length).toBe(before + 1);
     expect(await backend.sendRoutes(W)).toEqual([v]);
     const again = await backend.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits: q.grant.maxCredits }, W, passphrase);
-    await expect(backend.sendRouteStart(W, "platform", PAYEE, 10_000_000, q.step1Credits, again.id)).rejects.toEqual(refusal("open"));
+    await expect(backend.sendRouteStart(W, "platform", PAYEE, 10_000_000, q.step1Credits, true, again.id)).rejects.toEqual(refusal("open"));
     // Step 2 waits for step 1's funds.
     const spend = await backend.authorize({ kind: "spend", maxDuffs: 20_000_000 }, W, passphrase);
     await expect(backend.sendRouteFinish(W, v.id, spend.id)).rejects.toEqual(refusal("moving"));
@@ -59,7 +59,7 @@ describe("fixture two-step payment", () => {
     const q = await backend.sendRouteQuote(W, "platform", PAYEE, 10_000_000);
     const grant = await backend.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits: q.grant.maxCredits }, W, passphrase);
     const less = String(BigInt(q.step1Credits) - 1n);
-    await expect(backend.sendRouteStart(W, "platform", PAYEE, 10_000_000, less, grant.id)).rejects.toEqual(refusal("changed"));
+    await expect(backend.sendRouteStart(W, "platform", PAYEE, 10_000_000, less, true, grant.id)).rejects.toEqual(refusal("changed"));
     expect(await backend.sendRoutes(W)).toEqual([]);
   });
 

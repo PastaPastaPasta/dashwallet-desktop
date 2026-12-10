@@ -420,6 +420,7 @@ pub(crate) async fn start(
     dashpay: &DashPay,
     wallet: WalletId,
     (source, recipient, amount_duffs, step1_credits): (SendRouteSource, String, u64, u64),
+    auto: bool,
     grant: String,
 ) -> Result<SendRouteView, AppError> {
     session.route_refuse_off(wallet)?;
@@ -441,6 +442,7 @@ pub(crate) async fn start(
         step1_credits: q.total.to_string(),
         step1_fee_credits: q.fee.to_string(),
         step1_expected_duffs: q.expected,
+        auto,
     };
     let (record, running) = session.route_begin(wallet, plan, &evidence).await?;
     let id = record.id.clone();
@@ -531,7 +533,8 @@ pub(crate) fn wakes_auto_finish(event: &crate::bridge::AppEvent) -> bool {
     static ONLINE: AtomicBool = AtomicBool::new(false);
     if let E::Sync { status, .. } = event {
         let online = status.connected_peers > 0;
-        return online && !ONLINE.swap(online, Ordering::SeqCst);
+        let was = ONLINE.swap(online, Ordering::SeqCst);
+        return online && !was;
     }
     matches!(
         event,
@@ -559,6 +562,55 @@ pub(crate) async fn auto_finish(session: Arc<NetworkSession>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coins_history_a_wallet_load_a_first_peer_and_a_full_unlock_wake_the_automatic_step2() {
+        use crate::bridge::AppEvent as E;
+        use crate::dto::{LockStateName, SyncStatus};
+        let network = || "regtest".to_owned();
+        let wallet_id = || "00".repeat(32);
+        let sync = |connected_peers| E::Sync {
+            network: network(),
+            status: SyncStatus {
+                running: true,
+                phases: Vec::new(),
+                active_phase: None,
+                tip_height: None,
+                tip_time: None,
+                chainlock_height: None,
+                connected_peers,
+                caught_up: false,
+                seconds_since_progress: None,
+            },
+        };
+        let lock = |state| E::VaultLockState {
+            network: network(),
+            state,
+        };
+        assert!(wakes_auto_finish(&E::Balances {
+            network: network(),
+            wallet_id: wallet_id(),
+            balances: None,
+        }));
+        assert!(wakes_auto_finish(&E::HistoryChanged {
+            network: network(),
+            wallet_id: wallet_id(),
+            txids: Vec::new(),
+        }));
+        assert!(wakes_auto_finish(&lock(LockStateName::Unlocked)));
+        for state in [
+            LockStateName::Locked,
+            LockStateName::UnlockedMixingOnly,
+            LockStateName::Unencrypted,
+        ] {
+            assert!(!wakes_auto_finish(&lock(state)));
+        }
+        // No peers never wakes it; the first peer after none does, each time.
+        for _ in 0..2 {
+            assert!(!wakes_auto_finish(&sync(0)));
+            assert!(wakes_auto_finish(&sync(2)));
+        }
+    }
 
     #[test]
     fn a_source_settles_step1_by_its_rows_of_the_move() {

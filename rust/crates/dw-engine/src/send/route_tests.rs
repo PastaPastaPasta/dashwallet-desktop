@@ -74,6 +74,7 @@ fn plan(own: &str) -> RoutePlan {
         step1_credits: ((EXPECTED + 50_000) * 1000).to_string(),
         step1_fee_credits: "1000000".into(),
         step1_expected_duffs: EXPECTED,
+        auto: true,
     }
 }
 
@@ -145,10 +146,19 @@ impl Fixture {
     }
 
     fn begin(&self, own: &str) -> Result<(RouteRecord, Step1Running), EngineError> {
-        self.engine.block_on(
-            self.session
-                .route_begin(self.wallet, plan(own), &HashMap::new()),
-        )
+        self.begin_shown(own, true)
+    }
+
+    /// Start under a confirm note that said step 2 runs on its own
+    /// (`auto`), or that Finish sends it.
+    fn begin_shown(
+        &self,
+        own: &str,
+        auto: bool,
+    ) -> Result<(RouteRecord, Step1Running), EngineError> {
+        let plan = RoutePlan { auto, ..plan(own) };
+        self.engine
+            .block_on(self.session.route_begin(self.wallet, plan, &HashMap::new()))
     }
 
     fn view(&self, id: &str, evidence: Step1Evidence) -> RouteView {
@@ -991,8 +1001,13 @@ fn a_restart_sends_nothing_before_the_user_unlocks() {
         f.session.lock_vault_sync().unwrap();
     }
     assert_eq!(f.bound(&record.id), None);
-    // The user unlocks: the open route is armed again and pays, once.
+    // The user unlocks: the open route is armed again (the card reads so
+    // before the pass runs) and pays, once.
     f.unlock(dw_vault::UnlockScope::Full);
+    assert_eq!(
+        f.view(&record.id, Step1Evidence::Unknown).auto,
+        RouteAuto::Armed
+    );
     assert!(sent(&f.auto(), &record.id));
     assert!(f.auto().is_empty());
     assert_eq!(refusal(f.finish(&record.id)), "sent");
@@ -1071,6 +1086,73 @@ fn a_cancel_before_step2_starts_wins_over_the_automatic_step2() {
 }
 
 #[test]
+fn a_cancel_between_step2s_draft_and_its_send_wins_over_the_automatic_step2() {
+    let f = fixture(false);
+    f.accept_auto();
+    let (record, _) = f.ready_route();
+    // Step 2's draft read the route ready; the user cancels before its send
+    // takes the route lock. The send's own read under the lock refuses it.
+    let (reached, at) = std::sync::mpsc::channel();
+    let (release, hold) = tokio::sync::oneshot::channel();
+    *f.session.route_auto.before_send.lock().unwrap() = Some((reached, hold));
+    let session = Arc::clone(&f.session);
+    let pass = f
+        .session
+        .rt
+        .spawn(async move { session.route_auto_finish().await });
+    at.recv_timeout(Duration::from_secs(60)).unwrap();
+    let cancelled = f
+        .engine
+        .block_on(
+            f.session
+                .route_cancel(f.wallet, &record.id, Step1Evidence::Unknown),
+        )
+        .unwrap();
+    assert_eq!(cancelled.state, RouteState::Cancelled { moved: true });
+    release.send(()).unwrap();
+    let outcome = f.engine.block_on(pass).unwrap();
+    assert_eq!(outcome.len(), 1);
+    assert_eq!(refusal(outcome.into_iter().next().unwrap().2), "cancelled");
+    assert_eq!(f.bound(&record.id), None);
+    assert_eq!(
+        f.view(&record.id, Step1Evidence::Unknown).state,
+        RouteState::Cancelled { moved: true }
+    );
+}
+
+#[test]
+fn a_start_under_the_finish_note_is_never_armed() {
+    // The wallet's settings allow step 2 on its own, but the confirm note
+    // the user started from said Finish sends it (still loading, a failed
+    // read): that answer stands.
+    let f = fixture(true);
+    f.relock_and_unlock();
+    f.accept_auto();
+    let own = f.own_address();
+    let (record, running) = f.begin_shown(&own, false).unwrap();
+    assert!(!record.auto);
+    f.note(&record.id, RouteStep1::Sent { reference: None });
+    drop(running);
+    assert_eq!(
+        f.view(&record.id, Step1Evidence::Unknown).auto,
+        RouteAuto::Off
+    );
+    f.credit_at(&own, 44, EXPECTED, true);
+    assert!(f.auto().is_empty());
+    assert_eq!(f.bound(&record.id), None);
+    // A later full unlock arms only routes whose Start consented.
+    f.relock_and_unlock();
+    assert_eq!(
+        f.view(&record.id, Step1Evidence::Unknown).auto,
+        RouteAuto::Off
+    );
+    assert!(f.auto().is_empty());
+    assert_eq!(f.bound(&record.id), None);
+    let tx = f.finish(&record.id).unwrap();
+    assert_eq!(paid_to(&tx, FOREIGN), AMOUNT);
+}
+
+#[test]
 fn a_cancel_racing_a_running_step2_is_refused_once_it_was_marked() {
     let f = fixture(false);
     let (record, _) = f.ready_route();
@@ -1080,12 +1162,16 @@ fn a_cancel_racing_a_running_step2_is_refused_once_it_was_marked() {
     let session = Arc::clone(&f.session);
     let id = record.id.clone();
     let wallet = f.wallet;
+    let (waits, waiting) = std::sync::mpsc::channel();
+    *f.session.route_auto.cancel_waits.lock().unwrap() = Some(waits);
     let cancel = f.session.rt.spawn(async move {
         session
             .route_cancel(wallet, &id, Step1Evidence::Unknown)
             .await
     });
-    std::thread::sleep(Duration::from_millis(200));
+    waiting
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the cancel waits for step 2's route lock");
     assert!(!cancel.is_finished(), "the cancel waits for step 2");
     f.crash(pass);
     assert_eq!(refusal(f.engine.block_on(cancel).unwrap()), "sent");
