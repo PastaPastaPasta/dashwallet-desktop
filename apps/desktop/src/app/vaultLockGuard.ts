@@ -61,7 +61,7 @@ const DEFAULT_CLOCK: AutoLockClock = {
 
 /** Starts Auto-Lock and native Lock Wallet handling outside the replaceable React view tree. */
 export function startVaultLockGuard(
-  backend: Pick<Backend, "lock" | "onShellEvent" | "shellSync">,
+  backend: Pick<Backend, "lock" | "autoLock" | "onShellEvent" | "shellSync">,
   client: QueryClient,
   options: VaultLockGuardOptions = {},
 ): VaultLockGuard {
@@ -124,17 +124,18 @@ export function startVaultLockGuard(
     if (pendingLock !== null) return pendingLock;
     setLockError(null);
     const since = lockGeneration();
-    const run = backend
-      .lock()
+    const run = (source === "auto" ? backend.autoLock() : backend.lock())
       .then(
-        () => {
+        (outcome) => {
           lockExpired = false;
           setLockError(null);
           if (knownStatus && knownStatus.state !== "locked") {
             knownStatus = { ...knownStatus, state: "locked" };
           }
           closeWalletGate(client, since);
-          if (source === "auto") showShellToast(SecurityText.lockedAutomatically);
+          if (source === "auto") {
+            showShellToast(outcome.status.mixingContinues ? SecurityText.lockedMixingContinues : SecurityText.lockedAutomatically);
+          }
           if (crashed) {
             void backend.shellSync({ discreet: ui.get().discreet, canLock: false, secretShown: false }).catch(() => undefined);
           }

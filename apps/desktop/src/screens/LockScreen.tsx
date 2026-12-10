@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
 import type { LockOutcome, NetworkInfo } from "../api/generated/types";
 import { FLOW_NAME, OUTCOME_LINE, reportsAnything, summarizeLockReport } from "../api/lockReport";
-import { keys, useBackend, useLastLockReport, useLockDrain, useLockReconcile } from "../api/queries";
+import { keys, useBackend, useLastLockReport, useLockDrain, useLockReconcile, useLockStatus } from "../api/queries";
 import { DashButton, DashLogo, NetworkCapsule } from "../components/basics";
 import { QrCode, QrPlaceholder } from "../components/qr";
 import { CopyValue, DetailRow } from "../components/detail";
@@ -113,6 +113,8 @@ function LockReportBody({ report }: { report: LockOutcome }) {
 
 export function LockScreen({ network, walletId, covered = false, onForgot }: { network: NetworkInfo; walletId: string | null; covered?: boolean; onForgot: () => void }) {
   const t = useT();
+  // Auto lock while mixing (dw-engine `auto_lock_vault`): locked, and mixing goes on.
+  const mixingContinues = useLockStatus().data?.mixingContinues === true;
   const model = useLockModel(useBackend());
   const [passphrase, setPassphrase] = useState("");
   const [mixingOnly, setMixingOnly] = useState(false);
@@ -145,6 +147,11 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
           {t("lock.title")}
         </h1>
         <p className="lock-prompt">{t("lock.prompt")}</p>
+        {mixingContinues && (
+          <p className="lock-prompt" role="status" data-testid="lock-mixing-continues">
+            {t("lock.mixingContinues")}
+          </p>
+        )}
         <form className="lock-form" onSubmit={submit} data-testid="lock-form">
           <input
             ref={field}

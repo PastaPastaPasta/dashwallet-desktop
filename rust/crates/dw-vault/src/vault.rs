@@ -612,6 +612,13 @@ struct Inner {
     file: Option<VaultFile>,
     dek: Option<Key32>,
     scope: UnlockScope,
+    /// The data key while the vault is locked with mixing continuing
+    /// ([`Vault::lock_for_mixing`]); `dek` is `None` then. Only signers
+    /// carrying [`KeySource::Mixing`] read it, and only the mixing signers
+    /// carry that, so to every other caller the vault is locked. Boxed, and
+    /// copied from `dek` rather than moved: a move would leave the key's
+    /// bytes behind in `dek`, where dropping its `None` wipes nothing.
+    mixing_dek: Option<Box<Key32>>,
     /// Bumped whenever the vault locks, the unlock scope changes or the
     /// passphrase changes. Grants, grant tokens and signers from an older
     /// epoch are refused.
@@ -659,6 +666,7 @@ impl Inner {
     /// Drops the data key, revokes grants and invalidates outstanding signers.
     fn forget_key(&mut self, ops: &EpochGuard<'_>) {
         self.dek = None;
+        self.mixing_dek = None;
         self.backup_kek = None;
         self.scope = UnlockScope::Full;
         clear_signing_window(self);
@@ -697,6 +705,7 @@ impl Inner {
     /// Installs a data key with `scope`; bumps the epoch when the state changes.
     fn install_key(&mut self, dek: Key32, scope: UnlockScope, ops: &EpochGuard<'_>) {
         let changed = self.dek.is_none() || self.scope != scope;
+        self.mixing_dek = None;
         self.dek = Some(dek);
         self.scope = scope;
         if changed {
@@ -792,6 +801,7 @@ impl Vault {
                     file,
                     dek: None,
                     scope: UnlockScope::Full,
+                    mixing_dek: None,
                     epoch: 0,
                     high_water: 0,
                     grants: HashMap::new(),
@@ -1039,6 +1049,7 @@ impl Vault {
                 retry_after_secs: None,
                 wallets_with_secrets: Vec::new(),
                 unsealed_links: false,
+                mixing_continues: false,
                 os_key_retirement_pending: false,
             };
         };
@@ -1054,6 +1065,7 @@ impl Vault {
                 .filter_map(|k| seed_record_wallet(k))
                 .collect(),
             unsealed_links: self.links_unsealed(),
+            mixing_continues: inner.mixing_dek.is_some(),
             os_key_retirement_pending: f.slot_p.is_some() && f.slot_o.is_some(),
         }
     }
@@ -1370,6 +1382,56 @@ impl Vault {
         let mut inner = self.inner();
         inner.forget_key(&ops);
         self.status_of(&inner)
+    }
+
+    /// Auto-lock while CoinJoin mixes (dash-qt's mixing-only unlock): locks
+    /// as [`Self::lock`] does for every caller but the mixing signers. The
+    /// state reads `Locked`, every grant, grant token and signer issued
+    /// before is refused, the signing window and the backup key go, and
+    /// everything that needs a key is refused `Locked`, as on a locked
+    /// vault. Only [`Self::mixing_signer`] and [`Self::mixing_funding_signer`]
+    /// still work, with the data key kept for them alone, until
+    /// [`Self::lock`], [`Self::end_lock_for_mixing`], an unlock or the
+    /// process exits; the passphrase and the seed are not kept. An encrypted
+    /// vault without its key, or an unencrypted one, is locked as
+    /// [`Self::lock`] locks it.
+    pub fn lock_for_mixing(&self) -> VaultStatus {
+        let ops = self.epoch_guard();
+        let mut inner = self.inner();
+        let encrypted = inner.file.as_ref().is_some_and(|f| f.slot_p.is_some());
+        let kept = if encrypted {
+            match inner.dek.as_deref() {
+                Some(dek) => {
+                    let mut kept = Box::new(Zeroizing::new([0u8; 32]));
+                    kept.copy_from_slice(dek);
+                    Some(kept)
+                }
+                None => inner.mixing_dek.take(),
+            }
+        } else {
+            None
+        };
+        inner.forget_key(&ops);
+        inner.mixing_dek = kept;
+        self.status_of(&inner)
+    }
+
+    /// Ends [`Self::lock_for_mixing`]'s state with a full lock; `false`,
+    /// changing nothing, when the vault is not in it (an unlock or a lock
+    /// came first).
+    pub fn end_lock_for_mixing(&self) -> bool {
+        let ops = self.epoch_guard();
+        let mut inner = self.inner();
+        if inner.mixing_dek.is_none() {
+            return false;
+        }
+        inner.forget_key(&ops);
+        true
+    }
+
+    /// The vault is locked with mixing continuing ([`Self::lock_for_mixing`]).
+    pub fn mixing_continues(&self) -> bool {
+        self.inner().mixing_dek.is_some()
     }
 
     /// Re-wraps the data key under `new`; records (and the seed) are
@@ -3101,19 +3163,26 @@ impl Vault {
         wallet: &WalletId,
         scope: SignerScope,
     ) -> Result<VaultSigner, VaultError> {
-        match self.lock_state() {
-            LockState::NoVault => return Err(VaultError::NoVault),
-            LockState::Locked => return Err(VaultError::Locked),
-            LockState::NoKeys | LockState::Unencrypted => {
-                self.full_dek()?;
-            }
-            LockState::Unlocked | LockState::UnlockedMixingOnly => {}
+        debug_assert!(matches!(
+            scope,
+            SignerScope::CoinJoinOnly | SignerScope::CoinJoinFunding
+        ));
+        if matches!(
+            self.lock_state(),
+            LockState::NoKeys | LockState::Unencrypted
+        ) {
+            self.full_dek()?;
         }
         let inner = self.inner();
-        if inner.dek.is_none() {
-            return Err(VaultError::Locked);
+        match Self::state_of(&inner) {
+            LockState::NoVault => Err(VaultError::NoVault),
+            LockState::Locked if inner.mixing_dek.is_some() => {
+                self.signer_locked(&inner, wallet, scope, KeySource::Mixing)
+            }
+            LockState::Locked => Err(VaultError::Locked),
+            _ if inner.dek.is_none() => Err(VaultError::Locked),
+            _ => self.signer_locked(&inner, wallet, scope, KeySource::Vault),
         }
-        self.signer_locked(&inner, wallet, scope, KeySource::Vault)
     }
 
     fn signer_locked(
@@ -3157,7 +3226,14 @@ impl Vault {
         // and one already past this point finishes with its own copy.
         let dek = match key.copy()? {
             Some(key) => key,
-            None => Zeroizing::new(**self.inner().dek.as_ref().ok_or(SignerError::Locked)?),
+            None => {
+                let inner = self.inner();
+                let held = match key {
+                    KeySource::Mixing => inner.mixing_dek.as_deref(),
+                    _ => inner.dek.as_ref(),
+                };
+                Zeroizing::new(**held.ok_or(SignerError::Locked)?)
+            }
         };
         #[cfg(test)]
         crate::signer::test_hook::key_taken();
@@ -4208,6 +4284,72 @@ mod tests {
         max_duffs: 1,
         max_credits: 1,
     };
+
+    /// Whether the 32 bytes of `key` appear anywhere in the vault's `Inner`,
+    /// the fields included whose value was moved out or dropped.
+    fn inner_holds(v: &Vault, key: &[u8; 32]) -> bool {
+        let inner = v.inner();
+        let base = std::ptr::from_ref::<Inner>(&inner).cast::<u8>();
+        let bytes: Zeroizing<Vec<u8>> = Zeroizing::new(
+            (0..std::mem::size_of::<Inner>())
+                // SAFETY: not strictly: padding and a `None`'s payload are
+                // uninitialised, which Rust's model does not let us read as
+                // `u8` (hence no Miri run). Every offset is inside `*inner`,
+                // which the guard keeps alive and unchanged, and the volatile
+                // read happens as written, which is what this test needs.
+                .map(|i| unsafe { base.add(i).read_volatile() })
+                .collect(),
+        );
+        bytes.windows(32).any(|w| w == key)
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn no_copy_of_the_data_key_stays_in_the_vault_after_a_lock() {
+        const PASS: &[u8] = b"correct horse";
+        let dir = tempfile::tempdir().unwrap();
+        let v = vault_with_wallet(dir.path(), Some(PASS), 7);
+        let key = Zeroizing::new(**v.inner().dek.as_ref().unwrap());
+        let unlock = || {
+            v.unlock(PASS, UnlockScope::Full).unwrap();
+            assert!(inner_holds(&v, &key), "the unlocked vault holds its key");
+        };
+        let leaks = std::cell::RefCell::new(Vec::new());
+        let assert_wiped = |when: &'static str| {
+            if inner_holds(&v, &key) {
+                leaks.borrow_mut().push(when);
+            }
+        };
+
+        assert!(inner_holds(&v, &key), "the new vault holds its key");
+        v.lock();
+        assert_wiped("after a lock");
+
+        unlock();
+        v.lock_for_mixing();
+        assert!(v.mixing_continues());
+        assert_wiped("in the vault's own memory after the lock for mixing");
+        assert!(v.end_lock_for_mixing());
+        assert_wiped("after the full lock that ends mixing");
+
+        unlock();
+        v.lock_for_mixing();
+        v.lock_for_mixing();
+        v.lock();
+        assert_wiped("after a manual lock while mixing");
+
+        unlock();
+        v.lock_for_mixing();
+        unlock();
+        assert!(!v.mixing_continues());
+        v.lock();
+        assert_wiped("after an unlock from the lock for mixing, then a lock");
+        assert_eq!(
+            leaks.into_inner(),
+            Vec::<&str>::new(),
+            "a copy of the key stays"
+        );
+    }
 
     fn redeem(v: &Vault, purpose: GrantPurpose, credential: Credential<'_>) -> GrantToken {
         let grant = v.authorize(purpose, Some(&[1; 32]), credential).unwrap();
