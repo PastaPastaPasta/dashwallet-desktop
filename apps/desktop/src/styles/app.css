@@ -6629,6 +6629,11 @@ button.bell-row-open:focus-visible {
   white-space: nowrap;
 }
 
+.transfer-end > .transfer-end-balance {
+  align-self: stretch;
+  min-block-size: var(--dw-type-footnote-line);
+}
+
 .transfer-swap {
   display: grid;
   place-items: center;
@@ -6671,6 +6676,16 @@ button.bell-row-open:focus-visible {
 .transfer-amount-row .dash-button {
   flex: none;
   margin-bottom: 2px;
+}
+
+.transfer-fee {
+  min-block-size: var(--dw-type-footnote-line);
+}
+
+.transfer-amount-actions:not(:has(> .dash-button-why))::after {
+  content: "";
+  flex: 1 0 100%;
+  block-size: var(--dw-type-footnote-line);
 }
 
 .transfer-route {

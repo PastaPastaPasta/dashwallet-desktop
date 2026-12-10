@@ -102,10 +102,14 @@ fetch "nsis_tauri_utils-$utils_version.zip" "$utils_url" sha256 "$utils_sha256"
 # Windows' own tar (bsdtar) reads zip archives; Git Bash's GNU tar does not.
 unzip() { "$(cygpath -u "${SYSTEMROOT:?}")/System32/tar.exe" -xf "$(cygpath -w "$1")" -C "$(cygpath -w "$2")"; }
 
-rm -rf "$nsis" "$tools/nsis-$nsis_version" "$plugin"
-mkdir -p "$tools" "$plugin"
-unzip "$cache/nsis-$nsis_version.zip" "$tools"
-mv "$tools/nsis-$nsis_version" "$nsis"
+# Extract beside, not into, $tools: on a case-insensitive disk nsis-X and NSIS-X are one directory,
+# and newer Git Bash mv refuses that case-only rename as a move into itself.
+stage="$tools/.nsis-extract"
+rm -rf "$nsis" "$tools/nsis-$nsis_version" "$stage" "$plugin"
+mkdir -p "$stage" "$plugin"
+unzip "$cache/nsis-$nsis_version.zip" "$stage"
+mv "$stage/nsis-$nsis_version" "$nsis"
+rmdir "$stage"
 unzip "$cache/nsis_tauri_utils-$utils_version.zip" "$plugin"
 
 for f in "${required[@]}"; do

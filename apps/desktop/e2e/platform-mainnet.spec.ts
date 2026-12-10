@@ -57,9 +57,8 @@ for (const theme of ["light", "dark"] as const) {
       await expect(page.getByTestId("transfer-mainnet-off")).toHaveCount(0);
       await expect(page.getByTestId("transfer-mainnet-exit")).toHaveCount(0);
       await expect(page.getByTestId("transfer-continue")).toBeEnabled();
-      // No route into Platform is off on mainnet: the picker marks none.
       await page.getByTestId("transfer-to").click();
-      await expect(page.getByTestId("transfer-picker-platform-chip")).toHaveCount(0);
+      await expect(page.getByTestId("transfer-picker-platform")).toHaveCount(0);
       await page.getByTestId("transfer-to").click();
       await shot(page, `${theme}-transfer-on`);
       await done(page, errors);
@@ -136,11 +135,16 @@ for (const theme of ["light", "dark"] as const) {
       await expect(page.getByTestId("transfer-continue")).toHaveCount(0);
       await expect(page.getByTestId("transfer-amount")).toHaveCount(0);
       await page.getByTestId("transfer-to").click();
-      await expect(page.getByTestId("transfer-picker-platform-chip")).toHaveText("Test networks only");
+      await expect(page.getByTestId("transfer-picker-platform")).toHaveCount(0);
       await page.getByTestId("transfer-to").click();
       await shot(page, `${theme}-transfer-held-line`);
       expect(await callsOf(page, "platform_move_to_core_quote")).toBe(0);
       await done(page, errors);
+
+      await page.getByTestId("transfer-from").click();
+      await page.getByTestId("transfer-picker-core").click();
+      await page.getByTestId("transfer-to").click();
+      await expect(page.getByTestId("transfer-picker-platform-chip")).toHaveText("Test networks only");
     });
 
     test("an empty balance gets the plain line", async ({ page }) => {

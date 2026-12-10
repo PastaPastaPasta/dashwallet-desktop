@@ -249,10 +249,10 @@ export function heldExitRest(off: MainnetOff, exit: string, fmt: (duffs: number)
   return rest > 0 ? MAINNET_OFF_COPY.heldExitRest(fmt(rest)) : null;
 }
 
-/** The pools the picker lists: the Dash wallet always, the others while this dw-app has them.
- * Mixing is a destination of the Dash wallet only. */
+/** List the available pools, excluding the source from To. Mixing is a destination of the Dash wallet only. */
 export function listedPools(pools: Pools, end: "from" | "to" = "from", from: Pool = "core"): Pool[] {
-  return ["core", ...(end === "from" && pools.mixed ? (["mixed"] as const) : []), ...(end === "to" && from === "core" ? (["mixing"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
+  const available: Pool[] = ["core", ...(end === "from" && pools.mixed ? (["mixed"] as const) : []), ...(end === "to" && from === "core" ? (["mixing"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
+  return end === "to" ? available.filter((pool) => pool !== from) : available;
 }
 
 /** The route the shortcut opens: Shielded → Dash wallet when funds exist only in Shielded, else

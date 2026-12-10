@@ -847,8 +847,11 @@ export const TRANSFER_STATES: TransferState[] = [
       await expect(page.getByTestId("platform-shield-intro")).toContainText("in one step");
       await expect(page.getByTestId("transfer-body")).not.toContainText("Dash wallet");
       await expect(page.getByTestId("transfer-max")).toBeEnabled();
+      const received = page.getByTestId("transfer-to").locator(".transfer-end-balance");
+      await expect(received).toBeEmpty();
       await page.getByTestId("transfer-amount").fill("0.1");
       await expect(page.getByTestId("transfer-fee")).toHaveText(/^Fee about 0\.00002.* · You receive about 0\.1/);
+      await expect(received).toHaveText("+0.10000000 tDASH");
       await expect(page.getByTestId("transfer-continue")).toBeEnabled();
     },
   },
