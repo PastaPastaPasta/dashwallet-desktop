@@ -204,6 +204,18 @@ const LATER: Record<string, { scenario: string; go: (page: Page) => Promise<void
       await page.getByTestId("transfer-unavailable").waitFor();
     },
   },
+  "transfer-empty-amount": {
+    scenario: "funded",
+    go: (page) => openTransfer(page, "coreToShielded"),
+  },
+  "transfer-to-picker": {
+    scenario: "funded",
+    go: async (page) => {
+      await openTransfer(page, "coreToShielded");
+      await page.getByTestId("transfer-to").click();
+      await expect(page.getByTestId("transfer-picker")).toBeVisible();
+    },
+  },
   "lock-wait": { scenario: "locked-throttled", go: (page) => page.getByTestId("lock-error").getByText("try again").waitFor() },
   // Auto lock while mixing: locked, and mixing goes on.
   "lock-mixing": { scenario: "coinjoin-locked-mixing", go: (page) => page.getByTestId("lock-mixing-continues").waitFor() },
@@ -510,6 +522,32 @@ for (const theme of THEMES) {
     // No row under the pointer.
     await page.mouse.move(0, 0);
     await shoot(page, "contacts", theme);
+  });
+}
+
+// The Contacts search when no contact matches: others on DashPay as the result, across the page,
+// with their pictures; and the one card when no one matches anywhere.
+for (const theme of THEMES) {
+  test(`visual contacts-search-network ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-avatars", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
+    await page.getByTestId("contacts-search").locator("input").fill("234");
+    await expect(page.getByTestId("network-row")).toHaveCount(3);
+    await page.getByTestId("network-row").nth(1).locator(".contact-avatar[data-picture]").waitFor();
+    await page.getByTestId("contacts-no-saved-match").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "contacts-search-network", theme);
+  });
+
+  test(`visual contacts-search-none ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-registered", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
+    await page.getByTestId("contacts-search").locator("input").fill("zzz");
+    await page.getByTestId("contacts-no-match").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "contacts-search-none", theme);
   });
 }
 

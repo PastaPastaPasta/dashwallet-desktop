@@ -1200,8 +1200,15 @@ select.verbatim,
 }
 
 .page-contacts .contacts-list > .tx-groups,
-.page-contacts .contacts-list > .tx-groups > .tx-group:last-child {
+.page-contacts .contacts-list > .tx-groups > .tx-group:last-child,
+.page-contacts .contacts-list > .contacts-network {
   flex: 1 0 auto;
+}
+
+/* With the network search under them the groups keep their own height and its card is the one that
+   reaches the bottom: its top stays put while the search runs, answers or fails. */
+.page-contacts .contacts-list > .tx-groups:has(+ .contacts-network) {
+  flex: 0 0 auto;
 }
 
 .page-contacts .contacts-pane {
@@ -1274,6 +1281,7 @@ select.verbatim,
 .contact-row-username,
 .contact-row-note,
 .contacts-network-note,
+.contacts-search-note,
 .contacts-updating {
   margin: 0;
   overflow: hidden;
@@ -1297,6 +1305,38 @@ select.verbatim,
 
 .contacts-more {
   margin: 0 var(--dw-space-l) var(--dw-space-s);
+}
+
+/* Above "Others on DashPay" when no contact matched: in line with the card's title. */
+.contacts-search-note {
+  padding-inline: var(--dw-space-l);
+  overflow-wrap: anywhere;
+}
+
+/* The network search's rows while it runs: a result row's box, with nothing to press. The button's
+   room is kept by its hidden label, so a narrow list wraps as the result will. */
+.contact-row-skeleton > .contact-row:hover {
+  background: transparent;
+}
+
+.contact-row-skeleton > .contact-row-actions {
+  visibility: hidden;
+}
+
+.contact-row-skeleton .contact-avatar,
+.contact-skeleton-line {
+  background: var(--dw-role-separator);
+}
+
+.contact-skeleton-line {
+  inline-size: min(100%, 160px);
+  block-size: var(--dw-space-sm);
+  border-radius: var(--dw-radius-small);
+}
+
+.contact-skeleton-line.is-short {
+  inline-size: min(60%, 96px);
+  margin-block-start: var(--dw-space-xs);
 }
 
 .contact-avatar {
@@ -5588,6 +5628,20 @@ select.verbatim,
   .contact-row > .contact-row-trailing {
     justify-content: flex-start;
   }
+
+  /* With no chip and no note there is no second line: the row stays one line, the name level
+     with the avatar. */
+  .contact-row:has(> .contact-row-trailing:empty) > .contact-avatar {
+    grid-row: auto;
+  }
+
+  .contact-row:has(> .contact-row-trailing:empty) > .contact-row-text {
+    grid-column: auto;
+  }
+
+  .contact-row > .contact-row-trailing:empty {
+    display: none;
+  }
 }
 
 .contact-row-actions {
@@ -6575,6 +6629,11 @@ button.bell-row-open:focus-visible {
   white-space: nowrap;
 }
 
+.transfer-end > .transfer-end-balance {
+  align-self: stretch;
+  min-block-size: var(--dw-type-footnote-line);
+}
+
 .transfer-swap {
   display: grid;
   place-items: center;
@@ -6617,6 +6676,16 @@ button.bell-row-open:focus-visible {
 .transfer-amount-row .dash-button {
   flex: none;
   margin-bottom: 2px;
+}
+
+.transfer-fee {
+  min-block-size: var(--dw-type-footnote-line);
+}
+
+.transfer-amount-actions:not(:has(> .dash-button-why))::after {
+  content: "";
+  flex: 1 0 100%;
+  block-size: var(--dw-type-footnote-line);
 }
 
 .transfer-route {
@@ -9407,6 +9476,7 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
+.connect-owner,
 .connect-app-id {
   display: flex;
   flex-direction: column;

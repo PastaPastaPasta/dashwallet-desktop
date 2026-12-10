@@ -120,7 +120,7 @@ const STATES: Record<string, State> = {
     go: async (page) => {
       await openTransfer(page, "coreToPlatform");
       await page.getByTestId("transfer-amount").fill("1000");
-      await expect(page.getByTestId("transfer-fee")).toHaveClass("form-problem");
+      await expect(page.getByTestId("transfer-fee")).toContainClass("form-problem");
     },
   },
   "form-platform-mixing": {
@@ -366,10 +366,10 @@ test.describe("amounts keep their order under ar-XB", () => {
     await inOrder(to, "the sign before the amount", /(\+)(\p{Nd})/u);
   });
 
-  test("the picker's balances come before their unit", async ({ page }) => {
+  test("the From picker's balances come before their unit", async ({ page }) => {
     await open(page);
     await page.getByTestId("shortcut-transfer").click();
-    await page.getByTestId("transfer-to").click();
+    await page.getByTestId("transfer-from").click();
     await inOrder(page.getByTestId("transfer-picker-platform").locator(".transfer-end-balance"), "a picker balance");
   });
 
@@ -384,7 +384,7 @@ test.describe("amounts keep their order under ar-XB", () => {
     await open(page);
     await openTransfer(page, "coreToPlatform");
     await page.getByTestId("transfer-amount").fill("1000");
-    await expect(page.getByTestId("transfer-fee")).toHaveClass("form-problem");
+    await expect(page.getByTestId("transfer-fee")).toContainClass("form-problem");
     // A catalog sentence: ar-XB marks it, so the amount is a placeholder isolated from it.
     await expect(page.getByTestId("transfer-fee")).toContainText("\u202e");
     await inOrder(page.getByTestId("transfer-fee"), "the available amount");

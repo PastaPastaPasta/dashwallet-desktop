@@ -69,6 +69,9 @@ export const networkSearchQuery = (b: Pick<Backend, "searchUsers">, walletId: st
     },
   });
 
+/** How long a network search's answer is shown as current before it is asked again. */
+export const NETWORK_SEARCH_FRESH_MS = 60_000;
+
 /** `networkSearchQuery`; idle while `prefix` is `null`. A failure is shown with Try again, not
  * retried behind the user's back. */
 export function useNetworkSearch(walletId: string, identity: string, prefix: string | null) {
@@ -77,7 +80,7 @@ export function useNetworkSearch(walletId: string, identity: string, prefix: str
     ...networkSearchQuery(b, walletId, identity, prefix),
     enabled: prefix !== null,
     retry: false,
-    staleTime: 60_000,
+    staleTime: NETWORK_SEARCH_FRESH_MS,
   });
 }
 

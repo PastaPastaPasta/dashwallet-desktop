@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { CORE_TO_PLATFORM_STAGES, PLATFORM_TO_CORE_STAGES, RESUME_PLATFORM_FUND_STAGES } from "../src/transfer/progress";
-import { authorize, fixtureUrl, openTransfer, trackPageErrors } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openTransfer, trackPageErrors } from "./helpers";
 import { amountsInClear, breakdownInPlace, callsOf, FEE_ON_NEXT_STEP, hold, lastGrant, moveProgressAt, reconciles, release, TRANSFER_STATES } from "./transfer";
 
 /** A Shielded address of the fixture's network, for Pay from Shielded. */
@@ -26,6 +26,65 @@ test.describe("Transfer states", () => {
       expect(errors).toEqual([]);
     });
   }
+});
+
+test("only the From picker shows account balances", async ({ page }) => {
+  await open(page, "funded");
+  await openTransfer(page, "coreToShielded");
+  const picker = page.getByTestId("transfer-picker");
+
+  await page.getByTestId("transfer-to").click();
+  await expect(picker.getByRole("button", { name: /Shielded.*private payments/ })).toBeVisible();
+  await expect(picker.getByRole("button", { name: /Platform.*DashPay identity/ })).toBeVisible();
+  await expect(picker.locator(".transfer-end-balance")).toHaveCount(0);
+
+  await page.getByTestId("transfer-from").click();
+  for (const pool of ["core", "shielded", "platform"]) {
+    await expect(picker.getByTestId(`transfer-picker-${pool}`).locator(".transfer-end-balance")).toContainText(/\d.*tDASH/);
+  }
+});
+
+test("the To amount appears and clears without moving the form", async ({ page }) => {
+  await open(page, "funded");
+  await openTransfer(page, "coreToShielded");
+  await fontsReady(page);
+  const to = page.getByTestId("transfer-to");
+  const amount = page.getByTestId("transfer-amount");
+  const received = to.locator(".transfer-end-balance");
+  const boxes = () => Promise.all([received, to, amount, page.getByTestId("transfer-continue")].map((el) => el.boundingBox()));
+
+  await expect(received).toBeEmpty();
+  await expect(to).toHaveAccessibleName("To: Shielded. Transfer to");
+  const initial = await boxes();
+  expect(initial[0]?.height).toBeGreaterThan(0);
+
+  await amount.fill("0.001");
+  await expect(page.getByTestId("transfer-fee")).toContainText("Fee about");
+  await expect(received).toHaveText(/^\+\d\.\d{8} tDASH$/);
+  expect(await boxes()).toEqual(initial);
+
+  await amount.clear();
+  await expect(received).toBeEmpty();
+  expect(await boxes()).toEqual(initial);
+});
+
+test("the To picker excludes From, including after a source change", async ({ page }) => {
+  await open(page, "funded");
+  await openTransfer(page, "coreToShielded");
+  const to = page.getByTestId("transfer-to");
+  const picker = page.getByTestId("transfer-picker");
+
+  await to.click();
+  await expect(picker.getByTestId("transfer-picker-core")).toHaveCount(0);
+  await expect(picker.getByTestId("transfer-picker-shielded")).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByTestId("transfer-from").click();
+  await picker.getByTestId("transfer-picker-shielded").click();
+  await expect(page.getByTestId("transfer-from")).toHaveAttribute("data-pool", "shielded");
+  await expect(to).toHaveAttribute("data-pool", "core");
+  await to.click();
+  await expect(picker.getByTestId("transfer-picker-shielded")).toHaveCount(0);
+  await expect(picker.getByTestId("transfer-picker-core")).toHaveAttribute("aria-pressed", "true");
 });
 
 for (const route of ["coreToShielded", "coreToPlatform"] as const) {

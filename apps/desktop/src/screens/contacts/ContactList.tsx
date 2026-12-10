@@ -1,10 +1,10 @@
 // The Contacts list (DP2-07): the engine's sections as groups (D1, D5), one button per row (D7,
-// D13), and the network search under them (D6).
+// D13), and the network search under them (D6), or in their place when no contact matches.
 
 import { useId, useRef, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import type { ContactSummaryInfo, UserHit } from "../../api/generated/types";
-import { Chip, DashButton } from "../../components/basics";
-import { avatarLetters, initials, moveFocus, relationTitle, rowChips, rowNote, shownName, subtitle, type Group, type RowChip } from "../../contacts/model";
+import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
+import { avatarLetters, initials, moveFocus, NETWORK_SHOWN, relationTitle, rowChips, rowNote, shownName, subtitle, type Group, type RowChip } from "../../contacts/model";
 import { useT } from "../../i18n";
 import { Avatar } from "./Avatar";
 
@@ -141,7 +141,10 @@ function ContactGroup({
   );
 }
 
-/** "Others on DashPay": the users the network search found who are not in the lists above (D6). */
+/** "Others on DashPay": the users the network search found who are not in the lists above (D6).
+ * A row opens that user's card, and "Add contact" beside it says so. While the search runs, its
+ * placeholder rows hold the room the answer's rows take (a row's own box, its button's room
+ * included), so nothing moves when it arrives. */
 export function NetworkResults({
   state,
   shown,
@@ -159,15 +162,43 @@ export function NetworkResults({
 }) {
   const t = useT();
   const titleId = useId();
+  const rows = useRef<HTMLUListElement>(null);
+  // Arrows, Home and End move between the result rows, as between the contacts above (D13).
+  const onKeyDown = (e: KeyboardEvent) => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>("[data-identity]");
+    if (!row) return;
+    const next = moveFocus(shown.map((h) => h.identity), row.dataset.identity ?? null, e.key);
+    if (next === null) return;
+    e.preventDefault();
+    rows.current?.querySelector<HTMLElement>(`[data-identity="${CSS.escape(next)}"]`)?.focus();
+  };
   return (
-    <section className="tx-group card-l1" aria-labelledby={titleId} aria-busy={state === "loading"} data-testid="contacts-network">
+    <section className="tx-group card-l1 contacts-network" aria-labelledby={titleId} aria-busy={state === "loading"} data-testid="contacts-network">
       <h2 className="contacts-group-title" id={titleId}>
         {t("contacts.network.title")}
       </h2>
       {state === "loading" && (
-        <p className="contacts-network-note" role="status">
-          {t("contacts.searching")}
-        </p>
+        <>
+          <VisuallyHidden>
+            <span role="status">{t("contacts.searching")}</span>
+          </VisuallyHidden>
+          <ul className="tx-group-rows" aria-hidden="true" data-testid="contacts-network-loading">
+            {Array.from({ length: NETWORK_SHOWN }, (_, i) => (
+              <li key={i} className="contact-row-item has-actions contact-row-skeleton">
+                <span className="contact-row tx-row">
+                  <span className="contact-avatar contact-avatar-row" />
+                  <span className="contact-row-text tx-row-text">
+                    <span className="contact-skeleton-line" />
+                    <span className="contact-skeleton-line is-short" />
+                  </span>
+                </span>
+                <span className="contact-row-actions">
+                  <span className="dash-button dash-button-tintedBlue dash-button-small">{t("contacts.add")}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       {state === "error" && (
         <p className="contacts-network-note" role="alert" data-testid="contacts-network-error">
@@ -183,16 +214,16 @@ export function NetworkResults({
         </p>
       )}
       {state === "done" && shown.length > 0 && (
-        <ul className="tx-group-rows">
+        <ul className="tx-group-rows" ref={rows} onKeyDown={onKeyDown}>
           {shown.map((h) => {
-            const displayName = h.displayName?.trim();
+            const name = h.displayName?.trim() || h.username;
             return (
               <Row
                 key={h.identity}
-                letters={initials(displayName || h.username)}
+                letters={initials(name)}
                 identity={h.identity}
-                name={displayName || h.username}
-                sub={displayName ? `@${h.username}` : null}
+                name={name}
+                sub={name === h.username ? null : `@${h.username}`}
                 trailing={
                   <>
                     {h.relation !== "stranger" && <span className="contact-row-note">{relationTitle(h.relation)}</span>}
@@ -202,6 +233,13 @@ export function NetworkResults({
                 data-testid="network-row"
                 data-identity={h.identity}
                 onClick={() => onPick(h)}
+                after={
+                  <span className="contact-row-actions">
+                    <DashButton variant="tintedBlue" size="small" data-testid="network-row-add" aria-label={t("contacts.network.addName", { name })} onClick={() => onPick(h)}>
+                      {t("contacts.add")}
+                    </DashButton>
+                  </span>
+                }
               />
             );
           })}

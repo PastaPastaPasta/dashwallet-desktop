@@ -29,6 +29,11 @@ export const contacts = {
   updating: "Updating contacts…",
   noMatch: "There are no contacts that match “{text}”",
   noMatchHint: "Try another name.",
+  /** The same card once the network search, run from two characters, found no one else either. */
+  noMatchAnywhere: "No contacts or others on DashPay match “{text}”",
+  noMatchAnywhereHint: "Try another name or username.",
+  /** Above "Others on DashPay" when it is the result: no saved contact matched the search. */
+  noSavedMatch: "None of your contacts match “{text}”.",
   clearSearch: "Clear search",
   search: "Search contacts or a username",
   sortBy: "Sort by",
@@ -59,6 +64,8 @@ export const contacts = {
   network: {
     title: "Others on DashPay",
     more: "Show more results",
+    /** A result row's Add contact, named for a screen reader. */
+    addName: "Add contact {name}",
   },
   chips: {
     settingUp: "Setting up",
