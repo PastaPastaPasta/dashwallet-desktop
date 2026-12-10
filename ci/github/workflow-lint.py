@@ -13,6 +13,8 @@
    then signed. A local composite action may keep actions/cache steps for other workflows only behind
    `if: inputs.cache == 'true'`, and a release workflow must call it with `cache: 'false'`.
 3. Container and service images in the release workflows are pinned by @sha256 digest.
+4. Signing and publishing may use the runner's installed tools and the pinned osslsigncode build.
+   Their workflows cannot install osslsigncode or GnuPG with Homebrew.
 
 The files are parsed as YAML (PyYAML, part of the hosted Ubuntu runner's Python), so flow style, quoting
 and anchors read as GitHub reads them. Exits 1 and prints every break.
@@ -36,6 +38,12 @@ GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
 CCACHE_CMD = re.compile(r"\b(?:CC|CXX)\s*=\s*['\"]?[^\n;|&]*\bccache\b", re.I)
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
+SIGNING_WORKFLOWS = ("release-sign.yml", "release-publish-signed.yml")
+BREW_SIGNING_TOOLS = re.compile(
+    r"(?:^|[;&|])[ \t]*(?:[A-Za-z_]\w*=[^\s;&|]*[ \t]+)*"
+    r"brew[ \t]+(?:install|reinstall|upgrade)[ \t]+[^\n;&|]*\b(?:osslsigncode|gnupg)\b",
+    re.MULTILINE,
+)
 
 
 class Loader(yaml.SafeLoader):
@@ -136,7 +144,7 @@ def has_cache_steps(doc) -> bool:
     return any(str(ref).split("@", 1)[0].rstrip("/").lower() in CACHE_ACTIONS for _, ref, _ in uses_sites(doc))
 
 
-def cache_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
+def release_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
     rel = path.relative_to(root)
     composite = isinstance(doc, dict) and "runs" in doc
     errors = []
@@ -189,6 +197,8 @@ def cache_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
     for where, script in run_scripts(doc):
         if COMPILER_CACHE.search(script) or CCACHE_CMD.search(script):
             errors.append(f"{rel}: {where}: a run script sets up a compiler cache in a release build")
+        if path.name in SIGNING_WORKFLOWS and BREW_SIGNING_TOOLS.search(script.replace("\\\n", " ")):
+            errors.append(f"{rel}: {where}: use the pinned osslsigncode build and runner GnuPG")
     return errors
 
 
@@ -227,7 +237,7 @@ def lint(root: pathlib.Path) -> list[str]:
         if path not in docs:
             errors.append(f"{path.relative_to(root)}: used by a release workflow but missing or unreadable")
             continue
-        errors += cache_breaks(root, path, docs[path])
+        errors += release_breaks(root, path, docs[path])
         for where, ref, site in uses_sites(docs[path]):
             ref = str(ref).strip()
             if ref.startswith("./"):
@@ -251,7 +261,7 @@ def main() -> int:
         print(f"::error::workflow-lint: {e}", file=sys.stderr)
     if errors:
         return 1
-    print("workflow-lint: every action is pinned by SHA and the release workflows restore no Actions cache")
+    print("workflow-lint: action pins, signing tools and release cache rules passed")
     return 0
 
 

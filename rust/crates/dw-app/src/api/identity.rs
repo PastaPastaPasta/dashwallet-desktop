@@ -15,6 +15,7 @@ mod marketplace;
 mod names;
 mod platform_addresses;
 mod registration;
+mod send_route;
 mod shielded;
 mod startup;
 mod tokens;
@@ -46,6 +47,7 @@ use self::shielded::{
     ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, StuckShieldFunding,
     UnshieldToPlatformOutcome,
 };
+use self::send_route::{SendRouteQuote, SendRouteSource, SendRouteView};
 use self::startup::{
     DashPayStatus, DashPaySyncStatus, ProtocolCompatibility, QuorumSource, SyncPassReport,
 };
@@ -742,6 +744,101 @@ commands! {
     ) -> MoveToCoreOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         Ok(dashpay.move_to_core(amount.into(), to, exit_of, grant, progress_id).await?.into())
+    }
+
+    /// Pay ▸ a two-step payment of `amount_duffs` from the Shielded or
+    /// Platform balance to the Dash address `recipient`: what step 1 moves
+    /// to the wallet's own Dash wallet and what step 2 pays.
+    #[facade(
+        "NetworkSession::route_check_recipient",
+        "NetworkSession::route_refuse_off",
+        "DashPay::move_to_core_quote",
+        "DashPay::unshield_quote"
+    )]
+    fn send_route_quote(
+        state,
+        wallet_id: String,
+        source: SendRouteSource,
+        recipient: String,
+        amount_duffs: u64,
+    ) -> SendRouteQuote {
+        let wallet = parse_wallet_id(&wallet_id)?;
+        let session = state.session().await?;
+        session.route_refuse_off(wallet)?;
+        session.route_check_recipient(&recipient, amount_duffs)?;
+        let dashpay = state.dashpay(&wallet_id).await?;
+        send_route::quote(&dashpay, source, recipient, amount_duffs).await
+    }
+
+    /// Records the two-step payment, then runs step 1 to a fresh receiving
+    /// address of the wallet under `grant` (a `platformOp` grant of the
+    /// quote's caps). Refused when step 1 would now take more than
+    /// `step1_credits`, or while another two-step payment is unfinished.
+    #[facade(
+        "NetworkSession::route_refuse_off",
+        "NetworkSession::route_records",
+        "NetworkSession::route_views",
+        "NetworkSession::route_begin",
+        "NetworkSession::route_note_step1",
+        "DashPay::move_to_core",
+        "DashPay::unshield_to_core"
+    )]
+    fn send_route_start(
+        state,
+        wallet_id: String,
+        source: SendRouteSource,
+        recipient: String,
+        amount_duffs: u64,
+        step1_credits: String,
+        grant: String,
+    ) -> SendRouteView {
+        let wallet = parse_wallet_id(&wallet_id)?;
+        let session = state.session().await?;
+        let dashpay = state.dashpay(&wallet_id).await?;
+        let credits = shielded::parse_credits(&step1_credits)?;
+        let _in_flight = state.broadcasting();
+        let args = (source, recipient, amount_duffs, credits);
+        send_route::start(&session, &dashpay, wallet, args, grant).await
+    }
+
+    /// The wallet's two-step payments, oldest first, each with its state.
+    #[facade("NetworkSession::route_views")]
+    fn send_routes(state, wallet_id: String) -> Vec<SendRouteView> {
+        let wallet = parse_wallet_id(&wallet_id)?;
+        let session = state.session().await?;
+        let dashpay = state.dashpay(&wallet_id).await?;
+        send_route::views(&session, &dashpay, wallet).await
+    }
+
+    /// Step 2 of a ready two-step payment: pays the recipient the route's
+    /// amount from the Dash wallet under `grant` (a `spend` grant), at most
+    /// once.
+    #[facade("NetworkSession::route_draft", "NetworkSession::route_send")]
+    fn send_route_finish(state, wallet_id: String, id: String, grant: String) -> SendRouteView {
+        let wallet = parse_wallet_id(&wallet_id)?;
+        let session = state.session().await?;
+        let dashpay = state.dashpay(&wallet_id).await?;
+        let _in_flight = state.broadcasting();
+        send_route::finish(&session, &dashpay, wallet, &id, grant).await
+    }
+
+    /// Cancels an unfinished two-step payment: step 2 never runs, and what
+    /// step 1 moved stays in the Dash wallet.
+    #[facade("NetworkSession::route_cancel")]
+    fn send_route_cancel(state, wallet_id: String, id: String) -> SendRouteView {
+        let wallet = parse_wallet_id(&wallet_id)?;
+        let session = state.session().await?;
+        let dashpay = state.dashpay(&wallet_id).await?;
+        send_route::cancel(&session, &dashpay, wallet, &id).await
+    }
+
+    /// Forgets a two-step payment that ended.
+    #[facade("NetworkSession::route_dismiss")]
+    fn send_route_dismiss(state, wallet_id: String, id: String) -> () {
+        let wallet = parse_wallet_id(&wallet_id)?;
+        let session = state.session().await?;
+        let dashpay = state.dashpay(&wallet_id).await?;
+        send_route::dismiss(&session, &dashpay, wallet, &id).await
     }
 
     /// What cancelling the held move or contact payment `of` takes: its

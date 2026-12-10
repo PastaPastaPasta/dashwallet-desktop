@@ -1,6 +1,9 @@
 import type { Tree } from "../core";
 
 export const common = {
+  pendingAmount: "{amount} pending",
+  fundsConfirming: "{amount} is still confirming. Try again in a few minutes.",
+  noSpendable: "No spendable Dash is available.",
   cancel: "Cancel",
   save: "Save",
   /** "a, b and c": the last two items of a list. */

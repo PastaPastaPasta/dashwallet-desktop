@@ -361,6 +361,20 @@ impl Engine {
         self.handle.spawn_blocking(move || f(&dir)).await?
     }
 
+    /// Clears sign-ins for every wallet of the network, including unloaded wallets.
+    pub async fn clear_gift_card_sessions(&self, network: &DashNetwork) -> Result<(), EngineError> {
+        network.validate()?;
+        let sessions = self.shared.sessions.lock().await;
+        if sessions.contains_key(network) {
+            return Err(EngineError::InvalidArgument(
+                "close the network before clearing gift card sessions".into(),
+            ));
+        }
+        let dir = self.network_dir(network)?;
+        self.run_blocking(move || crate::gift_card_rows::clear_gift_card_sessions(&dir))
+            .await
+    }
+
     /// Whether `network` has a verified before-upgrade snapshot to restore.
     pub async fn restore_available(&self, network: &DashNetwork) -> Result<bool, EngineError> {
         self.with_network_dir(network, crate::store_upgrade::restore_available)

@@ -30,6 +30,7 @@ import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, home
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { firstShownRows } from "../format/tx";
 import { CoinJoinCard } from "./coinjoin/CoinJoinCard";
+import { mixingTileSubtitle, ResumeSheetPart, ResumeTileAction, useResumeMixing } from "./coinjoin/ResumeMixing";
 import { useCoinJoinStatus } from "../coinjoin/queries";
 import { DashPayCard, defaultCardAction, moveToDashWallet } from "./dashpay/DashPayCard";
 import { identityCardAction } from "./dashpay/MyProfile";
@@ -47,6 +48,7 @@ import { ShieldedClosedNotice } from "./ShieldedClosedNotice";
 import { usePlatformHold } from "./PlatformMoveSheet";
 import { TransferSheet, useTransferPools } from "./TransferSheet";
 import { UnfinishedTransfersCard } from "./UnfinishedTransfersCard";
+import { SendRoutesCard } from "./pay/SendRoute";
 import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
 import { SAVED_LINKS_KEY } from "./SavedLinks";
@@ -68,11 +70,11 @@ const POOL_INFO = {
 
 
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
-function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void }) {
+function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode }) {
   const tr = useT();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
-  return (
+  const cell = (
     <div
       className="breakdown-cell"
       data-testid={testId}
@@ -107,6 +109,16 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
       )}
       <span className="breakdown-subtitle">{subtitle}</span>
       {detail && <span className="breakdown-tooltip" role="tooltip" id={detailId}>{detail}</span>}
+    </div>
+  );
+  // The tile opens its info sheet: its own action sits beside it, not inside it.
+  if (!action) return cell;
+  return (
+    <div className="breakdown-slot">
+      {cell}
+      <div className="breakdown-action" data-testid={`${testId}-action`}>
+        {action}
+      </div>
     </div>
   );
 }
@@ -157,6 +169,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const fiat = useFiat();
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
+  const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
   return (
     <section className="hero" data-testid="hero" aria-label={tr("home.hero.label")}>
       {network.kind === "mainnet" ? <span className="network-capsule-slot" /> : <NetworkCapsule network={network} testId="hero-capsule" />}
@@ -181,7 +194,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
       )}
       {home && <HeroFiat fiat={fiat} duffs={home.total} hidden={discreet} />}
       {home && balances && (
-        <div className="hero-breakdown" data-testid="hero-breakdown">
+        <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
           {breakdownRows(home.pools).map((row, i) => {
             const reading = home.pools[row.pool];
             let subtitle = "";
@@ -190,7 +203,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
               subtitle = corePending(balances, fmt);
               detail = coreDetails(balances, fmt);
             }
-            if (row.pool === "mixing" && coinjoin && coinjoin.state === "idle") subtitle = tr("coinjoin.stopped");
+            if (row.pool === "mixing" && coinjoin) subtitle = mixingTileSubtitle(resume);
             if (row.pool === "shielded" && known(reading)) subtitle = shieldedSyncing ? tr("home.shielded.syncing") : shieldedStale ? tr("home.shielded.stale") : subtitle;
             if (!discreet && row.pool === "shielded") detail = shieldedDetails(shieldedHold, (duffs) => `${fmt(duffs)} ${unit}`, shieldedPendingCredits);
             if (!discreet && row.pool === "platform" && known(reading)) {
@@ -210,6 +223,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
                   testId={`breakdown-${row.pool}`}
                   fiat={known(reading) && <FiatLine fiat={fiat} duffs={reading} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
                   onOpen={() => setInfoPool(row.pool)}
+                  action={row.pool === "mixing" && resume.resume ? <ResumeTileAction r={resume} onRefused={() => setInfoPool("mixing")} /> : undefined}
                 />
               </Fragment>
             );
@@ -220,6 +234,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
       {infoPool && info && (
         <Sheet title={info.title} width="small" testId="balance-info-sheet" onClose={() => setInfoPool(null)}>
           <p className="sheet-text" data-testid="balance-info-text">{info.text}</p>
+          {infoPool === "mixing" && <ResumeSheetPart r={resume} />}
           {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit) && (
             <p className="field-hint" data-testid="balance-info-status">
               {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit)}
@@ -598,6 +613,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <HomeInvitationCard />
         <DroppedNoticeBanner walletId={walletId} network={network} />
         <UnfinishedTransfersCard walletId={walletId} network={network} />
+        <SendRoutesCard walletId={walletId} network={network} />
         <ExportStagingBanner />
         <RatesConsentCard network={network} />
         <BackupReminder walletId={walletId} />

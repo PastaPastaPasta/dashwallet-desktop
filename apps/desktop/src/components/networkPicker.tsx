@@ -33,7 +33,7 @@ export function useNetworkPicker() {
   const backend = useBackend();
   const client = useQueryClient();
   const query = useNetworkChoice();
-  // A first run (#1867): no network is open until this choice opens one.
+  // A first run (issue 1867): no network is open until this choice opens one.
   const firstRun = query.data?.firstRun === true;
   const wallets = useWallets(!firstRun);
   const lock = useLockStatus(!firstRun);

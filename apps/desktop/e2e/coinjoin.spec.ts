@@ -140,7 +140,7 @@ test("acceptance: mixing starts and stops from the page", async ({ page }) => {
   // Then the mixer joins a queue.
   await mixerMoves(page, { status: { kind: "waitingInQueue" }, progress: { overallPercent: 12.5, denominatedPercent: 40, partiallyMixedPercent: 10, mixedPercent: 5, averageRounds: 0.4 } });
   await expect(status(page)).toHaveAttribute("data-state", "mixing");
-  await expect(page.getByTestId("coinjoin-status-percent")).toHaveText("12%");
+  await expect(page.getByTestId("coinjoin-status-percent")).toHaveText("4%");
   await expect(page.getByTestId("coinjoin-status-line")).toHaveText("Submitted to masternode, waiting in queue .");
   // Stop asks first (D8); Cancel keeps mixing.
   await page.getByTestId("coinjoin-action").click();
@@ -163,7 +163,7 @@ test("acceptance: mixing starts and stops from the page", async ({ page }) => {
 test("D1: the Home card shows while mixing, opens the page, and stops with a confirmation", async ({ page }) => {
   await open(page, "coinjoin-mixing");
   await expect(card(page)).toHaveAttribute("data-state", "mixing");
-  await expect(page.getByTestId("coinjoin-card-percent")).toHaveText("42%");
+  await expect(page.getByTestId("coinjoin-card-percent")).toHaveText("30%");
   await expect(page.getByTestId("coinjoin-card-mixed")).toContainText(" of ");
   await page.getByTestId("coinjoin-card-action").click();
   await page.getByTestId("coinjoin-stop-confirm").click();

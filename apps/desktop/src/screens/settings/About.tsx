@@ -146,13 +146,13 @@ export function AboutTab() {
             {launch.network.dirName}
           </DetailRow>
           <DetailRow label={t("settings.about.userAgent")} testId="settings-about-agent">
-            {node.data ? node.data.userAgent : pendingText(node)}
+            {node.data ? <bdi dir="ltr">{node.data.userAgent}</bdi> : pendingText(node)}
           </DetailRow>
           <DetailRow label={t("settings.about.dataDir")} testId="settings-about-data-dir">
-            {node.data ? <CopyValue value={node.data.dataDir} action={t("settings.about.copyDataDir")} mono /> : pendingText(node)}
+            {node.data ? <CopyValue value={node.data.dataDir} action={t("settings.about.copyDataDir")} mono ltr /> : pendingText(node)}
           </DetailRow>
           <DetailRow label={t("settings.about.backups")} testId="settings-about-backups">
-            {backups.data ? <CopyValue value={backups.data} action={t("settings.about.copyBackups")} mono /> : pendingText(backups)}
+            {backups.data ? <CopyValue value={backups.data} action={t("settings.about.copyBackups")} mono ltr /> : pendingText(backups)}
           </DetailRow>
         </dl>
       </SettingsCard>
