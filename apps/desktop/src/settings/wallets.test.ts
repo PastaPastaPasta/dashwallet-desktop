@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IpcBackend } from "../api/tauri";
 import { installFixture, type FixtureHandle } from "../fixture";
 import { FIXTURE_PASSPHRASE as PASS, FIXTURE_WALLET_ID as A, SECOND_WALLET_ID as B, type ScenarioName } from "../fixture/scenarios";
+import { noteFunded } from "../app/backupReminder";
+import { readTxNote, writeTxNote } from "../history/notes";
 import { failureText, WRONG_PASSPHRASE } from "../onboarding/model";
 import { appError } from "../onboarding/testWorld";
 import { RemoveWalletModel, walletName, WalletsModel, WalletsText, WatchOnlyModel } from "./wallets";
@@ -330,6 +332,35 @@ describe("remove wallet", () => {
     await model.remove("");
     expect(model.step).toBe("done");
     expect(fixture.world.wallets).toEqual([]);
+  });
+
+  it("IOS110_removingWalletPurgesOnlyItsLocalNotesAndMetadata", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      get length() {
+        return store.size;
+      },
+      key: (i: number) => [...store.keys()][i] ?? null,
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+    writeTxNote(B, "tx-b", "Remove me");
+    writeTxNote(A, "tx-a", "Keep me");
+    noteFunded(B, 1000);
+    noteFunded(A, 2000);
+    localStorage.setItem(`dashpay.coinjoin.explainer.seen:${B}`, "1");
+    localStorage.setItem("dashpay.last-wallet:testnet", B);
+
+    const model = new RemoveWalletModel(b, B);
+    await model.load();
+    await model.remove(PASS);
+    expect(model.step).toBe("done");
+    expect(readTxNote(B, "tx-b")).toBe("");
+    expect(readTxNote(A, "tx-a")).toBe("Keep me");
+    expect(JSON.parse(store.get("dashwallet.backup-reminders") ?? "{}")).toEqual({ [A]: { fundedAt: 2000 } });
+    expect(store.has(`dashpay.coinjoin.explainer.seen:${B}`)).toBe(false);
+    expect(store.has("dashpay.last-wallet:testnet")).toBe(false);
   });
 });
 

@@ -502,6 +502,13 @@ export class PlatformMoveFlow extends Model {
     this.changed();
   }
 
+  /** Hides the sheet from an error fallback without cancelling grants or resetting state. */
+  hide() {
+    if (!this.open) return;
+    this.open = false;
+    this.changed();
+  }
+
   /** Confirm & move: the quote's grant, then `platformMoveToCore` to the quote's `to`, one of the
    * wallet's own receiving addresses (one call at a time). Everything, or as the exit of the quote's
    * `exitOf` exactly its planned withdrawal, so the engine moves what Confirm showed or refuses. */

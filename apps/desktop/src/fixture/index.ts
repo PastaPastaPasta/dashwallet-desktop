@@ -102,6 +102,8 @@ export interface FixtureOptions {
   wcConfigured?: boolean;
   /** `wcPersistenceBlocked=yes|no`: simulate an unreadable saved WalletConnect state file. */
   wcPersistenceBlocked?: boolean;
+  /** `wcVerify=verified|unverified|domainMismatch|scam`: verification status on paired proposals. */
+  wcVerify?: "verified" | "unverified" | "domainMismatch" | "scam";
 }
 
 export interface FixtureHandle {
@@ -287,6 +289,9 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   if (opts.wcConfigured !== undefined) world.walletConnect = { ...world.walletConnect, configured: opts.wcConfigured };
   if (opts.wcPersistenceBlocked !== undefined) {
     world.walletConnect = { ...world.walletConnect, persistenceBlocked: opts.wcPersistenceBlocked };
+  }
+  if (opts.wcVerify !== undefined) {
+    world.walletConnect = { ...world.walletConnect, verifyStatus: opts.wcVerify };
   }
   const failures = new Map(Object.entries(opts.failures ?? {}) as [CommandName, ErrorClass][]);
   const calls: string[] = [];
@@ -477,6 +482,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
   const mainnetLook = oneOf(p, "mainnetLook", ["1", "yes"] as const) !== undefined || undefined;
   const wcCfg = oneOf(p, "wcConfigured", ["yes", "no"] as const);
   const wcBlocked = oneOf(p, "wcPersistenceBlocked", ["yes", "no"] as const);
+  const wcVerify = oneOf(p, "wcVerify", ["verified", "unverified", "domainMismatch", "scam"] as const);
   return {
     scenario,
     theme,
@@ -504,6 +510,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     mainnetLook,
     wcConfigured: wcCfg === undefined ? undefined : wcCfg === "yes",
     wcPersistenceBlocked: wcBlocked === undefined ? undefined : wcBlocked === "yes",
+    wcVerify,
   };
 
 }
