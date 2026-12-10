@@ -624,6 +624,16 @@ export function lock(): Promise<LockOutcome> {
 }
 
 /**
+ * The auto-lock: `lock`, except while a wallet mixes toward its
+ * target. Then the vault locks for everything but mixing, which goes
+ * on (`mixingContinues` in the status), and locks fully once mixing
+ * finishes, stops or fails.
+ */
+export function autoLock(): Promise<LockOutcome> {
+  return invoke<LockOutcome>("auto_lock");
+}
+
+/**
  * The report of the last revocation of every lease on this network
  * since its session opened, or `null`: whatever revoked them (`lock`,
  * the relock timer, the console's `walletlock`, `encryptVault`,
@@ -4525,6 +4535,7 @@ export type CommandArgs = {
   unlock_for: { passphrase: string; timeoutSecs: number; mixingOnly: boolean };
   relock_pending: {  };
   lock: {  };
+  auto_lock: {  };
   last_lock_report: {  };
   create_vault: { passphrase: string | null };
   encrypt_vault: { newPassphrase: string; grantId: string };
@@ -5032,6 +5043,7 @@ export type CommandResults = {
   unlock_for: LockStatus;
   relock_pending: boolean;
   lock: LockOutcome;
+  auto_lock: LockOutcome;
   last_lock_report: LockOutcome | null;
   create_vault: LockStatus;
   encrypt_vault: LockStatus;
@@ -5541,6 +5553,7 @@ export const COMMANDS: Record<CommandName, string> = {
   unlock_for: "vault",
   relock_pending: "vault",
   lock: "vault",
+  auto_lock: "vault",
   last_lock_report: "vault",
   create_vault: "vault",
   encrypt_vault: "vault",

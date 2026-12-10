@@ -60,7 +60,7 @@ test("PAY-MIX Available and the over-balance refusal follow the coin source here
   await expect(page.getByText("Available: 0.50000000 tDASH")).toBeVisible();
   await page.getByTestId("pay-amount").fill("0.8");
   const reason =
-    "The amount exceeds the 0.50000000 tDASH a normal payment can spend. To spend fully mixed coins, choose Advanced: coins, fee and change ▸ Fully mixed funds only (CoinJoin).";
+    "The amount exceeds the 0.50000000 tDASH a normal payment can spend. To spend fully mixed coins, choose Advanced ▸ Fully mixed funds only (CoinJoin).";
   await expect(page.locator(".field-error")).toHaveText(reason);
   await expect(page.getByTestId("pay-problem")).toHaveText(reason);
   await expect(page.getByTestId("pay-continue")).toBeDisabled();
@@ -98,7 +98,6 @@ test("PAY-MIX r1 a refusal under Selected coins gives no normal-payment or mixin
   await page.getByTestId("pay-frequent-chip").first().click();
   await page.getByTestId("pay-amount").fill("0.2");
   await openPaySection(page, "pay-more-options");
-  await page.getByTestId("pay-advanced").locator("summary").click();
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
   await page.getByTestId("coin-choice-selected").check();
   await page.getByRole("checkbox", { name: /^Use 0\.10 / }).check();

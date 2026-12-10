@@ -621,7 +621,8 @@ test.describe("Coin Selection", () => {
     await boxes.nth(1).check();
     await page.getByTestId("coins-pay").click();
     await expect(page.getByTestId("page-pay")).toBeVisible();
-    await expect(page.getByTestId("pay-advanced")).toHaveAttribute("open");
+    await expect(page.getByTestId("pay-more-options-toggle")).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByTestId("pay-advanced")).toBeVisible();
     await expect(page.getByTestId("coin-choice-selected")).toBeChecked();
     await expect(page.getByTestId("coin-table").locator("tbody input:checked")).toHaveCount(2);
   });

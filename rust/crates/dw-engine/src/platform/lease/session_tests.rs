@@ -166,6 +166,17 @@ impl Fixture {
         self.chain.install(&self.session);
     }
 
+    /// The lock states the session's `VaultLockState` events reported, in
+    /// order.
+    pub(crate) fn lock_events(&self) -> Vec<dw_vault::LockState> {
+        (self.rec.events().into_iter())
+            .filter_map(|e| match e {
+                crate::EngineEvent::VaultLockState { state, .. } => Some(state),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub(crate) fn grant(&self, purpose: GrantPurpose, credential: Credential<'_>) -> String {
         self.session
             .vault()
@@ -568,12 +579,12 @@ impl Fixture {
             .count()
     }
 
-    fn draft(&self, amount: u64) -> Arc<crate::send::TxDraft> {
+    pub(crate) fn draft(&self, amount: u64) -> Arc<crate::send::TxDraft> {
         self.draft_to(FOREIGN.into(), amount)
     }
 
     /// A fresh receive address of the wallet.
-    fn own_address(&self) -> String {
+    pub(crate) fn own_address(&self) -> String {
         let session = Arc::clone(&self.session);
         let id = self.wallet;
         let inner = Arc::clone(&session);
@@ -2478,8 +2489,9 @@ fn repair_self_spends_every_coin_recorded_before_its_broadcast() {
     );
     assert_eq!(permit.finish(false), FlowOutcome::MaybeSent);
     assert_eq!(status(), Some(DispatchState::MaybeSent));
-    // Another funding's lock, Built and never sent, holds `a` too.
-    f.track_lock(50, 3, &[a], AssetLockStatus::Built);
+    // Another funding's lock, Built and never sent, holds its own coin.
+    let other = f.credit(3, COIN / 4);
+    f.track_lock(50, 3, &[other], AssetLockStatus::Built);
     // The step's own lock, Built and withheld.
     f.track_lock(51, 0, &[a], AssetLockStatus::Built);
     let (leases, w) = (Arc::clone(&s.leases), f.wallet);

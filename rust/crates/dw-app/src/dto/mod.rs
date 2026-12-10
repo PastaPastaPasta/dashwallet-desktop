@@ -519,6 +519,12 @@ pub struct LockStatus {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub unsealed_links: bool,
+    /// Locked while CoinJoin mixing continues (auto-lock while mixing):
+    /// `state` is `locked`, and the vault keeps its key for mixing alone
+    /// until mixing ends, then locks fully. Absent when `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub mixing_continues: bool,
     /// An encrypted vault still has a retiring OS-store copy of a previous
     /// data key recorded in `vault.dwv` because deleting it (or clearing the
     /// record) did not finish yet. Absent when `false`.
@@ -537,6 +543,7 @@ impl From<VaultStatus> for LockStatus {
             retry_after_secs,
             wallets_with_secrets,
             unsealed_links,
+            mixing_continues,
             os_key_retirement_pending,
         } = s;
         LockStatus {
@@ -547,6 +554,7 @@ impl From<VaultStatus> for LockStatus {
             retry_after_secs,
             wallets_with_secrets: wallets_with_secrets.iter().map(hex::encode).collect(),
             unsealed_links,
+            mixing_continues,
             os_key_retirement_pending,
         }
     }
@@ -791,6 +799,7 @@ mod tests {
             retry_after_secs: None,
             wallets_with_secrets: vec![],
             unsealed_links: false,
+            mixing_continues: false,
             os_key_retirement_pending: false,
         };
         let clean = serde_json::to_value(LockStatus::from(base.clone())).unwrap();
