@@ -4277,7 +4277,15 @@ refusal?: ShieldedRefusal,
  * The Core transaction (txid) of a shield or a withdrawal a scan
  * rebuilt after a restore or a restart, when its notes match one.
  */
-coreTxid?: string, };
+coreTxid?: string,
+/**
+ * Earliest possible time (UNIX seconds) for an undated scan-derived row.
+ */
+notBefore?: number,
+/**
+ * Latest possible time (UNIX seconds) for an undated scan-derived row.
+ */
+notAfter?: number, };
 
 export type ShieldedActivityKind = "shield" | "shieldFromCore" | "received" | "sent" | "unshield" | "withdrawal" | "identityCreate" | "identityTopUp" | "spend";
 

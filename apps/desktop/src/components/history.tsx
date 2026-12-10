@@ -13,12 +13,13 @@ import { Avatar } from "../screens/contacts/Avatar";
 import {
   contactAside,
   contactLetters,
-  dayTitle,
   detailDate,
   groupAmount,
-  groupByDay,
   groupChip,
   groupConsecutiveMixing,
+  groupHistoryRows,
+  historyBucketKey,
+  historyBucketTitle,
   isProblem,
   rowDate,
   rowParty,
@@ -30,6 +31,8 @@ import {
   txIcon,
   txTitle,
   weekday,
+  type HistoryBucket,
+  type TimeBounded,
   type TxIcon,
   type MixingGroup,
 } from "../format/tx";
@@ -182,20 +185,19 @@ export function TxGroups({
   testIdPrefix,
   decorate,
 }: {
-  rows: TxRow[];
+  rows: (TxRow & TimeBounded)[];
   ctx: RowContext;
   onOpen: (row: TxRow) => void;
   testIdPrefix: string;
   decorate?: (row: TxRow) => RowDecor;
 }) {
-  const groups = groupByDay(rows, rowDate);
+  const groups = groupHistoryRows(rows, ctx.now);
   return (
     <div className="tx-groups">
       {groups.map((g, i) => (
         <TxGroup
-          key={g.day?.getTime() ?? "undated"}
-          day={g.day}
-          rows={g.items}
+          key={historyBucketKey(g)}
+          bucket={g}
           ctx={ctx}
           onOpen={onOpen}
           decorate={decorate}
@@ -209,31 +211,28 @@ export function TxGroups({
 /** One day card (C8). A labelled group rather than a region: a long history must not fill the
  * landmark list with one entry per day. */
 function TxGroup({
-  day,
-  rows,
+  bucket,
   ctx,
   onOpen,
   decorate,
   testId,
 }: {
-  day: Date | null;
-  rows: TxRow[];
+  bucket: HistoryBucket<TxRow>;
   ctx: RowContext;
   onOpen: (row: TxRow) => void;
   decorate?: (row: TxRow) => RowDecor;
   testId: string;
 }) {
-  const t = useT();
   const titleId = useId();
-  const title = day ? dayTitle(day, ctx.now, ctx.locale) : t("components.history.undated");
-  const grouped = groupConsecutiveMixing(rows);
+  const title = historyBucketTitle(bucket, ctx.now, ctx.locale);
+  const grouped = groupConsecutiveMixing(bucket.items);
   return (
     <div className="tx-group card-l1" role="group" aria-labelledby={titleId} data-testid={testId}>
       <header className="tx-group-header">
         <h3 className="tx-group-day" id={titleId}>
           {title}
         </h3>
-        {day && <span className="tx-group-weekday">{weekday(day, ctx.locale)}</span>}
+        {bucket.kind === "day" && <span className="tx-group-weekday">{weekday(bucket.day, ctx.locale)}</span>}
       </header>
       <ul className="tx-group-rows" role="list">
         {grouped.map((item) =>

@@ -12,7 +12,7 @@ import { CopyValue, DetailRow } from "../components/detail";
 import { LoadingState } from "../components/history";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
-import { detailDate, isProblem, rowDate, shownAmount } from "../format/tx";
+import { detailBoundDate, detailDate, isProblem, rowDate, shownAmount } from "../format/tx";
 import { useModel } from "../onboarding/model";
 import { cancelFor, cancelResult, cancelResultText, CANCEL_COPY, recipientOf, type CancelKind, type PlatformCancelFlow } from "../platform/cancel";
 import { addressSendsOff } from "../platform/mainnetOff";
@@ -168,6 +168,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
   const unknown = isSettledUnknownRow(row);
   const shown = shownAmount(row.amount, row.txType);
   const date = rowDate(row);
+  const whenText = date ? detailDate(date, backend.locale) : detailBoundDate(row, backend.locale);
   const status = unknown
     ? settledUnknownText(row).text
     : replaced
@@ -209,9 +210,9 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
         </div>
         {!replaced && !(unknown && row.amount === 0) && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={display.full(shown.duffs, shown.signed)} unitName={unit} glyphFactor={0.8} />}
         <div className="tx-detail-status">
-          {date && (
+          {whenText && (
             <span className="tx-detail-date" data-testid="source-detail-when">
-              {detailDate(date, backend.locale)}
+              {whenText}
             </span>
           )}
           <span className={problem ? "tx-detail-state is-problem" : "tx-detail-state"} data-testid="source-detail-status">

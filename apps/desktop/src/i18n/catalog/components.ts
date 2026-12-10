@@ -96,6 +96,14 @@ export const components = {
   date: {
     /** A date and its time of day, each already formatted for the display locale. */
     at: "{date} at {time}",
+    /** Earliest bound on an undated Shielded row's time (card heading or detail). */
+    after: "After {date}",
+    /** Latest bound on an undated Shielded row's time (card heading or detail). */
+    before: "Before {date}",
+    /** Bounded date window for an undated Shielded row spanning two calendar days. */
+    between: "{from} – {to}",
+    /** Bounded time window on one calendar day in a row's details sheet. */
+    betweenOnDay: "{date}, {from} – {to}",
   },
   history: {
     mixingGroup: { one: "Mixing · {count} transaction", other: "Mixing · {count} transactions" },

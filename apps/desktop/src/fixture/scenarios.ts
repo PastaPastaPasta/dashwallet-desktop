@@ -1575,6 +1575,26 @@ const SCENARIOS = {
     ];
     return w;
   },
+  /** A restored Shielded Max send with no timestamp of its own, matched to the Oct 4 shield it spent:
+   * placed above October 4 under "After October 4, 2026" instead of in Undated at the bottom. */
+  "shielded-bounded": (t) => {
+    const w = base(t);
+    const oct4 = Math.floor(new Date(2026, 9, 4, 16, 0).getTime() / 1000);
+    const sep26 = Math.floor(new Date(2026, 8, 26, 11, 1).getTime() / 1000);
+    const confirmed = { kind: "confirmed" as const, confirmations: 120, instantLocked: false, chainLocked: true, maturesIn: null };
+    w.wallets[0].rows = [
+      { txid: "aa".repeat(32), recordIndex: 0, txType: "assetLock", category: "sent", status: confirmed, timestamp: oct4, blockHeight: 910_000, amount: -1_498_594, fee: 226, address: null, label: null, purpose: { kind: "shield" }, countsTowardBalance: true, involvesWatchOnly: false },
+      { txid: "bb".repeat(32), recordIndex: 0, txType: "platformTransfer", category: "received", status: confirmed, timestamp: sep26 + 60, blockHeight: 905_010, amount: 500_000, fee: null, address: "yUnshieldAddr1", label: "Unshield", countsTowardBalance: true, involvesWatchOnly: false },
+      { txid: "cc".repeat(32), recordIndex: 0, txType: "assetLock", category: "sent", status: confirmed, timestamp: sep26, blockHeight: 905_000, amount: -1_000_411, fee: 226, address: null, label: null, purpose: { kind: "shield" }, countsTowardBalance: true, involvesWatchOnly: false },
+    ];
+    w.pending.platform!.activity = [];
+    const s = w.pending.shielded!;
+    s.balance = "0";
+    s.activity = [
+      { id: "sh-bounded-sent", kind: "sent", direction: "out", credits: "1231860000", feeCredits: "211000000", counterparty: "tdash1zxyz9m8n7p6q5r4s3t2u1v0wxyz", memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: oct4 },
+    ];
+    return w;
+  },
   /** Shielded is ready and holds nothing: Send and Move wait for a balance. */
   "shielded-empty": (t) => {
     const w = base(t);

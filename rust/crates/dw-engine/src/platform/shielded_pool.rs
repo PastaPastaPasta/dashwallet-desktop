@@ -176,7 +176,7 @@ use super::shielded::{
     move_progress,
 };
 use super::shielded_bound as bound;
-use super::shielded_restored::{CoreLeg, CoreLegs, Fees, Restored, restore, scanned};
+use super::shielded_restored::{CoreLeg, CoreLegs, Fees, Restored, bounds_of, restore, scanned};
 use super::withdrawal::{Rules, expected_duffs};
 use crate::session::Manager;
 use crate::{EngineError, MoveStage, NetworkSession, PlatformChange, WalletId};
@@ -1118,6 +1118,14 @@ pub(crate) async fn history(
         (Some(fees), Some(notes)) if scans => {
             restore(entries, notes, &lib.core_legs().await, &fees)
         }
+        (None, Some(notes)) if scans => {
+            let bounds = bounds_of(&entries, notes);
+            Restored {
+                rows: entries,
+                legs: HashMap::new(),
+                bounds,
+            }
+        }
         _ => Restored::as_they_are(entries),
     };
     Ok((restored.rows.into_iter())
@@ -1126,8 +1134,15 @@ pub(crate) async fn history(
         .map(|e| {
             let seen = clock.as_ref().and_then(|c| first_seen(c, &e, now));
             let core = restored.legs.get(&e.id).map(Txid::to_string);
+            let bound = restored.bounds.get(&e.id).copied();
             let mut row = activity(e, network);
             row.created_at = row.created_at.or(seen);
+            if row.created_at.is_none()
+                && let Some(bound) = bound
+            {
+                row.not_before = bound.not_before;
+                row.not_after = bound.not_after;
+            }
             row.core_txid = core;
             row
         })
@@ -1186,6 +1201,10 @@ impl Fees for PlatformFees<'_> {
         let fee = compute_shielded_withdrawal_fee(spends.max(MIN_ACTIONS), self.version).ok()?;
         let duffs = super::withdrawal::expected_duffs(out.checked_sub(fee)?, self.version).ok()?;
         Some((fee, duffs.saturating_mul(CREDITS_PER_DUFF)))
+    }
+
+    fn transfer(&self, spends: usize) -> Option<u64> {
+        compute_minimum_shielded_fee(spends.max(MIN_ACTIONS), self.version).ok()
     }
 }
 
@@ -1285,6 +1304,8 @@ pub(crate) fn activity(e: ShieldedActivityEntry, network: Network) -> ShieldedAc
         contact: None,
         refusal: None,
         core_txid: None,
+        not_before: None,
+        not_after: None,
     }
 }
 

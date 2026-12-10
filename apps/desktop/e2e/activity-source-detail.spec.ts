@@ -61,6 +61,27 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
     await expect(page.getByTestId("source-detail-fee")).toContainText("0.0011414");
   });
 
+  for (const theme of THEMES) {
+    test(`a bounded undated Shielded send sits above the date it spent from (${theme})`, async ({ page }) => {
+      const errors = trackPageErrors(page);
+      await page.goto(fixtureUrl("shielded-bounded", theme));
+      await page.getByTestId("toolbar").waitFor();
+      await expect(page.getByTestId("overview-group-0")).toContainText("After October 4, 2026");
+      await expect(page.getByTestId("overview-group-0")).toContainText("Sent from Shielded");
+      await expect(page.getByTestId("overview-group-1")).toContainText("October 4, 2026");
+      await expect(page.getByTestId("overview-group-1")).toContainText("Added to Shielded");
+      await expect(page.getByTestId("overview-group-2")).toContainText("September 26, 2026");
+
+      await page.locator('button[data-txid="shielded:sent:sh-bounded-sent"]').click();
+      await expect(page.getByTestId("source-detail-title")).toHaveText("Sent from Shielded");
+      await expect(page.getByTestId("source-detail-when")).toContainText("After Oct 4, 2026");
+      await expect(page.getByTestId("source-detail-fee")).toContainText("0.00211");
+      await expect(page.getByTestId("source-detail-counterparty")).toContainText("tdash1zxyz");
+      expect(await seriousAxeViolations(page)).toEqual([]);
+      expect(errors).toEqual([]);
+    });
+  }
+
   test("a Platform-address receipt shows the address it changed", async ({ page }) => {
     await activity(page);
     await page.locator('button[data-txid="platform:incoming:pa-2"]').click();
