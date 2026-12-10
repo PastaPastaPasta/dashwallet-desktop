@@ -266,18 +266,23 @@ fn kept_rows_survive_the_database() {
     assert!(read(&db, WalletId([6; 32])).unwrap().is_empty());
 }
 
-/// Issue 2090: an unlock another wallet of the install withdrew from
-/// Shielded is that wallet's payment, matched by its script and exact
-/// amount: what was withdrawn, or that less Core's 190-duff unlock fee.
-/// One the wallet withdrew itself, one a failed spend named, one of another
-/// amount, and a pending one whose spend was never let go are not.
+/// Issues 2090 and 2098: an unlock another wallet of the install withdrew
+/// from Shielded is that wallet's payment, matched by its script, its exact
+/// amount (what was withdrawn, or that less Core's 190-duff unlock fee) and
+/// that fee in its payload, never before the withdrawal was recorded, and
+/// once. One the wallet withdrew itself, one a failed spend named, one of
+/// another amount or fee, and a pending one whose spend was never let go
+/// are not; the wallet's own pending one settled unexecuted pays nothing.
 #[test]
-fn kept_withdrawals_name_another_wallets_unlock_by_script_and_amount() {
+fn kept_withdrawals_name_another_wallets_unlock_once() {
     use std::collections::HashMap;
 
-    use dashcore::{PubkeyHash, ScriptBuf};
+    use dashcore::{OutPoint, PubkeyHash, ScriptBuf, Txid};
+
+    use super::shielded_kept::{Outcomes, Unlock};
     const DUFFS: u64 = 200_000_000;
     const FEE: u64 = 190;
+    const AT: u64 = OUT_AT / 1_000;
     let db = dw_appdb::AppDb::open_in_memory().unwrap();
     let (a, b, c) = (WalletId([5; 32]), WalletId([6; 32]), WalletId([7; 32]));
     let to = |n: u8| ScriptBuf::new_p2pkh(&PubkeyHash::from_byte_array([n; 20]));
@@ -288,22 +293,68 @@ fn kept_withdrawals_name_another_wallets_unlock_by_script_and_amount() {
         counterparty: Some(to(n).to_bytes()),
         ..recorded()[1].clone()
     };
-    let rows = [
-        withdrawal(1, 1, Status::Confirmed),
-        withdrawal(2, 2, Status::Confirmed),
-        withdrawal(4, 4, Status::Failed),
-        withdrawal(5, 5, Status::Pending),
-        withdrawal(6, 6, Status::Pending),
-        recorded()[0].clone(),
-    ];
-    write(&db, a, &rows).unwrap();
-    write(&db, b, &[withdrawal(3, 2, Status::Confirmed)]).unwrap();
-    let let_go = HashMap::from([(a.to_string(), HashSet::from([[6; 32]]))]);
-    let at = |w: WalletId| sort_kept(kept_withdrawal_rows(&db).unwrap(), w, &let_go);
+    write(
+        &db,
+        a,
+        &[
+            withdrawal(1, 1, Status::Confirmed),
+            withdrawal(2, 2, Status::Confirmed),
+            withdrawal(4, 4, Status::Failed),
+            withdrawal(5, 5, Status::Pending),
+            withdrawal(6, 6, Status::Pending),
+            withdrawal(9, 9, Status::Confirmed),
+            recorded()[0].clone(),
+        ],
+    )
+    .unwrap();
+    write(
+        &db,
+        b,
+        &[
+            withdrawal(3, 2, Status::Confirmed),
+            withdrawal(8, 9, Status::Pending),
+        ],
+    )
+    .unwrap();
+    let outcomes = |unexecuted: &[u8]| {
+        HashMap::from([
+            (
+                a.to_string(),
+                Outcomes {
+                    let_go: HashSet::from([[6; 32]]),
+                    ..Outcomes::default()
+                },
+            ),
+            (
+                b.to_string(),
+                Outcomes {
+                    not_executed: unexecuted.iter().map(|&id| [id; 32]).collect(),
+                    ..Outcomes::default()
+                },
+            ),
+        ])
+    };
+    let unlock = |tx: u8, n: u8, value: u64, fee: u64, time: u64| Unlock {
+        outpoint: OutPoint::new(Txid::from_byte_array([tx; 32]), 0),
+        index: u64::from(tx),
+        script: to(n),
+        value,
+        fee,
+        time: Some(time),
+    };
+    let later = AT + 600;
+    let paid = |w: WalletId, unexecuted: &[u8], unlocks: Vec<Unlock>| {
+        let kept = sort_kept(kept_withdrawal_rows(&db).unwrap(), w, &outcomes(unexecuted));
+        let mut paid: Vec<u8> = (kept.received(unlocks).into_iter())
+            .map(|o| o.txid.to_byte_array()[0])
+            .collect();
+        paid.sort();
+        paid
+    };
+    let one = |w: WalletId, u: Unlock| !paid(w, &[], vec![u]).is_empty();
 
-    let at_b = at(b);
-    assert!(at_b.paid_by_another_wallet(&to(1), DUFFS));
-    assert!(at_b.paid_by_another_wallet(&to(1), DUFFS - FEE));
+    assert!(one(b, unlock(1, 1, DUFFS, FEE, later)));
+    assert!(one(b, unlock(1, 1, DUFFS - FEE, FEE, later)));
     for off_by in [
         DUFFS + 1,
         DUFFS - 1,
@@ -311,21 +362,100 @@ fn kept_withdrawals_name_another_wallets_unlock_by_script_and_amount() {
         DUFFS - FEE - 1,
         DUFFS - 2 * FEE,
     ] {
-        assert!(!at_b.paid_by_another_wallet(&to(1), off_by), "{off_by}");
+        assert!(!one(b, unlock(1, 1, off_by, FEE, later)), "{off_by}");
     }
+    for fee in [0, FEE - 1, FEE + 1, 1_000] {
+        assert!(!one(b, unlock(1, 1, DUFFS - FEE, fee, later)), "fee {fee}");
+    }
+    assert!(!one(b, unlock(1, 1, DUFFS, FEE, AT - 7_201)), "before it");
     assert!(
-        !at_b.paid_by_another_wallet(&to(2), DUFFS),
-        "its own as well"
+        one(b, unlock(1, 1, DUFFS, FEE, AT - 7_200)),
+        "a block's time"
+    );
+    assert_eq!(
+        paid(
+            b,
+            &[],
+            vec![
+                unlock(1, 1, DUFFS, FEE, AT - 86_400),
+                unlock(2, 1, DUFFS, FEE, later + 1),
+                unlock(3, 1, DUFFS - FEE, FEE, later),
+            ]
+        ),
+        [3],
+        "one unlock, the oldest it may pay"
+    );
+    let signed_again = Unlock {
+        index: 1,
+        ..unlock(2, 1, DUFFS, FEE, later + 900)
+    };
+    assert_eq!(
+        paid(b, &[], vec![signed_again, unlock(1, 1, DUFFS, FEE, later)]),
+        [1, 2],
+        "one withdrawal signed again"
+    );
+    assert!(!one(b, unlock(1, 2, DUFFS, FEE, later)), "its own as well");
+    assert!(!one(b, unlock(1, 4, DUFFS, FEE, later)), "a failed spend");
+    assert!(!one(b, unlock(1, 5, DUFFS, FEE, later)), "never let go");
+    assert!(one(b, unlock(1, 6, DUFFS, FEE, later)), "let go");
+    assert!(!one(b, unlock(1, 7, DUFFS, FEE, later)), "no row");
+    assert!(!one(a, unlock(1, 1, DUFFS, FEE, later)), "its own");
+    assert_eq!(
+        paid(
+            c,
+            &[],
+            vec![
+                unlock(1, 2, DUFFS, FEE, later),
+                unlock(2, 2, DUFFS, FEE, later),
+                unlock(3, 2, DUFFS, FEE, later),
+            ]
+        ),
+        [1, 2],
+        "two withdrawals, two unlocks"
     );
     assert!(
-        !at_b.paid_by_another_wallet(&to(4), DUFFS),
-        "a failed spend"
+        !one(b, unlock(1, 9, DUFFS, FEE, later)),
+        "its own may pay it"
     );
-    assert!(!at_b.paid_by_another_wallet(&to(5), DUFFS), "never let go");
-    assert!(at_b.paid_by_another_wallet(&to(6), DUFFS), "let go");
-    assert!(!at_b.paid_by_another_wallet(&to(7), DUFFS), "no row");
-    assert!(!at(a).paid_by_another_wallet(&to(1), DUFFS), "its own");
-    assert!(at(c).paid_by_another_wallet(&to(2), DUFFS));
+    assert_eq!(
+        paid(b, &[8], vec![unlock(1, 9, DUFFS, FEE, later)]),
+        [1],
+        "its own settled unexecuted"
+    );
+}
+
+/// What the journal says of a wallet's spends: one whose start mark stands
+/// was not let go, whatever its artifact; one settled unexecuted never was.
+#[test]
+fn outcomes_let_go_only_a_spend_with_no_start_mark() {
+    use dw_appdb::dispatch::{ArtifactOrigin, ArtifactStatus, ShieldedArtifact};
+
+    use super::shielded_kept::Outcomes;
+    let artifact = |id: u8, status: ArtifactStatus| ShieldedArtifact {
+        activity: [id; 32],
+        origin: ArtifactOrigin::Dispatched,
+        st_hash: Some([id + 50; 32]),
+        kind: None,
+        anchor: None,
+        identity_id: None,
+        status,
+        disposition: None,
+        acked: false,
+        at: 0,
+        selected: Vec::new(),
+        published: Vec::new(),
+    };
+    let outcomes = Outcomes::of(
+        &[
+            artifact(1, ArtifactStatus::Registered),
+            artifact(2, ArtifactStatus::Registered),
+            artifact(3, ArtifactStatus::NotExecuted),
+            artifact(4, ArtifactStatus::Executed),
+        ],
+        &HashSet::from([[52; 32]]),
+    );
+    assert_eq!(outcomes.let_go, HashSet::from([[1; 32], [4; 32]]));
+    assert_eq!(outcomes.not_executed, HashSet::from([[3; 32]]));
 }
 
 /// A send to the wallet's own address (its default one, or any whose
