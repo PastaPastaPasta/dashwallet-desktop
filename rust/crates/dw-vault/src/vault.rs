@@ -4285,8 +4285,11 @@ mod tests {
         let base = std::ptr::from_ref::<Inner>(&inner).cast::<u8>();
         let bytes: Zeroizing<Vec<u8>> = Zeroizing::new(
             (0..std::mem::size_of::<Inner>())
-                // SAFETY: every offset is inside `*inner`, which the guard
-                // keeps alive and unchanged; volatile, so the read happens.
+                // SAFETY: not strictly: padding and a `None`'s payload are
+                // uninitialised, which Rust's model does not let us read as
+                // `u8` (hence no Miri run). Every offset is inside `*inner`,
+                // which the guard keeps alive and unchanged, and the volatile
+                // read happens as written, which is what this test needs.
                 .map(|i| unsafe { base.add(i).read_volatile() })
                 .collect(),
         );
@@ -4294,6 +4297,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore)]
     fn no_copy_of_the_data_key_stays_in_the_vault_after_a_lock() {
         const PASS: &[u8] = b"correct horse";
         let dir = tempfile::tempdir().unwrap();
