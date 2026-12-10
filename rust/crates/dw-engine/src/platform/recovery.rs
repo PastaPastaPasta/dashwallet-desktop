@@ -489,7 +489,6 @@ pub(super) fn row_owned(
         .collect()
 }
 
-/// The wallet's identities from the library's state.
 /// The wallet's identities in the library, none for a wallet it does not
 /// hold.
 fn owned_of(wm: &WalletManager<PlatformWalletInfo>, id: &WalletId) -> Vec<OwnedIdentity> {
@@ -498,6 +497,7 @@ fn owned_of(wm: &WalletManager<PlatformWalletInfo>, id: &WalletId) -> Vec<OwnedI
         .unwrap_or_default()
 }
 
+/// The wallet's identities from the library's state.
 pub(super) fn owned_identities(info: &PlatformWalletInfo, id: &WalletId) -> Vec<OwnedIdentity> {
     info.identity_manager
         .wallet_managed_identities(&id.0)
@@ -582,9 +582,15 @@ impl NetworkSession {
             self.require_wallet(&id)?;
             self.manager()?
         };
-        let names = wallet_name_prefs(&self.live()?.appdb, id)?;
-        let owned = owned_of(&*manager.wallet_manager_arc().read().await, &id);
+        let wm = manager.wallet_manager_arc();
+        let wm = wm.read().await;
         let _op = self.try_enter()?;
+        self.require_wallet(&id)?;
+        // Under the lock, as `identity_read` reads them: the wait can take a
+        // whole sync pass, which may settle or refuse a name.
+        let names = wallet_name_prefs(&self.live()?.appdb, id)?;
+        let owned = owned_of(&wm, &id);
+        drop(wm);
         Ok(self.read_of(&manager, id, names, Some(owned))?.summaries)
     }
 
