@@ -1112,3 +1112,16 @@ export function combineOrders(
   out.sort((a, b) => b.createdAt - a.createdAt);
   return out;
 }
+
+/** Whether a gift-card checkout's confirmation sheet stays open: while the quote is payable, or
+ * while a send attempt is already in flight (`preparing` / `sending`) so quote expiry never hides
+ * an active payment. */
+export function confirmSheetVisible(phaseKind: "editing" | "confirm" | "sending" | "result", payable: boolean, inFlight: boolean): boolean {
+  return phaseKind === "confirm" && (payable || inFlight);
+}
+
+/** Whether to show the "This payment quote expired" notice: never while a payment is pending or
+ * actively in flight. */
+export function showExpiredNotice(unpaid: boolean, expired: boolean, pending: boolean, inFlight: boolean): boolean {
+  return unpaid && expired && !pending && !inFlight;
+}
