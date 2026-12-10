@@ -61,6 +61,10 @@ use crate::state::parse_wallet_id;
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     (
+        "NetworkSession::route_auto_finish",
+        "event-driven: the engine-event observer (state.rs) runs a two-step payment's automatic step 2; no command",
+    ),
+    (
         "NetworkSession::fund_platform_addresses_for_test",
         "test only: dwcli's testnet smoke funds a Platform address; the 0.1 app has no receive or fund path",
     ),
@@ -813,7 +817,7 @@ commands! {
     /// Step 2 of a ready two-step payment: pays the recipient the route's
     /// amount from the Dash wallet under `grant` (a `spend` grant), at most
     /// once.
-    #[facade("NetworkSession::route_draft", "NetworkSession::route_send")]
+    #[facade("NetworkSession::route_finish", "NetworkSession::route_draft", "NetworkSession::route_send")]
     fn send_route_finish(state, wallet_id: String, id: String, grant: String) -> SendRouteView {
         let wallet = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
