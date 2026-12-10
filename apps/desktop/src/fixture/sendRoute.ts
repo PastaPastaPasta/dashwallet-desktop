@@ -94,6 +94,7 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
       createdAt: NOW,
       state: { kind: "moving" },
       arrivedDuffs: 0,
+      step1Known: true,
     };
     routes.unshift(view);
     return view;
@@ -105,6 +106,8 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
     if (v.state.kind !== "ready") throw refused(v.state.kind);
     const g = checkGrant(ctx.world, grant, walletId, ["spend"]);
     if (g?.grant.purpose.kind !== "spend") throw fail("send.grant_invalid", "grant invalid");
+    const refusal = ctx.world.sendRouteFinishRefusal;
+    if (refusal) throw refusal;
     useGrant(ctx.world, grant);
     v.state = { kind: "sent", txid: "5e".repeat(32) };
     return v;
@@ -140,5 +143,6 @@ export function seededRoute(source: SendRouteSource, state: SendRouteView["state
     createdAt: NOW - 600,
     state,
     arrivedDuffs: state.kind === "ready" ? 25_000_000 + ROUTE_STEP2_FEE : 0,
+    step1Known: true,
   };
 }

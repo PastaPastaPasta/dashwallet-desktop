@@ -66,7 +66,7 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
   const flow = useModel(sendRouteFor(b, walletId));
   const fmt = useFormats(network);
   const sourceName = quote.source === "shielded" ? t("pay.contact.from.shielded") : t("pay.contact.from.platform");
-  const refused = flow.error !== null && flow.error.id === null ? routeErrorText(flow.error.error, fmt.credits) : null;
+  const refused = flow.error !== null && flow.error.id === null ? routeErrorText(flow.error.error, flow.error.call, { credits: fmt.credits, chain: fmt.shown.chain, unit: fmt.shown.amountUnit }) : null;
   const start = async () => {
     const view = await flow.start(quote);
     void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
@@ -121,7 +121,7 @@ function RouteRow({ view, flow, network, onCancel }: { view: SendRouteView; flow
   const client = useQueryClient();
   const fmt = useFormats(network);
   const { title, text } = routeText(view, fmt.duffs);
-  const refused = flow.error?.id === view.id ? routeErrorText(flow.error.error, fmt.credits) : null;
+  const refused = flow.error?.id === view.id ? routeErrorText(flow.error.error, flow.error.call, { credits: fmt.credits, chain: fmt.shown.chain, unit: fmt.shown.amountUnit }) : null;
   const after = () => void client.invalidateQueries({ queryKey: keys.sendRoutes(flow.walletId) });
   return (
     <li className="pay-route-row" data-testid="pay-route-row" data-state={view.state.kind}>

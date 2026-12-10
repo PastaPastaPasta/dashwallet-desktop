@@ -414,7 +414,7 @@ export function Pay({
   const routeQuote = useSendRouteQuote(walletId, routeRowWhy === null ? routeSource : null, address?.address ?? null, routeDuffs);
   const routeWhy = routeSource === null ? null
     : routeRowWhy ?? (routeDuffs === null ? t("pay.platform.enterAmount")
-    : routeQuote.isError ? routeErrorText(routeQuote.error, (c) => shown.withUnit(Number(BigInt(c) / 1000n)))
+    : routeQuote.isError ? routeErrorText(routeQuote.error, "start", { credits: (c) => shown.withUnit(Number(BigInt(c) / 1000n)), chain: shown.chain, unit: shown.amountUnit })
     : routeQuote.data ? null : t("pay.platform.quoting"));
   const [routeConfirm, setRouteConfirm] = useState<SendRouteQuote | null>(null);
   const openRoute = () => {
