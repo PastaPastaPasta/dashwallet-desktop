@@ -63,6 +63,11 @@ pub struct VaultStatus {
     /// `state` is `Locked`, and the data key stays in memory for the mixing
     /// signers alone until mixing ends, a lock, an unlock or the process exits.
     pub mixing_continues: bool,
+    /// An encrypted vault still has a retiring OS-store copy of a previous
+    /// data key recorded in `vault.dwv` because deleting it (or clearing the
+    /// record) did not finish yet. The vault is encrypted; retirement retries
+    /// after `slot_p` opens on unlock, passphrase change, recovery or destroy.
+    pub os_key_retirement_pending: bool,
 }
 
 /// Credential presented to [`crate::Vault::authorize`].

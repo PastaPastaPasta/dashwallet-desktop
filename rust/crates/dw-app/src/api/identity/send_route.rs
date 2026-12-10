@@ -122,6 +122,12 @@ pub struct SendRouteView {
     pub state: SendRouteState,
     /// What is spendable at `ownAddress` now.
     pub arrived_duffs: u64,
+    /// Whether what `state` says of step 1 (moved or not) rests on
+    /// something seen: funds at `ownAddress`, step 1's noted outcome, or the
+    /// source's own answer. `false` while the source can't be read, and for
+    /// a route given up for a new one while its source held no record of
+    /// step 1.
+    pub step1_known: bool,
 }
 
 impl From<RouteView> for SendRouteView {
@@ -140,6 +146,7 @@ impl From<RouteView> for SendRouteView {
             created_at: r.created_at,
             state: v.state.into(),
             arrived_duffs: v.arrived_duffs,
+            step1_known: v.step1_known,
         }
     }
 }

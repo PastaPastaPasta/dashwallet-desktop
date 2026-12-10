@@ -1418,7 +1418,7 @@ pub fn write_descriptor_wallet(
     network: dashcore::Network,
     addresses: &[ExportAddress],
     labels: &[(String, String, String)],
-) -> Result<(Vec<u8>, u32), WalletDatError> {
+) -> Result<(Zeroizing<Vec<u8>>, u32), WalletDatError> {
     let key = master.private_key.public_key().to_compressed();
     let coin = if network == dashcore::Network::Mainnet {
         5
@@ -1468,10 +1468,10 @@ pub fn write_descriptor_wallet(
             .unwrap_or(0) as i32
     };
     let next = [high_water(0), high_water(1), 0i32];
-    let mut records = Vec::<(Vec<u8>, Vec<u8>)>::new();
+    let mut records = Vec::<(Vec<u8>, Zeroizing<Vec<u8>>)>::new();
     let mut flags = Vec::new();
     flags.extend_from_slice(&FLAG_DESCRIPTORS.to_le_bytes());
-    records.push((db_key("flags"), flags));
+    records.push((db_key("flags"), Zeroizing::new(flags)));
     let mut ids = Vec::new();
     for (i, (body, checksum)) in descriptors.iter().enumerate() {
         let desc_with_checksum = format!("{body}{checksum}");
@@ -1484,69 +1484,88 @@ pub fn write_descriptor_wallet(
         value.extend_from_slice(&next[i].to_le_bytes()); // next_index
         value.extend_from_slice(&0i32.to_le_bytes()); // range_start
         value.extend_from_slice(&range_end.to_le_bytes()); // range_end
-        records.push((db_key_with_hash("walletdescriptor", &id), value));
+        records.push((
+            db_key_with_hash("walletdescriptor", &id),
+            Zeroizing::new(value),
+        ));
         let mut active = Vec::new();
         active.extend_from_slice(&id);
         if i == 0 {
-            records.push((db_key("activeexternalspk"), active));
+            records.push((db_key("activeexternalspk"), Zeroizing::new(active)));
         } else if i == 1 {
-            records.push((db_key("activeinternalspk"), active));
+            records.push((db_key("activeinternalspk"), Zeroizing::new(active)));
         }
     }
-    let der = ec_private_key_der(&master.private_key.to_bytes(), &key)?;
+    let master_secret = master.private_key.to_bytes();
+    let der = ec_private_key_der(&master_secret, &key)?;
+    let key_checksum: [u8; 32] = {
+        let mut h = Sha256::new();
+        h.update(key);
+        h.update(&*der);
+        Sha256::digest(h.finalize()).into()
+    };
+    let secret_value_len = compact_size_len(der.len())
+        + der.len()
+        + key_checksum.len()
+        + compact_size_len(mnemonic.len())
+        + mnemonic.len()
+        + compact_size_len(mnemonic_passphrase.len())
+        + mnemonic_passphrase.len();
     for id in &ids {
         let mut record_key = db_key_with_hash("walletdescriptorkey", id);
         put_bytes(&mut record_key, &key);
-        let mut value = Vec::new();
+        // Pre-allocate the exact serialized size so `put_bytes` never reallocates
+        // and leaves an unzeroed copy of the DER key, mnemonic or passphrase behind.
+        let mut value = Zeroizing::new(Vec::with_capacity(secret_value_len));
         put_bytes(&mut value, &der);
-        let mut key_checksum_input = Vec::with_capacity(key.len() + der.len());
-        key_checksum_input.extend_from_slice(&key);
-        key_checksum_input.extend_from_slice(&der);
-        let checksum = sha256d(&key_checksum_input);
-        value.extend_from_slice(&checksum);
+        value.extend_from_slice(&key_checksum);
         put_bytes(&mut value, mnemonic);
         put_bytes(&mut value, mnemonic_passphrase);
         records.push((record_key, value));
     }
     for (id, path) in ids.iter().zip(paths.iter()) {
-        let derived = master
-            .derive_priv(path)
-            .map_err(|e| corrupt(format!("descriptor cache derivation: {e}")))?;
-        let parent_xpub = ExtendedPubKey::from_priv(&derived);
+        let derived = ErasedXprv(
+            master
+                .derive_priv(path)
+                .map_err(|e| corrupt(format!("descriptor cache derivation: {e}")))?,
+        );
+        let parent_xpub = ExtendedPubKey::from_priv(&derived.0);
         let parent_encoded = encode_xpub(&parent_xpub);
         let mut cache_key = db_key_with_hash("walletdescriptorcache", id);
         cache_key.extend_from_slice(&0u32.to_le_bytes());
         let mut cache_val = Vec::new();
         put_bytes(&mut cache_val, &parent_encoded);
-        records.push((cache_key, cache_val));
+        records.push((cache_key, Zeroizing::new(cache_val)));
 
         let last_hardened_idx = path
             .iter()
             .rposition(|c| matches!(c, ChildNumber::Hardened { .. }))
             .unwrap_or(0);
         let lh_path: Vec<ChildNumber> = path[..=last_hardened_idx].to_vec();
-        let lh_derived = master
-            .derive_priv(&lh_path)
-            .map_err(|e| corrupt(format!("lh cache derivation: {e}")))?;
-        let lh_xpub = ExtendedPubKey::from_priv(&lh_derived);
+        let lh_derived = ErasedXprv(
+            master
+                .derive_priv(&lh_path)
+                .map_err(|e| corrupt(format!("lh cache derivation: {e}")))?,
+        );
+        let lh_xpub = ExtendedPubKey::from_priv(&lh_derived.0);
         let lh_encoded = encode_xpub(&lh_xpub);
         let mut lh_key = db_key_with_hash("walletdescriptorlhcache", id);
         lh_key.extend_from_slice(&0u32.to_le_bytes());
         let mut lh_val = Vec::new();
         put_bytes(&mut lh_val, &lh_encoded);
-        records.push((lh_key, lh_val));
+        records.push((lh_key, Zeroizing::new(lh_val)));
     }
 
     for (address, label, purpose) in labels {
         let mut name = db_key_with_text("name", address.as_bytes());
         let mut value = Vec::new();
         put_bytes(&mut value, label.as_bytes());
-        records.push((std::mem::take(&mut name), value));
+        records.push((std::mem::take(&mut name), Zeroizing::new(value)));
         let mut purpose_value = Vec::new();
         put_bytes(&mut purpose_value, purpose.as_bytes());
         records.push((
             db_key_with_text("purpose", address.as_bytes()),
-            purpose_value,
+            Zeroizing::new(purpose_value),
         ));
     }
     let app_id = network_application_id(network);
@@ -1564,18 +1583,48 @@ pub fn write_descriptor_wallet(
             .prepare("INSERT INTO main (key, value) VALUES (?1, ?2)")
             .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
         for (record_key, value) in records {
-            stmt.execute(rusqlite::params![record_key, value])
+            stmt.execute(rusqlite::params![record_key, value.as_slice()])
                 .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
         }
     }
     tx.commit()
         .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
-    let data = conn
+    let bytes = conn
         .serialize(rusqlite::MAIN_DB)
-        .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
-    let bytes = data.to_vec();
+        .map(|mut data| {
+            let bytes = Zeroizing::new(data.to_vec());
+            if let rusqlite::serialize::Data::Owned(ref mut owned) = data {
+                owned.zeroize();
+            }
+            bytes
+        })
+        .map_err(|e| WalletDatError::Unreadable(e.to_string()));
+    wipe_in_memory_db(&conn)?;
     let count = addresses.len() as u32;
-    Ok((bytes, count))
+    Ok((bytes?, count))
+}
+
+/// Overwrites every record of the in-memory export database with zeros
+/// before the connection frees its pages.
+///
+/// The rollback journal goes off first: an in-memory database journals to heap
+/// chunks that SQLite frees without wiping, so a journaled `DELETE` would save
+/// a copy of each page it erases.
+#[doc(hidden)]
+pub fn wipe_in_memory_db(conn: &rusqlite::Connection) -> Result<(), WalletDatError> {
+    let failed = |e: rusqlite::Error| WalletDatError::Unreadable(format!("export cleanup: {e}"));
+    let mode: String = conn
+        .pragma_update_and_check(None, "journal_mode", "OFF", |row| row.get(0))
+        .map_err(failed)?;
+    let secure: i64 = conn
+        .pragma_update_and_check(None, "secure_delete", 1, |row| row.get(0))
+        .map_err(failed)?;
+    if !mode.eq_ignore_ascii_case("off") || secure != 1 {
+        return Err(WalletDatError::Unreadable(format!(
+            "export cleanup: journal_mode {mode}, secure_delete {secure}"
+        )));
+    }
+    conn.execute_batch("DELETE FROM main;").map_err(failed)
 }
 
 fn db_key(kind: &str) -> Vec<u8> {
@@ -1611,6 +1660,19 @@ fn encode_xpub(xpub: &ExtendedPubKey) -> [u8; 74] {
     buf
 }
 
+fn compact_size_len(n: usize) -> usize {
+    let n = n as u64;
+    if n <= 252 {
+        1
+    } else if n <= u16::MAX as u64 {
+        3
+    } else if n <= u32::MAX as u64 {
+        5
+    } else {
+        9
+    }
+}
+
 fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     let n = bytes.len() as u64;
     if n <= 252 {
@@ -1628,12 +1690,15 @@ fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(bytes);
 }
 
-fn ec_private_key_der(secret: &[u8; 32], pubkey: &[u8; 33]) -> Result<Vec<u8>, WalletDatError> {
+fn ec_private_key_der(
+    secret: &[u8; 32],
+    pubkey: &[u8; 33],
+) -> Result<Zeroizing<Vec<u8>>, WalletDatError> {
     // OpenSSL's secp256k1 ECPrivateKey encoding, the format Core writes in a
     // plaintext walletdescriptorkey record. The curve parameters are fixed.
     const PREFIX: &[u8] = b"\x30\x81\xd3\x02\x01\x01\x04\x20";
     const MIDDLE: &[u8] = b"\xa0\x81\x85\x30\x81\x82\x02\x01\x01\x30\x2c\x06\x07\x2a\x86\x48\xce\x3d\x01\x01\x02\x21\x00\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xfc\x2f\x30\x06\x04\x01\x00\x04\x01\x07\x04\x21\x02\x79\xbe\x66\x7e\xf9\xdc\xbb\xac\x55\xa0\x62\x95\xce\x87\x0b\x07\x02\x9b\xfc\xdb\x2d\xce\x28\xd9\x59\xf2\x81\x5b\x16\xf8\x17\x98\x02\x21\x00\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xba\xae\xdc\xe6\xaf\x48\xa0\x3b\xbf\xd2\x5e\x8c\xd0\x36\x41\x41\x02\x01\x01\xa1\x24\x03\x22\x00";
-    let mut der = Vec::with_capacity(214);
+    let mut der = Zeroizing::new(Vec::with_capacity(214));
     der.extend_from_slice(PREFIX);
     der.extend_from_slice(secret);
     der.extend_from_slice(MIDDLE);
@@ -3273,7 +3338,7 @@ mod tests {
             used: true,
         }];
         let labels = vec![("yXfake".into(), "label".into(), "receive".into())];
-        let (bytes, count) = write_descriptor_wallet(
+        let (bytes, count): (Zeroizing<Vec<u8>>, u32) = write_descriptor_wallet(
             &master,
             b"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
             b"",
@@ -3283,7 +3348,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(count, 1);
-        std::fs::write(&path, &bytes).unwrap();
+        std::fs::write(&path, bytes.as_slice()).unwrap();
         let wallet = read_sqlite(&path).unwrap();
         assert!(wallet.is_descriptor_wallet());
         assert_eq!(wallet.descriptors.len(), 3);

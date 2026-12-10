@@ -874,7 +874,7 @@ impl NetworkSession {
                 drop(token);
                 let master = MasterKey::new(network, &secret.seed[..])?;
                 let mut warnings = Vec::new();
-                let (bytes, key_count): (Vec<u8>, u32) = match format {
+                let (bytes, key_count): (Zeroizing<Vec<u8>>, u32) = match format {
                     CoreExportFormat::DumpWallet => {
                         warnings.extend(coinjoin_warning);
                         let labels: std::collections::HashMap<String, String> = book
@@ -905,12 +905,10 @@ impl NetworkSession {
                             &mut warnings,
                         )?;
                         let n = dump.keys.len() as u32;
-                        (dump::write(&dump, network).as_bytes().to_vec(), n)
+                        (zeroizing_bytes(dump::write(&dump, network)), n)
                     }
                     CoreExportFormat::ImportDescriptorsJson => (
-                        descriptors_of(&master, &addresses, network)
-                            .as_bytes()
-                            .to_vec(),
+                        zeroizing_bytes(descriptors_of(&master, &addresses, network)),
                         1,
                     ),
                     CoreExportFormat::WalletDat => {
@@ -1653,7 +1651,8 @@ fn dump_of(
         network,
     )
     .map_err(|e| EngineError::Internal(format!("HD section: {e}")))?;
-    if hd.xprv.as_str() != master.to_string() {
+    let master_xprv = Zeroizing::new(master.to_string());
+    if hd.xprv.as_str() != master_xprv.as_str() {
         return Err(EngineError::Internal("master key mismatch".into()));
     }
     Ok(DumpFile {
@@ -1662,6 +1661,12 @@ fn dump_of(
         keys,
         scripts: Vec::new(),
     })
+}
+
+/// Moves the bytes of a `Zeroizing<String>` into a `Zeroizing<Vec<u8>>`
+/// without making an unzeroed intermediate copy.
+fn zeroizing_bytes(mut text: Zeroizing<String>) -> Zeroizing<Vec<u8>> {
+    Zeroizing::new(std::mem::take(&mut *text).into_bytes())
 }
 
 /// `importdescriptors` requests for a dashd descriptor wallet: the BIP44
@@ -2522,5 +2527,15 @@ mod tests {
         assert!(names(dir.path()).is_empty());
         publish_new_private(&f, b"x", "t").unwrap();
         assert_eq!(std::fs::read(&f).unwrap(), b"x");
+    }
+
+    #[test]
+    fn zeroizing_bytes_moves_allocation_without_copying() {
+        let text = Zeroizing::new(String::from("pkh(tprv-example/44h/1h/0h/0/*)#12345678"));
+        let ptr = text.as_ptr();
+        let expected = text.as_bytes().to_vec();
+        let bytes = zeroizing_bytes(text);
+        assert_eq!(bytes.as_ptr(), ptr, "must reuse heap allocation in place");
+        assert_eq!(&bytes[..], &expected[..]);
     }
 }

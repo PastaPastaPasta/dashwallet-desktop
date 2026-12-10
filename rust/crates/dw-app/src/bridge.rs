@@ -873,6 +873,7 @@ mod tests {
                     wallets_with_secrets: vec![],
                     unsealed_links: false,
                     mixing_continues: false,
+                    os_key_retirement_pending: false,
                 },
                 flows: vec![],
             }),
@@ -971,6 +972,7 @@ mod tests {
                     wallets_with_secrets: (0..40).map(|i| [i; 32]).collect(),
                     unsealed_links: false,
                     mixing_continues: false,
+                    os_key_retirement_pending: false,
                 },
                 flows: (0..20)
                     .map(|_| FlowReport {
@@ -1266,6 +1268,7 @@ mod tests {
                 wallets_with_secrets: vec![],
                 unsealed_links: false,
                 mixing_continues: false,
+                os_key_retirement_pending: false,
             },
             flows: outcomes
                 .iter()
@@ -1489,6 +1492,7 @@ mod tests {
                     wallets_with_secrets: vec![],
                     unsealed_links: false,
                     mixing_continues: false,
+                    os_key_retirement_pending: false,
                 },
                 flows: outcomes
                     .iter()
