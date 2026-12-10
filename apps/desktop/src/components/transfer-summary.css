@@ -166,6 +166,7 @@
 .details-panel-content {
   padding-block-start: var(--dw-space-m);
   padding-inline: var(--dw-space-s);
+  overflow-wrap: anywhere;
 }
 
 .transfer-summary-disclosure .detail-list {
