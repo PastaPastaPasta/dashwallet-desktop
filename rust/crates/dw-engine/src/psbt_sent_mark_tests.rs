@@ -314,6 +314,10 @@ fn psbt_rejected_broadcast_whose_sent_mark_cannot_be_dropped_is_held_until_resta
         "the sent mark the drop could not remove stays"
     );
     let txid = *marks.first().unwrap();
+    assert!(
+        spendable(&engine, &session, id, a),
+        "the input stays spendable in the same session"
+    );
 
     db.execute_batch("DROP TRIGGER fail_sent_drop;").unwrap();
     let session = reopen(&engine, session);

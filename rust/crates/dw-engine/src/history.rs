@@ -3505,8 +3505,9 @@ pub(crate) struct Labels {
     pub fiat: HashMap<String, crate::rates::TxFiat>,
     pub purpose: HashMap<String, TxPurpose>,
     pub coinjoin_sends: HashSet<String>,
-    /// The install's kept Shielded withdrawals: an asset unlock another
-    /// wallet's paid is a payment received, not an own move.
+    /// The moves to Core the install's wallets recorded: an asset unlock
+    /// another wallet's withdrawal paid is a payment received, not an own
+    /// move.
     pub withdrawals: crate::platform::shielded_kept::KeptWithdrawals,
 }
 
@@ -3578,18 +3579,48 @@ pub(crate) fn spend_depth(txid: &Txid, history: &HashMap<Txid, TxEntry>) -> u32 
     depth[txid]
 }
 
-/// `p`'s type, but a received payment for an asset unlock output that
-/// another wallet of this install withdrew from Shielded: the unlock carries
-/// no sender, and only an own move is internal (issue 2090).
-fn received_from_other_wallet(entry: &TxEntry, p: &Part, labels: &Labels) -> TxType {
-    let paid_by_other = || {
-        (p.vout.and_then(|v| entry.tx.output.get(v as usize)))
-            .is_some_and(|o| (labels.withdrawals).paid_by_another_wallet(&o.script_pubkey, o.value))
-    };
-    match p.tx_type {
-        TxType::PlatformTransfer if paid_by_other() => TxType::RecvWithAddress,
-        t => t,
+/// The asset unlock outputs paying the wallet in `view`'s history.
+fn unlocks_of(view: &ChainView<'_>) -> Vec<crate::platform::shielded_kept::Unlock> {
+    let mut unlocks = Vec::new();
+    for (txid, e) in view.history {
+        let Some(TransactionPayload::AssetUnlockPayloadType(p)) = &e.tx.special_transaction_payload
+        else {
+            continue;
+        };
+        for (vout, o) in e.tx.output.iter().enumerate() {
+            if view.owned.contains_key(&o.script_pubkey) {
+                unlocks.push(crate::platform::shielded_kept::Unlock {
+                    outpoint: OutPoint::new(*txid, vout as u32),
+                    index: p.base.index,
+                    script: o.script_pubkey.clone(),
+                    value: o.value,
+                    fee: u64::from(p.base.fee),
+                    time: timestamp_of(e),
+                });
+            }
+        }
     }
+    unlocks
+}
+
+/// The type of each of `parts` of `txid`, but a received payment for an
+/// asset unlock output another wallet of this install paid: the unlock
+/// carries no sender, and only an own move is internal (issues 2090, 2098).
+fn types_of(txid: &Txid, parts: &[Part], view: &ChainView<'_>, labels: &Labels) -> Vec<TxType> {
+    let unlock = parts.iter().any(|p| p.tx_type == TxType::PlatformTransfer);
+    let received = if unlock && labels.withdrawals.any_from_others() {
+        labels.withdrawals.received(unlocks_of(view))
+    } else {
+        HashSet::new()
+    };
+    (parts.iter())
+        .map(|p| match (p.tx_type, p.vout) {
+            (TxType::PlatformTransfer, Some(v)) if received.contains(&OutPoint::new(*txid, v)) => {
+                TxType::RecvWithAddress
+            }
+            (t, _) => t,
+        })
+        .collect()
 }
 
 /// Every record of one transaction.
@@ -3609,7 +3640,7 @@ pub(crate) fn records_of(
     let tx_label = labels.tx.get(&txid_s).cloned();
     let sides = view.payees.sides(txid, &entry.tx, &d.parts);
     let spend_depth = spend_depth(txid, view.history);
-    let types = (d.parts.iter()).map(|p| received_from_other_wallet(entry, p, labels));
+    let types = types_of(txid, &d.parts, view, labels);
     let records = d
         .parts
         .iter()

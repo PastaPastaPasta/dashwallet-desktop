@@ -25,6 +25,9 @@ use crate::{EngineError, NetworkSession, WalletId};
 
 use crate::platform::shielded_pool::drain_passes;
 
+/// How often a vault locked for mixing checks that a wallet still mixes.
+const MIXING_LOCK_CHECK: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// Which vault grant kinds a flow's lease may carry: a `PlatformOp`, plus a
 /// `Spend` for "Accept and pay"'s payment (§16.1); a contact payment's own
 /// lease only the `Spend` (DP3-01), as a proposal's fee (MG-06 D10) and a
@@ -541,6 +544,93 @@ impl NetworkSession {
             })
             .await;
         Ok(report)
+    }
+
+    /// Auto-lock: [`Self::lock_vault`], except while a wallet mixes toward
+    /// its target. Then the vault locks for every caller but the mixing
+    /// signers ([`Vault::lock_for_mixing`]): every lease, grant and signer
+    /// is revoked as a lock revokes them, everything else that needs a key
+    /// is refused `Locked`, and mixing goes on. The vault locks fully once
+    /// no wallet mixes toward its target any more: mixing finished, stopped
+    /// or failed ([`Self::end_lock_for_mixing`]).
+    pub async fn auto_lock_vault(self: &Arc<Self>) -> Result<LockReport, EngineError> {
+        let _op = self.try_enter()?;
+        self.manager()?;
+        self.cancel_relock();
+        let this = Arc::clone(self);
+        let passes = Arc::clone(&self.platform.shielded_passes);
+        let fence = Arc::clone(&self.platform.hook_fence);
+        let report = (self.leases)
+            .lock_then(
+                RevokeCause::Lock,
+                move || this.auto_lock_gate(),
+                async move { drain_passes(&passes, &fence).await },
+            )
+            .await;
+        if self.vault.mixing_continues() {
+            self.watch_lock_for_mixing();
+        }
+        Ok(report)
+    }
+
+    /// [`Self::vault_gate`] for auto-lock: keeps the key for mixing while a
+    /// wallet mixes toward its target.
+    fn auto_lock_gate(&self) -> VaultStatus {
+        let before = self.vault.lock_state();
+        let status = if self.mixing_toward_target() {
+            self.vault.lock_for_mixing()
+        } else {
+            self.vault.lock()
+        };
+        self.platform.note_lock();
+        self.emit_lock_state_change(before);
+        self.leases.observe_epoch(self.vault.epoch());
+        status
+    }
+
+    /// Locks fully when the vault is still locked for mixing and no wallet
+    /// mixes toward its target any more; does nothing otherwise (an unlock
+    /// or a lock came first). The state stays `Locked`, so the
+    /// `VaultLockState` event is sent here for hosts to read the status
+    /// again.
+    pub(crate) fn end_lock_for_mixing(&self) {
+        if !self.vault.end_lock_for_mixing() {
+            return;
+        }
+        self.platform.note_lock();
+        self.leases.observe_epoch(self.vault.epoch());
+        self.sink.emit(crate::EngineEvent::VaultLockState {
+            network: self.network.clone(),
+            state: self.vault.lock_state(),
+        });
+    }
+
+    /// Checks once a second, while the vault stays locked for mixing,
+    /// whether a wallet still mixes toward its target, and locks fully once
+    /// none does. A closing or dropped session locks fully at once.
+    fn watch_lock_for_mixing(self: &Arc<Self>) {
+        let session = Arc::downgrade(self);
+        let vault = self.vault.clone();
+        self.rt.spawn(async move {
+            loop {
+                tokio::time::sleep(MIXING_LOCK_CHECK).await;
+                let Some(s) = session.upgrade() else {
+                    vault.end_lock_for_mixing();
+                    return;
+                };
+                if !s.vault.mixing_continues() {
+                    return;
+                }
+                match s.try_enter() {
+                    Ok(_op) if s.mixing_toward_target() => continue,
+                    Ok(_op) => s.end_lock_for_mixing(),
+                    Err(_) => {
+                        s.vault.end_lock_for_mixing();
+                    }
+                }
+                return;
+            }
+        });
     }
 
     /// A shielded pass admitted under the background leases the lock just

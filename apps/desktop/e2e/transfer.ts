@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import type { MoveStage } from "../src/api/generated/types";
 import { authorize, openTransfer, type TransferRoute } from "./helpers";
 
@@ -88,8 +88,96 @@ async function maxFills(page: Page, quote: string, value: RegExp, fee: RegExp | 
   expect((await callsOf(page, quote)) - before).toBe(calls);
 }
 
+/** A shown amount in duffs, from its digits alone. */
+export const shownDuffs = (shown: string) => Math.round(Number(shown.replace(/[^\d.]/g, "")) * 1e8);
+
+/** A review as shown adds up: its one headline (what arrives) and its fees line make the Total, to the duff,
+ * and nothing follows its rows. With more than one fee the breakdown opens from the keyboard and adds up to
+ * the fees line. */
+export async function reconciles(review: Locator) {
+  await expect(review.locator(".review-summary-amount")).toHaveCount(1);
+  const received = shownDuffs(await review.locator(".review-summary-amount").innerText());
+  const fees = shownDuffs(await review.locator(".review-summary-fees > dd").innerText());
+  const total = shownDuffs(await review.locator(".review-summary-total dd").innerText());
+  expect(total - fees, "Total less the fees is what arrives").toBe(received);
+  await expect(review.locator(".review-summary-note")).toHaveCount(0);
+  await expect(review.locator(":scope > p")).toHaveCount(0);
+  await expect(review.locator("dt").filter({ hasText: /^(Amount|You receive)/ })).toHaveCount(0);
+  const toggle = review.locator(".review-fee-toggle");
+  if ((await toggle.count()) === 0) return;
+  const parts = review.locator(".review-fee-part");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(parts.first()).toBeHidden();
+  await toggle.focus();
+  await toggle.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(parts.first()).toBeVisible();
+  const shown = (await parts.locator("dd").allInnerTexts()).map(shownDuffs);
+  expect(shown.length).toBeGreaterThan(1);
+  expect(shown.reduce((a, f) => a + f, 0), "the breakdown adds up to the fees").toBe(fees);
+  await toggle.press(" ");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+}
+
+/** Opening the fees line's breakdown moves nothing: the toggle and `action` keep their boxes while it shows.
+ * The breakdown is named for the fees line; a press inside keeps it open, and Escape closes it alone (the
+ * dialog stays) and gives focus back to the toggle. A press outside closes it too. */
+export async function breakdownInPlace(page: Page, prefix: string, action: Locator) {
+  const toggle = page.getByTestId(`${prefix}-fees-toggle`);
+  const parts = page.getByTestId(`${prefix}-fees-parts`);
+  const boxes = async () => [await toggle.boundingBox(), await action.boundingBox()];
+  await expect(parts).toBeHidden();
+  await expect(action).toBeVisible();
+  const before = await boxes();
+  expect(before[0]).not.toBeNull();
+  expect(before[1]).not.toBeNull();
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(parts).toBeVisible();
+  expect(await boxes(), "the toggle and the action stay where they were").toEqual(before);
+  await expect(parts).toHaveAccessibleName(/^Fees/);
+  await expect(parts).toHaveRole("group");
+  await page.keyboard.press("Escape");
+  await expect(parts).toBeHidden();
+  await expect(toggle).toBeFocused();
+  await expect(action).toBeVisible();
+
+  await toggle.click();
+  await expect(parts).toBeVisible();
+
+  await parts.click();
+  await expect(parts).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(parts).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toBeFocused();
+  await expect(action).toBeVisible();
+  expect(await boxes(), "closing it moves nothing either").toEqual(before);
+
+  await toggle.press("Enter");
+  await expect(parts).toBeVisible();
+  await toggle.press("Escape");
+  await expect(parts).toBeHidden();
+  await expect(toggle).toBeFocused();
+  await expect(action).toBeVisible();
+
+  await toggle.click();
+  await expect(parts).toBeVisible();
+  await page.locator(".sheet-title").last().click();
+  await expect(parts).toBeHidden();
+  await expect(action).toBeVisible();
+}
+
 /** Max refused because the account has more than 50 coins. */
 const MAX_TOO_MANY = /^Max needs at most 50 coins; this wallet has \d+\. Enter an amount instead\.$/;
+
+/** A Dash wallet Max's confirmation: the fees on one line, up to the network fee's limit, and the Total
+ * they come out of. */
+const MAX_REVIEW = {
+  coreToShielded: { testId: "shielded-quote", caption: "You’ll receive about", secondFee: "Platform pool fee" },
+  coreToPlatform: { testId: "platform-fund-confirm", caption: "You’ll receive at least", secondFee: "Platform fee, up to" },
+} as const;
 
 /** A Dash wallet Max through Continue: the confirmation names everything it moves and its fee, and
  * each amount it leaves behind (`notes`), none at 0. */
@@ -99,11 +187,11 @@ async function maxConfirm(page: Page, route: "coreToShielded" | "coreToPlatform"
   await expect(page.getByTestId("transfer-continue")).toBeEnabled();
   await page.getByTestId("transfer-continue").click();
   await view(page, route, "steps");
-  const fees = route === "coreToShielded"
-    ? "and the Platform pool fee \\(about .+\\) come out of it, so Shielded gets about .+"
-    : "and the Platform fee \\(at most .+\\) come out of it, so your Platform address gets at least .+";
-  const to = route === "coreToShielded" ? "Shielded" : "your Platform address";
-  await expect(page.getByTestId("core-max-confirm").locator(".sheet-text")).toHaveText(new RegExp(`^Move .+ from your Dash wallet to ${to}\\? That's everything Max can move\\. The network fee \\(about .+\\) ${fees}\\.$`));
+  const review = MAX_REVIEW[route];
+  const quote = page.getByTestId(review.testId);
+  await expect(quote.locator(".review-summary-caption")).toHaveText(review.caption);
+  await expect(quote.locator("dt")).toHaveText(["From", "To", "Fees, up to", "Network fee, up to", review.secondFee, "Total, up to"]);
+  await reconciles(quote);
   await expect(page.getByTestId("core-max-note")).toHaveText(notes);
   await expect(page.getByTestId(GO[route])).toBeEnabled();
 }
@@ -503,7 +591,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "shieldedToCore");
-      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved");
+      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("On its way");
     },
   },
   {
@@ -586,8 +674,9 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "shieldedToPlatform");
-      await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Platform$/);
-      await expect(page.getByTestId("shielded-body")).toContainText("Moved to your Platform address");
+      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved to Platform");
+      await page.getByTestId("shielded-details-toggle").click();
+      await expect(page.getByTestId("shielded-details")).toContainText("Moved to your Platform address");
     },
   },
   {
@@ -625,7 +714,7 @@ export const TRANSFER_STATES: TransferState[] = [
     go: async (page) => {
       // Runs on mainnet as on test networks.
       await run(page, "shieldedToPlatform");
-      await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Platform$/);
+      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved to Platform");
       expect(await callsOf(page, "unshield_to_platform")).toBe(1);
     },
   },
@@ -697,8 +786,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await expect(page.getByTestId("platform-move-quote-duffs")).toContainText("0.39998");
       // One quote: the form's, kept for the confirmation.
       expect(await callsOf(page, "platform_move_to_core_quote")).toBe(1);
-      // The confirmation shows the address, and says so.
-      await expect(page.getByTestId("platform-move-body")).toContainText("Dash Platform pays it to the address below.");
+      await expect(page.getByTestId("platform-move-quote-to").getByRole("button", { name: "Copy address" })).toBeVisible();
     },
   },
   {
@@ -711,7 +799,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "platformToCore");
-      await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
+      await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
     },
   },
   {
@@ -834,9 +922,16 @@ export const TRANSFER_STATES: TransferState[] = [
       await inProgress(page, "coreToShielded", "shield_from_core", (p) => expect(p.getByTestId("shielded-progress")).toHaveCount(1));
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
-      await openTransfer(page, "platformToCore");
-      await expect(page.getByTestId("transfer-running")).toHaveText(/^Running: Add to Shielded\./);
-      await expect(page.getByTestId("transfer-running")).toHaveAttribute("data-route", "coreToShielded");
+      await page.getByTestId("shortcut-transfer").click();
+      const dialog = page.getByTestId("transfer-sheet");
+      await expect(dialog.getByTestId("transfer-body")).toHaveAttribute("data-route", "coreToShielded");
+      await expect(dialog.getByRole("button")).toHaveCount(1);
+      await expect(dialog.getByRole("button", { name: "Close" })).toBeVisible();
+      expect(await callsOf(page, "shield_from_core")).toBe(1);
+      await release(page);
+      await expect(dialog.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+      await expect(dialog.getByRole("button", { name: "Done" })).toBeVisible();
+      expect(await callsOf(page, "shield_from_core")).toBe(1);
     },
   },
   {

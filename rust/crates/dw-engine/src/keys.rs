@@ -942,6 +942,9 @@ impl NetworkSession {
     pub(crate) fn emit_lock_state_change(&self, before: LockState) {
         let state = self.vault.lock_state();
         if state != before {
+            if state == LockState::Unlocked {
+                self.route_note_unlock();
+            }
             self.platform.note_lock_state(before, state);
             self.sink.emit(EngineEvent::VaultLockState {
                 network: self.network.clone(),

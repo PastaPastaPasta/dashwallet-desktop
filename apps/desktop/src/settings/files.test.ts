@@ -35,6 +35,10 @@ describe("file names (D19)", () => {
     expect(fileName("Mon portefeuille é/../x", AT, "dumpWallet")).toBe("Mon-portefeuille-e-x-2026-10-06-09-05-00-dumpwallet.txt");
     expect(fileName("💰", AT, "importDescriptorsJson")).toBe("wallet-2026-10-06-09-05-00-descriptors.json");
     expect(fileStem("<script>")).toBe("script");
+    const expanding = fileName("㎉".repeat(46), AT, "importDescriptorsJson");
+    expect(expanding).toBe(`${"kcal".repeat(16)}-2026-10-06-09-05-00-descriptors.json`);
+    expect(new TextEncoder().encode(expanding).length).toBeLessThanOrEqual(200);
+    expect(fileStem("a" + "-".repeat(70) + "b")).toBe("a");
     expect(inDirectory("/home/u/backups", "a.dwbackup")).toBe("/home/u/backups/a.dwbackup");
     expect(inDirectory("C:\\Users\\u\\backups\\", "a.dwbackup")).toBe("C:\\Users\\u\\backups\\a.dwbackup");
   });

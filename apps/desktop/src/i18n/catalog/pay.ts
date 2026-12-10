@@ -22,12 +22,12 @@ export const pay = {
   },
   overNormal: {
     exceeds: "The amount exceeds the {spendable} a normal payment can spend.",
-    mixed: "To spend fully mixed coins, choose Advanced: coins, fee and change ▸ Fully mixed funds only (CoinJoin).",
+    mixed: "To spend fully mixed coins, choose Advanced ▸ Fully mixed funds only (CoinJoin).",
     mixingWithMixed: "Coins still being mixed can be spent that way once mixing finishes.",
     mixing: "Coins still being mixed stay apart from normal payments; once mixing finishes them, they can be spent with Fully mixed funds only (CoinJoin).",
     stalledWithMixed: "Denominations this wallet cannot mix use Selected coins there, which can link your coins.",
-    stalledWithMixing: "Denominations this wallet cannot mix use Advanced: coins, fee and change ▸ Selected coins, which can link your coins.",
-    stalled: "Denominations this wallet cannot mix stay apart; choose Advanced: coins, fee and change ▸ Selected coins to spend them, which can link your coins.",
+    stalledWithMixing: "Denominations this wallet cannot mix use Advanced ▸ Selected coins, which can link your coins.",
+    stalled: "Denominations this wallet cannot mix stay apart; choose Advanced ▸ Selected coins to spend them, which can link your coins.",
   },
   /** The engine's send refusals, by code (dash-qt's send-dialog texts). */
   error: {
@@ -165,14 +165,13 @@ export const pay = {
     noPayment: "There is no Dash address or payment link in this QR code.",
   },
   psbt: {
-    summary: "Advanced: unsigned transaction (PSBT)",
+    summary: "Unsigned transaction (PSBT)",
     watchOnly:
       "This wallet is watch-only, so it cannot sign. Create an unsigned transaction and sign it in the wallet that holds the keys, for example an offline Dash Core wallet.",
     note: "Nothing is signed or sent. You can copy or save the PSBT and sign it in another wallet, for example an offline Dash Core wallet.",
     create: "Create unsigned transaction (PSBT)",
   },
   coins: {
-    summary: "Advanced: coins, fee and change",
     payWith: "Send with",
     choice: {
       any: "Any available funds",
@@ -217,7 +216,6 @@ export const pay = {
     contactRequest: "Contact request",
     acceptedWith: "Accepted with this payment",
     note: "Note",
-    amount: "Amount",
     networkFee: "Network fee",
     feeRate: "Fee rate",
     feeRateValue: "{rate} {unit}/kB",
@@ -240,7 +238,7 @@ export const pay = {
       noChange: "Mixed payments have no change: the {amount} left over after the payment goes to the network fee.",
       largeLeftOver: "The {amount} left over after this payment goes to the network fee, because mixed payments have no change. To lose less, raise the amount so more of it goes to the recipient.",
     },
-    unmixed: "This payment uses coins that aren't mixed, so it can be traced back to where they came from. To pay privately, choose Advanced: coins, fee and change ▸ Fully mixed funds only (CoinJoin).",
+    unmixed: "This payment uses coins that aren't mixed, so it can be traced back to where they came from. To pay privately, choose Advanced ▸ Fully mixed funds only (CoinJoin).",
     checkingPolicy: "Checking the payment settings",
     passphrase: "Passphrase",
     wait: "Too many attempts. Try again in {secs} s.",
@@ -253,6 +251,8 @@ export const pay = {
     sending: "Sending…",
     /** Send's label while a contact payment waits for the contact's data to be checked (H-09). */
     checkingContact: "Checking contact…",
+    /** While Create Unsigned works: nothing is signed or sent. */
+    creatingUnsigned: "Creating the unsigned transaction…",
     acceptAndPay: "Accept and send",
     acceptAndPayCountdown: "Accept and send ({secs})",
     send: "Send",
@@ -441,7 +441,7 @@ export const pay = {
       confirm: "Send {amount} to {name} from your {source}. They receive about {received}. Network fee {fee}.",
       /** `total` the amount and the network fee, with its unit. */
       total: "About {total} leaves your {source}: {amount} to {contact} and about {fee} in Platform fees.",
-      sent: "Payment sent. It arrives in {name}’s wallet once the Dash network processes it. This can take a while.",
+      sent: "The payment is on its way to {name}’s wallet.",
       unknown: "We could not confirm this payment. It may still go through. Do not pay again until this is settled.",
       notSent: "The payment was not sent. You can pay this contact again.",
       belowMinimum: "The smallest payment from here is {min}. Send a smaller amount from your Dash wallet.",
@@ -498,6 +498,9 @@ export const pay = {
     running: { title: "Sending…", text: "Dash Platform confirms the payment. You can close this: Activity shows it." },
     done: {
       title: "Sent",
+      confirmed: "Dash Platform confirmed the payment.",
+      debit: "{amount} left your Platform balance, including the fee.",
+      debitAbout: "About {amount} left your Platform balance, including the fee.",
       text: "{taken} left your Platform balance, the fee included. Activity shows the payment.",
       textAbout: "About {taken} left your Platform balance, the fee included. Activity shows the payment.",
     },
@@ -594,6 +597,14 @@ export const pay = {
       step2Text: "Once those funds can be spent, the recipient gets exactly {amount}. Your Dash wallet pays the network fee of about {fee}.",
       leftOver: "About {amount} left over stays in your Dash wallet.",
       finishNote: "Step 2 waits for you: when the funds arrive, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
+      /** Step 2 runs on its own (an encrypted wallet that doesn't ask for the passphrase for every payment, and whose spending limit covers step 2). */
+      finishNoteAuto: "Step 2 runs on its own: if the funds arrive within 5 minutes of an unlock and within what's left of your spending limit, they're sent to the recipient right away; otherwise they're sent when you next unlock, or Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
+      /** Step 2 runs on its own (an unencrypted wallet: nothing to unlock; after a restart Finish sends it). */
+      finishNoteAutoOpen: "Step 2 runs on its own: when the funds arrive, they're sent to the recipient. If DashPay Desktop was closed in between, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
+      /** While the reads the note rests on load: Start waits. */
+      finishNoteChecking: "Checking whether step 2 can run on its own…",
+      /** A read the note rests on failed: step 2 waits for Finish. */
+      finishNoteUnknown: "Couldn't check whether step 2 can run on its own, so it waits for you: when the funds arrive, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
       back: "Back",
       go: "Start step 1",
       starting: "Moving…",
@@ -602,11 +613,29 @@ export const pay = {
       title: "Two-step payments",
       to: "{amount} from your {source}",
       moving: "Step 1: moving the funds to your Dash wallet. This can take a few minutes.",
+      /** Moving, step 2 armed to run on its own. */
+      movingAuto: "Step 1: moving the funds to your Dash wallet. Sends automatically when the funds arrive.",
       ready: "The funds are in your Dash wallet. Finish to send them to the recipient.",
+      /** Ready, step 2 armed, encrypted wallet: it waits for the next unlock (a fresh signing window). */
+      readyAuto: "The funds are in your Dash wallet. They're sent to the recipient on their own when you next unlock, or Finish to send them now.",
+      /** Ready, step 2 armed, unencrypted wallet: it waits only for the network. */
+      readyAutoOpen: "The funds are in your Dash wallet. They're sent to the recipient on their own once your wallet reaches the Dash network, or Finish to send them now.",
+      /** The automatic step 2 was refused: Finish is offered; `reason` is Finish's own words. */
+      autoRefused: "Couldn't send automatically. {reason}",
+      /** Ready, but less is spendable at the route's address than step 2 pays: step 2 draws on other coins, if there are any. */
+      readyShort: "Step 1's funds reached your Dash wallet, but less is left at their address than this payment needs: they were spent, or arrived short. Finish can still pay exactly {amount} if other funds in your Dash wallet cover the rest.",
       sent: "Sent. The recipient was paid from your Dash wallet.",
       notMoved: "Step 1 didn't go through. Nothing was sent, and the funds stayed where they were.",
-      cancelledMoved: "Cancelled. The funds stay in your Dash wallet; nothing was sent to the recipient.",
+      /** Not moved, yet coins reached the route's address. */
+      notMovedArrived: "Nothing was sent to the recipient. Funds from step 1 did reach your Dash wallet, and they stay there.",
+      /** Not moved by the lack of a record at the source, which a read can miss. */
+      notMovedUnknown: "Nothing was sent to the recipient. Your {source} shows no record of step 1, so nothing is known to have moved. Anything from it that does reach your Dash wallet stays there.",
+      cancelledMoved: "Cancelled. Nothing was sent to the recipient. What step 1 moved goes to your Dash wallet.",
       cancelledNotMoved: "Cancelled. Nothing was moved or sent.",
+      /** Cancelled while step 1 may have gone out: the source couldn't be read yet. */
+      cancelledUnknown: "Cancelled. Nothing was sent to the recipient. It isn't known yet whether step 1 moved anything; if it did, the funds go to your Dash wallet.",
+      /** Cancelled, the source holding no record of step 1, which a read can miss. */
+      cancelledNoRecord: "Cancelled. Nothing was sent to the recipient. Your {source} shows no record of step 1; anything from it that does reach your Dash wallet stays there.",
       finish: "Finish",
       finishing: "Sending…",
       cancel: "Cancel",
@@ -622,6 +651,12 @@ export const pay = {
       changed: "The fees changed. Check the amounts and start again.",
       cancelled: "This payment was cancelled.",
       retry: "This step can't run now. Try again in a moment.",
+      /** Finish refused for want of funds in the Dash wallet. */
+      short: "Your Dash wallet doesn't have enough to pay the recipient: the moved funds were spent or arrived short. Add funds to your Dash wallet and Finish again, or Cancel.",
+      /** Finish refused for a reason with no words of its own. */
+      failed: "Step 2 didn't go through. Finish to try again, or Cancel.",
+      /** Step 2's grant needs the passphrase (the signing window closed). */
+      passphrase: "Step 2 needs your passphrase. Finish to send it, or Cancel.",
     },
   },
 } as const satisfies Tree;

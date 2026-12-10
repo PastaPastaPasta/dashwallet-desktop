@@ -8764,3 +8764,58 @@ fn a_lock_heard_before_a_restart_keeps_a_later_hold() {
         "in_session(held_by_drop, offered, credited)={in_session:?} restarted={restarted:?}"
     );
 }
+
+#[test]
+fn opening_a_wallet_without_sent_marks_reads_stored_records_once() {
+    let (_dir, engine, session, _default_id) = engine_wallet();
+    // Fresh random wallet so its WalletId cannot collide with parallel tests.
+    let id = engine
+        .block_on(session.create_wallet(12))
+        .unwrap()
+        .wallet_id;
+    engine
+        .block_on(session.mark_coinjoin_handoffs_tracked(id))
+        .unwrap();
+    let to = fresh_address(&engine, &session, id);
+    let paid = funding(9, &[to], COIN);
+    mined(&engine, &session, id, FUNDED_AT, vec![paid.clone()]);
+    mined(&engine, &session, id, TIP, vec![foreign()]);
+    wait_stored(&session, id, &[paid.txid()]);
+    assert!(sent_marks(&session, id).is_empty());
+
+    engine.block_on(session.unload_wallet(id)).unwrap();
+    crate::history_ops::RECORD_READ_PASSES
+        .lock()
+        .unwrap()
+        .insert(id, 0);
+    engine.block_on(session.load_wallet(id)).unwrap();
+    let passes = crate::history_ops::RECORD_READ_PASSES
+        .lock()
+        .unwrap()
+        .get(&id)
+        .copied()
+        .unwrap_or(0);
+    assert_eq!(
+        passes, 1,
+        "wallet with no sent marks should read stored records once on load"
+    );
+
+    // A wallet with a sent mark still restores its spend claims on load.
+    let coin = OutPoint::new(paid.txid(), 0);
+    let payment = send(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![coin]),
+        COIN / 2,
+        true,
+    );
+    assert!(!sent_marks(&session, id).is_empty());
+    engine.block_on(session.unload_wallet(id)).unwrap();
+    engine.block_on(session.load_wallet(id)).unwrap();
+    assert!(
+        !spendable(&engine, &session, id, coin),
+        "spent coin must remain claimed after reload when sent mark exists ({})",
+        payment.txid()
+    );
+}

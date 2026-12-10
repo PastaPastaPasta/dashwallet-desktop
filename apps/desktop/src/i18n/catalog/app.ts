@@ -121,4 +121,24 @@ export const app = {
     /** `example` is a number as typed: "12.50", or "1250" for a currency with no minor unit. */
     invalid: "Enter an amount in {currency}, for example {example}.",
   },
+  /** Shown by React error boundaries instead of a blank window when a screen, sheet or the app throws during render. */
+  errorBoundary: {
+    screenTitle: "Something went wrong on this screen",
+    screenMessage: "This screen could not be displayed. Any action already started continues in the background; check Activity to confirm its status. Try loading this screen again, or open another screen from the sidebar.",
+    sheetTitle: "Could not display this panel",
+    sheetMessage: "This panel could not be displayed. Any action already started continues in the background. Try again or close this panel.",
+    sheetMessageNoClose: "This panel could not be displayed. Any action already started continues in the background. Try again to restore it.",
+    rootTitle: "Something went wrong",
+    rootMessage: "DashPay Desktop ran into an unexpected display error. Any action already started continues in the background. Reload the window, or copy the details to report it.",
+    reloadScreen: "Reload screen",
+    goHome: "Go to Home",
+    tryAgain: "Try again",
+    close: "Close",
+    checkActivity: "Check Activity",
+    transferMessage: "Something went wrong showing this transfer. Check Activity to see whether it was sent.",
+    lockFailed: "Could not lock the wallet. Try locking again before continuing.",
+    reloadWindow: "Reload window",
+    copyDetails: "Copy details",
+    details: "Technical details",
+  },
 } as const satisfies Tree;

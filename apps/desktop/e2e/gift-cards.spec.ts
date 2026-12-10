@@ -329,10 +329,10 @@ test("an in-flight retry remains visible if its quote expires", async ({ page })
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("gift_card_broadcast"));
   const retry = page.getByTestId("pay-result-retry");
   await retry.click();
-  await expect(retry).toBeDisabled();
+  await expect(retry).toBeHidden();
   await page.clock.fastForward(125_000);
-  await expect(retry).toBeVisible();
-  await expect(retry).toContainText("Sending");
+  await expect(retry).toBeHidden();
+  await expect(page.getByTestId("pay-result").getByRole("status")).toHaveText("The payment is being sent. Its result shows here.");
   await release.evaluate((settle) => settle());
   await release.dispose();
   // Still maybe sent, so the same payment can be relayed again.
@@ -607,6 +607,103 @@ test("Bitrefill OAuth sign-in removes guest email prompt and merges with CTX in 
   // Accounts modal also reflects the signed-in Bitrefill state.
   await page.getByTestId("gift-accounts-toggle").click();
   await expect(page.getByTestId("bitrefill-sign-out")).toBeVisible();
+});
+
+test("gift-card confirmation sheet stays up when a quote expires mid-send and closes when idle", async ({ page }) => {
+  // PiggyCards: quote expiring mid-send keeps ConfirmSheet open and hides the expired notice.
+  await page.clock.install();
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet&hold=draft_prepare"));
+  await page.getByTestId("sidebar-settings").click();
+  await piggyToggle(page).check({ timeout: 3000 });
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByLabel("First name").fill("Fixture");
+  await page.getByLabel("Last name").fill("Buyer");
+  await page.getByLabel("US state").selectOption("CA");
+  await page.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
+  await page.getByLabel("I accept the PiggyCards terms and conditions").check();
+  await page.getByRole("button", { name: "Send email code" }).click();
+  await page.getByLabel("Email code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify email" }).click();
+  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-amount-2500").click();
+  await page.getByTestId("gift-quote-submit").click();
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+
+  await send(page);
+  await page.waitForFunction(() => window.__dwFixture!.calls.includes("draft_prepare"));
+  await page.clock.fastForward(125_000);
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  await expect(page.getByText(/This payment quote expired/)).toHaveCount(0);
+
+  // Releasing the held send settles cleanly without leaving the user stranded.
+  await page.evaluate(() => window.__dwFixture!.release("draft_prepare"));
+  await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
+
+  // Control: an idle confirmation sheet (Send not pressed) still closes when its quote expires.
+  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-amount-2500").click();
+  await page.getByTestId("gift-quote-submit").click();
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  await page.clock.fastForward(125_000);
+  await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
+  await expect(page.getByText(/This payment quote expired/)).toBeVisible();
+});
+
+test("CTX and Bitrefill confirmation sheets stay up when a quote expires mid-send", async ({ page }) => {
+  await page.clock.install();
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-settings").click();
+  await ctxToggle(page).check({ timeout: 3000 });
+  await bitrefillToggle(page).check({ timeout: 3000 });
+  await page.getByTestId("sidebar-explore").click();
+
+  // CTX checkout: hold draft_prepare, press Send, expire the 120s quote.
+  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-mode-fixed").click();
+  await page.getByTestId("gift-amount-5000").click();
+  await page.getByTestId("gift-quote-submit").click();
+  await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).click();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).click();
+  await page.getByTestId("gift-quote-submit").click();
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+
+  const ctxPrepareCount = await page.evaluate(() => {
+    (window as unknown as { __release?: () => void }).__release = window.__dwFixture!.hold("draft_prepare");
+    return window.__dwFixture!.calls.filter((c) => c === "draft_prepare").length;
+  });
+  await send(page);
+  await page.waitForFunction((n) => window.__dwFixture!.calls.filter((c) => c === "draft_prepare").length > n, ctxPrepareCount);
+  await page.clock.fastForward(125_000);
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  await expect(page.getByText(/This payment quote expired/)).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { __release?: () => void }).__release?.());
+  await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
+
+  // Bitrefill checkout: hold draft_prepare, press Send, expire the 900s quote.
+  await page.getByTestId("gift-merchant-steam").click();
+  await page.getByTestId("gift-mode-fixed").click();
+  await page.getByTestId("gift-amount-2000").click();
+  await page.getByTestId("bitrefill-inline-signin").click();
+  await page.getByTestId("gift-quote-submit").click();
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+
+  const bitrefillPrepareCount = await page.evaluate(() => {
+    (window as unknown as { __release?: () => void }).__release = window.__dwFixture!.hold("draft_prepare");
+    return window.__dwFixture!.calls.filter((c) => c === "draft_prepare").length;
+  });
+  await send(page);
+  await page.waitForFunction((n) => window.__dwFixture!.calls.filter((c) => c === "draft_prepare").length > n, bitrefillPrepareCount);
+  await page.clock.fastForward(905_000);
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  await expect(page.getByText(/This payment quote expired/)).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { __release?: () => void }).__release?.());
+  await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
 });
 
 test("CTX offers stay visible when switching A to B and back", async ({ page }) => {

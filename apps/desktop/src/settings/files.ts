@@ -65,13 +65,19 @@ export const FilesText = {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** Letters, digits, `-` and `_`; anything else becomes `-`. "wallet" when nothing is left. */
+/** The longest stem: with the time and the longest suffix, well inside the backend's 200-byte name. */
+const MAX_STEM = 64;
+
+/** Letters, digits, `-` and `_`; anything else becomes `-`. At most `MAX_STEM` characters (one
+ * character can normalize to several letters). "wallet" when nothing is left. */
 export function fileStem(name: string): string {
   const stem = name
     .normalize("NFKD")
     .replace(/\p{M}/gu, "")
     .replace(/[^A-Za-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-+/, "")
+    .slice(0, MAX_STEM)
+    .replace(/-+$/, "");
   return stem || "wallet";
 }
 
@@ -91,7 +97,7 @@ export function inDirectory(dir: string, file: string): string {
 
 // ------------------------------------------------------------------------------- back up (QT-110)
 
-type BackupApi = Pick<Backend, "backupWallet" | "backupDirectory">;
+type BackupApi = Pick<Backend, "backupWallet">;
 
 /** Back up a wallet: on an encrypted vault the file takes its passphrase, on an unencrypted one a
  * passphrase chosen here, typed twice. */
@@ -124,8 +130,7 @@ export class BackupModel extends Model {
     this.done = null;
     this.changed();
     try {
-      const dest = inDirectory(await this.api.backupDirectory(), fileName(name, this.now(), "backup"));
-      this.done = await this.api.backupWallet(walletId, dest, passphrase);
+      this.done = await this.api.backupWallet(walletId, fileName(name, this.now(), "backup"), passphrase);
       completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
     } catch (e) {
       this.error = failureText(e);
@@ -430,7 +435,7 @@ export function deletedByKeep(backups: BackupSummary[] | undefined, keep: number
 
 // ------------------------------------------------------------------- export for Dash Core (QT-109)
 
-type ExportApi = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "coreMnemonicCompatibility" | "authorize" | "exportForCore" | "backupDirectory" | "revokeGrant">;
+type ExportApi = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "coreMnemonicCompatibility" | "authorize" | "exportForCore" | "revokeGrant">;
 
 /** The wallet's compatibility first (its warnings show before the passphrase), then a
  * `revealSecret` grant and the export into the backup folder. */
@@ -513,8 +518,7 @@ export class ExportModel extends Model {
     this.step = "working";
     this.changed();
     try {
-      const dest = inDirectory(await this.api.backupDirectory(), fileName(this.name, this.now(), format));
-      this.done = await this.api.exportForCore(this.walletId, format, dest, grant);
+      this.done = await this.api.exportForCore(this.walletId, format, fileName(this.name, this.now(), format), grant);
       this.step = "done";
     } catch (e) {
       this.api.revokeGrant(grant).catch(() => {});

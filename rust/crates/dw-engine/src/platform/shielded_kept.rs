@@ -15,10 +15,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use dashcore::ScriptBuf;
 use dashcore::blockdata::transaction::special_transaction::asset_unlock::qualified_asset_unlock::ASSET_UNLOCK_TX_SIZE;
+use dashcore::{OutPoint, ScriptBuf};
 use dpp::balances::credits::CREDITS_PER_DUFF;
-use dw_appdb::dispatch::ArtifactStatus;
+use dw_appdb::dispatch::{ArtifactStatus, ShieldedArtifact};
 use platform_wallet::wallet::shielded::{
     ShieldedActivityEntry, ShieldedActivityKind as Kind, ShieldedActivityStatus as Status,
     ShieldedDirection as Direction, sort_activity_for_display,
@@ -263,32 +263,133 @@ pub(crate) fn read(
 }
 
 /// What Core's asset unlock takes from a withdrawal: its fixed size at the
-/// fee rate the engine's Shielded withdrawals ask for. Platform carves it out
-/// of the payout from asset unlock conversion v1 on; before, it pays the
-/// whole amount.
+/// fee rate the engine's Shielded withdrawals ask for, the fee its payload
+/// names. Platform carves it out of the payout from asset unlock conversion
+/// v1 on; before, it pays the whole amount.
 const UNLOCK_FEE: u64 =
     ASSET_UNLOCK_TX_SIZE as u64 * super::shielded_pool::CORE_FEE_PER_BYTE as u64;
 
-/// The Shielded withdrawals the wallets of this install kept: the script
-/// each paid and the duffs it withdrew, another wallet's apart from this
-/// wallet's own.
+/// How long before a withdrawal was recorded its unlock may read: a block's
+/// time may run behind the device's clock.
+const UNLOCK_BEFORE_SECS: u64 = 7_200;
+
+/// An asset unlock output paying the wallet.
+#[derive(Debug, Clone)]
+pub(crate) struct Unlock {
+    pub outpoint: OutPoint,
+    /// Platform's index of the withdrawal it pays, which each signing of
+    /// that withdrawal carries.
+    pub index: u64,
+    pub script: ScriptBuf,
+    pub value: u64,
+    /// The Core fee its payload names.
+    pub fee: u64,
+    /// UNIX seconds the history dates it; `None` when undated.
+    pub time: Option<u64>,
+}
+
+/// What a recorded move to Core pays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pays {
+    /// A Shielded withdrawal of these duffs: the unlock pays them, or them
+    /// less [`UNLOCK_FEE`].
+    Withdrawn(u64),
+    /// The wallet's own "Move to Dash wallet", whose payout was quoted as
+    /// these duffs.
+    Quoted(u64),
+}
+
+/// A move to Core a wallet of this install recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Claim {
+    script: ScriptBuf,
+    pays: Pays,
+    /// UNIX seconds it was recorded.
+    at: u64,
+    /// The wallet's own, not another wallet's.
+    own: bool,
+}
+
+impl Claim {
+    /// Whether `u` may be its payout. Another wallet's withdrawal is
+    /// checked against the fee the payload names; the wallet's own moves
+    /// are matched loosely, as one only keeps an unlock internal.
+    fn may_pay(&self, u: &Unlock) -> bool {
+        let amount = match self.pays {
+            Pays::Withdrawn(duffs) => {
+                (u.value == duffs || u.value.checked_add(UNLOCK_FEE) == Some(duffs))
+                    && (self.own || u.fee == UNLOCK_FEE)
+            }
+            Pays::Quoted(duffs) => u.value.abs_diff(duffs) <= UNLOCK_FEE,
+        };
+        amount
+            && self.script == u.script
+            && u.time
+                .is_none_or(|t| self.at <= t.saturating_add(UNLOCK_BEFORE_SECS))
+    }
+}
+
+/// The moves to Core the wallets of this install recorded that may pay an
+/// asset unlock of one wallet: another wallet's Shielded withdrawals that
+/// left it, and the wallet's own.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct KeptWithdrawals {
-    others: HashMap<ScriptBuf, Vec<u64>>,
-    own: HashMap<ScriptBuf, Vec<u64>>,
+    /// Oldest first.
+    claims: Vec<Claim>,
 }
 
 impl KeptWithdrawals {
-    /// Whether an asset unlock paying `value` to `script` is another
-    /// wallet's withdrawal and none of this wallet's own: a payment from
-    /// that wallet, not an own move (issue 2090). The unlock pays what was
-    /// withdrawn, or that less [`UNLOCK_FEE`].
-    pub(crate) fn paid_by_another_wallet(&self, script: &ScriptBuf, value: u64) -> bool {
-        let pays = |rows: &HashMap<ScriptBuf, Vec<u64>>| {
-            (rows.get(script).into_iter().flatten())
-                .any(|&duffs| value == duffs || value.checked_add(UNLOCK_FEE) == Some(duffs))
-        };
-        pays(&self.others) && !pays(&self.own)
+    /// Whether another wallet's withdrawal may pay any unlock here.
+    pub(crate) fn any_from_others(&self) -> bool {
+        self.claims.iter().any(|c| !c.own)
+    }
+
+    /// The outputs of `unlocks` another wallet of this install paid: a
+    /// payment received from it, not an own move (issues 2090, 2098).
+    ///
+    /// The unlocks of one withdrawal index (Platform signed it again under
+    /// another txid) are one payout. Oldest first, each payout takes the
+    /// oldest move that may have paid it, and a move pays one payout at
+    /// most. A payout only another wallet's withdrawals may have paid is
+    /// that wallet's; one only the wallet's own moves may have paid is its
+    /// own. One both may have paid is ambiguous: it stays internal and
+    /// takes the oldest own move and every other wallet's withdrawal that
+    /// may have paid it, so none of those names a later payout received.
+    pub(crate) fn received(&self, unlocks: Vec<Unlock>) -> HashSet<OutPoint> {
+        let order = |u: &Unlock| (u.time.is_none(), u.time, u.outpoint);
+        let mut payouts: BTreeMap<u64, Vec<Unlock>> = BTreeMap::new();
+        for u in unlocks {
+            payouts.entry(u.index).or_default().push(u);
+        }
+        let mut payouts: Vec<Vec<Unlock>> = payouts.into_values().collect();
+        for copies in &mut payouts {
+            copies.sort_by_key(order);
+        }
+        payouts.sort_by_key(|copies| order(&copies[0]));
+        let mut open = vec![true; self.claims.len()];
+        let mut received = HashSet::new();
+        for copies in payouts {
+            let u = &copies[0];
+            let may: Vec<usize> = (0..self.claims.len())
+                .filter(|&i| open[i] && self.claims[i].may_pay(u))
+                .collect();
+            let own = may.iter().copied().find(|&i| self.claims[i].own);
+            let others: Vec<usize> = (may.iter().copied())
+                .filter(|&i| !self.claims[i].own)
+                .collect();
+            match (own, others.first()) {
+                (Some(i), _) => {
+                    open[i] = false;
+                    others.iter().for_each(|&j| open[j] = false);
+                }
+                (None, Some(&j)) => {
+                    open[j] = false;
+                    received.extend(copies.iter().map(|c| c.outpoint));
+                }
+                (None, None) => {}
+            }
+        }
+        received
     }
 }
 
@@ -304,6 +405,8 @@ struct KeptWithdrawal {
     amount: u64,
     status: u8,
     counterparty: Option<String>,
+    #[serde(default)]
+    created_at_ms: u64,
 }
 
 /// A kept withdrawal row that did not fail, with its wallet and activity.
@@ -313,6 +416,7 @@ pub(crate) struct KeptRow {
     confirmed: bool,
     script: ScriptBuf,
     duffs: u64,
+    at: u64,
 }
 
 /// Every wallet's kept withdrawal rows that did not fail. A row that cannot
@@ -332,80 +436,167 @@ pub(crate) fn kept_withdrawal_rows(
                 confirmed: r.status == CONFIRMED,
                 script: ScriptBuf::from(hex::decode(r.counterparty?).ok()?),
                 duffs: r.amount / CREDITS_PER_DUFF,
+                at: r.created_at_ms / 1_000,
             })
         })
         .collect())
 }
 
-/// The activities `owner`'s journal holds an artifact of that is not
-/// settled unexecuted: the spends the hook let go, as it writes the
-/// artifact before ([`super::shielded_unsent`]). Empty when the journal
-/// does not read.
-async fn let_go(session: &NetworkSession, owner: &str) -> HashSet<[u8; 32]> {
-    let Ok(owner) = owner.parse::<WalletId>() else {
-        return HashSet::new();
-    };
+/// What a wallet's dispatch journal says of its spends.
+#[derive(Debug, Default)]
+pub(crate) struct Outcomes {
+    /// The spends the hook let go: their artifact is not settled
+    /// unexecuted and their start mark is gone, as the hook writes the
+    /// artifact and then removes the mark before it lets a spend go
+    /// ([`super::shielded_unsent`]).
+    pub let_go: HashSet<[u8; 32]>,
+    /// The spends settled unexecuted.
+    pub not_executed: HashSet<[u8; 32]>,
+}
+
+impl Outcomes {
+    /// From `owner`'s artifacts and the transitions it holds start marks of.
+    pub(crate) fn of(artifacts: &[ShieldedArtifact], started: &HashSet<[u8; 32]>) -> Self {
+        let mut outcomes = Self::default();
+        for a in artifacts {
+            if a.status == ArtifactStatus::NotExecuted {
+                outcomes.not_executed.insert(a.activity);
+            } else if a.st_hash.is_none_or(|h| !started.contains(&h)) {
+                outcomes.let_go.insert(a.activity);
+            }
+        }
+        outcomes
+    }
+}
+
+/// `owner`'s artifacts; `None` when the journal does not read.
+async fn artifacts(session: &NetworkSession, owner: &str) -> Option<Vec<ShieldedArtifact>> {
+    let owner = owner.parse::<WalletId>().ok()?;
     if !session.leases.journal_ready() {
-        return HashSet::new();
+        return None;
     }
     match session.leases.shielded_artifacts(owner).await {
-        Ok(artifacts) => (artifacts.into_iter())
-            .filter(|a| a.status != ArtifactStatus::NotExecuted)
-            .map(|a| a.activity)
-            .collect(),
+        Ok(artifacts) => Some(artifacts),
         Err(e) => {
             tracing::warn!(wallet_id = %owner, error = %e, "the shielded artifacts could not be read");
-            HashSet::new()
+            None
         }
     }
 }
 
-/// `rows` as [`KeptWithdrawals`] of `wallet`: its own apart, and another
-/// wallet's row only once it is confirmed or its spend is in `let_go` under
-/// its wallet. A row kept for a spend never sent pays nothing.
+/// `rows` as [`KeptWithdrawals`] of `wallet`. Another wallet's row counts
+/// once it is confirmed or its spend was let go; a row kept for a spend
+/// never sent pays nothing. The wallet's own row counts unless it is not
+/// confirmed and its spend was settled unexecuted: with no outcome read,
+/// it may still pay. `outcomes` is by wallet.
 pub(crate) fn sort_kept(
     rows: Vec<KeptRow>,
     wallet: WalletId,
-    let_go: &HashMap<String, HashSet<[u8; 32]>>,
+    outcomes: &HashMap<String, Outcomes>,
 ) -> KeptWithdrawals {
     let this = wallet.to_string();
-    let mut kept = KeptWithdrawals::default();
+    let mut claims = Vec::new();
     for r in rows {
         let own = r.owner == this;
-        let sent = || let_go.get(&r.owner).is_some_and(|ids| ids.contains(&r.id));
-        if !own && !r.confirmed && !sent() {
-            continue;
+        let outcome = outcomes.get(&r.owner);
+        let counts = r.confirmed
+            || match outcome {
+                _ if own => outcome.is_none_or(|o| !o.not_executed.contains(&r.id)),
+                Some(o) => o.let_go.contains(&r.id),
+                None => false,
+            };
+        if counts {
+            claims.push(Claim {
+                script: r.script,
+                pays: Pays::Withdrawn(r.duffs),
+                at: r.at,
+                own,
+            });
         }
-        let rows = if own { &mut kept.own } else { &mut kept.others };
-        rows.entry(r.script).or_default().push(r.duffs);
     }
-    kept
+    claims.sort_by_key(|c| c.at);
+    KeptWithdrawals { claims }
 }
 
-/// The Shielded withdrawals the wallets of this install kept, `wallet`'s own
-/// apart ([`sort_kept`], with each other wallet's spends [`let_go`]). A read
-/// that fails leaves every unlock as it was.
+/// The wallet's own "Move to Dash wallet" records as claims: each that was
+/// signed, executed or may still, as one of a group Platform took may be
+/// the one that executed.
+fn own_moves(moves: &[super::platform_moves::MoveRecord]) -> Vec<Claim> {
+    use super::platform_addresses::PlatformActivityState as State;
+    use super::platform_moves::MoveKind;
+    (moves.iter())
+        .filter(|m| m.kind == MoveKind::ToCore)
+        .filter(|m| m.signed || m.can_land || matches!(m.state, State::Done | State::Pending))
+        .filter_map(|m| {
+            let to = (m
+                .to
+                .parse::<dashcore::Address<dashcore::address::NetworkUnchecked>>())
+            .ok()?;
+            Some(Claim {
+                script: to.assume_checked().script_pubkey(),
+                pays: Pays::Quoted(m.expected_duffs),
+                at: m.at,
+                own: true,
+            })
+        })
+        .collect()
+}
+
+/// The moves to Core that may pay `wallet`'s asset unlocks
+/// ([`sort_kept`], with each wallet's [`Outcomes`] where a row waits on
+/// one, and the wallet's own moves to Core). A read that fails leaves
+/// every unlock as it was.
 pub(crate) async fn kept_withdrawals(
     session: &NetworkSession,
     wallet: WalletId,
 ) -> KeptWithdrawals {
-    let rows = match session.appdb_op(kept_withdrawal_rows).await {
-        Ok(rows) => rows,
+    let read = session
+        .appdb_op(|db| {
+            let started = db.local_settings_with_prefix(super::shielded_unsent::STARTED_PREFIX)?;
+            Ok((kept_withdrawal_rows(db)?, started))
+        })
+        .await;
+    let (rows, started) = match read {
+        Ok(read) => read,
         Err(e) => {
             tracing::warn!(wallet_id = %wallet, error = %e, "the kept shielded withdrawals could not be read");
             return KeptWithdrawals::default();
         }
     };
     let this = wallet.to_string();
+    if rows.iter().all(|r| r.owner == this) {
+        return KeptWithdrawals::default();
+    }
+    let mut marks: HashMap<String, HashSet<[u8; 32]>> = HashMap::new();
+    for (owner, key, _) in started {
+        if let Some(h) = hex32(&key[super::shielded_unsent::STARTED_PREFIX.len()..]) {
+            marks.entry(owner).or_default().insert(h);
+        }
+    }
     let waiting: BTreeSet<&str> = (rows.iter())
-        .filter(|r| r.owner != this && !r.confirmed)
+        .filter(|r| !r.confirmed)
         .map(|r| r.owner.as_str())
         .collect();
-    let mut sent = HashMap::new();
+    let mut outcomes = HashMap::new();
     for owner in waiting {
-        sent.insert(owner.to_owned(), let_go(session, owner).await);
+        if let Some(artifacts) = artifacts(session, owner).await {
+            let started = marks.remove(owner).unwrap_or_default();
+            outcomes.insert(owner.to_owned(), Outcomes::of(&artifacts, &started));
+        }
     }
-    sort_kept(rows, wallet, &sent)
+    let mut kept = sort_kept(rows, wallet, &outcomes);
+    if !kept.any_from_others() {
+        return KeptWithdrawals::default();
+    }
+    match super::platform_moves::records(session, wallet).await {
+        Ok(moves) => kept.claims.extend(own_moves(&moves)),
+        Err(e) => {
+            tracing::warn!(wallet_id = %wallet, error = %e, "the wallet's moves to Core could not be read");
+            return KeptWithdrawals::default();
+        }
+    }
+    kept.claims.sort_by_key(|c| c.at);
+    kept
 }
 
 /// Keeps `rows` for `wallet`, durably, replacing what it kept of each.

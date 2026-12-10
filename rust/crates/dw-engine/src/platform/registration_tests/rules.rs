@@ -960,6 +960,38 @@ fn review_r6_flattened_name_network_error_must_not_settle() {
     assert_eq!(row.name_error, None);
 }
 
+#[test]
+fn session_off_waits_for_network_without_failing_registration() {
+    let f = fixture(false);
+    let lib = f.fake();
+    let draft = f.insert(core_row(PLAIN));
+    lib.w().replay = Some(PlatformError::SessionOff);
+    let g = f.grant(COIN, 10 * COIN * 1000, Credential::None);
+    let lease = f
+        .engine
+        .block_on(
+            f.session
+                .begin_lease(f.wallet, FlowKind::Registration, &[g]),
+        )
+        .unwrap();
+    f.spawn(&lib, draft, Some(lease));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while f.status(&lib, draft).waiting != Some(RegistrationWait::Network)
+        && f.row(draft).error.is_none()
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(f.row(draft).error, None, "SessionOff must not fail the row");
+    assert_eq!(
+        f.status(&lib, draft).waiting,
+        Some(RegistrationWait::Network)
+    );
+    lib.w().replay = None;
+    f.settle(draft);
+    assert_eq!(phase(&f.row(draft)), Phase::Done);
+}
+
 /// Sol r6 R6-04: after a refused put, a recheck that fails decides nothing:
 /// proof, trust and network failures wait, a storage error ends the run, a
 /// closed session stops it, and none settles the row.

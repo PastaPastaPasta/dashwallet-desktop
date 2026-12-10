@@ -41,8 +41,8 @@ test.describe("a Shielded address in Pay to", () => {
     await expect(page.getByTestId("pay-max")).toBeVisible();
     await expect(page.getByTestId("pay-shielded-memo")).toBeVisible();
     // Nothing of a Core payment, and no second window or link.
-    await expect(page.getByTestId("pay-add-note")).toHaveCount(0);
-    await expect(page.getByTestId("pay-more-options")).toHaveCount(0);
+    await expect(page.getByTestId("pay-add-note-toggle")).toHaveCount(0);
+    await expect(page.getByTestId("pay-more-options-toggle")).toHaveCount(0);
     await expect(page.getByTestId("pay-add-recipient")).toHaveCount(0);
     await expect(page.getByTestId("shielded-send")).toHaveCount(0);
     await expect(page.getByTestId("pay-shielded-route")).toHaveCount(0);
@@ -88,7 +88,7 @@ test.describe("a Shielded address in Pay to", () => {
     await expect(page.getByTestId("shielded-quote-memo")).toHaveText("Lunch");
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/tDASH sent/);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0])).toMatchObject({ kind: "sent", counterparty: SHIELDED_ADDRESS, memo: "Lunch" });
     // A sent payment clears the form once its result is seen.
     await page.getByTestId("shielded-done").click();
@@ -133,7 +133,7 @@ test.describe("a Dash address paid from Shielded", () => {
     await page.getByTestId("pay-from-shielded").getByRole("radio").check();
     await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
     await expect(page.getByTestId("pay-shielded-memo")).toHaveCount(0);
-    await expect(page.getByTestId("pay-more-options")).toHaveCount(0);
+    await expect(page.getByTestId("pay-more-options-toggle")).toHaveCount(0);
     await expect(page.getByTestId("pay-fee-line")).toBeVisible();
     // The warning leads with the two-step route; the direct send is the second choice.
     await expect(page.getByTestId("pay-route-warning")).toBeVisible();
@@ -144,7 +144,7 @@ test.describe("a Dash address paid from Shielded", () => {
     await expect(page.getByTestId("shielded-quote-memo")).toHaveCount(0);
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/tDASH sent/);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("On its way");
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0])).toMatchObject({ kind: "withdrawal", counterparty: DASH_ADDRESS, memo: null });
   });
 
@@ -157,6 +157,24 @@ test.describe("a Dash address paid from Shielded", () => {
     await expect.poll(() => reasonOf(page, "pay-continue")).toBe("Shielded sends to one recipient at a time. Remove the other recipients to send from Shielded.");
     await page.getByTestId("pay-more-2-remove").click();
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  });
+
+  test("a Dash wallet payment closed while it sends keeps its source: Shielded can't pay the same address meanwhile", async ({ page }) => {
+    await payTo(page, "funded", DASH_ADDRESS, "0.5");
+    await page.getByTestId("pay-continue").click();
+    const sheet = page.getByTestId("pay-confirm");
+    await expect(sheet).toBeVisible();
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("draft_broadcast"));
+    await page.getByTestId("pay-confirm-passphrase").fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("draft_broadcast"))).toBe(true);
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeDisabled();
+    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).not.toBeChecked();
+    await release.evaluate((resume) => resume());
+    await expect(page.getByTestId("pay-address")).toHaveValue("");
+    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeEnabled();
   });
 
   test("a Platform address picked from Shielded says to move to Platform first, and opens that move", async ({ page }) => {

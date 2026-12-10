@@ -182,11 +182,12 @@ function finish(token: number, since: number, status: LockStatus | null) {
 /** Events were lost, a lock among them perhaps: the gate closes as for a lock, and opens only once
  * a status read begun since succeeds and says the vault is not locked. */
 export function confirmLockState(client: QueryClient, read: () => Promise<LockStatus>) {
-  closeWalletGate(client);
-  // A read under way began before this loss: its answer is from an older generation, so the next
-  // read starts when it ends.
+  // Mark unconfirmed before closing the gate so subscribers triggered by the provisional `locked`
+  // status see `lockUnconfirmed() === true`. A read under way began before this loss: its answer
+  // is from an older generation, so the next read starts when it ends.
   if (confirmation) Object.assign(confirmation, { client, read });
   else confirmation = { client, read, failures: 0 };
+  closeWalletGate(client);
   startRead();
 }
 

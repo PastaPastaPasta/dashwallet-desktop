@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use dw_engine::platform::{self as engine, DashPay};
 use dw_engine::{
-    NetworkSession, RoutePlan, RouteSource, RouteState, RouteStep1, RouteView, Step1Evidence,
-    WalletId,
+    NetworkSession, RouteAuto, RoutePlan, RouteSource, RouteState, RouteStep1, RouteView,
+    Step1Evidence, WalletId,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -100,8 +100,34 @@ impl From<RouteState> for SendRouteState {
     }
 }
 
+/// Whether step 2 runs on its own once the funds are ready. `off`: Finish
+/// sends it (the route was not armed since the app started and the vault was
+/// fully unlocked, or the wallet asks for the passphrase for every payment).
+/// `armed`: it sends on its own once the funds arrive while the vault is
+/// fully unlocked. `refused`: the automatic attempt met `error`; Finish may
+/// still send it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SendRouteAuto {
+    Off,
+    Armed,
+    Refused { error: AppError },
+}
+
+impl From<RouteAuto> for SendRouteAuto {
+    fn from(a: RouteAuto) -> Self {
+        match a {
+            RouteAuto::Off => SendRouteAuto::Off,
+            RouteAuto::Armed => SendRouteAuto::Armed,
+            RouteAuto::Refused(r) => SendRouteAuto::Refused {
+                error: r.error().into(),
+            },
+        }
+    }
+}
+
 /// A two-step payment as Pay and Home show it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SendRouteView {
     pub id: String,
@@ -122,6 +148,14 @@ pub struct SendRouteView {
     pub state: SendRouteState,
     /// What is spendable at `ownAddress` now.
     pub arrived_duffs: u64,
+    /// Whether what `state` says of step 1 (moved or not) rests on
+    /// something seen: funds at `ownAddress`, step 1's noted outcome, or the
+    /// source's own answer. `false` while the source can't be read, and for
+    /// a route given up for a new one while its source held no record of
+    /// step 1.
+    pub step1_known: bool,
+    /// Whether step 2 runs on its own.
+    pub auto: SendRouteAuto,
 }
 
 impl From<RouteView> for SendRouteView {
@@ -140,6 +174,8 @@ impl From<RouteView> for SendRouteView {
             created_at: r.created_at,
             state: v.state.into(),
             arrived_duffs: v.arrived_duffs,
+            step1_known: v.step1_known,
+            auto: v.auto.into(),
         }
     }
 }
@@ -384,6 +420,7 @@ pub(crate) async fn start(
     dashpay: &DashPay,
     wallet: WalletId,
     (source, recipient, amount_duffs, step1_credits): (SendRouteSource, String, u64, u64),
+    auto: bool,
     grant: String,
 ) -> Result<SendRouteView, AppError> {
     session.route_refuse_off(wallet)?;
@@ -405,6 +442,7 @@ pub(crate) async fn start(
         step1_credits: q.total.to_string(),
         step1_fee_credits: q.fee.to_string(),
         step1_expected_duffs: q.expected,
+        auto,
     };
     let (record, running) = session.route_begin(wallet, plan, &evidence).await?;
     let id = record.id.clone();
@@ -454,8 +492,7 @@ pub(crate) async fn finish(
     id: &str,
     grant: String,
 ) -> Result<SendRouteView, AppError> {
-    let draft = session.route_draft(wallet, id).await?;
-    session.route_send(wallet, id, draft, grant).await?;
+    session.route_finish(wallet, id, grant).await?;
     view_of(session, dashpay, wallet, id).await
 }
 
@@ -484,9 +521,96 @@ pub(crate) async fn dismiss(
     Ok(session.route_dismiss(wallet, id, e).await?)
 }
 
+/// The engine events after which a ready route's step 2 may run on its own:
+/// coins changed (the funds may have arrived or been InstantSend-locked), a
+/// wallet loaded, the first peer connected, or the vault was
+/// fully unlocked (which arms every open route whose Start consented, so a
+/// restart sends nothing before the user unlocks).
+pub(crate) fn wakes_auto_finish(event: &crate::bridge::AppEvent) -> bool {
+    use crate::bridge::AppEvent as E;
+    use crate::dto::LockStateName;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ONLINE: AtomicBool = AtomicBool::new(false);
+    if let E::Sync { status, .. } = event {
+        let online = status.connected_peers > 0;
+        let was = ONLINE.swap(online, Ordering::SeqCst);
+        return online && !was;
+    }
+    matches!(
+        event,
+        E::Balances { .. }
+            | E::NewTransactions { .. }
+            | E::HistoryChanged { .. }
+            | E::WalletLoadChanged { .. }
+            | E::VaultLockState {
+                state: LockStateName::Unlocked,
+                ..
+            }
+    )
+}
+
+/// One automatic pass of the open session (`NetworkSession::route_auto_finish`).
+pub(crate) async fn auto_finish(session: Arc<NetworkSession>) {
+    for (_, id, outcome) in session.route_auto_finish().await {
+        match outcome {
+            Ok(_) => tracing::info!(route = %id, "a two-step payment's step 2 ran on its own"),
+            Err(e) => tracing::info!(route = %id, error = %e, "a two-step payment's automatic step 2 was refused"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coins_history_a_wallet_load_a_first_peer_and_a_full_unlock_wake_the_automatic_step2() {
+        use crate::bridge::AppEvent as E;
+        use crate::dto::{LockStateName, SyncStatus};
+        let network = || "regtest".to_owned();
+        let wallet_id = || "00".repeat(32);
+        let sync = |connected_peers| E::Sync {
+            network: network(),
+            status: SyncStatus {
+                running: true,
+                phases: Vec::new(),
+                active_phase: None,
+                tip_height: None,
+                tip_time: None,
+                chainlock_height: None,
+                connected_peers,
+                caught_up: false,
+                seconds_since_progress: None,
+            },
+        };
+        let lock = |state| E::VaultLockState {
+            network: network(),
+            state,
+        };
+        assert!(wakes_auto_finish(&E::Balances {
+            network: network(),
+            wallet_id: wallet_id(),
+            balances: None,
+        }));
+        assert!(wakes_auto_finish(&E::HistoryChanged {
+            network: network(),
+            wallet_id: wallet_id(),
+            txids: Vec::new(),
+        }));
+        assert!(wakes_auto_finish(&lock(LockStateName::Unlocked)));
+        for state in [
+            LockStateName::Locked,
+            LockStateName::UnlockedMixingOnly,
+            LockStateName::Unencrypted,
+        ] {
+            assert!(!wakes_auto_finish(&lock(state)));
+        }
+        // No peers never wakes it; the first peer after none does, each time.
+        for _ in 0..2 {
+            assert!(!wakes_auto_finish(&sync(0)));
+            assert!(wakes_auto_finish(&sync(2)));
+        }
+    }
 
     #[test]
     fn a_source_settles_step1_by_its_rows_of_the_move() {

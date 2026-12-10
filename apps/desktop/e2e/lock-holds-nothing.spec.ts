@@ -229,7 +229,7 @@ test("an unlock before the broadcast answers shows the payment being sent, then 
 
   await unlock(page);
   await expect(page.getByTestId("pay-sending")).toBeVisible();
-  await expect(page.getByTestId("pay-sending")).toBeFocused();
+  await expect(page.getByTestId("pay-sending").getByRole("button", { name: "Close", exact: true })).toBeFocused();
   await expect(page.getByTestId("pay-sending")).toContainText("0.50000000");
   await expect(page.getByTestId("pay-address")).toHaveValue("");
   await release.evaluate((r) => r());
@@ -260,8 +260,8 @@ test("a Try again running as the vault locks keeps the result busy across the un
   await expect(page.getByTestId("pay-result-unknown")).toBeVisible();
   await expect(page.getByTestId("pay-result-close")).toBeDisabled();
   // The Try again still running shows as Sending, and nothing can start another.
-  await expect(page.getByTestId("pay-result-retry")).toBeDisabled();
-  await expect(page.getByTestId("pay-result-retry")).toHaveText("Sending…");
+  await expect(page.getByTestId("pay-result-retry")).toBeHidden();
+  await expect(page.getByTestId("pay-result").getByRole("status")).toHaveText("The payment is being sent. Its result shows here.");
   await release.evaluate((r) => r());
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
   await expectNotResubmittable(page);

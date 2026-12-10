@@ -3,14 +3,18 @@
 // way back to the app. The flow is dashpay/connect.ts. The app's name is its own claim, so it is
 // never styled as trusted.
 
-import { useEffect, useId, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ConnectBinding, ConnectGroup, NetworkInfo } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
 import { useBackend } from "../../api/queries";
+import { resetAppConnectQueries } from "../../app/retryQueries";
+import { useVaultLockGuard } from "../../app/vaultLockGuard";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
+import { SheetErrorBoundary } from "../../components/ErrorBoundary";
 import { Sheet } from "../../components/sheet";
+import { bootAgain } from "../../network/switch";
 import {
   bindingText,
   CONNECT_STEPS,
@@ -444,17 +448,20 @@ function Body({ flow, network, walletConnect }: { flow: ConnectFlow; network: Ne
   }
 }
 
-/** The sheet of the request `linkId`, for the wallet `walletId`; `onClose` once it closed. */
-export function AppConnectSheet({ walletId, linkId, returnsTo, walletConnect, network, onClose }: { walletId: string; linkId: string; returnsTo: string | null; walletConnect?: { host: string; verified: boolean }; network: NetworkInfo; onClose: () => void }) {
+function AppConnectSheetContent({
+  flow,
+  walletId,
+  walletConnect,
+  network,
+}: {
+  flow: ConnectFlow;
+  walletId: string;
+  walletConnect?: { host: string; verified: boolean };
+  network: NetworkInfo;
+}) {
   const t = useT();
-  const backend = useBackend();
-  const [flow] = useState(() => new ConnectFlow(backend, walletId, linkId, returnsTo, onClose));
   const [dismissed, setDismissed] = useState<unknown>(null);
-  useModel(flow);
   const shortfall = flow.phase === "sheet" && flow.quoteError !== dismissed ? identityShortfall(flow.quoteError) : null;
-  useEffect(() => {
-    void flow.load();
-  }, [flow]);
   return (
     <>
       <Sheet title={t("dashpay.connect.title")} width="medium" testId="connect-sheet" closable={flow.closable} onClose={() => flow.close()}>
@@ -478,5 +485,65 @@ export function AppConnectSheet({ walletId, linkId, returnsTo, walletConnect, ne
         />
       )}
     </>
+  );
+}
+
+/** The sheet of the request `linkId`, for the wallet `walletId`; `onClose` once it closed.
+ * Keeps `ConnectFlow` above the sheet error boundary so Try again preserves an in-flight approval
+ * or send, phase transitions recover automatically onto the outcome, and Close always goes through
+ * `flow.close()` when idle while never dismissing or denying an in-flight request. */
+export function AppConnectSheet({
+  walletId,
+  linkId,
+  returnsTo,
+  walletConnect,
+  network,
+  onClose,
+}: {
+  walletId: string;
+  linkId: string;
+  returnsTo: string | null;
+  walletConnect?: { host: string; verified: boolean };
+  network: NetworkInfo;
+  onClose: () => void;
+}) {
+  const backend = useBackend();
+  const client = useQueryClient();
+  const lockGuard = useVaultLockGuard();
+  const [flow] = useState(() => new ConnectFlow(backend, walletId, linkId, returnsTo, onClose));
+  useModel(flow);
+  useEffect(() => {
+    void flow.load();
+  }, [flow]);
+  const reloadBusy = useRef(false);
+  const reloadWindow = () => {
+    if (reloadBusy.current) return;
+    reloadBusy.current = true;
+    const go = () => void bootAgain().catch(() => location.reload());
+    if (!lockGuard) {
+      go();
+      reloadBusy.current = false;
+      return;
+    }
+    void lockGuard
+      .beforeReload()
+      .then((ok) => {
+        if (ok) go();
+      })
+      .finally(() => {
+        reloadBusy.current = false;
+      });
+  };
+  return (
+    <SheetErrorBoundary
+      scope="sheet:appConnect"
+      resetKeys={[walletId, linkId, flow.phase]}
+      onAutoReset={() => void resetAppConnectQueries(client, walletId)}
+      onReload={() => resetAppConnectQueries(client, walletId)}
+      onClose={flow.closable ? () => flow.close() : null}
+      onReloadWindow={!flow.closable ? reloadWindow : null}
+    >
+      <AppConnectSheetContent flow={flow} walletId={walletId} network={network} walletConnect={walletConnect} />
+    </SheetErrorBoundary>
   );
 }

@@ -503,6 +503,12 @@ export function coinjoinScenarios(base: Base) {
     /** S7: 42 %, one session waiting in a masternode's queue. Mixed coins are on the CoinJoin
      * account, so the page offers "Move mixed coins", as a real wallet's does. */
     "coinjoin-mixing": (t: ThemeName | null) => withMixedCoins(mixing(base(t), { status: { kind: "waitingInQueue" }, progress: PROGRESS_42, sessions: [SESSION], queueSize: 3 }), 3, true),
+    /** Auto lock while mixing (dw-engine `auto_lock_vault`): the lock screen, mixing goes on. */
+    "coinjoin-locked-mixing": (t: ThemeName | null) => {
+      const w = withMixedCoins(mixing(base(t), { status: { kind: "waitingInQueue" }, progress: PROGRESS_42, sessions: [SESSION], queueSize: 3 }), 3, true);
+      w.lock = { ...w.lock, state: "locked", mixingContinues: true };
+      return w;
+    },
     /** Home's history-gap notice while a wallet mixes: its reset is refused until mixing stops. */
     "history-gap-mixing": (t: ThemeName | null) => {
       const w = mixing(base(t), { status: { kind: "waitingInQueue" }, progress: PROGRESS_42, sessions: [SESSION], queueSize: 3 });

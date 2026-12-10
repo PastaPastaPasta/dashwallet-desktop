@@ -42,9 +42,9 @@ use dw_engine::platform::{
     ActivityFilter, AvatarChange, AvatarError, AvatarSize, AvatarSource, BearerSecret,
     ContactError, ContactQuery, ContactSection, ContactSort, CreditsError, DashPay, FlowKind,
     GrantAction, GrantRequest, IdentityError, InitialProfile, InvitationError, LockKindId,
-    NameError, PlatformError, PrivateDetails, ProfileBaseline, ProfileEdit, ProfileError,
-    RegistrationError, RegistrationFunding, RegistrationRequest, RegistrationWait, ScannedCode,
-    ShieldedError, WithdrawAmount, check_username,
+    MoveToCoreQuote, NameError, PlatformError, PrivateDetails, ProfileBaseline, ProfileEdit,
+    ProfileError, RegistrationError, RegistrationFunding, RegistrationRequest, RegistrationWait,
+    ScannedCode, ShieldedError, WithdrawAmount, check_username,
 };
 use dw_engine::{
     ContactRecipient, Engine, EngineError, NetworkSession, PreparedSummary, PreparedTx,
@@ -1738,6 +1738,16 @@ fn dispatch(ctx: &Ctx, cmd: DashPayCommand, stdin: &mut dyn Read) -> Result<Valu
     }
 }
 
+fn quoted_move_amount(quote: &MoveToCoreQuote, amount: WithdrawAmount) -> WithdrawAmount {
+    // A held exit moves exactly its quoted withdrawal, or nothing.
+    match quote.exit_of {
+        Some(_) => WithdrawAmount::Credits {
+            credits: quote.withdrawal_credits,
+        },
+        None => amount,
+    }
+}
+
 fn platform_addr_cmd(ctx: &Ctx, cmd: PlatformAddrCmd) -> Result<Value, CliError> {
     let dp = ctx.dashpay()?;
     match cmd {
@@ -1757,13 +1767,7 @@ fn platform_addr_cmd(ctx: &Ctx, cmd: PlatformAddrCmd) -> Result<Value, CliError>
                 return Ok(json!({"quote": quote}));
             }
             let grant = ctx.platform_op(&dp, quote.grant)?;
-            // An exit moves exactly its quoted withdrawal, or nothing.
-            let amount = match quote.exit_of {
-                Some(_) => WithdrawAmount::Credits {
-                    credits: quote.credits - quote.fee_credits,
-                },
-                None => amount,
-            };
+            let amount = quoted_move_amount(&quote, amount);
             let ask = (quote.to.clone(), quote.exit_of.clone());
             let outcome = ctx.block_on(dp.move_to_core(amount, ask.0, ask.1, grant, None))?;
             Ok(json!({"quote": quote, "outcome": outcome}))
@@ -2639,6 +2643,37 @@ mod tests {
 
     use super::*;
     use crate::{Cli, Command};
+
+    #[test]
+    fn held_four_input_move_uses_the_quoted_principal() {
+        let credits = 40_000_000_000;
+        let quote = MoveToCoreQuote {
+            credits,
+            fee_credits: 2_000_000,
+            withdrawal_credits: 39_990_000_000,
+            expected_duffs: 39_989_810,
+            to: "receive".into(),
+            grant: GrantRequest {
+                max_duffs: 0,
+                max_credits: credits,
+            },
+            exit_of: Some("held-payment".into()),
+        };
+        assert_eq!(
+            quoted_move_amount(&quote, WithdrawAmount::All),
+            WithdrawAmount::Credits {
+                credits: 39_990_000_000
+            }
+        );
+        let unheld = MoveToCoreQuote {
+            exit_of: None,
+            ..quote
+        };
+        assert_eq!(
+            quoted_move_amount(&unheld, WithdrawAmount::All),
+            WithdrawAmount::All
+        );
+    }
 
     /// DEC-1058 #4: what Shielded is still syncing rides in the params.
     #[test]

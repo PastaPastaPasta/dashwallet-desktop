@@ -1,12 +1,12 @@
 // Platform → Shielded's steps after the form (platform/shield.ts): the review of the quoted amount, the
 // move while Dash Platform confirms it, and its outcome. One step, from the Platform balance.
 
-import type { NetworkInfo } from "../api/generated/types";
+import type { NetworkInfo, PlatformShieldQuote } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
 import { usePlatformActivity } from "../api/queries";
 import { useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
-import { ReviewSummary } from "../components/ReviewSummary";
+import { confirmedFees, ReviewSummary } from "../components/ReviewSummary";
 import { TransferOutcome } from "../components/TransferOutcome";
 import { useDisplay } from "../format/display";
 import { useT } from "../i18n";
@@ -15,9 +15,31 @@ import { moveCanRetry } from "../platform/move";
 import { PLATFORM_SHIELD_COPY as C, platformShieldErrorText, type PlatformShieldFlow } from "../platform/shield";
 import { reviewFigures } from "../transfer/review";
 
-export function PlatformShieldBody({ flow, walletId, network, onAnother }: { flow: PlatformShieldFlow; walletId: string; network: NetworkInfo; onAnother?: () => void }) {
-  useModel(flow);
+/** Platform → Shielded's review of `q`. */
+export function PlatformShieldReview({ quote: q, amount, remember }: { quote: PlatformShieldQuote; amount: (duffs: number) => string; remember?: { owner: object; key: unknown } }) {
   const tr = useT();
+  const figures = reviewFigures({ route: "platformToShielded", quote: q });
+  return (
+    <ReviewSummary
+      testId="platform-shield-quote"
+      source="platform"
+      remember={remember}
+      destination={tr("transfer.pools.shielded")}
+      destinationId="platform-shield-quote-to"
+      received={figures.received}
+      receivedId="platform-shield-quote-receive"
+      taken={figures.taken}
+      takenId="platform-shield-quote-taken"
+      takenBound="about"
+      duffs={amount}
+      fees={[{ label: tr("transfer.review.platformFeeAbout"), credits: figures.fees, testId: "platform-shield-quote-fee", bound: "about" }]}
+    />
+  );
+}
+
+export function PlatformShieldBody({ flow, walletId, network }: { flow: PlatformShieldFlow; walletId: string; network: NetworkInfo }) {
+  useT();
+  useModel(flow);
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const activity = usePlatformActivity(walletId);
@@ -27,6 +49,7 @@ export function PlatformShieldBody({ flow, walletId, network, onAnother }: { flo
   const row = activity.data?.find((a) => a.id === flow.outcome?.id);
   const pending = flow.outcome?.state === "pending" && row?.state !== "done";
   const figures = q ? reviewFigures({ route: "platformToShielded", quote: q }) : null;
+  const line = confirmedFees(flow, flow.quote);
   return (
     <div className="move-body" data-testid="platform-shield-body" data-step={step}>
       {step === "confirm" && (
@@ -40,20 +63,7 @@ export function PlatformShieldBody({ flow, walletId, network, onAnother }: { flo
               {C.quoting}
             </p>
           ) : (
-            <ReviewSummary
-              testId="platform-shield-quote"
-              source="platform"
-              destination={tr("transfer.pools.shielded")}
-              destinationId="platform-shield-quote-to"
-              received={figures.received}
-              receivedId="platform-shield-quote-receive"
-              taken={figures.taken}
-              takenId="platform-shield-quote-taken"
-              takenBound="about"
-              duffs={amount}
-              fees={[{ label: tr("transfer.review.platformFeeAbout"), credits: figures.fees, testId: "platform-shield-quote-fee" }]}
-              note={<p className="field-hint review-summary-note" data-testid="platform-shield-fee-note">{C.feeNote}</p>}
-            />
+            <PlatformShieldReview quote={q!} amount={amount} remember={{ owner: flow, key: flow.quote }} />
           )}
           <div className="sheet-actions">
             <DashButton variant="tintedGray" size="large" data-testid="platform-shield-back" disabled={flow.running} onClick={() => flow.back()}>
@@ -73,8 +83,8 @@ export function PlatformShieldBody({ flow, walletId, network, onAnother }: { flo
           title={step === "running" ? C.running.title : pending ? C.pending.title : C.done.title}
           text={step === "running" ? C.running.text : pending ? C.pending.text : C.done.text(credits(flow.outcome!.credits))}
           identifiers={step === "done" && flow.outcome ? [{ value: flow.outcome.id }] : undefined}
+          fees={line && { line, duffs: amount }}
           onDone={step === "done" ? () => flow.close() : undefined}
-          onAnother={onAnother}
         />
       )}
       {step === "refused" && (

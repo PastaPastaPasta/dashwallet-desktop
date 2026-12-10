@@ -3165,12 +3165,11 @@ fn a_restored_network_adds_a_wallet_only_from_its_phrase() {
     demo.open();
     demo.ok("create_vault", json!({ "passphrase": "pw" }));
     let first = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
-    let file = demo.data_root().join("first.dwbackup");
-    demo.ok(
+    let backup = demo.ok(
         "backup_wallet",
-        json!({ "walletId": first, "destPath": file, "backupPassphrase": null }),
+        json!({ "walletId": first, "fileName": "first.dwbackup", "backupPassphrase": null }),
     );
-    let restore_file = json!({ "path": file, "passphrase": "pw" });
+    let restore_file = json!({ "path": backup["path"], "passphrase": "pw" });
     let generate = json!({ "wordCount": 12, "language": "english" });
     let key_material = json!({
         "material": { "kind": "hdSeed", "seedHex": "01" },
@@ -3557,6 +3556,290 @@ fn a_gift_card_draft_cannot_use_the_ordinary_broadcast_or_psbt_commands() {
         json!({ "walletId": wallet.to_string() }),
         "invalid_argument",
     );
+}
+
+/// `#2037`: `backup_wallet` writes only a new bare file name directly inside
+/// the active session's backup directory — never an outside path, `..`, an
+/// absolute path, or over an existing file.
+#[test]
+fn backup_wallet_writes_only_a_new_bare_file_name_inside_backup_directory() {
+    let demo = Demo::new();
+    demo.open();
+    demo.ok("create_vault", json!({ "passphrase": "pw" }));
+    demo.ok("set_backup_policy", json!({ "keep": 0 }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    let backup_dir =
+        std::path::PathBuf::from(demo.ok("backup_directory", json!({})).as_str().unwrap());
+    let outside = dw_testutil::private_tempdir();
+    let nested = outside.path().join("nested");
+    std::fs::create_dir(&nested).unwrap();
+
+    let outside_abs = outside.path().join("outside.dwbackup");
+    let traversal_abs = format!("{}/../escaped.dwbackup", nested.display());
+    let inside_abs = backup_dir.join("inside-abs.dwbackup");
+    for bad in [
+        outside_abs.to_str().unwrap(),
+        traversal_abs.as_str(),
+        inside_abs.to_str().unwrap(),
+        "..",
+        ".",
+        "../outside.dwbackup",
+        "sub/nested.dwbackup",
+        "sub\\nested.dwbackup",
+    ] {
+        demo.err(
+            "backup_wallet",
+            json!({ "walletId": wallet, "fileName": bad, "backupPassphrase": null }),
+            "invalid_argument",
+        );
+    }
+    assert!(!outside_abs.exists());
+    assert!(!outside.path().join("escaped.dwbackup").exists());
+    assert!(!inside_abs.exists());
+
+    let written = demo.ok(
+        "backup_wallet",
+        json!({ "walletId": wallet, "fileName": "manual.dwbackup", "backupPassphrase": null }),
+    );
+    let expected = backup_dir.join("manual.dwbackup");
+    assert_eq!(written["path"], json!(expected.to_str().unwrap()));
+    assert!(expected.is_file());
+    let original = std::fs::read(&expected).unwrap();
+
+    // Existing file in the backup directory is never overwritten.
+    demo.err(
+        "backup_wallet",
+        json!({ "walletId": wallet, "fileName": "manual.dwbackup", "backupPassphrase": null }),
+        "backup.destination_unwritable",
+    );
+    assert_eq!(std::fs::read(&expected).unwrap(), original);
+}
+
+/// `#2037`: `export_for_core` writes only a new bare file name directly inside
+/// the active session's backup directory — never an outside path, `..`, an
+/// absolute path, or over an existing file.
+#[test]
+fn export_for_core_writes_only_a_new_bare_file_name_inside_backup_directory() {
+    let demo = Demo::new();
+    demo.open();
+    demo.ok("create_vault", json!({ "passphrase": "pw" }));
+    demo.ok("set_backup_policy", json!({ "keep": 0 }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    let backup_dir =
+        std::path::PathBuf::from(demo.ok("backup_directory", json!({})).as_str().unwrap());
+    let grant = reveal_grant(&demo, &wallet);
+
+    let outside = dw_testutil::private_tempdir();
+    let nested = outside.path().join("nested");
+    std::fs::create_dir(&nested).unwrap();
+
+    let outside_abs = outside.path().join("outside-dumpwallet.txt");
+    let traversal_abs = format!("{}/../escaped-dumpwallet.txt", nested.display());
+    let inside_abs = backup_dir.join("inside-abs.txt");
+    for bad in [
+        outside_abs.to_str().unwrap(),
+        traversal_abs.as_str(),
+        inside_abs.to_str().unwrap(),
+        "..",
+        ".",
+        "../outside-dumpwallet.txt",
+        "sub/nested.txt",
+        "sub\\nested.txt",
+    ] {
+        demo.err(
+            "export_for_core",
+            json!({
+                "walletId": wallet,
+                "format": "dumpWallet",
+                "fileName": bad,
+                "grantId": grant,
+            }),
+            "invalid_argument",
+        );
+    }
+    assert!(!outside_abs.exists());
+    assert!(!outside.path().join("escaped-dumpwallet.txt").exists());
+    assert!(!inside_abs.exists());
+
+    // The refused paths never consumed the revealSecret grant, so the valid export uses it.
+    let written = demo.ok(
+        "export_for_core",
+        json!({
+            "walletId": wallet,
+            "format": "dumpWallet",
+            "fileName": "export-dumpwallet.txt",
+            "grantId": grant,
+        }),
+    );
+    let expected = backup_dir.join("export-dumpwallet.txt");
+    assert_eq!(written["path"], json!(expected.to_str().unwrap()));
+    assert!(expected.is_file());
+    let original = std::fs::read(&expected).unwrap();
+
+    // Existing file in the backup directory is never overwritten.
+    let second_grant = reveal_grant(&demo, &wallet);
+    demo.err(
+        "export_for_core",
+        json!({
+            "walletId": wallet,
+            "format": "dumpWallet",
+            "fileName": "export-dumpwallet.txt",
+            "grantId": second_grant,
+        }),
+        "compat.destination_unwritable",
+    );
+    assert_eq!(std::fs::read(&expected).unwrap(), original);
+}
+
+fn reveal_grant(demo: &Demo, wallet: &Value) -> Value {
+    demo.ok(
+        "authorize",
+        json!({
+            "purpose": { "kind": "revealSecret" },
+            "walletId": wallet,
+            "credential": { "kind": "passphrase", "passphrase": "pw" },
+        }),
+    )["id"]
+        .clone()
+}
+
+/// `#2037`: a backup folder removed while the wallet is open is created
+/// again (owner-only on Unix) before a manual backup or Dash Core export.
+#[test]
+fn backup_and_export_recreate_a_removed_backup_directory() {
+    let demo = Demo::new();
+    demo.open();
+    demo.ok("create_vault", json!({ "passphrase": "pw" }));
+    demo.ok("set_backup_policy", json!({ "keep": 0 }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    let backup_dir =
+        std::path::PathBuf::from(demo.ok("backup_directory", json!({})).as_str().unwrap());
+    let remove = || {
+        if backup_dir.exists() {
+            std::fs::remove_dir_all(&backup_dir).unwrap();
+        }
+        assert!(std::fs::symlink_metadata(&backup_dir).is_err());
+    };
+    let owner_only = || {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&backup_dir).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+    };
+
+    remove();
+    demo.ok(
+        "backup_wallet",
+        json!({ "walletId": wallet, "fileName": "again.dwbackup", "backupPassphrase": null }),
+    );
+    assert!(backup_dir.join("again.dwbackup").is_file());
+    owner_only();
+
+    remove();
+    let grant = reveal_grant(&demo, &wallet);
+    demo.ok(
+        "export_for_core",
+        json!({
+            "walletId": wallet,
+            "format": "dumpWallet",
+            "fileName": "again-dumpwallet.txt",
+            "grantId": grant,
+        }),
+    );
+    assert!(backup_dir.join("again-dumpwallet.txt").is_file());
+    owner_only();
+}
+
+/// `#2037`: a file in place of the backup folder refuses a manual backup and
+/// a Dash Core export before the export's grant is redeemed.
+#[test]
+fn backup_and_export_refuse_a_file_in_place_of_the_backup_directory() {
+    let demo = Demo::new();
+    demo.open();
+    demo.ok("create_vault", json!({ "passphrase": "pw" }));
+    demo.ok("set_backup_policy", json!({ "keep": 0 }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    let backup_dir =
+        std::path::PathBuf::from(demo.ok("backup_directory", json!({})).as_str().unwrap());
+    if backup_dir.exists() {
+        std::fs::remove_dir_all(&backup_dir).unwrap();
+    }
+    std::fs::write(&backup_dir, b"not a folder").unwrap();
+
+    demo.err(
+        "backup_wallet",
+        json!({ "walletId": wallet, "fileName": "x.dwbackup", "backupPassphrase": null }),
+        "backup.destination_unwritable",
+    );
+    let grant = reveal_grant(&demo, &wallet);
+    let export = json!({
+        "walletId": wallet,
+        "format": "dumpWallet",
+        "fileName": "x-dumpwallet.txt",
+        "grantId": grant,
+    });
+    demo.err(
+        "export_for_core",
+        export.clone(),
+        "compat.destination_unwritable",
+    );
+    assert_eq!(std::fs::read(&backup_dir).unwrap(), b"not a folder");
+
+    std::fs::remove_file(&backup_dir).unwrap();
+    demo.ok("export_for_core", export);
+    assert!(backup_dir.join("x-dumpwallet.txt").is_file());
+}
+
+/// `#2037`: a backup folder replaced by a link to another folder refuses a
+/// manual backup and a Dash Core export, writes nothing through the link and
+/// leaves the export's grant unredeemed.
+#[cfg(unix)]
+#[test]
+fn backup_and_export_refuse_a_linked_backup_directory() {
+    let demo = Demo::new();
+    demo.open();
+    demo.ok("create_vault", json!({ "passphrase": "pw" }));
+    demo.ok("set_backup_policy", json!({ "keep": 0 }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    let backup_dir =
+        std::path::PathBuf::from(demo.ok("backup_directory", json!({})).as_str().unwrap());
+    if backup_dir.exists() {
+        std::fs::remove_dir_all(&backup_dir).unwrap();
+    }
+    let elsewhere = dw_testutil::private_tempdir();
+    std::os::unix::fs::symlink(elsewhere.path(), &backup_dir).unwrap();
+
+    demo.err(
+        "backup_wallet",
+        json!({ "walletId": wallet, "fileName": "linked.dwbackup", "backupPassphrase": null }),
+        "backup.destination_unwritable",
+    );
+    let grant = reveal_grant(&demo, &wallet);
+    let export = json!({
+        "walletId": wallet,
+        "format": "dumpWallet",
+        "fileName": "linked-dumpwallet.txt",
+        "grantId": grant,
+    });
+    demo.err(
+        "export_for_core",
+        export.clone(),
+        "compat.destination_unwritable",
+    );
+    assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
+    assert!(
+        std::fs::symlink_metadata(&backup_dir)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+
+    std::fs::remove_file(&backup_dir).unwrap();
+    demo.ok("export_for_core", export);
+    assert!(backup_dir.join("linked-dumpwallet.txt").is_file());
+    assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
 }
 
 /// Two-step payments over IPC: a wallet has none at first, a route it does

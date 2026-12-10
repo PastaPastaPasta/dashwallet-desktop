@@ -379,6 +379,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     /** dash-qt `AskPassphraseDialog` after `encryptWallet`, then the lock that follows. */
     encryptedLocked:
       "Your wallet is now encrypted. Remember that encrypting your wallet cannot fully protect your funds from being stolen by malware infecting your computer. The wallet is locked: unlock it with the new passphrase.",
+    /** `osKeyRetirementPending`: the passphrase is set, but deleting the data key from the OS
+     * secret store (onboarding's "no passphrase" choice) has not finished. */
+    oldKeyNotRemoved:
+      "The wallet's old key is still in this computer's secret store: removing it did not work. Until it is removed, anyone who can use your account on this computer can open the wallet without your passphrase. The app tries again each time you unlock with your passphrase.",
     /** dash-qt `AskPassphraseDialog` after `changePassphrase`. */
     passphraseChanged: "Wallet passphrase was successfully changed.",
     sameAsOld: "The new passphrase is the same as the current one.",
@@ -394,6 +398,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     minutes: { one: "{amount} minute", other: "{amount} minutes" },
     hours: { one: "{amount} hour", other: "{amount} hours" },
     lockedAutomatically: "Locked automatically.",
+    lockedMixingContinues: "Locked automatically. Mixing continues.",
     privacy: "Privacy",
     autohideBalance: "Hide balances when the app starts",
     payments: "Payments",

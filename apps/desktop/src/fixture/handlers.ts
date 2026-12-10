@@ -24,7 +24,7 @@ import { userLinkText } from "../contacts/add";
 import { CANDIDATE_GONE, MAX_FILE_BYTES } from "../dashpay/editProfile";
 import { activityPage, contactList, coreActivity, eventOf, fixtureLoops, relationOf, type DashPayWorld, type FixtureScan } from "./dashpay";
 import { scanHandlers } from "./scan";
-import { coinjoinHandlers, haltAll } from "./coinjoin";
+import { coinjoinHandlers, haltAll, mixerBusy } from "./coinjoin";
 import { governanceHandlers } from "./governance";
 import { dexHandlers } from "./dex";
 import { paymentRequestHandlers } from "./paymentRequests";
@@ -133,12 +133,39 @@ function contactsChanged({ world, emit }: Ctx, walletId: string, identity: strin
   emit({ kind: "platform", network: world.launch.network.dirName, walletId, change: { domain: "contacts", identity } });
 }
 
-function setLock(ctx: Ctx, state: World["lock"]["state"]) {
+function setLock(ctx: Ctx, state: World["lock"]["state"], mixingContinues = false) {
   const { world, emit } = ctx;
-  world.lock = { ...world.lock, state };
+  const { mixingContinues: _was, ...lock } = world.lock;
+  world.lock = mixingContinues ? { ...lock, state, mixingContinues } : { ...lock, state };
   emit({ kind: "vaultLockState", network: world.launch.network.dirName, state });
-  // A vault that locks stops mixing (dw-engine `mixing_loop`, QT-112), whichever call locked it.
-  if (state === "locked" || state === "noVault") haltAll(ctx, "vaultLocked");
+  // A vault that locks stops mixing (dw-engine `mixing_loop`, QT-112), whichever call locked it,
+  // unless auto-lock kept its key for mixing (`auto_lock`).
+  if (!mixingContinues && (state === "locked" || state === "noVault")) haltAll(ctx, "vaultLocked");
+}
+
+/** `lock` and `auto_lock`: every live lease and grant goes; `mixingContinues` keeps mixing on. */
+function lockVault(ctx: Ctx, mixingContinues: boolean): LockOutcome {
+  const { world, emit } = ctx;
+  const network = world.launch.network.dirName;
+  // Revoke every live lease (the engine's lock barrier: its key goes, its `ownKey` flag
+  // stays), then report what the cut did.
+  for (const lease of world.leases.filter(live)) setLease(ctx, { ...lease, state: { kind: "revoked", cause: "lock" }, keyExpiresInSecs: null });
+  revokeGrants(world);
+  world.signingUntil = null;
+  world.windowCharged = 0;
+  setLock(ctx, "locked", mixingContinues);
+  const inFlight = world.leases.reduce((n, l) => n + l.inFlight, 0);
+  if (inFlight > 0) emit({ kind: "lockProgress", network, progress: { kind: "draining", inFlight, deadlineInMs: 30_000 } });
+  // As dw-app's bridge: the first 16 wallets with secrets, and how many more.
+  const all = world.lock.walletsWithSecrets;
+  const report: LockOutcome = {
+    status: { ...world.lock, walletsWithSecrets: all.slice(0, MAX_REPORT_WALLETS) },
+    ...world.cut,
+    walletsWithSecretsOmitted: Math.max(0, all.length - MAX_REPORT_WALLETS),
+  };
+  world.lastLockReport = report;
+  emit({ kind: "lockProgress", network, progress: { kind: "done", report } });
+  return report;
 }
 
 // Grants and leases (E0-04), as dw-vault and the engine's lease table answer them.
@@ -875,29 +902,9 @@ export const HANDLERS: Handlers = {
   },
   unlock: ({ passphrase }, ctx) => unlock(ctx, passphrase, "unlocked"),
   unlock_mixing_only: ({ passphrase }, ctx) => unlock(ctx, passphrase, "unlockedMixingOnly"),
-  lock: (_, ctx) => {
-    const { world, emit } = ctx;
-    const network = world.launch.network.dirName;
-    // Revoke every live lease (the engine's lock barrier: its key goes, its `ownKey` flag
-    // stays), then report what the cut did.
-    for (const lease of world.leases.filter(live)) setLease(ctx, { ...lease, state: { kind: "revoked", cause: "lock" }, keyExpiresInSecs: null });
-    revokeGrants(world);
-    world.signingUntil = null;
-    world.windowCharged = 0;
-    setLock(ctx, "locked");
-    const inFlight = world.leases.reduce((n, l) => n + l.inFlight, 0);
-    if (inFlight > 0) emit({ kind: "lockProgress", network, progress: { kind: "draining", inFlight, deadlineInMs: 30_000 } });
-    // As dw-app's bridge: the first 16 wallets with secrets, and how many more.
-    const all = world.lock.walletsWithSecrets;
-    const report: LockOutcome = {
-      status: { ...world.lock, walletsWithSecrets: all.slice(0, MAX_REPORT_WALLETS) },
-      ...world.cut,
-      walletsWithSecretsOmitted: Math.max(0, all.length - MAX_REPORT_WALLETS),
-    };
-    world.lastLockReport = report;
-    emit({ kind: "lockProgress", network, progress: { kind: "done", report } });
-    return report;
-  },
+  lock: (_, ctx) => lockVault(ctx, false),
+  // dw-engine `auto_lock_vault`: while a wallet mixes, the vault locks for everything but mixing.
+  auto_lock: (_, ctx) => lockVault(ctx, Object.keys(ctx.world.coinjoin.mixers).some((id) => mixerBusy(ctx.world, id))),
   last_lock_report: (_, { world }) => world.lastLockReport,
   create_vault: ({ passphrase }, ctx) => {
     const { world } = ctx;

@@ -3000,19 +3000,35 @@ select.verbatim,
   border-radius: var(--dw-radius-card);
 }
 
+/* Send to: the label with the quiet ways to pick a recipient beside it (contacts, the address
+   book, Myself, the QR sources as icons), then one field. */
+.pay-recipient-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--dw-space-xxs) var(--dw-space-m);
+  margin-block-end: var(--dw-space-xxs);
+}
+
+.pay-recipient-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--dw-space-xs);
+  min-width: 0;
+}
+
 .pay-recipient-entry {
   position: relative;
-  display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: var(--dw-space-s);
 }
 
 .pay-recipient-control {
   display: flex;
   align-items: center;
-  flex: 1 0 100%;
   min-width: 0;
+  /* A picked recipient's row is as tall as the field it replaces. */
+  min-height: calc(var(--dw-type-body-line) + 2 * var(--dw-space-sm) + 2px);
   gap: var(--dw-space-xs);
 }
 
@@ -3023,7 +3039,7 @@ select.verbatim,
 }
 
 .pay-recipient-control.is-picked {
-  border: 1px solid var(--dw-role-field-stroke);
+  border: 1px solid var(--dw-role-accent-tint-strong);
   border-radius: var(--dw-radius-text-field);
   background: var(--dw-role-accent-tint);
   padding-inline-end: var(--dw-space-xs);
@@ -3040,17 +3056,13 @@ select.verbatim,
   background: transparent;
 }
 
-.pay-recipient-person,
-.pay-recipient-actions {
+.pay-recipient-person {
   display: flex;
   align-items: center;
   gap: var(--dw-space-xs);
-}
-
-.pay-recipient-person {
   flex: 1;
   min-width: 0;
-  padding: var(--dw-space-xxs) var(--dw-space-xs);
+  padding: var(--dw-space-xxs) var(--dw-space-s);
   flex-wrap: wrap;
   overflow-wrap: anywhere;
 }
@@ -3059,15 +3071,16 @@ select.verbatim,
   font-size: var(--dw-type-body-size);
 }
 
-.pay-recipient-actions {
-  flex-wrap: wrap;
-  row-gap: var(--dw-space-s);
-}
-
+/* What the field says (checking, an error, the Shielded note) keeps two lines under it, so nothing
+   below moves when it speaks. The paste-or-drop tip shows only while the field is in use. */
 .pay-recipient-feedback {
   height: calc(2 * var(--dw-type-footnote-line));
-  margin-top: var(--dw-space-xxs);
   overflow: auto;
+}
+
+.pay-recipient:not(:focus-within) .pay-scan-hint.is-resting,
+.pay-recipient:has(.pay-recipient-popover) .pay-scan-hint.is-resting {
+  opacity: 0;
 }
 
 .pay-recipient-popover {
@@ -3115,13 +3128,6 @@ select.verbatim,
   margin: 0;
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
-}
-
-.pay-more-add {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--dw-space-s);
 }
 
 .amount-entry {
@@ -3211,15 +3217,16 @@ select.verbatim,
   margin: 0;
 }
 
-/* Pay as one focused card in the page shell's content column: the recipient, then the amount with
-   its source beside it, the note and the advanced options folded away, and a footer with the fee,
-   the total and Review that stays in view while the form scrolls. */
+/* Send as one focused card in the page shell's content column, read top to bottom: who it goes
+   to, how much, and which balance pays. A note, another recipient and the advanced options wait
+   behind one quiet row, and the footer with the fee, the total and Review stays in view while the
+   form scrolls. */
 .pay-form.pay-panel {
   container: pay-panel / inline-size;
-  gap: var(--dw-space-l);
+  gap: var(--dw-layout-section-gap);
   max-width: var(--dw-layout-content-max-width);
   margin-inline: auto;
-  padding: var(--dw-space-xl) var(--dw-space-xl) 0;
+  padding: var(--dw-space-xxl) var(--dw-space-xxl) 0;
   border-radius: var(--dw-radius-card);
 }
 
@@ -3230,7 +3237,7 @@ select.verbatim,
 /* Without the footer that closes it (Pay from Platform, a held contact, a found user) the card
    keeps its own bottom padding. */
 .pay-form.pay-panel:not(:has(> .pay-footer)) {
-  padding-bottom: var(--dw-space-xl);
+  padding-bottom: var(--dw-space-xxl);
 }
 
 .pay-section {
@@ -3240,74 +3247,99 @@ select.verbatim,
   min-width: 0;
 }
 
-/* The recipient: one field, its contact, address book and QR actions inside it. */
-.pay-panel .pay-recipient-entry {
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--dw-space-xxs);
-  padding: var(--dw-space-xxs);
-  border: 1px solid var(--dw-role-field-stroke);
-  border-radius: var(--dw-radius-text-field);
-  background: var(--dw-role-card);
+/* The second of the feedback's two kept lines sits in the gap to the next section. */
+.pay-section:has(> .pay-recipient:last-child) {
+  margin-bottom: calc(-1 * var(--dw-type-footnote-line));
 }
 
-.pay-panel .pay-recipient-entry:focus-within {
+/* The amount: one large field with its unit switch and Max inside it. */
+.pay-amount-main .amount-entry {
+  gap: var(--dw-space-xs);
+  padding-inline-end: var(--dw-space-s);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-role-field-fill);
+}
+
+.pay-amount-main .amount-entry:has(input:focus-visible) {
   outline: 2px solid var(--dw-role-accent);
   outline-offset: 1px;
 }
 
-.pay-panel .pay-recipient-control > input,
-.pay-panel .pay-recipient-control.is-picked {
-  border-color: transparent;
-  background: transparent;
-}
-
-.pay-panel .pay-recipient-control > input:focus-visible {
-  outline: none;
-}
-
-.pay-panel .pay-recipient-actions {
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-  min-width: 0;
-  max-width: 100%;
-  gap: var(--dw-space-s) var(--dw-space-xs);
-  padding: var(--dw-space-xxs);
-}
-
-/* The amount, large, with the source picker beside it; stacked when the card is narrow. */
-.pay-amount-section {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(15rem, 18rem);
-  gap: var(--dw-space-l);
-  align-items: start;
-}
-
-@container pay-panel (inline-size < 600px) {
-  .pay-amount-section {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.pay-amount-main {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-m);
-  min-width: 0;
+.pay-amount-main .amount-entry:has(input[aria-invalid="true"]) {
+  border-color: var(--dw-role-danger);
 }
 
 .pay-amount-main .amount-entry input {
   padding-block: var(--dw-space-s);
+  border: 0;
+  background: transparent;
   font-size: var(--dw-type-title2-size);
   font-weight: var(--dw-type-title2-weight);
   line-height: var(--dw-type-title2-line);
   font-variant-numeric: tabular-nums;
 }
 
+.pay-amount-main .amount-entry input:focus-visible {
+  outline: none;
+}
+
+/* Max's blue on the field's fill drops below AA in dark (axe): the button sits on the card's own
+   colour, as a chip does in a picked recipient. */
+.pay-amount-main .amount-entry .dash-button-tintedBlue:not(:disabled) {
+  background: linear-gradient(var(--dw-c-button-tinted-blue-background), var(--dw-c-button-tinted-blue-background)), var(--dw-role-card);
+}
+
+.pay-amount-main .amount-entry .dash-button-tintedBlue:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: linear-gradient(var(--dw-role-accent-tint), var(--dw-role-accent-tint)), var(--dw-role-card);
+}
+
+/* Under a field: what it says, and a small control of its own on the same line (form.tsx `aside`). */
+.form-field-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--dw-space-xxs) var(--dw-space-l);
+}
+
+.form-field-said {
+  flex: 1 1 14rem;
+  min-width: 0;
+  min-height: var(--dw-type-footnote-line);
+}
+
+.pay-subtract-fee {
+  gap: var(--dw-space-xs);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  font-weight: var(--dw-type-footnote-weight);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.pay-subtract-fee:has(input:checked) {
+  color: var(--dw-role-text-primary);
+}
+
+/* The box is a checkbox, not one of the field's text inputs. */
+.form-field .pay-subtract-fee input {
+  padding: 0;
+  border: 1.5px solid var(--dw-role-text-tertiary);
+  border-radius: var(--dw-space-xxs);
+  background: transparent;
+}
+
+.form-field .pay-subtract-fee input:checked {
+  border-color: var(--check-fill);
+  background: var(--check-fill);
+}
+
+/* From: the balances as one row of tiles, each a radio with its name and, quieter under it, what
+   it holds. Two to a row when the card is narrow. */
 .pay-from {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-xxs);
+  gap: var(--dw-layout-form-label-gap);
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -3316,75 +3348,117 @@ select.verbatim,
 
 .pay-from > legend {
   padding: 0;
-  margin-bottom: var(--dw-space-xxs);
+  margin-bottom: var(--dw-layout-form-label-gap);
   font-size: var(--dw-type-footnote-medium-size);
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);
 }
 
 .pay-from-list {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--dw-role-field-stroke);
-  border-radius: var(--dw-radius-text-field);
-  background: var(--dw-role-card);
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--dw-space-s);
+}
+
+@container pay-panel (inline-size < 700px) {
+  .pay-from-list {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pay-from-list[data-count="3"] > :last-child {
+    grid-column: 1 / -1;
+  }
 }
 
 .pay-from-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: var(--dw-space-xxxs) var(--dw-space-s);
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
   align-items: center;
-  padding: var(--dw-space-xs) var(--dw-space-sm);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
+  gap: var(--dw-space-xxxs) var(--dw-space-xs);
+  padding: var(--dw-space-sm);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+  transition: background-color var(--dw-motion-hover), border-color var(--dw-motion-hover);
 }
 
-.pay-from-row + .pay-from-row {
-  border-top: 1px solid var(--dw-role-separator);
+.pay-from-row:hover:not(:has(input:checked)) {
+  background: var(--dw-role-field-fill);
 }
 
 .pay-from-row:has(input:checked) {
-  box-shadow: inset 3px 0 0 var(--dw-role-accent);
+  border-color: var(--dw-role-accent);
+  background: var(--dw-role-accent-tint);
+  box-shadow: inset 0 0 0 1px var(--dw-role-accent);
+}
+
+.pay-from-row:has(input:focus-visible) {
+  outline: 2px solid var(--dw-role-accent);
+  outline-offset: 2px;
 }
 
 .pay-from-row input {
   margin: 0;
 }
 
+.pay-from-row input:focus-visible {
+  outline: none;
+}
+
 .pay-from-name {
   overflow-wrap: anywhere;
-  font-weight: var(--dw-type-footnote-medium-weight);
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: var(--dw-type-subhead-medium-line);
 }
 
 .pay-from-balance {
+  grid-column: 2;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  font-weight: var(--dw-type-footnote-weight);
+  line-height: var(--dw-type-footnote-line);
   font-variant-numeric: tabular-nums;
-  text-align: end;
-  white-space: nowrap;
+}
+
+.pay-from-row[data-blocked] .pay-from-name {
+  color: var(--dw-role-text-secondary);
+}
+
+/* What the picked balance needs said: one kept line, so picking another moves nothing below. */
+.pay-from-said {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-xs) var(--dw-space-m);
+  min-height: var(--dw-type-footnote-line);
+  margin-top: var(--dw-space-xxs);
 }
 
 .pay-from-note {
-  grid-column: 2 / -1;
+  flex: 1 1 16rem;
+  min-width: 0;
   color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-caption1-size);
-  line-height: var(--dw-type-caption1-line);
-}
-
-.pay-from-row[data-blocked] :is(.pay-from-name, .pay-from-balance) {
-  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  font-weight: var(--dw-type-footnote-weight);
+  line-height: var(--dw-type-footnote-line);
 }
 
 .pay-from-next {
-  grid-column: 2 / -1;
-  justify-self: start;
+  flex: none;
+}
+
+.pay-from-held {
+  flex-basis: 100%;
 }
 
 /* Shielded or Platform to a Dash address: the warning and its two choices (SendRoute.tsx). */
 .pay-route-warning {
   display: grid;
   gap: var(--dw-space-m);
-  margin-top: var(--dw-space-m);
   padding: var(--dw-space-l);
   border-radius: var(--dw-radius-standard);
   background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card);
@@ -3425,6 +3499,20 @@ select.verbatim,
 .pay-route-step .sheet-text,
 .pay-route-step .field-hint {
   margin: 0;
+}
+
+/* The confirm sheet's step 2 note: every note the wallet can show shares one cell, so the sheet
+   keeps its size while the reads it rests on load. */
+.pay-route-note {
+  display: grid;
+}
+
+.pay-route-note > * {
+  grid-area: 1 / 1;
+}
+
+.pay-route-note-sizer {
+  visibility: hidden;
 }
 
 /* Two-step payments still open or just ended: on Pay and Home, across restarts. */
@@ -3482,37 +3570,83 @@ select.verbatim,
   margin-top: var(--dw-space-xs);
 }
 
-.pay-from-chosen {
-  margin: 0;
-}
-
-/* "Add note" and "Advanced": folded sections of the card, a hairline above each across the card's
-   width, as the footer's is; their label and fields stay on the rows' edge. */
-.pay-disclosure {
-  border-top: 1px solid var(--dw-role-separator);
-}
-
-.pay-panel > .pay-disclosure {
-  margin-inline: calc(-1 * var(--dw-space-xl));
-  padding-inline: var(--dw-space-xl);
-}
-
-.pay-disclosure > summary {
-  padding-block: var(--dw-space-m) 0;
-  color: var(--dw-role-text-link);
-  font-size: var(--dw-type-subhead-medium-size);
-  font-weight: var(--dw-type-subhead-medium-weight);
-}
-
-.pay-disclosure-body {
+/* "Add note", "Add recipient" and "Advanced": one quiet row above the footer. A note and the
+   advanced options fold open under it, so the row itself never moves. */
+.pay-options {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-m);
-  padding-top: var(--dw-space-m);
+  min-width: 0;
 }
 
-.pay-disclosure-body > .disclosure {
-  border: 1px solid var(--dw-role-separator);
+.pay-options-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-s);
+}
+
+.pay-clear-all {
+  margin-inline-start: auto;
+}
+
+.pay-option[aria-expanded]::before,
+.pay-option.is-add::before {
+  display: inline-block;
+  width: max(1em, 12px);
+  height: max(1em, 12px);
+  background-color: currentColor;
+  content: "";
+  -webkit-mask: var(--disclosure-chevron) center / contain no-repeat;
+  mask: var(--disclosure-chevron) center / contain no-repeat;
+  transform: rotate(-90deg);
+  transition: transform 0.12s ease;
+}
+
+[dir="rtl"] .pay-option[aria-expanded="false"]::before {
+  transform: rotate(90deg);
+}
+
+.pay-option[aria-expanded="true"]::before {
+  transform: none;
+}
+
+.pay-option.is-add::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 2.25v7.5M2.25 6h7.5' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 2.25v7.5M2.25 6h7.5' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round'/%3E%3C/svg%3E");
+  transform: none;
+}
+
+@media (forced-colors: active) {
+  .pay-option::before {
+    background-color: ButtonText;
+  }
+}
+
+.pay-options-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-l);
+  padding: var(--dw-space-l);
+  border: 1px solid var(--dw-role-card-border);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card-raised);
+}
+
+.pay-options-panel[hidden] {
+  display: none;
+}
+
+.pay-options-panel .coin-control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-l);
+}
+
+.pay-options-panel > .disclosure {
+  border: 1px solid var(--dw-role-card-border);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
   box-shadow: none;
 }
 
@@ -3523,8 +3657,8 @@ select.verbatim,
   z-index: var(--z-sticky);
   flex-wrap: wrap;
   justify-content: flex-end;
-  margin-inline: calc(-1 * var(--dw-space-xl));
-  padding: var(--dw-space-m) var(--dw-space-xl);
+  margin-inline: calc(-1 * var(--dw-space-xxl));
+  padding: var(--dw-space-m) var(--dw-space-xxl);
   border-top: 1px solid var(--dw-role-separator);
   border-radius: 0 0 var(--dw-radius-card) var(--dw-radius-card);
   background: var(--dw-role-card);
@@ -5027,6 +5161,92 @@ select.verbatim,
   max-width: var(--dw-layout-form-max-width);
   color: var(--dw-role-danger);
   text-align: center;
+}
+
+/* ------------------------------------------------------------------ error boundary */
+
+.error-boundary-root {
+  padding: var(--dw-space-xxl);
+  overflow: auto;
+}
+
+.error-boundary-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+  width: 100%;
+  max-width: var(--dw-layout-form-max-width);
+  margin: var(--dw-space-xl) auto;
+  padding: var(--dw-space-xxl);
+  border-radius: var(--dw-radius-card);
+  border: 1px solid var(--dw-role-card-border);
+  background: var(--dw-role-card);
+  box-shadow: var(--dw-shadow-card);
+}
+
+.error-boundary-root .error-boundary-card {
+  margin: 0;
+}
+
+.error-boundary-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-l);
+}
+
+.error-boundary-inline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  padding: var(--dw-space-m);
+}
+
+.bell-popover .error-boundary-inline {
+  padding: 0;
+}
+
+.error-boundary-title {
+  font-size: var(--dw-type-title3-size);
+  font-weight: var(--dw-type-title3-weight);
+  line-height: var(--dw-type-title3-line);
+  color: var(--dw-role-text-primary);
+}
+
+.error-boundary-message {
+  color: var(--dw-role-text-secondary);
+}
+
+.error-boundary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space-s);
+  margin-top: var(--dw-space-xs);
+}
+
+.error-boundary-details {
+  border-top: 1px solid var(--dw-role-separator);
+  padding-top: var(--dw-space-m);
+}
+
+.error-boundary-summary {
+  cursor: pointer;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.error-boundary-pre {
+  margin: var(--dw-space-s) 0 0;
+  padding: var(--dw-space-m);
+  border-radius: var(--dw-radius-small);
+  border: 1px solid var(--dw-role-field-stroke);
+  background: var(--dw-role-field-fill);
+  color: var(--dw-role-text-primary);
+  max-height: 220px; /* caps long stacks inside the card without scrolling the whole window */
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* ------------------------------------------------------------------ Tools (U-05) */
@@ -9917,9 +10137,17 @@ a[href]:hover {
   margin-top: var(--dw-space-s);
 }
 
-/* Pay to: the sources keep the row's own spacing, as its other buttons do. */
-.pay-recipient-actions .qr-sources {
+/* Icons alone (Send to): square buttons, set off from the named sources before them by a hairline. */
+.qr-sources.is-compact {
+  grid-auto-columns: auto;
   gap: var(--dw-space-xs);
+  margin-inline-start: var(--dw-space-xxs);
+  padding-inline-start: var(--dw-space-s);
+  border-inline-start: 1px solid var(--dw-role-separator);
+}
+
+.qr-sources.is-compact .dash-button {
+  padding-inline: var(--dw-space-s);
 }
 
 /* Join's invitation scan: Back is the sheet's footer, apart from the scan sources. */

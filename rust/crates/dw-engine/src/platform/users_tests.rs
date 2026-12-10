@@ -720,6 +720,11 @@ fn a_held_turn_off_never_reaches_a_reimported_wallet() {
         .authorize(GrantPurpose::Wipe, Some(&w.0), Credential::None))
     .unwrap()
     .id;
+    // The import's automatic backup takes the lifecycle lock too: ended
+    // first, the removal is the one operation that can wait for it below.
+    super::requests::tests::wait_until("the automatic backup", Duration::from_secs(60), || {
+        s.backups.settled()
+    });
     let (pause, off) = hold_first_job(&s, {
         let s = Arc::clone(&s);
         async move { s.set_username_in_requests(w, false).await.unwrap() }

@@ -350,6 +350,13 @@ export class PlatformFundFlow extends Model {
     this.changed();
   }
 
+  /** Hides the sheet from an error fallback without cancelling grants or resetting state. */
+  hide() {
+    if (!this.open) return;
+    this.open = false;
+    this.changed();
+  }
+
   /** Finishes the lock `txid` that was not applied: a grant of one duff (its one-time key), no confirm. */
   async resume(txid: string): Promise<void> {
     this.open = true;

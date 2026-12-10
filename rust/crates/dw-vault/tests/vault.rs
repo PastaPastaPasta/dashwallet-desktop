@@ -6,8 +6,8 @@
 mod common;
 
 use std::str::FromStr;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use common::*;
 use dw_vault::{
@@ -433,11 +433,15 @@ fn encrypt_adds_slot_p_and_deletes_slot_o() {
     restarted.seed_derivation(&wallet(1)).unwrap();
 }
 
-/// An OS secret store wrapper whose `delete` fails on demand, simulating a
-/// locked or unavailable keyring during `Vault::encrypt`.
+/// An OS secret store wrapper whose `delete` can fail on demand, remove the
+/// entry while still returning an error, run a hook immediately after delete,
+/// and count `delete` calls.
 struct FlakyDeleteOsStore {
     inner: MemoryOsStore,
     fail_delete: AtomicBool,
+    delete_before_error: AtomicBool,
+    delete_calls: AtomicUsize,
+    after_delete: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl FlakyDeleteOsStore {
@@ -445,11 +449,35 @@ impl FlakyDeleteOsStore {
         Self {
             inner: MemoryOsStore::new(),
             fail_delete: AtomicBool::new(fail_delete),
+            delete_before_error: AtomicBool::new(false),
+            delete_calls: AtomicUsize::new(0),
+            after_delete: Mutex::new(None),
         }
     }
 
     fn set_fail_delete(&self, fail: bool) {
         self.fail_delete.store(fail, Ordering::SeqCst);
+    }
+
+    fn set_delete_before_error(&self, remove_first: bool) {
+        self.delete_before_error
+            .store(remove_first, Ordering::SeqCst);
+    }
+
+    fn set_after_delete(&self, hook: impl FnOnce() + Send + 'static) {
+        *self.after_delete.lock().unwrap() = Some(Box::new(hook));
+    }
+
+    fn delete_calls(&self) -> usize {
+        self.delete_calls.load(Ordering::SeqCst)
+    }
+
+    fn reset_delete_calls(&self) {
+        self.delete_calls.store(0, Ordering::SeqCst);
+    }
+
+    fn delete_direct(&self, service: &[u8; 32], label: &str) -> bool {
+        self.inner.delete(service, label).unwrap()
     }
 
     fn len(&self) -> usize {
@@ -471,10 +499,18 @@ impl OsSecretStore for FlakyDeleteOsStore {
     }
 
     fn delete(&self, service: &[u8; 32], label: &str) -> Result<bool, VaultError> {
+        self.delete_calls.fetch_add(1, Ordering::SeqCst);
         if self.fail_delete.load(Ordering::SeqCst) {
+            if self.delete_before_error.load(Ordering::SeqCst) {
+                let _ = self.inner.delete(service, label);
+            }
             return Err(VaultError::OsStoreUnavailable("keyring locked".into()));
         }
-        self.inner.delete(service, label)
+        let removed = self.inner.delete(service, label)?;
+        if let Some(hook) = self.after_delete.lock().unwrap().take() {
+            hook();
+        }
+        Ok(removed)
     }
 
     fn name(&self) -> &'static str {
@@ -497,9 +533,10 @@ fn open_with_flaky_os(fx: &Fixture, os: &Arc<FlakyDeleteOsStore>) -> Vault {
     .expect("open")
 }
 
-/// A failed OS-store delete during `encrypt` must keep `slot_o` recorded in
-/// `vault.dwv` (while keeping the vault locked) so later unlocks retry and
-/// finish deleting the keyring copy once the store recovers.
+/// A failed OS-store delete during `encrypt` must still report success once
+/// `slot_p` is durable (encrypted and locked, with `os_key_retirement_pending`
+/// set) and keep `slot_o` recorded in `vault.dwv` so later unlocks retry and
+/// finish deleting the keyring copy once the store recovers (#2043, #2055).
 #[test]
 fn encrypt_keeps_slot_o_on_delete_failure_and_retries_on_unlock() {
     let fx = Fixture::new();
@@ -508,20 +545,20 @@ fn encrypt_keeps_slot_o_on_delete_failure_and_retries_on_unlock() {
     v.create(None).unwrap();
     v.store_wallet_secret(&wallet(1), &secret(1)).unwrap();
     assert_eq!(os.len(), 1);
+    assert!(!v.status().os_key_retirement_pending);
 
     let grant = v
         .authorize(GrantPurpose::ChangeCredential, None, Credential::None)
         .unwrap();
     os.set_fail_delete(true);
-    assert!(matches!(
-        v.encrypt(PASS, &grant.id),
-        Err(VaultError::OsStoreUnavailable(_))
-    ));
+    let status = v.encrypt(PASS, &grant.id).unwrap();
 
-    // Encrypted and locked, never falling back to slot O, yet slot O stays
-    // recorded so the keyring copy is not orphaned.
-    assert!(v.status().encrypted);
-    assert_eq!(v.lock_state(), LockState::Locked);
+    // Encrypted and locked, never falling back to slot O, reporting pending
+    // retirement while slot O stays recorded so the keyring copy is not orphaned.
+    assert!(status.encrypted);
+    assert_eq!(status.state, LockState::Locked);
+    assert!(status.os_key_retirement_pending);
+    assert!(v.status().os_key_retirement_pending);
     assert_eq!(v.seed_derivation(&wallet(1)), Err(VaultError::Locked));
     assert_eq!(os.len(), 1);
     assert!(inspect_vault_dir(&fx.vault_dir(), os.as_ref()).has_os_store_key);
@@ -529,17 +566,20 @@ fn encrypt_keeps_slot_o_on_delete_failure_and_retries_on_unlock() {
     assert!(json["slot_p"].is_object());
     assert!(json["slot_o"].is_object());
 
-    // Unlocking while the OS store is still unavailable must still succeed and
-    // preserve the pending retirement record.
-    v.unlock(PASS, UnlockScope::Full).unwrap();
+    // Unlocking while the OS store is still unavailable succeeds and preserves
+    // the pending retirement record.
+    let unlocked = v.unlock(PASS, UnlockScope::Full).unwrap();
+    assert!(unlocked.os_key_retirement_pending);
     assert_eq!(os.len(), 1);
     assert!(fx.read_json()["slot_o"].is_object());
 
-    // Once the OS store recovers, the next unlock deletes the stale key and
-    // clears slot O from vault.dwv.
+    // Once the OS store recovers, the next unlock deletes the stale key,
+    // clears slot O from vault.dwv, and clears the status flag.
     os.set_fail_delete(false);
     v.lock();
-    v.unlock(PASS, UnlockScope::Full).unwrap();
+    let retired = v.unlock(PASS, UnlockScope::Full).unwrap();
+    assert!(!retired.os_key_retirement_pending);
+    assert!(!v.status().os_key_retirement_pending);
     assert_eq!(os.len(), 0);
     assert!(!inspect_vault_dir(&fx.vault_dir(), os.as_ref()).has_os_store_key);
     assert!(fx.read_json()["slot_o"].is_null());
@@ -547,10 +587,11 @@ fn encrypt_keeps_slot_o_on_delete_failure_and_retries_on_unlock() {
     assert_eq!(&revealed.phrase[..], b"phrase-1");
 }
 
-/// Reopening the vault after a failed OS-store delete during `encrypt`
-/// automatically retires the leftover OS-store key before any unlock.
+/// `unlock` retries the OS-store delete with no vault lock held, so a lock
+/// can land while it runs. The status it returns is one snapshot taken after
+/// the retry: `Locked` with retirement done, never `Unlocked` with it done.
 #[test]
-fn open_retires_pending_slot_o_after_failed_encrypt_delete() {
+fn unlock_reports_a_lock_that_overlapped_slot_o_retirement() {
     let fx = Fixture::new();
     let os = Arc::new(FlakyDeleteOsStore::new(false));
     let v = open_with_flaky_os(&fx, &os);
@@ -560,22 +601,110 @@ fn open_retires_pending_slot_o_after_failed_encrypt_delete() {
         .authorize(GrantPurpose::ChangeCredential, None, Credential::None)
         .unwrap();
     os.set_fail_delete(true);
-    assert!(matches!(
-        v.encrypt(PASS, &grant.id),
-        Err(VaultError::OsStoreUnavailable(_))
-    ));
+    assert!(
+        v.encrypt(PASS, &grant.id)
+            .unwrap()
+            .os_key_retirement_pending
+    );
+
+    os.set_fail_delete(false);
+    let locker = v.clone();
+    os.set_after_delete(move || {
+        locker.lock();
+    });
+    let status = v.unlock(PASS, UnlockScope::Full).unwrap();
+    assert!(!status.os_key_retirement_pending);
+    assert_eq!(status.state, LockState::Locked);
+    assert_eq!(status, v.status());
+    assert_eq!(os.len(), 0);
+}
+
+/// Reopening a vault with a pending `slot_o` must NOT call the OS store or
+/// retire `slot_o` until `slot_p` is proven by a valid passphrase (#2055).
+#[test]
+fn open_does_not_retire_pending_slot_o_until_slot_p_opens() {
+    let fx = Fixture::new();
+    let os = Arc::new(FlakyDeleteOsStore::new(false));
+    let v = open_with_flaky_os(&fx, &os);
+    v.create(None).unwrap();
+    v.store_wallet_secret(&wallet(1), &secret(1)).unwrap();
+    let grant = v
+        .authorize(GrantPurpose::ChangeCredential, None, Credential::None)
+        .unwrap();
+    os.set_fail_delete(true);
+    let status = v.encrypt(PASS, &grant.id).unwrap();
+    assert!(status.os_key_retirement_pending);
     assert_eq!(os.len(), 1);
     assert!(fx.read_json()["slot_o"].is_object());
     drop(v);
 
     os.set_fail_delete(false);
+    os.reset_delete_calls();
     let restarted = open_with_flaky_os(&fx, &os);
     assert_eq!(restarted.lock_state(), LockState::Locked);
+    assert!(restarted.status().os_key_retirement_pending);
+    assert_eq!(os.delete_calls(), 0, "open must not touch the OS keyring");
+    assert_eq!(os.len(), 1);
+    assert!(fx.read_json()["slot_o"].is_object());
+
+    // A wrong passphrase does not open slot P and must not touch the OS store.
+    assert!(matches!(
+        restarted.unlock(OTHER, UnlockScope::Full),
+        Err(VaultError::WrongPassphrase { .. })
+    ));
+    assert_eq!(os.delete_calls(), 0);
+    assert_eq!(os.len(), 1);
+
+    // Once slot P opens with the right passphrase, retirement completes.
+    let unlocked = restarted.unlock(PASS, UnlockScope::Full).unwrap();
+    assert!(!unlocked.os_key_retirement_pending);
+    assert!(!restarted.status().os_key_retirement_pending);
     assert_eq!(os.len(), 0);
     assert!(fx.read_json()["slot_o"].is_null());
-    restarted.unlock(PASS, UnlockScope::Full).unwrap();
     let revealed = reveal(&restarted, 1, Credential::Passphrase(PASS)).unwrap();
     assert_eq!(&revealed.phrase[..], b"phrase-1");
+}
+
+/// Injecting a forged `slot_p` into an unencrypted vault file must not cause
+/// `Vault::open` or a failed unlock to delete the sole OS-store copy of the
+/// data key (#2055 point 2).
+#[test]
+fn open_with_tampered_slot_p_never_deletes_unencrypted_os_store_key() {
+    let fx = Fixture::new();
+    let os = Arc::new(FlakyDeleteOsStore::new(false));
+    let v = open_with_flaky_os(&fx, &os);
+    v.create(None).unwrap();
+    v.store_wallet_secret(&wallet(1), &secret(1)).unwrap();
+    assert_eq!(os.len(), 1);
+    drop(v);
+
+    // Grab a syntactically valid `slot_p` from a separate vault and inject it
+    // beside the real `slot_o` on disk.
+    let decoy = Fixture::new();
+    let decoy_vault = decoy.open();
+    decoy_vault.create(Some(OTHER)).unwrap();
+    let fake_slot_p = decoy.read_json()["slot_p"].clone();
+
+    let mut tampered = fx.read_json();
+    tampered["slot_p"] = fake_slot_p;
+    fx.write_json(&tampered);
+
+    os.reset_delete_calls();
+    let reopened = open_with_flaky_os(&fx, &os);
+    assert_eq!(reopened.lock_state(), LockState::Locked);
+    assert_eq!(os.delete_calls(), 0);
+    assert_eq!(
+        os.len(),
+        1,
+        "tampered slot_p must not delete slot_o on open"
+    );
+
+    assert!(matches!(
+        reopened.unlock(OTHER, UnlockScope::Full),
+        Err(VaultError::WrongPassphrase { .. })
+    ));
+    assert_eq!(os.delete_calls(), 0);
+    assert_eq!(os.len(), 1);
 }
 
 /// Changing the passphrase, recovering with a mnemonic, or destroying the
@@ -590,15 +719,14 @@ fn change_passphrase_recover_and_destroy_retire_pending_slot_o() {
         .authorize(GrantPurpose::ChangeCredential, None, Credential::None)
         .unwrap();
     os.set_fail_delete(true);
-    assert!(matches!(
-        v.encrypt(PASS, &grant.id),
-        Err(VaultError::OsStoreUnavailable(_))
-    ));
+    let status = v.encrypt(PASS, &grant.id).unwrap();
+    assert!(status.os_key_retirement_pending);
     assert_eq!(os.len(), 1);
     assert!(fx.read_json()["slot_o"].is_object());
 
     os.set_fail_delete(false);
-    v.change_passphrase(PASS, OTHER).unwrap();
+    let changed = v.change_passphrase(PASS, OTHER).unwrap();
+    assert!(!changed.os_key_retirement_pending);
     assert_eq!(os.len(), 0);
     assert!(fx.read_json()["slot_o"].is_null());
 
@@ -616,15 +744,13 @@ fn change_passphrase_recover_and_destroy_retire_pending_slot_o() {
         .authorize(GrantPurpose::ChangeCredential, None, Credential::None)
         .unwrap();
     os2.set_fail_delete(true);
-    assert!(matches!(
-        v2.encrypt(PASS, &g2.id),
-        Err(VaultError::OsStoreUnavailable(_))
-    ));
+    assert!(v2.encrypt(PASS, &g2.id).unwrap().os_key_retirement_pending);
     assert_eq!(os2.len(), 1);
     assert!(fx2.read_json()["slot_o"].is_object());
     os2.set_fail_delete(false);
     v2.recover_with_mnemonic(&id, RECOVERY_PHRASE, b"", OTHER)
         .unwrap();
+    assert!(!v2.status().os_key_retirement_pending);
     assert_eq!(os2.len(), 0);
     assert!(fx2.read_json()["slot_o"].is_null());
 
@@ -637,14 +763,190 @@ fn change_passphrase_recover_and_destroy_retire_pending_slot_o() {
         .authorize(GrantPurpose::ChangeCredential, None, Credential::None)
         .unwrap();
     os3.set_fail_delete(true);
-    assert!(matches!(
-        v3.encrypt(PASS, &g3.id),
-        Err(VaultError::OsStoreUnavailable(_))
-    ));
+    assert!(v3.encrypt(PASS, &g3.id).unwrap().os_key_retirement_pending);
     assert_eq!(os3.len(), 1);
     os3.set_fail_delete(false);
     v3.destroy(Credential::Passphrase(PASS)).unwrap();
     assert_eq!(os3.len(), 0);
+}
+
+/// If deleting the old OS-store entry fails during `recover_with_mnemonic`,
+/// the new `vault.dwv` keeps that `slot_o` recorded so later unlocks retry and
+/// delete the key that would otherwise still open `vault.dwv.replaced-*` (#2055 point 3).
+#[test]
+fn recover_with_mnemonic_keeps_slot_o_on_delete_failure_and_retries_on_unlock() {
+    const RECOVERY_PHRASE: &[u8] =
+        b"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+    let fx = Fixture::new();
+    let os = Arc::new(FlakyDeleteOsStore::new(false));
+    let v = open_with_flaky_os(&fx, &os);
+    let phrase_secret = mnemonic::derive_secret(RECOVERY_PHRASE, b"", false).unwrap();
+    let id = mnemonic::wallet_id_for_seed(&phrase_secret.seed, Network::Regtest).unwrap();
+    v.create(None).unwrap();
+    v.store_wallet_secret(&id, &phrase_secret).unwrap();
+    let old_slot_o = fx.read_json()["slot_o"].clone();
+
+    let g = v
+        .authorize(GrantPurpose::ChangeCredential, None, Credential::None)
+        .unwrap();
+    os.set_fail_delete(true);
+    assert!(v.encrypt(PASS, &g.id).unwrap().os_key_retirement_pending);
+    assert_eq!(os.len(), 1);
+
+    // Recovery runs while the OS store delete is still failing.
+    v.recover_with_mnemonic(&id, RECOVERY_PHRASE, b"", OTHER)
+        .unwrap();
+    assert_eq!(os.len(), 1);
+    assert!(v.status().os_key_retirement_pending);
+    assert_eq!(
+        fx.read_json()["slot_o"],
+        old_slot_o,
+        "new vault.dwv must retain the replaced vault's unretired slot_o"
+    );
+    drop(v);
+
+    // Reopening does not hit the OS store before the new passphrase opens slot P.
+    os.set_fail_delete(false);
+    os.reset_delete_calls();
+    let reopened = open_with_flaky_os(&fx, &os);
+    assert_eq!(os.delete_calls(), 0);
+    assert_eq!(os.len(), 1);
+    assert!(reopened.status().os_key_retirement_pending);
+
+    // Unlocking with the recovered passphrase finishes deleting the old key and clears slot_o.
+    let unlocked = reopened.unlock(OTHER, UnlockScope::Full).unwrap();
+    assert!(!unlocked.os_key_retirement_pending);
+    assert!(!reopened.status().os_key_retirement_pending);
+    assert_eq!(os.len(), 0);
+    assert!(fx.read_json()["slot_o"].is_null());
+}
+
+/// A delete that actually removed the keyring entry before reporting an error
+/// leaves `slot_o` recorded, and the next unlock's retry sees `Ok(false)` and
+/// clears `slot_o` cleanly (#2055 point 5).
+#[test]
+fn delete_that_removes_entry_but_reports_error_still_clears_slot_o_on_retry() {
+    let fx = Fixture::new();
+    let os = Arc::new(FlakyDeleteOsStore::new(false));
+    let v = open_with_flaky_os(&fx, &os);
+    v.create(None).unwrap();
+    v.store_wallet_secret(&wallet(1), &secret(1)).unwrap();
+
+    let grant = v
+        .authorize(GrantPurpose::ChangeCredential, None, Credential::None)
+        .unwrap();
+    os.set_fail_delete(true);
+    os.set_delete_before_error(true);
+    let status = v.encrypt(PASS, &grant.id).unwrap();
+    assert!(status.encrypted);
+    assert_eq!(status.state, LockState::Locked);
+    assert!(status.os_key_retirement_pending);
+    assert_eq!(os.len(), 0, "entry was already removed before the error");
+    assert!(fx.read_json()["slot_o"].is_object());
+
+    os.set_fail_delete(false);
+    os.set_delete_before_error(false);
+    let unlocked = v.unlock(PASS, UnlockScope::Full).unwrap();
+    assert!(!unlocked.os_key_retirement_pending);
+    assert!(!v.status().os_key_retirement_pending);
+    assert!(fx.read_json()["slot_o"].is_null());
+    let revealed = reveal(&v, 1, Credential::Passphrase(PASS)).unwrap();
+    assert_eq!(&revealed.phrase[..], b"phrase-1");
+}
+
+/// Simulates a crash right after `os_store.delete` succeeded and before phase 2
+/// cleared `slot_o` from `vault.dwv`: reopening leaves the vault locked with
+/// pending retirement (no keyring call on open), and the next unlock clears
+/// `slot_o` (#2055 point 5).
+#[test]
+fn crash_between_os_store_delete_and_clearing_slot_o_recovers_on_unlock() {
+    let fx = Fixture::new();
+    let os = Arc::new(FlakyDeleteOsStore::new(false));
+    let v = open_with_flaky_os(&fx, &os);
+    v.create(None).unwrap();
+    v.store_wallet_secret(&wallet(1), &secret(1)).unwrap();
+
+    let grant = v
+        .authorize(GrantPurpose::ChangeCredential, None, Credential::None)
+        .unwrap();
+    os.set_fail_delete(true);
+    v.encrypt(PASS, &grant.id).unwrap();
+
+    // Remove the OS-store entry directly while vault.dwv still holds slot_o,
+    // reproducing the exact on-disk/keyring state after a mid-retirement crash.
+    let slot_o = fx.read_json()["slot_o"].clone();
+    let service: [u8; 32] = hex::decode(slot_o["service"].as_str().unwrap())
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let label = slot_o["label"].as_str().unwrap();
+    assert!(os.delete_direct(&service, label));
+    assert_eq!(os.len(), 0);
+    assert!(fx.read_json()["slot_o"].is_object());
+    drop(v);
+
+    os.set_fail_delete(false);
+    os.reset_delete_calls();
+    let restarted = open_with_flaky_os(&fx, &os);
+    assert_eq!(os.delete_calls(), 0);
+    assert!(restarted.status().os_key_retirement_pending);
+    assert!(fx.read_json()["slot_o"].is_object());
+
+    let unlocked = restarted.unlock(PASS, UnlockScope::Full).unwrap();
+    assert!(!unlocked.os_key_retirement_pending);
+    assert!(fx.read_json()["slot_o"].is_null());
+    let revealed = reveal(&restarted, 1, Credential::Passphrase(PASS)).unwrap();
+    assert_eq!(&revealed.phrase[..], b"phrase-1");
+}
+
+/// If phase 2 (`clear_retired_slot_o`) fails to rewrite `vault.dwv` after
+/// `os_store.delete` succeeded, `encrypt` still reports success with pending
+/// retirement, and a later unlock completes phase 2 once the directory is
+/// writable again (#2055 point 5).
+#[test]
+fn failed_phase_two_write_keeps_slot_o_and_clears_on_next_unlock() {
+    let fx = Fixture::new();
+    let os = Arc::new(FlakyDeleteOsStore::new(false));
+    let v = open_with_flaky_os(&fx, &os);
+    v.create(None).unwrap();
+    v.store_wallet_secret(&wallet(1), &secret(1)).unwrap();
+
+    let grant = v
+        .authorize(GrantPurpose::ChangeCredential, None, Credential::None)
+        .unwrap();
+    // Block `file::write`'s `remove_file("vault.dwv.tmp")` by placing a
+    // directory at `vault.dwv.tmp` immediately after `os_store.delete` succeeds.
+    let blocker = fx.vault_dir().join("vault.dwv.tmp");
+    let blocker_in_hook = blocker.clone();
+    os.set_after_delete(move || {
+        std::fs::create_dir(&blocker_in_hook).unwrap();
+    });
+
+    let status = v.encrypt(PASS, &grant.id).unwrap();
+    assert!(status.encrypted);
+    assert_eq!(status.state, LockState::Locked);
+    assert!(status.os_key_retirement_pending);
+    assert_eq!(
+        os.len(),
+        0,
+        "OS-store entry was deleted before phase 2 failed"
+    );
+    assert!(fx.read_json()["slot_o"].is_object());
+
+    // Remove the phase-2 blocker, reopen (must not touch OS store), then unlock.
+    std::fs::remove_dir(&blocker).unwrap();
+    drop(v);
+    os.reset_delete_calls();
+    let restarted = open_with_flaky_os(&fx, &os);
+    assert_eq!(os.delete_calls(), 0);
+    assert!(restarted.status().os_key_retirement_pending);
+
+    let unlocked = restarted.unlock(PASS, UnlockScope::Full).unwrap();
+    assert!(!unlocked.os_key_retirement_pending);
+    assert!(!restarted.status().os_key_retirement_pending);
+    assert!(fx.read_json()["slot_o"].is_null());
+    let revealed = reveal(&restarted, 1, Credential::Passphrase(PASS)).unwrap();
+    assert_eq!(&revealed.phrase[..], b"phrase-1");
 }
 
 /// DEC-134's split: the check changes nothing, and an apply after slot P

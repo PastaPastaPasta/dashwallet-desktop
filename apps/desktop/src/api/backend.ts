@@ -23,6 +23,9 @@ export interface Backend {
   unlockMixingOnly(passphrase: string): Promise<LockStatus>;
   /** Locks the vault; the report says what the lock did to running flows (E0-13 D3). */
   lock(): Promise<LockOutcome>;
+  /** The auto-lock: `lock`, except while a wallet mixes, when the vault locks for everything but
+   * mixing (`mixingContinues` in the status) and locks fully once mixing ends. */
+  autoLock(): Promise<LockOutcome>;
   /** The network's last lock report since its session opened, whatever locked it. */
   lastLockReport(): Promise<LockOutcome | null>;
   leases(): Promise<Lease[]>;
@@ -119,8 +122,9 @@ export interface Backend {
   /** Pay ▸ a two-step payment from the Shielded or Platform balance to a Dash address what step 1
    * moves to the Dash wallet and what step 2 pays. */
   sendRouteQuote(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number): Promise<SendRouteQuote>;
-  /** Records the payment, then runs step 1 under a `platformOp` `grant` of the quote's caps. */
-  sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, grant: string): Promise<SendRouteView>;
+  /** Records the payment, then runs step 1 under a `platformOp` `grant` of the quote's caps. `auto`:
+   * the confirm sheet said step 2 runs on its own (armed only if the engine agrees). */
+  sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, auto: boolean, grant: string): Promise<SendRouteView>;
   /** The wallet's two-step payments, each with its state. */
   sendRoutes(walletId: string): Promise<SendRouteView[]>;
   /** Step 2 of a ready payment under a `spend` `grant`: pays the recipient once. */
@@ -339,7 +343,7 @@ export interface Backend {
   removeWallet(walletId: string, grantId: string): Promise<null>;
   importWatchOnly(xpub: string, options: WatchOnlyOptions): Promise<string>;
   accountXpub(walletId: string, account: number): Promise<AccountXpub>;
-  backupWallet(walletId: string, destPath: string, backupPassphrase: string | null): Promise<BackupSummary>;
+  backupWallet(walletId: string, fileName: string, backupPassphrase: string | null): Promise<BackupSummary>;
   /** Restores the wallets of a `.dwbackup`; returns their ids. */
   restoreBackup(path: string, passphrase: string | null): Promise<string[]>;
   automaticBackups(walletId: string | null): Promise<BackupSummary[]>;
@@ -358,7 +362,7 @@ export interface Backend {
   importKeyMaterial(material: KeyMaterialInput, options: ImportOptions): Promise<CoreImportReport>;
   coreMnemonicCompatibility(walletId: string): Promise<CoreMnemonicCheck>;
   /** Writes the wallet's keys for Dash Core with a `revealSecret` grant (QT-109). */
-  exportForCore(walletId: string, format: CoreExportFormatName, destPath: string, grantId: string): Promise<CoreExportReport>;
+  exportForCore(walletId: string, format: CoreExportFormatName, fileName: string, grantId: string): Promise<CoreExportReport>;
   /** Whether the wallet's own unconfirmed change is spendable (QT-065). */
   spendUnconfirmedChange(): Promise<boolean>;
   setSpendUnconfirmedChange(on: boolean): Promise<null>;

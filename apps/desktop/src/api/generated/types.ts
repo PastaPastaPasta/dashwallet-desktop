@@ -2067,7 +2067,19 @@ walletsWithSecrets: Array<string>,
  * it: its seal failed or a crash stopped it (DP5-01 D26). The next
  * unlock or stash call seals it. Absent when `false`.
  */
-unsealedLinks?: boolean, };
+unsealedLinks?: boolean,
+/**
+ * Locked while CoinJoin mixing continues (auto-lock while mixing):
+ * `state` is `locked`, and the vault keeps its key for mixing alone
+ * until mixing ends, then locks fully. Absent when `false`.
+ */
+mixingContinues?: boolean,
+/**
+ * An encrypted vault still has a retiring OS-store copy of a previous
+ * data key recorded in `vault.dwv` because deleting it (or clearing the
+ * record) did not finish yet. Absent when `false`.
+ */
+osKeyRetirementPending?: boolean, };
 
 /**
  * What `mn_shared_send_maintenance` handed off: a dissolution as a ProTx
@@ -2372,7 +2384,7 @@ winnerKnown?: boolean, };
 /**
  * What "Move to Dash wallet" takes and pays out.
  */
-export type MoveToCoreQuote = { credits: string, feeCredits: string, expectedDuffs: number,
+export type MoveToCoreQuote = { credits: string, feeCredits: string, withdrawalCredits: string, expectedDuffs: number,
 /**
  * The wallet's own Core receive address: `platformMoveToCore` pays it.
  */
@@ -3835,6 +3847,16 @@ export type SecurityLevelName = "master" | "critical" | "high" | "medium";
 export type SendCode = "send.no_recipients" | "send.invalid_address" | "send.platform_address" | "send.invalid_amount" | "send.dust_amount" | "send.duplicate_address" | "send.amount_exceeds_balance" | "send.amount_with_fee_exceeds_balance" | "send.amount_too_small_after_fee" | "send.insufficient_mixed_funds" | "send.outpoint_unavailable" | "send.absurd_fee" | "send.tx_too_large" | "send.invalid_change_address" | "send.watch_only" | "send.restored" | "send.vault_locked" | "send.grant_invalid" | "send.grant_exceeded" | "send.prepared_tx_spent" | "send.no_peers" | "send.broadcast_rejected" | "send.broadcast_unknown" | "send.cancelled" | "send.held_until_restart" | "send.record_unreadable" | "send.route_refused";
 
 /**
+ * Whether step 2 runs on its own once the funds are ready. `off`: Finish
+ * sends it (the route was not armed since the app started and the vault was
+ * fully unlocked, or the wallet asks for the passphrase for every payment).
+ * `armed`: it sends on its own once the funds arrive while the vault is
+ * fully unlocked. `refused`: the automatic attempt met `error`; Finish may
+ * still send it.
+ */
+export type SendRouteAuto = { "kind": "off" } | { "kind": "armed" } | { "kind": "refused", error: AppError, };
+
+/**
  * What a two-step payment takes. Step 1 moves `step1Credits` (its fee
  * `step1FeeCredits` included) from the source; about `step1ExpectedDuffs`
  * reach the Dash wallet. Step 2 pays the recipient exactly `amountDuffs`
@@ -3867,7 +3889,19 @@ ownAddress: string, createdAt: number, state: SendRouteState,
 /**
  * What is spendable at `ownAddress` now.
  */
-arrivedDuffs: number, };
+arrivedDuffs: number,
+/**
+ * Whether what `state` says of step 1 (moved or not) rests on
+ * something seen: funds at `ownAddress`, step 1's noted outcome, or the
+ * source's own answer. `false` while the source can't be read, and for
+ * a route given up for a new one while its source held no record of
+ * step 1.
+ */
+step1Known: boolean,
+/**
+ * Whether step 2 runs on its own.
+ */
+auto: SendRouteAuto, };
 
 /**
  * Thousands separators (dash-qt `SeparatorStyle`), U+2009 thin spaces.

@@ -184,7 +184,7 @@ pub struct PlatformActivity {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MoveToCoreQuote {
     /// What the move is planned to take: the withdrawal and the fee
-    /// estimate (the grant's cap, the user's consent to it). Platform takes
+    /// reserve (the grant's cap, the user's consent to it). Platform takes
     /// the fee it meters from the fee source's balance when the move
     /// executes, so it can take more, up to what that address holds then.
     pub credits: u64,
@@ -193,6 +193,8 @@ pub struct MoveToCoreQuote {
     /// nothing in the transition caps it (the pin has no max-fee field), so
     /// with an amount the fee may exceed it; the done move reports it.
     pub fee_credits: u64,
+    /// The withdrawal before the Core payout fee, excluding Platform's fee reserve.
+    pub withdrawal_credits: u64,
     /// What reaches the Core address, in duffs.
     pub expected_duffs: u64,
     /// The wallet's own Core receive address the move pays: pass it to

@@ -12,7 +12,7 @@ import { draftSpec, useEstimate, usePaySheets } from "../pay/form";
 import { confirmedOf, DEFAULT_ADVANCED, failureText } from "../pay/model";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import { useDraft } from "../pay/useDraft";
-import { invoiceRecipient, paymentSent } from "./model";
+import { confirmSheetVisible, invoiceRecipient, paymentSent, showExpiredNotice } from "./model";
 import { ProviderIdentity, useProviderName } from "./ProviderIdentity";
 
 function formatRemaining(ms: number): string {
@@ -83,6 +83,10 @@ export function CtxCheckout({
   const remainingMs = order.expiresAt * 1000 - now;
   const expired = remainingMs <= 0;
   const payable = order.status === "unpaid" && !expired && !pending;
+  const { cancel, inFlight } = sheets;
+  useEffect(() => {
+    if (phase.kind === "confirm" && !payable && !inFlight) cancel();
+  }, [phase.kind, payable, inFlight, cancel]);
   const spec = payable ? draftSpec(invoiceRecipient(invoice, providerName("ctx"), t("giftCards.ctx.orderNote", { id: order.id })), DEFAULT_ADVANCED) : null;
   const { estimate, general, ready } = useEstimate(walletId, draft, spec, DEFAULT_ADVANCED, locked || sheets.held, shown, order.id);
   const issue = general ?? (estimate.isError ? failureText(estimate.error, shown.chain, shown.amountUnit) : null);
@@ -119,13 +123,14 @@ export function CtxCheckout({
           <p className="field-hint">{t("giftCards.ctx.sentPending", { id: order.id })}</p>
         </div>
       )}
-      {order.status === "unpaid" && expired && !pending && <p className="field-hint">{t("giftCards.expired")}</p>}
-      {phase.kind === "confirm" && payable && (
+      {showExpiredNotice(order.status === "unpaid", expired, pending, inFlight) && <p className="field-hint">{t("giftCards.expired")}</p>}
+      {confirmSheetVisible(phase.kind, payable, inFlight) && phase.kind === "confirm" && (
         <ConfirmSheet confirmed={phase.confirmed} spec={phase.spec} coins={DEFAULT_ADVANCED} walletId={walletId}
           network={network} draft={draft} returnFocus={backToReview} onCancel={sheets.cancel}
           onOutcome={sheets.outcome} onSend={sheets.begin} />
       )}
-      {phase.kind === "sending" && <SendingSheet sending={phase.sending} network={network} />}
+      {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
+      {phase.kind === "sending" && phase.dismissed && <p className="field-hint" role="status" data-testid="gift-payment-sending">{t("pay.confirm.sending")}</p>}
       {phase.kind === "result" && !paymentSent(phase.outcome) && (
         <ResultSheet outcome={phase.outcome} network={network} draft={draft} returnFocus={backToReview}
           retrying={phase.retrying} onRetry={sheets.retry} onDone={(show) => {

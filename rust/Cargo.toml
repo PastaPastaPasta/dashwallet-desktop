@@ -103,6 +103,11 @@ debug = false
 [profile.dev.package.argon2]
 opt-level = 3
 
+# dw-vault's tests run optimised, as it ships: a key copy left behind after a
+# lock shows only in optimised code.
+[profile.test.package.dw-vault]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 4

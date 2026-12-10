@@ -449,6 +449,30 @@ describe("the lock gate", () => {
     }),
   );
 
+  it(
+    "marks lockUnconfirmed before closeWalletGate notifies cache and gate subscribers during confirmLockState",
+    withTimers(async () => {
+      const client = new QueryClient();
+      client.setQueryData(keys.lockStatus, STATUS);
+      const seenDuringCache: boolean[] = [];
+      const seenDuringGate: boolean[] = [];
+      const unsubCache = client.getQueryCache().subscribe((e) => {
+        if (e.query.queryKey[0] === keys.lockStatus[0]) seenDuringCache.push(lockUnconfirmed());
+      });
+      const unsubGate = subscribeWalletGate(() => {
+        seenDuringGate.push(lockUnconfirmed());
+      });
+      const { calls, read } = reads();
+      confirmLockState(client, read);
+      expect(seenDuringCache).toEqual([true]);
+      expect(seenDuringGate).toEqual([true]);
+      calls[0].answer(STATUS);
+      await settle();
+      unsubCache();
+      unsubGate();
+    }),
+  );
+
   it("lets Forgot passphrase read the wallets' names alone while locked, and nothing else read them", async () => {
     const client = new QueryClient();
     const summary = { walletId: "w", name: "Main", balance: { confirmed: 5 }, network: "testnet" };

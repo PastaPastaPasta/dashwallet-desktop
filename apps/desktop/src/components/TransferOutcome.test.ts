@@ -1,8 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { BackendContext } from "../api/queries";
 import type { Backend } from "../api/backend";
+import { DEFAULT_PREFS, ui } from "../app/ui";
+import { FeeLine } from "./ReviewSummary";
 import { TransferOutcome } from "./TransferOutcome";
 
 const stubBackend = { openTxInExplorer: async () => undefined } as unknown as Backend;
@@ -17,7 +19,7 @@ const render = (identifiers: readonly { value: string; transaction?: boolean }[]
         success: true,
         kind: "testnet",
         prefix: "transfer",
-        detailsOpen: true,
+        detailsOpen: false,
         identifiers,
       }),
     ),
@@ -38,5 +40,34 @@ describe("TransferOutcome explorer test ids", () => {
     const ids = [...html.matchAll(/data-testid="(transfer-outcome-explorer[^"]*)"/g)].map((m) => m[1]);
     expect(ids).toHaveLength(2);
     expect(new Set(ids).size).toBe(2);
+  });
+});
+
+describe("result Details", () => {
+  afterEach(() => ui.set({ prefs: DEFAULT_PREFS }));
+
+  it("is a toggle that opens a region it names, closed and hidden at first", () => {
+    const html = render([{ value: "a".repeat(64), transaction: true }]);
+    const toggle = /<button[^>]*data-testid="transfer-details-toggle"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(toggle).toContain('aria-expanded="false"');
+    const panelId = /aria-controls="([^"]+)"/.exec(toggle)?.[1];
+    const toggleId = /id="([^"]+)"/.exec(toggle)?.[1];
+    const panel = new RegExp(`<div id="${panelId}"[^>]*>`).exec(html)?.[0] ?? "";
+    expect(panel).toContain('role="region"');
+    expect(panel).toContain(`aria-labelledby="${toggleId}"`);
+    expect(panel).toContain("inert");
+    expect(panel).not.toContain("data-open");
+  });
+
+  it("names the fees line with the language's own separator", () => {
+    const line = { label: "Frais", total: 1000n, parts: [{ label: "A", duffs: 400n }, { label: "B", duffs: 600n }] };
+    const name = (language: string) => {
+      ui.set({ prefs: { ...DEFAULT_PREFS, language } });
+      const html = renderToStaticMarkup(createElement(FeeLine, { line, duffs: (d: number) => `${d}`, testId: "x" }));
+      return /data-testid="x-fees-toggle"[^>]*aria-label="([^"]+)"/.exec(html)?.[1] ?? /aria-label="([^"]+)"[^>]*data-testid="x-fees-toggle"/.exec(html)?.[1];
+    };
+    expect(name("fr")).toBe("Frais : 1000");
+    expect(name("ja")).toBe("Frais：1000");
+    expect(name("en")).toBe("Frais: 1000");
   });
 });

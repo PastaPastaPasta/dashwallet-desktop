@@ -46,7 +46,7 @@ async function review(page: Page) {
 }
 
 const NOTE =
-  "This payment uses coins that aren't mixed, so it can be traced back to where they came from. To pay privately, choose Advanced: coins, fee and change ▸ Fully mixed funds only (CoinJoin).";
+  "This payment uses coins that aren't mixed, so it can be traced back to where they came from. To pay privately, choose Advanced ▸ Fully mixed funds only (CoinJoin).";
 
 for (const theme of THEMES) {
   test(`UNMIXED a normal payment while mixing says it is not private, ${theme}`, async ({ page }, info) => {
@@ -75,7 +75,6 @@ test("UNMIXED nothing is said in a wallet that does not mix, or for a fully mixe
 
   await setUp(page, "light", "mixing", 2);
   await openPaySection(page, "pay-more-options");
-  await page.getByTestId("pay-advanced").locator("summary").click();
   await page.getByTestId("coin-choice-mixed").check();
   await page.getByTestId("pay-amount").fill("0.05");
   await review(page);
@@ -92,7 +91,6 @@ test("UNMIXED selected coins: silent for a mixed denomination alone, said once a
   });
   await page.getByTestId("pay-amount").fill("0.05");
   await openPaySection(page, "pay-more-options");
-  await page.getByTestId("pay-advanced").locator("summary").click();
   await page.getByTestId("coin-choice-selected").check();
   await page.getByRole("checkbox", { name: /^Use 0\.100001 / }).check();
   await review(page);

@@ -12,7 +12,7 @@ import { draftSpec, useEstimate, usePaySheets } from "../pay/form";
 import { confirmedOf, DEFAULT_ADVANCED, failureText } from "../pay/model";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import { useDraft } from "../pay/useDraft";
-import { invoiceRecipient, paymentSent } from "./model";
+import { confirmSheetVisible, invoiceRecipient, paymentSent, showExpiredNotice } from "./model";
 import { ProviderIdentity, useProviderName } from "./ProviderIdentity";
 
 function formatRemaining(ms: number): string {
@@ -83,6 +83,10 @@ export function BitrefillCheckout({
   const remainingMs = order.expiresAt * 1000 - now;
   const expired = remainingMs <= 0;
   const payable = order.status === "unpaid" && !expired && !pending;
+  const { cancel, inFlight } = sheets;
+  useEffect(() => {
+    if (phase.kind === "confirm" && !payable && !inFlight) cancel();
+  }, [phase.kind, payable, inFlight, cancel]);
   const spec = payable
     ? draftSpec(invoiceRecipient(invoice, providerName("bitrefill"), t("giftCards.bitrefill.orderNote", { id: order.id })), DEFAULT_ADVANCED)
     : null;
@@ -145,8 +149,8 @@ export function BitrefillCheckout({
           <p className="field-hint">{t("giftCards.bitrefill.sentPending", { id: order.id })}</p>
         </div>
       )}
-      {order.status === "unpaid" && expired && !pending && <p className="field-hint">{t("giftCards.expired")}</p>}
-      {phase.kind === "confirm" && payable && (
+      {showExpiredNotice(order.status === "unpaid", expired, pending, inFlight) && <p className="field-hint">{t("giftCards.expired")}</p>}
+      {confirmSheetVisible(phase.kind, payable, inFlight) && phase.kind === "confirm" && (
         <ConfirmSheet
           confirmed={phase.confirmed}
           spec={phase.spec}
@@ -160,7 +164,8 @@ export function BitrefillCheckout({
           onSend={sheets.begin}
         />
       )}
-      {phase.kind === "sending" && <SendingSheet sending={phase.sending} network={network} />}
+      {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
+      {phase.kind === "sending" && phase.dismissed && <p className="field-hint" role="status" data-testid="gift-payment-sending">{t("pay.confirm.sending")}</p>}
       {phase.kind === "result" && !paymentSent(phase.outcome) && (
         <ResultSheet
           outcome={expired && phase.outcome.kind === "unknown" ? { ...phase.outcome, retry: false } : phase.outcome}

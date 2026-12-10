@@ -828,7 +828,8 @@ export const dashpay = {
     done: {
       title: "Withdrawal queued",
       /** `to` is a Dash address. */
-      text: "{amount} is on its way to {to}. Dash Platform sends it to the Dash chain, usually within minutes, or hours later when Platform's daily withdrawal limit is reached.",
+      text: "About {amount} is on its way to {to}.",
+      timing: "Dash Platform pays out when the withdrawal is mined. The daily withdrawal limit can delay it by hours.",
       balance: "Your identity balance is {balance}.",
       landed: "Your identity balance updates shortly.",
     },
@@ -848,7 +849,6 @@ export const dashpay = {
     },
     unseen: "Your withdrawal has an update.",
     show: "Show",
-    ok: "Done",
     close: "Close",
     /** Why a withdrawal was refused. `min`, `max`, `needed` and `available` are credit figures as shown. */
     error: {

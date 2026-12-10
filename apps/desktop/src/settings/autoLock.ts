@@ -1,6 +1,7 @@
 // Auto lock (IOS-015, U-04 D12): after the chosen time without keyboard, pointer or wheel input
-// in the window, the vault locks as the Lock button locks it. Armed only while an encrypted vault
-// holds its key (E0-04 §4.8: auto lock is `lock_vault`, armed only while the key is held); a
+// in the window, the vault locks as the Lock button locks it, except that mixing goes on while a
+// wallet mixes (dw-engine `auto_lock_vault`). Armed only while an encrypted vault holds its key
+// (E0-04 §4.8: armed only while the key is held); a
 // screen showing a flow's progress is not activity, so it does not hold the lock off.
 
 import type { LockStateName } from "../api/generated/types";
@@ -39,6 +40,20 @@ export class AutoLockTimer {
     return this.#secs !== null;
   }
 
+  /** Whether the armed timer's idle deadline has already passed (`now >= last + secs * 1000`). */
+  expired(): boolean {
+    return this.#secs !== null && this.#last + this.#secs * 1000 <= this.clock.now();
+  }
+
+  /** Fires immediately if armed and the idle deadline has already passed; returns whether it fired. */
+  expireIfDue(): boolean {
+    if (!this.expired()) return false;
+    const expire = this.#onExpire;
+    this.disarm();
+    expire?.();
+    return true;
+  }
+
   arm(secs: number, onExpire: () => void) {
     this.disarm();
     this.#secs = secs;
@@ -55,7 +70,9 @@ export class AutoLockTimer {
   }
 
   activity() {
-    if (this.#secs !== null) this.#last = this.clock.now();
+    if (this.#secs === null) return;
+    if (this.expireIfDue()) return;
+    this.#last = this.clock.now();
   }
 
   #schedule(ms: number) {

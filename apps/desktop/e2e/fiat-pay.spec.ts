@@ -87,8 +87,8 @@ test("10.00 USD fills the DASH line, and Confirm shows those duffs as the amount
   await page.getByTestId("pay-continue").and(page.locator(":enabled")).waitFor();
   await page.getByTestId("pay-continue").click();
   await expect(page.getByTestId("pay-confirm-amount")).toContainText(full(duffs, false, "DASH"));
-  await expect(page.getByTestId("pay-confirm-amount-fiat")).toHaveText(fiatText(duffs, PRICE, "USD", "en-US")!);
-  await expect(page.getByTestId("pay-confirm-fiat")).toHaveText(/^\$\d+\.\d\d$/);
+  await expect(page.getByTestId("pay-confirm-fiat")).toHaveText(fiatText(duffs, PRICE, "USD", "en-US")!);
+  await expect(page.getByTestId("pay-confirm-total-fiat")).toHaveText(/^\$\d+\.\d\d$/);
   await expect(page.getByTestId("pay-confirm-fee-fiat")).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -137,13 +137,13 @@ test("a new fresh price converts the typed fiat again; an open Confirm keeps its
   await page.getByTestId("pay-continue").click();
   const amount = full(at("51.2345"), false, "DASH");
   await expect(page.getByTestId("pay-confirm-amount")).toContainText(amount);
-  await expect(page.getByTestId("pay-confirm-amount-fiat")).toHaveText(fiatText(at("51.2345"), "51.2345", "USD", "en-US")!);
+  await expect(page.getByTestId("pay-confirm-fiat")).toHaveText(fiatText(at("51.2345"), "51.2345", "USD", "en-US")!);
   // Another price while Confirm is open: the form behind converts again but re-estimates nothing
   // while the sheet is up, and only the values beside Confirm's amounts move. What is sent is
   // Confirm's amount.
   await newPrice(page, "60.0000");
   await expect(page.getByTestId("pay-amount-other")).toHaveText(dash(at("60.0000")));
-  await expect(page.getByTestId("pay-confirm-amount-fiat")).toHaveText(fiatText(at("51.2345"), "60.0000", "USD", "en-US")!);
+  await expect(page.getByTestId("pay-confirm-fiat")).toHaveText(fiatText(at("51.2345"), "60.0000", "USD", "en-US")!);
   await quiet(page);
   expect(
     await page.evaluate(

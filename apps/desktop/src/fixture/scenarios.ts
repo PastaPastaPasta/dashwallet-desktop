@@ -6,7 +6,7 @@
 import { PORTRAIT_AVATARS } from "./avatarFixtures";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
-import type { AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
+import type { AppError, AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
 import { sampleConnectedApps } from "./connect";
@@ -209,6 +209,8 @@ export interface World {
   pending: PendingWorld;
   /** Two-step payments by wallet (sendRoute.ts); unset: none. */
   sendRoutes?: Record<string, SendRouteView[]>;
+  /** What the next Finish of a two-step payment is refused with (its step 2 failing at the Dash wallet); unset: it pays. */
+  sendRouteFinishRefusal?: AppError;
   /** Gift card order reads (PiggyCards, CTX, Bitrefill) don't confirm the stored quote (giftCards.ts); unset: they do. */
   giftCardQuoteUnconfirmed?: boolean;
 }
@@ -901,9 +903,9 @@ function walletBehind(t: ThemeName | null, stopped: boolean, empty: boolean): Wo
 }
 
 /** `w` with one two-step payment (sendRoute.ts) at the wallet's own receive address. */
-function withRoute(w: World, source: SendRouteSource, state: SendRouteView["state"]): World {
+function withRoute(w: World, source: SendRouteSource, state: SendRouteView["state"], seen: Partial<Pick<SendRouteView, "arrivedDuffs" | "step1Known" | "auto">> = {}): World {
   const own = receiveAddress(w.wallets[0], 0, null).address;
-  w.sendRoutes = { [FIXTURE_WALLET_ID]: [seededRoute(source, state, own)] };
+  w.sendRoutes = { [FIXTURE_WALLET_ID]: [{ ...seededRoute(source, state, own), ...seen }] };
   return w;
 }
 
@@ -1215,6 +1217,27 @@ const SCENARIOS = {
   "two-step-ready": (t) => withRoute(base(t), "platform", { kind: "ready" }),
   /** A two-step payment from Shielded cancelled after step 1: the funds stay in the Dash wallet. */
   "two-step-cancelled": (t) => withRoute(base(t), "shielded", { kind: "cancelled", moved: true }),
+  /** Funded, and payments use the signing window: a two-step payment's step 2 runs on its own. */
+  "funded-signing-window": (t) => ({ ...base(t, "default", true), paymentAuth: false }),
+  /** Started in this run: step 2 sends on its own once the funds arrive. */
+  "two-step-moving-auto": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "moving" }, { auto: { kind: "armed" } }),
+  /** Ready and armed: step 2 runs on its own while the wallet is unlocked; Finish sends it now. */
+  "two-step-ready-auto": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { auto: { kind: "armed" } }),
+  /** The automatic step 2 was refused (the network rejected it): Finish and Cancel are offered with the reason. */
+  "two-step-auto-refused": (t) =>
+    withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { auto: { kind: "refused", error: { code: "send.broadcast_rejected", message: "fixture: broadcast rejected", data: null } as AppError } }),
+  /** Cancelled while the Shielded history couldn't be read: whether step 1 moved anything isn't known yet. */
+  "two-step-cancelled-unknown": (t) => withRoute(base(t), "shielded", { kind: "cancelled", moved: true }, { step1Known: false }),
+  /** Given up for a new payment while the Shielded history held no record of step 1, which a read can miss. */
+  "two-step-not-moved-unknown": (t) => withRoute(base(t), "shielded", { kind: "notMoved" }, { step1Known: false }),
+  /** Ready, but the funds step 1 moved were spent from the Dash wallet since: Finish draws on other coins. */
+  "two-step-ready-short": (t) => withRoute(base(t), "platform", { kind: "ready" }, { arrivedDuffs: 0 }),
+  /** Ready and short, and the Dash wallet can't cover step 2 either: Finish is refused for want of funds. */
+  "two-step-finish-short": (t) => {
+    const w = withRoute(base(t), "platform", { kind: "ready" }, { arrivedDuffs: 0 });
+    w.sendRouteFinishRefusal = { code: "send.amount_with_fee_exceeds_balance", message: "fixture: amount with fee exceeds balance", data: { kind: "fee", fee: 1_000, available: 0 } } as AppError;
+    return w;
+  },
   /** Platform addresses holding only what is too small to move: Home counts none of it. */
   "platform-dust": (t) => {
     const w = base(t);
@@ -1255,6 +1278,16 @@ const SCENARIOS = {
     const at = Math.floor(FIXTURE_NOW.getTime() / 1000);
     p.activity = [{ id: "ps-held", kind: "send", state: "failed", credits: "1000000000", address: null, to: PLATFORM_PAYEE, expectedDuffs: null, feeCredits: null, at: at - 600, mayLand: true, estimated: false }, ...p.activity];
     p.terms["ps-held"] = sendTerms(PLATFORM_PAYEE, 1_000_000_000n);
+    return w;
+  },
+  "platform-move-reserve": (t) => {
+    const w = base(t);
+    const p = w.pending.platform!;
+    p.addresses = [
+      ...p.addresses.map((a) => ({ ...a, credits: "10000000000" })),
+      { address: p.receive.address, credits: "10000000000" },
+      { address: PLATFORM_PAYEE, credits: "10000000000" },
+    ];
     return w;
   },
   /** A move that failed by height and may still land: Move stays offered (a move at the same inputs follows it). */
@@ -2274,7 +2307,7 @@ const SCENARIOS = {
     ];
     return w;
   },
-  /** The funded wallet watch-only: Pay opens Advanced: unsigned transaction (PSBT), Review makes a
+  /** The funded wallet watch-only: Pay opens Advanced ▸ Unsigned transaction (PSBT), Review makes a
    * PSBT, and the confirm sheet offers Create Unsigned only (P15, U-05 D18). */
   "watch-only": (t) => {
     const w = base(t);

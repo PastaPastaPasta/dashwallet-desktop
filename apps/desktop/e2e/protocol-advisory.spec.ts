@@ -187,20 +187,34 @@ for (const size of SIZES) {
   });
 }
 
-test("dismissing the advisory with History scrolled leaves it where it is", async ({ page }) => {
-  const errors = trackPageErrors(page);
-  await page.goto(fixtureUrl("protocol-upgraded", "light"));
-  await expect(page.getByTestId("protocol-advisory-banner")).toBeVisible();
-  await fontsReady(page);
-  await page.getByTestId("home-scroll").evaluate((el) => { el.scrollTop = 120; });
-  const scrolled = await historyBoxes(page);
-  expect(scrolled[0]).toBe(120);
-  await page.getByTestId("protocol-advisory-dismiss").click();
-  await expect(page.getByTestId("protocol-advisory-banner")).toHaveCount(0);
-  await expect(page.getByTestId("hero-amount")).toBeFocused();
-  expect(await historyBoxes(page)).toEqual(scrolled);
-  expect(errors).toEqual([]);
-});
+const inHomeScroll = (page: Page, testId: string) =>
+  page.getByTestId(testId).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const s = document.querySelector('[data-testid="home-scroll"]')!.getBoundingClientRect();
+    return r.bottom > s.top && r.top < s.bottom;
+  });
+
+for (const { scrollTop, heroInView, focused } of [
+  { scrollTop: 40, heroInView: true, focused: "hero-amount" },
+  { scrollTop: 120, heroInView: false, focused: "shortcut-receive" },
+]) {
+  test(`dismissing the advisory with History scrolled ${scrollTop}px leaves it where it is and focuses the visible ${focused}`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("protocol-upgraded", "light"));
+    await expect(page.getByTestId("protocol-advisory-banner")).toBeVisible();
+    await fontsReady(page);
+    await page.getByTestId("home-scroll").evaluate((el, top) => { el.scrollTop = top; }, scrollTop);
+    const scrolled = await historyBoxes(page);
+    expect(scrolled[0]).toBe(scrollTop);
+    expect(await inHomeScroll(page, "hero-amount")).toBe(heroInView);
+    expect(await inHomeScroll(page, focused)).toBe(true);
+    await page.getByTestId("protocol-advisory-dismiss").click();
+    await expect(page.getByTestId("protocol-advisory-banner")).toHaveCount(0);
+    await expect(page.getByTestId(focused)).toBeFocused();
+    expect(await historyBoxes(page)).toEqual(scrolled);
+    expect(errors).toEqual([]);
+  });
+}
 
 test("the wheel over notices that cannot scroll scrolls the history", async ({ page }) => {
   const errors = trackPageErrors(page);

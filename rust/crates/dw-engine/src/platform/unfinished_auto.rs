@@ -182,6 +182,12 @@ impl KindChecks {
             *when = when.checked_sub(by).unwrap_or(*when);
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn remembered(&self) -> usize {
+        let checked = self.lock();
+        checked.unspent.len() + checked.held.len()
+    }
 }
 
 /// The restored locks of `kind` that read Checking only because a restore
@@ -195,10 +201,23 @@ pub(crate) async fn due(kind: &impl LockKind, checks: &KindChecks) -> Vec<OutPoi
     let Ok(listed) = locks::detect(kind).await else {
         return Vec::new();
     };
+    let active: HashSet<OutPoint> = (listed.iter())
+        .filter(|l| {
+            l.origin == LockOrigin::Restored
+                && matches!(l.state, UnfinishedState::Checking | UnfinishedState::Ready)
+        })
+        .filter_map(|l| Some(OutPoint::new(l.txid.parse().ok()?, l.vout)))
+        .collect();
     let restored: Vec<OutPoint> = (listed.iter())
         .filter(|l| l.origin == LockOrigin::Restored && l.state == UnfinishedState::Checking)
         .filter_map(|l| Some(OutPoint::new(l.txid.parse().ok()?, l.vout)))
         .collect();
+    let checking: HashSet<OutPoint> = restored.iter().copied().collect();
+    {
+        let mut checked = checks.lock();
+        checked.unspent.retain(|at, _| active.contains(at));
+        checked.held.retain(|at, _| checking.contains(at));
+    }
     if restored.is_empty() {
         return restored;
     }

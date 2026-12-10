@@ -8,7 +8,6 @@ import * as cmd from "../api/generated/commands";
 import { IDENTITY } from "./dashpay";
 import { installFixture } from "./index";
 import { FIXTURE_WALLET_ID, type ScenarioName } from "./scenarios";
-import { plannedWithdrawalCredits } from "../platform/move";
 import { FROM_PLATFORM_RULES, TOP_UP_FEE_DUFFS, topUpStep, WITHDRAW_RULES, withdrawalId } from "./topup";
 
 const W = FIXTURE_WALLET_ID;
@@ -273,7 +272,7 @@ describe("credits top-up from Platform (C-routes D-C3)", () => {
     p.nextTopUp = "held";
     const out = await cmd.creditsTopUpFromPlatform(W, A, credits("1000000000"), null, await fromPlatformGrant("40000000000"));
     const move = await cmd.platformMoveToCoreQuote(W, { kind: "all" });
-    const exact = credits(plannedWithdrawalCredits(move));
+    const exact = credits(move.withdrawalCredits);
     const grant = async () => (await cmd.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits: move.credits }, W, { kind: "passphrase", passphrase: "demo" })).id;
     const inputs = p.heldInputs![out.id];
     const before = p.addresses;

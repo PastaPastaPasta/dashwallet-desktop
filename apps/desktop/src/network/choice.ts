@@ -65,7 +65,11 @@ export const NetworkText = {
   get unavailable() {
     return t("network.unavailable");
   },
-  /** A switch refused for a reason the renderer has no words of its own for: the engine's message. */
+  /** A switch refused for a reason the renderer has no words of its own for: generic copy without raw backend payloads. */
+  get notSwitched() {
+    return t("network.notSwitched");
+  },
+  /** Formats a switch refusal with an explicit localized message. */
   notSwitchedBecause: (message: string, code?: string) =>
     code === undefined ? t("network.notSwitchedBecause", { message }) : t("network.notSwitchedCode", { message, code }),
   /** After a switch that went through but whose choice was not written: the next start opens the old network. */

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { reconciles } from "./transfer";
 
 // DP6-02: withdraw credits from My Profile on the fixture backend, by parity ID IOS-070 (withdraw
 // identity credits to Core): the sheet's form (Max or an amount, the destination), the quote
@@ -80,7 +81,6 @@ test("IOS-070 D1: Max withdraws everything but the fee to the receive address; t
   await expect(page.getByTestId("profile-withdrawal")).toHaveCount(0);
   await toQuote(page);
   // 1.845 tDASH of credits: 1.841 out, 0.004 kept for the fee, 1.8409981 paid after Core's fee.
-  await expect(page.getByTestId("withdraw-quote-credits")).toHaveText("1.841 tDASH");
   await expect(page.getByTestId("withdraw-quote-total")).toHaveText("1.845 tDASH");
   await expect(page.getByTestId("withdraw-quote-fee")).toHaveText("0.004 tDASH");
   await expect(page.getByTestId("withdraw-quote-core-fee")).toHaveText("0.0000019 tDASH");
@@ -90,7 +90,12 @@ test("IOS-070 D1: Max withdraws everything but the fee to the receive address; t
   await authorize(page);
   await expect(page.getByTestId("withdraw-outcome-title")).toHaveText("Withdrawal queued");
   await expect(page.getByTestId("withdraw-outcome-text")).toContainText("1.8409981 tDASH is on its way to y");
-  await expect(page.getByTestId("withdraw-outcome-text")).toContainText("Your identity balance is 0.00 tDASH.");
+  const details = page.getByTestId("withdraw-details");
+  await expect(page.getByTestId("withdraw-outcome-text")).not.toContainText("Dash Platform");
+  await expect(page.getByTestId("withdraw-outcome-text")).not.toContainText("Your identity balance");
+  await details.getByText("Details", { exact: true }).click();
+  await expect(details).toContainText("Your identity balance is 0.00 tDASH.");
+  await expect(details).toContainText("daily withdrawal limit");
   await page.getByTestId("withdraw-done").click();
   await expect(page.getByTestId("withdraw-sheet")).toHaveCount(0);
   await expect(page.getByTestId("profile-credits-figure")).not.toHaveText(before!);
@@ -108,16 +113,16 @@ test("IOS-070: a partial withdrawal to a pasted address quotes the amount as ent
   await page.getByTestId("withdraw-to").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   await page.getByTestId("withdraw-next").click();
   // 0.50 entered and the 0.004 fee on top; Core's fee comes out of the 0.50.
-  await expect(page.getByTestId("withdraw-quote-credits")).toHaveText("0.50 tDASH");
   await expect(page.getByTestId("withdraw-quote-total")).toHaveText("0.504 tDASH");
   await expect(page.getByTestId("withdraw-quote-duffs")).toHaveText("0.4999981 tDASH");
-  await expect(page.getByTestId("withdraw-quote-from-amount")).toHaveText("The network fee comes out of the amount.");
+  await reconciles(page.getByTestId("withdraw-quote"));
   await expect(page.getByTestId("withdraw-quote-to")).toHaveText("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   await page.getByTestId("withdraw-go").click();
   await authorize(page);
   await expect(page.getByTestId("withdraw-outcome-text")).toContainText("0.4999981 tDASH is on its way to yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   // The balance less the amount and the fee.
-  await expect(page.getByTestId("withdraw-outcome-text")).toContainText("Your identity balance is 1.341 tDASH.");
+  await page.getByTestId("withdraw-details").getByText("Details", { exact: true }).click();
+  await expect(page.getByTestId("withdraw-details")).toContainText("Your identity balance is 1.341 tDASH.");
 });
 
 test("IOS-070: the form checks the amount and the address before Continue", async ({ page }) => {
@@ -209,7 +214,8 @@ test("IOS-070: a withdrawal read back after an unanswered broadcast says the bal
   await toQuote(page);
   await page.getByTestId("withdraw-go").click();
   await authorize(page);
-  await expect(page.getByTestId("withdraw-outcome-text")).toContainText("Your identity balance updates shortly.");
+  await page.getByTestId("withdraw-details").getByText("Details", { exact: true }).click();
+  await expect(page.getByTestId("withdraw-details")).toContainText("Your identity balance updates shortly.");
 });
 
 test("IOS-070: no transfer key refuses with its reason", async ({ page }) => {

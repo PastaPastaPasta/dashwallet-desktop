@@ -1,7 +1,8 @@
 // The ways to read a QR code, as one group of equal buttons wherever a screen takes one (Pay to, Add
 // Contact, Connect an app, Join's invitation): Camera, Screen and Image. Camera comes first, and is the
 // screen's primary action where scanning is its task. It shows only where the web view can use a camera,
-// and Screen only where the OS offers a region picker.
+// and Screen only where the OS offers a region picker. `compact` draws each as its icon alone, named
+// for a screen reader and in its tooltip: Send to's row, where they sit beside the named sources.
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useT } from "../i18n";
@@ -16,6 +17,8 @@ export type QrSourcesProps = {
   size?: ButtonSize;
   /** Fills the width: three equal columns. */
   fill?: boolean;
+  /** Icons alone, each named by its tooltip and accessible name. */
+  compact?: boolean;
   disabled?: boolean;
   onCodes: (texts: string[]) => void;
   /** Runs as the camera sheet opens: the screen drops a popup under way. */
@@ -42,19 +45,19 @@ function useCameraPresent(ask: boolean): boolean {
   return present;
 }
 
-export function QrSources({ testIds, primary = false, size = "small", fill = false, disabled = false, onCodes, onCameraOpen, onImage, screen }: QrSourcesProps) {
+export function QrSources({ testIds, primary = false, size = "small", fill = false, compact = false, disabled = false, onCodes, onCameraOpen, onImage, screen }: QrSourcesProps) {
   const t = useT();
   const [camera, setCamera] = useState(false);
   const supported = cameraSupported();
   const present = useCameraPresent(primary && supported);
   const source = (testId: string, icon: ReactNode, label: string, onClick: () => void, filled = false, enabled = !disabled) => (
-    <DashButton type="button" variant={filled ? "filledBlue" : "tintedBlue"} size={size} data-testid={testId} disabled={!enabled} onClick={onClick}>
+    <DashButton type="button" variant={filled ? "filledBlue" : compact ? "tintedGray" : "tintedBlue"} size={size} data-testid={testId} disabled={!enabled} title={compact ? label : undefined} onClick={onClick}>
       {icon}
-      <span className="qr-source-label">{label}</span>
+      <span className={compact ? "sr-only" : "qr-source-label"}>{label}</span>
     </DashButton>
   );
   return (
-    <div className={fill ? "qr-sources is-fill" : "qr-sources"} role="group" aria-label={t("components.qrSources.group")}>
+    <div className={`qr-sources${fill ? " is-fill" : ""}${compact ? " is-compact" : ""}`} role="group" aria-label={t("components.qrSources.group")}>
       {supported &&
         source(testIds.camera, <CameraIcon />, t("components.qrSources.camera"), () => {
           onCameraOpen?.();
@@ -62,7 +65,7 @@ export function QrSources({ testIds, primary = false, size = "small", fill = fal
         }, primary && present)}
       {screen &&
         (screen.capturing
-          ? source(testIds.screenCancel, <ScreenIcon />, t("components.qrSources.cancelScreen"), screen.onCancel, false, true)
+          ? source(testIds.screenCancel, compact ? <CancelIcon /> : <ScreenIcon />, t("components.qrSources.cancelScreen"), screen.onCancel, false, true)
           : source(testIds.screen, <ScreenIcon />, t("components.qrSources.screen"), screen.onScan))}
       {source(testIds.image, <ImageIcon />, t("components.qrSources.image"), onImage)}
       {camera && <CameraScanSheet testId={`${testIds.camera}-sheet`} onClose={() => setCamera(false)} onCodes={onCodes} />}
@@ -93,6 +96,10 @@ function ScreenIcon() {
       <path d="M6.5 7V6h1M12.5 6h1v1M13.5 10.5v1h-1M7.5 11.5h-1v-1" />
     </>,
   );
+}
+
+function CancelIcon() {
+  return icon(<path d="m5.5 5.5 9 9M14.5 5.5l-9 9" />);
 }
 
 function ImageIcon() {

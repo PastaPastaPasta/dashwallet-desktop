@@ -44,6 +44,7 @@ export function SecurityTab() {
           <span className="settings-row-title">{t("settings.security.status")}</span>
           <span>{encrypted ? SecurityText.encrypted : SecurityText.notEncrypted}</span>
         </p>
+        <Problem text={encrypted && status?.osKeyRetirementPending ? SecurityText.oldKeyNotRemoved : null} testId="settings-old-key-not-removed" />
         <Done text={notice} testId="settings-security-notice" />
         {status && !encrypted && status.state !== "noVault" && <Hint>{SecurityText.encryptHint}</Hint>}
         <div className="card-actions">

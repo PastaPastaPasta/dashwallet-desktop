@@ -1,0 +1,175 @@
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Backend } from "../../api/backend";
+import { BackendContext } from "../../api/queries";
+import { resetWalletGate } from "../../api/lockGate";
+import { ui } from "../../app/ui";
+import { useDraft, type DraftApi, type DraftSpec } from "./useDraft";
+
+const closed: number[] = [];
+vi.mock(import("../../api/generated/commands"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  closeDraft: async (draft: number) => {
+    closed.push(draft);
+    return true;
+  },
+}));
+vi.mock(import("../../components/toast"), async (importOriginal) => ({ ...(await importOriginal()), showToast: vi.fn() }));
+
+const SPEC: DraftSpec = {
+  recipient: { address: "yAddress", amount: 5, subtractFee: false, label: null, message: null },
+  more: [],
+  source: { kind: "any" },
+  fee: { kind: "normal" },
+  change: { kind: "auto" },
+} as unknown as DraftSpec;
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+function fakeBackend(prepare: Promise<void>) {
+  let drafts = 0;
+  const live = new Set<number>();
+  const b = {
+    newTxDraft: async () => {
+      const d = ++drafts;
+      live.add(d);
+      return d;
+    },
+    draftSetRecipients: async () => undefined,
+    draftSetSource: async () => undefined,
+    draftSetFee: async () => undefined,
+    draftSetChange: async () => undefined,
+    draftPrepare: async (d: number) => {
+      await prepare;
+      if (closed.includes(d)) throw { code: "app.unknown_handle", message: "closed", data: null };
+      return { handle: 10 + d, summary: {} };
+    },
+    draftBroadcast: async (d: number) => {
+      if (closed.includes(d)) throw { code: "app.unknown_handle", message: "closed", data: null };
+      return { txid: "ab".repeat(32) };
+    },
+  };
+  return { b: b as unknown as Backend, made: () => drafts };
+}
+
+let root: ReturnType<typeof createRoot>;
+let draft!: DraftApi;
+
+beforeEach(() => {
+  closed.length = 0;
+  resetWalletGate(false);
+  ui.set({ walletId: "w" });
+  const noop = () => {};
+  vi.stubGlobal("window", { HTMLIFrameElement: class {} });
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const doc = { addEventListener: noop, removeEventListener: noop };
+  root = createRoot({ nodeType: 1, tagName: "DIV", textContent: "", ownerDocument: doc, addEventListener: noop, removeEventListener: noop } as unknown as Element);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function Page({ locked }: { locked: boolean }) {
+  draft = useDraft("w", locked);
+  return null;
+}
+
+async function mount(b: Backend, locked = false) {
+  await act(async () => root.render(createElement(BackendContext.Provider, { value: b }, createElement(Page, { locked }))));
+}
+
+it("a payment closed and left while it signs still broadcasts, and its draft closes once it settles", async () => {
+  const signing = deferred<void>();
+  const { b } = fakeBackend(signing.promise);
+  await mount(b);
+  const api = draft;
+  const release = api.own!();
+  const prepared = api.prepare(SPEC, "grant");
+  await act(async () => root.unmount());
+  expect(closed).toEqual([]);
+  signing.resolve();
+  const { draft: d, prepared: p } = await prepared;
+  await expect(api.broadcast(d, p.handle)).resolves.toEqual({ txid: "ab".repeat(32) });
+  expect(closed).toEqual([]);
+  release();
+  await vi.waitFor(() => expect(closed).toEqual([d]));
+});
+
+it("a payment left while it authorizes signs on a draft that closes once it settles", async () => {
+  const { b, made } = fakeBackend(Promise.resolve());
+  await mount(b);
+  const api = draft;
+  const release = api.own!();
+  await act(async () => root.unmount());
+  const { draft: d, prepared: p } = await api.prepare(SPEC, "grant");
+  await api.broadcast(d, p.handle);
+  release();
+  await vi.waitFor(() => expect(closed).toEqual([d]));
+  expect(made()).toBe(1);
+});
+
+it("a lock still closes the draft of a payment under way, though its page went", async () => {
+  const signing = deferred<void>();
+  const { b } = fakeBackend(signing.promise);
+  await mount(b);
+  const api = draft;
+  const release = api.own!();
+  const prepared = api.prepare(SPEC, "grant");
+  await act(async () => root.unmount());
+  expect(closed).toEqual([]);
+  resetWalletGate(true);
+  await vi.waitFor(() => expect(closed).toEqual([1]));
+  signing.resolve();
+  await expect(prepared).rejects.toBeDefined();
+  release();
+  await Promise.resolve();
+  expect(closed).toEqual([1]);
+});
+
+it("another wallet shown closes the draft of a payment under way at once", async () => {
+  const signing = deferred<void>();
+  const { b, made } = fakeBackend(signing.promise);
+  await mount(b);
+  const api = draft;
+  const release = api.own!();
+  await api.estimate(SPEC).catch(() => null);
+  const prepared = api.prepare(SPEC, "grant");
+  ui.set({ walletId: "v" });
+  await act(async () => root.unmount());
+  await vi.waitFor(() => expect(closed).toEqual([1]));
+  signing.resolve();
+  await expect(prepared).rejects.toBeDefined();
+  release();
+  expect(made()).toBe(1);
+});
+
+it("a payment left while it authorizes makes no draft once another wallet is shown, even after it returns", async () => {
+  const { b, made } = fakeBackend(Promise.resolve());
+  await mount(b);
+  const api = draft;
+  const release = api.own!();
+  await act(async () => root.unmount());
+  ui.set({ walletId: "v" });
+  ui.set({ walletId: "w" });
+  await expect(api.prepare(SPEC, "grant")).rejects.toMatchObject({ code: "send.cancelled" });
+  expect(made()).toBe(0);
+  release();
+});
+
+it("a payment left while it authorizes makes no draft once the wallet locks", async () => {
+  const { b, made } = fakeBackend(Promise.resolve());
+  await mount(b);
+  const api = draft;
+  const release = api.own!();
+  await act(async () => root.unmount());
+  resetWalletGate(true);
+  await expect(api.prepare(SPEC, "grant")).rejects.toMatchObject({ code: "send.cancelled" });
+  expect(made()).toBe(0);
+  release();
+});

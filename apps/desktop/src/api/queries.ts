@@ -68,6 +68,7 @@ export const keys = {
   pendingPlatformFunds: (walletId: string) => ["dashpay", "pendingPlatformFunds", walletId] as const,
   // Under "dashpay": a Platform or Shielded event re-reads the routes, whose step 1 they settle.
   sendRoutes: (walletId: string) => ["dashpay", "sendRoutes", walletId] as const,
+  sendRoutesAll: ["dashpay", "sendRoutes"] as const,
   sendRouteQuote: (walletId: string, source: string, recipient: string, duffs: number) => ["sendRouteQuote", walletId, source, recipient, duffs] as const,
   platformSendQuote: (walletId: string, to: string, amount: string) => ["platformSendQuote", walletId, to, amount] as const,
   networkChoice: ["networkChoice"] as const,
@@ -350,7 +351,8 @@ export function useSendRoutes(walletId: string) {
     queryKey: keys.sendRoutes(walletId),
     queryFn: () => b.sendRoutes(walletId),
     retry: false,
-    refetchInterval: (q) => (q.state.data?.some((r) => r.state.kind === "moving") ? SEND_ROUTE_POLL_MS : false),
+    // Moving, or open with step 2 armed: the engine's automatic step 2 sends no event of its own.
+    refetchInterval: (q) => (q.state.data?.some((r) => r.state.kind === "moving" || (r.state.kind === "ready" && r.auto.kind === "armed")) ? SEND_ROUTE_POLL_MS : false),
   });
 }
 

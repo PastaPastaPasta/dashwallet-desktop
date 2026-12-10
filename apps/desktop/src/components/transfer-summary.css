@@ -55,30 +55,126 @@
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
-.review-summary-note {
+/* The fees' line opens its breakdown: the amount with the disclosure chevron after it. The breakdown opens over
+ * the rows above the line, its amounts in line with the fees', so the dialog keeps its size and nothing under
+ * the pointer moves. */
+.review-fee-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  padding: 0;
+  border: 0;
+  border-radius: var(--dw-radius-small);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.review-fee-toggle::after {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  background-color: var(--dw-role-text-secondary);
+  content: "";
+  -webkit-mask: var(--disclosure-chevron) center / contain no-repeat;
+  mask: var(--disclosure-chevron) center / contain no-repeat;
+  transition: transform 0.12s ease;
+}
+
+.review-fee-toggle[aria-expanded="true"]::after {
+  transform: rotate(180deg);
+}
+
+.review-summary-fees {
+  position: relative;
+}
+
+.review-fee-popover {
+  position: absolute;
+  inset-block-end: calc(100% + var(--dw-space-xxs));
+  inset-inline: calc(-1 * var(--dw-space-s));
+  z-index: var(--z-popover);
+  padding: var(--dw-space-xxs) var(--dw-space-s);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+  box-shadow: var(--dw-shadow-card);
+  color: var(--dw-role-text-primary);
+  outline: none;
+}
+
+/* Over a result's summary the breakdown covers everything above the fees line, its parts at the bottom by
+ * the line, so no text above shows cut at its edge. */
+.review-fee-popover[data-cover] {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  block-size: max(0px, calc(var(--room, 0px) - var(--dw-space-xxs)));
+  overflow: auto;
+}
+
+.review-fee-popover[hidden] {
+  display: none;
+}
+
+.review-fee-parts {
   margin: 0;
-  color: var(--dw-role-text-secondary);
+}
+
+.review-fee-popover[data-cover] > .review-fee-parts {
+  margin-block-start: auto;
 }
 
 .transfer-summary-disclosure {
+  position: relative;
   border: 1px solid var(--dw-role-separator);
   border-radius: var(--dw-radius-card);
   background: var(--dw-role-card-raised);
 }
 
-.transfer-summary-disclosure > summary {
+.transfer-summary-disclosure > .disclosure-toggle {
   padding: var(--dw-space-m);
   cursor: pointer;
-  font-weight: var(--dw-type-subhead-medium-weight);
   border-radius: inherit;
 }
 
-.transfer-summary-disclosure > summary::marker {
-  color: var(--dw-role-text-secondary);
+/* Details opens over everything above its toggle in the dialog (`--room`, measured), so the dialog keeps its
+ * size and the toggle, Done and the title stay under the pointer. Closed, it is laid out but hidden, so its
+ * height is known. What does not fit scrolls. */
+.details-panel {
+  position: absolute;
+  inset-block-end: calc(100% + var(--dw-space-xs));
+  inset-inline: calc(-1 * var(--dw-space-s));
+  z-index: var(--z-popover);
+  box-sizing: border-box;
+  block-size: max(0px, calc(var(--room, 0px) - var(--dw-space-xs)));
+  overflow: auto;
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+  box-shadow: var(--dw-shadow-card);
+  color: var(--dw-role-text-primary);
+  overscroll-behavior: contain;
+}
+
+.details-panel:not([data-open]) {
+  visibility: hidden;
+}
+
+.details-panel-content {
+  padding-block-start: var(--dw-space-m);
+  padding-inline: var(--dw-space-s);
+  overflow-wrap: anywhere;
 }
 
 .transfer-summary-disclosure .detail-list {
   padding-top: 0;
+}
+
+.transfer-summary-disclosure .detail-list + .transfer-outcome-details {
+  margin-block-start: var(--dw-space-s);
 }
 
 .transfer-outcome {
@@ -147,4 +243,9 @@
 
 .transfer-outcome-actions {
   min-block-size: 36px;
+}
+
+.sheet:has(> .sheet-body [data-result-success="true"]) > .sheet-header .sheet-close,
+.transfer:has([data-result-success="true"]) > .transfer-route {
+  display: none;
 }

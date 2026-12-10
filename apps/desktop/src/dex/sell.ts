@@ -110,13 +110,14 @@ export type UnsettledSell = Extract<SellMode, { kind: "sent" }> & { inFlight: bo
  * read. Swap shows the oldest in place of its portal, whatever page sent it (a lock or a
  * navigation unmounts that page while the broadcast runs on). */
 const unsettled = new Map<string, readonly UnsettledSell[]>();
-const unsettledListeners = new Set<() => void>();
+const pending = new Map<string, SellDeposit>();
+const listeners = new Set<() => void>();
 
 function keepUnsettled(walletId: string, update: (list: readonly UnsettledSell[]) => readonly UnsettledSell[]) {
   const list = update(unsettled.get(walletId) ?? []);
   if (list.length > 0) unsettled.set(walletId, list);
   else unsettled.delete(walletId);
-  unsettledListeners.forEach((l) => l());
+  listeners.forEach((l) => l());
 }
 
 const putUnsettled = (walletId: string, entry: UnsettledSell) =>
@@ -127,10 +128,12 @@ const putUnsettled = (walletId: string, entry: UnsettledSell) =>
 
 const dropUnsettled = (walletId: string, txid: string) => keepUnsettled(walletId, (list) => list.filter((e) => e.txid !== txid));
 
-export const subscribeUnsettledSells = (listener: () => void) => {
-  unsettledListeners.add(listener);
-  return () => void unsettledListeners.delete(listener);
+export const subscribeSellDeposits = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
 };
+
+export const sellDepositPending = (walletId: string): boolean => pending.has(walletId);
 
 /** The oldest deposit of `walletId` Swap must show before it offers another swap. */
 export const unsettledSell = (walletId: string): UnsettledSell | null => unsettled.get(walletId)?.[0] ?? null;
@@ -165,6 +168,19 @@ export class SellDeposit {
 
   activate(): void {
     this.#lifetime = Symbol();
+  }
+
+  beginPayment(): boolean {
+    if (!this.active || pending.has(this.walletId) || unsettledSell(this.walletId)) return false;
+    pending.set(this.walletId, this);
+    listeners.forEach((l) => l());
+    return true;
+  }
+
+  finishPayment(): void {
+    if (pending.get(this.walletId) !== this) return;
+    pending.delete(this.walletId);
+    listeners.forEach((l) => l());
   }
 
   retire(): Promise<number> | null {

@@ -651,10 +651,26 @@ impl AppState {
         let sink_wc = Arc::clone(&walletconnect);
         let engine_build: EngineBuild = std::sync::Arc::new(move || {
             let wc = Arc::clone(&sink_wc);
+            let route_app = sink_app.clone();
             let sink = Arc::new(TauriSink::new_with_observer(
                 sink_app.clone(),
                 Arc::clone(&sink_memory),
-                Some(Arc::new(move |event| wc.observe_engine_event(event))),
+                Some(Arc::new(move |event| {
+                    wc.observe_engine_event(event);
+                    // A two-step payment's step 2 runs on its own once its
+                    // funds are ready (dw-engine `send::route`).
+                    if crate::api::identity::send_route::wakes_auto_finish(event) {
+                        let app = route_app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let Some(state) = app.try_state::<AppState>() else {
+                                return;
+                            };
+                            if let Some(session) = state.session_for_event().await {
+                                crate::api::identity::send_route::auto_finish(session).await;
+                            }
+                        });
+                    }
+                })),
             )?);
             Engine::new(config.clone(), sink).map_err(AppError::from)
         });
@@ -872,6 +888,13 @@ impl AppState {
     /// never waits.
     pub(crate) fn session_now(&self) -> Option<Arc<NetworkSession>> {
         self.session.try_lock().ok().and_then(|slot| slot.clone())
+    }
+
+    /// The active session for work an engine event starts: waits out a
+    /// command that holds the slot instead of dropping the work; `None`
+    /// with no session open.
+    pub(crate) async fn session_for_event(&self) -> Option<Arc<NetworkSession>> {
+        self.session().await.ok()
     }
 
     /// The active session; `network_not_open` before `open_network`.
@@ -1419,5 +1442,25 @@ mod tests {
         assert!(!paused.is_finished());
         handle.resume();
         runtime.block_on(paused).unwrap();
+    }
+
+    /// An engine event's automatic step 2 pass waits for a command holding
+    /// the session slot and then runs; it is never dropped.
+    #[test]
+    fn an_event_pass_waits_for_a_command_holding_the_session() {
+        use std::future::Future;
+        use tauri::Manager;
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        let state = demo.handle().state::<AppState>();
+        tauri::async_runtime::block_on(async {
+            let slot = state.session_slot().await;
+            let mut pass = std::pin::pin!(state.session_for_event());
+            let first =
+                std::future::poll_fn(|cx| std::task::Poll::Ready(pass.as_mut().poll(cx))).await;
+            assert!(first.is_pending(), "the pass waits for the session");
+            drop(slot);
+            assert!(pass.await.is_some(), "the pass gets the open session");
+        });
     }
 }

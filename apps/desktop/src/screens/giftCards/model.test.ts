@@ -9,6 +9,7 @@ import {
   cleanOrderMerchantName,
   combineOrders,
   computeDiscountBreakdown,
+  confirmSheetVisible,
   ctxPlaceholder,
   deleteOffered,
   discountedCents,
@@ -33,6 +34,7 @@ import {
   presetAmountsForRange,
   resolveAmountOptions,
   savingsCents,
+  showExpiredNotice,
 } from "./model";
 
 describe("gift card merchant normalization & merging", () => {
@@ -597,5 +599,26 @@ describe("balance check before and after a quote", () => {
     expect(quotedShortfall(refusal({ kind: "fee", fee: 226, available: 5_000_000 }))).toBeNull();
     expect(quotedShortfall(refusal({ kind: "duffs", needed: 12_345_904, available: 5_000_000 }, "send.amount_with_fee_exceeds_balance"))).toBeNull();
     expect(quotedShortfall(new Error("offline"))).toBeNull();
+  });
+
+  it("keeps the confirmation sheet open and suppresses the expired notice while a send is in flight", () => {
+    // Payable quote: confirm sheet shows, expired notice does not.
+    expect(confirmSheetVisible("confirm", true, false)).toBe(true);
+    expect(showExpiredNotice(true, false, false, false)).toBe(false);
+
+    // Quote expired before Send was pressed: confirm sheet closes and expired notice shows.
+    expect(confirmSheetVisible("confirm", false, false)).toBe(false);
+    expect(showExpiredNotice(true, true, false, false)).toBe(true);
+
+    // Quote expired mid-send (preparing/sending): confirm sheet stays open, expired notice stays hidden.
+    expect(confirmSheetVisible("confirm", false, true)).toBe(true);
+    expect(showExpiredNotice(true, true, false, true)).toBe(false);
+
+    // Other phases never render ConfirmSheet; pending orders never show the expired notice.
+    expect(confirmSheetVisible("editing", true, true)).toBe(false);
+    expect(confirmSheetVisible("sending", false, true)).toBe(false);
+    expect(confirmSheetVisible("result", false, false)).toBe(false);
+    expect(showExpiredNotice(true, true, true, false)).toBe(false);
+    expect(showExpiredNotice(false, true, false, false)).toBe(false);
   });
 });

@@ -82,4 +82,45 @@ describe("auto lock", () => {
     expect(locks).toBe(0);
     expect(c.pending()).toBe(0);
   });
+
+  it("expireIfDue fires immediately once the idle deadline has passed even before a throttled timer callback", () => {
+    let now = 0;
+    const c: AutoLockClock = {
+      now: () => now,
+      setTimeout: () => 1, // simulates a throttled or sleep-delayed timer that has not fired yet
+      clearTimeout: () => undefined,
+    };
+    const t = new AutoLockTimer(c);
+    let locks = 0;
+    t.arm(60, () => locks++);
+    now = 59_999;
+    expect(t.expired()).toBe(false);
+    expect(t.expireIfDue()).toBe(false);
+    expect(locks).toBe(0);
+
+    now = 60_000;
+    expect(t.expired()).toBe(true);
+    expect(t.expireIfDue()).toBe(true);
+    expect(locks).toBe(1);
+    expect(t.armed).toBe(false);
+    // Calling again after firing is a no-op.
+    expect(t.expireIfDue()).toBe(false);
+    expect(locks).toBe(1);
+  });
+
+  it("activity after an elapsed deadline locks instead of extending the timer", () => {
+    let now = 0;
+    const c: AutoLockClock = {
+      now: () => now,
+      setTimeout: () => 1,
+      clearTimeout: () => undefined,
+    };
+    const t = new AutoLockTimer(c);
+    let locks = 0;
+    t.arm(60, () => locks++);
+    now = 90_000;
+    t.activity();
+    expect(locks).toBe(1);
+    expect(t.armed).toBe(false);
+  });
 });

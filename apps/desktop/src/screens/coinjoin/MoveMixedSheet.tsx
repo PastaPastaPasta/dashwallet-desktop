@@ -7,7 +7,7 @@
 import { useId } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
-import { ReviewSummary } from "../../components/ReviewSummary";
+import { confirmedFees, DetailsPanel, paidFee, ReviewSummary } from "../../components/ReviewSummary";
 import { TransferOutcome } from "../../components/TransferOutcome";
 import { Sheet } from "../../components/sheet";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
@@ -23,6 +23,7 @@ import {
   type MoveMixedFlow,
 } from "../../coinjoin/move";
 import { useCoinJoinAmount, useMaskedAmount } from "../../coinjoin/queries";
+import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useShieldedStatus } from "../../api/queries";
 import { shieldedWait } from "../../shielded/syncing";
@@ -40,13 +41,15 @@ function Row({ label, value, testId, total }: { label: string; value: string; te
   );
 }
 
-export function MoveMixedSheet({ flow, network, onAnother }: { flow: MoveMixedFlow; network: NetworkInfo; onAnother?: () => void }) {
+export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network: NetworkInfo }) {
   const t = useT();
   useModel(flow);
   const shieldedStatus = useShieldedStatus(flow.walletId).data;
   const plain = useCoinJoinAmount(network);
   const masked = useMaskedAmount(network);
   const amount = (duffs: number) => masked ?? plain(duffs);
+  const display = useDisplay(network);
+  const exact = (duffs: number) => masked ?? `${display.full(duffs)} ${display.name}`;
   const credits = (c: string) => amount(creditsToDuffs(c));
   const outcomeId = useId();
   if (!flow.open) return <GrantSheet grants={flow.grants} />;
@@ -64,6 +67,7 @@ export function MoveMixedSheet({ flow, network, onAnother }: { flow: MoveMixedFl
   const shield = flow.shielded;
   const shieldApplied = shield?.state.kind === "applied" ? shield.state : null;
   const swept = step === "done" && result && !flow.combined && result.failureCode === null ? result : null;
+  const shieldLine = shieldApplied ? confirmedFees(flow, quote) : null;
   const replanned = flow.replanned && (
     <p className="form-problem" role="alert" data-testid="move-mixed-replanned">
       {MOVE_COPY.planChanged}
@@ -127,11 +131,12 @@ export function MoveMixedSheet({ flow, network, onAnother }: { flow: MoveMixedFl
                 receivedBound="about"
                 taken={BigInt(plan.total) * CREDITS_PER_DUFF}
                 takenId="move-mixed-total"
-                duffs={amount}
-                fees={[{ label: MOVE_COPY.confirm.fee, credits: BigInt(planFee(plan)) * CREDITS_PER_DUFF, testId: "move-mixed-fee" }]}
-                fromAmount="network"
-                rows={mixedRows(plan.fullyMixed, plan.notFullyMixed)}
+                duffs={exact}
+                fees={[{ label: t("transfer.review.networkFee"), credits: BigInt(planFee(plan)) * CREDITS_PER_DUFF, testId: "move-mixed-fee" }]}
               />
+              <DetailsPanel testId="move-mixed-plan-details" summary={t("transfer.outcome.details")}>
+                <dl className="detail-list">{mixedRows(plan.fullyMixed, plan.notFullyMixed)}</dl>
+              </DetailsPanel>
               {combinedNote(plan.fullyMixed)}
               <p className="sheet-text" data-testid="move-mixed-transactions">
                 {MOVE_COPY.confirm.transactions(plan.chunks.length)}
@@ -148,19 +153,21 @@ export function MoveMixedSheet({ flow, network, onAnother }: { flow: MoveMixedFl
                 testId="move-mixed-plan"
                 source="mixed"
                 destination={t("transfer.pools.shielded")}
+                remember={{ owner: flow, key: quote }}
                 received={BigInt(quote.credits)}
                 receivedId="move-mixed-receive"
                 receivedBound="atLeast"
                 taken={BigInt(quote.totalDuffs) * CREDITS_PER_DUFF}
                 takenId="move-mixed-total"
-                duffs={amount}
+                duffs={exact}
                 fees={[
-                  { label: MOVE_COPY.shielded.fee, credits: BigInt(quote.feeDuffs) * CREDITS_PER_DUFF, testId: "move-mixed-fee" },
-                  { label: MOVE_COPY.shielded.poolFee, credits: BigInt(quote.poolFeeCredits), testId: "move-mixed-pool-fee" },
+                  { label: t("transfer.review.networkFeeAtMost"), credits: BigInt(quote.feeDuffs) * CREDITS_PER_DUFF, testId: "move-mixed-fee", bound: "atMost" },
+                  { label: t("transfer.review.poolFee"), credits: BigInt(quote.poolFeeCredits), testId: "move-mixed-pool-fee" },
                 ]}
-                fromAmount="networkPool"
-                rows={mixedRows(quote.fullyMixedDuffs, quote.notFullyMixedDuffs)}
               />
+              <DetailsPanel testId="move-mixed-plan-details" summary={t("transfer.outcome.details")}>
+                <dl className="detail-list">{mixedRows(quote.fullyMixedDuffs, quote.notFullyMixedDuffs)}</dl>
+              </DetailsPanel>
               {combinedNote(quote.fullyMixedDuffs)}
               {actions(MOVE_COPY.confirm.move, "move-mixed-confirm", () => void flow.move())}
             </>
@@ -193,13 +200,12 @@ export function MoveMixedSheet({ flow, network, onAnother }: { flow: MoveMixedFl
           )}
           {(step === "running" || swept || (step === "done" && shieldApplied)) && (
             <TransferOutcome kind={network.kind} prefix="move-mixed" detailsOpen={step === "running"} success={step === "done"}
-              title={swept
-                ? t.rich("transfer.outcome.toWallet", { amount: <bdi dir="ltr">{amount(swept.received)}</bdi> })
-                : step === "done" ? outcome?.title : MOVE_COPY.running.title}
-              text={step === "done" ? outcome?.text : MOVE_COPY.running.text}
+              title={swept ? t("transfer.outcome.sentToWallet") : step === "done" ? outcome?.title : MOVE_COPY.running.title}
+              text={swept ? t.rich("transfer.outcome.toWallet", { amount: <bdi dir="ltr">{exact(swept.received)}</bdi> }) : step === "done" ? outcome?.text : MOVE_COPY.running.text}
+              fees={swept ? { line: paidFee(t("transfer.review.networkFee"), swept.fee, "move-mixed-outcome-fee"), duffs: exact } : shieldLine && { line: shieldLine, duffs: exact }}
               balance={shieldApplied ? credits(shieldApplied.balance) : undefined}
               identifiers={swept ? swept.txids.map((value) => ({ value, transaction: true })) : shield ? [{ value: shield.txid, transaction: true }] : undefined}
-              doneId="move-mixed-close" onDone={step === "done" ? () => flow.close() : undefined} onAnother={onAnother && (() => { flow.close(); onAnother(); })}
+              doneId="move-mixed-close" onDone={step === "done" ? () => flow.close() : undefined}
             />
           )}
           {outcome && !swept && !shieldApplied && (

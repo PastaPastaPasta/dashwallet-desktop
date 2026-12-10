@@ -5,6 +5,7 @@ export const transfer = {
   shortcut: "Transfer",
   from: "From",
   to: "To",
+  routeTo: "to",
   pick: { from: "Transfer from", to: "Transfer to" },
   swap: "Swap From and To",
   pools: { core: "Dash wallet", mixing: "Mixing", mixed: "Mixed", shielded: "Shielded", platform: "Platform" },
@@ -26,10 +27,17 @@ export const transfer = {
   /** A network switch refused while a transfer waits for its wallet's start-up. */
   preparingBlocksClose: "A transfer in one of your wallets is still being prepared. Try again when it's done.",
   outcome: {
-    addedPlatform: "+{amount} added to Platform",
-    toWallet: "{amount} sent to your Dash wallet",
-    onItsWay: "About {amount} on its way to your Dash wallet",
-    sent: "{amount} sent",
+    sentToWallet: "Sent to Dash wallet",
+    toWallet: "Your Dash wallet will receive {amount}.",
+    networkFeePaid: "Network fee paid: {fee}",
+    onItsWay: "On its way",
+    arrivesInWallet: "About {amount} will arrive in your Dash wallet.",
+    arrivesForRecipient: "About {amount} will arrive at the recipient’s address.",
+    platformFeePaid: "Platform fee paid: {fee}",
+    withdrawalMined: "Dash Platform confirmed the transfer. The funds arrive when the withdrawal is mined.",
+    addedToShielded: "About {amount} was added to Shielded.",
+    movedToPlatform: "Moved to Platform",
+    addedToPlatform: "{amount} was added to your Platform balance.",
     balance: "New balance {balance}",
     refreshing: "Updating your balance in the background.",
     details: "Details",
@@ -47,32 +55,26 @@ export const transfer = {
       you: { exact: "You’ll receive", about: "You’ll receive about", atLeast: "You’ll receive at least" },
       recipient: { exact: "The recipient will receive", about: "The recipient will receive about", atLeast: "The recipient will receive at least" },
     },
-    /** The review's rows: From and To, what arrives, each fee, and the total that leaves From. */
+    /** The review's rows: From and To, every fee on one line (each fee's own label when there is one), and the
+     * total that leaves From. `atMost`: a limit the charge stays within. */
     rows: {
       from: "From",
       to: "To",
-      amount: "Amount",
-      you: { exact: "You receive", about: "You receive, about", atLeast: "You receive, at least" },
-      recipient: { exact: "Recipient gets", about: "Recipient gets, about", atLeast: "Recipient gets, at least" },
+      fees: { exact: "Fees", about: "Fees, about", atMost: "Fees, up to" },
       total: "Total",
       totalAbout: "Total, about",
-      totalAtMost: "Total, at most",
+      totalAtMost: "Total, up to",
     },
+    /** The fees line's name for a screen reader: its label, then the fees. */
+    feesLine: "{label}: {amount}",
     /** From, for the ends that are not one of `pools`. */
     sources: { mixed: "CoinJoin balance", identity: "Identity balance" },
-    /** Under the rows, when a fee comes out of the amount rather than on top of it. */
-    fromAmount: {
-      network: "The network fee comes out of the amount.",
-      platform: "The Platform fee comes out of the amount.",
-      pool: "The Platform pool fee comes out of the amount.",
-      networkPlatform: "The network fee and the Platform fee come out of the amount.",
-      networkPool: "The network fee and the Platform pool fee come out of the amount.",
-    },
     networkFee: "Network fee",
     networkFeeAbout: "Network fee, about",
+    networkFeeAtMost: "Network fee, up to",
     platformFee: "Platform fee",
     platformFeeAbout: "Platform fee, about",
-    platformFeeAtMost: "Platform fee, at most",
+    platformFeeAtMost: "Platform fee, up to",
     poolFee: "Platform pool fee",
   },
   feeOnNextStep: "Fee shown on the next step",
@@ -146,7 +148,6 @@ export const transfer = {
   running: "Running: {what}.",
   show: "Show",
   pauseMixing: "Pause mixing",
-  another: "Another transfer",
   routeNames: {
     coreToMixing: "Mix an amount",
     coreToPlatform: "Add to Platform",
@@ -158,7 +159,6 @@ export const transfer = {
   /** Platform → Shielded in one step (platform/shield.ts). */
   platformShield: {
     intro: "Moves an amount from your Platform balance into Shielded in one step. Dash Platform takes its fee from your Platform balance.",
-    feeNote: "Dash Platform takes the fee it measures, about this, and keeps a small reserve for it on your Platform balance.",
     quoting: "Working out the fee…",
     back: "Back",
     go: "Confirm & move",
@@ -273,9 +273,6 @@ export const transfer = {
     confirm: {
       quoting: "Working out the fee…",
       quoteFailed: "The fee could not be worked out.",
-      /** Max from the Dash wallet: `total` is everything the lock spends, `fee` its network fee, `platformFee` the most
-       * Platform takes and `receive` what the address gets at least. */
-      maxAll: "Move {total} from your Dash wallet to your Platform address? That's everything Max can move. The network fee (about {fee}) and the Platform fee (at most {platformFee}) come out of it, so your Platform address gets at least {receive}.",
       rows: {
         from: "From",
         fromValue: "Your Dash wallet",
@@ -388,11 +385,9 @@ export const transfer = {
       quoteFailed: "The fee could not be worked out.",
       /** Max from the Dash wallet: `total` is everything the lock spends, `fee` its network fee, `poolFee` the Platform
        * pool fee and `receive` what Shielded gets. */
-      maxAll: "Move {total} from your Dash wallet to Shielded? That's everything Max can move. The network fee (about {fee}) and the Platform pool fee (about {poolFee}) come out of it, so Shielded gets about {receive}.",
       fee: "Network fee",
       coreFee: "Core network fee",
       poolFee: "Platform pool fee, taken from the amount",
-      poolFeeFixed: "The Platform pool fee is fixed at about {amount}, whatever you add.",
       total: "Total",
       totalFromWallet: "Total from your wallet",
       gain: "Added to Shielded",
@@ -436,10 +431,7 @@ export const transfer = {
     },
     done: {
       add: { title: "Added to Shielded", text: "Your Shielded balance on Home updates after sync." },
-      backgroundAdd: "Confirmed by Dash Platform. About {amount} was added to Shielded while your final balance refreshes in the background.",
-      backgroundOut: "Confirmed by Dash Platform. About {amount} is on its way to your Dash wallet while your Shielded balance refreshes in the background.",
-      backgroundToPlatform: "Confirmed by Dash Platform. About {amount} was moved to your Platform address while your Shielded balance refreshes in the background.",
-      backgroundRefresh: "Confirmed by Dash Platform. Your Shielded balance is refreshing in the background.",
+      backgroundRefresh: "Your Shielded balance is refreshing.",
       waiting: { title: "Locked, not applied yet", text: "Your Dash is locked and waiting for the network's confirmation. Finish it from Unfinished transfers on Home: nothing is lost." },
       /** `text`: the Shielded and CoinJoin move results, which have no Check again button: it names Home's Unfinished
        * transfers card and its button. `row`: Home's row, beside its `card.checkAgain` button. Keep "Check again" and the
@@ -461,7 +453,7 @@ export const transfer = {
         title: "Shielded pool too small",
         text: "Shielded withdrawals open once the network's shielded pool has enough activity. This amount stays held until DashPay Desktop proves the move can no longer go through, then returns to your Shielded balance. Don't send it again until it's back in your Shielded balance.",
       },
-      out: { title: "Moved", text: "About {amount} is on its way to your Dash wallet. It arrives when Dash Platform's withdrawal is mined." },
+      out: { title: "On its way", text: "About {amount} will arrive in your Dash wallet." },
       toPlatform: { text: "Moved to your Platform address {addr}." },
     },
     unrecorded: {

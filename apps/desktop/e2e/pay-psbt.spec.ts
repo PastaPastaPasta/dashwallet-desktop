@@ -3,7 +3,7 @@ import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 import { PAYEE } from "./wallet";
 
-// P15 on the fixture backend: Pay ▸ To an address holds Advanced: unsigned transaction (PSBT),
+// P15 on the fixture backend: Pay ▸ To an address holds Advanced ▸ Unsigned transaction (PSBT),
 // closed by default, which reviews the payment as entered as a PSBT only and opens it in Tools ▸
 // PSBT to copy or save. A watch-only wallet starts with it open, and its Review makes the PSBT.
 

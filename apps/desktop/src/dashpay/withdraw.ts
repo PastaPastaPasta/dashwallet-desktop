@@ -20,7 +20,7 @@ export type WithdrawApi = Pick<Backend, "creditsWithdraw" | "authorize" | "revok
 
 const wd = <K extends string>(prefix: string, keys: readonly K[]) => messageTable(prefix ? `dashpay.withdraw.${prefix}` : "dashpay.withdraw", keys);
 
-export const WITHDRAW_COPY = withTable(wd("", ["title", "action", "unseen", "show", "ok", "close"]), {
+export const WITHDRAW_COPY = withTable(wd("", ["title", "action", "unseen", "show", "close"]), {
   form: withTable(
     wd("form", ["intro", "amount", "max", "maxLine", "to", "toHint", "invalidAmount", "first", "noCosts", "invalidTo", "platformTo", "unconfirmed", "next", "cancel"]),
     { amountUnit: (unit: string) => t("dashpay.withdraw.form.amountUnit", { unit }) },
@@ -33,8 +33,7 @@ export const WITHDRAW_COPY = withTable(wd("", ["title", "action", "unseen", "sho
     },
   },
   running: wd("running", ["title", "text"]),
-  done: withTable(wd("done", ["title", "landed"]), {
-    text: (amount: string, to: string) => t("dashpay.withdraw.done.text", { amount, to }),
+  done: withTable(wd("done", ["title", "timing", "landed"]), {
     balance: (balance: string) => t("dashpay.withdraw.done.balance", { balance }),
   }),
   recent: withTable(wd("recent", ["title", "unconfirmed", "unconfirmedText"]), {

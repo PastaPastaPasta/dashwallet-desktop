@@ -168,7 +168,7 @@ describe("a Shielded payment waiting on a hold", () => {
 describe("a payment from a balance's copy (D-C5 Copy)", () => {
   it("says the outcome", () => {
     const sent = outcomeText("sent", "@bob");
-    expect(plain(sent.text)).toBe("Payment sent. It arrives in @bob’s wallet once the Dash network processes it. This can take a while.");
+    expect(plain(sent.text)).toBe("The payment is on its way to @bob’s wallet.");
     expect(namesItself(sent.text)).toBe(true);
     expect(outcomeText("pending", "@bob")).toEqual({ title: "Payment status unknown", text: "We could not confirm this payment. It may still go through. Do not pay again until this is settled." });
     expect(outcomeText("notSent", "@bob").title).toBe("Payment not sent");

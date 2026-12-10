@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const read = (path: string) => readFileSync(resolve(import.meta.dirname, path), "utf8");
-const SHEET = read("./ShieldedSheet.tsx");
+const SUMMARY = read("../components/ReviewSummary.tsx");
 const STYLESHEET = read("../components/transfer-summary.css");
 
 /** The declarations of every rule whose selector list is exactly `selector`. */
@@ -14,15 +14,17 @@ function declarations(selector: string): string[] {
   );
 }
 
-describe("the Shielded confirmation's pool fee note", () => {
-  it("carries its own spacing class", () => {
-    const note = SHEET.match(/<p className="([^"]*)" data-testid="shielded-pool-fee-note">/);
-    expect(note?.[1].split(/\s+/)).toEqual(expect.arrayContaining(["field-hint", "review-summary-note"]));
+describe("a Transfer review's layout", () => {
+  it("ends with its rows: no fee note or paragraph under them", () => {
+    expect(SUMMARY).toMatch(/<\/dl>\s+<\/section>/);
+    expect(SUMMARY).not.toMatch(/<p className="[^"]*review-summary-note/);
   });
 
-  it("sits inside the review, spaced by the review's gap rather than its own margin", () => {
-    expect(SHEET).toMatch(/note=\{<p className="[^"]*" data-testid="shielded-pool-fee-note">/);
+  it("opens the breakdown over the rows, out of the layout, so nothing moves", () => {
+    expect(declarations(".review-fee-popover")).toContain("position: absolute");
+    expect(declarations(".review-fee-popover")).toContain("inset-block-end: calc(100% + var(--dw-space-xxs))");
+    expect(declarations(".review-summary-fees")).toContain("position: relative");
+    expect(declarations(".review-fee-popover[hidden]")).toContain("display: none");
     expect(declarations(".review-summary")).toContain("gap: var(--dw-space-l)");
-    expect(declarations(".review-summary-note")).toContain("margin: 0");
   });
 });

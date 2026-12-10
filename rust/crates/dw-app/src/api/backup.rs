@@ -6,12 +6,13 @@
 //! `Zeroizing` before anything else touches them (the copy serde decoded
 //! them from is a documented limit, G-01 H-01).
 
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 use dw_engine::backup::BackupHeader;
 use dw_engine::{
-    BackupInfo, BackupPolicy, CoreExportFormat, CoreMnemonicCompatibility, ExportReport,
-    ExportWarning, ImportReport, KeyMaterial, WalletFileKind,
+    BackupFailure, BackupInfo, BackupPolicy, CompatFailure, CoreExportFormat,
+    CoreMnemonicCompatibility, ExportReport, ExportWarning, ImportReport, KeyMaterial,
+    WalletFileKind,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -371,26 +372,97 @@ fn secret_bytes(s: Option<String>) -> Option<Zeroizing<Vec<u8>>> {
     s.map(|s| Zeroizing::new(s.into_bytes()))
 }
 
+/// Maximum byte length of a backup or Dash Core export file name.
+const MAX_BACKUP_FILE_NAME_BYTES: usize = 200;
+
+/// Resolves `file_name` to a file directly inside `dir`: a bare file name
+/// only — non-empty, no path separators (`/` or `\`), no drive or alternate
+/// data stream colon, no control characters, no `.` or `..` (or leading/trailing
+/// dot or whitespace), at most 200 bytes, and parsed as a single
+/// `Component::Normal`.
+fn backup_destination(dir: &Path, file_name: &str) -> Result<PathBuf, AppError> {
+    if file_name.is_empty()
+        || file_name.len() > MAX_BACKUP_FILE_NAME_BYTES
+        || file_name.trim() != file_name
+        || file_name.starts_with('.')
+        || file_name.ends_with('.')
+        || file_name.contains(['/', '\\', ':', '\0'])
+        || file_name.chars().any(char::is_control)
+    {
+        return Err(AppError::invalid_argument(
+            "fileName must be a bare file name without path separators",
+        ));
+    }
+    let mut components = Path::new(file_name).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(_)), None) => Ok(dir.join(file_name)),
+        _ => Err(AppError::invalid_argument(
+            "fileName must be a bare file name without path separators",
+        )),
+    }
+}
+
+/// Creates the session's backup directory (0700 on Unix) when missing, so a
+/// manual backup or Dash Core export works before the first automatic backup
+/// has run (or when automatic backups are off), and refuses it, with
+/// `unwritable`'s error, unless it is the folder itself: a symlink or
+/// junction there would send the file somewhere else.
+async fn prepare_backup_directory(
+    session: &dw_engine::NetworkSession,
+    unwritable: fn(String) -> dw_engine::EngineError,
+) -> Result<(), AppError> {
+    let data_dir = session.data_dir().to_path_buf();
+    let dir = session.backup_directory();
+    let prepared = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let name = dir.display();
+        let linked = || {
+            format!(
+                "{name} is a link; backups and exports are written only to the wallet's own folder"
+            )
+        };
+        let is_link = |meta: &std::fs::Metadata| meta.file_type().is_symlink();
+        if std::fs::symlink_metadata(&dir).is_ok_and(|meta| is_link(&meta)) {
+            return Err(linked());
+        }
+        dw_fs::create_owned_dir(&data_dir, Path::new(dw_engine::backup::BACKUP_DIR))
+            .map_err(|e| format!("{name}: {e}"))?;
+        let meta = std::fs::symlink_metadata(&dir).map_err(|e| format!("{name}: {e}"))?;
+        if is_link(&meta) {
+            return Err(linked());
+        }
+        if !meta.is_dir() {
+            return Err(format!("{name} is not a directory"));
+        }
+        Ok(())
+    })
+    .await
+    .map_err(dw_engine::EngineError::from)?;
+    prepared.map_err(|e| unwritable(e).into())
+}
+
 commands! {
     /// dash-qt "Backup Wallet" (QT-110): writes a `.dwbackup` of the wallet
-    /// to `destPath` (never over an existing file). Encrypted vault: the
-    /// file is wrapped with the vault's passphrase slot and needs the vault
-    /// unlocked; `backupPassphrase` must be `null` (`invalid_argument`
-    /// otherwise). Unencrypted vault: `backupPassphrase` is required
+    /// to `fileName` inside the session's backup directory (bare file name
+    /// only, never over an existing file). Encrypted vault: the file is
+    /// wrapped with the vault's passphrase slot and needs the vault unlocked;
+    /// `backupPassphrase` must be `null` (`invalid_argument` otherwise).
+    /// Unencrypted vault: `backupPassphrase` is required
     /// (`backup.passphrase_required`), must not be empty, and wraps the
     /// file. Watch-only wallets have nothing to back up (`not_implemented`).
     #[facade("NetworkSession::backup_wallet")]
     fn backup_wallet(
         state,
         wallet_id: String,
-        dest_path: String,
+        file_name: String,
         backup_passphrase: Option<String>,
     ) -> BackupSummary {
         let passphrase = secret_bytes(backup_passphrase);
         let id = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
+        let dest = backup_destination(&session.backup_directory(), &file_name)?;
+        prepare_backup_directory(&session, |e| BackupFailure::DestinationUnwritable(e).into()).await?;
         Ok(session
-            .backup_wallet(id, PathBuf::from(dest_path), passphrase)
+            .backup_wallet(id, dest, passphrase)
             .await?
             .into())
     }
@@ -563,21 +635,24 @@ commands! {
         Ok(state.session().await?.core_mnemonic_compatibility(id).await?.into())
     }
 
-    /// Writes the wallet for dash-qt to `destPath` (mode 0600, never over an
-    /// existing file). The file holds private keys: needs a `revealSecret`
-    /// grant for the wallet (`grantId`), redeemed after the checks.
+    /// Writes the wallet for dash-qt to `fileName` inside the session's backup
+    /// directory (bare file name only, mode 0600, never over an existing
+    /// file). The file holds private keys: needs a `revealSecret` grant for
+    /// the wallet (`grantId`), redeemed after the checks.
     #[facade("NetworkSession::export_for_core")]
     fn export_for_core(
         state,
         wallet_id: String,
         format: CoreExportFormatName,
-        dest_path: String,
+        file_name: String,
         grant_id: String,
     ) -> CoreExportReport {
         let id = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
+        let dest = backup_destination(&session.backup_directory(), &file_name)?;
+        prepare_backup_directory(&session, |e| CompatFailure::DestinationUnwritable(e).into()).await?;
         Ok(session
-            .export_for_core(id, format.into(), PathBuf::from(dest_path), grant_id)
+            .export_for_core(id, format.into(), dest, grant_id)
             .await?
             .into())
     }
@@ -676,5 +751,53 @@ mod tests {
         assert_eq!(json["walletIds"][0], "aa");
         assert_eq!(json["appVersion"], "0.1");
         assert_eq!(json["formatVersion"], 1);
+    }
+
+    #[test]
+    fn backup_destination_allows_only_bare_file_names() {
+        let dir = Path::new("/data/regtest/backups");
+        assert_eq!(
+            backup_destination(dir, "Main-2026-10-06-09-05-00.dwbackup").unwrap(),
+            dir.join("Main-2026-10-06-09-05-00.dwbackup")
+        );
+        assert_eq!(
+            backup_destination(dir, "Main-2026-10-06-09-05-00-dumpwallet.txt").unwrap(),
+            dir.join("Main-2026-10-06-09-05-00-dumpwallet.txt")
+        );
+        let longest = "é".repeat(MAX_BACKUP_FILE_NAME_BYTES / 2);
+        assert!(backup_destination(dir, &longest).is_ok());
+        assert!(backup_destination(dir, "\u{feff}x.dwbackup").is_ok());
+        let too_long = "a".repeat(MAX_BACKUP_FILE_NAME_BYTES + 1);
+        let too_long_unicode = "é".repeat(MAX_BACKUP_FILE_NAME_BYTES / 2 + 1);
+        for bad in [
+            "",
+            " ",
+            ".",
+            "..",
+            ".hidden.dwbackup",
+            "trailing.",
+            " leading.dwbackup",
+            "trailing.dwbackup ",
+            "../outside.dwbackup",
+            "..\\outside.dwbackup",
+            "sub/file.dwbackup",
+            "sub\\file.dwbackup",
+            "/tmp/abs.dwbackup",
+            "/data/regtest/backups/abs.dwbackup",
+            "C:\\Windows\\evil.dwbackup",
+            "C:evil.dwbackup",
+            "file:stream.dwbackup",
+            "bad\0name.dwbackup",
+            "bad\nname.dwbackup",
+            too_long.as_str(),
+            too_long_unicode.as_str(),
+            "x\u{85}",
+            "x\u{80}y.dwbackup",
+            "x\u{3000}",
+            "\u{2028}x.dwbackup",
+        ] {
+            let err = backup_destination(dir, bad).unwrap_err();
+            assert_eq!(err.code_str(), "invalid_argument", "accepted {bad:?}");
+        }
     }
 }

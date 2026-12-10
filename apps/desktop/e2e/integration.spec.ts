@@ -115,7 +115,8 @@ test.describe("item 3: movable and dust, the fee actually taken", () => {
     await moveFromPlatform(page);
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-text")).toContainText("The network fee was 0.00002000 tDASH.");
+    await page.getByTestId("platform-move-details-toggle").click();
+    await expect(page.getByTestId("platform-move-details")).toContainText("Platform fee paid: 0.00002000 tDASH");
   });
 });
 
@@ -134,15 +135,27 @@ test.describe("item 7: replaced moves, an unproved arrival, the 50-coin refusal"
     await expect(page.locator('[data-txid^="platform:moveToCore:pm-retry"] .tx-row-amount')).toHaveCount(1);
   });
 
-  test("a move whose arrival is not proved shows what left Platform, and no 'arrives' amount", async ({ page }) => {
+  test("a four-input move whose arrival is not proved shows the full quoted debit in the result and Activity", async ({ page }) => {
     await open(page);
-    await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "unproved"));
+    await page.evaluate(() => {
+      const p = window.__dwFixture!.world.pending.platform!;
+      const source = p.addresses[0];
+      p.addresses = Array.from({ length: 4 }, (_, i) => ({ ...source, address: `${source.address.slice(0, -1)}${i}`, credits: "10000000000" }));
+      p.nextMove = "unproved";
+    });
     await moveFromPlatform(page);
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
     const text = page.getByTestId("platform-move-outcome-text");
-    await expect(text).toContainText("left your Platform addresses");
+    await expect(text).toContainText("0.40000000 tDASH left your Platform addresses");
     await expect(text).not.toContainText("on its way");
+    const id = await page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity[0].id);
+    await page.getByTestId("platform-move-done").click();
+    await page.getByTestId("sidebar-activity").click();
+    const row = page.locator(`[data-txid="platform:moveToCore:${id}"]`);
+    await expect(row.locator(".tx-row-amount")).toContainText("0.4");
+    await row.click();
+    await expect(page.getByTestId("source-detail-amount")).toContainText("0.40000000");
   });
 
   test("the 50-coin refusal shows the engine's own words", async ({ page }) => {
@@ -241,7 +254,7 @@ test.describe("item 10: a wallet with an unrecorded spend asks before it sends (
     await page.getByTestId("shielded-go").click();
     await page.getByTestId("shielded-unrecorded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/tDASH sent/);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
   });
 
   test("a move to the Dash wallet asks the same, and its button says Move anyway", async ({ page }) => {
@@ -250,7 +263,7 @@ test.describe("item 10: a wallet with an unrecorded spend asks before it sends (
     await expect(page.getByTestId("shielded-unrecorded-go")).toHaveText("Move anyway");
     await page.getByTestId("shielded-unrecorded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("On its way");
   });
 
   test("a shield is not held back, and a send with no confirmation shows the engine's refusal text", async ({ page }) => {

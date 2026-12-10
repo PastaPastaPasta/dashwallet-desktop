@@ -19,9 +19,6 @@ export const PLATFORM_SHIELD_COPY = {
   get intro() {
     return t("transfer.platformShield.intro");
   },
-  get feeNote() {
-    return t("transfer.platformShield.feeNote");
-  },
   get quoting() {
     return t("transfer.platformShield.quoting");
   },
@@ -166,6 +163,13 @@ export class PlatformShieldFlow extends Model {
       if (!this.pending) this.reset(false);
       this.grants.cancel();
     }
+    this.changed();
+  }
+
+  /** Hides the sheet from an error fallback without cancelling grants or resetting state. */
+  hide() {
+    if (!this.open) return;
+    this.open = false;
     this.changed();
   }
 

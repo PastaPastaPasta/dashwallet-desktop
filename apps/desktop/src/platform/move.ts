@@ -18,6 +18,7 @@ import { isAddressSendsOff, MAINNET_OFF_COPY } from "./mainnetOff";
 import { platformHoldText } from "../api/platformHold";
 import { MoveProgress, PLATFORM_TO_CORE_STAGES, type MoveProgressEvent } from "../transfer/progress";
 import { reviewFigures } from "../transfer/review";
+import { CREDITS_PER_DUFF } from "../api/pending";
 
 export type PlatformMoveApi = Pick<Backend, "platformMoveToCore" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly">;
 
@@ -502,11 +503,18 @@ export class PlatformMoveFlow extends Model {
     this.changed();
   }
 
+  /** Hides the sheet from an error fallback without cancelling grants or resetting state. */
+  hide() {
+    if (!this.open) return;
+    this.open = false;
+    this.changed();
+  }
+
   /** Confirm & move: the quote's grant, then `platformMoveToCore` to the quote's `to`, one of the
    * wallet's own receiving addresses (one call at a time). Everything, or as the exit of the quote's
    * `exitOf` exactly its planned withdrawal, so the engine moves what Confirm showed or refuses. */
-  async move({ grant, to, exitOf, credits, feeCredits }: Pick<MoveToCoreQuote, "grant" | "to" | "exitOf" | "credits" | "feeCredits">): Promise<void> {
-    const amount: WithdrawAmount = exitOf === null ? { kind: "all" } : { kind: "credits", credits: plannedWithdrawalCredits({ credits, feeCredits }) };
+  async move({ grant, to, exitOf, withdrawalCredits }: Pick<MoveToCoreQuote, "grant" | "to" | "exitOf" | "withdrawalCredits">): Promise<void> {
+    const amount: WithdrawAmount = exitOf === null ? { kind: "all" } : { kind: "credits", credits: withdrawalCredits };
     if (this.running) return;
     let ran = false;
     this.running = true;
@@ -568,5 +576,8 @@ export function moveReviewRows(q: Pick<MoveToCoreQuote, "credits" | "feeCredits"
   return { taken: String(f.taken), fees: String(f.fees), received: String(f.received) };
 }
 
-/** The withdrawal excludes the fee reserve included in the grant cap. */
-export const plannedWithdrawalCredits = (q: { credits: string; feeCredits: string }): string => String(BigInt(q.credits) - BigInt(q.feeCredits));
+/** A move's fees as estimated (credits): Platform's fee estimate and the payout's Core fee. A reserve
+ * kept beyond the estimate stays on Platform unless the metered fee needs it. */
+export function moveFeeEstimate(q: Pick<MoveToCoreQuote, "feeCredits" | "withdrawalCredits" | "expectedDuffs">): string {
+  return String(BigInt(q.feeCredits) + BigInt(q.withdrawalCredits) - BigInt(q.expectedDuffs) * CREDITS_PER_DUFF);
+}

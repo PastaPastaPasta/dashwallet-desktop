@@ -59,6 +59,15 @@ pub struct VaultStatus {
     /// stopped it (DP5-01 D26). The vault works as usual; the next unlock or
     /// stash call that has the key or `stash.pub` seals it.
     pub unsealed_links: bool,
+    /// Locked while CoinJoin mixing continues ([`crate::Vault::lock_for_mixing`]):
+    /// `state` is `Locked`, and the data key stays in memory for the mixing
+    /// signers alone until mixing ends, a lock, an unlock or the process exits.
+    pub mixing_continues: bool,
+    /// An encrypted vault still has a retiring OS-store copy of a previous
+    /// data key recorded in `vault.dwv` because deleting it (or clearing the
+    /// record) did not finish yet. The vault is encrypted; retirement retries
+    /// after `slot_p` opens on unlock, passphrase change, recovery or destroy.
+    pub os_key_retirement_pending: bool,
 }
 
 /// Credential presented to [`crate::Vault::authorize`].
@@ -324,6 +333,9 @@ pub(crate) enum KeySource {
     /// A grant's own key moved into a [`KeyHold`]; usable only while the
     /// hold lives (E0-04 design §3.5).
     Held(Arc<HeldKey>),
+    /// The key [`crate::Vault::lock_for_mixing`] keeps for mixing: only the
+    /// CoinJoin signers carry it, and nothing else reads it.
+    Mixing,
 }
 
 impl KeySource {
@@ -332,7 +344,7 @@ impl KeySource {
     /// held key starts here, so none begins after the drop.
     pub(crate) fn copy(&self) -> Result<Option<Key32>, VaultError> {
         match self {
-            KeySource::Vault => Ok(None),
+            KeySource::Vault | KeySource::Mixing => Ok(None),
             KeySource::Own(key) => Ok(Some(Zeroizing::new(***key))),
             KeySource::Held(held) => held.copy().map(Some),
         }
@@ -351,6 +363,7 @@ impl KeySource {
             KeySource::Vault => "vault",
             KeySource::Own(_) => "own",
             KeySource::Held(_) => "held",
+            KeySource::Mixing => "mixing",
         }
     }
 }
