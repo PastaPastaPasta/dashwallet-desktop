@@ -5,6 +5,9 @@
 //! `parse_payment_uri` returns it as data (`UriParse::Rejected`) and the
 //! renderer picks its copy by the reason.
 
+use std::collections::BTreeSet;
+
+use dashcore::Network;
 use dw_units::MAX_MONEY;
 use dw_uri::core::{SendCoinsRecipient, UriRejection, format_request_uri, handle_uri};
 use dw_uri::keyio::{self, AddressKind, Destination, DestinationError};
@@ -91,8 +94,6 @@ pub enum UriRejected {
     NotDashUri,
     /// Malformed parameters or an unknown required (`req-`) key.
     Unparsable,
-    /// `r=` with an invalid address: a BIP70 payment request.
-    Bip70Unsupported,
     InvalidAddress { problem: AddressProblem },
     /// Negative or above the maximum supply.
     InvalidAmount,
@@ -107,7 +108,73 @@ pub enum UriRejected {
 )]
 pub enum UriParse {
     Accepted { uri: PaymentUri },
+    /// A BIP70/BIP72 payment request (`r=`): it wins over the URI's address
+    /// (BIP72), and is fetched only when the user chooses to pay it.
+    PaymentRequest { request: PaymentRequestLink },
     Rejected { reason: UriRejected },
+}
+
+/// A `dash:`/`pay:` URI that names a payment request (`r=`), before the
+/// request is fetched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PaymentRequestLink {
+    /// The URI, for `bip70Open`.
+    pub uri: String,
+    /// The host the request would be fetched from, when the URL has one.
+    pub host: Option<String>,
+}
+
+impl PaymentRequestLink {
+    /// `text` as a payment request link on `network`; see [`request_uri`].
+    pub(crate) fn of(network: Network, text: &str) -> Option<PaymentRequestLink> {
+        let (r, _) = request_uri(network, text)?;
+        Some(PaymentRequestLink {
+            uri: text.to_owned(),
+            host: crate::api::bip70::request_host(&r),
+        })
+    }
+}
+
+/// `text` as a `dash:`/`pay:` URI with a payment request URL (`r=`): that
+/// URL, and the plain payment the URI makes, if any. `pay:` reads as `dash:`,
+/// as the link handler reads it.
+///
+/// The plain handler ([`parse_plain_payment_uri`]) decides first. A URI it
+/// refuses is no request: the caller gets the same refusal, with nothing
+/// fetched and no address to pay. The one exception is its own BIP70 case,
+/// an `r` beside an address that is not valid on `network`: that URI is a
+/// request with no fallback. A URI it accepts is a request whose fallback is
+/// exactly what it accepted.
+///
+/// Both readings must then agree: the iOS-style parser (which ends the
+/// address at the first `&` and keeps undecodable keys raw) and dash-qt's
+/// (whose query runs from the first `?` to the first `#`) must see the same
+/// `req-` keys and the same `r` URL. Otherwise the URI is no request and
+/// reads as the plain handler reads it.
+pub(crate) fn request_uri(network: Network, text: &str) -> Option<(String, Option<PaymentUri>)> {
+    let (scheme, rest) = text.split_once(':')?;
+    if !scheme.eq_ignore_ascii_case("dash") && !scheme.eq_ignore_ascii_case("pay") {
+        return None;
+    }
+    let text = format!("dash:{rest}");
+    let fallback = match plain_uri(network, &text) {
+        Ok(uri) => Some(uri),
+        Err(Some(UriRejection::Bip70Unsupported)) => None,
+        Err(_) => return None,
+    };
+    let ios = dw_uri::ext::parse_payment_uri(&text)?;
+    let qt = dw_uri::core::query_items(&text)?;
+    let qt_required: BTreeSet<String> = (qt.iter())
+        .filter_map(|(k, _)| k.strip_prefix("req-").map(str::to_owned))
+        .collect();
+    if qt_required != ios.required_fields {
+        return None;
+    }
+    let r = ios.r?;
+    let (_, qt_r) = qt.iter().rev().find(|(k, _)| k == "r")?;
+    let qt_r = dw_uri::ext::remove_percent_encoding(qt_r).unwrap_or_else(|| qt_r.clone());
+    (qt_r == r).then_some((r, fallback))
 }
 
 /// QR code modules, row-major: `modules[y * size + x]`, `true` = dark.
@@ -124,35 +191,51 @@ fn non_empty(s: String) -> Option<String> {
 }
 
 /// Parses `text` for `network` (a directory name) as dash-qt's URI handler
-/// does (QT-054, QT-149).
+/// does (QT-054, QT-149), except that a URI with a payment request (`r=`)
+/// is that request (BIP72), whatever its address.
 pub fn parse_payment_uri(network: &str, text: &str) -> Result<UriParse, AppError> {
-    let network = parse_network(network)?.core_network();
-    let rejected = |reason| Ok(UriParse::Rejected { reason });
-    let r = match handle_uri(text, network) {
-        Ok(r) => r,
-        Err(e) => {
-            return rejected(match e {
-                UriRejection::DoubleSlash => UriRejected::DoubleSlash,
-                UriRejection::NotDashUri => UriRejected::NotDashUri,
-                UriRejection::Unparsable => UriRejected::Unparsable,
-                UriRejection::Bip70Unsupported => UriRejected::Bip70Unsupported,
-                UriRejection::InvalidAddress(p) => UriRejected::InvalidAddress { problem: p.into() },
-            });
-        }
-    };
-    // dash-qt accepts a negative amount and fails later, at send.
-    let Some(amount) = u64::try_from(r.amount)
-        .ok()
-        .filter(|_| r.amount <= MAX_MONEY) else {
-        return rejected(UriRejected::InvalidAmount);
-    };
-    Ok(UriParse::Accepted {
-        uri: PaymentUri {
-            address: r.address,
-            amount: (amount > 0).then_some(amount),
-            label: non_empty(r.label),
-            message: non_empty(r.message),
+    let core = parse_network(network)?.core_network();
+    if let Some(request) = PaymentRequestLink::of(core, text) {
+        return Ok(UriParse::PaymentRequest { request });
+    }
+    parse_plain_payment_uri(core, text)
+}
+
+/// [`parse_payment_uri`] without the payment request: dash-qt's handler.
+pub(crate) fn parse_plain_payment_uri(network: Network, text: &str) -> Result<UriParse, AppError> {
+    Ok(match plain_uri(network, text) {
+        Ok(uri) => UriParse::Accepted { uri },
+        Err(e) => UriParse::Rejected {
+            reason: match e {
+                None => UriRejected::InvalidAmount,
+                Some(UriRejection::DoubleSlash) => UriRejected::DoubleSlash,
+                Some(UriRejection::NotDashUri) => UriRejected::NotDashUri,
+                // An `r=` that is no request (empty, or the readings differ).
+                Some(UriRejection::Unparsable | UriRejection::Bip70Unsupported) => {
+                    UriRejected::Unparsable
+                }
+                Some(UriRejection::InvalidAddress(p)) => {
+                    UriRejected::InvalidAddress { problem: p.into() }
+                }
+            },
         },
+    })
+}
+
+/// dash-qt's handler and then the supply check; `Err(None)` for an amount
+/// that is negative or above the maximum supply.
+fn plain_uri(network: Network, text: &str) -> Result<PaymentUri, Option<UriRejection>> {
+    let r = handle_uri(text, network).map_err(Some)?;
+    // dash-qt accepts a negative amount and fails later, at send.
+    let amount = u64::try_from(r.amount)
+        .ok()
+        .filter(|_| r.amount <= MAX_MONEY)
+        .ok_or(None)?;
+    Ok(PaymentUri {
+        address: r.address,
+        amount: (amount > 0).then_some(amount),
+        label: non_empty(r.label),
+        message: non_empty(r.message),
     })
 }
 

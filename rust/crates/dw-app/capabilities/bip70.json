@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "bip70",
+  "description": "BIP70/BIP72 payment requests: fetch and verify a request, draft its payment, broadcast it and notify the merchant.",
+  "windows": ["main"],
+  "local": true,
+  "permissions": [
+    "allow-bip70-open",
+    "allow-bip70-draft",
+    "allow-bip70-broadcast"
+  ]
+}

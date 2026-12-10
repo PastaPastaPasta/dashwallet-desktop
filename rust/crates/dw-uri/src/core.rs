@@ -39,6 +39,17 @@ pub struct SendCoinsRecipient {
     pub amount: i64,
 }
 
+/// The `req-` keys dash-qt acts on; any other `req-` key rejects the URI.
+pub const REQUIRED_KEYS: [&str; 4] = ["label", "IS", "message", "amount"];
+
+/// The query items of a `dash:` URI as `parseBitcoinURI` reads them: Qt's
+/// split (the query runs from the first `?` to the first `#`) and Qt's
+/// decoding. `None` when dash-qt does not parse `uri` as a `dash:` URL.
+pub fn query_items(uri: &str) -> Option<Vec<(String, String)>> {
+    let url = qurl::parse(uri)?;
+    (url.scheme == "dash").then(|| url.query.map(qurl::query_items).unwrap_or_default())
+}
+
 /// `GUIUtil::parseBitcoinURI(QString, …)`. `None` is dash-qt's `false`.
 pub fn parse_bitcoin_uri(uri: &str) -> Option<SendCoinsRecipient> {
     let url = qurl::parse(uri)?;
@@ -56,20 +67,18 @@ pub fn parse_bitcoin_uri(uri: &str) -> Option<SendCoinsRecipient> {
     // yields one empty item, which no branch below matches.
     let items = url.query.map(qurl::query_items).unwrap_or_default();
     for (raw_key, value) in items {
-        let (key, required) = match raw_key.strip_prefix("req-") {
-            Some(k) => (k, true),
-            None => (raw_key.as_str(), false),
+        let key = match raw_key.strip_prefix("req-") {
+            Some(k) if !REQUIRED_KEYS.contains(&k) => return None,
+            Some(k) => k,
+            None => raw_key.as_str(),
         };
         match key {
             "label" => rv.label = value,
             "IS" => {}
             "message" => rv.message = value,
-            "amount" => {
-                if !value.is_empty() {
-                    rv.amount = dw_units::parse(Unit::Dash, &value)?;
-                }
+            "amount" if !value.is_empty() => {
+                rv.amount = dw_units::parse(Unit::Dash, &value)?;
             }
-            _ if required => return None,
             _ => {}
         }
     }
@@ -172,9 +181,7 @@ pub fn handle_uri(s: &str, network: Network) -> Result<SendCoinsRecipient, UriRe
     }
     let recipient = parse_bitcoin_uri(s).ok_or(UriRejection::Unparsable)?;
     if let Err(e) = keyio::decode_destination(&recipient.address, network) {
-        let has_r = qurl::parse(s)
-            .and_then(|u| u.query)
-            .is_some_and(|q| qurl::query_items(q).iter().any(|(k, _)| k == "r"));
+        let has_r = query_items(s).is_some_and(|items| items.iter().any(|(k, _)| k == "r"));
         return Err(if has_r {
             UriRejection::Bip70Unsupported
         } else {
@@ -218,6 +225,22 @@ mod tests {
                 .amount,
             100_000_000
         );
+    }
+
+    #[test]
+    fn query_items_split_as_dash_qt_reads_them() {
+        let items =
+            |s: &str| query_items(s).map(|v| v.into_iter().map(|(k, _)| k).collect::<Vec<_>>());
+        assert_eq!(
+            items(&format!("DASH:{X}&a=1?req-b=1&c=%3F#&d=1")),
+            Some(vec!["req-b".into(), "c".into()])
+        );
+        assert_eq!(
+            items(&format!("dash:{X}?%72eq-b%FF=1")),
+            Some(vec!["req-b%FF".into()])
+        );
+        assert_eq!(items(&format!("dash:{X}")), Some(vec![]));
+        assert_eq!(items(&format!("pay:{X}?a=1")), None);
     }
 
     #[test]

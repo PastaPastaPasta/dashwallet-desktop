@@ -63,7 +63,7 @@ export function ResultSheet({
     const { txid: held, draft: d, prepared, amount, fee, note } = outcome;
     try {
       const { txid } = await draft.broadcast(d, prepared);
-      settle({ kind: "sent", txid, amount, fee, note });
+      settle({ kind: "sent", txid, amount, fee, note: draft.sentNote?.(prepared) ?? note });
     } catch (e) {
       settle(broadcastFailure(e, shown.chain, { txid: held, draft: d, prepared, amount, fee, note }, false, shown.amountUnit));
     } finally {

@@ -37,9 +37,10 @@ use crate::state::{AppState, parse_wallet_id};
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[(
     "PreparedTx::raw",
-    "internal: signed bytes leave the process only through the dispatch fence's hand-off \
-     (`draftBroadcast`, E0-04 §2), so a lock can still promise nothing was sent; dw-ffi \
-     does not expose it either",
+    "internal: no command returns signed bytes; they leave the process only through the \
+     dispatch fence's hand-off (`draftBroadcast`, `bip70Broadcast`, E0-04 §2), and \
+     `bip70Broadcast` posts them to the merchant only after that hand-off succeeded, so a \
+     lock can still promise nothing was sent; dw-ffi does not expose it either",
 )];
 
 /// The draft behind a handle.

@@ -750,12 +750,13 @@ pub struct TxDraft {
     check_dispatch_exclusions: bool,
     /// Stands in for the library's broadcast, so the leased hand-off runs
     /// end to end without SPV (E0-04 L5, review P2a r1 F3).
-    #[cfg(test)]
+    #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
     pub(crate) broadcaster: Mutex<Option<Arc<dyn TestBroadcaster>>>,
 }
 
-/// The library's broadcast, faked (tests).
-#[cfg(test)]
+/// The library's broadcast, faked (tests, and other crates' tests through
+/// `test_support` in a debug build).
+#[cfg(any(test, all(debug_assertions, feature = "test-support")))]
 pub(crate) trait TestBroadcaster: Send + Sync {
     /// A wait before the library is entered (the manager guard, the SPV
     /// configuration); the permit's deadline bounds it.
@@ -1011,7 +1012,7 @@ impl NetworkSession {
             exempt,
             coinjoin_exempt,
             check_dispatch_exclusions,
-            #[cfg(test)]
+            #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
             broadcaster: Mutex::new(None),
         }))
     }
@@ -1154,6 +1155,13 @@ impl TxDraft {
 
     fn state(&self) -> std::sync::MutexGuard<'_, DraftState> {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    #[cfg(all(feature = "test-support", debug_assertions))]
+    pub(crate) fn recipients_for_test(&self) -> Vec<(String, u64, bool)> {
+        (self.state().recipients.iter())
+            .map(|r| (r.address.to_string(), r.amount, r.subtract_fee))
+            .collect()
     }
 
     fn network(&self) -> dashcore::Network {
@@ -2051,7 +2059,7 @@ impl TxDraft {
         if first {
             self.record_contact(&prepared).await?;
         }
-        #[cfg(test)]
+        #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
         {
             let seam = self.broadcaster.lock().unwrap().clone();
             if let Some(seam) = seam {
@@ -2282,11 +2290,11 @@ impl TxDraft {
             .or_else(|| signed.map(|s| s.transaction()));
         let ready = async {
             let wallet = self.session.wallet(&self.wallet_id).await?;
-            #[cfg(test)]
+            #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
             let seam = self.broadcaster.lock().unwrap().clone();
-            #[cfg(not(test))]
+            #[cfg(not(any(test, all(debug_assertions, feature = "test-support"))))]
             let seam = None::<()>;
-            #[cfg(test)]
+            #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
             if let Some(seam) = &seam {
                 seam.before_entry().await;
             }
@@ -2330,11 +2338,11 @@ impl TxDraft {
             .leases
             .hand_off(deadline, ready, |(wallet, seam)| async move {
                 let tx = tx?;
-                #[cfg(test)]
+                #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
                 if let Some(seam) = seam {
                     return Some(seam.broadcast(tx, first).await);
                 }
-                #[cfg(not(test))]
+                #[cfg(not(any(test, all(debug_assertions, feature = "test-support"))))]
                 let _: Option<()> = seam;
                 Some(match (&prepared.mixed, signed) {
                     (None, Some(signed)) if first => {

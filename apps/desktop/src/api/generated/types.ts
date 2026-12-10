@@ -304,6 +304,73 @@ heldUnvalued: number,
  */
 heldAwaiting: boolean, };
 
+/**
+ * Whether the merchant acknowledged the payment.
+ */
+export type Bip70Ack = { "kind": "acknowledged", memo: string | null, } | { "kind": "notAcknowledged" } | { "kind": "noPaymentUrl" };
+
+/**
+ * Why a payment request could not be opened.
+ */
+export type Bip70Failure = { "kind": "invalidLink" } | { "kind": "insecureUrl" } | { "kind": "fetchFailed" } | { "kind": "tooLarge" } | { "kind": "malformed" } | { "kind": "unsupportedSignature" } | { "kind": "badSignature" } | { "kind": "untrustedCertificate", expired: boolean, } | { "kind": "expired" } | { "kind": "wrongNetwork", requested: string, } | { "kind": "unsupportedOutput" } | { "kind": "invalidAmount" };
+
+/**
+ * Who sent the request.
+ */
+export type Bip70Merchant = { "kind": "verified", name: string, } | { "kind": "unverified" };
+
+/**
+ * The answer of `bip70_open`.
+ */
+export type Bip70Open = { "kind": "ready", request: Bip70Request, } | { "kind": "failed", reason: Bip70Failure,
+/**
+ * The URI's own address, valid on this network, when the fetch
+ * failed: paid only if the user chooses it.
+ */
+fallback: PaymentUri | null, };
+
+export type Bip70Output = { address: string,
+/**
+ * Duffs.
+ */
+amount: number, };
+
+/**
+ * What `bip70_broadcast` did: the broadcast's outcome and the merchant's
+ * answer.
+ */
+export type Bip70Payment = { outcome: BroadcastOutcome, ack: Bip70Ack, };
+
+/**
+ * A verified payment request, as the confirmation shows it.
+ */
+export type Bip70Request = {
+/**
+ * The request's handle for `bip70Draft` and `bip70Broadcast`.
+ */
+id: string, merchant: Bip70Merchant,
+/**
+ * The host the request came from.
+ */
+requestHost: string, memo: string | null,
+/**
+ * In the request's order.
+ */
+outputs: Array<Bip70Output>,
+/**
+ * Sum of the outputs, duffs; the network fee comes on top.
+ */
+total: number,
+/**
+ * UNIX seconds; `null` for a request that does not expire.
+ */
+expiresAt: number | null,
+/**
+ * The transaction this wallet already recorded for the request's order:
+ * it is not paid again.
+ */
+paidTxid: string | null, };
+
 export type BitrefillAccount = { "kind": "guest", guestEmail: string | null, } | { "kind": "canSignIn", guestEmail: string | null, } | { "kind": "signedIn", guestEmail: string | null, };
 
 export type BitrefillCardSecret = { code: string | null, pin: string | null, claimHost: string | null, instructions: string | null, };
@@ -1925,7 +1992,7 @@ export type LinkRejected = { "kind": "notALink" } | { "kind": "tooLong" } | { "k
 /**
  * Where a link sends the window.
  */
-export type LinkRoute = { "kind": "pay", uri: PaymentUri, username: string | null, } | { "kind": "scanQr" } | { "kind": "addContact", identity: string, username: string, } | { "kind": "invitation", linkId: string, } | { "kind": "appConnect", linkId: string, returnsTo: string | null, walletConnect?: WalletConnectOrigin, } | { "kind": "saved", link: StashedLinkInfo, } | { "kind": "unsupported", what: UnsupportedLink, } | { "kind": "rejected", reason: LinkRejected, };
+export type LinkRoute = { "kind": "pay", uri: PaymentUri, username: string | null, } | { "kind": "paymentRequest", request: PaymentRequestLink, } | { "kind": "scanQr" } | { "kind": "addContact", identity: string, username: string, } | { "kind": "invitation", linkId: string, } | { "kind": "appConnect", linkId: string, returnsTo: string | null, walletConnect?: WalletConnectOrigin, } | { "kind": "saved", link: StashedLinkInfo, } | { "kind": "unsupported", what: UnsupportedLink, } | { "kind": "rejected", reason: LinkRejected, };
 
 export type ListFacts = { kind: MasternodeTypeName, valid: boolean, service: string | null, operatorPublicKey: string, votingAddress: string, platformNodeId: string | null, platformHttpPort: number | null, };
 
@@ -2585,6 +2652,20 @@ txid: string,
  * UNIX time the lock was set.
  */
 since: number, source: PaymentSourceName, reference: string, };
+
+/**
+ * A `dash:`/`pay:` URI that names a payment request (`r=`), before the
+ * request is fetched.
+ */
+export type PaymentRequestLink = {
+/**
+ * The URI, for `bip70Open`.
+ */
+uri: string,
+/**
+ * The host the request would be fetched from, when the URL has one.
+ */
+host: string | null, };
 
 /**
  * The balance a contact payment comes from.
@@ -5165,7 +5246,7 @@ pendingReason: ShieldedPendingReason | null, record: string | null, };
 /**
  * Links the desktop wallet does not act on (D-row "links").
  */
-export type UnsupportedLink = "addressRequest" | "dashConnect" | "integration" | "paymentRequest";
+export type UnsupportedLink = "addressRequest" | "dashConnect" | "integration";
 
 export type UntrackOutcome = { keysDeleted: number, };
 
@@ -5231,17 +5312,17 @@ candidates: boolean, };
  * A `dash:` URI or QR helper refused its input. (A URI that does not
  * parse is data, not an error: `parsePaymentUri` returns the reason.)
  */
-export type UriCode = "uri.too_long_for_qr";
+export type UriCode = "uri.too_long_for_qr" | "uri.payment_request_expired" | "uri.payment_request_paid" | "uri.payment_request_changed";
 
 /**
  * The answer of `parse_payment_uri`.
  */
-export type UriParse = { "kind": "accepted", uri: PaymentUri, } | { "kind": "rejected", reason: UriRejected, };
+export type UriParse = { "kind": "accepted", uri: PaymentUri, } | { "kind": "paymentRequest", request: PaymentRequestLink, } | { "kind": "rejected", reason: UriRejected, };
 
 /**
  * Why dash-qt's URI handler did not accept a string.
  */
-export type UriRejected = { "kind": "doubleSlash" } | { "kind": "notDashUri" } | { "kind": "unparsable" } | { "kind": "bip70Unsupported" } | { "kind": "invalidAddress", problem: AddressProblem, } | { "kind": "invalidAmount" };
+export type UriRejected = { "kind": "doubleSlash" } | { "kind": "notDashUri" } | { "kind": "unparsable" } | { "kind": "invalidAddress", problem: AddressProblem, } | { "kind": "invalidAmount" };
 
 export type UserHit = { identity: string, username: string, displayName: string | null, avatarUrl: string | null, relation: UserRelation,
 /**

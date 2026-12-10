@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent,
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import { useBackend } from "../../api/queries";
-import { navigate } from "../../app/ui";
+import { navigate, openPaymentRequest } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
 import { QrSources } from "../../components/qrSources";
@@ -406,6 +406,13 @@ export function RecipientField({
             <span className="pay-scan-hint" data-testid="pay-scan-status">{t(scan.kind === "reading" ? "pay.scan.reading" : "pay.scan.capturing")}</span>
           ) : scan.kind === "failed" ? (
             <span className="field-error" data-testid="pay-scan-error">{scan.text}</span>
+          ) : resolved?.kind === "paymentRequest" ? (
+            <span className="field-hint pay-request-offer" data-testid="pay-request-offer">
+              {resolved.request.host ? t("pay.request.offer", { host: resolved.request.host }) : t("pay.request.offerNoHost")}{" "}
+              <DashButton variant="tintedBlue" size="small" data-testid="pay-request-open" onClick={() => openPaymentRequest(resolved.request)}>
+                {t("pay.request.open")}
+              </DashButton>
+            </span>
           ) : (
             checking ? <span className="pay-scan-hint">{t("pay.recipient.checking")}</span> : <span className="pay-scan-hint is-resting">{t("pay.scan.hint")}</span>
           )

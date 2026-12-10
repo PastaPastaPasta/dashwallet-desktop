@@ -79,6 +79,7 @@ domains!(
     rates,
     gift_cards,
     dex,
+    bip70,
     walletconnect,
     updates,
     selftest,

@@ -442,3 +442,81 @@ pub fn seed_masternode_op(
         .expect("insert seeded masternode op");
     id.into()
 }
+
+/// A draft's recipients as `(address, amount, subtract_fee)`, so another
+/// crate can see what a prepare will sign.
+pub fn draft_recipients(draft: &crate::TxDraft) -> Vec<(String, u64, bool)> {
+    draft.recipients_for_test()
+}
+
+/// Credits wallet `id` with one confirmed coin of `value` duffs, outpoint
+/// `[seed; 32]:0`, on its first receive address, as the engine's own send
+/// tests do: another crate's test can then prepare a real transaction.
+pub async fn credit_confirmed_coin(
+    session: &std::sync::Arc<NetworkSession>,
+    id: crate::WalletId,
+    seed: u8,
+    value: u64,
+) -> Result<dashcore::OutPoint, EngineError> {
+    let inner = std::sync::Arc::clone(session);
+    session
+        .on_runtime(async move {
+            let wallet = inner.wallet(&id).await?;
+            let address = wallet.core().next_receive_address_for_account(0).await?;
+            let outpoint = dashcore::OutPoint::new(dashcore::Txid::from_byte_array([seed; 32]), 0);
+            let mut utxo = key_wallet::Utxo::new(
+                outpoint,
+                dashcore::TxOut {
+                    value,
+                    script_pubkey: address.script_pubkey(),
+                },
+                address,
+                1,
+                false,
+            );
+            utxo.is_confirmed = true;
+            let mut state = crate::wallet_read::info_mut_of(&wallet).await?;
+            state
+                .core_wallet
+                .accounts
+                .standard_bip44_accounts
+                .get_mut(&0)
+                .expect("BIP44 account 0")
+                .utxos
+                .insert(outpoint, utxo);
+            Ok(outpoint)
+        })
+        .await
+}
+
+/// Makes `draft`'s broadcast hand-off succeed without SPV: the library's
+/// network call is stood in for and accepts the transaction; everything the
+/// engine does before and after it (the order binding, the send record)
+/// runs as in production. Returns the number of hand-offs entered.
+pub fn accept_broadcasts(draft: &crate::TxDraft) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+    struct Accept(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    impl crate::send::TestBroadcaster for Accept {
+        fn before_entry(&self) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
+            Box::pin(async {})
+        }
+
+        fn broadcast(
+            &self,
+            tx: &dashcore::Transaction,
+            _: bool,
+        ) -> std::pin::Pin<
+            Box<
+                dyn Future<Output = Result<dashcore::Txid, platform_wallet::PlatformWalletError>>
+                    + Send,
+            >,
+        > {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let txid = tx.txid();
+            Box::pin(async move { Ok(txid) })
+        }
+    }
+    let entered = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    *draft.broadcaster.lock().unwrap() =
+        Some(std::sync::Arc::new(Accept(std::sync::Arc::clone(&entered))));
+    entered
+}

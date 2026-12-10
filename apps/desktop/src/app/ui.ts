@@ -3,7 +3,7 @@
 // self-test and the shell bridge can drive it.
 
 import { useEffect, useSyncExternalStore } from "react";
-import type { ChosenNetwork, ContactSortName, MasternodeKeyRoleName, Route, ThemeName, ToolsTab, UiSettings, WalletConnectOrigin } from "../api/generated/types";
+import type { ChosenNetwork, ContactSortName, MasternodeKeyRoleName, PaymentRequestLink, Route, ThemeName, ToolsTab, UiSettings, WalletConnectOrigin } from "../api/generated/types";
 import type { StoreRefusedData } from "../api/storeOpen";
 
 export type { Route, ToolsTab };
@@ -70,6 +70,8 @@ export interface UiState {
   /** Cleared by every navigation that doesn't set it. */
   activityFilter: ActivityFilter | null;
   payPrefill: PayPrefill | null;
+  /** A payment request link (BIP70) Pay shows in place of its form; fetched once it shows. */
+  payRequest: PaymentRequestLink | null;
   /** Pre-filled Sell swap handed off from Pay when a non-Dash crypto address was entered. */
   dexPrefill: DexPrefill | null;
   /** Specific DEX swap order id to open directly when navigating to Swap from Activity/TxDetail. */
@@ -178,6 +180,7 @@ let state: UiState = {
   route: "home",
   activityFilter: null,
   payPrefill: null,
+  payRequest: null,
   dexPrefill: null,
   dexOrderId: null,
   payLinks: 0,
@@ -246,7 +249,7 @@ export const switchWallet = (walletId: string) => ui.set({ walletId, detail: nul
 export function navigate(route: Route, patch: Partial<UiState> = {}) {
   // Coming to Pay from elsewhere chooses its tab afresh and starts an empty form with no payee,
   // unless the caller names a contact or fills the form (openPayForm).
-  const fresh = (): Partial<UiState> => (route === "pay" && ui.get().route !== "pay" ? { payPrefill: null, payCoins: null, payContact: null } : {});
+  const fresh = (): Partial<UiState> => (route === "pay" && ui.get().route !== "pay" ? { payPrefill: null, payRequest: null, payCoins: null, payContact: null } : {});
   const go = () => ui.set({ route, detail: null, activityFilter: null, dexOrderId: null, ...fresh(), ...patch });
   if (!leaveGuard?.(route, go)) go();
 }
@@ -254,7 +257,12 @@ export function navigate(route: Route, patch: Partial<UiState> = {}) {
 /** Opens a fresh Pay ▸ To an address form (each call starts a new one), with what a link or a
  * tool put in it. */
 export function openPayForm(patch: Pick<Partial<UiState>, "payPrefill" | "payCoins"> = {}) {
-  navigate("pay", { payPrefill: null, payCoins: null, payContact: null, payLinks: ui.get().payLinks + 1, ...patch });
+  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact: null, payLinks: ui.get().payLinks + 1, ...patch });
+}
+
+/** Opens Pay on a payment request (BIP70): the user opened its link, or chose to pay it. */
+export function openPaymentRequest(request: PaymentRequestLink) {
+  navigate("pay", { payPrefill: null, payRequest: request, payCoins: null, payContact: null, payLinks: ui.get().payLinks + 1 });
 }
 
 export function useUi<T>(select: (s: UiState) => T): T {

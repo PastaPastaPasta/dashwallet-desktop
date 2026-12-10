@@ -1,0 +1,38 @@
+[package]
+name = "dw-bip70"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "BIP70/BIP72 payment protocol: bounded PaymentRequest decoding, X.509 and signature verification, request checks, Payment and PaymentACK"
+
+[dependencies]
+dashcore = { workspace = true }
+# proto2 messages written with prost's derive (no build script, no protoc).
+prost = { version = "0.14", default-features = false, features = ["derive", "std"] }
+# The merchant's certificate chain and the request signature.
+rustls-webpki = { version = "0.103.17", default-features = false, features = ["ring", "std"] }
+rustls-pki-types = { version = "1.12", features = ["std"] }
+# Mozilla's root store, compiled in (the PR explains the choice).
+webpki-roots = "1.0.10"
+# RSA PKCS#1 v1.5 with SHA-1, for `x509+sha1` request signatures only.
+ring = "0.17.14"
+url = "2.5"
+thiserror = { workspace = true }
+# `testkit`: test certificate chains (test-support only).
+rcgen = { version = "0.13", default-features = false, features = ["ring", "crypto"], optional = true }
+
+[features]
+# `UrlPolicy::AllowHttpLoopback` and `testkit`, for tests against a local stub
+# server only; dw-app enables it as a dev-dependency.
+test-support = ["dep:rcgen"]
+
+[dev-dependencies]
+# Test certificate chains, made at test time.
+rcgen = { version = "0.13", default-features = false, features = ["ring", "crypto"] }
+# RSA keys and PKCS#1 v1.5 SHA-1 signatures for the `x509+sha1` tests.
+rsa = { version = "0.9", features = ["sha1", "sha2"] }
+sha1 = { version = "0.10", features = ["oid"] }
+sha2 = { version = "0.10", features = ["oid"] }
+rand = "0.8"

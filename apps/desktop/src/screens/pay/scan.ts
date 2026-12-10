@@ -116,6 +116,8 @@ export class PayScanModel extends Model {
         if (PAY_LINK.test(code)) {
           const route = await this.api.routeLink(this.network, code);
           if (route.kind === "pay") scanned = route.uri;
+          // A payment request goes into the field as its link, which offers to open it.
+          else if (route.kind === "paymentRequest") scanned = { address: route.request.uri, amount: null, label: null, message: null };
           // A payment link that can't be paid says why.
           else if (route.kind === "unsupported" || route.kind === "rejected") problem ??= linkProblem(route);
         } else if (!ANY_LINK.test(code)) {

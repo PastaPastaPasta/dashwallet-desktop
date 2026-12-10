@@ -300,7 +300,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::import_wallet_dat` | dw-engine/src/compat.rs | `import_wallet_dat` |
 | `NetworkSession::import_watch_only` | dw-engine/src/multiwallet.rs | `import_watch_only` |
 | `NetworkSession::invitation_status` | dw-engine/src/platform/invitations.rs | `invitation_status` |
-| `NetworkSession::invoice_payment` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_broadcast`, `bitrefill_gift_card_delete_order`, `bitrefill_gift_card_details`, `bitrefill_gift_card_draft`, `ctx_gift_card_broadcast`, `ctx_gift_card_delete_order`, `ctx_gift_card_details`, `ctx_gift_card_draft`, `dex_prepare_sell_draft`, `dex_record_sell_order`, `dex_sell_broadcast`, `gift_card_broadcast`, `gift_card_delete_order`, `gift_card_details`, `gift_card_draft`, `gift_card_resend` |
+| `NetworkSession::invoice_payment` | dw-engine/src/send/mod.rs | `bip70_broadcast`, `bip70_draft`, `bip70_open`, `bitrefill_gift_card_broadcast`, `bitrefill_gift_card_delete_order`, `bitrefill_gift_card_details`, `bitrefill_gift_card_draft`, `ctx_gift_card_broadcast`, `ctx_gift_card_delete_order`, `ctx_gift_card_details`, `ctx_gift_card_draft`, `dex_prepare_sell_draft`, `dex_record_sell_order`, `dex_sell_broadcast`, `gift_card_broadcast`, `gift_card_delete_order`, `gift_card_details`, `gift_card_draft`, `gift_card_resend` |
 | `NetworkSession::invoice_payments` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_orders`, `ctx_gift_card_orders`, `gift_card_orders` |
 | `NetworkSession::is_open` | dw-engine/src/session.rs | excluded (network): internal: the binding drops a session it closes |
 | `NetworkSession::lease_table` | dw-engine/src/platform/lease/session.rs | excluded (identity): internal: the engine's lease table; the renderer reads `leases` and its views |
@@ -319,8 +319,8 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::mixing_busy` | dw-engine/src/coinjoin.rs | `switch_network` |
 | `NetworkSession::move_mixed_coins` | dw-engine/src/coinjoin.rs | `move_mixed_coins` |
 | `NetworkSession::network` | dw-engine/src/session.rs | excluded (network): internal: `open_network` returns it |
-| `NetworkSession::new_tx_draft` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_draft`, `ctx_gift_card_draft`, `dex_prepare_sell_draft`, `dex_sell_max`, `gift_card_create_order`, `gift_card_details`, `gift_card_draft`, `new_tx_draft` |
-| `NetworkSession::next_receive_address` | dw-engine/src/receive.rs | `next_receive_address` |
+| `NetworkSession::new_tx_draft` | dw-engine/src/send/mod.rs | `bip70_draft`, `bitrefill_gift_card_draft`, `ctx_gift_card_draft`, `dex_prepare_sell_draft`, `dex_sell_max`, `gift_card_create_order`, `gift_card_details`, `gift_card_draft`, `new_tx_draft` |
+| `NetworkSession::next_receive_address` | dw-engine/src/receive.rs | `bip70_broadcast`, `next_receive_address` |
 | `NetworkSession::node_info` | dw-engine/src/tools.rs | `node_info` |
 | `NetworkSession::payment_authentication` | dw-engine/src/keys.rs | `payment_authentication` |
 | `NetworkSession::peers` | dw-engine/src/sync.rs | `peers` |
@@ -417,16 +417,16 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::warnings` | dw-engine/src/tools.rs | `warnings` |
 | `NetworkSession::write_dex_rows` | dw-engine/src/dex_rows.rs | `dex_orders`, `dex_quote`, `dex_record_sell_order`, `dex_refresh_order` |
 | `NetworkSession::write_gift_card_rows` | dw-engine/src/gift_card_rows.rs | `bitrefill_gift_card_account`, `bitrefill_gift_card_broadcast`, `bitrefill_gift_card_delete_order`, `bitrefill_gift_card_details`, `bitrefill_gift_card_draft`, `bitrefill_gift_card_merchant`, `bitrefill_gift_card_merchants`, `bitrefill_gift_card_open_claim`, `bitrefill_gift_card_orders`, `bitrefill_gift_card_purchase`, `bitrefill_gift_card_resume`, `bitrefill_gift_card_sign_in`, `bitrefill_gift_card_sign_out`, `ctx_gift_card_delete_order`, `ctx_gift_card_details`, `ctx_gift_card_purchase`, `ctx_gift_card_sign_in`, `ctx_gift_card_sign_out`, `ctx_gift_card_verify`, `gift_card_create_order`, `gift_card_delete_order`, `gift_card_sign_in`, `gift_card_sign_out`, `gift_card_signup`, `gift_card_verify_email` |
-| `PreparedTx::raw` | dw-engine/src/send/mod.rs | excluded (send): internal: signed bytes leave the process only through the dispatch fence's hand-off (`draftBroadcast`, E0-04 §2), so a lock can still promise nothing was sent; dw-ffi does not expose it either |
-| `PreparedTx::summary` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_broadcast`, `ctx_gift_card_broadcast`, `dex_sell_broadcast`, `draft_prepare`, `gift_card_broadcast`, `prepared_summary` |
+| `PreparedTx::raw` | dw-engine/src/send/mod.rs | excluded (send): internal: no command returns signed bytes; they leave the process only through the dispatch fence's hand-off (`draftBroadcast`, `bip70Broadcast`, E0-04 §2), and `bip70Broadcast` posts them to the merchant only after that hand-off succeeded, so a lock can still promise nothing was sent; dw-ffi does not expose it either |
+| `PreparedTx::summary` | dw-engine/src/send/mod.rs | `bip70_broadcast`, `bitrefill_gift_card_broadcast`, `ctx_gift_card_broadcast`, `dex_sell_broadcast`, `draft_prepare`, `gift_card_broadcast`, `prepared_summary` |
 | `Rates::currencies` | dw-engine/src/rates/mod.rs | `rates_currencies` |
 | `Rates::refresh` | dw-engine/src/rates/mod.rs | `refresh_rates` |
 | `Rates::set_settings` | dw-engine/src/rates/mod.rs | `set_rates_settings` |
 | `Rates::status` | dw-engine/src/rates/mod.rs | `rates_status` |
 | `TxDraft::abandon` | dw-engine/src/send/mod.rs | `draft_abandon` |
 | `TxDraft::broadcast` | dw-engine/src/send/mod.rs | `draft_broadcast` |
-| `TxDraft::broadcast_invoice` | dw-engine/src/send/mod.rs | `ctx_gift_card_broadcast`, `gift_card_broadcast` |
-| `TxDraft::broadcast_invoice_before` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_broadcast`, `ctx_gift_card_broadcast`, `dex_sell_broadcast`, `gift_card_broadcast` |
+| `TxDraft::broadcast_invoice` | dw-engine/src/send/mod.rs | `bip70_broadcast`, `ctx_gift_card_broadcast`, `gift_card_broadcast` |
+| `TxDraft::broadcast_invoice_before` | dw-engine/src/send/mod.rs | `bip70_broadcast`, `bitrefill_gift_card_broadcast`, `ctx_gift_card_broadcast`, `dex_sell_broadcast`, `gift_card_broadcast` |
 | `TxDraft::create_unsigned` | dw-engine/src/send/psbt.rs | `draft_create_unsigned` |
 | `TxDraft::estimate` | dw-engine/src/send/mod.rs | `dex_sell_max`, `draft_estimate`, `gift_card_create_order`, `gift_card_details` |
 | `TxDraft::keep_out_of_address_book` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_draft`, `ctx_gift_card_draft`, `dex_prepare_sell_draft`, `gift_card_draft` |

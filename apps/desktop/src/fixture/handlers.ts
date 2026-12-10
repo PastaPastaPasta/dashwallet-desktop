@@ -27,6 +27,7 @@ import { scanHandlers } from "./scan";
 import { coinjoinHandlers, haltAll, mixerBusy } from "./coinjoin";
 import { governanceHandlers } from "./governance";
 import { dexHandlers } from "./dex";
+import { paymentRequestHandlers } from "./paymentRequests";
 import { giftCardsHandlers } from "./giftCards";
 import { marketplaceHandlers } from "./marketplace";
 import { tokenHandlers } from "./tokens";
@@ -825,6 +826,7 @@ export const HANDLERS: Handlers = {
   }),
   ...tokenHandlers({ fail, wallet, identityOf: (w, walletId, identity) => dashpay(w, walletId, identity) }),
   ...dexHandlers(send),
+  ...paymentRequestHandlers(send),
   ...walletConnectHandlers(),
   // Tools (U-05): tools.ts.
   ...toolsHandlers({ wallet, grant: checkGrant, useGrant }),

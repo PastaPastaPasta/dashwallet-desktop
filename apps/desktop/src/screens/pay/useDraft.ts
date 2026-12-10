@@ -22,6 +22,7 @@ import { useBackend } from "../../api/queries";
 import { showToast } from "../../components/toast";
 import type { Recipient } from "../../api/generated/types";
 import { isContact, type PayRecipient } from "./model";
+import type { RequestFacts } from "./paymentRequest";
 
 export interface DraftSpec {
   /** An address, or a DashPay contact (DP3-06 D8). */
@@ -40,6 +41,12 @@ export interface DraftApi {
   dexSwap?: boolean;
   /** The DEX quote's expiry (UNIX seconds); ConfirmSheet refuses once it has passed. */
   dexExpiresAt?: number | null;
+  /** A payment request's (BIP70): ConfirmSheet shows who asks, its message and expiry, offers no
+   * Create Unsigned, and refuses once it expired. */
+  paymentRequest?: RequestFacts;
+  /** What else a sent payment says (the merchant's answer to a payment request), by its prepared
+   * handle, once `broadcast` returned. */
+  sentNote?: (prepared: number) => string | undefined;
   /** Writes `spec` into the draft and estimates it. */
   estimate(spec: DraftSpec): Promise<TxEstimate>;
   /** Writes `spec` into the draft and signs it with `grantId` (nothing is sent). */
