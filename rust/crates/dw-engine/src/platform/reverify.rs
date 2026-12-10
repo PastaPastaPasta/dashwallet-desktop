@@ -768,7 +768,7 @@ pub(super) fn record_all(provenance: &Provenance, records: &[Entity]) -> usize {
 }
 
 /// Every entity of the wallet manager's wallets, and every contact label
-/// shown ([`Provenance::show_label`]), the read models show as unverified.
+/// shown ([`Provenance::show_labels`]), the read models show as unverified.
 pub(super) fn held_unverified(
     wm: &WalletManager<PlatformWalletInfo>,
     provenance: &Provenance,

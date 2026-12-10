@@ -30,11 +30,11 @@ use zeroize::Zeroizing;
 use super::contact_names::{BoxedFuture, NameSource};
 use super::contacts::{
     ChannelState, ContactDetail, ContactQuery, ContactSection, ContactSort, ContactsPage,
-    PublishState, Relation,
+    Eligibility, PublishState, Relation,
 };
 use super::contacts_model::{Join, OwnerContacts, detail, owner_contacts, page};
 use super::dashpay::DashPay;
-use super::errors::PlatformError;
+use super::errors::{ContactError, PlatformError};
 use super::journal_tests::{Recorder, engine, session, tx_record};
 use super::provenance::Provenance;
 use super::reverify::{Held, ShownProfile, held_unverified, record_step};
@@ -1425,26 +1425,26 @@ fn reads_use_the_sessions_provenance() {
 /// `hold`, each answer waits for a permit.
 #[derive(Default)]
 struct FakeNames {
-    names: BTreeMap<Identifier, Option<&'static str>>,
+    names: BTreeMap<Identifier, Vec<&'static str>>,
     hold: Option<tokio::sync::Semaphore>,
     asked: Mutex<Vec<Identifier>>,
     answered: AtomicUsize,
 }
 
 impl NameSource for FakeNames {
-    fn username(
+    fn usernames(
         &self,
         identity: Identifier,
-    ) -> BoxedFuture<'_, Result<Option<String>, PlatformError>> {
+    ) -> BoxedFuture<'_, Result<Vec<String>, PlatformError>> {
         guard(&self.asked).push(identity);
-        let answer = self.names.get(&identity).copied();
+        let answer = self.names.get(&identity).cloned();
         Box::pin(async move {
             if let Some(hold) = &self.hold {
                 hold.acquire().await.unwrap().forget();
             }
             self.answered.fetch_add(1, Ordering::SeqCst);
             answer
-                .map(|n| n.map(str::to_owned))
+                .map(|n| n.into_iter().map(str::to_owned).collect())
                 .ok_or(PlatformError::Unavailable)
         })
     }
@@ -1463,7 +1463,7 @@ fn usernames_land_in_the_background_and_signal_contacts() {
         m.apply_incoming_contact_request(request(CAROL, ME, 3_000));
     });
     let fake = Arc::new(FakeNames {
-        names: BTreeMap::from([(id(BOB), Some("bob"))]),
+        names: BTreeMap::from([(id(BOB), vec!["bob"])]),
         ..Default::default()
     });
     *guard(&f.s.platform.contacts.names.source) = Some(Arc::clone(&fake) as Arc<dyn NameSource>);
@@ -1506,7 +1506,7 @@ fn closing_the_session_cancels_name_fetches() {
     f.give_me();
     f.with_me(|m, _| m.apply_incoming_contact_request(request(BOB, ME, 1_000)));
     let fake = Arc::new(FakeNames {
-        names: BTreeMap::from([(id(BOB), Some("bob"))]),
+        names: BTreeMap::from([(id(BOB), vec!["bob"])]),
         hold: Some(tokio::sync::Semaphore::new(0)),
         ..Default::default()
     });
@@ -1549,7 +1549,7 @@ fn shown_usernames_reach_the_refetch() {
     // Bob's DPNS name from now on is `name`, and due again.
     let answer = |name: Option<&'static str>| {
         let fake = FakeNames {
-            names: BTreeMap::from([(id(BOB), name)]),
+            names: BTreeMap::from([(id(BOB), name.into_iter().collect())]),
             ..Default::default()
         };
         *guard(&names.source) = Some(Arc::new(fake) as Arc<dyn NameSource>);
@@ -1599,6 +1599,158 @@ fn shown_usernames_reach_the_refetch() {
     assert_eq!(landed(3), (Some("B0b".into()), true));
     assert!(held().contains(&label("B0b")));
     assert_eq!(provenance.shown_labels(), [(id(BOB), "B0b".to_owned())]);
+}
+
+/// An identity that holds three names, added by a search that matched one
+/// that is not the first: it shows that one, pending and once a contact, in
+/// the detail beside its other names, through `shown` (the read the
+/// history's payees and the payment gate use too), and again after a
+/// restart, from app.sqlite. A
+/// contested name it holds wins. A contact added any other way shows the
+/// first of its names, contested or not, and a single-name one its name.
+#[test]
+fn a_contact_shows_the_name_it_was_added_by() {
+    let f = Fixture::new(false);
+    f.give_me();
+    f.with_me(|m, _| {
+        m.apply_sent_contact_request(request(ME, BOB, 1_000));
+        m.apply_incoming_contact_request(request(CAROL, ME, 2_000));
+        m.apply_incoming_contact_request(request(DAVE, ME, 3_000));
+    });
+    let names = &f.s.platform.contacts.names;
+    let answer = |bob: Vec<&'static str>| {
+        let fake = FakeNames {
+            names: BTreeMap::from([
+                (id(BOB), bob),
+                (id(CAROL), vec!["carol"]),
+                (id(DAVE), vec!["premium", "2dave"]),
+            ]),
+            ..Default::default()
+        };
+        *guard(&names.source) = Some(Arc::new(fake) as Arc<dyn NameSource>);
+        for n in [BOB, CAROL, DAVE] {
+            names.expire(&id(n));
+        }
+    };
+    let shown = |n: u8| -> Option<String> {
+        (f.page().sections.into_iter())
+            .flat_map(|s| s.contacts)
+            .find(|c| c.contact == b58(n))
+            .and_then(|c| c.username)
+    };
+    let searched = "xkisalittle69";
+    let first = "23456789876543234567";
+
+    answer(vec![searched, first, "zz-top-9"]);
+    // The request went out under the name the search matched.
+    names.choose(f.wallet, id(BOB), searched.into());
+    (f.engine)
+        .block_on(f.s.record_chosen_name(f.wallet, id(BOB), searched.into()))
+        .unwrap();
+    f.page();
+    wait_for("the names", Duration::from_secs(10), || {
+        [BOB, CAROL, DAVE]
+            .iter()
+            .all(|n| !names.labels(&id(*n)).is_empty())
+    });
+    assert_eq!(shown(BOB).as_deref(), Some(searched));
+    assert_eq!(names.shown(&f.wallet, &id(BOB)).as_deref(), Some(searched));
+    let bob = f.dp().contact(b58(ME), b58(BOB)).unwrap().unwrap();
+    assert_eq!(bob.summary.username.as_deref(), Some(searched));
+    assert_eq!(bob.usernames, [first, searched, "zz-top-9"]);
+    assert_eq!(shown(CAROL).as_deref(), Some("carol"));
+    assert_eq!(shown(DAVE).as_deref(), Some("2dave"));
+
+    // A restart forgets the session's memory; the choice comes back.
+    names.forget(&f.wallet);
+    assert_eq!(names.shown(&f.wallet, &id(BOB)).as_deref(), Some(first));
+    f.page();
+    wait_for("the chosen names", Duration::from_secs(10), || {
+        names.shown(&f.wallet, &id(BOB)).as_deref() == Some(searched)
+    });
+    assert_eq!(shown(BOB).as_deref(), Some(searched));
+
+    // A re-sync: they accept, and the contact keeps the name.
+    f.with_me(|m, _| m.apply_established_contact(established_contact(BOB, 1_000, 4_000)));
+    let bob = f.dp().contact(b58(ME), b58(BOB)).unwrap().unwrap();
+    assert_eq!(bob.summary.relation, Relation::Contact);
+    assert_eq!(bob.summary.username.as_deref(), Some(searched));
+
+    // The identity also holds a contested name: that one shows.
+    answer(vec![searched, first, "zz-top-9", "premium"]);
+    f.page();
+    wait_for("the contested name", Duration::from_secs(10), || {
+        names.labels(&id(BOB)).len() == 4
+    });
+    assert_eq!(shown(BOB).as_deref(), Some("premium"));
+    assert_eq!(shown(CAROL).as_deref(), Some("carol"));
+    assert_eq!(shown(DAVE).as_deref(), Some("2dave"));
+}
+
+/// `send_request`'s `username`: a name DPNS could not hold is refused
+/// before anything goes out, and a send refused for who `to` is (self, a
+/// request already pending) takes its name back: in memory and on disk,
+/// nothing is kept.
+#[test]
+fn a_refused_send_keeps_no_chosen_name() {
+    let f = Fixture::new(false);
+    f.give_me();
+    f.with_me(|m, _| m.apply_sent_contact_request(request(ME, BOB, 1_000)));
+    let names = &f.s.platform.contacts.names;
+    let dp = f.dp();
+    let send = |to: u8, name: &str| {
+        (f.engine).block_on(dp.send_request(
+            b58(ME),
+            b58(to),
+            None,
+            Some(name.into()),
+            "no grant".into(),
+        ))
+    };
+    let chosen_rows = || {
+        let w = f.wallet;
+        (f.engine)
+            .block_on(f.s.appdb_op(move |db| {
+                db.settings_with_prefix(&w.to_string(), super::contact_names::CHOSEN_PREFIX)
+            }))
+            .unwrap()
+    };
+
+    let invalid = send(CAROL, "not a name!").unwrap_err();
+    assert!(
+        matches!(
+            invalid,
+            ContactError::Platform(PlatformError::InvalidArgument { .. })
+        ),
+        "{invalid:?}"
+    );
+
+    let pending = send(BOB, "bob-2.dash").unwrap_err();
+    assert!(
+        matches!(
+            pending,
+            ContactError::Ineligible {
+                reason: Eligibility::PendingOutgoing
+            }
+        ),
+        "{pending:?}"
+    );
+
+    let me = send(ME, "me-2").unwrap_err();
+    assert!(
+        matches!(
+            me,
+            ContactError::Ineligible {
+                reason: Eligibility::IsSelf
+            }
+        ),
+        "{me:?}"
+    );
+    // Nothing chosen in memory: choosing now finds no earlier name.
+    for n in [CAROL, BOB, ME] {
+        assert_eq!(names.choose(f.wallet, id(n), "probe".into()), None);
+    }
+    assert_eq!(chosen_rows(), Vec::<(String, String)>::new());
 }
 
 /// Without Platform (`no_platform`) a read never fetches.

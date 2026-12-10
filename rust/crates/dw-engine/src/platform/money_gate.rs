@@ -466,8 +466,8 @@ impl SessionEnv<'_> {
     fn held(&self, wm: &WalletManager<PlatformWalletInfo>) -> Option<Vec<Held>> {
         let m = self.managed(wm)?;
         match self.subject {
-            Subject::Payee(_, (_, contact)) => {
-                let username = self.session.platform.contacts.names.label(&contact);
+            Subject::Payee(wallet, (_, contact)) => {
+                let username = (self.session.platform.contacts.names).shown(&wallet, &contact);
                 payee_held(m, &contact, username.as_deref())
             }
             Subject::Identity(_, id) => Some(vec![Held::Identity {

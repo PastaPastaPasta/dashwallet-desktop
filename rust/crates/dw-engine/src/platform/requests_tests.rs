@@ -1616,6 +1616,7 @@ fn t2_testnet_requests() {
             c_id.clone(),
             a_id.clone(),
             None,
+            None,
             grant(c, CONTACT_REQUEST_CREDITS),
         ))
         .unwrap();

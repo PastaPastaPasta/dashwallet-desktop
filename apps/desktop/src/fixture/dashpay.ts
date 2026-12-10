@@ -198,6 +198,25 @@ export function mainUsername(d: DashPayWorld): string | null {
   return main && !main.namesUpdating ? main.mainName : null;
 }
 
+/** dpp's `convert_to_homograph_safe_chars`. */
+const homograph = (label: string) => label.toLowerCase().replace(/o/g, "0").replace(/[il]/g, "1");
+/** dpp's `is_contested_username`. */
+const contested = (label: string) => /^[a-z01-]{3,19}$/.test(homograph(label));
+
+/** The names `identity` holds in the directory, first by normalized label (contact_names.rs). */
+export function namesOf(d: Pick<DashPayWorld, "directory">, identity: string): string[] {
+  const names = d.directory.filter((u) => u.identity === identity).map((u) => u.username);
+  return names.sort((a, b) => (homograph(a) < homograph(b) ? -1 : homograph(a) > homograph(b) ? 1 : 0));
+}
+
+/** contact_names.rs `pick`: of `names` (first by normalized label), with `chosen` among them a
+ * contested one, the chosen one first, else the chosen one; otherwise the first. */
+export function pickName(names: string[], chosen: string | null): string | null {
+  const named = chosen === null ? undefined : names.find((n) => homograph(n) === homograph(chosen.replace(/\.dash$/i, "")));
+  if (named === undefined) return names[0] ?? null;
+  return contested(named) ? named : (names.find(contested) ?? named);
+}
+
 /** Base58 identity ids: 32 bytes, 43 or 44 characters as Platform prints them. */
 export const IDENTITY = {
   alice: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF",
@@ -218,6 +237,10 @@ export const IDENTITY = {
   two34: "Two34NHx4weTZnXxzsFHPQYgy5HURfk2RrRjJpKo2iR",
   two345: "Two345L88moeppLGLFUwBgvqU1KvFeQiiz6gDLrf1sP",
   two34long: "Two34Longyz679ndwAo4L5XiS85B444Ssmp5RKRTpCZ",
+  /** A stranger who holds three names, none contested. */
+  xander: "BvCmc5EHHnjahkzePHmTzYoajWxL2eL8iD4GdWR4TjVb",
+  /** A stranger who holds three names, one of them contested. */
+  quinn: "6N1SkB5UqJqTSoToBaB4n4dyW1q5HB78YPQhhB4EHnhn",
 } as const;
 
 /** Users on the network with no relation to the wallet (`search_users`' strangers besides Mallory). */
@@ -233,6 +256,12 @@ const STRANGERS: Pick<UserHit, "identity" | "username" | "displayName" | "unveri
 ];
 
 const at = (daysAgo: number, hours = 0) => secs(FIXTURE_NOW) - daysAgo * 86_400 - hours * 3_600;
+
+/** Strangers who hold several names: each name is its own search hit. */
+const MULTI_NAMED: Pick<UserHit, "identity" | "username" | "displayName" | "unverified">[] = [
+  ...["xk-traveler-69", "98765432123456789876", "zz-quiet-88"].map((username) => ({ identity: IDENTITY.xander, username, displayName: null, unverified: false })),
+  ...["xo-lane-42", "2222-xo-lane", "quill"].map((username) => ({ identity: IDENTITY.quinn, username, displayName: null, unverified: false })),
+];
 
 const profile = (displayName: string | null, message: string | null = null): DashPayProfile => ({
   displayName,
@@ -315,6 +344,7 @@ function contact(spec: ContactSpec, unverified: boolean): ContactDetailInfo {
     requestSentAt: incoming ? null : since,
     requestReceivedAt: outgoing ? null : since,
     paymentLock: spec.paymentLockTxid ? { txid: spec.paymentLockTxid, since: at(0, 5), source: "core", reference: spec.paymentLockTxid } : null,
+    usernames: [spec.name],
   };
 }
 
@@ -589,6 +619,7 @@ export function registered(unverifiedContact?: keyof typeof IDENTITY): DashPayWo
       { identity: IDENTITY.mallory, username: "mallory", displayName: "Mallory", avatarUrl: null, relation: "stranger", unverified: false },
       // More strangers whose names start with "ma", for the network search's "Show more" (DP2-07).
       ...STRANGERS.map((s) => ({ ...s, avatarUrl: null, relation: "stranger" as const })),
+      ...MULTI_NAMED.map((s) => ({ ...s, avatarUrl: null, relation: "stranger" as const })),
       { identity: IDENTITY.alice, username: "alice", displayName: "Alice Liddell", avatarUrl: null, relation: "isSelf", unverified: false },
     ],
   };

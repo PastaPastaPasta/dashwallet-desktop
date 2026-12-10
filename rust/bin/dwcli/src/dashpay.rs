@@ -2382,7 +2382,8 @@ fn contact_cmd(ctx: &Ctx, cmd: ContactCmd, stdin: &mut dyn Read) -> Result<Value
                 (to, None, None)
             };
             let (request, grant) = action_grant(ctx, &dp, &identity, GrantAction::SendRequest)?;
-            let outcome = ctx.block_on(dp.send_request(identity, to, scan, grant))?;
+            let username = scanned.as_ref().and_then(|s| s.username.clone());
+            let outcome = ctx.block_on(dp.send_request(identity, to, scan, username, grant))?;
             Ok(json!({"scanned": scanned, "grant": request, "outcome": outcome}))
         }
         ContactCmd::Scan { input } => {

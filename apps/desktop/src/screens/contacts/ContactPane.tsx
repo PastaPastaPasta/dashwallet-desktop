@@ -12,7 +12,7 @@ import { CopyValue } from "../../components/detail";
 import { EmptyState, useRowContext } from "../../components/history";
 import { navigate, ui } from "../../app/ui";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
-import { avatarLetters, channelTitle, relationTitle, rowChips, shownName, subtitle, unverifiedWarning } from "../../contacts/model";
+import { avatarLetters, channelTitle, otherUsernames, relationTitle, rowChips, shownName, subtitle, unverifiedWarning } from "../../contacts/model";
 import { ACTIVITY_FILTERS, activityRow, detailsChanged, detailsForm, detailsOf, paneActions, type DetailsForm } from "../../contacts/pane";
 import { useContactActivity, useContactDetail } from "../../contacts/queries";
 import { useT } from "../../i18n";
@@ -53,8 +53,9 @@ function Selected({ contact: c, pane }: { contact: ContactSummaryInfo; pane: Pan
   const { locale } = useBackend();
   const sub = subtitle(c);
   const chips = rowChips(c);
-  // Only a contact has private details (DP2-09 D7).
-  const detail = useContactDetail(pane.walletId, pane.identity, c.relation === "contact" ? c.contact : null);
+  // Only a contact has private details (DP2-09 D7); every row has its other usernames.
+  const detail = useContactDetail(pane.walletId, pane.identity, c.contact);
+  const others = otherUsernames(detail.data?.usernames, c.username);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (takeDetailFocus(c.contact)) focusInView(heading.current);
@@ -84,6 +85,19 @@ function Selected({ contact: c, pane }: { contact: ContactSummaryInfo; pane: Pan
         <dd data-testid="contact-detail-identity">
           <CopyValue value={c.contact} action={t("contacts.pane.copyIdentity")} mono truncate />
         </dd>
+        {others.length > 0 && (
+          <>
+            <dt>{t("contacts.pane.otherUsernames")}</dt>
+            <dd data-testid="contact-detail-other-usernames">
+              {others.map((n, i) => (
+                <span key={n}>
+                  {i > 0 && t("common.listSeparator")}
+                  <bdi className="verbatim">@{n}</bdi>
+                </span>
+              ))}
+            </dd>
+          </>
+        )}
         <dt>{t("contacts.pane.relation")}</dt>
         <dd data-testid="contact-detail-relation">{relationTitle(c.relation)}</dd>
         {c.relation === "contact" && (

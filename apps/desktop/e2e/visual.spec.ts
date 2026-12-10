@@ -532,6 +532,7 @@ for (const theme of THEMES) {
     await page.goto(fixtureUrl("dashpay-avatars", theme));
     await page.getByTestId("toolbar").waitFor();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
+    await expect(page.getByTestId("page-contacts").locator("h1")).toBeFocused();
     await page.getByTestId("contacts-search").locator("input").fill("234");
     await expect(page.getByTestId("network-row")).toHaveCount(3);
     await page.getByTestId("network-row").nth(1).locator(".contact-avatar[data-picture]").waitFor();
@@ -544,6 +545,7 @@ for (const theme of THEMES) {
     await page.goto(fixtureUrl("dashpay-registered", theme));
     await page.getByTestId("toolbar").waitFor();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
+    await expect(page.getByTestId("page-contacts").locator("h1")).toBeFocused();
     await page.getByTestId("contacts-search").locator("input").fill("zzz");
     await page.getByTestId("contacts-no-match").waitFor();
     await page.mouse.move(0, 0);
