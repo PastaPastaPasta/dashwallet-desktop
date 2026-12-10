@@ -13,6 +13,7 @@ import {
   moveFocus,
   networkHits,
   networkPrefix,
+  networkSearchState,
   relationTitle,
   rowChips,
   unverifiedWarning,
@@ -99,6 +100,27 @@ describe("Contacts view model", () => {
     expect(avatarLetters(summary(1))).toBe("?");
     expect(initials("12 34")).toBe("?");
     expect(initials("𝒜lice")).toBe("𝒜");
+  });
+
+  it("the network search is loading until the typed prefix's own answer is in, and never says no one matched before it knows", () => {
+    const idle = { pending: false, failed: false, fetching: false, noneFor: null };
+    expect(networkSearchState({ ...idle, typed: null, asked: null })).toBe("off");
+    // Clearing the field hides the search at once, whatever was asked last.
+    expect(networkSearchState({ ...idle, typed: null, asked: "ma" })).toBe("off");
+    // The debounce has not asked for the typed prefix yet: an earlier prefix's answer is not its answer.
+    expect(networkSearchState({ ...idle, typed: "ma", asked: null })).toBe("loading");
+    expect(networkSearchState({ ...idle, typed: "mar", asked: "ma" })).toBe("loading");
+    expect(networkSearchState({ ...idle, typed: "ma", asked: "ma", pending: true, fetching: true })).toBe("loading");
+    expect(networkSearchState({ ...idle, typed: "ma", asked: "ma" })).toBe("done");
+    expect(networkSearchState({ ...idle, typed: "ma", asked: "ma", failed: true })).toBe("error");
+    // Try again shows the search running, not the old error.
+    expect(networkSearchState({ ...idle, typed: "ma", asked: "ma", failed: true, fetching: true })).toBe("loading");
+    // A prefix that found no one: a longer one is answered already, in any letter case, and a
+    // different one is not.
+    expect(networkSearchState({ ...idle, typed: "ZQx", asked: "zq", noneFor: "zq" })).toBe("done");
+    expect(networkSearchState({ ...idle, typed: "zqx", asked: "zqx", pending: true, fetching: true, noneFor: "zq" })).toBe("done");
+    expect(networkSearchState({ ...idle, typed: "za", asked: "zq", noneFor: "zq" })).toBe("loading");
+    expect(networkSearchState({ ...idle, typed: "zqx", asked: "zqx", failed: true, noneFor: "zq" })).toBe("error");
   });
 
   it("IOS-072 marks the channel and trust on rows; requests and pending say which way they go", () => {

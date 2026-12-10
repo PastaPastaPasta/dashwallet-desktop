@@ -156,7 +156,7 @@ export function findContact(list: ContactList | undefined, id: string | null): C
 export const SEARCH_DEBOUNCE_MS = 250;
 export const NETWORK_DEBOUNCE_MS = 350;
 export const NETWORK_LIMIT = 12;
-const NETWORK_SHOWN = 3;
+export const NETWORK_SHOWN = 3;
 const NETWORK_MIN_CHARS = 2;
 
 /** The prefix the network search asks for (D6); `null` below two characters. */
@@ -175,6 +175,29 @@ export function networkHits(hits: UserHit[] | undefined, listed: ContactList | u
   const known = new Set(listed?.sections.flatMap((s) => s.contacts.map((c) => c.contact)));
   const fresh = (hits ?? []).filter((h) => (anyRelation || h.relation === "stranger") && !known.has(h.identity));
   return { shown: fresh.slice(0, NETWORK_SHOWN), more: fresh.length > NETWORK_SHOWN, count: fresh.length };
+}
+
+/** What the network search has to show for the prefix typed: `off` below two characters, `loading`
+ * until the answer for that very prefix is in (the debounce counts, and so does Try again), then
+ * `error` or `done`. A prefix that extends one the network answered with no one (`noneFor`) is
+ * `done` at once, with no one: a longer prefix cannot find more. */
+export type NetworkSearchState = "off" | "loading" | "error" | "done";
+
+export function networkSearchState(input: {
+  typed: string | null;
+  /** The debounced prefix the search was last asked for. */
+  asked: string | null;
+  pending: boolean;
+  failed: boolean;
+  fetching: boolean;
+  noneFor: string | null;
+}): NetworkSearchState {
+  if (input.typed === null) return "off";
+  if (input.asked === input.typed) {
+    if (input.failed) return input.fetching ? "loading" : "error";
+    if (!input.pending) return "done";
+  }
+  return input.noneFor !== null && input.typed.toLowerCase().startsWith(input.noneFor.toLowerCase()) ? "done" : "loading";
 }
 
 /** A relation as the detail slot names it. */
