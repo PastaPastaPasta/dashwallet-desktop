@@ -48,6 +48,7 @@ import { ShieldedClosedNotice } from "./ShieldedClosedNotice";
 import { usePlatformHold } from "./PlatformMoveSheet";
 import { TransferSheet, useTransferPools } from "./TransferSheet";
 import { UnfinishedTransfersCard } from "./UnfinishedTransfersCard";
+import { SendRoutesCard } from "./pay/SendRoute";
 import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
 import { SAVED_LINKS_KEY } from "./SavedLinks";
@@ -577,6 +578,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <HomeInvitationCard />
         <DroppedNoticeBanner walletId={walletId} network={network} />
         <UnfinishedTransfersCard walletId={walletId} network={network} />
+        <SendRoutesCard walletId={walletId} network={network} />
         <ExportStagingBanner />
         <RatesConsentCard network={network} />
         <BackupReminder walletId={walletId} />
