@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Pay ▸ every source to every kind of address: each of the twelve pairs is selectable and says how
@@ -23,8 +23,15 @@ const HOW: Record<`${Source}→${Dest}`, "direct" | "twoStep" | "moveFirst"> = {
   "platform→core": "twoStep", "platform→shielded": "moveFirst", "platform→platform": "direct",
 };
 
-async function payTo(page: Page, scenario: string, theme: Theme, address: string, amount = "") {
-  await page.goto(fixtureUrl(scenario, theme));
+/** With the signing window open, a payment's grant may need no passphrase. */
+async function grantIfAsked(page: Page, after: Locator) {
+  const sheet = page.getByTestId("grant-sheet");
+  await expect(sheet.or(after).first()).toBeVisible();
+  if (await sheet.isVisible()) await authorize(page);
+}
+
+async function payTo(page: Page, scenario: string, theme: Theme, address: string, amount = "", extra = "") {
+  await page.goto(fixtureUrl(scenario, theme, extra));
   await page.getByTestId("hero-amount").waitFor();
   await page.getByTestId("sidebar-pay").click();
   if (amount) await page.getByTestId("pay-amount").fill(amount);
@@ -78,7 +85,94 @@ for (const theme of THEMES) {
     const row = page.getByTestId("pay-route-row");
     await expect(row).toHaveAttribute("data-state", "moving");
     await expect(page.getByTestId("pay-route-row-to")).toHaveText(ADDRESSES.core);
+    // This wallet asks for the passphrase every payment: nothing runs on its own, Finish sends step 2.
+    await expect(row).toHaveAttribute("data-auto", "off");
+    await expect(page.getByTestId("pay-route-row-text")).toHaveText("Step 1: moving the funds to your Dash wallet. This can take a few minutes.");
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-moving.png`), fullPage: true });
+    expect(errors).toEqual([]);
+  });
+
+  test(`SEND-MATRIX with the signing window, step 2 is set to send on its own when the funds arrive (${theme})`, async ({ page }, info) => {
+    const errors = trackPageErrors(page);
+    await payTo(page, "funded-signing-window", theme, ADDRESSES.core, "0.1");
+    await page.getByTestId("pay-from-platform").getByRole("radio").check();
+    await page.getByTestId("pay-route-start").click();
+    const note = page.getByTestId("pay-route-finish-note");
+    await expect(note).toHaveAttribute("data-auto", "true");
+    await expect(note).toContainText("Step 2 runs on its own");
+    await fontsReady(page);
+    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-confirm-auto.png`), fullPage: true });
+    await page.getByTestId("pay-route-go").click();
+    const row = page.getByTestId("pay-route-row");
+    await grantIfAsked(page, row);
+    await expect(row).toHaveAttribute("data-state", "moving");
+    await expect(row).toHaveAttribute("data-auto", "armed");
+    await expect(page.getByTestId("pay-route-row-text")).toHaveText("Step 1: moving the funds to your Dash wallet. Sends automatically when the funds arrive.");
+    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-moving-auto.png`), fullPage: true });
+    expect(errors).toEqual([]);
+  });
+
+  test(`SEND-MATRIX the step 2 note waits for its reads without moving Start, then says step 2 runs on its own (${theme})`, async ({ page }, info) => {
+    const errors = trackPageErrors(page);
+    await payTo(page, "funded-signing-window", theme, ADDRESSES.core, "0.1", "&hold=quick_unlock_policy");
+    await page.getByTestId("pay-from-platform").getByRole("radio").check();
+    await page.getByTestId("pay-route-start").click();
+    const note = page.getByTestId("pay-route-finish-note");
+    const go = page.getByTestId("pay-route-go");
+    await expect(note).toHaveAttribute("data-note", "checking");
+    await expect(note).toHaveText("Checking whether step 2 can run on its own…");
+    await expect(note).toHaveAttribute("data-auto", "false");
+    await expect(go).toBeDisabled();
+    await fontsReady(page);
+    const before = await go.boundingBox();
+    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-confirm-checking.png`), fullPage: true });
+    await page.evaluate(() => window.__dwFixture!.release("quick_unlock_policy"));
+    await expect(note).toHaveAttribute("data-note", "auto");
+    await expect(note).toContainText("Step 2 runs on its own");
+    await expect(go).toBeEnabled();
+    expect(await go.boundingBox()).toEqual(before);
+    expect(errors).toEqual([]);
+  });
+
+  test(`SEND-MATRIX a failed read of the step 2 note leaves step 2 to Finish, and Start records that (${theme})`, async ({ page }, info) => {
+    const errors = trackPageErrors(page);
+    await payTo(page, "funded-signing-window", theme, ADDRESSES.core, "0.1", "&fail=quick_unlock_policy:none");
+    await page.getByTestId("pay-from-platform").getByRole("radio").check();
+    await page.getByTestId("pay-route-start").click();
+    const note = page.getByTestId("pay-route-finish-note");
+    await expect(note).toHaveAttribute("data-note", "unknown");
+    await expect(note).toHaveText(
+      "Couldn't check whether step 2 can run on its own, so it waits for you: when the funds arrive, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
+    );
+    await expect(note).toHaveAttribute("data-auto", "false");
+    await fontsReady(page);
+    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-confirm-unknown.png`), fullPage: true });
+    await page.getByTestId("pay-route-go").click();
+    const row = page.getByTestId("pay-route-row");
+    await grantIfAsked(page, row);
+    await expect(row).toHaveAttribute("data-state", "moving");
+    // The wallet's settings would allow it, but the note said Finish: step 2 is not armed.
+    await expect(row).toHaveAttribute("data-auto", "off");
+    await expect(page.getByTestId("pay-route-row-text")).toHaveText("Step 1: moving the funds to your Dash wallet. This can take a few minutes.");
+    expect(errors).toEqual([]);
+  });
+
+  test(`SEND-MATRIX a refused automatic step 2 says why in plain words, and Finish still pays (${theme})`, async ({ page }, info) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("two-step-auto-refused", theme));
+    await page.getByTestId("hero-amount").waitFor();
+    const refused = page.getByTestId("pay-route-row-auto-refused");
+    await expect(refused).toHaveText(
+      "Couldn't send automatically. The network rejected the transaction. The payment was not sent.",
+    );
+    await expect(refused).not.toContainText("send.");
+    await expect(page.getByTestId("pay-route-cancel")).toBeEnabled();
+    await fontsReady(page);
+    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-auto-refused.png`), fullPage: true });
+    await page.getByTestId("pay-route-finish").click();
+    await grantIfAsked(page, page.locator('[data-testid="pay-route-row"][data-state="sent"]'));
+    await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-state", "sent");
+    await expect(refused).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 

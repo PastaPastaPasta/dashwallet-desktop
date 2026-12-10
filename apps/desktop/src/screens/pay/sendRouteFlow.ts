@@ -24,6 +24,27 @@ const FINISH_FEE_ROOM = 10_000;
 /** The `spend` cap of step 2: the amount and room for its network fee. */
 export const finishCap = (v: Pick<SendRouteView, "amountDuffs" | "step2FeeDuffs">): number => v.amountDuffs + Math.max(v.step2FeeDuffs * 10, FINISH_FEE_ROOM);
 
+/** One read the confirm note rests on: its value once loaded, and whether it failed. */
+export interface NoteInput<T> {
+  data: T | undefined;
+  isError: boolean;
+}
+
+/** What the confirm sheet's step 2 note says. `checking`: a read is still loading (Start waits);
+ * `unknown`: a read failed, so step 2 waits for Finish; `auto`/`autoOpen`: it runs on its own (an
+ * encrypted wallet's signing window, an unencrypted wallet); `finish`: Finish sends it. As dw-engine
+ * `route_auto_usable`, which Start's answer must also pass: only `auto`/`autoOpen` consent. */
+export type ConfirmNote = "checking" | "unknown" | "finish" | "auto" | "autoOpen";
+
+export function confirmNote(q: Pick<SendRouteQuote, "amountDuffs" | "step2FeeDuffs">, lock: NoteInput<{ encrypted: boolean }>, asksEveryPayment: NoteInput<boolean>, quick: NoteInput<{ spendLimitDuffs: number }>): ConfirmNote {
+  if (lock.isError) return "unknown";
+  if (lock.data === undefined) return "checking";
+  if (!lock.data.encrypted) return "autoOpen";
+  if (asksEveryPayment.isError || quick.isError) return "unknown";
+  if (asksEveryPayment.data === undefined || quick.data === undefined) return "checking";
+  return asksEveryPayment.data === false && finishCap(q) <= quick.data.spendLimitDuffs ? "auto" : "finish";
+}
+
 /** A route still to finish or cancel. */
 export const routeOpen = (v: SendRouteView): boolean => v.state.kind === "moving" || v.state.kind === "ready";
 
@@ -68,21 +89,25 @@ export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat): str
     return (e.code.startsWith("send.") ? sendErrorText(e, f.chain, f.unit)?.text : null) ?? moveErrorText(e, f.credits);
   }
   if (isAppError(e) && SHORT.includes(e.code)) return t("pay.route.refused.short");
+  if (isAppError(e) && e.code === "vault.credential_required") return t("pay.route.refused.passphrase");
   return sendErrorText(e, f.chain, f.unit)?.text ?? t("pay.route.refused.failed");
 }
 
 /** What a route's card says: its title line and its state's text, claiming of step 1 and of the
- * funds only what the engine saw (`step1Known`, `arrivedDuffs`). */
-export function routeText(v: SendRouteView, amount: (duffs: number) => string): { title: string; text: string } {
+ * funds only what the engine saw (`step1Known`, `arrivedDuffs`). An armed ready route waits for the
+ * next unlock on an `encrypted` wallet (a fresh signing window), for the network otherwise. */
+export function routeText(v: SendRouteView, amount: (duffs: number) => string, encrypted = true): { title: string; text: string } {
   const source = sourceName(v.source);
   const title = t("pay.route.card.to", { amount: amount(v.amountDuffs), source });
   switch (v.state.kind) {
     case "moving":
-      return { title, text: t("pay.route.card.moving") };
+      return { title, text: v.auto.kind === "armed" ? t("pay.route.card.movingAuto") : t("pay.route.card.moving") };
     case "ready":
       // Ready stays ready once the funds arrived: they may have been spent since, or arrived short.
       // Below the amount itself, step 2 needs other coins for more than its fee.
-      return { title, text: v.arrivedDuffs >= v.amountDuffs ? t("pay.route.card.ready") : t("pay.route.card.readyShort", { amount: amount(v.amountDuffs) }) };
+      if (v.arrivedDuffs < v.amountDuffs) return { title, text: t("pay.route.card.readyShort", { amount: amount(v.amountDuffs) }) };
+      if (v.auto.kind !== "armed") return { title, text: t("pay.route.card.ready") };
+      return { title, text: encrypted ? t("pay.route.card.readyAuto") : t("pay.route.card.readyAutoOpen") };
     case "sent":
       return { title, text: t("pay.route.card.sent") };
     case "notMoved":
@@ -92,6 +117,13 @@ export function routeText(v: SendRouteView, amount: (duffs: number) => string): 
       if (!v.step1Known) return { title, text: v.state.moved ? t("pay.route.card.cancelledUnknown") : t("pay.route.card.cancelledNoRecord", { source }) };
       return { title, text: v.state.moved ? t("pay.route.card.cancelledMoved") : t("pay.route.card.cancelledNotMoved") };
   }
+}
+
+/** Why step 2 did not run on its own, as Finish's refusal reads; `null` unless it was refused
+ * while the route is still open (Finish is offered). */
+export function autoRefusalText(v: SendRouteView, f: RouteErrorFormat): string | null {
+  if (v.auto.kind !== "refused" || !routeOpen(v)) return null;
+  return t("pay.route.card.autoRefused", { reason: routeErrorText(v.auto.error, "finish", f) });
 }
 
 export type Busy = "start" | "finish" | "cancel" | "dismiss";
@@ -129,11 +161,12 @@ export class SendRouteFlow extends Model {
     }
   }
 
-  /** Step 1 of `q` under a `platformOp` grant of its caps. `null`: the grant was declined or the call refused. */
-  start(q: SendRouteQuote): Promise<SendRouteView | null> {
+  /** Step 1 of `q` under a `platformOp` grant of its caps; `auto`: the confirm note said step 2 runs
+   * on its own. `null`: the grant was declined or the call refused. */
+  start(q: SendRouteQuote, auto: boolean): Promise<SendRouteView | null> {
     return this.run("start", null, async () => {
       const grant = { kind: "platformOp" as const, maxDuffs: q.grant.maxDuffs, maxCredits: q.grant.maxCredits };
-      const got = await this.grants.withGrant(grant, this.walletId, (g: AuthGrant) => this.api.sendRouteStart(this.walletId, q.source, q.recipient, q.amountDuffs, q.step1Credits, g.id));
+      const got = await this.grants.withGrant(grant, this.walletId, (g: AuthGrant) => this.api.sendRouteStart(this.walletId, q.source, q.recipient, q.amountDuffs, q.step1Credits, auto, g.id));
       return got?.value ?? null;
     });
   }

@@ -903,7 +903,7 @@ function walletBehind(t: ThemeName | null, stopped: boolean, empty: boolean): Wo
 }
 
 /** `w` with one two-step payment (sendRoute.ts) at the wallet's own receive address. */
-function withRoute(w: World, source: SendRouteSource, state: SendRouteView["state"], seen: Partial<Pick<SendRouteView, "arrivedDuffs" | "step1Known">> = {}): World {
+function withRoute(w: World, source: SendRouteSource, state: SendRouteView["state"], seen: Partial<Pick<SendRouteView, "arrivedDuffs" | "step1Known" | "auto">> = {}): World {
   const own = receiveAddress(w.wallets[0], 0, null).address;
   w.sendRoutes = { [FIXTURE_WALLET_ID]: [{ ...seededRoute(source, state, own), ...seen }] };
   return w;
@@ -1217,6 +1217,15 @@ const SCENARIOS = {
   "two-step-ready": (t) => withRoute(base(t), "platform", { kind: "ready" }),
   /** A two-step payment from Shielded cancelled after step 1: the funds stay in the Dash wallet. */
   "two-step-cancelled": (t) => withRoute(base(t), "shielded", { kind: "cancelled", moved: true }),
+  /** Funded, and payments use the signing window: a two-step payment's step 2 runs on its own. */
+  "funded-signing-window": (t) => ({ ...base(t, "default", true), paymentAuth: false }),
+  /** Started in this run: step 2 sends on its own once the funds arrive. */
+  "two-step-moving-auto": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "moving" }, { auto: { kind: "armed" } }),
+  /** Ready and armed: step 2 runs on its own while the wallet is unlocked; Finish sends it now. */
+  "two-step-ready-auto": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { auto: { kind: "armed" } }),
+  /** The automatic step 2 was refused (the network rejected it): Finish and Cancel are offered with the reason. */
+  "two-step-auto-refused": (t) =>
+    withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { auto: { kind: "refused", error: { code: "send.broadcast_rejected", message: "fixture: broadcast rejected", data: null } as AppError } }),
   /** Cancelled while the Shielded history couldn't be read: whether step 1 moved anything isn't known yet. */
   "two-step-cancelled-unknown": (t) => withRoute(base(t), "shielded", { kind: "cancelled", moved: true }, { step1Known: false }),
   /** Given up for a new payment while the Shielded history held no record of step 1, which a read can miss. */
