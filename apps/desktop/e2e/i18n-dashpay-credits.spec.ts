@@ -354,10 +354,14 @@ test.describe("amounts keep their order under ar-XB", () => {
       await inOrder(page.getByTestId("topup-quote").locator(".detail-value").nth(n), row);
     });
 
-  for (const [id, row] of [["credits", "the credits"], ["duffs", "the Dash received"], ["fee", "the fee"], ["core-fee", "the network fee"], ["total", "the total"]])
+  for (const [id, row] of [["duffs", "the Dash received"], ["fees-total", "the fees"], ["fee", "the fee"], ["core-fee", "the network fee"], ["total", "the total"]])
     test(`the withdraw confirmation's ${row.slice(4)}: the amount comes before its unit`, async ({ page }) => {
       await open(page);
       await withdrawQuote(page);
+      if (id === "fee" || id === "core-fee") {
+        await page.getByTestId("withdraw-quote-fees-toggle").click();
+        await expect(page.getByTestId("withdraw-quote-fees-toggle")).toHaveAttribute("aria-expanded", "true");
+      }
       await inOrder(page.getByTestId(`withdraw-quote-${id}`), row);
     });
 

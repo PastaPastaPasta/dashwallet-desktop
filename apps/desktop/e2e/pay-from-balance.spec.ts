@@ -74,7 +74,7 @@ test("PAY-FROM pays a contact from the Platform balance", async ({ page }) => {
   await page.getByTestId("pay-balance-go").click();
   await authorize(page);
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
-  await expect(page.getByTestId("pay-balance-outcome-text")).toHaveText("Payment sent. It arrives in Bob Builder’s wallet once the Dash network processes it. This can take a while.");
+  await expect(page.getByTestId("pay-balance-outcome-text")).toHaveText("The payment is on its way to Bob Builder’s wallet.");
   await page.getByTestId("pay-balance-done").click();
   await expect(page.getByTestId("pay-amount")).toHaveValue("");
   // The next payment opens on the Dash wallet again (P16).

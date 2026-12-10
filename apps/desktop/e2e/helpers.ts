@@ -162,7 +162,6 @@ export async function openTransfer(page: Page, route: TransferRoute) {
   const body = page.getByTestId("transfer-body");
   await page.getByTestId("shortcut-transfer").click();
   await body.waitFor();
-  if ((await body.getAttribute("data-view")) === "steps" && (await body.getAttribute("data-route")) !== route) await page.getByTestId("transfer-choose-route").click();
   if (route === "platformToCore" || route === "platformToShielded" || route === "shieldedToCore" || route === "shieldedToPlatform") {
     const pool = route === "platformToCore" || route === "platformToShielded" ? "platform" : "shielded";
     if (!(await page.getByTestId(`transfer-picker-${pool}`).isVisible())) await page.getByTestId("transfer-from").click();

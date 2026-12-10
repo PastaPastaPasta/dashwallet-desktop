@@ -6,13 +6,14 @@
 
 import { useId } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { CostTable, NetworkInfo } from "../../api/generated/types";
+import type { CostTable, NetworkInfo, WithdrawQuote } from "../../api/generated/types";
 import { CREDITS_PER_DUFF } from "../../api/pending";
 import { useBackend, useReceiveAddress } from "../../api/queries";
 import { useDebounced } from "../../app/useDebounced";
 import { useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
-import { payoutFeeCredits, ReviewSummary } from "../../components/ReviewSummary";
+import { confirmedFees, payoutFeeCredits, ReviewSummary } from "../../components/ReviewSummary";
+import { TransferOutcome } from "../../components/TransferOutcome";
 import { Sheet } from "../../components/sheet";
 import { creditBalance } from "../../dashpay/profile";
 import {
@@ -133,11 +134,36 @@ function FormStep({ flow, walletId, identity, costs, network }: { flow: Withdraw
 }
 
 /** W2: the quote and Confirm & withdraw under its grant. */
-function ConfirmStep({ flow, walletId, credits, amount }: { flow: WithdrawFlow; walletId: string; credits: (c: string) => string; amount: (duffs: number) => string }) {
+/** An identity withdrawal's review of `q` to `destination`. */
+export function WithdrawReview({ quote: q, destination, amount, remember }: { quote: WithdrawQuote; destination: string | null; amount: (duffs: number) => string; remember?: { owner: object; key: unknown } }) {
   const t = useT();
+  const payoutFee = payoutFeeCredits(q.credits, q.expectedDuffs);
+  return (
+    <ReviewSummary
+      testId="withdraw-quote"
+      source="identity"
+      remember={remember}
+      address={destination ?? undefined}
+      addressId="withdraw-quote-to"
+      received={BigInt(q.expectedDuffs) * CREDITS_PER_DUFF}
+      receivedId="withdraw-quote-duffs"
+      receivedBound="about"
+      taken={BigInt(q.credits) + BigInt(q.feeCredits)}
+      takenId="withdraw-quote-total"
+      takenBound="atMost"
+      duffs={amount}
+      fees={[
+        { label: t("transfer.review.platformFeeAtMost"), credits: BigInt(q.feeCredits), testId: "withdraw-quote-fee", bound: "atMost" },
+        { label: t("transfer.review.networkFeeAbout"), credits: payoutFee, testId: "withdraw-quote-core-fee", bound: "about" },
+      ]}
+    />
+  );
+}
+
+function ConfirmStep({ flow, walletId, credits, amount }: { flow: WithdrawFlow; walletId: string; credits: (c: string) => string; amount: (duffs: number) => string }) {
+  useT();
   const quote = useWithdrawQuote(walletId, flow.identity, flow.amount);
   const q = quote.data;
-  const payoutFee = q ? BigInt(payoutFeeCredits(q.credits, q.expectedDuffs)) : 0n;
   return (
     <>
       <p className="sheet-text">{C.confirm.message}</p>
@@ -150,25 +176,7 @@ function ConfirmStep({ flow, walletId, credits, amount }: { flow: WithdrawFlow; 
           {C.confirm.quoting}
         </p>
       ) : (
-        <ReviewSummary
-          testId="withdraw-quote"
-          source="identity"
-          address={flow.destination ?? undefined}
-          addressId="withdraw-quote-to"
-          received={BigInt(q.expectedDuffs) * CREDITS_PER_DUFF}
-          receivedId="withdraw-quote-duffs"
-          receivedBound="about"
-          taken={BigInt(q.credits) + BigInt(q.feeCredits)}
-          takenId="withdraw-quote-total"
-          takenBound="atMost"
-          amount={{ credits: BigInt(q.credits), testId: "withdraw-quote-credits" }}
-          duffs={amount}
-          fees={[
-            { label: t("transfer.review.platformFeeAtMost"), credits: BigInt(q.feeCredits), testId: "withdraw-quote-fee" },
-            { label: t("transfer.review.networkFeeAbout"), credits: payoutFee, testId: "withdraw-quote-core-fee" },
-          ]}
-          fromAmount={payoutFee > 0n ? "network" : undefined}
-        />
+        <WithdrawReview quote={q} destination={flow.destination} amount={amount} remember={{ owner: flow, key: flow.amount }} />
       )}
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" data-testid="withdraw-back" disabled={flow.running} onClick={() => flow.back()}>
@@ -183,17 +191,17 @@ function ConfirmStep({ flow, walletId, credits, amount }: { flow: WithdrawFlow; 
 }
 
 export function WithdrawSheet({ flow, walletId, network, costs }: { flow: WithdrawFlow; walletId: string; network: NetworkInfo; costs: CostTable | undefined }) {
-  useT();
+  const t = useT();
   useModel(flow);
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  const outcomeId = useId();
   if (!flow.open) return <GrantSheet grants={flow.grants} />;
   const amount = (duffs: number) => (discreet ? shown.masked() : `${shown.compact(duffs)} ${shown.name}`);
   // A credit figure as Dash at the table's rate, else in credits (as the credits block).
   const credits = (c: string) => creditBalance(c, costs, discreet, amount, shown.masked());
   const { step, outcome } = flow;
   const named = refusalDocument(flow.error);
+  const confirmedLine = confirmedFees(flow, flow.amount);
   return (
     <>
       <Sheet title={C.title} width="small" testId="withdraw-sheet" onClose={() => flow.close()}>
@@ -210,20 +218,22 @@ export function WithdrawSheet({ flow, walletId, network, costs }: { flow: Withdr
             </div>
           )}
           {step === "done" && outcome && (
-            <div role="status" className="topup-outcome">
-              <p className="topup-title" id={`${outcomeId}-title`} data-testid="withdraw-outcome-title">
-                {C.done.title}
-              </p>
-              <p className="sheet-text" id={`${outcomeId}-text`} data-testid="withdraw-outcome-text">
-                {C.done.text(outcome.expectedDuffs === null ? credits(outcome.credits) : amount(outcome.expectedDuffs), flow.destination ?? "")}{" "}
-                {outcome.remainingCredits === null ? C.done.landed : C.done.balance(credits(outcome.remainingCredits))}
-              </p>
-              <div className="sheet-actions">
-                <DashButton variant="filledBlue" size="large" data-testid="withdraw-done" data-result-action aria-describedby={`${outcomeId}-title ${outcomeId}-text`} onClick={() => flow.close()}>
-                  {C.ok}
-                </DashButton>
-              </div>
-            </div>
+            <TransferOutcome
+              kind={network.kind}
+              prefix="withdraw"
+              success
+              title={C.done.title}
+              text={t.rich("dashpay.withdraw.done.text", {
+                amount: <bdi dir="ltr">{outcome.expectedDuffs === null ? credits(outcome.credits) : amount(outcome.expectedDuffs)}</bdi>,
+                to: <bdi dir="ltr">{flow.destination ?? ""}</bdi>,
+              })}
+              fees={confirmedLine && { line: confirmedLine, duffs: amount }}
+              details={<>
+                <p>{C.done.timing}</p>
+                <p>{outcome.remainingCredits === null ? C.done.landed : C.done.balance(credits(outcome.remainingCredits))}</p>
+              </>}
+              onDone={() => flow.close()}
+            />
           )}
           {step === "refused" && (
             <>

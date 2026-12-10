@@ -3619,8 +3619,16 @@ fn a_metered_fee_above_the_estimate_stays_within_the_grant() {
     }
     let four = WithdrawAmount::Credits { credits: 4 * DASH };
     let q = w.quote(four).unwrap();
-    let estimate = Limits::at(PlatformVersion::latest()).unwrap().fee(4);
+    let version = PlatformVersion::latest();
+    let limits = Limits::at(version).unwrap();
+    let estimate = limits.fee(4);
     assert_eq!(q.fee_credits, estimate);
+    assert_eq!(q.withdrawal_credits, 4 * DASH);
+    assert_eq!(q.credits - q.withdrawal_credits, limits.keep(4));
+    assert_eq!(
+        q.expected_duffs,
+        withdrawal::expected_duffs(4 * DASH, version).unwrap()
+    );
     let metered = estimate + 7_000_000;
     w.net.set_fee(metered);
     w.net.then(Act::FeeSourceFundedThenExecutes(DASH));

@@ -113,6 +113,32 @@ afterEach(() => {
   resetPlatformShields();
 });
 
+it.each(["before", "after"])("reopens a mixing transfer %s its failed start settles", async (when) => {
+  const { t, mix, mixApi } = model();
+  const response = deferred<never>();
+  mixApi.coinjoinSettings.mockResolvedValue({ targetAmountDash: 2 });
+  mixApi.coinjoinLimits.mockResolvedValue({ minMixingBalance: 1, minAmountDash: 2, maxAmountDash: 1000, denominations: [100_000], maxCollateralAmount: 40_000 });
+  mixApi.coinjoinStatus.mockResolvedValue({ state: "idle", balances: { plainMixable: 500_000_000, fullyMixed: 0, mixableUnfinished: 0 } });
+  mixApi.listWallets.mockResolvedValue([]);
+  mixApi.startMixing.mockReturnValue(response.promise);
+  t.start("coreToMixing");
+  mix.setText("2");
+  const starting = mix.start(200_000_000, 500_000_000, String);
+  await vi.waitFor(() => expect(mixApi.startMixing).toHaveBeenCalledTimes(1));
+  t.close();
+  if (when === "before") {
+    t.start("coreToShielded");
+    expect(t.route).toBe("coreToMixing");
+    expect(mix.busy).toBe(true);
+  }
+  response.reject(new Error("Mixing could not start"));
+  await expect(starting).resolves.toBe(false);
+  if (when === "after") t.start("coreToShielded");
+  expect(t.route).toBe("coreToMixing");
+  expect(mix.problem).toBeTruthy();
+  expect(mix.text).toBe("2");
+});
+
 describe("pending transfers", () => {
   it.each([
     ["broadcast", "Sent. Don't send it again: Activity shows it until it's confirmed."],
@@ -181,7 +207,7 @@ describe("pending transfers", () => {
     t.start("platformToCore");
     t.review();
 
-    await move.move({ grant: { maxDuffs: 0, maxCredits: "1000" }, to: "fixture", exitOf: null, credits: "1000", feeCredits: "0" });
+    await move.move({ grant: { maxDuffs: 0, maxCredits: "1000" }, to: "fixture", exitOf: null, withdrawalCredits: "1000" });
 
     expect(t.shown).toBe(false);
     expect(showToast).toHaveBeenCalledExactlyOnceWith("Sent");
@@ -910,27 +936,15 @@ describe("the sheet over the routes' flows", () => {
     expect([t.route, shielded.open, shielded.kind, t.begunRoute]).toEqual(["shieldedToPlatform", true, "toPlatform", "shieldedToPlatform"]);
   });
 
-  it("leaves the shared Shielded flow alone while another of its moves runs", () => {
-    const { t, shielded } = model();
-    shielded.begin("out");
-    shielded.running = true;
-    shielded.close();
-    t.start("coreToShielded");
-    expect([shielded.open, shielded.kind, t.begunRoute]).toEqual([false, "out", null]);
-    t.pick("from", "shielded", POOLS);
-    expect([t.route, shielded.open, t.begunRoute]).toEqual(["shieldedToCore", true, "shieldedToCore"]);
-  });
-
-  it("offers another route without interrupting a running transfer", () => {
+  it("reopens the in-flight route instead of starting another transfer", () => {
     const { t, shielded, move } = model();
     t.start("coreToShielded");
     shielded.running = true;
     shielded.step = "running";
-    t.chooseRoute();
-    expect([t.shown, t.picking, t.stepFlow(), shielded.running, shielded.open]).toEqual([true, "from", null, true, false]);
-    t.pick("from", "platform", POOLS);
-    t.pick("to", "core", POOLS);
-    expect([t.route, move.open, shielded.running]).toEqual(["platformToCore", true, true]);
+    t.close();
+    expect([t.shown, shielded.running, shielded.open]).toEqual([false, true, false]);
+    t.start("platformToCore");
+    expect([t.shown, t.stepFlow(), shielded.running, move.open]).toEqual([true, "coreToShielded", true, false]);
   });
 
   it("shows Platform → Dash wallet's own confirmation only after Continue", () => {

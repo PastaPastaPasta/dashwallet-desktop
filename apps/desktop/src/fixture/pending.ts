@@ -22,6 +22,7 @@ import { FIXTURE_DATA_DIR } from "./settings";
 
 /** What a move costs the fixture's wallet, in credits. */
 const MOVE_FEE_CREDITS = 2_000_000n;
+const MULTI_INPUT_MOVE_RESERVE = 10_000_000n;
 /** A send's fee estimate (dpp's: 500,000 per input, 6,000,000 for the output, one input); the least
  * a send pays (dpp's minimum output). The fee is taken from its source address, whatever it holds then. */
 const SEND_FEE_CREDITS = 6_500_000n;
@@ -415,12 +416,16 @@ export function contactPayout(world: Ctx["world"], walletId: string, credits: st
   return { reference, state };
 }
 
+function moveReserve(p: PlatformWorld): bigint {
+  return moveSources(p).filter((a) => BigInt(a.credits) > 0n).length >= 4 ? MULTI_INPUT_MOVE_RESERVE : MOVE_FEE_CREDITS;
+}
+
 /** The credits a move of `amount` takes: all of them, or that many (the quote's refusals). */
 function moveCredits(p: PlatformWorld, amount: WithdrawAmount): bigint {
   const available = sum(moveSources(p));
-  // An amount is the withdrawal, as the engine's: the move also keeps its fee.
-  const credits = amount.kind === "all" ? available : BigInt(amount.credits) + MOVE_FEE_CREDITS;
-  if (available === 0n || credits <= MOVE_FEE_CREDITS) throw fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(MOVE_FEE_CREDITS + 1n), available: String(available) });
+  const reserve = moveReserve(p);
+  const credits = amount.kind === "all" ? available : BigInt(amount.credits) + reserve;
+  if (credits <= reserve) throw fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(reserve + 1n), available: String(available) });
   if (credits > available) throw fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(credits), available: String(available) });
   return credits;
 }
@@ -451,7 +456,13 @@ function quote(ctx: Ctx, walletId: string, amount: WithdrawAmount): MoveToCoreQu
     }
   }
   const to = HANDLERS.current_receive_address!({ walletId }, ctx).address;
-  return { credits: String(credits), feeCredits: String(MOVE_FEE_CREDITS), expectedDuffs: Number((credits - MOVE_FEE_CREDITS) / CREDITS_PER_DUFF), to, grant: { maxDuffs: 0, maxCredits: String(credits) }, exitOf: namedExitOf(p)?.id ?? null };
+  const reserve = moveReserve(p);
+  const withdrawal = credits - reserve;
+  const networkFee = reserve > MOVE_FEE_CREDITS ? 190 : 0;
+  const expectedDuffs = Number(withdrawal / CREDITS_PER_DUFF) - networkFee;
+  // As the engine's: a payout that can't cover its own Core fee is refused, never quoted below one duff.
+  if (expectedDuffs < 1) throw fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(credits + BigInt(networkFee + 1) * CREDITS_PER_DUFF), available: String(sum(moveSources(p))) });
+  return { credits: String(credits), feeCredits: String(MOVE_FEE_CREDITS), withdrawalCredits: String(withdrawal), expectedDuffs, to, grant: { maxDuffs: 0, maxCredits: String(credits) }, exitOf: namedExitOf(p)?.id ?? null };
 }
 
 /** A shield from the Platform addresses' rules (credits, C-routes C1-4): the pool's flat fee, which input 0
@@ -1118,6 +1129,8 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     // held item too small to cancel, the move or that item.
     const winner = state === "done" ? id : state === "failed" ? (p.nextMove === "lostToCancel" ? newestCancel : (cancelled ?? direct)) : null;
     const feeCredits = state === "done" ? q.feeCredits : null;
+    const unspent = feeCredits === null ? 0n : BigInt(q.credits) - BigInt(q.withdrawalCredits) - BigInt(feeCredits);
+    const feeSource = unspent > 0n ? moveSources(p)[0] : undefined;
     const exit = exitInputs(p);
     const lost = state === "failed" ? heldTopUp(p)?.id : undefined;
     // The exit of a held send: its document says which of the two went through; neither is replaced.
@@ -1141,7 +1154,10 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     ];
     // A move that is `done` has emptied the addresses it took from; a lost exit's top-up landed as a done
     // one does; a `pending` one has not been seen yet.
-    if (state === "done") p.addresses = exit ? p.addresses.filter((a) => !exit.includes(a.address)) : [];
+    if (state === "done") {
+      p.addresses = exit ? p.addresses.filter((a) => !exit.includes(a.address)) : [];
+      if (feeSource) p.addresses.push({ ...feeSource, credits: String(unspent) });
+    }
     if (lost) landHeldTopUp(ctx, lost);
     // A lost exit of a send: the send went through, its recipient paid. Of a cancel: the cancel went
     // through (the amount less its fee back on its own address), or what it cancels did. Of an item too

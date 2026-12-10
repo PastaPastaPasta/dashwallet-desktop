@@ -1,5 +1,6 @@
 // The Pay page's engine draft (U-03 D6, E0-13 D8): made on first use, closed through
-// `closeSendDraft` when the page goes, the wallet changes or the vault locks. A broadcast of
+// `closeSendDraft` when the page goes (after any payment it started settles), the wallet changes
+// or the vault locks. A broadcast of
 // this page still running at that moment may reach the network, and DEC-67's line says so; the
 // close waits for it, so the draft and its prepared transaction outlive no answer and drop none.
 //
@@ -15,6 +16,8 @@ import { useCallback, useEffect, useRef } from "react";
 import { hasCode } from "../../api/backend";
 import type { BroadcastOutcome, ChangePolicy, CoinSource, FeeMode, PreparedTxHandle, AppError, TxEstimate } from "../../api/generated/types";
 import { closeSendDraft } from "../../api/send";
+import { subscribeWalletGate, walletGateClosed } from "../../api/lockGate";
+import { ui } from "../../app/ui";
 import { useBackend } from "../../api/queries";
 import { showToast } from "../../components/toast";
 import type { Recipient } from "../../api/generated/types";
@@ -50,6 +53,10 @@ export interface DraftApi {
   abandon(draft: number, prepared: number): Promise<void>;
   /** Closes the draft (if any); the next write makes a new one. */
   close(): Promise<void>;
+  /** Keeps the draft for a payment from Send until it settles: a page that goes meanwhile closes it
+   * when the returned release runs, not before. A lock or another wallet shown still closes it at once,
+   * whether or not the page is still there. */
+  own?(): () => void;
 }
 
 const CLOSED: AppError = { code: "send.cancelled", message: "The payment form was closed.", data: null };
@@ -63,6 +70,12 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
   const generation = useRef(0);
   /** The hook's page is gone (between the unmount cleanup and a remount, as StrictMode does). */
   const disposed = useRef(false);
+  /** Payments started from this draft that have not settled (`own`). */
+  const owners = useRef(0);
+  /** A lock or another wallet came while a gone page's payment was under way: nothing more is written for it. */
+  const voided = useRef(false);
+  /** Ends the watch for a lock or another wallet kept while a gone page's payment settles. */
+  const unwatch = useRef<(() => void) | null>(null);
   /** A locked vault signs nothing: no draft is made for it either. */
   const lockedNow = useRef(locked);
   lockedNow.current = locked;
@@ -96,7 +109,7 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
   const write = useCallback(
     async <T,>(gen: number, spec: DraftSpec, then: (d: number) => Promise<T>, replace: boolean): Promise<T> => {
       for (let attempt = 0; ; attempt++) {
-        if (generation.current !== gen || lockedNow.current) throw CLOSED;
+        if (generation.current !== gen || lockedNow.current || voided.current) throw CLOSED;
         if (!draft.current) draft.current = giftOrderId
           ? (giftProvider === "ctx"
             ? b.ctxGiftCardDraft(walletId, giftOrderId)
@@ -180,18 +193,58 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
 
   const abandon = useCallback(async (d: number, prepared: number) => void (await b.draftAbandon(d, prepared).catch(() => null)), [b]);
 
-  // The page goes or shows another wallet: its draft goes too.
+  const own = useCallback(() => {
+    owners.current++;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      owners.current--;
+      if (owners.current === 0 && disposed.current) {
+        unwatch.current?.();
+        void close();
+      }
+    };
+  }, [close]);
+
+  // The page goes: its draft goes too, once no payment it started is still settling. A lock or
+  // another wallet (which take the page down too) closes it at once.
   useEffect(() => {
     disposed.current = false;
+    voided.current = false;
+    unwatch.current?.();
     return () => {
       disposed.current = true;
-      void close();
+      const invalidated = () => {
+        const shown = ui.get().walletId;
+        return walletGateClosed() || (shown !== null && shown !== walletId);
+      };
+      if (invalidated()) voided.current = true;
+      if (owners.current === 0 || voided.current) return void close();
+      const check = () => {
+        if (!invalidated()) return;
+        voided.current = true;
+        unwatch.current?.();
+        void close();
+      };
+      const stops = [subscribeWalletGate(check), ui.subscribe(check)];
+      unwatch.current = () => {
+        stops.forEach((stop) => stop());
+        unwatch.current = null;
+      };
     };
+  }, [close, walletId]);
+  // Another wallet: the draft goes at once.
+  const shownWallet = useRef(walletId);
+  useEffect(() => {
+    if (shownWallet.current === walletId) return;
+    shownWallet.current = walletId;
+    void close();
   }, [close, walletId]);
   // A lock stops new signatures; a new draft is made after the unlock.
   useEffect(() => {
     if (locked) void close();
   }, [close, locked]);
 
-  return { giftOrderId, giftProvider, estimate, prepare, createUnsigned, broadcast, abandon, close };
+  return { giftOrderId, giftProvider, estimate, prepare, createUnsigned, broadcast, abandon, close, own };
 }

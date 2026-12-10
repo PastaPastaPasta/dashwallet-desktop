@@ -193,14 +193,14 @@ describe("Enter on a withdrawal", () => {
     expect(startsOn(html)).toBe("close");
   });
 
-  it("closes the finished result: OK is its only marked action, takes focus and reads the outcome", () => {
+  it("closes the finished result: Done is its only marked action, takes focus and reads the outcome", () => {
     const html = withdraw((f) => {
       f.step = "done";
       f.amount = { kind: "all" };
       f.destination = TO;
       f.outcome = { credits: "100000000000", expectedDuffs: 99_960_000, remainingCredits: "0", withdrawal: "Fhz4yzJbYXHSZ7XxGFfHm2XpKMk5Wnq9sZcG2VbE3Lbf" };
     });
-    soleResult(html, "withdraw-done", `Withdrawal queued 0.9996 tDASH is on its way to ${TO}.`);
+    soleResult(html, "withdraw-done", `Withdrawal queued About 0.9996 tDASH is on its way to ${TO}.`);
   });
 
   it("marks nothing on a refusal, which offers Back as well as Close", () => {
@@ -269,14 +269,14 @@ const moveDone = (state: "done" | "pending") => (f: PlatformMoveFlow) => {
 
 describe("Platform to Dash wallet", () => {
   it("does not press Move on the confirm step", () => {
-    const quote: MoveToCoreQuote = { credits: "40000000000", feeCredits: "10000000", expectedDuffs: 39_990_000, to: TO, grant, exitOf: null };
+    const quote: MoveToCoreQuote = { credits: "40000000000", feeCredits: "10000000", withdrawalCredits: "39990000000", expectedDuffs: 39_990_000, to: TO, grant, exitOf: null };
     const flow = moveFlow((f) => void (f.step = "confirm"));
     confirmStep(render(inSheet(createElement(MoveBody, { flow, walletId: WALLET, network, block: null })), (c) => c.setQueryData(keys.platformMoveQuote(WALLET), quote)), "platform-move-go");
   });
 
   it("Close is marked and reads the outcome, except where Transfer's Continue is beside it", () => {
     const move = (soleClose?: boolean) => render(inSheet(createElement(MoveBody, { flow: moveFlow(moveDone("done")), walletId: WALLET, network, block: null, soleClose })));
-    soleResult(move(), "platform-move-done", "About 0.39990000 tDASH on its way to your Dash wallet");
+    soleResult(move(), "platform-move-done", "On its way");
     expect(marked(move(false))).toEqual([]);
   });
 
@@ -309,6 +309,7 @@ describe("Transfer, Platform to Shielded: the move's Close", () => {
       f.outcome = { id: "ps-1", credits: "100000000", feeCredits: state === "done" ? "2000000" : null, state, mayLand: state === "pending" };
       const html = render(createElement(TransferSheet, { walletId: `${WALLET}-${state}`, network }));
       expect(marked(html), state).toEqual(["platform-shield-done"]);
+      if (state === "done") expect(html).toContain("is in your Shielded balance after its next sync.");
     }
   });
 });
@@ -393,7 +394,7 @@ describe("Move mixed coins", () => {
   });
 
   it("Close is marked on a move done and reads the outcome", () => {
-    soleResult(done(null, null), "move-mixed-close", "0.29999812 tDASH sent to your Dash wallet");
+    soleResult(done(null, null), "move-mixed-close", "Sent to Dash wallet");
   });
 
   it("not beside Resend after an unknown outcome; marked once the resend resolved it", () => {
@@ -442,7 +443,7 @@ describe("Return to Core", () => {
   });
 
   it("Close is marked on a return done and reads the outcome", () => {
-    soleResult(done(null, null), "return-to-core-close", "0.29999812 tDASH sent to your Dash wallet");
+    soleResult(done(null, null), "return-to-core-close", "Sent to Dash wallet");
   });
 
   it("not beside Again after a partial return", () => {

@@ -253,7 +253,7 @@ export const coinjoin = {
     },
     shielded: {
       message: "Your whole CoinJoin balance goes into Shielded in one transaction. Dash Platform adds it to your private balance once the network has locked it.",
-      fee: "Network fee, at most",
+      fee: "Network fee, up to",
       poolFee: "Platform pool fee",
       gain: "Added to Shielded, at least",
     },

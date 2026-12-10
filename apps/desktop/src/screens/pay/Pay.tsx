@@ -16,6 +16,7 @@ import { shortId } from "../../contacts/model";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
+import { sendFor } from "../../platform/send";
 import { shieldedCanChange } from "../../shielded/flow";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../../shielded/spends";
 import { ShieldedSheet } from "../ShieldedSheet";
@@ -284,6 +285,10 @@ export function Pay({
     else clearAddressForm();
   }, contact === null ? "link" : null);
   const { phase } = sheets;
+  const sentInBackground = phase.kind === "result" && phase.dismissed && phase.outcome.kind === "sent";
+  useEffect(() => {
+    if (sentInBackground) sheets.done(false);
+  }, [sentInBackground, sheets]);
   const backToForm = () => {
     if (openedBy.current === "psbt") return psbtButton.current?.disabled === false ? psbtButton.current : psbtSummary.current;
     return retryButton.current ?? (reviewButton.current?.disabled === false ? reviewButton.current : contact ? amountField.current : recipientField.current);
@@ -358,6 +363,7 @@ export function Pay({
   const sourceNow = useRef(source);
   sourceNow.current = source;
   const selectSource = (next: PaySource) => {
+    if (sheets.held) return;
     keepHeight();
     setExplicitSource({ key: pickKey, source: next === "mixed" ? "core" : next });
     if (next === "mixed") setAdvanced({ ...advanced, coins: "mixed" });
@@ -492,7 +498,8 @@ export function Pay({
   const rowsSettled = more.every((r) => r.settled);
   const moreRecipients = more.every((r) => r.recipient !== null) ? more.map((r) => r.recipient!) : null;
   const spec = draftSpec(recipient, advanced, multi ? (rowsSettled ? moreRecipients : null) : []);
-  const hold = locked || held || sheets.held || balance.active || shieldedActive || scanner.busy || moveFirst || routeFromPlatform;
+  const platformSubmitting = useModel(sendFor(b, walletId)).running;
+  const hold = locked || held || platformSubmitting || sheets.held || balance.active || shieldedActive || scanner.busy || moveFirst || routeFromPlatform;
   const { estimate, general, notice: estimateNotice, fieldError, ready: estimated, offer } = useEstimate(walletId, draft, spec, advanced, hold, shown, revision);
   const ready = estimated && !amount.fiat.error;
   const notice = sheets.notice ?? estimateNotice;
@@ -650,6 +657,7 @@ export function Pay({
     <div ref={pageKeep}>
       <form className="pay-form pay-panel card-l1" data-testid={contact === null ? "pay-address-form" : "pay-contact-form"} aria-label={t("pay.recipient.form")} onSubmit={(e) => {
         e.preventDefault();
+        if (sheets.held) return;
         if (external) {
           continueInDex();
         } else if (moveFirst) {
@@ -678,7 +686,7 @@ export function Pay({
             external={external}
             contact={payee}
             found={found}
-            disabled={phase.kind !== "editing" || balanceOpen}
+            disabled={phase.kind !== "editing" || balanceOpen || platformSubmitting}
             addressError={addrError ?? fieldError("address")}
             shieldedHint={shieldedTo && !spendsOff}
             scanner={scanner}
@@ -771,7 +779,7 @@ export function Pay({
             ))}
             {!external && (
               <section className="pay-section">
-                <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} />
+                <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} />
               </section>
             )}
             {amountUnderFrom && amountFields}
@@ -943,8 +951,8 @@ export function Pay({
           }}
         />
       )}
-      {phase.kind === "sending" && <SendingSheet sending={phase.sending} network={network} />}
-      {phase.kind === "result" && (
+      {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
+      {phase.kind === "result" && !sentInBackground && (
         <ResultSheet outcome={phase.outcome} network={network} draft={draft} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={sheets.done} />
       )}
       {duplicateAsk !== null && (

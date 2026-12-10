@@ -259,6 +259,7 @@ test.describe("Pay", () => {
     // The spend grant was capped at the confirmed total.
     expect(await world(page, (w) => w.grants.map((g) => [g.grant.purpose, g.used]))).toEqual([[{ kind: "spend", maxDuffs: 50_000_226 }, true]]);
 
+    await page.getByTestId("pay-result-details").locator("summary").click();
     await page.getByTestId("pay-result-show").click();
     await expect(page.getByTestId("page-activity")).toBeVisible();
     await page.getByTestId("tx-detail-explorer").click();
@@ -368,6 +369,26 @@ test.describe("Pay", () => {
     expect(await world(page, (w) => w.wallets[0].rows[0].amount)).toBe(20_000_000);
     await sendWithPassphrase(page);
     await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+  });
+
+  test("Pay closes during broadcast and sends exactly once", async ({ page }) => {
+    await open(page);
+    await fillPayment(page, PAYEE, "0.5");
+    await review(page);
+    const sheet = page.getByTestId("pay-confirm");
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("draft_broadcast"));
+    await sendWithPassphrase(page);
+    await expect(sheet.getByRole("status").filter({ hasText: "Sending…" })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Close", exact: true })).toBeEnabled();
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    await release.evaluate((resume) => resume());
+    await expect(page.getByTestId("pay-address")).toHaveValue("");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByTestId("sidebar-activity").click();
+    await expect(page.getByTestId("tx-list")).toContainText("0.5");
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "draft_broadcast"))).toHaveLength(1);
   });
 
   test("an unknown broadcast keeps the transaction for Try again", async ({ page }) => {
@@ -599,7 +620,14 @@ test.describe("Pay", () => {
         queueSize: 0,
       };
     });
-    await page.evaluate(`(() => { const f = window.__dwFixture; f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId }); })()`);
+    await page.evaluate(() => {
+      const fixture = window.__dwFixture!;
+      const network = fixture.world.launch.network.dirName;
+      const { walletId, balances } = fixture.world.wallets[0].summary;
+      if (!balances) throw new Error("The restored wallet must have a balance");
+      fixture.emit({ kind: "balances", network, walletId, balances });
+      fixture.emit({ kind: "coinJoin", network, walletId });
+    });
     await fillPayment(page, PAYEE, "0.05");
     const reason =
       "The amount exceeds the 0.00000000 tDASH a normal payment can spend. Denominations this wallet cannot mix stay apart; choose Advanced ▸ Selected coins to spend them, which can link your coins.";
@@ -868,6 +896,7 @@ test.describe("Activity", () => {
     await fillPayment(page, PAYEE, "0.5");
     await review(page);
     await sendWithPassphrase(page);
+    await page.getByTestId("pay-result-details").locator("summary").click();
     await page.getByTestId("pay-result-show").click();
     await expect(page.getByTestId("tx-detail-facts")).toBeVisible();
 

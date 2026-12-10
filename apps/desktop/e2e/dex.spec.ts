@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { DexOrder, DexProvider } from "../src/api/generated/types";
-import { fixtureUrl, THEMES } from "./helpers";
+import { fixtureUrl, selectWallet, THEMES } from "./helpers";
 
 const SHOTS_DIR = process.env.DW_DEX_SHOTS_DIR || "";
 
@@ -11,6 +11,74 @@ async function shot(page: Page, name: string) {
   mkdirSync(SHOTS_DIR, { recursive: true });
   await page.screenshot({ path: join(SHOTS_DIR, `${name}.png`) });
 }
+
+for (const lock of [false, true]) {
+  const title = lock ? "Lock revokes a dismissed Swap authorization before it can broadcast"
+    : "returning to Swap during authorization cannot start another deposit";
+  test(title, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await page.getByTestId("dex-sell-confirm").click();
+    const calls = (command: string) => page.evaluate((name) => window.__dwFixture!.calls.filter((c) => c === name).length, command);
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
+    const sheet = page.getByTestId("pay-confirm");
+    await sheet.getByTestId("pay-confirm-passphrase").fill("demo");
+    await sheet.getByTestId("pay-confirm-send").click();
+    await expect.poll(() => calls("authorize")).toBe(1);
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await page.getByTestId("sidebar-home").click();
+    if (lock) {
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+      const unlock = page.getByTestId("lock-field");
+      await unlock.fill("demo");
+      await unlock.press("Enter");
+      await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+    }
+    await page.getByTestId("sidebar-swap").click();
+    await expect(page.getByTestId("dex-start-sell")).toBeDisabled({ timeout: 3000 });
+    expect(await calls("dex_sell_broadcast")).toBe(0);
+
+    await release.evaluate((resume) => resume());
+    if (lock) await expect.poll(() => calls("revoke_grant")).toBeGreaterThan(0);
+    else await expect(page.locator(".dex-order-row").filter({ hasText: "1.5 DASH" })).toHaveCount(1);
+    await expect(page.getByTestId("dex-start-sell")).toBeEnabled();
+    expect(await calls("dex_sell_broadcast")).toBe(lock ? 0 : 1);
+    expect(await calls("dex_record_sell_order")).toBe(lock ? 0 : 1);
+  });
+}
+
+test("another wallet shown, even briefly, cancels a dismissed Swap authorization before it can broadcast", async ({ page }) => {
+  await page.goto(fixtureUrl("two-wallets", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-swap").click();
+  await page.getByTestId("dex-start-sell").click();
+  await page.getByTestId("dex-sell-amount").fill("1.5");
+  await page.getByTestId("dex-sell-next-dest").click();
+  await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+  await page.getByTestId("dex-sell-next-review").click();
+  await page.getByTestId("dex-sell-confirm").click();
+  const calls = (command: string) => page.evaluate((name) => window.__dwFixture!.calls.filter((c) => c === name).length, command);
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
+  const sheet = page.getByTestId("pay-confirm");
+  const pass = sheet.getByTestId("pay-confirm-passphrase");
+  if (await pass.isVisible()) await pass.fill("demo");
+  await sheet.getByTestId("pay-confirm-send").click();
+  await expect.poll(() => calls("authorize")).toBe(1);
+  await sheet.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await selectWallet(page, { index: 1 });
+  await selectWallet(page, { index: 0 });
+  await release.evaluate((resume) => resume());
+  await page.getByTestId("sidebar-swap").click();
+  await expect(page.getByTestId("dex-start-sell")).toBeEnabled();
+  expect(await calls("dex_sell_broadcast")).toBe(0);
+  expect(await calls("dex_record_sell_order")).toBe(0);
+});
 
 for (const theme of THEMES) {
   test(`Swap portal, Sell flow, and Buy deposit QR work cleanly (${theme})`, async ({ page }) => {
@@ -336,6 +404,33 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-portal")).toBeVisible();
   });
 
+  test(`A swap confirmation shows the recipient amount first and the debit once (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await page.getByTestId("dex-sell-confirm").click();
+    const sheet = page.getByTestId("pay-confirm");
+    await expect(sheet.locator(".confirm-amount")).toContainText("1.50000000");
+    const debit = await sheet.getByTestId("pay-confirm-total").locator(".amount-number").textContent();
+    expect(debit).not.toBe("1.50000000");
+    expect((await sheet.innerText()).split(debit!)).toHaveLength(2);
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dex_sell_broadcast"));
+    const pass = page.getByTestId("pay-confirm-passphrase");
+    if (await pass.isVisible()) await pass.fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(sheet.getByRole("status").filter({ hasText: "Sending…" })).toBeVisible();
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByTestId("dex-sell-confirm")).toBeDisabled();
+    await release.evaluate((resume) => resume());
+    await expect(page.getByTestId("dex-order-detail")).toContainText("1.5 DASH");
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dex_sell_broadcast"))).toHaveLength(1);
+  });
+
   test(`A lock while a swap deposit is broadcasting opens Swap on it after unlock, and no new swap starts (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-swap").click();
@@ -350,7 +445,7 @@ for (const theme of THEMES) {
     const pass = page.getByTestId("pay-confirm-passphrase");
     if (await pass.isVisible()) await pass.fill("demo");
     await page.getByTestId("pay-confirm-send").click();
-    await expect(page.getByRole("button", { name: "Sending…" })).toBeVisible();
+    await expect(page.getByTestId("pay-confirm").getByRole("status").filter({ hasText: "Sending…" })).toBeVisible();
 
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
     await expect(page.getByTestId("lock-field")).toBeVisible();

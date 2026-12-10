@@ -929,7 +929,7 @@ test.describe("Move to Dash wallet", () => {
     await page.getByTestId("platform-move-go").click();
     await expect(page.getByTestId("grant-sheet")).toBeVisible();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
+    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
     await shot(page, "light-platform-move-done");
     await page.getByTestId("platform-move-done").click();
     await expect(page.getByTestId("platform-card-amount")).toHaveCount(0);
@@ -1157,7 +1157,7 @@ test.describe("Shielded", () => {
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/tDASH sent/);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
     await page.getByTestId("shielded-done").click();
     await page.getByTestId("sidebar-home").click();
     await expect(page.getByTestId("breakdown-shielded")).toContainText("0.74");
@@ -1178,7 +1178,7 @@ test.describe("Shielded", () => {
     await expect(page.getByTestId("shielded-quote")).toBeVisible();
     // The quote's own pool fee, not a constant.
     await expect(page.getByTestId("shielded-quote-pool-fee")).toHaveText("0.00010000 tDASH");
-    await expect(page.getByTestId("shielded-pool-fee-note")).toHaveText("The Platform pool fee is fixed at about 0.00010000 tDASH, whatever you add.");
+    await expect(page.getByTestId("shielded-quote").locator(".review-summary-note")).toHaveCount(0);
     await expect(page.getByTestId("shielded-fee-warning")).toHaveText("Most of this goes to fees.");
     await shot(page, "light-shielded-fee-warning");
     await page.getByTestId("shielded-back").click();
@@ -1202,7 +1202,7 @@ test.describe("Shielded", () => {
     // What the prompt says for money moving (DEC-1058 #8).
     await expect(page.getByTestId("grant-sheet")).toContainText("Enter your passphrase to authorize this payment.");
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("On its way");
     await page.getByTestId("shielded-done").click();
     await page.getByTestId("sidebar-activity").click();
     await page.getByTestId("tx-list").waitFor();

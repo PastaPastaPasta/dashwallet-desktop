@@ -163,7 +163,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.getByTestId("transfer-continue").click();
       await page.getByTestId("platform-move-go").click();
       await authorize(page);
-      await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
+      await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
       expect(await callsOf(page, "platform_move_to_core")).toBe(1);
       await done(page, errors);
     });
