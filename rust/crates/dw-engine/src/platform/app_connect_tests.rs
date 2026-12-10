@@ -1623,6 +1623,30 @@ fn a_group_of_another_owner_is_refused() {
     assert_eq!(f.sheet(&devnet(request())), Err(ConnectError::Owner));
 }
 
+/// A sync pass holding the library lock: the sheet and the quote wait for
+/// it rather than read the snapshot, which shows no names (DEC-138) and so
+/// would refuse the wallet as having no username.
+#[test]
+fn a_sync_pass_holding_the_library_does_not_refuse_the_username() {
+    let f = Fixture::new();
+    let l = devnet(request());
+    assert_eq!(f.sheet(&l).unwrap().identities[0].username, "alice");
+    let (net, s, w) = (Arc::clone(&f.net), Arc::clone(&f.s), f.wallet);
+    let wm = f.s.manager().unwrap().wallet_manager_arc();
+    let (sheet, quote) = f.engine.block_on(async move {
+        let held = wm.write().await;
+        let read = tokio::spawn(async move {
+            let sheet = sheet(&*net, &s, w, &l).await;
+            (sheet, quote(&*net, &s, w, &l, &Fixture::choice()).await)
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        drop(held);
+        read.await.unwrap()
+    });
+    assert_eq!(sheet.unwrap().identities[0].username, "alice");
+    assert!(quote.is_ok(), "{quote:?}");
+}
+
 #[test]
 fn a_hint_for_an_identity_not_in_the_wallet_is_refused() {
     let f = Fixture::new();
