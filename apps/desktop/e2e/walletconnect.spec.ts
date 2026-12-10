@@ -147,3 +147,49 @@ test("WalletConnect shows a load failure with a retry instead of the setup hint"
   await page.getByTestId("walletconnect-retry").click();
   await expect(page.getByTestId("walletconnect-pair-card")).toBeVisible();
 });
+
+for (const status of ["scam", "domainMismatch"] as const) {
+  test(`WalletConnect makes Reject primary and Approve destructive for ${status} proposals`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", "light", "&network=testnet"));
+    await page.getByTestId("hero").waitFor();
+    await page.evaluate((verifyStatus) => {
+      const w = window.__dwFixture!.world;
+      w.walletConnect = {
+        ...(w.walletConnect ?? {}),
+        proposals: [
+          {
+            handle: "5001",
+            id: "1001",
+            pairingTopic: "ab".repeat(32),
+            name: "Fixture Suspicious Dapp",
+            description: "Testnet dapp requesting DashPay identity access over WalletConnect v2.",
+            url: "https://suspicious-dapp.fixture.invalid",
+            icon: null,
+            verifyStatus,
+            chains: ["dashevo:dash-testnet-51"],
+            methods: ["dashevo_getIdentities"],
+            expiresAt: Math.floor(Date.now() / 1000) + 300,
+          },
+        ],
+      };
+    }, status);
+
+    await page.getByTestId("sidebar-settings").click();
+    await wcToggle(page).check();
+    await page.getByTestId("sidebar-walletConnect").click();
+    await expect(page.getByTestId("walletconnect-proposal-sheet")).toBeVisible();
+
+    const reject = page.getByTestId("wc-proposal-reject");
+    const approve = page.getByTestId("wc-proposal-approve");
+    await expect(reject).toHaveClass(/\bdash-button-filledBlue\b/);
+    await expect(reject).toBeFocused();
+    await expect(approve).toHaveClass(/\bdash-button-plainRed\b/);
+    const rejectBox = await reject.boundingBox();
+    const approveBox = await approve.boundingBox();
+    expect(rejectBox!.x).toBeGreaterThan(approveBox!.x);
+
+    await reject.click();
+    await expect(page.getByTestId("walletconnect-proposal-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("walletconnect-no-sessions")).toBeVisible();
+  });
+}
