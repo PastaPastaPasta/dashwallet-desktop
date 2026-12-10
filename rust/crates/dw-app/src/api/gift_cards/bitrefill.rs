@@ -353,10 +353,14 @@ impl Bitrefill {
         )
         .await
         .map_err(|e| TokenError::Transient(e.into_app()))?;
-        let text = String::from_utf8(bytes)
-            .map_err(|_| TokenError::Transient(fail("Bitrefill returned an unreadable response.")))?;
+        let text = Zeroizing::new(String::from_utf8(bytes).map_err(|_| {
+            TokenError::Transient(fail("Bitrefill returned an unreadable response."))
+        })?);
         if !status.is_success() {
-            let err = provider_http_error(status, &text);
+            let err = AppError::invalid_argument(format!(
+                "Bitrefill sign-in request failed (HTTP {}).",
+                status.as_u16()
+            ));
             if matches!(status, StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED) {
                 let oauth_code = serde_json::from_str::<Value>(&text)
                     .ok()

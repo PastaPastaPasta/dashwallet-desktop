@@ -33,7 +33,7 @@ export const home = {
   mixed: { mixing: "Mixing" },
   poolInfo: {
     mixing: { title: "Mixing balance", text: "Funds handed to CoinJoin that are not fully mixed yet. They show as Mixed once mixing finishes them. Stopping mixing returns to Core the Dash wallet funds set aside for mixing that are not in denominations yet. A payment from the Dash wallet can still use those funds, and mixing then takes less." },
-    mixed: { title: "Mixed balance", text: "Fully mixed CoinJoin funds. Choose Mixed in Pay to spend them." },
+    mixed: { title: "Mixed balance", text: "Fully mixed CoinJoin funds. Choose Mixed in Send to spend them." },
     core: {
       title: "Dash wallet",
       text: "Transparent Dash funds live on the Core chain. They can be sent to any Dash address and moved into Shielded or Platform when those pools are available.",
