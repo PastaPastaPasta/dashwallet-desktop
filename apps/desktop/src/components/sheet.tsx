@@ -140,6 +140,7 @@ export function Sheet({
   testId,
   focusKey,
   closable = true,
+  inert = false,
   returnFocus,
   children,
 }: {
@@ -149,6 +150,8 @@ export function Sheet({
   testId: string;
   focusKey?: string;
   closable?: boolean;
+  /** Another sheet (for example the pre-release notice or About) covers this one: no focus, hidden from assistive tech. */
+  inert?: boolean;
   /** Where focus goes on close, instead of the element focused at open (gone, or `<body>`
    * when one sheet replaced another). */
   returnFocus?: () => HTMLElement | null;
@@ -184,8 +187,8 @@ export function Sheet({
   // Where the sheet last put focus; cleared once the user moves it within the sheet.
   const placed = useRef<Element | null>(null);
   useEffect(() => {
-    if (panel.current) placeFocus(panel.current, placed);
-  }, [focusKey]);
+    if (!inert && panel.current) placeFocus(panel.current, placed);
+  }, [focusKey, inert]);
   // A step inside the sheet that shows a result moves focus to its marked action.
   useEffect(() => (panel.current ? watchResultAction(panel.current, placed) : undefined), []);
   // A layout effect's cleanup runs before React removes the sheet's nodes; a passive one's, after.
@@ -218,7 +221,7 @@ export function Sheet({
   };
 
   const sheet = (
-    <div className="sheet-scrim" onMouseDown={(e) => closable && e.target === e.currentTarget && performance.now() - openedAt.current > CARRIED_PRESS_MS && onClose()}>
+    <div className="sheet-scrim" inert={inert} onMouseDown={(e) => closable && !inert && e.target === e.currentTarget && performance.now() - openedAt.current > CARRIED_PRESS_MS && onClose()}>
       <div
         ref={panel}
         className={`sheet sheet-${width}`}

@@ -242,6 +242,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::addresses` | dw-engine/src/receive.rs | `addresses` |
 | `NetworkSession::adopt_signing_window_default` | dw-engine/src/keys.rs | excluded (vault): internal: `create_vault` stores the signing window for the encrypted vault it made |
 | `NetworkSession::analyze_psbt` | dw-engine/src/send/psbt.rs | `analyze_psbt` |
+| `NetworkSession::asset_unlock_txids` | dw-engine/src/history_ops.rs | `dex_orders`, `dex_refresh_order` |
 | `NetworkSession::automatic_backup_failures` | dw-engine/src/backup.rs | `automatic_backup_failures` |
 | `NetworkSession::automatic_backups` | dw-engine/src/backup.rs | `automatic_backups` |
 | `NetworkSession::avatars_dir` | dw-engine/src/session.rs | excluded (network): internal: avatars cross as bytes |
