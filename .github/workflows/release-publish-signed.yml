@@ -161,11 +161,8 @@ jobs:
             exit 1
           }
           echo "TAG_SHA=$sha" >> "$GITHUB_ENV"
-      - name: Install osslsigncode and gnupg
-        run: |
-          brew install osslsigncode gnupg
-          osslsigncode --version
-          gpg --version | head -n 2
+      - name: Build pinned osslsigncode with runner OpenSSL and use runner GnuPG
+        run: bash ci/github/install-signing-tools.sh
       - name: Download and attestation-verify unsigned CI artifacts from the Release run
         env:
           GH_TOKEN: ${{ github.token }}

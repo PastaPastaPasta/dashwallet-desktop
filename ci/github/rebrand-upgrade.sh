@@ -19,7 +19,7 @@ case "$os" in
     ;;
   *) exit 2 ;;
 esac
-curl -fsSL --retry 3 "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/$tag/$old" -o "$work/$old"
+curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 120 --retry-max-time 360 "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/$tag/$old" -o "$work/$old"
 printf '%s  %s\n' "$sha" "$work/$old" | sha256sum -c -
 
 case "$os" in
