@@ -27,7 +27,7 @@ import {
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
 import { listedNow } from "../../contacts/add";
 import { selectionAnnouncement, type EnableBanner } from "../../contacts/pane";
-import { useContactActions, useContactList, useContactsOwner, useEnableBanner, useNetworkSearch, usePendingSetup } from "../../contacts/queries";
+import { NETWORK_SEARCH_FRESH_MS, useContactActions, useContactList, useContactsOwner, useEnableBanner, useNetworkSearch, usePendingSetup } from "../../contacts/queries";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { Page } from "../Routes";
@@ -192,16 +192,18 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
   // The answer on screen is the typed prefix's: an earlier prefix's rows go as the user types on.
   const hits = networkHits(prefix === typedPrefix ? net.data : undefined, all.data);
   // A prefix the network answered with no one: a longer one finds no one either, so typing on
-  // keeps what the screen says instead of showing the search running again.
-  const noneFor = useRef<string | null>(null);
-  if (prefix !== null && net.data?.length === 0) noneFor.current = prefix;
+  // keeps what the screen says instead of showing the search running again. That holds for as long
+  // as the search itself would reuse the answer; after that a longer prefix is asked afresh.
+  const noneFor = useRef<{ prefix: string; at: number } | null>(null);
+  if (prefix !== null && net.data?.length === 0) noneFor.current = { prefix, at: net.dataUpdatedAt };
+  const none = noneFor.current;
   const asked = networkSearchState({
     typed: typedPrefix,
     asked: prefix,
     pending: net.isPending,
     failed: net.isError,
     fetching: net.isFetching,
-    noneFor: noneFor.current,
+    noneFor: none !== null && Date.now() - none.at < NETWORK_SEARCH_FRESH_MS ? none.prefix : null,
   });
   // The network search joins the screen once the list has answered for the text typed, so its card
   // opens where it stays; from then on it follows the typing until the field is too short again.

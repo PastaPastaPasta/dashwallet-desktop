@@ -299,6 +299,22 @@ test("a network search still out keeps the room its rows take, and says nothing 
   expect(errors).toEqual([]);
 });
 
+test("an answer of no one stops answering for a longer search once the search itself would ask again", async ({ page }) => {
+  await page.clock.install();
+  const errors = await openContacts(page);
+  const loading = page.getByTestId("contacts-network-loading");
+  await search(page).fill("zq");
+  await expect(page.getByTestId("contacts-no-match")).toContainText("“zq”");
+  await page.clock.runFor(61_000);
+  const held = await page.evaluateHandle(() => window.__dwFixture!.hold("search_users"));
+  await search(page).fill("zqx");
+  await expect(loading.locator("li")).toHaveCount(3);
+  await expect(page.getByTestId("contacts-no-match")).toHaveCount(0);
+  await held.evaluate((resume) => resume());
+  await expect(page.getByTestId("contacts-no-match")).toContainText("“zqx”");
+  expect(errors).toEqual([]);
+});
+
 test("the network card waits for the list's own answer, so it opens where it stays", async ({ page }) => {
   const errors = await openContacts(page);
   // The list's answer for "ma" is late; the network was asked meanwhile.
