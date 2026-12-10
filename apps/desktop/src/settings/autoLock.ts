@@ -39,6 +39,20 @@ export class AutoLockTimer {
     return this.#secs !== null;
   }
 
+  /** Whether the armed timer's idle deadline has already passed (`now >= last + secs * 1000`). */
+  expired(): boolean {
+    return this.#secs !== null && this.#last + this.#secs * 1000 <= this.clock.now();
+  }
+
+  /** Fires immediately if armed and the idle deadline has already passed; returns whether it fired. */
+  expireIfDue(): boolean {
+    if (!this.expired()) return false;
+    const expire = this.#onExpire;
+    this.disarm();
+    expire?.();
+    return true;
+  }
+
   arm(secs: number, onExpire: () => void) {
     this.disarm();
     this.#secs = secs;
@@ -55,7 +69,9 @@ export class AutoLockTimer {
   }
 
   activity() {
-    if (this.#secs !== null) this.#last = this.clock.now();
+    if (this.#secs === null) return;
+    if (this.expireIfDue()) return;
+    this.#last = this.clock.now();
   }
 
   #schedule(ms: number) {

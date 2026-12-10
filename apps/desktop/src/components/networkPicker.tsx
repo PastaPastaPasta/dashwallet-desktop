@@ -8,11 +8,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { ChosenNetwork, NetworkChoiceView } from "../api/generated/types";
-import { errorMessage } from "../api/backend";
 import { keys, useBackend, useLockStatus, useNetworkChoice, useWallets } from "../api/queries";
 import { ui, useUi } from "../app/ui";
 import { NETWORK_CHOICES, NetworkText } from "../network/choice";
-import { bootAgain, hasPendingLocks, switchOutcome } from "../network/switch";
+import { bootAgain, hasPendingLocks, switchOutcome, trackNetworkSwitch } from "../network/switch";
 import { useT } from "../i18n";
 import { DashButton } from "./basics";
 import { Sheet } from "./sheet";
@@ -65,7 +64,7 @@ export function useNetworkPicker() {
   const checking = confirming !== null && (wallets.isPending || (wallets.isSuccess && pendingLocks.isPending));
   const pending = !checking && (wallets.isError || pendingLocks.isError || pendingLocks.data === true);
   const run = useMutation({
-    mutationFn: (to: ChosenNetwork) => backend.switchNetwork(to),
+    mutationFn: (to: ChosenNetwork) => trackNetworkSwitch(backend.switchNetwork(to)),
     onMutate: (to) => {
       setProblem(null);
       ui.set({ switching: to });
@@ -81,7 +80,7 @@ export function useNetworkPicker() {
       // A first run had nothing open, and still has not: it says so where the choice is.
       if ("reboot" in outcome && firstRun) {
         ui.set({ switching: null });
-        return setProblem(NetworkText.notSwitchedBecause(errorMessage(e)));
+        return setProblem(NetworkText.notSwitched);
       }
       if ("reboot" in outcome) return void bootAgain(outcome.reboot);
       if ("recovery" in outcome) return void ui.set({ switching: null, switchRefusal: { network: to, refusal: outcome.recovery } });

@@ -877,6 +877,22 @@ export class TransferModel extends Model {
     this.changed();
   }
 
+  /** Hides the sheet from an error fallback without cancelling, resetting, or duplicating any route flow. */
+  hideAfterError() {
+    this.open = false;
+    this.picking = null;
+    this.awaitingDefault = false;
+    this.reviewed = false;
+    this.begun = null;
+    this.mixingView = null;
+    const { shielded, fund, move, platformShield } = this.flows;
+    if (shielded.open && shieldedRoute(shielded.kind) !== "send") shielded.hide();
+    if (fund.open) fund.hide();
+    if (move.open) move.hide();
+    if (platformShield.open) platformShield.hide();
+    this.changed();
+  }
+
   private select(from: Pool, to: Pool) {
     this.awaitingDefault = false;
     const before = this.begun;

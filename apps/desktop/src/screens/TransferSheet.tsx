@@ -11,6 +11,7 @@ import { assetLockBalance, shieldedDuffs, useBackend, useBalance, usePlainSpenda
 import { heldForRescan } from "../app/rescanHold";
 import { navigate, useUi } from "../app/ui";
 import { Chip, DashButton, Icon, VisuallyHidden } from "../components/basics";
+import { SheetErrorBoundary } from "../components/ErrorBoundary";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
 import { pendingCoreDuffs, pendingShortfall } from "../format/spendable";
@@ -672,6 +673,51 @@ function Steps({ t, route, walletId, network, status, block }: { t: TransferMode
   }
 }
 
+function TransferSheetDialog({
+  t,
+  pools,
+  walletId,
+  network,
+  status,
+  block,
+  steps,
+  route,
+  here,
+  stepName,
+  body,
+  mixing,
+}: {
+  t: TransferModel;
+  pools: Pools;
+  walletId: string;
+  network: NetworkInfo;
+  status: ShieldedStatus | null;
+  block: MoveBlock | null;
+  steps: RouteId | null;
+  route: RouteId | "unsupported" | null;
+  here: RouteId | null;
+  stepName: string;
+  body: React.RefObject<HTMLDivElement | null>;
+  mixing: boolean;
+}) {
+  const tr = useT();
+  return (
+    <Sheet title={T.title} width="small" testId="transfer-sheet" onClose={() => t.close()} focusKey={`${here ?? ""}:${stepName}`}>
+      <div ref={body} className="transfer" data-testid="transfer-body" data-route={here ?? route ?? ""} data-view={steps ? "steps" : "form"}>
+        {!steps && !mixing && <RunningLines t={t} here={here} />}
+        {mixing ? <p role="status" className="sheet-text">{tr("coinjoin.starting")}</p> : steps ? (
+          <>
+            {stepName !== "confirm" && <RouteHeader route={steps} />}
+            <Steps t={t} route={steps} walletId={walletId} network={network} status={status} block={block} />
+          </>
+        ) : (
+          <TransferForm t={t} pools={pools} network={network} walletId={walletId} status={status} />
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
 /** Home's Transfer sheet; it also carries the passphrase sheets of the Platform routes. */
 export function TransferSheet({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const tr = useT();
@@ -721,19 +767,36 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
   const stepName = steps === null ? "form" : steps === "coreToPlatform" ? fund.step : steps === "platformToCore" ? move.step : steps === "platformToShielded" ? platformShield.step : shielded.displayStep;
   return (
     <>
-      <Sheet title={T.title} width="small" testId="transfer-sheet" onClose={() => t.close()} focusKey={`${here ?? ""}:${stepName}`}>
-        <div ref={body} className="transfer" data-testid="transfer-body" data-route={here ?? route ?? ""} data-view={steps ? "steps" : "form"}>
-          {!steps && !mixing && <RunningLines t={t} here={here} />}
-          {mixing ? <p role="status" className="sheet-text">{tr("coinjoin.starting")}</p> : steps ? (
-            <>
-              {stepName !== "confirm" && <RouteHeader route={steps} />}
-              <Steps t={t} route={steps} walletId={walletId} network={network} status={status} block={block} />
-            </>
-          ) : (
-            <TransferForm t={t} pools={pools} network={network} walletId={walletId} status={status} />
-          )}
-        </div>
-      </Sheet>
+      <SheetErrorBoundary
+        scope="sheet:transfer"
+        resetKeys={[walletId, here ?? route ?? "", stepName]}
+        message={tr("app.errorBoundary.transferMessage")}
+        primaryAction={{
+          label: tr("app.errorBoundary.checkActivity"),
+          testId: "sheet-error-activity",
+          onClick: () => {
+            t.hideAfterError();
+            navigate("activity");
+          },
+        }}
+        onReload={null}
+        onClose={() => t.hideAfterError()}
+      >
+        <TransferSheetDialog
+          t={t}
+          pools={pools}
+          walletId={walletId}
+          network={network}
+          status={status}
+          block={block}
+          steps={steps}
+          route={route}
+          here={here}
+          stepName={stepName}
+          body={body}
+          mixing={mixing}
+        />
+      </SheetErrorBoundary>
       {grants}
     </>
   );

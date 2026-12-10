@@ -872,6 +872,7 @@ mod tests {
                     retry_after_secs: None,
                     wallets_with_secrets: vec![],
                     unsealed_links: false,
+                    os_key_retirement_pending: false,
                 },
                 flows: vec![],
             }),
@@ -969,6 +970,7 @@ mod tests {
                     retry_after_secs: Some(u64::MAX),
                     wallets_with_secrets: (0..40).map(|i| [i; 32]).collect(),
                     unsealed_links: false,
+                    os_key_retirement_pending: false,
                 },
                 flows: (0..20)
                     .map(|_| FlowReport {
@@ -1263,6 +1265,7 @@ mod tests {
                 retry_after_secs: None,
                 wallets_with_secrets: vec![],
                 unsealed_links: false,
+                os_key_retirement_pending: false,
             },
             flows: outcomes
                 .iter()
@@ -1485,6 +1488,7 @@ mod tests {
                     retry_after_secs: None,
                     wallets_with_secrets: vec![],
                     unsealed_links: false,
+                    os_key_retirement_pending: false,
                 },
                 flows: outcomes
                     .iter()

@@ -166,6 +166,13 @@ export class PlatformShieldFlow extends Model {
     this.changed();
   }
 
+  /** Hides the sheet from an error fallback without cancelling grants or resetting state. */
+  hide() {
+    if (!this.open) return;
+    this.open = false;
+    this.changed();
+  }
+
   /** Confirm & move: the quote's grant, then `platform_shield` of the amount Continue asked for. */
   async confirm(): Promise<void> {
     const q = this.quote;
