@@ -171,13 +171,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install osslsigncode and gnupg for detached-signature tests
+      - name: Build the same pinned osslsigncode used to sign and publish
+        run: bash ci/github/install-signing-tools.sh
+      - name: Check the shell and Python versions
         run: |
-          brew install osslsigncode gnupg
           /bin/bash --version | head -n 1
           python3 --version
-          osslsigncode --version
-          gpg --version | head -n 2
       - name: Run detached-sigs and publish tests under macOS /bin/bash (3.2)
         env:
           DW_TEST_FAST: "1"
