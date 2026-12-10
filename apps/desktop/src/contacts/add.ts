@@ -110,7 +110,7 @@ const ELIGIBILITY: Record<Exclude<EligibilityName, "ok">, CardNext> = {
   alreadyContact: "showContact",
   pendingOutgoing: "showRequest",
   pendingIncoming: "showRequest",
-  // #1298: the request, where Ignore dismisses it.
+  // Issue 1298: the request, where Ignore dismisses it.
   privateRequest: "showRequest",
   noDashPayKeys: "enable",
   contactCannotReceive: null,
