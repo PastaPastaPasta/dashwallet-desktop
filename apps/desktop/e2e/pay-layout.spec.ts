@@ -179,24 +179,66 @@ test("the balances are one row of tiles, each name and amount on a line of its o
   expect(errors).toEqual([]);
 });
 
-test("a Platform address keeps the balances where they are: its form opens under them and ends the card", async ({ page }) => {
-  const errors = await openSend(page);
-  await page.getByTestId("pay-address").fill("tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h");
-  await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
-  const tiles = ["pay-from-core", "pay-from-mixed", "pay-from-shielded", "pay-from-platform"] as const;
-  await page.getByTestId("pay-from-core").getByRole("radio").check();
-  await expect(page.getByTestId("pay-from-core-next")).toBeVisible();
-  const before = await boxes(page, tiles);
-  await page.getByTestId("pay-from-platform").getByRole("radio").check();
-  const amount = page.getByTestId("pay-amount");
-  await expect(amount).toBeVisible();
-  expect(await boxes(page, tiles), "the tiles under the pointer").toEqual(before);
-  const last = before[before.length - 1]!;
-  expect((await amount.boundingBox())!.y, "the amount under the tiles").toBeGreaterThan(last.y + last.height);
-  expect((await page.getByTestId("pay-continue").boundingBox())!.y, "Review under the amount").toBeGreaterThan((await amount.boundingBox())!.y);
-  expect(await seriousAxeViolations(page)).toEqual([]);
-  expect(errors).toEqual([]);
-});
+// A Shielded or a Platform address is paid by its own balance, so its amount shows only while that
+// balance is picked. It opens under the tiles: whichever balance is picked, the tiles and what is
+// above them stay where they are.
+const OWN_BALANCE = [
+  ["Shielded", "shielded", "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2", "funded"],
+  ["Shielded", "shielded", "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2", "shielded-held"],
+  ["Platform", "platform", "tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h", "funded"],
+] as const;
+
+for (const [kind, own, address, scenario] of OWN_BALANCE) {
+  test(`a ${kind} address keeps the balances where they are whichever one is picked: its amount opens under them (${scenario})`, async ({ page }) => {
+    const errors = await openSend(page, { scenario });
+    await page.getByTestId("pay-address").fill(address);
+    await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
+    const sources = ["core", "mixed", "shielded", "platform"] as const;
+    const kept = ["pay-contacts", "pay-scan-image", "pay-recipient", ...sources.map((s) => `pay-from-${s}`)];
+    const radio = (source: string) => page.getByTestId(`pay-from-${source}`).getByRole("radio");
+    const amount = page.getByTestId("pay-amount");
+    await expect(radio(own)).toBeChecked();
+    await expect(amount).toBeVisible();
+    const before = await boxes(page, kept);
+    for (const box of before) expect(box).not.toBeNull();
+
+    for (const source of sources) {
+      if (source === own) continue;
+      await radio(source).check();
+      await expect(page.getByTestId(`pay-from-${source}-next`)).toBeVisible();
+      await expect(amount).toHaveCount(0);
+      expect(await boxes(page, kept), `${source} picked`).toEqual(before);
+      await radio(own).check();
+      await expect(amount).toBeVisible();
+      expect(await boxes(page, kept), `${own} after ${source}`).toEqual(before);
+    }
+
+    await amount.fill("abc");
+    await expect(amount).toHaveAttribute("aria-invalid", "true");
+    expect(await boxes(page, kept), "an amount error").toEqual(before);
+    await amount.fill("0.1");
+    await expect(amount).toHaveAttribute("aria-invalid", "false");
+    expect(await boxes(page, kept), "an amount").toEqual(before);
+
+    const last = before[before.length - 1]!;
+    const under = last.y + last.height;
+    const amountTop = (await amount.boundingBox())!.y;
+    expect(amountTop, "the amount under the tiles").toBeGreaterThan(under);
+    expect((await page.getByTestId("pay-continue").boundingBox())!.y, "Review under the amount").toBeGreaterThan(amountTop);
+    if (own === "shielded") {
+      expect((await page.getByTestId("pay-shielded-memo").boundingBox())!.y, "the memo under the amount").toBeGreaterThan(amountTop);
+      const held = page.getByTestId("pay-shielded-held");
+      await expect(held).toHaveCount(scenario === "shielded-held" ? 1 : 0);
+      if (scenario === "shielded-held") {
+        const heldTop = (await held.boundingBox())!.y;
+        expect(heldTop, "what is held, under the tiles").toBeGreaterThanOrEqual(under);
+        expect(heldTop, "what is held, above the amount").toBeLessThan(amountTop);
+      }
+    }
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
 
 test("Send mirrors in a right-to-left language", async ({ page }) => {
   const errors = await openSend(page, { lang: "ar" });

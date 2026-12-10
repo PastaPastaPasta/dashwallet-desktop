@@ -606,6 +606,34 @@ export function Pay({
     });
   };
 
+  // A Shielded address has its balances first, as a Platform one: its amount and memo show only
+  // while Shielded pays, so they open under the tiles and picking a balance moves none of them.
+  const amountUnderFrom = address?.route === "shielded";
+  const amountFields = (
+    <>
+      {moveFirst || platformPay ? null : external ? (
+        <section className="pay-section">
+          <ExternalAmountFields shown={shown} amount={externalAmount} inputRef={bindAmountField} />
+          {rescanHeld && <RescanHoldAction text={(externalAmount.error ?? externalAmount.maxError) === null} />}
+        </section>
+      ) : (
+        <section className="pay-section pay-amount-main">
+          {shieldedActive ? (
+            <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} />
+          ) : balance.active || routeFromPlatform ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
+            <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} />
+          )}
+          {coreForm && !balance.active && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
+        </section>
+      )}
+      {shieldedActive && shieldedPayTo?.route === "shielded" && (
+        <section className="pay-section">
+          <ShieldedMemo memo={memo} onChange={setMemo} />
+        </section>
+      )}
+    </>
+  );
+
   return (
     <>
       <form className="pay-form pay-panel card-l1" data-testid={contact === null ? "pay-address-form" : "pay-contact-form"} aria-label={t("pay.recipient.form")} onSubmit={(e) => {
@@ -710,26 +738,7 @@ export function Pay({
         )}
         {!held && !found && (
           <>
-            {moveFirst || platformPay ? null : external ? (
-              <section className="pay-section">
-                <ExternalAmountFields shown={shown} amount={externalAmount} inputRef={bindAmountField} />
-                {rescanHeld && <RescanHoldAction text={(externalAmount.error ?? externalAmount.maxError) === null} />}
-              </section>
-            ) : (
-              <section className="pay-section pay-amount-main">
-                {shieldedActive ? (
-                  <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} />
-                ) : balance.active || routeFromPlatform ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
-                  <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} />
-                )}
-                {coreForm && !balance.active && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
-              </section>
-            )}
-            {shieldedActive && shieldedPayTo?.route === "shielded" && (
-              <section className="pay-section">
-                <ShieldedMemo memo={memo} onChange={setMemo} />
-              </section>
-            )}
+            {!amountUnderFrom && amountFields}
             {!external && multi && more.map((row, i) => (
               <div key={row.id} hidden={platform}>
                 <MoreRecipient
@@ -753,6 +762,7 @@ export function Pay({
                 <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} />
               </section>
             )}
+            {amountUnderFrom && amountFields}
             {platformPay && (
               <section className="pay-section pay-amount-main">
                 <PayFromPlatform key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} recipientBusy={scanner.busy} recipientRevision={revision} inputRef={bindAmountField} />
