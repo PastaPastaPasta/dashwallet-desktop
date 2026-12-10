@@ -229,10 +229,6 @@ export const IDENTITY = {
   heidi: "H31dSvQyJfALgo7SoD9w4uU2vYFXR3BpbYXr7FFTH2pa",
   ivan: "1vANuoMbBJYGLx5tPxaaLSXmVSA7oHzJJvWmrHMKtpH",
   judy: "JudyGQjdXR1xmWvHFS3K8fQ5Jmpw3T6YVY6HAYtnBpW",
-  /** A stranger who holds three names, none contested. */
-  xander: "BvCmc5EHHnjahkzePHmTzYoajWxL2eL8iD4GdWR4TjVb",
-  /** A stranger who holds three names, one of them contested. */
-  quinn: "6N1SkB5UqJqTSoToBaB4n4dyW1q5HB78YPQhhB4EHnhn",
   mallory: "MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm",
   marta: "MarTAqWv7S2SaNpCGs4oQ9tHUUMbSh8nVyYLLmwfE3W",
   mateo: "MaTEo9hZ4xT1QpfR8d6yNKzVWbg5sJ3CcL2nYmUaHr7",
@@ -241,6 +237,10 @@ export const IDENTITY = {
   two34: "Two34NHx4weTZnXxzsFHPQYgy5HURfk2RrRjJpKo2iR",
   two345: "Two345L88moeppLGLFUwBgvqU1KvFeQiiz6gDLrf1sP",
   two34long: "Two34Longyz679ndwAo4L5XiS85B444Ssmp5RKRTpCZ",
+  /** A stranger who holds three names, none contested. */
+  xander: "BvCmc5EHHnjahkzePHmTzYoajWxL2eL8iD4GdWR4TjVb",
+  /** A stranger who holds three names, one of them contested. */
+  quinn: "6N1SkB5UqJqTSoToBaB4n4dyW1q5HB78YPQhhB4EHnhn",
 } as const;
 
 /** Users on the network with no relation to the wallet (`search_users`' strangers besides Mallory). */
