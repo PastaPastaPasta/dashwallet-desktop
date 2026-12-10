@@ -128,7 +128,7 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 
-  test(`SEND-MATRIX a moving two-step payment can be cancelled, and says the funds stay in the Dash wallet (${theme})`, async ({ page }, info) => {
+  test(`SEND-MATRIX a moving two-step payment can be cancelled, and says moved funds go to the Dash wallet (${theme})`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("two-step-moving", theme));
     await page.getByTestId("hero-amount").waitFor();
@@ -140,10 +140,46 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("pay-route-cancel-ask")).toBeVisible();
     await page.getByTestId("pay-route-cancel-yes").click();
     await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-state", "cancelled");
-    await expect(page.getByTestId("pay-route-row-text")).toHaveText("Cancelled. The funds stay in your Dash wallet; nothing was sent to the recipient.");
+    await expect(page.getByTestId("pay-route-row-text")).toHaveText("Cancelled. Nothing was sent to the recipient. What step 1 moved goes to your Dash wallet.");
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-cancelled.png`), fullPage: true });
     expect(errors).toEqual([]);
   });
+
+  test(`SEND-MATRIX a Finish refused for want of funds says why in plain words, and Finish and Cancel stay (${theme})`, async ({ page }, info) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("two-step-finish-short", theme));
+    await page.getByTestId("hero-amount").waitFor();
+    await page.getByTestId("pay-route-finish").click();
+    await authorize(page);
+    const refused = page.getByTestId("pay-route-row-refused");
+    await expect(refused).toHaveText("Your Dash wallet doesn't have enough to pay the recipient: the moved funds were spent or arrived short. Add funds to your Dash wallet and Finish again, or Cancel.");
+    await expect(refused).not.toContainText("send.");
+    await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-state", "ready");
+    await expect(page.getByTestId("pay-route-finish")).toBeEnabled();
+    await expect(page.getByTestId("pay-route-cancel")).toBeEnabled();
+    await fontsReady(page);
+    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-finish-short.png`), fullPage: true });
+    expect(errors).toEqual([]);
+  });
+
+  const KNOWN: [string, string, string][] = [
+    ["two-step-ready-short", "ready", "Step 1's funds reached your Dash wallet, but less is left at their address than this payment needs: they were spent, or arrived short. Finish can still pay exactly"],
+    ["two-step-cancelled-unknown", "cancelled", "Cancelled. Nothing was sent to the recipient. It isn't known yet whether step 1 moved anything; if it did, the funds go to your Dash wallet."],
+    ["two-step-not-moved-unknown", "notMoved", "Nothing was sent to the recipient. Your Shielded balance shows no record of step 1, so nothing is known to have moved. Anything from it that does reach your Dash wallet stays there."],
+  ];
+  for (const [scenario, state, text] of KNOWN) {
+    test(`SEND-MATRIX a two-step payment says only what is known: ${scenario} (${theme})`, async ({ page }, info) => {
+      const errors = trackPageErrors(page);
+      await page.goto(fixtureUrl(scenario, theme));
+      await page.getByTestId("hero-amount").waitFor();
+      await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-state", state);
+      await expect(page.getByTestId("pay-route-row-text")).toContainText(text);
+      await expect(page.getByTestId("pay-route-row-text")).not.toContainText("The funds are in your Dash wallet");
+      await fontsReady(page);
+      await page.screenshot({ path: artifactPath(info, `send-route-${theme}-${scenario}.png`), fullPage: true });
+      expect(errors).toEqual([]);
+    });
+  }
 }
 
 const OWN = ["core", "mixed", "shielded", "platform"] as const;

@@ -16,6 +16,9 @@ use dashcore::{QuorumHash, ScriptBuf, TxOut};
 use super::*;
 
 const UNLOCKED: u64 = 349_999_810;
+/// Core's fee an unlock of the engine's Shielded withdrawal carries: its
+/// fixed size at 1 duff a byte.
+const CORE_FEE: u32 = 190;
 /// The request height Platform signed the unlock at.
 const REQUESTED: u32 = BIRTH + 5;
 
@@ -39,7 +42,7 @@ fn signed_unlock(to: &Address, version: u8, request_height: u32, sig: u8) -> Tra
                 base: AssetUnlockBasePayload {
                     version,
                     index: 42,
-                    fee: 1_000,
+                    fee: CORE_FEE,
                 },
                 request_info: AssetUnlockRequestInfo {
                     request_height,
@@ -260,7 +263,7 @@ fn an_abandon_refuses_an_unlock_a_rollback_made_minable_since_the_offer() {
 
 /// What a withdrawal took for [`UNLOCKED`]: Core's 190-duff unlock fee on
 /// top.
-const WITHDRAWN: u64 = UNLOCKED + 190;
+const WITHDRAWN: u64 = UNLOCKED + CORE_FEE as u64;
 
 /// The second wallet of the install, from its own recovery phrase.
 fn other_wallet(engine: &Engine, session: &Arc<NetworkSession>) -> WalletId {
@@ -476,4 +479,206 @@ fn an_own_unshield_stays_an_internal_transfer() {
     kept_withdrawal(&session, other, 6, &to, WITHDRAWN, Status::Confirmed);
     kept_withdrawal(&session, id, 4, &to, WITHDRAWN, Status::Pending);
     assert_eq!(kind_of(&engine, &session, id), internal, "its own as well");
+}
+
+/// An unlock of [`UNLOCKED`] to `to` of withdrawal `index` whose payload
+/// names Core's fee `fee`.
+fn unlock_paying(to: &Address, index: u8, fee: u32) -> Transaction {
+    let mut tx = signed_unlock(to, 1, REQUESTED, index);
+    if let Some(TransactionPayload::AssetUnlockPayloadType(p)) = &mut tx.special_transaction_payload
+    {
+        p.base.index = u64::from(index);
+        p.base.fee = fee;
+    }
+    tx
+}
+
+/// The type of each of the wallet's history rows, by txid.
+fn kinds(
+    engine: &Engine,
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+) -> std::collections::HashMap<Txid, crate::history::TxType> {
+    let page = engine
+        .block_on(session.history_page(
+            id,
+            HistoryQuery {
+                filter: HistoryFilter::default(),
+                sort: HistorySort::NewestFirst,
+                cursor: None,
+                limit: 100,
+            },
+        ))
+        .unwrap();
+    (page.records.into_iter())
+        .map(|r| (r.txid.parse().unwrap(), r.tx_type))
+        .collect()
+}
+
+/// Issue 2098: a kept withdrawal pays at most one unlock, never one older
+/// than the withdrawal. The wallet's own move to the address it gave out,
+/// mined before another wallet of the install withdrew the same amount to
+/// it, stays an internal transfer, and of two later unlocks the one
+/// withdrawal could pay, one reads as received.
+#[test]
+fn a_kept_withdrawal_pays_one_unlock_and_none_before_it() {
+    use crate::history::TxType;
+    use platform_wallet::wallet::shielded::ShieldedActivityStatus as Status;
+    let (_dir, engine, session, id) = engine_wallet();
+    let sender = other_wallet(&engine, &session);
+    let to = receive_address(&engine, &session, id);
+    let own = unlock_paying(&to, 1, CORE_FEE);
+    mined(&engine, &session, id, REQUESTED + 1, vec![own.clone()]);
+    kept_withdrawal(&session, sender, 1, &to, WITHDRAWN, Status::Confirmed);
+    mempool(&engine, &session, id, &unlock_paying(&to, 2, CORE_FEE));
+    mempool(&engine, &session, id, &unlock_paying(&to, 3, CORE_FEE));
+
+    let kinds = kinds(&engine, &session, id);
+    assert_eq!(kinds.len(), 3, "{kinds:?}");
+    assert_eq!(kinds[&own.txid()], TxType::PlatformTransfer, "the own move");
+    let received = (kinds.values())
+        .filter(|t| **t == TxType::RecvWithAddress)
+        .count();
+    assert_eq!(received, 1, "{kinds:?}");
+}
+
+/// Issue 2098: the wallet's own "Move to Dash wallet", recorded paying the
+/// address another wallet of the install withdrew the same amount to, keeps
+/// an unlock either could have paid an internal transfer.
+#[test]
+fn an_own_move_to_the_dash_wallet_is_never_a_receipt() {
+    use crate::history::{TxCategory, TxType};
+    use platform_wallet::wallet::shielded::ShieldedActivityStatus as Status;
+    let (_dir, engine, session, id) = engine_wallet();
+    let sender = other_wallet(&engine, &session);
+    let to = receive_address(&engine, &session, id);
+    kept_withdrawal(&session, sender, 1, &to, WITHDRAWN, Status::Confirmed);
+    let record = serde_json::json!({
+        "id": "own-move",
+        "kind": "to_core",
+        "inputs": [],
+        "credits": WITHDRAWN * 1_000,
+        "fee_credits": 0,
+        "expected_duffs": UNLOCKED,
+        "to": to.to_string(),
+        "at": crate::events::unix_now(),
+        "state": "done",
+        "signed": true,
+        "answered": true,
+    });
+    let appdb = &session.live().unwrap().appdb;
+    appdb
+        .set_setting_durable(
+            &dw_appdb::local_scope(&id.to_string()),
+            "platform_address/move/own-move",
+            Some(&record.to_string()),
+        )
+        .unwrap();
+    mempool(&engine, &session, id, &asset_unlock(&to));
+    assert_eq!(
+        kind_of(&engine, &session, id),
+        (TxType::PlatformTransfer, TxCategory::Platform)
+    );
+}
+
+/// Issue 2098: an unlock whose payload's Core fee is not the withdrawal's
+/// is not its payout, whatever it pays.
+#[test]
+fn an_unlock_whose_fee_contradicts_the_withdrawal_is_not_a_receipt() {
+    use crate::history::TxType;
+    use platform_wallet::wallet::shielded::ShieldedActivityStatus as Status;
+    let (_dir, engine, session, id) = engine_wallet();
+    let sender = other_wallet(&engine, &session);
+    let to = receive_address(&engine, &session, id);
+    kept_withdrawal(&session, sender, 1, &to, WITHDRAWN, Status::Confirmed);
+    let other_fee = unlock_paying(&to, 1, 1_000);
+    mempool(&engine, &session, id, &other_fee);
+    assert_eq!(
+        kinds(&engine, &session, id)[&other_fee.txid()],
+        TxType::PlatformTransfer
+    );
+
+    let paid = unlock_paying(&to, 2, CORE_FEE);
+    mempool(&engine, &session, id, &paid);
+    let kinds = kinds(&engine, &session, id);
+    assert_eq!(kinds[&other_fee.txid()], TxType::PlatformTransfer);
+    assert_eq!(kinds[&paid.txid()], TxType::RecvWithAddress);
+}
+
+/// `wallet`'s start mark of its spend `id`: the hook has not let it go.
+fn start_mark(session: &NetworkSession, wallet: WalletId, id: u8, set: bool) {
+    let appdb = &session.live().unwrap().appdb;
+    appdb
+        .set_setting_durable(
+            &dw_appdb::local_scope(&wallet.to_string()),
+            &format!("shielded_dispatch_started/{}", hex::encode([id; 32])),
+            set.then_some("1"),
+        )
+        .unwrap();
+}
+
+/// Issue 2098: another wallet's pending withdrawal whose artifact stands
+/// with its start mark was never let go: it pays nothing until the mark
+/// goes.
+#[test]
+fn an_unshield_the_hook_never_let_go_is_not_a_receipt() {
+    use crate::history::{TxCategory, TxType};
+    use platform_wallet::wallet::shielded::ShieldedActivityStatus as Status;
+    let (_dir, engine, session, id) = engine_wallet();
+    let sender = other_wallet(&engine, &session);
+    let to = receive_address(&engine, &session, id);
+    kept_withdrawal(&session, sender, 1, &to, WITHDRAWN, Status::Pending);
+    start_mark(&session, sender, 1, true);
+    let_go(&engine, &session, sender, 1);
+    mempool(&engine, &session, id, &asset_unlock(&to));
+    assert_eq!(
+        kind_of(&engine, &session, id),
+        (TxType::PlatformTransfer, TxCategory::Platform),
+        "start mark stands"
+    );
+
+    start_mark(&session, sender, 1, false);
+    assert_eq!(
+        kind_of(&engine, &session, id),
+        (TxType::RecvWithAddress, TxCategory::Received)
+    );
+}
+
+/// Issue 2098: the wallet's own pending withdrawal the journal settled
+/// unexecuted pays nothing, so it does not hide another wallet's payment
+/// as an internal transfer; while its outcome is open, it still may.
+#[test]
+fn an_own_unshield_settled_unexecuted_does_not_hide_a_receipt() {
+    use crate::history::{TxCategory, TxType};
+    use platform_wallet::wallet::shielded::ShieldedActivityStatus as Status;
+    let (_dir, engine, session, id) = engine_wallet();
+    let sender = other_wallet(&engine, &session);
+    let to = receive_address(&engine, &session, id);
+    kept_withdrawal(&session, sender, 1, &to, WITHDRAWN, Status::Confirmed);
+    kept_withdrawal(&session, id, 4, &to, WITHDRAWN, Status::Pending);
+    let_go(&engine, &session, id, 4);
+    mempool(&engine, &session, id, &asset_unlock(&to));
+    assert_eq!(
+        kind_of(&engine, &session, id),
+        (TxType::PlatformTransfer, TxCategory::Platform),
+        "its own may still pay it"
+    );
+
+    let settled = engine
+        .block_on(session.leases.settle_shielded_artifact(
+            id,
+            [4; 32],
+            dw_appdb::dispatch::ArtifactStatus::NotExecuted,
+            Some(("not_executed", Some("refused"))),
+            false,
+        ))
+        .unwrap();
+    assert!(matches!(
+        settled,
+        dw_appdb::dispatch::ArtifactSettled::Settled
+    ));
+    assert_eq!(
+        kind_of(&engine, &session, id),
+        (TxType::RecvWithAddress, TxCategory::Received)
+    );
 }

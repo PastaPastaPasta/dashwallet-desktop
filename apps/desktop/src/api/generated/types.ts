@@ -3792,7 +3792,15 @@ ownAddress: string, createdAt: number, state: SendRouteState,
 /**
  * What is spendable at `ownAddress` now.
  */
-arrivedDuffs: number, };
+arrivedDuffs: number,
+/**
+ * Whether what `state` says of step 1 (moved or not) rests on
+ * something seen: funds at `ownAddress`, step 1's noted outcome, or the
+ * source's own answer. `false` while the source can't be read, and for
+ * a route given up for a new one while its source held no record of
+ * step 1.
+ */
+step1Known: boolean, };
 
 /**
  * Thousands separators (dash-qt `SeparatorStyle`), U+2009 thin spaces.
