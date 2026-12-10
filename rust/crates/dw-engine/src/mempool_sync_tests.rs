@@ -837,7 +837,9 @@ fn history_confirmations_count_from_header_tip_during_replay() {
         true,
     );
     let snapshot_height = {
-        let info = engine.block_on(crate::wallet_read::info_of(&wallet)).unwrap();
+        let info = engine
+            .block_on(crate::wallet_read::info_of(&wallet))
+            .unwrap();
         info.core_wallet.metadata.last_processed_height
     };
     assert_eq!(snapshot_height, 500);

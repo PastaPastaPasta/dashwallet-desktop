@@ -8769,7 +8769,10 @@ fn a_lock_heard_before_a_restart_keeps_a_later_hold() {
 fn opening_a_wallet_without_sent_marks_reads_stored_records_once() {
     let (_dir, engine, session, _default_id) = engine_wallet();
     // Fresh random wallet so its WalletId cannot collide with parallel tests.
-    let id = engine.block_on(session.create_wallet(12)).unwrap().wallet_id;
+    let id = engine
+        .block_on(session.create_wallet(12))
+        .unwrap()
+        .wallet_id;
     engine
         .block_on(session.mark_coinjoin_handoffs_tracked(id))
         .unwrap();
