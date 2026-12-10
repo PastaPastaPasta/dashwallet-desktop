@@ -434,7 +434,6 @@ test.describe("Pay", () => {
     await open(page);
     await fillPayment(page, PAYEE, "0.5");
     await openPaySection(page, "pay-more-options");
-    await page.getByTestId("pay-advanced").locator("summary").click();
 
     await page.getByTestId("coin-choice-mixed").check();
     await expect(page.getByTestId("pay-amount")).toHaveAttribute("aria-invalid", "true");
@@ -482,7 +481,6 @@ test.describe("Pay", () => {
     });
     await fillPayment(page, PAYEE, "0.1");
     await openPaySection(page, "pay-more-options");
-    await page.getByTestId("pay-advanced").locator("summary").click();
     await page.getByTestId("coin-choice-mixed").check();
     await expect(page.getByTestId("pay-problem")).toHaveText(
       "Fully mixed coins are spent in whole denominations, so the 0.10000200 tDASH left over would go to fees.",
@@ -540,7 +538,7 @@ test.describe("Pay", () => {
     // The normal source: unmixed coins only (not the 1.60001100 the wallet holds).
     await expect(page.getByText("Available: 0.50000000 tDASH")).toBeVisible();
     const reason =
-      "The amount exceeds the 0.50000000 tDASH a normal payment can spend. To spend fully mixed coins, choose Advanced: coins, fee and change ▸ Fully mixed funds only (CoinJoin). Coins still being mixed can be spent that way once mixing finishes.";
+      "The amount exceeds the 0.50000000 tDASH a normal payment can spend. To spend fully mixed coins, choose Advanced ▸ Fully mixed funds only (CoinJoin). Coins still being mixed can be spent that way once mixing finishes.";
     await expect(page.locator(".field-error")).toHaveText(reason);
     // The footer says why Review is off, instead of "Checking the payment…".
     await expect(page.getByTestId("pay-problem")).toHaveText(reason);
@@ -550,7 +548,6 @@ test.describe("Pay", () => {
     expect(await seriousAxeViolations(page)).toEqual([]);
 
     await openPaySection(page, "pay-more-options");
-    await page.getByTestId("pay-advanced").locator("summary").click();
     await page.getByTestId("coin-choice-mixed").check();
     await expect(page.getByTestId("pay-problem")).toHaveText("Not enough fully mixed funds: 0.10000100 tDASH available.");
     // A refusal replaces the hint under the amount; within the funds it is back.
@@ -575,7 +572,6 @@ test.describe("Pay", () => {
     await seedMixing(page);
     await fillPayment(page, PAYEE, "0.2");
     await openPaySection(page, "pay-more-options");
-    await page.getByTestId("pay-advanced").locator("summary").click();
     // 0.5 of normal coins covers 0.2, so the status stays cached with its hints.
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     await page.getByTestId("coin-choice-selected").check();
@@ -606,13 +602,12 @@ test.describe("Pay", () => {
     await page.evaluate(`(() => { const f = window.__dwFixture; f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId }); })()`);
     await fillPayment(page, PAYEE, "0.05");
     const reason =
-      "The amount exceeds the 0.00000000 tDASH a normal payment can spend. Denominations this wallet cannot mix stay apart; choose Advanced: coins, fee and change ▸ Selected coins to spend them, which can link your coins.";
+      "The amount exceeds the 0.00000000 tDASH a normal payment can spend. Denominations this wallet cannot mix stay apart; choose Advanced ▸ Selected coins to spend them, which can link your coins.";
     await expect(page.locator(".field-error")).toHaveText(reason);
     await expect(page.getByTestId("pay-problem")).toHaveText(reason);
     expect(await seriousAxeViolations(page)).toEqual([]);
 
     await openPaySection(page, "pay-more-options");
-    await page.getByTestId("pay-advanced").locator("summary").click();
     await page.getByTestId("coin-choice-selected").check();
     await page.getByRole("checkbox", { name: /^Use 0\.100001 / }).check();
     await expect(page.getByText("Available (selected coins): 0.10000100 tDASH")).toBeVisible();
@@ -623,7 +618,6 @@ test.describe("Pay", () => {
     await open(page);
     await fillPayment(page, PAYEE, "0.5");
     await openPaySection(page, "pay-more-options");
-    await page.getByTestId("pay-advanced").locator("summary").click();
     await page.getByTestId("change-custom").check();
     await expect(page.getByTestId("pay-problem")).toHaveText("Enter the custom change address.");
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
