@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SendRouteView } from "../../api/generated/types";
 import { appError } from "../../onboarding/testWorld";
-import { finishCap, routeErrorText, routeOpen, routeText, SendRouteFlow, type SendRouteApi } from "./sendRoute";
+import { finishCap, routeErrorText, routeOpen, routeText, SendRouteFlow, type SendRouteApi } from "./sendRouteFlow";
 
 const view = (state: SendRouteView["state"], source: SendRouteView["source"] = "platform"): SendRouteView => ({
   id: "r1",
