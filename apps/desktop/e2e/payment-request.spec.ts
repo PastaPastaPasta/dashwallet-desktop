@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
-// Pay ▸ Payment request (BIP70/BIP72, IOS-049) on the fixture backend (fixture/paymentRequests.ts:
+// Send ▸ Payment request (BIP70/BIP72, IOS-049) on the fixture backend (fixture/paymentRequests.ts:
 // the request URL's host picks dw-app's answer). The request is fetched only once its screen
 // shows, it is paid through the normal confirm sheet, and the result says what the merchant
 // answered.
@@ -111,7 +111,7 @@ test("IOS-049 a fetch failure offers Try again, and the link's address only if t
   await expect(page.getByTestId("pay-address")).toHaveValue(ADDRESS);
 });
 
-test("IOS-049 a pasted request is offered on Pay and fetched only once opened", async ({ page }) => {
+test("IOS-049 a pasted request is offered on Send and fetched only once opened", async ({ page }) => {
   await openFunded(page);
   await page.getByTestId("sidebar-pay").click();
   await page.getByTestId("pay-address").fill("dash:?r=https://shop.example/pr/1042");
@@ -160,6 +160,9 @@ for (const theme of THEMES) {
     await openUri(page, `dash:${ADDRESS}?r=https://badsig.example/pr`);
     await expect(page.getByTestId("pay-request-failure")).toBeVisible();
     await shot("bad-signature");
+    await openUri(page, `dash:${ADDRESS}?r=https://expired.example/pr`);
+    await expect(page.getByTestId("pay-request-failure")).toContainText("has expired");
+    await shot("expired");
     await openUri(page, "dash:?r=https://shop.example/pr/1042");
     await expect(page.getByTestId("pay-request-review")).toBeVisible();
     await confirmAndSend(page);

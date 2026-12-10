@@ -92,7 +92,7 @@ describe("payment request copy", () => {
   it("reads dw-app's payment request refusals", () => {
     const e = (code: string) => ({ code, message: code, data: null });
     expect(requestErrorText(e("uri.payment_request_expired"))).toMatch(/expired/);
-    expect(requestErrorText(e("uri.payment_request_paid"))).toMatch(/not paid again/);
+    expect(requestErrorText(e("uri.payment_request_paid"))).toMatch(/Nothing was sent again/);
     expect(requestErrorText(e("uri.payment_request_changed"))).toMatch(/no longer open/);
     expect(requestErrorText(e("send.no_peers"))).toBeNull();
     expect(sendFailureText(e("uri.payment_request_paid"), "test")).toBe(requestErrorText(e("uri.payment_request_paid")));
@@ -139,7 +139,7 @@ describe("payment request panel", () => {
     expect(t).toContain("Verified");
     expect(t).toContain("shop.example");
     expect(t).toContain("Order A-1042");
-    expect(t).toContain("Pay to (3)");
+    expect(t).toContain("Send to (3)");
     for (const a of [A, B, C]) expect(html).toContain(`<span class="address-full">${a}</span>`);
     expect(html).toContain('data-testid="pay-request-total"');
     expect(t).toContain("in 15:00");
@@ -151,7 +151,7 @@ describe("payment request panel", () => {
     const html = panel({ kind: "ready", request: request({ merchant: { kind: "unverified" }, requestHost: "unsigned.example" }) });
     const t = text(html);
     expect(t).toContain("Not verified");
-    expect(t).toContain("Pay it only if you trust unsigned.example");
+    expect(t).toContain("Send only if you trust unsigned.example");
     expect(t).not.toContain("Example Shop Ltd");
     expect(html).not.toContain('data-testid="pay-request-host"');
   });

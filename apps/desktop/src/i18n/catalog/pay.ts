@@ -269,12 +269,12 @@ export const pay = {
     /** The certificate's name was checked; `host` is where the request came from. */
     verifiedNote: "Its identity was checked with the merchant’s certificate.",
     unverified: "Not verified",
-    unverifiedNote: "This request is not signed: nothing confirms who sent it. Pay it only if you trust {host}.",
+    unverifiedNote: "This request is not signed: nothing confirms who sent it. Send only if you trust {host}.",
     requestedFrom: "Requested from",
     memo: "Message",
-    payTo: "Pay to",
+    payTo: "Send to",
     /** `count`: how many outputs the request pays. */
-    payToMany: "Pay to ({count})",
+    payToMany: "Send to ({count})",
     total: "Total",
     feeNote: "The network fee comes on top.",
     expires: "Expires",
@@ -283,16 +283,16 @@ export const pay = {
     expiredNow: "Expired",
     noExpiry: "Does not expire",
     review: "Review payment",
-    paid: "This payment request already has a payment from this wallet. It will not be paid again.",
+    paid: "This wallet has already sent a payment for this request. It will not be sent again.",
     paidTxid: "Transaction ID",
     expired: "This payment request has expired. Ask the merchant for a new one.",
     tryAgain: "Try again",
-    payAddress: "Pay the address instead",
-    fallbackNote: "The link also names an address. Paying it directly skips the merchant’s request: the merchant may not match the payment to your order. If you already paid this request, do not pay it again.",
-    fallbackSent: "This wallet has already sent to this address. Check your history before you pay it again.",
-    back: "Back to Pay",
+    payAddress: "Send to the address instead",
+    fallbackNote: "The link also names an address. Sending to it directly skips the merchant’s request: the merchant may not match the payment to your order. If you already sent a payment for this request, do not send again.",
+    fallbackSent: "This wallet has already sent to this address. Check your history before you send to it again.",
+    back: "Back to Send",
     watchOnly: "This watch-only wallet cannot sign payments.",
-    /** The Pay form, for a pasted or scanned payment request link. */
+    /** The Send form, for a pasted or scanned payment request link. */
     offer: "This is a payment request from {host}.",
     offerNoHost: "This is a payment request.",
     open: "Open payment request",
@@ -304,13 +304,13 @@ export const pay = {
       tooLarge: "The payment request is larger than a payment request can be, so it was not opened.",
       malformed: "The payment request could not be read.",
       unsupportedSignature: "The payment request is signed in a way DashPay Desktop does not support.",
-      badSignature: "The payment request’s signature is not valid: it may have been changed on the way. Do not pay it.",
+      badSignature: "The payment request’s signature is not valid: it may have been changed on the way. Do not send to it.",
       untrustedCertificate: "The merchant’s certificate is not trusted, so who sent this request cannot be confirmed.",
       certificateExpired: "The merchant’s certificate has expired or is not valid yet, so who sent this request cannot be confirmed.",
       expired: "This payment request has expired. Ask the merchant for a new one.",
       /** `network`: the network the request names. */
       wrongNetwork: "This payment request is for another network ({network}).",
-      unsupportedOutput: "The payment request asks to pay an address this wallet cannot pay.",
+      unsupportedOutput: "The payment request asks you to send to an address this wallet cannot send to.",
       invalidAmount: "The payment request asks for an amount that is not valid.",
     },
     /** The merchant's answer, said with the sent payment. */
@@ -323,7 +323,7 @@ export const pay = {
     /** dw-app's `uri.payment_request_*` refusals. */
     error: {
       expired: "This payment request has expired. The payment was not sent.",
-      paid: "This payment request already has a payment from this wallet. It was not paid again.",
+      paid: "This wallet has already sent a payment for this request. Nothing was sent again.",
       changed: "The payment request is no longer open. Open its link again.",
     },
   },

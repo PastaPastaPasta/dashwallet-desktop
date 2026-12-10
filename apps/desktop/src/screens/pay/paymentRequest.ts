@@ -1,4 +1,4 @@
-// A payment request (BIP70/BIP72, IOS-049): what Pay says about one, from dw-app's `bip70Open`
+// A payment request (BIP70/BIP72, IOS-049): what Send says about one, from dw-app's `bip70Open`
 // answer to the merchant's acknowledgement. dw-app fetches and verifies the request; the
 // payment goes through the normal confirm sheet, and `bip70Broadcast` sends it and tells the
 // merchant.
