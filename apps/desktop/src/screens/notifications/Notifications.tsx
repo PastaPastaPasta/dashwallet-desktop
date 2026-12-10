@@ -10,6 +10,7 @@ import { navigate, ui, useUi } from "../../app/ui";
 import { Chip, DashButton } from "../../components/basics";
 import { EmptyArt } from "../../components/emptyArt";
 import { EMPTY } from "../../components/emptyStates";
+import { usePopoverDismiss } from "../../components/ErrorBoundary";
 import { EmptyState, LoadingState } from "../../components/history";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
 import { avatarLetters, initials, shownName, subtitle } from "../../contacts/model";
@@ -96,33 +97,7 @@ export function NotificationsPopover({
   useEffect(() => {
     if (!toppingUp) heading.current?.focus();
   }, [toppingUp]);
-  useEffect(() => {
-    if (busy) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      close();
-    };
-    const onDown = (e: MouseEvent) => {
-      const t = e.target as Element | null;
-      // The bell toggles on its own click.
-      if (!root.current?.contains(t) && !t?.closest?.("[data-bell]")) close();
-    };
-    const left = (t: Element | null) => !!t && t !== document.body && !root.current?.contains(t) && !t.closest?.('[data-bell], [aria-modal="true"]');
-    const onFocus = (e: FocusEvent) => {
-      if (left(e.target as Element | null)) close({ refocus: false });
-    };
-    // Focus may have left while an action ran.
-    if (left(document.activeElement)) return close({ refocus: false });
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("focusin", onFocus);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("focusin", onFocus);
-    };
-  }, [busy, close]);
+  usePopoverDismiss(root, busy, close);
   const go = (then: () => void) => {
     close();
     then();

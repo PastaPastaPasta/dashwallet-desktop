@@ -8,6 +8,7 @@ export const network = {
   title: "Network",
   hint: "Mainnet is the real Dash network. Testnet uses test coins with no value.",
   unavailable: "Network selection is unavailable right now.",
+  notSwitched: "DashPay Desktop could not switch networks. Try again.",
   notSwitchedBecause: "DashPay Desktop could not switch networks. {message}",
   notSwitchedCode: "DashPay Desktop could not switch networks. {message} ({code})",
   notSaved: "The network choice could not be saved.",

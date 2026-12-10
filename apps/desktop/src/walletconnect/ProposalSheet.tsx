@@ -2,7 +2,7 @@ import { DashButton } from "../components/basics";
 import { Sheet } from "../components/sheet";
 import type { WalletConnectProposal } from "../api/generated/types";
 import { useT } from "../i18n";
-import { chainDisplayName, methodDisplayName, peerInitial, verifyStatusText } from "./model";
+import { chainDisplayName, methodDisplayName, peerInitial, rejectIsPrimary, verifyStatusText } from "./model";
 
 export interface ProposalSheetProps {
   proposal: WalletConnectProposal;
@@ -16,6 +16,30 @@ export interface ProposalSheetProps {
 /** Modal reviewing a validated WalletConnect v2 testnet session proposal. */
 export function ProposalSheet({ proposal, busy, error, onApprove, onReject, onClose }: ProposalSheetProps) {
   const t = useT();
+  const safePrimary = rejectIsPrimary(proposal.verifyStatus);
+  const rejectButton = (
+    <DashButton
+      variant={safePrimary ? "filledBlue" : "tintedGray"}
+      size="large"
+      data-autofocus={safePrimary ? "" : undefined}
+      data-testid="wc-proposal-reject"
+      disabled={busy !== null}
+      onClick={onReject}
+    >
+      {busy === "reject" ? t("walletconnect.proposal.rejecting") : t("walletconnect.proposal.reject")}
+    </DashButton>
+  );
+  const approveButton = (
+    <DashButton
+      variant={safePrimary ? "plainRed" : "filledBlue"}
+      size="large"
+      data-testid="wc-proposal-approve"
+      disabled={busy !== null}
+      onClick={onApprove}
+    >
+      {busy === "approve" ? t("walletconnect.proposal.approving") : t("walletconnect.proposal.approve")}
+    </DashButton>
+  );
   return (
     <Sheet
       title={t("walletconnect.proposal.title")}
@@ -55,6 +79,17 @@ export function ProposalSheet({ proposal, busy, error, onApprove, onReject, onCl
         {proposal.verifyStatus === "unverified" && (
           <p className="sheet-warning wc-unverified-note" role="note" data-testid="wc-proposal-unverified-note">
             {t("walletconnect.proposal.unverifiedNote")}
+          </p>
+        )}
+
+        {(proposal.verifyStatus === "domainMismatch" || proposal.verifyStatus === "scam") && (
+          <p
+            className="sheet-warning wc-verify-danger"
+            role="alert"
+            data-status={proposal.verifyStatus}
+            data-testid="wc-proposal-verify-warning"
+          >
+            {t(proposal.verifyStatus === "scam" ? "walletconnect.proposal.scamNote" : "walletconnect.proposal.domainMismatchNote")}
           </p>
         )}
 
@@ -106,24 +141,17 @@ export function ProposalSheet({ proposal, busy, error, onApprove, onReject, onCl
         )}
 
         <div className="sheet-actions">
-          <DashButton
-            variant="tintedGray"
-            size="large"
-            data-testid="wc-proposal-reject"
-            disabled={busy !== null}
-            onClick={onReject}
-          >
-            {busy === "reject" ? t("walletconnect.proposal.rejecting") : t("walletconnect.proposal.reject")}
-          </DashButton>
-          <DashButton
-            variant="filledBlue"
-            size="large"
-            data-testid="wc-proposal-approve"
-            disabled={busy !== null}
-            onClick={onApprove}
-          >
-            {busy === "approve" ? t("walletconnect.proposal.approving") : t("walletconnect.proposal.approve")}
-          </DashButton>
+          {safePrimary ? (
+            <>
+              {approveButton}
+              {rejectButton}
+            </>
+          ) : (
+            <>
+              {rejectButton}
+              {approveButton}
+            </>
+          )}
         </div>
       </div>
     </Sheet>

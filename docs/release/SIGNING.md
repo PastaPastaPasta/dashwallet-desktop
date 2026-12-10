@@ -222,7 +222,9 @@ fails the run until it is undone or recorded:
   the OIDC subject template, deploy keys, webhooks, collaborators per role) are compared with
   `SETTINGS_ADMIN_BASELINE`, the output of
   `python3 -I ci/github/settings-drift.py --repo PastaPastaPasta/dashwallet-desktop --print-admin`. Its log says
-  only whether they match; `--admin --explain` on the owner's machine says what differs.
+  only whether they match; `--admin --explain` on the owner's machine says what differs. The admin step falls
+  back to the workflow token when a secret is unset, so a masked `***` value in its log does not mean a secret
+  is set.
 
 Nothing about secrets or variables is read.
 
