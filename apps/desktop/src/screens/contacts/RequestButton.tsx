@@ -16,6 +16,7 @@ export function SendRequestButton({
   contact,
   name,
   scan = null,
+  username = null,
   size,
   testId,
   onDone,
@@ -24,13 +25,15 @@ export function SendRequestButton({
   contact: string;
   name: string;
   scan?: string | null;
+  /** The name the user found them by, which the contact shows from then on. */
+  username?: string | null;
   size?: Size;
   testId: string;
   onDone: (o: ActionOutcome | null) => void;
 }) {
   const t = useT();
   return (
-    <DashButton variant="filledBlue" size={size} data-testid={testId} disabled={!actions || actions.busy} onClick={() => void actions?.send(contact, name, scan).then(onDone)}>
+    <DashButton variant="filledBlue" size={size} data-testid={testId} disabled={!actions || actions.busy} onClick={() => void actions?.send(contact, name, scan, username).then(onDone)}>
       {actions?.isRunning("send", contact) ? t("contacts.request.sending") : t("contacts.request.send")}
     </DashButton>
   );

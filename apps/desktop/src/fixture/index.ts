@@ -29,7 +29,7 @@ import {
 } from "./errors";
 import { landSend, PENDING_HANDLERS, switchedWorld } from "./pending";
 import { CONNECT_REQUEST, CONNECT_STEP_DELAY_MS } from "./connect";
-import { HANDLERS, registrationRun, type Ctx } from "./handlers";
+import { acceptOutgoing, HANDLERS, registrationRun, type Ctx } from "./handlers";
 import { restarted } from "./registration";
 import { buildWorld, DEFAULT_SCENARIO, FIXTURE_WALLET_ID, isScenario, type ScenarioName, type World } from "./scenarios";
 import { withPrices } from "./rates";
@@ -145,6 +145,9 @@ export interface FixtureHandle {
   /** `draft`'s run fails with `code`: `retryable` keeps it for Continue; a `name.*` code ends it
    * with the identity but no name. */
   failRegistration(draft: string, code: string, retryable: boolean, walletId?: string): boolean;
+  /** The other side accepts the main identity's pending request to `contact` (DP2-02);
+   * `false` when none waits. */
+  acceptRequest(contact: string, walletId?: string): boolean;
   /** Quits and relaunches the app (DP1-09): the world as the engine left it on disk, without
    * its grants, leases and runs, and the vault locked. Reloads the page. */
   relaunch(): void;
@@ -417,6 +420,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
     release: (command) => void startReleases.get(command)?.(),
     advanceRegistration: (draft, walletId = FIXTURE_WALLET_ID) => registrationRun.advance(ctx, walletId, draft),
     failRegistration: (draft, code, retryable, walletId = FIXTURE_WALLET_ID) => registrationRun.fail(ctx, walletId, draft, code, retryable),
+    acceptRequest: (contact, walletId = FIXTURE_WALLET_ID) => acceptOutgoing(ctx, walletId, contact),
     relaunch,
     calls,
     landPlatformSend: (id) => {

@@ -102,6 +102,9 @@ pub struct ContactDetail {
     pub request_sent_at: Option<u64>,
     pub request_received_at: Option<u64>,
     pub payment_lock: Option<PaymentLock>,
+    /// Every DPNS name the contact's identity holds, as Platform spells
+    /// them, first by normalized label; `summary.username` is the one shown.
+    pub usernames: Vec<String>,
 }
 
 /// "Only visible to you" (F12).
@@ -118,6 +121,32 @@ pub enum PublishState {
     Local,
     Published,
     DeferredUntilTwoContacts,
+}
+
+/// A send refused for who `to` is to the identity, before anything was
+/// signed: its chosen name is taken back.
+fn refused_by_relation(e: &ContactError) -> bool {
+    matches!(
+        e,
+        ContactError::Ineligible { .. }
+            | ContactError::AlreadyContact
+            | ContactError::RequestPending
+            | ContactError::IsSelf
+            | ContactError::ScanExpired
+            | ContactError::ScanUnverified
+    )
+}
+
+/// `username` as a DPNS label, `.dash` dropped; `invalid_argument` for a
+/// name DPNS could not hold.
+fn chosen_label(username: &str) -> Result<String, PlatformError> {
+    let label = dw_uri::deeplink::dpns_label(username.trim());
+    if !dash_sdk::platform::dpns_usernames::is_valid_username(label) {
+        return Err(PlatformError::InvalidArgument {
+            detail: "not a username".into(),
+        });
+    }
+    Ok(label.to_owned())
 }
 
 /// Whether `identity` may send `contact` a request (m4 §2.4), before any
@@ -260,17 +289,33 @@ impl DashPay {
     /// (`platform.insufficient_credits`), and a grant or lease that cannot
     /// cover it. `grant` is a `PlatformOp` grant or a `ContactRequest`
     /// lease; the request is signed with the document key alone.
+    ///
+    /// `username` is the name the user added `to` by (the search hit or the
+    /// link they chose, `.dash` optional): once the request is out, the
+    /// wallet keeps it and shows `to` by it wherever it shows `to`, if `to`
+    /// holds it (`contact_names.rs`). A name DPNS could not hold is
+    /// `invalid_argument`, before anything is sent.
     pub async fn send_request(
         &self,
         identity: String,
         to: String,
         scan: Option<String>,
+        username: Option<String>,
         grant: String,
     ) -> Result<RequestOutcome, ContactError> {
         let wallet_id = self.wallet_id();
+        let chosen = username.map(|u| chosen_label(&u)).transpose()?;
         self.on_wallet(move |session, manager, wallet| async move {
             let net = SdkRequests(manager.sdk_arc());
-            requests::send(
+            let names = &session.platform.contacts.names;
+            // Chosen in memory first, so no read the request signals shows
+            // `to` by another name; taken back only when the relation
+            // refused the send, which then sent nothing. Any other failure
+            // may have sent it (the next pass then shows it), so the choice
+            // is kept: `pick` shows it only if `to` holds it.
+            let chosen = (chosen.zip(identifier(&to).ok()))
+                .map(|(name, contact)| (contact, name.clone(), names.choose(wallet_id, contact, name)));
+            let sent = requests::send(
                 &net,
                 &session,
                 &wallet,
@@ -279,7 +324,16 @@ impl DashPay {
                 grant,
                 &[super::flows::FlowKind::ContactRequest],
             )
-            .await
+            .await;
+            let Some((contact, name, before)) = chosen else {
+                return sent;
+            };
+            if sent.as_ref().is_err_and(refused_by_relation) {
+                names.unchoose(wallet_id, contact, before);
+            } else if let Err(e) = session.record_chosen_name(wallet_id, contact, name).await {
+                tracing::warn!(error = %e, "the name a contact was added by is kept for this session only");
+            }
+            sent
         })
         .await
     }

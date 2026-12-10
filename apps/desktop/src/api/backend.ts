@@ -460,7 +460,7 @@ export interface Backend {
   // Add Contact (DP2-08).
   dashpayEligibility(walletId: string, identity: string, contact: string): Promise<EligibilityName>;
   /** `scan` is `dashpayVerifyScanned`'s claim id when the request answers an auto-accept code. */
-  dashpaySendRequest(walletId: string, identity: string, to: string, scan: string | null, grant: string): Promise<ContactRequestOutcome>;
+  dashpaySendRequest(walletId: string, identity: string, to: string, scan: string | null, username: string | null, grant: string): Promise<ContactRequestOutcome>;
   dashpayMyUserLink(walletId: string, identity: string): Promise<string>;
   /** `text` may carry a bearer key: never in a query key, the store or a log. */
   dashpayVerifyScanned(walletId: string, text: string): Promise<ScannedContactInfo>;
