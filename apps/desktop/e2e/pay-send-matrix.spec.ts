@@ -118,7 +118,7 @@ for (const theme of THEMES) {
     await page.getByTestId("hero-amount").waitFor();
     const refused = page.getByTestId("pay-route-row-auto-refused");
     await expect(refused).toHaveText(
-      "Couldn't send automatically. Your Dash wallet doesn't have enough to pay the recipient: the moved funds were spent or arrived short. Add funds to your Dash wallet and Finish again, or Cancel.",
+      "Couldn't send automatically. The network rejected the transaction. The payment was not sent.",
     );
     await expect(refused).not.toContainText("send.");
     await expect(page.getByTestId("pay-route-cancel")).toBeEnabled();

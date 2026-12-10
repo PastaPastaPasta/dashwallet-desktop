@@ -1223,9 +1223,9 @@ const SCENARIOS = {
   "two-step-moving-auto": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "moving" }, { auto: { kind: "armed" } }),
   /** Ready and armed: step 2 runs on its own while the wallet is unlocked; Finish sends it now. */
   "two-step-ready-auto": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { auto: { kind: "armed" } }),
-  /** The automatic step 2 was refused (the moved funds were spent): Finish and Cancel are offered with the reason. */
+  /** The automatic step 2 was refused (the network rejected it): Finish and Cancel are offered with the reason. */
   "two-step-auto-refused": (t) =>
-    withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { arrivedDuffs: 0, auto: { kind: "refused", error: { code: "send.amount_with_fee_exceeds_balance", message: "fixture: amount with fee exceeds balance", data: { kind: "fee", fee: 1_000, available: 0 } } as AppError } }),
+    withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { auto: { kind: "refused", error: { code: "send.broadcast_rejected", message: "fixture: broadcast rejected", data: null } as AppError } }),
   /** Cancelled while the Shielded history couldn't be read: whether step 1 moved anything isn't known yet. */
   "two-step-cancelled-unknown": (t) => withRoute(base(t), "shielded", { kind: "cancelled", moved: true }, { step1Known: false }),
   /** Given up for a new payment while the Shielded history held no record of step 1, which a read can miss. */
