@@ -1391,6 +1391,7 @@ impl NetworkSession {
         self.on_runtime(async move {
             let _op = this.enter().await?;
             let _write = this.coinjoin.settings_write.lock().await;
+            this.refuse_while_locked_for_mixing()?;
             let text = encode_settings(&settings);
             this.appdb_op(move |db| db.set_setting(GLOBAL_SCOPE, SETTINGS_KEY, Some(&text)))
                 .await?;
@@ -1433,6 +1434,7 @@ impl NetworkSession {
             let _op = this.enter().await?;
             this.wallet(&wallet_id).await?;
             let _write = this.coinjoin.settings_write.lock().await;
+            this.refuse_while_locked_for_mixing()?;
             let (before, settings) = {
                 let mixers = this.coinjoin.mixers();
                 let mut current =
@@ -1467,6 +1469,15 @@ impl NetworkSession {
             Ok(())
         })
         .await
+    }
+
+    /// The key a vault locked for mixing keeps serves the mixing that runs
+    /// as it was set; changing what or how it mixes needs an unlock.
+    fn refuse_while_locked_for_mixing(&self) -> Result<(), EngineError> {
+        if self.vault.mixing_continues() {
+            return Err(CoinJoinFailure::VaultLocked.into());
+        }
+        Ok(())
     }
 
     /// The wallet's salt in display hex, created on first use.

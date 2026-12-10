@@ -11,7 +11,7 @@ use dw_vault::{Credential, GrantPurpose, LockState, UnlockScope, VaultError};
 
 use crate::EngineError;
 use crate::backup::BackupFailure;
-use crate::coinjoin::{CoinJoinFailure, CoinJoinStatus, MixingState, StopReason};
+use crate::coinjoin::{CoinJoinFailure, CoinJoinSettings, CoinJoinStatus, MixingState, StopReason};
 use crate::platform::FlowKind;
 use crate::platform::lease::session_tests::{Fixture, fixture};
 use crate::send::SendFailure;
@@ -196,6 +196,55 @@ fn auto_lock_while_mixing_keeps_mixing_keys_and_refuses_every_other_key_use() {
     let d = f.draft(COIN);
     let p = f.engine.block_on(d.prepare(g)).unwrap();
     f.engine.block_on(d.abandon(p)).unwrap();
+    f.session.coinjoin.set_mixing_for_test(w, false);
+}
+
+#[test]
+fn the_mixing_target_and_settings_need_an_unlock_while_mixing_continues() {
+    let f = fixture(true);
+    let w = f.wallet;
+    let before = f.session.coinjoin_settings().unwrap();
+    let raised = before.target_amount_dash + 1;
+    let changed = CoinJoinSettings {
+        rounds: before.rounds + 1,
+        ..before
+    };
+    let set_target = || f.engine.block_on(f.session.set_mixing_target(w, raised));
+    let set_settings = || f.engine.block_on(f.session.set_coinjoin_settings(changed));
+    let disable = || {
+        f.engine
+            .block_on(f.session.set_coinjoin_settings(CoinJoinSettings {
+                enabled: false,
+                ..before
+            }))
+    };
+
+    f.session.coinjoin.set_mixing_for_test(w, true);
+    auto_lock(&f);
+    assert!(status(&f).mixing_continues);
+    for (name, r) in [
+        ("target", set_target()),
+        ("settings", set_settings()),
+        ("disable", disable()),
+    ] {
+        assert!(
+            matches!(r, Err(EngineError::CoinJoin(CoinJoinFailure::VaultLocked))),
+            "{name}: {r:?}"
+        );
+    }
+    assert_eq!(f.session.coinjoin_settings().unwrap(), before);
+    assert!(status(&f).mixing_continues);
+
+    f.engine
+        .block_on(f.session.vault_op(|v| v.unlock(PASS, UnlockScope::Full)))
+        .unwrap();
+    set_target().unwrap();
+    set_settings().unwrap();
+    let after = f.session.coinjoin_settings().unwrap();
+    assert_eq!(
+        (after.target_amount_dash, after.rounds),
+        (before.target_amount_dash, changed.rounds)
+    );
     f.session.coinjoin.set_mixing_for_test(w, false);
 }
 
