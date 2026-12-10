@@ -706,7 +706,7 @@ test("Platform withdrawal keeps the reserve out of the network fee", async ({ pa
   await open(page, "platform-move-reserve");
   await openTransfer(page, "platformToCore");
   // The form's line counts the reserve as the confirmation does, so it adds up to the 0.4 moved.
-  await expect(page.getByTestId("transfer-fee")).toHaveText("Fee up to 0.00010190 tDASH · You receive about 0.39989810 tDASH");
+  await expect(page.getByTestId("transfer-fee")).toHaveText("Fee about 0.00010190 tDASH · You receive about 0.39989810 tDASH");
   await page.getByTestId("transfer-continue").click();
 
   const review = page.getByTestId("platform-move-quote");
@@ -714,7 +714,7 @@ test("Platform withdrawal keeps the reserve out of the network fee", async ({ pa
   await expect(review.getByTestId("platform-move-quote-fee")).toHaveText("0.00010000 tDASH");
   await expect(review.getByTestId("platform-move-quote-duffs")).toHaveText("0.39989810 tDASH");
   await expect(review.getByTestId("platform-move-quote-total")).toHaveText("0.40000000 tDASH");
-  await expect(review.locator("dt")).toHaveText(["From", "To", "Fees, up to", "Platform fee, up to", "Network fee, about", "Total, up to"]);
+  await expect(review.locator("dt")).toHaveText(["From", "To", "Fees, about", "Platform fee, up to", "Network fee, about", "Total, up to"]);
   await expect(review.getByTestId("platform-move-quote-fees-total")).toHaveText("0.00010190 tDASH");
   await reconciles(review);
 });

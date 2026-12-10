@@ -114,7 +114,6 @@ export const TRANSFER_COPY = {
     return t("transfer.platformToCoreIntro");
   },
   fee: (fee: string, receive: string) => t("transfer.fee", { fee, receive }),
-  feeUpTo: (fee: string, receive: string) => t("transfer.feeUpTo", { fee, receive }),
   get quoting() {
     return t("transfer.quoting");
   },

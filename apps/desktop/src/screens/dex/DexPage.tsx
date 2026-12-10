@@ -156,6 +156,8 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
       attempt.retired = true;
       if (attempt.dismissed) return;
       void close();
+      attempt.unwatch?.();
+      attempt.unwatch = null;
       if (attempt.broadcasts.size === 0) attempt.deposit.finishPayment();
     };
   }, [attempt, close]);

@@ -136,13 +136,15 @@ describe("every Transfer review, as shown", () => {
     expect(r.after).toBe("");
   });
 
-  it.each(CASES)("$name: a fee limit reads \"up to\" on the fees line, and what arrives or the Total is not exact", ({ id, html }) => {
+  it.each(CASES)("$name: fees with a limit read \"up to\" unless one is an estimate, and what arrives or the Total is not exact", ({ id, html }) => {
     const shown = html();
     const r = read(shown, id);
     const caption = shown.match(/class="review-summary-caption">(.*?)<\/p>/)?.[1] ?? "";
     const limit = r.parts.some((p) => /up to/.test(p.label)) || /up to/.test(r.feesLabel);
+    const estimate = r.parts.some((p) => /about$/.test(p.label));
+    if (estimate) expect(r.feesLabel).toBe("Fees, about");
     if (limit) {
-      expect(r.feesLabel).toMatch(/up to$/);
+      if (!estimate) expect(r.feesLabel).toMatch(/up to$/);
       expect(r.totalLabel === "Total, up to" || / (about|at least)$/.test(caption)).toBe(true);
     }
     expect([r.feesLabel, r.totalLabel, ...r.parts.map((p) => p.label)].join(" ")).not.toMatch(/at most|credits/i);

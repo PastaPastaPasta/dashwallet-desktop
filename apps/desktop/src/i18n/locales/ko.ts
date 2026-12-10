@@ -32,7 +32,6 @@ export const ko: Record<string, Message> = {
   "transfer.outcome.explorerFailed": "탐색기를 열 수 없습니다.",
   "pay.confirm.creatingUnsigned": "서명되지 않은 거래를 만드는 중…",
   "transfer.fee": "수수료 약 {fee} · 받을 금액 약 {receive}",
-  "transfer.feeUpTo": "수수료 최대 {fee} · 받을 금액 약 {receive}",
   "transfer.review.hero.you.exact": "받을 금액",
   "transfer.review.hero.you.about": "받을 금액(약)",
   "transfer.review.hero.you.atLeast": "받을 금액(최소)",

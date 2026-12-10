@@ -32,7 +32,6 @@ export const ja: Record<string, Message> = {
   "transfer.outcome.explorerFailed": "エクスプローラーを開けませんでした。",
   "pay.confirm.creatingUnsigned": "未署名トランザクションを作成しています…",
   "transfer.fee": "手数料 約 {fee} · 受け取る金額 約 {receive}",
-  "transfer.feeUpTo": "手数料 最大 {fee} · 受け取る金額 約 {receive}",
   "transfer.review.hero.you.exact": "受け取る金額",
   "transfer.review.hero.you.about": "受け取る金額（約）",
   "transfer.review.hero.you.atLeast": "受け取る金額（最低）",

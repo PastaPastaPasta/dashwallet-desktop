@@ -32,7 +32,6 @@ export const tr: Record<string, Message> = {
   "transfer.outcome.explorerFailed": "Gezgin açılamadı.",
   "pay.confirm.creatingUnsigned": "İmzasız işlem oluşturuluyor…",
   "transfer.fee": "Ücret yaklaşık {fee} · Alacağınız tutar yaklaşık {receive}",
-  "transfer.feeUpTo": "Ücret en fazla {fee} · Alacağınız tutar yaklaşık {receive}",
   "transfer.review.hero.you.exact": "Alacağınız tutar",
   "transfer.review.hero.you.about": "Alacağınız tutar, yaklaşık",
   "transfer.review.hero.you.atLeast": "Alacağınız tutar, en az",

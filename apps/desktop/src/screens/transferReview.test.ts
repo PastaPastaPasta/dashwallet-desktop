@@ -136,7 +136,7 @@ it("keeps the Platform fee reserve out of the network fee", () => {
     c.setQueryData(keys.platformMoveQuote(walletId), q));
   value(html, "platform-move-quote-core-fee", duffs(190));
   value(html, "platform-move-quote-fee", duffs(10_000));
-  expect(rows(html, "platform-move-quote").map(([label]) => label)).toEqual(["From", "To", "Fees, up to", "Platform fee, up to", "Network fee, about", "Total, up to"]);
+  expect(rows(html, "platform-move-quote").map(([label]) => label)).toEqual(["From", "To", "Fees, about", "Platform fee, up to", "Network fee, about", "Total, up to"]);
   addsUp(html, "platform-move-quote", shownDuffs);
 });
 

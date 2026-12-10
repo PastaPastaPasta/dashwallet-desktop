@@ -45,9 +45,9 @@ export function reviewDuffs(taken: bigint, fees: readonly bigint[], received: bi
   return d;
 }
 
-/** The fees' bound: a limit if any fee is one, else an estimate if any is one. */
+/** The fees' bound: an estimate if any fee is one (their sum is then no limit), else a limit if any fee is one. */
 export const feesBound = (fees: readonly ReviewFee[]): FeeBound =>
-  fees.some((f) => f.bound === "atMost") ? "atMost" : fees.some((f) => f.bound === "about") ? "about" : "exact";
+  fees.some((f) => f.bound === "about") ? "about" : fees.some((f) => f.bound === "atMost") ? "atMost" : "exact";
 
 /** A fees line as shown: its label, every fee in whole duffs, and the breakdown when there is more than one. */
 export interface FeeLineData {

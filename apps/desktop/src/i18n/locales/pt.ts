@@ -32,7 +32,6 @@ export const pt: Record<string, Message> = {
   "transfer.outcome.explorerFailed": "Não foi possível abrir o explorador.",
   "pay.confirm.creatingUnsigned": "Criando a transação não assinada…",
   "transfer.fee": "Taxa de cerca de {fee} · Você receberá cerca de {receive}",
-  "transfer.feeUpTo": "Taxa de até {fee} · Você receberá cerca de {receive}",
   "transfer.review.hero.you.exact": "Você receberá",
   "transfer.review.hero.you.about": "Você receberá cerca de",
   "transfer.review.hero.you.atLeast": "Você receberá pelo menos",

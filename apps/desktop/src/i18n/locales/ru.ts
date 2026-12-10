@@ -32,7 +32,6 @@ export const ru: Record<string, Message> = {
   "transfer.outcome.explorerFailed": "Не удалось открыть обозреватель.",
   "pay.confirm.creatingUnsigned": "Создание неподписанной транзакции…",
   "transfer.fee": "Комиссия около {fee} · Вы получите около {receive}",
-  "transfer.feeUpTo": "Комиссия до {fee} · Вы получите около {receive}",
   "transfer.review.hero.you.exact": "Вы получите",
   "transfer.review.hero.you.about": "Вы получите около",
   "transfer.review.hero.you.atLeast": "Вы получите не менее",
