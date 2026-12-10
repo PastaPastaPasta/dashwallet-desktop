@@ -49,9 +49,17 @@ describe("ContactActions", () => {
     expect((await done)?.established).toBeUndefined();
     expect(api.grantRequest).toHaveBeenCalledWith(WALLET_A, ME, { kind: "sendRequest" });
     expect(calls.authorize[0].purpose).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "300000000" });
-    expect(api.dashpaySendRequest).toHaveBeenCalledWith(WALLET_A, ME, GRACE, "scan-1", "grant-1");
+    expect(api.dashpaySendRequest).toHaveBeenCalledWith(WALLET_A, ME, GRACE, "scan-1", null, "grant-1");
     // The contacts and the cached search show the new request (DP2-08 D5).
     expect(refreshed).toEqual([["contacts", "search"]]);
+  });
+
+  it("a request carries the username the user found the contact by", async () => {
+    const { api, actions, authorize } = setup();
+    const done = actions.send(GRACE, "Grace", null, "gracie-2");
+    await authorize();
+    expect((await done)?.ok).toBe(true);
+    expect(api.dashpaySendRequest).toHaveBeenCalledWith(WALLET_A, ME, GRACE, null, "gracie-2", "grant-1");
   });
 
   it("IOS-073 a send that meets their request says they are contacts", async () => {

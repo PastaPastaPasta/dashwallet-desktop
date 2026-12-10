@@ -22,7 +22,7 @@ import { CREDITS_PER_DUFF } from "../api/pending";
 import type { DashPayEventPage, DashPayProfile, ProfileFieldName, CostTable, GrantAction, PrivateContactDetails, EligibilityName, UserHit, ScannedContactInfo } from "../api/generated/types";
 import { userLinkText } from "../contacts/add";
 import { CANDIDATE_GONE, MAX_FILE_BYTES } from "../dashpay/editProfile";
-import { activityPage, contactList, coreActivity, eventOf, fixtureLoops, relationOf, type DashPayWorld, type FixtureScan } from "./dashpay";
+import { activityPage, contactList, coreActivity, eventOf, fixtureLoops, namesOf, pickName, relationOf, type DashPayWorld, type FixtureScan } from "./dashpay";
 import { scanHandlers } from "./scan";
 import { coinjoinHandlers, haltAll, mixerBusy } from "./coinjoin";
 import { governanceHandlers } from "./governance";
@@ -131,6 +131,20 @@ function contact(w: World, walletId: string, identity: string, id: string): Cont
 
 function contactsChanged({ world, emit }: Ctx, walletId: string, identity: string) {
   emit({ kind: "platform", network: world.launch.network.dirName, walletId, change: { domain: "contacts", identity } });
+}
+
+/** The other side accepts the main identity's request to `id`: they are contacts, the channel
+ * ready, and the contact keeps the name it shows. `false` when no request to them waits. */
+export function acceptOutgoing(ctx: Ctx, walletId: string, id: string): boolean {
+  const dp = dashpay(ctx.world, walletId);
+  const c = dp.contacts.find((x) => x.summary.contact === id && x.summary.relation === "pendingOutgoing");
+  if (!c || dp.status.kind !== "ready") return false;
+  const since = secs(FIXTURE_NOW);
+  dp.requestTimes[id] = { incoming: FIXTURE_NOW.getTime() + 1, outgoing: dp.requestTimes[id]?.outgoing ?? null };
+  Object.assign(c.summary, { relation: "contact", channel: "ready", since, lastActivityAt: since });
+  c.requestReceivedAt = since;
+  contactsChanged(ctx, walletId, dp.status.main);
+  return true;
 }
 
 function setLock(ctx: Ctx, state: World["lock"]["state"], mixingContinues = false) {
@@ -1281,9 +1295,12 @@ export const HANDLERS: Handlers = {
   // DashPay::send_request (requests.rs `send`), in the engine's order: the ids, the scan's claim,
   // the identity, eligibility, its credits, then the grant (`writeLease`), consumed only once the
   // write goes out; from there the scan is spent. The request is a new outgoing one, `pending`.
-  dashpay_send_request: ({ walletId, identity, to, scan, grant }, ctx) => {
+  // The contact shows by the `username` it was added by, or a contested name it holds
+  // (contact_names.rs `pick`).
+  dashpay_send_request: ({ walletId, identity, to, scan, username, grant }, ctx) => {
     const { world } = ctx;
     const dp0 = dashpay(world, walletId);
+    if (username !== null && !checkUsername(username.trim().replace(/\.dash$/i, "")).valid) throw fail("invalid_argument", "not a username");
     if (!isIdentityId(identity) || !isIdentityId(to)) throw fail("invalid_argument", "not an identity id");
     let claim: FixtureScan | undefined;
     if (scan !== null) {
@@ -1304,12 +1321,15 @@ export const HANDLERS: Handlers = {
     consume();
     if (claim) claim.spent = true;
     const hit = dp.directory.find((u) => u.identity === to)!;
+    const usernames = namesOf(dp, to);
+    const shown = (otherwise: string | null) => pickName(usernames, username) ?? otherwise;
     const createdAt = FIXTURE_NOW.getTime();
     const since = Math.floor(createdAt / 1000);
     // An ignored sender's request is in: the library joins the two (`established`).
     const ignored = dp.contacts.find((c) => c.summary.contact === to);
     if (ignored) {
       dp.requestTimes[to] = { incoming: dp.requestTimes[to]?.incoming ?? null, outgoing: createdAt };
+      if (username !== null) ignored.summary.username = shown(ignored.summary.username);
       Object.assign(ignored.summary, { relation: "contact", hidden: false, channel: "ready", lastActivityAt: since });
       ignored.requestSentAt = since;
       contactsChanged(ctx, walletId, identity);
@@ -1319,7 +1339,7 @@ export const HANDLERS: Handlers = {
     dp.contacts.push({
       summary: {
         contact: to,
-        username: hit.username,
+        username: shown(hit.username),
         displayName: hit.displayName,
         alias: null,
         relation: "pendingOutgoing",
@@ -1335,6 +1355,7 @@ export const HANDLERS: Handlers = {
       requestSentAt: since,
       requestReceivedAt: null,
       paymentLock: null,
+      usernames,
     });
     contactsChanged(ctx, walletId, identity);
     return { kind: "pending", request: String(createdAt) };

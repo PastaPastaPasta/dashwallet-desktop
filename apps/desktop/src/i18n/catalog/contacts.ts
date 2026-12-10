@@ -105,6 +105,8 @@ export const contacts = {
     emptyMessage: "Pick someone on the list to pay them, see the payments between you, or edit their details.",
     identity: "Identity",
     copyIdentity: "Copy identity",
+    /** The identity's usernames besides the one the contact shows by. */
+    otherUsernames: "Other usernames",
     relation: "Relation",
     payments: "Payments",
     since: {

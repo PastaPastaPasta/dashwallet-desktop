@@ -218,6 +218,9 @@ pub struct ContactDetailInfo {
     pub request_sent_at: Option<u64>,
     pub request_received_at: Option<u64>,
     pub payment_lock: Option<PaymentLockInfo>,
+    /// Every DPNS name the contact's identity holds, first by normalized
+    /// label; `summary.username` is the one shown.
+    pub usernames: Vec<String>,
 }
 
 impl From<ContactDetail> for ContactDetailInfo {
@@ -230,6 +233,7 @@ impl From<ContactDetail> for ContactDetailInfo {
             request_sent_at,
             request_received_at,
             payment_lock,
+            usernames,
         } = d;
         ContactDetailInfo {
             summary: summary.into(),
@@ -239,6 +243,7 @@ impl From<ContactDetail> for ContactDetailInfo {
             request_sent_at,
             request_received_at,
             payment_lock: payment_lock.map(Into::into),
+            usernames,
         }
     }
 }

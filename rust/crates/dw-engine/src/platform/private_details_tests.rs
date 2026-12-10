@@ -1564,6 +1564,7 @@ fn t2_testnet_private_details() {
                     d_id.clone(),
                     c_id.clone(),
                     None,
+                    None,
                     grant(d, CONTACT_REQUEST_CREDITS),
                 ));
                 assert!(

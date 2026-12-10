@@ -59,6 +59,12 @@ export function subtitle(c: Pick<ContactSummaryInfo, "alias" | "displayName" | "
   return username && username !== shownName(c) ? `@${username}` : null;
 }
 
+/** The identity's usernames besides the one the contact shows by (`username`), as Platform spells
+ * them, in the engine's order. */
+export function otherUsernames(usernames: readonly string[] | undefined, username: string | null): string[] {
+  return (usernames ?? []).filter((n) => n !== username);
+}
+
 /** An identity id cut to its ends, for a row with no name yet. */
 export function shortId(id: string): string {
   return id.length > 12 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id;

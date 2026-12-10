@@ -94,10 +94,11 @@ export class ContactActions extends Model {
   }
 
   /** Sends a contact request to `contact` (DP2-08 D5), with the auto-accept `scan` it answers
-   * (D7). Their request was already in: they are contacts now. */
-  send(contact: string, name: string, scan: string | null): Promise<ActionOutcome | null> {
+   * (D7) and the `username` the user found them by (a search hit's or a link's), which the
+   * contact shows from then on. Their request was already in: they are contacts now. */
+  send(contact: string, name: string, scan: string | null, username: string | null = null): Promise<ActionOutcome | null> {
     return this.#run("send", contact, ["contacts", "search"], async () => {
-      const done = await this.#withPlatformGrant({ kind: "sendRequest" }, (grant) => this.api.dashpaySendRequest(this.walletId, this.identity, contact, scan, grant.id));
+      const done = await this.#withPlatformGrant({ kind: "sendRequest" }, (grant) => this.api.dashpaySendRequest(this.walletId, this.identity, contact, scan, username, grant.id));
       if (!done) return null;
       return done.kind === "established" ? { text: t("contacts.actions.established", { name }), established: true } : t("contacts.actions.sent", { name });
     });

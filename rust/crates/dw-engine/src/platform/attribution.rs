@@ -276,7 +276,7 @@ impl NetworkSession {
     /// The wallet's payees with the usernames the cache holds now.
     pub(crate) fn payees(&self, info: &PlatformWalletInfo, wallet: &WalletId) -> Payees {
         let names = &self.platform.contacts.names;
-        Payees::of(info, wallet).name(|c| names.label(c))
+        Payees::of(info, wallet).name(|c| names.shown(wallet, c))
     }
 
     /// After a read that showed `payees`: fetches the usernames due, as a

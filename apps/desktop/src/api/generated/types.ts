@@ -871,7 +871,12 @@ nextCursor: string | null, };
 
 export type ContactCode = "contact.ineligible" | "contact.already_contact" | "contact.request_pending" | "contact.self" | "contact.channel_broken" | "contact.payment_locked" | "contact.scan_expired" | "contact.scan_unverified" | "contact.no_username" | "contact.details_too_long";
 
-export type ContactDetailInfo = { summary: ContactSummaryInfo, profile: DashPayProfile | null, privateDetails: PrivateContactDetails, publishState: PublishStateName, requestSentAt: number | null, requestReceivedAt: number | null, paymentLock: PaymentLockInfo | null, };
+export type ContactDetailInfo = { summary: ContactSummaryInfo, profile: DashPayProfile | null, privateDetails: PrivateContactDetails, publishState: PublishStateName, requestSentAt: number | null, requestReceivedAt: number | null, paymentLock: PaymentLockInfo | null,
+/**
+ * Every DPNS name the contact's identity holds, first by normalized
+ * label; `summary.username` is the one shown.
+ */
+usernames: Array<string>, };
 
 export type ContactList = { sections: Array<ContactSectionRows>,
 /**

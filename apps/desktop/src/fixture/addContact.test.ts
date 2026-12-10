@@ -6,7 +6,7 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as cmd from "../api/generated/commands";
 import { bytesToBase64 as b64, textToBase64 } from "../app/files";
-import { IDENTITY } from "./dashpay";
+import { IDENTITY, namesOf, pickName } from "./dashpay";
 import { installFixture, type FixtureHandle } from "./index";
 import { fixtureQrImage } from "./scan";
 import { FIXTURE_WALLET_ID as W, type ScenarioName } from "./scenarios";
@@ -59,14 +59,14 @@ describe("dashpay_eligibility (fixture, as requests.rs)", () => {
 describe("dashpay_send_request (fixture, as requests.rs)", () => {
   it("IOS-073 sends under a grant: the contact shows pending, search and eligibility say so", async () => {
     const f = install();
-    const out = await cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, null, await grant());
+    const out = await cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, null, null, await grant());
     expect(out.kind).toBe("pending");
     const row = f.world.dashpay.contacts.find((c) => c.summary.contact === IDENTITY.mallory)!;
     expect(row.summary).toMatchObject({ relation: "pendingOutgoing", username: "mallory", displayName: "Mallory" });
     expect(await cmd.dashpayEligibility(W, ME, IDENTITY.mallory)).toBe("pendingOutgoing");
     expect((await cmd.searchUsers(W, "mal", 12))[0].relation).toBe("pendingOutgoing");
     // A second send is refused before the grant.
-    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, null, await grant())).rejects.toMatchObject({
+    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, null, null, await grant())).rejects.toMatchObject({
       code: "contact.ineligible",
       data: { kind: "ineligible", reason: "pendingOutgoing" },
     });
@@ -74,16 +74,16 @@ describe("dashpay_send_request (fixture, as requests.rs)", () => {
 
   it("refuses in the engine's order: ids, scan, eligibility, credits, grant", async () => {
     const f = install();
-    await expect(cmd.dashpaySendRequest(W, ME, "nope", null, "g")).rejects.toMatchObject({ code: "invalid_argument" });
-    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, "scan-9", "g")).rejects.toMatchObject({ code: "contact.scan_expired" });
-    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.mayumi, null, "g")).rejects.toMatchObject({
+    await expect(cmd.dashpaySendRequest(W, ME, "nope", null, null, "g")).rejects.toMatchObject({ code: "invalid_argument" });
+    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, "scan-9", null, "g")).rejects.toMatchObject({ code: "contact.scan_expired" });
+    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.mayumi, null, null, "g")).rejects.toMatchObject({
       code: "contact.ineligible",
       data: { reason: "contactCannotReceive" },
     });
     f.world.dashpay.identities[0].balance = "1000";
-    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, null, "g")).rejects.toMatchObject({ code: "platform.insufficient_credits" });
+    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, null, null, "g")).rejects.toMatchObject({ code: "platform.insufficient_credits" });
     f.world.dashpay.identities[0].balance = "184500000000";
-    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, null, await grant("1000"))).rejects.toMatchObject({ code: "platform.grant_exceeded" });
+    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, null, null, await grant("1000"))).rejects.toMatchObject({ code: "platform.grant_exceeded" });
     expect(f.world.dashpay.contacts.some((c) => c.summary.contact === IDENTITY.mallory)).toBe(false);
   });
 
@@ -92,24 +92,74 @@ describe("dashpay_send_request (fixture, as requests.rs)", () => {
     const scanned = await cmd.dashpayVerifyScanned(W, `dash:?du=mallory&dapk=${now + 3600}`);
     if (scanned.code.kind !== "autoAcceptClaim") throw new Error("expected a claim");
     const { scan } = scanned.code;
-    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.marta, scan, await grant())).rejects.toMatchObject({ code: "invalid_argument" });
-    await cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, scan, await grant());
-    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, scan, await grant())).rejects.toMatchObject({ code: "contact.scan_expired" });
+    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.marta, scan, null, await grant())).rejects.toMatchObject({ code: "invalid_argument" });
+    await cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, scan, null, await grant());
+    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, scan, null, await grant())).rejects.toMatchObject({ code: "contact.scan_expired" });
   });
 
   it("refuses a claim with a minute or less left once the grant is in, unspent", async () => {
     const f = install();
     const scanned = await cmd.dashpayVerifyScanned(W, `dash:?du=mallory&dapk=${now + 60}`);
     if (scanned.code.kind !== "autoAcceptClaim") throw new Error("expected a claim");
-    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, scanned.code.scan, await grant())).rejects.toMatchObject({ code: "contact.scan_expired" });
+    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, scanned.code.scan, null, await grant())).rejects.toMatchObject({ code: "contact.scan_expired" });
     expect(f.world.dashpay.contacts.some((c) => c.summary.contact === IDENTITY.mallory)).toBe(false);
   });
 
   it("a send to an ignored sender joins their request: established, one row", async () => {
     const f = install();
-    expect(await cmd.dashpaySendRequest(W, ME, IDENTITY.ivan, null, await grant())).toMatchObject({ kind: "established" });
+    expect(await cmd.dashpaySendRequest(W, ME, IDENTITY.ivan, null, null, await grant())).toMatchObject({ kind: "established" });
     const rows = f.world.dashpay.contacts.filter((c) => c.summary.contact === IDENTITY.ivan);
     expect(rows.map((r) => r.summary.relation)).toEqual(["contact"]);
+  });
+});
+
+describe("the name a contact added from search shows (fixture, as contact_names.rs)", () => {
+  const shown = async (id: string) => {
+    const list = await cmd.dashpayContacts(W, ME, { sections: [], sort: "displayName", text: null });
+    return list.sections.flatMap((s) => s.contacts).find((c) => c.contact === id)?.username;
+  };
+
+  it("pickName: the chosen name, a contested one over it, else the first", () => {
+    const names = namesOf({ directory: [] }, IDENTITY.xander);
+    expect(names).toEqual([]);
+    expect(pickName(["23456789876543234567", "xk-traveler-69", "zz-quiet-88"], "xk-traveler-69")).toBe("xk-traveler-69");
+    expect(pickName(["23456789876543234567", "xk-traveler-69", "zz-quiet-88"], "XK-TRAVELER-69.dash")).toBe("xk-traveler-69");
+    expect(pickName(["23456789876543234567", "xk-traveler-69"], null)).toBe("23456789876543234567");
+    expect(pickName(["23456789876543234567", "xk-traveler-69"], "someone-else")).toBe("23456789876543234567");
+    expect(pickName(["2222-xo-lane", "quill", "xo-lane-42"], "xo-lane-42")).toBe("quill");
+    expect(pickName(["2222-xo-lane", "quill", "xo-lane-42"], null)).toBe("2222-xo-lane");
+    expect(pickName(["mallory"], "mallory")).toBe("mallory");
+    expect(pickName([], "mallory")).toBeNull();
+  });
+
+  it("an identity with three names, added by one that is not the first, shows that one, pending and once accepted", async () => {
+    const f = install();
+    expect(namesOf(f.world.dashpay, IDENTITY.xander)).toEqual(["23456789876543234567", "xk-traveler-69", "zz-quiet-88"]);
+    const hits = await cmd.searchUsers(W, "xk", 12);
+    expect(hits.map((h) => [h.identity, h.username])).toEqual([[IDENTITY.xander, "xk-traveler-69"]]);
+    await cmd.dashpaySendRequest(W, ME, IDENTITY.xander, null, "xk-traveler-69", await grant());
+    expect(await shown(IDENTITY.xander)).toBe("xk-traveler-69");
+    const detail = await cmd.dashpayContact(W, ME, IDENTITY.xander);
+    expect(detail?.summary.relation).toBe("pendingOutgoing");
+    expect(detail?.usernames).toEqual(["23456789876543234567", "xk-traveler-69", "zz-quiet-88"]);
+    expect(f.acceptRequest(IDENTITY.xander)).toBe(true);
+    expect(f.acceptRequest(IDENTITY.xander)).toBe(false);
+    expect((await cmd.dashpayContact(W, ME, IDENTITY.xander))?.summary).toMatchObject({ relation: "contact", username: "xk-traveler-69" });
+  });
+
+  it("a contested name the identity holds wins over the searched one", async () => {
+    install();
+    await cmd.dashpaySendRequest(W, ME, IDENTITY.quinn, null, "xo-lane-42", await grant());
+    expect(await shown(IDENTITY.quinn)).toBe("quill");
+  });
+
+  it("a request with no name shows the first; a single-name identity is unchanged; a malformed name is refused", async () => {
+    install();
+    await cmd.dashpaySendRequest(W, ME, IDENTITY.xander, null, null, await grant());
+    expect(await shown(IDENTITY.xander)).toBe("23456789876543234567");
+    await cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, null, "mallory", await grant());
+    expect(await shown(IDENTITY.mallory)).toBe("mallory");
+    await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.quinn, null, "not a name!", "g")).rejects.toMatchObject({ code: "invalid_argument" });
   });
 });
 

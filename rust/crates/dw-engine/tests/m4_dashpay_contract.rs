@@ -1648,7 +1648,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
         // DP2-02's calls are implemented: an unknown wallet is refused.
         for refused in [
             dp.eligibility(s(), s()).await.map(drop),
-            dp.send_request(s(), s(), None, s()).await.map(drop),
+            dp.send_request(s(), s(), None, None, s()).await.map(drop),
             dp.accept_request(s(), s(), s()).await.map(drop),
             dp.ignore(s(), s()).await,
             dp.unignore(s(), s()).await,
