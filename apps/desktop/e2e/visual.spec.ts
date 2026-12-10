@@ -204,6 +204,18 @@ const LATER: Record<string, { scenario: string; go: (page: Page) => Promise<void
       await page.getByTestId("transfer-unavailable").waitFor();
     },
   },
+  "transfer-empty-amount": {
+    scenario: "funded",
+    go: (page) => openTransfer(page, "coreToShielded"),
+  },
+  "transfer-to-picker": {
+    scenario: "funded",
+    go: async (page) => {
+      await openTransfer(page, "coreToShielded");
+      await page.getByTestId("transfer-to").click();
+      await expect(page.getByTestId("transfer-picker")).toBeVisible();
+    },
+  },
   "lock-wait": { scenario: "locked-throttled", go: (page) => page.getByTestId("lock-error").getByText("try again").waitFor() },
   // Auto lock while mixing: locked, and mixing goes on.
   "lock-mixing": { scenario: "coinjoin-locked-mixing", go: (page) => page.getByTestId("lock-mixing-continues").waitFor() },
