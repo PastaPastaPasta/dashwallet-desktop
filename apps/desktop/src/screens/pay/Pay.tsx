@@ -45,7 +45,7 @@ import { editRecipient, type RecipientEntry, type FoundHit } from "./recipient";
 import { PayScanModel, type Scanned } from "./scan";
 import { useDraft } from "./useDraft";
 import { RouteConfirmSheet, RouteWarning, SendRoutesCard } from "./SendRoute";
-import { routeErrorText } from "./sendRoute";
+import { routeErrorText } from "./sendRouteFlow";
 import { pairRoute } from "./sendMatrix";
 import { transferFor } from "../../transfer/model";
 import { TransferSheet } from "../TransferSheet";

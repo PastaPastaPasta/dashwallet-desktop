@@ -1696,8 +1696,8 @@ select.verbatim,
   --hero-tile-action: 0px;
 }
 
-/* A tile's own action row (Resume mixing): one small button's height under the tile. */
-.hero-band:has(.breakdown-action) {
+/* A tile's own action row (Resume mixing): one small button's height, kept while mixing can stop or resume. */
+.hero-band:has(.hero-breakdown[data-action-row]) {
   --hero-tile-action: calc(var(--dw-type-footnote-medium-line) + 2 * var(--dw-space-xs) + var(--dw-space-sm));
 }
 
@@ -1935,6 +1935,10 @@ select.verbatim,
   .hero-breakdown:has(> :nth-child(9)) .breakdown-amount {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+
+  .hero-breakdown[data-action-row]:not(:has(.breakdown-action)) {
+    padding-bottom: var(--hero-tile-action);
   }
 }
 
