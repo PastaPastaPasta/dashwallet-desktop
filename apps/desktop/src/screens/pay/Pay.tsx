@@ -710,11 +710,7 @@ export function Pay({
         )}
         {!held && !found && (
           <>
-            {moveFirst ? null : platformPay ? (
-              <section className="pay-section">
-                <PayFromPlatform key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} recipientBusy={scanner.busy} recipientRevision={revision} inputRef={bindAmountField} />
-              </section>
-            ) : external ? (
+            {moveFirst || platformPay ? null : external ? (
               <section className="pay-section">
                 <ExternalAmountFields shown={shown} amount={externalAmount} inputRef={bindAmountField} />
                 {rescanHeld && <RescanHoldAction text={(externalAmount.error ?? externalAmount.maxError) === null} />}
@@ -758,6 +754,11 @@ export function Pay({
             {!external && (
               <section className="pay-section">
                 <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} />
+              </section>
+            )}
+            {platformPay && (
+              <section className="pay-section pay-amount-main">
+                <PayFromPlatform key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} recipientBusy={scanner.busy} recipientRevision={revision} inputRef={bindAmountField} />
               </section>
             )}
             {routeSource && (

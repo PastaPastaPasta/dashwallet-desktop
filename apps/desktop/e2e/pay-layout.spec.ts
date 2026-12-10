@@ -129,6 +129,25 @@ test("the balances are one row of tiles, each name and amount on a line of its o
   expect(errors).toEqual([]);
 });
 
+test("a Platform address keeps the balances where they are: its form opens under them and ends the card", async ({ page }) => {
+  const errors = await openSend(page);
+  await page.getByTestId("pay-address").fill("tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h");
+  await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
+  const tiles = ["pay-from-core", "pay-from-mixed", "pay-from-shielded", "pay-from-platform"] as const;
+  await page.getByTestId("pay-from-core").getByRole("radio").check();
+  await expect(page.getByTestId("pay-from-core-next")).toBeVisible();
+  const before = await boxes(page, tiles);
+  await page.getByTestId("pay-from-platform").getByRole("radio").check();
+  const amount = page.getByTestId("pay-amount");
+  await expect(amount).toBeVisible();
+  expect(await boxes(page, tiles), "the tiles under the pointer").toEqual(before);
+  const last = before[before.length - 1]!;
+  expect((await amount.boundingBox())!.y, "the amount under the tiles").toBeGreaterThan(last.y + last.height);
+  expect((await page.getByTestId("pay-continue").boundingBox())!.y, "Review under the amount").toBeGreaterThan((await amount.boundingBox())!.y);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("Send mirrors in a right-to-left language", async ({ page }) => {
   const errors = await openSend(page, { lang: "ar" });
   const right = async (id: string) => { const b = (await page.getByTestId(id).boundingBox())!; return Math.round(b.x + b.width); };
