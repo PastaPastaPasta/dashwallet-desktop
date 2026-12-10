@@ -136,12 +136,9 @@ fn main() {
                 Identifier::from(b)
             })
             .collect();
-        let name: String = std::iter::repeat('\u{1F600}')
-            .take(limits.max_contract_group_name_length as usize)
-            .collect();
-        let description: String = std::iter::repeat('\u{1F600}')
-            .take(limits.max_contract_group_description_length as usize)
-            .collect();
+        let name = "\u{1F600}".repeat(usize::from(limits.max_contract_group_name_length));
+        let description =
+            "\u{1F600}".repeat(usize::from(limits.max_contract_group_description_length));
         let info = (
             owner,
             ContractGroupRegistration {

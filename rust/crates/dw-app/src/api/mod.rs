@@ -39,6 +39,14 @@ macro_rules! domains {
             all
         }
 
+        /// The size of every command's future (`ipc::commands!`).
+        #[cfg(test)]
+        pub(crate) fn future_sizes() -> Vec<(&'static str, usize)> {
+            let mut all = Vec::new();
+            $(all.extend($domain::future_sizes());)+
+            all
+        }
+
         /// Facade methods left unbound, with the domain and the reason.
         pub(crate) fn excluded() -> Vec<(&'static str, &'static str, &'static str)> {
             let mut all = Vec::new();
@@ -196,6 +204,24 @@ mod tests {
             let permission = format!("allow-{}", name.replace('_', "-"));
             assert!(!text.contains(&permission), "{permission}");
         }
+    }
+
+    /// #2094: Tauri's handler builds each command's future and moves it into
+    /// the async runtime on the thread that received the request, which on
+    /// Windows is the main thread, with 1 MiB of stack. Futures holding the
+    /// engine's state machines inline gave that dispatch frames of hundreds
+    /// of KiB, which overflowed it on wallet create and restore.
+    #[test]
+    fn command_futures_are_small() {
+        const LIMIT: usize = 4 * 1024;
+        let sizes = future_sizes();
+        assert!(sizes.len() > 100, "{} commands", sizes.len());
+        let mut large: Vec<_> = sizes.into_iter().filter(|(_, n)| *n > LIMIT).collect();
+        large.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        assert!(
+            large.is_empty(),
+            "command futures above {LIMIT} bytes: {large:?}"
+        );
     }
 
     #[test]

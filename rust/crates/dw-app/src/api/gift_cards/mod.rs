@@ -29,7 +29,7 @@ use crate::ipc::commands;
 use crate::settings;
 use crate::state::{AppState, parse_wallet_id};
 use piggy::Piggy;
-use store::{Change, Order, WalletStore};
+use store::{Account, Change, Order, WalletScope, WalletStore};
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
 pub(super) const INVOICE_WINDOW_SECS: u64 = 120;
@@ -49,9 +49,7 @@ pub(crate) struct GiftCards {
     /// quote was created: a wall-clock change neither extends nor reopens
     /// it, and a restart forgets it, so the order needs a new quote.
     quotes: Mutex<HashMap<[u8; 32], tokio::time::Instant>>,
-    /// Access tokens by wallet and account, never stored: a restart signs
-    /// in again with the account's stored password.
-    tokens: Mutex<HashMap<(WalletId, String), Token>>,
+    tokens: Mutex<HashMap<(WalletScope, String), store::AccessToken>>,
     /// Earlier builds' account and orders were moved into the wallets.
     migrated: AtomicBool,
     logos: logo::Logos,
@@ -64,7 +62,6 @@ pub(crate) struct GiftCards {
     pub(super) ctx_staging_logos: logo::Logos,
     pub(super) ctx_serial: tokio::sync::Mutex<()>,
     pub(super) ctx_detail_slots: tokio::sync::Semaphore,
-    ctx_tokens: Mutex<HashMap<(bool, WalletId, String), CtxToken>>,
     /// Invoice keys of CTX drafts, so a prepare is checked against CTX.
     ctx_keys: Mutex<HashSet<[u8; 32]>>,
     // --- Bitrefill ---
@@ -74,41 +71,16 @@ pub(crate) struct GiftCards {
     pub(super) bitrefill_logos: logo::Logos,
     pub(super) bitrefill_serial: tokio::sync::Mutex<()>,
     pub(super) bitrefill_auth_commit: tokio::sync::Mutex<()>,
-    bitrefill_user_tokens: Mutex<HashMap<WalletId, BitrefillToken>>,
-    bitrefill_guest_tokens: Mutex<HashMap<WalletId, BitrefillToken>>,
-    pub(super) bitrefill_catalog: tokio::sync::Mutex<HashMap<String, bitrefill_commands::CachedCatalog>>,
+    bitrefill_guest_tokens: Mutex<HashMap<WalletScope, BitrefillToken>>,
+    bitrefill_catalog: Mutex<BitrefillCatalog>,
     bitrefill_keys: Mutex<HashSet<[u8; 32]>>,
-    bitrefill_pending_auth: Mutex<HashMap<WalletId, Arc<tokio::sync::watch::Sender<bool>>>>,
-    bitrefill_wallet_gen: Mutex<HashMap<WalletId, u64>>,
+    bitrefill_pending_auth: Mutex<HashMap<WalletScope, Arc<tokio::sync::watch::Sender<bool>>>>,
+    bitrefill_wallet_gen: Mutex<HashMap<WalletScope, u64>>,
 }
+
+type BitrefillCatalog = HashMap<(WalletScope, String), bitrefill_commands::CachedCatalog>;
 
 struct BitrefillToken {
-    access: Zeroizing<String>,
-    expires: tokio::time::Instant,
-}
-
-struct Token {
-    access: Zeroizing<String>,
-    expires: tokio::time::Instant,
-    /// From the user's own sign-in: only such a token shows the account as
-    /// signed in. One a call made to reach an order of another account (or
-    /// after a sign-out) is used for that call's account alone.
-    explicit: bool,
-}
-
-impl Token {
-    fn new(access: Zeroizing<String>, expires_in: u64, explicit: bool) -> Self {
-        // Never outlives the lifetime PiggyCards gave, less a margin.
-        let lifetime = Duration::from_secs(expires_in.min(86_400).saturating_sub(15));
-        Self {
-            access,
-            expires: tokio::time::Instant::now() + lifetime,
-            explicit,
-        }
-    }
-}
-
-struct CtxToken {
     access: Zeroizing<String>,
     expires: tokio::time::Instant,
 }
@@ -131,7 +103,6 @@ impl Default for GiftCards {
             ctx_staging_logos: logo::Logos::new(logo::CTX),
             ctx_serial: tokio::sync::Mutex::new(()),
             ctx_detail_slots: tokio::sync::Semaphore::new(4),
-            ctx_tokens: Mutex::new(HashMap::new()),
             ctx_keys: Mutex::new(HashSet::new()),
             bitrefill: OnceLock::new(),
             #[cfg(test)]
@@ -139,9 +110,8 @@ impl Default for GiftCards {
             bitrefill_logos: logo::Logos::new(logo::BITREFILL),
             bitrefill_serial: tokio::sync::Mutex::new(()),
             bitrefill_auth_commit: tokio::sync::Mutex::new(()),
-            bitrefill_user_tokens: Mutex::new(HashMap::new()),
             bitrefill_guest_tokens: Mutex::new(HashMap::new()),
-            bitrefill_catalog: tokio::sync::Mutex::new(HashMap::new()),
+            bitrefill_catalog: Mutex::new(HashMap::new()),
             bitrefill_keys: Mutex::new(HashSet::new()),
             bitrefill_pending_auth: Mutex::new(HashMap::new()),
             bitrefill_wallet_gen: Mutex::new(HashMap::new()),
@@ -175,40 +145,35 @@ impl GiftCards {
         self.quotes().remove(key);
     }
 
-    fn tokens(&self) -> std::sync::MutexGuard<'_, HashMap<(WalletId, String), Token>> {
+    fn tokens(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<(WalletScope, String), store::AccessToken>> {
         self.tokens.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Whether the user signed in to the account since the process started
-    /// and has not signed out (its token may have expired since).
-    fn signed_in(&self, wallet: WalletId, account: &str) -> bool {
-        (self.tokens().get(&(wallet, account.to_owned()))).is_some_and(|t| t.explicit)
+    fn live_token(&self, scope: &WalletScope, account: &str) -> Option<Zeroizing<String>> {
+        self.tokens()
+            .get(&(scope.clone(), account.to_owned()))?
+            .live()
     }
 
-    fn live_token(&self, wallet: WalletId, account: &str) -> Option<Zeroizing<String>> {
-        let tokens = self.tokens();
-        let token = tokens.get(&(wallet, account.to_owned()))?;
-        (tokio::time::Instant::now() < token.expires).then(|| token.access.clone())
+    fn wallet_token(&self, scope: &WalletScope) -> Option<Zeroizing<String>> {
+        self.tokens()
+            .iter()
+            .filter(|((wallet, _), _)| wallet == scope)
+            .find_map(|(_, token)| token.live())
     }
 
-    /// A live access token of any of the wallet's accounts.
-    fn wallet_token(&self, wallet: WalletId) -> Option<Zeroizing<String>> {
-        let now = tokio::time::Instant::now();
-        (self.tokens().iter())
-            .find(|((w, _), token)| *w == wallet && now < token.expires)
-            .map(|(_, token)| token.access.clone())
+    fn keep_token(&self, scope: WalletScope, account: String, token: store::AccessToken) {
+        self.tokens().insert((scope, account), token);
     }
 
-    /// Keeps `token`; a renewal keeps the account signed in.
-    fn keep_token(&self, wallet: WalletId, account: String, mut token: Token) {
-        let mut tokens = self.tokens();
-        let key = (wallet, account);
-        token.explicit |= tokens.get(&key).is_some_and(|t| t.explicit);
-        tokens.insert(key, token);
+    fn forget_tokens(&self, scope: &WalletScope) {
+        self.tokens().retain(|(wallet, _), _| wallet != scope);
     }
 
-    fn forget_tokens(&self, wallet: WalletId) {
-        self.tokens().retain(|(w, _), _| *w != wallet);
+    fn forget_account_token(&self, scope: &WalletScope, account: &str) {
+        self.tokens().remove(&(scope.clone(), account.to_owned()));
     }
 
     fn open_quote(&self, key: &[u8; 32]) -> Result<tokio::time::Instant, AppError> {
@@ -254,31 +219,6 @@ impl GiftCards {
         self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner()).remove(key);
     }
 
-    fn ctx_tokens(&self) -> std::sync::MutexGuard<'_, HashMap<(bool, WalletId, String), CtxToken>> {
-        self.ctx_tokens.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
-    pub(super) fn ctx_keep_token(&self, staging: bool, wallet: WalletId, email: String, pair: &ctx::TokenPair) {
-        let lifetime = Duration::from_secs(3600);
-        self.ctx_tokens().insert(
-            (staging, wallet, email),
-            CtxToken {
-                access: pair.access_token.clone(),
-                expires: tokio::time::Instant::now() + lifetime,
-            },
-        );
-    }
-
-    pub(super) fn ctx_live_token(&self, staging: bool, wallet: WalletId, email: &str) -> Option<Zeroizing<String>> {
-        let tokens = self.ctx_tokens();
-        let token = tokens.get(&(staging, wallet, email.to_owned()))?;
-        (tokio::time::Instant::now() < token.expires).then(|| token.access.clone())
-    }
-
-    pub(super) fn ctx_forget_token(&self, staging: bool, wallet: WalletId, email: &str) {
-        self.ctx_tokens().remove(&(staging, wallet, email.to_owned()));
-    }
-
     pub(super) fn mark_bitrefill_key(&self, key: [u8; 32], in_use: impl Fn(&[u8; 32]) -> bool) {
         let now = tokio::time::Instant::now();
         let open: HashSet<[u8; 32]> = self
@@ -309,20 +249,23 @@ impl GiftCards {
             .remove(key);
     }
 
-    fn bitrefill_keep_in(
-        map: &Mutex<HashMap<WalletId, BitrefillToken>>,
-        wallet: WalletId,
+    fn bitrefill_keep_guest_token(
+        &self,
+        scope: &WalletScope,
         access: Zeroizing<String>,
         expires_in: u64,
     ) {
         let lifetime_secs = expires_in.min(86_400).saturating_sub(30);
-        let mut tokens = map.lock().unwrap_or_else(|p| p.into_inner());
+        let mut tokens = self
+            .bitrefill_guest_tokens
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         if lifetime_secs == 0 {
-            tokens.remove(&wallet);
+            tokens.remove(scope);
             return;
         }
         tokens.insert(
-            wallet,
+            scope.clone(),
             BitrefillToken {
                 access,
                 expires: tokio::time::Instant::now() + Duration::from_secs(lifetime_secs),
@@ -330,155 +273,111 @@ impl GiftCards {
         );
     }
 
-    fn bitrefill_live_in(
-        map: &Mutex<HashMap<WalletId, BitrefillToken>>,
-        wallet: WalletId,
+    fn bitrefill_live_guest_token(
+        &self,
+        scope: &WalletScope,
     ) -> Option<Zeroizing<String>> {
-        let tokens = map.lock().unwrap_or_else(|p| p.into_inner());
-        let token = tokens.get(&wallet)?;
+        let tokens = self
+            .bitrefill_guest_tokens
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let token = tokens.get(scope)?;
         (tokio::time::Instant::now() < token.expires).then(|| token.access.clone())
     }
 
-    pub(super) fn bitrefill_keep_user_token(
-        &self,
-        wallet: WalletId,
-        access: Zeroizing<String>,
-        expires_in: u64,
-    ) {
-        Self::bitrefill_keep_in(&self.bitrefill_user_tokens, wallet, access, expires_in);
-    }
-
-    pub(super) fn bitrefill_live_user_token(&self, wallet: WalletId) -> Option<Zeroizing<String>> {
-        Self::bitrefill_live_in(&self.bitrefill_user_tokens, wallet)
-    }
-
-    pub(super) fn bitrefill_is_signed_in(&self, wallet: WalletId) -> bool {
-        self.bitrefill_live_user_token(wallet).is_some()
-    }
-
-    pub(super) fn bitrefill_forget_user_token(&self, wallet: WalletId) {
-        self.bitrefill_user_tokens
+    fn bitrefill_forget_guest_token(&self, scope: &WalletScope, token: Option<&str>) {
+        let mut tokens = self
+            .bitrefill_guest_tokens
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(&wallet);
-    }
-
-    pub(super) fn bitrefill_keep_guest_token(
-        &self,
-        wallet: WalletId,
-        access: Zeroizing<String>,
-        expires_in: u64,
-    ) {
-        Self::bitrefill_keep_in(&self.bitrefill_guest_tokens, wallet, access, expires_in);
-    }
-
-    pub(super) fn bitrefill_live_guest_token(&self, wallet: WalletId) -> Option<Zeroizing<String>> {
-        Self::bitrefill_live_in(&self.bitrefill_guest_tokens, wallet)
-    }
-
-    pub(super) fn bitrefill_forget_guest_token(&self, wallet: WalletId) {
-        self.bitrefill_guest_tokens
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(&wallet);
-    }
-
-    pub(super) fn bitrefill_forget_token_if_matches(
-        &self,
-        wallet: WalletId,
-        is_user: bool,
-        token: &str,
-    ) {
-        let map = if is_user {
-            &self.bitrefill_user_tokens
-        } else {
-            &self.bitrefill_guest_tokens
-        };
-        let mut tokens = map.lock().unwrap_or_else(|p| p.into_inner());
-        if tokens.get(&wallet).is_some_and(|t| t.access.as_str() == token) {
-            tokens.remove(&wallet);
+            .unwrap_or_else(|p| p.into_inner());
+        if tokens
+            .get(scope)
+            .is_some_and(|t| token.is_none_or(|value| t.access.as_str() == value))
+        {
+            tokens.remove(scope);
         }
     }
 
-    pub(super) fn bitrefill_forget_all_tokens(&self, wallet: WalletId) {
-        self.bitrefill_forget_user_token(wallet);
-        self.bitrefill_forget_guest_token(wallet);
-    }
-
-    pub(super) fn bitrefill_is_pending_auth_current(
+    fn bitrefill_is_pending_auth_current(
         &self,
-        wallet: WalletId,
+        scope: &WalletScope,
         tx: &Arc<tokio::sync::watch::Sender<bool>>,
     ) -> bool {
         let pending = self
             .bitrefill_pending_auth
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        pending.get(&wallet).is_some_and(|cur| Arc::ptr_eq(cur, tx)) && !*tx.borrow()
+        pending.get(scope).is_some_and(|cur| Arc::ptr_eq(cur, tx)) && !*tx.borrow()
     }
 
-    pub(super) fn bitrefill_set_pending_auth(
+    fn bitrefill_set_pending_auth(
         &self,
-        wallet: WalletId,
+        scope: &WalletScope,
         tx: Arc<tokio::sync::watch::Sender<bool>>,
     ) {
         let mut pending = self
             .bitrefill_pending_auth
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        if let Some(prev) = pending.insert(wallet, tx) {
+        if let Some(prev) = pending.insert(scope.clone(), tx) {
             let _ = prev.send(true);
         }
     }
 
-    pub(super) fn bitrefill_clear_pending_auth(
+    fn bitrefill_clear_pending_auth(
         &self,
-        wallet: WalletId,
+        scope: &WalletScope,
         tx: &Arc<tokio::sync::watch::Sender<bool>>,
     ) {
         let mut pending = self
             .bitrefill_pending_auth
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        if pending.get(&wallet).is_some_and(|cur| Arc::ptr_eq(cur, tx)) {
-            pending.remove(&wallet);
+        if pending.get(scope).is_some_and(|cur| Arc::ptr_eq(cur, tx)) {
+            pending.remove(scope);
         }
     }
 
-    pub(super) fn bitrefill_wallet_generation(&self, wallet: WalletId) -> u64 {
+    fn bitrefill_wallet_generation(&self, scope: &WalletScope) -> u64 {
         self.bitrefill_wallet_gen
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .get(&wallet)
+            .get(scope)
             .copied()
             .unwrap_or(0)
     }
 
-    pub(crate) async fn forget_wallet(&self, wallet: WalletId) {
+    fn bitrefill_catalog(&self) -> std::sync::MutexGuard<'_, BitrefillCatalog> {
+        self.bitrefill_catalog.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn forget_bitrefill_catalog(&self, scope: &WalletScope) {
+        self.bitrefill_catalog().retain(|(cached, _), _| cached != scope);
+    }
+
+    pub(crate) async fn forget_wallet(&self, network: &DashNetwork, wallet: WalletId) {
         let _commit = self.bitrefill_auth_commit.lock().await;
         {
             let mut gens = self
                 .bitrefill_wallet_gen
                 .lock()
                 .unwrap_or_else(|p| p.into_inner());
-            let entry = gens.entry(wallet).or_insert(0);
+            let entry = gens.entry((network.clone(), wallet)).or_insert(0);
             *entry = entry.wrapping_add(1);
         }
-        self.bitrefill_cancel_pending_auth(wallet);
-        self.bitrefill_forget_all_tokens(wallet);
-        self.forget_tokens(wallet);
-        self.ctx_tokens
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .retain(|(_, w, _), _| *w != wallet);
+        let scope = (network.clone(), wallet);
+        self.bitrefill_cancel_pending_auth(&scope);
+        self.bitrefill_forget_guest_token(&scope, None);
+        self.forget_bitrefill_catalog(&scope);
+        self.forget_tokens(&scope);
     }
 
-    pub(super) fn bitrefill_cancel_pending_auth(&self, wallet: WalletId) {
+    fn bitrefill_cancel_pending_auth(&self, scope: &WalletScope) {
         if let Some(tx) = self
             .bitrefill_pending_auth
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .remove(&wallet)
+            .remove(scope)
         {
             let _ = tx.send(true);
         }
@@ -486,6 +385,10 @@ impl GiftCards {
 
     pub(crate) async fn cancel_all_bitrefill_sign_ins(&self) {
         let _commit = self.bitrefill_auth_commit.lock().await;
+        self.cancel_pending_auth();
+    }
+
+    fn cancel_pending_auth(&self) {
         let drained: Vec<_> = self
             .bitrefill_pending_auth
             .lock()
@@ -496,6 +399,18 @@ impl GiftCards {
         for tx in drained {
             let _ = tx.send(true);
         }
+    }
+    pub(crate) fn network_closed(&self) {
+        self.cancel_pending_auth();
+        self.tokens().clear();
+        self.bitrefill_catalog().clear();
+        self.quotes().clear();
+        self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        self.bitrefill_keys.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        self.bitrefill_guest_tokens
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
     }
 }
 
@@ -931,13 +846,23 @@ fn now() -> u64 {
         .as_secs()
 }
 
-fn check_active(state: &AppState, session: &Arc<NetworkSession>) -> Result<(), AppError> {
-    if !state
+fn check_session(state: &AppState, session: &NetworkSession) -> Result<(), AppError> {
+    if session.is_open() {
+        return Ok(());
+    }
+    if state
         .session_now()
-        .is_some_and(|active| Arc::ptr_eq(&active, session))
+        .is_some_and(|active| active.network() != session.network())
     {
         return Err(fail("The wallet network changed."));
     }
+    Err(crate::error::AppError::from(
+        dw_engine::EngineError::NetworkNotOpen(session.network().dir_name()),
+    ))
+}
+
+fn check_active(state: &AppState, session: &Arc<NetworkSession>) -> Result<(), AppError> {
+    check_session(state, session)?;
     if !settings::read(&state.data_root)
         .gift_cards_networks
         .iter()
@@ -1026,14 +951,25 @@ impl<'a> Context<'a> {
     }
 
     /// The order, its account and an access token for that account.
-    async fn order(&self, id: &str) -> Result<(Order, Zeroizing<String>), AppError> {
+    async fn order(&self, id: &str) -> Result<(Order, Account), AppError> {
         let book = self.store.read().await?;
         let order = book.order(id)?.clone();
         let account = book
             .account(&order.account)
-            .ok_or_else(|| fail("The PiggyCards account of this order is unavailable."))?;
-        let access = self.access(account).await?;
-        Ok((order, access))
+            .ok_or_else(|| fail("The PiggyCards account of this order is unavailable."))?
+            .clone();
+        Ok((order, account))
+    }
+
+    async fn provider_order(&self, id: &str, account: &Account) -> Result<piggy::OrderData, AppError> {
+        let piggy = self.piggy;
+        self.request_for_account(account, |access| async move { piggy.order(id, &access).await }).await
+    }
+
+    async fn revalidate(&self, order: &GiftOrder, account: &Account) -> Result<GiftInvoice, AppError> {
+        let invoice = order.known_invoice()?;
+        self.provider_order(&order.id, account).await?.verify_quote(invoice)?;
+        Ok(invoice.clone())
     }
 
     /// The order as the renderer sees it: a quote this process did not
@@ -1092,10 +1028,10 @@ impl<'a> Context<'a> {
 
     /// Whether PiggyCards reports the order complete or cancelled.
     async fn finished(&self, order_id: &str) -> bool {
-        let Ok((_, access)) = self.order(order_id).await else {
+        let Ok((_, account)) = self.order(order_id).await else {
             return false;
         };
-        (self.piggy.order(order_id, &access).await).is_ok_and(|data| {
+        self.provider_order(order_id, &account).await.is_ok_and(|data| {
             matches!(
                 GiftOrderStatus::from(data.status.as_str()),
                 GiftOrderStatus::Complete | GiftOrderStatus::Cancelled
@@ -1106,9 +1042,9 @@ impl<'a> Context<'a> {
     /// The order with PiggyCards' latest status; `invoice_verifiable` only
     /// when a fresh read confirms the invoice as a prepare would.
     async fn details(&self, state: &AppState, order_id: &str) -> Result<GiftOrderDetails, AppError> {
-        let (mut order, access) = self.order(order_id).await?;
+        let (mut order, account) = self.order(order_id).await?;
         let payment = self.session.invoice_payment(order.key()).await?;
-        let data = self.piggy.order(order_id, &access).await?;
+        let data = self.provider_order(order_id, &account).await?;
         let status = GiftOrderStatus::from(data.status.as_str());
         check_active(state, &self.session)?;
         let quote = state.gift_cards.quote_deadline(&order.key());
@@ -1216,20 +1152,10 @@ impl GiftOrder {
         (self.invoice.as_ref()).ok_or_else(|| fail("The gift card invoice is unavailable."))
     }
 
-    /// The order's invoice, once a fresh read shows PiggyCards still awaits
-    /// exactly that payment.
-    async fn revalidate(&self, piggy: &Piggy, access: &str) -> Result<GiftInvoice, AppError> {
-        let invoice = self.known_invoice()?;
-        let data = piggy.order(&self.id, access).await?;
-        data.verify_quote(invoice)?;
-        Ok(invoice.clone())
-    }
-
     /// Before relaying a payment already signed: PiggyCards still awaits it
     /// and nothing it returns contradicts the invoice.
-    async fn still_awaited(&self, piggy: &Piggy, access: &str) -> Result<(), AppError> {
+    fn still_awaited(&self, data: &piggy::OrderData) -> Result<(), AppError> {
         let invoice = self.known_invoice()?;
-        let data = piggy.order(&self.id, access).await?;
         data.awaiting_payment()?;
         if data.contradicts_quote(invoice) {
             return Err(fail("The gift card invoice changed. Get a new quote before paying."));
@@ -1333,13 +1259,13 @@ pub(super) async fn check_before_prepare(
         .find(|o| o.key() == key)
         .map(|o| o.view.id.clone())
         .ok_or_else(|| fail("Refresh the gift card order before paying."))?;
-    let (order, access) = ctx.order(&id).await?;
+    let (order, account) = ctx.order(&id).await?;
     if ctx.session.invoice_payment(key).await?.is_some() {
         return Err(fail(
             "A payment was already started for this gift card order.",
         ));
     }
-    let invoice = order.view.revalidate(ctx.piggy, &access).await?;
+    let invoice = ctx.revalidate(&order.view, &account).await?;
     let deadline = state.gift_cards.open_quote(&key)?;
     check_active(state, &ctx.session)?;
     Ok(Some((invoice.address, invoice.duffs, deadline)))
@@ -1438,8 +1364,8 @@ commands! {
     #[facade("NetworkSession::vault", "Vault::status")]
     fn gift_card_brands(state, wallet_id: String) -> Vec<GiftBrand> {
         let ctx = Context::open(&state, &wallet_id).await?;
-        let (_, access) = ctx.active_session().await?;
-        let brands = ctx.piggy.brands(&access).await?;
+        let piggy = ctx.piggy;
+        let brands = ctx.read_with_access(|access| async move { piggy.brands(&access).await }).await?;
         ctx.cards.logos.catalog_changed();
         Ok(brands)
     }
@@ -1449,8 +1375,8 @@ commands! {
     #[facade("NetworkSession::vault", "Vault::status")]
     fn gift_card_catalog(state, wallet_id: String) -> Vec<GiftBrandSummary> {
         let ctx = Context::open(&state, &wallet_id).await?;
-        let (_, access) = ctx.active_session().await?;
-        let (summaries, sources) = ctx.piggy.catalog(&access).await?;
+        let piggy = ctx.piggy;
+        let (summaries, sources) = ctx.read_with_access(|access| async move { piggy.catalog(&access).await }).await?;
         ctx.cards.logos.set_sources(sources).await;
         Ok(summaries)
     }
@@ -1465,7 +1391,7 @@ commands! {
         let (session, _) = active(&state).await?;
         let cards = &state.gift_cards;
         let piggy = cards.piggy.get_or_init(Piggy::new).as_ref().map_err(Clone::clone)?;
-        let Some(access) = cards.wallet_token(wallet) else { return Ok(None) };
+        let Some(access) = cards.wallet_token(&(session.network().clone(), wallet)) else { return Ok(None) };
         cards.logos.load_sources(|| async { piggy.logo_sources(&access).await.ok() }).await;
         let cache_dir = logo_cache_dir(&state.data_root);
         let still_allowed = || check_active(&state, &session).is_ok();
@@ -1477,8 +1403,9 @@ commands! {
     fn gift_card_products(state, wallet_id: String, brand: String) -> Vec<GiftCardProduct> {
         checked_id(&brand)?;
         let ctx = Context::open(&state, &wallet_id).await?;
-        let (_, access) = ctx.active_session().await?;
-        ctx.piggy.products(&brand, &access).await
+        let piggy = ctx.piggy;
+        let brand = brand.as_str();
+        ctx.read_with_access(|access| async move { piggy.products(brand, &access).await }).await
     }
 
     /// The wallet's gift card orders, of every account it stores, newest first.
@@ -1497,20 +1424,23 @@ commands! {
     fn gift_card_create_order(state, wallet_id: String, brand: String, product_id: u32, cents: u32) -> GiftOrder {
         checked_id(&brand)?;
         let ctx = Context::open(&state, &wallet_id).await?;
-        let (account, access) = ctx.active_session().await?;
-        let product = ctx.piggy.products(&brand, &access).await?.into_iter()
+        let (account, _) = ctx.active_session().await?;
+        let piggy = ctx.piggy;
+        let brand = brand.as_str();
+        let product = ctx.request_for_account(&account, |access| async move { piggy.products(brand, &access).await }).await?.into_iter()
             .find(|p| p.id == product_id && p.allows(cents))
             .ok_or_else(|| fail("This gift card value is unavailable."))?;
         let book = ctx.store.read().await?;
         check_active(&state, &ctx.session)?;
-        let created = ctx.piggy.create_order(&access, product.id, cents, &account.signup).await?;
+        let signup = &account.signup;
+        let created = ctx.request_for_account(&account, |access| async move { piggy.create_order(&access, product.id, cents, signup).await }).await?;
         checked_id(&created.id)?;
         if book.orders.iter().any(|o| o.view.id == created.id) {
             return Err(fail("PiggyCards returned an order that already exists. Check My gift cards."));
         }
         let invoice = match created.pay_to.as_deref().and_then(|uri| GiftInvoice::parse(uri, Network::Mainnet).ok()) {
             Some(invoice) => Some(invoice),
-            None => ctx.piggy.order(&created.id, &access).await.ok()
+            None => ctx.provider_order(&created.id, &account).await.ok()
                 .and_then(|data| GiftInvoice::parse(data.pay_to()?, Network::Mainnet).ok()),
         };
         if let Some(invoice) = &invoice {
@@ -1550,10 +1480,12 @@ commands! {
     #[facade("NetworkSession::resend_invoice_transaction", "NetworkSession::invoice_payment")]
     fn gift_card_resend(state, wallet_id: String, order_id: String) -> () {
         let ctx = Context::open(&state, &wallet_id).await?;
-        let (order, access) = ctx.order(&order_id).await?;
+        let (order, account) = ctx.order(&order_id).await?;
         let key = order.key();
         let txid = ctx.session.invoice_payment(key).await?.ok_or_else(|| fail("No payment was recorded for this order."))?;
-        order.view.still_awaited(ctx.piggy, &access).await?;
+        order.view.known_invoice()?;
+        let data = ctx.provider_order(&order_id, &account).await?;
+        order.view.still_awaited(&data)?;
         check_active(&state, &ctx.session)?;
         let txid = txid.parse().map_err(|_| fail("The recorded transaction ID is invalid."))?;
         ctx.session.resend_invoice_transaction(ctx.store.wallet(), txid, key).await?;
@@ -1564,8 +1496,8 @@ commands! {
     #[facade("NetworkSession::vault", "Vault::status")]
     fn gift_card_open_claim(state, wallet_id: String, order_id: String, card: u32, host: String) -> () {
         let ctx = Context::open(&state, &wallet_id).await?;
-        let (_, access) = ctx.order(&order_id).await?;
-        let data = ctx.piggy.order(&order_id, &access).await?;
+        let (_, account) = ctx.order(&order_id).await?;
+        let data = ctx.provider_order(&order_id, &account).await?;
         if !matches!(GiftOrderStatus::from(data.status.as_str()), GiftOrderStatus::Complete) {
             return Err(fail("PiggyCards has not completed this gift card."));
         }
@@ -1604,7 +1536,7 @@ commands! {
             .ok_or_else(|| fail("This draft belongs to a different payment flow."))?;
         let wallet = state.sends.for_payment(draft, Some(key))?.wallet_id();
         let ctx = Context::open_wallet(&state, wallet).await?;
-        let (order, access) = ctx.order(&order_id).await?;
+        let (order, account) = ctx.order(&order_id).await?;
         if order.key() != key {
             return Err(fail("This draft belongs to a different payment flow."));
         }
@@ -1613,7 +1545,7 @@ commands! {
         if previous.as_deref().is_some_and(|id| id != tx.summary().txid) {
             return Err(fail("A payment was already started for this gift card order."));
         }
-        let invoice = order.view.revalidate(ctx.piggy, &access).await?;
+        let invoice = ctx.revalidate(&order.view, &account).await?;
         let deadline = state.gift_cards.first_dispatch_deadline(&key, previous.as_deref())?;
         check_active(&state, &ctx.session)?;
         let d = state.sends.for_payment(draft, Some(key))?;

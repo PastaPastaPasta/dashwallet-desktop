@@ -177,6 +177,7 @@ function Change({ advanced, onChange }: Props) {
           </label>
           <input
             id={id}
+            className="verbatim"
             data-testid="change-address"
             value={advanced.changeAddress ?? ""}
             placeholder={t("pay.coins.changePlaceholder")}

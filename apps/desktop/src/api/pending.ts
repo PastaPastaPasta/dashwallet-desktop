@@ -74,6 +74,7 @@ export const SHIELDED_CODES = {
   shieldPending: "shielded.shield_pending",
   poolTooSmall: "shielded.pool_too_small",
   tooManyInputs: "shielded.too_many_inputs",
+  tooManyNotes: "shielded.too_many_notes",
   mixingActive: "shielded.mixing_active",
   nothingToMove: "shielded.nothing_to_move",
   coinsUnconfirmed: "shielded.coins_unconfirmed",

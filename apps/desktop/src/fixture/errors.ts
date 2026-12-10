@@ -81,6 +81,7 @@ const refusedScreen = (folder: string, cause: string, detail: Detail, wayOut: Wa
 type Samples = { [K in ErrorData["kind"]]: { code: AppError["code"]; data: Extract<ErrorData, { kind: K }> } };
 
 const SAMPLES: Samples = {
+  dexSellLimit: { code: "invalid_argument", data: { kind: "dexSellLimit", duffs: 200_000, minimum: true } },
   sharedMessage: { code: "masternodes.shared_message", data: { kind: "sharedMessage", reason: "bad_signature", share: 2 } },
   sharedStage: { code: "masternodes.shared_stage", data: { kind: "sharedStage", stage: "replied" } },
   sharedFunding: { code: "masternodes.shared_funding_mismatch", data: { kind: "sharedFunding", reason: "fee_low", needed: 120_000 } },
@@ -88,6 +89,7 @@ const SAMPLES: Samples = {
   sharedSendNetwork: { code: "app.shared_send_off", data: { kind: "sharedSendNetwork", network: "mainnet" } },
   sharedUnsupported: { code: "app.shared_send_unsupported", data: { kind: "sharedUnsupported", sessionKind: "key_change" } },
   retryAfter: { code: "vault.throttled", data: { kind: "retryAfter", secs: 90 } },
+  spendNotes: { code: "shielded.too_many_notes", data: { kind: "spendNotes", notes: 7, max: 6, most: "59940000000" } },
   wrongPassphrase: { code: "vault.wrong_passphrase", data: { kind: "wrongPassphrase", failedAttempts: 3, retryAfterSecs: 60 } },
   rpc: { code: "console.rpc_error", data: { kind: "rpc", rpcCode: -8, rpcMessage: "Block height out of range" } },
   authorize: {

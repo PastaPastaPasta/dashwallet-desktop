@@ -61,7 +61,7 @@ export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }
                 </label>
                 <select
                   id={`${id}-wallet`}
-                  className="settings-select"
+                  className="settings-select verbatim"
                   data-testid="settings-backup-wallet"
                   value={chosen?.walletId ?? ""}
                   onChange={(e) => setSelection({ activeWalletId, walletId: e.target.value })}
@@ -202,7 +202,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
           {backups.data.map((b) => (
             <li key={b.path} className="settings-backup">
               <span>
-                <WalletName name={names.get(b.walletId) ?? `${b.walletId.slice(0, 8)}…`} /> · {detailDate(new Date(b.createdAt * 1000), backend.locale)}
+                <WalletName className="verbatim" name={names.get(b.walletId) ?? `${b.walletId.slice(0, 8)}…`} /> · {detailDate(new Date(b.createdAt * 1000), backend.locale)}
               </span>
               <CopyValue value={b.path} label="backup path" mono />
             </li>
@@ -226,7 +226,7 @@ function AutomaticBackupFailures({ own, onBackUp }: { own: WalletSummary[]; onBa
     return (
       <div key={walletId} className="settings-backup-failed" data-testid="settings-backup-failed">
         <p className="settings-backup-failed-title">{t("settings.backups.automaticFailed.title")}</p>
-        <p>{t.rich("settings.backups.automaticFailed.body", { wallet: walletNamePart(walletDisplayName(wallet)), date })}</p>
+        <p>{t.rich("settings.backups.automaticFailed.body", { wallet: <span className="verbatim">{walletNamePart(walletDisplayName(wallet))}</span>, date })}</p>
         <DashButton variant="filledBlue" size="small" data-testid="settings-backup-failed-back-up" onClick={() => onBackUp(wallet)}>
           {t("settings.backups.backUp")}
         </DashButton>
@@ -250,7 +250,7 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
     <Sheet
       title={
         <>
-          Back up <WalletName name={displayName} />
+          Back up <WalletName className="verbatim" name={displayName} />
         </>
       }
       width="medium"
@@ -509,7 +509,7 @@ function ExportSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
     <Sheet
       title={
         <>
-          Export <WalletName name={displayName} /> for Dash Core
+          Export <WalletName className="verbatim" name={displayName} /> for Dash Core
         </>
       }
       width="medium"

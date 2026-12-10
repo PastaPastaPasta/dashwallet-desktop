@@ -256,7 +256,7 @@ export function SharedSetup({
             <span className="mg-choice-text">{t(`${P}.votesAddress`)}</span>
           </label>
         </div>
-        {voting === "address" && field("votingAddress", t(`${P}.votesAddressLabel`), <input id={`${id}-votingAddress`} data-testid="sh-setup-voting-address-input" spellCheck={false} value={votingAddress} onChange={(e) => setVotingAddress(e.target.value)} />)}
+        {voting === "address" && field("votingAddress", t(`${P}.votesAddressLabel`), <input id={`${id}-votingAddress`} className="verbatim" data-testid="sh-setup-voting-address-input" spellCheck={false} value={votingAddress} onChange={(e) => setVotingAddress(e.target.value)} />)}
         {field("runBy", t("masternodes.shared.session.runBy"), <input id={`${id}-runBy`} data-testid="sh-setup-run-by" maxLength={64} value={runBy} onChange={(e) => setRunBy(e.target.value)} />, t(`${P}.runByHelp`))}
       </>
     ),
@@ -307,7 +307,7 @@ export function SharedSetup({
             </label>
           ))}
         </div>
-        {reward === "address" && field("rewardAddress", t(`${P}.rewardAddressLabel`), <input id={`${id}-rewardAddress`} data-testid="sh-setup-reward-address" spellCheck={false} value={rewardAddress} onChange={(e) => setRewardAddress(e.target.value)} />)}
+        {reward === "address" && field("rewardAddress", t(`${P}.rewardAddressLabel`), <input id={`${id}-rewardAddress`} className="verbatim" data-testid="sh-setup-reward-address" spellCheck={false} value={rewardAddress} onChange={(e) => setRewardAddress(e.target.value)} />)}
         <p className="mg-muted mg-small">{t(`${P}.nothingSent`)}</p>
         <p className="mg-muted mg-small" data-testid="sh-reservation-note">
           {reservationNote(network)}

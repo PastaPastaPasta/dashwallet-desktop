@@ -62,6 +62,7 @@ use super::withdrawal::{Rules, expected_duffs};
 use crate::{DashNetwork, ImportOptions, NetworkSession};
 
 mod to_platform;
+mod too_many_notes;
 mod unfinished;
 
 const LATEST: u32 = 15;

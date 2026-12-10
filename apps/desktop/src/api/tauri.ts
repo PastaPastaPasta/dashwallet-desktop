@@ -127,6 +127,12 @@ export class IpcBackend implements Backend {
   platformCancelQuote = (...a: Parameters<typeof cmd.platformCancelQuote>) => orUnavailable(cmd.platformCancelQuote(...a));
   platformCancel = (...a: Parameters<typeof cmd.platformCancel>) => orUnavailable(cmd.platformCancel(...a));
   platformFundQuote = (...a: Parameters<typeof cmd.platformFundQuote>) => orUnavailable(cmd.platformFundQuote(...a));
+  sendRouteQuote = cmd.sendRouteQuote;
+  sendRouteStart = cmd.sendRouteStart;
+  sendRoutes = cmd.sendRoutes;
+  sendRouteFinish = cmd.sendRouteFinish;
+  sendRouteCancel = cmd.sendRouteCancel;
+  sendRouteDismiss = cmd.sendRouteDismiss;
   platformFund: Backend["platformFund"] = (walletId, amount, grant, progressId) => orUnavailable(cmd.platformFund(walletId, amount, grant, progressId ?? null));
   pendingPlatformFunds = (walletId: string) => orAbsent(cmd.pendingPlatformFunds(walletId));
   resumePlatformFund: Backend["resumePlatformFund"] = (walletId, txid, grant, progressId) => orUnavailable(cmd.resumePlatformFund(walletId, txid, grant, progressId ?? null));
@@ -211,6 +217,7 @@ export class IpcBackend implements Backend {
   bitrefillGiftCardDraft = cmd.bitrefillGiftCardDraft;
   bitrefillGiftCardBroadcast = cmd.bitrefillGiftCardBroadcast;
   dexAssets = cmd.dexAssets;
+  dexSellMax = cmd.dexSellMax;
   dexQuote = cmd.dexQuote;
   dexOrders = cmd.dexOrders;
   dexRefreshOrder = cmd.dexRefreshOrder;

@@ -94,6 +94,17 @@ impl AppDb {
         Ok(orphan)
     }
 
+    /// Every thumbnail file stem a row names.
+    pub fn avatar_files(&self) -> Result<Vec<String>> {
+        let conn = self.conn();
+        let mut stmt =
+            conn.prepare("SELECT DISTINCT file FROM dp_avatar WHERE file IS NOT NULL")?;
+        let files = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(files)
+    }
+
     /// Deletes the oldest rows (by `fetched_at`) while the files the rows
     /// name hold more than `max_bytes` (a shared file counted once) or there
     /// are more than `max_rows` rows. Returns the files no row names any

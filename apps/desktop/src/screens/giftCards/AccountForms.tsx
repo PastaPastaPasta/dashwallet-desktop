@@ -10,7 +10,6 @@ import { FormField } from "../pay/form";
 const US_STATES = "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(" ");
 
 /** Providers the user explicitly signed out of during this app session, so auto-resume respects sign-out. */
-export const signedOutProviders = new Set<string>();
 
 function problem(error: unknown, fallback: string): string {
   return isAppError(error) ? error.message : fallback;
@@ -47,11 +46,8 @@ export function PiggyAccountPanel({
     try {
       const next = await action();
       if (explicitSignOut) {
-        signedOutProviders.add(`${walletId}:piggy`);
         client.removeQueries({ queryKey: ["giftCards", walletId, "detail"] });
         client.removeQueries({ queryKey: ["giftCards", walletId, "orders"] });
-      } else if (next.kind === "signedIn") {
-        signedOutProviders.delete(`${walletId}:piggy`);
       }
       client.setQueryData(accountKey, next);
       setAnother(false);
@@ -235,11 +231,8 @@ export function CtxAccountPanel({
     try {
       const next = await action();
       if (explicitSignOut) {
-        signedOutProviders.add(`${walletId}:ctx`);
         client.removeQueries({ queryKey: ["ctxGiftCards", walletId, "detail"] });
         client.removeQueries({ queryKey: ["ctxGiftCards", walletId, "orders"] });
-      } else if (next.kind === "signedIn") {
-        signedOutProviders.delete(`${walletId}:ctx`);
       }
       client.setQueryData(accountKey, next);
       if (next.kind === "signedIn") {
@@ -378,7 +371,6 @@ export function useBitrefillAuth(walletId: string, onSignedIn?: () => void) {
     setError(null);
     try {
       const next = await b.bitrefillGiftCardSignIn(walletId);
-      signedOutProviders.delete(`${walletId}:bitrefill`);
       client.setQueryData(accountKey, next);
       void client.invalidateQueries({ queryKey: ["bitrefillGiftCards", walletId] });
       if (next.kind === "signedIn") onSignedIn?.();
@@ -408,7 +400,6 @@ export function useBitrefillAuth(walletId: string, onSignedIn?: () => void) {
     setError(null);
     try {
       const next = await b.bitrefillGiftCardSignOut(walletId);
-      signedOutProviders.add(`${walletId}:bitrefill`);
       client.setQueryData(accountKey, next);
       void client.invalidateQueries({ queryKey: ["bitrefillGiftCards", walletId] });
     } catch (e) {

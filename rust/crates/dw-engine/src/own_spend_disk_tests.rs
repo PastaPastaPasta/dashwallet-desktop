@@ -203,6 +203,45 @@ pub(super) fn send_to(
     sent[0].clone()
 }
 
+/// [`send`], retrying the prepare while a dropped draft's pending-spend
+/// fence still holds the coin.
+pub(super) fn send_when_free(
+    engine: &Engine,
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+    source: CoinSource,
+    amount: u64,
+) -> Transaction {
+    let mut sent = None;
+    eventually("the dropped draft lets go of the coin", || {
+        let broadcaster = Arc::new(Accept::default());
+        let (draft, prepared) = prepare_to(
+            engine,
+            session,
+            id,
+            source.clone(),
+            FOREIGN,
+            amount,
+            false,
+            &broadcaster,
+        );
+        match prepared {
+            Ok(prepared) => {
+                engine.block_on(draft.broadcast(prepared)).unwrap();
+                let txs = broadcaster.0.lock().unwrap();
+                assert_eq!(txs.len(), 1);
+                sent = Some(txs[0].clone());
+                true
+            }
+            Err(crate::EngineError::Send(crate::send::SendFailure::OutpointUnavailable(_))) => {
+                false
+            }
+            Err(error) => panic!("{error:?}"),
+        }
+    });
+    sent.unwrap()
+}
+
 pub(super) fn send_invoice(
     engine: &Engine,
     session: &Arc<NetworkSession>,
@@ -828,11 +867,26 @@ fn a_wallet_opened_later_restores_its_claims_through_the_helper() {
     let restored =
         || (crate::history_ops::claims_restored().lock()).unwrap_or_else(|e| e.into_inner());
     restored().remove(&a);
-    engine.block_on(session.load_wallet(id)).unwrap();
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *session.hub.pause_load.lock().unwrap() = Some(Arc::clone(&pause));
+    let load = {
+        let s = Arc::clone(&session);
+        session.rt.spawn(async move { s.load_wallet(id).await })
+    };
+    eventually("the load's pause", || {
+        pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+    });
     assert!(
         restored().contains(&a),
-        "the load claims P's coin through the helper"
+        "the load claims P's coin through the helper before returning"
     );
+    mined(&engine, &session, id, TIP + 1, vec![funded]);
+    assert!(
+        !held(&engine, &session, id).contains(&a),
+        "P's claim holds A against a block replayed during load"
+    );
+    pause.release.notify_one();
+    engine.block_on(load).unwrap().unwrap();
     assert!(
         !held(&engine, &session, id).contains(&a),
         "P's claim holds A"
@@ -2982,6 +3036,12 @@ fn a_locked_payment_a_chainlock_beat_is_not_abandoned_while_the_scan_replays() {
     assert!(!extras.can_abandon, "Abandon is offered");
     refused(&engine, &session, id, payment.txid(), "the replay below it");
     mined(&engine, &session, id, TIP + 1, block.to_vec());
+    eventually("the ChainLock is applied", || {
+        matches!(
+            engine.block_on(session.tx_detail_extras(id, payment.txid())),
+            Ok(extras) if extras.can_abandon
+        )
+    });
     engine
         .block_on(session.abandon_transaction(id, payment.txid()))
         .unwrap();
@@ -7903,6 +7963,35 @@ fn a_saved_lock_of_a_sent_mark_only_payment_is_stored_by_the_next_start() {
     );
     assert!(
         crate::tx_actions::saved_pending_locks(&session.live().unwrap().appdb, f.id).is_empty()
+    );
+}
+
+#[test]
+fn a_saved_lock_with_missing_record_keeps_its_saved_copy_and_replays_to_hub() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    mined(&engine, &session, id, TIP, vec![paid.clone()]);
+    let a = OutPoint::new(paid.txid(), 0);
+    assert!(spendable(&engine, &session, id, a));
+
+    let txid = Txid::from_byte_array([0x5a; 32]);
+    let lock = InstantLock {
+        txid,
+        inputs: vec![a],
+        ..InstantLock::default()
+    };
+    crate::tx_actions::save_pending_lock(&session.live().unwrap().appdb, id, &lock, false).unwrap();
+
+    let session = reopen(&engine, session);
+    let saved = crate::tx_actions::saved_pending_locks(&session.live().unwrap().appdb, id);
+    assert_eq!(
+        saved.len(),
+        1,
+        "saved lock copy must stay when store_lock returns MissingRecord"
+    );
+    assert_eq!(saved[0].0.txid, txid);
+    assert!(
+        !spendable(&engine, &session, id, a),
+        "replayed lock must hold its input on the hub"
     );
 }
 

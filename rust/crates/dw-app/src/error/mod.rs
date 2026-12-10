@@ -300,6 +300,8 @@ pub enum UpdateBusyReason {
     rename_all_fields = "camelCase"
 )]
 pub enum ErrorData {
+    /// The provider's input-amount bound for a DASH sell quote.
+    DexSellLimit { duffs: u64, minimum: bool },
     /// `vault.throttled`: when to allow the next try.
     RetryAfter { secs: u64 },
     /// `app.network_busy`: what runs on the network the window would leave.
@@ -562,6 +564,15 @@ pub enum ErrorData {
     /// `shielded.pool_too_small`: the notes the network's shielded pool
     /// holds and the number withdrawals need.
     PoolNotes { notes: u64, required: u64 },
+    /// `shielded.too_many_notes`: the notes the spend would take, the most
+    /// one transition carries, and the most one spend moves, in credits.
+    SpendNotes {
+        notes: u64,
+        max: u64,
+        #[ts(type = "string")]
+        #[serde(with = "crate::dto::credits")]
+        most: u64,
+    },
     /// `stuck_funding`: why Repair refused (E0-04 §6.5), and whether the
     /// same Repair may succeed later with nothing done by the user.
     StuckFunding {

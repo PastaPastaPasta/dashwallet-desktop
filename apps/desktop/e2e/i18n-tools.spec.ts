@@ -49,9 +49,6 @@ const COIN_DATE = [/^\p{Nd}{1,2}\/\p{Nd}{1,2}\/\p{Nd}{2,4},? \p{Nd}{1,2}:\p{Nd}{
 const PEERS_TABLE = '.table-card:has([data-testid="peers-table"])';
 const COIN_TABLE = '.table-card:has([data-testid="coin-table"])';
 
-/** Works around #240 (coins.tsx's screen-reader-only headers widen the page in English) until #240 lands. */
-const CONTAIN_ENGLISH_COIN_TABLE_SR_ONLY_HEADERS = `${COIN_TABLE} { position: relative; }`;
-
 /** Coin Selection in Tree mode, every coin selected: one row per address, its coins under it. */
 async function openTreeMode(page: Page, theme: Theme, lang: string) {
   await openTab(page, theme, lang, "coinSelection", "tools-coinjoin");
@@ -220,7 +217,6 @@ const STATES: Record<string, { open: (page: Page, theme: Theme, lang: string) =>
       await expect(page.getByTestId("coin-table")).toBeVisible();
       await page.getByTestId("coins-select-all").click();
       await expect(page.getByTestId("coins-selection")).toBeVisible();
-      await page.addStyleTag({ content: CONTAIN_ENGLISH_COIN_TABLE_SR_ONLY_HEADERS });
     },
     data: COIN_DATE,
     scrollers: [COIN_TABLE],
@@ -228,7 +224,6 @@ const STATES: Record<string, { open: (page: Page, theme: Theme, lang: string) =>
   "coin-selection-tree": {
     open: async (page, theme, lang) => {
       await openTreeMode(page, theme, lang);
-      await page.addStyleTag({ content: CONTAIN_ENGLISH_COIN_TABLE_SR_ONLY_HEADERS });
     },
     data: COIN_DATE,
     scrollers: [COIN_TABLE],

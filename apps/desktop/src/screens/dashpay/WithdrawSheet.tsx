@@ -104,6 +104,7 @@ function FormStep({ flow, walletId, identity, costs, network }: { flow: Withdraw
       <label className="form-field">
         {C.form.to}
         <input
+          className="verbatim"
           data-testid="withdraw-to"
           spellCheck={false}
           autoComplete="off"

@@ -3,6 +3,7 @@
 // pay"'s steps under one credential and one lease (D10, D11) and what Check again found (D7). The
 // confirm, check and result logic is U-03's (model.ts) with its contact branch.
 
+import { createElement, type ReactNode } from "react";
 import { hasCode, type Backend } from "../../api/backend";
 import type { AppError, AuthGrant, ContactDetailInfo, ContactList, ContactSummaryInfo, CredentialSpec, EligibilityName, LockResolutionName, LockStateName, PaymentSourceName, UserHit, UserRelation } from "../../api/generated/types";
 import { actionError } from "../../contacts/actions";
@@ -145,7 +146,7 @@ function rowReason(c: Pick<ContactSummaryInfo, "relation" | "channel">): string 
 export type FoundNext = "send" | "pay" | "acceptAndPay" | "enable" | "retry" | null;
 
 export interface FoundLine {
-  text: string | null;
+  text: ReactNode;
   next: FoundNext;
 }
 
@@ -154,15 +155,16 @@ export interface FoundLine {
 export function foundLine(name: string, relation: UserRelation, eligibility: { data: EligibilityName | undefined; failed: boolean }): FoundLine | undefined {
   const line = cardLine(relation, eligibility);
   if (!line) return undefined;
+  const ownName = () => createElement("span", { className: "verbatim" }, name);
   switch (line.next) {
     case "send":
-      return { text: t("pay.contact.foundSend", { name }), next: "send" };
+      return { text: t.rich("pay.contact.foundSend", { name: ownName() }), next: "send" };
     case "showContact":
       return { text: line.text, next: "pay" };
     case "showRequest":
       if (eligibility.data === "pendingIncoming") return { text: line.text, next: "acceptAndPay" };
       if (eligibility.data === "privateRequest") return { text: line.text, next: null };
-      return { text: t("pay.contact.foundRequested", { name }), next: null };
+      return { text: t.rich("pay.contact.foundRequested", { name: ownName() }), next: null };
     case "enable":
     case "retry":
       return { text: line.text, next: line.next };

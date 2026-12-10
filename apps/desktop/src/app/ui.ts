@@ -34,6 +34,8 @@ export interface DexPrefill {
   address: string;
   /** DASH amount in duffs entered on Pay. */
   dashDuffs: number;
+  max?: boolean;
+  maxBudget?: number | null;
   /** Optional external asset amount parsed from a payment URI (e.g. bitcoin:?amount=…). */
   externalAmount: string | null;
 }

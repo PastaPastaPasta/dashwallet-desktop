@@ -80,7 +80,7 @@ function AddressList({
       <input
         ref={searchRef}
         id={`${id}-search`}
-        className="tool-field"
+        className="tool-field verbatim"
         type="search"
         data-testid="address-book-search"
         placeholder={AddressBookText.searchPlaceholder}

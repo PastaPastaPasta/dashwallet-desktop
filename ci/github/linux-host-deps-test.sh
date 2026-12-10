@@ -114,6 +114,7 @@ write_sources
 printf '%s\n' "$azure" > "$work/mirrors"
 if run nowhere; then fail "only the Azure mirror listed: the script passed"; fi
 expect_mirrors "$azure" "only the Azure mirror listed"
+expect_security http://security.ubuntu.com/ubuntu/ "only the Azure mirror listed"
 
 write_sources
 printf '%s\n%s\n' "$regional" "$security" > "$work/mirrors"

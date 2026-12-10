@@ -19,12 +19,12 @@ test.describe("payment toast privacy", () => {
   test("a toast already on screen is masked when Discreet turns on", async ({ page }) => {
     // The page's clock is ours: a toast lives 3 s, and under load the steps below can take longer
     // than that of real time. Once it is on screen, time stops until the test lets it run.
-    await page.clock.install();
+    const start = new Date("2026-10-06T12:00:00.000Z");
+    await page.clock.install({ time: start });
     await open(page);
+    await page.clock.pauseAt(new Date(start.getTime() + 60_000));
     await pay(page, 999_819);
     await expect(page.locator(".toast")).toHaveText("Received 0.00999819 tDASH");
-    // From the page's own time, a little ahead: the jump takes as little of the toast's 3 s as it can.
-    await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 100));
     await page.getByTestId("toolbar-discreet").click();
     await expect(page.locator(".toast")).toHaveText("Received a payment");
     expect(await toastText(page)).not.toContain("0.00999819");
@@ -367,8 +367,8 @@ test.describe("disabled reasons are visible and described", () => {
     await page.getByTestId("transfer-cancel").click();
     // Pay's From lists Shielded with why it can't pay.
     await page.getByTestId("sidebar-pay").click();
-    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeDisabled();
-    await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("No balance to pay with.");
+    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeEnabled();
+    await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("No balance to send from.");
   });
 
   test("Transfer's Continue says what is missing, and waits while Shielded syncs", async ({ page }) => {
@@ -392,7 +392,7 @@ test.describe("disabled reasons are visible and described", () => {
     await expect(page.getByTestId("shielded-card-why")).toHaveCount(0);
     await page.getByTestId("sidebar-pay").click();
     await page.getByTestId("pay-address").waitFor();
-    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeDisabled();
+    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeEnabled();
     await expect(page.getByTestId("pay-shielded-memo")).toHaveCount(0);
   });
 

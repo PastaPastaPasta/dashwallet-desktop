@@ -9,7 +9,7 @@ import { ConfirmSheet } from "../pay/ConfirmSheet";
 import { confirmedOf, type Advanced, type Sending } from "../pay/model";
 import type { DraftApi, DraftSpec } from "../pay/useDraft";
 import { CtxAccountPanel, PiggyAccountPanel } from "./AccountForms";
-import { chooseOffer, invoiceRecipient, pickOffersForAmount, providerCatalogs, type ProviderOffer, type UnifiedMerchant } from "./model";
+import { chooseOffer, invoiceRecipient, mergeMerchants, pickOffersForAmount, providerCatalogs, quoteBlocker, type ProviderOffer, type UnifiedMerchant } from "./model";
 import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow } from "./ProviderIdentity";
 import { placeGiftOrder } from "./PurchasePane";
 
@@ -82,6 +82,19 @@ describe("gift card provider labels", () => {
     expect(detail).not.toContain("PiggyCards");
   });
 
+  it("shows both US Amazon providers on the merged result", () => {
+    const [amazon] = mergeMerchants(
+      [{ ...CTX[0], id: "ctx-amazon", name: "Amazon", max: 200_000 }],
+      [],
+      [],
+      [{ id: "amazon_com-usa", name: "Amazon.com", country: "US", currency: "USD", inStock: true }],
+    );
+    expect(amazon).toMatchObject({ key: "amazon", ctx: { id: "ctx-amazon" }, bitrefill: { id: "amazon_com-usa" } });
+    const html = render(createElement(MerchantProviders, { merchant: amazon }));
+    expect(html).toContain('data-provider="ctx"');
+    expect(html).toContain('data-provider="bitrefill"');
+  });
+
   it("names the provider on the sign-in boxes that block a purchase", () => {
     const ctx = render(createElement(CtxAccountPanel, { walletId: "w1", status: { kind: "signedOut" }, compact: true }));
     expect(text(ctx)).toContain("Sign in to CTX to complete purchase");
@@ -120,6 +133,28 @@ describe("gift card provider offers", () => {
     }));
     expect(text(html)).toContain("Up to 5% off");
     expect(text(html)).toContain("Save 3.5%");
+  });
+
+  it("allows a $100 CTX quote while another provider is still loading", () => {
+    const chosen = chooseOffer(pickOffersForAmount(10_000, CTX, null, null, SIGNED_IN), null);
+    expect(chosen?.provider).toBe("ctx");
+    const controls = { busy: false, watchOnly: false, comparing: true, estimatedShort: false, guestEmail: "" };
+    expect(quoteBlocker(chosen, controls)).toBeNull();
+    expect(quoteBlocker(null, controls)).toBe("comparing");
+  });
+
+  it("requires an email for a Bitrefill guest quote and allows it after entry", () => {
+    const bitrefill = {
+      id: "amazon_com-usa", name: "Amazon.com", country: "US", currency: "USD", inStock: true,
+      supportsDash: true, minMinor: null, maxMinor: null, stepMinor: null, instructions: null,
+      packages: [{ packageValue: "100", faceMinor: 10_000, paymentMinor: 10_000 }],
+    };
+    const [offer] = pickOffersForAmount(10_000, [], null, null, SIGNED_IN, bitrefill);
+    expect(offer.provider).toBe("bitrefill");
+    const controls = { busy: false, watchOnly: false, comparing: false, estimatedShort: false, guestEmail: "" };
+    expect(quoteBlocker(offer, controls)).toBe("receipt");
+    expect(quoteBlocker(offer, { ...controls, guestEmail: "fixture@example.invalid" })).toBeNull();
+    expect(quoteBlocker(offer, { ...controls, estimatedShort: true })).toBe("funds");
   });
 
   it("preselects the better offer for the chosen amount", () => {

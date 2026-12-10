@@ -6,7 +6,7 @@
 import { PORTRAIT_AVATARS } from "./avatarFixtures";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
-import type { AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal } from "../api/generated/types";
+import type { AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
 import { sampleConnectedApps } from "./connect";
@@ -14,7 +14,8 @@ import { stashRoute, type FixtureStashedLink } from "./links";
 import { contestedRow, coreActivity, IDENTITY, noIdentity, registered, registering, type DashPayWorld } from "./dashpay";
 import { identitiesWorld } from "./identities";
 import { newCreditsWorld, topUpStep, withdrawalId, withdrawPayout, type CreditsWorld } from "./topup";
-import { buildCoins, newReceiveWorld, newSendWorld, type ReceiveWorld, type SendWorld } from "./send";
+import { buildCoins, newReceiveWorld, newSendWorld, receiveAddress, type ReceiveWorld, type SendWorld } from "./send";
+import { seededRoute } from "./sendRoute";
 import { newToolsWorld, type ToolsWorld } from "./tools";
 import { newSettingsWorld, withAutomaticBackups, withRestoreBackup, type SettingsWorld } from "./settings";
 import { partlyUsedLock, restoredFundLock, restoredLock, restoredMany } from "./recovery";
@@ -54,6 +55,7 @@ export const AVATAR_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQ
 
 /** What the fixture's engine knows. Handlers mutate it, like the engine's own state. */
 export interface World {
+  dexSellProvider?: DexProvider;
   /** The username marketplace; seeded on first read when a scenario leaves it unset. */
   marketplace?: MarketplaceWorld;
   /** Platform tokens and the wallet's token list; seeded empty on first read when unset. */
@@ -205,6 +207,8 @@ export interface World {
   updates: UpdatesWorld;
   /** The commands dw-app does not have yet: network choice, shielded and Platform balances (pending.ts). */
   pending: PendingWorld;
+  /** Two-step payments by wallet (sendRoute.ts); unset: none. */
+  sendRoutes?: Record<string, SendRouteView[]>;
   /** Gift card order reads (PiggyCards, CTX, Bitrefill) don't confirm the stored quote (giftCards.ts); unset: they do. */
   giftCardQuoteUnconfirmed?: boolean;
 }
@@ -258,7 +262,7 @@ function wallet(variant: HistoryVariant, plainWords: boolean): FixtureWallet {
       balances: variant === "empty" ? ZERO_BALANCES : FUNDED_BALANCES,
     },
     rows,
-    coins: buildCoins(variant, rows.find((r) => r.amount > 0 && r.status.kind === "unconfirmed" && !r.status.instantLocked)?.txid),
+    coins: buildCoins(variant, rows.find((r) => r.amount > 0 && r.status.kind === "unconfirmed" && !r.status.instantLocked)?.txid, rows.find((r) => r.amount > 0 && r.status.kind === "unconfirmed" && !r.status.instantLocked)?.address),
     receive: newReceiveWorld(),
   };
 }
@@ -896,6 +900,13 @@ function walletBehind(t: ThemeName | null, stopped: boolean, empty: boolean): Wo
   return w;
 }
 
+/** `w` with one two-step payment (sendRoute.ts) at the wallet's own receive address. */
+function withRoute(w: World, source: SendRouteSource, state: SendRouteView["state"]): World {
+  const own = receiveAddress(w.wallets[0], 0, null).address;
+  w.sendRoutes = { [FIXTURE_WALLET_ID]: [seededRoute(source, state, own)] };
+  return w;
+}
+
 const SCENARIOS = {
   /** The reference wallet: balance, a month of history, caught up, unlocked. */
   funded: (t) => base(t, "default", true),
@@ -937,7 +948,7 @@ const SCENARIOS = {
     w.pending.networkChoice = { chosen: "mainnet", saved: false };
     return w;
   },
-  /** A returning user on mainnet whose build saved no choice (#1867): its data is there, so it opens as before. */
+  /** A returning user on mainnet whose build saved no choice (issue 1867): its data is there, so it opens as before. */
   "returning-no-choice-mainnet": (t) => {
     const w = base(t);
     w.launch = { ...w.launch, network: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" } };
@@ -1198,6 +1209,12 @@ const SCENARIOS = {
     w.pending.shielded!.closed = "no_upgrade_copy";
     return w;
   },
+  /** A two-step payment from Platform whose step 1 is still on its way, as a relaunch finds it. */
+  "two-step-moving": (t) => withRoute(base(t), "platform", { kind: "moving" }),
+  /** A two-step payment from Platform whose funds arrived in the Dash wallet: Finish pays the recipient. */
+  "two-step-ready": (t) => withRoute(base(t), "platform", { kind: "ready" }),
+  /** A two-step payment from Shielded cancelled after step 1: the funds stay in the Dash wallet. */
+  "two-step-cancelled": (t) => withRoute(base(t), "shielded", { kind: "cancelled", moved: true }),
   /** Platform addresses holding only what is too small to move: Home counts none of it. */
   "platform-dust": (t) => {
     const w = base(t);
@@ -1513,7 +1530,7 @@ const SCENARIOS = {
     return w;
   },
   /** A payment to the wallet's own Shielded address with a memo (only its fee left the balance), then
-   * one to an outside Dash address (#1963). */
+   * one to an outside Dash address (issue 1963). */
   "shielded-paid-self": (t) => {
     const w = base(t);
     const s = w.pending.shielded!;
@@ -2060,7 +2077,7 @@ const SCENARIOS = {
     w.dashpay.startup = { ...w.dashpay.startup, startup: "partialAccountsPending", contactAccountsPending: 3 };
     return w;
   },
-  /** A username registered in this session (#1705): the bring-up's outcome is still the scan's
+  /** A username registered in this session (issue 1705): the bring-up's outcome is still the scan's
    * "no identity", and the status names the new identity. */
   "dashpay-info-registered-here": (t) => {
     const w = withSyncInfo(t, { source: "spv", trustedOnly: false });
@@ -2304,7 +2321,7 @@ const SCENARIOS = {
     w.dashpay.identities = w.dashpay.identities.map((i) => ({ ...i, hasDashpayKeys: false }));
     return w;
   },
-  /** #1298: Grace's waiting request came privately, so it can be ignored but not accepted or paid. */
+  /** Issue 1298: Grace's waiting request came privately, so it can be ignored but not accepted or paid. */
   "dashpay-private-request": (t) => {
     const w = base(t);
     w.dashpay = { ...registered(), privateRequests: [IDENTITY.grace] };
@@ -2381,7 +2398,7 @@ const SCENARIOS = {
   // DP1-10: My Profile's credits block, top-ups and the request card.
   /** "alice" at or below the low threshold: the low warning and Home's card (C2, S19). */
   "dashpay-credits-low": (t) => withAlice(base(t), { balance: "1000000000", creditLevel: "low" }),
-  /** A balance that buys one contact request and one profile update (#1772). */
+  /** A balance that buys one contact request and one profile update (issue 1772). */
   "dashpay-credits-one": (t) => withAlice(base(t), { balance: "120000000", creditLevel: "low" }),
   /** The balance not read yet (C4). */
   "dashpay-credits-unknown": (t) => withAlice(base(t), { balance: null, balanceAsOf: null, balanceStale: true, creditLevel: null }),

@@ -13,6 +13,7 @@ import { authorizeSet, checkGrant, HANDLERS, landHeldTopUp, openedNetwork, payee
 import { applyFund, CREDITS_PER_DUFF, FUND_FEE_CREDITS, FUND_MIN_DUFFS, fundCredits, newRecoveryWorld, RECOVERY_HANDLERS, REMAINDER_HANDLERS, type RecoveryWorld } from "./recovery";
 import { SHIELD_LOCK_INPUTS } from "./coinjoin";
 import { coreMaxPlan, lockInputs, newShieldedWorld, SHIELDED_HANDLERS, type ShieldedWorld } from "./shielded";
+import { SEND_ROUTE_HANDLERS } from "./sendRoute";
 import { restarted } from "./registration";
 import { buildWorld, startOverInNewFolder, type World } from "./scenarios";
 import { FIXTURE_NOW } from "./wallet";
@@ -157,7 +158,7 @@ export function preCheck(p: PlatformWorld, refusal = p.preCheck) {
 
 export interface PendingWorld {
   /** The network choice: the saved one and whether one was saved; `null`: the command is absent.
-   * `earlierData`: a network's data from an earlier start, on a build that saved no choice (#1867). */
+   * `earlierData`: a network's data from an earlier start, on a build that saved no choice (issue 1867). */
   networkChoice: { chosen: ChosenNetwork; saved: boolean; earlierData?: boolean } | null;
   /** The shielded pool (fixture/shielded.ts); `null`: its commands are absent. */
   shielded: ShieldedWorld | null;
@@ -820,7 +821,7 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
   // then the source: Shielded is off until its slice; Platform pays one address withdrawal.
   contact_pay_quote: ({ walletId, identity, contact, credits, source }: CommandArgs["contact_pay_quote"], { world }: Ctx) => {
     refusePayoutOnMainnet(world, source);
-    payeeOfPayout(world, walletId, { identity, contact }, credits, source);
+    payeeOfPayout(world, walletId, { identity, contact }, credits, source, "draft");
     return contactPayoutQuote(world, walletId, credits);
   },
   contact_pay: ({ walletId, identity, contact, payment, grant }: CommandArgs["contact_pay"], ctx: Ctx) => {
@@ -882,12 +883,13 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
       keepWorlds(world);
       return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
     }
-    // A first run's choice of the window's own network (#1867): saved, and kept through the boot that follows.
+    // A first run's choice of the window's own network (issue 1867): saved, and kept through the boot that follows.
     world.pending.networkChoice = { chosen: network, saved: true };
     keepWorlds(world);
     return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
   },
   ...SHIELDED_HANDLERS,
+  ...SEND_ROUTE_HANDLERS,
   ...RECOVERY_HANDLERS,
   ...REMAINDER_HANDLERS,
   platform_addresses: ({ walletId }: { walletId: string }, { world }: Ctx) => {

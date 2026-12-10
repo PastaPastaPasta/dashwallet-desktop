@@ -234,12 +234,84 @@ test("the sidebar collapses to an icon rail by its button or Ctrl+B, keeps each 
   await expect(toggle).toHaveAccessibleName(/^Expand sidebar/);
   const rail = (await page.getByTestId("sidebar").boundingBox())!.width;
   expect(rail).toBe(64);
-  await expect(page.getByTestId("sidebar-pay")).toHaveAccessibleName("Pay");
-  await expect(page.getByTestId("sidebar-pay")).toHaveAttribute("title", "Pay");
+  await expect(page.getByTestId("sidebar-pay")).toHaveAccessibleName("Send");
+  await page.getByTestId("sidebar-pay").hover();
+  await expect(page.getByTestId("sidebar").locator('[role="tooltip"]:visible')).toHaveText("Send");
   await page.reload();
   await page.getByTestId("toolbar").waitFor();
   await expect(page.getByTestId("sidebar-toggle")).toHaveAttribute("aria-expanded", "false");
   await page.getByTestId("sidebar-toggle").click();
   await expect(page.getByTestId("sidebar-toggle")).toHaveAttribute("aria-expanded", "true");
   expect((await page.getByTestId("sidebar").boundingBox())!.width).toBe(before);
+});
+
+test("sidebar redesign puts the panel control in the header and keeps it under the pointer", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  const sidebar = page.getByTestId("sidebar");
+  const toggle = sidebar.getByTestId("sidebar-toggle");
+  await expect(toggle.locator("svg")).toBeVisible();
+  const controls = await toggle.getAttribute("aria-controls");
+  await expect(sidebar.locator(".sidebar-nav")).toHaveAttribute("id", controls!);
+  await page.keyboard.press("Tab");
+  await toggle.focus();
+  await expect(toggle).toHaveCSS("outline-width", "2px");
+  await expect(sidebar.locator('[role="tooltip"]:visible')).toHaveText(/^Collapse sidebar \((Ctrl\+B|⌘B)\)$/);
+  const before = (await toggle.boundingBox())!;
+  expect(before.y).toBeLessThan((await sidebar.getByTestId("sidebar-home").boundingBox())!.y);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(await toggle.boundingBox()).toEqual(before);
+});
+
+test("sidebar redesign keeps rail icons aligned, exposes route tooltips and retains badges and selection", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-registered", "dark"));
+  const sidebar = page.getByTestId("sidebar");
+  const tooltip = sidebar.locator('[role="tooltip"]:visible');
+  const home = sidebar.getByTestId("sidebar-home");
+  const contacts = sidebar.getByTestId("sidebar-contacts");
+  const badge = contacts.getByTestId("sidebar-contacts-badge");
+  await expect(badge).toHaveText("2");
+  await sidebar.getByTestId("sidebar-toggle").click();
+  const buttons = sidebar.locator(".sidebar-item");
+  const iconCentres = await buttons.locator("svg").evaluateAll((icons) => icons.map((icon) => {
+    const { x, width } = icon.getBoundingClientRect();
+    return x + width / 2;
+  }));
+  expect(new Set(iconCentres).size).toBe(1);
+  await expect(badge).toBeVisible();
+  await expect(home).toHaveAttribute("aria-current", "page");
+  for (const button of await buttons.all()) {
+    const label = await button.locator(".sidebar-title").textContent();
+    await button.hover();
+    await expect(tooltip).toHaveText(label!);
+    const box = (await tooltip.boundingBox())!;
+    const nav = (await sidebar.boundingBox())!;
+    const trigger = (await button.boundingBox())!;
+    expect(box.x).toBeGreaterThan(nav.x + nav.width);
+    expect(Math.abs(box.y + box.height / 2 - (trigger.y + trigger.height / 2))).toBeLessThanOrEqual(1);
+  }
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toHaveCount(0);
+  await contacts.click();
+  await expect(contacts).toHaveAttribute("aria-current", "page");
+});
+
+test("sidebar redesign keeps sync status fully inside the content pane at minimum width", async ({ page }) => {
+  await page.setViewportSize(SHELL_WIDTHS.narrow);
+  await page.goto(fixtureUrl("funded", "light"));
+  const sidebar = page.getByTestId("sidebar");
+  const status = page.getByTestId("status-bar");
+  const text = status.getByTestId("status-state");
+  for (const collapsed of [false, true]) {
+    await setCollapsed(page, collapsed);
+    await expect(text).toHaveText("Up to date");
+    const nav = (await sidebar.boundingBox())!;
+    const bar = (await status.boundingBox())!;
+    const label = (await text.boundingBox())!;
+    expect(bar.x).toBe(nav.x + nav.width);
+    expect(nav.y + nav.height).toBe(bar.y + bar.height);
+    expect(label.x).toBeGreaterThan(bar.x);
+    expect(label.x + label.width).toBeLessThan(bar.x + bar.width);
+    expect(await status.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(bar.width);
+  }
 });

@@ -3,6 +3,7 @@
 // look-up of any identity by id or username. Pure view models plus `IdentitiesModel`, which runs
 // one action at a time (design note "UI").
 
+import { createElement, type ReactNode } from "react";
 import { hasCode, isAppError, type Backend } from "../api/backend";
 import type { FoundIdentity, IdentityKeyInfo, IdentityRefresh, IdentitySummary, KeyPurposeName, KeyTypeName, SecurityLevelName } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
@@ -44,7 +45,8 @@ export const IDENTITIES_COPY = withTable(
     table: id("table", ["id", "purpose", "level", "type", "status", "bound"]),
     status: id("status", ["enabled", "disabled", "readOnly"]),
     find: withTable(id("find", ["title", "field", "submit", "invalid", "searching", "notFound", "byId", "noUsername", "own", "balance"]), {
-      byName: (label: string) => t("settings.identities.find.byName", { username: `@${label}` }),
+      byName: (label: string): ReactNode =>
+        t.rich("settings.identities.find.byName", { username: createElement("span", { className: "verbatim" }, `@${label}`) }),
     }),
   },
 );
@@ -167,7 +169,7 @@ export function findInput(text: string): FindInput {
 /** A found identity as the panel shows it. */
 export interface FoundModel {
   identity: string;
-  how: string;
+  how: ReactNode;
   usernames: string;
   credits: string | null;
   revision: string;

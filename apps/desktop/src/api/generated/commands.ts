@@ -227,6 +227,9 @@ import type {
   RevealedMnemonic,
   ScannedContactInfo,
   ScreenScanMode,
+  SendRouteQuote,
+  SendRouteSource,
+  SendRouteView,
   SessionSettings,
   SharedCapability,
   SharedImport,
@@ -1226,7 +1229,7 @@ export function txDetailExtras(walletId: string, txid: string): Promise<TxDetail
  * ChainLocked block of the SPV header chain spends one of its inputs,
  * nothing descending from it is in a block, locked or finalized, the
  * wallet holds no record of it in a block or locked (in the session it
- * was locked in, until a restart; #329), the history load was complete
+ * was locked in, until a restart; issue 329), the history load was complete
  * and the scan has passed the ChainLock with no replay pending; then
  * only inputs proven unspent are released.
  * `rescanFirst` instead when all of that holds and the only inputs
@@ -1237,10 +1240,10 @@ export function txDetailExtras(walletId: string, txid: string): Promise<TxDetail
  * locked (or in a block). One that is not InstantSend-locked itself is
  * refused (`settledDescendant`) when a later transaction spending from
  * it is InstantSend-locked, in a block or finalized, unless a ChainLocked
- * spend of one of its inputs beat it and those are only locked (#446).
+ * spend of one of its inputs beat it and those are only locked (issue 446).
  * One not under the ChainLock exception is refused (`recordUnreadable`)
  * while a saved transaction of any loaded wallet didn't read at its
- * load (#611).
+ * load (issue 611).
  */
 export function abandonTransaction(walletId: string, txid: string): Promise<null> {
   return invoke<null>("abandon_transaction", { walletId, txid });
@@ -2297,6 +2300,56 @@ export function platformShield(walletId: string, amount: WithdrawAmount, grant: 
  */
 export function platformMoveToCore(walletId: string, amount: WithdrawAmount, to: string, exitOf: string | null, grant: string, progressId: number | null): Promise<MoveToCoreOutcome> {
   return invoke<MoveToCoreOutcome>("platform_move_to_core", { walletId, amount, to, exitOf, grant, progressId });
+}
+
+/**
+ * Pay ▸ a two-step payment of `amount_duffs` from the Shielded or
+ * Platform balance to the Dash address `recipient`: what step 1 moves
+ * to the wallet's own Dash wallet and what step 2 pays.
+ */
+export function sendRouteQuote(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number): Promise<SendRouteQuote> {
+  return invoke<SendRouteQuote>("send_route_quote", { walletId, source, recipient, amountDuffs });
+}
+
+/**
+ * Records the two-step payment, then runs step 1 to a fresh receiving
+ * address of the wallet under `grant` (a `platformOp` grant of the
+ * quote's caps). Refused when step 1 would now take more than
+ * `step1_credits`, or while another two-step payment is unfinished.
+ */
+export function sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, grant: string): Promise<SendRouteView> {
+  return invoke<SendRouteView>("send_route_start", { walletId, source, recipient, amountDuffs, step1Credits, grant });
+}
+
+/**
+ * The wallet's two-step payments, oldest first, each with its state.
+ */
+export function sendRoutes(walletId: string): Promise<Array<SendRouteView>> {
+  return invoke<Array<SendRouteView>>("send_routes", { walletId });
+}
+
+/**
+ * Step 2 of a ready two-step payment: pays the recipient the route's
+ * amount from the Dash wallet under `grant` (a `spend` grant), at most
+ * once.
+ */
+export function sendRouteFinish(walletId: string, id: string, grant: string): Promise<SendRouteView> {
+  return invoke<SendRouteView>("send_route_finish", { walletId, id, grant });
+}
+
+/**
+ * Cancels an unfinished two-step payment: step 2 never runs, and what
+ * step 1 moved stays in the Dash wallet.
+ */
+export function sendRouteCancel(walletId: string, id: string): Promise<SendRouteView> {
+  return invoke<SendRouteView>("send_route_cancel", { walletId, id });
+}
+
+/**
+ * Forgets a two-step payment that ended.
+ */
+export function sendRouteDismiss(walletId: string, id: string): Promise<null> {
+  return invoke<null>("send_route_dismiss", { walletId, id });
 }
 
 /**
@@ -4194,6 +4247,14 @@ export function dexQuote(walletId: string, request: DexQuoteRequest): Promise<De
 }
 
 /**
+ * Quotes the largest Sell deposit the wallet can fund, including its network fee.
+ * Supplying a limit requests a live quote for the actual destination, up to that amount.
+ */
+export function dexSellMax(walletId: string, assetId: string, address: string | null, limit: number | null): Promise<DexQuote | null> {
+  return invoke<DexQuote | null>("dex_sell_max", { walletId, assetId, address, limit });
+}
+
+/**
  * Lists all persisted Dash DEX orders (Buy and Sell) for this wallet, newest first.
  */
 export function dexOrders(walletId: string): Promise<Array<DexOrder>> {
@@ -4701,6 +4762,12 @@ export type CommandArgs = {
   platform_shield_quote: { walletId: string; amount: WithdrawAmount };
   platform_shield: { walletId: string; amount: WithdrawAmount; grant: string };
   platform_move_to_core: { walletId: string; amount: WithdrawAmount; to: string; exitOf: string | null; grant: string; progressId: number | null };
+  send_route_quote: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number };
+  send_route_start: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; grant: string };
+  send_routes: { walletId: string };
+  send_route_finish: { walletId: string; id: string; grant: string };
+  send_route_cancel: { walletId: string; id: string };
+  send_route_dismiss: { walletId: string; id: string };
   platform_cancel_quote: { walletId: string; of: string };
   platform_cancel: { walletId: string; of: string; to: string; grant: string };
   platform_receive_address: { walletId: string };
@@ -4937,6 +5004,7 @@ export type CommandArgs = {
   bitrefill_gift_card_broadcast: { orderId: string; draft: number; prepared: number };
   dex_assets: { walletId: string };
   dex_quote: { walletId: string; request: DexQuoteRequest };
+  dex_sell_max: { walletId: string; assetId: string; address: string | null; limit: number | null };
   dex_orders: { walletId: string };
   dex_refresh_order: { walletId: string; orderId: string };
   dex_prepare_sell_draft: { walletId: string; depositAddress: string; amountDuffs: number; memo: string | null; expiresAt: number };
@@ -5204,6 +5272,12 @@ export type CommandResults = {
   platform_shield_quote: PlatformShieldQuote;
   platform_shield: PlatformShieldOutcome;
   platform_move_to_core: MoveToCoreOutcome;
+  send_route_quote: SendRouteQuote;
+  send_route_start: SendRouteView;
+  send_routes: Array<SendRouteView>;
+  send_route_finish: SendRouteView;
+  send_route_cancel: SendRouteView;
+  send_route_dismiss: null;
   platform_cancel_quote: PlatformCancelQuote;
   platform_cancel: PlatformSendOutcome;
   platform_receive_address: PlatformReceiveAddress;
@@ -5440,6 +5514,7 @@ export type CommandResults = {
   bitrefill_gift_card_broadcast: BroadcastOutcome;
   dex_assets: DexCatalog;
   dex_quote: DexQuote;
+  dex_sell_max: DexQuote | null;
   dex_orders: Array<DexOrder>;
   dex_refresh_order: DexOrder;
   dex_prepare_sell_draft: number;
@@ -5709,6 +5784,12 @@ export const COMMANDS: Record<CommandName, string> = {
   platform_shield_quote: "identity",
   platform_shield: "identity",
   platform_move_to_core: "identity",
+  send_route_quote: "identity",
+  send_route_start: "identity",
+  send_routes: "identity",
+  send_route_finish: "identity",
+  send_route_cancel: "identity",
+  send_route_dismiss: "identity",
   platform_cancel_quote: "identity",
   platform_cancel: "identity",
   platform_receive_address: "identity",
@@ -5945,6 +6026,7 @@ export const COMMANDS: Record<CommandName, string> = {
   bitrefill_gift_card_broadcast: "gift_cards",
   dex_assets: "dex",
   dex_quote: "dex",
+  dex_sell_max: "dex",
   dex_orders: "dex",
   dex_refresh_order: "dex",
   dex_prepare_sell_draft: "dex",
@@ -6109,6 +6191,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "send.cancelled",
   "send.held_until_restart",
   "send.record_unreadable",
+  "send.route_refused",
   "labels.invalid_address",
   "labels.duplicate_address",
   "labels.own_address",
@@ -6278,6 +6361,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "shielded.shield_pending",
   "shielded.pool_too_small",
   "shielded.too_many_inputs",
+  "shielded.too_many_notes",
   "shielded.unrecorded_spend",
   "shielded.spend_refused",
   "shielded.mixing_active",

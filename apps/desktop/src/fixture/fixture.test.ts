@@ -115,6 +115,8 @@ describe("fixture backend", () => {
       "scenarios.ts",
       "send.test.ts",
       "send.ts",
+      "sendRoute.test.ts",
+      "sendRoute.ts",
       "sentinels.test.ts",
       "settings.test.ts",
       "settings.ts",
@@ -123,6 +125,7 @@ describe("fixture backend", () => {
       "sharedDetail.test.ts",
       "sharedMaintenance.test.ts",
       "shielded.ts",
+      "shieldedNotes.test.ts",
       "tokens.test.ts",
       "tokens.ts",
       "tools.test.ts",
@@ -142,7 +145,7 @@ describe("fixture backend", () => {
     ]);
     // Only `*.test.ts` is a test (vite.config.ts `test.include`): a `*.test.mts` is a module.
     const modules = files.filter((f) => /\.[cm]?[jt]sx?$/.test(f) && !f.endsWith(".test.ts"));
-    expect(modules).toEqual(["avatarFixtures.ts", "coinjoin.ts", "connect.ts", "dashpay.ts", "dex.ts", "errors.ts", "giftCards.ts", "governance.ts", "handlers.ts", "identities.ts", "index.ts", "links.ts", "marketplace.ts", "masternodes.ts", "names.ts", "paymentRequests.ts", "pending.ts", "rates.ts", "recovery.ts", "registration.ts", "scan.ts", "scenarios.ts", "send.ts", "settings.ts", "shared.ts", "shielded.ts", "tokens.ts", "tools.ts", "topup.ts", "transfer.ts", "updates.ts", "vault.ts", "wallet.ts", "walletconnect.ts"]);
+    expect(modules).toEqual(["avatarFixtures.ts", "coinjoin.ts", "connect.ts", "dashpay.ts", "dex.ts", "errors.ts", "giftCards.ts", "governance.ts", "handlers.ts", "identities.ts", "index.ts", "links.ts", "marketplace.ts", "masternodes.ts", "names.ts", "paymentRequests.ts", "pending.ts", "rates.ts", "recovery.ts", "registration.ts", "scan.ts", "scenarios.ts", "send.ts", "sendRoute.ts", "settings.ts", "shared.ts", "shielded.ts", "tokens.ts", "tools.ts", "topup.ts", "transfer.ts", "updates.ts", "vault.ts", "wallet.ts", "walletconnect.ts"]);
     const { bySource } = await fixtureSentinels(fileURLToPath(new URL("../..", import.meta.url)));
     for (const f of modules) {
       expect(readFileSync(join(dir, f), "utf8").startsWith("// dw-fixture-module"), f).toBe(true);
@@ -152,6 +155,17 @@ describe("fixture backend", () => {
     for (const f of files.filter((f) => f.startsWith("vectors/"))) expect(bySource.get(`src/fixture/${f}`)?.length ?? 0, f).toBeGreaterThan(0);
     // The vectors are test data: no module imports them, so no fixture copy can carry them.
     for (const f of modules) expect(readFileSync(join(dir, f), "utf8"), f).not.toMatch(/(import|export|require)[^;]*vectors\//);
+  });
+
+  it("the pending receive's coin carries its row's address", async () => {
+    const { b } = backend({ scenario: "funded" });
+    const page = await b.historyPage(FIXTURE_WALLET_ID, ALL);
+    const pending = page.rows.find((r) => r.amount === 20_000_000 && r.status.kind === "unconfirmed" && !r.status.instantLocked)!;
+    const detail = await b.txDetail(FIXTURE_WALLET_ID, pending.txid);
+    const coins = await cmd.utxos(FIXTURE_WALLET_ID, { includeLocked: true, fullyMixedOnly: false, minConfirmations: null });
+    const coin = coins.find((c) => c.outpoint.txid === pending.txid && c.outpoint.vout === 0)!;
+    expect(coin.address).toBe(detail.outputs[0].address);
+    expect(coin.address).toBe(pending.address);
   });
 
   it("is deterministic and newest first", async () => {

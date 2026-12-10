@@ -648,7 +648,7 @@ function importWallet(ctx: Ctx, phrase: string, name: string | null): string {
 
 // Contact payments (DP3-01, DP3-02): what send.ts asks of the DashPay state and the leases.
 
-/** A request that came privately cannot be answered from this app (#1298, requests.rs). */
+/** A request that came privately cannot be answered from this app (issue 1298, requests.rs). */
 const privateRequest = () => fail("contact.ineligible", "contact ineligible: PrivateRequest", { kind: "ineligible", reason: "privateRequest" });
 
 /** `TxDraft::set_contact_recipient`'s checks (DP3-01 D2) and `prepare`'s (D4), in the engine's
@@ -697,9 +697,9 @@ function paymentsChanged(ctx: Ctx, walletId: string, identity: string) {
 }
 
 /** A payout's payee, as a contact draft checks it, then its source (`core` is a draft's). */
-export function payeeOfPayout(w: World, walletId: string, pair: Pair, credits: string, source: PaymentSourceName): ContactDetailInfo {
+export function payeeOfPayout(w: World, walletId: string, pair: Pair, credits: string, source: PaymentSourceName, stage: "draft" | "prepare" = "prepare"): ContactDetailInfo {
   if (source === "core" || !/^[0-9]+$/.test(credits) || BigInt(credits) === 0n) throw fail("invalid_argument", "not a payment from a balance");
-  checkContact(w, walletId, pair, "prepare");
+  checkContact(w, walletId, pair, stage);
   if (source === "shielded") {
     if (w.launch.network.kind !== "mainnet" && w.pending.shielded?.spendsAvailable === false) throw fail("platform.unavailable", "this build cannot spend from Shielded");
     throw fail("platform.feature_off", "shielded_contact_payment", { kind: "feature", feature: "shielded_contact_payment" });

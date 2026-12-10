@@ -393,7 +393,7 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
         )}
         {request.username && (
           <DetailRow label={t("receive.sheet.username")} testId="request-username">
-            <bdi>{`@${request.username}`}</bdi>
+            <bdi className="verbatim">{`@${request.username}`}</bdi>
           </DetailRow>
         )}
       </dl>

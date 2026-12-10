@@ -197,6 +197,7 @@ export interface Pools {
   coreCoins?: number | null;
   coreCoinRows?: readonly Utxo[];
   coreBalance?: number;
+  corePending?: number;
   /** The Core figure Mix an amount is bounded by: `null` until every read it rests on is in. */
   mixCore?: number | null;
   mixed?: { duffs: number; movable: number; held: number; mixing: boolean };
@@ -585,8 +586,9 @@ export class QuoteLine<Q> extends Model {
   }
 }
 
-/** Max of a spend from Shielded: the amount less the quoted fee, or from `insufficient_funds`'s
- * figures; in whole duffs. The engine's refusal names the fee of the notes it had selected when it
+/** Max of a spend from Shielded: the amount less the quoted fee, from `insufficient_funds`'s
+ * figures, or the most one move carries when the notes are more than one transition takes
+ * (`too_many_notes`); in whole duffs. The engine's refusal names the fee of the notes it had selected when it
  * stopped (at first the two-action minimum), so a refusal of the amount this derives can name a
  * larger fee: derive again from it (`SHIELDED_MAX_QUOTES`). */
 export function shieldedSpendMax(first: Settled<ShieldedSpendQuote>, probe: number): number | null {
@@ -595,8 +597,10 @@ export function shieldedSpendMax(first: Settled<ShieldedSpendQuote>, probe: numb
   if (first.ok) most = probeCredits - BigInt(first.quote.feeCredits);
   else {
     const e = first.error;
-    if (!isAppError(e) || e.code !== SHIELDED_CODES.insufficientFunds || e.data?.kind !== "credits") return null;
-    most = BigInt(e.data.available) - (BigInt(e.data.needed) - probeCredits);
+    if (!isAppError(e)) return null;
+    if (e.code === SHIELDED_CODES.tooManyNotes && e.data?.kind === "spendNotes") most = BigInt(e.data.most);
+    else if (e.code === SHIELDED_CODES.insufficientFunds && e.data?.kind === "credits") most = BigInt(e.data.available) - (BigInt(e.data.needed) - probeCredits);
+    else return null;
   }
   const duffs = most / CREDITS_PER_DUFF;
   return duffs > 0n ? Number(duffs) : null;
@@ -785,6 +789,14 @@ export class TransferModel extends Model {
     this.awaitingDefault = route === undefined;
     if (route) this.select(ROUTES[route].from, ROUTES[route].to);
     else this.changed();
+  }
+
+  /** Opens the sheet on a pair of pools, for a move that has no route of its own (Mixed to Shielded). */
+  startAt(from: Pool, to: Pool) {
+    this.open = true;
+    this.picking = null;
+    this.awaitingDefault = false;
+    this.select(from, to);
   }
 
   /** The pools were read: a sheet waiting for its default route opens on it. */

@@ -1,0 +1,58 @@
+// A spend from Shielded of more notes than one transition carries, in the fixture as the engine refuses
+// it: six notes are quoted, seven are refused at the quote with the most one move carries, before the
+// grant is used.
+
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SHIELDED_CODES } from "../api/pending";
+import { IpcBackend } from "../api/tauri";
+import { installFixture, type FixtureHandle } from "./index";
+import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID as W } from "./scenarios";
+import { ACTION_FEE_CREDITS, MAX_SPEND_NOTES, UNSHIELD_ADDRESS_FEE_CREDITS } from "./shielded";
+
+const VALUE = 10_000_000_000n;
+const needing = (notes: bigint) => String((notes - 1n) * VALUE + VALUE / 2n);
+
+let fixture: FixtureHandle;
+let backend: IpcBackend;
+beforeEach(() => {
+  vi.stubGlobal("window", globalThis);
+  const stored = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => stored.set(k, v), removeItem: (k: string) => stored.delete(k) });
+  fixture = installFixture({ scenario: "funded" });
+  backend = new IpcBackend("fixture");
+  const s = fixture.world.pending.shielded!;
+  s.notes = Array.from({ length: 8 }, () => String(VALUE));
+  s.balance = String(8n * VALUE);
+});
+afterEach(() => {
+  clearMocks();
+  vi.unstubAllGlobals();
+});
+
+const passphrase = { kind: "passphrase" as const, passphrase: FIXTURE_PASSPHRASE };
+const opGrant = (maxCredits: string) => backend.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits }, W, passphrase);
+
+const KINDS = [
+  { name: "send", flat: 0n, quote: (c: string) => backend.shieldedSendQuote(W, "tdash1zq0k8y", c), spend: (c: string, g: string) => backend.shieldedSend(W, "tdash1zq0k8y", c, null, g, false) },
+  { name: "to Core", flat: 0n, quote: (c: string) => backend.unshieldQuote(W, c, null), spend: (c: string, g: string) => backend.unshieldToCore(W, c, null, g, false) },
+  { name: "to Platform", flat: UNSHIELD_ADDRESS_FEE_CREDITS, quote: (c: string) => backend.unshieldToPlatformQuote(W, c, null), spend: (c: string, g: string) => backend.unshieldToPlatform(W, c, null, g, false) },
+];
+
+describe("fixture Shielded spends bounded by one transition", () => {
+  it.each(KINDS)("$name: six notes are quoted, seven are refused naming the most one move carries", async ({ flat, quote }) => {
+    expect(MAX_SPEND_NOTES).toBe(6);
+    const six = await quote(needing(6n));
+    expect(BigInt(six.feeCredits)).toBe(6n * ACTION_FEE_CREDITS + flat);
+    const most = String(6n * VALUE - 6n * ACTION_FEE_CREDITS - flat);
+    await expect(quote(needing(7n))).rejects.toMatchObject({ code: SHIELDED_CODES.tooManyNotes, data: { kind: "spendNotes", notes: 7, max: 6, most } });
+    expect((await quote(most)).totalCredits).toBe(String(6n * VALUE));
+  });
+
+  it.each(KINDS)("$name: a spend of seven notes is refused before its grant is used", async ({ spend }) => {
+    const grant = await opGrant(String(10n * VALUE));
+    await expect(spend(needing(7n), grant.id)).rejects.toMatchObject({ code: SHIELDED_CODES.tooManyNotes });
+    expect(fixture.world.pending.shielded!.balance).toBe(String(8n * VALUE));
+    await expect(spend(needing(6n), grant.id)).resolves.toMatchObject({ state: "done" });
+  });
+});

@@ -28,6 +28,12 @@ Checks, after the UI run:
 
 result.json (ok, the UI's steps and evidence, Core's vote) is written only once every check passed.
 
+Run it on a single-user host or in a container: the app gets the framework's throwaway regtest RPC
+credentials (DW_E2E_RPC), which display and D-Bus isolation do not keep from other local users. The
+UI run needs `ss` (iproute2) to check its drivers' ports; the suite checks for it before it sets up
+the chain. Each run records its driver's process group in its own file in the output directory, so
+two runs sharing one output directory do not stop each other's driver.
+
 Run (DW_APP, TAURI_DRIVER and DISPLAY as for scripts/e2e-regtest-vote-added-key.sh):
   DWCLI=<target>/debug/dwcli DW_APP=<target>/debug/dash-wallet TAURI_DRIVER=<tauri-driver> \\
   DWD_PYTHON=<venv>/bin/python DASHCORE_DIR=<dashcore> regtest/functional/run.sh dwd_governance_added_key_ui.py
@@ -36,6 +42,7 @@ Run (DW_APP, TAURI_DRIVER and DISPLAY as for scripts/e2e-regtest-vote-added-key.
 import contextlib
 import json
 import os
+import shutil
 import signal
 import subprocess
 import time
@@ -67,12 +74,21 @@ def stop_group(pgid):
             time.sleep(0.2)
 
 
-def driver_group(out):
+def driver_group(pid_file):
     """The driver's process group the UI script recorded, if it got that far."""
     with contextlib.suppress(FileNotFoundError, ValueError):
-        with open(os.path.join(out, "driver.pid"), encoding="utf8") as f:
+        with open(pid_file, encoding="utf8") as f:
             return int(f.read().strip())
     return None
+
+
+def clear_stale(out, pid_file):
+    """Drop a previous run's verdict and driver record from `out`."""
+    for stale in ("ui.json", "result.json"):
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(out, stale))
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(pid_file)
 
 
 def leaks(root, secrets):
@@ -94,7 +110,18 @@ class DwdGovernanceAddedKeyUi(DwdGovernanceUi):
         # The framework wants it defined here; the network is dwd_governance_ui.py's.
         super().set_test_params()
 
+    def setup_chain(self):
+        self.out = os.environ.get("DW_E2E_OUT", os.path.join(self.options.tmpdir, "ui"))
+        os.makedirs(self.out, exist_ok=True)
+        self.driver_pid = os.path.join(self.out, f"driver-{os.getpid()}.pid")
+        clear_stale(self.out, self.driver_pid)
+        if shutil.which("ss") is None:
+            raise AssertionError("ss not found (apt install iproute2): the UI run checks its drivers' ports with it")
+        super().setup_chain()
+
     def run_test(self):
+        out = self.out
+        driver_pid = self.driver_pid
         node = self.nodes[0]
         time.sleep(1.5)  # peers keep a spork signed in the same second as the one they have
         for spork in ("SPORK_2_INSTANTSEND_ENABLED", "SPORK_19_CHAINLOCKS_ENABLED"):
@@ -137,12 +164,7 @@ class DwdGovernanceAddedKeyUi(DwdGovernanceUi):
 
         source = source_head()
         self.log.info(f"The UI run on {source['head']}{' (dirty tree)' if source['dirty'] else ''}: track masternode 2, add its voting key, vote Yes on {PROPOSAL}")
-        out = os.environ.get("DW_E2E_OUT", os.path.join(self.options.tmpdir, "ui"))
-        os.makedirs(out, exist_ok=True)
-        for stale in ("ui.json", "result.json", "driver.pid"):
-            with contextlib.suppress(FileNotFoundError):
-                os.remove(os.path.join(out, stale))
-        env = dict(os.environ, DW_E2E_OUT=out, DW_E2E_DATADIR=dwcli.root, DW_E2E_PASSPHRASE=PASSPHRASE,
+        env = dict(os.environ, DW_E2E_OUT=out, DW_E2E_DRIVER_PID=driver_pid, DW_E2E_DATADIR=dwcli.root, DW_E2E_PASSPHRASE=PASSPHRASE,
                    DW_E2E_SPV_PEER=f"127.0.0.1:{p2p_port(0)}", DW_E2E_RPC=rpc_url(node.datadir, 0, self.chain),
                    DW_E2E_PROPOSAL=PROPOSAL, DW_E2E_VOTER=voter.proTxHash, DW_E2E_VOTING_KEY=wif)
         env.setdefault("RUST_LOG", "warn,dw_engine::governance=debug,dw_governance=debug")
@@ -150,7 +172,7 @@ class DwdGovernanceAddedKeyUi(DwdGovernanceUi):
         p = None
         try:
             with open(os.path.join(out, "app.log"), "w", encoding="utf8") as log:
-                # Its own session; tauri-driver is in another group, which it records in driver.pid.
+                # Its own session; tauri-driver is in another group, which it records in this run's pid file.
                 p = subprocess.Popen(["node", f"e2e-tauri/{UI}.ts"], cwd=DESKTOP, env=env,
                                      stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
                 p.wait(timeout=UI_TIMEOUT)
@@ -158,9 +180,11 @@ class DwdGovernanceAddedKeyUi(DwdGovernanceUi):
             if p is not None and p.poll() is None:
                 stop_group(p.pid)
                 p.wait()
-            group = driver_group(out)
+            group = driver_group(driver_pid)
             if group is not None:
                 stop_group(group)
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(driver_pid)
             found = sorted(set(leaks(out, secrets) + leaks(dwcli.root, secrets)))
             if found:
                 raise AssertionError(f"the voting key in plain text in {found}; the run's lines are not logged")

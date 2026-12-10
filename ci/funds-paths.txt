@@ -93,6 +93,17 @@ rust/crates/dw-app/src/dto/masternodes*.rs
 rust/crates/dw-app/src/dto/protx.rs
 rust/crates/dw-app/capabilities/*.json
 
+# Swap sells and gift-card purchases, in the app and the renderer: each builds and broadcasts a payment to a third party's deposit address.
+rust/crates/dw-app/src/api/dex/**
+rust/crates/dw-app/src/api/gift_cards/**
+apps/desktop/src/dex/*.ts
+apps/desktop/src/screens/dex/DexPage.tsx
+apps/desktop/src/screens/giftCards/*Checkout.tsx
+apps/desktop/src/screens/giftCards/OrderPane.tsx
+apps/desktop/src/screens/giftCards/PurchasePane.tsx
+apps/desktop/src/screens/giftCards/ProviderIdentity.tsx
+apps/desktop/src/screens/giftCards/model.ts
+
 # Renderer logic that turns what the user typed into amounts and send requests.
 apps/desktop/src/format/amount*
 apps/desktop/src/format/feeWarning*
@@ -175,3 +186,59 @@ apps/desktop/src/screens/masternodes/SharedSetup.tsx
 apps/desktop/src/screens/masternodes/ChangeKeysSheet.tsx
 apps/desktop/src/screens/masternodes/KeysSheet.tsx
 apps/desktop/src/screens/masternodes/credential.tsx
+
+# Store upgrades and the shielded drain decide which coins stay spendable and which spends are re-sent.
+rust/crates/dw-store-upgrade/**
+rust/crates/dw-shielded-drain/**
+
+# Governance votes and proposals, and the signed update manifest that decides which build installs.
+rust/crates/dw-governance/**
+rust/crates/dw-update-manifest/**
+rust/crates/dw-app/src/updates.rs
+
+# App Connect and WalletConnect add identity keys and sign for other apps.
+rust/crates/dw-app/src/api/connect.rs
+rust/crates/dw-app/src/api/walletconnect**
+rust/crates/dw-walletconnect/**
+apps/desktop/src/dashpay/connect.ts
+apps/desktop/src/screens/dashpay/AppConnectSheet.tsx
+apps/desktop/src/screens/dashpay/ConnectAppSheet.tsx
+apps/desktop/src/walletconnect/ProposalSheet.tsx
+apps/desktop/src/walletconnect/WalletConnectPage.tsx
+apps/desktop/src/walletconnect/model.ts
+
+# Renderer flows that move, mix, shield or trade money, or reveal and restore the recovery phrase.
+apps/desktop/src/screens/masternodes/SharedMaintenance.tsx
+apps/desktop/src/screens/coinjoin/ReturnToCoreSheet.tsx
+apps/desktop/src/screens/coinjoin/MixAmountForm.tsx
+apps/desktop/src/coinjoin/mixAmount.ts
+apps/desktop/src/coinjoin/model.ts
+apps/desktop/src/screens/PlatformShieldBody.tsx
+apps/desktop/src/dashpay/marketplaceTrade.ts
+apps/desktop/src/screens/marketplace/TradeSheets.tsx
+apps/desktop/src/screens/RecoveryPhrase.tsx
+apps/desktop/src/screens/ForgotPassphrase.tsx
+apps/desktop/src/onboarding/forgot.ts
+apps/desktop/src/settings/wallets.ts
+apps/desktop/src/screens/settings/Wallets.tsx
+apps/desktop/src/screens/StoreRefusal.tsx
+
+# Abandon and resend from a transaction's details, disconnecting a connected app (a paid
+# disconnect), claiming an invitation for a username, and the install-update command.
+apps/desktop/src/screens/TxDetailSheet.tsx
+apps/desktop/src/dashpay/connectedApps.ts
+apps/desktop/src/screens/settings/ConnectedApps.tsx
+apps/desktop/src/screens/dashpay/Claim.tsx
+rust/crates/dw-app/src/api/updates.rs
+
+# The update signing keys every build pins (stable and candidate), and the screens that install an update.
+docs/release/release-key.asc
+docs/release/release-backup-key.asc
+docs/release/ci-release-key.asc
+docs/release/signing-identities.json
+rust/crates/dw-app/dashpay-desktop-rc-updater.pub
+apps/desktop/src/settings/updates.ts
+apps/desktop/src/screens/settings/Updates.tsx
+
+# The invitation claim behind Claim.tsx.
+apps/desktop/src/dashpay/claim.ts

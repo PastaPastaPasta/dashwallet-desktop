@@ -1,6 +1,7 @@
 // Pay that never dead-ends: the tab Pay opens on, the picker's username search and its "nothing
 // matches", and the card of a user that search found.
 
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import type { ContactList, ContactSummaryInfo, UserHit } from "../../api/generated/types";
 import { foundLine, pickerGroups, pickerHits, pickerListing, pickerNetworkState, pickerView, searchAnnouncement } from "./contact";
@@ -146,8 +147,25 @@ describe("the card of a user the search found", () => {
   const line = (data: Parameters<typeof foundLine>[2]["data"], failed = false) => foundLine("Marta", "stranger", { data, failed });
 
   it("offers a contact request, and says when they can be paid", () => {
-    expect(line("ok")).toEqual({ text: "You can pay Marta once they accept your contact request.", next: "send" });
-    expect(line("pendingOutgoing")).toEqual({ text: "Contact request sent. You can pay Marta once they accept.", next: null });
+    const plain = (node: ReactNode): string => {
+      if (Array.isArray(node)) return node.map(plain).join("");
+      if (isValidElement(node)) return plain((node as ReactElement<{ children?: ReactNode }>).props.children);
+      return node == null || typeof node === "boolean" ? "" : String(node);
+    };
+    const hasVerbatim = (node: ReactNode): boolean => {
+      if (Array.isArray(node)) return node.some(hasVerbatim);
+      if (!isValidElement(node)) return false;
+      const el = node as ReactElement<{ className?: string; children?: ReactNode }>;
+      return el.props.className === "verbatim" || hasVerbatim(el.props.children);
+    };
+    const send = line("ok");
+    expect(send?.next).toBe("send");
+    expect(plain(send?.text)).toBe("You can pay Marta once they accept your contact request.");
+    expect(hasVerbatim(send?.text)).toBe(true);
+    const requested = line("pendingOutgoing");
+    expect(requested?.next).toBeNull();
+    expect(plain(requested?.text)).toBe("Contact request sent. You can pay Marta once they accept.");
+    expect(hasVerbatim(requested?.text)).toBe(true);
   });
 
   it("pays a contact, and accepts and pays a request", () => {

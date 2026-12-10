@@ -25,6 +25,7 @@ mod contact_tests;
 mod flow_tests;
 pub(crate) mod plan;
 pub(crate) mod psbt;
+pub mod route;
 #[cfg(test)]
 pub(crate) mod test_support;
 
@@ -209,6 +210,11 @@ pub enum SendFailure {
         "Quit DashPay Desktop and open it again. A payment's record could not be read, so its coins stay set aside."
     )]
     RecordUnreadable,
+    /// A two-step payment refused this call ([`route`]): `reason` is the
+    /// route's state (`moving`, `notMoved`, `sent`, `cancelled`), `open`
+    /// (another route is unfinished), `notOwn`, `unknown` or `changed`.
+    #[error("the two-step payment cannot do this now: {reason}")]
+    RouteRefused { reason: String },
 }
 
 impl From<SendFailure> for EngineError {

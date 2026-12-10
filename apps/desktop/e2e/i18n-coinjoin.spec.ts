@@ -138,6 +138,41 @@ const STATES: Record<string, State> = {
       await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-step", "confirm");
     },
   },
+  "move-wallet-partial": {
+    roots: ["move-mixed-sheet"],
+    open: async (page, theme, lang) => {
+      await openCoinJoin(page, "coinjoin-move-partial", theme, lang);
+      await page.getByTestId("coinjoin-move-open").click();
+      await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-step", "confirm");
+      await page.getByTestId("move-mixed-confirm").click();
+      await authorize(page);
+      await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-outcome", "partial");
+    },
+  },
+  "move-wallet-unknown": {
+    roots: ["move-mixed-sheet"],
+    open: async (page, theme, lang) => {
+      await openCoinJoin(page, "coinjoin-move-unknown", theme, lang);
+      await page.getByTestId("coinjoin-move-open").click();
+      await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-step", "confirm");
+      await page.getByTestId("move-mixed-confirm").click();
+      await authorize(page);
+      await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-outcome", "unknown");
+    },
+  },
+  "move-wallet-unknown-resent": {
+    roots: ["move-mixed-sheet"],
+    open: async (page, theme, lang) => {
+      await openCoinJoin(page, "coinjoin-move-unknown", theme, lang);
+      await page.getByTestId("coinjoin-move-open").click();
+      await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-step", "confirm");
+      await page.getByTestId("move-mixed-confirm").click();
+      await authorize(page);
+      await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-outcome", "unknown");
+      await page.getByTestId("move-mixed-resend").click();
+      await expect(page.getByTestId("move-mixed-resent")).toBeVisible();
+    },
+  },
   "move-wallet-done": {
     roots: ["move-mixed-sheet"],
     open: async (page, theme, lang) => {

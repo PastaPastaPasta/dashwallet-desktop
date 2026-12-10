@@ -181,7 +181,7 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
         </div>
         <p className="sheet-text" data-testid="disconnect-explanation">
           {username !== null
-            ? t("dashpay.connect.connected.sheetBody", { who: `@${username}` })
+            ? t.rich("dashpay.connect.connected.sheetBody", { who: <span className="verbatim">{`@${username}`}</span> })
             : t("dashpay.connect.connected.sheetBodySelf")}
         </p>
         {shownKeys.length > 0 && (
@@ -323,7 +323,7 @@ export function ConnectedAppsCard({
     <SettingsCard title={t("dashpay.connect.connected.title")} testId="connected-apps-card">
       <p className="field-hint settings-hint" data-testid="connected-apps-intro">
         {username !== null
-          ? t("dashpay.connect.connected.intro", { who: `@${username}` })
+          ? t.rich("dashpay.connect.connected.intro", { who: <span className="verbatim">{`@${username}`}</span> })
           : t("dashpay.connect.connected.introSelf")}
       </p>
       <div className="identities-actions">

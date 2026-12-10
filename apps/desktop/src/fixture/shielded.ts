@@ -291,11 +291,20 @@ export const ACTION_FEE_CREDITS = 10_000_000n;
 const MIN_ACTIONS = 2;
 const actionsFee = (notes: number) => ACTION_FEE_CREDITS * BigInt(Math.max(notes, MIN_ACTIONS));
 
+/** The most notes one spend takes: a seventh action's proof puts the transition over Platform's
+ * 20,480-byte limit (the engine's `shielded_bound::max_notes` at protocols 14 and 15). */
+export const MAX_SPEND_NOTES = 6;
+
 /** The fee of spending `amount` from `notes`, as rs-platform-wallet's `select_notes_with_fee` works it
  * out (note_selection.rs): largest notes first, from the fee of `MIN_ACTIONS`, re-selected with the
  * fee of the notes taken. A shortfall names `amount` plus the fee it had reached, not the fee of every
  * note. Throws `{ needed }`. */
 export function noteSelectionFee(notes: readonly bigint[], amount: bigint, flat = 0n): bigint {
+  return noteSelection(notes, amount, flat).fee;
+}
+
+/** `noteSelectionFee`'s selection: its fee and how many notes it takes. */
+export function noteSelection(notes: readonly bigint[], amount: bigint, flat = 0n): { fee: bigint; taken: number } {
   const sorted = [...notes].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
   const all = sorted.reduce((n, v) => n + v, 0n);
   const select = (fee: bigint) => {
@@ -314,10 +323,23 @@ export function noteSelectionFee(notes: readonly bigint[], amount: bigint, flat 
   for (let i = 0; i < 6; i++) {
     const { sum, taken } = select(estimate);
     const exact = actionsFee(taken) + flat;
-    if (sum >= amount + exact) return exact;
+    if (sum >= amount + exact) return { fee: exact, taken };
     estimate = exact;
   }
   throw { needed: amount + estimate };
+}
+
+/** The most one spend moves from `notes`: the largest `MAX_SPEND_NOTES` or fewer, less their fee. */
+export function mostInOneMove(notes: readonly bigint[], flat: bigint): bigint {
+  const sorted = [...notes].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0)).slice(0, MAX_SPEND_NOTES);
+  let sum = 0n;
+  let most = 0n;
+  sorted.forEach((v, i) => {
+    sum += v;
+    const left = sum - actionsFee(i + 1) - flat;
+    if (left > most) most = left;
+  });
+  return most;
 }
 
 /** The notes of the balance: those set, and any credit added since as one more note. */
@@ -337,11 +359,13 @@ function spendQuote(ctx: Ctx, walletId: string, credits: string, expected: boole
   const notes = notesOf(s);
   let fee = TRANSFER_FEE_CREDITS + flat;
   if (notes) {
+    let taken = 0;
     try {
-      fee = noteSelectionFee(notes, c, flat);
+      ({ fee, taken } = noteSelection(notes, c, flat));
     } catch (e) {
       short((e as { needed: bigint }).needed);
     }
+    if (taken > MAX_SPEND_NOTES) raise(SHIELDED_CODES.tooManyNotes, "too many notes for one transition", { kind: "spendNotes", notes: taken, max: MAX_SPEND_NOTES, most: String(mostInOneMove(notes, flat)) });
   }
   const total = c + fee;
   if (total > BigInt(s.balance)) short(total);
@@ -405,7 +429,7 @@ function creditPlatform(p: PlatformWorld, address: string, credits: bigint) {
   const held = p.addresses.find((a) => a.address === address);
   if (held) held.credits = String(BigInt(held.credits) + credits);
   else p.addresses = [...p.addresses, { address, credits: String(credits) }];
-  p.activity = [{ id: `unshield-${p.activity.length + 1}`, kind: "incoming", state: "done", credits: String(credits), address, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: false, estimated: false }, ...p.activity];
+  p.activity = [{ id: `unshield-${p.activity.length + 1}`, kind: "fromShielded", state: "done", credits: String(credits), address, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: false, estimated: false }, ...p.activity];
 }
 
 /** Where this build cannot spend from Shielded, a spend is refused before anything is proved or sent. */
@@ -588,7 +612,6 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     if (s.poolTooSmall && !s.poolTooSmallHeld) raise(SHIELDED_CODES.poolTooSmall, "pool below the spend floor", { kind: "poolNotes", notes: 120, required: 250 });
     const reason: ShieldedPendingReason | null = s.poolTooSmallHeld ? { kind: "poolTooSmall", notes: 120, required: 250 } : null;
     const end = endSpend(s, BigInt(q.totalCredits), { kind: "unshield", direction: "out", credits, feeCredits: q.feeCredits, counterparty: address, memo: null }, reason);
-    // Until the From Shielded attribution lands, the address's rise reads as an incoming row.
     if (end.state === "done") creditPlatform(p, address, BigInt(credits));
     if (end.state === "done") refreshLater(s, BigInt(s.balance));
     return { credits, balance: ledgerBalance(s), to: address, ...end };

@@ -6,7 +6,7 @@ import { Fragment, useLayoutEffect, useMemo, type ReactNode } from "react";
 import { ui, useUi } from "../app/ui";
 import { acrossParagraphs, build, fill, flatten, own, pluralForm, pseudoCatalog, renderTag, type At, type KeyOf, type Message, type Params, type ParamNames, type TagNames } from "./core";
 import { en } from "./en";
-import { messagesFor, SHIPPED_LOCALES } from "./locales";
+import { messagesFor, SHIPPED_LOCALES, translatedKeysFor } from "./locales";
 
 export type { Catalog } from "./core";
 export type Key = KeyOf<typeof en>;
@@ -18,6 +18,8 @@ export interface Language {
   name: string;
   dir: "ltr" | "rtl";
   messages: Map<string, Message>;
+  /** Keys actually translated by this language when `messages` also carries English fallback entries. */
+  translated?: ReadonlySet<string>;
   /** Made from English for tests and the fixture build only; never a system match. */
   pseudo?: boolean;
 }
@@ -27,7 +29,13 @@ const english = flatten(en);
 /** The languages this build ships, English first. */
 export const LANGUAGES: Language[] = [
   { tag: "en", name: "English", dir: "ltr", messages: english },
-  ...SHIPPED_LOCALES.map((l) => ({ tag: l.tag, name: l.name, dir: l.dir, messages: messagesFor(l.overrides) })),
+  ...SHIPPED_LOCALES.map((l) => ({
+    tag: l.tag,
+    name: l.name,
+    dir: l.dir,
+    messages: messagesFor(l.overrides),
+    translated: translatedKeysFor(l.overrides),
+  })),
   // `typeof`: e2e specs load this module in Node, where Vite's define does not run.
   ...(typeof __DW_FIXTURES__ !== "undefined" && __DW_FIXTURES__
     ? [
@@ -156,7 +164,7 @@ type RichArgs<K extends Key> = [values: Params<At<typeof en, K>, ReactNode> & Re
  * English's forms by English's rules when the language lacks the key. `fallback` says English
  * stood in for a right-to-left language, so the whole message is drawn left to right. */
 function lookup(language: Language, key: string, values: Record<string, unknown>): { text: string; fallback: boolean } {
-  const translated = language.messages.get(key);
+  const translated = !language.translated || language.translated.has(key) ? language.messages.get(key) : undefined;
   if (translated !== undefined) return { text: pluralForm(translated, own(values, "count"), language.tag), fallback: false };
   return { text: pluralForm(english.get(key) ?? key, own(values, "count"), "en"), fallback: language.dir === "rtl" };
 }

@@ -43,6 +43,8 @@ type Props = {
   onContact: (contact: PickedPayee) => void;
   onFound: (hit: FoundHit, input?: string) => void;
   onAddressBook: () => void;
+  /** Myself: a move between the wallet's own balances (Transfer), with no address to paste. */
+  onMyself?: () => void;
   /** A saved address offered for a typed name that is its label, chosen as Address Book… does. */
   onSaved: (address: string, label: string) => void;
   onClear: () => void;
@@ -50,7 +52,7 @@ type Props = {
 
 export function RecipientField({
   walletId, network, owner, retryOwner, inputRef, text, address, external = null, contact, found, disabled,
-  addressError, shieldedHint, onText, onValidation, onAddress, onExternal, scanner, onContact, onFound, onAddressBook, onSaved, onClear,
+  addressError, shieldedHint, onText, onValidation, onAddress, onExternal, scanner, onContact, onFound, onAddressBook, onMyself, onSaved, onClear,
 }: Props) {
   const t = useT();
   const b = useBackend();
@@ -299,6 +301,11 @@ export function RecipientField({
           <DashButton variant="tintedBlue" size="small" data-testid="pay-address-book" disabled={disabled} onClick={() => { close(); onAddressBook(); }}>
             {t("pay.toAddress.addressBook")}
           </DashButton>
+          {onMyself && (
+            <DashButton variant="tintedBlue" size="small" data-testid="pay-myself" disabled={disabled} onClick={() => { close(); scanner.dismiss(); onMyself(); }}>
+              {t("pay.recipient.myself")}
+            </DashButton>
+          )}
           <QrSources
             testIds={{ camera: "pay-scan-camera", screen: "pay-scan-screen", screenCancel: "pay-scan-screen-cancel", image: "pay-scan-image" }}
             disabled={disabled || scanner.busy}
