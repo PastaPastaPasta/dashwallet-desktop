@@ -198,35 +198,6 @@ export function mainUsername(d: DashPayWorld): string | null {
   return main && !main.namesUpdating ? main.mainName : null;
 }
 
-/** Base58 identity ids: 32 bytes, 43 or 44 characters as Platform prints them. */
-export const IDENTITY = {
-  alice: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF",
-  bob: "8GopLQQPjKr2gXjNEt9G8k2PzRZrdbBqQBNTCXV2DYiN",
-  carol: "C3qVgrSTrGhfLD6qCZCa4Wm8CXYRUcuRHYiyYGNCqknj",
-  dave: "DpPxRMjXzAv1hJDCFnRWGDSEZtqVvtxRrD9AAbGvVdsY",
-  erin: "EZB2GDXKt8nP4ijLXAoMSYGXH3ixMiRDFyApvzqPnDPZ",
-  frank: "FjhP3PdtkjBY9wzaLNVTmJD6fUjSHH8bFRxZVoSWkLrJ",
-  grace: "GrAC3eQhZmKGwKu4R7PDuBkaxWDcXuspNwGM8RHm9ZsZ",
-  heidi: "H31dSvQyJfALgo7SoD9w4uU2vYFXR3BpbYXr7FFTH2pa",
-  ivan: "1vANuoMbBJYGLx5tPxaaLSXmVSA7oHzJJvWmrHMKtpH",
-  judy: "JudyGQjdXR1xmWvHFS3K8fQ5Jmpw3T6YVY6HAYtnBpW",
-  mallory: "MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm",
-  marta: "MarTAqWv7S2SaNpCGs4oQ9tHUUMbSh8nVyYLLmwfE3W",
-  mateo: "MaTEo9hZ4xT1QpfR8d6yNKzVWbg5sJ3CcL2nYmUaHr7",
-  maxine: "MaXiNe4bF6tR2eWq8zH1nJd9kL3mP5sV7xC2yG4uA6B",
-  mayumi: "MaYuMi8pK2wE5rT7yU9iQ1pA3sD6fG8hJ2kL4zX6cVb",
-  /** A stranger who holds three names, none contested. */
-  xander: "BvCmc5EHHnjahkzePHmTzYoajWxL2eL8iD4GdWR4TjVb",
-  /** A stranger who holds three names, one of them contested. */
-  quinn: "6N1SkB5UqJqTSoToBaB4n4dyW1q5HB78YPQhhB4EHnhn",
-} as const;
-
-/** Strangers who hold several names: each name is its own search hit. */
-const MULTI_NAMED: Pick<UserHit, "identity" | "username" | "displayName" | "unverified">[] = [
-  ...["xk-traveler-69", "23456789876543234567", "zz-quiet-88"].map((username) => ({ identity: IDENTITY.xander, username, displayName: null, unverified: false })),
-  ...["xo-lane-42", "2222-xo-lane", "quill"].map((username) => ({ identity: IDENTITY.quinn, username, displayName: null, unverified: false })),
-];
-
 /** dpp's `convert_to_homograph_safe_chars`. */
 const homograph = (label: string) => label.toLowerCase().replace(/o/g, "0").replace(/[il]/g, "1");
 /** dpp's `is_contested_username`. */
@@ -246,6 +217,29 @@ export function pickName(names: string[], chosen: string | null): string | null 
   return contested(named) ? named : (names.find(contested) ?? named);
 }
 
+/** Base58 identity ids: 32 bytes, 43 or 44 characters as Platform prints them. */
+export const IDENTITY = {
+  alice: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF",
+  bob: "8GopLQQPjKr2gXjNEt9G8k2PzRZrdbBqQBNTCXV2DYiN",
+  carol: "C3qVgrSTrGhfLD6qCZCa4Wm8CXYRUcuRHYiyYGNCqknj",
+  dave: "DpPxRMjXzAv1hJDCFnRWGDSEZtqVvtxRrD9AAbGvVdsY",
+  erin: "EZB2GDXKt8nP4ijLXAoMSYGXH3ixMiRDFyApvzqPnDPZ",
+  frank: "FjhP3PdtkjBY9wzaLNVTmJD6fUjSHH8bFRxZVoSWkLrJ",
+  grace: "GrAC3eQhZmKGwKu4R7PDuBkaxWDcXuspNwGM8RHm9ZsZ",
+  heidi: "H31dSvQyJfALgo7SoD9w4uU2vYFXR3BpbYXr7FFTH2pa",
+  ivan: "1vANuoMbBJYGLx5tPxaaLSXmVSA7oHzJJvWmrHMKtpH",
+  judy: "JudyGQjdXR1xmWvHFS3K8fQ5Jmpw3T6YVY6HAYtnBpW",
+  /** A stranger who holds three names, none contested. */
+  xander: "BvCmc5EHHnjahkzePHmTzYoajWxL2eL8iD4GdWR4TjVb",
+  /** A stranger who holds three names, one of them contested. */
+  quinn: "6N1SkB5UqJqTSoToBaB4n4dyW1q5HB78YPQhhB4EHnhn",
+  mallory: "MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm",
+  marta: "MarTAqWv7S2SaNpCGs4oQ9tHUUMbSh8nVyYLLmwfE3W",
+  mateo: "MaTEo9hZ4xT1QpfR8d6yNKzVWbg5sJ3CcL2nYmUaHr7",
+  maxine: "MaXiNe4bF6tR2eWq8zH1nJd9kL3mP5sV7xC2yG4uA6B",
+  mayumi: "MaYuMi8pK2wE5rT7yU9iQ1pA3sD6fG8hJ2kL4zX6cVb",
+} as const;
+
 /** Users on the network with no relation to the wallet (`search_users`' strangers besides Mallory). */
 const STRANGERS: Pick<UserHit, "identity" | "username" | "displayName" | "unverified">[] = [
   { identity: IDENTITY.marta, username: "marta", displayName: "Marta", unverified: false },
@@ -255,6 +249,12 @@ const STRANGERS: Pick<UserHit, "identity" | "username" | "displayName" | "unveri
 ];
 
 const at = (daysAgo: number, hours = 0) => secs(FIXTURE_NOW) - daysAgo * 86_400 - hours * 3_600;
+
+/** Strangers who hold several names: each name is its own search hit. */
+const MULTI_NAMED: Pick<UserHit, "identity" | "username" | "displayName" | "unverified">[] = [
+  ...["xk-traveler-69", "98765432123456789876", "zz-quiet-88"].map((username) => ({ identity: IDENTITY.xander, username, displayName: null, unverified: false })),
+  ...["xo-lane-42", "2222-xo-lane", "quill"].map((username) => ({ identity: IDENTITY.quinn, username, displayName: null, unverified: false })),
+];
 
 const profile = (displayName: string | null, message: string | null = null): DashPayProfile => ({
   displayName,

@@ -122,10 +122,10 @@ describe("the name a contact added from search shows (fixture, as contact_names.
   it("pickName: the chosen name, a contested one over it, else the first", () => {
     const names = namesOf({ directory: [] }, IDENTITY.xander);
     expect(names).toEqual([]);
-    expect(pickName(["23456789876543234567", "xk-traveler-69", "zz-quiet-88"], "xk-traveler-69")).toBe("xk-traveler-69");
-    expect(pickName(["23456789876543234567", "xk-traveler-69", "zz-quiet-88"], "XK-TRAVELER-69.dash")).toBe("xk-traveler-69");
-    expect(pickName(["23456789876543234567", "xk-traveler-69"], null)).toBe("23456789876543234567");
-    expect(pickName(["23456789876543234567", "xk-traveler-69"], "someone-else")).toBe("23456789876543234567");
+    expect(pickName(["98765432123456789876", "xk-traveler-69", "zz-quiet-88"], "xk-traveler-69")).toBe("xk-traveler-69");
+    expect(pickName(["98765432123456789876", "xk-traveler-69", "zz-quiet-88"], "XK-TRAVELER-69.dash")).toBe("xk-traveler-69");
+    expect(pickName(["98765432123456789876", "xk-traveler-69"], null)).toBe("98765432123456789876");
+    expect(pickName(["98765432123456789876", "xk-traveler-69"], "someone-else")).toBe("98765432123456789876");
     expect(pickName(["2222-xo-lane", "quill", "xo-lane-42"], "xo-lane-42")).toBe("quill");
     expect(pickName(["2222-xo-lane", "quill", "xo-lane-42"], null)).toBe("2222-xo-lane");
     expect(pickName(["mallory"], "mallory")).toBe("mallory");
@@ -134,14 +134,14 @@ describe("the name a contact added from search shows (fixture, as contact_names.
 
   it("an identity with three names, added by one that is not the first, shows that one, pending and once accepted", async () => {
     const f = install();
-    expect(namesOf(f.world.dashpay, IDENTITY.xander)).toEqual(["23456789876543234567", "xk-traveler-69", "zz-quiet-88"]);
+    expect(namesOf(f.world.dashpay, IDENTITY.xander)).toEqual(["98765432123456789876", "xk-traveler-69", "zz-quiet-88"]);
     const hits = await cmd.searchUsers(W, "xk", 12);
     expect(hits.map((h) => [h.identity, h.username])).toEqual([[IDENTITY.xander, "xk-traveler-69"]]);
     await cmd.dashpaySendRequest(W, ME, IDENTITY.xander, null, "xk-traveler-69", await grant());
     expect(await shown(IDENTITY.xander)).toBe("xk-traveler-69");
     const detail = await cmd.dashpayContact(W, ME, IDENTITY.xander);
     expect(detail?.summary.relation).toBe("pendingOutgoing");
-    expect(detail?.usernames).toEqual(["23456789876543234567", "xk-traveler-69", "zz-quiet-88"]);
+    expect(detail?.usernames).toEqual(["98765432123456789876", "xk-traveler-69", "zz-quiet-88"]);
     expect(f.acceptRequest(IDENTITY.xander)).toBe(true);
     expect(f.acceptRequest(IDENTITY.xander)).toBe(false);
     expect((await cmd.dashpayContact(W, ME, IDENTITY.xander))?.summary).toMatchObject({ relation: "contact", username: "xk-traveler-69" });
@@ -156,7 +156,7 @@ describe("the name a contact added from search shows (fixture, as contact_names.
   it("a request with no name shows the first; a single-name identity is unchanged; a malformed name is refused", async () => {
     install();
     await cmd.dashpaySendRequest(W, ME, IDENTITY.xander, null, null, await grant());
-    expect(await shown(IDENTITY.xander)).toBe("23456789876543234567");
+    expect(await shown(IDENTITY.xander)).toBe("98765432123456789876");
     await cmd.dashpaySendRequest(W, ME, IDENTITY.mallory, null, "mallory", await grant());
     expect(await shown(IDENTITY.mallory)).toBe("mallory");
     await expect(cmd.dashpaySendRequest(W, ME, IDENTITY.quinn, null, "not a name!", "g")).rejects.toMatchObject({ code: "invalid_argument" });

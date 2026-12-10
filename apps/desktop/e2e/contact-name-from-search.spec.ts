@@ -9,7 +9,7 @@ import { authorize, fixtureUrl, trackPageErrors } from "./helpers";
 // The fixture's names follow the engine's (contact_names.rs `pick`, src/fixture/addContact.test.ts).
 
 const SEARCHED = "xk-traveler-69";
-const FIRST = "23456789876543234567";
+const FIRST = "98765432123456789876";
 
 async function openContacts(page: Page) {
   await page.getByTestId("toolbar").waitFor();
