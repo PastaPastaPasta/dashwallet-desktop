@@ -42,7 +42,7 @@ export const zh: Record<string, Message> = {
   "pay.route.card.to": "来自 {source} 的 {amount}",
   "pay.route.card.moving": "第 1 步：正在将资金转入你的 Dash 钱包。这可能需要几分钟。",
   "pay.route.card.ready": "资金已到达你的 Dash 钱包。点击“完成”将其发送给收款方。",
-  "pay.route.card.readyShort": "第 1 步的资金已到达你的 Dash 钱包，但其地址上剩余的金额少于这笔付款所需：资金已被花掉，或到账少于预期。点击“完成”仍会向收款方支付正好 {amount}，其余部分由你 Dash 钱包中的其他资金补足。",
+  "pay.route.card.readyShort": "第 1 步的资金已到达你的 Dash 钱包，但其地址上剩余的金额少于这笔付款所需：资金已被花掉，或到账少于预期。如果你 Dash 钱包中的其他资金能补足其余部分，点击“完成”仍可支付正好 {amount}。",
   "pay.route.card.sent": "已发送。已从你的 Dash 钱包向收款方付款。",
   "pay.route.card.notMoved": "第 1 步未成功。未发送任何资金，资金仍在原处。",
   "pay.route.card.notMovedArrived": "未向收款方发送任何资金。第 1 步的资金确实已到达你的 Dash 钱包，并会留在那里。",

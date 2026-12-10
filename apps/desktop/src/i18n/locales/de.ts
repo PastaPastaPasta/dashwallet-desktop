@@ -42,7 +42,7 @@ export const de: Record<string, Message> = {
   "pay.route.card.to": "{amount} aus „{source}“",
   "pay.route.card.moving": "Schritt 1: Die Mittel werden in deine Dash-Wallet verschoben. Das kann einige Minuten dauern.",
   "pay.route.card.ready": "Die Mittel sind in deiner Dash-Wallet. Schließe ab, um sie an den Empfänger zu senden.",
-  "pay.route.card.readyShort": "Die Mittel aus Schritt 1 sind in deiner Dash-Wallet angekommen, aber an ihrer Adresse ist weniger übrig, als diese Zahlung braucht: Sie wurden ausgegeben oder kamen mit weniger an. „Abschließen“ zahlt dem Empfänger trotzdem genau {amount}; den Rest decken andere Mittel deiner Dash-Wallet.",
+  "pay.route.card.readyShort": "Die Mittel aus Schritt 1 sind in deiner Dash-Wallet angekommen, aber an ihrer Adresse ist weniger übrig, als diese Zahlung braucht: Sie wurden ausgegeben oder kamen mit weniger an. „Abschließen“ kann trotzdem genau {amount} zahlen, wenn andere Mittel deiner Dash-Wallet den Rest decken.",
   "pay.route.card.sent": "Gesendet. Der Empfänger wurde aus deiner Dash-Wallet bezahlt.",
   "pay.route.card.notMoved": "Schritt 1 ist nicht durchgegangen. Es wurde nichts gesendet, und die Mittel sind geblieben, wo sie waren.",
   "pay.route.card.notMovedArrived": "An den Empfänger wurde nichts gesendet. Mittel aus Schritt 1 sind doch in deiner Dash-Wallet angekommen und bleiben dort.",

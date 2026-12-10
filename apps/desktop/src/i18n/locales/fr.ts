@@ -42,7 +42,7 @@ export const fr: Record<string, Message> = {
   "pay.route.card.to": "{amount} depuis votre {source}",
   "pay.route.card.moving": "Étape 1 : transfert des fonds vers votre portefeuille Dash. Cela peut prendre quelques minutes.",
   "pay.route.card.ready": "Les fonds sont dans votre portefeuille Dash. Terminez pour les envoyer au destinataire.",
-  "pay.route.card.readyShort": "Les fonds de l’étape 1 sont arrivés dans votre portefeuille Dash, mais il en reste moins à leur adresse que ce paiement n’en demande : ils ont été dépensés ou sont arrivés incomplets. Terminer paie quand même exactement {amount} au destinataire ; d’autres fonds de votre portefeuille Dash complètent le reste.",
+  "pay.route.card.readyShort": "Les fonds de l’étape 1 sont arrivés dans votre portefeuille Dash, mais il en reste moins à leur adresse que ce paiement n’en demande : ils ont été dépensés ou sont arrivés incomplets. Terminer peut quand même payer exactement {amount} si d’autres fonds de votre portefeuille Dash couvrent le reste.",
   "pay.route.card.sent": "Envoyé. Le destinataire a été payé depuis votre portefeuille Dash.",
   "pay.route.card.notMoved": "L’étape 1 n’a pas abouti. Rien n’a été envoyé et les fonds sont restés où ils étaient.",
   "pay.route.card.notMovedArrived": "Rien n’a été envoyé au destinataire. Des fonds de l’étape 1 sont bien arrivés dans votre portefeuille Dash, et ils y restent.",

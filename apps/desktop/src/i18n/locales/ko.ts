@@ -42,7 +42,7 @@ export const ko: Record<string, Message> = {
   "pay.route.card.to": "{source}에서 {amount}",
   "pay.route.card.moving": "1단계: 자금을 Dash 지갑으로 옮기는 중입니다. 몇 분 정도 걸릴 수 있습니다.",
   "pay.route.card.ready": "자금이 Dash 지갑에 도착했습니다. 완료를 눌러 받는 사람에게 보내세요.",
-  "pay.route.card.readyShort": "1단계 자금이 Dash 지갑에 도착했지만, 그 주소에 남은 금액이 이 결제에 필요한 금액보다 적습니다. 사용되었거나 적게 도착했습니다. 완료를 누르면 받는 사람에게는 정확히 {amount}가 지급되고, 나머지는 Dash 지갑의 다른 자금으로 채워집니다.",
+  "pay.route.card.readyShort": "1단계 자금이 Dash 지갑에 도착했지만, 그 주소에 남은 금액이 이 결제에 필요한 금액보다 적습니다. 사용되었거나 적게 도착했습니다. Dash 지갑의 다른 자금으로 나머지를 채울 수 있으면 완료로 정확히 {amount}를 지급할 수 있습니다.",
   "pay.route.card.sent": "보냈습니다. Dash 지갑에서 받는 사람에게 결제했습니다.",
   "pay.route.card.notMoved": "1단계가 처리되지 않았습니다. 아무것도 보내지 않았으며 자금은 원래 위치에 그대로 있습니다.",
   "pay.route.card.notMovedArrived": "받는 사람에게는 아무것도 보내지 않았습니다. 1단계 자금은 Dash 지갑에 도착했으며 그대로 남아 있습니다.",

@@ -163,7 +163,7 @@ for (const theme of THEMES) {
   });
 
   const KNOWN: [string, string, string][] = [
-    ["two-step-ready-short", "ready", "Step 1's funds reached your Dash wallet, but less is left at their address than this payment needs: they were spent, or arrived short. Finish still pays the recipient exactly"],
+    ["two-step-ready-short", "ready", "Step 1's funds reached your Dash wallet, but less is left at their address than this payment needs: they were spent, or arrived short. Finish can still pay exactly"],
     ["two-step-cancelled-unknown", "cancelled", "Cancelled. Nothing was sent to the recipient. It isn't known yet whether step 1 moved anything; if it did, the funds go to your Dash wallet."],
     ["two-step-not-moved-unknown", "notMoved", "Nothing was sent to the recipient. Your Shielded balance shows no record of step 1, so nothing is known to have moved. Anything from it that does reach your Dash wallet stays there."],
   ];

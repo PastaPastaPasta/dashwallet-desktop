@@ -42,7 +42,7 @@ export const es: Record<string, Message> = {
   "pay.route.card.to": "{amount} desde tu {source}",
   "pay.route.card.moving": "Paso 1: moviendo los fondos a tu billetera Dash. Esto puede tardar unos minutos.",
   "pay.route.card.ready": "Los fondos están en tu billetera Dash. Finaliza para enviarlos al destinatario.",
-  "pay.route.card.readyShort": "Los fondos del paso 1 llegaron a tu billetera Dash, pero en su dirección queda menos de lo que necesita este pago: se gastaron o llegaron de menos. Finalizar sigue pagando al destinatario exactamente {amount}; otros fondos de tu billetera Dash cubren el resto.",
+  "pay.route.card.readyShort": "Los fondos del paso 1 llegaron a tu billetera Dash, pero en su dirección queda menos de lo que necesita este pago: se gastaron o llegaron de menos. Finalizar aún puede pagar exactamente {amount} si otros fondos de tu billetera Dash cubren el resto.",
   "pay.route.card.sent": "Enviado. Se pagó al destinatario desde tu billetera Dash.",
   "pay.route.card.notMoved": "El paso 1 no se completó. No se envió nada y los fondos siguen donde estaban.",
   "pay.route.card.notMovedArrived": "No se envió nada al destinatario. Los fondos del paso 1 sí llegaron a tu billetera Dash y se quedan allí.",

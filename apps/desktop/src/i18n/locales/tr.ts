@@ -42,7 +42,7 @@ export const tr: Record<string, Message> = {
   "pay.route.card.to": "{source} kaynağından {amount}",
   "pay.route.card.moving": "1. adım: fonlar Dash cüzdanınıza taşınıyor. Bu birkaç dakika sürebilir.",
   "pay.route.card.ready": "Fonlar Dash cüzdanınızda. Alıcıya göndermek için tamamlayın.",
-  "pay.route.card.readyShort": "1. adımın fonları Dash cüzdanınıza ulaştı, ancak adreslerinde bu ödemenin gerektirdiğinden daha azı kaldı: harcandılar ya da eksik ulaştılar. Tamamla yine de alıcıya tam olarak {amount} öder; kalanını Dash cüzdanınızdaki diğer fonlar karşılar.",
+  "pay.route.card.readyShort": "1. adımın fonları Dash cüzdanınıza ulaştı, ancak adreslerinde bu ödemenin gerektirdiğinden daha azı kaldı: harcandılar ya da eksik ulaştılar. Dash cüzdanınızdaki diğer fonlar kalanını karşılarsa Tamamla yine de tam olarak {amount} ödeyebilir.",
   "pay.route.card.sent": "Gönderildi. Alıcıya Dash cüzdanınızdan ödeme yapıldı.",
   "pay.route.card.notMoved": "1. adım gerçekleşmedi. Hiçbir şey gönderilmedi ve fonlar olduğu yerde kaldı.",
   "pay.route.card.notMovedArrived": "Alıcıya hiçbir şey gönderilmedi. 1. adımın fonları yine de Dash cüzdanınıza ulaştı ve orada kalır.",

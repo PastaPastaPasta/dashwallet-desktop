@@ -63,7 +63,10 @@ export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat): str
         return t("pay.route.refused.retry");
     }
   }
-  if (call === "start") return isAppError(e) ? moveErrorText(e, f.credits) : failureText(e);
+  if (call === "start") {
+    if (!isAppError(e)) return failureText(e);
+    return (e.code.startsWith("send.") ? sendErrorText(e, f.chain, f.unit)?.text : null) ?? moveErrorText(e, f.credits);
+  }
   if (isAppError(e) && SHORT.includes(e.code)) return t("pay.route.refused.short");
   return sendErrorText(e, f.chain, f.unit)?.text ?? t("pay.route.refused.failed");
 }
@@ -78,7 +81,8 @@ export function routeText(v: SendRouteView, amount: (duffs: number) => string): 
       return { title, text: t("pay.route.card.moving") };
     case "ready":
       // Ready stays ready once the funds arrived: they may have been spent since, or arrived short.
-      return { title, text: v.arrivedDuffs >= v.amountDuffs + v.step2FeeDuffs ? t("pay.route.card.ready") : t("pay.route.card.readyShort", { amount: amount(v.amountDuffs) }) };
+      // Below the amount itself, step 2 needs other coins for more than its fee.
+      return { title, text: v.arrivedDuffs >= v.amountDuffs ? t("pay.route.card.ready") : t("pay.route.card.readyShort", { amount: amount(v.amountDuffs) }) };
     case "sent":
       return { title, text: t("pay.route.card.sent") };
     case "notMoved":

@@ -534,8 +534,8 @@ export const pay = {
       to: "{amount} from your {source}",
       moving: "Step 1: moving the funds to your Dash wallet. This can take a few minutes.",
       ready: "The funds are in your Dash wallet. Finish to send them to the recipient.",
-      /** Ready, but less is spendable at the route's address than step 2 pays and its fee: step 2 draws on other coins. */
-      readyShort: "Step 1's funds reached your Dash wallet, but less is left at their address than this payment needs: they were spent, or arrived short. Finish still pays the recipient exactly {amount}, with other funds in your Dash wallet making up the rest.",
+      /** Ready, but less is spendable at the route's address than step 2 pays: step 2 draws on other coins, if there are any. */
+      readyShort: "Step 1's funds reached your Dash wallet, but less is left at their address than this payment needs: they were spent, or arrived short. Finish can still pay exactly {amount} if other funds in your Dash wallet cover the rest.",
       sent: "Sent. The recipient was paid from your Dash wallet.",
       notMoved: "Step 1 didn't go through. Nothing was sent, and the funds stayed where they were.",
       /** Not moved, yet coins reached the route's address. */

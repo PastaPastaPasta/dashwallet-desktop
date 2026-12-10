@@ -42,7 +42,7 @@ export const ja: Record<string, Message> = {
   "pay.route.card.to": "{source} から {amount}",
   "pay.route.card.moving": "ステップ 1: 資金を Dash ウォレットへ移動しています。数分かかることがあります。",
   "pay.route.card.ready": "資金が Dash ウォレットに届きました。「完了」を押すと受取人に送金されます。",
-  "pay.route.card.readyShort": "ステップ 1 の資金は Dash ウォレットに届きましたが、そのアドレスに残っている額がこの支払いに足りません（使われたか、少なく届きました）。「完了」でも受取人には {amount} ちょうどが支払われ、不足分は Dash ウォレットの他の資金でまかなわれます。",
+  "pay.route.card.readyShort": "ステップ 1 の資金は Dash ウォレットに届きましたが、そのアドレスに残っている額がこの支払いに足りません（使われたか、少なく届きました）。Dash ウォレットの他の資金で不足分をまかなえれば、「完了」で {amount} ちょうどを支払えます。",
   "pay.route.card.sent": "送金しました。受取人には Dash ウォレットから支払われました。",
   "pay.route.card.notMoved": "ステップ 1 は完了しませんでした。何も送金されず、資金は元の場所に残っています。",
   "pay.route.card.notMovedArrived": "受取人には何も送金されていません。ステップ 1 の資金は Dash ウォレットに届いており、そこに残ります。",

@@ -38,11 +38,13 @@ describe("two-step payment words", () => {
   it("says the funds are in the Dash wallet only while enough of them is at the route's address", () => {
     const ready = (arrivedDuffs: number) => routeText({ ...view({ kind: "ready" }), arrivedDuffs }, amount).text;
     const short =
-      "Step 1's funds reached your Dash wallet, but less is left at their address than this payment needs: they were spent, or arrived short. Finish still pays the recipient exactly 0.25 tDASH, with other funds in your Dash wallet making up the rest.";
-    // The amount and step 2's fee: enough.
+      "Step 1's funds reached your Dash wallet, but less is left at their address than this payment needs: they were spent, or arrived short. Finish can still pay exactly 0.25 tDASH if other funds in your Dash wallet cover the rest.";
+    // The amount and step 2's fee: enough; the amount alone too (a delivery a little under the
+    // quote leaves only the fee to other coins).
     expect(ready(25_001_000)).toBe("The funds are in your Dash wallet. Finish to send them to the recipient.");
+    expect(ready(25_000_000)).toBe("The funds are in your Dash wallet. Finish to send them to the recipient.");
     // Spent since they arrived, or arrived short: step 2 draws on other coins.
-    expect(ready(25_000_999)).toBe(short);
+    expect(ready(24_999_999)).toBe(short);
     expect(ready(0)).toBe(short);
   });
 
@@ -76,6 +78,11 @@ describe("two-step payment words", () => {
     expect(routeErrorText(refused("moving"), "finish", fmt)).toBe("Step 1: moving the funds to your Dash wallet. This can take a few minutes.");
     expect(routeErrorText(refused("sent"), "cancel", fmt)).toBe("Sent. The recipient was paid from your Dash wallet.");
     expect(routeErrorText(refused("whatever"), "finish", fmt)).toBe("This step can't run now. Try again in a moment.");
+  });
+
+  it("reads a start refused for an ordinary send reason in the Send screen's words", () => {
+    expect(routeErrorText(appError("send.dust_amount"), "start", fmt)).toBe("The amount is too small to send: it is below the dust threshold.");
+    expect(routeErrorText(appError("send.invalid_address"), "start", fmt)).toBe("The recipient address is not valid. Please recheck.");
   });
 
   it("reads a Finish that fails for an ordinary send reason in plain words, never as a code", () => {
