@@ -568,7 +568,7 @@ export function receivePayment(ctx: Ctx, walletId: string, duffs: number, to?: s
   return address;
 }
 
-function receiveAddress(wallet: FixtureWallet, index: number, label: string | null): AddressInfo {
+export function receiveAddress(wallet: FixtureWallet, index: number, label: string | null): AddressInfo {
   const seed = parseInt(wallet.summary.walletId.slice(0, 6), 16) + index * 7919;
   return {
     address: makeIds(prng(seed)).address(),

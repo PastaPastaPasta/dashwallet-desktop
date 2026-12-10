@@ -48,6 +48,7 @@ import { ShieldedClosedNotice } from "./ShieldedClosedNotice";
 import { usePlatformHold } from "./PlatformMoveSheet";
 import { TransferSheet, useTransferPools } from "./TransferSheet";
 import { UnfinishedTransfersCard } from "./UnfinishedTransfersCard";
+import { SendRoutesCard } from "./pay/SendRoute";
 import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
 import { SAVED_LINKS_KEY } from "./SavedLinks";
@@ -193,7 +194,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
       )}
       {home && <HeroFiat fiat={fiat} duffs={home.total} hidden={discreet} />}
       {home && balances && (
-        <div className="hero-breakdown" data-testid="hero-breakdown">
+        <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
           {breakdownRows(home.pools).map((row, i) => {
             const reading = home.pools[row.pool];
             let subtitle = "";
@@ -577,6 +578,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <HomeInvitationCard />
         <DroppedNoticeBanner walletId={walletId} network={network} />
         <UnfinishedTransfersCard walletId={walletId} network={network} />
+        <SendRoutesCard walletId={walletId} network={network} />
         <ExportStagingBanner />
         <RatesConsentCard network={network} />
         <BackupReminder walletId={walletId} />
