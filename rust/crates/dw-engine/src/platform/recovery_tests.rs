@@ -4315,6 +4315,9 @@ fn hold_removal(
     id: WalletId,
     wipe: String,
 ) -> (Arc<JobPause>, tokio::task::JoinHandle<()>) {
+    // The restore's automatic backup takes the lifecycle lock too: ended
+    // first, it is not counted among the operations waiting for the removal.
+    wait_until("the automatic backup", || s.backups.settled());
     let session = Arc::clone(s);
     let (pause, removal) = hold_first_job(s, async move {
         session.remove_wallet(id, wipe).await.unwrap();
