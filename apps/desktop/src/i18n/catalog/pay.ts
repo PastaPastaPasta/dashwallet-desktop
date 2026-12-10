@@ -304,7 +304,7 @@ export const pay = {
       tooLarge: "The payment request is larger than a payment request can be, so it was not opened.",
       malformed: "The payment request could not be read.",
       unsupportedSignature: "The payment request is signed in a way DashPay Desktop does not support.",
-      badSignature: "The payment request’s signature is not valid: it may have been changed on the way. Do not send to it.",
+      badSignature: "The payment request’s signature is not valid: it may have been changed on the way. Do not send this payment.",
       untrustedCertificate: "The merchant’s certificate is not trusted, so who sent this request cannot be confirmed.",
       certificateExpired: "The merchant’s certificate has expired or is not valid yet, so who sent this request cannot be confirmed.",
       expired: "This payment request has expired. Ask the merchant for a new one.",

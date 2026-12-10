@@ -43,6 +43,6 @@ multiple-versions = "allow"
 wildcards = "allow"
 deny = [
     { crate = "curve25519-dalek@>=5.0.0, <5.1.0", reason = "RUSTSEC-2026-0620 is fixed in 5.1.0; the advisory ignore exists only for 4.1.3, which has no patched 4.x" },
-    { crate = "rsa:<0.10.0", wrappers = ["pgp"], reason = "RUSTSEC-2023-0071 is accepted only through pgp for public-key manifest verification" },
+    { crate = "rsa:<0.10.0", wrappers = ["pgp", "dw-bip70"], reason = "RUSTSEC-2023-0071 is accepted only through pgp for public-key manifest verification, and in dw-bip70's tests (a dev-dependency, never shipped)" },
     { crate = "crypto-bigint:<0.7.9", wrappers = ["cx448", "elliptic-curve"], reason = "RUSTSEC-2026-0387 is accepted only through pgp's elliptic-curve stack for public-key manifest verification" },
 ]
