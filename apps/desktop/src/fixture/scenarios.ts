@@ -6,7 +6,7 @@
 import { PORTRAIT_AVATARS } from "./avatarFixtures";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
-import type { AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
+import type { AppError, AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
 import { sampleConnectedApps } from "./connect";
@@ -209,6 +209,8 @@ export interface World {
   pending: PendingWorld;
   /** Two-step payments by wallet (sendRoute.ts); unset: none. */
   sendRoutes?: Record<string, SendRouteView[]>;
+  /** What the next Finish of a two-step payment is refused with (its step 2 failing at the Dash wallet); unset: it pays. */
+  sendRouteFinishRefusal?: AppError;
   /** Gift card order reads (PiggyCards, CTX, Bitrefill) don't confirm the stored quote (giftCards.ts); unset: they do. */
   giftCardQuoteUnconfirmed?: boolean;
 }
@@ -901,9 +903,9 @@ function walletBehind(t: ThemeName | null, stopped: boolean, empty: boolean): Wo
 }
 
 /** `w` with one two-step payment (sendRoute.ts) at the wallet's own receive address. */
-function withRoute(w: World, source: SendRouteSource, state: SendRouteView["state"]): World {
+function withRoute(w: World, source: SendRouteSource, state: SendRouteView["state"], seen: Partial<Pick<SendRouteView, "arrivedDuffs" | "step1Known">> = {}): World {
   const own = receiveAddress(w.wallets[0], 0, null).address;
-  w.sendRoutes = { [FIXTURE_WALLET_ID]: [seededRoute(source, state, own)] };
+  w.sendRoutes = { [FIXTURE_WALLET_ID]: [{ ...seededRoute(source, state, own), ...seen }] };
   return w;
 }
 
@@ -1215,6 +1217,18 @@ const SCENARIOS = {
   "two-step-ready": (t) => withRoute(base(t), "platform", { kind: "ready" }),
   /** A two-step payment from Shielded cancelled after step 1: the funds stay in the Dash wallet. */
   "two-step-cancelled": (t) => withRoute(base(t), "shielded", { kind: "cancelled", moved: true }),
+  /** Cancelled while the Shielded history couldn't be read: whether step 1 moved anything isn't known yet. */
+  "two-step-cancelled-unknown": (t) => withRoute(base(t), "shielded", { kind: "cancelled", moved: true }, { step1Known: false }),
+  /** Given up for a new payment while the Shielded history held no record of step 1, which a read can miss. */
+  "two-step-not-moved-unknown": (t) => withRoute(base(t), "shielded", { kind: "notMoved" }, { step1Known: false }),
+  /** Ready, but the funds step 1 moved were spent from the Dash wallet since: Finish draws on other coins. */
+  "two-step-ready-short": (t) => withRoute(base(t), "platform", { kind: "ready" }, { arrivedDuffs: 0 }),
+  /** Ready and short, and the Dash wallet can't cover step 2 either: Finish is refused for want of funds. */
+  "two-step-finish-short": (t) => {
+    const w = withRoute(base(t), "platform", { kind: "ready" }, { arrivedDuffs: 0 });
+    w.sendRouteFinishRefusal = { code: "send.amount_with_fee_exceeds_balance", message: "fixture: amount with fee exceeds balance", data: { kind: "fee", fee: 1_000, available: 0 } } as AppError;
+    return w;
+  },
   /** Platform addresses holding only what is too small to move: Home counts none of it. */
   "platform-dust": (t) => {
     const w = base(t);
