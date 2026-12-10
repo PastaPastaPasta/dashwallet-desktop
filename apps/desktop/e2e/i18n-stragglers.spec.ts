@@ -89,7 +89,7 @@ const toast = (page: Page) => page.locator(".toast-host");
 /** The toasts: English as before, and a whole catalog message under en-XA. */
 const TOASTS: Record<string, { english: RegExp; go: (page: Page) => Promise<void> }> = {
   "a lock the engine refused": {
-    english: /^Could not lock: fixture: .+$/,
+    english: /^Could not lock the wallet\. Try locking again before continuing\.$/,
     go: async (p) => {
       await p.evaluate(() => window.__dwFixture!.fail("lock", "call"));
       await p.getByTestId("toolbar-lock").click();
