@@ -9476,6 +9476,7 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
+.connect-owner,
 .connect-app-id {
   display: flex;
   flex-direction: column;
