@@ -143,6 +143,7 @@ export function Checkout({
           onOutcome={sheets.outcome} onSend={sheets.begin} />
       )}
       {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
+      {phase.kind === "sending" && phase.dismissed && <p className="field-hint" role="status" data-testid="gift-payment-sending">{t("pay.confirm.sending")}</p>}
       {phase.kind === "result" && !paymentSent(phase.outcome) && (
         <ResultSheet outcome={phase.outcome} network={network} draft={draft} returnFocus={backToReview}
           retrying={phase.retrying} onRetry={sheets.retry} onDone={(show) => {

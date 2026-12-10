@@ -21,6 +21,9 @@ export const transfer = {
   wholeBalance: "This moves the spendable balance on your Platform addresses.",
   platformToCoreIntro: "The spendable balance on your Platform addresses moves to your Dash wallet. Dash Platform pays it to an address in your Dash wallet.",
   fee: "Fee about {fee} · You receive about {receive}",
+  /** As `fee`, when part of the fee is a limit (a Platform fee reserve above its estimate): the fees and what
+   * arrives add up to what leaves. */
+  feeUpTo: "Fee up to {fee} · You receive about {receive}",
   quoting: "Working out the fee…",
   /** Under a transfer's progress once its call has run for a second (it may wait for the wallet's start-up). */
   preparing: "Preparing the transfer…",

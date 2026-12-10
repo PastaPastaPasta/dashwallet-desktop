@@ -354,6 +354,7 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
               {...p}
               ref={inputRef}
               data-testid="pay-amount"
+              disabled={flow.running}
               value={max ? "" : amount.text}
               inputMode="decimal"
               autoComplete="off"
@@ -364,7 +365,7 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
                 amount.setText(e.target.value);
               }}
             />
-            <DashButton variant={max ? "filledBlue" : "tintedBlue"} size="small" data-testid="pay-max" aria-pressed={max} onClick={() => {
+            <DashButton variant={max ? "filledBlue" : "tintedBlue"} size="small" data-testid="pay-max" aria-pressed={max} disabled={flow.running} onClick={() => {
                 setNotice(null);
                 setMax(!max);
               }}>

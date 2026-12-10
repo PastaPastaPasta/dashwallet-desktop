@@ -161,6 +161,7 @@ export function BitrefillCheckout({
         />
       )}
       {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
+      {phase.kind === "sending" && phase.dismissed && <p className="field-hint" role="status" data-testid="gift-payment-sending">{t("pay.confirm.sending")}</p>}
       {phase.kind === "result" && !paymentSent(phase.outcome) && (
         <ResultSheet
           outcome={expired && phase.outcome.kind === "unknown" ? { ...phase.outcome, retry: false } : phase.outcome}

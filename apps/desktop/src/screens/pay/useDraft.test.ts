@@ -148,3 +148,28 @@ it("another wallet shown closes the draft of a payment under way at once", async
   release();
   expect(made()).toBe(1);
 });
+
+it("a payment left while it authorizes makes no draft once another wallet is shown, even after it returns", async () => {
+  const { b, made } = fakeBackend(Promise.resolve());
+  await mount(b);
+  const api = draft;
+  const release = api.own!();
+  await act(async () => root.unmount());
+  ui.set({ walletId: "v" });
+  ui.set({ walletId: "w" });
+  await expect(api.prepare(SPEC, "grant")).rejects.toMatchObject({ code: "send.cancelled" });
+  expect(made()).toBe(0);
+  release();
+});
+
+it("a payment left while it authorizes makes no draft once the wallet locks", async () => {
+  const { b, made } = fakeBackend(Promise.resolve());
+  await mount(b);
+  const api = draft;
+  const release = api.own!();
+  await act(async () => root.unmount());
+  resetWalletGate(true);
+  await expect(api.prepare(SPEC, "grant")).rejects.toMatchObject({ code: "send.cancelled" });
+  expect(made()).toBe(0);
+  release();
+});

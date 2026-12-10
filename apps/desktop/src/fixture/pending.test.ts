@@ -221,6 +221,15 @@ describe("fixture pending commands", () => {
     expect(p.addresses.map((a) => a.credits)).toEqual(["8000000"]);
   });
 
+  it("refuses a four-input move whose payout can't cover its own Core fee", async () => {
+    const p = platform();
+    const source = p.addresses[0];
+    p.addresses = Array.from({ length: 4 }, (_, i) => ({ ...source, address: `${source.address.slice(0, -1)}${i}`, credits: "2500250" }));
+    await expect(backend.platformMoveToCoreQuote(W, { kind: "all" })).rejects.toMatchObject({ code: "platform.insufficient_credits" });
+    p.addresses = Array.from({ length: 4 }, (_, i) => ({ ...source, address: `${source.address.slice(0, -1)}${i}`, credits: "2550000" }));
+    expect((await backend.platformMoveToCoreQuote(W, { kind: "all" })).expectedDuffs).toBeGreaterThan(0);
+  });
+
   it("quotes every send with its own single-use operation", async () => {
     const a = await backend.platformSendQuote(W, PLATFORM_PAYEE, credits("1000000000"), null);
     const b = await backend.platformSendQuote(W, PLATFORM_PAYEE, credits("1000000000"), null);

@@ -252,6 +252,8 @@ export const pay = {
     sending: "Sending…",
     /** Send's label while a contact payment waits for the contact's data to be checked (H-09). */
     checkingContact: "Checking contact…",
+    /** While Create Unsigned works: nothing is signed or sent. */
+    creatingUnsigned: "Creating the unsigned transaction…",
     acceptAndPay: "Accept and send",
     acceptAndPayCountdown: "Accept and send ({secs})",
     send: "Send",

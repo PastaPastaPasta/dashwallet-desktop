@@ -72,6 +72,8 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
   const disposed = useRef(false);
   /** Payments started from this draft that have not settled (`own`). */
   const owners = useRef(0);
+  /** A lock or another wallet came while a gone page's payment was under way: nothing more is written for it. */
+  const voided = useRef(false);
   /** Ends the watch for a lock or another wallet kept while a gone page's payment settles. */
   const unwatch = useRef<(() => void) | null>(null);
   /** A locked vault signs nothing: no draft is made for it either. */
@@ -107,7 +109,7 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
   const write = useCallback(
     async <T,>(gen: number, spec: DraftSpec, then: (d: number) => Promise<T>, replace: boolean): Promise<T> => {
       for (let attempt = 0; ; attempt++) {
-        if (generation.current !== gen || lockedNow.current) throw CLOSED;
+        if (generation.current !== gen || lockedNow.current || voided.current) throw CLOSED;
         if (!draft.current) draft.current = giftOrderId
           ? (giftProvider === "ctx"
             ? b.ctxGiftCardDraft(walletId, giftOrderId)
@@ -209,6 +211,7 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
   // another wallet (which take the page down too) closes it at once.
   useEffect(() => {
     disposed.current = false;
+    voided.current = false;
     unwatch.current?.();
     return () => {
       disposed.current = true;
@@ -216,9 +219,11 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
         const shown = ui.get().walletId;
         return walletGateClosed() || (shown !== null && shown !== walletId);
       };
-      if (owners.current === 0 || invalidated()) return void close();
+      if (invalidated()) voided.current = true;
+      if (owners.current === 0 || voided.current) return void close();
       const check = () => {
         if (!invalidated()) return;
+        voided.current = true;
         unwatch.current?.();
         void close();
       };

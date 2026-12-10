@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { DexOrder, DexProvider } from "../src/api/generated/types";
-import { fixtureUrl, THEMES } from "./helpers";
+import { fixtureUrl, selectWallet, THEMES } from "./helpers";
 
 const SHOTS_DIR = process.env.DW_DEX_SHOTS_DIR || "";
 
@@ -52,6 +52,33 @@ for (const lock of [false, true]) {
     expect(await calls("dex_record_sell_order")).toBe(lock ? 0 : 1);
   });
 }
+
+test("another wallet shown, even briefly, cancels a dismissed Swap authorization before it can broadcast", async ({ page }) => {
+  await page.goto(fixtureUrl("two-wallets", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-swap").click();
+  await page.getByTestId("dex-start-sell").click();
+  await page.getByTestId("dex-sell-amount").fill("1.5");
+  await page.getByTestId("dex-sell-next-dest").click();
+  await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+  await page.getByTestId("dex-sell-next-review").click();
+  await page.getByTestId("dex-sell-confirm").click();
+  const calls = (command: string) => page.evaluate((name) => window.__dwFixture!.calls.filter((c) => c === name).length, command);
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
+  const sheet = page.getByTestId("pay-confirm");
+  const pass = sheet.getByTestId("pay-confirm-passphrase");
+  if (await pass.isVisible()) await pass.fill("demo");
+  await sheet.getByTestId("pay-confirm-send").click();
+  await expect.poll(() => calls("authorize")).toBe(1);
+  await sheet.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await selectWallet(page, { index: 1 });
+  await selectWallet(page, { index: 0 });
+  await release.evaluate((resume) => resume());
+  await page.getByTestId("sidebar-swap").click();
+  await expect(page.getByTestId("dex-start-sell")).toBeEnabled();
+  expect(await calls("dex_sell_broadcast")).toBe(0);
+  expect(await calls("dex_record_sell_order")).toBe(0);
+});
 
 for (const theme of THEMES) {
   test(`Swap portal, Sell flow, and Buy deposit QR work cleanly (${theme})`, async ({ page }) => {

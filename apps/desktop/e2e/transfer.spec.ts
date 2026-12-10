@@ -696,6 +696,8 @@ test("finishing a mixing start does not close a newly opened Shielded transfer",
 test("Platform withdrawal keeps the reserve out of the network fee", async ({ page }) => {
   await open(page, "platform-move-reserve");
   await openTransfer(page, "platformToCore");
+  // The form's line counts the reserve as the confirmation does, so it adds up to the 0.4 moved.
+  await expect(page.getByTestId("transfer-fee")).toHaveText("Fee up to 0.00010190 tDASH · You receive about 0.39989810 tDASH");
   await page.getByTestId("transfer-continue").click();
 
   const review = page.getByTestId("platform-move-quote");

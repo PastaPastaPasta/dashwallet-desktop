@@ -130,6 +130,7 @@ export function ConfirmSheet({
     return () => window.clearTimeout(id);
   }, [countdown]);
   const [checkingContact, setCheckingContact] = useState(false);
+  const [creatingUnsigned, setCreatingUnsigned] = useState(false);
   /** When the vault takes the next attempt (ms since epoch), as on the lock screen; null: now. */
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [, tick] = useState(0);
@@ -251,6 +252,7 @@ export function ConfirmSheet({
   };
   const sendOnce = async (attempt: PayAttempt) => {
     holdFocus();
+    setCreatingUnsigned(false);
     setBusy(true);
     setError(null);
     const credential: CredentialSpec = prompt === "passphrase" ? { kind: "passphrase", passphrase } : { kind: "unencrypted" };
@@ -414,6 +416,7 @@ export function ConfirmSheet({
   const createUnsigned = async () => {
     if (busy) return;
     holdFocus();
+    setCreatingUnsigned(true);
     setBusy(true);
     setError(null);
     let psbt: string;
@@ -614,7 +617,7 @@ export function ConfirmSheet({
             {t("pay.contact.watchOnly")}
           </p>
         )}
-        {busy && <p className="sheet-text" role="status">{checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending")}</p>}
+        {busy && <p className="sheet-text" role="status">{creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending")}</p>}
         <div className="sheet-actions sheet-actions-fit" style={busy ? { display: "none" } : undefined}>
           <DashButton key="cancel" ref={cancel} variant="tintedGray" size="large" data-testid="pay-confirm-cancel" disabled={busy} onClick={onCancel}>
             {t("common.cancel")}

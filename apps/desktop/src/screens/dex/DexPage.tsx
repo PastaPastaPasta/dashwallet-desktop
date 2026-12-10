@@ -125,6 +125,9 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
       dismissed: false,
       retired: false,
       grantGeneration: null as number | null,
+      /** Another wallet was shown since authorization began (even if this one is shown again). */
+      walletSwitched: false,
+      unwatch: null as (() => void) | null,
     };
   }, [b, walletId, reviewed]);
   const expiresAt = reviewed?.expiresAt ?? null;
@@ -162,10 +165,13 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
     if (attempt.dismissed && attempt.retired) void close();
     attempt.dismissed = false;
     attempt.grantGeneration = null;
+    attempt.unwatch?.();
+    attempt.unwatch = null;
+    attempt.walletSwitched = false;
     attempt.deposit.finishPayment();
   }, [attempt, close]);
 
-  const lockedForPayment = useCallback(() => lockedNow.current ||
+  const lockedForPayment = useCallback(() => lockedNow.current || !!attempt?.walletSwitched ||
     (attempt?.grantGeneration != null && attempt.grantGeneration !== lockGeneration()), [attempt]);
 
   const withDraft = useCallback(<T,>(job: (draft: number) => Promise<T>): Promise<T> => {
@@ -231,11 +237,16 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
     beginPayment: () => {
       if (!attempt?.deposit.beginPayment()) return false;
       attempt.grantGeneration = lockGeneration();
+      attempt.walletSwitched = false;
+      attempt.unwatch?.();
+      attempt.unwatch = ui.subscribe(() => {
+        if (ui.get().walletId !== walletId) attempt.walletSwitched = true;
+      });
       return true;
     },
     dismissPayment: () => { if (attempt) attempt.dismissed = true; },
     finishPayment,
-  }), [expiresAt, estimate, prepare, createUnsigned, broadcast, abandon, close, attempt, finishPayment]);
+  }), [expiresAt, estimate, prepare, createUnsigned, broadcast, abandon, close, attempt, finishPayment, walletId]);
 }
 
 export function DexPage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {

@@ -459,7 +459,10 @@ function quote(ctx: Ctx, walletId: string, amount: WithdrawAmount): MoveToCoreQu
   const reserve = moveReserve(p);
   const withdrawal = credits - reserve;
   const networkFee = reserve > MOVE_FEE_CREDITS ? 190 : 0;
-  return { credits: String(credits), feeCredits: String(MOVE_FEE_CREDITS), withdrawalCredits: String(withdrawal), expectedDuffs: Number(withdrawal / CREDITS_PER_DUFF) - networkFee, to, grant: { maxDuffs: 0, maxCredits: String(credits) }, exitOf: namedExitOf(p)?.id ?? null };
+  const expectedDuffs = Number(withdrawal / CREDITS_PER_DUFF) - networkFee;
+  // As the engine's: a payout that can't cover its own Core fee is refused, never quoted below one duff.
+  if (expectedDuffs < 1) throw fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(credits + BigInt(networkFee + 1) * CREDITS_PER_DUFF), available: String(sum(moveSources(p))) });
+  return { credits: String(credits), feeCredits: String(MOVE_FEE_CREDITS), withdrawalCredits: String(withdrawal), expectedDuffs, to, grant: { maxDuffs: 0, maxCredits: String(credits) }, exitOf: namedExitOf(p)?.id ?? null };
 }
 
 /** A shield from the Platform addresses' rules (credits, C-routes C1-4): the pool's flat fee, which input 0
