@@ -2,14 +2,14 @@
 // progress and outcome), and what holds a move back.
 
 import { useEffect, useId } from "react";
-import type { NetworkInfo } from "../api/generated/types";
+import type { MoveToCoreQuote, NetworkInfo } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
 import { usePlatformActivity, usePlatformMoveQuote } from "../api/queries";
 import { navigate, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { useT } from "../i18n";
 import { TransferOutcome } from "../components/TransferOutcome";
-import { paysCoreFee, payoutFeeCredits, ReviewSummary } from "../components/ReviewSummary";
+import { confirmedFees, payoutFeeCredits, ReviewSummary } from "../components/ReviewSummary";
 import { MoveSteps } from "../components/MoveSteps";
 import { useDisplay } from "../format/display";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
@@ -18,15 +18,41 @@ import { exitUnresolved, hasUnansweredOp, moveBlock, moveExit, moveExitLine, sen
 import { platformHoldText } from "../api/platformHold";
 import { toastTransferFailure } from "../transfer/dispatch";
 
-function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: PlatformMoveFlow; walletId: string; credits: (c: string) => string; amount: (duffs: number) => string; block: MoveBlock | null }) {
+/** Platform → Dash wallet's review of `q`: the fee reserve is a limit ("up to") when it is more than the estimate. */
+export function PlatformMoveReview({ quote: q, amount, remember }: { quote: MoveToCoreQuote; amount: (duffs: number) => string; remember?: { owner: object; key: unknown } }) {
   const tr = useT();
+  const reserve = BigInt(q.credits) - BigInt(q.withdrawalCredits);
+  const capped = reserve > BigInt(q.feeCredits);
+  const networkFee = payoutFeeCredits(q.withdrawalCredits, q.expectedDuffs);
+  return (
+    <ReviewSummary
+      testId="platform-move-quote"
+      source="platform"
+      remember={remember}
+      destination={tr("transfer.pools.core")}
+      address={q.to}
+      addressId="platform-move-quote-to"
+      received={BigInt(q.expectedDuffs) * CREDITS_PER_DUFF}
+      receivedId="platform-move-quote-duffs"
+      receivedBound="about"
+      taken={BigInt(q.credits)}
+      takenId="platform-move-quote-total"
+      takenBound={capped ? "atMost" : "about"}
+      duffs={amount}
+      fees={[
+        { label: tr(capped ? "transfer.review.platformFeeAtMost" : "transfer.review.platformFeeAbout"), credits: reserve, testId: "platform-move-quote-fee", bound: capped ? "atMost" : "about" },
+        { label: tr("transfer.review.networkFeeAbout"), credits: networkFee, testId: "platform-move-quote-core-fee", bound: "about" },
+      ]}
+    />
+  );
+}
+
+function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: PlatformMoveFlow; walletId: string; credits: (c: string) => string; amount: (duffs: number) => string; block: MoveBlock | null }) {
+  useT();
   const quote = usePlatformMoveQuote(walletId, true);
   const activity = usePlatformActivity(walletId);
   const q = quote.data;
   const withdrawal = q ? BigInt(q.withdrawalCredits) : 0n;
-  const reserve = q ? BigInt(q.credits) - withdrawal : 0n;
-  const capped = q !== undefined && reserve > BigInt(q.feeCredits);
-  const networkFee = q ? payoutFeeCredits(q.withdrawalCredits, q.expectedDuffs) : 0n;
   const warning = q ? feeWarning(BigInt(q.feeCredits), withdrawal) : null;
   // The move is the way out of a payment, move or cancel that may still go through: only one goes through.
   const exited = moveExit(activity.data, q?.exitOf);
@@ -65,25 +91,7 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
           {C.quoting}
         </p>
       ) : (
-        <ReviewSummary
-          testId="platform-move-quote"
-          source="platform"
-          destination={tr("transfer.pools.core")}
-          address={q.to}
-          addressId="platform-move-quote-to"
-          received={BigInt(q.expectedDuffs) * CREDITS_PER_DUFF}
-          receivedId="platform-move-quote-duffs"
-          receivedBound="about"
-          taken={BigInt(q.credits)}
-          takenId="platform-move-quote-total"
-          takenBound={capped ? "atMost" : "about"}
-          duffs={amount}
-          fees={[
-            { label: tr(capped ? "transfer.review.platformFeeAtMost" : "transfer.review.platformFeeAbout"), credits: reserve, testId: "platform-move-quote-fee" },
-            { label: tr("transfer.review.networkFeeAbout"), credits: networkFee, testId: "platform-move-quote-core-fee" },
-          ]}
-          feeNote={paysCoreFee(networkFee) ? "platformFromBalance" : "platformFromBalanceOnly"}
-        />
+        <PlatformMoveReview quote={q} amount={amount} remember={{ owner: flow, key: flow }} />
       )}
       {warning && (
         <p className="fee-warning" role="alert" data-testid="platform-move-fee-warning">
@@ -146,6 +154,7 @@ export function MoveBody({ flow, walletId, network, block, soleClose = true }: {
   const failedStage = steps.some((stage) => stage.state === "failed");
   const refusal = step === "refused" ? moveErrorText(flow.error, credits, activity.data, flow.exitOf) : "";
   const outcomeId = useId();
+  const line = confirmedFees(flow, flow);
   return (
     <div className="move-body" data-testid="platform-move-body" data-step={step}>
       {step === "confirm" && <ConfirmStep flow={flow} walletId={walletId} credits={credits} amount={amount} block={block} />}
@@ -168,6 +177,7 @@ export function MoveBody({ flow, walletId, network, block, soleClose = true }: {
             <MoveSteps steps={steps} testId="platform-move-progress" />
           </>}
           identifiers={step === "done" && outcome ? [{ value: outcome.id }] : undefined}
+          fees={line && { line, duffs: amount }}
           onDone={step === "done" ? () => flow.close() : undefined}
           focusDone={soleClose}
         />

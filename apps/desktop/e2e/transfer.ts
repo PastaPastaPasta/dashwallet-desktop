@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import type { MoveStage } from "../src/api/generated/types";
 import { authorize, openTransfer, type TransferRoute } from "./helpers";
 
@@ -88,24 +88,45 @@ async function maxFills(page: Page, quote: string, value: RegExp, fee: RegExp | 
   expect((await callsOf(page, quote)) - before).toBe(calls);
 }
 
+/** A shown amount in duffs, from its digits alone. */
+export const shownDuffs = (shown: string) => Math.round(Number(shown.replace(/[^\d.]/g, "")) * 1e8);
+
+/** A review as shown adds up: its one headline (what arrives) and its fees line make the Total, to the duff,
+ * and nothing follows its rows. With more than one fee the breakdown opens from the keyboard and adds up to
+ * the fees line. */
+export async function reconciles(review: Locator) {
+  await expect(review.locator(".review-summary-amount")).toHaveCount(1);
+  const received = shownDuffs(await review.locator(".review-summary-amount").innerText());
+  const fees = shownDuffs(await review.locator(".review-summary-fees dd").innerText());
+  const total = shownDuffs(await review.locator(".review-summary-total dd").innerText());
+  expect(total - fees, "Total less the fees is what arrives").toBe(received);
+  await expect(review.locator(".review-summary-note")).toHaveCount(0);
+  await expect(review.locator(":scope > p")).toHaveCount(0);
+  await expect(review.locator("dt").filter({ hasText: /^(Amount|You receive)/ })).toHaveCount(0);
+  const toggle = review.locator(".review-fee-toggle");
+  if ((await toggle.count()) === 0) return;
+  const parts = review.locator(".review-fee-part");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(parts.first()).toBeHidden();
+  await toggle.focus();
+  await toggle.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(parts.first()).toBeVisible();
+  const shown = (await parts.locator("dd").allInnerTexts()).map(shownDuffs);
+  expect(shown.length).toBeGreaterThan(1);
+  expect(shown.reduce((a, f) => a + f, 0), "the breakdown adds up to the fees").toBe(fees);
+  await toggle.press(" ");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+}
+
 /** Max refused because the account has more than 50 coins. */
 const MAX_TOO_MANY = /^Max needs at most 50 coins; this wallet has \d+\. Enter an amount instead\.$/;
 
-/** A Dash wallet Max's confirmation: the network fee comes out of the coins it moves, then the route's
- * own fee out of the rest. */
+/** A Dash wallet Max's confirmation: the fees on one line, up to the network fee's limit, and the Total
+ * they come out of. */
 const MAX_REVIEW = {
-  coreToShielded: {
-    testId: "shielded-quote",
-    caption: "You’ll receive about",
-    secondFee: "Platform pool fee",
-    note: "The network fee comes out of the coins you’re moving. The pool fee is deducted before the rest reaches Shielded.",
-  },
-  coreToPlatform: {
-    testId: "platform-fund-confirm",
-    caption: "You’ll receive at least",
-    secondFee: "Platform fee, at most",
-    note: "The network fee comes out of the coins you’re moving. The Platform fee comes out of the rest.",
-  },
+  coreToShielded: { testId: "shielded-quote", caption: "You’ll receive about", secondFee: "Platform pool fee" },
+  coreToPlatform: { testId: "platform-fund-confirm", caption: "You’ll receive at least", secondFee: "Platform fee, up to" },
 } as const;
 
 /** A Dash wallet Max through Continue: the confirmation names everything it moves and its fee, and
@@ -119,8 +140,8 @@ async function maxConfirm(page: Page, route: "coreToShielded" | "coreToPlatform"
   const review = MAX_REVIEW[route];
   const quote = page.getByTestId(review.testId);
   await expect(quote.locator(".review-summary-caption")).toHaveText(review.caption);
-  await expect(quote.locator("dt")).toHaveText(["From", "To", "Network fee, at most", review.secondFee, "Total, at most"]);
-  await expect(quote.locator(".review-summary-note")).toHaveText(review.note);
+  await expect(quote.locator("dt")).toHaveText(["From", "To", "Fees, up to", "Network fee, up to", review.secondFee, "Total, up to"]);
+  await reconciles(quote);
   await expect(page.getByTestId("core-max-note")).toHaveText(notes);
   await expect(page.getByTestId(GO[route])).toBeEnabled();
 }

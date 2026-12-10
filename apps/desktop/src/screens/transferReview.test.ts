@@ -6,7 +6,7 @@ import type { MixedCoinsSweepPlan, MixedShieldQuote, PlatformFundQuote, MoveToCo
 import { creditsToDuffs, fundAmount } from "../api/pending";
 import { keys } from "../api/queries";
 import * as copyModule from "../components/copy";
-import { paysCoreFee, payoutFeeCredits, reviewDuffs } from "../components/ReviewSummary";
+import { payoutFeeCredits, reviewDuffs } from "../components/ReviewSummary";
 import { copyWithToast } from "../components/toast";
 import { MoveMixedFlow, planFee, planReceives, ReturnToCoreFlow, type MoveMixedApi, type ReturnToCoreApi } from "../coinjoin/move";
 import { compact, full } from "../format/amount";
@@ -41,14 +41,20 @@ function rows(html: string, id: string): [string, string][] {
   return [...list.matchAll(/<dt class="detail-label">(.*?)<\/dt><dd class="detail-value">(.*?)<\/dd>/g)].map((m) => [text(m[1]), text(m[2])]);
 }
 
-/** What arrives and every fee add up, as shown, to the Total that leaves. */
+/** As shown: the one headline (what arrives) and the fees line add up to the Total that leaves, and
+ * the fees' breakdown adds up to the fees line. Nothing under the rows repeats a figure. */
 function addsUp(html: string, id: string, parse: (shown: string) => number) {
-  const r = rows(html, id);
-  const total = r.findIndex(([label]) => label.startsWith("Total"));
-  const headline = html.match(/class="review-summary-amount"><bdi[^>]*>(.*?)<\/bdi>/)?.[1] ?? "";
-  expect(headline).not.toBe("");
-  const fees = r.slice(2, total).filter(([label]) => /fee/i.test(label));
-  expect(fees.reduce((a, [, v]) => a + parse(v), parse(headline))).toBe(parse(r[total][1]));
+  const text = (h: string) => h.replace(/<[^>]+>/g, "");
+  const section = html.match(new RegExp(`<section class="review-summary" data-testid="${id}">(.*?)</section>`))?.[1] ?? "";
+  const headlines = [...section.matchAll(/class="review-summary-amount"><bdi[^>]*>(.*?)<\/bdi>/g)].map((m) => m[1]);
+  expect(headlines).toHaveLength(1);
+  const fees = section.match(/class="detail-row review-summary-fees"[^>]*><dt class="detail-label">.*?<\/dt><dd class="detail-value">(.*?)<\/dd>/)?.[1];
+  const parts = [...section.matchAll(/class="detail-row review-fee-part"[^>]*><dt class="detail-label">.*?<\/dt><dd class="detail-value">(.*?)<\/dd>/g)].map((m) => parse(text(m[1])));
+  const total = section.match(/class="detail-row review-summary-total"><dt class="detail-label">.*?<\/dt><dd class="detail-value">(.*?)<\/dd>/)?.[1] ?? "";
+  expect(fees, id).toBeDefined();
+  expect(parse(headlines[0]) + parse(text(fees!))).toBe(parse(text(total)));
+  if (parts.length > 0) expect(parts.reduce((a, v) => a + v, 0)).toBe(parse(text(fees!)));
+  expect(section).toMatch(/<\/dl>$/);
 }
 
 const shownDuffs = (shown: string) => Math.round(Number(shown.replace(/[^\d.]/g, "")) * 1e8);
@@ -74,9 +80,8 @@ it("reads the Dash wallet to Platform review from the live quote", () => {
   value(html, "platform-fund-confirm-platform-fee", credits(q.feeCredits));
   addsUp(html, "platform-fund-confirm", shownDuffs);
   expect(html).toContain("You’ll receive at least</p>");
-  expect(rows(html, "platform-fund-confirm").map(([label]) => label)).toEqual(["From", "To", "Network fee, at most", "Platform fee, at most", "Total, at most"]);
-  expect(html).not.toContain("taken from the amount");
-  expect(html).toContain(">The network fee is added to the amount. The Platform fee comes out of it.</p>");
+  expect(rows(html, "platform-fund-confirm").map(([label]) => label)).toEqual(["From", "To", "Fees, up to", "Network fee, up to", "Platform fee, up to", "Total, up to"]);
+  expect(html).not.toContain("review-summary-note");
 });
 
 it("keeps the wallet's own address short under its pool name", () => {
@@ -103,14 +108,12 @@ it("shows the Platform debit and Core payout from the withdrawal quote", () => {
   value(html, "platform-move-quote-core-fee", credits(String(amount - BigInt(q.expectedDuffs) * 1000n)));
   addsUp(html, "platform-move-quote", shownDuffs);
   expect(creditsToDuffs(q.credits) - creditsToDuffs(q.feeCredits) - q.expectedDuffs).toBe(200);
-  expect(rows(html, "platform-move-quote").map(([label]) => label)).toEqual(["From", "To", "Platform fee, about", "Network fee, about", "Total, about"]);
+  expect(rows(html, "platform-move-quote").map(([label]) => label)).toEqual(["From", "To", "Fees, about", "Platform fee, about", "Network fee, about", "Total, about"]);
 });
 
-it("says no network fee is deducted for fractions smaller than a duff", () => {
+it("takes a payout's network fee from the withdrawal and the payout alone", () => {
   expect(payoutFeeCredits("50000000999", 50_000_000)).toBe(999n);
-  expect(paysCoreFee(payoutFeeCredits("50000000999", 50_000_000))).toBe(false);
   expect(payoutFeeCredits("50000000999", 49_999_810)).toBe(190_999n);
-  expect(paysCoreFee(payoutFeeCredits("50000000999", 49_999_810))).toBe(true);
 });
 
 it("adds a withdrawal's rows up to its total when the withdrawal holds part of a duff", () => {
@@ -119,7 +122,7 @@ it("adds a withdrawal's rows up to its total when the withdrawal holds part of a
   const expected = 39_997_809;
   const d = reviewDuffs(taken, [taken - BigInt(withdrawal), payoutFeeCredits(withdrawal, expected)], BigInt(expected) * 1000n);
   expect(d.received + d.fees.reduce((a, f) => a + f, 0n)).toBe(d.taken);
-  expect(d).toEqual({ taken: 40_000_000n, fees: [2_000n, 191n], received: 39_997_809n });
+  expect(d).toEqual({ taken: 40_000_000n, fees: [2_000n, 191n], feesTotal: 2_191n, received: 39_997_809n });
 });
 
 it("keeps the Platform fee reserve out of the network fee", () => {
@@ -133,7 +136,7 @@ it("keeps the Platform fee reserve out of the network fee", () => {
     c.setQueryData(keys.platformMoveQuote(walletId), q));
   value(html, "platform-move-quote-core-fee", duffs(190));
   value(html, "platform-move-quote-fee", duffs(10_000));
-  expect(rows(html, "platform-move-quote").map(([label]) => label)).toEqual(["From", "To", "Platform fee, at most", "Network fee, about", "Total, at most"]);
+  expect(rows(html, "platform-move-quote").map(([label]) => label)).toEqual(["From", "To", "Fees, up to", "Platform fee, up to", "Network fee, about", "Total, up to"]);
   addsUp(html, "platform-move-quote", shownDuffs);
 });
 
@@ -148,8 +151,8 @@ it("shows the Dash wallet to Shielded receive, debit and both fees from the quot
   value(html, "shielded-quote-fee", duffs(q.feeDuffs));
   value(html, "shielded-quote-pool-fee", credits(q.poolFeeCredits));
   addsUp(html, "shielded-quote", shownDuffs);
-  expect(rows(html, "shielded-quote").map(([label]) => label)).toEqual(["From", "To", "Network fee, at most", "Platform pool fee", "Total, at most"]);
-  expect(html).toContain(">The network fee is added to the amount. The pool fee comes out of it.</p>");
+  expect(rows(html, "shielded-quote").map(([label]) => label)).toEqual(["From", "To", "Fees, up to", "Network fee, up to", "Platform pool fee", "Total, up to"]);
+  expect(html).not.toContain("review-summary-note");
 });
 
 it("shows a pool fee with part of a duff only in its row", () => {
@@ -178,12 +181,12 @@ it.each(["out", "toPlatform", "send"] as const)("reads the Shielded %s receive, 
     const payout = BigInt(q.credits) - BigInt(q.expectedDuffs) * 1000n;
     value(html, "shielded-quote-receive", duffs(q.expectedDuffs));
     value(html, "shielded-quote-core-fee", credits(String(payout)));
-    expect(html).toContain("The Platform fee is added to the amount. The network fee comes out of the payout.");
     expect(html).toContain("Network fee, about</dt>");
+    expect(html).toContain("Fees, about</dt>");
   } else {
     value(html, "shielded-quote-amount", credits(q.credits));
     expect(html).not.toContain("Network fee");
-    expect(html).toContain("You pay the Platform fee in addition to the amount.");
+    expect(html).toContain(">Platform fee</dt>");
   }
   if (kind === "send") {
     value(html, "shielded-quote-memo", "Lunch");
@@ -210,13 +213,13 @@ it("shows a send's outside address in full, never cut, and copies it", async () 
   expect(writeText).toHaveBeenCalledExactlyOnceWith(to);
 });
 
-it("explains the reserve a Platform to Shielded approval allows beyond the fee estimate", () => {
+it("labels a Platform to Shielded fee and total as estimates", () => {
   const flow = new PlatformShieldFlow(b as never, walletId);
   flow.step = "confirm";
   flow.quote = { credits: "100000000", poolFeeCredits: "2000000", feeReserveCredits: "4000000", debitCredits: "106000000", inputs: [], grant: { maxDuffs: 0, maxCredits: "106000000" } };
   const html = renderWith(b, createElement(PlatformShieldBody, { flow, walletId, network }));
   addsUp(html, "platform-shield-quote", shownDuffs);
-  expect(html).toContain(">You pay the Platform fee in addition to the amount. Dash Platform charges the fee it measures, so the approval allows a little more in case it’s higher.</p>");
+  expect(rows(html, "platform-shield-quote").map(([label]) => label)).toEqual(["From", "To", "Platform fee, about", "Total, about"]);
 });
 
 it("reads a Dash wallet to Platform Max review, with both fees taken from the amount", () => {
@@ -235,8 +238,7 @@ it("reads a Dash wallet to Platform Max review, with both fees taken from the am
   value(html, "platform-fund-confirm-fee", duffs(q.feeDuffs));
   value(html, "platform-fund-confirm-platform-fee", credits(q.feeCredits));
   addsUp(html, "platform-fund-confirm", shownDuffs);
-  expect(rows(html, "platform-fund-confirm").map(([label]) => label)).toEqual(["From", "To", "Network fee, at most", "Platform fee, at most", "Total, at most"]);
-  expect(html).toContain(">The network fee comes out of the coins you’re moving. The Platform fee comes out of the rest.</p>");
+  expect(rows(html, "platform-fund-confirm").map(([label]) => label)).toEqual(["From", "To", "Fees, up to", "Network fee, up to", "Platform fee, up to", "Total, up to"]);
 });
 
 it("reads a Dash wallet to Shielded Max review with its fee and total as bounds", () => {
@@ -247,8 +249,7 @@ it("reads a Dash wallet to Shielded Max review with its fee and total as bounds"
   };
   const html = renderToStaticMarkup(createElement(ShieldedReview, { quote: { kind: "add", quote: q }, request: { kind: "add", duffs: q.duffs, all: true }, fmt }));
   addsUp(html, "shielded-quote", shownDuffs);
-  expect(rows(html, "shielded-quote").map(([label]) => label)).toEqual(["From", "To", "Network fee, at most", "Platform pool fee", "Total, at most"]);
-  expect(html).toContain(">The network fee comes out of the coins you’re moving. The pool fee is deducted before the rest reaches Shielded.</p>");
+  expect(rows(html, "shielded-quote").map(([label]) => label)).toEqual(["From", "To", "Fees, up to", "Network fee, up to", "Platform pool fee", "Total, up to"]);
 });
 
 const mixed = (duffsValue: number) => `${compact(duffsValue, false)} tDASH`;
@@ -299,8 +300,9 @@ it("reads the Return to Core review from the sweep plan", () => {
 
 it("rounds the review's figures so what arrives and the fees add up to what leaves", () => {
   // 0.00001999 + 0.00000999 of fees in credits: rounded down alone they lose a duff.
-  expect(reviewDuffs(100_000_000n, [19_990n, 9_990n], 99_970_020n)).toEqual({ taken: 100_000n, fees: [19n, 11n], received: 99_970n });
-  expect(reviewDuffs(5_000_000n, [], 5_000_000n)).toEqual({ taken: 5_000n, fees: [], received: 5_000n });
-  // Fees that do not make up the difference are shown as they are, never bent to fit.
-  expect(reviewDuffs(100_000_000n, [19_990n], 99_000_000n)).toEqual({ taken: 100_000n, fees: [19n], received: 99_000n });
+  expect(reviewDuffs(100_000_000n, [19_990n, 9_990n], 99_970_020n)).toEqual({ taken: 100_000n, fees: [19n, 11n], feesTotal: 30n, received: 99_970n });
+  expect(reviewDuffs(5_000_000n, [], 5_000_000n)).toEqual({ taken: 5_000n, fees: [], feesTotal: 0n, received: 5_000n });
+  // Fees that do not make up the difference are shown as they are, never bent to fit; the fees line is
+  // still what leaves less what arrives.
+  expect(reviewDuffs(100_000_000n, [19_990n], 99_000_000n)).toEqual({ taken: 100_000n, fees: [19n], feesTotal: 1_000n, received: 99_000n });
 });

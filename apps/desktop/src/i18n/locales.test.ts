@@ -39,11 +39,11 @@ describe("shipped locales", () => {
     expect(LANGUAGES.find((l) => l.tag === "ar")?.dir).toBe("rtl");
   });
 
-  it.each(SHIPPED_LOCALES)("translates transfer fee notes and results in $tag", ({ overrides }) => {
+  it.each(SHIPPED_LOCALES)("translates transfer reviews and results in $tag", ({ overrides }) => {
     const required = [...flatten(en).keys()].filter((key) =>
-      key.startsWith("transfer.review.feeNote.") || key.startsWith("transfer.outcome."));
+      key.startsWith("transfer.review.") || key.startsWith("transfer.outcome."));
     required.push(
-      "transfer.routeTo", "transfer.review.networkFeeAtMost", "transfer.platformShield.done.text",
+      "transfer.routeTo", "transfer.platformShield.done.text",
       "transfer.shielded.done.backgroundRefresh", "transfer.shielded.done.out.title", "transfer.shielded.done.out.text",
       "dashpay.withdraw.done.title", "dashpay.withdraw.done.text", "dashpay.withdraw.done.timing",
       "dashpay.withdraw.done.balance", "dashpay.withdraw.done.landed",

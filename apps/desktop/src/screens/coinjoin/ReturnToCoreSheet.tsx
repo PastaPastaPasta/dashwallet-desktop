@@ -5,7 +5,7 @@ import { useId } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import { CREDITS_PER_DUFF } from "../../api/pending";
-import { ReviewSummary } from "../../components/ReviewSummary";
+import { paidFee, ReviewSummary } from "../../components/ReviewSummary";
 import { TransferOutcome } from "../../components/TransferOutcome";
 import { Sheet } from "../../components/sheet";
 import {
@@ -67,8 +67,7 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
                 taken={BigInt(plan.total) * CREDITS_PER_DUFF}
                 takenId="return-to-core-amount"
                 duffs={amount}
-                fees={[{ label: MOVE_COPY.confirm.fee, credits: BigInt(planFee(plan)) * CREDITS_PER_DUFF, testId: "return-to-core-fee" }]}
-                feeNote="networkFromCoins"
+                fees={[{ label: t("transfer.review.networkFee"), credits: BigInt(planFee(plan)) * CREDITS_PER_DUFF, testId: "return-to-core-fee" }]}
               />
               {plan.fullyMixed > 0 && (
                 <p className="sheet-text" data-testid="return-to-core-combined">
@@ -114,7 +113,7 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
                 ? t("transfer.outcome.sentToWallet")
                 : RETURN_COPY.running.title}
               text={result && outcome?.kind === "done" ? t("transfer.outcome.toWallet", { amount: amount(result.received) }) : MOVE_COPY.running.text}
-              details={result && outcome?.kind === "done" && <p>{t("transfer.outcome.networkFeePaid", { fee: amount(result.fee) })}</p>}
+              fees={result && outcome?.kind === "done" ? { line: paidFee(t("transfer.review.networkFee"), result.fee, "return-to-core-outcome-fee"), duffs: amount } : null}
               identifiers={result?.txids.map((value) => ({ value, transaction: true }))}
               doneId="return-to-core-close" onDone={outcome?.kind === "done" ? () => flow.close() : undefined}
             />

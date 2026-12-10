@@ -1178,7 +1178,7 @@ test.describe("Shielded", () => {
     await expect(page.getByTestId("shielded-quote")).toBeVisible();
     // The quote's own pool fee, not a constant.
     await expect(page.getByTestId("shielded-quote-pool-fee")).toHaveText("0.00010000 tDASH");
-    await expect(page.getByTestId("shielded-quote-fee-note")).toHaveText("The network fee is added to the amount. The pool fee comes out of it.");
+    await expect(page.getByTestId("shielded-quote").locator(".review-summary-note")).toHaveCount(0);
     await expect(page.getByTestId("shielded-fee-warning")).toHaveText("Most of this goes to fees.");
     await shot(page, "light-shielded-fee-warning");
     await page.getByTestId("shielded-back").click();

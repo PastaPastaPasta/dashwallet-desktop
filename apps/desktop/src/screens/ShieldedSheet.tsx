@@ -10,7 +10,7 @@ import { ui, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { MoveSteps } from "../components/MoveSteps";
 import { TransferOutcome } from "../components/TransferOutcome";
-import { paysCoreFee, payoutFeeCredits, ReviewSummary } from "../components/ReviewSummary";
+import { confirmedFees, payoutFeeCredits, ReviewSummary } from "../components/ReviewSummary";
 import { CopyValue, DetailRow } from "../components/detail";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
@@ -51,11 +51,14 @@ function shieldFigures(q: ShieldQuote) {
   return { taken: BigInt(q.totalDuffs) * CREDITS_PER_DUFF, fees: [BigInt(q.feeDuffs) * CREDITS_PER_DUFF, BigInt(q.poolFeeCredits)], received: BigInt(q.credits) };
 }
 
-export function ShieldedReview({ quote: q, request, fmt }: {
+export function ShieldedReview({ quote: q, request, fmt, flow }: {
   quote: ShieldedQuoteView;
   request: ShieldedFlow["request"];
   fmt: Pick<ReturnType<typeof useFormats>, "duffs" | "credits">;
+  /** Keeps the fees line for this flow's result. */
+  flow?: ShieldedFlow;
 }) {
+  const remember = flow ? { owner: flow, key: request } : undefined;
   const t = useT();
   const { duffs } = fmt;
   if (q.kind === "add") {
@@ -65,6 +68,7 @@ export function ShieldedReview({ quote: q, request, fmt }: {
       <ReviewSummary
         testId="shielded-quote"
         source="core"
+        remember={remember}
         destination={t("transfer.pools.shielded")}
         received={BigInt(quote.credits)}
         receivedId="shielded-quote-gain"
@@ -74,10 +78,9 @@ export function ShieldedReview({ quote: q, request, fmt }: {
         takenBound="atMost"
         duffs={duffs}
         fees={[
-          { label: t("transfer.review.networkFeeAtMost"), credits: fees[0], testId: "shielded-quote-fee" },
+          { label: t("transfer.review.networkFeeAtMost"), credits: fees[0], testId: "shielded-quote-fee", bound: "atMost" },
           { label: t("transfer.review.poolFee"), credits: fees[1], testId: "shielded-quote-pool-fee" },
         ]}
-        feeNote={quote.max ? "coinJoinShield" : "networkOnTopPoolDeducted"}
       />
     );
   }
@@ -92,6 +95,7 @@ export function ShieldedReview({ quote: q, request, fmt }: {
     <ReviewSummary
       testId="shielded-quote"
       source="shielded"
+      remember={remember}
       recipient={!!send}
       destination={send ? undefined : t(`transfer.pools.${pool}`)}
       address={send?.to}
@@ -104,9 +108,8 @@ export function ShieldedReview({ quote: q, request, fmt }: {
       duffs={duffs}
       fees={[
         { label: t("transfer.review.platformFee"), credits: BigInt(quote.feeCredits), testId: "shielded-quote-fee" },
-        ...(unshield ? [{ label: t("transfer.review.networkFeeAbout"), credits: payoutFee, testId: "shielded-quote-core-fee" }] : []),
+        ...(unshield ? [{ label: t("transfer.review.networkFeeAbout"), credits: payoutFee, testId: "shielded-quote-core-fee", bound: "about" as const }] : []),
       ]}
-      feeNote={paysCoreFee(payoutFee) ? "platformOnTopNetworkDeducted" : "platformOnTop"}
       details={send?.kind === "send" && send.memo && <DetailRow label={C.confirm.memo}><bdi data-testid="shielded-quote-memo">{send.memo}</bdi></DetailRow>}
     />
   );
@@ -139,7 +142,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
           {C.confirm.quoting}
         </p>
       ) : (
-        <ShieldedReview quote={q} request={flow.request} fmt={fmt} />
+        <ShieldedReview quote={q} request={flow.request} fmt={fmt} flow={flow} />
       )}
       {notes.length > 0 && (
         <div className="core-max-confirm" data-testid="core-max-confirm">
@@ -258,7 +261,8 @@ function ShieldedTransferOutcome({ flow, fmt, network }: {
   const steps = flow.moveSteps;
   const stage = steps.find((item) => item.state === "current")?.stage;
   const progress = steps.length > 0 && <MoveSteps steps={steps} testId="shielded-progress" />;
-  const common = { kind: network.kind, prefix: "shielded", details: progress };
+  const line = confirmedFees(flow, flow.request);
+  const common = { kind: network.kind, prefix: "shielded", details: progress, fees: line && { line, duffs: fmt.duffs } };
   if (running) {
     return <TransferOutcome {...common} detailsOpen title={C.running.title}
       currentStep={stage && t(`transfer.shielded.progress.stage.${stage}`)}

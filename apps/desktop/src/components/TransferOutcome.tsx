@@ -5,11 +5,11 @@ import { explorerUrl } from "../format/explorer";
 import { useT } from "../i18n";
 import { DashButton } from "./basics";
 import { CopyValue } from "./detail";
-import { SummaryDisclosure } from "./ReviewSummary";
+import { FeeLine, SummaryDisclosure, type FeeLineData } from "./ReviewSummary";
 
 export function TransferOutcome({
   title, text, balance, refreshing, success = false, details, identifiers = [],
-  kind, prefix, onDone, focusDone = true, doneId, progressTextId, currentStep, detailsOpen = false,
+  kind, prefix, onDone, focusDone = true, doneId, progressTextId, currentStep, detailsOpen = false, fees,
 }: {
   title: ReactNode;
   text?: ReactNode;
@@ -26,6 +26,8 @@ export function TransferOutcome({
   progressTextId?: string;
   currentStep?: string;
   detailsOpen?: boolean;
+  /** The fees, on one line under what was moved: the line the confirmation showed, or what was paid. */
+  fees?: { line: FeeLineData; duffs: (duffs: number) => string } | null;
   onDone?: () => void;
 }) {
   const t = useT();
@@ -45,11 +47,18 @@ export function TransferOutcome({
           {text && <p data-testid={success ? `${prefix}-outcome-text` : progressTextId}>{text}</p>}
         </div>
       </div>
+      {success && fees && (
+        <dl className="detail-list card-l1 review-summary-rows transfer-outcome-fees" data-testid={`${prefix}-outcome-fee-line`}>
+          <FeeLine line={fees.line} duffs={fees.duffs} testId={`${prefix}-outcome`} />
+        </dl>
+      )}
       {detailsOpen ? details : details || balance || refreshing || identifiers.length > 0 ? (
         <SummaryDisclosure testId={`${prefix}-details`} summary={t("transfer.outcome.details")}>
           <div className="transfer-outcome-details">
-            {balance && <p>{t.rich("transfer.outcome.balance", { balance: <bdi dir="ltr">{balance}</bdi> })}</p>}
-            {refreshing && <p data-testid={`${prefix}-refreshing`}>{typeof refreshing === "string" ? refreshing : t("transfer.outcome.refreshing")}</p>}
+            <div role="status">
+              {balance && <p>{t.rich("transfer.outcome.balance", { balance: <bdi dir="ltr">{balance}</bdi> })}</p>}
+              {refreshing && <p data-testid={`${prefix}-refreshing`}>{typeof refreshing === "string" ? refreshing : t("transfer.outcome.refreshing")}</p>}
+            </div>
             {details}
             {identifiers.map(({ value, transaction }) => (
               <div className="transfer-outcome-id" key={value}>

@@ -14,15 +14,14 @@ function declarations(selector: string): string[] {
   );
 }
 
-describe("the Shielded confirmation's pool fee note", () => {
-  it("carries its own spacing class", () => {
-    const note = SUMMARY.match(/<p className="([^"]*)" data-testid=\{`\$\{testId\}-fee-note`\}/);
-    expect(note?.[1].split(/\s+/)).toEqual(expect.arrayContaining(["field-hint", "review-summary-note"]));
+describe("a Transfer review's layout", () => {
+  it("ends with its rows: no fee note or paragraph under them", () => {
+    expect(SUMMARY).toMatch(/<\/dl>\s+<\/section>/);
+    expect(SUMMARY).not.toMatch(/<p className="[^"]*review-summary-note/);
   });
 
-  it("sits inside the review, spaced by the review's gap rather than its own margin", () => {
-    expect(SUMMARY).toMatch(/<\/dl>\s+\{feeNote && <p className="field-hint review-summary-note"/);
+  it("keeps a closed breakdown out of the layout", () => {
+    expect(declarations(".review-summary-rows > .review-fee-part[hidden]")).toContain("display: none");
     expect(declarations(".review-summary")).toContain("gap: var(--dw-space-l)");
-    expect(declarations(".review-summary-note")).toContain("margin: 0");
   });
 });

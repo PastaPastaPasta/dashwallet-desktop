@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { reconciles } from "./transfer";
 
 // DP6-02: withdraw credits from My Profile on the fixture backend, by parity ID IOS-070 (withdraw
 // identity credits to Core): the sheet's form (Max or an amount, the destination), the quote
@@ -114,7 +115,7 @@ test("IOS-070: a partial withdrawal to a pasted address quotes the amount as ent
   // 0.50 entered and the 0.004 fee on top; Core's fee comes out of the 0.50.
   await expect(page.getByTestId("withdraw-quote-total")).toHaveText("0.504 tDASH");
   await expect(page.getByTestId("withdraw-quote-duffs")).toHaveText("0.4999981 tDASH");
-  await expect(page.getByTestId("withdraw-quote-fee-note")).toHaveText("The Platform fee is added to the amount. The network fee comes out of the payout.");
+  await reconciles(page.getByTestId("withdraw-quote"));
   await expect(page.getByTestId("withdraw-quote-to")).toHaveText("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   await page.getByTestId("withdraw-go").click();
   await authorize(page);

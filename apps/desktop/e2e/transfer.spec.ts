@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { CORE_TO_PLATFORM_STAGES, PLATFORM_TO_CORE_STAGES, RESUME_PLATFORM_FUND_STAGES } from "../src/transfer/progress";
 import { authorize, fixtureUrl, openTransfer, trackPageErrors } from "./helpers";
-import { amountsInClear, callsOf, FEE_ON_NEXT_STEP, hold, lastGrant, moveProgressAt, release, TRANSFER_STATES } from "./transfer";
+import { amountsInClear, callsOf, FEE_ON_NEXT_STEP, hold, lastGrant, moveProgressAt, reconciles, release, TRANSFER_STATES } from "./transfer";
 
 /** A Shielded address of the fixture's network, for Pay from Shielded. */
 const SHIELDED_TO = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
@@ -703,32 +703,72 @@ test("Platform withdrawal keeps the reserve out of the network fee", async ({ pa
   await expect(review.getByTestId("platform-move-quote-fee")).toHaveText("0.00010000 tDASH");
   await expect(review.getByTestId("platform-move-quote-duffs")).toHaveText("0.39989810 tDASH");
   await expect(review.getByTestId("platform-move-quote-total")).toHaveText("0.40000000 tDASH");
-  await expect(review.locator("dt")).toHaveText(["From", "To", "Platform fee, at most", "Network fee, about", "Total, at most"]);
-  await expect(review.locator(".review-summary-note")).toHaveText("Your Platform balance covers the Platform fee. The network fee comes out of the payout.");
+  await expect(review.locator("dt")).toHaveText(["From", "To", "Fees, up to", "Platform fee, up to", "Network fee, about", "Total, up to"]);
+  await expect(review.getByTestId("platform-move-quote-fees-total")).toHaveText("0.00010190 tDASH");
+  await reconciles(review);
 });
 
-for (const [route, quote, go, note] of [
-  ["coreToShielded", "shielded-quote", "shielded-go", "The network fee is added to the amount. The pool fee comes out of it."],
-  ["coreToPlatform", "platform-fund-confirm", "platform-fund-go", "The network fee is added to the amount. The Platform fee comes out of it."],
-  ["shieldedToCore", "shielded-quote", "shielded-go", "You pay the Platform fee in addition to the amount."],
-  ["shieldedToPlatform", "shielded-quote", "shielded-go", "You pay the Platform fee in addition to the amount."],
-  ["platformToShielded", "platform-shield-quote", "platform-shield-go", "You pay the Platform fee in addition to the amount. Dash Platform charges the fee it measures, so the approval allows a little more in case it’s higher."],
-  ["platformToCore", "platform-move-quote", "platform-move-go", "Your Platform balance covers the Platform fee."],
+for (const [route, quote, go, labels] of [
+  ["coreToShielded", "shielded-quote", "shielded-go", ["From", "To", "Fees, up to", "Network fee, up to", "Platform pool fee", "Total, up to"]],
+  ["coreToPlatform", "platform-fund-confirm", "platform-fund-go", ["From", "To", "Fees, up to", "Network fee, up to", "Platform fee, up to", "Total, up to"]],
+  ["shieldedToCore", "shielded-quote", "shielded-go", ["From", "To", "Fees, about", "Platform fee", "Network fee, about", "Total"]],
+  ["shieldedToPlatform", "shielded-quote", "shielded-go", ["From", "To", "Platform fee", "Total"]],
+  ["platformToShielded", "platform-shield-quote", "platform-shield-go", ["From", "To", "Platform fee, about", "Total, about"]],
+  ["platformToCore", "platform-move-quote", "platform-move-go", ["From", "To", "Fees, about", "Platform fee, about", "Network fee, about", "Total, about"]],
 ] as const) {
-  test(`${route} confirm shows the received amount once and explains its fees`, async ({ page }) => {
+  for (const max of route === "platformToCore" ? [false] : [false, true]) {
+    test(`${route}${max ? " Max" : ""} confirm: one headline, one fees line, and Total less the fees is what arrives`, async ({ page }) => {
+      await open(page, "funded");
+      await openTransfer(page, route);
+      if (max) await page.getByTestId("transfer-max").click();
+      else if (route !== "platformToCore") await page.getByTestId("transfer-amount").fill(route === "platformToShielded" ? "0.1" : "0.5");
+      await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+      await page.getByTestId("transfer-continue").click();
+      await expect(page.getByTestId(go)).toBeEnabled();
+
+      const review = page.getByTestId(quote);
+      await expect(review.locator("dt")).toHaveText([...labels]);
+      await reconciles(review);
+    });
+  }
+}
+
+for (const [route, quote, go, prefix, done] of [
+  ["coreToShielded", "shielded-quote", "shielded-go", "shielded", "shielded-done"],
+  ["coreToPlatform", "platform-fund-confirm", "platform-fund-go", "platform-fund", "platform-fund-done"],
+  ["platformToShielded", "platform-shield-quote", "platform-shield-go", "platform-shield", "platform-shield-done"],
+] as const) {
+  test(`${route} done: one headline, the fees line the confirm showed, and Done alone`, async ({ page }) => {
     await open(page, "funded");
     await openTransfer(page, route);
-    if (route !== "platformToCore") await page.getByTestId("transfer-amount").fill(route === "platformToShielded" ? "0.1" : "0.5");
+    await page.getByTestId("transfer-amount").fill(route === "platformToShielded" ? "0.1" : "0.5");
     await page.getByTestId("transfer-continue").click();
     await expect(page.getByTestId(go)).toBeEnabled();
-
-    const review = page.getByTestId(quote);
-    await expect(review.locator(".review-summary-note")).toHaveText(note);
-    const duffs = (display: string) => Math.round(Number(display.replace(/[^\d.]/g, "")) * 1e8);
-    const received = duffs(await review.locator(".review-summary-amount").innerText());
-    const numbers = (await review.locator(".review-summary-rows dd > bdi").allInnerTexts()).map(duffs);
-    const total = numbers.pop();
-    expect(received + numbers.reduce((sum, fee) => sum + fee, 0)).toBe(total);
-    await expect(review.locator("dt").filter({ hasText: /^(Amount|You receive)/ })).toHaveCount(0);
+    const confirmed = await page.getByTestId(quote).locator(".review-summary-fees").innerText();
+    await page.getByTestId(go).click();
+    await authorize(page);
+    await expect(page.getByTestId(`${prefix}-outcome-title`)).toBeVisible();
+    await expect(page.locator(".transfer-outcome-title")).toHaveCount(1);
+    const line = page.getByTestId(`${prefix}-outcome-fee-line`);
+    await expect(line).toBeVisible();
+    expect(await line.locator(".review-summary-fees").innerText()).toBe(confirmed);
+    const actions = page.locator(".transfer-outcome-actions button");
+    await expect(actions).toHaveCount(1);
+    await expect(actions).toHaveText("Done");
+    await expect(page.getByTestId(done)).toBeVisible();
+    await expect(page.getByRole("button", { name: /another/i })).toHaveCount(0);
   });
 }
+
+test("the reported Dash wallet → Shielded Max confirm has no Amount beside its Total, and its figures add up", async ({ page }) => {
+  // rc.29 showed Amount 0.77052135 beside Total 0.77053179 while saying the fees came out of the amount.
+  await open(page, "funded");
+  await openTransfer(page, "coreToShielded");
+  await page.getByTestId("transfer-max").click();
+  await page.getByTestId("transfer-continue").click();
+  const review = page.getByTestId("shielded-quote");
+  await expect(page.getByTestId("shielded-go")).toBeEnabled();
+  await expect(review.locator("dt").filter({ hasText: /^Amount$/ })).toHaveCount(0);
+  await expect(page.getByTestId("core-max-confirm").locator("p").filter({ hasText: /fee/i })).toHaveCount(0);
+  await reconciles(review);
+});

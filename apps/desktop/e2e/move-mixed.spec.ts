@@ -68,8 +68,10 @@ for (const theme of THEMES) {
     await expect(body(page)).toHaveAttribute("data-destination", "shielded");
     await expect(page.getByTestId("move-mixed-fully")).toContainText("0.200002");
     await expect(page.getByTestId("move-mixed-partly")).toContainText("0.100001");
+    await expect(page.getByTestId("move-mixed-plan-fees")).toContainText("Fees, up to");
+    await page.getByTestId("move-mixed-plan-fees-toggle").click();
     await expect(page.getByTestId("move-mixed-pool-fee")).toBeVisible();
-    await expect(page.getByTestId("move-mixed-plan")).toContainText("Network fee, at most");
+    await expect(page.getByTestId("move-mixed-plan")).toContainText("Network fee, up to");
     await expect(page.getByTestId("move-mixed-plan")).toContainText("You’ll receive at least");
     await expect(page.getByTestId("move-mixed-combined")).toBeVisible();
     await fontsReady(page);
