@@ -621,7 +621,7 @@ impl From<SweepPlan> for MixedCoinsSweepPlan {
     }
 }
 
-/// The consolidation round before a move to Shielded (iOS #1221): the
+/// The consolidation round before a move to Shielded (iOS issue 1221): the
 /// CoinJoin account's final coins combined, at most 500 per transaction,
 /// each onto one fresh address of the same CoinJoin account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

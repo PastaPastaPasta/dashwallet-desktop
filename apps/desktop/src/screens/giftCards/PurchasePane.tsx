@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { isAppError, type Backend } from "../../api/backend";
 import type { BitrefillAccount, BitrefillOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
@@ -26,6 +26,7 @@ import {
   pickOffersForAmount,
   presetAmountsForRange,
   providerCatalogs,
+  quoteBlocker,
   quotedShortfall,
   resolveAmountOptions,
   savingsCents,
@@ -110,6 +111,7 @@ export function PurchasePane({
 }) {
   const t = useT();
   const b = useBackend();
+  const client = useQueryClient();
   const networkDir = network.dirName;
   const spendable = usePlainSpendable(wallet.walletId);
   const ratesOn = useRates().data?.settings.enabled === true;
@@ -128,10 +130,23 @@ export function PurchasePane({
     }
   }, [defaultGuestEmail]);
 
+  const refreshAccountOnRefusal = (provider: "ctx" | "piggy", error: unknown) => {
+    const message = provider === "ctx"
+      ? "CTX refused access. Sign in again."
+      : "PiggyCards refused access. Check your code or sign in again.";
+    if (isAppError(error) && error.message === message) {
+      const key = provider === "ctx" ? "ctxGiftCards" : "giftCards";
+      void client.invalidateQueries({ queryKey: [key, wallet.walletId, "account"] });
+    }
+  };
+
   const ctxDetailQueries = useQueries({
     queries: merchant.ctxOffers.map((listing) => ({
       queryKey: ["ctxGiftCards", wallet.walletId, "merchant", listing.id] as const,
-      queryFn: () => b.ctxGiftCardMerchant(wallet.walletId, listing.id),
+      queryFn: () => b.ctxGiftCardMerchant(wallet.walletId, listing.id).catch((error: unknown) => {
+        refreshAccountOnRefusal("ctx", error);
+        throw error;
+      }),
       enabled: ctxSignedIn,
       staleTime: 60_000,
       retry: false,
@@ -140,7 +155,10 @@ export function PurchasePane({
 
   const piggyProducts = useQuery({
     queryKey: ["giftCards", wallet.walletId, "products", merchant.piggy?.brand.id],
-    queryFn: () => b.giftCardProducts(wallet.walletId, merchant.piggy!.brand.id),
+    queryFn: () => b.giftCardProducts(wallet.walletId, merchant.piggy!.brand.id).catch((error: unknown) => {
+      refreshAccountOnRefusal("piggy", error);
+      throw error;
+    }),
     enabled: merchant.piggy !== null && piggySignedIn,
     staleTime: 60_000,
     retry: false,
@@ -313,16 +331,19 @@ export function PurchasePane({
         )
       : null;
   const short = estimatedShort ?? quotedShort;
+  const blocker = quoteBlocker(chosen, {
+    busy,
+    watchOnly: wallet.watchOnly,
+    comparing: comparingRates,
+    estimatedShort: estimatedShort !== null,
+    guestEmail,
+  });
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!chosen || cents === null || working.current || wallet.watchOnly || comparingRates || estimatedShort) return;
+    if (!chosen || cents === null || working.current || blocker !== null) return;
     if (!chosen.signedIn) {
       setAuthNeeded(chosen.provider);
-      return;
-    }
-    if (needsBitrefillGuestEmail && !guestEmail.trim()) {
-      setError(t("giftCards.bitrefill.receiptEmailHint"));
       return;
     }
     working.current = true;
@@ -332,6 +353,7 @@ export function PurchasePane({
     try {
       onOrderCreated(await placeGiftOrder(b, wallet.walletId, chosen, cents, merchant.name, guestEmail));
     } catch (err) {
+      if (chosen.provider !== "bitrefill") refreshAccountOnRefusal(chosen.provider, err);
       const lacking = quotedShortfall(err);
       if (lacking) {
         setQuotedShort(lacking);
@@ -517,6 +539,8 @@ export function PurchasePane({
                             aria-pressed={selected}
                             data-testid={`gift-amount-${c}`}
                             onClick={() => {
+                              userPickedMode.current = true;
+                              setMode("fixed");
                               setFixedCents(c);
                               setError(null);
                             }}
@@ -565,6 +589,8 @@ export function PurchasePane({
                       maxLength={8}
                       data-testid="gift-custom-input"
                       onChange={(e) => {
+                        userPickedMode.current = true;
+                        setMode("custom");
                         setCustomInput(e.target.value);
                         setError(null);
                       }}
@@ -582,6 +608,8 @@ export function PurchasePane({
                             className={`gift-preset-btn${cents === c ? " is-selected" : ""}`}
                             data-testid={`gift-preset-${c}`}
                             onClick={() => {
+                              userPickedMode.current = true;
+                              setMode("custom");
                               setCustomInput(
                                 options.range!.wholeDollarsOnly
                                   ? String(Math.round(c / 100))
@@ -724,17 +752,22 @@ export function PurchasePane({
             variant="filledBlue"
             size="large"
             className="gift-cta-full"
-            disabled={busy || comparingRates || !chosen || wallet.watchOnly || estimatedShort !== null || (needsBitrefillGuestEmail && !guestEmail.trim())}
+            disabled={blocker !== null}
             why={
-              !busy && !comparingRates && !wallet.watchOnly && activeMode === "custom" && customInput.trim() !== "" && !chosen
-                ? amountWhy ?? undefined
-                : undefined
+              blocker === "receipt"
+                ? t("giftCards.bitrefill.receiptEmailRequired")
+                : blocker === "amount"
+                  ? activeMode === "custom" && customInput.trim() !== ""
+                    ? amountWhy ?? t("giftCards.chooseValue")
+                    : t("giftCards.chooseValue")
+                  : undefined
             }
             data-testid="gift-quote-submit"
           >
-            {busy ? t("giftCards.gettingQuote") : comparingRates ? t("giftCards.comparingRates") : t("giftCards.quote")}
+            {busy ? t("giftCards.gettingQuote") : blocker === "comparing" ? t("giftCards.comparingRates") : t("giftCards.quote")}
           </DashButton>
-          {altBitrefillOffer && !busy && !comparingRates && (
+          {chosen && comparingRates && <p className="field-hint" role="status">{t("giftCards.comparingRates")}</p>}
+          {altBitrefillOffer && !busy && (
             <DashButton
               variant="tintedGray"
               size="small"

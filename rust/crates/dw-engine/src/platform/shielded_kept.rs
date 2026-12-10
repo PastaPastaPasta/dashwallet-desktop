@@ -13,8 +13,12 @@
 //! row to the scan's. Display only: nothing here writes the library's store
 //! or reads a balance.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use dashcore::ScriptBuf;
+use dashcore::blockdata::transaction::special_transaction::asset_unlock::qualified_asset_unlock::ASSET_UNLOCK_TX_SIZE;
+use dpp::balances::credits::CREDITS_PER_DUFF;
+use dw_appdb::dispatch::ArtifactStatus;
 use platform_wallet::wallet::shielded::{
     ShieldedActivityEntry, ShieldedActivityKind as Kind, ShieldedActivityStatus as Status,
     ShieldedDirection as Direction, sort_activity_for_display,
@@ -22,7 +26,7 @@ use platform_wallet::wallet::shielded::{
 use serde::{Deserialize, Serialize};
 
 use super::shielded_restored::scanned;
-use crate::WalletId;
+use crate::{NetworkSession, WalletId};
 
 const PREFIX: &str = "shielded.history_row.";
 
@@ -256,6 +260,152 @@ pub(crate) fn read(
             serde_json::from_str::<Stored>(&value).ok()?.entry(id)
         })
         .collect())
+}
+
+/// What Core's asset unlock takes from a withdrawal: its fixed size at the
+/// fee rate the engine's Shielded withdrawals ask for. Platform carves it out
+/// of the payout from asset unlock conversion v1 on; before, it pays the
+/// whole amount.
+const UNLOCK_FEE: u64 =
+    ASSET_UNLOCK_TX_SIZE as u64 * super::shielded_pool::CORE_FEE_PER_BYTE as u64;
+
+/// The Shielded withdrawals the wallets of this install kept: the script
+/// each paid and the duffs it withdrew, another wallet's apart from this
+/// wallet's own.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct KeptWithdrawals {
+    others: HashMap<ScriptBuf, Vec<u64>>,
+    own: HashMap<ScriptBuf, Vec<u64>>,
+}
+
+impl KeptWithdrawals {
+    /// Whether an asset unlock paying `value` to `script` is another
+    /// wallet's withdrawal and none of this wallet's own: a payment from
+    /// that wallet, not an own move (issue 2090). The unlock pays what was
+    /// withdrawn, or that less [`UNLOCK_FEE`].
+    pub(crate) fn paid_by_another_wallet(&self, script: &ScriptBuf, value: u64) -> bool {
+        let pays = |rows: &HashMap<ScriptBuf, Vec<u64>>| {
+            (rows.get(script).into_iter().flatten())
+                .any(|&duffs| value == duffs || value.checked_add(UNLOCK_FEE) == Some(duffs))
+        };
+        pays(&self.others) && !pays(&self.own)
+    }
+}
+
+/// [`Stored`]'s status of a confirmed row.
+const CONFIRMED: u8 = 1;
+/// [`Stored`]'s status of a failed row.
+const FAILED: u8 = 2;
+
+/// What [`kept_withdrawals`] reads of a kept row.
+#[derive(Deserialize)]
+struct KeptWithdrawal {
+    kind: u8,
+    amount: u64,
+    status: u8,
+    counterparty: Option<String>,
+}
+
+/// A kept withdrawal row that did not fail, with its wallet and activity.
+pub(crate) struct KeptRow {
+    owner: String,
+    id: [u8; 32],
+    confirmed: bool,
+    script: ScriptBuf,
+    duffs: u64,
+}
+
+/// Every wallet's kept withdrawal rows that did not fail. A row that cannot
+/// be read is skipped.
+pub(crate) fn kept_withdrawal_rows(
+    db: &dw_appdb::AppDb,
+) -> Result<Vec<KeptRow>, dw_appdb::AppDbError> {
+    Ok((db.local_settings_with_prefix(PREFIX)?.into_iter())
+        .filter_map(|(owner, key, value)| {
+            let r = serde_json::from_str::<KeptWithdrawal>(&value).ok()?;
+            if r.kind != Kind::Withdrawal.tag() || r.status == FAILED {
+                return None;
+            }
+            Some(KeptRow {
+                owner,
+                id: hex32(key.strip_prefix(PREFIX)?)?,
+                confirmed: r.status == CONFIRMED,
+                script: ScriptBuf::from(hex::decode(r.counterparty?).ok()?),
+                duffs: r.amount / CREDITS_PER_DUFF,
+            })
+        })
+        .collect())
+}
+
+/// The activities `owner`'s journal holds an artifact of that is not
+/// settled unexecuted: the spends the hook let go, as it writes the
+/// artifact before ([`super::shielded_unsent`]). Empty when the journal
+/// does not read.
+async fn let_go(session: &NetworkSession, owner: &str) -> HashSet<[u8; 32]> {
+    let Ok(owner) = owner.parse::<WalletId>() else {
+        return HashSet::new();
+    };
+    if !session.leases.journal_ready() {
+        return HashSet::new();
+    }
+    match session.leases.shielded_artifacts(owner).await {
+        Ok(artifacts) => (artifacts.into_iter())
+            .filter(|a| a.status != ArtifactStatus::NotExecuted)
+            .map(|a| a.activity)
+            .collect(),
+        Err(e) => {
+            tracing::warn!(wallet_id = %owner, error = %e, "the shielded artifacts could not be read");
+            HashSet::new()
+        }
+    }
+}
+
+/// `rows` as [`KeptWithdrawals`] of `wallet`: its own apart, and another
+/// wallet's row only once it is confirmed or its spend is in `let_go` under
+/// its wallet. A row kept for a spend never sent pays nothing.
+pub(crate) fn sort_kept(
+    rows: Vec<KeptRow>,
+    wallet: WalletId,
+    let_go: &HashMap<String, HashSet<[u8; 32]>>,
+) -> KeptWithdrawals {
+    let this = wallet.to_string();
+    let mut kept = KeptWithdrawals::default();
+    for r in rows {
+        let own = r.owner == this;
+        let sent = || let_go.get(&r.owner).is_some_and(|ids| ids.contains(&r.id));
+        if !own && !r.confirmed && !sent() {
+            continue;
+        }
+        let rows = if own { &mut kept.own } else { &mut kept.others };
+        rows.entry(r.script).or_default().push(r.duffs);
+    }
+    kept
+}
+
+/// The Shielded withdrawals the wallets of this install kept, `wallet`'s own
+/// apart ([`sort_kept`], with each other wallet's spends [`let_go`]). A read
+/// that fails leaves every unlock as it was.
+pub(crate) async fn kept_withdrawals(
+    session: &NetworkSession,
+    wallet: WalletId,
+) -> KeptWithdrawals {
+    let rows = match session.appdb_op(kept_withdrawal_rows).await {
+        Ok(rows) => rows,
+        Err(e) => {
+            tracing::warn!(wallet_id = %wallet, error = %e, "the kept shielded withdrawals could not be read");
+            return KeptWithdrawals::default();
+        }
+    };
+    let this = wallet.to_string();
+    let waiting: BTreeSet<&str> = (rows.iter())
+        .filter(|r| r.owner != this && !r.confirmed)
+        .map(|r| r.owner.as_str())
+        .collect();
+    let mut sent = HashMap::new();
+    for owner in waiting {
+        sent.insert(owner.to_owned(), let_go(session, owner).await);
+    }
+    sort_kept(rows, wallet, &sent)
 }
 
 /// Keeps `rows` for `wallet`, durably, replacing what it kept of each.

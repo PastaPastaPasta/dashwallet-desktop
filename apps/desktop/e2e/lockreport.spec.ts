@@ -83,7 +83,7 @@ test("a sent flow with a step still out is unresolved until the step settles", a
 test("a call reported under its label cannot be checked, so it stays unresolved", async ({ page }) => {
   await lockFrom(page, "lock-report-call");
   const notice = page.getByTestId("lock-report");
-  await expect(page.getByTestId("lock-report-flow")).toHaveText(["Accept and pay: Sent"]);
+  await expect(page.getByTestId("lock-report-flow")).toHaveText(["Accept and send: Sent"]);
   await expect(page.getByTestId("lock-report-check")).toHaveText("The app cannot check all of these actions, so some may still be sent.");
   await settleAndReconcile(page, "leases");
   await expect(notice).toHaveAttribute("data-resolved", "false");

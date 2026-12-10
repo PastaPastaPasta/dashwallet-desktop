@@ -1,5 +1,7 @@
 //! Test helpers shared by the workspace's test suites. Dev-dependency only.
 
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+pub mod heap_probe;
 pub mod perf;
 
 /// A temporary directory that only the current user can write to, whatever

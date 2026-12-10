@@ -2008,7 +2008,8 @@ impl NetworkSession {
     }
 
     /// Transaction and address labels of a wallet (dw-appdb), plus asset-lock
-    /// purposes from registration rows and settled shield funding locks.
+    /// purposes from registration rows and settled shield funding locks, and
+    /// the Shielded withdrawals the install's wallets kept.
     pub(crate) async fn labels(
         &self,
         appdb: &Arc<AppDb>,
@@ -2028,6 +2029,7 @@ impl NetworkSession {
             },
             _ => HashSet::new(),
         };
+        let withdrawals = crate::platform::shielded_kept::kept_withdrawals(self, wallet).await;
         tokio::task::spawn_blocking(move || {
             let w = wallet.to_string();
             let mut purpose = username_purposes(&appdb.registration_rows(&w)?);
@@ -2097,6 +2099,7 @@ impl NetworkSession {
                             .map(str::to_owned)
                     })
                     .collect(),
+                withdrawals,
             })
         })
         .await?

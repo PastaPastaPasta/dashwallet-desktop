@@ -218,8 +218,9 @@ export const CoinJoinText = {
   },
 };
 
-/** Core's session status line (`strAutoDenomResult` / `GetStatus`, research 02 §9.4). */
-export function statusLine(code: CoinJoinStatusCode): string {
+/** Core's session status line (`strAutoDenomResult` / `GetStatus`, research 02 §9.4); `null` for a
+ * masternode's message that means all is well. */
+export function statusLine(code: CoinJoinStatusCode): string | null {
   switch (code.kind) {
     case "idle":
       return t("coinjoin.status.idle");
@@ -252,7 +253,43 @@ export function statusLine(code: CoinJoinStatusCode): string {
     case "signing":
       return t("coinjoin.status.signing");
     case "masternode":
-      return t("coinjoin.status.masternode", { message: poolMessageText(code.message) });
+      return poolMessageLine(code.message);
+  }
+}
+
+/** What a masternode's last message means for the user, in plain words: nothing when all is well;
+ * otherwise what happened and what mixing does about it. Core's own text stays in Session details. */
+export function poolMessageLine(m: CoinJoinPoolMessage): string | null {
+  switch (m) {
+    case "noError":
+    case "success":
+    case "entriesAdded":
+      return null;
+    case "queueFull":
+    case "entriesFull":
+    case "recent":
+      return t("coinjoin.poolProblem.busy");
+    case "denom":
+    case "mode":
+    case "existingTx":
+      return t("coinjoin.poolProblem.noMatch");
+    case "session":
+      return t("coinjoin.poolProblem.session");
+    case "version":
+      return t("coinjoin.poolProblem.version");
+    case "alreadyHave":
+    case "fees":
+    case "invalidCollateral":
+    case "invalidInput":
+    case "invalidScript":
+    case "invalidTx":
+    case "maximum":
+    case "mnList":
+    case "missingTx":
+    case "sizeMismatch":
+    case "nonStandardPubkey":
+    case "notAMasternode":
+      return t("coinjoin.poolProblem.refused");
   }
 }
 
@@ -311,8 +348,11 @@ export interface CoinJoinView {
   title: string;
   /** Under the title: Core's status line while mixing, why it stopped or cannot start. */
   line: string | null;
-  /** `progress.overallPercent`, floored; `null` without a status. */
+  /** The share of the target that is fully mixed, floored: the same amounts as `mixed`; `null`
+   * without a status. */
   percent: number | null;
+  /** Mixing has made some progress (dash-qt's completion, partly mixed coins included). */
+  progressed: boolean;
   /** "X of Y tDASH" (D3), X at most Y; masked in discreet mode; `null` without a status. */
   mixed: string | null;
   action: ViewAction | null;
@@ -385,16 +425,21 @@ const action = (kind: ViewActionKind, disabled = false): ViewAction => ({ kind, 
 
 /** S1–S14: the first row that matches wins. */
 export function coinjoinView({ status, readFailed, readError, amount, masked, total, start, now }: ViewInputs): CoinJoinView {
-  const base = { line: null, percent: null, mixed: null, onHome: false, dismissable: false, busy: false };
+  const base = { line: null, percent: null, progressed: false, mixed: null, onHome: false, dismissable: false, busy: false };
   if (readFailed) return { ...base, state: "readFailed", title: CoinJoinText.readFailed, line: failureText(readError), action: action("retry") };
   if (!status) return { ...base, state: "loading", title: "", action: null };
-  const percent = Math.max(0, Math.min(100, Math.floor(status.progress.overallPercent)));
   const shown = (duffs: number) => masked ?? amount(duffs);
-  // The target can be lowered below what is already mixed: X stops at Y, as the percentage does.
+  // The target can be lowered below what is already mixed: X stops at Y, and the percentage is X
+  // of Y, so the two always agree. dash-qt's completion also counts denominated and partly mixed
+  // coins: it only says whether mixing has begun and whether it is done.
   const target = status.amountAndRounds.amount;
-  const facts = { ...base, percent, mixed: CoinJoinText.mixedOf(shown(Math.min(status.balances.fullyMixed, target)), shown(target)) };
+  const mixedOfTarget = Math.max(0, Math.min(status.balances.fullyMixed, target));
+  const percent = target > 0 ? Math.min(100, Math.floor((mixedOfTarget * 100) / target)) : 0;
+  const progressed = status.progress.overallPercent > 0;
+  const facts = { ...base, percent, progressed, mixed: CoinJoinText.mixedOf(shown(mixedOfTarget), shown(target)) };
   const line = statusLine(status.status);
-  const full = percent >= 100;
+  // On the amounts too: dash-qt's completion rounds its parts up and reaches 100 a little early.
+  const full = target > 0 && status.balances.fullyMixed >= target;
   const running = (state: ViewState, title: string, withLine: boolean, act = action("stop")): CoinJoinView => ({
     ...facts,
     state,
@@ -441,7 +486,7 @@ export function coinjoinView({ status, readFailed, readError, amount, masked, to
   // After the user's own Stop, or once the wallet has mixing progress (a restart or a Settings
   // turn-off mid-mix), it says Mixing stopped as Home does (0.1.x row 25, issue 1683); before any run it
   // is Not Started. No line, not on Home: it is not news.
-  const stopped = status.stopReason === "userRequested" || percent > 0;
+  const stopped = status.stopReason === "userRequested" || progressed;
   return { ...facts, state: "off", title: stopped ? CoinJoinText.stopped : CoinJoinText.notStarted, action: action("start") };
 }
 
@@ -453,7 +498,7 @@ const RUNNING: ReadonlySet<ViewState> = new Set<ViewState>(["starting", "mixing"
  * restart); before any, the target is only a setting the user may never have chosen, so the
  * mixed balance shows alone (`mixed`, with its unit, masked in discreet mode). */
 export function pageFacts(view: CoinJoinView, mixed: string | null): CoinJoinView {
-  if (RUNNING.has(view.state) || view.mixed === null || (view.percent ?? 0) > 0) return view;
+  if (RUNNING.has(view.state) || view.mixed === null || view.progressed) return view;
   return { ...view, percent: null, mixed: mixed === null ? null : CoinJoinText.mixedBalance(mixed) };
 }
 
@@ -481,6 +526,45 @@ export function actionFailureText(e: unknown, amount: (duffs: number) => string)
     return min === null ? t("coinjoin.minimumBalanceUnknown") : CoinJoinText.minimumBalance(amount(min));
   }
   return failureText(e);
+}
+
+/** What Home's Mixing tile and its info sheet offer once mixing has stopped: Resume mixing with the
+ * saved settings, or why it cannot resume and what helps. */
+export type ResumeKind = "resume" | "unlock" | "settings" | "held" | "tooLittle" | "watchOnly";
+
+export interface ResumeView {
+  kind: ResumeKind;
+  /** The tile's few words in place of the button; `null` where a button says it. */
+  short: string | null;
+  /** The info sheet's sentence: why, and what to do; `null` when nothing stands in the way. */
+  reason: string | null;
+}
+
+export interface ResumeInputs {
+  lock: LockStateName | undefined;
+  /** The wallet is still catching up with the chain. */
+  syncing: boolean;
+  /** An amount with its unit. */
+  amount: (duffs: number) => string;
+  /** Discreet mode: the wallet's own amounts show as this instead. */
+  masked: string | null;
+}
+
+/** `null` while the mixer runs or winds down, or before its status is read. Mixing cannot use coins
+ * an earlier round still holds: with no plain coins to mix, and no unfinished denominations beyond
+ * what may be held (the engine counts held ones as unfinished too), Return to Core comes first. Too
+ * little in the wallet comes before that: returning coins to Core does not add to it. */
+export function resumeView(status: CoinJoinStatus | undefined, { lock, syncing, amount, masked }: ResumeInputs): ResumeView | null {
+  if (!status || status.state !== "idle") return null;
+  const u = status.unavailable;
+  const b = status.balances;
+  if (u?.kind === "watchOnly") return { kind: "watchOnly", short: CoinJoinText.watchOnly, reason: CoinJoinText.watchOnly };
+  if (u?.kind === "disabled") return { kind: "settings", short: CoinJoinText.disabledTitle, reason: CoinJoinText.disabled };
+  if (u?.kind === "insufficientFunds") return { kind: "tooLittle", short: t("coinjoin.resume.tooLittleShort"), reason: CoinJoinText.minimumBalance(amount(u.minDuffs)) };
+  const heldOnly = b.heldFromMixing > 0 && b.plainMixable === 0 && b.mixableUnfinished <= b.heldFromMixing;
+  if (heldOnly) return { kind: "held", short: t("coinjoin.resume.heldShort"), reason: t("coinjoin.resume.held", { amount: masked ?? amount(b.heldFromMixing) }) };
+  if (lock === "locked") return { kind: "unlock", short: null, reason: t("coinjoin.resume.locked") };
+  return { kind: "resume", short: null, reason: syncing ? t("coinjoin.resume.syncing") : null };
 }
 
 /** What may stop mixing, said under the CoinJoin page's button (the design's "Lock and
