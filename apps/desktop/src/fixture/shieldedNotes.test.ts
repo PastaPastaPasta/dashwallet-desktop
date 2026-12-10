@@ -8,7 +8,7 @@ import { SHIELDED_CODES } from "../api/pending";
 import { IpcBackend } from "../api/tauri";
 import { installFixture, type FixtureHandle } from "./index";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID as W } from "./scenarios";
-import { ACTION_FEE_CREDITS, MAX_SPEND_NOTES, UNSHIELD_ADDRESS_FEE_CREDITS } from "./shielded";
+import { MAX_SPEND_NOTES, protocolBaseFee, UNSHIELD_ADDRESS_FEE_CREDITS, WITHDRAWAL_DOCUMENT_FEE_CREDITS } from "./shielded";
 
 const VALUE = 10_000_000_000n;
 const needing = (notes: bigint) => String((notes - 1n) * VALUE + VALUE / 2n);
@@ -35,7 +35,7 @@ const opGrant = (maxCredits: string) => backend.authorize({ kind: "platformOp", 
 
 const KINDS = [
   { name: "send", flat: 0n, quote: (c: string) => backend.shieldedSendQuote(W, "tdash1zq0k8y", c), spend: (c: string, g: string) => backend.shieldedSend(W, "tdash1zq0k8y", c, null, g, false) },
-  { name: "to Core", flat: 0n, quote: (c: string) => backend.unshieldQuote(W, c, null), spend: (c: string, g: string) => backend.unshieldToCore(W, c, null, g, false) },
+  { name: "to Core", flat: WITHDRAWAL_DOCUMENT_FEE_CREDITS, quote: (c: string) => backend.unshieldQuote(W, c, null), spend: (c: string, g: string) => backend.unshieldToCore(W, c, null, g, false) },
   { name: "to Platform", flat: UNSHIELD_ADDRESS_FEE_CREDITS, quote: (c: string) => backend.unshieldToPlatformQuote(W, c, null), spend: (c: string, g: string) => backend.unshieldToPlatform(W, c, null, g, false) },
 ];
 
@@ -43,8 +43,8 @@ describe("fixture Shielded spends bounded by one transition", () => {
   it.each(KINDS)("$name: six notes are quoted, seven are refused naming the most one move carries", async ({ flat, quote }) => {
     expect(MAX_SPEND_NOTES).toBe(6);
     const six = await quote(needing(6n));
-    expect(BigInt(six.feeCredits)).toBe(6n * ACTION_FEE_CREDITS + flat);
-    const most = String(6n * VALUE - 6n * ACTION_FEE_CREDITS - flat);
+    expect(BigInt(six.feeCredits)).toBe(protocolBaseFee(6) + flat);
+    const most = String(6n * VALUE - protocolBaseFee(6) - flat);
     await expect(quote(needing(7n))).rejects.toMatchObject({ code: SHIELDED_CODES.tooManyNotes, data: { kind: "spendNotes", notes: 7, max: 6, most } });
     expect((await quote(most)).totalCredits).toBe(String(6n * VALUE));
   });

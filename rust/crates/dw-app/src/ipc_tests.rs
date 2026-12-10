@@ -52,19 +52,27 @@ impl Demo {
         dir: tempfile::TempDir,
         edit: impl FnOnce(&mut LaunchOptions, &std::path::Path),
     ) -> Self {
-        Self::start(dir, edit, true)
+        Self::start(dir, edit, true, KdfParams::TEST)
+    }
+
+    pub(crate) fn launched_with_kdf(
+        edit: impl FnOnce(&mut LaunchOptions, &std::path::Path),
+        kdf: KdfParams,
+    ) -> Self {
+        Self::start(dw_testutil::private_tempdir(), edit, true, kdf)
     }
 
     /// Like [`Self::launched_in`], without waiting for the engine. A test that
     /// holds the build uses this so `run_iteration` can return first.
     pub(crate) fn open_unready(edit: impl FnOnce(&mut LaunchOptions, &std::path::Path)) -> Self {
-        Self::start(dw_testutil::private_tempdir(), edit, false)
+        Self::start(dw_testutil::private_tempdir(), edit, false, KdfParams::TEST)
     }
 
     fn start(
         dir: tempfile::TempDir,
         edit: impl FnOnce(&mut LaunchOptions, &std::path::Path),
         wait_engine: bool,
+        kdf: KdfParams,
     ) -> Self {
         let mut launch = LaunchOptions {
             data_dir: Some(dir.path().join("data")),
@@ -73,7 +81,7 @@ impl Demo {
         };
         edit(&mut launch, dir.path());
         let vault = VaultConfig {
-            kdf: KdfPolicy::Fixed(KdfParams::TEST),
+            kdf: KdfPolicy::Fixed(kdf),
             os_store: Arc::new(MemoryOsStore::new()),
             ..VaultConfig::default()
         };
@@ -3548,5 +3556,41 @@ fn a_gift_card_draft_cannot_use_the_ordinary_broadcast_or_psbt_commands() {
         "gift_card_account",
         json!({ "walletId": wallet.to_string() }),
         "invalid_argument",
+    );
+}
+
+/// Two-step payments over IPC: a wallet has none at first, a route it does
+/// not hold is refused by every route command, and a quote for something
+/// that is not a Dash address is refused before anything moves.
+#[test]
+fn send_routes_over_ipc() {
+    let demo = Demo::new();
+    demo.open();
+    demo.ok("create_vault", json!({ "passphrase": null }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    assert_eq!(
+        demo.ok("send_routes", json!({ "walletId": wallet })),
+        json!([])
+    );
+    for cmd in ["send_route_cancel", "send_route_dismiss"] {
+        demo.err(
+            cmd,
+            json!({ "walletId": wallet, "id": "no-such-route" }),
+            "send.route_refused",
+        );
+    }
+    demo.err(
+        "send_route_finish",
+        json!({ "walletId": wallet, "id": "no-such-route", "grant": "no-grant" }),
+        "send.route_refused",
+    );
+    let refused = demo.call(
+        "send_route_quote",
+        json!({ "walletId": wallet, "source": "platform", "recipient": "not an address", "amountDuffs": 100_000 }),
+    );
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(
+        demo.ok("send_routes", json!({ "walletId": wallet })),
+        json!([])
     );
 }

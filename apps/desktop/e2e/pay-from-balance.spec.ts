@@ -42,10 +42,11 @@ test("PAY-FROM the form opens on the Dash wallet, every source listed with its b
   const errors = await openBob(page);
   const from = page.getByTestId("pay-from");
   await expect(from.getByRole("radio", { name: /Dash wallet/ })).toBeChecked();
-  await expect(from.getByRole("radio", { name: /Mixed/ })).toBeDisabled();
+  // Every source can be picked; one that cannot pay says why beside it.
+  await expect(from.getByRole("radio", { name: /Mixed/ })).toBeEnabled();
   await expect(page.getByTestId("pay-from-platform-balance")).toHaveText("0.40000000 tDASH");
   await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("Not available in this version");
-  await expect(from.getByRole("radio", { name: /Shielded balance/ })).toBeDisabled();
+  await expect(from.getByRole("radio", { name: /Shielded balance/ })).toBeEnabled();
   // The Dash wallet's form is the one it always was.
   await expect(page.getByTestId("pay-max")).toBeVisible();
   expect(await seriousAxeViolations(page)).toEqual([]);
@@ -65,7 +66,7 @@ test("PAY-FROM pays a contact from the Platform balance", async ({ page }) => {
   const errors = await openBob(page);
   await reviewFromPlatform(page);
   await expect(page.getByTestId("pay-balance-confirm")).toHaveText(
-    "Pay Bob Builder 0.10000000 tDASH from your Platform balance. They receive about 0.09999774 tDASH. Network fee 0.00002000 tDASH.",
+    "Send 0.10000000 tDASH to Bob Builder from your Platform balance. They receive about 0.09999774 tDASH. Network fee 0.00002000 tDASH.",
   );
   // What tells two contacts of one name apart, and the whole debit: the amount and the fee.
   await expect(page.getByTestId("pay-balance-payee")).toHaveText("Bob Builder@bob");
@@ -127,9 +128,9 @@ test("PAY-FROM a chosen balance that empties holds Review with its reason, never
     f.world.pending.platform!.addresses = f.world.pending.platform!.addresses.map((a) => ({ ...a, credits: "0" }));
     f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "startup" } });
   });
-  await expect(page.getByTestId("pay-from-platform-reason")).toHaveText("No balance to pay with.");
+  await expect(page.getByTestId("pay-from-platform-reason")).toHaveText("No balance to send from.");
   await expect(page.getByTestId("pay-from").getByRole("radio", { name: /Platform balance/ })).toBeChecked();
-  await expect(page.getByTestId("pay-problem")).toHaveText("No balance to pay with.");
+  await expect(page.getByTestId("pay-problem")).toHaveText("No balance to send from.");
   await expect(page.getByTestId("pay-continue")).toBeDisabled();
   // Still the Platform form: no Max or coin control of the Dash wallet's.
   await expect(page.getByTestId("pay-max")).toHaveCount(0);
@@ -218,7 +219,7 @@ test("PAY-FROM below the minimum names it and points to the Dash wallet", async 
   await openBob(page);
   await page.getByTestId("pay-from-platform").locator("input").check();
   await page.getByTestId("pay-amount").fill("0.000001");
-  await expect(page.getByTestId("pay-problem")).toHaveText("The smallest payment from here is 0.00001190 tDASH. Pay a smaller amount from your Dash wallet.");
+  await expect(page.getByTestId("pay-problem")).toHaveText("The smallest payment from here is 0.00001190 tDASH. Send a smaller amount from your Dash wallet.");
   await expect(page.getByTestId("pay-continue")).toBeDisabled();
 });
 
@@ -273,6 +274,17 @@ for (const theme of THEMES) {
   });
 }
 
+
+test("PAY-FROM mixed coins held after a mixing session: the Mixed row shows them and says they are held, not that there are none", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("coinjoin-held", "light"));
+  await page.getByTestId("shortcut-send").click();
+  await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.10000100 tDASH");
+  await expect(page.getByTestId("pay-from-mixed-reason")).toHaveText("None of your mixed coins can be sent right now. Some of your CoinJoin coins are held after a mixing session: Return to Core in Settings ▸ CoinJoin moves them to your Dash wallet.");
+  await expect(page.getByTestId("pay-from-mixed").getByRole("radio")).toBeEnabled();
+  await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
+  expect(errors).toEqual([]);
+});
 
 test("PAY-FROM an address payment uses the Mixed source", async ({ page }) => {
   await page.goto(fixtureUrl("coinjoin-mixing", "light"));

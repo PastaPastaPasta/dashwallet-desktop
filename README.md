@@ -41,11 +41,11 @@ View your Dash wallet, Shielded balance and Platform balance together with sync 
 
 <p><img src="docs/screenshots/readme/home-light.png" alt="Home and balances in the light theme" width="900"></p>
 
-### Pay
+### Send
 
 Send to a Dash address, a Platform address, a DashPay contact, a `dash:` payment link or a QR code read from an image or your screen. Review fees, InstantSend, change, coin control and multi-recipient payments before signing.
 
-<p><img src="docs/screenshots/readme/pay-dark.png" alt="Pay screen in the dark theme" width="900"></p>
+<p><img src="docs/screenshots/readme/pay-dark.png" alt="Send screen in the dark theme" width="900"></p>
 
 ### DashPay contacts and usernames
 

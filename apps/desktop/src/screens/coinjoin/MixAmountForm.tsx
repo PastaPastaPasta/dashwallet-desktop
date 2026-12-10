@@ -13,7 +13,7 @@ import { DashButton } from "../../components/basics";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { MIX_AMOUNT_COPY, mixableCore, mixAmountCheck, otherWalletsMixing, type MixAmountFlow } from "../../coinjoin/mixAmount";
+import { MIX_AMOUNT_COPY, mixAmountCheck, mixAmountMax, otherWalletsMixing, type MixAmountFlow } from "../../coinjoin/mixAmount";
 import { useCoinJoinLimits, useCoinJoinSettings, useCoinJoinStatus } from "../../coinjoin/queries";
 import { TRANSFER_COPY as T } from "../../transfer/model";
 import { CoinJoinExplainer, markExplainerSeen, useExplainerSeen } from "./CoinJoinExplainer";
@@ -25,6 +25,7 @@ export function MixAmountForm({
   walletId,
   network,
   coreDuffs,
+  pending = 0,
   intro,
   onStarted,
   onCancel,
@@ -39,6 +40,7 @@ export function MixAmountForm({
   network: NetworkInfo;
   /** The spendable Core figure the amount is bounded by; `null` while it is not read. */
   coreDuffs: number | null;
+  pending?: number;
   intro: string;
   onStarted?: () => void;
   onCancel?: () => void;
@@ -66,21 +68,35 @@ export function MixAmountForm({
   const settings = useCoinJoinSettings().data;
   const limits = useCoinJoinLimits().data;
   // A hint only: Start reads it again before anything changes, so an old or failed read never holds Start.
-  const others = useQuery({ queryKey: [...keys.coinjoinOthersMixing, walletId], queryFn: () => otherWalletsMixing(b, walletId), staleTime: 0, refetchOnMount: "always" }).data ?? false;
+  const otherMixers = useQuery({ queryKey: [...keys.coinjoinOthersMixing, walletId], queryFn: () => otherWalletsMixing(b, walletId), staleTime: 0, refetchOnMount: "always" });
+  const others = otherMixers.data ?? false;
   const seen = useExplainerSeen(walletId);
   const [explaining, setExplaining] = useState(false);
   const startButton = useRef<HTMLButtonElement>(null);
   const text = flow.text.trim();
-  const most = coreDuffs !== null && coinjoin ? mixableCore(coreDuffs, coinjoin) : null;
+  const most = coreDuffs !== null && coinjoin && settings && limits && !otherMixers.isPending
+    ? mixAmountMax(coreDuffs, coinjoin, settings, limits, others)
+    : null;
+  const [maxProblem, setMaxProblem] = useState<string | null>(null);
+  const fillMax = () => {
+    if (most === null || coreDuffs === null || !coinjoin || !settings || !limits) return;
+    const result = mixAmountCheck(most, coreDuffs, coinjoin, settings, limits, fmt, others);
+    if ("ok" in result) {
+      setMaxProblem(null);
+      flow.setText(shown.full(most), true);
+    } else {
+      setMaxProblem(result.text);
+    }
+  };
   // Max's figure is what the mixer can take from Core: in discreet mode it shows masked until it is typed over.
   const mask = shown.masked();
   const hidden = discreet && flow.text !== "" && flow.maxText === flow.text;
   const parsed = useQuery({ queryKey: ["parseAmount", shown.unit, text], queryFn: () => b.parseAmount(text, shown.unit), enabled: text !== "", staleTime: Infinity });
   const amount = text === "" ? null : parsed.isPending ? undefined : typeof parsed.data === "number" && parsed.data > 0 ? parsed.data : null;
-  const check = amount != null && coinjoin && settings && limits && coreDuffs !== null ? mixAmountCheck(amount, coreDuffs, coinjoin, settings, limits, fmt, others) : null;
+  const check = amount != null && coinjoin && settings && limits && coreDuffs !== null ? mixAmountCheck(amount, coreDuffs, coinjoin, settings, limits, fmt, others, pending) : null;
   const plan = check && "ok" in check ? check.ok : null;
-  const problem = text !== "" && amount === null ? T.invalidAmount : check && !("ok" in check) ? check.text : flow.problem;
-  const ready = amount != null && plan !== null && !flow.busy;
+  const problem = maxProblem ?? (text !== "" && amount === null ? T.invalidAmount : check && !("ok" in check) ? check.text : flow.problem);
+  const ready = amount != null && plan !== null && !flow.busy && maxProblem === null;
   const line =
     problem ??
     (flow.started
@@ -140,11 +156,14 @@ export function MixAmountForm({
             aria-invalid={problem !== null}
             aria-describedby={`${id}-line`}
             onFocus={(e) => hidden && e.target.select()}
-            onChange={(e) => flow.setText(hidden ? e.target.value.split(mask).join("") : e.target.value)}
+            onChange={(e) => {
+              setMaxProblem(null);
+              flow.setText(hidden ? e.target.value.split(mask).join("") : e.target.value);
+            }}
           />
         </label>
         {!discreet && (
-          <DashButton variant="tintedBlue" size="medium" data-testid="mix-amount-max" disabled={flow.busy || !most} why={most === null ? T.loading : null} whyId={problem ? `${id}-loading` : `${id}-line`} onClick={() => most && flow.setText(shown.full(most), true)}>
+          <DashButton variant="tintedBlue" size="medium" data-testid="mix-amount-max" disabled={flow.busy || most === null || coreDuffs === 0} why={most === null ? T.loading : null} whyId={problem ? `${id}-loading` : `${id}-line`} onClick={fillMax}>
             {T.max}
           </DashButton>
         )}

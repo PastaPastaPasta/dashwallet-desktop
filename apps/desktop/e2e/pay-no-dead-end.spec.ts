@@ -156,7 +156,7 @@ test("PAY-6 a request sent from the card turns into Pay once they accept", async
     marta.summary.relation = "contact";
   });
   await dashpayChanged(page);
-  await expect(page.getByTestId("pay-found-pay")).toHaveText("Pay Marta");
+  await expect(page.getByTestId("pay-found-pay")).toHaveText("Send to Marta");
   expect(errors).toEqual([]);
 });
 

@@ -154,6 +154,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+.dex-balance-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--dw-space-s);
+}
+
 .dex-input {
   width: 100%;
   padding: var(--dw-space-m) var(--dw-space-l);
@@ -313,16 +319,6 @@
   font-weight: 600;
   background: var(--dw-role-neutral-tint);
   color: var(--dw-role-text-secondary);
-}
-
-.dex-route-tag.is-near {
-  background: var(--dw-role-accent-tint);
-  color: var(--dw-role-text-link);
-}
-
-.dex-route-tag.is-maya {
-  background: var(--dw-role-success-tint);
-  color: var(--dw-role-success-text);
 }
 
 .dex-route-tag.is-halted {

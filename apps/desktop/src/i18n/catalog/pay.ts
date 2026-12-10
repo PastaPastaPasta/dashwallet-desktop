@@ -10,7 +10,7 @@ export const pay = {
   mixedFee: "Fully mixed coins are spent in whole denominations, so the {fee} left over would go to fees.",
   mixedFeeUnknown: "Fully mixed coins are spent in whole denominations, so what is left over would go to fees.",
   address: {
-    shielded: "This is a shielded address. This wallet cannot pay shielded addresses yet.",
+    shielded: "This is a shielded address. This wallet cannot send to shielded addresses yet.",
     /** A Shielded address while the wallet can send from Shielded: From is the Shielded balance. */
     shieldedRoute: "This is a Shielded address. It is paid from your Shielded balance.",
     otherNetwork: "This address is not valid on this network.",
@@ -33,7 +33,7 @@ export const pay = {
   error: {
     noRecipients: "Enter an address and an amount.",
     invalidAddress: "The recipient address is not valid. Please recheck.",
-    platformAddress: "This is a Dash Platform address. Pay it from Platform, not from this wallet.",
+    platformAddress: "This is a Dash Platform address. Send to it from Platform, not from this wallet.",
     duplicateAddress: "Duplicate address found: addresses should only be used once each.",
     invalidAmount: "The amount to pay must be larger than 0.",
     dustAmount: "The amount is too small to send: it is below the dust threshold.",
@@ -62,8 +62,8 @@ export const pay = {
       "The payment was not sent, but its coins stay reserved until you restart DashPay Desktop. After the restart it's listed as pending in Activity; abandon it there to get the coins back.",
     recordUnreadable:
       "Quit DashPay Desktop and open it again. A payment's record could not be read, so its coins stay set aside.",
-    contactLocked: "Another payment to this contact is still being sent or may have been sent. Pay again once it is settled.",
-    pendingIncoming: "Accept the contact request first, or use Accept and pay.",
+    contactLocked: "Another payment to this contact is still being sent or may have been sent. Send again once it is settled.",
+    pendingIncoming: "Accept the contact request first, or use Accept and send.",
     privateRequest: "They sent you a private contact request. DashPay Desktop can't reply to private requests yet, so it can't pay them. You can ignore the request in Contacts.",
     ineligible: "This contact cannot be paid now.",
     self: "This is you.",
@@ -112,7 +112,7 @@ export const pay = {
     addNote: "Add note",
     /** The disclosure holding coin control and the unsigned transaction (PSBT). */
     advanced: "Advanced",
-    chooseCoins: "Choose the coins to pay with.",
+    chooseCoins: "Choose the coins to send with.",
     enterRate: "Enter a custom fee rate.",
     enterChangeAddress: "Enter the custom change address.",
   },
@@ -123,8 +123,8 @@ export const pay = {
     recipient: "Recipient {number}",
     remove: "Remove",
     clearAll: "Clear All",
-    platform: "A Dash Platform address can't be added to a payment. Pay it on its own.",
-    shielded: "A shielded address can't be one of several recipients. Pay it on its own from your Shielded balance.",
+    platform: "A Dash Platform address can't be added to a payment. Send to it on its own.",
+    shielded: "A shielded address can't be one of several recipients. Send to it on its own from your Shielded balance.",
   },
   duplicate: {
     title: "Duplicate address",
@@ -135,6 +135,8 @@ export const pay = {
     form: "Payment",
     placeholder: "Name, username or Dash address",
     contacts: "Contacts",
+    /** Opens Transfer: a move between the wallet's own balances. */
+    myself: "Myself",
     suggestions: "Recipient suggestions",
     recent: "Recent contacts",
     network: "Dash usernames",
@@ -144,9 +146,9 @@ export const pay = {
     saved: "Saved addresses",
   },
   toAddress: {
-    form: "Pay to an address",
+    form: "Send to an address",
     linkUsername: "The link names the payee {username}. The name is not verified.",
-    payTo: "Pay to",
+    payTo: "Send to",
     placeholder: "Dash address",
     addressBook: "Address Book…",
     label: "Label",
@@ -157,7 +159,7 @@ export const pay = {
   },
   /** Pay ▸ To an address: a QR code from the camera, the screen or an image (IOS-043; the buttons are components.qrSources). */
   scan: {
-    hint: "You can also paste or drop a QR code image into Pay to.",
+    hint: "You can also paste or drop a QR code image into Send to.",
     reading: "Reading the image…",
     capturing: "Select a region of the screen…",
     noPayment: "There is no Dash address or payment link in this QR code.",
@@ -171,7 +173,7 @@ export const pay = {
   },
   coins: {
     summary: "Advanced: coins, fee and change",
-    payWith: "Pay with",
+    payWith: "Send with",
     choice: {
       any: "Any available funds",
       mixed: "Fully mixed funds only (CoinJoin)",
@@ -211,7 +213,7 @@ export const pay = {
     unsignedQuestion:
       "Check the payment below. Nothing is signed or sent: this creates an unsigned transaction (PSBT) to copy or save, then sign in the wallet that holds the keys, for example an offline Dash Core wallet.",
     question: "Do you want to send this payment?",
-    payTo: "Pay to",
+    payTo: "Send to",
     contactRequest: "Contact request",
     acceptedWith: "Accepted with this payment",
     note: "Note",
@@ -251,8 +253,8 @@ export const pay = {
     sending: "Sending…",
     /** Send's label while a contact payment waits for the contact's data to be checked (H-09). */
     checkingContact: "Checking contact…",
-    acceptAndPay: "Accept and pay",
-    acceptAndPayCountdown: "Accept and pay ({secs})",
+    acceptAndPay: "Accept and send",
+    acceptAndPayCountdown: "Accept and send ({secs})",
     send: "Send",
     sendCountdown: "Send ({secs})",
   },
@@ -292,7 +294,7 @@ export const pay = {
     noOneFound: "No one found",
     searchFailed: "Could not search",
     peopleFound: { one: "{count} person found on DashPay", other: "{count} people found on DashPay" },
-    rowAcceptAndPay: "Accept and pay",
+    rowAcceptAndPay: "Accept and send",
     rowBroken: "Payments cannot be sent right now",
     foundSend: "You can pay {name} once they accept your contact request.",
     foundRequested: "Contact request sent. You can pay {name} once they accept.",
@@ -300,12 +302,12 @@ export const pay = {
       readFailed: "Could not read this contact: {error}",
       gone: "This user is no longer in your contacts.",
       notContacts: "You can pay this user once you are contacts.",
-      enableThenAccept: "Enable DashPay first. Then you can accept and pay.",
+      enableThenAccept: "Enable DashPay first. Then you can accept and send.",
       paymentLock: "A payment to this contact may have been sent. Check it again before you pay again.",
       paymentLockPlatform: "A payment to this contact from your Platform balance may have been sent.",
       paymentLockShielded: "A payment to this contact from your Shielded balance may have been sent.",
       mixingOnly: "The wallet is unlocked for mixing only. Unlock it fully to pay.",
-      request: "This user sent you a contact request. Accept and pay accepts it and pays in one step.",
+      request: "This user sent you a contact request. Accept and send accepts it and sends the payment in one step.",
     },
     resolve: {
       sent: "The payment was sent. You can pay this contact again.",
@@ -318,8 +320,8 @@ export const pay = {
     joinLine: "Join DashPay to pay people by their username.",
     join: "Join DashPay",
     retry: "Try again",
-    toAddress: "Pay to an address",
-    toAddressInstead: "Pay to an address instead",
+    toAddress: "Send to an address",
+    toAddressInstead: "Send to an address instead",
     pickerError: "Could not read your contacts: {error}",
     loading: "Loading contacts…",
     noOneMessage: "No contact or DashPay username starts with “{text}”.",
@@ -332,9 +334,9 @@ export const pay = {
     typeUsername: "Type a username above to find someone on DashPay.",
     search: "Search contacts or a username",
     updating: "Your contacts are being updated.",
-    notOnDashPay: "Paying someone who is not on DashPay?",
+    notOnDashPay: "Sending to someone who is not on DashPay?",
     frequent: "Frequent contacts",
-    form: "Pay {name}",
+    form: "Send to {name}",
     change: "Change",
     note: "Note",
     noteHint: "Kept with the transaction in this wallet; not sent to the contact.",
@@ -344,8 +346,8 @@ export const pay = {
     checking: "Checking…",
     checkAgain: "Check again",
     unlock: "Unlock",
-    pay: "Pay {name}",
-    acceptAndPay: "Accept and pay",
+    pay: "Send to {name}",
+    acceptAndPay: "Accept and send",
     unverified: "Unverified",
     /** The "From" step (C-funding D-C5, P16): each form starts on a source that can pay, never remembered. */
     from: {
@@ -355,25 +357,29 @@ export const pay = {
       core: "Dash wallet",
       shielded: "Shielded balance",
       platform: "Platform balance",
-      addressSource: "Enter a compatible address to pay from {source}.",
-      transparentSource: "Enter a Dash address to pay from this balance.",
       mixedEmpty: "No fully mixed funds available to send.",
+      /** Mixed holds coins, none of them free to send, and some CoinJoin coins (mixed or not) are held after a mixing session. */
+      mixedHeld: "None of your mixed coins can be sent right now. Some of your CoinJoin coins are held after a mixing session: Return to Core in Settings ▸ CoinJoin moves them to your Dash wallet.",
+      /** Mixed holds coins, none of them free to send now, and none is held after a mixing session. */
+      mixedBusy: "None of your mixed coins can be sent right now: they are still confirming, locked in Coin Control, or held by mixing or a payment in progress.",
+      /** What Mixed can send did not read. */
+      mixedUnread: "Could not read what Mixed can send.",
       mixedAvailable: "{amount} available to send",
       notOffered: "Not available on this network yet.",
-      empty: "No balance to pay with.",
-      acceptsToo: "Accept and pay can only use your Dash wallet balance.",
+      empty: "No balance to send from.",
+      acceptsToo: "Accept and send can only use your Dash wallet balance.",
       /** `name` the payee, `amount` and `received` with their unit, `source` a row's label. */
-      confirm: "Pay {name} {amount} from your {source}. They receive about {received}. Network fee {fee}.",
+      confirm: "Send {amount} to {name} from your {source}. They receive about {received}. Network fee {fee}.",
       /** `total` the amount and the network fee, with its unit. */
       total: "About {total} leaves your {source}: {amount} to {contact} and about {fee} in Platform fees.",
       sent: "Payment sent. It arrives in {name}’s wallet once the Dash network processes it. This can take a while.",
       unknown: "We could not confirm this payment. It may still go through. Do not pay again until this is settled.",
       notSent: "The payment was not sent. You can pay this contact again.",
-      belowMinimum: "The smallest payment from here is {min}. Pay a smaller amount from your Dash wallet.",
+      belowMinimum: "The smallest payment from here is {min}. Send a smaller amount from your Dash wallet.",
       movePending: "Another Platform transfer is still being confirmed. Try again when it is done.",
       shieldedPending: "An earlier shielded payment is still being checked. Try again when it is settled.",
       /** `shieldedPending` while what holds the payment back is a hold: no "Try again". */
-      shieldedHeld: "An earlier shielded payment may still go through, so part of your Shielded balance is held and can't be used yet. You can pay from Shielded once that payment goes through, or once the network shows it can no longer go through. DashPay Desktop keeps checking while it's open.",
+      shieldedHeld: "An earlier shielded payment may still go through, so part of your Shielded balance is held and can't be used yet. You can send from Shielded once that payment goes through, or once the network shows it can no longer go through. DashPay Desktop keeps checking while it's open.",
     },
   },
   /** As `transfer.status`, for a payment from the Platform addresses. */
@@ -385,18 +391,18 @@ export const pay = {
   },
   /** Pay ▸ From Shielded (PayFromShielded.tsx): to a Shielded address, or out to a Dash address. */
   shielded: {
-    title: "Pay from Shielded",
+    title: "Send from Shielded",
     /** Only for a Shielded address: a Dash address takes no memo. */
     memo: "Memo (optional)",
     memoHint: "Up to 36 bytes, visible to the recipient only.",
     memoTooLong: "The memo is too long.",
-    oneRecipient: "Shielded pays one recipient at a time. Remove the other recipients to pay from Shielded.",
+    oneRecipient: "Shielded sends to one recipient at a time. Remove the other recipients to send from Shielded.",
   },
   platform: {
-    title: "Pay from Platform",
+    title: "Send from Platform",
     intro: "This is a Dash Platform address. It is paid from your Platform balance.",
     from: "From your Platform balance: {balance}",
-    empty: "Your Platform balance is empty. Paying a Platform address from your Dash wallet is not supported yet.",
+    empty: "Your Platform balance is empty. Sending to a Platform address from your Dash wallet is not supported yet.",
     max: "Everything on your Platform addresses. The fee comes out of the amount.",
     fee: "Platform fee usually about {fee}",
     feeFromAmount: "Platform fee usually about {fee}, from the amount",
@@ -440,7 +446,7 @@ export const pay = {
       refused: { title: "Not sent", text: "Dash Platform refused this payment. Nothing was sent; you can send it again." },
     },
     noRetry: "This payment can no longer be retried from here. Check Activity, then send it again if it did not go through.",
-    waiting: "A payment or move from Platform is not confirmed yet. Pay again once Activity shows that it went through.",
+    waiting: "A payment or move from Platform is not confirmed yet. Send again once Activity shows that it went through.",
     held: "An earlier payment from Platform may still go through. Wait for it to finish, or press Retry that payment: only that same payment can go now.",
     heldMove: "A move to your Dash wallet may still go through. Wait for it to finish, or move again from Transfer on Home.",
     heldOther: "An earlier payment or move from Platform may still go through. Wait for it to finish.",
@@ -458,8 +464,8 @@ export const pay = {
     retryThat: "Retry that payment",
     gone: "That payment can no longer go through. Check the amount and send again.",
     recipient: {
-      core: "This is a Dash address. Pay it from your Dash wallet.",
-      shielded: "This is a shielded address. This wallet cannot pay shielded addresses from Platform yet.",
+      core: "This is a Dash address. Send to it from your Dash wallet.",
+      shielded: "This is a shielded address. This wallet cannot send to shielded addresses from Platform yet.",
       network: "This Platform address is for another network.",
       own: "This is one of your own Platform addresses.",
       invalid: "This is not a valid Platform address. Please recheck.",
@@ -487,5 +493,66 @@ export const pay = {
     amountTooSmall: "Amount is too small to swap.",
     exceedsBalance: "Amount exceeds your spendable balance.",
     watchOnly: "This watch-only wallet cannot sign Dash DEX swaps.",
+  },
+  /** Every source to every kind of address (sendMatrix.ts, SendRoute.tsx). */
+  route: {
+    /** Shielded or Platform balance paying a Dash address: the large warning above Review. */
+    warning: {
+      title: "Many merchants and exchanges won't recognize this payment",
+      text: "Sending to a Dash address straight from your {source} sends the funds out of Dash Platform, not as an ordinary Dash transaction. Shops and exchanges often can't match a payment like this to an order or a deposit. To be safe, move the funds to your Dash wallet first and send them from there.",
+      route: "Move to my Dash wallet, then send",
+      direct: "Send directly anyway",
+      directOff: "Your Platform balance can't send to a Dash address directly, so the move to your Dash wallet comes first.",
+    },
+    /** A source that pays this kind of address only through the address's own balance. */
+    moveFirst: {
+      toShielded: "{source} can't send to a Shielded address directly. Move funds to your Shielded balance, then send from there.",
+      toPlatform: "{source} can't send to a Platform address directly. Move funds to your Platform balance, then send from there.",
+      mixedToPlatform: "Mixed funds can't go to Platform directly. Move them to your Shielded balance first, then from there to your Platform balance.",
+      actionShielded: "Move to Shielded",
+      actionPlatform: "Move to Platform",
+    },
+    /** The route pays one recipient; the form holds more. */
+    oneRecipient: "Two-step sends go to one recipient at a time. Remove the other recipients to send from your {source}.",
+    confirm: {
+      title: "Send in two steps",
+      to: "To",
+      amount: "Amount",
+      from: "From",
+      step1Title: "1. Move to your Dash wallet",
+      step1Text: "{total} leaves your {source}, including a fee of about {fee}. About {arrives} arrives at a new address in your Dash wallet.",
+      step2Title: "2. Send from your Dash wallet",
+      step2Text: "Once those funds can be spent, the recipient gets exactly {amount}. Your Dash wallet pays the network fee of about {fee}.",
+      leftOver: "About {amount} left over stays in your Dash wallet.",
+      finishNote: "Step 2 waits for you: when the funds arrive, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
+      back: "Back",
+      go: "Start step 1",
+      starting: "Moving…",
+    },
+    card: {
+      title: "Two-step payments",
+      to: "{amount} from your {source}",
+      moving: "Step 1: moving the funds to your Dash wallet. This can take a few minutes.",
+      ready: "The funds are in your Dash wallet. Finish to send them to the recipient.",
+      sent: "Sent. The recipient was paid from your Dash wallet.",
+      notMoved: "Step 1 didn't go through. Nothing was sent, and the funds stayed where they were.",
+      cancelledMoved: "Cancelled. The funds stay in your Dash wallet; nothing was sent to the recipient.",
+      cancelledNotMoved: "Cancelled. Nothing was moved or sent.",
+      finish: "Finish",
+      finishing: "Sending…",
+      cancel: "Cancel",
+      dismiss: "Dismiss",
+    },
+    cancelAsk: {
+      title: "Cancel this payment?",
+      text: "The recipient won't be paid. Funds that already moved stay in your Dash wallet, where you can spend them as usual.",
+      confirm: "Cancel payment",
+    },
+    refused: {
+      open: "Another two-step payment is still open. Finish or cancel it first.",
+      changed: "The fees changed. Check the amounts and start again.",
+      cancelled: "This payment was cancelled.",
+      retry: "This step can't run now. Try again in a moment.",
+    },
   },
 } as const satisfies Tree;

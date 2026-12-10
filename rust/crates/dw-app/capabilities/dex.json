@@ -7,6 +7,7 @@
   "permissions": [
     "allow-dex-assets",
     "allow-dex-quote",
+    "allow-dex-sell-max",
     "allow-dex-orders",
     "allow-dex-refresh-order",
     "allow-dex-prepare-sell-draft",
