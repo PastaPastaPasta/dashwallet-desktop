@@ -15,7 +15,7 @@ archive="osslsigncode-$version.tar.gz"
 work=$(mktemp -d "$RUNNER_TEMP/osslsigncode.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 cd "$work"
-curl --fail --silent --show-error --location --retry 3 --output "$archive" \
+curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 300 --retry-max-time 900 --output "$archive" \
   "https://github.com/mtrojnar/osslsigncode/releases/download/$version/$archive"
 printf '%s  %s\n' "$sha256" "$archive" | shasum -a 256 -c -
 tar -xzf "$archive"
