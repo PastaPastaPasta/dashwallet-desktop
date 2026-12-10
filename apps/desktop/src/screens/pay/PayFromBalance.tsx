@@ -9,7 +9,7 @@ import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
 import { shieldedHold, useBackend, useShieldedStatus } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
-import { SummaryDisclosure } from "../../components/ReviewSummary";
+import { DetailsPanel } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
 import type { Display as Shown } from "../../format/display";
 import { FiatSecondary, FiatToggle } from "../../fiat/entry";
@@ -319,14 +319,16 @@ export function BalancePaySheet({
                 {text.text}
               </p>
               {state === "sent" && (
-                <SummaryDisclosure summary={t("transfer.outcome.details")}>
-                  <DashButton variant="tintedBlue" size="medium" data-testid="pay-balance-show" onClick={() => {
-                    close();
-                    navigate("activity");
-                  }}>
-                    {t("pay.result.show")}
-                  </DashButton>
-                </SummaryDisclosure>
+                <DetailsPanel testId="pay-balance-details" summary={t("transfer.outcome.details")}>
+                  <div className="transfer-outcome-details">
+                    <DashButton variant="tintedBlue" size="medium" data-testid="pay-balance-show" onClick={() => {
+                      close();
+                      navigate("activity");
+                    }}>
+                      {t("pay.result.show")}
+                    </DashButton>
+                  </div>
+                </DetailsPanel>
               )}
               <div className="sheet-actions">
                 {state === "pending" && (

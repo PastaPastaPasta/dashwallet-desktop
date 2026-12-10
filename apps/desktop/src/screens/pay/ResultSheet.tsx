@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { AmountText, DashButton, Icon } from "../../components/basics";
-import { SummaryDisclosure } from "../../components/ReviewSummary";
+import { DetailsPanel } from "../../components/ReviewSummary";
 import { CopyValue, DetailRow } from "../../components/detail";
 import type { UsedIcon } from "../../components/icons";
 import { Sheet } from "../../components/sheet";
@@ -118,7 +118,7 @@ export function ResultSheet({
         )}
       </div>
       {outcome.kind === "sent" ? (
-        <SummaryDisclosure testId="pay-result-details" summary={t("transfer.outcome.details")}>
+        <DetailsPanel testId="pay-result-details" summary={t("transfer.outcome.details")}>
           {facts}
           <div className="transfer-outcome-details">
             {outcome.note && <p data-testid="pay-result-note">{outcome.note}</p>}
@@ -126,7 +126,7 @@ export function ResultSheet({
               {t("pay.result.show")}
             </DashButton>
           </div>
-        </SummaryDisclosure>
+        </DetailsPanel>
       ) : facts}
       <div className="sheet-actions" style={busy ? { display: "none" } : undefined}>
         {outcome.kind === "sent" && (

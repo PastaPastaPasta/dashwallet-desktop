@@ -675,7 +675,7 @@ export const TRANSFER_STATES: TransferState[] = [
     go: async (page) => {
       await run(page, "shieldedToPlatform");
       await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved to Platform");
-      await page.getByTestId("shielded-details").locator("summary").click();
+      await page.getByTestId("shielded-details-toggle").click();
       await expect(page.getByTestId("shielded-details")).toContainText("Moved to your Platform address");
     },
   },

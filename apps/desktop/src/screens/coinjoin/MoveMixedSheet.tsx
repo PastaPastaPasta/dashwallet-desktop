@@ -7,7 +7,7 @@
 import { useId } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
-import { confirmedFees, paidFee, ReviewSummary, SummaryDisclosure } from "../../components/ReviewSummary";
+import { confirmedFees, DetailsPanel, paidFee, ReviewSummary } from "../../components/ReviewSummary";
 import { TransferOutcome } from "../../components/TransferOutcome";
 import { Sheet } from "../../components/sheet";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
@@ -134,9 +134,9 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
                 duffs={exact}
                 fees={[{ label: t("transfer.review.networkFee"), credits: BigInt(planFee(plan)) * CREDITS_PER_DUFF, testId: "move-mixed-fee" }]}
               />
-              <SummaryDisclosure summary={t("transfer.outcome.details")}>
+              <DetailsPanel testId="move-mixed-plan-details" summary={t("transfer.outcome.details")}>
                 <dl className="detail-list">{mixedRows(plan.fullyMixed, plan.notFullyMixed)}</dl>
-              </SummaryDisclosure>
+              </DetailsPanel>
               {combinedNote(plan.fullyMixed)}
               <p className="sheet-text" data-testid="move-mixed-transactions">
                 {MOVE_COPY.confirm.transactions(plan.chunks.length)}
@@ -165,9 +165,9 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
                   { label: t("transfer.review.poolFee"), credits: BigInt(quote.poolFeeCredits), testId: "move-mixed-pool-fee" },
                 ]}
               />
-              <SummaryDisclosure summary={t("transfer.outcome.details")}>
+              <DetailsPanel testId="move-mixed-plan-details" summary={t("transfer.outcome.details")}>
                 <dl className="detail-list">{mixedRows(quote.fullyMixedDuffs, quote.notFullyMixedDuffs)}</dl>
-              </SummaryDisclosure>
+              </DetailsPanel>
               {combinedNote(quote.fullyMixedDuffs)}
               {actions(MOVE_COPY.confirm.move, "move-mixed-confirm", () => void flow.move())}
             </>

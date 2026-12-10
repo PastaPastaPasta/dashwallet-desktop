@@ -151,7 +151,7 @@ test.describe("Live transfer steps", () => {
       await expect(list.locator('[data-stage="coreAssetLock"]')).toHaveCount(0);
       await release(page);
       await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
-      await page.getByTestId("platform-fund-details").locator("summary").click();
+      await page.getByTestId("platform-fund-details-toggle").click();
       await expect(list.locator('[data-state="done"]')).toHaveCount(RESUME_PLATFORM_FUND_STAGES.length);
       expect(await callsOf(page, "resume_platform_fund")).toBe(1);
       expect(await callsOf(page, "platform_fund")).toBe(0);
@@ -167,7 +167,7 @@ test.describe("Live transfer steps", () => {
       await expect(list.locator('[data-stage="refreshShielded"]')).toHaveCount(0);
       await release(page);
       await expect(page.getByTestId("shielded-outcome-title")).toBeVisible();
-      await page.getByTestId("shielded-details").locator("summary").click();
+      await page.getByTestId("shielded-details-toggle").click();
       await expect(list.locator('[data-state="done"]')).toHaveCount(route === "coreToShielded" ? 4 : 3);
     });
   }

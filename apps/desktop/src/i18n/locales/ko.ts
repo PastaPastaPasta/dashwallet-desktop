@@ -46,6 +46,7 @@ export const ko: Record<string, Message> = {
   "transfer.review.rows.total": "합계",
   "transfer.review.rows.totalAbout": "합계(약)",
   "transfer.review.rows.totalAtMost": "합계(최대)",
+  "transfer.review.feesLine": "{label}: {amount}",
   "transfer.review.sources.mixed": "CoinJoin 잔액",
   "transfer.review.sources.identity": "ID 잔액",
   "transfer.review.networkFee": "네트워크 수수료",

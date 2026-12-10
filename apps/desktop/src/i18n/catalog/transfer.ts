@@ -65,6 +65,8 @@ export const transfer = {
       totalAbout: "Total, about",
       totalAtMost: "Total, up to",
     },
+    /** The fees line's name for a screen reader: its label, then the fees. */
+    feesLine: "{label}: {amount}",
     /** From, for the ends that are not one of `pools`. */
     sources: { mixed: "CoinJoin balance", identity: "Identity balance" },
     networkFee: "Network fee",

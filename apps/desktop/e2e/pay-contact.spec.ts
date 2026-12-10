@@ -126,7 +126,7 @@ test("IOS-050 pays a frequent contact; the confirm sheet names them and Activity
   await expect(sheet.getByTestId("pay-confirm-send")).toHaveText("Send");
   await send(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
-  await page.getByTestId("pay-result-details").locator("summary").click();
+  await page.getByTestId("pay-result-details-toggle").click();
   await page.getByTestId("pay-result-show").click();
   await expect(page.getByTestId("tx-detail-contact")).toContainText("Bob Builder");
   // The fixture recorded the contact's payment at its reserved address, attributed to Bob.
