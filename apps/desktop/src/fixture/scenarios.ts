@@ -2288,7 +2288,7 @@ const SCENARIOS = {
     ];
     return w;
   },
-  /** The funded wallet watch-only: Pay opens Advanced: unsigned transaction (PSBT), Review makes a
+  /** The funded wallet watch-only: Pay opens Advanced ▸ Unsigned transaction (PSBT), Review makes a
    * PSBT, and the confirm sheet offers Create Unsigned only (P15, U-05 D18). */
   "watch-only": (t) => {
     const w = base(t);

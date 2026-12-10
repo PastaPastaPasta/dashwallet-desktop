@@ -69,6 +69,56 @@ test("Send keeps every control where it was while hints, errors, the fee and a b
   expect(errors).toEqual([]);
 });
 
+for (const scenario of ["funded", "shielded-held"] as const) {
+  test(`a Dash address keeps the balances where they are whichever one pays (${scenario})`, async ({ page }) => {
+    const errors = await openSend(page, { scenario });
+    await page.getByTestId("pay-address").fill(PAYEE);
+    await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
+    const tiles = ["pay-from-core", "pay-from-mixed", "pay-from-shielded", "pay-from-platform"] as const;
+    const amount = page.getByTestId("pay-amount");
+    const warning = page.getByTestId("pay-route-warning");
+    const pick = (source: string) => page.getByTestId(`pay-from-${source}`).getByRole("radio").check();
+    const amountTop = async () => (await amount.boundingBox())!.y;
+    await pick("core");
+    await expect(page.getByTestId("pay-subtract-fee")).toBeVisible();
+    const before = await boxes(page, tiles);
+    for (const box of before) expect(box).not.toBeNull();
+    const top = await amountTop();
+
+    for (const source of ["shielded", "platform"] as const) {
+      await pick(source);
+      await expect(warning).toHaveAttribute("data-source", source);
+      await expect(page.getByTestId("pay-subtract-fee")).toHaveCount(0);
+      expect(await boxes(page, tiles), `${source} picked`).toEqual(before);
+      expect(await amountTop(), `the amount with ${source} picked`).toBe(top);
+
+      await amount.fill("abc");
+      await expect(amount).toHaveAttribute("aria-invalid", "true");
+      expect(await boxes(page, tiles), `${source}: an amount error`).toEqual(before);
+      await amount.fill("0.5");
+      await expect(amount).toHaveAttribute("aria-invalid", "false");
+      expect(await boxes(page, tiles), `${source}: an amount`).toEqual(before);
+
+      if (source === "shielded") {
+        const held = page.getByTestId("pay-shielded-held");
+        await expect(held).toHaveCount(scenario === "shielded-held" ? 1 : 0);
+        if (scenario === "shielded-held") {
+          const last = before[before.length - 1]!;
+          expect((await held.boundingBox())!.y, "what is held, under the tiles").toBeGreaterThanOrEqual(last.y + last.height);
+        }
+      }
+
+      await pick("mixed");
+      await expect(warning).toHaveCount(0);
+      expect(await boxes(page, tiles), `Mixed after ${source}`).toEqual(before);
+      await pick("core");
+      await expect(page.getByTestId("pay-subtract-fee")).toBeVisible();
+      expect(await boxes(page, tiles), `the Dash wallet after ${source}`).toEqual(before);
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
 test("every way to name the recipient keeps its name, takes the keyboard in reading order and still works", async ({ page }) => {
   const errors = await openSend(page);
   const sources = [

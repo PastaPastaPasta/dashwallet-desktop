@@ -234,6 +234,7 @@ export function FormField({
   error,
   hint,
   aside,
+  kept = false,
   children,
 }: {
   label: string;
@@ -241,6 +242,8 @@ export function FormField({
   hint?: ReactNode;
   /** A small control on the line under the field, beside the error or hint (the amount's "Subtract fee"). */
   aside?: ReactNode;
+  /** Keeps that line's room while the field has nothing to say, so what follows it does not move. */
+  kept?: boolean;
   children: (props: { id: string; "aria-invalid": boolean; "aria-describedby": string | undefined }) => ReactNode;
 }) {
   const id = useId();
@@ -260,7 +263,7 @@ export function FormField({
     <div className="form-field">
       <label htmlFor={id}>{label}</label>
       {children({ id, "aria-invalid": !!error, "aria-describedby": described })}
-      {aside ? (
+      {aside || kept ? (
         <div className="form-field-foot">
           <span className="form-field-said">{said}</span>
           {aside}

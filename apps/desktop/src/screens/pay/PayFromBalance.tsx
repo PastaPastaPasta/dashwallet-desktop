@@ -26,12 +26,14 @@ import { nextMoveText } from "./sendMatrix";
  * move that comes first when it pays through another balance (`onNext`), or that the form started
  * on it (`chosenForYou`), so the choice is never a silent one. A tile that is not picked keeps its
  * reason for a screen reader and as its tooltip. */
-export function FromStep({ rows, source, onChange, chosenForYou = false, onNext }: {
+export function FromStep({ rows, source, onChange, chosenForYou = false, onNext, held = null }: {
   rows: readonly FromRow[];
   source: PaySource;
   onChange: (s: PaySource) => void;
   chosenForYou?: boolean;
   onNext?: (move: NonNullable<FromRow["next"]>) => void;
+  /** What part of the picked Shielded balance waits on an earlier payment. */
+  held?: string | null;
 }) {
   const t = useT();
   const id = useId();
@@ -97,6 +99,11 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext 
             </DashButton>
           </span>
         )}
+        {held && (
+          <span className="pay-from-note pay-from-held" data-testid="pay-shielded-held">
+            {held}
+          </span>
+        )}
       </div>
     </fieldset>
   );
@@ -115,7 +122,7 @@ export function BalanceAmount({ shown, amount, inputRef, max, error = null }: {
   const t = useT();
   const { fiat } = amount;
   return (
-    <FormField label={t("pay.form.amount", { unit: fiat.unitName })} error={fiat.error ?? amount.error ?? error} hint={fiat.toggle.shown ? <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" /> : undefined}>
+    <FormField kept label={t("pay.form.amount", { unit: fiat.unitName })} error={fiat.error ?? amount.error ?? error} hint={fiat.toggle.shown ? <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" /> : undefined}>
       {(p) => (
         <span className="amount-entry">
           <input {...p} ref={inputRef} data-testid="pay-amount" value={fiat.value} inputMode="decimal" autoComplete="off" placeholder={fiat.placeholder} onChange={(e) => fiat.onChange(e.target.value)} />

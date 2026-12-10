@@ -3451,6 +3451,10 @@ select.verbatim,
   flex: none;
 }
 
+.pay-from-held {
+  flex-basis: 100%;
+}
+
 /* Shielded or Platform to a Dash address: the warning and its two choices (SendRoute.tsx). */
 .pay-route-warning {
   display: grid;

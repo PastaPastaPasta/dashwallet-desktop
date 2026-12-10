@@ -718,10 +718,7 @@ export function Pay({
             ) : (
               <section className="pay-section pay-amount-main">
                 {shieldedActive ? (
-                  <>
-                    <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} />
-                    {shielded.held && <p className="field-hint" data-testid="pay-shielded-held">{shielded.held}</p>}
-                  </>
+                  <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} />
                 ) : balance.active || routeFromPlatform ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
                   <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} />
                 )}
@@ -753,7 +750,7 @@ export function Pay({
             ))}
             {!external && (
               <section className="pay-section">
-                <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} />
+                <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} />
               </section>
             )}
             {platformPay && (
