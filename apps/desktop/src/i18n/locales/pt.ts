@@ -35,7 +35,7 @@ export const pt: Record<string, Message> = {
   "pay.route.confirm.step2Text": "Assim que esses fundos puderem ser gastos, o destinatário recebe exatamente {amount}. Sua carteira Dash paga a taxa de rede de cerca de {fee}.",
   "pay.route.confirm.leftOver": "A sobra de cerca de {amount} fica na sua carteira Dash.",
   "pay.route.confirm.finishNote": "A etapa 2 espera por você: quando os fundos chegarem, Concluir os envia. Até lá, você pode cancelar e manter os fundos na sua carteira Dash.",
-  "pay.route.confirm.finishNoteAuto": "A etapa 2 acontece sozinha: se os fundos chegarem até 5 minutos após um desbloqueio e dentro do seu limite de gastos, eles são enviados ao destinatário na hora; senão, são enviados no próximo desbloqueio, ou Concluir os envia. Você pode cancelar antes e manter os fundos na sua carteira Dash.",
+  "pay.route.confirm.finishNoteAuto": "A etapa 2 acontece sozinha: se os fundos chegarem até 5 minutos após um desbloqueio e dentro do que resta do seu limite de gastos, eles são enviados ao destinatário na hora; senão, são enviados no próximo desbloqueio, ou Concluir os envia. Você pode cancelar antes e manter os fundos na sua carteira Dash.",
   "pay.route.confirm.finishNoteAutoOpen": "A etapa 2 acontece sozinha: quando os fundos chegarem, eles são enviados ao destinatário. Se o DashPay Desktop foi fechado nesse meio-tempo, Concluir os envia. Você pode cancelar antes e manter os fundos na sua carteira Dash.",
   "pay.route.confirm.back": "Voltar",
   "pay.route.confirm.go": "Iniciar etapa 1",

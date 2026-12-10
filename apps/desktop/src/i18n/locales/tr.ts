@@ -35,7 +35,7 @@ export const tr: Record<string, Message> = {
   "pay.route.confirm.step2Text": "Bu fonlar harcanabilir olduğunda alıcı tam olarak {amount} alır. Yaklaşık {fee} tutarındaki ağ ücretini Dash cüzdanınız öder.",
   "pay.route.confirm.leftOver": "Artan yaklaşık {amount}, Dash cüzdanınızda kalır.",
   "pay.route.confirm.finishNote": "2. adım sizi bekler: fonlar ulaştığında Tamamla onları gönderir. O zamana kadar iptal edip fonları Dash cüzdanınızda tutabilirsiniz.",
-  "pay.route.confirm.finishNoteAuto": "2. adım kendiliğinden çalışır: fonlar bir kilit açmadan sonraki 5 dakika içinde ve harcama limitiniz dahilinde ulaşırsa hemen alıcıya gönderilir; aksi hâlde bir sonraki kilit açışta gönderilir ya da Tamamla gönderir. O zamana kadar iptal edip fonları Dash cüzdanınızda tutabilirsiniz.",
+  "pay.route.confirm.finishNoteAuto": "2. adım kendiliğinden çalışır: fonlar bir kilit açmadan sonraki 5 dakika içinde ve kalan harcama limitiniz dahilinde ulaşırsa hemen alıcıya gönderilir; aksi hâlde bir sonraki kilit açışta gönderilir ya da Tamamla gönderir. O zamana kadar iptal edip fonları Dash cüzdanınızda tutabilirsiniz.",
   "pay.route.confirm.finishNoteAutoOpen": "2. adım kendiliğinden çalışır: fonlar ulaştığında alıcıya gönderilir. Bu arada DashPay Desktop kapatıldıysa Tamamla gönderir. O zamana kadar iptal edip fonları Dash cüzdanınızda tutabilirsiniz.",
   "pay.route.confirm.back": "Geri",
   "pay.route.confirm.go": "1. adımı başlat",

@@ -35,7 +35,7 @@ export const de: Record<string, Message> = {
   "pay.route.confirm.step2Text": "Sobald diese Mittel ausgegeben werden können, erhält der Empfänger genau {amount}. Deine Dash-Wallet zahlt die Netzwerkgebühr von etwa {fee}.",
   "pay.route.confirm.leftOver": "Ein Rest von etwa {amount} bleibt in deiner Dash-Wallet.",
   "pay.route.confirm.finishNote": "Schritt 2 wartet auf dich: Wenn die Mittel ankommen, sendet „Abschließen“ sie. Bis dahin kannst du abbrechen und die Mittel in deiner Dash-Wallet behalten.",
-  "pay.route.confirm.finishNoteAuto": "Schritt 2 läuft von selbst: Kommen die Mittel innerhalb von 5 Minuten nach einem Entsperren und innerhalb deines Ausgabelimits an, werden sie sofort an den Empfänger gesendet; sonst beim nächsten Entsperren, oder du sendest sie mit „Abschließen“. Bis dahin kannst du abbrechen und die Mittel in deiner Dash-Wallet behalten.",
+  "pay.route.confirm.finishNoteAuto": "Schritt 2 läuft von selbst: Kommen die Mittel innerhalb von 5 Minuten nach einem Entsperren und innerhalb des Rests deines Ausgabelimits an, werden sie sofort an den Empfänger gesendet; sonst beim nächsten Entsperren, oder du sendest sie mit „Abschließen“. Bis dahin kannst du abbrechen und die Mittel in deiner Dash-Wallet behalten.",
   "pay.route.confirm.finishNoteAutoOpen": "Schritt 2 läuft von selbst: Wenn die Mittel ankommen, werden sie an den Empfänger gesendet. War DashPay Desktop zwischendurch geschlossen, sendest du sie mit „Abschließen“. Bis dahin kannst du abbrechen und die Mittel in deiner Dash-Wallet behalten.",
   "pay.route.confirm.back": "Zurück",
   "pay.route.confirm.go": "Schritt 1 starten",

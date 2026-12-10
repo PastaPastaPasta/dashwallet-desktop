@@ -35,7 +35,7 @@ export const ko: Record<string, Message> = {
   "pay.route.confirm.step2Text": "이 자금을 사용할 수 있게 되면 받는 사람이 받는 금액은 정확히 {amount}입니다. 약 {fee}의 네트워크 수수료는 Dash 지갑에서 냅니다.",
   "pay.route.confirm.leftOver": "남는 금액(약 {amount})은 Dash 지갑에 그대로 남습니다.",
   "pay.route.confirm.finishNote": "2단계는 사용자의 조작을 기다립니다. 자금이 도착하면 완료를 눌러 보내세요. 그 전에는 취소하고 자금을 Dash 지갑에 그대로 둘 수 있습니다.",
-  "pay.route.confirm.finishNoteAuto": "2단계는 자동으로 진행됩니다. 잠금 해제 후 5분 안에 지출 한도 내에서 자금이 도착하면 바로 받는 사람에게 보내집니다. 그렇지 않으면 다음에 잠금을 해제할 때 보내지거나, 완료를 눌러 보낼 수 있습니다. 그 전에 취소하면 자금은 Dash 지갑에 남습니다.",
+  "pay.route.confirm.finishNoteAuto": "2단계는 자동으로 진행됩니다. 잠금 해제 후 5분 안에 남은 지출 한도 내에서 자금이 도착하면 바로 받는 사람에게 보내집니다. 그렇지 않으면 다음에 잠금을 해제할 때 보내지거나, 완료를 눌러 보낼 수 있습니다. 그 전에 취소하면 자금은 Dash 지갑에 남습니다.",
   "pay.route.confirm.finishNoteAutoOpen": "2단계는 자동으로 진행됩니다. 자금이 도착하면 받는 사람에게 보내집니다. 그사이 DashPay Desktop을 닫았다면 완료를 눌러 보내세요. 그 전에 취소하면 자금은 Dash 지갑에 남습니다.",
   "pay.route.confirm.back": "뒤로",
   "pay.route.confirm.go": "1단계 시작",

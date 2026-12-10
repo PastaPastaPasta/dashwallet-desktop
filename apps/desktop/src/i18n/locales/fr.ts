@@ -35,7 +35,7 @@ export const fr: Record<string, Message> = {
   "pay.route.confirm.step2Text": "Dès que ces fonds peuvent être dépensés, le destinataire reçoit exactement {amount}. Votre portefeuille Dash paie les frais de réseau d’environ {fee}.",
   "pay.route.confirm.leftOver": "Le reste, environ {amount}, demeure dans votre portefeuille Dash.",
   "pay.route.confirm.finishNote": "L’étape 2 vous attend : lorsque les fonds arrivent, Terminer les envoie. D’ici là, vous pouvez annuler et garder les fonds dans votre portefeuille Dash.",
-  "pay.route.confirm.finishNoteAuto": "L’étape 2 se fait toute seule : si les fonds arrivent dans les 5 minutes qui suivent un déverrouillage et dans votre limite de dépense, ils sont envoyés au destinataire aussitôt ; sinon, ils le sont au prochain déverrouillage, ou Terminer les envoie. Vous pouvez annuler avant et garder les fonds dans votre portefeuille Dash.",
+  "pay.route.confirm.finishNoteAuto": "L’étape 2 se fait toute seule : si les fonds arrivent dans les 5 minutes qui suivent un déverrouillage et dans ce qui reste de votre limite de dépense, ils sont envoyés au destinataire aussitôt ; sinon, ils le sont au prochain déverrouillage, ou Terminer les envoie. Vous pouvez annuler avant et garder les fonds dans votre portefeuille Dash.",
   "pay.route.confirm.finishNoteAutoOpen": "L’étape 2 se fait toute seule : à l’arrivée des fonds, ils sont envoyés au destinataire. Si DashPay Desktop a été fermé entre-temps, Terminer les envoie. Vous pouvez annuler avant et garder les fonds dans votre portefeuille Dash.",
   "pay.route.confirm.back": "Retour",
   "pay.route.confirm.go": "Lancer l’étape 1",

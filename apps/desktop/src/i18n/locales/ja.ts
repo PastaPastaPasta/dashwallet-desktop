@@ -35,7 +35,7 @@ export const ja: Record<string, Message> = {
   "pay.route.confirm.step2Text": "その資金が使えるようになると、受取人はちょうど {amount} を受け取ります。約 {fee} のネットワーク手数料は Dash ウォレットが支払います。",
   "pay.route.confirm.leftOver": "残りの約 {amount} は Dash ウォレットに残ります。",
   "pay.route.confirm.finishNote": "ステップ 2 はあなたの操作を待ちます。資金が届いたら「完了」で送金されます。それまではキャンセルして、資金を Dash ウォレットに残しておくこともできます。",
-  "pay.route.confirm.finishNoteAuto": "ステップ 2 は自動で行われます。ロック解除から 5 分以内に、利用限度額の範囲で資金が届けば、すぐに受取人に送金されます。そうでなければ次にロックを解除したときに送金されるか、「完了」で送金できます。それまではキャンセルでき、資金は Dash ウォレットに残ります。",
+  "pay.route.confirm.finishNoteAuto": "ステップ 2 は自動で行われます。ロック解除から 5 分以内に、利用限度額の残りの範囲で資金が届けば、すぐに受取人に送金されます。そうでなければ次にロックを解除したときに送金されるか、「完了」で送金できます。それまではキャンセルでき、資金は Dash ウォレットに残ります。",
   "pay.route.confirm.finishNoteAutoOpen": "ステップ 2 は自動で行われます。資金が届くと受取人に送金されます。その間に DashPay Desktop を閉じていた場合は、「完了」で送金してください。それまではキャンセルでき、資金は Dash ウォレットに残ります。",
   "pay.route.confirm.back": "戻る",
   "pay.route.confirm.go": "ステップ 1 を開始",

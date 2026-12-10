@@ -600,7 +600,9 @@ impl NetworkSession {
     ) -> Result<Vec<RouteView>, EngineError> {
         let mut views = self.route_views_as(wallet, evidence, false).await?;
         for v in &mut views {
-            if v.auto == RouteAuto::Armed && !self.route_auto_usable(&v.record).await? {
+            if v.auto == RouteAuto::Armed
+                && !self.route_auto_usable(&v.record).await.unwrap_or(false)
+            {
                 v.auto = RouteAuto::Off;
             }
         }
@@ -933,11 +935,11 @@ impl NetworkSession {
         self: &Arc<Self>,
     ) -> Result<Vec<(WalletId, String, Result<RouteView, EngineError>)>, EngineError> {
         let auto = &self.route_auto;
-        if auto.unlocked.swap(false, Ordering::SeqCst) {
-            if let Err(e) = self.route_auto_rearm().await {
-                auto.unlocked.store(true, Ordering::SeqCst);
-                return Err(e);
-            }
+        if auto.unlocked.swap(false, Ordering::SeqCst)
+            && let Err(e) = self.route_auto_rearm().await
+        {
+            auto.unlocked.store(true, Ordering::SeqCst);
+            return Err(e);
         }
         let armed: Vec<AutoKey> = auto.armed.lock().unwrap().iter().cloned().collect();
         if armed.is_empty() {
@@ -948,6 +950,12 @@ impl NetworkSession {
             LockState::Unlocked | LockState::Unencrypted
         ) || self.route_auto_offline()
         {
+            return Ok(Vec::new());
+        }
+        // An encrypted vault's window closed: nothing can sign before the
+        // next full unlock, so no route is read.
+        let vault = self.vault();
+        if vault.status().encrypted && !vault.signing_window_open() {
             return Ok(Vec::new());
         }
         let mut outcomes = Vec::new();
@@ -966,6 +974,12 @@ impl NetworkSession {
             return false;
         }
         self.hub.tracker().snapshot().connected_peers == 0
+    }
+
+    /// An encrypted vault whose open signing window can't issue `cap` now.
+    fn route_auto_window_short(&self, cap: u64) -> bool {
+        let vault = self.vault();
+        vault.status().encrypted && vault.signing_window_remaining().is_none_or(|r| r < cap)
     }
 
     /// After a full unlock: arms every open route whose Start consented.
@@ -996,6 +1010,8 @@ impl NetworkSession {
     ) -> Option<Result<RouteView, EngineError>> {
         let (wallet, id) = (key.0, key.1.as_str());
         let view = match self.route_record(wallet, id).await {
+            // The window can't cover it: no wallet read until it can.
+            Ok(record) if self.route_auto_window_short(route_finish_cap(&record)) => return None,
             Ok(record) => {
                 self.route_view(wallet, record, Step1Evidence::Unknown, false)
                     .await
@@ -1034,8 +1050,7 @@ impl NetworkSession {
         }
         // The signing window must cover step 2 now; otherwise the next full
         // unlock opens a fresh one. Checked first so nothing is charged.
-        let vault = self.vault();
-        if vault.status().encrypted && vault.signing_window_remaining().is_none_or(|r| r < cap) {
+        if self.route_auto_window_short(cap) {
             return None;
         }
         // One attempt per arming: a refusal waits for Finish or the next unlock.
