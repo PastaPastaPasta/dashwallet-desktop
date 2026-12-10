@@ -323,6 +323,7 @@ export function RequestPanel({
 /** `opened`: which opening of a link this is (`payLinks`): each opening fetches the request again,
  * a remount of the same one (after a lock) shows the answer it had. */
 export function PaymentRequestPay({ link, opened: openedAs, walletId, network }: { link: PaymentRequestLink; opened: number; walletId: string; network: NetworkInfo }) {
+  const t = useT();
   const b = useBackend();
   const client = useQueryClient();
   const shown = useDisplay(network);
@@ -351,6 +352,15 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
   const draft = useRequestDraft(walletId, locked, request);
   const sheets = usePaySheets(`request:${walletId}:${request?.id ?? "none"}`, walletId, draft, () => undefined);
   const { phase } = sheets;
+  // The order has its payment now: the page says so, and offers no second one.
+  const recordPaid = (txid: string) =>
+    client.setQueryData<Bip70Open>(queryKey, (o) => (o?.kind === "ready" ? { ...o, request: { ...o.request, paidTxid: txid } } : o));
+  const sentInBackground = phase.kind === "result" && phase.dismissed && phase.outcome.kind === "sent" ? phase.outcome.txid : null;
+  useEffect(() => {
+    if (sentInBackground === null) return;
+    recordPaid(sentInBackground);
+    sheets.done(false);
+  }, [sentInBackground, recordPaid, sheets]);
   const nowMs = useNow(request?.expiresAt, phase.kind === "editing");
   const live = request !== null && requestLive(request.expiresAt, nowMs);
   const spec = useMemo(() => (request ? requestSpec(request) : null), [request]);
@@ -379,7 +389,7 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
         reviewRef={reviewButton}
         sentBefore={sentBefore}
         onReview={() => {
-          if (!spec || !estimate.data || !request || !requestLive(request.expiresAt, Date.now())) return;
+          if (phase.kind !== "editing" || !spec || !estimate.data || !request || !requestLive(request.expiresAt, Date.now())) return;
           sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change, spec.more), spec);
         }}
         onRetry={() => setAttempt((n) => n + 1)}
@@ -403,8 +413,13 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
           onSend={sheets.begin}
         />
       )}
-      {phase.kind === "sending" && <SendingSheet sending={phase.sending} network={network} />}
-      {phase.kind === "result" && (
+      {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
+      {phase.kind === "sending" && phase.dismissed && (
+        <p className="field-hint" role="status" data-testid="pay-request-sending">
+          {t("pay.confirm.sending")}
+        </p>
+      )}
+      {phase.kind === "result" && sentInBackground === null && (
         <ResultSheet
           outcome={phase.outcome}
           network={network}
@@ -413,11 +428,8 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
           retrying={phase.retrying}
           onRetry={sheets.retry}
           onDone={(show) => {
-            // The order has its payment now: the page says so, and offers no second one.
             const { outcome } = phase;
-            if (outcome.kind !== "failed") {
-              client.setQueryData<Bip70Open>(queryKey, (o) => (o?.kind === "ready" ? { ...o, request: { ...o.request, paidTxid: outcome.txid } } : o));
-            }
+            if (outcome.kind !== "failed") recordPaid(outcome.txid);
             sheets.done(show);
           }}
         />
