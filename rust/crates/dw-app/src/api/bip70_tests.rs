@@ -601,6 +601,45 @@ fn request_links_read_dash_and_pay_with_r() {
     assert_eq!(request_host("nope"), None);
 }
 
+/// BIP21: a `req-` key the wallet does not know must not be acted on. A
+/// link with one is no payment request and leaves no address to pay: it
+/// is refused as dash-qt refuses the plain URI. dash-qt's own `req-` keys
+/// and `req-r` still read as a request.
+#[test]
+fn an_unknown_required_key_is_no_request_and_no_fallback() {
+    let unparsable = UriParse::Rejected { reason: crate::api::send::uri::UriRejected::Unparsable };
+    for uri in [
+        format!("dash:{REGTEST_A}?amount=0.5&req-foo=1&r=https://m.example/pr"),
+        format!("dash:{REGTEST_A}?req-foo=1&amount=0.5&r=https%3A%2F%2Fm.example%2Fpr"),
+        "dash:?r=https://m.example/pr&req-flux=1".to_owned(),
+        format!("dash:{REGTEST_A}?amount=0.5&req-user=bob&r=https://m.example/pr"),
+    ] {
+        assert_eq!(parse_payment_uri("regtest", &uri).unwrap(), unparsable, "{uri}");
+        assert_eq!(request_link("regtest", &uri), None, "{uri}");
+        assert_eq!(request_link("regtest", &uri.replacen("dash:", "pay:", 1)), None, "{uri}");
+    }
+    let known = format!(
+        "dash:{REGTEST_A}?req-amount=0.5&req-label=Shop&req-message=hi&req-IS=1&req-r=https://m.example/pr"
+    );
+    assert!(matches!(
+        parse_payment_uri("regtest", &known).unwrap(),
+        UriParse::PaymentRequest { .. }
+    ));
+    let (r, fallback) = request_link("regtest", &known).unwrap();
+    assert_eq!(r, "https://m.example/pr");
+    assert_eq!(fallback.unwrap().amount, Some(50_000_000));
+
+    // The merchant does not answer: no request, and no address to pay.
+    let pki = TestPki::new("Sticker Shop Ltd");
+    let (demo, _) = demo_with_wallet(&pki);
+    let (base, seen) = stub(vec![]);
+    assert_eq!(
+        open(&demo, &format!("dash:{REGTEST_A}?amount=0.5&req-foo=1&r={base}/pr")),
+        json!({ "kind": "failed", "reason": { "kind": "invalidLink" }, "fallback": null })
+    );
+    assert!(seen.lock().unwrap().is_empty());
+}
+
 /// The Payment (with its refund address) goes to the payment URL only: a
 /// redirect there is not followed, and reads as not acknowledged.
 #[test]

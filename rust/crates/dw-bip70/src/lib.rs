@@ -345,26 +345,34 @@ pub fn verify_request_with_roots(
 impl VerifiedRequest {
     /// The key the wallet records this request's payment under, so it is
     /// paid at most once: the payment URL and merchant data (the order a
-    /// merchant posts back to), else the request URL; and the outputs when
-    /// the merchant gave no merchant data, so a fixed endpoint's separate
-    /// invoices stay apart.
+    /// merchant posts back to), else the request URL; and the outputs, in
+    /// sorted order, when the merchant gave no (or empty) merchant data, so
+    /// a fixed endpoint's separate invoices stay apart. URL fragments are
+    /// not sent to the server, so they are left out.
     pub fn order_key(&self, request_url: &str) -> [u8; 32] {
+        let url = self.payment_url.as_ref().map_or(request_url, Url::as_str);
+        let url = url.split_once('#').map_or(url, |(u, _)| u);
+        let mut outputs: Vec<(Vec<u8>, u64)> = (self.outputs.iter())
+            .map(|o| (o.address.script_pubkey().to_bytes(), o.amount))
+            .collect();
+        outputs.sort_unstable();
         let mut ctx = digest::Context::new(&digest::SHA256);
         let mut field = |bytes: &[u8]| {
             ctx.update(&(bytes.len() as u64).to_be_bytes());
             ctx.update(bytes);
         };
         field(b"dw-bip70-order-v1");
-        match &self.payment_url {
-            Some(url) => field(url.as_str().as_bytes()),
-            None => field(request_url.as_bytes()),
-        }
-        match &self.merchant_data {
-            Some(data) => field(data),
+        field(url.as_bytes());
+        match self.merchant_data.as_deref().filter(|d| !d.is_empty()) {
+            Some(data) => {
+                field(b"merchant-data");
+                field(data);
+            }
             None => {
-                for out in &self.outputs {
-                    field(out.address.script_pubkey().as_bytes());
-                    field(&out.amount.to_be_bytes());
+                field(b"outputs");
+                for (script, amount) in &outputs {
+                    field(script);
+                    field(&amount.to_be_bytes());
                 }
             }
         }

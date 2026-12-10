@@ -127,16 +127,34 @@ impl PaymentRequestLink {
     /// `text` as a payment request link, when it is a `dash:`/`pay:` URI
     /// with an `r=` URL.
     pub(crate) fn of(text: &str) -> Option<PaymentRequestLink> {
-        let scheme = text.trim().split_once(':')?.0.to_ascii_lowercase();
-        if scheme != "dash" && scheme != "pay" {
-            return None;
-        }
-        let r = dw_uri::ext::parse_payment_uri(text)?.r?;
+        let (_, r) = request_uri(text)?;
         Some(PaymentRequestLink {
             uri: text.trim().to_owned(),
             host: crate::api::bip70::request_host(&r),
         })
     }
+}
+
+/// The `req-` keys a wallet may act on: dash-qt's (`label`, `message`,
+/// `amount`, `IS`) and the payment request URL itself (`r`).
+const KNOWN_REQUIRED_KEYS: [&str; 5] = ["label", "message", "amount", "IS", "r"];
+
+/// `text` as a `dash:`/`pay:` URI with a payment request URL (`r=`), and
+/// that URL. `None` also for a `req-` key outside [`KNOWN_REQUIRED_KEYS`]
+/// (BIP21: the wallet must not act on it), which dash-qt's handler then
+/// refuses as [`UriRejected::Unparsable`].
+pub(crate) fn request_uri(text: &str) -> Option<(dw_uri::ext::PaymentRequest, String)> {
+    let text = text.trim();
+    let scheme = text.split_once(':')?.0.to_ascii_lowercase();
+    if scheme != "dash" && scheme != "pay" {
+        return None;
+    }
+    let req = dw_uri::ext::parse_payment_uri(text)?;
+    if (req.required_fields.iter()).any(|k| !KNOWN_REQUIRED_KEYS.contains(&k.as_str())) {
+        return None;
+    }
+    let r = req.r.clone()?;
+    Some((req, r))
 }
 
 /// QR code modules, row-major: `modules[y * size + x]`, `true` = dark.

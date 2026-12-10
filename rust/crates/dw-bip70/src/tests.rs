@@ -455,6 +455,41 @@ fn the_order_key_follows_the_order_not_the_fetch() {
         bare(1_000).order_key("https://r/1"),
         bare(1_000).order_key("https://r/2")
     );
+    // A fragment is not sent, so it names the same order.
+    assert_eq!(
+        bare(1_000).order_key("https://r/1#a"),
+        bare(1_000).order_key("https://r/1")
+    );
+    let mut fragment = two_outputs();
+    fragment.payment_url = fragment.payment_url.map(|u| format!("{u}#x"));
+    assert_eq!(
+        verify_request(&pki.sign(&fragment), &c)
+            .unwrap()
+            .order_key("https://r/1"),
+        first.order_key("https://r/1")
+    );
+    // Without merchant data, the outputs in any order are one order; empty
+    // merchant data is none, so its invoices stay apart by their outputs.
+    let b = addr(MAIN_B, Network::Mainnet);
+    let pair = |outputs: &[(&Address, u64)], data: Option<Vec<u8>>| {
+        let mut d = details("main", outputs, None, None);
+        d.merchant_data = data;
+        verify_request(&unsigned(&d), &c)
+            .unwrap()
+            .order_key("https://r/1")
+    };
+    assert_eq!(
+        pair(&[(&a, 1_000), (&b, 2_000)], None),
+        pair(&[(&b, 2_000), (&a, 1_000)], None)
+    );
+    assert_eq!(
+        pair(&[(&a, 1_000)], Some(Vec::new())),
+        pair(&[(&a, 1_000)], None)
+    );
+    assert_ne!(
+        pair(&[(&a, 1_000)], Some(Vec::new())),
+        pair(&[(&a, 2_000)], Some(Vec::new()))
+    );
 }
 
 #[test]
