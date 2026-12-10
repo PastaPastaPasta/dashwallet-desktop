@@ -797,3 +797,30 @@ test("a scrim press soon after a sheet opens keeps it; one later than 600 ms clo
   await expect(sheet).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test("SendConfirmSheet blocks same-frame double clicks and revokes the grant when send fails", async ({ page }) => {
+  const errors = await openSession(page, "sh-coordinator-send", "light", "&hold=authorize");
+  await page.getByTestId("sh-send").click();
+  await expect(page.getByTestId("sh-send-confirm")).toBeVisible();
+  const field = page.getByTestId("sh-send-credential-passphrase");
+  if (await field.isVisible()) await field.fill(FIXTURE_PASSPHRASE);
+  await expect(page.getByTestId("sh-send-go")).toBeEnabled();
+
+  // Fire two synchronous clicks before React can render busy and disable the button.
+  await page.evaluate(() => {
+    window.__dwFixture!.fail("mn_shared_send", "rpc");
+    const btn = document.querySelector<HTMLButtonElement>('[data-testid="sh-send-go"]');
+    btn?.click();
+    btn?.click();
+  });
+  await page.evaluate(() => window.__dwFixture!.release("authorize"));
+  await expect(page.getByTestId("sh-send-error")).not.toBeEmpty();
+
+  const counts = await page.evaluate(() => ({
+    authorize: window.__dwFixture!.calls.filter((c) => c === "authorize").length,
+    send: window.__dwFixture!.calls.filter((c) => c === "mn_shared_send").length,
+    revoke: window.__dwFixture!.calls.filter((c) => c === "revoke_grant").length,
+  }));
+  expect(counts).toEqual({ authorize: 1, send: 1, revoke: 1 });
+  expect(errors).toEqual([]);
+});

@@ -222,7 +222,7 @@ commands! {
     /// ChainLocked block of the SPV header chain spends one of its inputs,
     /// nothing descending from it is in a block, locked or finalized, the
     /// wallet holds no record of it in a block or locked (in the session it
-    /// was locked in, until a restart; #329), the history load was complete
+    /// was locked in, until a restart; issue 329), the history load was complete
     /// and the scan has passed the ChainLock with no replay pending; then
     /// only inputs proven unspent are released.
     /// `rescanFirst` instead when all of that holds and the only inputs
@@ -233,10 +233,10 @@ commands! {
     /// locked (or in a block). One that is not InstantSend-locked itself is
     /// refused (`settledDescendant`) when a later transaction spending from
     /// it is InstantSend-locked, in a block or finalized, unless a ChainLocked
-    /// spend of one of its inputs beat it and those are only locked (#446).
+    /// spend of one of its inputs beat it and those are only locked (issue 446).
     /// One not under the ChainLock exception is refused (`recordUnreadable`)
     /// while a saved transaction of any loaded wallet didn't read at its
-    /// load (#611).
+    /// load (issue 611).
     #[facade("NetworkSession::abandon_transaction")]
     fn abandon_transaction(state, wallet_id: String, txid: String) -> () {
         let id = parse_wallet_id(&wallet_id)?;

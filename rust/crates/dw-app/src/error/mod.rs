@@ -300,6 +300,8 @@ pub enum UpdateBusyReason {
     rename_all_fields = "camelCase"
 )]
 pub enum ErrorData {
+    /// The provider's input-amount bound for a DASH sell quote.
+    DexSellLimit { duffs: u64, minimum: bool },
     /// `vault.throttled`: when to allow the next try.
     RetryAfter { secs: u64 },
     /// `app.network_busy`: what runs on the network the window would leave.

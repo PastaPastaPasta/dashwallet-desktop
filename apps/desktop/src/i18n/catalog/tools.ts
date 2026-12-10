@@ -501,7 +501,7 @@ export const tools = {
     selectAll: "(un)select all",
     toggleLocks: "Toggle lock state",
     selection: "Selection",
-    payWithCoins: "Pay with these coins",
+    payWithCoins: "Send with these coins",
     actions: "Actions",
     actionsFor: "Actions for {amount} at {address}",
     copyAddress: "Copy address",

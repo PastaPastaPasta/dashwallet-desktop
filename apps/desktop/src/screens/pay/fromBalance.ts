@@ -18,6 +18,7 @@ import { SHIELDED_SPENDS_COPY } from "../../shielded/spends";
 import { GrantModel, PAYMENT_PROMPT } from "../../tools/grant";
 import { platformHoldText } from "../../api/platformHold";
 import type { CoinChoice } from "./model";
+import { nextMove, pairNote, pairRoute, type SendDest } from "./sendMatrix";
 
 export type PaySource = PaymentSourceName | "mixed";
 
@@ -42,11 +43,18 @@ export const coreRowDuffs = (handPicked: boolean, available: number | undefined,
 export interface FromInputs {
   /** What the Dash wallet can spend, in duffs; `undefined` while unread. */
   coreDuffs: number | undefined;
-  coreReason?: string;
   mixedDuffs?: number;
+  /** What Mixed can send (`maxSpendable` of the fully mixed coins); `undefined` while unread or failed. */
   mixedAvailable?: number;
+  /** The read of `mixedAvailable` failed. */
+  mixedFailed?: boolean;
+  /** CoinJoin coins held after a mixing session (`heldFromMixing`): counted in Mixed, never sent from it. */
+  mixedHeld?: number;
   recipientPool?: "platform" | "shielded";
   directAddress?: boolean;
+  /** The typed address's kind, once read: every source can be picked for it, and a pair this form
+   * does not send says which move comes first (sendMatrix.ts). */
+  dest?: SendDest;
   shielded: PoolReading;
   platform: PoolReading;
   /** Duffs with the unit. */
@@ -68,9 +76,12 @@ export interface FromRow {
   balance: string | null;
   /** The balance in duffs; `undefined` while unread. */
   duffs?: number;
-  /** Why this source cannot pay now; `null` when it can. */
+  /** Why this source cannot pay now; `null` when it can. Every row stays selectable: a picked row
+   * with a reason holds Review and says it. */
   reason: string | null;
   detail?: string;
+  /** The Transfer move that comes first when this source pays the recipient through another balance. */
+  next?: ReturnType<typeof nextMove>;
 }
 
 const LABEL: Record<PaySource, string> = {
@@ -90,14 +101,28 @@ const LABEL: Record<PaySource, string> = {
 
 export const sourceLabel = (source: PaySource): string => LABEL[source];
 
+/** Why Mixed cannot pay, or `null`: no reason while what it can send is unread. A balance that none
+ * of it can send says why, rather than that there are no mixed funds. */
+function mixedUnsendable(duffs: number, available: number | undefined, failed = false, held = 0): string | null {
+  if (available !== undefined && available > 0) return null;
+  if (duffs === 0) return t("pay.contact.from.mixedEmpty");
+  if (available === undefined) return failed ? t("pay.contact.from.mixedUnread") : null;
+  return held > 0 ? t("pay.contact.from.mixedHeld") : t("pay.contact.from.mixedBusy");
+}
+
 /** One row per source in the design order. */
 export function fromRows(i: FromInputs): FromRow[] {
   const live = i.live ?? LIVE_SOURCES;
   const shown = (duffs: number | undefined) => (duffs === undefined || i.discreet ? null : i.amount(duffs));
+  const routed = (source: PaySource): { reason: string | null; next?: FromRow["next"] } => {
+    if (!i.directAddress || i.dest === undefined) return { reason: null };
+    const route = pairRoute(source, i.dest);
+    const reason = pairNote(route, LABEL[source]);
+    return reason === null ? { reason } : { reason, next: nextMove(route) };
+  };
   const poolReason = (source: "shielded" | "platform", duffs: number | undefined): string | null => {
-    // Shielded pays a Shielded address, and a Dash address by unshielding to it; Platform pays only a Platform address.
-    const pays = i.recipientPool === source || (source === "shielded" && i.recipientPool === undefined);
-    if (i.directAddress && !pays) return t("pay.contact.from.addressSource", { source: LABEL[source] });
+    const route = routed(source).reason;
+    if (route !== null) return route;
     if (source === "shielded") {
       if (i.shieldedSpendsOff || (!i.directAddress && !live.has(source))) return SHIELDED_SPENDS_COPY.source;
     } else if (!i.directAddress && !live.has(source)) return t("pay.contact.from.notOffered");
@@ -107,15 +132,18 @@ export function fromRows(i: FromInputs): FromRow[] {
   };
   const pool = (source: "shielded" | "platform", reading: PoolReading): FromRow => {
     const duffs = typeof reading === "number" ? reading : reading === "absent" ? 0 : undefined;
-    return { source, label: LABEL[source], balance: shown(duffs), duffs, reason: poolReason(source, duffs) };
+    return { source, label: LABEL[source], balance: shown(duffs), duffs, reason: poolReason(source, duffs), next: routed(source).next };
   };
-  const mixedReason = i.coreReason ?? (i.mixedDuffs === undefined ? null : !i.mixedAvailable ? t("pay.contact.from.mixedEmpty") : null);
+  const coreRoute = routed("core");
+  const mixedRoute = routed("mixed");
+  const coreReason = coreRoute.reason;
+  const mixedReason = mixedRoute.reason ?? (i.mixedDuffs === undefined ? null : mixedUnsendable(i.mixedDuffs, i.mixedAvailable, i.mixedFailed, i.mixedHeld));
   const mixedDetail = !mixedReason && !i.discreet && i.mixedAvailable !== undefined && i.mixedAvailable !== i.mixedDuffs
     ? t("pay.contact.from.mixedAvailable", { amount: i.amount(i.mixedAvailable) })
     : undefined;
   return [
-    { source: "core", label: LABEL.core, balance: shown(i.coreDuffs), duffs: i.coreDuffs, reason: i.coreReason ?? null },
-    ...(i.mixedDuffs === undefined ? [] : [{ source: "mixed" as const, label: LABEL.mixed, balance: shown(i.mixedDuffs), duffs: i.mixedAvailable, reason: mixedReason, detail: mixedDetail }]),
+    { source: "core", label: LABEL.core, balance: shown(i.coreDuffs), duffs: i.coreDuffs, reason: coreReason, next: coreRoute.next },
+    ...(i.mixedDuffs === undefined ? [] : [{ source: "mixed" as const, label: LABEL.mixed, balance: shown(i.mixedDuffs), duffs: i.mixedAvailable, reason: mixedReason, detail: mixedDetail, next: mixedRoute.next }]),
     pool("shielded", i.shielded),
     pool("platform", i.platform),
   ];
