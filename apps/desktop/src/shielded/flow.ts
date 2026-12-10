@@ -685,6 +685,13 @@ export class ShieldedFlow extends Model {
     this.changed();
   }
 
+  /** Hides the sheet from an error fallback without cancelling grants or resetting state. */
+  hide() {
+    if (!this.open) return;
+    this.open = false;
+    this.changed();
+  }
+
   /** Drops a toasted pending outcome and closes the sheet, even if hidden while running, so
    * reopening never lands on an empty `done` view. */
   private dismissPending() {

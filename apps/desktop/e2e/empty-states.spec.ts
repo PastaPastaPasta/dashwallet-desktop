@@ -666,6 +666,11 @@ for (const theme of THEMES) {
 
   test(`a failed Core read stays visible when Platform has a row (${theme})`, async ({ page }) => {
     const errors = await open(page, "empty", theme, "&fail=history_page:none");
+    await expect(page.getByTestId("history-error")).toContainText("Could not load transactions");
+    await expect(page.getByTestId("history-retry")).toBeVisible();
+    await expect(page.getByTestId("overview-group-0")).toBeVisible();
+    await expect(page.getByTestId("history-empty-receive")).toHaveCount(0);
+    await checked(page, errors);
     await page.getByTestId("sidebar-activity").click();
     await expect(page.getByTestId("tx-error")).toContainText("Could not load transactions");
     await expect(page.getByTestId("tx-retry")).toBeVisible();
@@ -679,6 +684,25 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("tx-list")).toBeVisible();
     await expect(page.getByTestId("tx-footer")).toBeVisible();
     expect(errors).toEqual([]);
+  });
+
+  test(`home retries a failed Core read alongside a Platform row and waits on Shielded history (${theme})`, async ({ page }) => {
+    const errors = await open(page, "empty", theme, "&fail=history_page:none");
+    await expect(page.getByTestId("history-error")).toContainText("Could not load transactions");
+    await expect(page.getByTestId("history-retry")).toBeVisible();
+    await expect(page.getByTestId("overview-group-0")).toBeVisible();
+    await page.evaluate(() => window.__dwFixture!.fail("history_page", null));
+    await page.getByTestId("history-retry").click();
+    await expect(page.getByTestId("history-error")).toHaveCount(0);
+    await expect(page.getByTestId("overview-group-0")).toBeVisible();
+
+    const errorsLoading = await open(page, "empty-activity", theme, "&hold=shielded_history");
+    await expect(page.getByTestId("history-syncing")).toBeVisible();
+    await expect(page.getByTestId("history-empty-receive")).toHaveCount(0);
+    await page.evaluate(() => window.__dwFixture!.release("shielded_history"));
+    await expect(page.getByTestId("history-empty-receive")).toBeVisible();
+    expect(errors).toEqual([]);
+    expect(errorsLoading).toEqual([]);
   });
 
   test(`an empty wallet list offers to create a wallet on a tool (${theme})`, async ({ page }) => {

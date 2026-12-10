@@ -1,5 +1,8 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WalletConnectProposal, WalletConnectVerifyStatus } from "../api/generated/types";
 import { IpcBackend } from "../api/tauri";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { installFixture, type FixtureHandle } from "../fixture";
@@ -12,9 +15,11 @@ import {
   isPlausiblePairingUri,
   methodDisplayName,
   peerInitial,
+  rejectIsPrimary,
   verifyStatusText,
   walletConnectPlatformSupported,
 } from "./model";
+import { ProposalSheet } from "./ProposalSheet";
 
 const VALID_URI = `wc:${"ab".repeat(32)}@2?relay-protocol=irn&symKey=${"cd".repeat(32)}`;
 
@@ -44,6 +49,70 @@ describe("WalletConnect UI model", () => {
     expect(verifyStatusText("scam")).toBe("Flagged as suspicious");
     expect(peerInitial("Dash Dapp")).toBe("D");
     expect(peerInitial("  ")).toBe("?");
+  });
+
+  it("makes Reject primary and Approve destructive for scam and domainMismatch proposals", () => {
+    expect(rejectIsPrimary("scam")).toBe(true);
+    expect(rejectIsPrimary("domainMismatch")).toBe(true);
+    expect(rejectIsPrimary("verified")).toBe(false);
+    expect(rejectIsPrimary("unverified")).toBe(false);
+
+    const renderFor = (verifyStatus: WalletConnectVerifyStatus) => {
+      const proposal: WalletConnectProposal = {
+        handle: "5001",
+        id: "1001",
+        pairingTopic: "ab".repeat(32),
+        name: "Fixture Dapp",
+        description: "Test proposal",
+        url: "https://dapp.fixture.invalid",
+        icon: null,
+        verifyStatus,
+        chains: [DASHEVO_TESTNET_CHAIN],
+        methods: ["dashevo_getIdentities"],
+        expiresAt: 1_800_000_000,
+      };
+      return renderToStaticMarkup(
+        createElement(ProposalSheet, {
+          proposal,
+          busy: null,
+          error: null,
+          onApprove: () => {},
+          onReject: () => {},
+          onClose: () => {},
+        }),
+      );
+    };
+
+    const buttonTag = (html: string, testId: string) => {
+      const match = html.match(new RegExp(`<button[^>]*data-testid="${testId}"[^>]*>`));
+      expect(match, `button ${testId} missing`).not.toBeNull();
+      return match![0];
+    };
+
+    for (const status of ["scam", "domainMismatch"] as const) {
+      const html = renderFor(status);
+      const reject = buttonTag(html, "wc-proposal-reject");
+      const approve = buttonTag(html, "wc-proposal-approve");
+      expect(reject, status).toContain("dash-button-filledBlue");
+      expect(reject, status).toContain("data-autofocus");
+      expect(approve, status).toContain("dash-button-plainRed");
+      expect(approve, status).not.toContain("dash-button-filledBlue");
+      expect(html.indexOf('data-testid="wc-proposal-approve"'), status).toBeLessThan(
+        html.indexOf('data-testid="wc-proposal-reject"'),
+      );
+    }
+
+    for (const status of ["verified", "unverified"] as const) {
+      const html = renderFor(status);
+      const reject = buttonTag(html, "wc-proposal-reject");
+      const approve = buttonTag(html, "wc-proposal-approve");
+      expect(reject, status).toContain("dash-button-tintedGray");
+      expect(reject, status).not.toContain("data-autofocus");
+      expect(approve, status).toContain("dash-button-filledBlue");
+      expect(html.indexOf('data-testid="wc-proposal-reject"'), status).toBeLessThan(
+        html.indexOf('data-testid="wc-proposal-approve"'),
+      );
+    }
   });
 });
 

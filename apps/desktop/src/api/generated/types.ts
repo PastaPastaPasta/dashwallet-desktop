@@ -2000,7 +2000,13 @@ walletsWithSecrets: Array<string>,
  * it: its seal failed or a crash stopped it (DP5-01 D26). The next
  * unlock or stash call seals it. Absent when `false`.
  */
-unsealedLinks?: boolean, };
+unsealedLinks?: boolean,
+/**
+ * An encrypted vault still has a retiring OS-store copy of a previous
+ * data key recorded in `vault.dwv` because deleting it (or clearing the
+ * record) did not finish yet. Absent when `false`.
+ */
+osKeyRetirementPending?: boolean, };
 
 /**
  * What `mn_shared_send_maintenance` handed off: a dissolution as a ProTx

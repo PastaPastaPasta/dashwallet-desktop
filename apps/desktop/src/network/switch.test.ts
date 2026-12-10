@@ -5,7 +5,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IpcBackend, liveListenerCount } from "../api/tauri";
 import { STORE_SCREENS, storeRefusedError } from "../fixture/errors";
-import { bootAgain, switchOutcome, takeSwitchNote } from "./switch";
+import { bootAgain, switchOutcome, takeSwitchNote, trackNetworkSwitch } from "./switch";
 
 // The link takes asked for so far: a test sets one still in flight.
 const takes = vi.hoisted(() => ({ pending: Promise.resolve() }));
@@ -65,6 +65,40 @@ describe("a switch's reboot", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
+  it("waits for an in-flight network switch to settle before reloading", async () => {
+    let settleSwitch = () => {};
+    const pending = trackNetworkSwitch(
+      new Promise<void>((resolve) => {
+        settleSwitch = resolve;
+      }),
+    );
+    const reload = vi.fn();
+    const booting = bootAgain(null, reload);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(reload).not.toHaveBeenCalled();
+    settleSwitch();
+    await pending;
+    await booting;
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("does not emit an unhandled rejection when a tracked switch refusal is handled by its caller", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const refusal = { code: "app.network_busy", message: "busy", data: null };
+      const tracked = trackNetworkSwitch(Promise.reject(refusal));
+      await expect(tracked).rejects.toEqual(refusal);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   it("leaves the note for the next page, once", async () => {
     await bootAgain("Mainnet did not open. DashPay Desktop is back on Testnet.", () => undefined);
     expect(takeSwitchNote()).toBe("Mainnet did not open. DashPay Desktop is back on Testnet.");
@@ -110,16 +144,16 @@ describe("switchOutcome", () => {
     });
   });
 
-  it("says work that did not finish in time by its flag, and gives a busy reply naming nothing the generic words", () => {
+  it("says work that did not finish in time by its flag, and gives an unclassified busy reply generic copy without raw payloads", () => {
     expect(switchOutcome(busy([], false, false, { draining: true }), "mainnet", "testnet")).toEqual({
       problem: "DashPay Desktop is still finishing a request on this network. Try switching again once it is done.",
     });
     expect(switchOutcome(busy([], false, false), "mainnet", "testnet")).toEqual({
-      problem: "DashPay Desktop could not switch networks. busy (app.network_busy)",
+      problem: "DashPay Desktop could not switch networks. Try again.",
     });
   });
 
-  it("gives close's own refusals their own words by their data, and any other failure the generic one with its code", () => {
+  it("gives close's own refusals their own words by their data, and any other unclassified failure generic copy without raw payloads", () => {
     const refused = (code: string, reason: string) => ({ code, message: "x", data: { kind: "networkCloseRefused", reason } });
     expect(switchOutcome(refused("wallet", "walletOpening"), "mainnet", "testnet")).toEqual({
       problem: "A wallet is still opening. Switch networks once it is open.",
@@ -130,13 +164,13 @@ describe("switchOutcome", () => {
     expect(switchOutcome(refused("app.transfer_preparing", "transferPreparing"), "testnet", "mainnet")).toEqual({
       problem: "A transfer in one of your wallets is still being prepared. Try again when it's done.",
     });
-    // A reason this build does not know, and a `wallet` error that is not the close's refusal.
-    expect(switchOutcome(refused("wallet", "later"), "mainnet", "testnet")).toEqual({ problem: "DashPay Desktop could not switch networks. x (wallet)" });
-    expect(switchOutcome({ code: "wallet", message: "the wallet file is damaged", data: null }, "mainnet", "testnet")).toEqual({
-      problem: "DashPay Desktop could not switch networks. the wallet file is damaged (wallet)",
+    // A reason this build does not know, and unclassified errors: generic copy with no raw backend message.
+    expect(switchOutcome(refused("wallet", "later"), "mainnet", "testnet")).toEqual({ problem: "DashPay Desktop could not switch networks. Try again." });
+    expect(switchOutcome({ code: "wallet", message: "secret /Users/alice/wallet.db damaged", data: null }, "mainnet", "testnet")).toEqual({
+      problem: "DashPay Desktop could not switch networks. Try again.",
     });
     expect(switchOutcome({ code: "storage_in_use", message: "the data directory is in use", data: null }, "testnet", "mainnet")).toEqual({
-      problem: "DashPay Desktop could not switch networks. the data directory is in use (storage_in_use)",
+      problem: "DashPay Desktop could not switch networks. Try again.",
     });
   });
 

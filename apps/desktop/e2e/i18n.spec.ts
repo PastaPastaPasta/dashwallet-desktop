@@ -175,7 +175,21 @@ test("a username keeps its direction in a right-to-left window", async ({ page }
 
 test("an unknown ?lang= fails loudly", async ({ page }) => {
   const errors = trackPageErrors(page);
+  const logged: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error") logged.push(m.text());
+  });
+  await page.goto(fixtureUrl("funded", "light", "&lang=de"));
+  await page.getByTestId("hero").waitFor({ timeout: 30_000 });
+  await expect(page.locator("#root.boot-error")).toHaveCount(0);
+  expect(logged.filter((l) => l.startsWith("[dashpay] render error (boot)"))).toEqual([]);
+
   await page.goto(fixtureUrl("funded", "light", "&lang=xx-YY"));
-  await expect(page.locator("body")).toContainText("unknown language xx-YY", { timeout: 30_000 });
+  await expect(page.locator("#root.boot-error")).toHaveText("DashPay Desktop could not start. Please restart the app.", { timeout: 30_000 });
+  await expect(page.getByTestId("hero")).toHaveCount(0);
+  const boot = () => logged.filter((l) => l.startsWith("[dashpay] render error (boot)"));
+  await expect.poll(() => boot().length).toBe(1);
+  expect(boot()[0]).not.toContain("xx-YY");
+  await expect(page.locator("body")).not.toContainText("xx-YY");
   expect(errors).toEqual([]);
 });

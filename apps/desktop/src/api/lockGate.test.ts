@@ -35,12 +35,29 @@ describe("forgetWalletContent", () => {
   it("keeps the lock screen's reads and the network, and drops everything else", () => {
     const client = new QueryClient();
     const kept = [keys.network, keys.lockStatus, keys.lastLockReport, [...keys.lockReconcile, { flows: [] }], keys.lockDrain, keys.upgradeNotice, keys.receiveAddress("w")];
-    const dropped = [keys.wallets, keys.balance("w"), keys.history("w", {} as never, 20), keys.contactsAll("w"), keys.sync, ["qr", "dash:x"]];
+    const dropped = [
+      keys.wallets,
+      keys.balance("w"),
+      keys.history("w", {} as never, 20),
+      keys.contactsAll("w"),
+      keys.sync,
+      keys.receiveAll("w"),
+      keys.receiveRequests("w"),
+      keys.receiveUsername("w"),
+      keys.usernameInRequests("w"),
+      ["receive", "w", "address", "extra"],
+      ["qr", "dash:x"],
+    ];
     for (const k of [...kept, ...dropped]) client.setQueryData(k, "x");
     forgetWalletContent(client);
     for (const k of kept) expect(client.getQueryData(k)).toBe("x");
     for (const k of dropped) expect(client.getQueryData(k)).toBeUndefined();
     expect(keptWhileLocked(keys.lockStatus)).toBe(true);
+    expect(keptWhileLocked(keys.receiveAddress("w"))).toBe(true);
+    expect(keptWhileLocked(keys.receiveRequests("w"))).toBe(false);
+    expect(keptWhileLocked(keys.receiveUsername("w"))).toBe(false);
+    expect(keptWhileLocked(keys.usernameInRequests("w"))).toBe(false);
+    expect(keptWhileLocked(keys.receiveAll("w"))).toBe(false);
     expect(keptWhileLocked(keys.wallets)).toBe(false);
   });
 
@@ -429,6 +446,30 @@ describe("the lock gate", () => {
       await settle();
       expect(walletGateClosed()).toBe(true);
       expect(vi.getTimerCount()).toBe(0);
+    }),
+  );
+
+  it(
+    "marks lockUnconfirmed before closeWalletGate notifies cache and gate subscribers during confirmLockState",
+    withTimers(async () => {
+      const client = new QueryClient();
+      client.setQueryData(keys.lockStatus, STATUS);
+      const seenDuringCache: boolean[] = [];
+      const seenDuringGate: boolean[] = [];
+      const unsubCache = client.getQueryCache().subscribe((e) => {
+        if (e.query.queryKey[0] === keys.lockStatus[0]) seenDuringCache.push(lockUnconfirmed());
+      });
+      const unsubGate = subscribeWalletGate(() => {
+        seenDuringGate.push(lockUnconfirmed());
+      });
+      const { calls, read } = reads();
+      confirmLockState(client, read);
+      expect(seenDuringCache).toEqual([true]);
+      expect(seenDuringGate).toEqual([true]);
+      calls[0].answer(STATUS);
+      await settle();
+      unsubCache();
+      unsubGate();
     }),
   );
 

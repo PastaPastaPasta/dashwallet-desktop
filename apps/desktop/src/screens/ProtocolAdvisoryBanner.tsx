@@ -9,19 +9,36 @@ import {
   useProtocolAdvisoryDismissed,
 } from "../protocol/advisory";
 
-function focusHomeAfterDismiss() {
-  if (document.activeElement !== document.body) return;
-  const hero = document.querySelector<HTMLElement>('[data-testid="hero-amount"]');
-  if (hero && hero.tabIndex >= 0) {
-    hero.focus({ preventScroll: true });
+function isVisibleIn(el: HTMLElement, bounds: Pick<DOMRect, "top" | "bottom" | "left" | "right">): boolean {
+  const rect = el.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return false;
+  return rect.bottom > bounds.top && rect.top < bounds.bottom && rect.right > bounds.left && rect.left < bounds.right;
+}
+
+export function focusHomeAfterDismiss(doc: Document = document) {
+  if (doc.activeElement !== doc.body) return;
+  const scroller = doc.querySelector<HTMLElement>('[data-testid="home-scroll"]');
+  const bounds = scroller?.getBoundingClientRect() ?? { top: 0, left: 0, right: window.innerWidth, bottom: window.innerHeight };
+  for (const selector of ['[data-testid="hero-amount"]', '[data-testid="shortcut-receive"]']) {
+    const el = doc.querySelector<HTMLElement>(selector);
+    if (el && el.tabIndex >= 0 && isVisibleIn(el, bounds)) {
+      el.focus({ preventScroll: true });
+      return;
+    }
+  }
+  const notices = doc.querySelector<HTMLElement>('[data-testid="home-notices"]');
+  const nextNotice = notices?.querySelector<HTMLElement>('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])');
+  if (nextNotice) {
+    nextNotice.focus({ preventScroll: true });
     return;
   }
-  const shortcut = document.querySelector<HTMLElement>('[data-testid="shortcut-receive"]');
-  if (shortcut && shortcut.tabIndex >= 0) {
-    shortcut.focus({ preventScroll: true });
+  const historyHeading = doc.querySelector<HTMLElement>('[data-testid="history-header"] h2');
+  if (historyHeading && isVisibleIn(historyHeading, bounds)) {
+    historyHeading.tabIndex = -1;
+    historyHeading.focus({ preventScroll: true });
     return;
   }
-  const page = document.querySelector<HTMLElement>('[data-testid="page-home"]');
+  const page = doc.querySelector<HTMLElement>('[data-testid="page-home"]');
   if (!page) return;
   page.tabIndex = -1;
   page.focus({ preventScroll: true });
@@ -80,7 +97,7 @@ export function ProtocolAdvisoryBanner({ network }: { network: NetworkInfo }) {
           data-testid="protocol-advisory-dismiss"
           onClick={() => {
             dismissProtocolAdvisory(network.dirName);
-            requestAnimationFrame(focusHomeAfterDismiss);
+            requestAnimationFrame(() => focusHomeAfterDismiss());
           }}
         >
           {tr("home.advisory.dismiss")}

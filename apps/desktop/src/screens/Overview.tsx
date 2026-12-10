@@ -13,7 +13,7 @@ import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, Icon, NetworkCapsule, VisuallyHidden } from "../components/basics";
-import { historyEmptyCopy, listDisplay, optionalHistorySource, type ListArrival } from "../components/emptyStates";
+import { historyEmptyCopy, listDisplay, optionalHistorySource, sourceGap, type ListArrival, type ListSource } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
 import { Sheet } from "../components/sheet";
 import type { UsedIcon } from "../components/icons";
@@ -25,7 +25,7 @@ import { RatesConsentCard } from "../fiat/consent";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
-import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, shieldedRow, withShieldedLegs } from "../history/sourceRows";
+import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
 import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { firstShownRows } from "../format/tx";
@@ -426,6 +426,19 @@ function HistoryEmpty({ arrival, recheck, bip39Hint = false }: { arrival: ListAr
   );
 }
 
+const WHEEL_LINE_PX = 16;
+
+/** Pixel deltas to forward from the notices bar to the scrolling history, or `null` for pinch zoom. */
+export function wheelDeltaPixels(
+  e: { ctrlKey?: boolean; deltaMode: number; deltaX: number; deltaY: number },
+  page: { clientHeight: number; clientWidth: number },
+): { top: number; left: number } | null {
+  if (e.ctrlKey) return null;
+  if (e.deltaMode === 1) return { top: e.deltaY * WHEEL_LINE_PX, left: e.deltaX * WHEEL_LINE_PX };
+  if (e.deltaMode === 2) return { top: e.deltaY * page.clientHeight, left: e.deltaX * page.clientWidth };
+  return { top: e.deltaY, left: e.deltaX };
+}
+
 export function Overview({ walletId, network, onOpen }: { walletId: string; network: NetworkInfo; onOpen: (row: TxRow) => void }) {
   const tr = useT();
   const balance = useBalance(walletId);
@@ -465,21 +478,34 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   }, [short, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   const decorate = (row: TxRow) => decorateActivityRow(row, pendingShields, dexOrders);
   const ctx = useRowContext(network);
+  const platformCount = extra.filter((r) => rowSource(r) === "platform").length;
+  const shieldedCount = extra.filter((r) => rowSource(r) === "shielded").length;
+  type Retryable = { error: unknown; refetch: () => unknown };
+  const optional = [
+    { query: platform as Retryable, source: optionalHistorySource(platform, platformCount) },
+    { query: shielded as Retryable, source: optionalHistorySource(shielded, shieldedCount) },
+  ].filter((x): x is { query: Retryable; source: ListSource } => x.source !== null);
   const historyList = listDisplay({
-    rowCount: rows.length,
+    rowCount: coreRows.length,
     pending: recent.isPending,
     failed: recent.isError,
     hasSnapshot: recent.data !== undefined,
     refreshing: recent.isFetching,
     arrival,
+    extras: optional.map((x) => x.source),
   });
+  const coreSource: ListSource = { pending: recent.isPending, failed: recent.isError, hasSnapshot: recent.data !== undefined, rowCount: coreRows.length };
+  const gaps: Retryable[] = [...(sourceGap(coreSource) ? [recent] : []), ...optional.filter((x) => sourceGap(x.source)).map((x) => x.query)];
+  const retryGaps = () => {
+    for (const q of gaps) void q.refetch();
+  };
   const bip39Hint =
     historyList.kind === "empty" &&
     showsBip39EmptyHint(restoredWithBip39(walletId), {
       history: historyList,
       core: balance.data,
       pools: [pools.shielded, pools.platform],
-      extras: [optionalHistorySource(platform, platform.data?.length ?? 0), optionalHistorySource(shielded, shielded.data?.length ?? 0)],
+      extras: optional.map((x) => x.source),
     });
   const syncing = !!sync.data && isSyncing(sync.data);
   const percent = sync.data ? syncPercent(sync.data) : null;
@@ -491,9 +517,13 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const scroller = useRef<HTMLDivElement>(null);
   // The page does not scroll, so a wheel over notices that cannot scroll further scrolls the history.
   const wheelPastNotices = (e: WheelEvent<HTMLDivElement>) => {
+    const target = scroller.current;
+    if (!target) return;
+    const delta = wheelDeltaPixels(e, target);
+    if (!delta) return;
     const tray = e.currentTarget;
-    const room = e.deltaY > 0 ? tray.scrollHeight - tray.clientHeight - tray.scrollTop : tray.scrollTop;
-    if (room < 1) scroller.current?.scrollBy({ top: e.deltaY, left: e.deltaX });
+    const room = delta.top > 0 ? tray.scrollHeight - tray.clientHeight - tray.scrollTop : tray.scrollTop;
+    if (room < 1) target.scrollBy(delta);
   };
 
   // Cold start (U5): the first frame that shows the balance and history (`mark` is idempotent).
@@ -538,31 +568,36 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
           </div>
           {discreet ? (
             <EmptyState testId="history-hidden" title={tr("home.history.hidden")} />
-          ) : historyList.kind === "failed" ? (
-            <EmptyState
-              testId="history-error"
-              title={tr("home.history.failed")}
-              message={errorMessage(recent.error)}
-              action={
-                <DashButton variant="tintedBlue" data-testid="history-retry" onClick={() => void recent.refetch()}>
-                  {tr("home.history.tryAgain")}
-                </DashButton>
-              }
-            />
-          ) : historyList.kind === "arriving" && historyList.why === "pending" ? (
-            <LoadingState testId="history-loading" text={tr("home.history.loading")} />
-          ) : historyList.kind === "arriving" && historyList.why !== "pending" ? (
-            <HistoryEmpty arrival={historyList.why} recheck={recheck} />
-          ) : historyList.kind === "empty" ? (
-            <HistoryEmpty arrival="settled" recheck={recheck} bip39Hint={bip39Hint} />
           ) : (
             <>
-              <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" decorate={decorate} />
-              <div className="see-all" data-testid="see-all">
-                <DashButton variant="tintedBlue" size="medium" onClick={() => navigate("activity")}>
-                  {tr("home.history.seeAll")}
-                </DashButton>
-              </div>
+              {gaps.length > 0 && (
+                <EmptyState
+                  testId="history-error"
+                  title={tr("home.history.failed")}
+                  message={errorMessage(gaps[0].error)}
+                  action={
+                    <DashButton variant="tintedBlue" data-testid="history-retry" onClick={retryGaps}>
+                      {tr("home.history.tryAgain")}
+                    </DashButton>
+                  }
+                />
+              )}
+              {historyList.kind === "failed" ? null : historyList.kind === "arriving" && historyList.why === "pending" ? (
+                <LoadingState testId="history-loading" text={tr("home.history.loading")} />
+              ) : historyList.kind === "arriving" && historyList.why !== "pending" ? (
+                <HistoryEmpty arrival={historyList.why} recheck={recheck} />
+              ) : historyList.kind === "empty" ? (
+                <HistoryEmpty arrival="settled" recheck={recheck} bip39Hint={bip39Hint} />
+              ) : (
+                <>
+                  <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" decorate={decorate} />
+                  <div className="see-all" data-testid="see-all">
+                    <DashButton variant="tintedBlue" size="medium" onClick={() => navigate("activity")}>
+                      {tr("home.history.seeAll")}
+                    </DashButton>
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>
