@@ -1087,8 +1087,11 @@ struct Candidate {
     balance: Option<u64>,
 }
 
-fn candidates(session: &NetworkSession, wallet: WalletId) -> Result<Vec<Candidate>, PlatformError> {
-    let summaries = session.identity_summaries(wallet)?;
+async fn candidates(
+    session: &NetworkSession,
+    wallet: WalletId,
+) -> Result<Vec<Candidate>, PlatformError> {
+    let summaries = session.identity_summaries_live(wallet).await?;
     Ok(summaries
         .into_iter()
         .filter_map(|s| {
@@ -1218,7 +1221,7 @@ pub(crate) async fn sheet(
 ) -> Result<ConnectSheet, ConnectError> {
     check_link(&session.network, link)?;
     let request = &link.request;
-    let mut identities = candidates(session, wallet)?;
+    let mut identities = candidates(session, wallet).await?;
     if let Some(hint) = request.identity_hint {
         if identities.is_empty() {
             return Err(ConnectError::NoIdentity);
@@ -1457,7 +1460,7 @@ async fn prepare(
     check_link(&session.network, link)?;
     let request = &link.request;
     let id = parse_identity(&choice.identity)?;
-    let candidate = (candidates(session, wallet)?.into_iter())
+    let candidate = (candidates(session, wallet).await?.into_iter())
         .find(|c| c.id == id)
         .ok_or(ConnectError::NoIdentity)?;
     if request.identity_hint.is_some_and(|h| plan::id(&h) != id) {
