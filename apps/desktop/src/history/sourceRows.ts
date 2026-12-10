@@ -266,11 +266,20 @@ export function filterExtra(extra: ActivityRow[], filter: SourceFilter): Activit
   });
 }
 
-/** Newest first; a bounded undated row sorts by its window, and an unbounded row (a fresh arrival)
- * is the newest, as the engine sorts it. */
+const sameLocalDay = (a: number, b: number) => {
+  const da = new Date(a * 1000);
+  const db = new Date(b * 1000);
+  return da.getFullYear() === db.getFullYear() && da.getMonth() === db.getMonth() && da.getDate() === db.getDate();
+};
+
+/** Newest first; a bounded undated row sorts in the same position its group card renders
+ * (multi-day windows sit immediately below `notAfter`, same-day windows sit between their bounds
+ * inside that day), and an unbounded row (a fresh arrival) is the newest, as the engine sorts it. */
 const at = (r: ActivityRow) => {
   if (r.timestamp !== null) return r.timestamp;
-  if (r.notBefore !== undefined && r.notAfter !== undefined) return (r.notBefore + r.notAfter) / 2;
+  if (r.notBefore !== undefined && r.notAfter !== undefined) {
+    return sameLocalDay(r.notBefore, r.notAfter) ? (r.notBefore + r.notAfter) / 2 : r.notAfter - 0.5;
+  }
   if (r.notBefore !== undefined) return r.notBefore + 0.5;
   if (r.notAfter !== undefined) return r.notAfter - 0.5;
   return Number.POSITIVE_INFINITY;

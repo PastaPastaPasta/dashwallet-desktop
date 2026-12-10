@@ -1119,10 +1119,11 @@ pub(crate) async fn history(
             restore(entries, notes, &lib.core_legs().await, &fees)
         }
         (None, Some(notes)) if scans => {
-            let bounds = bounds_of(&entries, notes);
+            let legs = HashMap::new();
+            let bounds = bounds_of(&entries, notes, &legs);
             Restored {
                 rows: entries,
-                legs: HashMap::new(),
+                legs,
                 bounds,
             }
         }

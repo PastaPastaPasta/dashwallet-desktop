@@ -737,6 +737,15 @@ describe("bounded undated Shielded rows", () => {
     expect(ids(merged)).toEqual(["c4", "shielded:sent:s-new", "c3"]);
   });
 
+  it("admits a multi-day bounded row whose notAfter lands on the loaded Core page even when its midpoint is older", () => {
+    const oct1 = Math.floor(new Date(2026, 9, 1, 12, 0).getTime() / 1000);
+    const oct20 = Math.floor(new Date(2026, 9, 20, 12, 0).getTime() / 1000);
+    const oct31 = Math.floor(new Date(2026, 9, 31, 12, 0).getTime() / 1000);
+    const windowed = shieldedRow(shield("s-oct", { kind: "sent", direction: "out", createdAt: null, notBefore: oct1, notAfter: oct31 }));
+    const merged = mergeActivity([core("c31", oct31), core("c20", oct20)], true, [windowed]);
+    expect(ids(merged)).toEqual(["c31", "shielded:sent:s-oct", "c20"]);
+  });
+
   it("keeps fully bracketed undated rows inside a matching date filter and drops open bounds", () => {
     const openAfter = shieldedRow(shield("a", { kind: "sent", direction: "out", createdAt: null, notBefore: 1500 }));
     const inside = shieldedRow(shield("b", { kind: "sent", direction: "out", createdAt: null, notBefore: 1200, notAfter: 1800 }));

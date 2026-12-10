@@ -303,7 +303,7 @@ pub(crate) fn restore(
         (rows, matched)
     };
     match_sent_spends(&mut rows, notes, &by_cmx, &by_nullifier, fees);
-    let bounds = bounds_of(&rows, notes);
+    let bounds = bounds_of(&rows, notes, &matched);
     Restored {
         rows,
         legs: matched,
@@ -312,9 +312,10 @@ pub(crate) fn restore(
 }
 
 /// Matches scan-derived outgoing `Sent` rows (which lack a Core leg and, on a
-/// change-less Max send or partial rho linkage, lack `spent_nullifiers` and
-/// `fee`) to the wallet's unaccounted spent notes by exact transfer value +
-/// `fees.transfer(spends)`. Only unique, non-overlapping matches are accepted.
+/// change-less Max send or partial rho linkage, lack complete `spent_nullifiers`
+/// or exact `fee`) to the wallet's unaccounted spent notes by exact transfer
+/// value + `fees.transfer(spends)`. Only unique, non-overlapping matches from an
+/// untruncated search are accepted.
 fn match_sent_spends(
     rows: &mut [ShieldedActivityEntry],
     notes: &[ShieldedNote],
@@ -334,9 +335,6 @@ fn match_sent_spends(
 
     for (row_idx, row) in rows.iter().enumerate() {
         if !scanned(row) || row.kind != Kind::Sent || row.direction != Direction::Out {
-            continue;
-        }
-        if row.fee.is_some() && !row.spent_nullifiers.is_empty() {
             continue;
         }
         let mut already: Vec<[u8; 32]> = Vec::new();
@@ -378,10 +376,30 @@ fn match_sent_spends(
             continue;
         };
 
-        let mut matches: Vec<(Vec<usize>, u64)> = Vec::new();
+        // Fast path: if the rho-linked inputs alone already balance at the
+        // exact consensus transfer fee, no completion search is needed.
+        // A scanned fee that does not match the consensus fee (e.g. partial
+        // rho linkage of a multi-input send) still enters completion.
+        if !already.is_empty()
+            && let Some(expected_fee) = fees.transfer(already.len())
+            && target.checked_add(expected_fee) == Some(already_sum)
+        {
+            if row.fee != Some(expected_fee) {
+                found.push((row_idx, Vec::new(), expected_fee));
+            }
+            continue;
+        }
+
         let max_extra = MAX_SPENDS
             .saturating_sub(already.len())
             .min(free_spends.len());
+        // If enumerating subsets up to `max_extra` would be truncated, leave
+        // the inputs unknown rather than treating a partial search as unique.
+        if max_extra > 1 && free_spends.len() > MAX_SPENDS_SEARCHED {
+            continue;
+        }
+
+        let mut matches: Vec<(Vec<usize>, u64)> = Vec::new();
         let mut check_extra = |extra: Vec<usize>| {
             let total_spends = already.len() + extra.len();
             if total_spends == 0 {
@@ -405,9 +423,6 @@ fn match_sent_spends(
         };
         let mut tested_full = false;
         for size in 0..=max_extra {
-            if size > 1 && free_spends.len() > MAX_SPENDS_SEARCHED {
-                break;
-            }
             if size == free_spends.len() {
                 tested_full = true;
             }
@@ -447,9 +462,16 @@ fn match_sent_spends(
 
 /// Chronological bounds for every undated row in `entries`, from dated rows
 /// (`created_at_ms > 0`) and the wallet's `notes`.
+///
+/// `core_legs` names rows whose timestamp came from a Core transaction rather
+/// than Platform execution: a Core asset lock (`ShieldFromAssetLock`) can be
+/// applied later (`resume_shield`), so its time is a valid lower bound only; a
+/// Core asset unlock (`Withdrawal`) confirms at or after Platform execution,
+/// so its time is a valid upper bound only.
 pub(crate) fn bounds_of(
     entries: &[ShieldedActivityEntry],
     notes: &[ShieldedNote],
+    core_legs: &HashMap<[u8; 32], Txid>,
 ) -> HashMap<[u8; 32], TimeBound> {
     if !entries.iter().any(scanned) {
         return HashMap::new();
@@ -460,35 +482,72 @@ pub(crate) fn bounds_of(
 
     let mut note_created_at: HashMap<[u8; 32], u64> = HashMap::new();
     let mut note_spent_at: HashMap<[u8; 32], u64> = HashMap::new();
-    let mut dated_positions: Vec<(u64, u64)> = Vec::new();
+    let mut lower_anchors: Vec<(u64, u64)> = Vec::new();
+    let mut upper_anchors: Vec<(u64, u64)> = Vec::new();
 
     for e in entries.iter().filter(|e| !scanned(e)) {
         let t = e.created_at_ms / 1000;
         if t == 0 {
             continue;
         }
+        let from_core = core_legs.contains_key(&e.id);
+        let valid_lower = !(from_core && e.kind == Kind::Withdrawal);
+        let valid_upper = !(from_core && e.kind == Kind::ShieldFromAssetLock);
+
         for c in &e.note_cmxs {
             if let Some(n) = by_cmx.get(c) {
-                note_created_at
-                    .entry(n.nullifier)
-                    .and_modify(|prev| *prev = (*prev).min(t))
-                    .or_insert(t);
-                dated_positions.push((n.position, t));
+                if valid_lower {
+                    note_created_at
+                        .entry(n.nullifier)
+                        .and_modify(|prev| *prev = (*prev).min(t))
+                        .or_insert(t);
+                    lower_anchors.push((n.position, t));
+                }
+                if valid_upper {
+                    upper_anchors.push((n.position, t));
+                }
             }
         }
         if let Some(pos) = e.min_note_position {
-            dated_positions.push((pos, t));
+            if valid_lower {
+                lower_anchors.push((pos, t));
+            }
+            if valid_upper {
+                upper_anchors.push((pos, t));
+            }
         }
-        for nf in &e.spent_nullifiers {
-            note_spent_at
-                .entry(*nf)
-                .and_modify(|prev| *prev = (*prev).min(t))
-                .or_insert(t);
+        if valid_upper {
+            for nf in &e.spent_nullifiers {
+                note_spent_at
+                    .entry(*nf)
+                    .and_modify(|prev| *prev = (*prev).min(t))
+                    .or_insert(t);
+            }
         }
     }
 
-    if note_created_at.is_empty() && note_spent_at.is_empty() && dated_positions.is_empty() {
+    if note_created_at.is_empty()
+        && note_spent_at.is_empty()
+        && lower_anchors.is_empty()
+        && upper_anchors.is_empty()
+    {
         return HashMap::new();
+    }
+
+    lower_anchors.sort_unstable_by_key(|&(pos, _)| pos);
+    let mut prefix_max: Vec<u64> = Vec::with_capacity(lower_anchors.len());
+    let mut running_max = 0u64;
+    for &(_, t) in &lower_anchors {
+        running_max = running_max.max(t);
+        prefix_max.push(running_max);
+    }
+
+    upper_anchors.sort_unstable_by_key(|&(pos, _)| pos);
+    let mut suffix_min: Vec<u64> = vec![0; upper_anchors.len()];
+    let mut running_min = u64::MAX;
+    for (i, &(_, t)) in upper_anchors.iter().enumerate().rev() {
+        running_min = running_min.min(t);
+        suffix_min[i] = running_min;
     }
 
     let bump_max = |slot: &mut Option<u64>, t: u64| {
@@ -508,10 +567,9 @@ pub(crate) fn bounds_of(
                 bump_max(&mut not_before, t);
             }
             if let Some(n) = by_nullifier.get(nf) {
-                for &(pos, t) in &dated_positions {
-                    if pos <= n.position {
-                        bump_max(&mut not_before, t);
-                    }
+                let idx = lower_anchors.partition_point(|&(pos, _)| pos <= n.position);
+                if idx > 0 {
+                    bump_max(&mut not_before, prefix_max[idx - 1]);
                 }
             }
         }
@@ -527,10 +585,9 @@ pub(crate) fn bounds_of(
             .chain(e.min_note_position)
             .min()
         {
-            for &(pos, t) in &dated_positions {
-                if pos < min_pos {
-                    bump_max(&mut not_before, t);
-                }
+            let idx = lower_anchors.partition_point(|&(pos, _)| pos < min_pos);
+            if idx > 0 {
+                bump_max(&mut not_before, prefix_max[idx - 1]);
             }
         }
 
@@ -547,10 +604,9 @@ pub(crate) fn bounds_of(
             .chain(e.min_note_position)
             .max()
         {
-            for &(pos, t) in &dated_positions {
-                if pos > max_pos {
-                    bump_min(&mut not_after, t);
-                }
+            let idx = upper_anchors.partition_point(|&(pos, _)| pos <= max_pos);
+            if idx < upper_anchors.len() {
+                bump_min(&mut not_after, suffix_min[idx]);
             }
         }
 
