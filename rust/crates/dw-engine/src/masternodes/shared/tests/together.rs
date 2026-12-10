@@ -1006,3 +1006,57 @@ fn ep_registered_together_call_sites_preserve_refusal_order() {
         }
     }
 }
+
+#[test]
+fn together_session_scans_operation_history_at_most_once() {
+    let f = fx(3, true);
+    let (_, txid) = listed(&f);
+    let fee = FEE_T + 486;
+    let a = f
+        .run(
+            f.mn()
+                .start_dissolve_together(f.wallets[0], request(txid, 0, fee), f.grant(0, fee)),
+        )
+        .unwrap();
+    let id = a.session.id;
+    f.imported(1, &a.message.text);
+    let b = approve(&f, 1, &id, 0, false).unwrap();
+    f.imported(2, &b.message.text);
+    let _c = approve(&f, 2, &id, 0, false).unwrap();
+
+    let reset = |sid: &str| {
+        crate::masternodes::shared::together::HANDED_OFF_SCANS
+            .lock()
+            .unwrap()
+            .insert(sid.to_owned(), 0);
+    };
+    let count = |sid: &str| {
+        crate::masternodes::shared::together::HANDED_OFF_SCANS
+            .lock()
+            .unwrap()
+            .get(sid)
+            .copied()
+            .unwrap_or(0)
+    };
+
+    // Unsent session: discard skips the history scan.
+    reset(&id);
+    let unsent = f.session_of(2, &id);
+    assert!(unsent.discardable);
+    assert_eq!(
+        count(&id),
+        0,
+        "unsent session has no txid and skips history scan"
+    );
+
+    // Sent (out) session: reading it scans operation history once, not twice.
+    let _op = send(&f, 2, &id).unwrap();
+    reset(&id);
+    let out = f.session_of(2, &id);
+    assert!(!out.discardable);
+    assert_eq!(
+        count(&id),
+        1,
+        "together_session must look up handed_off once"
+    );
+}

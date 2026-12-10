@@ -1008,6 +1008,12 @@ impl StuckFundingRefusal {
     }
 }
 
+/// Result of [`LeaseTable::check_stuck_funding_for_repair`].
+pub(crate) struct StuckFundingCheck {
+    pub(crate) locks: Vec<(Txid, Vec<OutPoint>)>,
+    pub(crate) other_lock_inputs: HashSet<OutPoint>,
+}
+
 /// The locks Repair's self-spend of funding `step` must conflict with (J):
 /// each one a call of the step signed ([`SignedLock`], with its row or
 /// without: a lost row's lock may still confirm), then the tracked
@@ -1030,6 +1036,39 @@ pub(super) fn conflict_locks(
         }
     }
     locks
+}
+
+/// Inputs held by pending tracked locks or unresolved funding steps of
+/// `wallet` other than `step`'s own locks (`own`).
+fn other_pending_lock_inputs(
+    i: &Inner,
+    wallet: WalletId,
+    step: &str,
+    own: &HashSet<Txid>,
+) -> HashSet<OutPoint> {
+    let mut out = HashSet::new();
+    if let Some(snap) = i.mode_b.snapshots.get(&wallet) {
+        for r in &snap.rows {
+            if r.status.pending() && !own.contains(&r.txid) {
+                out.extend(r.inputs.iter().copied());
+            }
+        }
+    }
+    for other_step in i.fence.funding_steps_of(&wallet) {
+        if other_step != step
+            && !matches!(
+                funding_status(i, wallet, &other_step),
+                Some(DispatchState::Sent | DispatchState::NotSent)
+            )
+        {
+            for l in i.fence.signed_locks(&wallet, &other_step) {
+                if !own.contains(&l.txid) {
+                    out.extend(l.inputs.iter().copied());
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The input a self-spend spending `inputs` takes of each lock a call of
@@ -1292,14 +1331,34 @@ impl LeaseTable {
     /// The locks Repair's self-spend of funding `step` must conflict with
     /// ([`conflict_locks`]) when Repair may resolve it with a self-spend
     /// now, else the refusal ([`stuck_funding`]).
+    #[cfg(test)]
     pub(crate) fn check_stuck_funding(
         &self,
         wallet: WalletId,
         step: &str,
     ) -> Result<Vec<(Txid, Vec<OutPoint>)>, StuckFundingRefusal> {
+        self.check_stuck_funding_for_repair(wallet, step)
+            .map(|c| c.locks)
+    }
+
+    /// [`conflict_locks`] for `step` together with the inputs held by any
+    /// other pending funding step or pending tracked lock of `wallet`, read
+    /// under the same journal lock so Repair does not spend another pending
+    /// funding's input.
+    pub(crate) fn check_stuck_funding_for_repair(
+        &self,
+        wallet: WalletId,
+        step: &str,
+    ) -> Result<StuckFundingCheck, StuckFundingRefusal> {
         self.with_j(|i, _| {
             stuck_funding(i, wallet, step)?;
-            Ok(conflict_locks(i, wallet, step))
+            let locks = conflict_locks(i, wallet, step);
+            let own: HashSet<Txid> = locks.iter().map(|(t, _)| *t).collect();
+            let other_lock_inputs = other_pending_lock_inputs(i, wallet, step, &own);
+            Ok(StuckFundingCheck {
+                locks,
+                other_lock_inputs,
+            })
         })
     }
 

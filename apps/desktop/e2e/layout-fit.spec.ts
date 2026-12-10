@@ -91,8 +91,7 @@ const PANES: { name: string; route: Route; open: (page: Page) => Promise<void> }
     route: "pay",
     open: async (page) => {
       await openPaySection(page, "pay-more-options");
-      await page.getByTestId("pay-advanced").locator("summary").click();
-      await expect(page.getByTestId("pay-advanced")).toHaveAttribute("open", "");
+      await expect(page.getByTestId("pay-advanced")).toBeVisible();
     },
   },
   {
@@ -183,7 +182,7 @@ for (const theme of THEMES) {
 
   test(`a checked radio fills and draws its dot, an unchecked one stays an outline, ${theme}`, async ({ page }) => {
     await open(page, "pay", theme);
-    await page.locator("summary", { hasText: "Advanced" }).first().click();
+    await openPaySection(page, "pay-more-options");
     const radios = page.locator('input[type="radio"]');
     await expect(radios.first()).toBeVisible();
     const looks = await radios.evaluateAll((els) =>

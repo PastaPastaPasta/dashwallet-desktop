@@ -10,7 +10,7 @@ import { exitLinkOf, exitUnresolved, hasPendingMove, hasUnansweredOp, heldExitOp
 const TO = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const OUTCOME: MoveToCoreOutcome = { id: "pm-1", credits: "40000000000", expectedDuffs: 39_998_000, to: TO, state: "done", feeCredits: "2000000" };
 const GRANT = { maxDuffs: 0, maxCredits: "40000000000" };
-const QUOTE = { grant: GRANT, to: TO, exitOf: null, credits: "40000000000", feeCredits: "2000000" };
+const QUOTE = { grant: GRANT, to: TO, exitOf: null, credits: "40000000000", feeCredits: "2000000", withdrawalCredits: "39998000000" };
 const EXIT = { ...QUOTE, exitOf: "move-7-0" };
 const credits = (c: string) => `${Number(BigInt(c) / 1000n) / 1e8} tDASH`;
 
@@ -289,10 +289,4 @@ describe("invalidArgumentText", () => {
     expect(invalidArgumentText({ message: "Too many coins.", data: null })).toBe("Too many coins.");
     expect(invalidArgumentText({ message: " ", data: null })).toBe("That was not accepted.");
   });
-});
-
-// The grant includes a fee reserve; Amount names only the planned withdrawal.
-it("separates the planned withdrawal from its grant cap", async () => {
-  const { plannedWithdrawalCredits } = await import("./move");
-  expect(plannedWithdrawalCredits({ credits: "40000000000", feeCredits: "2000000" })).toBe("39998000000");
 });

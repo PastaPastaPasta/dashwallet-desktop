@@ -10,7 +10,7 @@ import { IDENTITY } from "../fixture/dashpay";
 import { installFixture } from "../fixture/index";
 import { PLATFORM_PAYEE } from "../fixture/pending";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID as W } from "../fixture/scenarios";
-import { moveErrorText, plannedWithdrawalCredits } from "./move";
+import { moveErrorText } from "./move";
 import { sendRefusalText } from "./send";
 
 const REFUSED = "Dash Platform would refuse this transfer as DashPay Desktop built it, so nothing was sent and your balance is unchanged. If this keeps happening, update DashPay Desktop.";
@@ -117,7 +117,7 @@ describe("on the fixture backend", () => {
       expect(move.exitOf).toBe(held!.id);
       const grant = await backend.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits: move.grant.maxCredits }, W, passphrase);
       p.preCheck = k.preCheck;
-      const moved = await refusal(backend.platformMoveToCore(W, { kind: "credits", credits: plannedWithdrawalCredits(move) }, move.to, move.exitOf, grant.id));
+      const moved = await refusal(backend.platformMoveToCore(W, { kind: "credits", credits: move.withdrawalCredits }, move.to, move.exitOf, grant.id));
       expect(moved).toMatchObject({ code: k.code, data: null });
       const activity = await backend.platformActivity(W);
       expect(activity?.find((a) => a.id === held!.id)).toMatchObject({ mayLand: true });

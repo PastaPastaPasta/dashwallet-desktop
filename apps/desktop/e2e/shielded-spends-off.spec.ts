@@ -203,7 +203,7 @@ test.describe("Shielded spends off", () => {
     await authorize(page);
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     // No sync has found the resumed lock's note yet: no "New balance".
-    await expect(page.getByTestId("shielded-body")).toContainText("refreshing in the background");
+    await expect(page.getByTestId("shielded-outcome-text")).toHaveText("Your Shielded balance on Home updates after sync.");
     await expect(page.getByTestId("shielded-body")).not.toContainText("New balance");
     expect(await callsOf(page, "resume_shield")).toBe(1);
     expect(await spendCalls(page)).toBe(0);
@@ -216,7 +216,7 @@ test.describe("Shielded spends off", () => {
     await page.getByTestId("shielded-finish").click();
     await authorize(page);
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Locked, not applied");
-    await expect(page.getByTestId("shielded-body")).not.toContainText("refreshing in the background");
+    await expect(page.getByTestId("shielded-refreshing")).toHaveCount(0);
     expect(await callsOf(page, "resume_shield")).toBe(1);
     expect(errors).toEqual([]);
   });

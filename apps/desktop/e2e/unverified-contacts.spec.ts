@@ -45,8 +45,8 @@ for (const theme of THEMES) {
     const errors = await open(page, "dashpay-contact-unchecked", theme, "&hold=draft_prepare");
     await reviewErin(page);
     await page.getByTestId("pay-confirm-send").click();
-    await expect(page.getByTestId("pay-confirm-send")).toHaveText("Checking contact…");
-    await expect(page.getByTestId("pay-confirm-send")).toBeDisabled();
+    await expect(page.getByTestId("pay-confirm").getByRole("status").filter({ hasText: "Checking contact…" })).toBeVisible();
+    await expect(page.getByTestId("pay-confirm-send")).toBeHidden();
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.evaluate(() => window.__dwFixture!.release("draft_prepare"));
     const notice = page.getByTestId("pay-banner").and(page.locator('[data-kind="updating"]'));
@@ -105,7 +105,7 @@ test("H-09 a payment to an address reads Sending… while it is prepared, not Ch
   await page.getByTestId("pay-continue").and(page.locator(":enabled")).click();
   await page.getByTestId("pay-confirm-passphrase").fill("demo");
   await page.getByTestId("pay-confirm-send").click();
-  await expect(page.getByTestId("pay-confirm-send")).toHaveText("Sending…");
+  await expect(page.getByTestId("pay-confirm").getByRole("status").filter({ hasText: "Sending…" })).toBeVisible();
   await page.evaluate(() => window.__dwFixture!.release("draft_prepare"));
   await expect(page.getByTestId("pay-result")).toContainText("Payment sent");
 });
@@ -175,7 +175,7 @@ test("H-09 the notice outlives the page: a form shown again after the refusal st
   const errors = await open(page, "dashpay-contact-unchecked", "light", "&hold=draft_prepare");
   await reviewErin(page);
   await page.getByTestId("pay-confirm-send").click();
-  await expect(page.getByTestId("pay-confirm-send")).toHaveText("Checking contact…");
+  await expect(page.getByTestId("pay-confirm").getByRole("status").filter({ hasText: "Checking contact…" })).toBeVisible();
   await navigate(page, "home");
   await page.evaluate(() => window.__dwFixture!.release("draft_prepare"));
   await navigate(page, "pay");

@@ -22,7 +22,7 @@ import { useModel } from "../onboarding/model";
 import { FROM_PLATFORM_COPY } from "../dashpay/topupSource";
 import { FUND_COPY, fundErrorText, fundRowView } from "../platform/fund";
 import { addressSendsOff, MAINNET_OFF_COPY } from "../platform/mainnetOff";
-import { heldExitOps, MOVE_COPY, moveErrorText, moveReviewRows, type MoveBlock } from "../platform/move";
+import { heldExitOps, MOVE_COPY, moveErrorText, moveFeeEstimate, moveReviewRows, type MoveBlock } from "../platform/move";
 import { PLATFORM_SHIELD_COPY, platformShieldErrorText } from "../platform/shield";
 import { SHIELDED_COPY, shieldedErrorText } from "../shielded/flow";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../shielded/spends";
@@ -443,6 +443,12 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
   const quote = usePlatformMoveQuote(walletId, !blocked);
   const q = quote.data;
   const credits = (c: string) => fmt(creditsToDuffs(c));
+  // A fee reserve above the estimate counts in full, as the confirmation does, so the fee and what arrives add
+  // up to what leaves.
+  const moveFeeLine = (quoted: NonNullable<typeof q>) => T.fee(
+    credits(BigInt(quoted.credits) - BigInt(quoted.withdrawalCredits) > BigInt(quoted.feeCredits) ? moveReviewRows(quoted).fees : moveFeeEstimate(quoted)),
+    fmt(quoted.expectedDuffs),
+  );
   const movable = pools.platform?.duffs ?? null;
   const refusal = quote.isError ? (platformHoldText(quote.error, false) ?? moveErrorText(quote.error, credits, activity.data)) : null;
   const ready = !blocked && !!q && !quote.isError;
@@ -509,7 +515,7 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
         {T.wholeBalance}
       </p>
       <p className={refusal ? "form-problem" : "field-hint"} id={`${id}-fee`} role="status" data-testid="transfer-fee">
-        {blocked ? "" : (refusal ?? (q ? T.fee(credits(moveReviewRows(q).fees), fmt(q.expectedDuffs)) : T.quoting))}
+        {blocked ? "" : (refusal ?? (q ? moveFeeLine(q) : T.quoting))}
       </p>
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" type="button" data-testid="transfer-cancel" onClick={() => t.close()}>
@@ -604,7 +610,7 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
           {unsupportedText(t.from, t.to, true)}
         </p>
       ) : route === "coreToMixing" ? (
-        <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.mixCore ?? null} pending={pools.corePending} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={() => t.close()} onCancel={() => t.close()} />
+        <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.mixCore ?? null} pending={pools.corePending} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={t.closeAfterMixing()} onCancel={() => t.close()} />
       ) : route ? (
         <AmountForm key={route} t={t} route={route} pools={pools} why={why} network={network} walletId={walletId} status={status} />
       ) : null}
@@ -640,29 +646,29 @@ function MixedTransfer({ t, pools, walletId, status }: { t: TransferModel; pools
 
 /** The route above its own steps. */
 function RouteHeader({ route }: { route: RouteId }) {
+  const t = useT();
   return (
     <p className="transfer-route" data-testid="transfer-route">
       <span>{T.pools[ROUTES[route].from]}</span>
       <span aria-hidden="true"> → </span>
-      <VisuallyHidden> to </VisuallyHidden>
+      <VisuallyHidden> {t("transfer.routeTo")} </VisuallyHidden>
       <span>{T.pools[ROUTES[route].to]}</span>
     </p>
   );
 }
 
 function Steps({ t, route, walletId, network, status, block }: { t: TransferModel; route: RouteId; walletId: string; network: NetworkInfo; status: ShieldedStatus | null; block: MoveBlock | null }) {
-  const another = () => t.chooseRoute();
   switch (route) {
     case "coreToShielded":
     case "shieldedToCore":
     case "shieldedToPlatform":
-      return <ShieldedBody flow={t.flows.shielded} walletId={walletId} network={network} status={status} onAnother={another} />;
+      return <ShieldedBody flow={t.flows.shielded} walletId={walletId} network={network} status={status} />;
     case "coreToPlatform":
-      return <FundBody flow={t.flows.fund} walletId={walletId} network={network} onAnother={another} />;
+      return <FundBody flow={t.flows.fund} walletId={walletId} network={network} />;
     case "platformToCore":
-      return <MoveBody flow={t.flows.move} walletId={walletId} network={network} block={block} onAnother={another} />;
+      return <MoveBody flow={t.flows.move} walletId={walletId} network={network} block={block} />;
     case "platformToShielded":
-      return <PlatformShieldBody flow={t.flows.platformShield} walletId={walletId} network={network} onAnother={another} />;
+      return <PlatformShieldBody flow={t.flows.platformShield} walletId={walletId} network={network} />;
     case "coreToMixing":
       return null;
   }
@@ -680,6 +686,7 @@ function TransferSheetDialog({
   here,
   stepName,
   body,
+  mixing,
 }: {
   t: TransferModel;
   pools: Pools;
@@ -692,17 +699,17 @@ function TransferSheetDialog({
   here: RouteId | null;
   stepName: string;
   body: React.RefObject<HTMLDivElement | null>;
+  mixing: boolean;
 }) {
   const tr = useT();
   return (
     <Sheet title={T.title} width="small" testId="transfer-sheet" onClose={() => t.close()} focusKey={`${here ?? ""}:${stepName}`}>
       <div ref={body} className="transfer" data-testid="transfer-body" data-route={here ?? route ?? ""} data-view={steps ? "steps" : "form"}>
-        <RunningLines t={t} here={here} />
-        {steps ? (
+        {!steps && !mixing && <RunningLines t={t} here={here} />}
+        {mixing ? <p role="status" className="sheet-text">{tr("coinjoin.starting")}</p> : steps ? (
           <>
-            <RouteHeader route={steps} />
+            {stepName !== "confirm" && <RouteHeader route={steps} />}
             <Steps t={t} route={steps} walletId={walletId} network={network} status={status} block={block} />
-            {((t.flowOf(steps).running && stepName !== "confirmedRefreshing") || t.flowOf(steps).unseen) && <DashButton variant="tintedBlue" data-testid="transfer-choose-route" onClick={() => t.chooseRoute()}>{tr("transfer.another")}</DashButton>}
           </>
         ) : (
           <TransferForm t={t} pools={pools} network={network} walletId={walletId} status={status} />
@@ -722,6 +729,7 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
   useModel(fund);
   useModel(move);
   useModel(platformShield);
+  const mixing = useModel(t.flows.mix).busy;
   const hold = usePlatformHold(walletId, move);
   const pools = useTransferPools(walletId, network, hold);
   const status = useShieldedStatus(walletId).data ?? null;
@@ -748,8 +756,8 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
   );
   const mixedMove = (
     <>
-      <MoveMixedSheet flow={moveMixedFor(b, walletId)} network={network} onAnother={() => t.chooseRoute()} />
-      <ReturnToCoreSheet flow={returnToCoreFor(b, walletId)} network={network} onAnother={() => t.chooseRoute()} />
+      <MoveMixedSheet flow={moveMixedFor(b, walletId)} network={network} />
+      <ReturnToCoreSheet flow={returnToCoreFor(b, walletId)} network={network} />
     </>
   );
   if (!t.shown) return <>{grants}{mixedMove}</>;
@@ -787,6 +795,7 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
           here={here}
           stepName={stepName}
           body={body}
+          mixing={mixing}
         />
       </SheetErrorBoundary>
       {grants}

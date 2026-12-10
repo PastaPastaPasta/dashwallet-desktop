@@ -1792,3 +1792,168 @@ fn prepare_without_a_hold_check_starts_no_restore() {
     );
     assert_eq!(tree_diff(&before, &tree(&u.net)), Vec::<String>::new());
 }
+
+#[cfg(unix)]
+#[test]
+fn unsafe_or_symlinked_snapshot_dir_is_refused_across_discovery_verify_and_resume() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    // Normal private snapshot verifies on discovery and restores cleanly.
+    {
+        let u = upgraded();
+        assert!(matches!(
+            snapshot_state(&u.net).unwrap(),
+            SnapshotState::Verified(_)
+        ));
+        assert!(latest_snapshot(&u.net).unwrap().is_some());
+        assert!(snapshot_present(&u.net).unwrap());
+        let was_live = u.live();
+        u.request();
+        let info = u
+            .run(now())
+            .unwrap()
+            .expect("normal private snapshot restores");
+        assert_restored(&u, &was_live, &info);
+    }
+
+    // Group-writable (0o770) snapshot directory is refused before reading its marker
+    // on discovery, request verification, missing-file diagnostic, and resume.
+    {
+        let u = upgraded();
+        let dir = u.snapshot.dir().to_path_buf();
+
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o770)).unwrap();
+        assert_eq!(snapshot_state(&u.net).unwrap(), SnapshotState::None);
+        assert!(latest_snapshot(&u.net).unwrap().is_none());
+        assert!(!snapshot_present(&u.net).unwrap());
+        assert!(matches!(
+            request_restore(&u.net, &u.snapshot).unwrap_err(),
+            StoreUpgradeError::SnapshotInvalid { .. }
+        ));
+
+        // Request written while private, then permissions opened and a store file removed:
+        // verify_request refuses as MismatchedBackup and missing-file diagnostic returns false.
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        u.request();
+        let removed_file = dir.join("wallet.sqlite");
+        let saved_bytes = fs::read(&removed_file).unwrap();
+        fs::remove_file(&removed_file).unwrap();
+        assert!(crate::restore::snapshot_files_missing(&dir));
+
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o770)).unwrap();
+        assert!(
+            !crate::restore::snapshot_files_missing(&dir),
+            "missing-file diagnostic must not read marker in non-private snapshot dir"
+        );
+        let err = u.run(now()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                StoreUpgradeError::RestoreRefused {
+                    cause: RefusalCause::MismatchedBackup,
+                    ..
+                }
+            ),
+            "expected MismatchedBackup for 0o770 snapshot dir, got {err:?}"
+        );
+
+        // Restore file and private mode, stop after journal, then open permissions before resume.
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(&removed_file, &saved_bytes).unwrap();
+        let was_live = u.live();
+        u.request();
+        arm_fault("restore.after_journal", 0);
+        u.run(now()).unwrap_err();
+        disarm_fault();
+
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o770)).unwrap();
+        let err = u.run(later(60)).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                StoreUpgradeError::RestoreIncomplete {
+                    cause: IncompleteCause::PermissionDenied,
+                    journal_written: true,
+                    ..
+                }
+            ),
+            "expected PermissionDenied on resume with 0o770 snapshot dir, got {err:?}"
+        );
+        assert_eq!(
+            u.live(),
+            was_live,
+            "nothing moved when resume refused unsafe dir"
+        );
+
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        let info = u
+            .run(later(120))
+            .unwrap()
+            .expect("resumed after fixing perms");
+        assert_restored(&u, &was_live, &info);
+    }
+
+    // Symlinked snapshot path is refused on discovery, verification, diagnostic, and resume.
+    {
+        let u = upgraded();
+        let dir = u.snapshot.dir().to_path_buf();
+        let outside = u.net.join("outside-snapshot");
+
+        u.request();
+        fs::rename(&dir, &outside).unwrap();
+        symlink(&outside, &dir).unwrap();
+
+        assert_eq!(snapshot_state(&u.net).unwrap(), SnapshotState::None);
+        assert!(latest_snapshot(&u.net).unwrap().is_none());
+        assert!(!snapshot_present(&u.net).unwrap());
+
+        let removed_file = outside.join("wallet.sqlite");
+        let saved_bytes = fs::read(&removed_file).unwrap();
+        fs::remove_file(&removed_file).unwrap();
+        assert!(
+            !crate::restore::snapshot_files_missing(&dir),
+            "missing-file diagnostic must not follow symlinked snapshot dir"
+        );
+        let err = u.run(now()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                StoreUpgradeError::RestoreRefused {
+                    cause: RefusalCause::MismatchedBackup,
+                    ..
+                }
+            ),
+            "expected MismatchedBackup for symlinked snapshot dir, got {err:?}"
+        );
+
+        // Swap back to real private dir, write journal, then swap to symlink before resume.
+        fs::remove_file(&dir).unwrap();
+        fs::write(&removed_file, &saved_bytes).unwrap();
+        fs::rename(&outside, &dir).unwrap();
+        let was_live = u.live();
+        u.request();
+        arm_fault("restore.after_journal", 0);
+        u.run(now()).unwrap_err();
+        disarm_fault();
+
+        fs::rename(&dir, &outside).unwrap();
+        symlink(&outside, &dir).unwrap();
+        let err = u.run(later(60)).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                StoreUpgradeError::RestoreIncomplete {
+                    cause: IncompleteCause::PermissionDenied,
+                    journal_written: true,
+                    ..
+                }
+            ),
+            "expected PermissionDenied on resume with symlinked snapshot dir, got {err:?}"
+        );
+        assert_eq!(
+            u.live(),
+            was_live,
+            "nothing moved when resume refused symlink"
+        );
+    }
+}

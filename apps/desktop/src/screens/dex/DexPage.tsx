@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isAppError } from "../../api/backend";
 import type { DexAsset, DexOrder, DexQuote, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import { lockGeneration } from "../../api/lockGate";
 import { keys, useBackend, useBalance, useDexAssets, useLockStatus, usePlainSpendable } from "../../api/queries";
 import { closeSendDraft } from "../../api/send";
 import { navigate, ui, useUi, type DexPrefill } from "../../app/ui";
@@ -17,7 +18,7 @@ import { AssetIcon } from "../../dex/AssetIcon";
 import { buyDepositStatus, buyRefreshOffered, quoteLive } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
 import { quoteSellMax, sellMaxError } from "../../dex/max";
-import { acknowledgeSell, modeAfterResult, modeAfterSend, pinReviewed, SellDeposit, sellKey, subscribeUnsettledSells, unsettledSell, SWAP_DRAFT_CLOSED, type ReviewedSell, type SellMode, type SellSent } from "../../dex/sell";
+import { acknowledgeSell, modeAfterResult, modeAfterSend, pinReviewed, SellDeposit, sellDepositPending, sellKey, subscribeSellDeposits, unsettledSell, SWAP_DRAFT_CLOSED, type ReviewedSell, type SellMode, type SellSent } from "../../dex/sell";
 import { amountAfterAssetChange, asciiUpper, assetContract, defaultBuyAsset, isCanonicalAsset, pickerRows, sameAssetId } from "../../dex/picker";
 import { buildDepositUri } from "../../dex/uri";
 import { useDisplay } from "../../format/display";
@@ -28,7 +29,7 @@ import { ConfirmSheet } from "../pay/ConfirmSheet";
 import { draftSpec, FormField, useEstimate, usePaySheets } from "../pay/form";
 import { confirmedOf, DEFAULT_ADVANCED, failureText } from "../pay/model";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
-import type { DraftApi, DraftSpec } from "../pay/useDraft";
+import type { DraftSpec } from "../pay/useDraft";
 import "./dex.css";
 
 type Mode =
@@ -108,7 +109,7 @@ function useQuoteLive(expiresAt: number | null | undefined): boolean {
 
 /** Custom DraftApi for Dash DEX Sell swaps using `dexPrepareSellDraft` (supports optional Maya OP_RETURN memo):
  * the deposit of the reviewed quote, broadcast once at most. */
-function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSell | null, onSent: (sent: SellSent) => void): DraftApi {
+function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSell | null, onSent: (sent: SellSent) => void) {
   const b = useBackend();
   const onSentRef = useRef(onSent);
   onSentRef.current = onSent;
@@ -121,6 +122,12 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
       broadcasts: new Set<Promise<unknown>>(),
       txids: new Map<number, string>(),
       attempted: new Set<number>(),
+      dismissed: false,
+      retired: false,
+      grantGeneration: null as number | null,
+      /** Another wallet was shown since authorization began (even if this one is shown again). */
+      walletSwitched: false,
+      unwatch: null as (() => void) | null,
     };
   }, [b, walletId, reviewed]);
   const expiresAt = reviewed?.expiresAt ?? null;
@@ -143,20 +150,40 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
 
   useLayoutEffect(() => {
     if (!attempt) return;
+    attempt.retired = false;
     attempt.deposit.activate();
     return () => {
+      attempt.retired = true;
+      if (attempt.dismissed) return;
       void close();
+      attempt.unwatch?.();
+      attempt.unwatch = null;
+      if (attempt.broadcasts.size === 0) attempt.deposit.finishPayment();
     };
   }, [attempt, close]);
+
+  const finishPayment = useCallback(() => {
+    if (!attempt) return;
+    if (attempt.dismissed && attempt.retired) void close();
+    attempt.dismissed = false;
+    attempt.grantGeneration = null;
+    attempt.unwatch?.();
+    attempt.unwatch = null;
+    attempt.walletSwitched = false;
+    attempt.deposit.finishPayment();
+  }, [attempt, close]);
+
+  const lockedForPayment = useCallback(() => lockedNow.current || !!attempt?.walletSwitched ||
+    (attempt?.grantGeneration != null && attempt.grantGeneration !== lockGeneration()), [attempt]);
 
   const withDraft = useCallback(<T,>(job: (draft: number) => Promise<T>): Promise<T> => {
     if (!attempt) return Promise.reject(SWAP_DRAFT_CLOSED);
     return attempt.deposit.withDraft(
       (r) => b.dexPrepareSellDraft(walletId, r.depositAddress, r.amountDuffs, r.memo, r.expiresAt),
-      () => lockedNow.current,
+      lockedForPayment,
       job,
     );
-  }, [b, walletId, attempt]);
+  }, [b, walletId, attempt, lockedForPayment]);
 
   const estimate = useCallback(
     (_spec: DraftSpec) => withDraft((handle) => b.draftEstimate(handle)),
@@ -182,7 +209,7 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
 
   const broadcast = useCallback(
     (d: number, prepared: number) => {
-      if (!attempt?.deposit.active) return Promise.reject(SWAP_DRAFT_CLOSED);
+      if (!attempt?.deposit.active || lockedForPayment()) return Promise.reject(SWAP_DRAFT_CLOSED);
       const retry = attempt.attempted.has(prepared);
       attempt.attempted.add(prepared);
       const p = attempt.deposit.broadcast(d, prepared, attempt.txids.get(prepared) ?? "", retry);
@@ -190,7 +217,7 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
       void p.finally(() => attempt.broadcasts.delete(p)).catch(() => undefined);
       return p;
     },
-    [attempt],
+    [attempt, lockedForPayment],
   );
 
   const abandon = useCallback(
@@ -200,10 +227,29 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
     [b],
   );
 
-  return useMemo(
-    () => ({ dexSwap: true, dexExpiresAt: expiresAt, estimate, prepare, createUnsigned, broadcast, abandon, close }),
-    [expiresAt, estimate, prepare, createUnsigned, broadcast, abandon, close],
-  );
+  return useMemo(() => ({
+    dexSwap: true,
+    dexExpiresAt: expiresAt,
+    estimate,
+    prepare,
+    createUnsigned,
+    broadcast,
+    abandon,
+    close,
+    beginPayment: () => {
+      if (!attempt?.deposit.beginPayment()) return false;
+      attempt.grantGeneration = lockGeneration();
+      attempt.walletSwitched = false;
+      attempt.unwatch?.();
+      attempt.unwatch = ui.subscribe(() => {
+        const shown = ui.get().walletId;
+        if (shown !== null && shown !== walletId) attempt.walletSwitched = true;
+      });
+      return true;
+    },
+    dismissPayment: () => { if (attempt) attempt.dismissed = true; },
+    finishPayment,
+  }), [expiresAt, estimate, prepare, createUnsigned, broadcast, abandon, close, attempt, finishPayment, walletId]);
 }
 
 export function DexPage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
@@ -231,7 +277,8 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   const dexOrderId = useUi((s) => s.dexOrderId);
 
   const [mode, setMode] = useState<Mode>(() => (dexOrderId ? { kind: "order", orderId: dexOrderId } : { kind: "portal" }));
-  const unsettled = useSyncExternalStore(subscribeUnsettledSells, () => unsettledSell(walletId));
+  const unsettled = useSyncExternalStore(subscribeSellDeposits, () => unsettledSell(walletId));
+  const depositPending = useSyncExternalStore(subscribeSellDeposits, () => sellDepositPending(walletId));
   // A deposit's page may have gone before its order was saved: the list re-reads when it settles.
   useEffect(() => {
     void client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
@@ -266,7 +313,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
     if (catalog.isLoading) return;
     // A deposit that may have gone is read first: a handoff while one is unread is dropped, not
     // kept for later (or for another wallet).
-    if (unsettled || mode.kind === "sent") {
+    if (depositPending || unsettled || mode.kind === "sent") {
       ui.set({ dexPrefill: null });
       showToast(t("dex.sell.handoffDropped"));
       return;
@@ -278,7 +325,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
     setPrefillBanner(dexPrefill);
     setMode({ kind: "sell", step: matched && !matched.halted && matched.supportsSell ? "review" : "amount" });
     ui.set({ dexPrefill: null });
-  }, [dexPrefill, catalog.isLoading, assets, mode.kind, unsettled, t]);
+  }, [dexPrefill, catalog.isLoading, assets, mode.kind, depositPending, unsettled, t]);
 
   // Open a specific swap order directly when deep-linked from Transaction details.
   useEffect(() => {
@@ -538,7 +585,8 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
             variant="tintedBlue"
             fill
             data-testid="dex-start-sell"
-            disabled={assets.length === 0}
+            disabled={depositPending || assets.length === 0}
+            why={depositPending ? t("pay.confirm.sending") : undefined}
             onClick={() => {
               setPrefillBanner(null);
               setSellAmount("");
@@ -857,6 +905,9 @@ export function SellFlow({
     // Wait for ResultSheet dismissal (`onDone`) or direct recorded-order transition before leaving SellFlow.
   }, null, "visit");
   const { phase } = sheets;
+  const closePayment = () => {
+    if (sheets.cancel()) draft.dismissPayment();
+  };
   const confirmBtn = useRef<HTMLButtonElement>(null);
 
   // Transition directly from a recorded Sell broadcast into the unified Sell progress card
@@ -947,7 +998,7 @@ export function SellFlow({
           <span className={`dex-step ${step === "destination" ? "is-active" : step === "review" ? "is-done" : ""}`}>2. {t("dex.sell.stepDestination")}</span>
           <span className={`dex-step ${step === "review" ? "is-active" : ""}`}>3. {t("dex.sell.stepReview")}</span>
         </div>
-        <DashButton variant="tintedGray" size="small" onClick={() => {
+        <DashButton variant="tintedGray" size="small" disabled={sheets.held} onClick={() => {
           resetMax();
           onBackToPortal();
         }}>{t("dex.sell.backToPortal")}</DashButton>
@@ -1190,8 +1241,8 @@ export function SellFlow({
 
           <div className="dex-actions">
             <div className="dex-actions-end">
-              <DashButton variant="tintedGray" disabled={sent !== null} onClick={() => goStep("destination")}>{t("dex.sell.back")}</DashButton>
-              <DashButton variant="tintedBlue" disabled={sent !== null} onClick={() => goStep("amount")}>{t("dex.sell.stepAmount")}</DashButton>
+              <DashButton variant="tintedGray" disabled={sheets.held || sent !== null} onClick={() => goStep("destination")}>{t("dex.sell.back")}</DashButton>
+              <DashButton variant="tintedBlue" disabled={sheets.held || sent !== null} onClick={() => goStep("amount")}>{t("dex.sell.stepAmount")}</DashButton>
             </div>
             <DashButton
               ref={confirmBtn}
@@ -1222,12 +1273,18 @@ export function SellFlow({
           network={network}
           draft={draft}
           returnFocus={() => confirmBtn.current}
-          onCancel={sheets.cancel}
+          onCancel={closePayment}
           onOutcome={sheets.outcome}
-          onSend={sheets.begin}
+          onSend={(sending) => {
+            if (!draft.beginPayment()) return null;
+            const attempt = sheets.begin(sending);
+            if (attempt) return { ...attempt, finish: draft.finishPayment };
+            draft.finishPayment();
+            return null;
+          }}
         />
       )}
-      {phase.kind === "sending" && <SendingSheet sending={phase.sending} network={network} />}
+      {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={closePayment} />}
       {phase.kind === "result" && !(phase.outcome.kind === "sent" && sent?.orderId) && (
         <ResultSheet
           outcome={phase.outcome}

@@ -1035,13 +1035,22 @@ pub(crate) async fn resume_grant<L: RegistrationLib>(
 /// parse, each at a nonce past 0 and claiming something, the claims
 /// exactly the funding the row stored, and an identity that parses.
 fn plan_as_made(plan: &PlatformPlan, funding_credits: u64) -> bool {
-    let addresses: BTreeSet<&str> = plan.inputs.iter().map(|(a, _, _)| a.as_str()).collect();
-    let claims = (plan.inputs.iter()).try_fold(0u64, |sum, (_, _, c)| sum.checked_add(*c));
+    let mut addresses = BTreeSet::new();
+    let mut claims = 0u64;
+    for (a, n, c) in &plan.inputs {
+        let Some(parsed) = super::platform_moves::parse(a) else {
+            return false;
+        };
+        if *n == 0 || *c == 0 || !addresses.insert(parsed) {
+            return false;
+        }
+        let Some(sum) = claims.checked_add(*c) else {
+            return false;
+        };
+        claims = sum;
+    }
     !plan.inputs.is_empty()
-        && addresses.len() == plan.inputs.len()
-        && (plan.inputs.iter())
-            .all(|(a, n, c)| *n > 0 && *c > 0 && super::platform_moves::parse(a).is_some())
-        && claims == Some(funding_credits)
+        && claims == funding_credits
         && Identifier::from_string(&plan.identity, Encoding::Base58).is_ok()
 }
 

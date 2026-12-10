@@ -184,6 +184,7 @@ export function RecipientField({
     : null;
   useEffect(() => onValidation(text, invalid), [text, invalid, onValidation]);
   const error = addressError ?? invalid;
+  const checking = !!check && !address && !found && !disabled && !resolved;
   const hasOptions = open && optionRows.length > 0;
   const activeRow = hasOptions ? optionRows.find((row) => row.key === active) : undefined;
   useEffect(() => {
@@ -231,7 +232,37 @@ export function RecipientField({
     <div className="form-field pay-recipient" data-testid="pay-recipient" ref={root} onKeyDown={(e) => { dismissOnEscape(e); }} onBlur={(e) => { if (!root.current?.contains(e.relatedTarget)) close(); }} onDragOver={(e) => {
       if ([...e.dataTransfer.items].some((i) => i.kind === "file" && i.type.startsWith("image/"))) e.preventDefault();
     }} onDrop={dropImage}>
-      {selectedUser ? <span id={`${id}-label`}>{title}</span> : <label htmlFor={id}>{title}</label>}
+      <div className="pay-recipient-head">
+        {selectedUser ? <span id={`${id}-label`}>{title}</span> : <label htmlFor={id}>{title}</label>}
+        <div className="pay-recipient-actions">
+          <DashButton variant="tintedGray" size="small" data-testid="pay-contacts" disabled={disabled} aria-expanded={open && browsing} aria-controls={hasOptions && browsing ? `${id}-options` : undefined} onClick={() => {
+            if (open && browsing) return close();
+            scanner.dismiss();
+            inputRef.current?.focus();
+            setActive(null);
+            setPopup("contacts");
+          }}>
+            {t("pay.recipient.contacts")}
+          </DashButton>
+          <DashButton variant="tintedGray" size="small" data-testid="pay-address-book" disabled={disabled} onClick={() => { close(); onAddressBook(); }}>
+            {t("pay.toAddress.addressBook")}
+          </DashButton>
+          {onMyself && (
+            <DashButton variant="tintedGray" size="small" data-testid="pay-myself" disabled={disabled} onClick={() => { close(); scanner.dismiss(); onMyself(); }}>
+              {t("pay.recipient.myself")}
+            </DashButton>
+          )}
+          <QrSources
+            compact
+            testIds={{ camera: "pay-scan-camera", screen: "pay-scan-screen", screenCancel: "pay-scan-screen-cancel", image: "pay-scan-image" }}
+            disabled={disabled || scanner.busy}
+            onCameraOpen={() => { close(); scanner.dismiss(); }}
+            onCodes={(texts) => void scanner.codes(texts)}
+            onImage={() => { close(); void scanner.openImage(); }}
+            screen={scanMode.data === "picker" ? { capturing: scan.kind === "capturing", onScan: () => { close(); void scanner.screen(); }, onCancel: () => scanner.cancelScreen() } : null}
+          />
+        </div>
+      </div>
       <div className="pay-recipient-entry">
         <div className={`pay-recipient-control${address || external || selectedUser ? " is-picked" : ""}`} data-testid={address || external || selectedUser ? "pay-recipient-chip" : undefined}>
           {selectedUser ? (
@@ -287,33 +318,6 @@ export function RecipientField({
               {t("pay.recipient.clear")}
             </DashButton>
           )}
-        </div>
-        <div className="pay-recipient-actions">
-          <DashButton variant="tintedBlue" size="small" data-testid="pay-contacts" disabled={disabled} aria-expanded={open && browsing} aria-controls={hasOptions && browsing ? `${id}-options` : undefined} onClick={() => {
-            if (open && browsing) return close();
-            scanner.dismiss();
-            inputRef.current?.focus();
-            setActive(null);
-            setPopup("contacts");
-          }}>
-            {t("pay.recipient.contacts")}
-          </DashButton>
-          <DashButton variant="tintedBlue" size="small" data-testid="pay-address-book" disabled={disabled} onClick={() => { close(); onAddressBook(); }}>
-            {t("pay.toAddress.addressBook")}
-          </DashButton>
-          {onMyself && (
-            <DashButton variant="tintedBlue" size="small" data-testid="pay-myself" disabled={disabled} onClick={() => { close(); scanner.dismiss(); onMyself(); }}>
-              {t("pay.recipient.myself")}
-            </DashButton>
-          )}
-          <QrSources
-            testIds={{ camera: "pay-scan-camera", screen: "pay-scan-screen", screenCancel: "pay-scan-screen-cancel", image: "pay-scan-image" }}
-            disabled={disabled || scanner.busy}
-            onCameraOpen={() => { close(); scanner.dismiss(); }}
-            onCodes={(texts) => void scanner.codes(texts)}
-            onImage={() => { close(); void scanner.openImage(); }}
-            screen={scanMode.data === "picker" ? { capturing: scan.kind === "capturing", onScan: () => { close(); void scanner.screen(); }, onCancel: () => scanner.cancelScreen() } : null}
-          />
         </div>
         {open && (
           <div className="pay-recipient-popover" data-testid="pay-recipient-popover">
@@ -403,7 +407,7 @@ export function RecipientField({
           ) : scan.kind === "failed" ? (
             <span className="field-error" data-testid="pay-scan-error">{scan.text}</span>
           ) : (
-            <span className="pay-scan-hint">{check && !address && !found && !disabled && !resolved ? t("pay.recipient.checking") : t("pay.scan.hint")}</span>
+            checking ? <span className="pay-scan-hint">{t("pay.recipient.checking")}</span> : <span className="pay-scan-hint is-resting">{t("pay.scan.hint")}</span>
           )
         )}
       </div>

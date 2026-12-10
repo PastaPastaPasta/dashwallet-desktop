@@ -2317,7 +2317,7 @@ winnerKnown?: boolean, };
 /**
  * What "Move to Dash wallet" takes and pays out.
  */
-export type MoveToCoreQuote = { credits: string, feeCredits: string, expectedDuffs: number,
+export type MoveToCoreQuote = { credits: string, feeCredits: string, withdrawalCredits: string, expectedDuffs: number,
 /**
  * The wallet's own Core receive address: `platformMoveToCore` pays it.
  */

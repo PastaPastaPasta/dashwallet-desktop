@@ -33,7 +33,6 @@ test.describe("A withheld coin", () => {
       await page.getByTestId("pay-address").fill(PAYEE);
       await page.getByTestId("pay-amount").fill("0.1");
       await openPaySection(page, "pay-more-options");
-      await page.getByTestId("pay-advanced").locator("summary").click();
       await page.getByTestId("coin-choice-selected").check();
       const coin = page.getByTestId(`coin-${TXID.slice(0, 8)}-1`);
       await expect(coin).toContainText(PENDING);

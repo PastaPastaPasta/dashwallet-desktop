@@ -81,7 +81,7 @@ export const coinjoin = {
     rounds: "Each round of mixing makes your coins harder to trace. Your mixing level sets how many rounds each coin goes through, and a coin that has finished them is fully mixed.",
     control: "Your coins stay in your wallet's control. Your wallet signs a mixing transaction only after checking that it gets back exactly the amounts it puts in.",
     cost: "Mixing takes time, often hours. Preparing coins for mixing costs small network fees.",
-    pay: "To pay privately, choose Advanced: coins, fee and change ▸ Fully mixed funds only (CoinJoin) when you send. Other payments can use coins that aren't mixed.",
+    pay: "To pay privately, choose Advanced ▸ Fully mixed funds only (CoinJoin) when you send. Other payments can use coins that aren't mixed.",
     close: "Close",
   },
   enableFeatures: "Enable CoinJoin features",
@@ -253,7 +253,7 @@ export const coinjoin = {
     },
     shielded: {
       message: "Your whole CoinJoin balance goes into Shielded in one transaction. Dash Platform adds it to your private balance once the network has locked it.",
-      fee: "Network fee, at most",
+      fee: "Network fee, up to",
       poolFee: "Platform pool fee",
       gain: "Added to Shielded, at least",
     },

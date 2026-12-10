@@ -119,7 +119,6 @@ export const SHIELDED_COPY = {
     get poolFee() {
       return t("transfer.shielded.confirm.poolFee");
     },
-    poolFeeFixed: (amount: string) => t("transfer.shielded.confirm.poolFeeFixed", { amount }),
     get total() {
       return t("transfer.shielded.confirm.total");
     },
@@ -219,7 +218,7 @@ export const SHIELDED_COPY = {
     },
     toPlatform: {
       get title() {
-        return t("transfer.shielded.done.out.title");
+        return t("transfer.outcome.movedToPlatform");
       },
       text: (addr: string) => t("transfer.shielded.done.toPlatform.text", { addr }),
     },
@@ -528,9 +527,7 @@ export class ShieldedFlow extends Model {
     return this.refreshingInBackground ? (this.optimisticMove?.deltaDuffs ?? 0) : 0;
   }
 
-  get optimisticAmountCredits(): string | null {
-    return this.refreshingInBackground ? (this.optimisticMove?.amountCredits ?? null) : null;
-  }
+  quotedAmountCredits: string | null = null;
 
   clearBackgroundRefresh(): boolean {
     const had = this.optimisticMove !== null || this.awaitingFinalProgress;
@@ -730,6 +727,8 @@ export class ShieldedFlow extends Model {
     this.progress = null;
     this.progressInterrupted = false;
     this.optimisticMove = optimistic !== undefined ? optimistic : defaultOptimisticMove(request);
+    // A Max add credits what its drain leaves, not its quote: no amount is said for it.
+    this.quotedAmountCredits = request.kind === "add" && request.all ? null : (this.optimisticMove?.amountCredits ?? null);
     this.dismissedWhileRefreshing = false;
     this.awaitingFinalProgress = false;
     this.changed();

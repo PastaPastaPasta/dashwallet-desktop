@@ -5,7 +5,7 @@ import { useId } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import { CREDITS_PER_DUFF } from "../../api/pending";
-import { ReviewSummary } from "../../components/ReviewSummary";
+import { paidFee, ReviewSummary } from "../../components/ReviewSummary";
 import { TransferOutcome } from "../../components/TransferOutcome";
 import { Sheet } from "../../components/sheet";
 import {
@@ -19,16 +19,19 @@ import {
   type ReturnToCoreFlow,
 } from "../../coinjoin/move";
 import { useCoinJoinAmount, useMaskedAmount } from "../../coinjoin/queries";
+import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
 
-export function ReturnToCoreSheet({ flow, network, onAnother }: { flow: ReturnToCoreFlow; network: NetworkInfo; onAnother?: () => void }) {
+export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; network: NetworkInfo }) {
   const t = useT();
   useModel(flow);
   const plain = useCoinJoinAmount(network);
   const masked = useMaskedAmount(network);
   const amount = (duffs: number) => masked ?? plain(duffs);
+  const display = useDisplay(network);
+  const exact = (duffs: number) => masked ?? `${display.full(duffs)} ${display.name}`;
   const outcomeId = useId();
   if (!flow.open) return <GrantSheet grants={flow.grants} />;
   const { step, plan, result } = flow;
@@ -66,9 +69,8 @@ export function ReturnToCoreSheet({ flow, network, onAnother }: { flow: ReturnTo
                 receivedBound="about"
                 taken={BigInt(plan.total) * CREDITS_PER_DUFF}
                 takenId="return-to-core-amount"
-                duffs={amount}
-                fees={[{ label: MOVE_COPY.confirm.fee, credits: BigInt(planFee(plan)) * CREDITS_PER_DUFF, testId: "return-to-core-fee" }]}
-                fromAmount="network"
+                duffs={exact}
+                fees={[{ label: t("transfer.review.networkFee"), credits: BigInt(planFee(plan)) * CREDITS_PER_DUFF, testId: "return-to-core-fee" }]}
               />
               {plan.fullyMixed > 0 && (
                 <p className="sheet-text" data-testid="return-to-core-combined">
@@ -111,11 +113,12 @@ export function ReturnToCoreSheet({ flow, network, onAnother }: { flow: ReturnTo
           {(step === "running" || outcome?.kind === "done") && (
             <TransferOutcome kind={network.kind} prefix="return-to-core" detailsOpen={step === "running"} success={outcome?.kind === "done"}
               title={result && outcome?.kind === "done"
-                ? t.rich("transfer.outcome.toWallet", { amount: <bdi dir="ltr">{amount(result.received)}</bdi> })
+                ? t("transfer.outcome.sentToWallet")
                 : RETURN_COPY.running.title}
-              text={outcome?.text ?? MOVE_COPY.running.text}
+              text={result && outcome?.kind === "done" ? t.rich("transfer.outcome.toWallet", { amount: <bdi dir="ltr">{exact(result.received)}</bdi> }) : MOVE_COPY.running.text}
+              fees={result && outcome?.kind === "done" ? { line: paidFee(t("transfer.review.networkFee"), result.fee, "return-to-core-outcome-fee"), duffs: exact } : null}
               identifiers={result?.txids.map((value) => ({ value, transaction: true }))}
-              doneId="return-to-core-close" onDone={outcome?.kind === "done" ? () => flow.close() : undefined} onAnother={onAnother && (() => { flow.close(); onAnother(); })}
+              doneId="return-to-core-close" onDone={outcome?.kind === "done" ? () => flow.close() : undefined}
             />
           )}
           {outcome && outcome.kind !== "done" && (

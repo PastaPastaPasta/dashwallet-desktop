@@ -4,6 +4,7 @@ import { DEFAULT_PREFS, ui } from "../app/ui";
 import { isComplete, LANGUAGES, t } from "./index";
 import { flatten } from "./core";
 import { en } from "./en";
+import { SHIPPED_LOCALES } from "./locales";
 
 function renderNodes(node: ReactNode): string {
   if (node == null || typeof node === "boolean") return "";
@@ -36,6 +37,19 @@ describe("shipped locales", () => {
     expect(LANGUAGES.filter((l) => !l.pseudo).map((l) => l.tag)).toEqual(["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"]);
     for (const language of LANGUAGES.filter((l) => !l.pseudo)) expect(isComplete(language)).toBe(true);
     expect(LANGUAGES.find((l) => l.tag === "ar")?.dir).toBe("rtl");
+  });
+
+  it.each(SHIPPED_LOCALES)("translates transfer reviews and results in $tag", ({ overrides }) => {
+    const required = [...flatten(en).keys()].filter((key) =>
+      key.startsWith("transfer.review.") || key.startsWith("transfer.outcome."));
+    required.push(
+      "transfer.routeTo", "transfer.platformShield.done.text",
+      "transfer.shielded.done.backgroundRefresh", "transfer.shielded.done.out.title", "transfer.shielded.done.out.text",
+      "dashpay.withdraw.done.title", "dashpay.withdraw.done.text", "dashpay.withdraw.done.timing",
+      "dashpay.withdraw.done.balance", "dashpay.withdraw.done.landed",
+      "pay.contact.from.sent", "pay.platform.done.confirmed", "pay.platform.done.debit", "pay.platform.done.debitAbout",
+    );
+    expect(required.filter((key) => !overrides[key])).toEqual([]);
   });
 
   it("uses translated source strings and keeps missing strings on English", () => {

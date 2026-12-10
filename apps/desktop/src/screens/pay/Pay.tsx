@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import type { ContactDetailInfo, ContactRecipient, NetworkInfo } from "../../api/generated/types";
@@ -16,6 +16,7 @@ import { shortId } from "../../contacts/model";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
+import { sendFor } from "../../platform/send";
 import { shieldedCanChange } from "../../shielded/flow";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../../shielded/spends";
 import { ShieldedSheet } from "../ShieldedSheet";
@@ -122,12 +123,15 @@ export function Pay({
   const setLabelFrom = (origin: "none" | "user" | "link", value: string) => {
     labelOrigin.current = value === "" ? "none" : origin;
     setLabel(value);
+    // A label or message a link or a scan filled is shown, even after the note was folded away.
+    if (origin === "link" && value !== "") setNoteOpen(null);
   };
   const [message, setMessage] = useState(prefill?.message ?? "");
   const messageOrigin = useRef<"none" | "user" | "link">(prefill?.message ? "link" : "none");
   const setMessageFrom = (origin: "none" | "user" | "link", value: string) => {
     messageOrigin.current = value === "" ? "none" : origin;
     setMessage(value);
+    if (origin === "link" && value !== "") setNoteOpen(null);
   };
   const [linkUsername, setLinkUsername] = useState(prefill?.username ?? null);
   const [note, setNote] = useState("");
@@ -140,14 +144,18 @@ export function Pay({
     setExplicitSource(null);
     setStartedOn(null);
   };
-  const [noteOpen, setNoteOpen] = useState(false);
-  const [optionsOpen, setOptionsOpen] = useState(false);
+  // "Add note" and "Advanced" fold open under their buttons. Until the user opens or closes one it
+  // follows what it holds: a note, hand-picked coins, or a watch-only wallet's unsigned transaction.
+  const [noteOpen, setNoteOpen] = useState<boolean | null>(null);
+  const [optionsOpen, setOptionsOpen] = useState<boolean | null>(null);
   const subtractFeeByDefault = () => ui.get().prefs.subtractFeeByDefault;
   const [subtractFee, setSubtractFeeFirst] = useState(subtractFeeByDefault);
   const [advanced, setAdvanced] = useState<Advanced>(coins?.length ? { ...DEFAULT_ADVANCED, coins: "selected", selected: coins } : DEFAULT_ADVANCED);
   const [more, setMore] = useState<MoreRow[]>([]);
   const multi = contact === null && found === null && multiRecipientPay(network);
   const nextRow = useRef(1);
+  const noteShown = noteOpen ?? (contact ? note !== "" : label !== "" || message !== "");
+  const optionsShown = optionsOpen ?? (advanced.coins === "selected" || (contact === null && watchOnly === true));
   const setSubtractFee = useCallback((on: boolean) => {
     setSubtractFeeFirst(on);
     if (on) setMore((rows) => rows.map((r) => (r.subtractFee ? { ...r, subtractFee: false } : r)));
@@ -277,11 +285,26 @@ export function Pay({
     else clearAddressForm();
   }, contact === null ? "link" : null);
   const { phase } = sheets;
+  const sentInBackground = phase.kind === "result" && phase.dismissed && phase.outcome.kind === "sent";
+  useEffect(() => {
+    if (sentInBackground) sheets.done(false);
+  }, [sentInBackground, sheets]);
   const backToForm = () => {
     if (openedBy.current === "psbt") return psbtButton.current?.disabled === false ? psbtButton.current : psbtSummary.current;
     return retryButton.current ?? (reviewButton.current?.disabled === false ? reviewButton.current : contact ? amountField.current : recipientField.current);
   };
   const address = entry.address;
+  // Picking a balance can end the card sooner (a balance that pays through another has no amount
+  // and no Review). The room the card took stays until the recipient changes, so a page scrolled
+  // to its end does not scroll back and move the balances under the pointer.
+  const pageKeep = useRef<HTMLDivElement>(null);
+  const keepHeight = () => {
+    const keep = pageKeep.current;
+    if (keep) keep.style.minHeight = `${Math.ceil(keep.getBoundingClientRect().height)}px`;
+  };
+  useLayoutEffect(() => {
+    if (pageKeep.current) pageKeep.current.style.minHeight = "";
+  }, [entry.revision, contact]);
   const shieldedStatus = useShieldedStatus(walletId).data ?? null;
   const shieldedRoute = shieldedStatus?.active ? shieldedStatus : null;
   const spendsOff = shieldedSpendsOff(shieldedStatus);
@@ -340,6 +363,8 @@ export function Pay({
   const sourceNow = useRef(source);
   sourceNow.current = source;
   const selectSource = (next: PaySource) => {
+    if (sheets.held) return;
+    keepHeight();
     setExplicitSource({ key: pickKey, source: next === "mixed" ? "core" : next });
     if (next === "mixed") setAdvanced({ ...advanced, coins: "mixed" });
     if (next === "core" && advanced.coins === "mixed") setAdvanced({ ...advanced, coins: "any" });
@@ -473,7 +498,8 @@ export function Pay({
   const rowsSettled = more.every((r) => r.settled);
   const moreRecipients = more.every((r) => r.recipient !== null) ? more.map((r) => r.recipient!) : null;
   const spec = draftSpec(recipient, advanced, multi ? (rowsSettled ? moreRecipients : null) : []);
-  const hold = locked || held || sheets.held || balance.active || shieldedActive || scanner.busy || moveFirst || routeFromPlatform;
+  const platformSubmitting = useModel(sendFor(b, walletId)).running;
+  const hold = locked || held || platformSubmitting || sheets.held || balance.active || shieldedActive || scanner.busy || moveFirst || routeFromPlatform;
   const { estimate, general, notice: estimateNotice, fieldError, ready: estimated, offer } = useEstimate(walletId, draft, spec, advanced, hold, shown, revision);
   const ready = estimated && !amount.fiat.error;
   const notice = sheets.notice ?? estimateNotice;
@@ -599,10 +625,39 @@ export function Pay({
     });
   };
 
-  return (
+  // A Shielded address has its balances first, as a Platform one: its amount and memo show only
+  // while Shielded pays, so they open under the tiles and picking a balance moves none of them.
+  const amountUnderFrom = address?.route === "shielded";
+  const amountFields = (
     <>
+      {moveFirst || platformPay ? null : external ? (
+        <section className="pay-section">
+          <ExternalAmountFields shown={shown} amount={externalAmount} inputRef={bindAmountField} />
+          {rescanHeld && <RescanHoldAction text={(externalAmount.error ?? externalAmount.maxError) === null} />}
+        </section>
+      ) : (
+        <section className="pay-section pay-amount-main">
+          {shieldedActive ? (
+            <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} />
+          ) : balance.active || routeFromPlatform ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
+            <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} />
+          )}
+          {coreForm && !balance.active && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
+        </section>
+      )}
+      {shieldedActive && shieldedPayTo?.route === "shielded" && (
+        <section className="pay-section">
+          <ShieldedMemo memo={memo} onChange={setMemo} />
+        </section>
+      )}
+    </>
+  );
+
+  return (
+    <div ref={pageKeep}>
       <form className="pay-form pay-panel card-l1" data-testid={contact === null ? "pay-address-form" : "pay-contact-form"} aria-label={t("pay.recipient.form")} onSubmit={(e) => {
         e.preventDefault();
+        if (sheets.held) return;
         if (external) {
           continueInDex();
         } else if (moveFirst) {
@@ -631,7 +686,7 @@ export function Pay({
             external={external}
             contact={payee}
             found={found}
-            disabled={phase.kind !== "editing" || balanceOpen}
+            disabled={phase.kind !== "editing" || balanceOpen || platformSubmitting}
             addressError={addrError ?? fieldError("address")}
             shieldedHint={shieldedTo && !spendsOff}
             scanner={scanner}
@@ -703,65 +758,7 @@ export function Pay({
         )}
         {!held && !found && (
           <>
-            {moveFirst ? (
-              <section className="pay-section">
-                <FromStep rows={rows} source={source} onChange={selectSource} onNext={openNext} />
-              </section>
-            ) : platformPay ? (
-              <section className="pay-section">
-                <PayFromPlatform key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} recipientBusy={scanner.busy} recipientRevision={revision} inputRef={bindAmountField} />
-              </section>
-            ) : external ? (
-              <section className="pay-section">
-                <ExternalAmountFields shown={shown} amount={externalAmount} inputRef={bindAmountField} />
-                {rescanHeld && <RescanHoldAction text={(externalAmount.error ?? externalAmount.maxError) === null} />}
-              </section>
-            ) : (
-              <section className="pay-section pay-amount-section">
-                <div className="pay-amount-main">
-                  {shieldedActive ? (
-                    <>
-                      <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} />
-                      {shielded.held && <p className="field-hint" data-testid="pay-shielded-held">{shielded.held}</p>}
-                    </>
-                  ) : balance.active || routeFromPlatform ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
-                    <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} />
-                  )}
-                  {coreForm && !balance.active && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
-                </div>
-                <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={chosenForYou} />
-              </section>
-            )}
-            {platformPay && <section className="pay-section"><FromStep rows={rows} source={source} onChange={selectSource} /></section>}
-            {routeSource && (
-              <RouteWarning source={routeSource} routeWhy={routeWhy} />
-            )}
-            {shieldedActive && shieldedPayTo?.route === "shielded" && (
-              <section className="pay-section">
-                <ShieldedMemo memo={memo} onChange={setMemo} />
-              </section>
-            )}
-            {coreForm && (
-              <details className="pay-disclosure" data-testid="pay-add-note" open={noteOpen || (contact ? note !== "" : label !== "" || message !== "")} onToggle={(e) => setNoteOpen(e.currentTarget.open)}>
-                <summary data-testid="pay-add-note-toggle">{t("pay.form.addNote")}</summary>
-                <div className="pay-disclosure-body">
-                  {contact ? (
-                    <FormField label={t("pay.contact.note")} hint={t("pay.contact.noteHint")}>
-                      {(p) => <input {...p} data-testid="pay-note" value={note} autoComplete="off" onChange={(e) => setNote(e.target.value)} />}
-                    </FormField>
-                  ) : (
-                    <>
-                      <FormField label={t("pay.toAddress.label")} hint={t("pay.toAddress.labelHint")}>
-                        {(p) => <input {...p} data-testid="pay-label" value={label} autoComplete="off" onChange={(e) => setLabelFrom("user", e.target.value)} />}
-                      </FormField>
-                      <FormField label={t("pay.toAddress.message")} hint={t("pay.toAddress.messageHint")}>
-                        {(p) => <input {...p} data-testid="pay-message" value={message} autoComplete="off" onChange={(e) => setMessageFrom("user", e.target.value)} />}
-                      </FormField>
-                    </>
-                  )}
-                </div>
-              </details>
-            )}
+            {!amountUnderFrom && amountFields}
             {!external && multi && more.map((row, i) => (
               <div key={row.id} hidden={platform}>
                 <MoreRecipient
@@ -780,28 +777,67 @@ export function Pay({
                 />
               </div>
             ))}
-            {coreForm && multi && (
-              <div className="pay-more-add">
-                <DashButton variant="tintedBlue" size="small" data-testid="pay-add-recipient" onClick={() => setMore((rows) => [...rows, { id: nextRow.current++, recipient: null, amount: null, settled: true, subtractFee: false }])}>
-                  {t("pay.more.add")}
-                </DashButton>
-                {more.length > 0 && (
-                  <DashButton variant="tintedGray" size="small" data-testid="pay-clear-all" onClick={clearAll}>
-                    {t("pay.more.clearAll")}
-                  </DashButton>
-                )}
-              </div>
+            {!external && (
+              <section className="pay-section">
+                <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} />
+              </section>
             )}
-            {coreForm && !balance.active && (
-              <details className="pay-disclosure" data-testid="pay-more-options" open={optionsOpen || advanced.coins === "selected" || (contact === null && watchOnly === true)} onToggle={(e) => setOptionsOpen(e.currentTarget.open)}>
-                <summary data-testid="pay-more-options-toggle">{t("pay.form.advanced")}</summary>
-                <div className="pay-disclosure-body">
-                  <CoinControl walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
-                  {contact === null && (
-                    <UnsignedPsbt watchOnly={watchOnly === true} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => review("psbt")} buttonRef={psbtButton} summaryRef={psbtSummary} />
+            {amountUnderFrom && amountFields}
+            {platformPay && (
+              <section className="pay-section pay-amount-main">
+                <PayFromPlatform key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} recipientBusy={scanner.busy} recipientRevision={revision} inputRef={bindAmountField} />
+              </section>
+            )}
+            {routeSource && (
+              <RouteWarning source={routeSource} routeWhy={routeWhy} />
+            )}
+            {coreForm && (
+              <div className="pay-options" data-testid="pay-options">
+                <div className="pay-options-bar">
+                  <DashButton variant="tintedGray" size="small" className="pay-option" id={`${instance}-note-toggle`} data-testid="pay-add-note-toggle" aria-expanded={noteShown} aria-controls={`${instance}-note`} onClick={() => setNoteOpen(!noteShown)}>
+                    {t("pay.form.addNote")}
+                  </DashButton>
+                  {multi && (
+                    <DashButton variant="tintedGray" size="small" className="pay-option is-add" data-testid="pay-add-recipient" onClick={() => setMore((rows) => [...rows, { id: nextRow.current++, recipient: null, amount: null, settled: true, subtractFee: false }])}>
+                      {t("pay.more.add")}
+                    </DashButton>
+                  )}
+                  {!balance.active && (
+                    <DashButton variant="tintedGray" size="small" className="pay-option" id={`${instance}-advanced-toggle`} data-testid="pay-more-options-toggle" aria-expanded={optionsShown} aria-controls={`${instance}-advanced`} onClick={() => setOptionsOpen(!optionsShown)}>
+                      {t("pay.form.advanced")}
+                    </DashButton>
+                  )}
+                  {multi && more.length > 0 && (
+                    <DashButton variant="tintedGray" size="small" className="pay-clear-all" data-testid="pay-clear-all" onClick={clearAll}>
+                      {t("pay.more.clearAll")}
+                    </DashButton>
                   )}
                 </div>
-              </details>
+                <div className="pay-options-panel" id={`${instance}-note`} role="group" aria-labelledby={`${instance}-note-toggle`} data-testid="pay-add-note" hidden={!noteShown}>
+                  {contact ? (
+                    <FormField label={t("pay.contact.note")} hint={t("pay.contact.noteHint")}>
+                      {(p) => <input {...p} data-testid="pay-note" value={note} autoComplete="off" onChange={(e) => setNote(e.target.value)} />}
+                    </FormField>
+                  ) : (
+                    <>
+                      <FormField label={t("pay.toAddress.label")} hint={t("pay.toAddress.labelHint")}>
+                        {(p) => <input {...p} data-testid="pay-label" value={label} autoComplete="off" onChange={(e) => setLabelFrom("user", e.target.value)} />}
+                      </FormField>
+                      <FormField label={t("pay.toAddress.message")} hint={t("pay.toAddress.messageHint")}>
+                        {(p) => <input {...p} data-testid="pay-message" value={message} autoComplete="off" onChange={(e) => setMessageFrom("user", e.target.value)} />}
+                      </FormField>
+                    </>
+                  )}
+                </div>
+                {!balance.active && (
+                  <div className="pay-options-panel" id={`${instance}-advanced`} role="group" aria-labelledby={`${instance}-advanced-toggle`} data-testid="pay-more-options" hidden={!optionsShown}>
+                    <CoinControl walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
+                    {contact === null && (
+                      <UnsignedPsbt watchOnly={watchOnly === true} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => review("psbt")} buttonRef={psbtButton} summaryRef={psbtSummary} />
+                    )}
+                  </div>
+                )}
+              </div>
             )}
             {external ? (
               <div className="pay-footer" data-testid="pay-external-footer">
@@ -915,8 +951,8 @@ export function Pay({
           }}
         />
       )}
-      {phase.kind === "sending" && <SendingSheet sending={phase.sending} network={network} />}
-      {phase.kind === "result" && (
+      {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
+      {phase.kind === "result" && !sentInBackground && (
         <ResultSheet outcome={phase.outcome} network={network} draft={draft} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={sheets.done} />
       )}
       {duplicateAsk !== null && (
@@ -930,6 +966,6 @@ export function Pay({
           onClose={() => setDuplicateAsk(null)}
         />
       )}
-    </>
+    </div>
   );
 }

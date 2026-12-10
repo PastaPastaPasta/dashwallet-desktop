@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { AmountText, DashButton, Icon } from "../../components/basics";
+import { SummaryDisclosure } from "../../components/ReviewSummary";
 import { CopyValue, DetailRow } from "../../components/detail";
 import type { UsedIcon } from "../../components/icons";
 import { Sheet } from "../../components/sheet";
@@ -87,9 +88,19 @@ export function ResultSheet({
     (canRetry ? retryButton : closeButton).current?.focus();
   }, [busy, canRetry, outcome]);
 
+  const facts = outcome.kind !== "failed" && (
+    <dl className="detail-list card-l1" data-testid="pay-result-facts">
+      <DetailRow label={t("pay.result.networkFee")}>
+        <AmountText text={shown.full(outcome.fee)} unitName={unit} glyph={false} />
+      </DetailRow>
+      <DetailRow label={t("pay.result.txid")} testId="pay-result-txid">
+        <CopyValue value={outcome.txid} action={t("pay.result.copyTxid")} mono truncate />
+      </DetailRow>
+    </dl>
+  );
   return (
     <Sheet title={TITLE[outcome.kind]} width="small" testId="pay-result" returnFocus={returnFocus} onClose={() => !busy && onDone(false)}>
-      <div className={`result result-${outcome.kind}`} data-testid={`pay-result-${outcome.kind}`} data-retries={tries}>
+      <div className={`result result-${outcome.kind}`} data-testid={`pay-result-${outcome.kind}`} data-retries={tries} data-result-success={outcome.kind === "sent" || undefined}>
         <Icon id={ICON[outcome.kind]} size={50} />
         {outcome.kind === "failed" ? (
           <p className="result-text" role="alert" data-testid="pay-result-text">
@@ -98,11 +109,6 @@ export function ResultSheet({
         ) : (
           <>
             <AmountText className="result-amount" text={shown.full(outcome.amount)} unitName={unit} glyphFactor={0.8} />
-            {outcome.kind === "sent" && outcome.note && (
-              <p className="result-text" data-testid="pay-result-note">
-                {outcome.note}
-              </p>
-            )}
             {outcome.kind === "unknown" && (
               <p className="result-text" role="alert" data-testid="pay-result-text">
                 {t("pay.result.unknownText", { text: outcome.text })}
@@ -111,26 +117,22 @@ export function ResultSheet({
           </>
         )}
       </div>
-      {outcome.kind !== "failed" && (
-        <dl className="detail-list card-l1" data-testid="pay-result-facts">
-          <DetailRow label={t("pay.result.networkFee")}>
-            <AmountText text={shown.full(outcome.fee)} unitName={unit} glyph={false} />
-          </DetailRow>
-          <DetailRow label={t("pay.result.txid")} testId="pay-result-txid">
-            <CopyValue value={outcome.txid} action={t("pay.result.copyTxid")} mono truncate />
-          </DetailRow>
-        </dl>
-      )}
-      <div className="sheet-actions">
-        {outcome.kind === "sent" && (
-          <>
-            <DashButton variant="tintedBlue" size="large" data-testid="pay-result-show" onClick={() => onDone(true)}>
+      {outcome.kind === "sent" ? (
+        <SummaryDisclosure testId="pay-result-details" summary={t("transfer.outcome.details")}>
+          {facts}
+          <div className="transfer-outcome-details">
+            {outcome.note && <p data-testid="pay-result-note">{outcome.note}</p>}
+            <DashButton variant="tintedBlue" size="medium" data-testid="pay-result-show" onClick={() => onDone(true)}>
               {t("pay.result.show")}
             </DashButton>
-            <DashButton variant="filledBlue" size="large" data-testid="pay-result-close" data-autofocus onClick={() => onDone(false)}>
-              {t("pay.result.close")}
-            </DashButton>
-          </>
+          </div>
+        </SummaryDisclosure>
+      ) : facts}
+      <div className="sheet-actions" style={busy ? { display: "none" } : undefined}>
+        {outcome.kind === "sent" && (
+          <DashButton variant="filledBlue" size="large" data-testid="pay-result-close" data-result-action onClick={() => onDone(false)}>
+            {t("transfer.outcome.done")}
+          </DashButton>
         )}
         {outcome.kind === "unknown" && (
           <>
@@ -150,17 +152,18 @@ export function ResultSheet({
           </DashButton>
         )}
       </div>
+      {busy && <p role="status" className="sheet-text">{t("pay.result.sendingText")}</p>}
     </Sheet>
   );
 }
 
 /** A payment whose broadcast is still running when its form comes back (after an unlock): held up
  * until the result replaces it, so nothing behind it looks unsent. */
-export function SendingSheet({ sending, network }: { sending: Sending; network: NetworkInfo }) {
+export function SendingSheet({ sending, network, onClose }: { sending: Sending; network: NetworkInfo; onClose: () => void }) {
   const t = useT();
   const shown = useDisplay(network);
   return (
-    <Sheet title={t("pay.result.sendingTitle")} width="small" testId="pay-sending" closable={false} onClose={() => undefined}>
+    <Sheet title={t("pay.result.sendingTitle")} width="small" testId="pay-sending" onClose={onClose}>
       <div className="result" role="status">
         <span className="spinner" aria-hidden="true" />
         <AmountText className="result-amount" text={shown.full(sending.amount)} unitName={shown.name} glyphFactor={0.8} />

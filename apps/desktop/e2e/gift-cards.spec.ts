@@ -329,10 +329,10 @@ test("an in-flight retry remains visible if its quote expires", async ({ page })
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("gift_card_broadcast"));
   const retry = page.getByTestId("pay-result-retry");
   await retry.click();
-  await expect(retry).toBeDisabled();
+  await expect(retry).toBeHidden();
   await page.clock.fastForward(125_000);
-  await expect(retry).toBeVisible();
-  await expect(retry).toContainText("Sending");
+  await expect(retry).toBeHidden();
+  await expect(page.getByTestId("pay-result").getByRole("status")).toHaveText("The payment is being sent. Its result shows here.");
   await release.evaluate((settle) => settle());
   await release.dispose();
   // Still maybe sent, so the same payment can be relayed again.

@@ -162,7 +162,6 @@ export async function openTransfer(page: Page, route: TransferRoute) {
   const body = page.getByTestId("transfer-body");
   await page.getByTestId("shortcut-transfer").click();
   await body.waitFor();
-  if ((await body.getAttribute("data-view")) === "steps" && (await body.getAttribute("data-route")) !== route) await page.getByTestId("transfer-choose-route").click();
   if (route === "platformToCore" || route === "platformToShielded" || route === "shieldedToCore" || route === "shieldedToPlatform") {
     const pool = route === "platformToCore" || route === "platformToShielded" ? "platform" : "shielded";
     if (!(await page.getByTestId(`transfer-picker-${pool}`).isVisible())) await page.getByTestId("transfer-from").click();
@@ -196,11 +195,12 @@ export async function platformMoveWhy(page: Page): Promise<string | null> {
 }
 
 /** Pay: opens one of the form's folded sections, "Add note" (`pay-add-note`) or "Advanced"
- * (`pay-more-options`), unless it is already open. */
+ * (`pay-more-options`), by its button in the options row, unless it is already open. */
 export async function openPaySection(page: Page, section: "pay-add-note" | "pay-more-options") {
-  const details = page.getByTestId(section);
-  await details.waitFor();
-  if (!(await details.evaluate((d) => (d as HTMLDetailsElement).open))) await details.locator(":scope > summary").click();
+  const toggle = page.getByTestId(`${section}-toggle`);
+  await toggle.waitFor();
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  await expect(page.getByTestId(section)).toBeVisible();
 }
 
 /** The page shell's checks: a narrow (the smallest window), the default and a wide window. */

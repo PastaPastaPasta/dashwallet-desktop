@@ -517,6 +517,9 @@ impl Masternodes {
                 Ok(Message::BareSigs(_)) if target.is_none() => {
                     return Err(message_refusal("parse"));
                 }
+                Ok(Message::Standby(_)) if target.is_some() => {
+                    return Err(message_refusal("other_session"));
+                }
                 Ok(Message::Standby(tx)) => return s.import_standby(wallet, tx).await,
                 // A key change (D104), else a unanimous dissolution (D92).
                 Ok(Message::Sigs(r)) if r.kind == SigsKind::Registrar => {
@@ -537,6 +540,9 @@ impl Masternodes {
                 Err(e) => return Err(envelope_refusal(e)),
             };
             let id = theirs.session_id.clone();
+            if target.as_deref().is_some_and(|t| t != id) {
+                return Err(message_refusal("other_session"));
+            }
             let _flight = s.claim_shared_session(wallet, &id)?;
             let ours = s
                 .shared_row(wallet, &id)
@@ -544,6 +550,7 @@ impl Masternodes {
                 .map(|r| Loaded::of(r, network))
                 .transpose()?;
             let changed = match &ours {
+                None if target.is_some() => return Err(MasternodesError::SharedSessionNotFound),
                 None => {
                     let new = import::first(&theirs)?;
                     s.insert_shared(wallet, &new, SharedRole::Participant, None, &[], None)

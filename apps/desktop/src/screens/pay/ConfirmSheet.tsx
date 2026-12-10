@@ -101,7 +101,7 @@ export function ConfirmSheet({
   /** A result that is no payment's (Create Unsigned's). */
   onOutcome: (o: Outcome) => void;
   /** Send was pressed: the payment's own handle for what follows, kept past the sheet. */
-  onSend: (sending: Sending) => PayAttempt;
+  onSend: (sending: Sending) => PayAttempt | null;
 }) {
   const t = useT();
   const b = useBackend();
@@ -130,6 +130,7 @@ export function ConfirmSheet({
     return () => window.clearTimeout(id);
   }, [countdown]);
   const [checkingContact, setCheckingContact] = useState(false);
+  const [creatingUnsigned, setCreatingUnsigned] = useState(false);
   /** When the vault takes the next attempt (ms since epoch), as on the lock screen; null: now. */
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [, tick] = useState(0);
@@ -229,28 +230,39 @@ export function ConfirmSheet({
   // not run the accept, which cannot be undone, twice.
   const inFlight = useRef(false);
   const send = async () => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    try {
-      await sendOnce();
-    } finally {
-      inFlight.current = false;
-    }
-  };
-  const sendOnce = async () => {
-    if (!actions.send || busy || shortfall !== null || !policyKnown || !waitKnown || retryAt !== null || countdown > 0) return;
+    if (inFlight.current || !actions.send || busy || shortfall !== null || !policyKnown || !waitKnown || retryAt !== null || countdown > 0) return;
     if (prompt === "passphrase" && passphrase === "") {
       setError(t("pay.confirm.needPassphrase"));
       return;
     }
+    inFlight.current = true;
+    let attempt: PayAttempt | null = null;
+    let release: (() => void) | undefined;
+    try {
+      attempt = onSend({ amount: estimate.totalSent, fee: estimate.fee });
+      if (attempt) {
+        release = draft.own?.();
+        await sendOnce(attempt);
+      }
+    } finally {
+      inFlight.current = false;
+      attempt?.finish?.();
+      release?.();
+    }
+  };
+  const sendOnce = async (attempt: PayAttempt) => {
     holdFocus();
+    setCreatingUnsigned(false);
     setBusy(true);
     setError(null);
-    const attempt = onSend({ amount: estimate.totalSent, fee: estimate.fee });
     const credential: CredentialSpec = prompt === "passphrase" ? { kind: "passphrase", passphrase } : { kind: "unencrypted" };
     setPassphrase("");
     const refused = (e: unknown) => {
       setBusy(false);
+      if (!mounted.current) {
+        attempt.outcome({ kind: "failed", text: failureText(e, chain, amountUnit) });
+        return;
+      }
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
       if (refusal.kind === "needsPassphrase") {
         attempt.release();
@@ -404,6 +416,7 @@ export function ConfirmSheet({
   const createUnsigned = async () => {
     if (busy) return;
     holdFocus();
+    setCreatingUnsigned(true);
     setBusy(true);
     setError(null);
     let psbt: string;
@@ -433,7 +446,7 @@ export function ConfirmSheet({
   };
 
   return (
-    <Sheet title={actions.unsignedFirst ? t("pay.confirm.titleUnsigned") : t("pay.confirm.title")} width="small" testId="pay-confirm" returnFocus={returnFocus} onClose={() => !busy && onCancel()}>
+    <Sheet title={actions.unsignedFirst ? t("pay.confirm.titleUnsigned") : t("pay.confirm.title")} width="small" testId="pay-confirm" returnFocus={returnFocus} closable={!busy || inFlight.current} onClose={onCancel}>
       <form
         ref={form}
         className="confirm"
@@ -442,9 +455,9 @@ export function ConfirmSheet({
           if (actions.send) void send();
         }}
       >
-        <div className="confirm-summary">
-          <AmountText className="confirm-amount" text={shown.full(total)} unitName={unit} glyphFactor={0.8} />
-          {value(total, "pay-confirm-fiat")}
+        <div className="confirm-summary" data-testid="pay-confirm-amount">
+          <AmountText className="confirm-amount" text={shown.full(estimate.totalSent)} unitName={unit} glyphFactor={0.8} />
+          {value(estimate.totalSent, "pay-confirm-fiat")}
           <p className="confirm-question">
             {contact?.acceptsToo
               ? t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })
@@ -486,10 +499,6 @@ export function ConfirmSheet({
             </DetailRow>
           )}
           {isContact(recipient) && recipient.note && <DetailRow label={t("pay.confirm.note")}>{recipient.note}</DetailRow>}
-          <DetailRow label={t("pay.confirm.amount")} testId="pay-confirm-amount">
-            <AmountText text={shown.full(estimate.totalSent)} unitName={unit} glyph={false} />
-            {value(estimate.totalSent, "pay-confirm-amount-fiat")}
-          </DetailRow>
           <DetailRow label={t("pay.confirm.networkFee")} testId="pay-confirm-fee">
             <AmountText text={shown.full(estimate.fee)} unitName={unit} glyph={false} />
             {value(estimate.fee, "pay-confirm-fee-fiat")}
@@ -608,7 +617,8 @@ export function ConfirmSheet({
             {t("pay.contact.watchOnly")}
           </p>
         )}
-        <div className="sheet-actions sheet-actions-fit">
+        {busy && <p className="sheet-text" role="status">{creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending")}</p>}
+        <div className="sheet-actions sheet-actions-fit" style={busy ? { display: "none" } : undefined}>
           <DashButton key="cancel" ref={cancel} variant="tintedGray" size="large" data-testid="pay-confirm-cancel" disabled={busy} onClick={onCancel}>
             {t("common.cancel")}
           </DashButton>

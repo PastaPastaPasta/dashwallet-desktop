@@ -1,6 +1,6 @@
 // Advanced: coin control in Pay (U-03 D7, QT-067…075). Which coins pay (any, fully mixed only,
 // or a selection with dash-qt's summary), the fee (a confirmation target or a custom rate) and
-// where change goes. Collapsed by default; nothing changes until the user picks something.
+// where change goes. Pay's "Advanced" folds it away; nothing changes until the user picks something.
 
 import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -204,32 +204,26 @@ export function CoinControl(props: Props) {
   const t = useT();
   const { advanced, onChange } = props;
   const id = useId();
-  // Open from the start when the form came with coins (Coin Selection, U-05 D19); after that the
-  // user opens and closes it.
-  const [startOpen] = useState(advanced.selected.length > 0);
   return (
-    <details className="disclosure card-l1 coin-control" data-testid="pay-advanced" open={startOpen || undefined}>
-      <summary>{t("pay.coins.summary")}</summary>
-      <div className="coin-control-body">
-        <fieldset className="radio-group" data-testid="coin-choice">
-          <legend>{t("pay.coins.payWith")}</legend>
-          {COIN_CHOICES.map((c) => (
-            <label key={c.id} className="radio-row">
-              <input
-                type="radio"
-                name={`${id}-coins`}
-                data-testid={`coin-choice-${c.id}`}
-                checked={advanced.coins === c.id}
-                onChange={() => onChange({ ...advanced, coins: c.id })}
-              />
-              {c.title}
-            </label>
-          ))}
-        </fieldset>
-        {advanced.coins === "selected" && <Coins {...props} />}
-        <Fee {...props} />
-        <Change {...props} />
-      </div>
-    </details>
+    <div className="coin-control" data-testid="pay-advanced">
+      <fieldset className="radio-group" data-testid="coin-choice">
+        <legend>{t("pay.coins.payWith")}</legend>
+        {COIN_CHOICES.map((c) => (
+          <label key={c.id} className="radio-row">
+            <input
+              type="radio"
+              name={`${id}-coins`}
+              data-testid={`coin-choice-${c.id}`}
+              checked={advanced.coins === c.id}
+              onChange={() => onChange({ ...advanced, coins: c.id })}
+            />
+            {c.title}
+          </label>
+        ))}
+      </fieldset>
+      {advanced.coins === "selected" && <Coins {...props} />}
+      <Fee {...props} />
+      <Change {...props} />
+    </div>
   );
 }

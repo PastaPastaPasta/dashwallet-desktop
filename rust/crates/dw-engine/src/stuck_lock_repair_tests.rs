@@ -481,3 +481,147 @@ fn a_lock_that_confirms_after_phase_one_is_never_sent_back() {
         "a self-spend was recorded"
     );
 }
+
+#[test]
+fn stuck_funding_repair_excludes_inputs_held_by_another_pending_lock() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let a = OutPoint::new(paid.txid(), 0);
+    let b = OutPoint::new(paid.txid(), 1);
+    let dummy_lock = |lock_time: u32, inputs: &[OutPoint], value: u64| Transaction {
+        version: 2,
+        lock_time,
+        input: inputs
+            .iter()
+            .copied()
+            .map(|previous_output| dashcore::TxIn {
+                previous_output,
+                ..Default::default()
+            })
+            .collect(),
+        output: vec![dashcore::TxOut {
+            value,
+            script_pubkey: dashcore::ScriptBuf::new_op_return(&[lock_time as u8]),
+        }],
+        special_transaction_payload: None,
+    };
+    let lock_ab = dummy_lock(1, &[a, b], (3 * COIN) / 2);
+    let lock_a_other = dummy_lock(2, &[a], COIN / 2);
+    let lock_a_only = dummy_lock(3, &[a], COIN / 3);
+
+    let add_step = |step: &str, key: FundingKey, lock: &Transaction, sighash: [u8; 32]| {
+        let grant = (session.vault())
+            .authorize(
+                GrantPurpose::PlatformOp {
+                    max_duffs: 10_000_000,
+                    max_credits: 0,
+                },
+                Some(&id.0),
+                Credential::None,
+            )
+            .unwrap()
+            .id;
+        let lease = (engine.block_on(session.begin_lease(id, FlowKind::TopUp, &[grant]))).unwrap();
+        let fence = engine.block_on(session.coin_fence(id)).unwrap();
+        let permit = engine
+            .block_on(session.funding_call_permit(
+                &lease,
+                "create_funded_asset_lock_proof",
+                1_000_000,
+                step.to_owned(),
+                key,
+                fence,
+            ))
+            .unwrap();
+        permit.note_signed(sighash);
+        session.leases.record_signed_locks(
+            id,
+            &[StoredLock {
+                txid: lock.txid(),
+                inputs: lock.input.iter().map(|i| i.previous_output).collect(),
+                sighashes: Some(vec![sighash]),
+                built: true,
+            }],
+        );
+        assert_eq!(permit.finish(false), FlowOutcome::MaybeSent);
+        platform_wallet::TrackedAssetLock {
+            operation_id: None,
+            shielded_recipient: None,
+            out_point: OutPoint::new(lock.txid(), 0),
+            transaction: lock.clone(),
+            account_index: key.account,
+            funding_type: key.funding_type,
+            identity_index: key.identity_index,
+            amount: lock.output[0].value,
+            status: platform_wallet::AssetLockStatus::Broadcast,
+            proof: None,
+        }
+    };
+
+    let step_ab = "topup/0-0/funding";
+    let step_other = "topup/1-0/funding";
+    let step_a_only = "topup/2-0/funding";
+    let rows = vec![
+        add_step(
+            step_ab,
+            FundingKey {
+                funding_type: platform_wallet::AssetLockFundingType::IdentityTopUp,
+                identity_index: 0,
+                account: 0,
+            },
+            &lock_ab,
+            [0x11; 32],
+        ),
+        add_step(
+            step_other,
+            FundingKey {
+                funding_type: platform_wallet::AssetLockFundingType::IdentityTopUp,
+                identity_index: 1,
+                account: 0,
+            },
+            &lock_a_other,
+            [0x22; 32],
+        ),
+        add_step(
+            step_a_only,
+            FundingKey {
+                funding_type: platform_wallet::AssetLockFundingType::IdentityTopUp,
+                identity_index: 2,
+                account: 0,
+            },
+            &lock_a_only,
+            [0x33; 32],
+        ),
+    ];
+    let s = Arc::clone(&session);
+    engine
+        .block_on(session.on_runtime(async move {
+            let w = s.wallet(&id).await?;
+            let mut state = w.state_mut().await;
+            for row in rows {
+                state.tracked_asset_locks.insert(row.out_point, row);
+            }
+            Ok(())
+        }))
+        .unwrap();
+    refresh(&engine, &session, id);
+
+    // Case 1: target lock [A, B] + other pending lock [A] spends B, not A.
+    let spend = resolve(&engine, &session, id, step_ab).unwrap();
+    let spent: BTreeSet<OutPoint> = spend.input.iter().map(|i| i.previous_output).collect();
+    assert!(spent.contains(&b), "self-spend must spend B: {spent:?}");
+    assert!(
+        !spent.contains(&a),
+        "self-spend must not spend A held by another pending lock: {spent:?}"
+    );
+
+    // Case 2: target lock [A] + other pending lock [A] has no usable input and refuses.
+    let refused = engine.block_on(session.stuck_funding_draft_as(id, step_a_only, true));
+    assert!(
+        matches!(
+            &refused,
+            Err(EngineError::StuckFunding(StuckFundingRefusal::LockInputsSpent(t)))
+                if *t == lock_a_only.txid()
+        ),
+        "expected LockInputsSpent when only shared input remains, got {refused:?}"
+    );
+}
