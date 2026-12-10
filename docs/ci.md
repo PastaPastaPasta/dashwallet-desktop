@@ -188,6 +188,13 @@ the network once the cache holds them:
   AppImage plugin (falling back to linuxdeploy's built-in plugin on download failure or mismatch). The
   Windows job checks both NSIS archives before extraction and verifies the files Tauri checks at bundle
   time. Their SHA-256 pins are in `ci/github/tauri-appimage-tools.sh` and `ci/github/tauri-nsis-tools.sh`.
+  The AppImage type-2 runtime is pinned to a tagged `AppImage/type2-runtime` release in
+  `ci/github/appimage-runtime.pin` (version, URL, SHA-256). `tauri-appimage-tools.sh` fetches and verifies it,
+  with no fallback, and exports `LDAI_RUNTIME_FILE`, which either AppImage plugin passes to appimagetool as
+  `--runtime-file`; without it they download the mutable `continuous` runtime unchecked. The build step
+  refuses to start without the verified file, and `ci/github/appimage-runtime.py appimage` fails the job
+  unless the built AppImage starts with that runtime. `ci/github/appimage-runtime-test.py` (script-tests)
+  checks the pin, the wiring, and that nothing else builds an AppImage or fetches a runtime.
   Residual for #386: release workflows still fetch these tools live under the release no-cache policy,
   so a fresh runner has no verified outage fallback if upstream is unreachable.
 - Residual: if the checked Tenderdash archive fails to unzip, tenderdash-proto's build script deletes it
