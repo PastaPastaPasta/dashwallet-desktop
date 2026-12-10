@@ -263,6 +263,11 @@ fn thumbnail_stem(name: &str) -> Option<&str> {
         .then_some(stem)
 }
 
+pub(super) enum Thumbnail {
+    Encoded(Vec<u8>),
+    Disk(Vec<u8>),
+}
+
 impl AvatarStore {
     pub(super) fn new(dir: Option<ThumbDir>, db: Arc<AppDb>) -> Self {
         if let Some(dir) = &dir {
@@ -296,19 +301,20 @@ impl AvatarStore {
             .flatten()
     }
 
-    /// The thumbnail `row` names at `size`, if it is still on disk and is
-    /// a PNG of that size (D10).
-    pub(super) fn thumbnail(&self, row: &AvatarRow, size: AvatarSize) -> Option<Vec<u8>> {
+    /// The cached bytes. Disk thumbnails are checked by the caller.
+    pub(super) fn thumbnail(&self, row: &AvatarRow, size: AvatarSize) -> Option<Thumbnail> {
         let stem = row.file.as_deref().filter(|s| valid_stem(s))?;
         let Some(dir) = &self.dir else {
             let memory = lock(&self.memory);
             let (_, pair) = memory.iter().find(|(s, _)| s == stem)?;
-            return Some(pair[usize::from(size == AvatarSize::Large)].clone());
+            return Some(Thumbnail::Encoded(
+                pair[usize::from(size == AvatarSize::Large)].clone(),
+            ));
         };
-        let png = (dir.read(&file_name(stem, size)))
+        (dir.read(&file_name(stem, size)))
             .inspect_err(|e| tracing::warn!(error = %e, "avatar thumbnail unreadable"))
-            .ok()??;
-        super::avatar_image::is_thumbnail(&png, size.px()).then_some(png)
+            .ok()?
+            .map(Thumbnail::Disk)
     }
 
     /// Records a fetch that decoded: the thumbnails written (to the
