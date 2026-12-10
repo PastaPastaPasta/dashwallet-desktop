@@ -23,6 +23,9 @@ export interface Backend {
   unlockMixingOnly(passphrase: string): Promise<LockStatus>;
   /** Locks the vault; the report says what the lock did to running flows (E0-13 D3). */
   lock(): Promise<LockOutcome>;
+  /** The auto-lock: `lock`, except while a wallet mixes, when the vault locks for everything but
+   * mixing (`mixingContinues` in the status) and locks fully once mixing ends. */
+  autoLock(): Promise<LockOutcome>;
   /** The network's last lock report since its session opened, whatever locked it. */
   lastLockReport(): Promise<LockOutcome | null>;
   leases(): Promise<Lease[]>;

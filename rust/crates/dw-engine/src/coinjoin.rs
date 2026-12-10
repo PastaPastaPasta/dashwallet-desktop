@@ -793,6 +793,14 @@ impl CoinJoinRuntime {
         self.mixers().entry(id).or_default().mixing = mixing;
     }
 
+    /// Tests: replaces the cached status of `id`.
+    #[cfg(test)]
+    pub(crate) fn set_status_for_test(&self, id: WalletId, status: CoinJoinStatus) {
+        (self.status.write())
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(id, status);
+    }
+
     /// Tests: opens one mixing session of `id` with no masternode behind it,
     /// or (`open` false) drops every open session of `id`.
     #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
@@ -1383,6 +1391,7 @@ impl NetworkSession {
         self.on_runtime(async move {
             let _op = this.enter().await?;
             let _write = this.coinjoin.settings_write.lock().await;
+            this.refuse_while_locked_for_mixing()?;
             let text = encode_settings(&settings);
             this.appdb_op(move |db| db.set_setting(GLOBAL_SCOPE, SETTINGS_KEY, Some(&text)))
                 .await?;
@@ -1425,6 +1434,7 @@ impl NetworkSession {
             let _op = this.enter().await?;
             this.wallet(&wallet_id).await?;
             let _write = this.coinjoin.settings_write.lock().await;
+            this.refuse_while_locked_for_mixing()?;
             let (before, settings) = {
                 let mixers = this.coinjoin.mixers();
                 let mut current =
@@ -1459,6 +1469,15 @@ impl NetworkSession {
             Ok(())
         })
         .await
+    }
+
+    /// The key a vault locked for mixing keeps serves the mixing that runs
+    /// as it was set; changing what or how it mixes needs an unlock.
+    fn refuse_while_locked_for_mixing(&self) -> Result<(), EngineError> {
+        if self.vault.mixing_continues() {
+            return Err(CoinJoinFailure::VaultLocked.into());
+        }
+        Ok(())
     }
 
     /// The wallet's salt in display hex, created on first use.
@@ -1964,6 +1983,11 @@ impl NetworkSession {
             if !this.vault.has_wallet_secret(&wallet_id.0) {
                 return Err(CoinJoinFailure::WatchOnly.into());
             }
+            // The key a vault locked for mixing keeps serves the mixing
+            // that runs; starting more needs an unlock.
+            if this.vault.mixing_continues() {
+                return Err(CoinJoinFailure::VaultLocked.into());
+            }
             match this.vault.mixing_signer(&wallet_id.0) {
                 Ok(_) => {}
                 Err(VaultError::NoSecret) => return Err(CoinJoinFailure::WatchOnly.into()),
@@ -2009,6 +2033,24 @@ impl NetworkSession {
             Ok(())
         })
         .await
+    }
+
+    /// A wallet mixes and has not reached its target: what keeps an
+    /// auto-locked vault's key for mixing ([`dw_vault::Vault::lock_for_mixing`]).
+    /// A wallet whose status was not read yet counts as short of it.
+    pub(crate) fn mixing_toward_target(&self) -> bool {
+        let mixing: Vec<WalletId> = (self.coinjoin.mixers().iter())
+            .filter(|(_, m)| m.mixing)
+            .map(|(id, _)| *id)
+            .collect();
+        let status = self
+            .coinjoin
+            .status
+            .read()
+            .unwrap_or_else(|p| p.into_inner());
+        mixing
+            .iter()
+            .any(|id| !status.get(id).is_some_and(reached_target))
     }
 
     /// "Stop CoinJoin": `resetPool` (open sessions abandoned, their coins
@@ -4681,6 +4723,13 @@ fn settle_sweep_failure(
     }
 }
 
+/// The fully mixed amount reached the run's target, as the status reports
+/// both (the renderer's "Fully mixed").
+pub(crate) fn reached_target(status: &CoinJoinStatus) -> bool {
+    let target = status.amount_and_rounds.amount;
+    target > 0 && status.balances.fully_mixed >= target
+}
+
 // ---------------------------------------------------------------------------
 // The mixing loop
 // ---------------------------------------------------------------------------
@@ -4710,11 +4759,13 @@ async fn mixing_loop(
             this.refresh_coinjoin_status(wallet_id).await;
             return;
         }
-        // A vault that locks stops mixing (QT-112, m3-engine.md §5).
+        // A vault that locks stops mixing (QT-112, m3-engine.md §5), unless
+        // auto-lock kept its key for mixing (`Vault::lock_for_mixing`).
         if matches!(
             this.vault.lock_state(),
             LockState::Locked | LockState::NoVault
-        ) {
+        ) && !this.vault.mixing_continues()
+        {
             this.halt_mixing(wallet_id, StopReason::VaultLocked);
             this.refresh_coinjoin_status(wallet_id).await;
             return;
@@ -5138,6 +5189,10 @@ pub(crate) fn conversions_allowed(network: &crate::DashNetwork) -> bool {
 #[cfg(test)]
 #[path = "coinjoin_sweep_tests.rs"]
 mod sweep_tests;
+
+#[cfg(test)]
+#[path = "coinjoin_lock_tests.rs"]
+mod lock_tests;
 
 #[cfg(test)]
 #[path = "close_pause_tests.rs"]
