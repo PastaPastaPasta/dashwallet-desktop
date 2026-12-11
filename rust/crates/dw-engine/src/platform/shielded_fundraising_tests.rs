@@ -362,7 +362,7 @@ fn a_stored_key_that_is_not_the_bound_accounts_gives_no_fundraising_address() {
     assert_eq!(receive.address, text(wallet_keys().default_address));
 }
 
-/// Where the first launch of the restart test keeps its data root./// Where the first launch of the restart test keeps its data root.
+/// Where the first launch of the restart test keeps its data root.
 const RESTART_ROOT: &str = "DW_FUNDRAISING_RESTART_ROOT";
 
 /// Two payments from others, one to the fundraising address and one to the
