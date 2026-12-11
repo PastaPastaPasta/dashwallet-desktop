@@ -39,6 +39,7 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
   // A merchant's "Buy a gift card" opens the tab searching for it; choosing the tab yourself
   // does not repeat an older search.
   const selectTab = (next: ExploreTab) => {
+    if (next === tab) return;
     setGiftSearch((g) => (g ? { name: "", n: g.n + 1 } : g));
     setTab(next);
   };

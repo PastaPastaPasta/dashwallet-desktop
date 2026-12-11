@@ -40,7 +40,7 @@ function Bars({ content, height }: { content: string; height: number }) {
       {room > 0 && (
         <svg
           className="gift-barcode-bars"
-          width={drawn.width * moduleSize(room, drawn.width)}
+          width={Math.min(room, drawn.width * moduleSize(room, drawn.width))}
           height={height}
           viewBox={`0 0 ${drawn.width} ${height}`}
           preserveAspectRatio="none"

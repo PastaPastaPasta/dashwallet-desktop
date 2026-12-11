@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { webDeviceInfo } from "./device";
 
 const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36";
@@ -38,5 +38,34 @@ describe("webDeviceInfo", () => {
     expect(webDeviceInfo(MAC, "").capabilities.screenCapture).toBe(true);
     expect(webDeviceInfo(IPHONE, "").capabilities.screenCapture).toBe(false);
     expect(webDeviceInfo(MAC, "?device=android").capabilities.screenCapture).toBe(false);
+  });
+});
+
+describe("device.locate", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  async function withGeolocation(getCurrentPosition: Geolocation["getCurrentPosition"]) {
+    vi.stubGlobal("navigator", { userAgent: MAC, geolocation: { getCurrentPosition } });
+    vi.resetModules();
+    return (await import("./device")).device;
+  }
+
+  it("gives up when the permission prompt never answers", async () => {
+    vi.useFakeTimers();
+    const device = await withGeolocation(() => undefined);
+    const found = device.locate();
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(found).resolves.toEqual({ kind: "unavailable" });
+  });
+
+  it("reports a fix, and a refusal as denied", async () => {
+    let device = await withGeolocation((ok) => ok({ coords: { latitude: 40.75, longitude: -73.98 } } as GeolocationPosition));
+    await expect(device.locate()).resolves.toEqual({ kind: "found", at: { lat: 40.75, lon: -73.98 } });
+    device = await withGeolocation((_ok, fail) => fail?.({ code: 1 } as GeolocationPositionError));
+    await expect(device.locate()).resolves.toEqual({ kind: "denied" });
   });
 });
