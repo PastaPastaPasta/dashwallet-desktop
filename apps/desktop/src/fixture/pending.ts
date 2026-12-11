@@ -12,7 +12,7 @@ import { classifyAddress, isAssetLockSpendable } from "./send";
 import { authorizeSet, checkGrant, HANDLERS, landHeldTopUp, openedNetwork, payeeOfPayout, payoutOnContact, restoredNetwork, useGrant, wallet, type Ctx } from "./handlers";
 import { applyFund, CREDITS_PER_DUFF, FUND_FEE_CREDITS, FUND_MIN_DUFFS, fundCredits, newRecoveryWorld, RECOVERY_HANDLERS, REMAINDER_HANDLERS, type RecoveryWorld } from "./recovery";
 import { SHIELD_LOCK_INPUTS } from "./coinjoin";
-import { coreMaxPlan, lockInputs, newShieldedWorld, SHIELDED_HANDLERS, type ShieldedWorld } from "./shielded";
+import { coreMaxPlan, lockInputs, newShieldedWorld, SHIELDED_HANDLERS, shieldedPayout, shieldedPayoutQuote, type ShieldedWorld } from "./shielded";
 import { SEND_ROUTE_HANDLERS } from "./sendRoute";
 import { restarted } from "./registration";
 import { buildWorld, startOverInNewFolder, type World } from "./scenarios";
@@ -720,7 +720,9 @@ function fundQuoteOf(ctx: Ctx, walletId: string, amount: FundAmount, call: strin
 
 /** As the engine's `refuse_on_mainnet`: a payment from a balance is off on mainnet, before anything else. */
 function refusePayoutOnMainnet(world: Ctx["world"], source: PaymentSourceName) {
-  if (source === "platform" && world.launch.network.kind === "mainnet") throw fail("platform.feature_off", "platform_contact_payment", { kind: "feature", feature: "platform_contact_payment" });
+  if (source === "core" || world.launch.network.kind !== "mainnet") return;
+  const feature = source === "shielded" ? "shielded_contact_payment" : "platform_contact_payment";
+  throw fail("platform.feature_off", feature, { kind: "feature", feature });
 }
 
 export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown> = {
@@ -829,11 +831,11 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     return openedNetwork(world, restoredNetwork(world));
   },
   // DashPay::contact_pay_quote and contact_pay (C-funding D-C5): the payee as a draft checks it,
-  // then the source: Shielded is off until its slice; Platform pays one address withdrawal.
-  contact_pay_quote: ({ walletId, identity, contact, credits, source }: CommandArgs["contact_pay_quote"], { world }: Ctx) => {
-    refusePayoutOnMainnet(world, source);
-    payeeOfPayout(world, walletId, { identity, contact }, credits, source, "draft");
-    return contactPayoutQuote(world, walletId, credits);
+  // then the source: Shielded pays one unshield, Platform one address withdrawal.
+  contact_pay_quote: ({ walletId, identity, contact, credits, source }: CommandArgs["contact_pay_quote"], ctx: Ctx) => {
+    refusePayoutOnMainnet(ctx.world, source);
+    payeeOfPayout(ctx.world, walletId, { identity, contact }, credits, source, "draft");
+    return source === "shielded" ? shieldedPayoutQuote(ctx, walletId, credits) : contactPayoutQuote(ctx.world, walletId, credits);
   },
   contact_pay: ({ walletId, identity, contact, payment, grant }: CommandArgs["contact_pay"], ctx: Ctx) => {
     const pair = { identity, contact };
@@ -841,8 +843,10 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     if (grant === "") throw fail("invalid_argument", "empty grant");
     const c = payeeOfPayout(ctx.world, walletId, pair, payment.credits, payment.source);
     const counterparty = { identity: contact, username: c.summary.username, displayName: c.summary.displayName, avatarUrl: c.profile?.avatarUrl ?? null };
-    const out = contactPayout(ctx.world, walletId, payment.credits, grant, counterparty);
-    payoutOnContact(ctx, walletId, pair, c, out, payment.credits);
+    const out = payment.source === "shielded"
+      ? shieldedPayout(ctx, walletId, payment.credits, grant, counterparty, payment.confirmUnrecorded)
+      : contactPayout(ctx.world, walletId, payment.credits, grant, counterparty);
+    payoutOnContact(ctx, walletId, pair, c, out, payment.credits, payment.source);
     const p = ctx.world.pending.platform;
     if (p?.loseReply) {
       p.loseReply = false;

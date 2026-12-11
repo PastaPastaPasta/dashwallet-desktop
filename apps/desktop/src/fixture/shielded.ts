@@ -4,7 +4,7 @@
 // with their quotes and grants, and the activity rows. A scenario switches the network off
 // (`active`), makes the next spend end unknown or refused, or the pool too small to withdraw from.
 
-import type { AppError, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, FundAmount, ShieldQuote, MixedShieldQuote, Utxo } from "../api/generated/types";
+import type { AppError, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, FundAmount, ShieldQuote, MixedShieldQuote, Utxo } from "../api/generated/types";
 import { SHIELDED_CODES } from "../api/pending";
 import { coinJoinAccount, DRAIN_STEP, mixerBusy, SHIELD_LOCK_INPUTS } from "./coinjoin";
 import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
@@ -444,6 +444,26 @@ function creditPlatform(p: PlatformWorld, address: string, credits: bigint) {
   if (held) held.credits = String(BigInt(held.credits) + credits);
   else p.addresses = [...p.addresses, { address, credits: String(credits) }];
   p.activity = [{ id: `unshield-${p.activity.length + 1}`, kind: "fromShielded", state: "done", credits: String(credits), address, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: false, estimated: false }, ...p.activity];
+}
+
+/** `contact_pay_quote` from the Shielded balance (shielded_payout.rs): an unshield's refusals and fee. */
+export function shieldedPayoutQuote(ctx: Ctx, walletId: string, credits: string): ContactPayQuoteInfo {
+  refuseSpendsOff(ctx, walletId, "contact_pay_quote");
+  const q = spendQuote(ctx, walletId, credits, true, "contact_pay_quote", WITHDRAWAL_DOCUMENT_FEE_CREDITS);
+  return { source: "shielded", credits: q.credits, expectedDuffs: q.expectedDuffs ?? 0, feeCredits: q.feeCredits, grant: q.grant };
+}
+
+/** `contact_pay` from the Shielded balance under `grant`: an unshield to the contact's address, sent
+ * or, while its result is unknown, pending with the notes held. */
+export function shieldedPayout(ctx: Ctx, walletId: string, credits: string, grant: string, contact: TxCounterparty, confirmUnrecorded: boolean): { reference: string; state: PayoutStateName } {
+  refuseSpendsOff(ctx, walletId, "contact_pay");
+  gateUnrecorded(ctx, walletId, "contact_pay", confirmUnrecorded);
+  const q = spendQuote(ctx, walletId, credits, true, "contact_pay", WITHDRAWAL_DOCUMENT_FEE_CREDITS);
+  const s = ctx.world.pending.shielded!;
+  spendGrant(ctx, walletId, grant, BigInt(q.totalCredits));
+  const end = endSpend(s, BigInt(q.totalCredits), { kind: "withdrawal", direction: "out", credits, feeCredits: q.feeCredits, counterparty: null, memo: null, contact });
+  if (end.state === "done") refreshLater(s, BigInt(s.balance));
+  return { reference: s.activity[0].id, state: end.state === "done" ? "sent" : "pending" };
 }
 
 /** Where this build cannot spend from Shielded, a spend is refused before anything is proved or sent. */
