@@ -137,27 +137,27 @@ describe("Home's balance", () => {
 });
 
 describe("Home's breakdown rows", () => {
-  const rows = (shielded: PoolReading, platform: PoolReading, busy = {}, c: Balances = { ...core, coinjoin: 0 }) => breakdownRows(homeBalance(c, shielded, platform).pools, busy).map((row) => row.pool);
+  const empty: Balances = { ...core, confirmed: 0, unconfirmed: 0, total: 0, coinjoin: 0 };
+  const rows = (shielded: PoolReading, platform: PoolReading, busy = {}, c: Balances = { ...core, coinjoin: 0 }, discreet = false) => breakdownRows(homeBalance(c, shielded, platform).pools, busy, discreet).map((row) => row.pool);
 
   it("shows only the pools that hold funds", () => {
     expect(rows(5 * COIN, COIN / 2)).toEqual(["core", "shielded", "platform"]);
     expect(rows(0, COIN / 2)).toEqual(["core", "platform"]);
     expect(rows(1, 0)).toEqual(["core", "shielded"]);
-    expect(rows(0, 0)).toEqual(["core"]);
     expect(rows("absent", COIN / 2)).toEqual(["core", "platform"]);
-    expect(rows("absent", "absent")).toEqual(["core"]);
+    expect(rows(0, COIN, {}, empty)).toEqual(["platform"]);
   });
 
-  it("drops an empty Core, and Mixed at zero, leaving no rows for an empty wallet", () => {
-    const empty: Balances = { ...core, confirmed: 0, unconfirmed: 0, total: 0, coinjoin: 0 };
+  it("has no strip for an empty wallet or for Core alone with nothing pending", () => {
     expect(rows(0, 0, {}, empty)).toEqual([]);
-    expect(rows(0, COIN, {}, empty)).toEqual(["platform"]);
+    expect(rows(0, 0)).toEqual([]);
+    expect(rows("absent", "absent")).toEqual([]);
+    expect(rows(0, 0, { core: true })).toEqual(["core"]);
     const used = { state: "idle", balances: { mixedBalance: 0, mixingBalance: 0, used: true } } as unknown as Parameters<typeof homeBalance>[3];
     expect(breakdownRows(homeBalance(empty, 0, 0, used).pools).map((row) => row.pool)).toEqual([]);
   });
 
   it("keeps an empty pool that has something pending or held", () => {
-    const empty: Balances = { ...core, confirmed: 0, unconfirmed: 0, total: 0, coinjoin: 0 };
     expect(rows(0, 0, { core: true, shielded: true, platform: true }, empty)).toEqual(["core", "shielded", "platform"]);
     expect(rows(0, 0, { platform: true })).toEqual(["core", "platform"]);
   });
@@ -167,6 +167,12 @@ describe("Home's breakdown rows", () => {
     expect(rows(0, "failed")).toEqual(["core", "platform"]);
     expect(rows("loading", "failed")).toEqual(["core", "shielded", "platform"]);
     expect(rows("absent", "loading")).toEqual(["core", "platform"]);
+  });
+
+  it("shows every pool the wallet has in discreet mode, empty or not", () => {
+    expect(rows(0, 0, {}, empty, true)).toEqual(["core", "shielded", "platform"]);
+    expect(rows("absent", 0, {}, empty, true)).toEqual(["core", "platform"]);
+    expect(rows("absent", "absent", {}, empty, true)).toEqual(["core"]);
   });
 
   it("counts a Platform move as pending in or out", () => {

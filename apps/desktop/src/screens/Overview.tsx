@@ -165,14 +165,14 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const unit = shown.name;
   const home = balances && homeBalance(balances, shielded, platform, coinjoin);
   const held = balances ? heldLine(balances, fmt) : "";
-  const rows = home && balances ? breakdownRows(home.pools, { core: coreDetails(balances, fmt) !== "", shielded: shieldedDetails(shieldedHold, fmt, shieldedPendingCredits) !== "", platform: platformMoving(platformHold.activity.data, platformHold.block) }) : [];
+  const rows = home && balances ? breakdownRows(home.pools, { core: coreDetails(balances, fmt) !== "", shielded: shieldedDetails(shieldedHold, fmt, shieldedPendingCredits) !== "", platform: platformMoving(platformHold.activity.data, platformHold.block) }, discreet) : [];
   const digits = home ? heroDigits(fmt(home.total)) : null;
   const fiat = useFiat();
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
   const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
   return (
-    <section className="hero" data-testid="hero" aria-label={tr("home.hero.label")}>
+    <section className="hero" data-testid="hero" aria-label={tr("home.hero.label")} data-no-strip={(!!home && rows.length === 0) || undefined}>
       {network.kind === "mainnet" ? <span className="network-capsule-slot" /> : <NetworkCapsule network={network} testId="hero-capsule" />}
       <span className="hero-caption" role="status" data-testid="hero-sync-line">
         {heroSyncLine(balances, hero)}

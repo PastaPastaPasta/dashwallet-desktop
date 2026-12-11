@@ -935,7 +935,7 @@ test.describe("Move to Dash wallet", () => {
     await expect(page.getByTestId("platform-card-amount")).toHaveCount(0);
     expect(await platformMoveWhy(page)).toBe("Nothing on your Platform addresses to move yet.");
     await expectFundOpens(page);
-    await expect(page.getByTestId("breakdown-platform").locator(".amount-number")).toHaveText("0.00");
+    await expect(page.getByTestId("breakdown-platform")).toHaveCount(0);
     await page.getByTestId("sidebar-activity").click();
     await page.getByTestId("tx-list").waitFor();
     await expect(page.getByText("Moved to Dash wallet")).toBeVisible();

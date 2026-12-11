@@ -238,10 +238,14 @@ const poolRow = (pool: Pool) => ({
 
 export const POOL_ROWS: readonly { pool: Pool; readonly title: string; readonly subtitle: string }[] = [poolRow("core"), poolRow("mixing"), poolRow("mixed"), poolRow("shielded"), poolRow("platform")];
 
-/** The pools Home's breakdown shows: none the wallet lacks, and none at zero unless `busy` says
- * it has something pending or held. */
-export function breakdownRows(pools: HomeBalance["pools"], busy: Partial<Record<Pool, boolean>> = {}) {
-  return POOL_ROWS.filter(({ pool }) => pools[pool] !== "absent" && (pools[pool] !== 0 || !!busy[pool]));
+/** The pools Home's breakdown shows (UX-SPEC C5): none the wallet lacks, none at zero unless `busy`
+ * says it has something pending or held, and no strip for Core alone with nothing to say. Discreet
+ * mode shows every pool the wallet has. */
+export function breakdownRows(pools: HomeBalance["pools"], busy: Partial<Record<Pool, boolean>> = {}, discreet = false) {
+  const rows = POOL_ROWS.filter(({ pool }) => pools[pool] !== "absent");
+  if (discreet) return rows;
+  const shown = rows.filter(({ pool }) => pools[pool] !== 0 || !!busy[pool]);
+  return shown.length === 1 && shown[0].pool === "core" && !busy.core ? [] : shown;
 }
 
 /**

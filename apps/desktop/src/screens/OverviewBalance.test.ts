@@ -20,7 +20,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("keeps an empty pool's cell while it has something pending and drops it when that clears", async () => {
+it("keeps an empty pool's cell while it has something pending and drops the strip, Core alone, when that clears", async () => {
   vi.stubGlobal("window", globalThis);
   const { world } = installFixture({ scenario: "funded" });
   const backend = new IpcBackend("fixture");
@@ -41,9 +41,10 @@ it("keeps an empty pool's cell while it has something pending and drops it when 
   const settled = render(false);
   expect(arriving).toContain('title="30.29698287 tDASH"');
   expect(settled).toContain('title="30.19698287 tDASH"');
-  for (const html of [arriving, settled]) expect(html).toContain('data-testid="hero-breakdown"');
   expect(arriving.match(/data-testid="breakdown-(core|shielded|platform)"/g)).toEqual(['data-testid="breakdown-core"', 'data-testid="breakdown-shielded"']);
-  expect(settled.match(/data-testid="breakdown-(core|shielded|platform)"/g)).toEqual(['data-testid="breakdown-core"']);
+  expect(arriving).not.toContain("data-no-strip");
+  expect(settled).not.toContain('data-testid="hero-breakdown"');
+  expect(settled).toContain('data-no-strip="true"');
   const cell = (pool: string) => new RegExp('data-testid="breakdown-' + pool + '"[^>]*>(.*?)</div>').exec(arriving)?.[1];
   expect(cell("core")).toContain("0.10 pending");
   expect(cell("core")).toMatch(/role="tooltip"[^>]*>Unconfirmed funds are included in your balance</);
