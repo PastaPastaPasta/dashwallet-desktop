@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { THEMES, type Theme } from "../helpers";
-import { fromMore, openPhone, settle, tab } from "./phone";
+import { confirmSend, fromMore, openPhone, settle, tab } from "./phone";
 
 // The phone layout's core screens, light and dark, written as PNGs for review beside the official
 // wallets: DW_MOBILE_SHOTS=<dir> writes <dir>/<theme>/NN-name.png (scripts/mobile-shots.sh). Without
@@ -99,8 +99,7 @@ const SHOTS: Shot[] = [
       await p.getByTestId("pay-amount").fill("0.25");
       await p.getByTestId("pay-fee-line").waitFor();
       await p.getByTestId("pay-continue").tap();
-      await p.getByTestId("pay-confirm-passphrase").fill("demo");
-      await p.getByTestId("pay-confirm-send").tap();
+      await confirmSend(p);
       await p.getByTestId("pay-result-sent").waitFor();
     },
   },

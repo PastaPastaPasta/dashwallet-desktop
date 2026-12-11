@@ -216,7 +216,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
       ui.set({ scanAfterUnlock: true });
       void model.unlock(promptCredential, false).then((ok) => {
         if (ok) return device.haptic("success");
+        // Not unlocked: the next Unlock only unlocks.
         ui.set({ scanAfterUnlock: false });
+        setScanWaits(false);
         if (promptCredential === BIOMETRIC_CREDENTIAL) setTyping(true);
       });
     } else field.current?.focus();

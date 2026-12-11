@@ -128,6 +128,45 @@ const SHOTS: Shot[] = [
   { name: "15-security-device", go: (p) => fromMore(p, "settings-security").then(() => p.getByTestId("page-settings").waitFor()) },
   { name: "16-security-passphrase", extra: "&unlock=passphrase", go: (p) => fromMore(p, "settings-security").then(() => p.getByTestId("page-settings").waitFor()) },
   { name: "17-security-biometric", extra: "&unlock=biometric", go: (p) => fromMore(p, "settings-security").then(() => p.getByTestId("page-settings").waitFor()) },
+  {
+    name: "22-vote-sheet-device",
+    scenario: "governance",
+    go: async (p) => {
+      await fromMore(p, "masternodes");
+      await p.getByTestId("masternodes-tabs-governance").tap();
+      await p.getByTestId("proposal-row-dash-incubator-nov").tap();
+      await p.getByTestId("proposal-vote").tap();
+      await p.getByTestId("vote-sheet").waitFor();
+    },
+  },
+  {
+    name: "23-vote-sheet-passphrase",
+    scenario: "governance",
+    extra: "&unlock=passphrase",
+    go: async (p) => {
+      await fromMore(p, "masternodes");
+      await p.getByTestId("masternodes-tabs-governance").tap();
+      await p.getByTestId("proposal-row-dash-incubator-nov").tap();
+      await p.getByTestId("proposal-vote").tap();
+      await p.getByTestId("vote-sheet").waitFor();
+    },
+  },
+  {
+    name: "24-recovery-phrase-device",
+    go: async (p) => {
+      await fromMore(p, "settings-security");
+      await p.getByTestId("settings-security-recovery-phrase").tap();
+      await p.getByTestId("recovery-phrase").waitFor();
+    },
+  },
+  {
+    name: "25-add-passphrase-device",
+    go: async (p) => {
+      await fromMore(p, "settings-security");
+      await p.getByTestId("settings-change-passphrase").tap();
+      await p.getByTestId("settings-change-sheet").waitFor();
+    },
+  },
   { name: "18-lock-device-android", device: "android", extra: "&prompt=hold", go: toPrompt },
   { name: "18b-lock-device-cancelled-android", device: "android", extra: "&prompt=cancel", go: toLock },
   { name: "19-lock-passphrase-android", device: "android", extra: "&unlock=passphrase", go: toLock },

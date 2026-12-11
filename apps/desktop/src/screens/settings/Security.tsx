@@ -132,9 +132,14 @@ function useProtectionLine(encrypted: boolean): string {
   const t = useT();
   const status = useDeviceUnlock();
   const method = useUnlockMethodName();
-  if (status?.protected) return unlockMethod(status) === "passcode" || unlockMethod(status) === "screenLock" ? t("settings.security.protectedBy.screenLock") : t("settings.security.protectedBy.device", { method });
   if (!encrypted) return t("settings.security.protectedBy.nothing");
-  return status?.biometricUnlock ? t("settings.security.protectedBy.passphraseAnd", { method: biometricName(t) }) : t("settings.security.protectedBy.passphrase");
+  // Until the phone answers, only what the vault says.
+  if (!status) return SecurityText.encrypted;
+  if (status.protected) {
+    const kind = unlockMethod(status);
+    return kind === "passcode" || kind === "screenLock" ? t("settings.security.protectedBy.screenLock") : t("settings.security.protectedBy.device", { method });
+  }
+  return status.biometricUnlock ? t("settings.security.protectedBy.passphraseAnd", { method: biometricName(t) }) : t("settings.security.protectedBy.passphrase");
 }
 
 type SecuritySheet = "encrypt" | "change" | "wipe" | null;

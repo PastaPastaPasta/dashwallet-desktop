@@ -1,0 +1,278 @@
+import { expect, test, type Page } from "@playwright/test";
+import { MAIN_PHRASE } from "../../src/fixture/vault";
+import { trackPageErrors } from "../helpers";
+import { fromMore, openPhone, settle } from "./phone";
+
+// Unlocking, locking and setting up on a phone (docs/design/MOBILE-UNLOCK.md): the fixture phone's
+// wallet is device-protected by default, and its system prompt can be cancelled or held.
+
+const prompts = (page: Page) => page.evaluate(() => window.__dwFixture!.world.phone!.prompts);
+const lockState = (page: Page) => page.evaluate(() => window.__dwFixture!.world.lock.state);
+
+/** The page can be sent to the background (`document.visibilityState`), as the OS does. */
+async function controllableVisibility(page: Page) {
+  await page.addInitScript(() => {
+    let hidden = false;
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+    (window as unknown as { __setHidden: (h: boolean) => void }).__setHidden = (h) => {
+      hidden = h;
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+  });
+}
+const setHidden = (page: Page, hidden: boolean) => page.evaluate((h) => (window as unknown as { __setHidden: (h: boolean) => void }).__setHidden(h), hidden);
+
+async function lock(page: Page) {
+  await fromMore(page, "lock");
+  await page.getByTestId("lock-screen").waitFor();
+}
+
+test.describe.configure({ timeout: 120_000 });
+
+test("a device-protected wallet asks the phone once when the lock screen appears, and opens", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await openPhone(page);
+  const before = await prompts(page);
+  await lock(page);
+  await expect(page.getByTestId("lock-screen")).toHaveAttribute("data-unlock", "device");
+  await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
+  expect(await prompts(page)).toBe(before + 1);
+  expect(await lockState(page)).toBe("unlocked");
+  expect(errors).toEqual([]);
+});
+
+test("a cancelled prompt leaves the wallet locked, says so in one sentence and is not asked again by itself", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&prompt=cancel");
+  await lock(page);
+  await expect(page.getByTestId("lock-error")).toHaveText("Your wallet is still locked.");
+  expect(await lockState(page)).toBe("locked");
+  const after = await prompts(page);
+  await page.waitForTimeout(1500);
+  expect(await prompts(page)).toBe(after);
+  // No passphrase field, no "For mixing only", and the one button names the phone's method.
+  await expect(page.getByTestId("lock-field")).toHaveCount(0);
+  await expect(page.getByTestId("lock-mixing-only")).toBeHidden();
+  const unlock = page.getByTestId("lock-device");
+  await expect(unlock).toHaveText("Unlock with Face ID");
+  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["ok"]));
+  await unlock.tap();
+  await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
+});
+
+test("Android names its fingerprint, and a phone with only a passcode names that", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&prompt=cancel", "android");
+  await lock(page);
+  await expect(page.getByTestId("lock-device")).toHaveText("Unlock with fingerprint");
+  await openPhone(page, "funded", "light", "&prompt=cancel&phoneLock=passcode");
+  await lock(page);
+  await expect(page.getByTestId("lock-device")).toHaveText("Unlock with passcode");
+});
+
+test("the lock screen does not ask while the app is in the background; Immediately locks on leaving", async ({ page }) => {
+  await controllableVisibility(page);
+  await openPhone(page);
+  await fromMore(page, "settings-security");
+  const autoLock = page.getByTestId("settings-auto-lock");
+  // A phone starts at one minute, and offers Immediately first.
+  await expect(autoLock).toHaveValue("60");
+  await expect(autoLock.locator("option").first()).toHaveText("Immediately");
+  await autoLock.selectOption("1");
+  await expect(page.getByTestId("page-settings")).toContainText("Locks as soon as you leave the app.");
+  const before = await prompts(page);
+  await setHidden(page, true);
+  await expect(page.getByTestId("lock-screen")).toBeVisible();
+  await page.waitForTimeout(1200);
+  expect(await prompts(page)).toBe(before);
+  await setHidden(page, false);
+  await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
+  expect(await prompts(page)).toBe(before + 1);
+});
+
+test("a passphrase wallet: the field with Unlock right under it, and a wrong passphrase said plainly", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
+  await lock(page);
+  const field = page.getByTestId("lock-field");
+  await expect(field).toBeFocused();
+  const fieldBox = (await field.boundingBox())!;
+  const submitBox = (await page.getByTestId("lock-submit").boundingBox())!;
+  expect(submitBox.y - (fieldBox.y + fieldBox.height)).toBeLessThan(40);
+  await expect(page.getByTestId("lock-mixing-only")).toBeHidden();
+  await field.fill("not it");
+  await field.press("Enter");
+  await expect(page.getByTestId("lock-error")).toContainText("incorrect");
+  await field.fill("demo");
+  await page.getByTestId("lock-submit").tap();
+  await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
+  expect(await prompts(page)).toBe(0);
+});
+
+test("biometric unlock of a passphrase wallet: asked by itself; its own Use passphrase button shows the field", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=biometric&prompt=cancel");
+  await lock(page);
+  await expect(page.getByTestId("lock-field")).toBeVisible();
+  await expect(page.getByTestId("lock-field")).toBeFocused();
+  await expect(page.getByTestId("lock-biometric")).toHaveText(/Unlock with Face ID/);
+  expect(await prompts(page)).toBe(1);
+  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["ok"]));
+  await page.getByTestId("lock-biometric").tap();
+  await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
+});
+
+test("Quick Receive shows the receive QR and the wallet stays locked", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&prompt=cancel");
+  await lock(page);
+  const receive = page.getByTestId("lock-receive");
+  const scan = page.getByTestId("lock-scan");
+  // In the thumb zone: the screen's lower third.
+  const viewport = page.viewportSize()!;
+  for (const tile of [receive, scan]) {
+    const box = (await tile.boundingBox())!;
+    expect(box.y).toBeGreaterThan(viewport.height * 0.66);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  await receive.tap();
+  await expect(page.getByTestId("quick-receive-qr")).toBeVisible();
+  await expect(page.getByTestId("quick-receive-address")).toBeVisible();
+  expect(await lockState(page)).toBe("locked");
+});
+
+test("Scan to Pay unlocks with the phone's prompt and opens the scanner", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&prompt=cancel");
+  await lock(page);
+  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["ok"]));
+  await page.getByTestId("lock-scan").tap();
+  await expect(page.getByTestId("scan-screen")).toBeVisible({ timeout: 15_000 });
+  expect(await lockState(page)).toBe("unlocked");
+});
+
+test("a cancelled Scan to Pay leaves the scanner closed after a later unlock", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&prompt=cancel");
+  await lock(page);
+  await page.getByTestId("lock-scan").tap();
+  await expect(page.getByTestId("lock-error")).toHaveText("Your wallet is still locked.");
+  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["ok"]));
+  await page.getByTestId("lock-device").tap();
+  await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
+  await settle(page);
+  await expect(page.getByTestId("scan-screen")).toHaveCount(0);
+});
+
+test("Send on a device-protected wallet: no passphrase field; a cancelled prompt keeps the review, then it sends", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&prompt=cancel");
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await page.getByTestId("pay-amount").fill("0.25");
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").tap();
+  const send = page.getByTestId("pay-confirm-send");
+  await expect(send).toHaveText("Send with Face ID", { timeout: 15_000 });
+  await expect(page.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
+  await send.tap();
+  await expect(page.getByTestId("pay-confirm-error")).toHaveText("Cancelled. Nothing changed.", { timeout: 15_000 });
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["ok"]));
+  await send.tap();
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible({ timeout: 15_000 });
+});
+
+test("Security on a phone: one line on what protects the wallet, no Forgot passphrase, no coming-soon row", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-security");
+  const settings = page.getByTestId("page-settings");
+  await expect(page.getByTestId("settings-encryption-state")).toHaveText("Protected by Face ID and your iPhone passcode");
+  await expect(page.getByTestId("settings-forgot")).toHaveCount(0);
+  await expect(page.getByTestId("settings-change-passphrase")).toHaveText("Add a passphrase");
+  await expect(page.getByTestId("settings-payment-auth").locator("..")).toContainText("Confirm every payment with Face ID");
+  await expect(settings).not.toContainText(/coming soon|key press|this computer|…/i);
+
+  await openPhone(page, "funded", "light", "&unlock=passphrase", "android");
+  await fromMore(page, "settings-security");
+  await expect(page.getByTestId("settings-encryption-state")).toHaveText("Protected by your passphrase");
+  await expect(page.getByTestId("settings-biometric-unlock")).toBeVisible();
+  await expect(page.getByTestId("page-settings")).not.toContainText(/coming soon|key press|this computer/i);
+});
+
+test("a phone without a biometric hides biometric unlock rather than apologising", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase&phoneLock=passcode");
+  await fromMore(page, "settings-security");
+  await expect(page.getByTestId("settings-biometric-row")).toHaveCount(0);
+  await expect(page.getByTestId("page-settings")).not.toContainText(/coming soon/i);
+});
+
+test("onboarding: a brand welcome with one primary action, the network under Advanced", async ({ page }) => {
+  await openPhone(page, "no-wallet");
+  await expect(page.getByTestId("onboarding")).toHaveAttribute("data-hero", "true");
+  await expect(page.getByTestId("onboarding-create")).toHaveText("Create a new wallet");
+  await expect(page.getByTestId("onboarding-restore")).toHaveText("I already have a wallet");
+  await expect(page.getByTestId("onboarding-network")).toBeHidden();
+  await expect(page.getByTestId("onboarding-restore-file")).toBeHidden();
+  await page.getByTestId("onboarding-advanced").locator("summary").tap();
+  await expect(page.getByTestId("onboarding-network")).toBeVisible();
+  await expect(page.getByTestId("onboarding-restore-file")).toBeVisible();
+});
+
+test("create on a phone: protect with Face ID in one tap; launch to Home in 9 taps", async ({ page }) => {
+  await openPhone(page, "no-wallet");
+  let taps = 0;
+  const tap = async (id: string) => {
+    taps++;
+    await page.getByTestId(id).tap();
+  };
+  await tap("onboarding-create");
+  await expect(page.getByTestId("onboarding-device-lock")).toHaveText("Protect with Face ID");
+  await tap("onboarding-device-lock");
+  await page.getByTestId("onboarding-showPhrase").waitFor();
+  const words = await page.getByTestId("onboarding-phrase-words").locator(".phrase-word").allTextContents();
+  taps++;
+  await page.getByTestId("onboarding-written-down").check();
+  await tap("onboarding-phrase-continue");
+  await page.getByTestId("onboarding-verifyPhrase").waitFor();
+  for (const slot of await page.getByTestId("verify-slot").all()) {
+    const n = Number((await slot.locator(".verify-slot-label").textContent())!.replace(/\D/g, ""));
+    const word = words[n - 1].trim();
+    taps++;
+    await page.getByTestId("verify-chip").filter({ hasText: new RegExp(`^${word}$`) }).first().tap();
+  }
+  await page.getByTestId("onboarding-done").waitFor({ timeout: 15_000 });
+  await tap("onboarding-open");
+  await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
+  expect(taps).toBe(9);
+  expect(await page.evaluate(() => window.__dwFixture!.world.phone!.protected)).toBe(true);
+});
+
+test("create on a phone without a screen lock: a passphrase only, and it says why", async ({ page }) => {
+  await openPhone(page, "no-wallet", "light", "&phoneLock=none");
+  await page.getByTestId("onboarding-create").tap();
+  await expect(page.getByTestId("onboarding-device-no-lock")).toBeVisible();
+  await expect(page.getByTestId("onboarding-device-lock")).toHaveCount(0);
+  await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
+});
+
+test("restore on a phone: one screen with the options under Advanced, then protect; launch to Home in 4 taps and the phrase", async ({ page }) => {
+  await openPhone(page, "no-wallet");
+  await page.getByTestId("onboarding-restore").tap();
+  await page.getByTestId("onboarding-restorePhrase").waitFor();
+  await page.getByTestId("restore-advanced").locator("summary").tap();
+  await expect(page.getByTestId("restore-advanced")).toContainText("Extra recovery word");
+  await page.getByTestId("restore-advanced").locator("summary").tap();
+  await page.getByTestId("restore-input").fill(MAIN_PHRASE);
+  await page.getByTestId("restore-continue").tap();
+  await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-valuemax", "2");
+  await page.getByTestId("onboarding-device-lock").tap();
+  await page.getByTestId("onboarding-done").waitFor({ timeout: 15_000 });
+  await page.getByTestId("onboarding-open").tap();
+  await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
+  expect(await page.evaluate(() => window.__dwFixture!.world.phone!.protected)).toBe(true);
+});
+
+test("restore on a phone: Back from Protect returns to the phrase, not to a separate options screen", async ({ page }) => {
+  await openPhone(page, "no-wallet");
+  await page.getByTestId("onboarding-restore").tap();
+  await page.getByTestId("restore-input").fill(MAIN_PHRASE);
+  await page.getByTestId("restore-continue").tap();
+  await page.getByTestId("onboarding-choosePassphrase").waitFor();
+  await page.getByTestId("onboarding-back").tap();
+  await expect(page.getByTestId("onboarding-restorePhrase")).toBeVisible();
+});

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { trackPageErrors } from "../helpers";
-import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
+import { confirmSend, fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
 
 // The phone layout's core flows on the fixture backend: the tab bar, the money actions, stacked
 // pages with back (the top bar's and the system's, through history), bottom sheets, and the flows
@@ -97,8 +97,7 @@ test("send: the money button, an address and amount, review, sent", async ({ pag
   expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
   await review.tap();
   await expect(page.getByTestId("pay-confirm-address")).toContainText(ADDRESS);
-  await page.getByTestId("pay-confirm-passphrase").fill("demo");
-  await page.getByTestId("pay-confirm-send").tap();
+  await confirmSend(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
   expect(await horizontalOverflow(page)).toEqual([]);
   expect(errors).toEqual([]);
@@ -144,7 +143,7 @@ test("More searches every destination, Settings' and Tools' tabs included", asyn
 });
 
 test("lock from More, then unlock back to where the wallet was", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
   await fromMore(page, "lock");
   await expect(page.getByTestId("lock-screen")).toBeVisible();
   expect(await horizontalOverflow(page)).toEqual([]);
