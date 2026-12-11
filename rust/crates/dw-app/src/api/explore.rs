@@ -271,7 +271,7 @@ impl Explore {
 
 async fn open_url(url: String) -> Result<(), AppError> {
     // Detached: xdg-open can wait on the browser, and a command must not.
-    tauri::async_runtime::spawn_blocking(move || open::that_detached(&url))
+    tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(&url))
         .await
         .map_err(open_failed)?
         .map_err(open_failed)

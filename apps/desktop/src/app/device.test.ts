@@ -64,9 +64,10 @@ describe("fromNative", () => {
         fileManager: false,
         launchAtLogin: false,
         selfUpdate: false,
+        screenCapture: false,
       },
-    });
-    expect(info).toMatchObject({ os: "android", mobile: true, capabilities: { haptics: true, screenProtection: true, fileManager: false, biometrics: false } });
+    }, { clipboard: { readText: async () => "" } as unknown as Clipboard });
+    expect(info).toMatchObject({ os: "android", mobile: true, capabilities: { haptics: true, screenProtection: true, fileManager: false, biometrics: false, pasteText: true, screenCapture: false } });
   });
 });
 

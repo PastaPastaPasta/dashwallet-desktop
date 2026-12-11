@@ -195,8 +195,12 @@ pub trait DeviceSecretStore: Send + Sync {
     fn key_state(&self, label: &str) -> Result<DeviceKeyState, DeviceStoreError>;
     /// Stores `secret` under a new hardware key that only the device's
     /// biometrics or screen lock releases. Replaces an entry of the label.
-    fn put(&self, label: &str, secret: &[u8], prompt: &DevicePrompt)
-    -> Result<(), DeviceStoreError>;
+    fn put(
+        &self,
+        label: &str,
+        secret: &[u8],
+        prompt: &DevicePrompt,
+    ) -> Result<(), DeviceStoreError>;
     /// The secret, after the user passed the system prompt.
     fn get(
         &self,
@@ -263,7 +267,10 @@ impl DeviceSecret {
     /// A key made elsewhere (the vault's slot B key).
     pub(crate) fn from_key(key: Zeroizing<Vec<u8>>) -> Result<Self, AppError> {
         if key.len() != SECRET_LEN {
-            return Err(AppError::app(AppCode::DeviceUnlockFailed, "the key is not 32 bytes"));
+            return Err(AppError::app(
+                AppCode::DeviceUnlockFailed,
+                "the key is not 32 bytes",
+            ));
         }
         Ok(Self(key))
     }
@@ -576,7 +583,9 @@ impl DeviceUnlock {
             return Err(DeviceStoreError::Unavailable(reason).into());
         }
         if kind == SlotKind::Biometric && !availability.biometrics {
-            return Err(DeviceStoreError::Unavailable(DeviceUnavailableReason::NoBiometrics).into());
+            return Err(
+                DeviceStoreError::Unavailable(DeviceUnavailableReason::NoBiometrics).into(),
+            );
         }
         let label = new_label(kind)?;
         let index = Index {
@@ -626,7 +635,13 @@ impl DeviceUnlock {
     /// The vault the new slot was made for exists: record its id and delete
     /// the slot it replaced. A failure here leaves the slot pending, which
     /// still resolves to it.
-    pub(crate) async fn commit(&self, dir: &Path, kind: SlotKind, label: String, vault_id: Vec<u8>) {
+    pub(crate) async fn commit(
+        &self,
+        dir: &Path,
+        kind: SlotKind,
+        label: String,
+        vault_id: Vec<u8>,
+    ) {
         let store = self.store();
         let dir = dir.to_owned();
         let done = blocking(move || {
@@ -721,9 +736,7 @@ impl DeviceUnlock {
 #[cfg(mobile)]
 pub mod native {
     use tauri::{AppHandle, Runtime};
-    use tauri_plugin_dw_device::secure_store::{
-        KeyState, Prompt, SecureStoreExt as _, StoreError,
-    };
+    use tauri_plugin_dw_device::secure_store::{KeyState, Prompt, SecureStoreExt as _, StoreError};
 
     use super::*;
 
@@ -773,11 +786,13 @@ pub mod native {
         }
 
         fn key_state(&self, label: &str) -> Result<DeviceKeyState, DeviceStoreError> {
-            Ok(match self.0.secure_store().key_state(label).map_err(error)? {
-                KeyState::Present => DeviceKeyState::Present,
-                KeyState::Missing => DeviceKeyState::Missing,
-                KeyState::Invalidated => DeviceKeyState::Invalidated,
-            })
+            Ok(
+                match self.0.secure_store().key_state(label).map_err(error)? {
+                    KeyState::Present => DeviceKeyState::Present,
+                    KeyState::Missing => DeviceKeyState::Missing,
+                    KeyState::Invalidated => DeviceKeyState::Invalidated,
+                },
+            )
         }
 
         fn put(
@@ -886,13 +901,21 @@ pub(crate) mod fake {
         fn prompt(&self, label: &str, prompt: &DevicePrompt) -> Result<(), DeviceStoreError> {
             assert!(valid_label(label), "{label}");
             if self.invalidated.lock().unwrap().iter().any(|l| l == label) {
-                return Err(DeviceStoreError::KeyLost("key permanently invalidated".into()));
+                return Err(DeviceStoreError::KeyLost(
+                    "key permanently invalidated".into(),
+                ));
             }
             if let Some(reason) = *self.reason.lock().unwrap() {
                 return Err(DeviceStoreError::Unavailable(reason));
             }
             self.prompts.lock().unwrap().push(prompt.title.clone());
-            match self.script.lock().unwrap().pop_front().unwrap_or(Outcome::Pass) {
+            match self
+                .script
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or(Outcome::Pass)
+            {
                 Outcome::Pass | Outcome::Return(_) | Outcome::Corrupt => Ok(()),
                 Outcome::Cancel => Err(DeviceStoreError::Cancelled),
                 Outcome::LockOut => Err(DeviceStoreError::LockedOut { permanent: false }),
@@ -1038,7 +1061,10 @@ mod tests {
             previous: None,
         };
         write_index(dir.path(), SlotKind::Device, &index).unwrap();
-        assert_eq!(read_index(dir.path(), SlotKind::Device).unwrap(), Some(index));
+        assert_eq!(
+            read_index(dir.path(), SlotKind::Device).unwrap(),
+            Some(index)
+        );
 
         std::fs::write(
             index_path(dir.path(), SlotKind::Device),
@@ -1066,7 +1092,10 @@ mod tests {
             previous: None,
         };
         write_index(dir.path(), SlotKind::Biometric, &bio).unwrap();
-        assert_eq!(read_index(dir.path(), SlotKind::Biometric).unwrap(), Some(bio.clone()));
+        assert_eq!(
+            read_index(dir.path(), SlotKind::Biometric).unwrap(),
+            Some(bio.clone())
+        );
         write_index(dir.path(), SlotKind::Device, &bio).unwrap();
         assert!(matches!(
             read_index(dir.path(), SlotKind::Device),
@@ -1086,7 +1115,10 @@ mod tests {
             previous: None,
         };
         write_index(dir.path(), SlotKind::Device, &index).unwrap();
-        let mode = std::fs::metadata(index_path(dir.path(), SlotKind::Device)).unwrap().permissions().mode();
+        let mode = std::fs::metadata(index_path(dir.path(), SlotKind::Device))
+            .unwrap()
+            .permissions()
+            .mode();
         assert_eq!(mode & 0o777, 0o600);
     }
 
@@ -1098,9 +1130,30 @@ mod tests {
             cancel: "Cancel".into(),
         };
         assert!(ok.clone().checked().is_ok());
-        assert!(DevicePrompt { title: " ".into(), ..ok.clone() }.checked().is_err());
-        assert!(DevicePrompt { cancel: "x".repeat(41), ..ok.clone() }.checked().is_err());
-        assert!(DevicePrompt { subtitle: Some("x".repeat(201)), ..ok }.checked().is_err());
+        assert!(
+            DevicePrompt {
+                title: " ".into(),
+                ..ok.clone()
+            }
+            .checked()
+            .is_err()
+        );
+        assert!(
+            DevicePrompt {
+                cancel: "x".repeat(41),
+                ..ok.clone()
+            }
+            .checked()
+            .is_err()
+        );
+        assert!(
+            DevicePrompt {
+                subtitle: Some("x".repeat(201)),
+                ..ok
+            }
+            .checked()
+            .is_err()
+        );
     }
 
     #[test]
