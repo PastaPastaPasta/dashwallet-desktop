@@ -2370,8 +2370,8 @@ export function sendRouteQuote(walletId: string, source: SendRouteSource, recipi
  * `auto`: the confirm sheet said step 2 runs on its own. Step 2 is
  * armed only then, and only if the wallet's settings agree.
  */
-export function sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, auto: boolean, grant: string): Promise<SendRouteView> {
-  return invoke<SendRouteView>("send_route_start", { walletId, source, recipient, amountDuffs, step1Credits, auto, grant });
+export function sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, spendGrant: string, grant: string): Promise<SendRouteView> {
+  return invoke<SendRouteView>("send_route_start", { walletId, source, recipient, amountDuffs, step1Credits, spendGrant, grant });
 }
 
 /**
@@ -2655,6 +2655,14 @@ export function shieldQuote(walletId: string, amount: FundAmount): Promise<Shiel
  * Core → Shielded: moves `amount` of the Core balance into the pool
  * under `grant`.
  */
+export function shieldPaymentQuote(walletId: string, to: string, amountDuffs: number): Promise<ShieldQuote> {
+  return invoke<ShieldQuote>("shield_payment_quote", { walletId, to, amountDuffs });
+}
+
+export function shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string): Promise<ShieldOutcome> {
+  return invoke<ShieldOutcome>("shield_payment", { walletId, to, amountDuffs, grant });
+}
+
 export function shieldFromCore(walletId: string, amount: FundAmount, grant: string, progressId: number | null): Promise<ShieldOutcome> {
   return invoke<ShieldOutcome>("shield_from_core", { walletId, amount, grant, progressId });
 }

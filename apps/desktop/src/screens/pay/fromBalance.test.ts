@@ -68,7 +68,7 @@ describe("the From step (C-funding P16)", () => {
     expect(rows()).toEqual([["core", null, null], ["mixed", null, null], ["shielded", null, null], ["platform", null, null]]);
     expect(rows("core")).toEqual([["core", null, null], ["mixed", null, null], ["shielded", null, null], ["platform", null, null]]);
     expect(rows("shielded")).toEqual([
-      ["core", "Dash wallet can't send to a Shielded address directly. Move funds to your Shielded balance, then send from there.", "coreToShielded"],
+      ["core", null, null],
       ["mixed", "Mixed can't send to a Shielded address directly. Move funds to your Shielded balance, then send from there.", "mixedToShielded"],
       ["shielded", null, null],
       ["platform", "Platform balance can't send to a Shielded address directly. Move funds to your Shielded balance, then send from there.", "platformToShielded"],

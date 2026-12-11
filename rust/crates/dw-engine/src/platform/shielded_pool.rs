@@ -550,6 +550,7 @@ pub(crate) trait ShieldedLib: Send + Sync {
     fn apply<S>(
         &self,
         outpoint: OutPoint,
+        recipient: Option<OrchardAddress>,
         signer: &S,
     ) -> impl Future<Output = Result<Applied, PlatformError>> + Send
     where
@@ -2421,6 +2422,19 @@ pub(super) fn next_step(
 ) -> Result<String, PlatformError> {
     use super::flows::DispatchState as D;
     use super::lease::FundingBlock as B;
+    if let Some((artifact, status)) = session
+        .leases
+        .stuck_shield_steps(wallet)
+        .map_err(|_| PlatformError::Unavailable)?
+        .into_iter()
+        .find(|(step, _)| step.starts_with("shield/pay-"))
+    {
+        return Err(if status == D::WillBeSent {
+            PlatformError::WillBeSent { artifact }
+        } else {
+            PlatformError::BroadcastUnknown { artifact }
+        });
+    }
     for k in 0.. {
         let step = shield_step(k);
         match session.leases.funding_block(wallet, &step) {
@@ -2438,12 +2452,74 @@ pub(super) fn next_step(
     unreachable!("the steps are unbounded")
 }
 
+fn payment_step(value: &str) -> String {
+    use dashcore::hashes::sha256;
+    format!(
+        "shield/pay-{}/funding",
+        sha256::Hash::hash(value.as_bytes())
+    )
+}
+
+pub(super) async fn payment_recipient(
+    session: &NetworkSession,
+    wallet: WalletId,
+    outpoint: OutPoint,
+) -> Result<Option<OrchardAddress>, PlatformError> {
+    let Some(step) = session.leases.shield_payment_step(wallet, outpoint.txid)? else {
+        return Ok(None);
+    };
+    let key = step.clone();
+    let value = session
+        .appdb_op(move |db| db.setting(&wallet.to_string(), &key))
+        .await
+        .map_err(PlatformError::from)?
+        .filter(|value| payment_step(value) == step)
+        .ok_or(PlatformError::Unavailable)?;
+    let (_, address) = value.split_once(':').ok_or(PlatformError::Unavailable)?;
+    shielded_address(session.vault.network(), address)
+        .map(Some)
+        .map_err(|_| PlatformError::Unavailable)
+}
+
+pub(crate) async fn payment_quote(
+    session: &NetworkSession,
+    lib: &impl ShieldedLib,
+    to: &str,
+    amount_duffs: u64,
+) -> Result<ShieldQuote, ShieldedError> {
+    keyset_closed(lib)?;
+    shielded_address(lib.network(), to)?;
+    if amount_duffs == 0 {
+        return Err(ShieldedError::BelowMinimum { min: 1, max: None });
+    }
+    let pool_fee = shield_pool_fee(priced_gate(lib).await?)?;
+    let duffs = amount_duffs
+        .checked_add(pool_fee.div_ceil(CREDITS_PER_DUFF))
+        .ok_or(ShieldedError::CoinsChanged)?;
+    let quote = shield_plan(session, lib, duffs).await?;
+    if quote.credits / CREDITS_PER_DUFF != amount_duffs {
+        return Err(ShieldedError::CoinsChanged);
+    }
+    Ok(quote)
+}
+
 pub(crate) async fn shield(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: &impl ShieldedLib,
     amount: FundAmount,
     grant: &str,
+) -> Result<ShieldOutcome, ShieldedError> {
+    shield_to(session, wallet, lib, amount, grant, None).await
+}
+
+pub(crate) async fn shield_to(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
+    amount: FundAmount,
+    grant: &str,
+    recipient: Option<&str>,
 ) -> Result<ShieldOutcome, ShieldedError> {
     keyset_closed(lib)?;
     open_for_funding(session, wallet, lib).await?;
@@ -2460,7 +2536,13 @@ pub(crate) async fn shield(
                 Err((pool_fee, coin_set)),
             )
         }
-        FundAmount::Duffs { duffs } => (None, Ok(shield_plan(session, lib, duffs).await?)),
+        FundAmount::Duffs { duffs } => (
+            None,
+            Ok(match recipient {
+                Some(to) => payment_quote(session, lib, to, duffs).await?,
+                None => shield_plan(session, lib, duffs).await?,
+            }),
+        ),
     };
     if !session.leases.refresh_funding(wallet).await {
         return Err(PlatformError::Unavailable.into());
@@ -2490,6 +2572,18 @@ pub(crate) async fn shield(
         return Err(ShieldedError::CoinsChanged);
     }
     let lease = authority(session, wallet, grant, FlowKind::Shield).await?;
+    let step = if let Some(to) = recipient {
+        let value = format!("{:032x}:{}", rand::random::<u128>(), to.trim());
+        let step = payment_step(&value);
+        let key = step.clone();
+        session
+            .appdb_op(move |db| db.set_setting_durable(&wallet.to_string(), &key, Some(&value)))
+            .await
+            .map_err(PlatformError::from)?;
+        step
+    } else {
+        step
+    };
     // Before the funding charges the budget (`topup.rs`).
     let signer = lease
         .uncounted_funding_signer()
@@ -2629,7 +2723,8 @@ pub(super) async fn apply(
     let applied = lease
         .scope(async {
             let permit = lease.call_permit("shield", None)?;
-            let applied = lib.apply(outpoint, signer).await;
+            let recipient = payment_recipient(session, wallet, outpoint).await?;
+            let applied = lib.apply(outpoint, recipient, signer).await;
             permit.finish(applied.is_ok());
             applied
         })
@@ -5084,19 +5179,27 @@ impl ShieldedLib for PwShielded {
         Some(output.script_pubkey.clone())
     }
 
-    async fn apply<S>(&self, outpoint: OutPoint, signer: &S) -> Result<Applied, PlatformError>
+    async fn apply<S>(
+        &self,
+        outpoint: OutPoint,
+        recipient: Option<OrchardAddress>,
+        signer: &S,
+    ) -> Result<Applied, PlatformError>
     where
         S: key_wallet::ExtendedPubKeySigner
             + key_wallet::Signer<Error = dw_vault::SignerError>
             + Send
             + Sync,
     {
-        let raw = (self.address().await).ok_or(PlatformError::Internal {
-            detail: "the shielded account is not bound".into(),
-        })?;
-        let to = OrchardAddress::from_raw_bytes(&raw).map_err(|e| PlatformError::Internal {
-            detail: e.to_string(),
-        })?;
+        let to = match recipient {
+            Some(to) => to,
+            None => {
+                let raw = self.address().await.ok_or(PlatformError::Unavailable)?;
+                OrchardAddress::from_raw_bytes(&raw).map_err(|error| PlatformError::Internal {
+                    detail: error.to_string(),
+                })?
+            }
+        };
         let funding = shield_funding(outpoint);
         let signer = Witnessed::new(signer);
         let applied = (self.pw.wallet)

@@ -45,13 +45,12 @@ import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipien
 import { editRecipient, type RecipientEntry, type FoundHit } from "./recipient";
 import { PayScanModel, type Scanned } from "./scan";
 import { useDraft } from "./useDraft";
-import { RouteConfirmSheet, RouteWarning, SendRoutesCard } from "./SendRoute";
-import { routeErrorText } from "./sendRouteFlow";
+import { RouteConfirmSheet, SendRoutesCard } from "./SendRoute";
+import { paymentTotal, routeErrorText, type PaymentQuote } from "./sendRouteFlow";
 import { pairRoute } from "./sendMatrix";
 import { transferFor } from "../../transfer/model";
 import { TransferSheet } from "../TransferSheet";
 import { useSendRouteQuote } from "../../api/queries";
-import type { SendRouteQuote } from "../../api/generated/types";
 import { NotKept } from "../../app/KeptPage";
 
 type PickedPayee = { payee: Payee; unverified: boolean };
@@ -359,8 +358,8 @@ export function Pay({
   // it was made for: a Shielded or Platform address starts on its own balance until another is picked.
   const pickKey = `${sourceKey}|${recipientPool ?? ""}`;
   const explicit = explicitSource?.key === pickKey ? explicitSource.source : null;
-  const started = startedOn?.key === sourceKey ? startedOn.choice : null;
-  const balanceSource = explicit ?? recipientPool ?? (started && started.source !== "mixed" ? started.source : "core");
+  const started = startedOn?.key === pickKey ? startedOn.choice : null;
+  const balanceSource = explicit ?? (started && started.source !== "mixed" ? started.source : recipientPool ?? "core");
   const source: PaySource = balanceSource === "core" && advanced.coins === "mixed" ? "mixed" : balanceSource;
   const sourceNow = useRef(source);
   sourceNow.current = source;
@@ -398,11 +397,15 @@ export function Pay({
   const startRows = rows.map((r) => (r.source === "core" && advanced.coins === DEFAULT_ADVANCED.coins ? { ...r, duffs: plainOffer(available, advanced.coins, core?.core, coinjoin?.state) ?? r.duffs } : r));
   const suggested = sourcesRead ? defaultSource(startRows, recipientPool, userPick, contact === null) : null;
   useEffect(() => {
-    if (started !== null || recipientPool || sheets.held) return;
+    if (started !== null || sheets.held) return;
+    if (recipientPool) {
+      if (suggested) setStartedOn({ key: pickKey, choice: suggested });
+      return;
+    }
     const typed = amountOrigin.current === "user" || amountOrigin.current === "coreMax";
     const choice: SourceChoice | null = userPick !== null ? { source: userPick, by: "user" } : (suggested ?? (typed ? { source: "core", by: "fallback" } : null));
     if (choice === null) return;
-    setStartedOn({ key: sourceKey, choice });
+    setStartedOn({ key: pickKey, choice });
     if (choice.source === "mixed") setAdvanced((a) => (a.coins === DEFAULT_ADVANCED.coins ? { ...a, coins: "mixed" } : a));
   });
   // Said only while that source can still pay: one that ran out shows its reason instead.
@@ -419,40 +422,37 @@ export function Pay({
   const { flow } = balance;
   // From Shielded to the address form's recipient (PayFromShielded.tsx): a Shielded address, or a Dash one.
   const shieldedActive = contact === null && found === null && !external && !platform && source === "shielded";
-  const shieldedPayTo = shieldedTo ? { address: address.address, route: "shielded" as const } : address?.route === "core" ? { address: address.address, route: "core" as const } : null;
+  const shieldedPayTo = shieldedTo ? { address: address.address, route: "shielded" as const } : null;
   const shielded = useShieldedPay({
-    walletId, network, active: shieldedActive, to: shieldedPayTo, text: amount.text, duffs, memo, setAmount: (text) => setAmountFrom("user", text),
+    walletId, network, active: shieldedActive, to: shieldedPayTo, coreRecipient: shieldedActive && address?.route === "core" ? address.address : null, text: amount.text, duffs, memo, setAmount: (text) => setAmountFrom("user", text),
     settled: amount.settled && !amount.fiat.error && !scanner.busy,
     blocked: spendsOff ? SHIELDED_SPENDS_COPY.unavailable : multi && more.length > 0 ? t("pay.shielded.oneRecipient") : chosenReason(rows, "shielded"),
   });
   const shieldedFlow = shielded.flow;
-  // The pair this address form pays (sendMatrix.ts): a source that pays the address through another
-  // balance shows that move; Shielded or Platform to a Dash address warns and offers two steps.
   const pair = contact === null && found === null && !external && address ? pairRoute(source, address.route) : null;
   const moveFirst = pair?.kind === "moveFirst" || pair?.kind === "mixedToPlatform";
   const platformPay = platform && source === "platform";
-  const routeFromPlatform = pair?.kind === "twoStep" && source === "platform";
-  const shieldedRouted = shieldedActive && pair?.kind === "twoStep";
-  const routeSource = routeFromPlatform ? "platform" as const : shieldedRouted ? "shielded" as const : null;
-  const routeRowWhy = routeSource === null ? null
-    : multi && more.length > 0 ? (shieldedRouted ? t("pay.shielded.oneRecipient") : t("pay.route.oneRecipient", { source: sourceLabel(routeSource) }))
-    : chosenReason(rows, routeSource);
-  const routeDuffs = routeSource && amount.settled && !amount.fiat.error && typeof duffs === "number" && duffs > 0 ? duffs : null;
-  const routeQuote = useSendRouteQuote(walletId, routeRowWhy === null ? routeSource : null, address?.address ?? null, routeDuffs);
-  const routeWhy = routeSource === null ? null
-    : routeRowWhy ?? (routeDuffs === null ? t("pay.platform.enterAmount")
-    : routeQuote.isError ? routeErrorText(routeQuote.error, "start", { credits: (c) => shown.withUnit(Number(BigInt(c) / 1000n)), chain: shown.chain, unit: shown.amountUnit })
-    : routeQuote.data ? null : t("pay.platform.quoting"));
-  const [routeConfirm, setRouteConfirm] = useState<SendRouteQuote | null>(null);
-  const openRoute = () => {
-    if (routeWhy === null && routeQuote.data) setRouteConfirm(routeQuote.data);
-  };
+  const routeSource = pair?.kind === "coreToShielded" ? "core" : pair?.kind === "twoStep" && (source === "platform" || source === "shielded") ? source : null;
+  const routed = routeSource !== null;
+  const routeRowWhy = !routed ? null
+    : watchOnly ? t("pay.error.watchOnly")
+    : multi && more.length > 0 ? t("pay.route.oneRecipient", { source: sourceLabel(routeSource) })
+    : routeSource === "core" && spendsOff ? SHIELDED_SPENDS_COPY.unavailable
+    : routeSource === "core" && advanced.coins === "selected" ? t("pay.route.selectedCoins")
+    : routeSource === "shielded" ? shielded.problem : chosenReason(rows, routeSource);
+  const routeDuffs = routed && amount.settled && !amount.fiat.error && typeof duffs === "number" && duffs > 0 ? duffs : null;
+  const routeBlocked = scanner.busy || locked || sheets.held || (routeSource === "core" && rescanHeld);
+  const routeQuote = useSendRouteQuote(walletId, !routeBlocked && !routeRowWhy ? routeSource : null, address?.address ?? null, routeDuffs);
+  const routeProblem = routeRowWhy ?? (routeDuffs !== null && routeQuote.isError ? routeErrorText(routeQuote.error, "start", { credits: (credits) => shown.withUnit(Number(BigInt(credits) / 1000n)), chain: shown.chain, unit: shown.amountUnit }) : null);
+  const quote = !routeProblem && !routeBlocked && routed && routeDuffs !== null ? routeQuote.data : undefined;
+  const routeTotal = quote ? paymentTotal(quote) : null;
+  const [routeConfirm, setRouteConfirm] = useState<PaymentQuote | null>(null);
   // The move into the address's own balance opens Transfer here, as Myself does.
   const openNext = (move: "coreToShielded" | "coreToPlatform" | "shieldedToPlatform" | "platformToShielded" | "shieldedToCore" | "platformToCore" | "coreToMixing" | "mixedToShielded") => {
     if (move === "mixedToShielded") transferFor(b, walletId).startAt("mixed", "shielded");
     else transferFor(b, walletId).start(move);
   };
-  const coreForm = !platform && !external && !shieldedActive && !moveFirst && !routeFromPlatform;
+  const coreForm = !platform && !external && !shieldedActive && !moveFirst && !routed;
   // A send that went out, or may have (a pending result is toasted and dropped at once), clears the form
   // once its sheet is gone, if the form still pays that address. A refusal Back can change keeps it.
   const shieldedSentTo = useRef<string | null>(null);
@@ -510,7 +510,7 @@ export function Pay({
   const moreRecipients = more.every((r) => r.recipient !== null) ? more.map((r) => r.recipient!) : null;
   const spec = draftSpec(recipient, advanced, multi ? (rowsSettled ? moreRecipients : null) : []);
   const platformSubmitting = useModel(sendFor(b, walletId)).running;
-  const hold = locked || held || platformSubmitting || sheets.held || balance.active || shieldedActive || scanner.busy || moveFirst || routeFromPlatform;
+  const hold = locked || held || platformSubmitting || sheets.held || balance.active || shieldedActive || scanner.busy || moveFirst || routed;
   const { estimate, general, notice: estimateNotice, fieldError, ready: estimated, offer } = useEstimate(walletId, draft, spec, advanced, hold, shown, revision);
   const ready = estimated && !amount.fiat.error;
   const notice = sheets.notice ?? estimateNotice;
@@ -638,8 +638,6 @@ export function Pay({
     clearAll();
   };
 
-  // A Shielded address has its balances first, as a Platform one: its amount and memo show only
-  // while Shielded pays, so they open under the tiles and picking a balance moves none of them.
   const amountUnderFrom = address?.route === "shielded";
   const amountFields = (
     <>
@@ -652,10 +650,10 @@ export function Pay({
         <section className="pay-section pay-amount-main">
           {shieldedActive ? (
             <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} />
-          ) : balance.active || routeFromPlatform ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
+          ) : balance.active || routed ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
             <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} />
           )}
-          {coreForm && !balance.active && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
+          {(coreForm || routeSource === "core") && !balance.active && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
         </section>
       )}
       {shieldedActive && shieldedPayTo?.route === "shielded" && (
@@ -676,14 +674,10 @@ export function Pay({
           continueInDex();
         } else if (moveFirst) {
           return;
-        } else if (routeFromPlatform) {
-          openRoute();
+        } else if (routed) {
+          if (quote && !routeQuote.isFetching) setRouteConfirm(quote);
         } else if (shieldedActive) {
-          // A Dash address: Enter takes the two-step route (the warning's button is the form's first
-          // submit button); the footer's button is the direct send, the second choice.
-          const direct = (e.nativeEvent as SubmitEvent).submitter === reviewButton.current;
-          if (shieldedRouted && !direct) openRoute();
-          else if (shielded.ready) shielded.review();
+          if (shielded.ready) shielded.review();
         } else if (balance.active) {
           if (!held && balance.ready) balance.review();
         } else if (!platform) review("review");
@@ -802,9 +796,6 @@ export function Pay({
                 <PayFromPlatform key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} recipientBusy={scanner.busy} recipientRevision={revision} payInstance={instance} inputRef={bindAmountField} />
               </section>
             )}
-            {routeSource && (
-              <RouteWarning source={routeSource} routeWhy={routeWhy} />
-            )}
             {coreForm && (
               <div className="pay-options" data-testid="pay-options">
                 <div className="pay-options-bar">
@@ -874,17 +865,17 @@ export function Pay({
                   {t("pay.external.continueInDex")}
                 </DashButton>
               </div>
-            ) : !platform && !moveFirst && !routeFromPlatform && (
+            ) : !platform && !moveFirst && (
               <PayFooter
                 form={contact ? "contact" : "address"}
-                reviewLabel={shieldedRouted ? t("pay.route.warning.direct") : contact === null && watchOnly ? t("pay.toAddress.reviewPsbt") : t("pay.form.review")}
-                problem={shieldedActive ? shielded.problem : balance.active ? balance.problem : general}
-                offer={shieldedActive || balance.active || offer === null || !amount.settled ? null : { amount: offer, accept: () => setSubtractFee(true) }}
-                fee={shieldedActive ? shielded.fee : balance.active ? balance.fee : estimate.data && spec ? estimate.data.fee : null}
-                total={shieldedActive ? shielded.total : !balance.active && estimate.data && spec ? confirmedOf(spec.recipient, estimate.data, spec.change, spec.more).total : null}
+                reviewLabel={!routed && contact === null && watchOnly ? t("pay.toAddress.reviewPsbt") : t("pay.form.review")}
+                problem={routed ? routeProblem : shieldedActive ? shielded.problem : balance.active ? balance.problem : general}
+                offer={routed || shieldedActive || balance.active || offer === null || !amount.settled ? null : { amount: offer, accept: () => setSubtractFee(true) }}
+                fee={routed ? (quote && routeTotal !== null ? routeTotal - quote.amountDuffs : null) : shieldedActive ? shielded.fee : balance.active ? balance.fee : estimate.data && spec ? estimate.data.fee : null}
+                total={routed ? routeTotal : shieldedActive ? shielded.total : !balance.active && estimate.data && spec ? confirmedOf(spec.recipient, estimate.data, spec.change, spec.more).total : null}
                 shown={shown}
-                ready={shieldedActive ? shielded.ready : balance.active ? balance.ready : ready}
-                incomplete={shieldedActive ? shielded.incomplete : balance.active ? balance.incomplete : !spec}
+                ready={routed ? !!quote && !routeQuote.isFetching : shieldedActive ? shielded.ready : balance.active ? balance.ready : ready}
+                incomplete={routed ? routeDuffs === null : shieldedActive ? shielded.incomplete : balance.active ? balance.incomplete : !spec}
                 reviewRef={reviewButton}
               />
             )}

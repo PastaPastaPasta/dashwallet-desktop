@@ -1486,6 +1486,19 @@ impl LeaseTable {
         })
     }
 
+    pub(crate) fn shield_payment_step(
+        &self,
+        wallet: WalletId,
+        txid: Txid,
+    ) -> Result<Option<String>, PlatformError> {
+        self.with_j(|inner, _| {
+            if inner.fence.journal != JournalState::Ready {
+                return Err(PlatformError::Unavailable);
+            }
+            Ok(inner.fence.payment_step(wallet, txid))
+        })
+    }
+
     /// The txids of the asset locks `wallet`'s shield funding steps
     /// (`shield/<k>/funding`) signed: every lock a dw shield funded (0.1
     /// E1). `None` until the dispatch journal is read.

@@ -711,6 +711,44 @@ impl DashPay {
         .await
     }
 
+    pub async fn shield_payment_quote(
+        &self,
+        to: String,
+        amount_duffs: u64,
+    ) -> Result<ShieldQuote, ShieldedError> {
+        on_pool_keyset(
+            &self.session,
+            self.wallet_id,
+            move |session, lib| async move {
+                pool::payment_quote(&session, &lib, &to, amount_duffs).await
+            },
+        )
+        .await
+    }
+
+    pub async fn shield_payment(
+        &self,
+        to: String,
+        amount_duffs: u64,
+        grant: String,
+    ) -> Result<ShieldOutcome, ShieldedError> {
+        let wallet = self.wallet_id;
+        on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
+            pool::shield_to(
+                &session,
+                wallet,
+                &lib,
+                FundAmount::Duffs {
+                    duffs: amount_duffs,
+                },
+                &grant,
+                Some(&to),
+            )
+            .await
+        })
+        .await
+    }
+
     /// Core → Shielded: an asset lock of `amount` from the Core balance
     /// under a `Shield` lease begun from `grant`, then Platform's
     /// ShieldFromAssetLock of it to the wallet's own shielded address.

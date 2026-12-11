@@ -1243,7 +1243,6 @@ impl Lease {
         view_of(&inner, &self.id, now)
     }
 
-    #[cfg(test)]
     pub(crate) fn state(&self) -> Option<LeaseState> {
         self.table
             .with_j(|i, _| i.leases.get(&self.id).map(|e| e.state))

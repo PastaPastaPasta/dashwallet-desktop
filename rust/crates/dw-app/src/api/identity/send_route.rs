@@ -420,7 +420,7 @@ pub(crate) async fn start(
     dashpay: &DashPay,
     wallet: WalletId,
     (source, recipient, amount_duffs, step1_credits): (SendRouteSource, String, u64, u64),
-    auto: bool,
+    spend_grant: String,
     grant: String,
 ) -> Result<SendRouteView, AppError> {
     session.route_refuse_off(wallet)?;
@@ -442,7 +442,8 @@ pub(crate) async fn start(
         step1_credits: q.total.to_string(),
         step1_fee_credits: q.fee.to_string(),
         step1_expected_duffs: q.expected,
-        auto,
+        auto: true,
+        spend_grant: Some(spend_grant),
     };
     let (record, running) = session.route_begin(wallet, plan, &evidence).await?;
     let id = record.id.clone();

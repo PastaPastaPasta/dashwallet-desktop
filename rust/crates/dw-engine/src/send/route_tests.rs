@@ -67,6 +67,7 @@ impl crate::send::TestBroadcaster for Refuse {
 
 fn plan(own: &str) -> RoutePlan {
     RoutePlan {
+        spend_grant: None,
         source: RouteSource::Platform,
         recipient: FOREIGN.into(),
         amount_duffs: AMOUNT,
@@ -849,6 +850,70 @@ fn sent(outcome: &AutoOutcome, id: &str) -> bool {
     outcome.iter().any(|(_, i, r)| {
         i == id && matches!(r, Ok(v) if matches!(v.state, RouteState::Sent { .. }))
     })
+}
+
+fn authorized_route(fixture: &Fixture) -> RouteRecord {
+    fixture.relock_and_unlock();
+    fixture.accept_auto();
+    fixture.asks_every_payment(true);
+    let own = fixture.own_address();
+    let grant = fixture
+        .session
+        .vault()
+        .authorize(
+            GrantPurpose::Spend {
+                max_duffs: EXPECTED,
+            },
+            Some(&fixture.wallet.0),
+            Credential::Passphrase(b"pass phrase"),
+        )
+        .unwrap();
+    let plan = RoutePlan {
+        spend_grant: Some(grant.id),
+        ..plan(&own)
+    };
+    let (record, running) = fixture
+        .engine
+        .block_on(
+            fixture
+                .session
+                .route_begin(fixture.wallet, plan, &HashMap::new()),
+        )
+        .unwrap();
+    fixture.note(&record.id, RouteStep1::Sent { reference: None });
+    drop(running);
+    assert!(!record.auto);
+    assert_eq!(
+        fixture.view(&record.id, Step1Evidence::Unknown).auto,
+        RouteAuto::Armed
+    );
+    assert!(fixture.auto().is_empty());
+    record
+}
+
+#[test]
+fn locking_revokes_the_approval_for_a_pending_payment() {
+    let fixture = fixture(true);
+    let record = authorized_route(&fixture);
+    fixture.relock_and_unlock();
+    fixture.asks_every_payment(false);
+    fixture.credit_at(&record.own_address, 42, EXPECTED, true);
+    assert!(fixture.auto().is_empty());
+    assert_eq!(
+        fixture.view(&record.id, Step1Evidence::Unknown).auto,
+        RouteAuto::Off
+    );
+    assert!(fixture.bound(&record.id).is_none());
+}
+
+#[test]
+fn one_authorization_pays_the_confirmed_route_with_every_payment_authentication() {
+    let fixture = fixture(true);
+    let record = authorized_route(&fixture);
+    fixture.credit_at(&record.own_address, 42, EXPECTED, true);
+    let outcome = fixture.auto();
+    assert!(sent(&outcome, &record.id), "{outcome:?}");
+    assert!(fixture.auto().is_empty());
 }
 
 #[test]
