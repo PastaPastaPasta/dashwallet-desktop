@@ -121,7 +121,7 @@ fn exit_on_signal<R: Runtime>(app: tauri::AppHandle<R>) {
 ///   create GBM EGL display", so the window never draws. A hybrid laptop whose
 ///   display runs on the integrated GPU loses DMA-BUF too: slower, not broken.
 ///   Flatpak hides `/sys/module`; the other probes are visible there.
-/// - In the AppImage ([`shell::appimage::current`]). It bundles Ubuntu 24.04's WebKitGTK,
+/// - In the AppImage ([`shell::appimage::current`]). It bundles Ubuntu 22.04's WebKitGTK,
 ///   whose DMA-BUF buffers go through the host's own GBM, Mesa and kernel
 ///   driver, of any age: a pairing no one tested (#1638). The .deb and the
 ///   Flatpak use a WebKitGTK built for the graphics stack they run on.
