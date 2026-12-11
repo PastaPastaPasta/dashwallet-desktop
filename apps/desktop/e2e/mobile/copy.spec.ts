@@ -1,0 +1,34 @@
+import { expect, test } from "@playwright/test";
+import { fromMore, openPhone } from "./phone";
+
+// Who sees what sits behind an ⓘ, one tap away, not as a paragraph under the control; rows that
+// only say a feature is coming are gone.
+
+test("Settings: the price lookups' privacy is one tap away, and the switch keeps its own name", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-general");
+  const card = page.getByTestId("settings-currency");
+  await expect(card).not.toContainText("rates.ctx.com");
+  await expect(page.getByTestId("settings-currency-on")).toHaveAccessibleName("Show values in local currency");
+  await page.getByTestId("settings-currency-privacy").tap();
+  await expect(page.getByTestId("settings-currency-privacy-sheet")).toContainText("rates.ctx.com");
+  await expect(page.getByTestId("settings-currency-on")).not.toBeChecked();
+});
+
+test("Explore: the directory's privacy note opens from its ⓘ before the download", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await fromMore(page, "explore");
+  const setup = page.getByTestId("explore-setup");
+  await expect(setup).toBeVisible();
+  await expect(setup).not.toContainText("Firebase");
+  await page.getByTestId("explore-setup-privacy").tap();
+  await expect(page.getByTestId("explore-setup-privacy-sheet")).toContainText("Firebase");
+});
+
+for (const row of ["settings-about", "tools-psbt"])
+  test(`no row says a feature is coming soon: ${row}`, async ({ page }) => {
+    await openPhone(page);
+    await fromMore(page, row);
+    await page.locator("main").first().waitFor();
+    await expect(page.getByText(/coming soon|not available here yet/i)).toHaveCount(0);
+  });
