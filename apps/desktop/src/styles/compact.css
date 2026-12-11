@@ -39,8 +39,9 @@
   touch-action: manipulation;
 }
 
-/* Fields at 16 px or more: a smaller font makes iOS zoom the page on focus. */
-[data-layout="compact"] :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
+/* Fields at 16 px or more where nothing sets their size: a smaller font makes iOS zoom the page on
+   focus (index.html also caps the zoom, as a native app has none). A field styled larger keeps its size. */
+[data-layout="compact"] :where(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
   font-size: max(var(--dw-type-callout-size), 1em);
 }
 
@@ -1082,4 +1083,69 @@
   flex-direction: row;
   flex-wrap: wrap;
   align-self: start;
+}
+
+/* ------------------------------------------------------------------ Send */
+
+/* Send fills the screen: no card around the form; its footer (fee, total, Review) is a full-width
+   bar pinned to the bottom, above the home indicator. */
+[data-layout="compact"] .pay-form.pay-panel {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .app-body > main.page-pay > .page-column {
+  padding-bottom: 0;
+}
+
+[data-layout="compact"] .pay-panel > .pay-footer {
+  margin-inline: calc(-1 * var(--compact-gutter-start)) calc(-1 * var(--compact-gutter-end));
+  padding: var(--dw-space-m) var(--compact-gutter-end) calc(var(--dw-space-m) + var(--safe-bottom)) var(--compact-gutter-start);
+  border-radius: 0;
+  background: var(--dw-role-canvas);
+}
+
+[data-layout="compact"] .pay-panel > .pay-footer .pay-footer-text {
+  text-align: start;
+}
+
+[data-layout="compact"] .pay-panel > .pay-footer > .dash-button {
+  min-height: 50px;
+  padding-inline: var(--dw-space-xxl);
+}
+
+/* The scan sources: no hairline when they wrap under the named ones. */
+[data-layout="compact"] .qr-sources.is-compact {
+  margin-inline-start: 0;
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+
+[data-layout="compact"] .qr-sources.is-compact .dash-button {
+  min-width: 40px;
+}
+
+/* A short form still ends at the screen's foot: the column fills the page and the footer takes the rest. */
+[data-layout="compact"] .page-pay > .page-column {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 100%;
+}
+
+[data-layout="compact"] .page-pay > .page-column > :has(> .pay-panel) {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+[data-layout="compact"] .page-pay .pay-form.pay-panel {
+  flex: 1 0 auto;
+  width: 100%;
+}
+
+[data-layout="compact"] .pay-panel > .pay-footer {
+  margin-top: auto;
 }

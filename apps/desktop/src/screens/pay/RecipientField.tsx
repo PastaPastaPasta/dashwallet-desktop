@@ -287,6 +287,9 @@ export function RecipientField({
               value={text}
               role="combobox"
               autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              enterKeyHint="next"
               spellCheck={false}
               placeholder={t("pay.recipient.placeholder")}
               aria-autocomplete="list"

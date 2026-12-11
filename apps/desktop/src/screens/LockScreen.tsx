@@ -164,6 +164,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             aria-label={t("lock.passphrase")}
             placeholder={t("lock.passphrase")}
             autoComplete="current-password"
+            enterKeyHint="go"
             autoFocus
             value={passphrase}
             disabled={blocked}
