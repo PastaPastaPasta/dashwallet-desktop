@@ -2062,3 +2062,18 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* An amount the wallet can't send: said once, under the amount (the switch steps aside for it), not
+   again over Review (whose description still carries it for a screen reader). */
+[data-layout="compact"] .pay-amount-main .form-field:has(.field-error) .amount-toggle {
+  visibility: hidden;
+}
+
+[data-layout="compact"] .pay-form:has(.pay-amount-main .field-error) .pay-footer [data-testid="pay-problem"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
