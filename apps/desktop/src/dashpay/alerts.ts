@@ -9,7 +9,6 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { Backend } from "../api/backend";
 import type { AppEvent } from "../api/generated/commands";
 import type { ContactSummaryInfo, DashPayStatus, NotificationPermission } from "../api/generated/types";
-import { walletGateClosed } from "../api/lockGate";
 import { device, type DeviceInfo } from "../app/device";
 import { messageTable, t } from "../i18n";
 
@@ -85,7 +84,7 @@ export function useRegistrationAlert(walletId: string | undefined, status: DashP
   useEffect(() => void readPermission(), []);
   useEffect(() => {
     const label = walletId === undefined ? undefined : armed.get(walletId);
-    if (label === undefined || !status || walletGateClosed()) return;
+    if (label === undefined || !status) return;
     const alert = registrationAlert(label, status, names);
     if (alert === undefined) return;
     armed.delete(walletId!);

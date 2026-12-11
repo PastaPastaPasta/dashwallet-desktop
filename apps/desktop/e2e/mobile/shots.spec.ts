@@ -140,7 +140,7 @@ const SHOTS: Shot[] = [
     go: async (p) => {
       await tab(p, "contacts");
       await p.getByTestId("contact-row").first().tap();
-      await p.getByTestId("contact-detail-relation").waitFor();
+      await p.locator("#contact-detail-name").waitFor();
     },
   },
   {
