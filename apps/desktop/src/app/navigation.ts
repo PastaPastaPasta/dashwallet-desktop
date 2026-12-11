@@ -186,9 +186,13 @@ export function useBackSuspended(active: boolean) {
 /** The handlers back may run: a covering screen hides the pages' own. */
 const live = () => (suspended > 0 ? handlers.filter((h) => !h.page) : handlers);
 
-/** How many steps back there are: open overlays and sheets, and the pages under the current one. */
-export function backDepth(): number {
-  return live().length + (suspended > 0 ? 0 : stack.length - 1);
+/** Which page is up, for the native shell (`postPage`): the page stack, the sub-pages and how many
+ * overlays are open, the same string whenever the same page is back; `covered` while a screen
+ * covers the pages, which may change under it, so that it forgets them, and a picture of the
+ * covering screen never stands in for a page under. */
+export function pageMark(): string {
+  if (suspended > 0) return "covered";
+  return [stack.join(">"), subPages.map((p) => p.title).join(">"), String(live().length)].join("|");
 }
 
 /** What `goBack` would do: close a sheet or overlay, pop a page, return from another tab to Home,
@@ -233,15 +237,32 @@ let swallowPop = false;
 let scheduled = false;
 let installed = false;
 
+let postedPage: string | null = null;
+let postQueued = false;
+
+/** Sends `pageMark` to iOS's shell when it changes (a WebKit message handler; none elsewhere), once
+ * a frame, after React has committed: never a page halfway through a navigation. */
+function postPage() {
+  if (postQueued || typeof requestAnimationFrame !== "function") return;
+  postQueued = true;
+  requestAnimationFrame(() => {
+    postQueued = false;
+    const page = pageMark();
+    if (page === postedPage) return;
+    postedPage = page;
+    (window as { webkit?: { messageHandlers?: { dwPage?: { postMessage(body: string): void } } } }).webkit?.messageHandlers?.dwPage?.postMessage(page);
+  });
+}
+
 function syncGuard() {
   scheduled = false;
   if (!installed) return;
-  // The native shell reads them (iOS's edge swipe: DevicePlugin.swift): what back would do, and how
-  // many steps back there are, which tells it a page was pushed or popped.
+  // For the native shell (iOS's edge swipe: DevicePlugin.swift): what back would do, read when a
+  // swipe starts, and which page is up, sent as it changes, which tells it the page it left.
   const kind = layoutClass() === "compact" ? backKind() : null;
   if (kind) document.documentElement.dataset.back = kind;
   else delete document.documentElement.dataset.back;
-  document.documentElement.dataset.depth = String(backDepth());
+  postPage();
   const want = layoutClass() === "compact" && canGoBack();
   if (want && !guarded) {
     history.pushState({ [GUARD]: true }, "");

@@ -1,5 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { backDepth, backKind, canGoBack, closeSubPage, goBack, nextStack, openSubPage, pageStack, renameSubPage, subPageTitle } from "./navigation";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { backKind, canGoBack, closeSubPage, goBack, nextStack, openSubPage, pageMark, pageStack, renameSubPage, subPageTitle, useBackSuspended } from "./navigation";
 import { navigate, setLeaveGuard, ui } from "./ui";
 
 afterEach(() => navigate("home"));
@@ -19,7 +21,6 @@ describe("goBack", () => {
     navigate("settings", { settingsTab: "security" });
     expect(pageStack()).toEqual(["more", "settings"]);
     expect(backKind()).toBe("page");
-    expect(backDepth()).toBe(1);
     expect(goBack()).toBe(true);
     expect(backKind()).toBe("tab");
     expect(ui.get().more).toBe(true);
@@ -75,5 +76,40 @@ describe("sub-pages", () => {
     expect(subPageTitle()).toBe("Carol");
     closeSubPage(contact);
     expect(subPageTitle()).toBeNull();
+  });
+});
+
+describe("pageMark", () => {
+  it("names the page, the same when it is back, and is covered while a screen covers the pages", async () => {
+    ui.set({ more: true });
+    const hub = pageMark();
+    const list = openSubPage("Settings");
+    const settingsList = pageMark();
+    expect(settingsList).not.toBe(hub);
+    navigate("settings", { settingsTab: "about" });
+    const about = pageMark();
+    expect(about).not.toBe(settingsList);
+    expect(pageStack()).toEqual(["more", "settings"]);
+    goBack();
+    expect(pageMark()).toBe(settingsList);
+    closeSubPage(list);
+    expect(pageMark()).toBe(hub);
+    const noop = () => {};
+    vi.stubGlobal("window", { HTMLIFrameElement: class {} });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const doc = { addEventListener: noop, removeEventListener: noop };
+    const root = createRoot({ nodeType: 1, tagName: "DIV", textContent: "", ownerDocument: doc, addEventListener: noop, removeEventListener: noop } as unknown as Element);
+    function Cover() {
+      useBackSuspended(true);
+      return null;
+    }
+    try {
+      await act(async () => root.render(createElement(Cover)));
+      expect(pageMark()).toBe("covered");
+      await act(async () => root.unmount());
+      expect(pageMark()).toBe(hub);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

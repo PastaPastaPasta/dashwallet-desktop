@@ -32,7 +32,7 @@ struct ShareArgs: Decodable {
 }
 
 /// DashPay's iOS shims (src/lib.rs). android/src/main/java/DevicePlugin.kt has the same methods.
-class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
+class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler {
   private var secure = false
   private var cover: UIView?
 
@@ -112,11 +112,13 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
   /// would only switch to the Home tab does nothing.
   ///
   /// The previous page is not in the web view while the current one is, so the plugin keeps
-  /// pictures of the pages under it: every touch takes a snapshot, and when a touch finds the
-  /// renderer one step deeper (`data-depth`), the previous touch's snapshot was the page it left.
-  /// The swipe moves a snapshot of the current page off a dimmed, slightly offset picture of that
-  /// page, as UIKit does; on release the renderer goes back underneath, and the pictures go once it
-  /// has drawn. A page reached without a touch (a link) has no picture: the canvas colour stands in.
+  /// pictures of the pages under it, as a browser keeps its history: the renderer names the page
+  /// that is up as it changes (`dwPage`, `pageMark` in app/navigation.ts), and every touch takes a
+  /// snapshot of the page as it is. When the page then changes, that snapshot is the page left; a
+  /// page seen before is a step back, and what came after it goes. The swipe moves a snapshot of
+  /// the current page off a dimmed, slightly offset picture of the page before it, as UIKit does;
+  /// on release the renderer goes back underneath, and the pictures go once it has drawn. A page
+  /// left without a touch (a link) has no picture: the canvas colour stands in.
   private weak var swipedWebView: WKWebView?
   private var swipePage: UIView?
   private var swipeBackdrop: UIView?
@@ -127,13 +129,15 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
   /// How far left the page under starts, as a share of the width (UIKit's parallax).
   private static let underParallax: CGFloat = 0.3
 
-  private struct PagePicture {
-    let depth: Int
-    let view: UIView
+  private struct Visit {
+    let page: String
+    var picture: UIView?
   }
-  private var pictures: [PagePicture] = []
-  private var lastTouchPicture: UIView?
-  private var lastTouchDepth = 0
+  /// The pages up so far, oldest first, the current one last; empty while a screen (the lock
+  /// screen) covers them.
+  private var visits: [Visit] = []
+  /// The page at the last touch, and its picture then.
+  private var lastTouch: Visit?
 
   private func installBackSwipe(_ webview: WKWebView) {
     swipedWebView = webview
@@ -144,6 +148,7 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
     pan.delegate = self
     let watcher = TouchWatcher { [weak self] in self?.touched() }
     watcher.delegate = self
+    webview.configuration.userContentController.add(self, name: "dwPage")
     DispatchQueue.main.async {
       let host = webview.superview ?? webview
       host.addGestureRecognizer(pan)
@@ -151,28 +156,41 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
     }
   }
 
-  /// A finger came down: a picture of the page as it is, and the renderer's depth, which says
-  /// whether the last touch pushed a page (its picture is then the page under) or a page was left.
+  /// A finger came down: a picture of the page as it is, before the touch changes anything.
   private func touched() {
-    guard let webview = swipedWebView, swipePage == nil else { return }
-    let picture = webview.snapshotView(afterScreenUpdates: false)
-    webview.evaluateJavaScript("Number(document.documentElement.dataset.depth ?? 0)") { [weak self] value, _ in
-      guard let self else { return }
-      let depth = (value as? NSNumber)?.intValue ?? 0
-      if depth > self.lastTouchDepth, let under = self.lastTouchPicture {
-        self.pictures.removeAll { $0.depth >= self.lastTouchDepth }
-        self.pictures.append(PagePicture(depth: self.lastTouchDepth, view: under))
-        if self.pictures.count > 8 { self.pictures.removeFirst() }
-      }
-      self.pictures.removeAll { $0.depth >= depth }
-      self.lastTouchPicture = picture
-      self.lastTouchDepth = depth
+    guard let webview = swipedWebView, swipePage == nil, let page = visits.last?.page,
+      let picture = webview.snapshotView(afterScreenUpdates: false)
+    else { return }
+    lastTouch = Visit(page: page, picture: picture)
+  }
+
+  /// Another page is up: the last touch's picture is the page left, if it was taken there. A page
+  /// already visited is a step back to it; any other is a step forward. A covering screen hides the
+  /// pages and may change them: they go, and its own picture never passes for a page under.
+  func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+    guard message.name == "dwPage", let page = message.body as? String else { return }
+    if page == "covered" {
+      visits.removeAll()
+      lastTouch = nil
+      return
+    }
+    if let touch = lastTouch, touch.page == visits.last?.page {
+      visits[visits.count - 1].picture = touch.picture
+    }
+    lastTouch = nil
+    if let at = visits.lastIndex(where: { $0.page == page }) {
+      visits.removeSubrange((at + 1)...)
+    } else {
+      visits.append(Visit(page: page, picture: nil))
+      if visits.count > 10 { visits.removeFirst() }
     }
   }
 
   func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
     if recognizer is TouchWatcher { return true }
-    guard let pan = recognizer as? UIPanGestureRecognizer, let view = pan.view,
+    // One swipe at a time: the last one's pictures are still settling.
+    guard swipePage == nil, swipeBackdrop == nil,
+      let pan = recognizer as? UIPanGestureRecognizer, let view = pan.view,
       let webview = swipedWebView, webview.canGoBack
     else { return false }
     let start = pan.location(in: view).x - pan.translation(in: view).x
@@ -234,7 +252,7 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
       let backdrop = UIView(frame: webview.frame)
       backdrop.backgroundColor = UIColor(named: "LaunchBackground") ?? .systemBackground
       backdrop.clipsToBounds = true
-      if let under = pictures.last(where: { $0.depth == lastTouchDepth - 1 })?.view {
+      if visits.count > 1, let under = visits[visits.count - 2].picture {
         under.frame = backdrop.bounds
         under.transform = CGAffineTransform(translationX: -width * Self.underParallax, y: 0)
         backdrop.addSubview(under)
