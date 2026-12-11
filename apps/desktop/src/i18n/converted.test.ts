@@ -48,6 +48,8 @@ const AREAS: Record<string, string[]> = {
   transfer: ["screens/TransferSheet.tsx", "screens/PlatformMoveSheet.tsx", "screens/PlatformFundSheet.tsx", "screens/ShieldedSheet.tsx"],
 
   walletconnect: ["walletconnect"],
+
+  explore: ["screens/explore", "screens/giftCards/Barcode.tsx"],
 };
 
 export const CONVERTED = Object.values(AREAS).flat();

@@ -1,0 +1,90 @@
+/* A gift card's barcode and the "Show to cashier" view: black on white in either theme, so a
+   scanner reads it. */
+
+.gift-barcode {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-sm);
+}
+
+.gift-barcode-paper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  padding: var(--dw-space-m) var(--dw-space-l);
+  border: 1px solid var(--dw-role-card-border);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-c-white);
+  color: var(--dw-c-black);
+}
+
+.gift-barcode-bars {
+  display: block;
+  color: var(--dw-c-black);
+  width: 100%;
+  max-width: 320px;
+  height: 88px;
+}
+
+.gift-barcode-ground {
+  fill: var(--dw-c-white);
+}
+
+.gift-barcode-paper.is-large {
+  padding: var(--dw-space-xl);
+}
+
+.gift-barcode-paper.is-large .gift-barcode-bars {
+  max-width: 100%;
+  height: 140px;
+}
+
+.gift-barcode-text {
+  font-family: var(--dw-font-mono);
+  font-size: var(--dw-type-footnote-size);
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+
+.gift-barcode-qr-placeholder {
+  display: block;
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-c-gray300-alpha20);
+}
+
+.gift-cashier {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-l);
+}
+
+.gift-cashier .explore-muted {
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  text-align: center;
+}
+
+.gift-cashier-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--dw-space-xxs) var(--dw-space-m);
+  padding: var(--dw-space-m) var(--dw-space-l);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-field-fill);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-medium-size);
+}
+
+.gift-cashier-line code {
+  color: var(--dw-role-text-primary);
+  font-family: var(--dw-font-mono);
+  font-size: var(--dw-type-title2-size);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+  user-select: all;
+}

@@ -1,0 +1,118 @@
+// Explore's reads and writes over dw-app's `explore_*` commands (api/explore.rs). Every key starts
+// with "explore" and the network's folder name: another network reads another directory.
+
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import * as cmd from "../api/generated/commands";
+import type { AtmQuery, Coord, ExploreStatus, MerchantQuery } from "../api/generated/types";
+
+export const exploreKeys = {
+  all: ["explore"] as const,
+  status: (net: string) => ["explore", net, "status"] as const,
+  merchants: (net: string, q: Omit<MerchantQuery, "offset">) => ["explore", net, "merchants", q] as const,
+  merchant: (net: string, id: string, at: Coord | null) => ["explore", net, "merchant", id, at] as const,
+  atms: (net: string, q: Omit<AtmQuery, "offset">) => ["explore", net, "atms", q] as const,
+  places: (net: string, text: string) => ["explore", net, "places", text] as const,
+  territories: (net: string) => ["explore", net, "territories"] as const,
+  logo: (net: string, id: string) => ["explore", net, "logo", id] as const,
+};
+
+// These are local IPC calls; the sync reports "offline" itself. React Query's default pauses them
+// while the browser reports no network, which would leave the screen waiting.
+const LOCAL = { networkMode: "always" } as const;
+
+export function useExploreStatus(net: string) {
+  return useQuery({ queryKey: exploreKeys.status(net), queryFn: () => cmd.exploreStatus(), staleTime: Infinity, ...LOCAL });
+}
+
+/** The directory's data changed: every list reads again. */
+function directoryChanged(client: QueryClient, net: string, status: ExploreStatus) {
+  const before = client.getQueryData<ExploreStatus>(exploreKeys.status(net));
+  client.setQueryData(exploreKeys.status(net), status);
+  if (before?.installed?.timestamp !== status.installed?.timestamp) {
+    void client.invalidateQueries({ predicate: (q) => q.queryKey[0] === "explore" && q.queryKey[2] !== "status" });
+  }
+}
+
+export function useExploreSync(net: string) {
+  const client = useQueryClient();
+  return useMutation({
+    ...LOCAL,
+    mutationKey: ["explore", net, "sync"],
+    mutationFn: (force: boolean) => cmd.exploreSync(force),
+    onSuccess: (status) => directoryChanged(client, net, status),
+  });
+}
+
+export function useExploreConsent(net: string) {
+  const client = useQueryClient();
+  return useMutation({
+    ...LOCAL,
+    mutationFn: (agreed: boolean) => cmd.exploreConsent(agreed),
+    onSuccess: (status) => directoryChanged(client, net, status),
+  });
+}
+
+export function useMerchants(net: string, q: MerchantQuery, enabled: boolean) {
+  const { offset: _offset, ...key } = q;
+  return useInfiniteQuery({
+    ...LOCAL,
+    queryKey: exploreKeys.merchants(net, key),
+    queryFn: ({ pageParam }) => cmd.exploreMerchants({ ...q, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.offset + last.items.length < last.total ? last.offset + last.items.length : undefined),
+    enabled,
+    staleTime: 5 * 60_000,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useAtms(net: string, q: AtmQuery, enabled: boolean) {
+  const { offset: _offset, ...key } = q;
+  return useInfiniteQuery({
+    ...LOCAL,
+    queryKey: exploreKeys.atms(net, key),
+    queryFn: ({ pageParam }) => cmd.exploreAtms({ ...q, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.offset + last.items.length < last.total ? last.offset + last.items.length : undefined),
+    enabled,
+    staleTime: 5 * 60_000,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useMerchant(net: string, id: string | null, at: Coord | null) {
+  return useQuery({
+    ...LOCAL,
+    queryKey: exploreKeys.merchant(net, id ?? "", at),
+    queryFn: () => cmd.exploreMerchant(id!, at),
+    enabled: id !== null,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function usePlaces(net: string, text: string, enabled: boolean) {
+  return useQuery({
+    ...LOCAL,
+    queryKey: exploreKeys.places(net, text.trim().toLowerCase()),
+    queryFn: () => cmd.explorePlaces(text),
+    enabled: enabled && text.trim().length >= 2,
+    staleTime: Infinity,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useTerritories(net: string, enabled: boolean) {
+  return useQuery({ queryKey: exploreKeys.territories(net), queryFn: () => cmd.exploreTerritories(), enabled, staleTime: Infinity, ...LOCAL });
+}
+
+export function useMerchantLogo(net: string, id: string, hasLogo: boolean) {
+  return useQuery({
+    ...LOCAL,
+    queryKey: exploreKeys.logo(net, id),
+    queryFn: () => cmd.exploreLogo(id),
+    enabled: hasLogo,
+    staleTime: Infinity,
+    gcTime: 30 * 60_000,
+    retry: false,
+  });
+}

@@ -30,6 +30,20 @@ export interface DeviceInfo {
   capabilities: DeviceCapabilities;
 }
 
+/** A point on the map, in degrees. */
+export interface GeoPoint {
+  lat: number;
+  lon: number;
+}
+
+/** Where to give directions to: a point, and the name the maps app shows for it. */
+export interface MapTarget extends GeoPoint {
+  label: string;
+}
+
+/** A location fix, or why there is none. */
+export type Located = { kind: "found"; at: GeoPoint } | { kind: "denied" } | { kind: "unavailable" };
+
 export interface ShareContent {
   title?: string;
   text?: string;
@@ -43,6 +57,10 @@ export interface DeviceBridge {
   share?(content: ShareContent): Promise<"shared" | "cancelled">;
   /** Opens the OS scanner; the codes read, or `null` when the user closed it. */
   scan?(): Promise<string[] | null>;
+  /** The OS's location fix (it asks the user for permission itself). */
+  locate?(): Promise<Located>;
+  /** Opens directions in the OS's maps app; `false` when it has none. */
+  openMaps?(target: MapTarget): Promise<boolean>;
 }
 
 function osFromAgent(agent: string, touchPoints: number): DeviceOs {
@@ -110,6 +128,30 @@ export const device = {
     } catch {
       return false;
     }
+  },
+  /** Where the device is: the shell's location service, else the web view's geolocation where it
+   * is permitted. Never throws; `denied` and `unavailable` lead to the manual place entry. */
+  async locate(): Promise<Located> {
+    if (bridge.locate) return bridge.locate().catch((): Located => ({ kind: "unavailable" }));
+    const geo = nav?.geolocation;
+    if (!geo) return { kind: "unavailable" };
+    return new Promise<Located>((done) => {
+      try {
+        geo.getCurrentPosition(
+          (p) => done({ kind: "found", at: { lat: p.coords.latitude, lon: p.coords.longitude } }),
+          (e) => done({ kind: e.code === 1 ? "denied" : "unavailable" }),
+          { enableHighAccuracy: false, timeout: 10_000, maximumAge: 10 * 60_000 },
+        );
+      } catch {
+        done({ kind: "unavailable" });
+      }
+    });
+  },
+  /** Directions to `target` in the OS's maps app; where the shell has none, `fallback` (the app's
+   * own command, which opens a maps website or the desktop's maps app). */
+  async openMaps(target: MapTarget, fallback: () => Promise<unknown>): Promise<void> {
+    if (bridge.openMaps && (await bridge.openMaps(target).catch(() => false))) return;
+    await fallback();
   },
   /** The OS scanner's codes, `null` when closed; only where `capabilities.nativeScan`. */
   async scan(): Promise<string[] | null> {

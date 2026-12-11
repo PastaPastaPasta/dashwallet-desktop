@@ -8,7 +8,7 @@ const bitrefillToggle = (page: Page) => page.getByRole("checkbox", { name: "Enab
 async function signIn(page: Page, theme: Theme) {
   await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
   await expect(page.getByTestId("sidebar-home")).toBeVisible();
-  await expect(page.getByTestId("sidebar-explore")).toHaveCount(0);
+  await expect(page.getByTestId("sidebar-explore")).toBeVisible();
   await page.getByTestId("sidebar-settings").click();
   await page.getByTestId("settings-subtract-fee").check();
   await piggyToggle(page).check({ timeout: 3000 });
@@ -194,6 +194,31 @@ for (const theme of THEMES) {
   });
 }
 
+for (const theme of THEMES) {
+  test(`a paid card shows its barcode and a full-screen view for the cashier (${theme})`, async ({ page }, info) => {
+    const shots = process.env.DW_EXPLORE_SHOTS && info.project.name === "chromium" ? `${process.env.DW_EXPLORE_SHOTS}/${theme}` : null;
+    await quote(page, theme);
+    await openConfirmation(page);
+    await send(page);
+    const barcode = page.getByTestId("gift-barcode");
+    await expect(barcode.getByTestId("gift-barcode-bars")).toBeVisible();
+    if (shots) await page.screenshot({ path: `${shots}/12-gift-card-barcode.png` });
+    await page.getByTestId("gift-show-cashier").click();
+    const sheet = page.getByTestId("gift-cashier-sheet");
+    await expect(sheet.getByTestId("gift-barcode-bars")).toBeVisible();
+    if (shots) {
+      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+      await page.screenshot({ path: `${shots}/13-show-to-cashier.png` });
+    }
+    await expect(sheet.getByText("FIXTURE-GIFT-CODE", { exact: true })).toBeVisible();
+    await expect(sheet.getByText("0000", { exact: true })).toBeVisible();
+    const paper = await sheet.locator(".gift-barcode-paper").evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(paper).toBe("rgb(255, 255, 255)");
+    await sheet.getByRole("button", { name: "Done" }).click();
+    await expect(sheet).toHaveCount(0);
+  });
+}
+
 /** The Dash wallet left one 0.05 DASH coin, below the fixture quote of 0.12345678 DASH. */
 async function lowBalance(page: Page) {
   await page.evaluate(() => {
@@ -344,7 +369,6 @@ for (const network of ["testnet", "regtest"]) {
   test(`the ${network} opt-in never opens the production PiggyCards account`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", "light", `&network=${network}`));
     await expect(page.getByTestId("sidebar-home")).toBeVisible();
-    await expect(page.getByTestId("sidebar-explore")).toHaveCount(0);
     await page.getByTestId("sidebar-settings").click();
     await expect(piggyToggle(page)).not.toBeChecked();
     await piggyToggle(page).check();
@@ -354,7 +378,9 @@ for (const network of ["testnet", "regtest"]) {
     await page.getByTestId("gift-unavailable").getByRole("button", { name: "Open Settings" }).click();
     await expect(ctxToggle(page)).toBeInViewport();
     await piggyToggle(page).uncheck();
-    await expect(page.getByTestId("sidebar-explore")).toHaveCount(0);
+    await page.getByTestId("sidebar-explore").click();
+    await expect(page.getByTestId("explore-gift-consent")).toBeVisible();
+    expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("gift_card_account");
   });
 }
 
