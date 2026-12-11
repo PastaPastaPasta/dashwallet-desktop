@@ -377,7 +377,7 @@ export const settings = {
     links: {
       title: "Help and source",
       issues: "Report a problem",
-      /** About's link to the same public issues page; About's Report a problem composes the report. */
+      /** About's and More's link to the same public issues page, beside Report a problem, which composes the report. */
       issueTracker: "Open the issue tracker",
       issuesHint: "Reports are public. Never include your recovery phrase, passphrase or private keys, and never send them to anyone who asks.",
       "issuesHint@mobile": "Reports are public: never include your recovery phrase or keys.",

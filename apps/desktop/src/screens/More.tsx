@@ -326,7 +326,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   }));
   const helpRows: Row[] = [
     { id: "help-contact", title: t("settings.about.support.open"), hint: t("shell.mobile.more.hints.contact"), icon: ICONS.chat, tone: "blue", kind: "action", run: () => setSupport(true) },
-    { id: "help-issues", title: t("settings.about.links.issues"), hint: t("shell.mobile.more.hints.issues"), icon: ICONS.flag, tone: "orange", kind: "external", run: () => void opener.open("issues") },
+    { id: "help-issues", title: t("settings.about.links.issueTracker"), hint: t("shell.mobile.more.hints.issues"), icon: ICONS.flag, tone: "orange", kind: "external", run: () => void opener.open("issues") },
     // The support-bundle export (logs for a report) takes its row here, after Report a problem.
     { id: "help-website", title: t("settings.about.links.website"), icon: ICONS.globe, tone: "blue", kind: "external", run: () => void opener.open("website") },
     { id: "help-sourceCode", title: t("settings.about.links.sourceCode"), icon: ICONS.code, tone: "gray", kind: "external", run: () => void opener.open("sourceCode") },
