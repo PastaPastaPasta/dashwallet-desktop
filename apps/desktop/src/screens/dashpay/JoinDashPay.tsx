@@ -8,6 +8,7 @@
 // Routes.tsx re-exports the other pages; this one is imported directly, as it uses Routes' `Page`.
 
 import { useEffect, useRef, useState } from "react";
+import { notifyWhenRegistered, progressOffer } from "../../dashpay/alerts";
 import type { NetworkInfo, ShieldedCheckName, ShieldedReadiness } from "../../api/generated/types";
 import { useBackend, usePoolBalances } from "../../api/queries";
 import { navigate, ui, useUi } from "../../app/ui";
@@ -164,6 +165,8 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const onScreenAction = (kind: ScreenActionKind) => {
     switch (kind) {
       case "home":
+        // A phone that shows notifications asks once, then posts one when the name is ready.
+        if (row && progressOffer() === "notify") void notifyWhenRegistered(walletId, row.label);
         return navigate("home");
       case "unlock":
       case "repair":

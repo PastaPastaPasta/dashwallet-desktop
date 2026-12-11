@@ -57,6 +57,7 @@ import { SourceDetailSheet } from "../screens/SourceDetailSheet";
 import { rowSource } from "../history/sourceRows";
 import { useDisplay } from "../format/display";
 import { useStatusRegistration } from "../dashpay/queries";
+import { useRegistrationAlert } from "../dashpay/alerts";
 import { PictureScope, usePictureScopeValue } from "../dashpay/profileQueries";
 import { useMasternodesItem } from "../governance/queries";
 import { resetMasternodeKeysQueries, resetNotificationsPopoverQueries, resetScreenQueries, resetSyncSheetQueries, resetTxDetailQueries } from "./retryQueries";
@@ -163,6 +164,7 @@ function WalletChrome({
   const dashpay = useDashPayShell(wallet?.walletId);
   const walletDashPay = useWalletDashPayInfoMap((wallets.data ?? []).map((w) => w.walletId));
   const registration = useStatusRegistration(wallet?.walletId, dashpay.status);
+  useRegistrationAlert(wallet?.walletId, dashpay.status);
   const open = (row: TxRow) => ui.set({ detail: row.txid });
 
   const masternodesItem = useMasternodesItem(wallet?.walletId ?? null);

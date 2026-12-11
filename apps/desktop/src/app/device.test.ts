@@ -21,6 +21,13 @@ describe("webDeviceInfo", () => {
     expect(webDeviceInfo(MAC, "?scenario=funded&device=android")).toMatchObject({ os: "android", mobile: true });
   });
 
+  it("lets the fixture build's phone show notifications (`&notifications=1`); a computer never does", () => {
+    expect(webDeviceInfo(MAC, "?device=ios&notifications=1").capabilities.notifications).toBe(true);
+    expect(webDeviceInfo(MAC, "?device=android&notifications=granted").capabilities.notifications).toBe(true);
+    expect(webDeviceInfo(MAC, "?device=ios").capabilities.notifications).toBe(false);
+    expect(webDeviceInfo(MAC, "?notifications=1").capabilities.notifications).toBe(false);
+  });
+
   it("offers haptics and share only where the web view has them", () => {
     const nav = { vibrate: () => true, share: async () => undefined } as unknown as Navigator;
     expect(webDeviceInfo(ANDROID, "", nav).capabilities).toMatchObject({ haptics: true, share: true });

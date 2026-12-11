@@ -3,13 +3,16 @@
 // private details), else a prompt to pick one.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { ActivityFilterName, ContactDetailInfo, ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
+import type { ActivityFilterName, ContactActivityItem, ContactDetailInfo, ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
 import { errorMessage } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { AmountText, DashButton, Icon } from "../../components/basics";
 import { EmptyArt } from "../../components/emptyArt";
 import { CopyValue } from "../../components/detail";
-import { EmptyState, useRowContext } from "../../components/history";
+import { EmptyState, useRowContext, type RowContext } from "../../components/history";
+import { CompactOnly } from "../../components/adaptive";
+import { useCompact } from "../../app/layout";
+import { FiatLine } from "../../fiat/rates";
 import { navigate, ui } from "../../app/ui";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
 import { avatarLetters, channelTitle, otherUsernames, relationTitle, rowChips, shownName, subtitle, unverifiedWarning } from "../../contacts/model";
@@ -17,7 +20,8 @@ import { ACTIVITY_FILTERS, activityRow, detailsChanged, detailsForm, detailsOf, 
 import { useContactActivity, useContactDetail } from "../../contacts/queries";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { detailDate } from "../../format/tx";
+import { dayTitle, detailDate, groupByDay, timeOfDay } from "../../format/tx";
+import { dayKey } from "../../app/localDay";
 import { RowChips } from "./ContactList";
 import { focusInView, takeDetailFocus, useActionToast, useRefocus } from "./afterAction";
 import { profileAvatarKey } from "../../dashpay/profileQueries";
@@ -42,7 +46,8 @@ export function ContactPane({ adding, selected, pane }: { adding: ReactNode; sel
   else
     slot = <EmptyState testId="contact-pane-empty" art="contacts" title={t("contacts.pane.empty")} message={t("contacts.pane.emptyMessage")} />;
   // On a phone the pane is a page of its own, over the list; back closes it.
-  const title = adding ? t("contacts.addContact.title") : selected ? shownName(selected) : "";
+  // A contact's page names the person once, large in its header: the top bar shows only back.
+  const title = adding ? t("contacts.addContact.title") : "";
   const pushed = usePushedPane<HTMLElement>(!!adding || (selected !== null && pane !== null), title, closePane);
   if (!pushed.shown) return null;
   return (
@@ -80,6 +85,14 @@ function Selected({ contact: c, pane }: { contact: ContactSummaryInfo; pane: Pan
               <bdi>{sub}</bdi>
             </p>
           )}
+          {/* A phone shows the username even when it is the name: it is how people find them. */}
+          {!sub && c.username && (
+            <CompactOnly>
+              <p className="contact-row-username" data-testid="contact-detail-username">
+                <bdi>@{c.username}</bdi>
+              </p>
+            </CompactOnly>
+          )}
           {chips.length > 0 && (
             <p className="contact-detail-chips">
               <RowChips chips={chips} />
@@ -105,12 +118,16 @@ function Selected({ contact: c, pane }: { contact: ContactSummaryInfo; pane: Pan
             </dd>
           </>
         )}
-        <dt>{t("contacts.pane.relation")}</dt>
-        <dd data-testid="contact-detail-relation">{relationTitle(c.relation)}</dd>
+        <dt className="contact-fact-relation">{t("contacts.pane.relation")}</dt>
+        <dd className="contact-fact-relation" data-testid="contact-detail-relation">
+          {relationTitle(c.relation)}
+        </dd>
         {c.relation === "contact" && (
           <>
-            <dt>{t("contacts.pane.payments")}</dt>
-            <dd data-testid="contact-detail-channel">{channelTitle(c.channel)}</dd>
+            <dt className="contact-fact-channel">{t("contacts.pane.payments")}</dt>
+            <dd className="contact-fact-channel" data-testid="contact-detail-channel">
+              {channelTitle(c.channel)}
+            </dd>
           </>
         )}
         {c.since !== null && (
@@ -301,6 +318,7 @@ function Activity({ contact, pane }: { contact: string; pane: PaneContext }) {
   const activity = useContactActivity(pane.walletId, pane.identity, contact, filter);
   const ctx = useRowContext(pane.network);
   const items = activity.data?.pages.flatMap((p) => p.items) ?? [];
+  const compact = useCompact();
   return (
     <section className="contact-pane-section" aria-labelledby={`${id}-title`} data-testid="contact-activity">
       <h3 id={`${id}-title`} className="contact-pane-heading">
@@ -328,28 +346,17 @@ function Activity({ contact, pane }: { contact: string; pane: PaneContext }) {
           <span>{t("contacts.activity.empty")}</span>
         </p>
       )}
-      {items.length > 0 && (
-        <ul className="tx-group-rows contact-activity-rows">
-          {items.map((item) => {
-            const row = activityRow(item);
-            const when = item.timestamp === null ? null : new Date(item.timestamp * 1000);
-            return (
-              <li key={`${item.txid}:${item.direction}`} className="tx-row-item">
-                <button type="button" className="tx-row" data-testid="contact-activity-row" data-txid={item.txid} onClick={() => (item.source === "core" ? ui.set({ detail: item.txid }) : item.coreTxid ? ui.set({ detail: item.coreTxid }) : navigate("activity"))}>
-                  <Icon id={item.direction === "sent" ? "txSent" : "txReceived"} size={30} className="tx-row-icon" />
-                  <span className="tx-row-text">
-                    <span className="tx-row-title">{row.title}</span>
-                    <span className="tx-row-subtitle">{row.pending ? t("contacts.activity.pending") : when ? detailDate(when, ctx.locale) : ""}</span>
-                  </span>
-                  <span className="tx-row-trailing">
-                    <AmountText className="tx-row-amount" text={ctx.display.compact(row.signed, true)} unitName={ctx.display.name} />
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      {items.length > 0 &&
+        // A phone groups the payments by day, as Activity does, each row with its time and value.
+        (compact ? (
+          <ActivityByDay items={items} ctx={ctx} />
+        ) : (
+          <ul className="tx-group-rows contact-activity-rows">
+            {items.map((item) => (
+              <ActivityRow key={`${item.txid}:${item.direction}`} item={item} ctx={ctx} when={(d) => detailDate(d, ctx.locale)} />
+            ))}
+          </ul>
+        ))}
       {activity.hasNextPage && (
         <DashButton
           variant="tintedBlue"
@@ -362,5 +369,52 @@ function Activity({ contact, pane }: { contact: string; pane: PaneContext }) {
         </DashButton>
       )}
     </section>
+  );
+}
+
+/** A payment with the contact; a tap opens its transaction. `when` writes its time; `fiat` adds
+ * its value under the amount. */
+function ActivityRow({ item, ctx, when, fiat = false }: { item: ContactActivityItem; ctx: RowContext; when: (d: Date) => string; fiat?: boolean }) {
+  const t = useT();
+  const row = activityRow(item);
+  const at = item.timestamp === null ? null : new Date(item.timestamp * 1000);
+  return (
+    <li className="tx-row-item">
+      <button type="button" className="tx-row" data-testid="contact-activity-row" data-txid={item.txid} onClick={() => (item.source === "core" ? ui.set({ detail: item.txid }) : item.coreTxid ? ui.set({ detail: item.coreTxid }) : navigate("activity"))}>
+        <Icon id={item.direction === "sent" ? "txSent" : "txReceived"} size={30} className="tx-row-icon" />
+        <span className="tx-row-text">
+          <span className="tx-row-title">{row.title}</span>
+          <span className="tx-row-subtitle">{row.pending ? t("contacts.activity.pending") : at ? when(at) : ""}</span>
+        </span>
+        <span className="tx-row-trailing">
+          <AmountText className="tx-row-amount" text={ctx.display.compact(row.signed, true)} unitName={ctx.display.name} />
+          {fiat && <FiatLine fiat={ctx.fiat} duffs={row.signed} hidden={ctx.discreet} className="tx-row-fiat" testId="contact-activity-fiat" />}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** The payments by day ("Today", "October 4, 2026"), each row with its time; undated ones last. */
+function ActivityByDay({ items, ctx }: { items: ContactActivityItem[]; ctx: RowContext }) {
+  const t = useT();
+  return (
+    <div className="contact-activity-days">
+      {groupByDay(items, (i) => (i.timestamp === null ? null : new Date(i.timestamp * 1000))).map((d) => {
+        const key = d.day ? dayKey(d.day) : "pending";
+        return (
+          <div key={key} className="contact-activity-day" role="group" aria-label={d.day ? dayTitle(d.day, ctx.now, ctx.locale) : t("contacts.activity.pending")} data-testid={`contact-activity-day-${key}`}>
+            <h4 className="contact-activity-day-title" aria-hidden="true">
+              {d.day ? dayTitle(d.day, ctx.now, ctx.locale) : t("contacts.activity.pending")}
+            </h4>
+            <ul className="tx-group-rows contact-activity-rows">
+              {d.items.map((item) => (
+                <ActivityRow key={`${item.txid}:${item.direction}`} item={item} ctx={ctx} when={(at) => timeOfDay(at, ctx.locale)} fiat />
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </div>
   );
 }
