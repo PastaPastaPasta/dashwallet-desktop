@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { openPhone, settle } from "./phone";
+import { confirmSend, openPhone, settle } from "./phone";
 
 // The money screens' design shots: DW_DM_SHOTS=<dir> writes <dir>/{light,dark}/NN-name.png from
 // iphone-webkit (390 × 844), <dir>/360/NN-name.png from android-chromium (360 × 740) and
@@ -228,8 +228,7 @@ const SHOTS: Shot[] = [
       await openSend(p, theme, frame);
       await filled(p);
       await p.getByTestId("pay-continue").tap();
-      await p.getByTestId("pay-confirm-passphrase").fill("demo");
-      await p.getByTestId("pay-confirm-send").tap();
+      await confirmSend(p);
       await p.getByTestId("pay-result-sent").waitFor();
     },
   },
