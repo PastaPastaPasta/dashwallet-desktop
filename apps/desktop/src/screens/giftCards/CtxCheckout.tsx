@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import type { CtxOrderDetails, GiftInvoice, NetworkInfo } from "../../api/generated/types";
+import type { GiftInvoice, NetworkInfo } from "../../api/generated/types";
 import { useLockStatus } from "../../api/queries";
 import { AmountText, DashButton } from "../../components/basics";
 import { useRateCurrencies, useRates } from "../../fiat/rates";
@@ -22,7 +22,12 @@ function formatRemaining(ms: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+/** The order fields a checkout reads, shared by CTX and CardsRelay orders. */
+type CheckoutOrder = { id: string; expiresAt: number; status: string; txid: string | null; cents: number | null };
+
+/** Pays a CTX or CardsRelay order's invoice through the ordinary Pay sheets. */
 export function CtxCheckout({
+  provider = "ctx",
   details,
   invoice,
   network,
@@ -30,7 +35,8 @@ export function CtxCheckout({
   inGraceWindow,
   onPaymentSent,
 }: {
-  details: CtxOrderDetails;
+  provider?: "ctx" | "cardsrelay";
+  details: { order: CheckoutOrder };
   invoice: GiftInvoice;
   network: NetworkInfo;
   walletId: string;
@@ -43,7 +49,8 @@ export function CtxCheckout({
   const client = useQueryClient();
   const shown = useDisplay(network);
   const locked = useLockStatus().data?.state === "locked";
-  const draft = useDraft(walletId, locked, order.id, "ctx");
+  const draft = useDraft(walletId, locked, order.id, provider);
+  const root = provider === "ctx" ? "ctxGiftCards" : "cardsrelayGiftCards";
   const [paidHere, setPaidHere] = useState(false);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -59,10 +66,10 @@ export function CtxCheckout({
     return () => window.clearInterval(tick);
   }, [order.expiresAt]);
   const refresh = () => {
-    void client.invalidateQueries({ queryKey: ["ctxGiftCards", walletId, "orders"] });
-    void client.invalidateQueries({ queryKey: ["ctxGiftCards", walletId, "detail", order.id] });
+    void client.invalidateQueries({ queryKey: [root, walletId, "orders"] });
+    void client.invalidateQueries({ queryKey: [root, walletId, "detail", order.id] });
   };
-  const sheets = usePaySheets(`ctxGiftCard:${network.dirName}:${walletId}:${order.id}`, walletId, draft, () => {
+  const sheets = usePaySheets(`${provider}GiftCard:${network.dirName}:${walletId}:${order.id}`, walletId, draft, () => {
     setPaidHere(true);
     refresh();
   });
@@ -87,7 +94,7 @@ export function CtxCheckout({
   useEffect(() => {
     if (phase.kind === "confirm" && !payable && !inFlight) cancel();
   }, [phase.kind, payable, inFlight, cancel]);
-  const spec = payable ? draftSpec(invoiceRecipient(invoice, providerName("ctx"), t("giftCards.ctx.orderNote", { id: order.id })), DEFAULT_ADVANCED) : null;
+  const spec = payable ? draftSpec(invoiceRecipient(invoice, providerName(provider), t(`giftCards.${provider}.orderNote`, { id: order.id })), DEFAULT_ADVANCED) : null;
   const { estimate, general, ready } = useEstimate(walletId, draft, spec, DEFAULT_ADVANCED, locked || sheets.held, shown, order.id);
   const issue = general ?? (estimate.isError ? failureText(estimate.error, shown.chain, shown.amountUnit) : null);
   const ratesOn = useRates().data?.settings.enabled === true;
@@ -103,24 +110,24 @@ export function CtxCheckout({
       {payable && (
         <div className="gift-checkout">
           <div className="gift-quote">
-            <p className="gift-quote-provider"><ProviderIdentity provider="ctx" context="paymentGoesTo" /></p>
+            <p className="gift-quote-provider"><ProviderIdentity provider={provider} context="paymentGoesTo" /></p>
             <AmountText text={shown.full(invoice.duffs)} unitName={shown.name} />
             <p className="gift-quote-timer">{t("giftCards.quoteValidFor", { time: formatRemaining(remainingMs) })}</p>
-            <p className="field-hint">{t("giftCards.ctx.beforeFee")}</p>
+            <p className="field-hint">{t(`giftCards.${provider}.beforeFee`)}</p>
             {marketCents !== null && <p className={overFaceValue ? "fee-warning" : "field-hint"} role={overFaceValue ? "alert" : undefined}>
               {t(overFaceValue ? "giftCards.overFaceValue" : "giftCards.marketPrice", { market: formatMinor(marketCents, "USD") })}
             </p>}
             {issue && <p className="form-problem" role="alert">{issue}</p>}
-            {!ready && !issue && !sheets.held && <p className="field-hint" role="status">{t("giftCards.ctx.preparing")}</p>}
+            {!ready && !issue && !sheets.held && <p className="field-hint" role="status">{t(`giftCards.${provider}.preparing`)}</p>}
           </div>
           <DashButton ref={review} className="gift-cta-full" variant="filledBlue" size="large" disabled={!ready} onClick={() => {
             if (spec && estimate.data && ready) sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change), spec);
-          }}>{t("giftCards.ctx.continue")}</DashButton>
+          }}>{t(`giftCards.${provider}.continue`)}</DashButton>
         </div>
       )}
       {pending && !inGraceWindow && order.status !== "fulfilled" && order.status !== "paid" && (
         <div className="gift-state-card">
-          <p className="field-hint">{t("giftCards.ctx.sentPending", { id: order.id })}</p>
+          <p className="field-hint">{t(`giftCards.${provider}.sentPending`, { id: order.id })}</p>
         </div>
       )}
       {showExpiredNotice(order.status === "unpaid", expired, pending, inFlight) && <p className="field-hint">{t("giftCards.expired")}</p>}

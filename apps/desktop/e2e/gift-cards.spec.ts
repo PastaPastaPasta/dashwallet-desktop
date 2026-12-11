@@ -349,7 +349,9 @@ for (const network of ["testnet", "regtest"]) {
     await expect(piggyToggle(page)).not.toBeChecked();
     await piggyToggle(page).check();
     await page.getByTestId("sidebar-explore").click();
-    await expect(page.getByTestId("gift-unavailable")).toContainText("On this network, turn on CTX gift cards in Settings.");
+    await expect(page.getByTestId("gift-unavailable")).toContainText(
+      network === "testnet" ? "On this network, turn on CTX or CardsRelay gift cards in Settings." : "On this network, turn on CTX gift cards in Settings.",
+    );
     expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("gift_card_account");
     await page.getByTestId("gift-unavailable").getByRole("button", { name: "Open Settings" }).click();
     await expect(ctxToggle(page)).toBeInViewport();

@@ -33,6 +33,7 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
   giftCardsNetworks: [],
   ctxGiftCardsNetworks: [],
   bitrefillGiftCardsNetworks: [],
+  cardsrelayGiftCardsNetworks: [],
   walletConnectNetworks: [],
 };
 const MAX_AUTO_LOCK_SECS = 86_400;

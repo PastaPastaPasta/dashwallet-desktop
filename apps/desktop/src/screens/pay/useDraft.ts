@@ -36,7 +36,7 @@ export interface DraftSpec {
 
 export interface DraftApi {
   giftOrderId?: string;
-  giftProvider?: "piggy" | "ctx" | "bitrefill";
+  giftProvider?: "piggy" | "ctx" | "bitrefill" | "cardsrelay";
   /** True for Dash DEX sell swaps (hides Create Unsigned PSBT on ConfirmSheet). */
   dexSwap?: boolean;
   /** The DEX quote's expiry (UNIX seconds); ConfirmSheet refuses once it has passed. */
@@ -68,7 +68,7 @@ export interface DraftApi {
 
 const CLOSED: AppError = { code: "send.cancelled", message: "The payment form was closed.", data: null };
 
-export function useDraft(walletId: string, locked: boolean, giftOrderId?: string, giftProvider?: "piggy" | "ctx" | "bitrefill"): DraftApi {
+export function useDraft(walletId: string, locked: boolean, giftOrderId?: string, giftProvider?: "piggy" | "ctx" | "bitrefill" | "cardsrelay"): DraftApi {
   const b = useBackend();
   const draft = useRef<Promise<number> | null>(null);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
@@ -122,7 +122,9 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
             ? b.ctxGiftCardDraft(walletId, giftOrderId)
             : giftProvider === "bitrefill"
               ? b.bitrefillGiftCardDraft(walletId, giftOrderId)
-              : b.giftCardDraft(walletId, giftOrderId))
+              : giftProvider === "cardsrelay"
+                ? b.cardsrelayGiftCardDraft(walletId, giftOrderId)
+                : b.giftCardDraft(walletId, giftOrderId))
           : b.newTxDraft(walletId);
         const made = draft.current;
         let d: number;
@@ -189,7 +191,9 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
           ? b.ctxGiftCardBroadcast(giftOrderId, d, prepared)
           : giftProvider === "bitrefill"
             ? b.bitrefillGiftCardBroadcast(giftOrderId, d, prepared)
-            : b.giftCardBroadcast(giftOrderId, d, prepared))
+            : giftProvider === "cardsrelay"
+              ? b.cardsrelayGiftCardBroadcast(giftOrderId, d, prepared)
+              : b.giftCardBroadcast(giftOrderId, d, prepared))
         : b.draftBroadcast(d, prepared);
       broadcasts.current.add(run);
       void run.catch(() => undefined).finally(() => broadcasts.current.delete(run));

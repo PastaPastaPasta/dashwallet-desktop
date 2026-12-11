@@ -335,6 +335,14 @@ export function ConfirmSheet({
               attempt.outcome({ kind: "failed", text: t("pay.error.changed") });
               return;
             }
+          } else if (draft.giftProvider === "cardsrelay") {
+            const { order } = await b.cardsrelayGiftCardDetails(walletId, draft.giftOrderId);
+            if (order.status !== "unpaid" || order.txid || order.expiresAt * 1000 <= Date.now()
+              || !order.invoice || isContact(recipient) || order.invoice.address !== recipient.address
+              || order.invoice.duffs !== recipient.amount) {
+              attempt.outcome({ kind: "failed", text: t("pay.error.changed") });
+              return;
+            }
           } else if (draft.giftProvider === "bitrefill") {
             const { order } = await b.bitrefillGiftCardDetails(walletId, draft.giftOrderId);
             if (order.status !== "unpaid" || order.txid || order.expiresAt * 1000 <= Date.now()

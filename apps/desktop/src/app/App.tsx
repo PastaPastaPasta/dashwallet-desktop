@@ -31,6 +31,7 @@ import { PayPage } from "../screens/Routes";
 import { ContactsPage } from "../screens/contacts/ContactsPage";
 import { DexPage } from "../screens/dex/DexPage";
 import { GiftCardsPage } from "../screens/giftCards/GiftCards";
+import { CARDSRELAY_NETWORKS } from "../screens/giftCards/model";
 import { WalletConnectPage } from "../walletconnect/WalletConnectPage";
 import { walletConnectPlatformSupported } from "../walletconnect/model";
 import { AppConnectSheet } from "../screens/dashpay/AppConnectSheet";
@@ -148,7 +149,8 @@ function WalletChrome({
   const explore = useUi((s) =>
     s.prefs.giftCardsNetworks.includes(network.dirName)
     || s.prefs.ctxGiftCardsNetworks.includes(network.dirName)
-    || s.prefs.bitrefillGiftCardsNetworks.includes(network.dirName),
+    || s.prefs.bitrefillGiftCardsNetworks.includes(network.dirName)
+    || (s.prefs.cardsrelayGiftCardsNetworks.includes(network.dirName) && CARDSRELAY_NETWORKS.includes(network.kind)),
   );
   const walletConnect = useUi((s) => walletConnectPlatformSupported() && network.kind === "testnet" && s.prefs.walletConnectNetworks.includes("testnet"));
   const detail = useUi((s) => s.detail);

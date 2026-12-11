@@ -1,14 +1,14 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { isAppError, type Backend } from "../../api/backend";
-import type { BitrefillAccount, BitrefillOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import type { BitrefillAccount, BitrefillOrder, CardsRelayAccount, CardsRelayOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend, usePlainSpendable } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
 import { useRateCurrencies, useRates } from "../../fiat/rates";
 import { useT } from "../../i18n";
 import { FormField } from "../pay/form";
-import { CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
+import { CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
 import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow, useProviderName } from "./ProviderIdentity";
@@ -41,6 +41,12 @@ function problem(error: unknown, fallback: string): string {
   return isAppError(error) ? error.message : fallback;
 }
 
+const REFUSALS = {
+  ctx: { message: "CTX refused access. Sign in again.", key: "ctxGiftCards" },
+  piggy: { message: "PiggyCards refused access. Check your code or sign in again.", key: "giftCards" },
+  cardsrelay: { message: "CardsRelay refused access. Sign in again.", key: "cardsrelayGiftCards" },
+} as const;
+
 export interface CreatedOrder {
   provider: ProviderId;
   id: string;
@@ -48,6 +54,7 @@ export interface CreatedOrder {
   initialPiggyOrder?: GiftOrder;
   initialCtxOrder?: CtxOrder;
   initialBitrefillOrder?: BitrefillOrder;
+  initialCardsRelayOrder?: CardsRelayOrder;
 }
 
 /** Places the order with the provider of the offer the quote shows, and only that provider. */
@@ -62,6 +69,10 @@ export async function placeGiftOrder(
   if (chosen.provider === "ctx") {
     const order = await b.ctxGiftCardPurchase(walletId, chosen.merchantId, cents);
     return { provider: "ctx", id: order.id, preview: { merchantName, cents, currency: "USD" }, initialCtxOrder: order };
+  }
+  if (chosen.provider === "cardsrelay") {
+    const order = await b.cardsrelayGiftCardPurchase(walletId, chosen.merchantId, merchantName, cents);
+    return { provider: "cardsrelay", id: order.id, preview: { merchantName, cents, currency: "USD" }, initialCardsRelayOrder: order };
   }
   if (chosen.provider === "bitrefill") {
     const isGuest = !chosen.accountSignedIn;
@@ -95,6 +106,7 @@ export function PurchasePane({
   piggyAccount,
   piggyStored,
   bitrefillAccount,
+  cardsrelayAccount,
   onClose,
   onOrderCreated,
 }: {
@@ -106,6 +118,7 @@ export function PurchasePane({
   piggyAccount: GiftAccount | null;
   piggyStored: readonly GiftStoredAccount[];
   bitrefillAccount: BitrefillAccount | null;
+  cardsrelayAccount: CardsRelayAccount | null;
   onClose: () => void;
   onOrderCreated: (created: CreatedOrder) => void;
 }) {
@@ -119,6 +132,8 @@ export function PurchasePane({
   const ctxSignedIn = ctxAccount?.kind === "signedIn";
   const piggySignedIn = piggyAccount?.kind === "signedIn";
   const bitrefillSignedIn = bitrefillAccount?.kind === "signedIn";
+  const cardsrelaySignedIn = cardsrelayAccount?.kind === "signedIn";
+  const signedIn = { ctx: ctxSignedIn, piggy: piggySignedIn, bitrefill: bitrefillSignedIn, cardsrelay: cardsrelaySignedIn };
   const currency = merchant.currency || "USD";
 
   const defaultGuestEmail = bitrefillAccount?.guestEmail ?? "";
@@ -130,12 +145,9 @@ export function PurchasePane({
     }
   }, [defaultGuestEmail]);
 
-  const refreshAccountOnRefusal = (provider: "ctx" | "piggy", error: unknown) => {
-    const message = provider === "ctx"
-      ? "CTX refused access. Sign in again."
-      : "PiggyCards refused access. Check your code or sign in again.";
+  const refreshAccountOnRefusal = (provider: "ctx" | "piggy" | "cardsrelay", error: unknown) => {
+    const { message, key } = REFUSALS[provider];
     if (isAppError(error) && error.message === message) {
-      const key = provider === "ctx" ? "ctxGiftCards" : "giftCards";
       void client.invalidateQueries({ queryKey: [key, wallet.walletId, "account"] });
     }
   };
@@ -148,6 +160,15 @@ export function PurchasePane({
         throw error;
       }),
       enabled: ctxSignedIn,
+      staleTime: 60_000,
+      retry: false,
+    })),
+  });
+
+  const cardsrelayDetailQueries = useQueries({
+    queries: merchant.cardsrelayOffers.map((listing) => ({
+      queryKey: ["cardsrelayGiftCards", networkDir, "merchant", listing.id] as const,
+      queryFn: () => b.cardsrelayGiftCardMerchant(listing.id, listing.name),
       staleTime: 60_000,
       retry: false,
     })),
@@ -184,6 +205,18 @@ export function PurchasePane({
       return [q?.data ?? listing];
     });
   }, [ctxSignedIn, merchant.ctxOffers, ctxDetailQueries]);
+  const failedCardsrelayQuery = cardsrelayDetailQueries.find((q) => q.isError) ?? null;
+  const cardsrelayAnyFailed = failedCardsrelayQuery !== null;
+  const cardsrelayOffers = useMemo(
+    () =>
+      merchant.cardsrelayOffers.flatMap((listing, idx) => {
+        const q = cardsrelayDetailQueries[idx];
+        if (q?.isError) return [];
+        return [q?.data ? { ...q.data, hasLogo: listing.hasLogo, delayed: listing.delayed } : listing];
+      }),
+    [merchant.cardsrelayOffers, cardsrelayDetailQueries],
+  );
+  const cardsrelayHasAmounts = cardsrelayOffers.some((o) => o.values.length > 0 || o.min !== null);
   const products = piggyFailed ? null : (piggyProducts.data ?? null);
   const effectiveBitrefill = bitrefillFailed ? null : (bitrefillDetail.data ?? null);
   const comparingPiggy =
@@ -192,12 +225,14 @@ export function PurchasePane({
     ctxSignedIn && ctxDetailQueries.some((q) => q.isPending || q.isFetching);
   const comparingBitrefill =
     merchant.bitrefill !== null && (bitrefillDetail.isPending || bitrefillDetail.isFetching);
-  const comparingRates = comparingPiggy || comparingCtx || comparingBitrefill;
+  const comparingCardsrelay = cardsrelayDetailQueries.some((q) => q.isPending || q.isFetching);
+  const comparingRates = comparingPiggy || comparingCtx || comparingBitrefill || comparingCardsrelay;
   const comparisonIncomplete =
-    (piggyFailed && (ctxOffers.length > 0 || effectiveBitrefill !== null)) ||
-    (ctxAnyFailed && (ctxOffers.length > 0 || products !== null || effectiveBitrefill !== null)) ||
-    (bitrefillFailed && (ctxOffers.length > 0 || products !== null));
-  const loading =
+    (piggyFailed && (ctxOffers.length > 0 || effectiveBitrefill !== null || cardsrelayHasAmounts)) ||
+    (ctxAnyFailed && (ctxOffers.length > 0 || products !== null || effectiveBitrefill !== null || cardsrelayHasAmounts)) ||
+    (bitrefillFailed && (ctxOffers.length > 0 || products !== null || cardsrelayHasAmounts)) ||
+    (cardsrelayAnyFailed && (ctxOffers.length > 0 || products !== null || effectiveBitrefill !== null));
+  const othersLoading =
     (comparingPiggy && ctxOffers.length === 0 && effectiveBitrefill === null) ||
     (comparingCtx &&
       merchant.ctxOffers.length > 0 &&
@@ -207,9 +242,12 @@ export function PurchasePane({
     (comparingBitrefill && ctxOffers.length === 0 && products === null);
 
   const options = useMemo(
-    () => resolveAmountOptions(ctxOffers, products, effectiveBitrefill),
-    [ctxOffers, products, effectiveBitrefill],
+    () => resolveAmountOptions(ctxOffers, products, effectiveBitrefill, cardsrelayOffers),
+    [ctxOffers, products, effectiveBitrefill, cardsrelayOffers],
   );
+  const loading =
+    (othersLoading && !cardsrelayHasAmounts) ||
+    (comparingCardsrelay && options.fixedValues.length === 0 && options.range === null);
 
   const hasFixed = options.fixedValues.length > 0;
   const hasRange = options.range !== null;
@@ -223,12 +261,13 @@ export function PurchasePane({
                 ctxOffers,
                 merchant.piggy?.brand.id ?? null,
                 products,
-                { ctx: ctxSignedIn, piggy: piggySignedIn, bitrefill: bitrefillSignedIn },
+                signedIn,
                 effectiveBitrefill,
+                cardsrelayOffers,
               ).length > 0,
           )
         : [],
-    [options.range, ctxOffers, merchant.piggy?.brand.id, products, ctxSignedIn, piggySignedIn, bitrefillSignedIn, effectiveBitrefill],
+    [options.range, ctxOffers, merchant.piggy?.brand.id, products, ctxSignedIn, piggySignedIn, bitrefillSignedIn, cardsrelaySignedIn, effectiveBitrefill, cardsrelayOffers],
   );
   const discounts = useMemo(
     () =>
@@ -238,10 +277,11 @@ export function PurchasePane({
         ctxOffers,
         merchant.piggy?.brand.id ?? null,
         products,
-        { ctx: ctxSignedIn, piggy: piggySignedIn, bitrefill: bitrefillSignedIn },
+        signedIn,
         effectiveBitrefill,
+        cardsrelayOffers,
       ),
-    [options, presets, ctxOffers, merchant.piggy?.brand.id, products, ctxSignedIn, piggySignedIn, bitrefillSignedIn, effectiveBitrefill],
+    [options, presets, ctxOffers, merchant.piggy?.brand.id, products, ctxSignedIn, piggySignedIn, bitrefillSignedIn, cardsrelaySignedIn, effectiveBitrefill, cardsrelayOffers],
   );
 
   const [mode, setMode] = useState<"fixed" | "custom">(() => (hasFixed ? "fixed" : "custom"));
@@ -283,16 +323,17 @@ export function PurchasePane({
       ctxOffers,
       merchant.piggy?.brand.id ?? null,
       products,
-      { ctx: ctxSignedIn, piggy: piggySignedIn, bitrefill: bitrefillSignedIn },
+      signedIn,
       effectiveBitrefill,
+      cardsrelayOffers,
     );
-  }, [cents, ctxOffers, merchant.piggy?.brand.id, products, ctxSignedIn, piggySignedIn, bitrefillSignedIn, effectiveBitrefill]);
+  }, [cents, ctxOffers, merchant.piggy?.brand.id, products, ctxSignedIn, piggySignedIn, bitrefillSignedIn, cardsrelaySignedIn, effectiveBitrefill, cardsrelayOffers]);
 
   const [preferredChoice, setPreferredChoice] = useState<{ key: string; provider: ProviderId } | null>(null);
   const preferredProvider = preferredChoice?.key === merchant.key ? preferredChoice.provider : null;
   const catalogs = useMemo(
-    () => providerCatalogs(ctxOffers, products, effectiveBitrefill),
-    [ctxOffers, products, effectiveBitrefill],
+    () => providerCatalogs(ctxOffers, products, effectiveBitrefill, cardsrelayOffers),
+    [ctxOffers, products, effectiveBitrefill, cardsrelayOffers],
   );
 
   const bestOffer = offers[0] ?? null;
@@ -318,7 +359,8 @@ export function PurchasePane({
   useEffect(() => {
     if (authNeeded === "ctx" && (ctxSignedIn || chosen?.provider !== "ctx")) setAuthNeeded(null);
     if (authNeeded === "piggy" && (piggySignedIn || chosen?.provider !== "piggy")) setAuthNeeded(null);
-  }, [authNeeded, ctxSignedIn, piggySignedIn, chosen?.provider]);
+    if (authNeeded === "cardsrelay" && (cardsrelaySignedIn || chosen?.provider !== "cardsrelay")) setAuthNeeded(null);
+  }, [authNeeded, ctxSignedIn, piggySignedIn, cardsrelaySignedIn, chosen?.provider]);
 
   const needsBitrefillGuestEmail = chosen?.provider === "bitrefill" && !chosen.accountSignedIn;
   useEffect(() => setQuotedShort(null), [cents, chosen?.provider]);
@@ -364,7 +406,9 @@ export function PurchasePane({
           ? "giftCards.ctx.providerError"
           : chosen.provider === "bitrefill"
             ? "giftCards.bitrefill.providerError"
-            : "giftCards.providerError";
+            : chosen.provider === "cardsrelay"
+              ? "giftCards.cardsrelay.providerError"
+              : "giftCards.providerError";
       setError(problem(err, t(fallbackKey)));
     } finally {
       working.current = false;
@@ -397,14 +441,17 @@ export function PurchasePane({
       ? problem(piggyProducts.error, t("giftCards.providerError"))
       : ctxAnyFailed && ctxOffers.length === 0 && products === null && effectiveBitrefill === null
         ? problem(failedCtxQuery.error, t("giftCards.ctx.providerError"))
-        : bitrefillFailed && ctxOffers.length === 0 && products === null
+        : bitrefillFailed && ctxOffers.length === 0 && products === null && !cardsrelayHasAmounts
           ? problem(bitrefillDetail.error, t("giftCards.bitrefill.providerError"))
-          : null;
+          : cardsrelayAnyFailed && !cardsrelayHasAmounts && ctxOffers.length === 0 && products === null && effectiveBitrefill === null
+            ? problem(failedCardsrelayQuery.error, t("giftCards.cardsrelay.providerError"))
+            : null;
   const needsPiggyOnlySignIn =
     !loading &&
     !hasFixed &&
     !hasRange &&
     merchant.ctx === null &&
+    merchant.cardsrelayOffers.length === 0 &&
     merchant.piggy !== null &&
     !piggySignedIn;
   const dashUnavailable =
@@ -806,6 +853,15 @@ export function PurchasePane({
         <CtxAccountPanel
           walletId={wallet.walletId}
           status={ctxAccount}
+          compact
+          onSignedIn={() => setAuthNeeded(null)}
+        />
+      )}
+
+      {authNeeded === "cardsrelay" && cardsrelayAccount && !cardsrelaySignedIn && (
+        <CardsRelayAccountPanel
+          walletId={wallet.walletId}
+          status={cardsrelayAccount}
           compact
           onSignedIn={() => setAuthNeeded(null)}
         />
