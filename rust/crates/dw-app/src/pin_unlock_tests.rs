@@ -347,11 +347,42 @@ fn a_removed_record_leaves_three_attempts() {
         attempt(&items, &clock, OTHER),
         Err(PinRefusal::Wait { .. })
     ));
+    // Written back: the wait runs from the first read, not from every one.
+    assert_eq!(items.record().failures, PIN_MAX_ATTEMPTS - 3);
+    clock.advance_secs(dw_vault::throttle_wait_secs(PIN_MAX_ATTEMPTS - 3));
+    assert_eq!(
+        attempt(&items, &clock, OTHER).err(),
+        Some(PinRefusal::Wrong { attempts_left: 2 })
+    );
     *items.record.borrow_mut() = Some(vec![0xff; 3]);
     assert!(matches!(
         attempt(&items, &clock, OTHER),
         Err(PinRefusal::Wait { .. })
     ));
+    clock.advance_secs(dw_vault::throttle_wait_secs(PIN_MAX_ATTEMPTS - 3));
+    assert_eq!(
+        attempt(&items, &clock, PIN)
+            .map(|s| s.bytes().to_vec())
+            .ok(),
+        Some(secret().bytes().to_vec())
+    );
+}
+
+#[test]
+fn a_damaged_seal_is_destroyed_not_only_reported() {
+    let items = MemItems::sealed(PIN);
+    let clock = FakeClock::new();
+    items
+        .seal
+        .borrow_mut()
+        .as_mut()
+        .unwrap()
+        .truncate(SEALED_LEN - 1);
+    assert_eq!(
+        attempt(&items, &clock, PIN).err(),
+        Some(PinRefusal::Destroyed)
+    );
+    assert!(*items.destroyed.borrow());
 }
 
 #[test]
@@ -731,4 +762,189 @@ fn the_pin_commands_are_granted_and_redact_the_pin() {
     }
     let e = crate::device_unlock::pin_error(PinRefusal::Wrong { attempts_left: 2 });
     assert!(!format!("{e:?}").contains(PIN));
+}
+
+fn session_dir(demo: &Demo) -> std::path::PathBuf {
+    let state = demo.handle().state::<AppState>();
+    tauri::async_runtime::block_on(state.session())
+        .expect("session")
+        .data_dir()
+        .to_owned()
+}
+
+fn pin_entries(store: &FakeStore) -> Vec<String> {
+    store
+        .entries
+        .lock()
+        .unwrap()
+        .keys()
+        .filter(|l| l.starts_with("dw-pin") || l.starts_with("dw-biounlock-pin-"))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn a_pin_that_is_not_six_digits_is_refused_uncounted() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    for bad in ["", "12345", "1234567", "12345a"] {
+        assert_eq!(
+            code(&unlock_pin(&demo, bad).unwrap_err()),
+            "app.pin_rejected"
+        );
+    }
+    for n in 1..=3u32 {
+        let e = unlock_pin(&demo, OTHER).unwrap_err();
+        assert_eq!(code(&e), "app.pin_wrong", "attempt {n}: {e}");
+    }
+    // Three counted, none for the malformed ones: the fourth waits.
+    assert_eq!(code(&unlock_pin(&demo, PIN).unwrap_err()), "app.pin_wait");
+}
+
+/// "Set a PIN" on a passphrase wallet, stopped by a crash: before its seal
+/// was written, and after it but before the vault's passphrase changed.
+#[test]
+fn set_a_pin_cut_short_leaves_a_passphrase_wallet() {
+    for seal_written in [false, true] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let demo = phone(&store, &clock);
+        demo.ok("create_vault", json!({ "passphrase": "typed words" }));
+        let state = demo.handle().state::<AppState>();
+        let secret = DeviceSecret::generate().unwrap();
+        let label = tauri::async_runtime::block_on(state.device.create_pin(
+            &session_dir(&demo),
+            None,
+            None,
+            &secret,
+            PIN,
+            true,
+        ))
+        .unwrap();
+        if !seal_written {
+            store.entries.lock().unwrap().remove(&label);
+        }
+        demo.ok("lock", json!({}));
+        let status = demo.ok("device_unlock_status", json!({}));
+        if seal_written {
+            // Still read as a PIN wallet until a PIN shows the vault refuses
+            // its secret: then the marked slot goes.
+            assert_eq!(status["pin"], true, "{status}");
+            demo.err(
+                "unlock",
+                json!({ "passphrase": "typed words" }),
+                "app.pin_required",
+            );
+            assert_eq!(
+                code(&unlock_pin(&demo, PIN).unwrap_err()),
+                "app.device_unlock_not_protected"
+            );
+        } else {
+            assert_eq!(
+                (status["pin"].clone(), status["protected"].clone()),
+                (json!(false), json!(false)),
+                "{status}"
+            );
+        }
+        assert_eq!(
+            demo.ok("unlock", json!({ "passphrase": "typed words" }))["state"],
+            "unlocked",
+            "seal written: {seal_written}"
+        );
+        assert_eq!(demo.ok("device_unlock_status", json!({}))["pin"], false);
+    }
+}
+
+#[test]
+fn set_a_pin_with_a_wrong_passphrase_writes_nothing() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok("create_vault", json!({ "passphrase": "typed words" }));
+    demo.err(
+        "passphrase_to_pin",
+        json!({ "passphrase": "other words", "newPin": PIN }),
+        "vault.wrong_passphrase",
+    );
+    assert!(pin_entries(&store).is_empty(), "{:?}", pin_entries(&store));
+    assert!(!session_dir(&demo).join("pin-unlock.json").exists());
+}
+
+#[test]
+fn the_biometric_item_opens_nothing_once_the_pin_is_gone() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
+    demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    demo.ok("lock", json!({}));
+    // The seal alone goes (a destroy whose biometric removal failed).
+    store
+        .entries
+        .lock()
+        .unwrap()
+        .retain(|l, _| !l.starts_with("dw-pin-"));
+    demo.err(
+        "unlock_with_biometrics",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+        "app.pin_destroyed",
+    );
+    assert!(
+        !pin_entries(&store)
+            .iter()
+            .any(|l| l.starts_with("dw-biounlock-pin-")),
+        "{:?}",
+        pin_entries(&store)
+    );
+}
+
+#[test]
+fn turning_biometric_unlock_off_removes_the_pin_wallets_item() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
+    demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    assert_eq!(
+        demo.ok("device_unlock_status", json!({}))["biometricUnlock"],
+        true
+    );
+    let status = demo.ok("remove_biometric_unlock", json!({}));
+    assert_eq!(status["biometricUnlock"], false, "{status}");
+    assert!(
+        !pin_entries(&store)
+            .iter()
+            .any(|l| l.starts_with("dw-biounlock-pin-"))
+    );
+}
+
+#[test]
+fn a_device_secret_the_vault_refuses_is_not_sealed_under_a_pin() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok("create_vault_with_device", json!({ "prompt": prompt() }));
+    // The vault's passphrase changed behind the device slot's back.
+    let state = demo.handle().state::<AppState>();
+    let session = tauri::async_runtime::block_on(state.session()).unwrap();
+    let secret = store
+        .entries
+        .lock()
+        .unwrap()
+        .values()
+        .next()
+        .cloned()
+        .unwrap();
+    let old = Zeroizing::new(hex::encode(&*secret).into_bytes());
+    tauri::async_runtime::block_on(
+        session.change_passphrase(old, Zeroizing::new(b"elsewhere".to_vec())),
+    )
+    .unwrap();
+    demo.err(
+        "device_to_pin",
+        json!({ "newPin": PIN, "prompt": prompt() }),
+        "app.device_unlock_key_lost",
+    );
+    assert!(pin_entries(&store).is_empty(), "{:?}", pin_entries(&store));
 }

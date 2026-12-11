@@ -613,6 +613,43 @@ impl DeviceUnlock {
             }))
     }
 
+    /// The PIN slot of `vault_id`, as [`Self::slot`], except one still
+    /// marked superseding whose seal is not in the store: a "Set a PIN" that
+    /// stopped before its seal was written (the vault still takes its
+    /// passphrase), or one whose seal was destroyed before its change was
+    /// confirmed. Neither releases a secret, so the wallet is not a PIN
+    /// wallet and asks for its passphrase.
+    pub(crate) async fn pin_slot(
+        &self,
+        dir: &Path,
+        vault_id: Option<Vec<u8>>,
+    ) -> Result<Option<Slot>, AppError> {
+        let Some(vault_id) = vault_id else {
+            return Ok(None);
+        };
+        let store = self.store();
+        let dir = dir.to_owned();
+        let id = hex::encode(&vault_id);
+        let label = blocking(move || {
+            let Some(index) = read_index(&dir, SlotKind::Pin)? else {
+                return Ok(None);
+            };
+            let Some(label) = index.slot_of(&id).map(str::to_owned) else {
+                return Ok(None);
+            };
+            if index.superseding && label == index.slot {
+                match store.key_state(&label) {
+                    Ok(DeviceKeyState::Present) => {}
+                    Ok(_) | Err(DeviceStoreError::KeyLost(_)) => return Ok(None),
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(Some(label))
+        })
+        .await?;
+        Ok(label.map(|label| Slot { label, vault_id }))
+    }
+
     pub(crate) async fn availability(&self) -> Result<DeviceAvailability, AppError> {
         let store = self.store();
         blocking(move || Ok(store.availability())).await
@@ -650,7 +687,7 @@ impl DeviceUnlock {
         // A PIN wallet first: a device slot left by an interrupted "device lock -> PIN" is
         // superseded by it. An index that can't be read is a PIN wallet whose PIN is lost.
         if encrypted {
-            let pin = match self.slot(dir, SlotKind::Pin, vault_id.clone()).await {
+            let pin = match self.pin_slot(dir, vault_id.clone()).await {
                 Ok(slot) => slot.map(Ok),
                 Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => Some(Err(())),
                 Err(e) => return Err(e),
@@ -1071,6 +1108,18 @@ pub(crate) fn pin_error(r: PinRefusal) -> AppError {
     }
 }
 
+/// A store that can't hold a PIN item answers `app.pin_unavailable`, as an
+/// attempt does.
+fn pin_unavailable(e: AppError) -> AppError {
+    if e.code_str() == AppCode::DeviceUnlockUnsupported.as_str()
+        || e.code_str() == AppCode::DeviceUnlockUnavailable.as_str()
+    {
+        AppError::app(AppCode::PinUnavailable, e.message)
+    } else {
+        e
+    }
+}
+
 fn pin_store_error(e: DeviceStoreError) -> AppError {
     match e {
         DeviceStoreError::Unavailable(_) => AppError::app(
@@ -1174,12 +1223,7 @@ impl DeviceUnlock {
             }
         })
         .await;
-        stored.map_err(|e| match e {
-            e if e.code_str() == AppCode::DeviceUnlockUnsupported.as_str() => {
-                AppError::app(AppCode::PinUnavailable, e.message)
-            }
-            e => e,
-        })?;
+        stored.map_err(pin_unavailable)?;
         Ok(label)
     }
 
@@ -1205,8 +1249,10 @@ impl DeviceUnlock {
     }
 
     /// Seals `secret` under `pin` in `slot` in place of what it held (change
-    /// PIN), and resets its attempt record. The store replaces the entry
-    /// atomically, so a crash leaves the old seal or the new one.
+    /// PIN). The store replaces the entry atomically, so a crash leaves the
+    /// old seal or the new one. The attempt that released `secret` reset the
+    /// record already; this resets it again, and a failure there only logs,
+    /// since the new PIN is in force.
     pub(crate) async fn reseal_pin(
         &self,
         slot: &Slot,
@@ -1221,18 +1267,16 @@ impl DeviceUnlock {
         blocking(move || {
             let sealed = pin_unlock::seal(&pin, &secret, &label)?;
             store.put_bound(&label, &sealed)?;
-            store.put_bound(
+            if let Err(e) = store.put_bound(
                 &pin_record_label(&label),
                 &AttemptRecord::default().encode(),
-            )
+            ) {
+                tracing::warn!(error = %e, "the PIN attempt record was not reset");
+            }
+            Ok(())
         })
         .await
-        .map_err(|e| match e {
-            e if e.code_str() == AppCode::DeviceUnlockUnsupported.as_str() => {
-                AppError::app(AppCode::PinUnavailable, e.message)
-            }
-            e => e,
-        })
+        .map_err(pin_unavailable)
     }
 
     /// `slot`'s state without a PIN.

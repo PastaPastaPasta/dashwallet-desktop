@@ -323,7 +323,9 @@ pub enum PinRefusal {
 }
 
 /// The record as it stands: a missing or damaged one reads as tampering
-/// while the seal exists, and as destroyed once the seal is gone too.
+/// while the seal exists, and as destroyed once the seal is gone too. The
+/// tampered record is written back, so its wait runs from the first time it
+/// was seen rather than from every read.
 pub fn current_record(
     items: &dyn PinItems,
     clock: &dyn BootClock,
@@ -339,7 +341,13 @@ pub fn current_record(
         Err(e) => return Err(PinRefusal::Store(e)),
     }
     match items.read_seal() {
-        Ok(_) => Ok(tampered_record(now)),
+        Ok(_) => {
+            let record = tampered_record(now);
+            items
+                .write_record(&record.encode())
+                .map_err(PinRefusal::Store)?;
+            Ok(record)
+        }
         Err(DeviceStoreError::KeyLost(_)) => Err(PinRefusal::Destroyed),
         Err(e) => Err(PinRefusal::Store(e)),
     }
@@ -398,7 +406,12 @@ pub fn attempt(
         Err(OpenError::Wrong) => Err(PinRefusal::Wrong {
             attempts_left: counted.attempts_left(),
         }),
-        Err(OpenError::Malformed) => Err(PinRefusal::Destroyed),
+        Err(OpenError::Malformed) => {
+            if let Err(e) = items.destroy() {
+                tracing::warn!(error = %e, "a damaged PIN seal was not removed");
+            }
+            Err(PinRefusal::Destroyed)
+        }
         Err(OpenError::Failed(why)) => Err(PinRefusal::Store(DeviceStoreError::Failed(why))),
     }
 }
