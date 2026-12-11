@@ -1,0 +1,319 @@
+// Home's shortcut bar and its editor (app/shortcuts.ts). The bar holds four of the wallet's
+// destinations; its Edit button, a long press on a phone, or a right click on a computer opens the
+// editor, where a slot is picked and then what goes in it. Each change is saved at once.
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { NetworkInfo } from "../api/generated/types";
+import { useBackend, useDashPayShell, useLockStatus, useWallets } from "../api/queries";
+import { useLaunch } from "../app/App";
+import { device } from "../app/device";
+import { useCompact } from "../app/layout";
+import { navigate, openPayForm, openScanner, ui, useUi } from "../app/ui";
+import { available, moveShortcut, placeShortcut, shownShortcuts, withShortcuts, type ShortcutContext, type ShortcutId } from "../app/shortcuts";
+import { useVaultLockGuard } from "../app/vaultLockGuard";
+import { DashButton, Icon } from "../components/basics";
+import type { UsedIcon } from "../components/icons";
+import { Sheet } from "../components/sheet";
+import { sidebarJoins } from "../components/shell";
+import { showToast } from "../components/toast";
+import { useT, type Translate } from "../i18n";
+import { savePrefs } from "../settings/prefs";
+import { walletConnectPlatformSupported } from "../walletconnect/model";
+import "./everyday.css";
+
+type Tone = "green" | "blue" | "lightBlue" | "orange" | "gray";
+type Look = { icon: UsedIcon } | { tone: Tone; glyph: ReactNode };
+
+const LOOKS: Record<ShortcutId, Look> = {
+  receive: { icon: "shortcutReceive" },
+  send: { icon: "shortcutSend" },
+  scan: { icon: "shortcutScanQR" },
+  transfer: { icon: "transfer" },
+  backup: { icon: "shortcutBackup" },
+  payContact: { tone: "green", glyph: <path d="M9.5 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4 19c.6-3 2.8-4.5 5.5-4.5S14.4 16 15 19M16 8.5h5m-2-2 2 2-2 2" /> },
+  requestAmount: { tone: "green", glyph: <path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M6 19h12" /> },
+  swap: { tone: "lightBlue", glyph: <path d="M5 8.5h13m-3.5-3.5L18 8.5 14.5 12M19 15.5H6m3.5 3.5L6 15.5 9.5 12" /> },
+  explore: { tone: "orange", glyph: <path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm3.5 4.5-2.2 4.8-4.8 2.2 2.2-4.8 4.8-2.2Z" /> },
+  coinJoin: { tone: "blue", glyph: <path d="M7 7.5h7.5a3 3 0 0 1 0 6H9.5a3 3 0 0 0 0 6H17M7 7.5l2.5-2.5M7 7.5 9.5 10M17 19.5 14.5 17M17 19.5 14.5 22" /> },
+  shielded: { tone: "blue", glyph: <path d="M12 3.5 5.5 6v5.5c0 4 2.8 7.2 6.5 8.5 3.7-1.3 6.5-4.5 6.5-8.5V6L12 3.5Zm-3 8.5 2.2 2.2L15.5 10" /> },
+  walletConnect: { tone: "lightBlue", glyph: <path d="M6.5 10a7.8 7.8 0 0 1 11 0M4 13l3 3 3-3 2 2 2-2 3 3 3-3" /> },
+  activity: { tone: "lightBlue", glyph: <path d="M5 7h14M5 12h14M5 17h9" /> },
+  lock: { tone: "gray", glyph: <path d="M7 11V8.5a5 5 0 0 1 10 0V11M6 11h12v8.5H6V11Zm6 3.5v2" /> },
+};
+
+export function shortcutTitle(t: Translate, id: ShortcutId): string {
+  return t(`home.shortcuts.${id}`);
+}
+
+function ShortcutIcon({ id }: { id: ShortcutId }) {
+  const look = LOOKS[id];
+  if ("icon" in look) return <Icon id={look.icon} size={46} className="shortcut-icon" />;
+  return (
+    <span className={`shortcut-icon shortcut-glyph is-${look.tone}`} aria-hidden="true">
+      <svg viewBox="0 0 24 24">{look.glyph}</svg>
+    </span>
+  );
+}
+
+/** What decides which destinations this wallet has, read the way the shell reads it. */
+function useShortcutContext(walletId: string, network: NetworkInfo, shielded: boolean): ShortcutContext {
+  const compact = useCompact();
+  const explore = useUi((s) => s.prefs.giftCardsNetworks.includes(network.dirName) || s.prefs.ctxGiftCardsNetworks.includes(network.dirName) || s.prefs.bitrefillGiftCardsNetworks.includes(network.dirName));
+  const walletConnect = useUi((s) => walletConnectPlatformSupported() && network.kind === "testnet" && s.prefs.walletConnectNetworks.includes("testnet"));
+  const status = useDashPayShell(walletId).status;
+  const lock = useLockStatus();
+  return {
+    compact,
+    explore,
+    walletConnect,
+    joined: status !== undefined && !sidebarJoins(status),
+    canLock: lock.data?.encrypted === true,
+    shielded,
+  };
+}
+
+/** Puts the cursor in Receive's amount once the page shows it. */
+function focusRequestAmount(tries = 30) {
+  requestAnimationFrame(() => {
+    const field = document.querySelector<HTMLInputElement>('[data-testid="request-amount"]');
+    if (field) {
+      field.scrollIntoView({ block: "center" });
+      field.focus();
+    } else if (tries > 0) focusRequestAmount(tries - 1);
+  });
+}
+
+export interface ShortcutActions {
+  transfer: () => void;
+  shielded: () => void;
+}
+
+function useRun(actions: ShortcutActions) {
+  const guard = useVaultLockGuard();
+  return (id: ShortcutId) => {
+    switch (id) {
+      case "receive":
+        return navigate("receive");
+      case "send":
+        return openPayForm();
+      case "scan":
+        return openScanner();
+      case "transfer":
+        return actions.transfer();
+      case "shielded":
+        return actions.shielded();
+      case "payContact":
+        return navigate("contacts");
+      case "requestAmount":
+        navigate("receive");
+        return focusRequestAmount();
+      case "swap":
+        return navigate("swap");
+      case "explore":
+        return navigate("explore");
+      case "coinJoin":
+        return navigate("coinJoin");
+      case "backup":
+        return navigate("settings", { settingsTab: "backups" });
+      case "walletConnect":
+        return navigate("walletConnect");
+      case "activity":
+        return navigate("activity");
+      case "lock":
+        return void guard?.lockNow("manual");
+    }
+  };
+}
+
+/** A press held this long opens the editor (a phone's long press). */
+const LONG_PRESS_MS = 500;
+
+/** A held touch (a phone's long press) calls `onLong` with the slot it was on. The click that ends
+ * it lands wherever the finger lifts, by then on the editor, so that one click is swallowed. A mouse
+ * uses a right click instead. */
+function useLongPress(onLong: (slot: number) => void) {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const fired = useRef(false);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const cancel = () => {
+    clearTimeout(timer.current);
+    start.current = null;
+  };
+  const swallowNextClick = () => {
+    const stop = (e: Event) => {
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    document.addEventListener("click", stop, { capture: true, once: true });
+    setTimeout(() => document.removeEventListener("click", stop, { capture: true }), 600);
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return (slot: number) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.pointerType === "mouse") return;
+      fired.current = false;
+      start.current = { x: e.clientX, y: e.clientY };
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        fired.current = true;
+        device.haptic("light");
+        onLong(slot);
+      }, LONG_PRESS_MS);
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (start.current && Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) > 10) cancel();
+    },
+    onPointerUp: () => {
+      cancel();
+      if (fired.current) swallowNextClick();
+      fired.current = false;
+    },
+    onPointerCancel: cancel,
+    onPointerLeave: cancel,
+  });
+}
+
+function EditGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="shortcut-edit-glyph">
+      <path d="M5 7h8m4 0h2M5 17h2m4 0h8" />
+      <circle cx="15" cy="7" r="2.2" />
+      <circle cx="9" cy="17" r="2.2" />
+    </svg>
+  );
+}
+
+/** Home's bar: the wallet's four shortcuts and the button that edits them. */
+export function ShortcutCard({ walletId, network, shieldedActive, actions }: { walletId: string; network: NetworkInfo; shieldedActive: boolean; actions: ShortcutActions }) {
+  const t = useT();
+  const ctx = useShortcutContext(walletId, network, shieldedActive);
+  const saved = useUi((s) => s.prefs.homeShortcuts?.[walletId]);
+  const bar = shownShortcuts(saved, ctx);
+  const run = useRun(actions);
+  const [editing, setEditing] = useState<number | null>(null);
+  const press = useLongPress(setEditing);
+  return (
+    <>
+      <nav
+        className="shortcut-card is-editable"
+        aria-label={t("home.shortcuts.label")}
+        data-testid="shortcut-card"
+        onContextMenu={(e) => {
+          e.preventDefault();
+          const slot = Number((e.target as HTMLElement).closest<HTMLElement>("[data-slot]")?.dataset.slot ?? 0);
+          setEditing(slot);
+        }}
+      >
+        {bar.map((id, slot) => (
+          <button
+            key={id}
+            type="button"
+            className="shortcut-item"
+            data-testid={`shortcut-${id}`}
+            data-slot={slot}
+            {...press(slot)}
+            onClick={() => run(id)}
+          >
+            <ShortcutIcon id={id} />
+            <span className="shortcut-title">{shortcutTitle(t, id)}</span>
+          </button>
+        ))}
+        <button type="button" className="shortcut-edit" data-testid="shortcut-edit" aria-label={t("home.shortcuts.edit")} title={t("home.shortcuts.edit")} onClick={() => setEditing(0)}>
+          <EditGlyph />
+        </button>
+      </nav>
+      {editing !== null && <ShortcutEditor walletId={walletId} ctx={ctx} bar={bar} initialSlot={editing} onClose={() => setEditing(null)} />}
+    </>
+  );
+}
+
+function ShortcutEditor({ walletId, ctx, bar, initialSlot, onClose }: { walletId: string; ctx: ShortcutContext; bar: ShortcutId[]; initialSlot: number; onClose: () => void }) {
+  const t = useT();
+  const backend = useBackend();
+  const launch = useLaunch();
+  const [slot, setSlot] = useState(Math.min(initialSlot, bar.length - 1));
+  const offered = available(ctx);
+  const wallets = useWallets();
+  const save = (next: ShortcutId[] | null) => {
+    const known = wallets.data?.map((w) => w.walletId) ?? [];
+    const map = withShortcuts(ui.get().prefs.homeShortcuts ?? {}, walletId, next, known);
+    void savePrefs(backend, launch, { homeShortcuts: map }).catch(() => showToast(t("home.shortcuts.editor.failed")));
+  };
+  const isDefault = bar.join() === shownShortcuts(undefined, ctx).join();
+  return (
+    <Sheet title={t("home.shortcuts.editor.title")} width="small" testId="shortcut-editor" onClose={onClose}>
+      <p className="sheet-text">{t("home.shortcuts.editor.intro")}</p>
+      <div className="shortcut-slots" role="radiogroup" aria-label={t("home.shortcuts.editor.slots")} data-testid="shortcut-slots">
+        {bar.map((id, i) => (
+          <button
+            key={`${i}-${id}`}
+            type="button"
+            role="radio"
+            aria-checked={slot === i}
+            className="shortcut-slot"
+            data-testid={`shortcut-slot-${i}`}
+            aria-label={t("home.shortcuts.editor.slot", { position: i + 1, name: shortcutTitle(t, id) })}
+            onClick={() => {
+              device.haptic("selection");
+              setSlot(i);
+            }}
+          >
+            <ShortcutIcon id={id} />
+            <span className="shortcut-title">{shortcutTitle(t, id)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="shortcut-move">
+        <DashButton variant="tintedGray" size="small" data-testid="shortcut-move-left" disabled={slot === 0} onClick={() => {
+          save(moveShortcut(bar, slot, -1));
+          setSlot(slot - 1);
+        }}>
+          {t("home.shortcuts.editor.moveLeft")}
+        </DashButton>
+        <DashButton variant="tintedGray" size="small" data-testid="shortcut-move-right" disabled={slot >= bar.length - 1} onClick={() => {
+          save(moveShortcut(bar, slot, 1));
+          setSlot(slot + 1);
+        }}>
+          {t("home.shortcuts.editor.moveRight")}
+        </DashButton>
+      </div>
+      <h3 className="shortcut-choices-title" id="shortcut-choices-title">
+        {t("home.shortcuts.editor.choose", { position: slot + 1 })}
+      </h3>
+      <ul className="shortcut-choices" role="list" aria-labelledby="shortcut-choices-title" data-testid="shortcut-choices">
+        {offered.map((id) => {
+          const at = bar.indexOf(id);
+          return (
+            <li key={id}>
+              <button
+                type="button"
+                className="shortcut-choice"
+                data-testid={`shortcut-choice-${id}`}
+                aria-current={at === slot || undefined}
+                onClick={() => {
+                  device.haptic("selection");
+                  save(placeShortcut(bar, slot, id));
+                }}
+              >
+                <ShortcutIcon id={id} />
+                <span className="shortcut-choice-text">
+                  <span className="shortcut-choice-title">{shortcutTitle(t, id)}</span>
+                  <span className="shortcut-choice-hint">{t(`home.shortcuts.hints.${id}`)}</span>
+                </span>
+                {at >= 0 && <span className="shortcut-choice-on">{at === slot ? "✓" : t("home.shortcuts.editor.onHome")}</span>}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="sheet-actions">
+        <DashButton variant="filledBlue" data-testid="shortcut-editor-done" onClick={onClose}>
+          {t("home.shortcuts.editor.done")}
+        </DashButton>
+        <DashButton variant="tintedGray" data-testid="shortcut-editor-reset" disabled={isDefault} onClick={() => save(null)}>
+          {t("home.shortcuts.editor.reset")}
+        </DashButton>
+      </div>
+    </Sheet>
+  );
+}

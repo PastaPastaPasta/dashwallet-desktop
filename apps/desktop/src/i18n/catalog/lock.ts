@@ -31,9 +31,6 @@ export const lock = {
     screenLock: "your screen lock",
   },
   forgot: "Forgot passphrase?",
-  /** A phone's lock screen: unlock, then the scanner opens to pay the code. */
-  scanToPay: "Scan to Pay",
-  scanAfterUnlock: "Unlock, and the camera opens to scan the code.",
   quickReceive: {
     button: "Quick Receive",
     title: "Quick Receive",
@@ -45,6 +42,13 @@ export const lock = {
     loadingAddress: "Loading receive address…",
     failed: "Could not load the receive address.",
     done: "Done",
+  },
+  /** Scan a payment QR code while locked; only the payment request is kept until the unlock. */
+  scanPay: {
+    button: "Scan to pay",
+    ready: "Payment ready. Unlock to review it.",
+    discard: "Discard payment",
+    notPayment: "That QR code isn’t a payment request.",
   },
   disabled: "Too many incorrect attempts. Restore the wallet with your recovery phrase to set a new passphrase.",
   attemptsRemaining: { one: "{count} attempt remaining", other: "{count} attempts remaining" },

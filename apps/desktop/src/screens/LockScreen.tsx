@@ -21,8 +21,8 @@ import { useT, type Translate } from "../i18n";
 import { LockModel } from "../onboarding/lock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import { biometricMethod, unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, useUnlockMethodName, type UnlockMethod } from "../app/useDeviceUnlock";
-import { ui } from "../app/ui";
 import { useModel } from "../onboarding/model";
+import { ScanToPay, scanPrompt, type ScanToPayState } from "./LockScanToPay";
 
 /** Re-renders with `model` and clears its wait when it runs out. */
 export function useLockTimer(model: LockModel) {
@@ -128,6 +128,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const [passphrase, setPassphrase] = useState("");
   const [shown, setShown] = useState(false);
   const [mixingOnly, setMixingOnly] = useState(false);
+  const [scan, setScan] = useState<ScanToPayState>("idle");
+  const scanned = scanPrompt(scan);
   const queryClient = useQueryClient();
   // A device-protected wallet (docs/design/MOBILE-UNLOCK.md): the phone's prompt, offered once
   // when the screen appears and again on the button; a lost key leaves only the recovery phrase.
@@ -148,8 +150,6 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const fieldShown = !biometric || typing;
   // The phone's prompt leads: its emblem, a greeting and the method's name, no field yet.
   const welcome = promptCredential !== null && !typing;
-  // Scan to Pay waits for the unlock: the code is read, and paid, by the unlocked wallet.
-  const [scanWaits, setScanWaits] = useState(false);
   // A phone with a biometric unlock keeps its keyboard down until the field is tapped, and so
   // does a phone that has not yet heard whether it has one.
   const keyboardWaits = device.info.mobile && ((biometric && !typing) || unlockPending);
@@ -164,16 +164,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     else if (disabled) root.current?.querySelector<HTMLElement>('[data-testid="lock-forgot"]')?.focus();
   }, [blocked, covered, disabled, keyboardWaits]);
 
-  /** One attempt. `scan`: Scan to Pay asked for it, so the scanner opens once it unlocks. A
-   * prompt that did not unlock drops that wish (the next Unlock only unlocks); a wrong typed
-   * passphrase keeps it, as the field asks again. */
-  const unlockWith = async (secret: string, { scan = scanWaits, typed = false } = {}): Promise<boolean> => {
-    if (scan) ui.set({ scanAfterUnlock: true });
+  /** One attempt. */
+  const unlockWith = async (secret: string): Promise<boolean> => {
     const ok = await model.unlock(secret, mixingOnly);
-    if (!ok && scan) {
-      ui.set({ scanAfterUnlock: false });
-      if (!typed) setScanWaits(false);
-    }
     // A cancelled prompt is the user's choice, not a failure.
     if (ok || model.code !== CANCELLED) device.haptic(ok ? "success" : "error");
     if (!ok && secret === BIOMETRIC_CREDENTIAL) {
@@ -214,20 +207,13 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     const typed = passphrase;
     setPassphrase("");
     setShown(false);
-    await unlockWith(typed, { typed: true });
+    await unlockWith(typed);
   };
 
   const promptUnlock = async () => {
     if (model.working || blocked || !promptCredential) return;
     setShown(false);
     await unlockWith(promptCredential);
-  };
-
-  const scanToPay = () => {
-    if (model.working || blocked) return;
-    setScanWaits(true);
-    if (promptCredential) void unlockWith(promptCredential, { scan: true });
-    else field.current?.focus();
   };
 
   const message = model.code === CANCELLED ? (biometric ? null : t("lock.device.stillLocked")) : model.message;
@@ -254,8 +240,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
         <h1 id="lock-title" className="lock-title">
           {welcome ? t("lock.device.welcome") : t("lock.title")}
         </h1>
-        <p className="lock-prompt">
-          {scanWaits ? t("lock.scanAfterUnlock") : welcome ? t("lock.device.screenWith", { method }) : deviceLock ? t("lock.device.screen") : t("lock.prompt")}
+        <p className="lock-prompt" aria-live="polite" data-testid={scanned?.testId}>
+          {scanned ? t(scanned.key) : welcome ? t("lock.device.screenWith", { method }) : deviceLock ? t("lock.device.screen") : t("lock.prompt")}
         </p>
         {mixingContinues && (
           <p className="lock-prompt" role="status" data-testid="lock-mixing-continues">
@@ -360,15 +346,10 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
           {walletId && <QuickReceiveButton walletId={walletId} />}
         </div>
         <LockReportNotice />
-        {/* A phone's thumb zone: receive without unlocking, or unlock straight into the scanner. */}
+        {/* A phone's thumb zone: receive, or scan a payment that waits for the unlock. */}
         <div className="compact-only lock-quick" data-testid="lock-quick">
           {walletId && <QuickReceiveButton walletId={walletId} tile />}
-          {!keyLost && (
-            <button type="button" className="lock-tile" data-testid="lock-scan" disabled={model.working || blocked} onClick={scanToPay}>
-              <ScanGlyph />
-              <span>{t("lock.scanToPay")}</span>
-            </button>
-          )}
+          {walletId && <ScanToPay network={network} state={scan} setState={setScan} />}
         </div>
       </div>
     </div>
@@ -418,14 +399,6 @@ function ReceiveGlyph() {
   );
 }
 
-function ScanGlyph() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="lock-tile-glyph">
-      <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
-      <path d="M8 8h3v3H8zM13 13h3v3h-3zM13 8h3M8 13v3" />
-    </svg>
-  );
-}
 
 /** The biometric's own name inside a sentence ("Face ID", "fingerprint"). */
 export function biometricName(t: Translate): string {

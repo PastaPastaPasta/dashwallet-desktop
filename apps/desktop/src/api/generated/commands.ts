@@ -277,6 +277,7 @@ import type {
   SyncLoopStatus,
   SyncPassReport,
   SyncStatus,
+  TaxCategoryName,
   TimedHistoryRows,
   TokenBalance,
   TokenHistory,
@@ -288,6 +289,9 @@ import type {
   TxDetailExtrasInfo,
   TxDetails,
   TxEstimate,
+  TxNote,
+  TxNoteImport,
+  TxNoteImportOutcome,
   TxNoticeRow,
   TxTypeName,
   UiSettings,
@@ -1147,6 +1151,37 @@ export function setTxLabel(walletId: string, txid: string, label: string | null)
  */
 export function txLabel(walletId: string, txid: string): Promise<string | null> {
   return invoke<string | null>("tx_label", { walletId, txid });
+}
+
+/**
+ * Every private note and tax category of the wallet.
+ */
+export function txNotes(walletId: string): Promise<Array<TxNote>> {
+  return invoke<Array<TxNote>>("tx_notes", { walletId });
+}
+
+/**
+ * Sets, or clears (`null` or blank), a transaction's private note; at
+ * most 10,000 characters.
+ */
+export function setTxNote(walletId: string, txid: string, note: string | null): Promise<null> {
+  return invoke<null>("set_tx_note", { walletId, txid, note });
+}
+
+/**
+ * Sets a transaction's tax category; `null` goes back to its default.
+ */
+export function setTxTaxCategory(walletId: string, txid: string, category: TaxCategoryName | null): Promise<null> {
+  return invoke<null>("set_tx_tax_category", { walletId, txid, category });
+}
+
+/**
+ * Moves notes kept outside the wallet into it, all or none: a note goes
+ * in only where the transaction has none, so a stored note is never
+ * replaced. What happened to each, in order.
+ */
+export function importTxNotes(walletId: string, notes: Array<TxNoteImport>): Promise<Array<TxNoteImportOutcome>> {
+  return invoke<Array<TxNoteImportOutcome>>("import_tx_notes", { walletId, notes });
 }
 
 /**
@@ -4872,6 +4907,10 @@ export type CommandArgs = {
   delete_address_book_entry: { walletId: string; address: string };
   set_tx_label: { walletId: string; txid: string; label: string | null };
   tx_label: { walletId: string; txid: string };
+  tx_notes: { walletId: string };
+  set_tx_note: { walletId: string; txid: string; note: string | null };
+  set_tx_tax_category: { walletId: string; txid: string; category: TaxCategoryName | null };
+  import_tx_notes: { walletId: string; notes: Array<TxNoteImport> };
   tx_message: { walletId: string; txid: string };
   sync_status: {  };
   peers: {  };
@@ -5409,6 +5448,10 @@ export type CommandResults = {
   delete_address_book_entry: null;
   set_tx_label: null;
   tx_label: string | null;
+  tx_notes: Array<TxNote>;
+  set_tx_note: null;
+  set_tx_tax_category: null;
+  import_tx_notes: Array<TxNoteImportOutcome>;
   tx_message: string | null;
   sync_status: SyncStatus;
   peers: Array<PeerSummary>;
@@ -5948,6 +5991,10 @@ export const COMMANDS: Record<CommandName, string> = {
   delete_address_book_entry: "wallets",
   set_tx_label: "wallets",
   tx_label: "wallets",
+  tx_notes: "wallets",
+  set_tx_note: "wallets",
+  set_tx_tax_category: "wallets",
+  import_tx_notes: "wallets",
   tx_message: "wallets",
   sync_status: "chain",
   peers: "chain",

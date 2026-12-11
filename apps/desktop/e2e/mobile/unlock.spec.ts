@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { trackPageErrors } from "../helpers";
-import { fromMore, openPhone, settle } from "./phone";
+import { fromMore, openPhone } from "./phone";
 
 // Unlocking, locking and setting up on a phone (docs/design/MOBILE-UNLOCK.md): the fixture phone's
 // wallet is device-protected by default, and its system prompt can be cancelled or held.
@@ -124,7 +124,7 @@ test("Quick Receive shows the receive QR and the wallet stays locked", async ({ 
   await openPhone(page, "funded", "light", "&prompt=cancel");
   await lock(page);
   const receive = page.getByTestId("lock-receive");
-  const scan = page.getByTestId("lock-scan");
+  const scan = page.getByTestId("lock-scan-pay");
   // In the thumb zone: the screen's lower third.
   const viewport = page.viewportSize()!;
   for (const tile of [receive, scan]) {
@@ -136,27 +136,6 @@ test("Quick Receive shows the receive QR and the wallet stays locked", async ({ 
   await expect(page.getByTestId("quick-receive-qr")).toBeVisible();
   await expect(page.getByTestId("quick-receive-address")).toBeVisible();
   expect(await lockState(page)).toBe("locked");
-});
-
-test("Scan to Pay unlocks with the phone's prompt and opens the scanner", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&prompt=cancel");
-  await lock(page);
-  await answerOk(page);
-  await page.getByTestId("lock-scan").tap();
-  await expect(page.getByTestId("scan-screen")).toBeVisible({ timeout: 15_000 });
-  expect(await lockState(page)).toBe("unlocked");
-});
-
-test("a cancelled Scan to Pay leaves the scanner closed after a later unlock", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&prompt=cancel");
-  await lock(page);
-  await page.getByTestId("lock-scan").tap();
-  await expect(page.getByTestId("lock-error")).toHaveText("Your wallet is still locked.");
-  await answerOk(page);
-  await page.getByTestId("lock-device").tap();
-  await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
-  await settle(page);
-  await expect(page.getByTestId("scan-screen")).toHaveCount(0);
 });
 
 test("Send on a device-protected wallet: no passphrase field; a cancelled prompt keeps the review, then it sends", async ({ page }) => {

@@ -33,8 +33,8 @@ OS-keyring option (Slot O) has no backend there.
   is on screen; after a cancel or a failure it waits for the Unlock button and says the wallet is
   still locked. The button names the method (Face ID, Touch ID, fingerprint, passcode, screen
   lock). A passphrase wallet shows the field with Unlock right under it. Quick Receive (a receive
-  address, read while locked) and Scan to Pay (the phone's prompt, then the scanner: the scanned
-  code is classified by the unlocked engine) sit in the thumb zone. "For mixing only" is not on a
+  address, read while locked) and Scan to pay (app/lockScan.ts: the scanned payment request waits,
+  alone, for the unlock, which lands on Pay filled in) sit in the thumb zone. "For mixing only" is not on a
   phone's lock screen.
 - **Confirmations.** On a device-protected wallet the Send review, the vote and masternode sheets
   and every `PassphrasePrompt` show no field: their confirm button raises the phone's prompt. A

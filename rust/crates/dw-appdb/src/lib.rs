@@ -39,7 +39,9 @@ mod registration;
 mod rows;
 mod shared_sessions;
 mod shared_standby;
+mod tx_notes;
 pub use avatar::AvatarRow;
+pub use tx_notes::{NoteImport, TaxCategory, TxNoteRow};
 
 /// A `tx_fiat` row: the price a transaction was first seen at (MP-01).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -325,7 +327,7 @@ pub(crate) static CHILD_STARTS: std::sync::RwLock<()> = std::sync::RwLock::new((
 /// The tables keyed by `wallet_id` that [`AppDb::delete_wallet`] clears, each
 /// with an insert trigger that skips rows of a removed wallet (migration
 /// `V2026101302`, DEC-210). Settings are cleared by scope.
-pub(crate) const WALLET_TABLES: [&str; 20] = [
+pub(crate) const WALLET_TABLES: [&str; 21] = [
     "wallets",
     "address_book",
     "labels",
@@ -346,6 +348,7 @@ pub(crate) const WALLET_TABLES: [&str; 20] = [
     "shared_mn_sessions",
     "shared_mn_standby",
     "tx_fiat",
+    "tx_notes",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -2462,7 +2465,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(APP_DB_FILE);
         let db = AppDb::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 2026112701);
+        assert_eq!(db.schema_version().unwrap(), 2026121101);
         db.set_wallet_name(W, "Main", 1).unwrap();
         drop(db);
         let db = AppDb::open(&path).unwrap();

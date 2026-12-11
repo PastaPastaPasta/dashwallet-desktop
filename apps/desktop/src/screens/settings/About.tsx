@@ -1,15 +1,20 @@
 // Settings ▸ About (QT-018, QT-153, IOS-107): the versions, the network and where its data is, and
 // updates (PK-03), and the license (UX-SPEC §4.18).
-// Help ▸ About keeps U-01's small sheet. Command-line options (D22) are not shown yet; support is a
-// link to where problems are reported.
+// Help ▸ About keeps U-01's small sheet. Command-line options (D22) are not shown yet. Report a
+// problem composes redacted diagnostics (app/supportReport.ts) to share or copy, beside the link to
+// where problems are reported.
 
 import { device } from "../../app/device";
 import { useId, useState } from "react";
 import type { ProjectLinkName } from "../../api/generated/types";
 import { isAppError, type Backend } from "../../api/backend";
 import { Model, useModel } from "../../onboarding/model";
-import { useBackend, useBackupDirectory, useNodeInfo } from "../../api/queries";
+import { useBackend, useBackupDirectory, useNodeInfo, useSyncStatus } from "../../api/queries";
+import { useCompact } from "../../app/layout";
+import { supportReport } from "../../app/supportReport";
 import { DashButton } from "../../components/basics";
+import { CopiedLabel } from "../../components/copy";
+import { copyWithToast } from "../../components/toast";
 import { useLaunch } from "../../app/App";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { useT } from "../../i18n";
@@ -29,7 +34,7 @@ export function FailedLink({ url }: { url: string }) {
 /** The URL a failed `open_project_link` names; null for a failure without one. */
 export const failedLinkUrl = (e: unknown) => (isAppError(e) && e.data?.kind === "link" ? e.data.url : null);
 
-/** The links, the warning under Report a problem, and a failed open's link to copy. */
+/** The links, the warning under the issue tracker, and a failed open's link to copy. */
 export function ProjectLinksView({ failed, onOpen }: { failed: { url: string | null } | null; onOpen: (link: ProjectLinkName) => void }) {
   const t = useT();
   const hintId = useId();
@@ -37,7 +42,7 @@ export function ProjectLinksView({ failed, onOpen }: { failed: { url: string | n
     <SettingsCard title={t("settings.about.links.title")} testId="settings-about-links">
       <div className="settings-row">
         <DashButton variant="plainBlue" data-testid="settings-link-issues" aria-describedby={`${hintId}-issues`} onClick={() => onOpen("issues")}>
-          {t("settings.about.links.issues")}
+          {t("settings.about.links.issueTracker")}
         </DashButton>
         <p id={`${hintId}-issues`} className="field-hint settings-hint" data-testid="settings-link-issues-hint">
           {t("settings.about.links.issuesHint")}
@@ -106,14 +111,27 @@ export function SupportSheet({ onClose }: { onClose: () => void }) {
   const backend = useBackend();
   const launch = useLaunch();
   const node = useNodeInfo();
+  const sync = useSyncStatus().raw;
+  const compact = useCompact();
   const [kind, setKind] = useState<"issue" | "feature">("issue");
-  const report = [
-    `Type: ${kind === "issue" ? "Issue" : "Feature request"}`,
-    `${t("settings.about.version")}: ${launch.buildVersion}`,
-    `${t("settings.about.engine")}: ${launch.engineVersion}`,
-    `${t("settings.about.network")}: ${launch.network.dirName}`,
-    node.data ? `${t("settings.about.userAgent")}: ${node.data.userAgent}` : `${t("settings.about.userAgent")}: ${t("settings.about.support.unavailable")}`,
-  ].join("\n");
+  const [copied, setCopied] = useState(false);
+  const report = supportReport({
+    kind,
+    appVersion: launch.buildVersion,
+    engineVersion: launch.engineVersion,
+    network: launch.network.dirName,
+    os: device.info.os,
+    mobile: device.info.mobile,
+    layout: compact ? "compact" : "regular",
+    language: t.language.tag,
+    userAgent: node.data?.userAgent ?? null,
+    sync: sync ?? null,
+  });
+  const copy = async () => setCopied(await copyWithToast(report));
+  // A phone hands it to the share sheet; with none (or a computer), it is copied.
+  const send = async () => {
+    if (!(await device.share({ title: t("settings.about.support.title"), text: report }))) await copy();
+  };
   return (
     <Sheet title={t("settings.about.support.title")} width="small" testId="contact-support" onClose={onClose}>
       <p className="sheet-text">{t("settings.about.support.intro")}</p>
@@ -126,9 +144,15 @@ export function SupportSheet({ onClose }: { onClose: () => void }) {
       </label>
       <pre className="license-text" data-testid="contact-support-diagnostics">{report}</pre>
       <div className="sheet-actions">
-        <DashButton variant="filledBlue" onClick={() => void navigator.clipboard?.writeText(report)} data-testid="contact-support-copy">
-          {t("settings.about.support.copy")}
-        </DashButton>
+        {device.info.capabilities.share ? (
+          <DashButton variant="filledBlue" onClick={() => void send()} data-testid="contact-support-share">
+            {t("settings.about.support.share")}
+          </DashButton>
+        ) : (
+          <DashButton variant="filledBlue" onClick={() => void copy()} data-testid="contact-support-copy">
+            {copied ? <CopiedLabel /> : t("settings.about.support.copy")}
+          </DashButton>
+        )}
       </div>
       <DashButton variant="plainBlue" onClick={() => void backend.openProjectLink("issues")} data-testid="contact-support-issues">
         {t("settings.about.support.issues")}

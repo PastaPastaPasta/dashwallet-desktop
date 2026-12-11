@@ -269,10 +269,6 @@ function WalletChrome({
   useEffect(() => () => ui.set({ scanner: false }), []);
   // Prices in local currency are on by default (fiat/consent.tsx): saved once, nothing asks.
   useRatesDefault(network);
-  // Except for the lock screen's Scan to Pay, which unlocked to scan.
-  useEffect(() => {
-    if (compact && wallet && ui.get().scanAfterUnlock) ui.set({ scanAfterUnlock: false, scanner: true });
-  }, [compact, wallet]);
   const chip = chipState(dashpay.status, dashpay.main, registration);
   if (more)
     content = (
