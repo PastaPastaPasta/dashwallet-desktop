@@ -3,6 +3,7 @@
 // dash-qt's columns, sortable headers, the tree by address and a cell of row actions.
 
 import { useId, type ReactNode } from "react";
+import { DataList, type DataColumn } from "./DataList";
 import type { CoinSelectionSummary, Utxo } from "../api/generated/types";
 import type { Display } from "../format/display";
 import { shortAddress } from "../format/tx";
@@ -30,91 +31,59 @@ interface Props {
   detail?: CoinTableDetail;
 }
 
-/** dash-qt's columns in Coin Selection, in its order. */
-const DETAIL_COLUMNS: CoinColumn[] = ["amount", "label", "address", "rounds", "date", "confirmations"];
-
-const NUMERIC = new Set<CoinColumn>(["amount", "rounds", "confirmations"]);
-
 function status(u: Utxo): string {
   return notSelectable(u) ?? (u.coinjoinRounds !== null ? tNow("components.coins.mixingRounds", { count: u.coinjoinRounds }) : u.isChange ? tNow("components.coins.change") : "");
 }
 
 const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }));
 
-function SortHeader({ column, unit, detail }: { column: CoinColumn; unit: string; detail: CoinTableDetail }) {
-  const current = detail.sort.column === column;
-  const title = column === "amount" ? `${columnTitle("amount")} (${unit})` : columnTitle(column);
+function CoinCheck({ u, shown, selected, onToggle }: { u: Utxo; shown: Display; selected: ReadonlySet<string>; onToggle: (key: string, on: boolean) => void }) {
+  const t = useT();
+  const heldId = useId();
+  const key = outpointKey(u.outpoint);
+  const why = notSelectable(u);
+  const on = selected.has(key);
+  const held = u.pendingUnproven ? t("components.coins.pendingUnproven.text") : null;
   return (
-    <th scope="col" className={NUMERIC.has(column) ? "num" : undefined} aria-sort={current ? (detail.sort.ascending ? "ascending" : "descending") : undefined}>
-      <button type="button" className="sort-header" data-testid={`coin-sort-${column}`} onClick={() => detail.onSort(column)}>
-        {title}
-        {current && <span aria-hidden="true">{detail.sort.ascending ? " ▲" : " ▼"}</span>}
-      </button>
-    </th>
+    <>
+      <input
+        type="checkbox"
+        aria-label={t("components.coins.use", { amount: shown.compact(u.amount), unit: shown.name, party: u.label || shortAddress(u.address) })}
+        checked={on}
+        disabled={why !== null && !on}
+        aria-describedby={held ? heldId : undefined}
+        onChange={(e) => onToggle(key, e.target.checked)}
+      />
+      {held && (
+        <span id={heldId} hidden>
+          {held}
+        </span>
+      )}
+    </>
   );
 }
 
-function CoinRow({ u, shown, selected, onToggle, detail }: Omit<Props, "coins"> & { u: Utxo }) {
+function GroupCheck({ g, selected, detail }: { g: CoinGroup; selected: ReadonlySet<string>; detail: CoinTableDetail }) {
   const t = useT();
-  const key = outpointKey(u.outpoint);
-  const why = notSelectable(u);
-  const party = u.label || shortAddress(u.address);
-  const on = selected.has(key);
-  const heldId = useId();
-  const held = u.pendingUnproven ? t("components.coins.pendingUnproven.text") : null;
+  const selectable = g.coins.filter((u) => notSelectable(u) === null);
+  const all = selectable.length > 0 && selectable.every((u) => selected.has(outpointKey(u.outpoint)));
   return (
-    <tr data-testid={`coin-${u.outpoint.txid.slice(0, 8)}-${u.outpoint.vout}`} className={detail?.groups ? "coin-child" : undefined}>
-      <td>
-        <input
-          type="checkbox"
-          aria-label={t("components.coins.use", { amount: shown.compact(u.amount), unit: shown.name, party })}
-          checked={on}
-          disabled={why !== null && !on}
-          aria-describedby={held ? heldId : undefined}
-          onChange={(e) => onToggle(key, e.target.checked)}
-        />
-        {held && (
-          <span id={heldId} hidden>
-            {held}
-          </span>
-        )}
-      </td>
-      <td className="num">
-        <bdi dir="ltr">{shown.compact(u.amount)}</bdi>
-      </td>
-      {detail ? (
-        <>
-          <td>{coinLabel(u)}</td>
-          <td className="mono" title={u.address}>
-            {shortAddress(u.address)}
-          </td>
-          <td className="num">{u.coinjoinRounds ?? "—"}</td>
-          <td>{coinDate(u)}</td>
-        </>
-      ) : (
-        <td className={u.label ? undefined : "verbatim"} title={u.address}>{party}</td>
-      )}
-      <td className="num">{u.confirmations}</td>
-      <td title={held ?? undefined}>{status(u)}</td>
-      {detail && <td className="coin-actions">{detail.actions(u)}</td>}
-    </tr>
+    <input
+      type="checkbox"
+      aria-label={t("components.coins.useAll", { address: shortAddress(g.address) })}
+      checked={all}
+      disabled={selectable.length === 0}
+      onChange={() => detail.onToggleGroup(g)}
+    />
   );
 }
 
 function GroupRow({ g, shown, selected, detail }: { g: CoinGroup; shown: Display; selected: ReadonlySet<string>; detail: CoinTableDetail }) {
   const t = useT();
-  const selectable = g.coins.filter((u) => notSelectable(u) === null);
-  const all = selectable.length > 0 && selectable.every((u) => selected.has(outpointKey(u.outpoint)));
   return (
     <tr className="coin-group" data-testid={`coin-group-${g.address}`}>
       <td>
-        <input
-          type="checkbox"
-          aria-label={t("components.coins.useAll", { address: shortAddress(g.address) })}
-          checked={all}
-          disabled={selectable.length === 0}
-          onChange={() => detail.onToggleGroup(g)}
-        />
+        <GroupCheck g={g} selected={selected} detail={detail} />
       </td>
       <td className="num">
         <bdi dir="ltr">{shown.compact(g.total)}</bdi>
@@ -128,48 +97,88 @@ function GroupRow({ g, shown, selected, detail }: { g: CoinGroup; shown: Display
   );
 }
 
+/** A phone's header over one address's coins: its own checkbox, the address and the total. */
+function GroupHeader({ g, shown, selected, detail }: { g: CoinGroup; shown: Display; selected: ReadonlySet<string>; detail: CoinTableDetail }) {
+  const t = useT();
+  return (
+    <div className="coin-group-header" data-testid={`coin-group-${g.address}`}>
+      <span className="data-list-lead">
+        <GroupCheck g={g} selected={selected} detail={detail} />
+      </span>
+      <span className="coin-group-name">
+        {g.label} <bdi className="mono">{shortAddress(g.address)}</bdi>
+      </span>
+      <span className="coin-group-total">
+        <bdi dir="ltr">{shown.compact(g.total)}</bdi> · {t("components.coins.count", { count: g.coins.length })}
+      </span>
+    </div>
+  );
+}
+
 export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
   const t = useT();
   const unit = shown.name;
-  const row = (u: Utxo) => <CoinRow key={outpointKey(u.outpoint)} u={u} shown={shown} selected={selected} onToggle={onToggle} detail={detail} />;
+  const amount = (u: Utxo) => <bdi dir="ltr">{shown.compact(u.amount)}</bdi>;
+  const heldText = (u: Utxo) => (u.pendingUnproven ? t("components.coins.pendingUnproven.text") : undefined);
+  const check: DataColumn<Utxo> = {
+    id: "select",
+    header: t("components.coins.select"),
+    headerHidden: true,
+    cell: (u) => <CoinCheck u={u} shown={shown} selected={selected} onToggle={onToggle} />,
+    phone: "lead",
+  };
+  const conf: DataColumn<Utxo> = { id: "confirmations", header: t("tools.coins.columns.confirmations"), numeric: true, cell: (u) => u.confirmations, sortable: true };
+  const statusColumn: DataColumn<Utxo> = { id: "status", header: t("components.coins.status"), cell: status, cellProps: (u) => ({ title: heldText(u) }), phone: "subtitle" };
+  const columns: DataColumn<Utxo>[] = detail
+    ? [
+        check,
+        { id: "amount", header: `${columnTitle("amount")} (${unit})`, label: columnTitle("amount"), numeric: true, cell: amount, phone: "title", sortable: true },
+        { id: "label", header: columnTitle("label"), cell: coinLabel, phone: "subtitle", sortable: true },
+        { id: "address", header: columnTitle("address"), className: "mono", cellProps: (u) => ({ title: u.address }), cell: (u) => shortAddress(u.address), sortable: true },
+        { id: "rounds", header: columnTitle("rounds"), numeric: true, cell: (u) => u.coinjoinRounds ?? "—", sortable: true },
+        { id: "date", header: columnTitle("date"), cell: coinDate, phone: "trailingSub", sortable: true },
+        conf,
+        statusColumn,
+        { id: "actions", header: t("tools.coins.columns.actions"), headerHidden: true, className: "coin-actions", cell: (u) => detail.actions(u), phone: "none" },
+      ]
+    : [
+        check,
+        { id: "amount", header: t("components.coins.amount", { unit }), label: t("tools.coins.columns.amount"), numeric: true, cell: amount, phone: "title" },
+        {
+          id: "party",
+          header: t("components.coins.party"),
+          className: (u) => (u.label ? undefined : "verbatim"),
+          cellProps: (u) => ({ title: u.address }),
+          cell: (u) => u.label || shortAddress(u.address),
+          phone: "subtitle",
+        },
+        { ...conf, sortable: false },
+        statusColumn,
+      ];
   return (
-    <table className={detail ? "data-table coin-table coin-table-detail" : "data-table coin-table"} data-testid="coin-table">
-      <caption className="sr-only">{t("components.coins.caption")}</caption>
-      <thead>
-        <tr>
-          <th scope="col">
-            <span className="sr-only">{t("components.coins.select")}</span>
-          </th>
-          {detail ? (
-            <>
-              {DETAIL_COLUMNS.map((c) => (
-                <SortHeader key={c} column={c} unit={unit} detail={detail} />
-              ))}
-              <th scope="col">{t("components.coins.status")}</th>
-              <th scope="col">
-                <span className="sr-only">{t("tools.coins.columns.actions")}</span>
-              </th>
-            </>
-          ) : (
-            <>
-              <th scope="col" className="num">
-                {t("components.coins.amount", { unit })}
-              </th>
-              <th scope="col">{t("components.coins.party")}</th>
-              <th scope="col" className="num">
-                {t("tools.coins.columns.confirmations")}
-              </th>
-              <th scope="col">{t("components.coins.status")}</th>
-            </>
-          )}
-        </tr>
-      </thead>
-      <tbody>
-        {detail?.groups
-          ? detail.groups.flatMap((g) => [<GroupRow key={g.address} g={g} shown={shown} selected={selected} detail={detail} />, ...g.coins.map(row)])
-          : coins.map(row)}
-      </tbody>
-    </table>
+    <DataList
+      testId="coin-table"
+      className={detail ? "coin-table coin-table-detail" : "coin-table"}
+      caption={t("components.coins.caption")}
+      rows={coins}
+      columns={columns}
+      rowKey={(u) => outpointKey(u.outpoint)}
+      rowTestId={(u) => `coin-${u.outpoint.txid.slice(0, 8)}-${u.outpoint.vout}`}
+      rowProps={detail?.groups ? () => ({ className: "coin-child" }) : undefined}
+      detailTitle={(u) => (
+        <>
+          {amount(u)} {unit}
+        </>
+      )}
+      detailActions={detail && ((u) => <div className="coin-actions">{detail.actions(u)}</div>)}
+      sort={detail && { column: detail.sort.column, ascending: detail.sort.ascending, onSort: (c) => detail.onSort(c as CoinColumn), testIdPrefix: "coin-sort-" }}
+      groups={detail?.groups?.map((g) => ({
+        key: g.address,
+        row: <GroupRow key={g.address} g={g} shown={shown} selected={selected} detail={detail} />,
+        header: <GroupHeader g={g} shown={shown} selected={selected} detail={detail} />,
+        rows: g.coins,
+      }))}
+    />
   );
 }
 

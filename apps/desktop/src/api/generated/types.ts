@@ -1255,33 +1255,22 @@ screenProtection: boolean,
  */
 notifications: boolean,
 /**
- * `device_set_status_bar` styles the system bars.
- */
-statusBar: boolean,
-/**
  * `device_open_maps` opens the OS's maps app.
  */
 maps: boolean,
 /**
- * The OS's open and save dialogs give file paths (`open_file`, `save_file`).
+ * A file manager the app can show a folder in, and paths the user
+ * browses (a computer).
  */
-fileDialogs: boolean,
+fileManager: boolean,
 /**
- * The tray (or menu bar) companion.
+ * The app can start with the user's session.
  */
-tray: boolean,
-/**
- * Start at login.
- */
-autostart: boolean,
+launchAtLogin: boolean,
 /**
  * The app updates itself (otherwise an app store does).
  */
-selfUpdate: boolean,
-/**
- * Files and folders have paths the user can see ("Show in folder").
- */
-fileSystemPaths: boolean, };
+selfUpdate: boolean, };
 
 /**
  * What `device_info` answers.

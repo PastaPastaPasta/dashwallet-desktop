@@ -1,6 +1,31 @@
 import type { Tree } from "../core";
 
 export const activity = {
+  /** Activity on a phone: one search field, the filters in a sheet, the active ones as chips. */
+  list: {
+    /** The sheet behind the header's More button. */
+    actions: "Activity",
+    search: "Search address, transaction id or label",
+    /** A phone's narrower field. */
+    "search@mobile": "Search address, ID or label",
+    exportCsv: "Export CSV",
+    filter: "Filters",
+    /** The Filter button's name while filters are on. */
+    filterOn: { one: "Filters, {count} on", other: "Filters, {count} on" },
+    filterTitle: "Filter activity",
+    type: "Type",
+    date: "Date",
+    minAmount: "Minimum amount",
+    /** The chip of the minimum-amount filter; {amount} as typed, with its unit. */
+    minAmountChip: "At least {amount}",
+    /** A chip's remove button; {name} is the chip's text. */
+    removeFilter: "Remove the filter {name}",
+    clearAll: "Clear all",
+    /** The filter sheet's close button once the matches are counted. */
+    show: { one: "Show {count} transaction", other: "Show {count} transactions" },
+    showNone: "No matches",
+    done: "Done",
+  },
   abandon: {
     sweepResendHint: "Use Resend to finish moving these mixed coins. They stay reserved until the move or a competing spend is locked or confirmed.",
     sweepResendQuestion: "Send the same move within this wallet again? There’s no new fee. The coins stay reserved until the move or a competing spend is locked or confirmed.",
@@ -84,6 +109,9 @@ export const activity = {
     rawTransaction: "Raw transaction",
     /** The row's copy button. */
     copyRawTransaction: "Copy raw transaction",
+    /** A phone's OS share sheet for the transaction: its id and explorer link. */
+    share: "Share",
+    shareTitle: "Dash transaction",
   },
   /** The details of a Shielded or Platform-address row, from its own activity record. */
   sourceDetail: {

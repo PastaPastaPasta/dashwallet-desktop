@@ -58,6 +58,13 @@ pub struct NativeInfo {
     pub camera: bool,
 }
 
+/// An appearance the user chose ([`DwDevice::set_theme`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Theme {
+    Light,
+    Dark,
+}
+
 /// A file for the share sheet.
 #[derive(Debug, Clone)]
 pub struct ShareFile {
@@ -87,6 +94,11 @@ struct ShareArgs {
 }
 
 #[derive(Debug, Deserialize)]
+struct ForegroundReply {
+    active: bool,
+}
+
+#[derive(Debug, Deserialize)]
 struct ShareReply {
     outcome: String,
 }
@@ -111,6 +123,26 @@ impl<R: Runtime> DwDevice<R> {
         self.call("info", ())
     }
 
+    /// Whether the app is in the foreground and active now (Android: the
+    /// activity is resumed; iOS: the application state is `.active`).
+    pub fn foreground(&self) -> Result<bool> {
+        self.call::<ForegroundReply>("foreground", ())
+            .map(|r| r.active)
+    }
+
+    /// The app's appearance for the native window (`None`: the system's):
+    /// Android's night mode (the window background and, from Android 12,
+    /// the launch screen on the next start), iOS's interface style.
+    pub fn set_theme(&self, theme: Option<Theme>) -> Result<()> {
+        let theme = match theme {
+            Some(Theme::Light) => "light",
+            Some(Theme::Dark) => "dark",
+            None => "system",
+        };
+        self.call::<serde_json::Value>("setTheme", serde_json::json!({ "theme": theme }))
+            .map(drop)
+    }
+
     /// The system bars' icons: light (`true`, for a dark app) or dark.
     pub fn set_status_bar(&self, light_icons: bool) -> Result<()> {
         let style = if light_icons { "light" } else { "dark" };
@@ -119,9 +151,9 @@ impl<R: Runtime> DwDevice<R> {
     }
 
     /// Keeps the window out of screenshots and recordings (Android:
-    /// `FLAG_SECURE`), or covers it in the app switcher and while the
-    /// screen is captured (iOS, which cannot block a screenshot). Returns
-    /// once the window has it.
+    /// `FLAG_SECURE`), or covers it whenever the app is not active (the app
+    /// switcher's snapshot) and while the screen is captured (iOS, which
+    /// cannot block a screenshot). Returns once the window has it.
     pub fn set_secure(&self, on: bool) -> Result<()> {
         self.call::<serde_json::Value>("setSecure", serde_json::json!({ "on": on }))
             .map(drop)
@@ -139,7 +171,9 @@ impl<R: Runtime> DwDevice<R> {
             std::fs::create_dir_all(&dir)?;
             let name = std::path::Path::new(&file.name)
                 .file_name()
-                .ok_or(Error::Unsupported)?;
+                .ok_or_else(|| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidInput, "no file name")
+                })?;
             let target = dir.join(name);
             std::fs::write(&target, &file.data)?;
             path = Some(target.to_string_lossy().into_owned());

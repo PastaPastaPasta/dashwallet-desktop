@@ -1604,6 +1604,12 @@ select.verbatim,
   filter: brightness(0.96); /* UX-SPEC §3.2: buttons darken 4 % on hover */
 }
 
+/* An action bar (components/ActionBar.tsx) around a control that sits in its parent's own flow in a
+   window: no box of its own there; the compact layout pins it. */
+.action-bar-inline {
+  display: contents;
+}
+
 .dash-button-fill {
   width: 100%;
 }
@@ -4348,6 +4354,11 @@ select.verbatim,
 
 .lock-field::placeholder {
   color: var(--dw-c-gray400);
+}
+
+/* Forgot passphrase and Quick Receive: items of the column in a window (a phone puts them in a row). */
+.lock-links {
+  display: contents;
 }
 
 .lock-error {
@@ -10223,4 +10234,15 @@ a[href]:hover {
 /* Join's invitation scan: Back is the sheet's footer, apart from the scan sources. */
 .claim-qr-footer {
   margin-top: var(--dw-space-m);
+}
+
+/* A control only the compact (phone) layout draws (a More menu, a Filters button): a regular window
+   never shows it, and compact-*.css lays it out. */
+html:not([data-layout="compact"]) .compact-only {
+  display: none !important;
+}
+
+/* The recovery-phrase field's label row: the label alone in a window (a phone adds Paste beside it). */
+.phrase-input-head {
+  display: contents;
 }

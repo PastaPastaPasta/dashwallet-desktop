@@ -13,6 +13,7 @@ import { useLaunch } from "../../app/App";
 import { ui, useUi } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { AmountText, DashButton, Icon } from "../../components/basics";
+import { DetailPane } from "../../components/DetailPane";
 import { EmptyState, LoadingState } from "../../components/history";
 import { showToast } from "../../components/toast";
 import { useDisplay, type Display } from "../../format/display";
@@ -396,17 +397,19 @@ function ProposalsView({
           </section>
         </div>
         {current && (
-          <ProposalPane
-            row={current}
-            nodes={voting.get(current.hash)}
-            info={info}
-            wallet={wallet}
-            network={network}
-            onVote={() => {
-              setSelected(current.hash);
-              onVote(current);
-            }}
-          />
+          <DetailPane chosen={selected === current.hash} title={current.name} testId="proposal-detail-sheet" onClose={() => setSelected(null)}>
+            <ProposalPane
+              row={current}
+              nodes={voting.get(current.hash)}
+              info={info}
+              wallet={wallet}
+              network={network}
+              onVote={() => {
+                setSelected(current.hash);
+                onVote(current);
+              }}
+            />
+          </DetailPane>
         )}
       </div>
     );

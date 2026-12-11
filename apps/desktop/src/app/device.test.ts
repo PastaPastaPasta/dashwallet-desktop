@@ -27,14 +27,16 @@ describe("webDeviceInfo", () => {
     expect(webDeviceInfo(ANDROID, "").capabilities).toMatchObject({ haptics: false, share: false });
   });
 
-  it("gives a desktop window its desktop-only facts", () => {
-    expect(webDeviceInfo(MAC, "").capabilities).toMatchObject({ fileDialogs: true, tray: true, selfUpdate: true, fileSystemPaths: true });
-    expect(webDeviceInfo(ANDROID, "").capabilities).toMatchObject({ fileDialogs: false, tray: false, selfUpdate: false, fileSystemPaths: false });
+  it("keeps paths, start at login and self-update for a computer; a phone has none of them", () => {
+    const desktop = { fileManager: true, launchAtLogin: true, selfUpdate: true };
+    expect(webDeviceInfo(MAC, "").capabilities).toMatchObject(desktop);
+    expect(webDeviceInfo(IPHONE, "").capabilities).toMatchObject({ fileManager: false, launchAtLogin: false, selfUpdate: false });
+    expect(webDeviceInfo(ANDROID, "").capabilities).toMatchObject({ fileManager: false, launchAtLogin: false, selfUpdate: false });
   });
 });
 
 describe("fromNative", () => {
-  it("takes the shell's facts and turns off a flag the shell does not know", () => {
+  it("takes the shell's facts; biometrics stay off until the shell reports them", () => {
     const info = fromNative({
       os: "android",
       mobile: true,
@@ -45,15 +47,12 @@ describe("fromNative", () => {
         systemBack: true,
         screenProtection: true,
         notifications: true,
-        statusBar: true,
         maps: true,
-        fileDialogs: false,
-        tray: false,
-        autostart: false,
+        fileManager: false,
+        launchAtLogin: false,
         selfUpdate: false,
-        fileSystemPaths: false,
       },
     });
-    expect(info).toMatchObject({ os: "android", mobile: true, capabilities: { haptics: true, screenProtection: true, biometrics: false } });
+    expect(info).toMatchObject({ os: "android", mobile: true, capabilities: { haptics: true, screenProtection: true, fileManager: false, biometrics: false } });
   });
 });

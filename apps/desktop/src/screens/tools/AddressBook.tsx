@@ -11,7 +11,8 @@ import { useBackend, useQrMatrix } from "../../api/queries";
 import { fileErrorText, saveText } from "../../app/files";
 import { navigate } from "../../app/ui";
 import { DashButton } from "../../components/basics";
-import { CopyValue } from "../../components/detail";
+import { DataList } from "../../components/DataList";
+import { CopyValue, middleTruncate } from "../../components/detail";
 import { addressBookEmpty, type AddressBookStep } from "../../components/emptyStates";
 import { EmptyState, focusWhenIdle, LoadingState } from "../../components/history";
 import { QrCode, QrPlaceholder } from "../../components/qr";
@@ -93,29 +94,29 @@ function AddressList({
         <AddressBookEmpty model={model} actions={steps} />
       ) : (
         <div className="table-card">
-          <table className="data-table address-book-table" data-testid="address-book-table">
-            <caption className="sr-only">{model.purpose === "send" ? t("tools.addressBook.sending") : t("tools.addressBook.receiving")}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{t("tools.addressBook.columns.label")}</th>
-                <th scope="col">{t("tools.addressBook.columns.address")}</th>
-                <th scope="col">
-                  <span className="sr-only">{t("tools.addressBook.columns.actions")}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {entries.map((e) => (
-                <tr key={e.address} data-testid={`address-book-entry-${e.address}`} onDoubleClick={onOpen && (() => onOpen(e))}>
-                  <td>{e.label ? <bdi>{e.label}</bdi> : model.labelText(e)}</td>
-                  <td className="mono address-cell">
-                    <bdi>{e.address}</bdi>
-                  </td>
-                  <td className="row-actions">{actions(e)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <DataList
+            testId="address-book-table"
+            className="address-book-table"
+            caption={model.purpose === "send" ? t("tools.addressBook.sending") : t("tools.addressBook.receiving")}
+            rows={entries}
+            rowKey={(e) => e.address}
+            rowTestId={(e) => `address-book-entry-${e.address}`}
+            rowProps={(e) => ({ onDoubleClick: onOpen && (() => onOpen(e)) })}
+            onOpen={onOpen}
+            detailActions={(e) => actions(e)}
+            columns={[
+              { id: "label", header: t("tools.addressBook.columns.label"), cell: (e) => (e.label ? <bdi>{e.label}</bdi> : model.labelText(e)), phone: "title" },
+              {
+                id: "address",
+                header: t("tools.addressBook.columns.address"),
+                className: "mono address-cell",
+                cell: (e) => <bdi>{e.address}</bdi>,
+                phoneCell: (e) => <bdi className="mono">{middleTruncate(e.address)}</bdi>,
+                phone: "subtitle",
+              },
+              { id: "actions", header: t("tools.addressBook.columns.actions"), headerHidden: true, className: "row-actions", cell: actions, phone: "none" },
+            ]}
+          />
         </div>
       )}
     </>

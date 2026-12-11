@@ -4,21 +4,118 @@
 // wipe (D16).
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { LockStatus } from "../../api/generated/types";
 import { keys, useBackend, useBackupDirectory, useLockStatus } from "../../api/queries";
+import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
 import { useT } from "../../i18n";
+import { LockModel } from "../../onboarding/lock";
 import { useModel } from "../../onboarding/model";
 import { PassphraseText } from "../../onboarding/passphrase";
 import { AUTO_LOCK_CHOICES, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SPEND_LIMITS, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel } from "../../settings/security";
-import { useLockTimer } from "../LockScreen";
+import { biometricLabel, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./General";
 import { Done, Hint, NotYetRow, Problem, SettingsCard } from "./parts";
+
+/** A phone's Face ID or fingerprint unlock for the open wallet: its passphrase kept in the OS
+ * keystore behind the biometric prompt, the one the lock screen asks for. Turning it on checks the
+ * passphrase first (a grant, revoked at once). */
+function BiometricUnlockRow({ walletId, encrypted }: { walletId: string | null; encrypted: boolean }) {
+  const t = useT();
+  const b = useBackend();
+  const id = useId();
+  const keystore = device.biometricKeystore;
+  const [on, setOn] = useState<boolean | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    if (!keystore || !walletId) return;
+    let live = true;
+    keystore.has(walletId).then((v) => live && setOn(v), () => live && setOn(false));
+    return () => void (live = false);
+  }, [keystore, walletId]);
+  // The passphrase check counts as an attempt, as every vault passphrase prompt does (D12).
+  const [lock] = useState(() => new LockModel(b));
+  useModel(lock);
+  useLockTimer(lock);
+  const mounted = useRef(true);
+  useEffect(() => () => void (mounted.current = false), []);
+  const turnOn = async (passphrase: string) => {
+    if (!keystore || !walletId) return;
+    setProblem(null);
+    let grant: string | null = null;
+    const checked = await lock.attempt(passphrase, async (pass) => {
+      grant = (await b.authorize({ kind: "changeCredential" }, null, { kind: "passphrase", passphrase: pass })).id;
+    });
+    if (grant) b.revokeGrant(grant).catch(() => undefined);
+    if (!checked || !mounted.current) return;
+    setBusy(true);
+    const kept = await keystore.store(walletId, passphrase).catch(() => false);
+    if (!mounted.current) return;
+    setBusy(false);
+    if (kept) {
+      setOn(true);
+      device.haptic("success");
+    }
+    setAsking(false);
+  };
+  const turnOff = async () => {
+    if (!keystore || !walletId) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await keystore.remove(walletId);
+      setOn(false);
+    } catch {
+      setProblem(t("settings.security.biometric.failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const title = biometricLabel(t);
+  const hint = !keystore ? SecurityText.quickUnlockWhy : !encrypted ? t("settings.security.biometric.needsEncryption") : t("settings.security.biometric.hint");
+  return (
+    <>
+      <label className="checkbox-row" data-testid="settings-biometric-row">
+        <input
+          type="checkbox"
+          role="switch"
+          data-testid="settings-biometric-unlock"
+          checked={on === true}
+          disabled={!keystore || !walletId || !encrypted || busy || on === null}
+          aria-describedby={`${id}-hint`}
+          onChange={(e) => {
+            if (!e.target.checked) return void turnOff();
+            setAsking(true);
+            void lock.load();
+          }}
+        />
+        {title}
+      </label>
+      <Hint id={`${id}-hint`}>{hint}</Hint>
+      <Problem text={problem} testId="settings-biometric-failed" />
+      {asking && (
+        <Sheet title={title} width="small" testId="settings-biometric-sheet" closable={!busy && !lock.working} onClose={() => setAsking(false)}>
+          <p className="sheet-text">{t("settings.security.biometric.confirm")}</p>
+          <PassphrasePrompt
+            testId="settings-biometric-passphrase"
+            error={lock.message}
+            busy={busy || lock.working}
+            disabled={lock.blocked}
+            submitLabel={t("settings.security.biometric.turnOn")}
+            onSubmit={turnOn}
+          />
+        </Sheet>
+      )}
+    </>
+  );
+}
 
 type SecuritySheet = "encrypt" | "change" | "wipe" | null;
 
@@ -27,7 +124,7 @@ type SecuritySheet = "encrypt" | "change" | "wipe" | null;
  * held meanwhile (D33, D38). */
 let wipeAcrossLock: WipeModel | null = null;
 
-export function SecurityTab() {
+export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
   const t = useT();
   const lock = useLockStatus();
   const { prefs, save, problem } = useSavePrefs();
@@ -69,12 +166,16 @@ export function SecurityTab() {
         </div>
       </SettingsCard>
       <SettingsCard title={t("settings.security.unlocking")} testId="settings-unlocking">
-        <NotYetRow
-          testId="settings-quick-unlock"
-          title={t("settings.security.quickUnlock")}
-          label={SecurityText.quickUnlockUnavailable}
-          why={SecurityText.quickUnlockWhy}
-        />
+        {device.info.mobile ? (
+          <BiometricUnlockRow walletId={walletId} encrypted={encrypted} />
+        ) : (
+          <NotYetRow
+            testId="settings-quick-unlock"
+            title={t("settings.security.quickUnlock")}
+            label={SecurityText.quickUnlockUnavailable}
+            why={SecurityText.quickUnlockWhy}
+          />
+        )}
         <div className="settings-row">
           <label className="settings-row-title" htmlFor={`${id}-auto-lock`}>
             {t("settings.security.autoLock")}

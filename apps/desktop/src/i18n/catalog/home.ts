@@ -5,7 +5,9 @@ export const home = {
   hero: {
     label: "Balance",
     show: "Click to show balance",
+    "show@mobile": "Tap to show balance",
     hide: "Click to hide balance",
+    "hide@mobile": "Tap to hide balance",
     unavailableTitle: "Not available until sync completes",
     unavailable: "Balance unavailable",
     /** A breakdown amount that could not be read; shown as "—", said to screen readers. */
@@ -88,6 +90,7 @@ export const home = {
       "Keep {wallet}. A recovery phrase alone may leave out addresses this wallet scanned with a larger lookahead. DashPay Desktop still holds the coins this payment was using. The rest of the wallet works as usual.",
     keepNoPhrase:
       "DashPay Desktop stopped this payment but still holds the coins it was using, and this version can't release them on its own. Keep {wallet}: don't remove it to get them back. It was added from a seed without a recovery phrase, so it can't be restored from a phrase, and removing it deletes its keys from this computer. Coins the payment didn't spend stay held in {wallet}: they're still yours, but this version won't spend them. The rest of {wallet} works as usual.",
+    "keepNoPhrase@mobile": "DashPay Desktop stopped this payment but still holds the coins it was using, and this version can't release them on its own. Keep {wallet}: don't remove it to get them back. It was added from a seed without a recovery phrase, so it can't be restored from a phrase, and removing it deletes its keys from this device. Coins the payment didn't spend stay held in {wallet}: they're still yours, but this version won't spend them. The rest of {wallet} works as usual.",
     keepLegacy:
       "DashPay Desktop stopped this payment but still holds the coins it was using, and this version can't release them on its own. Keep {wallet}: don't remove it to get them back. It was added from a Dash Core wallet.dat that uses older addresses a recovery phrase doesn't restore, so removing and restoring it would leave some of its coins out. Coins the payment didn't spend stay held in {wallet}: they're still yours, but this version won't spend them. The rest of {wallet} works as usual.",
   },
@@ -122,6 +125,7 @@ export const home = {
   backupReminder: {
     title: "Back up your wallet",
     text: "Your wallet has funds and has not been backed up. Keep a copy of your recovery phrase so you can restore your funds if this computer is lost.",
+    "text@mobile": "Your wallet has funds and has not been backed up. Keep a copy of your recovery phrase so you can restore your funds if this device is lost.",
     backup: "Back up now",
     later: "Remind me tomorrow",
     dismiss: "Dismiss",
@@ -152,6 +156,8 @@ export const home = {
     tryAgain: "Try again",
     loading: "Loading transactions",
     seeAll: "See all transactions",
+    /** The History header's link to Activity on a phone. */
+    seeAllShort: "See all",
     bip39Restored: "This wallet was restored with a BIP39 passphrase. A wrong passphrase gives an empty wallet: if you expected funds here, remove it and restore again with the exact passphrase.",
   },
   /** The Unfinished transfers sheet: a lock's transaction ID, copied. */

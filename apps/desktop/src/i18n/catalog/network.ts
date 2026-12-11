@@ -17,6 +17,7 @@ export const network = {
   opening: "Opening {network}…",
   confirmTitle: "Switch to {network}?",
   confirmText: "DashPay Desktop locks this wallet and opens {to}. Payments you haven't sent are dropped. Your {from} wallet stays on this computer.",
+  "confirmText@mobile": "DashPay Desktop locks this wallet and opens {to}. Payments you haven't sent are dropped. Your {from} wallet stays on this device.",
   confirmPending: "Unfinished transfers and locks stay on {from}. You can finish them after switching back.",
   confirm: "Switch",
   checking: "Checking for unfinished transfers…",

@@ -116,15 +116,16 @@ mod tests {
             .collect()
     }
 
+    /// The one capability that is no api module: the official barcode
+    /// scanner's own commands on Android and iOS (app/device.ts).
+    const MOBILE: &str = "mobile";
+
     /// Each domain's commands are granted in `capabilities/<domain>.json`
     /// (the self-test's in `capabilities-selftest/selftest.json`), to the
     /// main window only, and nothing else is granted: no command another
     /// file declares, no plugin beyond event listening. With `build.rs`
     /// deriving the permissions from the same files, a command without a
     /// grant cannot be called and a grant without a command does not build.
-    /// The one capability that is no api module (see below).
-    const MOBILE: &str = "mobile";
-
     #[test]
     fn every_command_is_granted_in_its_domain_file() {
         let conf: serde_json::Value =

@@ -7,7 +7,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.app.UiModeManager
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Vibrator
@@ -38,6 +41,12 @@ class PingArgs {
 class BarArgs {
   /** "light": light icons (a dark app); "dark": dark icons. */
   var style: String = "dark"
+}
+
+@InvokeArg
+class ThemeArgs {
+  /** "light", "dark" or "system". */
+  var theme: String = "system"
 }
 
 @InvokeArg
@@ -98,7 +107,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   private fun pushInsets() {
     val names = arrayOf("top", "right", "bottom", "left")
     val js = names.indices.joinToString("") {
-      "s.setProperty('--dw-native-safe-${names[it]}','${insets[it]}px');"
+      "s.setProperty('--native-safe-${names[it]}','${insets[it]}px');"
     }
     webView?.post {
       webView?.evaluateJavascript("(function(){var s=document.documentElement&&document.documentElement.style;if(s){$js}})()", null)
@@ -109,6 +118,16 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   fun ping(invoke: Invoke) {
     val args = invoke.parseArgs(PingArgs::class.java)
     invoke.resolve(JSObject().put("value", args.value ?: ""))
+  }
+
+  /** Whether the activity is resumed (shell::mobile's Auto-Lock in the background). */
+  @Command
+  fun foreground(invoke: Invoke) {
+    activity.runOnUiThread {
+      val resumed = (activity as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.currentState
+        ?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == true
+      invoke.resolve(JSObject().put("active", resumed))
+    }
   }
 
   /** What this device has. */
@@ -129,6 +148,32 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       val darkIcons = args.style != "light"
       controller.isAppearanceLightStatusBars = darkIcons
       controller.isAppearanceLightNavigationBars = darkIcons
+      invoke.resolve()
+    }
+  }
+
+  /** The app's night mode: the window background now and, from Android 12, the launch screen of
+   * the next start (the system keeps the application night mode). */
+  @Command
+  fun setTheme(invoke: Invoke) {
+    val args = invoke.parseArgs(ThemeArgs::class.java)
+    activity.runOnUiThread {
+      val night = when (args.theme) {
+        "dark" -> true
+        "light" -> false
+        else -> (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+          Configuration.UI_MODE_NIGHT_YES
+      }
+      if (Build.VERSION.SDK_INT >= 31) {
+        val mode = when (args.theme) {
+          "dark" -> UiModeManager.MODE_NIGHT_YES
+          "light" -> UiModeManager.MODE_NIGHT_NO
+          else -> UiModeManager.MODE_NIGHT_AUTO
+        }
+        activity.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(mode)
+      }
+      // The renderer's canvas colours, as in the app's res/values*/colors.xml (dw_canvas).
+      activity.window.setBackgroundDrawable(ColorDrawable(if (night) 0xFF141519.toInt() else 0xFFF7F7F7.toInt()))
       invoke.resolve()
     }
   }
@@ -189,8 +234,16 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
 
   @ActivityCallback
   fun shareClosed(invoke: Invoke, result: ActivityResult) {
+    // The chosen-target broadcast can land just after the chooser closes: give it a moment.
+    webView?.postDelayed({
+      chosenReceiver?.let { runCatching { activity.unregisterReceiver(it) } }
+      chosenReceiver = null
+      invoke.resolve(JSObject().put("outcome", if (shareChosen) "shared" else "cancelled"))
+    }, 300) ?: invoke.resolve(JSObject().put("outcome", if (shareChosen) "shared" else "cancelled"))
+  }
+
+  override fun onDestroy() {
     chosenReceiver?.let { runCatching { activity.unregisterReceiver(it) } }
     chosenReceiver = null
-    invoke.resolve(JSObject().put("outcome", if (shareChosen) "shared" else "cancelled"))
   }
 }
