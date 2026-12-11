@@ -5,20 +5,18 @@
 
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type WheelEvent } from "react";
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
-import { useCompact } from "../app/layout";
 import { mark } from "../app/startup";
-import { navigate, openPayForm, openScanner, ui, useUi } from "../app/ui";
+import { navigate, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useStatusBarOver } from "../app/statusBar";
 import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AmountText, DashButton, Icon, NetworkCapsule, VisuallyHidden } from "../components/basics";
+import { AmountText, DashButton, NetworkCapsule, VisuallyHidden } from "../components/basics";
 import { historyEmptyCopy, listDisplay, optionalHistorySource, sourceGap, type ListArrival, type ListSource } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
 import { Sheet } from "../components/sheet";
-import type { UsedIcon } from "../components/icons";
 import { useContactsOwner } from "../contacts/queries";
 import { dashpayKeys, useStatusInputs } from "../dashpay/queries";
 import { homeCard, type CardActionKind } from "../dashpay/status";
@@ -55,6 +53,7 @@ import { SendRoutesCard } from "./pay/SendRoute";
 import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
 import { SAVED_LINKS_KEY } from "./SavedLinks";
+import { ShortcutCard } from "./HomeShortcuts";
 
 /** dash-qt's overview shows this many recent transactions; adjacent mixing rows fold into one. */
 const RECENT_COUNT = 5;
@@ -313,41 +312,6 @@ function HeroFiat({ fiat, duffs, hidden }: { fiat: Fiat; duffs: number; hidden: 
   );
 }
 
-// U-03 D16: the Home shortcut bar; Back up comes with the recovery phrase (U-02).
-// Transfer opens the sheet at Dash wallet → Shielded, or → Platform when Shielded is not active.
-// Titles are read at render, so a language change shows at once.
-// A phone (the compact layout) scans where the desktop backs up: Back up stays in More ▸ Settings.
-const SHORTCUTS: { id: string; icon: UsedIcon; title: () => string; run: ((transfer: () => void) => void) | null; why?: () => string; layout?: "compact" | "regular" }[] = [
-  { id: "receive", icon: "shortcutReceive", title: () => t("home.shortcuts.receive"), run: () => navigate("receive") },
-  { id: "send", icon: "shortcutSend", title: () => t("home.shortcuts.send"), run: () => openPayForm() },
-  { id: "scan", icon: "shortcutScanQR", title: () => t("home.shortcuts.scan"), run: openScanner, layout: "compact" },
-  { id: "transfer", icon: "transfer", title: () => t("transfer.shortcut"), run: (transfer) => transfer() },
-  { id: "backup", icon: "shortcutBackup", title: () => t("home.shortcuts.backup"), run: () => navigate("settings", { settingsTab: "backups" }), layout: "regular" },
-];
-
-function ShortcutCard({ onTransfer }: { onTransfer: () => void }) {
-  const tr = useT();
-  const layout = useCompact() ? "compact" : "regular";
-  return (
-    <nav className="shortcut-card" aria-label={tr("home.shortcuts.label")} data-testid="shortcut-card">
-      {SHORTCUTS.filter((s) => (s.layout ?? layout) === layout).map((s) => (
-        <button
-          key={s.id}
-          type="button"
-          className="shortcut-item"
-          data-testid={`shortcut-${s.id}`}
-          aria-disabled={s.run ? undefined : "true"}
-          title={s.why?.()}
-          onClick={() => s.run?.(onTransfer)}
-        >
-          <Icon id={s.icon} size={46} className="shortcut-icon" />
-          <span className="shortcut-title">{s.title()}</span>
-        </button>
-      ))}
-    </nav>
-  );
-}
-
 /** DP1-08: the DashPay status card (D13), none in the steady state (D2). */
 function HomeDashPayCard({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const b = useBackend();
@@ -598,7 +562,12 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             hero={hero}
             percent={syncing ? percent : null}
           />
-          <ShortcutCard onTransfer={() => transfer.start(defaultRoute(transferPools))} />
+          <ShortcutCard
+            walletId={walletId}
+            network={network}
+            shieldedActive={transferPools.shielded?.active === true}
+            actions={{ transfer: () => transfer.start(defaultRoute(transferPools)), shielded: () => transfer.start("coreToShielded") }}
+          />
         </div>
         <div className="page-column">
           <HomeDashPayCard walletId={walletId} network={network} />

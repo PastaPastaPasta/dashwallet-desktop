@@ -1,0 +1,126 @@
+// Home's shortcut bar (U-03 D16), as each wallet's user arranges it. The catalog lists every
+// destination the bar can hold; one shows only where this build and this wallet have it (`shows`),
+// so a choice saved where a destination existed and opened where it doesn't is skipped and the bar
+// fills its slot from the defaults. Adding a destination is one entry here (another screen's lane
+// adds Buy Dash beside Explore this way). The choice is saved per wallet with the other display
+// settings (`UiSettings.homeShortcuts`, dw-app `settings.json`); a wallet with none shows the
+// defaults, which are what the bar always showed.
+
+/** Where a shortcut can lead; ids are saved, so an id is never renamed. */
+export type ShortcutId =
+  | "receive"
+  | "send"
+  | "scan"
+  | "transfer"
+  | "payContact"
+  | "requestAmount"
+  | "swap"
+  | "explore"
+  | "coinJoin"
+  | "shielded"
+  | "backup"
+  | "walletConnect"
+  | "activity"
+  | "lock";
+
+/** What decides whether a destination is there. */
+export interface ShortcutContext {
+  compact: boolean;
+  /** Explore (gift cards) is turned on for this network. */
+  explore: boolean;
+  /** WalletConnect is turned on (testnet). */
+  walletConnect: boolean;
+  /** The wallet has a DashPay username, so it has contacts. */
+  joined: boolean;
+  /** The wallet can be locked (it has a passphrase and is unlocked). */
+  canLock: boolean;
+  /** Shielded is active on this network. */
+  shielded: boolean;
+}
+
+export interface ShortcutDef {
+  id: ShortcutId;
+  shows: (ctx: ShortcutContext) => boolean;
+}
+
+const always = () => true;
+
+/** Every destination, in the order the editor lists them. */
+export const SHORTCUTS: readonly ShortcutDef[] = [
+  { id: "receive", shows: always },
+  { id: "send", shows: always },
+  { id: "scan", shows: always },
+  { id: "transfer", shows: always },
+  { id: "payContact", shows: (c) => c.joined },
+  { id: "requestAmount", shows: always },
+  { id: "swap", shows: always },
+  { id: "explore", shows: (c) => c.explore },
+  { id: "coinJoin", shows: always },
+  { id: "shielded", shows: (c) => c.shielded },
+  { id: "backup", shows: always },
+  { id: "walletConnect", shows: (c) => c.walletConnect },
+  { id: "activity", shows: always },
+  { id: "lock", shows: (c) => c.canLock },
+];
+
+export const SHORTCUT_SLOTS = 4;
+
+/** The bar a wallet starts with: a phone scans where a computer backs up. */
+export const defaultShortcuts = (compact: boolean): ShortcutId[] =>
+  compact ? ["receive", "send", "scan", "transfer"] : ["receive", "send", "transfer", "backup"];
+
+/** The destinations this context offers, in catalog order. */
+export const available = (ctx: ShortcutContext): ShortcutId[] => SHORTCUTS.filter((s) => s.shows(ctx)).map((s) => s.id);
+
+/** The four the bar shows: the saved ones that are there, in their order, each once; a slot left
+ * empty takes the next default, then the next destination, that is there and not shown yet. */
+export function shownShortcuts(saved: readonly string[] | undefined, ctx: ShortcutContext): ShortcutId[] {
+  const offered = new Set(available(ctx));
+  const out: ShortcutId[] = [];
+  const add = (id: string) => {
+    if (out.length < SHORTCUT_SLOTS && offered.has(id as ShortcutId) && !out.includes(id as ShortcutId)) out.push(id as ShortcutId);
+  };
+  for (const id of saved ?? []) add(id);
+  for (const id of defaultShortcuts(ctx.compact)) add(id);
+  for (const id of offered) add(id);
+  return out;
+}
+
+/** `bar` with slot `slot` set to `id`; an id already on the bar swaps places with it. */
+export function placeShortcut(bar: readonly ShortcutId[], slot: number, id: ShortcutId): ShortcutId[] {
+  const next = [...bar];
+  const at = next.indexOf(id);
+  if (at === slot) return next;
+  if (at >= 0) next[at] = next[slot];
+  next[slot] = id;
+  return next;
+}
+
+/** `bar` with slot `slot` moved one place left (`-1`) or right (`1`); unchanged at an end. */
+export function moveShortcut(bar: readonly ShortcutId[], slot: number, by: -1 | 1): ShortcutId[] {
+  const to = slot + by;
+  if (to < 0 || to >= bar.length) return [...bar];
+  const next = [...bar];
+  [next[slot], next[to]] = [next[to], next[slot]];
+  return next;
+}
+
+/** How many wallets' bars the settings keep (dw-app `MAX_SHORTCUT_WALLETS`). */
+export const MAX_SHORTCUT_WALLETS = 256;
+
+/** The settings' map with `walletId`'s bar set; the defaults remove its entry. A map that would hold
+ * more bars than the settings keep drops those of wallets not in `wallets` (removed since; the map
+ * spans every network, so it is pruned only then). */
+export function withShortcuts(
+  map: Readonly<Record<string, string[]>>,
+  walletId: string,
+  bar: readonly ShortcutId[] | null,
+  wallets: readonly string[] = [],
+): Record<string, string[]> {
+  const next = { ...map };
+  if (bar === null) delete next[walletId];
+  else next[walletId] = [...bar];
+  if (Object.keys(next).length <= MAX_SHORTCUT_WALLETS || wallets.length === 0) return next;
+  const keep = new Set([walletId, ...wallets]);
+  return Object.fromEntries(Object.entries(next).filter(([id]) => keep.has(id)));
+}
