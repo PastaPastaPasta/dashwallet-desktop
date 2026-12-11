@@ -10,7 +10,7 @@ use tauri::Manager;
 use zeroize::Zeroizing;
 
 use crate::device_unlock::fake::{FakeStore, Outcome};
-use crate::device_unlock::{DeviceSecret, DeviceStoreError};
+use crate::device_unlock::{DeviceSecret, DeviceStoreError, DeviceUnavailableReason};
 use crate::ipc_tests::Demo;
 use crate::pin_unlock::{
     self, AttemptRecord, BootClock, BootInstant, OpenError, PIN_MAX_ATTEMPTS, PinItems, PinRefusal,
@@ -866,6 +866,27 @@ fn set_a_pin_with_a_wrong_passphrase_writes_nothing() {
     );
     assert!(pin_entries(&store).is_empty(), "{:?}", pin_entries(&store));
     assert!(!session_dir(&demo).join("pin-unlock.json").exists());
+}
+
+/// The passphrase is checked before the PIN slot is written: a store that
+/// would refuse the write is never asked, so a crash after a wrong
+/// passphrase cannot leave a PIN slot behind.
+#[test]
+fn set_a_pin_checks_the_passphrase_before_writing() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok("create_vault", json!({ "passphrase": "typed words" }));
+    store.set_unavailable(Some(DeviceUnavailableReason::NoHardware));
+    demo.err(
+        "passphrase_to_pin",
+        json!({ "passphrase": "other words", "newPin": PIN }),
+        "vault.wrong_passphrase",
+    );
+    demo.err(
+        "passphrase_to_pin",
+        json!({ "passphrase": "typed words", "newPin": PIN }),
+        "app.pin_unavailable",
+    );
 }
 
 #[test]

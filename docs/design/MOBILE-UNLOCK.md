@@ -369,7 +369,9 @@ One mutex (the store's prompt lock) serialises every PIN attempt, so two never r
 `pin_unlock::attempt`:
 
 1. Read the record. Missing or undecodable while the seal exists counts as tampering: seven failures
-   just now (three attempts left, and the wait for the eighth runs).
+   just now, written back at once (three attempts left, after the wait for the eighth). With the
+   seal gone too, the PIN is destroyed. A PIN that is not six digits is refused before this
+   (`app.pin_rejected`) and counts nothing: it can never be right.
 2. At `PIN_MAX_ATTEMPTS` (10, the brief's cap; the vault throttle itself has none): destroy the seal,
    the record and the biometric item; `app.pin_destroyed`.
 3. During a wait: `app.pin_wait` (`retryAfter.secs`); nothing is counted, not even the right PIN is
@@ -377,7 +379,8 @@ One mutex (the store's prompt lock) serialises every PIN attempt, so two never r
 4. Write the record with one more failure, durably (`put_bound` returns after fsync + rename on
    Android, `SecItemUpdate` on iOS). Only then:
 5. Read the seal and open it. Right: reset the record, return S. Wrong: `app.pin_wrong`
-   (`attemptsLeft` once ≤ 3), or at the tenth, destroy everything and `app.pin_destroyed`.
+   (`attemptsLeft` once ≤ 3), or at the tenth, destroy everything and `app.pin_destroyed`. A seal
+   that is not a seal (truncated, another version) is destroyed too.
 
 A process killed between 4 and 5 leaves the attempt counted. Waits follow the vault throttle's
 schedule (`dw_vault::throttle_wait_secs`: free for three, then 60 s × 6^(n−3)) on the **boot clock**
@@ -392,14 +395,15 @@ counts no PIN attempt: a cancel or a failed match is the OS's (its own lockout a
 | --- | --- |
 | `create_vault_with_pin(pin)` | new S, PIN slot (index pending → record → seal), vault created with hex(S), slot committed |
 | `recover_with_pin(wallet, phrase, bip39, pin)` | as `recover_with_device`, onto a new PIN slot; the old device, biometric and PIN-biometric slots go |
-| `unlock_with_pin(pin, mixingOnly)` | one attempt, then `Vault::unlock` with hex(S) |
+| `unlock_with_pin(pin, mixingOnly)` | one attempt, then `Vault::unlock` with hex(S); a device slot or slot B a cut-short conversion left goes |
 | `unlock_with_biometrics` on a PIN wallet | the biometric item (prompt), then `Vault::unlock`; invalidated → the item goes, `app.pin_biometric_changed` |
 | `CredentialSpec::Pin` / `::Biometric` | grants, `destroy_vault`; the biometric one is refused before any prompt for `revealSecret`, `changeCredential` and `wipe` (`app.pin_required`) |
 | `change_pin(old, new)` | one attempt with the old PIN, then S re-sealed under the new one in place; the vault does not change |
-| `pin_to_passphrase(pin, new)` | attempt, mark the PIN slot superseding, change the vault passphrase hex(S) → new, forget the PIN and biometric items |
-| `passphrase_to_pin(passphrase, pin)` | a new S in a PIN slot written already marked superseding, then the vault passphrase typed → hex(S), then commit; slot B (biometric unlock of the passphrase) goes. Interrupted before the change: an unlock with the PIN finds the vault refusing S, removes the marked slot and answers `app.device_unlock_not_protected` (the wallet asks for its passphrase) |
-| `device_to_pin(pin, prompt)` | the device secret (one prompt) sealed under the PIN in a new PIN slot, then the device slot goes; the vault does not change. A PIN slot wins over a leftover device slot |
+| `pin_to_passphrase(pin, new)` | attempt, mark the PIN slot superseding, change the vault passphrase hex(S) → new, forget every device, PIN and biometric item (and slot B) |
+| `passphrase_to_pin(passphrase, pin)` | the typed passphrase checked first (one vault attempt; a wrong one writes nothing), then a new S in a PIN slot written already marked superseding, then the vault passphrase typed → hex(S), slot B off, commit. Cut short before its seal: a marked slot without a seal is no PIN slot, and the wallet takes its passphrase. Cut short after the seal, before the change: an unlock with the PIN finds the vault refusing S, removes the marked slot and answers `app.device_unlock_not_protected` (the wallet asks for its passphrase) |
+| `device_to_pin(pin, prompt)` | the device secret (one prompt), checked to open the vault (a stale one is handled as on unlock and nothing is written), sealed under the PIN in a new PIN slot, then the device slot goes; the vault does not change. A PIN slot wins over a leftover device slot, and the next PIN unlock removes it |
 | `set_pin_biometric(pin, on)` | attempt; on: the biometric item (one biometric prompt); off: it goes |
+| `remove_biometric_unlock` | on a PIN wallet, also removes the biometric item (no credential: it only removes a way in) |
 | typed passphrase / device lock on a PIN wallet | `app.pin_required`, nothing counted (`refuse_typed`, also the console's `walletpassphrase` and Back up, which refuses as for a device-protected wallet) |
 
 ## Lifecycle
@@ -463,10 +467,11 @@ it:
 
 | Attacker | PIN wallet |
 | --- | --- |
-| Thief with the phone, unlocked, app locked | Ten PIN tries in total on the vault throttle's waits (three free, then 1 min, 6 min, 36 min, 3.6 h, 21.6 h, 5.4 d, 32 d), then the items are destroyed: one in 100,000 for a random six-digit PIN. A thief who watched the PIN being typed opens the wallet; the biometric item needs the owner's finger or face and a new enrollment kills it. The phrase, Wipe and key export need the PIN itself |
+| Thief with the phone, unlocked, app locked | Ten PIN tries in total on the vault throttle's waits (three free, then 1 min, 6 min, 36 min, 3.6 h, 21.6 h, 5.4 d, 32 d, about 38 days), then the items are destroyed: one in 100,000 for a random six-digit PIN, but common PINs (123456, 000000, dates) are not refused, so a human-chosen PIN falls far more often. A thief who watched the PIN being typed opens the wallet. The biometric item needs the owner's finger or face, and a new enrollment kills it; its tries are capped by the OS lockout only, which the phone's passcode resets. The phrase, Wipe, key export and Change PIN need the PIN itself. On a phone with no screen lock this thief also has the locked phone |
 | Thief with the phone, locked | The device-bound key is usable only while the device is unlocked (`setUnlockedDeviceRequired`, `WhenUnlocked`); the thief must get past the screen lock first |
-| Backup thief (adb, cloud, iTunes) | Nothing: Android backs up no app data; on iOS the seal and record are `ThisDeviceOnly` and the vault file opens only with S |
-| Malware in the app's sandbox (or root) on the running phone | It runs as the app: it can use the device-bound key, read the seal and **roll the attempt record back or delete it** (a deleted one leaves three attempts; an old copy restores the count). It can also unwrap the seal once through the device key and guess the PIN offline on any machine at Argon2id's cost (64 MiB × 3 passes a guess: all 10^6 PINs are days on one phone core, hours on a rented server), or capture the PIN as it is typed. Neither platform offers an app a rollback-proof counter; this is disclosed, as is the matching limit of the official apps |
+| Backup thief (adb, cloud, iTunes) | Nothing on another phone: Android backs up no app data; on iOS the seal and record are `ThisDeviceOnly` and the vault file opens only with S. **Open (iOS):** an encrypted backup restored to the *same* iPhone brings `ThisDeviceOnly` items back, so a thief with the phone and its passcode could restore it to roll the attempt record back and get ten more tries each time. Proposed fix, for the iOS lane to confirm on a device first: a random install mark in a file excluded from backup (`isExcludedFromBackup`), bound into the record; a mismatch reads as tampering |
+| Malware in the app's sandbox (or root) on the running phone | It runs as the app: it can use the device-bound key, read the seal and **roll the attempt record back or delete it** (a deleted one leaves three attempts; an old copy restores the count). It can also unwrap the seal once through the device key and guess the PIN offline on any machine at Argon2id's cost (64 MiB × 3 passes a guess: all 10^6 PINs are days on one phone core, hours on a rented server), or capture the PIN as it is typed. Neither platform offers an app a rollback-proof counter; this is disclosed, as is the matching limit of the official apps. A 1.x hardening: make each guess need a hardware operation (an HMAC with a Keystore key over Argon2(PIN); an ECDH with a Secure Enclave key), so malware must guess online |
+| Compromised renderer | Ten counted tries, the PIN if the user types it into a page it controls, and one biometric touch under a prompt text it chooses (the disclosed prompt-text limit). It cannot reset the counter or reach the secure store, which no capability exposes |
 
 Where an attempt can be made without being counted: nowhere through the app (the count is written
 before the PIN is tried; a crash after the write keeps it). Outside the app: only by code that
@@ -601,6 +606,9 @@ Written, not compiled or run here. Check:
    UUID string the sandbox may read. If it fails, every attempt sees a "new boot" and waits restart
    from boot time; check the wait after a lock/sleep of several minutes reads as elapsed.
 7. `maxSecret` is 128: the seal is 77 bytes; the transfer channel's limit matches the Rust side.
+7a. Same-device restore: make an encrypted backup, fail three PINs, restore the backup to the same
+    iPhone, and see whether the attempt record comes back at zero (see the backup row of the threat
+    model). If it does, the install mark is needed before release.
 8. No Secure Enclave wrap: the seal's key is a Keychain item, not an SE key. Wrapping it with an SE
    P-256 key (ECIES, no access control) would stop an attacker who reads the Keychain off a
    jailbroken phone from copying the seal elsewhere; it was not done because it cannot be tested
