@@ -7,6 +7,7 @@
 
 import type { Backend } from "../api/backend";
 import { hasCode, isAppError, retryAfterSecs } from "../api/backend";
+import { isBiometricCredential } from "../app/deviceUnlock";
 import type { LockStateName, LockStatus } from "../api/generated/types";
 import { t } from "../i18n";
 import { failureText, Model, tryAgainIn } from "./model";
@@ -159,6 +160,9 @@ export class LockModel extends Model {
       } else if (hasCode(e, "vault.throttled")) {
         this.#wait(retryAfterSecs(e));
         this.message = tryAgainIn(retryAfterSecs(e));
+      } else if (hasCode(e, "app.device_unlock_cancelled") || (isBiometricCredential(passphrase) && hasCode(e, "app.device_unlock_timeout"))) {
+        // The user chose not to answer the phone's prompt ("Use passphrase", Cancel): nothing to say.
+        this.message = null;
       } else {
         this.message = failureText(e);
       }

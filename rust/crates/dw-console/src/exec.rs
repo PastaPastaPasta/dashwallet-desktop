@@ -35,6 +35,7 @@ pub(crate) mod code {
     pub const CLIENT_IN_INITIAL_DOWNLOAD: i32 = -10;
     pub const WALLET_UNLOCK_NEEDED: i32 = -13;
     pub const WALLET_PASSPHRASE_INCORRECT: i32 = -14;
+    pub const WALLET_WRONG_ENC_STATE: i32 = -15;
     pub const WALLET_NOT_FOUND: i32 = -18;
     pub const WALLET_ALREADY_LOADED: i32 = -35;
     pub const INTERNAL_ERROR: i32 = -32603;
@@ -122,6 +123,9 @@ pub struct ConsoleContext {
     pub session: Arc<NetworkSession>,
     pub wallet: Option<WalletId>,
     pub grant_id: Option<String>,
+    /// The wallet takes no typed passphrase (a phone-lock wallet):
+    /// `walletpassphrase` is refused before the vault sees it.
+    pub refuse_typed_passphrase: bool,
 }
 
 impl ConsoleContext {
@@ -874,6 +878,12 @@ impl ConsoleContext {
                 Ok(Json::Null)
             }
             "walletpassphrase" => {
+                if self.refuse_typed_passphrase {
+                    return Err(rpc(
+                        code::WALLET_WRONG_ENC_STATE,
+                        "Error: this wallet unlocks with the device lock, not a passphrase.",
+                    ));
+                }
                 arity(method, args, 2, 3)?;
                 let pass = Zeroizing::new(arg(args, 0).unwrap_or_default().as_bytes().to_vec());
                 if pass.is_empty() {

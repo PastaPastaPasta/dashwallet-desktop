@@ -27,7 +27,9 @@ use zeroize::Zeroizing;
 
 use crate::dto::platform::LockOutcome;
 use crate::dto::{LockStatus, mirror_enum};
-use crate::device_unlock::{DevicePrompt, DeviceSecret, DeviceUnlockStatus, SlotKind};
+use crate::device_unlock::{
+    DevicePrompt, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, DeviceUnlockStatus, Slot, SlotKind,
+};
 use crate::error::{AppCode, AppError, EngineCode, VaultCode};
 use crate::ipc::commands;
 use crate::state::{AppState, parse_wallet_id};
@@ -561,7 +563,7 @@ enum OwnedCredential {
     /// A device secret, as the passphrase of the vault it was read for.
     Device {
         passphrase: Zeroizing<Vec<u8>>,
-        vault_id: Vec<u8>,
+        slot: Slot,
     },
 }
 
@@ -596,13 +598,15 @@ impl CredentialInput {
         session: &Arc<NetworkSession>,
     ) -> Result<OwnedCredential, AppError> {
         match self {
-            Self::Owned(c) => Ok(c),
+            Self::Owned(c) => {
+                if matches!(c, OwnedCredential::Passphrase(_)) {
+                    refuse_typed(state, session).await?;
+                }
+                Ok(c)
+            }
             Self::Device(prompt) => {
-                let (passphrase, vault_id) = device_passphrase(state, session, prompt).await?;
-                Ok(OwnedCredential::Device {
-                    passphrase,
-                    vault_id,
-                })
+                let (passphrase, slot) = device_passphrase(state, session, prompt).await?;
+                Ok(OwnedCredential::Device { passphrase, slot })
             }
         }
     }
@@ -636,16 +640,30 @@ fn not_protected() -> AppError {
     )
 }
 
+/// A typed passphrase is not offered to a device-protected vault: nobody
+/// knows its passphrase, so a typed one would only count failed attempts
+/// against the device unlock's own throttle. An index that can't be read
+/// refuses it too, as [`device_protected`] does.
+pub(crate) async fn refuse_typed(state: &AppState, session: &NetworkSession) -> Result<(), AppError> {
+    match device_slot(state, session).await? {
+        Some(_) => Err(AppError::app(
+            AppCode::DeviceUnlockRequired,
+            "this wallet unlocks with the device lock",
+        )),
+        None => Ok(()),
+    }
+}
+
 /// The system prompt, then the device-protected vault's passphrase and the
-/// id of the vault it was read for.
+/// slot it was read from.
 async fn device_passphrase(
     state: &AppState,
     session: &NetworkSession,
     prompt: DevicePrompt,
-) -> Result<(Zeroizing<Vec<u8>>, Vec<u8>), AppError> {
+) -> Result<(Zeroizing<Vec<u8>>, Slot), AppError> {
     let slot = device_slot(state, session).await?.ok_or_else(not_protected)?;
     let secret = state.device.read(&slot, prompt).await?;
-    Ok((secret.passphrase(), slot.vault_id))
+    Ok((secret.passphrase(), slot))
 }
 
 /// The network's vault no longer uses these slots (a vault replaced it, it
@@ -695,16 +713,60 @@ async fn device_unlock_status_of(
         .await
 }
 
-/// A device secret the vault refuses no longer opens it: report the lost
-/// key, not a mistyped passphrase.
-fn device_refusal(device: bool, e: AppError) -> AppError {
-    if device && e.code_str() == VaultCode::WrongPassphrase.as_str() {
-        return AppError::app(
-            AppCode::DeviceUnlockKeyLost,
-            "the device secret does not open this wallet",
-        );
+/// The vault refused the secret read from `slot`. The store authenticates
+/// what it returns, so either the vault's passphrase changed since (an "Add
+/// a passphrase" that stopped before its slot went, which marked the slot
+/// first) or the vault file is damaged. A marked slot goes and the wallet
+/// asks for its passphrase; an unmarked one stays, as the only key to a
+/// copy of the vault, and the wallet reads as lost. The caller holds
+/// `state.device.changes()`.
+async fn stale_device_slot(state: &AppState, session: &NetworkSession, slot: &Slot, e: AppError) -> AppError {
+    if e.code_str() != VaultCode::WrongPassphrase.as_str() {
+        return e;
     }
-    e
+    match state.device.forget_superseded(session.data_dir(), SlotKind::Device, slot).await {
+        Ok(true) => AppError::app(
+            AppCode::DeviceUnlockNotProtected,
+            "the device secret no longer opens this wallet: it asks for its passphrase",
+        ),
+        Ok(false) => AppError::app(AppCode::DeviceUnlockKeyLost, "the device secret does not open this wallet"),
+        Err(f) => {
+            tracing::warn!(error = %f, "a stale device-unlock slot was not removed");
+            AppError::app(AppCode::DeviceUnlockKeyLost, "the device secret does not open this wallet")
+        }
+    }
+}
+
+/// [`stale_device_slot`] for a caller that doesn't hold the lock.
+async fn device_refused(state: &AppState, session: &NetworkSession, slot: &Slot, e: AppError) -> AppError {
+    if e.code_str() != VaultCode::WrongPassphrase.as_str() {
+        return e;
+    }
+    let _changes = state.device.changes().await;
+    stale_device_slot(state, session, slot, e).await
+}
+
+/// A vault write that failed may still have replaced the file (it failed
+/// after the rename, syncing the folder): the new slot stays pending, as
+/// the vault may need it.
+fn may_have_written(e: &AppError) -> bool {
+    [EngineCode::Storage, EngineCode::Io, EngineCode::Internal]
+        .iter()
+        .any(|c| e.code_str() == c.as_str())
+}
+
+/// The OS invalidated the biometric key read from `slot`, or it no longer
+/// opens slot B: biometric unlock goes off, unless a newer enrollment
+/// replaced the slot meanwhile.
+async fn stale_biometric_slot(state: &AppState, session: &Arc<NetworkSession>, slot: &Slot) {
+    let _changes = state.device.changes().await;
+    let current = state
+        .device
+        .slot(session.data_dir(), SlotKind::Biometric, session.vault().vault_id())
+        .await;
+    if matches!(current, Ok(Some(s)) if s.label == slot.label) {
+        biometric_off(state, session).await;
+    }
 }
 
 /// "Ask for my passphrase for every payment" at the IPC boundary.
@@ -774,7 +836,7 @@ async fn issue_grants(
     }
     #[cfg(test)]
     let before_issue = state.before_payment_issue.lock().unwrap().take();
-    let device = credential.is_device();
+    let device = credential.device_slot().cloned();
     let grants = session
         .vault_op(move |v| {
             credential.check_vault(v)?;
@@ -797,9 +859,12 @@ async fn issue_grants(
             }
             Ok(grants)
         })
-        .await
-        .map_err(|e| device_refusal(device, e.into()))?;
-    Ok(grants)
+        .await;
+    match (grants, device) {
+        (Ok(grants), _) => Ok(grants),
+        (Err(e), Some(slot)) => Err(device_refused(state, &session, &slot, e.into()).await),
+        (Err(e), None) => Err(e.into()),
+    }
 }
 
 /// Whether the setting applies: a purpose that moves funds (`spend`,
@@ -827,8 +892,11 @@ impl OwnedCredential {
         }
     }
 
-    fn is_device(&self) -> bool {
-        matches!(self, Self::Device { .. })
+    fn device_slot(&self) -> Option<&Slot> {
+        match self {
+            Self::Device { slot, .. } => Some(slot),
+            _ => None,
+        }
     }
 
     /// A device secret read for one vault is not offered to another (a
@@ -836,7 +904,7 @@ impl OwnedCredential {
     /// credential to ask for again, without a failed attempt.
     fn check_vault(&self, v: &dw_vault::Vault) -> Result<(), dw_vault::VaultError> {
         match self {
-            Self::Device { vault_id, .. } if v.vault_id().as_ref() != Some(vault_id) => {
+            Self::Device { slot, .. } if v.vault_id().as_ref() != Some(&slot.vault_id) => {
                 Err(dw_vault::VaultError::CredentialRequired)
             }
             _ => Ok(()),
@@ -1072,6 +1140,7 @@ commands! {
     fn unlock(state, passphrase: String) -> LockStatus {
         let passphrase = Zeroizing::new(passphrase);
         let session = state.session().await?;
+        refuse_typed(&state, &session).await?;
         let status = session
             .vault_op(move |v| v.unlock(passphrase.as_bytes(), UnlockScope::Full))
             .await?;
@@ -1084,6 +1153,7 @@ commands! {
     fn unlock_mixing_only(state, passphrase: String) -> LockStatus {
         let passphrase = Zeroizing::new(passphrase.into_bytes());
         let session = state.session().await?;
+        refuse_typed(&state, &session).await?;
         let status = session
             .vault_op(move |v| v.unlock(&passphrase, UnlockScope::MixingOnly))
             .await?;
@@ -1102,6 +1172,7 @@ commands! {
             UnlockScope::Full
         };
         let session = state.session().await?;
+        refuse_typed(&state, &session).await?;
         let status = session
             .vault_op(move |v| v.unlock(&passphrase, scope))
             .await?;
@@ -1189,7 +1260,9 @@ commands! {
     fn change_passphrase(state, old_passphrase: String, new_passphrase: String) -> LockStatus {
         let old = Zeroizing::new(old_passphrase.into_bytes());
         let new = Zeroizing::new(new_passphrase.into_bytes());
-        let status = state.session().await?.change_passphrase(old, new).await?;
+        let session = state.session().await?;
+        refuse_typed(&state, &session).await?;
+        let status = session.change_passphrase(old, new).await?;
         Ok(status.into())
     }
 
@@ -1449,14 +1522,18 @@ commands! {
         let session = state.session().await?;
         let _changes = state.device.changes().await;
         let credential = credential.resolve(&state, &session).await?;
-        let device = credential.is_device();
+        let device = credential.device_slot().cloned();
         let status = session
             .revoking_vault_op(RevokeCause::Lock, move |v| {
                 credential.check_vault(v)?;
                 v.destroy(credential.as_credential())
             })
-            .await
-            .map_err(|e| device_refusal(device, e.into()))?;
+            .await;
+        let status = match (status, device) {
+            (Ok(status), _) => status,
+            (Err(e), Some(slot)) => return Err(stale_device_slot(&state, &session, &slot, e.into()).await),
+            (Err(e), None) => return Err(e.into()),
+        };
         forget_device(&state, &session, ALL_SLOTS).await;
         Ok(status.into())
     }
@@ -1479,6 +1556,7 @@ commands! {
     fn create_vault_with_device(state, prompt: DevicePrompt) -> LockStatus {
         let session = state.session().await?;
         let _changes = state.device.changes().await;
+        state.device.settled(&session)?;
         if session.vault().vault_id().is_some() {
             return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
         }
@@ -1486,19 +1564,25 @@ commands! {
         let secret = DeviceSecret::generate()?;
         let label = state
             .device
-            .create(&dir, SlotKind::Device, None, &secret, prompt)
+            .create(&dir, SlotKind::Device, None, None, &secret, prompt)
             .await?;
         let passphrase = secret.passphrase();
         drop(secret);
         let created = session
             .vault_op(move |v| v.create(Some(&passphrase)))
-            .await;
+            .await
+            .map_err(AppError::from);
         let status = match (created, session.vault().vault_id()) {
-            (Ok(status), Some(vault_id)) => {
+            (result, Some(vault_id)) => {
                 state.device.commit(&dir, SlotKind::Device, label, vault_id).await;
-                status
+                result?
             }
-            (result, _) => {
+            (Err(e), None) if may_have_written(&e) => {
+                tracing::warn!(error = %e, "the vault write failed; its device slot stays pending");
+                state.device.hold_unsettled(&session);
+                return Err(e);
+            }
+            (result, None) => {
                 state.device.abandon(&dir, SlotKind::Device, label).await;
                 result?;
                 return Err(AppError::new(EngineCode::Internal, "the new vault has no id"));
@@ -1516,7 +1600,10 @@ commands! {
     #[facade("NetworkSession::vault_op", "Vault::unlock")]
     fn unlock_with_device(state, mixing_only: bool, prompt: DevicePrompt) -> LockStatus {
         let session = state.session().await?;
-        let (passphrase, vault_id) = device_passphrase(&state, &session, prompt).await?;
+        // Held from the read to the unlock, so no "Add a passphrase" lands in between.
+        let _changes = state.device.changes().await;
+        let (passphrase, slot) = device_passphrase(&state, &session, prompt).await?;
+        let vault_id = slot.vault_id.clone();
         let scope = if mixing_only {
             UnlockScope::MixingOnly
         } else {
@@ -1529,9 +1616,24 @@ commands! {
                 }
                 v.unlock(&passphrase, scope)
             })
-            .await
-            .map_err(|e| device_refusal(true, e.into()))?;
-        Ok(status.into())
+            .await;
+        match status {
+            Ok(status) => {
+                // The secret still opens the vault as this session read it from disk: an "Add a
+                // passphrase" that kept its mark did not change it. After a write that may have
+                // landed, only the next session can tell.
+                if state.device.settled(&session).is_ok()
+                    && let Err(e) = state
+                        .device
+                        .mark_superseding(session.data_dir(), SlotKind::Device, &slot, false)
+                        .await
+                {
+                    tracing::warn!(error = %e, "the device-unlock slot stays marked");
+                }
+                Ok(status.into())
+            }
+            Err(e) => Err(stale_device_slot(&state, &session, &slot, e.into()).await),
+        }
     }
 
     /// "Add a passphrase" on a device-protected vault: after the system
@@ -1547,11 +1649,27 @@ commands! {
         let new = Zeroizing::new(new_passphrase.into_bytes());
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        let (old, _) = device_passphrase(&state, &session, prompt).await?;
-        let status = session
-            .change_passphrase(old, new)
-            .await
-            .map_err(|e| device_refusal(true, e.into()))?;
+        state.device.settled(&session)?;
+        let (old, slot) = device_passphrase(&state, &session, prompt).await?;
+        let dir = session.data_dir().to_owned();
+        let was_marked = state.device.mark_superseding(&dir, SlotKind::Device, &slot, true).await?;
+        let status = match session.change_passphrase(old, new).await {
+            Ok(status) => status,
+            Err(e) => {
+                let e = AppError::from(e);
+                if may_have_written(&e) {
+                    state.device.hold_unsettled(&session);
+                    return Err(e);
+                }
+                if !was_marked
+                    && let Err(u) = state.device.mark_superseding(&dir, SlotKind::Device, &slot, false).await
+                {
+                    tracing::warn!(error = %u, "the device-unlock slot stays marked");
+                    return Err(e);
+                }
+                return Err(stale_device_slot(&state, &session, &slot, e).await);
+            }
+        };
         forget_device(&state, &session, &[SlotKind::Device]).await;
         Ok(status.into())
     }
@@ -1574,25 +1692,53 @@ commands! {
         let session = state.session().await?;
         session.wallet_info(&id)?;
         let _changes = state.device.changes().await;
+        state.device.settled(&session)?;
         let dir = session.data_dir().to_owned();
-        let previous = device_slot(&state, &session).await.ok().flatten();
+        // An index that can't be read is put back as it was if the recovery doesn't happen, so
+        // the wallet still reads as device-protected and takes no typed guesses.
+        let (previous, unread) = match device_slot(&state, &session).await {
+            Ok(previous) => (previous, None),
+            Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => {
+                (None, state.device.index_bytes(&dir, SlotKind::Device).await?)
+            }
+            Err(e) => return Err(e),
+        };
+        let before = session.vault().vault_id();
         let secret = DeviceSecret::generate()?;
-        let label = state
+        let label = match state
             .device
-            .create(&dir, SlotKind::Device, previous, &secret, prompt)
-            .await?;
+            .create(&dir, SlotKind::Device, previous, before.as_deref(), &secret, prompt)
+            .await
+        {
+            Ok(label) => label,
+            Err(e) => {
+                if let Some(bytes) = unread {
+                    state.device.restore_index(&dir, SlotKind::Device, bytes).await;
+                }
+                return Err(e);
+            }
+        };
         let recovered = session
             .recover_vault(id.0, mnemonic, bip39_passphrase, secret.passphrase())
-            .await;
+            .await
+            .map_err(AppError::from);
         drop(secret);
         let lost = match (recovered, session.vault().vault_id()) {
-            (Ok(lost), Some(vault_id)) => {
+            (result, Some(vault_id)) if before.as_ref() != Some(&vault_id) => {
                 state.device.commit(&dir, SlotKind::Device, label, vault_id).await;
                 forget_device(&state, &session, &[SlotKind::Biometric]).await;
-                lost
+                result?
+            }
+            (Err(e), _) if may_have_written(&e) => {
+                tracing::warn!(error = %e, "the recovery's vault write failed; its device slot stays pending");
+                state.device.hold_unsettled(&session);
+                return Err(e);
             }
             (result, _) => {
                 state.device.abandon(&dir, SlotKind::Device, label).await;
+                if let Some(bytes) = unread {
+                    state.device.restore_index(&dir, SlotKind::Device, bytes).await;
+                }
                 result?;
                 return Err(AppError::new(EngineCode::Internal, "the recovered vault has no id"));
             }
@@ -1623,6 +1769,13 @@ commands! {
                 "a device-protected wallet already unlocks with the device",
             ));
         }
+        let availability = state.device.availability().await?;
+        if let Some(reason) = availability.reason {
+            return Err(DeviceStoreError::Unavailable(reason).into());
+        }
+        if !availability.biometrics {
+            return Err(DeviceStoreError::Unavailable(DeviceUnavailableReason::NoBiometrics).into());
+        }
         let dir = session.data_dir().to_owned();
         let vault_id = session
             .vault()
@@ -1640,7 +1793,7 @@ commands! {
         let secret = DeviceSecret::from_key(key)?;
         let created = state
             .device
-            .create(&dir, SlotKind::Biometric, previous, &secret, prompt)
+            .create(&dir, SlotKind::Biometric, previous, None, &secret, prompt)
             .await;
         drop(secret);
         match created {
@@ -1677,15 +1830,14 @@ commands! {
         let secret = match state.device.read(&slot, prompt).await {
             Ok(secret) => secret,
             Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => {
-                let _changes = state.device.changes().await;
-                biometric_off(&state, &session).await;
+                stale_biometric_slot(&state, &session, &slot).await;
                 return Err(EngineError::from(dw_vault::VaultError::QuickUnlockUnavailable).into());
             }
             Err(e) => return Err(e),
         };
         let key = Zeroizing::new(secret.bytes().to_vec());
         drop(secret);
-        let vault_id = slot.vault_id;
+        let vault_id = slot.vault_id.clone();
         let scope = if mixing_only {
             UnlockScope::MixingOnly
         } else {
@@ -1704,8 +1856,7 @@ commands! {
             Ok(status) => Ok(status.into()),
             Err(e) => {
                 if e.code_str() == VaultCode::QuickUnlockUnavailable.as_str() {
-                    let _changes = state.device.changes().await;
-                    biometric_off(&state, &session).await;
+                    stale_biometric_slot(&state, &session, &slot).await;
                 }
                 Err(e)
             }

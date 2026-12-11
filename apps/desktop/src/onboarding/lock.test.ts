@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { LockModel, LockoutPolicy, LockText } from "./lock";
 import { tryAgainIn, waitText, WRONG_PASSPHRASE } from "./model";
 import { appError, FakeWorld, status, WALLET_A } from "./testWorld";
+import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 
 function lockedWorld(failedAttempts = 0): FakeWorld {
   const world = new FakeWorld();
@@ -200,6 +201,30 @@ describe("lock view model", () => {
     const empty = new FakeWorld();
     empty.status = status({ state: "locked" });
     expect((await loaded(empty)).canRecover).toBe(false);
+  });
+
+  it("aClosedPhonePromptSaysNothingAndCountsNoAttempt", async () => {
+    const world = lockedWorld();
+    const model = await loaded(world);
+    world.unlockErrors.push(appError("app.device_unlock_cancelled"));
+    expect(await model.unlock(DEVICE_CREDENTIAL, false)).toBe(false);
+    expect(model.message).toBeNull();
+    world.unlockErrors.push(appError("app.device_unlock_timeout"));
+    expect(await model.unlock(BIOMETRIC_CREDENTIAL, false)).toBe(false);
+    expect(model.message).toBeNull();
+    expect(model.failedAttempts).toBe(0);
+  });
+
+  it("aPhoneLockTimeoutOrLockoutIsSaid", async () => {
+    const world = lockedWorld();
+    const model = await loaded(world);
+    world.unlockErrors.push(appError("app.device_unlock_timeout"));
+    expect(await model.unlock(DEVICE_CREDENTIAL, false)).toBe(false);
+    expect(model.message).not.toBeNull();
+    world.unlockErrors.push(appError("app.device_unlock_locked_out"));
+    expect(await model.unlock(BIOMETRIC_CREDENTIAL, false)).toBe(false);
+    expect(model.message).not.toBeNull();
+    expect(model.failedAttempts).toBe(0);
   });
 
   it("durationText", () => {

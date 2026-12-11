@@ -224,10 +224,14 @@ codes! {
         /// doesn't send ([`ErrorData::SharedUnsupported`]): a key change.
         /// Nothing was signed or sent.
         SharedSendUnsupported = "app.shared_send_unsupported",
-        /// This device can't protect a wallet with its lock: no secure lock
-        /// screen, no hardware key store, or not a phone. The message says
-        /// which; `deviceUnlockStatus` gives the reason as a field.
+        /// This device can't protect a wallet with its lock now: no secure
+        /// lock screen, or (biometric unlock) no enrolled biometric.
+        /// `deviceUnlockStatus` gives the reason as a field.
         DeviceUnlockUnavailable = "app.device_unlock_unavailable",
+        /// This device can't protect a wallet with its lock at all: no
+        /// hardware key store, an OS too old, or not a phone. Setting a
+        /// screen lock would not help.
+        DeviceUnlockUnsupported = "app.device_unlock_unsupported",
         /// The user closed the system prompt. Nothing changed.
         DeviceUnlockCancelled = "app.device_unlock_cancelled",
         /// Too many failed biometric or screen-lock attempts: the OS refuses
@@ -244,6 +248,13 @@ codes! {
         /// The wallet is not protected by the device lock: it has a
         /// passphrase, or no vault exists.
         DeviceUnlockNotProtected = "app.device_unlock_not_protected",
+        /// The wallet unlocks with the device lock: a typed passphrase is
+        /// refused without counting an attempt (its passphrase is a secret
+        /// nobody types).
+        DeviceUnlockRequired = "app.device_unlock_required",
+        /// A vault write may have finished after it failed: only a new
+        /// session, which reads the vault from disk, can tell. Restart the app.
+        DeviceUnlockRestart = "app.device_unlock_restart",
         /// A device-protected wallet's backup file would open only on this
         /// phone: the recovery phrase is its backup. Nothing was written.
         DeviceProtectedBackup = "app.device_protected_backup",

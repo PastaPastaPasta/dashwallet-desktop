@@ -283,6 +283,7 @@ pub fn run(
             session: Arc::clone(session),
             wallet: None,
             grant_id: None,
+            refuse_typed_passphrase: false,
         };
         println!("console {text}");
         match engine.block_on(ctx.run(text)) {

@@ -3,7 +3,8 @@
 // passphrase; every other wallet with secrets becomes watch-only, which the user is told first.
 
 import type { Backend } from "../api/backend";
-import { hasCode } from "../api/backend";
+import { hasCode, isAppError } from "../api/backend";
+import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import { t } from "../i18n";
 import { show } from "../i18n/core";
 import { failureText, listed, Model, type WalletChoice } from "./model";
@@ -125,16 +126,29 @@ export class ForgotPassphraseModel extends Model {
       this.changed();
       return;
     }
+    await this.#recover(phrase, this.walletId, passphrase);
+  }
+
+  /** On a phone with a screen lock: the new vault is protected by the phone's lock
+   * (docs/design/MOBILE-UNLOCK.md), after its prompt. */
+  async useDeviceLock() {
+    const phrase = this.entry.phrase;
+    if (this.step !== "newPassphrase" || !phrase || !this.walletId) return;
+    await this.#recover(phrase, this.walletId, DEVICE_CREDENTIAL);
+  }
+
+  async #recover(phrase: string, walletId: string, passphrase: string) {
     this.error = null;
     this.#go("working");
     try {
-      const result = await this.api.recoverWithMnemonic(this.walletId, phrase, this.#bip39, passphrase);
+      const result = await this.api.recoverWithMnemonic(walletId, phrase, this.#bip39, passphrase);
       this.#dropSecrets();
       this.walletsWithoutSecrets = result.walletsWithoutSecrets.map((id) => nameOf(id, this.#names));
       this.#go("done");
     } catch (e) {
       this.#dropSecrets();
-      if (hasCode(e, "vault.recovery_mismatch")) {
+      // A mismatch, or a phone prompt that was closed or refused: back to the phrase, which went.
+      if (hasCode(e, "vault.recovery_mismatch") || (isAppError(e) && e.code.startsWith("app.device_unlock_"))) {
         this.error = failureText(e);
         this.#go("phrase");
       } else this.#fail(failureText(e));

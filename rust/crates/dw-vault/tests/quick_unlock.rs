@@ -648,8 +648,12 @@ fn slot_b_unlocks_while_the_passphrase_is_fresh() {
 
     // Unlocked by slot B, the passphrase is still asked where it always is.
     assert_eq!(
-        v.authorize(GrantPurpose::RevealSecret, Some(&wallet(1)), Credential::None)
-            .unwrap_err(),
+        v.authorize(
+            GrantPurpose::RevealSecret,
+            Some(&wallet(1)),
+            Credential::None
+        )
+        .unwrap_err(),
         VaultError::CredentialRequired
     );
     v.lock();

@@ -82,6 +82,8 @@ export interface FixtureOptions {
   openRefused?: StoreScreenName;
   /** `notPrivate=<reason>`: `open_network` refuses the data root as one others can change (a fresh world only). */
   notPrivate?: NotPrivateReason;
+  /** `deviceLock=1`: the phone's lock protects the vault, not a typed passphrase (a fresh world only). */
+  deviceLock?: boolean;
   /** `capture=unavailable`: the shell cannot keep a shown secret out of screenshots (iOS, Linux). */
   captureUnavailable?: boolean;
   /** `storageInUse=retry|restart`: `open_network` finds the data still held, once or until a restart
@@ -297,6 +299,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   const dataDir = `${FIXTURE_DATA_DIR}/${world.launch.network.dirName}`;
   if (!carried && opts.openRefused) world.openRefusal = STORE_SCREENS[opts.openRefused](dataDir);
   if (!carried && opts.notPrivate) world.openNotPrivate = notPrivateFailure(opts.notPrivate, FIXTURE_DATA_DIR);
+  if (!carried && opts.deviceLock) world.deviceLock = world.phoneLock = true;
   if (opts.captureUnavailable) world.captureUnavailable = true;
   if (!carried && opts.storageInUse) world.storageHeld = { retryable: opts.storageInUse === "retry" };
   if (!carried && opts.openRestore) world.openRestore = restoreFailure(opts.openRestore, dataDir);
@@ -454,7 +457,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   };
 }
 
-/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&capture=unavailable&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
+/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&deviceLock=1&capture=unavailable&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
  * `error-<class>` scenario is `funded` with `list_wallets` failing with that class. Unknown
  * names throw, so a typo in a test URL fails loudly instead of showing the default. */
 export function fixtureOptionsFromUrl(search: string): FixtureOptions {
@@ -542,6 +545,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     delayMs: Number.isFinite(delay) && delay > 0 ? delay : undefined,
     openRefused,
     notPrivate,
+    deviceLock: p.get("deviceLock") === "1" || undefined,
     captureUnavailable,
     storageInUse,
     openRestore,
