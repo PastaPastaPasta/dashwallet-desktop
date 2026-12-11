@@ -521,31 +521,30 @@ export function AmountFields({
         (available !== undefined || fiat.toggle.shown) && (
           <>
             <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" />
-            {available !== undefined && shown.phone ? (
-              // One quiet line; the ⓘ only when part of the balance is still arriving.
-              <span className="pay-available-line">
-                <span className="pay-available" data-testid="pay-available">
-                  {coins === "any"
-                    ? t("pay.form.availableShort", { amount: availableAmount, unit: shown.name })
-                    : t("pay.form.availableLine", { label: availableLabel(coins), amount: availableAmount, unit: shown.name })}
+            {available !== undefined &&
+              (shown.phone ? (
+                // One quiet line; the ⓘ only when part of the balance is still arriving.
+                <span className="pay-available-line">
+                  <span className="pay-available" data-testid="pay-available">
+                    {coins === "any"
+                      ? t("pay.form.availableShort", { amount: availableAmount, unit: shown.name })
+                      : t("pay.form.availableLine", { label: availableLabel(coins), amount: availableAmount, unit: shown.name })}
+                  </span>
+                  {pending > 0 && !fiat.discreet && <AvailableInfo shown={shown} available={available} pending={pending} />}
                 </span>
-                {pending > 0 && !fiat.discreet && <AvailableInfo shown={shown} available={available} pending={pending} />}
-              </span>
-            ) : (
-              <>
-                {available !== undefined && (
+              ) : (
+                <>
                   <span className="pay-available" data-testid="pay-available">
                     {t("pay.form.availableLine", { label: availableLabel(coins), amount: availableAmount, unit: shown.name })}
                   </span>
-                )}
-                {available !== undefined && pending > 0 && (
-                  <span className="pay-available-pending">
-                    <span className="pay-available-dot"> · </span>
-                    {t("common.pendingAmount", { amount: shown.withUnit(pending) })}
-                  </span>
-                )}
-              </>
-            )}
+                  {pending > 0 && (
+                    <span className="pay-available-pending">
+                      <span className="pay-available-dot"> · </span>
+                      {t("common.pendingAmount", { amount: shown.withUnit(pending) })}
+                    </span>
+                  )}
+                </>
+              ))}
           </>
         )
       }
@@ -670,20 +669,16 @@ export function PayFooter({
               </span>
             )}
           </>
-        ) : fee !== null && shown.phone ? (
+        ) : fee !== null ? (
           // A phone says the fee in one quiet line, in money people know; the exact fee and the total
           // are the Review's.
           <span className="pay-footer-sum" id="pay-reason">
             <span className="pay-fee-line" data-testid="pay-fee-line">
-              {t("pay.form.networkFee", { amount: phoneFee(fee, shown, fiat) })}
+              {shown.phone
+                ? t("pay.form.networkFee", { amount: phoneFee(fee, shown, fiat) })
+                : t.rich("pay.form.networkFee", { amount: <AmountText text={shown.full(fee)} unitName={shown.name} glyph={false} /> })}
             </span>
-          </span>
-        ) : fee !== null ? (
-          <span className="pay-footer-sum" id="pay-reason">
-            <span className="pay-fee-line" data-testid="pay-fee-line">
-              {t.rich("pay.form.networkFee", { amount: <AmountText text={shown.full(fee)} unitName={shown.name} glyph={false} /> })}
-            </span>
-            {total !== null && (
+            {!shown.phone && total !== null && (
               <span className="pay-total-line" data-testid="pay-total">
                 {t.rich("pay.form.total", { amount: <AmountText text={shown.full(total)} unitName={shown.name} glyph={false} /> })}
               </span>

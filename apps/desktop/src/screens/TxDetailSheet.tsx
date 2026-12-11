@@ -470,8 +470,6 @@ export function Actions({ walletId, txid, problem = false }: { walletId: string;
   const [busy, setBusy] = useState(false);
   const x = extras.data;
   const walletRestored = useRestoredGate();
-  // A phone offers Abandon only for a payment that spent this wallet's coins: on money that came in,
-  // dropping it is not something a person needs here (the engine still allows it; a window offers it).
   const compact = useCompact();
   // A phone does not offer Abandon on money coming in that is simply on its way (live, nothing of
   // this wallet's spent, nothing held back): dropping it is not something a person does there. A

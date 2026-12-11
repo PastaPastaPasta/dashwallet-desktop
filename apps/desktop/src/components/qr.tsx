@@ -67,7 +67,7 @@ const ALIGNMENT: readonly (readonly number[])[] = [
   [6, 28, 54, 80, 106, 132, 158], [6, 32, 58, 84, 110, 136, 162], [6, 26, 54, 82, 110, 138, 166], [6, 30, 58, 86, 114, 142, 170],
 ];
 
-/** The alignment patterns' squares (5 × 5 modules) of a code `size` modules wide, as [from, to) ranges. */
+/** The alignment patterns' squares (5 × 5 modules) of a code `size` modules wide, by their top-left module. */
 export function alignmentSquares(size: number): { x: number; y: number }[] {
   const at = ALIGNMENT[(size - 17) / 4] ?? [];
   const last = at.length - 1;
@@ -113,8 +113,7 @@ export function MarkedQrCode({ text, label, testId }: { text: string; label: str
     return { matrix: m, path: qrPath(m) };
   }, [text]);
   const side = matrix.size + 2 * QUIET;
-  const span = markSpan(matrix.size) ?? { from: 0, to: 0 };
-  const { from, to } = span;
+  const { from, to } = markSpan(matrix.size) ?? { from: 0, to: 0 };
   const c = QUIET + (from + to) / 2;
   const r = (to - from) / 2 - 0.4;
   const markWidth = 2 * r * 0.56;

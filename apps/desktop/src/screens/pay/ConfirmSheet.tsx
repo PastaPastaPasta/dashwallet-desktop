@@ -533,20 +533,20 @@ export function ConfirmSheet({
             </DetailRow>
           )}
           {isContact(recipient) && recipient.note && <DetailRow label={t("pay.confirm.note")}>{recipient.note}</DetailRow>}
-          {compact ? (
-            // A phone says the fee in money people know, and the total as its balances read; the exact
-            // fee and total are under Details.
-            <DetailRow label={t("pay.confirm.networkFee")} testId="pay-confirm-fee">
+          <DetailRow label={t("pay.confirm.networkFee")} testId="pay-confirm-fee">
+            {compact ? (
+              // A phone says the fee in money people know, and the total as its balances read; the exact
+              // fee and total are under Details.
               <span className="confirm-phone-value" data-testid="pay-confirm-fee-fiat">
                 {phoneFee(estimate.fee, shown, discreet ? null : fiat.text)}
               </span>
-            </DetailRow>
-          ) : (
-            <DetailRow label={t("pay.confirm.networkFee")} testId="pay-confirm-fee">
-              <AmountText text={shown.exact(estimate.fee)} unitName={unit} glyph={false} />
-              {value(estimate.fee, "pay-confirm-fee-fiat")}
-            </DetailRow>
-          )}
+            ) : (
+              <>
+                <AmountText text={shown.exact(estimate.fee)} unitName={unit} glyph={false} />
+                {value(estimate.fee, "pay-confirm-fee-fiat")}
+              </>
+            )}
+          </DetailRow>
           {!compact && feeRows}
           {changeAddress !== null && (
             <DetailRow label={t("pay.confirm.changeTo")} testId="pay-confirm-change">

@@ -75,6 +75,12 @@ export function RecipientField({
     setPopup(null);
     setActive(null);
   };
+  const clear = () => {
+    close();
+    scanner.dismiss();
+    onClear();
+  };
+  const clearTestId = contact ? "pay-payee-change" : "pay-recipient-clear";
 
   const scanMode = useScreenScanMode();
   // On a phone the field has its own Paste and Scan, and its suggestions open on focus.
@@ -374,23 +380,9 @@ export function RecipientField({
             </CompactOnly>
           )}
           {(address || external || selectedUser) && (phone ? (
-            <RoundIconButton
-              label={t("pay.recipient.clear")}
-              icon={<CrossIcon />}
-              data-testid={contact ? "pay-payee-change" : "pay-recipient-clear"}
-              disabled={disabled}
-              onClick={() => {
-                close();
-                scanner.dismiss();
-                onClear();
-              }}
-            />
+            <RoundIconButton label={t("pay.recipient.clear")} icon={<CrossIcon />} data-testid={clearTestId} disabled={disabled} onClick={clear} />
           ) : (
-            <DashButton variant="tintedGray" size="small" data-testid={contact ? "pay-payee-change" : "pay-recipient-clear"} disabled={disabled} onClick={() => {
-              close();
-              scanner.dismiss();
-              onClear();
-            }}>
+            <DashButton variant="tintedGray" size="small" data-testid={clearTestId} disabled={disabled} onClick={clear}>
               {t("pay.recipient.clear")}
             </DashButton>
           ))}

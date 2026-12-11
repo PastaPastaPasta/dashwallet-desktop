@@ -56,8 +56,6 @@
 
 /* ------------------------------------------------------------------ send */
 
-/* A picked address: its row is compact-money.css's (the icon, its two ends, the kind). */
-
 /* What the amount can be: the spendable line on one line, what is still pending on its own. */
 [data-layout="compact"] .pay-amount-main :is(.pay-available, .pay-available-pending) {
   display: block;

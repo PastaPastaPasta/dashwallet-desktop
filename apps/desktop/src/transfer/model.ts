@@ -636,9 +636,9 @@ export function coreMaxNotes(max: CoreMax | null | undefined, fmt: (d: number) =
 export type AmountRouteId = Exclude<RouteId, "platformToCore" | "coreToMixing">;
 
 /** What the fee line says for a quote of the amount (`null`: nothing yet; a refusal says its own): every
- * fee, and what arrives, so what leaves less the fees is what arrives (`reviewFigures`). */
-/** The fee line. `phone` says the fee as a phone does (`phoneFee`, which says how close it is) and
- * what arrives with `fmt`; a window, both with `fmt`. */
+ * fee, and what arrives, so what leaves less the fees is what arrives (`reviewFigures`). `phone` says
+ * the fee as a phone does (`phoneFee`, which says how close it is) and what arrives with `fmt`; a
+ * window says both with `fmt`. */
 export function feeText(route: AmountRouteId, state: LineState<unknown>, fmt: (d: number) => string, phone?: (d: number) => string): string | null {
   if (state.kind === "idle" || state.kind === "refused") return null;
   if (state.kind === "quoting") return TRANSFER_COPY.quoting;
