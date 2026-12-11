@@ -2905,6 +2905,12 @@ export type NoticeCodeName = "platformContextUnavailable" | "spvError" | "unclea
 export type NotificationPermission = "granted" | "denied" | "prompt";
 
 /**
+ * What a tapped OS notification is about (`shell::notices`), as the bell
+ * opens it: a wallet's transaction, or a contact's pane.
+ */
+export type OpenTarget = { "kind": "transaction", walletId: string, txid: string, } | { "kind": "contact", walletId: string, contact: string, };
+
+/**
  * A file the user opened.
  */
 export type OpenedFile = {
@@ -4546,7 +4552,7 @@ export type ShellCommand = { "kind": "navigate", route: Route, } | { "kind": "to
 /**
  * What the shell tells the renderer.
  */
-export type ShellEvent = { "kind": "linksPending" } | { "kind": "command", command: ShellCommand, } | { "kind": "walletConnectChanged" };
+export type ShellEvent = { "kind": "linksPending" } | { "kind": "command", command: ShellCommand, } | { "kind": "walletConnectChanged" } | { "kind": "open", target: OpenTarget, };
 
 /**
  * What the native menus mirror from the renderer.
@@ -4566,6 +4572,37 @@ canLock: boolean,
  * allows (macOS, Windows; U-02 D15).
  */
 secretShown: boolean, };
+
+/**
+ * The words the shell shows outside the web view, in the renderer's
+ * language (its i18n catalog): notifications and launcher shortcuts.
+ * `{amount}` and `{who}` are filled in here.
+ */
+export type ShellTexts = {
+/**
+ * A payment received: "Received {amount}".
+ */
+received: string,
+/**
+ * A payment received, in discreet mode or while locked.
+ */
+receivedDiscreet: string,
+/**
+ * "{who} sent you a contact request".
+ */
+requestReceived: string,
+/**
+ * "{who} accepted your contact request".
+ */
+requestAccepted: string,
+/**
+ * `{who}` for a contact the wallet has no name for.
+ */
+someone: string,
+/**
+ * The amount's decimal separator.
+ */
+decimalSeparator: string, shortcutReceive: string, shortcutSend: string, shortcutScan: string, };
 
 export type ShieldOutcome = {
 /**

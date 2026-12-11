@@ -57,8 +57,13 @@ abstract class BuildTask : DefaultTask() {
         val release = release ?: throw GradleException("release cannot be null")
         val args = listOf("../../../apps/desktop/node_modules/@tauri-apps/cli/tauri.js", "android", "android-studio-script");
 
+        val root = File(projectDir, rootDirRel)
         execOperations.exec {
-            workingDir(File(projectDir, rootDirRel))
+            workingDir(root)
+            // The phone library comes from this cargo (docs/mobile.md, "Phone libraries"), also when
+            // Android Studio runs the build without scripts/tauri.mjs.
+            val shim = File(root, "../../../apps/desktop/scripts/mobile-cargo").canonicalPath
+            environment("PATH", shim + File.pathSeparator + (System.getenv("PATH") ?: ""))
             executable(executable)
             args(args)
             if (logger.isEnabled(LogLevel.DEBUG)) {

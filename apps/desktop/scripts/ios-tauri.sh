@@ -33,4 +33,6 @@ cli="$desktop/node_modules/@tauri-apps/cli/tauri.js"
 # Unlike tauri.mjs this keeps the working directory: the Xcode phase runs in
 # gen/apple, where cargo finds rust/rust-toolchain.toml.
 export TAURI_APP_PATH="$desktop/../../rust/crates/dw-app" TAURI_FRONTEND_PATH="$desktop"
+# The iOS library is a staticlib only for this build (scripts/mobile-cargo/cargo).
+export PATH="$desktop/scripts/mobile-cargo:$PATH"
 exec "$node" "$cli" "$@"

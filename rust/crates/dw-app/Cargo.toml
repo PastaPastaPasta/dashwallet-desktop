@@ -12,9 +12,10 @@ default-run = "dashpay-desktop"
 [lib]
 name = "dw_app"
 path = "src/lib.rs"
-# rlib: the desktop binary and the tests; cdylib: the Android app's
-# libdw_app.so; staticlib: the iOS app (docs/mobile.md).
-crate-type = ["staticlib", "cdylib", "rlib"]
+# An rlib only: the desktop never pays for the phone's libraries. Android's
+# libdw_app.so (cdylib) and iOS's libdw_app.a (staticlib) are built by the
+# phone builds' cargo, apps/desktop/scripts/mobile-cargo/cargo
+# (`cargo rustc --crate-type`; docs/mobile.md).
 
 [[bin]]
 name = "dashpay-desktop"

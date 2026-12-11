@@ -14,7 +14,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import * as cmd from "../api/generated/commands";
-import type { DeviceInfo as NativeInfo } from "../api/generated/types";
+import type { DeviceInfo as NativeInfo, ShellTexts } from "../api/generated/types";
 
 export type DeviceOs = "macos" | "windows" | "linux" | "ios" | "android" | "web";
 export type HapticKind = "selection" | "light" | "success" | "warning" | "error";
@@ -106,6 +106,8 @@ export interface DeviceBridge {
   openMaps?(query: string): Promise<void>;
   notifications?(ask: boolean): Promise<NotificationPermission>;
   notify?(title: string, body: string): Promise<void>;
+  /** The shell's words outside the web view (app/shellTexts.ts). */
+  setShellTexts?(texts: ShellTexts): Promise<void>;
 }
 
 function osFromAgent(agent: string, touchPoints: number): DeviceOs {
@@ -182,6 +184,7 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
     openMaps: (query) => cmd.deviceOpenMaps(query).then(() => undefined),
     notifications: (ask) => cmd.deviceNotifications(ask),
     notify: (title, body) => cmd.deviceNotify(title, body).then(() => undefined),
+    setShellTexts: (texts) => cmd.deviceSetTexts(texts).then(() => undefined),
   };
 }
 
@@ -311,6 +314,14 @@ export const device = {
   async notifications(ask = false): Promise<NotificationPermission> {
     if (!bridge.info.capabilities.notifications || !bridge.notifications) return "denied";
     return bridge.notifications(ask).catch(() => "denied" as const);
+  },
+  /** Hands the shell its words (notifications, launcher shortcuts); `false` where it takes none. */
+  async setShellTexts(texts: ShellTexts): Promise<boolean> {
+    if (!bridge.setShellTexts) return false;
+    return bridge.setShellTexts(texts).then(
+      () => true,
+      () => false,
+    );
   },
   /** Shows an OS notification; nothing where there are none or they are not allowed. */
   async notify(title: string, body: string): Promise<boolean> {

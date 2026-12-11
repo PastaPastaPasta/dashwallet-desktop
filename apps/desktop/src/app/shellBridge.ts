@@ -6,14 +6,14 @@
 import { useEffect, useEffectEvent } from "react";
 import type { Backend } from "../api/backend";
 import { errorMessage } from "../api/backend";
-import type { ConnectRejected, LinkRoute, ShellCommand, UriRejected } from "../api/generated/types";
+import type { ConnectRejected, LinkRoute, OpenTarget, ShellCommand, UriRejected } from "../api/generated/types";
 import { inTauri, tauriTools } from "../api/tauri";
 import { messageTable, t } from "../i18n";
 import { showShellToast } from "../components/toast";
 import { NetworkText } from "../network/choice";
 import { setLinkDrop } from "./dropGuard";
 import { noteLiveLink, SavedLinksText } from "./savedLinks";
-import { navigate, openPayForm, openPaymentRequest, ui } from "./ui";
+import { navigate, openPayForm, openPaymentRequest, switchWallet, ui } from "./ui";
 
 const PAYMENT_REJECTED: Readonly<Record<UriRejected["kind"], string>> = messageTable("app.link.payment", ["doubleSlash", "notDashUri", "unparsable", "invalidAddress", "invalidAmount"] as const);
 
@@ -222,6 +222,17 @@ export async function openLinkText(
   }
 }
 
+/** A tapped phone notification (shell/notices.rs): its payment's details or its contact, in the
+ * wallet it came from. Nothing during setup, a wipe or a switch, nor for a wallet this network does
+ * not hold (removed, or a notification from before a wipe or a network switch). */
+export function openTarget(target: OpenTarget, walletIds: readonly string[]) {
+  const { switching, wiping, onboarding, walletId } = ui.get();
+  if (switching || wiping || onboarding || !walletIds.includes(target.walletId)) return;
+  if (walletId !== target.walletId) switchWallet(target.walletId);
+  if (target.kind === "transaction") ui.set({ detail: target.txid });
+  else navigate("contacts", { contact: target.contact, addContact: null, contactPrefill: null });
+}
+
 /** Carries out a menu or tray command. A route command closes an open dialog first, as a link
  * does, so the page it opens takes the focus. */
 export function runCommand(command: ShellCommand, lock: () => void) {
@@ -368,6 +379,13 @@ export function useShellBridge(backend: Backend, network: string, trace: boolean
     const unlisten = backend.onShellEvent((event) => {
       if (event.kind === "linksPending") void take();
       else if (event.kind === "command" && (handlesLock || event.command.kind !== "lock")) runCommand(event.command, lockNow);
+      else if (event.kind === "open") {
+        const { target } = event;
+        backend.listWallets().then(
+          (wallets) => openTarget(target, wallets.map((w) => w.walletId)),
+          () => {},
+        );
+      }
     });
     // The first take once the listener is in: a link queued in between still gets heard.
     void unlisten

@@ -258,24 +258,33 @@ Outside dw-app:
   The ancestor checks trust uid/gid 1000 and the app's own gid there, the
   same rule platform-wallet-storage applies. Other platforms are unchanged.
 
-`crate-type = ["staticlib", "cdylib", "rlib"]`: a desktop `cargo build`
-of dw-app now also links those two libraries. Measured on strixbox
-(2026-12-11), `cargo build --release -p dw-app` after touching
-`dw-app/src/lib.rs`, dependencies warm, `CARGO_BUILD_JOBS=8`:
+### Phone libraries
+
+dw-app is an `rlib` only: the desktop never links the phone libraries. The
+Tauri CLI's mobile build (cargo-mobile2) runs a fixed `cargo build --package
+dw-app --target <phone> --lib` and then takes `libdw_app.so` / `libdw_app.a` from
+the target directory; it ignores `build.runner`. So `tauri.mjs` (for `android`
+and `ios` commands only) and `ios-tauri.sh` put
+`apps/desktop/scripts/mobile-cargo` first on `PATH`, whose `cargo` turns that
+one call into `cargo rustc --lib --crate-type cdylib` (Android) or
+`staticlib` (iOS) and hands every other call to the real cargo. Gradle's
+Rust task (`buildSrc/…/BuildTask.kt`) puts it on `PATH` too, for builds that
+Android Studio starts. A build that misses it compiles only the rlib and
+packages whatever `libdw_app.so` is left in `target/`.
+`android-check.sh` needs no library and calls cargo directly.
+
+Measured on strixbox (2026-12-11), `cargo build --release -p dw-app` after
+touching `dw-app/src/lib.rs`, dependencies warm, `CARGO_BUILD_JOBS=8`:
 
 | crate-type | instructions:u | `target/release` | extra artifacts |
 | --- | --- | --- | --- |
-| staticlib, cdylib, rlib | 10.81 T | 9.04 GB | `libdw_app.a` 1.75 GB, `libdw_app.so` 1.5 MB, a larger rlib (699 vs 459 MB) |
+| staticlib, cdylib, rlib (before) | 10.81 T | 9.04 GB | `libdw_app.a` 1.75 GB, `libdw_app.so` 1.5 MB, a larger rlib (699 vs 459 MB) |
 | rlib | 5.72 T | 6.97 GB | — |
+| rlib + `mobile-cargo` (now) | 5.80 T (5.798 / 5.796) | 4.85 GB (a fresh target) | — |
 
-So the mobile crate types nearly double (+89 %) the work of a desktop
-rebuild of dw-app and add 2 GB to the target directory (wall time on the
-shared box was noise: 592 s vs 672 s). Proposed fix (not done): keep dw-app
-an `rlib` and give the mobile build a two-line wrapper crate
-(`crates/dw-app-mobile`, `crate-type = ["staticlib", "cdylib"]`, whose
-`#[tauri::mobile_entry_point]` calls `dw_app::shell::mobile::run`) that the
-Android Gradle project and the iOS Xcode project link instead; the Tauri
-config, capabilities and `gen/` stay with dw-app.
+A wrapper crate (`dw-app-mobile`) would do the same, but it has to own the
+Tauri config, the capabilities and `gen/` (the CLI builds the crate it runs
+in), or point back at dw-app's through paths; the shim keeps one crate.
 
 ## Native shell
 
@@ -302,6 +311,7 @@ in `ios/`, the same methods on both).
 | `statusBar(style)` (`app/statusBar.ts`) | `device_set_status_bar` | `WindowInsetsControllerCompat` light/dark bar icons | `setStatusBarStyle` (`UIViewControllerBasedStatusBarAppearance` = false) |
 | `openMaps(query)` | `device_open_maps` | `geo:0,0?q=` through the opener | `maps.apple.com/?q=` |
 | `notifications(ask)` / `notify(title, body)` | `device_notifications` / `device_notify` | `tauri-plugin-notification` | `tauri-plugin-notification` |
+| `setShellTexts(texts)` (`app/shellTexts.ts`) | `device_set_texts` | `DevicePlugin.setShortcuts` (`ShortcutManagerCompat` dynamic shortcuts) | `DevicePlugin.setShortcuts` (`UIApplication.shortcutItems`) |
 | (secret shown) | `shell_sync` → `protect_secrets` | `DevicePlugin.setSecure`: `FLAG_SECURE` | `DevicePlugin.setSecure`: an opaque cover in the launch colour while inactive, in the background or captured, so the app switcher's snapshot shows no secret (iOS cannot block a screenshot) |
 
 Adding a call: a method on `NativeDevice` (default `unsupported`), its
@@ -367,6 +377,18 @@ thread, where `Webview::url()` would wait for that same thread (and wry then
 aborts); on a phone the page is taken to be the app's, which the navigation
 guard and the CSP (`default-src 'self'`) make true.
 
+### Shared files
+
+A file for the share sheet (an export: a CSV, a backup, a plaintext key
+export) is copied into the cache's `share/`, the only directory the
+`dwshare` FileProvider serves. `shell::mobile::forget_shared` deletes that
+directory: on the next return to the app (the sheet dismissed, or back from
+the app the file went to, which may read it after the chooser closed; Android
+reports the chooser's result only then), at once if the outcome comes while
+the app is in front (iOS's sheet), ten minutes after the share as a backstop
+while the app stays away (a frozen background process runs it on return), and
+at every start.
+
 ### Deep links and shortcuts
 
 `tauri-plugin-deep-link` registers `dash`, `pay`, `dashwallet`, `dashpay` and
@@ -376,9 +398,11 @@ guard and the CSP (`default-src 'self'`) make true.
 (`get_current`) and each later one (`on_open_url`) to `shell::deliver_links`,
 the desktop's intake.
 
-Launcher shortcuts (Android `res/xml/shortcuts.xml`, iOS
-`UIApplicationShortcutItems` in `Info.ios.plist`) open
-`dashwallet://shortcut/{receive,send,scan}`. Receive and Send become a
+Launcher shortcuts (iOS quick actions) open
+`dashwallet://shortcut/{receive,send,scan}`. They are dynamic, set from the
+renderer's texts (see Notifications), so their labels follow the app's
+language; the icons are `res/drawable/ic_shortcut_<id>.xml` on Android and SF
+Symbols on iOS. Until the renderer has started once there are none. Receive and Send become a
 `ShellCommand::Navigate` (kept until the renderer's first `take_links` on a cold
 start); Scan is `dashwallet://scanqr`.
 
@@ -409,13 +433,47 @@ notification: `shell::notices` watches the engine's `newTransactions` (live,
 not a catch-up) before the renderer's queue, reads the batch with
 `tx_notices`, keeps what the renderer counts as a payment, and shows "Received
 1.50 tDASH", or "Received a payment" in discreet mode or while the vault is
-locked. The web view is paused in the background (wry calls
-`WebView.onPause`), so the renderer cannot do it; in the foreground its toast
-and bell do. Permission is asked the first time a payment arrives while the
-app is open (`screens/notifications/Received.tsx`), not at launch. The text is
-English for now. The desktop has no OS notification in 1.0
-(`docs/qa/1.0-rc.md`, QT-031: in-app only), which is why
-`dw-desktop/src/notify.rs` is unused. Contact requests are not announced yet.
+locked. A DashPay contact request received, or one of ours accepted
+(`dashPayNews`), shows "{who} sent you a contact request" / "{who} accepted
+your contact request", with the contact's display name or username (never
+the user's private alias, which the lock screen would show), set apart from
+the sentence if it holds right-to-left letters or direction controls. These are what
+the official apps post (Android: received payments and DashPay; iOS IOS-116:
+received, request received, request accepted); neither announces a payment
+sent or confirmed, so this app does not either. The web view is paused in the
+background (wry calls `WebView.onPause`), so the renderer cannot post them; in
+the foreground its toast and bell do. Permission is asked the first time a
+payment arrives while the app is open (`screens/notifications/Received.tsx`),
+not at launch.
+
+The words come from the renderer's catalog: `app/shellTexts.ts` sends them
+(`device_set_texts`) at start and after each change of language, with
+`{amount}` and `{who}` left for the shell (the amount's decimal mark is "."
+in every language, as in the app). The shell holds no copy of its own and
+posts nothing before the texts arrive. The catalog's locales do not translate
+these keys yet, so they read in English for now.
+
+A tap opens what the notification is about: the payment's details or the
+contact, in its wallet (`ShellEvent::Open`, `openTarget` in
+`app/shellBridge.ts`; kept until the renderer's first `take_links` on a cold
+start; nothing for a wallet this network does not hold). The shell keeps the
+latest 32 targets by notification id in the cache (`notice-targets.json`; ids
+are seeded from the clock so a restart does not reuse them), because a tap
+reports little more than the id: on Android tauri-plugin-notification 2.8.1
+never fills the notification in its tap event (`sourceJson` is unset, so the
+intent holds only `NotificationId`), and on iOS its event carries the id but
+not the `extra`. `DevicePlugin` reports the id of an Android tap while the app
+runs (`onNewIntent` → `notificationTap`) and of the taps that came before the
+shell listened (`launchNotification`); iOS taps come through the plugin's own
+event. Tap callbacks arrive on the platform's main thread, so the work moves
+off it, and the cache directory is looked up once at start (a lookup is a
+plugin call to that thread). A tap after
+the process died restores the task's activity with its old intent and hands
+the tap to `onNewIntent` before the plugins load, so `MainActivity` makes it
+the activity's intent and `DevicePlugin.load` reads it there.
+
+The desktop has no OS notification in 1.0 (`docs/qa/1.0-rc.md`, QT-031:
+in-app only), which is why `dw-desktop/src/notify.rs` is unused.
 
 ### Background sync (not built)
 
@@ -462,15 +520,31 @@ Everything below is written but was never built or run (no Mac here):
   `Info.ios.plist`), `setTheme`, `setSecure` (blur cover on resign/background
   and while `UIScreen.isCaptured`; screenshots cannot be blocked, so
   `shell::mobile::protect` reports "unsupported" for `on`), `share`
-  (`UIActivityViewController` over the top presented controller), quick
-  actions (a `performActionFor` handler added to the app delegate that opens
-  the item's `dashwallet://shortcut/…` link).
+  (`UIActivityViewController` over the top presented controller),
+  `setShortcuts` (dynamic quick actions with SF Symbols, from the renderer's
+  texts; a `performActionFor` handler added to the app delegate opens the
+  item's `dashwallet://shortcut/…` link), `launchNotification` (returns
+  nothing; see the tap check below).
 - `Info.ios.plist`: `NSCameraUsageDescription`, `NSFaceIDUsageDescription`,
-  `UIApplicationShortcutItems`, the status-bar key. The URL schemes come from
+  the status-bar key (no static `UIApplicationShortcutItems`: the quick
+  actions are dynamic). The URL schemes come from
   the deep-link plugin's config in `tauri.ios.conf.json`. The notification
   plugin needs no entitlement for local notifications.
-- Check: the quick action on a cold launch (scene-based apps route it to the
-  scene delegate), the cover in the app switcher, the web camera sheet in
+- The phone library: `ios-build.sh` and the Xcode phase (`ios-tauri.sh`, which
+  puts `scripts/mobile-cargo` on `PATH`) must reach its `cargo`, which runs
+  `cargo rustc --lib --crate-type staticlib` for `aarch64-apple-ios` and
+  `aarch64-apple-ios-sim`; check that `libdw_app.a` lands where the CLI
+  copies it (`gen/apple/Externals/<arch>/<configuration>/libapp.a`) and that
+  `cargo check --target aarch64-apple-ios -p dw-app` is clean.
+- Check: a notification tap opens the transaction or the contact, warm and
+  cold. iOS relies on the notification plugin's tap event carrying the
+  notification's id; if it does not, or a cold tap comes before
+  `shell::mobile::notification_taps` listens, report the notification id from
+  `launchNotification` and a `notificationTap` event as Android does. The
+  plugin's iOS side force-unwraps an in-memory map when it describes a
+  tapped notification: a tap on one left by an earlier process may crash. Also the
+  quick actions' labels after a change of language, the quick action on a cold
+  launch (scene-based apps route it to the scene delegate), the cover in the app switcher, the web camera sheet in
   WKWebView (`getUserMedia` needs the usage description), and whether the
   official scanner's iOS full-screen mode can be closed (then `nativeScan`
   could be true on iOS only).

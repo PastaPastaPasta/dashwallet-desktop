@@ -26,6 +26,7 @@ import { inTauri, IpcBackend } from "./api/tauri";
 import { App, LaunchContext } from "./app/App";
 import { installContextMenuGuard } from "./app/contextMenuGuard";
 import { installNativeDevice } from "./app/device";
+import { installShellTexts } from "./app/shellTexts";
 import { installDropGuard } from "./app/dropGuard";
 import { installKeyboardInset, installLayoutClass } from "./app/layout";
 import { installSystemBack } from "./app/navigation";
@@ -142,6 +143,7 @@ async function boot() {
   installLayoutClass();
   installKeyboardInset();
   installSystemBack();
+  installShellTexts();
   // A release build (not `vite dev`) has no default context menu outside text fields (DEC-1058 #8).
   installContextMenuGuard(import.meta.env.PROD);
   createRoot(document.getElementById("root")!, {

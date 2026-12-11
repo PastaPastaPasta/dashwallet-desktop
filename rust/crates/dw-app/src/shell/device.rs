@@ -210,9 +210,19 @@ pub trait NativeDevice: Send + Sync {
     fn foreground(&self) -> bool {
         true
     }
-    /// Shows a notification now.
-    fn notify(&self, _title: &str, _body: &str) -> DeviceResult<()> {
+    /// Shows a notification now; a tap on it opens `target`.
+    fn notify(
+        &self,
+        _title: &str,
+        _body: &str,
+        _target: Option<&super::OpenTarget>,
+    ) -> DeviceResult<()> {
         unsupported()
+    }
+    /// Keeps the renderer's words for what the shell shows outside the web
+    /// view (notifications, launcher shortcuts).
+    fn set_texts(&self, _texts: super::notices::ShellTexts) -> DeviceResult<()> {
+        Ok(())
     }
 }
 
