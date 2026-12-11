@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { trackPageErrors } from "../helpers";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { fromMore, horizontalOverflow, openActivity, openPhone, settle, tab } from "./phone";
@@ -231,4 +231,44 @@ test("search fields take addresses as typed: no capitals, corrections or spell-c
   await expect(search).toHaveAttribute("autocapitalize", "off");
   await expect(search).toHaveAttribute("autocorrect", "off");
   await expect(search).toHaveAttribute("spellcheck", "false");
+});
+
+/** A one-finger drag from (x, y) down by `dy` px in `steps` moves of `stepMs`, as touch events. */
+async function touchDrag(page: Page, x: number, y: number, dy: number, steps: number, stepMs: number) {
+  await page.evaluate(
+    async ({ x, y, dy, steps, stepMs }) => {
+      const target = document.elementFromPoint(x, y)!;
+      const at = (py: number) => new Touch({ identifier: 1, target, clientX: x, clientY: py, pageX: x, pageY: py });
+      const fire = (type: string, py: number, ended = false) =>
+        target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: ended ? [] : [at(py)], targetTouches: ended ? [] : [at(py)], changedTouches: [at(py)] }));
+      fire("touchstart", y);
+      for (let i = 1; i <= steps; i++) {
+        await new Promise((r) => setTimeout(r, stepMs));
+        fire("touchmove", y + (dy * i) / steps);
+      }
+      fire("touchend", y + dy, true);
+    },
+    { x, y, dy, steps, stepMs },
+  );
+}
+
+test("a bottom sheet follows a drag from its grabber: a long pull closes it, a short one springs back", async ({ page }) => {
+  // Desktop WebKit has no Touch constructor to synthesize the drag; the iOS simulator walk covers WebKit.
+  test.skip(test.info().project.name === "iphone-webkit", "no Touch constructor in desktop WebKit");
+  await openPhone(page);
+  await tab(page, "activity");
+  await page.locator("[data-txid]").first().tap();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toBeVisible();
+  await settle(page);
+  const header = (await sheet.locator(".sheet-header").boundingBox())!;
+  const x = header.x + header.width / 2;
+  const y = header.y + 10;
+  await touchDrag(page, x, y, 40, 8, 40);
+  await page.waitForTimeout(400);
+  await expect(sheet).toBeVisible();
+  expect(await sheet.evaluate((el) => (el as HTMLElement).style.transform)).toBe("");
+  await touchDrag(page, x, y, 420, 10, 16);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByTestId("page-activity")).toBeVisible();
 });

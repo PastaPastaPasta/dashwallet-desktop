@@ -12,6 +12,8 @@
 // A sheet opened from inside the shell (Pay, Receive) renders into App's sheet layer, above the
 // shell and below the lock screen, and the shell goes inert while it is open (U-03 D22).
 
+import { useCompact } from "../app/layout";
+import { useSheetDrag } from "./sheetDrag";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useBackHandler } from "../app/navigation";
@@ -162,6 +164,8 @@ export function Sheet({
   const panel = useRef<HTMLDivElement>(null);
   const openedAt = useRef(performance.now());
   const layer = useContext(SheetLayer);
+  // On a phone a downward drag closes it too (sheetDrag.ts).
+  useSheetDrag(panel, useCompact() && !inert, closable, onClose);
   // System back (Android back, iOS edge swipe) closes the sheet, or does nothing while it is held open.
   useBackHandler(true, () => {
     if (closable) onClose();
