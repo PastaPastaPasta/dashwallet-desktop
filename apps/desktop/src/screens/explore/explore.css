@@ -686,6 +686,14 @@ button.explore-row:hover {
   stroke-linejoin: round;
 }
 
+/* A setup card's title with its ⓘ beside it, outside the heading's name. */
+.explore-setup-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-xs);
+}
+
 .explore-setup-title {
   margin: 0;
   font-size: var(--dw-type-title3-size);

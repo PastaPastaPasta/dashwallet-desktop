@@ -102,7 +102,8 @@ export const CHECKS: Check[] = [
   color("textPrimary", "overview", ".tx-row-title", "color", role("textPrimary")),
   color("textSecondary", "overview", ".history-title", "color", role("textSecondary")),
   color("textSecondary.time", "overview", ".tx-row-time", "color", role("textSecondary")),
-  color("textTertiary", "overview", ".tx-group-weekday", "color", role("textTertiary")),
+  // Only a dated day has a weekday beside it; Today and Yesterday do not.
+  ...optional(color("textTertiary", "overview", ".tx-group-weekday", "color", role("textTertiary"))),
   color("accent.sidebar", "overview", ".sidebar-item.is-current", "background-color", role("accent")),
   ...optional(color("accentTint.chip", "overview", ".chip-info", "background-color", role("accentTint"))),
   ...optional(color("textLink.chip", "overview", ".chip-info", "color", role("textLink"))),
@@ -136,7 +137,7 @@ export const CHECKS: Check[] = [
   ...type("type.rowTime", "overview", ".tx-row-time", "footnote"),
   ...type("type.rowAmount", "overview", ".tx-row-amount .amount-number", "footnoteMedium"),
   ...type("type.dayHeader", "overview", ".tx-group-day", "footnoteMedium"),
-  ...type("type.weekday", "overview", ".tx-group-weekday", "footnote"),
+  ...optional(type("type.weekday", "overview", ".tx-group-weekday", "footnote")),
   ...optional(type("type.chip", "overview", ".chip", "caption1Medium")),
   ...type("type.history", "overview", ".history-title", "subhead"),
   // Shortcut captions are caption2 semibold (UX-SPEC C6).

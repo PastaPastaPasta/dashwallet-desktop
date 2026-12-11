@@ -44,9 +44,6 @@ export const giftCards = {
     whole: "Enter a whole amount, without cents.",
   },
   quote: "Continue to payment",
-  /** Phone: under the amounts, what happens after Continue to payment. */
-  how: {
-  },
   gettingQuote: "Getting quote…",
   watchOnly: "Choose a wallet that can send DASH to buy a gift card.",
   myCards: "My gift cards",

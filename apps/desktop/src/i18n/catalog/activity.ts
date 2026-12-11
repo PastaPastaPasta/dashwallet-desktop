@@ -56,9 +56,13 @@ export const activity = {
   /** Activity ▸ Export: the file's format. */
   export: {
     title: "Export history",
+    /** A filtered export leaves out what the filters hide: a tax file must say so before it is made. */
+    intro: "Exports what your filters show.",
     format: "Format",
     core: "Dash Core CSV",
     taxReport: "Tax report",
+    /** The file goes to an accountant or a tax service: the private notes in it are named. */
+    taxReportHint: "Includes your private notes.",
     taxBit: "Tax software (TaxBit CSV)",
     export: "Export",
     exported: "Exported to {path}.",

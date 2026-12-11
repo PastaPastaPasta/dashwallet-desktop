@@ -14,7 +14,7 @@ export type ExportFormat = "core" | TaxFormat;
 
 const FORMATS = [
   { id: "core", title: "activity.export.core" },
-  { id: "taxReport", title: "activity.export.taxReport" },
+  { id: "taxReport", title: "activity.export.taxReport", hint: "activity.export.taxReportHint" },
   { id: "taxBit", title: "activity.export.taxBit" },
 ] as const;
 
@@ -33,6 +33,7 @@ export function ExportHistorySheet({
   const [format, setFormat] = useState<ExportFormat>(coreWhy ? "taxReport" : "core");
   return (
     <Sheet title={t("activity.export.title")} width="small" testId="tx-export-sheet" onClose={onClose}>
+      <p className="sheet-text">{t("activity.export.intro")}</p>
       <fieldset className="export-formats" data-testid="tx-export-formats">
         <legend className="sr-only">{t("activity.export.format")}</legend>
         {FORMATS.map((f) => {
@@ -53,7 +54,7 @@ export function ExportHistorySheet({
               />
               <span className="export-format-text">
                 <span className="export-format-title">{t(f.title)}</span>
-                {disabled && <span className="export-format-hint">{coreWhy}</span>}
+                {disabled ? <span className="export-format-hint">{coreWhy}</span> : "hint" in f && <span className="export-format-hint">{t(f.hint)}</span>}
               </span>
             </label>
           );

@@ -53,7 +53,6 @@ export function SavedLinksSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title={SavedLinksText.title} width="small" testId="saved-links" onClose={onClose}>
-      <p className="sheet-text">{SavedLinksText.intro}</p>
       {links.isError ? (
         <p className="form-problem" role="alert" data-testid="saved-links-error">
           {SavedLinksText.loadFailed} {errorMessage(links.error)}

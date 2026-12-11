@@ -163,16 +163,6 @@
   text-overflow: ellipsis;
 }
 
-[data-layout="compact"] .contacts-own-sub > bdi + .contacts-own-view::before {
-  content: "·";
-  margin-inline-end: var(--dw-space-xs);
-}
-
-[data-layout="compact"] .contacts-own-view {
-  flex: none;
-  color: var(--dw-role-text-link);
-}
-
 /* Others on DashPay is as tall as what it holds: its empty line does not reach the tab bar. */
 [data-layout="compact"] .page-contacts .contacts-list > .contacts-network {
   flex: 0 0 auto;

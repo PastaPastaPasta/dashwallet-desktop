@@ -73,11 +73,13 @@ export const settings = {
   privacy: {
     title: "Privacy",
     contactPictures: "Load contact pictures",
-    usernameInRequests: "Username in payment requests",
+    usernameInRequests: "Username in Receive codes and requests",
   },
   updates: {
     title: "Updates",
     auto: "Check for updates automatically",
+    /** The one outside contact the update check makes: named, as rates and Explore name theirs. */
+    autoHint: "Checks GitHub daily.",
     candidates: "Get release candidates",
     check: "Check for updates",
     checking: "Checking for updates…",

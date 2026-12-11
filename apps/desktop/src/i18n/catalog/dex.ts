@@ -100,7 +100,7 @@ export const dex = {
     continueToRefund: "Continue",
     createOrder: "Get deposit address",
     creatingOrder: "Creating order…",
-    depositTitle: "Send {amount} {symbol}",
+    depositTitle: "Send {amount} {symbol} on {chain}",
     swappingTitle: "Swapping {amount} {symbol} → DASH",
     swappingSubtitle: "Deposit received. Your Dash arrives here automatically.",
     swappingBadge: "Deposit received",

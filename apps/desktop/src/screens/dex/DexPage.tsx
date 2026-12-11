@@ -259,7 +259,6 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
   }), [expiresAt, estimate, prepare, createUnsigned, broadcast, abandon, close, attempt, finishPayment, walletId]);
 }
 
-
 /** An address or transaction id: one line on a phone (AddressLine), as typed on a computer. */
 function DexAddress({ value, testId }: { value: string | null | undefined; testId?: string }) {
   const compact = useCompact();
@@ -1699,7 +1698,7 @@ function BuyProgressCard({
       ? t("dex.buy.swappingTitle", { amount: fromAmount, symbol: asset.symbol })
       : isTerminalProblem
         ? `${t("dex.order.directionBuy")} · ${asset.symbol}`
-        : t("dex.buy.depositTitle", { amount: fromAmount, symbol: asset.symbol });
+        : t("dex.buy.depositTitle", { amount: fromAmount, symbol: asset.symbol, chain: asset.chainName });
 
   const subtitle = isCompleted
     ? t("dex.buy.completedSubtitle", { amount: receivedDash })

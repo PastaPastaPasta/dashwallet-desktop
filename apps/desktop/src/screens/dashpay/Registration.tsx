@@ -232,7 +232,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
         <ul className="registration-rules" id={`${id}-rules`} data-testid="registration-rules">
           {label !== "" &&
             (Object.keys(RULE_TEXT) as (keyof typeof RULE_TEXT)[])
-              .filter((rule) => !(passed(rule) ?? false))
+              .filter((rule) => passed(rule) === false)
               .map((rule) => (
                 <li key={rule} data-passed="false">
                   {RULE_TEXT[rule]}

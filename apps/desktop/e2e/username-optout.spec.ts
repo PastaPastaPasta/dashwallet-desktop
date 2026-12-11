@@ -61,7 +61,7 @@ for (const theme of THEMES)
 
     await generalSettings(page);
     await expect(box(page)).toBeChecked();
-    await expect(box(page)).toHaveAccessibleDescription(/Shows your username on your Receive code/);
+    await expect(box(page)).toHaveAccessibleName("Username in Receive codes and requests");
     await box(page).uncheck();
     await expect(box(page)).not.toBeChecked();
     await expect(box(page)).toBeEnabled();

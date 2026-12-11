@@ -7,7 +7,7 @@ import { errorMessage, hasCode } from "../api/backend";
 import type { StashedLinkInfo, StashedLinkKindName } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
 
-export const SavedLinksText = messageTable("app.savedLinks", ["title", "intro", "open", "remove", "later", "saved", "invitationSaved", "gone", "loadFailed", "held"] as const);
+export const SavedLinksText = messageTable("app.savedLinks", ["title", "open", "remove", "later", "saved", "invitationSaved", "gone", "loadFailed", "held"] as const);
 
 /** Why a link was not removed. `invalid_argument` is also a malformed id's, but the window sends only
  * ids the stash listed, so only a claim's hold reaches this today (DP5-03 D12, Opus-h r1 n3). */
