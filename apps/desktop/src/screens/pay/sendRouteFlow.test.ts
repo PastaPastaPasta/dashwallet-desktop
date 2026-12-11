@@ -72,7 +72,7 @@ describe("two-step payment words", () => {
     }
   });
 
-  const fmt = { credits: (c: string) => c, chain: "test" as const, unit: "DASH" as const };
+  const fmt = { credits: (credits: string) => credits, duffs: amount, chain: "test" as const, unit: "DASH" as const };
 
   it("reads each refusal", () => {
     expect(routeErrorText(refused("open"), "start", fmt)).toBe("Another payment is pending. Wait for it to finish or cancel it first.");
@@ -85,6 +85,8 @@ describe("two-step payment words", () => {
   it("reads a start refused for an ordinary send reason in the Send screen's words", () => {
     expect(routeErrorText(appError("send.dust_amount"), "start", fmt)).toBe("The amount is too small to send: it is below the dust threshold.");
     expect(routeErrorText(appError("send.invalid_address"), "start", fmt)).toBe("The recipient address is not valid. Please recheck.");
+    expect(routeErrorText(appError("shielded.shield_pending"), "start", fmt, "core")).toContain("Unfinished transfers");
+    expect(routeErrorText(appError("shielded.funding_insufficient", { kind: "duffs", needed: 200000000, available: 0 }), "start", fmt, "core")).toContain("2 tDASH");
   });
 
   it("reads a Resume that fails for an ordinary send reason in plain words, never as a code", () => {

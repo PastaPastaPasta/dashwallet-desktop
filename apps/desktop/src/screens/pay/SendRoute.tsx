@@ -40,7 +40,7 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
     flow.clearError();
     onClose(result !== null);
   };
-  const refused = flow.error !== null && flow.error.id === null ? routeErrorText(flow.error.error, flow.error.call, { credits: fmt.credits, chain: fmt.shown.chain, unit: fmt.shown.amountUnit }) : null;
+  const refused = flow.error !== null && flow.error.id === null ? routeErrorText(flow.error.error, flow.error.call, { credits: fmt.credits, duffs: fmt.duffs, chain: fmt.shown.chain, unit: fmt.shown.amountUnit }, quote.source) : null;
   const start = async () => {
     const view = await flow.start(quote);
     void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
@@ -92,7 +92,7 @@ function RouteRow({ view, flow, network, onCancel }: { view: SendRouteView; flow
   const client = useQueryClient();
   const fmt = useFormats(network);
   const { title, text } = routeText(view, fmt.duffs, useLockStatus().data?.encrypted !== false);
-  const format = { credits: fmt.credits, chain: fmt.shown.chain, unit: fmt.shown.amountUnit };
+  const format = { credits: fmt.credits, duffs: fmt.duffs, chain: fmt.shown.chain, unit: fmt.shown.amountUnit };
   const refused = flow.error?.id === view.id ? routeErrorText(flow.error.error, flow.error.call, format) : null;
   const autoRefused = refused === null ? autoRefusalText(view, format) : null;
   const after = () => void client.invalidateQueries({ queryKey: keys.sendRoutes(flow.walletId) });

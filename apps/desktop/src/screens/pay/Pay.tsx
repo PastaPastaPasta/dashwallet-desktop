@@ -399,7 +399,10 @@ export function Pay({
   useEffect(() => {
     if (started !== null || sheets.held) return;
     if (recipientPool) {
-      if (suggested && !memo) setStartedOn({ key: pickKey, choice: suggested });
+      if (!suggested || memo) return;
+      const unsettled = pools.shieldedEstimating || pools.shieldedHold || shieldedRoute?.pendingShields.length || shieldedFlow.running || shieldedFlow.unseen;
+      const keepShielded = recipientPool === "shielded" && suggested.by === "funded" && unsettled;
+      setStartedOn({ key: pickKey, choice: keepShielded ? { source: "shielded", by: "recipient" } : suggested });
       return;
     }
     const typed = amountOrigin.current === "user" || amountOrigin.current === "coreMax";
@@ -444,7 +447,7 @@ export function Pay({
   const routeDuffs = routed && amount.settled && !amount.fiat.error && typeof duffs === "number" && duffs > 0 ? duffs : null;
   const routeBlocked = scanner.busy || locked || sheets.held || (routeSource === "core" && rescanHeld);
   const routeQuote = useSendRouteQuote(walletId, !routeBlocked && !routeRowWhy ? routeSource : null, address?.address ?? null, routeDuffs);
-  const routeProblem = routeRowWhy ?? (routeDuffs !== null && routeQuote.isError ? routeErrorText(routeQuote.error, "start", { credits: (credits) => shown.withUnit(Number(BigInt(credits) / 1000n)), chain: shown.chain, unit: shown.amountUnit }) : null);
+  const routeProblem = routeRowWhy ?? (routeDuffs !== null && routeQuote.isError ? routeErrorText(routeQuote.error, "start", { credits: (credits) => shown.withUnit(Number(BigInt(credits) / 1000n)), duffs: shown.withUnit, chain: shown.chain, unit: shown.amountUnit }, routeSource) : null);
   const quote = !routeProblem && !routeBlocked && routed && routeDuffs !== null ? routeQuote.data : undefined;
   const routeTotal = quote ? paymentTotal(quote) : null;
   const [routeConfirm, setRouteConfirm] = useState<PaymentQuote | null>(null);

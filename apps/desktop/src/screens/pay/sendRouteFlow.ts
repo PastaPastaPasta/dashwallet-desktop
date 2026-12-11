@@ -12,6 +12,7 @@ import { t } from "../../i18n";
 import type { Chain, Unit } from "../../format/amount";
 import { failureText, Model } from "../../onboarding/model";
 import { moveErrorText } from "../../platform/move";
+import { shieldedErrorText } from "../../shielded/flow";
 import { GrantModel, PAYMENT_PROMPT } from "../../tools/grant";
 import { sendErrorText } from "./model";
 
@@ -43,6 +44,7 @@ const sourceName = (s: SendRouteSource) => (s === "shielded" ? t("pay.contact.fr
 /** How a refusal's amounts read: credits for step 1's move, duffs for step 2's payment. */
 export interface RouteErrorFormat {
   credits: (credits: string) => string;
+  duffs: (duffs: number) => string;
   chain: Chain;
   unit: Unit;
 }
@@ -53,7 +55,7 @@ const SHORT = ["send.amount_exceeds_balance", "send.amount_with_fee_exceeds_bala
 
 /** A refusal of a route call, as the route card says it. `call`: the call refused. Step 1's are the
  * move's own words; the others (Finish, Cancel, Dismiss) are the Send screen's, never a bare code. */
-export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat): string {
+export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat, source?: PaymentQuote["source"] | null): string {
   if (isAppError(e) && e.code === "send.route_refused") {
     const reason = e.data?.kind === "reason" ? e.data.reason : "";
     switch (reason) {
@@ -75,6 +77,7 @@ export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat): str
   }
   if (call === "start") {
     if (!isAppError(e)) return failureText(e);
+    if (e.code.startsWith("shielded.")) return shieldedErrorText(e, f.credits, f.duffs, source === "core" ? "add" : "out");
     return (e.code.startsWith("send.") ? sendErrorText(e, f.chain, f.unit)?.text : null) ?? moveErrorText(e, f.credits);
   }
   if (isAppError(e) && SHORT.includes(e.code)) return t("pay.route.refused.short");
