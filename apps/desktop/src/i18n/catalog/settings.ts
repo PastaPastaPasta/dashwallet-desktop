@@ -25,13 +25,17 @@ export const settings = {
     decimals: "Decimal places",
     decimalsHint: "Amounts show at least this many decimal places. Nothing is rounded: an amount with more digits shows them all.",
     subtractFee: "Subtract the fee from the amount by default",
+    "subtractFee@mobile": "Subtract fee from amount",
     language: "Language",
     languageSystem: "System default ({language})",
+    /** A phone's Language row while it follows the system. */
+    languageSystemShort: "System ({language})",
     /** A saved language this build does not ship; the app follows the system instead. */
     languageUnavailable: "{tag} (not available, using System default)",
     languageHint: "The language of DashPay Desktop's own screens. Messages that come from the network stay in English.",
     showMasternodes: "Show Masternodes",
     showMasternodesHint: "Shows Masternodes in the sidebar, where you set up and follow masternodes and vote on proposals and usernames. Auto shows it while this wallet holds a masternode or one of its keys, tracks a masternode, holds a coin of exactly 1,000 or 4,000 Dash, has a registration in progress, or has a proposal in progress.",
+    "showMasternodesHint@mobile": "Masternodes is where you set up and follow masternodes and vote on proposals and usernames. Auto shows it while this wallet holds a masternode or one of its keys, tracks a masternode, holds a coin of exactly 1,000 or 4,000 Dash, or has a registration or proposal in progress.",
     masternodesAuto: "Auto",
     masternodesOn: "On",
     masternodesOff: "Off",
@@ -47,6 +51,7 @@ export const settings = {
     proxyWhy: "Tor and SOCKS5 proxy support are coming soon.",
     resetCard: "Reset",
     resetOptions: "Reset options…",
+    "resetOptions@mobile": "Reset options",
     reset: "Reset",
     resetTitle: "Confirm options reset",
     resetMessage: "This resets the appearance, units, language, auto lock and the other display settings to their defaults.",
@@ -54,9 +59,13 @@ export const settings = {
     wallet: "Wallet",
     spendUnconfirmedChange: "Spend unconfirmed change",
     spendUnconfirmedChangeHint: "Allow spending change from your own unconfirmed transactions. Enabled by default, matching Dash Core. When disabled, change must be confirmed or InstantSend-locked before it can be spent.",
+    "spendUnconfirmedChangeHint@mobile": "Use change from your own payments before it confirms.",
     dust: "Dust attack protection",
     dustOn: "Hide received coins at or under a threshold",
     dustThreshold: "Threshold (duffs)",
+    "dustThreshold@mobile": "Threshold",
+    /** A phone's dust threshold choice. */
+    dustDuffs: "{amount} duffs",
     dustInvalid: "The dust threshold must be between 1 and 1,000,000 duffs.",
     network: "Network",
     dataDirectory: "Data directory",
@@ -73,6 +82,8 @@ export const settings = {
     search: "Search currencies",
     searchPlaceholder: "Search by name or code",
     list: "Currencies",
+    /** A phone's row that opens the currency list. */
+    row: "Currency",
     chosen: "{code}, {name}",
   },
   privacy: {
@@ -80,9 +91,11 @@ export const settings = {
     contactPictures: "Load contact pictures",
     contactPicturesHint:
       "Show the profile pictures of your contacts and other DashPay users. DashPay Desktop fetches them from the addresses in their profiles. Turned off, it fetches none and shows initials instead.",
+    "contactPicturesHint@mobile": "Turned off, contacts show initials and no pictures are fetched.",
     usernameInRequests: "Include my username in payment requests",
     usernameInRequestsHint:
       "The Receive QR code and the payment requests of “{wallet}” show its DashPay username, once it has one, so whoever sees them knows the Dash address is yours. Off by default. You can also include it for a single request in Receive. Each request keeps its choice, so turning this off does not remove your username from requests already created.",
+    "usernameInRequestsHint@mobile": "Your Receive code and new requests show your username.",
   },
   updates: {
     title: "Updates",
@@ -175,9 +188,12 @@ export const settings = {
   wallets: {
     title: "Wallet",
     addWallet: "Add wallet…",
+    "addWallet@mobile": "Add wallet",
     addWatchOnly: "Add watch-only wallet…",
+    "addWatchOnly@mobile": "Add watch-only wallet",
     showPhrase: "Show recovery phrase…",
     list: "Wallets on this network",
+    "list@mobile": "Your wallets",
     loading: "Loading…",
     open: "Open",
     closed: "Closed",
@@ -186,9 +202,13 @@ export const settings = {
     openWallet: "Open",
     closeWallet: "Close",
     rename: "Rename…",
+    "rename@mobile": "Rename",
     phrase: "Recovery phrase…",
+    "phrase@mobile": "Recovery phrase",
     xpub: "Extended public key…",
+    "xpub@mobile": "Extended public key",
     remove: "Remove…",
+    "remove@mobile": "Remove wallet",
     openAnotherFirst: "Open another wallet first.",
     openAnotherToClose: "Open another wallet first to close this one.",
     openAnotherToRemove: "Open another wallet first to remove this one: closed wallets cannot be reached with no wallet open.",
@@ -336,6 +356,7 @@ export const settings = {
     backups: "Backup folder",
     copyBackups: "Copy backup folder",
     more: "More",
+    "more@mobile": "Support",
     commandLine: "Command-line options",
     commandLineWhy: "These options are not available here yet.",
     support: {
@@ -355,6 +376,7 @@ export const settings = {
       title: "Help and source",
       issues: "Report a problem",
       issuesHint: "Reports are public. Never include your recovery phrase, passphrase or private keys, and never send them to anyone who asks.",
+      "issuesHint@mobile": "Reports are public: never include your recovery phrase or keys.",
       sourceCode: "Source code",
       website: "Dash website",
       /** `{url}` follows as selectable text with a copy button. */
@@ -362,6 +384,8 @@ export const settings = {
     },
     license: {
       title: "License",
+      /** A phone's row, and the page it opens. */
+      open: "Licenses",
       intro: "DashPay Desktop is free software, released under the MIT License.",
       text: `MIT License
 

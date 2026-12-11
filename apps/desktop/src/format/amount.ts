@@ -112,6 +112,20 @@ export function full(amount: number, signed: boolean, unit: Unit = "DASH"): stri
   return format(unit, amount, signed, "standard", false);
 }
 
+/** A phone's shortened amount (W4): floored to `places` decimals, or by default 2 for a whole coin
+ * and more, 4 below one, trailing zeros trimmed to two. An amount that would read as zero shows
+ * whole, so a non-zero amount never reads as zero (a 0.00000226 fee stays 0.00000226). */
+export function brief(amount: number, signed: boolean, unit: Unit = "DASH", places: number | null = null): string {
+  const decimals = DECIMALS[unit];
+  const s = format(unit, amount, signed, "standard", false);
+  if (decimals === 0) return s;
+  const abs = Math.abs(amount);
+  let keep = Math.min(decimals, places ?? (abs >= FACTOR[unit] ? 2 : 4));
+  if (abs > 0 && Math.floor(abs / 10 ** (decimals - keep)) === 0) keep = decimals;
+  const dot = s.indexOf(".");
+  return trimDecimals(s.slice(0, dot + 1 + keep), Math.min(2, keep));
+}
+
 /** Discreet mode (QT-039): every digit of the floored zero replaced by `#`. */
 export function masked(digits = 2, unit: Unit = "DASH"): string {
   return floored(0, digits, unit).replace(/0/g, "#");

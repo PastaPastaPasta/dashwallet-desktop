@@ -742,3 +742,280 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--dw-space-m);
 }
+
+/* ------------------------------------------------------------------ the More hub */
+
+/* The profile card heads the hub: a large avatar (or the join glyph), the username and one line. */
+[data-layout="compact"] .more-profile-group {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-layout="compact"] .more-profile {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-m);
+  width: 100%;
+  min-height: 76px;
+  padding: var(--dw-space-m) var(--dw-space-m) var(--dw-space-m) var(--dw-space-l);
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  text-align: start;
+}
+
+[data-layout="compact"] .more-profile:active {
+  background: var(--dw-role-neutral-tint);
+}
+
+[data-layout="compact"] .more-profile-join {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--dw-role-accent-tint);
+  color: var(--dw-role-accent);
+}
+
+[data-layout="compact"] .more-profile-join svg {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-layout="compact"] .more-profile-title {
+  overflow: hidden;
+  font-size: var(--dw-type-title3-medium-size);
+  font-weight: var(--dw-type-title3-medium-weight);
+  line-height: var(--dw-type-title3-medium-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The rows under the card share its group, a hairline from the text's start. */
+[data-layout="compact"] .more-group-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-layout="compact"] .more-group-rows > li .more-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: calc(var(--dw-space-l) + 30px + var(--dw-space-m)) 0;
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+/* Advanced: one quiet row that folds the power-user group; open, the group follows it. */
+[data-layout="compact"] .more-advanced-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  width: 100%;
+  min-height: var(--compact-tap);
+  margin: 0 0 var(--dw-space-xs);
+  padding: var(--dw-space-xs) var(--dw-space-l);
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  background: transparent;
+  color: var(--dw-role-text-secondary);
+  font: inherit;
+  text-align: start;
+}
+
+[data-layout="compact"] .more-advanced-toggle:active {
+  background: var(--dw-role-neutral-tint);
+}
+
+[data-layout="compact"] .more-advanced-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+[data-layout="compact"] .more-advanced-title {
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-medium-line);
+  text-transform: none;
+}
+
+[data-layout="compact"] .more-advanced-chevron {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 200ms var(--compact-ease);
+}
+
+[data-layout="compact"] .more-advanced-toggle[aria-expanded="true"] .more-advanced-chevron {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] .more-advanced-chevron {
+    transition: none;
+  }
+}
+
+/* A list pushed over the hub (Settings, Tools, Help & support) starts under the top bar. */
+[data-layout="compact"] .more-list {
+  padding-top: var(--dw-space-s);
+}
+
+/* The top bar's profile button: the avatar alone, at a tap's size. */
+[data-layout="compact"] .compact-profile .contact-avatar {
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ Settings: rows only a phone draws */
+
+/* A row that opens a sheet lies flat in its group, like the rest. */
+[data-layout="compact"] .page-settings .settings-card > .fold-row {
+  min-height: 48px;
+  padding: var(--dw-space-xs) 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .page-settings .settings-card > .fold-row .fold-row-title {
+  font-weight: var(--dw-type-body-weight);
+}
+
+[data-layout="compact"] .page-settings .settings-card > .fold-row .fold-row-value {
+  color: var(--dw-role-text-secondary);
+}
+
+/* CoinJoin: each switch and its line is a row; the note under them stands clear. */
+[data-layout="compact"] .page-settings .settings-card > .coinjoin-setting + .coinjoin-setting {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .page-settings .coinjoin-setting > .checkbox-row {
+  min-height: 48px;
+  padding-block: var(--dw-space-xs) 0;
+}
+
+[data-layout="compact"] .page-settings .coinjoin-setting > .settings-hint {
+  padding-bottom: var(--dw-space-s);
+}
+
+[data-layout="compact"] .page-settings .settings-card > .coinjoin-setting ~ .settings-hint {
+  margin-top: 0;
+  padding-top: var(--dw-space-s);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+/* CoinJoin's numbers: steppers and choices in one group with hairlines, Save a row at the end. */
+[data-layout="compact"] .page-settings .coinjoin-settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+[data-layout="compact"] .page-settings .coinjoin-settings-form > .settings-row {
+  min-height: 56px;
+  padding-block: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .page-settings .coinjoin-settings-form > .settings-row + .settings-row {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .page-settings .coinjoin-settings-form > .card-actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .page-settings .coinjoin-settings-form > .card-actions > .dash-button {
+  justify-content: flex-start;
+  min-height: 48px;
+  padding: var(--dw-space-xs) 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dw-role-text-link);
+  font-size: var(--dw-type-body-size);
+  font-weight: var(--dw-type-body-weight);
+}
+
+[data-layout="compact"] .page-settings .coinjoin-settings-form > .card-actions > .dash-button:disabled {
+  color: var(--dw-role-text-tertiary);
+}
+
+/* ------------------------------------------------------------------ About ▸ Licenses */
+
+[data-layout="compact"] .licenses-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+[data-layout="compact"] .licenses-intro {
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+[data-layout="compact"] .licenses-text {
+  padding: var(--dw-space-l);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+[data-layout="compact"] .licenses-text > p {
+  margin: 0;
+}
+
+[data-layout="compact"] .licenses-text > p + p {
+  margin-top: var(--dw-space-m);
+}
+
+/* A choice or a stepper keeps its name and its control on one line, flush with the group's rows. */
+[data-layout="compact"] .page-settings .settings-card .choice-row,
+[data-layout="compact"] .page-settings .settings-card .stepper-row {
+  flex-wrap: nowrap;
+  padding-inline: 0;
+}
+
+/* The network picker's own name repeats its group's: a phone shows the control alone. */
+[data-layout="compact"] .page-settings .network-picker .settings-row-title {
+  display: none;
+}
+
+/* CoinJoin's Save and Cancel come in once a number changes, Save in the accent colour. */
+[data-layout="compact"] .page-settings .coinjoin-settings-form > .card-actions:not(:has(.dash-button:enabled)) {
+  display: none;
+}
+
+[data-layout="compact"] .page-settings .coinjoin-settings-form > .card-actions > [data-testid="settings-coinjoin-save"]:enabled {
+  font-weight: var(--dw-type-headline-weight);
+}
+
+/* About's links lie flush with the group, like every other row. */
+[data-layout="compact"] .page-settings .settings-card > .settings-row > .dash-button-plainBlue {
+  min-height: var(--compact-tap);
+  padding-inline: 0;
+  font-size: var(--dw-type-body-size);
+  font-weight: var(--dw-type-body-weight);
+}

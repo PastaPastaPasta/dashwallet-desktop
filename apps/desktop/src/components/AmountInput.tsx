@@ -19,6 +19,9 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
   value: string;
   onValue: (text: string) => void;
   inputRef?: Ref<HTMLInputElement>;
+  /** On a phone, the keypad comes up by itself when this turns true (Send, once a recipient is set);
+   * a window ignores it. */
+  dock?: boolean;
 };
 
 /** What a key press makes of `text` with `selected` of it chosen: a whole selection is replaced. */
@@ -69,7 +72,7 @@ export function useKeepsKeypad(): { onPointerDown?: Press; onMouseDown?: Press }
   return { onPointerDown: keep, onMouseDown: keep };
 }
 
-export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disabled, ...rest }: Props) {
+export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disabled, dock = false, ...rest }: Props) {
   const keypad = useKeypad();
   const field = useId();
   const active = useSyncExternalStore(subscribeActive, () => activeField === field, () => false);
@@ -91,6 +94,9 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
   useEffect(() => () => {
     if (activeField === field) activate(null);
   }, [field]);
+  useEffect(() => {
+    if (dock && keypad && !disabled) own.current?.focus({ preventScroll: true });
+  }, [dock, keypad, disabled]);
   const press = (key: string) => {
     const el = own.current;
     if (!el) return;

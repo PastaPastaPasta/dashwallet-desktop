@@ -27,7 +27,9 @@ test("a contact opens as a page over the list; back, and the system's back, retu
   await noOverflow(page);
   await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
   await expect(page.locator(".pushed-pane")).toBeVisible();
-  await expect(page.getByTestId("compact-title")).toHaveText("Bob Builder");
+  // The page names the person once, in its header; the top bar keeps only back.
+  await expect(page.getByTestId("compact-title")).toHaveText("");
+  await expect(page.locator("#contact-detail-name")).toHaveText("Bob Builder");
   await expect(page.getByTestId("contact-pay")).toBeVisible();
   await expect(page.getByTestId("contact-activity-row").first()).toBeVisible();
   await noOverflow(page);
@@ -83,18 +85,15 @@ test("a request is answered from its row with a tick and a cross that name the p
   await expect(requests.getByText("Grace Hopper")).toHaveCount(0);
 });
 
-test("Join DashPay: the pitch, the funding summary folded, the cost, and Create pinned in reach", async ({ page }) => {
+test("Join DashPay: the pitch, the cost in one line, and Create pinned in reach; Shielded funds that are ready need no card", async ({ page }) => {
   const errors = trackPageErrors(page);
   await openPhone(page, "dashpay-no-identity");
   await tab(page, "contacts");
   await expect(page.getByTestId("join-intro")).toBeVisible();
-  await expect(page.getByTestId("join-cost")).toBeVisible();
+  await expect(page.getByTestId("join-cost")).toHaveText(/^A username costs about [\d.]+ tDASH; names the network votes on cost more\.$/);
   await inThumbReach(page, "join-create");
-  const check = page.getByTestId("join-shielded-check-balance");
-  await expect(check).toBeHidden();
-  await page.getByTestId("join-shielded-details").tap();
-  await expect(check).toBeVisible();
-  await expect(page.getByTestId("join-shielded-details")).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("join-shielded-readiness")).toHaveAttribute("data-ready", "true");
+  await expect(page.getByTestId("join-shielded-readiness")).toBeHidden();
   await noOverflow(page);
   expect(errors).toEqual([]);
 });
@@ -158,7 +157,7 @@ test("Notifications: requests answered in place, an event opens its contact's pa
   await noOverflow(page);
   await page.getByTestId("notifications-earlier").getByTestId("bell-event").filter({ hasText: "Carol" }).first().locator("button").tap();
   await expect(page.getByTestId("page-contacts")).toBeVisible();
-  await expect(page.getByTestId("compact-title")).toHaveText("Carol");
+  await expect(page.locator("#contact-detail-name")).toHaveText("Carol");
 });
 
 test("a contact's page holds the list under it inert, keeps its edits across a rotation, and gives focus back", async ({ page }) => {

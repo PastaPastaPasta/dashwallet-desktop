@@ -849,6 +849,16 @@
   font-weight: var(--dw-type-callout-medium-weight);
 }
 
+/* Dash alone (W4): no breakdown; what is pending is one quiet line under the fiat that opens its sheet. */
+[data-layout="compact"] .page-overview .hero-pending {
+  min-height: var(--compact-tap);
+  padding: 0 var(--dw-space-s);
+  border-radius: var(--dw-radius-capsule);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  opacity: 0.85;
+}
+
 /* The breakdown: one strip, each pool a column split by hairlines, its amount first in weight. */
 [data-layout="compact"] .page-overview .hero-breakdown {
   display: flex;

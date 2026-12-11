@@ -1171,3 +1171,191 @@
 [data-layout="compact"] .pay-panel > .pay-footer {
   margin-top: auto;
 }
+
+/* ------------------------------------------------------------------ settings rows (ChoiceOnPhone, StepperOnPhone) */
+
+/* A choice: its name, the value it has now and a chevron; it opens a sheet of the values. */
+[data-layout="compact"] .choice-row {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  width: 100%;
+  min-height: var(--compact-tap);
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  text-align: start;
+}
+
+[data-layout="compact"] .choice-row:active:not(:disabled) {
+  background: var(--dw-role-neutral-tint);
+}
+
+[data-layout="compact"] .choice-row:disabled {
+  color: var(--dw-role-text-tertiary);
+}
+
+[data-layout="compact"] .choice-row-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+}
+
+[data-layout="compact"] .choice-row-value {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 55%;
+  overflow: hidden;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .choice-row-chevron,
+[data-layout="compact"] .choice-option-check {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--dw-role-text-tertiary);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-layout="compact"][dir="rtl"] .choice-row-chevron {
+  transform: scaleX(-1);
+}
+
+/* The sheet of values: one group, a hairline between values, a check on the chosen one. */
+[data-layout="compact"] .choice-list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .choice-option {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-m);
+  width: 100%;
+  min-height: 52px;
+  padding: var(--dw-space-s) var(--dw-space-l);
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+  text-align: start;
+}
+
+[data-layout="compact"] .choice-option + .choice-option {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .choice-option:active {
+  background: var(--dw-role-neutral-tint);
+}
+
+[data-layout="compact"] .choice-option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+[data-layout="compact"] .choice-option-check {
+  stroke: var(--dw-role-accent);
+  stroke-width: 2.4;
+  visibility: hidden;
+}
+
+[data-layout="compact"] .choice-option[aria-checked="true"] .choice-option-check {
+  visibility: visible;
+}
+
+[data-layout="compact"] .choice-note {
+  margin: var(--dw-space-m) var(--dw-space-xxs) 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+/* A whole number: its name and one line of what it does, − value + at the row's end. */
+[data-layout="compact"] .stepper-row {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-m);
+  width: 100%;
+}
+
+[data-layout="compact"] .stepper-row-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+[data-layout="compact"] .stepper-row-title {
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+}
+
+[data-layout="compact"] .stepper-row-note {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+[data-layout="compact"] .stepper {
+  display: flex;
+  flex: none;
+  align-items: center;
+  overflow: hidden;
+  border-radius: var(--dw-radius-capsule);
+  background: var(--dw-role-neutral-tint);
+}
+
+[data-layout="compact"] .stepper-button {
+  display: grid;
+  place-items: center;
+  width: var(--compact-tap);
+  height: var(--compact-tap);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-accent);
+}
+
+[data-layout="compact"] .stepper-button:active:not(:disabled) {
+  background: var(--dw-role-accent-tint);
+}
+
+[data-layout="compact"] .stepper-button:disabled {
+  color: var(--dw-role-text-tertiary);
+}
+
+[data-layout="compact"] .stepper-button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+
+[data-layout="compact"] .stepper-value {
+  min-width: 3ch;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-body-size);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}

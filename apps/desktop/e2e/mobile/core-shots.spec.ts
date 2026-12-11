@@ -97,6 +97,8 @@ const CORE_SHOTS: Shot[] = [
   },
   {
     name: "14-wallet-menu",
+    // The switcher is there only with two wallets or more.
+    scenario: "two-wallets",
     go: async (p) => {
       await p.getByTestId("toolbar-wallet-picker").tap();
       await p.getByTestId("toolbar-wallet-menu").waitFor();

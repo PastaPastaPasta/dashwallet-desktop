@@ -4,6 +4,7 @@ export const walletconnect = {
   title: "WalletConnect",
   enable: "Enable experimental WalletConnect",
   settingHint: "This setting applies to the current network. Experimental WalletConnect is available on testnet only.",
+  "settingHint@mobile": "Testnet only.",
   mainnetUnavailable: "WalletConnect is available on testnet only.",
   notConfigured: "WalletConnect is not configured.",
   notConfiguredHint: "Set DW_WALLETCONNECT_PROJECT_ID before launching DashPay Desktop to connect to the relay.",

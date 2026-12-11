@@ -129,6 +129,9 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
   // it has only a passcode or no lock (fixture/phone.ts); `?biometrics=1` keeps them on.
   const phoneLock = params.get("phoneLock");
   const biometrics = mobile && forced !== null && (phoneLock === null || phoneLock === "biometric" || params.get("biometrics") === "1");
+  // The fixture build can show OS notifications (`&notifications=1`, or `=granted` already allowed):
+  // `fixtureNotifications` records them.
+  const notifications = mobile && (params.get("notifications") === "1" || params.get("notifications") === "granted");
   // The fixture build can set the OS text size (`?textScale=1.3`).
   const textScale = Number(params.get("textScale"));
   return {
@@ -148,7 +151,7 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
       launchAtLogin: !mobile,
       selfUpdate: !mobile,
       screenProtection: false,
-      notifications: false,
+      notifications,
       maps: false,
     },
   };
@@ -190,7 +193,27 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
 const nav = typeof navigator === "undefined" ? undefined : navigator;
 // Only the fixture build reads `?device=` (a release build is what its web view says it is).
 const search = typeof location === "undefined" || import.meta.env.MODE !== "fixture" ? "" : location.search;
-let bridge: DeviceBridge = { info: webDeviceInfo(nav?.userAgent ?? "", search, nav) };
+let bridge: DeviceBridge = fixtureNotifications({ info: webDeviceInfo(nav?.userAgent ?? "", search, nav) });
+
+/** The fixture build's notifications (`&notifications=1`): the first ask is granted (`=granted`:
+ * already), and each one shown lands in `window.__dwNotified` for the e2e to read. */
+function fixtureNotifications(web: DeviceBridge): DeviceBridge {
+  if (!web.info.capabilities.notifications || typeof window === "undefined") return web;
+  const shown: { title: string; body: string }[] = [];
+  (window as { __dwNotified?: typeof shown }).__dwNotified = shown;
+  let permission: NotificationPermission = search.includes("notifications=granted") ? "granted" : "prompt";
+  return {
+    ...web,
+    notifications: async (ask) => {
+      if (ask && permission === "prompt") permission = "granted";
+      return permission;
+    },
+    notify: async (title, body) => {
+      if (permission !== "granted") throw new Error("notifications are not allowed");
+      shown.push({ title, body });
+    },
+  };
+}
 
 /** The native shell hands over its facts and calls (once, at start). */
 export function installDeviceBridge(next: DeviceBridge) {

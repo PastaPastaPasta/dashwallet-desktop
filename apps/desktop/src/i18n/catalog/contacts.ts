@@ -35,6 +35,8 @@ export const contacts = {
   /** Above "Others on DashPay" when it is the result: no saved contact matched the search. */
   noSavedMatch: "None of your contacts match “{text}”.",
   clearSearch: "Clear search",
+  /** The phone's own-profile row over the contacts: it opens My Profile. */
+  ownProfile: "View profile",
   search: "Search contacts or a username",
   "search@mobile": "Name or username",
   sortBy: "Sort by",
@@ -127,9 +129,11 @@ export const contacts = {
     },
     unreadable: "Could not read this contact: {error}",
     acceptPay: "Accept and send",
+    "acceptPay@mobile": "Accept and pay",
     sentNote: "Contact request sent. You become contacts once they accept it.",
     lockedNote: "A payment to this contact may have been sent. The Send screen shows it and checks it again.",
     pay: "Send",
+    "pay@mobile": "Pay",
     ignoredNote: "You ignored this contact request.",
     unignore: "Unignore",
     unignoring: "Unignoring…",

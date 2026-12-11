@@ -14,8 +14,11 @@ async function noSideways(page: Page) {
 test("More names what each row is for, and search finds a row by it", async ({ page }) => {
   await openPhone(page);
   await tab(page, "more");
+  await page.getByTestId("more-advanced-toggle").tap();
   await expect(page.getByTestId("more-coinJoin")).toContainText("Mix your coins for privacy");
+  await page.getByTestId("more-tools").tap();
   await expect(page.getByTestId("more-tools-psbt")).toContainText("Sign transactions made elsewhere");
+  await page.goBack();
   await page.getByTestId("more-search").fill("privacy");
   await expect(page.getByTestId("more-results").getByTestId("more-coinJoin")).toBeVisible();
   await noSideways(page);

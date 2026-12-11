@@ -12,10 +12,180 @@
 import { useState, type ReactNode } from "react";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
+import { useT } from "../i18n";
 import { Sheet } from "./sheet";
 
 export function CompactOnly({ children }: { children: ReactNode }) {
   return useCompact() ? children : null;
+}
+
+/** Only in a regular window: what makes no sense on a phone (a sidebar's wording, a data
+ * directory, a "coming soon" row). A phone renders nothing of it. */
+export function RegularOnly({ children }: { children: ReactNode }) {
+  return useCompact() ? null : children;
+}
+
+const Chevron = ({ className }: { className: string }) => (
+  <svg className={className} viewBox="0 0 20 20" aria-hidden="true">
+    <path d="m7.5 4 6 6-6 6" />
+  </svg>
+);
+
+export interface Choice<T> {
+  value: T;
+  label: string;
+  testId?: string;
+  lang?: string;
+  dir?: "ltr" | "rtl";
+}
+
+/**
+ * A setting with a few named values.
+ *
+ *   <ChoiceOnPhone title="Appearance" choices={…} current={theme} onPick={…} testId="settings-theme-row">
+ *     {the window's control: a segmented row, a select}
+ *   </ChoiceOnPhone>
+ *
+ * In a window: its children, exactly as before. On a phone: one grouped-list row (name, current
+ * value, chevron) that opens a sheet of the values, the chosen one checked, and `note` (what the
+ * setting does, in full) under them; a pick saves and closes.
+ */
+export function ChoiceOnPhone<T>({
+  title,
+  choices,
+  current,
+  onPick,
+  testId,
+  value,
+  note,
+  disabled = false,
+  children,
+}: {
+  title: string;
+  choices: readonly Choice<T>[];
+  current: T;
+  onPick: (value: T) => void;
+  testId: string;
+  /** What the row shows for the current value, when it is not the choice's own label. */
+  value?: string;
+  note?: ReactNode;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  const compact = useCompact();
+  const [open, setOpen] = useState(false);
+  if (!compact) return <>{children}</>;
+  const chosen = choices.find((c) => Object.is(c.value, current));
+  return (
+    <>
+      <button
+        type="button"
+        className="settings-row choice-row"
+        data-testid={testId}
+        aria-haspopup="dialog"
+        disabled={disabled}
+        onClick={() => {
+          device.haptic("selection");
+          setOpen(true);
+        }}
+      >
+        <span className="choice-row-title">{title}</span>
+        <span className="choice-row-value">{value ?? chosen?.label}</span>
+        <Chevron className="choice-row-chevron" />
+      </button>
+      {open && (
+        <Sheet title={title} width="small" testId={`${testId}-sheet`} onClose={() => setOpen(false)}>
+          <div className="choice-list" role="radiogroup" aria-label={title}>
+            {choices.map((c) => {
+              const on = Object.is(c.value, current);
+              return (
+                <button
+                  key={String(c.value)}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  className="choice-option"
+                  data-testid={c.testId}
+                  data-autofocus={on || undefined}
+                  onClick={() => {
+                    device.haptic("selection");
+                    setOpen(false);
+                    if (!on) onPick(c.value);
+                  }}
+                >
+                  <span className="choice-option-label" lang={c.lang} dir={c.dir}>
+                    {c.label}
+                  </span>
+                  <svg className="choice-option-check" viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M4.5 10.5 8 14l7.5-8" />
+                  </svg>
+                </button>
+              );
+            })}
+          </div>
+          {note && <p className="choice-note">{note}</p>}
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+/**
+ * A whole number in a small range. In a window: its children (the text field), exactly as before.
+ * On a phone: a row with its name, one line of `note`, and − value + buttons of at least 44 pt.
+ */
+export function StepperOnPhone({
+  title,
+  note,
+  value,
+  min,
+  max,
+  onChange,
+  testId,
+  disabled = false,
+  children,
+}: {
+  title: string;
+  note?: string;
+  value: number;
+  min: number;
+  max: number;
+  onChange: (value: number) => void;
+  testId: string;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  const t = useT();
+  const compact = useCompact();
+  if (!compact) return <>{children}</>;
+  const shown = Number.isFinite(value) ? value : min;
+  const move = (by: number) => {
+    device.haptic("selection");
+    onChange(Math.min(max, Math.max(min, shown + by)));
+  };
+  return (
+    <div className="settings-row stepper-row" data-testid={testId} role="group" aria-label={title}>
+      <span className="stepper-row-text">
+        <span className="stepper-row-title">{title}</span>
+        {note && <span className="stepper-row-note">{note}</span>}
+      </span>
+      <span className="stepper">
+        <button type="button" className="stepper-button" data-testid={`${testId}-less`} aria-label={t("components.stepper.less", { name: title })} disabled={disabled || shown <= min} onClick={() => move(-1)}>
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M5 10h10" />
+          </svg>
+        </button>
+        <output className="stepper-value" data-testid={`${testId}-value`} aria-live="polite">
+          {shown.toLocaleString()}
+        </output>
+        <button type="button" className="stepper-button" data-testid={`${testId}-more`} aria-label={t("components.stepper.more", { name: title })} disabled={disabled || shown >= max} onClick={() => move(1)}>
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M5 10h10M10 5v10" />
+          </svg>
+        </button>
+      </span>
+    </div>
+  );
 }
 
 export function FoldOnPhone({
@@ -59,9 +229,7 @@ export function FoldOnPhone({
           {note && <span className="fold-row-note">{note}</span>}
         </span>
         {value && <span className="fold-row-value">{value}</span>}
-        <svg className="fold-row-chevron" viewBox="0 0 20 20" aria-hidden="true">
-          <path d="m7.5 4 6 6-6 6" />
-        </svg>
+        <Chevron className="fold-row-chevron" />
       </button>
       {open && (
         <Sheet title={title} width="small" testId={`${testId}-sheet`} onClose={close}>

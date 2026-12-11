@@ -139,7 +139,7 @@ const SHOTS: Shot[] = [
     go: async (p) => {
       await tab(p, "contacts");
       await p.getByTestId("contact-row").first().tap();
-      await p.getByTestId("contact-detail-relation").waitFor();
+      await p.locator("#contact-detail-name").waitFor();
     },
   },
   {
@@ -191,6 +191,8 @@ const SHOTS: Shot[] = [
   },
   {
     name: "25-wallet-menu",
+    // The switcher is there only with two wallets or more.
+    scenario: "two-wallets",
     go: async (p) => {
       await p.getByTestId("toolbar-wallet-picker").tap();
       await p.getByTestId("toolbar-wallet-menu").waitFor();

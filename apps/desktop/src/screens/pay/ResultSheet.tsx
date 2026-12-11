@@ -5,12 +5,15 @@
 import { useEffect, useRef, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { device } from "../../app/device";
+import { useCompact } from "../../app/layout";
 import { CompactOnly } from "../../components/adaptive";
 import { AmountText, DashButton, Icon } from "../../components/basics";
 import { DetailsPanel } from "../../components/ReviewSummary";
 import { CopyValue, DetailRow } from "../../components/detail";
 import type { UsedIcon } from "../../components/icons";
 import { Sheet } from "../../components/sheet";
+import { useUi } from "../../app/ui";
+import { FiatLine, useFiat } from "../../fiat/rates";
 import { useDisplay } from "../../format/display";
 import { messageTable, useT } from "../../i18n";
 import { broadcastFailure, type Outcome, type Sending } from "./model";
@@ -57,6 +60,9 @@ export function ResultSheet({
   const [tries, setTries] = useState(0);
   const shown = useDisplay(network);
   const unit = shown.name;
+  const fiat = useFiat();
+  const compact = useCompact();
+  const discreet = useUi((s) => s.discreet);
   useEffect(() => device.haptic(outcome.kind === "sent" ? "success" : outcome.kind === "failed" ? "error" : "warning"), [outcome.kind]);
 
   const retryButton = useRef<HTMLButtonElement>(null);
@@ -97,7 +103,7 @@ export function ResultSheet({
   const facts = outcome.kind !== "failed" && (
     <dl className="detail-list card-l1" data-testid="pay-result-facts">
       <DetailRow label={t("pay.result.networkFee")}>
-        <AmountText text={shown.full(outcome.fee)} unitName={unit} glyph={false} />
+        <AmountText text={shown.exact(outcome.fee)} unitName={unit} glyph={false} />
       </DetailRow>
       <DetailRow label={t("pay.result.txid")} testId="pay-result-txid">
         <CopyValue value={outcome.txid} action={t("pay.result.copyTxid")} mono truncate />
@@ -108,13 +114,17 @@ export function ResultSheet({
     <Sheet title={TITLE[outcome.kind]} width="small" testId="pay-result" returnFocus={returnFocus} onClose={() => !busy && onDone(false)}>
       <div className={`result result-${outcome.kind}`} data-testid={`pay-result-${outcome.kind}`} data-retries={tries} data-result-success={outcome.kind === "sent" || undefined}>
         <Icon id={ICON[outcome.kind]} size={50} />
+        {outcome.kind === "sent" && <SuccessMark />}
         {outcome.kind === "failed" ? (
           <p className="result-text" role="alert" data-testid="pay-result-text">
             {outcome.text}
           </p>
         ) : (
           <>
-            <AmountText className="result-amount" text={shown.full(outcome.amount)} unitName={unit} glyphFactor={0.8} />
+            <AmountText className="result-amount" text={shown.exact(outcome.amount)} unitName={unit} glyphFactor={0.8} />
+            <CompactOnly>
+              <FiatLine fiat={fiat} duffs={outcome.amount} hidden={discreet} className="result-fiat" testId="pay-result-fiat" />
+            </CompactOnly>
             {to && (
               <CompactOnly>
                 <p className="result-to" data-testid="pay-result-to">
@@ -130,8 +140,11 @@ export function ResultSheet({
           </>
         )}
       </div>
+      {/* A phone's sent state is the mark, the amount and who: the fee and txid are under View details. */}
       {outcome.kind === "sent" ? (
-        <DetailsPanel testId="pay-result-details" summary={t("transfer.outcome.details")}>
+        compact ? (
+          outcome.note && <p className="result-text" data-testid="pay-result-note">{outcome.note}</p>
+        ) : <DetailsPanel testId="pay-result-details" summary={t("transfer.outcome.details")}>
           {facts}
           <div className="transfer-outcome-details">
             {outcome.note && <p data-testid="pay-result-note">{outcome.note}</p>}
@@ -177,6 +190,16 @@ export function ResultSheet({
   );
 }
 
+/** The phone's sent mark: a ring and a check drawn in, still where motion is reduced. */
+function SuccessMark() {
+  return (
+    <svg className="success-mark" viewBox="0 0 56 56" width="56" height="56" aria-hidden="true" data-testid="pay-result-mark">
+      <circle className="success-mark-ring" cx="28" cy="28" r="26" />
+      <path className="success-mark-check" d="M17 29.5l7.5 7.5L39.5 21" pathLength={1} />
+    </svg>
+  );
+}
+
 /** A payment whose broadcast is still running when its form comes back (after an unlock): held up
  * until the result replaces it, so nothing behind it looks unsent. */
 export function SendingSheet({ sending, network, onClose }: { sending: Sending; network: NetworkInfo; onClose: () => void }) {
@@ -186,7 +209,7 @@ export function SendingSheet({ sending, network, onClose }: { sending: Sending; 
     <Sheet title={t("pay.result.sendingTitle")} width="small" testId="pay-sending" onClose={onClose}>
       <div className="result" role="status">
         <span className="spinner" aria-hidden="true" />
-        <AmountText className="result-amount" text={shown.full(sending.amount)} unitName={shown.name} glyphFactor={0.8} />
+        <AmountText className="result-amount" text={shown.exact(sending.amount)} unitName={shown.name} glyphFactor={0.8} />
         <p className="result-text">{t("pay.result.sendingText")}</p>
       </div>
     </Sheet>
