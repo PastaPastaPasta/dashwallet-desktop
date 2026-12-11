@@ -15,6 +15,8 @@ export interface InfoRow {
   note?: string;
   /** A version, path or user agent: shown left to right in every language. */
   ltr?: true;
+  /** A file system path: shown only where the device shows paths (`capabilities.fileSystemPaths`). */
+  path?: true;
 }
 
 export interface InfoSection {
@@ -85,7 +87,7 @@ export function informationSections(launch: LaunchInfo, info: NodeSummary, timeZ
         { ...row(t("tools.information.rows.clientVersion"), launch.buildVersion), ltr: true },
         { ...row(t("tools.information.rows.engineVersion"), launch.engineVersion), ltr: true },
         { ...row(t("tools.information.rows.userAgent"), info.userAgent), ltr: true },
-        { ...row(t("tools.information.rows.dataDir"), info.dataDir), ltr: true },
+        { ...row(t("tools.information.rows.dataDir"), info.dataDir), ltr: true, path: true },
         row(t("tools.information.rows.startupTime"), dateText(info.startupTime, timeZone)),
       ],
     },
