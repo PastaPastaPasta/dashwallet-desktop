@@ -96,10 +96,12 @@ export const components = {
   date: {
     /** A date and its time of day, each already formatted for the display locale. */
     at: "{date} at {time}",
-    /** Earliest bound on an undated Shielded row's time (card heading or detail). */
+    /** Earliest bound on an undated Shielded row's time in its details sheet. */
     after: "After {date}",
-    /** Latest bound on an undated Shielded row's time (card heading or detail). */
+    /** Latest bound on an undated Shielded row's time in its details sheet. */
     before: "Before {date}",
+    onOrAfter: "On or after {date}",
+    onOrBefore: "On or before {date}",
     /** Bounded date window for an undated Shielded row spanning two calendar days. */
     between: "{from} – {to}",
     /** Bounded time window on one calendar day in a row's details sheet. */

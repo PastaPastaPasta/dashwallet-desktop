@@ -442,9 +442,9 @@ export function historyBucketTitle(b: HistoryBucket<unknown>, now: Date, locale?
     case "day":
       return dayTitle(b.day, now, locale);
     case "after":
-      return t("components.date.after", { date: longDate(b.fromDay, locale) });
+      return t("components.date.onOrAfter", { date: longDate(b.fromDay, locale) });
     case "before":
-      return t("components.date.before", { date: longDate(b.toDay, locale) });
+      return t("components.date.onOrBefore", { date: longDate(b.toDay, locale) });
     case "between": {
       const from =
         b.fromDay.getFullYear() === b.toDay.getFullYear()

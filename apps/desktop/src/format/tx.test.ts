@@ -245,7 +245,7 @@ describe("bounded undated history rows", () => {
     ...bounds,
   });
 
-  it("places an After-Nov-24 row above November 24 instead of in Undated at the bottom", () => {
+  it("places an on-or-after row above its earliest possible day", () => {
     const nov24 = sec(2026, 10, 24, 16, 0);
     const nov1 = sec(2026, 10, 1, 11, 1);
     const rows = [
@@ -255,7 +255,7 @@ describe("bounded undated history rows", () => {
     ];
     const buckets = groupHistoryRows(rows, now);
     expect(buckets.map((b) => [b.kind, historyBucketTitle(b, now, "en-US"), b.items.map((r) => r.txid)])).toEqual([
-      ["after", "After November 24, 2026", ["sent"]],
+      ["after", "On or after November 24, 2026", ["sent"]],
       ["day", "November 24, 2026", ["shield2"]],
       ["day", "November 1, 2026", ["shield1"]],
     ]);
@@ -282,7 +282,7 @@ describe("bounded undated history rows", () => {
       ["day", "November 24, 2026", ["nov24Tx"]],
       ["between", "November 1 – November 24, 2026", ["midRange"]],
       ["day", "November 1, 2026", ["nov1Tx", "sameDay"]],
-      ["before", "Before November 1, 2026", ["beforeNov1"]],
+      ["before", "On or before November 1, 2026", ["beforeNov1"]],
       ["undated", "Undated", ["unbounded"]],
     ]);
   });

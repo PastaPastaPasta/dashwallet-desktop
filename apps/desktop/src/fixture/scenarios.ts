@@ -1576,7 +1576,7 @@ const SCENARIOS = {
     return w;
   },
   /** A restored Shielded Max send with no timestamp of its own, matched to the Oct 4 shield it spent:
-   * placed above October 4 under "After October 4, 2026" instead of in Undated at the bottom. */
+   * placed above October 4 under "On or after October 4, 2026". */
   "shielded-bounded": (t) => {
     const w = base(t);
     const oct4 = Math.floor(new Date(2026, 9, 4, 16, 0).getTime() / 1000);
