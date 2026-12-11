@@ -232,7 +232,7 @@ test("the wheel over notices that cannot scroll scrolls the history", async ({ p
 test("Home's document never scrolls, whatever the history and notices hold", async ({ page }) => {
   const errors = trackPageErrors(page);
   await seedExplainerDismissed(page);
-  for (const scenario of ["recovery-unsupported", "dropped-one", "coinjoin-mixing"]) {
+  for (const scenario of ["recovery-checking", "dropped-one", "coinjoin-mixing"]) {
     await page.goto(fixtureUrl(scenario, "light"));
     await expect(page.getByTestId("home-notices").locator("> *").first()).toBeVisible();
     await expect(page.getByTestId("overview-group-0")).toBeVisible();
@@ -339,8 +339,7 @@ test("the CoinJoin and unfinished-transfer cards sit with the notices, so Histor
   expect(await historyBoxes(page)).toEqual(mixing);
 
   await page.goto(fixtureUrl("paddr-fund-proof-waiting", "light"));
-  const unfinished = page.getByTestId("unfinished-card");
-  await expect(unfinished.getByTestId("platform-fund-unfinished")).toBeVisible();
+  await expect(page.getByTestId("breakdown-platform").locator(".breakdown-subtitle")).toHaveText(/pending$/);
   await fontsReady(page);
   const one = await historyBoxes(page);
   await page.evaluate(() => {
@@ -348,7 +347,7 @@ test("the CoinJoin and unfinished-transfer cards sit with the notices, so Histor
     f.world.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: false, consumptionUnknown: false }];
     f.emit({ kind: "eventsOverflowed" });
   });
-  await expect(unfinished.getByTestId("shielded-unfinished")).toBeVisible();
+  await expect(page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle")).toHaveText(/pending$/);
   expect(await historyBoxes(page)).toEqual(one);
   expect(errors).toEqual([]);
 });

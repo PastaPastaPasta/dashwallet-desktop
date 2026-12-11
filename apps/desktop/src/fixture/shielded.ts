@@ -88,6 +88,10 @@ export interface ShieldedWorld {
   shield: "applied" | "proofWaiting" | "checking" | "notApplied";
   /** Platform still refuses to apply a resumed lock. */
   resumeNotApplied?: boolean;
+  /** A lock left waiting for its proof gets it this long after (ms): its pending shield turns proved. */
+  proofAfterMs?: number;
+  /** When each waiting lock gets its proof (ms since the epoch). */
+  proofDue?: Record<string, number>;
   /** The pool has too few notes to withdraw from (`shielded.pool_too_small`). */
   poolTooSmall: boolean;
   /** A hooked unshield refused for the pool's note floor whose signed spend and notes stay held. */
@@ -168,7 +172,15 @@ function ledgerBalance(s: ShieldedWorld): string {
   return String(balance > 0n ? balance : 0n);
 }
 
+/** The waiting locks whose proof landed by now. */
+function landProofs(s: ShieldedWorld) {
+  const due = s.proofDue ?? {};
+  if (!s.pendingShields.some((p) => !p.proved && due[p.txid] !== undefined && Date.now() >= due[p.txid])) return;
+  s.pendingShields = s.pendingShields.map((p) => (!p.proved && due[p.txid] !== undefined && Date.now() >= due[p.txid] ? { ...p, proved: true } : p));
+}
+
 function status(s: ShieldedWorld): ShieldedStatus {
+  landProofs(s);
   if (!s.active) return { active: false, protocolVersion: 11, activationVersion: 12, ready: false, balance: "0", pending: "0", pendingShields: [], unresolvedSpends: [], heldSpends: [], held: "0", unrecordedSpends: [], syncedIndex: null, lastSyncAt: null, syncing: false, proverReady: false, spendsAvailable: s.spendsAvailable ?? true, account: null, scan: null, lastPassFailed: false };
   const pending = s.activity.filter((a) => a.status === "pending").reduce((n, a) => n + BigInt(a.credits), 0n);
   const account = s.account ?? "bound";
@@ -469,6 +481,7 @@ function shieldEnd(s: ShieldedWorld, txid: string, duffs: number): ShieldOutcome
   const credits = BigInt(duffs) * CREDITS_PER_DUFF - POOL_FEE_CREDITS;
   if (s.shield === "proofWaiting") {
     s.pendingShields = [...s.pendingShields.filter((p) => p.txid !== txid), { txid, duffs, proved: false, consumptionUnknown: false }];
+    if (s.proofAfterMs !== undefined) s.proofDue = { ...s.proofDue, [txid]: Date.now() + s.proofAfterMs };
     return { txid, state: { kind: "proofWaiting" } };
   }
   if (s.shield === "checking") {

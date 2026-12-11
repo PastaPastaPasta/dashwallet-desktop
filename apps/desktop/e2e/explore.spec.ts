@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
-// Explore in a window: the directory's consent and download, Where to Spend with its detail pane,
+// Explore in a window: the directory's download (it starts by itself), Where to Spend with its detail pane,
 // ATMs, Buy Dash and the Gift cards consent, all on the fixture's directory.
 
 const calls = (page: Page) => page.evaluate(() => window.__dwFixture!.calls);
@@ -14,11 +14,11 @@ async function openExplore(page: Page, theme: Theme = "light", network = "mainne
   await expect(page.getByTestId("page-explore")).toBeVisible();
 }
 
+/** The directory downloads by itself when Explore opens: no question, no button. */
 async function download(page: Page) {
-  await expect(page.getByTestId("explore-setup")).toBeVisible();
-  expect(await calls(page)).not.toContain("explore_sync");
-  await page.getByTestId("explore-agree").click();
   await expect(page.getByTestId("explore-footer")).toBeVisible();
+  await expect(page.getByTestId("explore-agree")).toHaveCount(0);
+  expect(await calls(page)).toContain("explore_sync");
 }
 
 async function near(page: Page, text: string, label: string) {
@@ -33,10 +33,10 @@ for (const theme of THEMES) {
     const errors = trackPageErrors(page);
     await openExplore(page, theme);
     await expect(page.getByTestId("explore-tabs").getByRole("tab", { name: "Where to Spend" })).toHaveAttribute("aria-selected", "true");
-    await page.getByTestId("explore-setup-privacy").click();
-    await expect(page.getByTestId("explore-setup-privacy-sheet")).toContainText("firebasestorage.googleapis.com");
-    await page.keyboard.press("Escape");
     await download(page);
+    await page.getByTestId("explore-privacy").click();
+    await expect(page.getByTestId("explore-privacy-sheet")).toContainText("firebasestorage.googleapis.com");
+    await page.keyboard.press("Escape");
     await expect(page.getByTestId("explore-need-place")).toBeVisible();
     await near(page, "Hobo", "Hoboken, New Jersey");
     await expect(page.getByTestId("explore-location")).toContainText("Near Hoboken, New Jersey");
@@ -79,21 +79,27 @@ test("search, scope and filters narrow the list, and a gift card brand opens Gif
 });
 
 test("a failed download says why and keeps a way to try again", async ({ page, context }) => {
-  await openExplore(page);
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
   await context.setOffline(true);
-  await page.getByTestId("explore-agree").click();
+  await page.getByTestId("sidebar-explore").click();
   await expect(page.getByTestId("explore-sync-failed")).toContainText("Can't reach the directory");
   await context.setOffline(false);
   await page.getByTestId("explore-retry").click();
   await expect(page.getByTestId("explore-footer")).toBeVisible();
 });
 
-test("deleting the directory asks first and returns to the consent", async ({ page }) => {
+test("a deleted directory stays deleted until its button brings it back", async ({ page }) => {
   await openExplore(page);
   await download(page);
   await page.getByTestId("explore-remove").click();
   await page.getByTestId("explore-remove-confirm").click();
   await expect(page.getByTestId("explore-setup")).toBeVisible();
+  await page.getByTestId("sidebar-home").click();
+  await page.getByTestId("sidebar-explore").click();
+  await expect(page.getByTestId("explore-setup")).toBeVisible();
+  await expect(page.getByTestId("explore-footer")).toHaveCount(0);
+  await page.getByTestId("explore-agree").click();
+  await expect(page.getByTestId("explore-footer")).toBeVisible();
 });
 
 test("ATMs filter by what they do and show their details", async ({ page }) => {
@@ -119,7 +125,6 @@ test("Buy Dash copies the receiving address before opening a provider in the bro
   await expect.poll(async () => (await calls(page)).filter((c) => c === "explore_open_buy").length).toBe(1);
   expect(await calls(page)).toContain("current_receive_address");
   await expect(page.getByText(/Your Dash address is copied/)).toBeVisible();
-  expect(await calls(page)).not.toContain("explore_consent");
 });
 
 test("testnet's Buy Dash offers the faucet", async ({ page }) => {

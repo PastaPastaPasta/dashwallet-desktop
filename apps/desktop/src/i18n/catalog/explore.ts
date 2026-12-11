@@ -9,11 +9,9 @@ export const explore = {
   },
   setup: {
     title: "Find places that take Dash",
-    body: "Download the list of places that take Dash ({size}). It works offline after that.",
     who: "The list comes from Google Firebase ({host}). Logos load from Google, CTX and PiggyCards, which see your IP address. Your searches and location stay on this device.",
-    agree: "Download the directory",
-    downloading: "Downloading the directory…",
-    downloadingHint: "About {size}. You can keep using the wallet.",
+    agree: "Download",
+    downloading: "Getting places that take Dash…",
     failedTitle: "The directory could not be downloaded",
     unreadableTitle: "Explore could not open the directory",
     retry: "Try again",

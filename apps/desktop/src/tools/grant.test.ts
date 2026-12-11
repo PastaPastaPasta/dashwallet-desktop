@@ -133,3 +133,51 @@ describe("GrantModel", () => {
     expect(grants.pending).toBeNull();
   });
 });
+
+describe("GrantModel.obtainQuietly (a wallet's own finish of a transfer)", () => {
+  const OP = { kind: "platformOp", maxDuffs: 1, maxCredits: "0" } as const;
+
+  it("never prompts where the vault asks for every payment", async () => {
+    const { api, calls } = fakeVault();
+    const grants = new GrantModel(api);
+    expect(await grants.obtainQuietly(OP, WALLET_A)).toBeNull();
+    expect(grants.pending).toBeNull();
+    expect(calls.authorize).toEqual([]);
+  });
+
+  it("never prompts while the vault is locked", async () => {
+    const { api, calls } = fakeVault({ state: "locked" });
+    api.paymentAuthentication.mockResolvedValue(false);
+    const grants = new GrantModel(api);
+    expect(await grants.obtainQuietly(OP, WALLET_A)).toBeNull();
+    expect(grants.pending).toBeNull();
+    expect(calls.authorize).toEqual([]);
+  });
+
+  it("takes the grant the vault's signing window issues with no credential", async () => {
+    const { api, calls } = fakeVault();
+    api.paymentAuthentication.mockResolvedValue(false);
+    const grants = new GrantModel(api);
+    expect((await grants.obtainQuietly(OP, WALLET_A))?.id).toBe("grant-1");
+    expect(calls.authorize).toEqual([{ purpose: OP, walletId: WALLET_A, credential: { kind: "unencrypted" } }]);
+  });
+
+  it("gives up, without a prompt, when the policy asks for a credential after all", async () => {
+    const { api } = fakeVault();
+    api.paymentAuthentication.mockResolvedValue(false);
+    api.authorize.mockRejectedValueOnce(appError("vault.credential_required"));
+    const grants = new GrantModel(api);
+    expect(await grants.obtainQuietly(OP, WALLET_A)).toBeNull();
+    expect(grants.pending).toBeNull();
+  });
+
+  it("stands aside while the user is being asked for another grant", async () => {
+    const { api } = fakeVault();
+    const grants = new GrantModel(api);
+    const asking = grants.obtain(SPEND, WALLET_A);
+    expect(await grants.obtainQuietly(OP, WALLET_A)).toBeNull();
+    await until(() => grants.pending !== null);
+    grants.cancel();
+    expect(await asking).toBeNull();
+  });
+});

@@ -1397,7 +1397,7 @@ const SCENARIOS = {
     p.activity = [{ id: `fund-${txid}`, kind: "fromCore", state: "pending", credits: String(50_000_000n * 1000n - 56_000_000n), address: p.receive.address, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000) - 600, mayLand: false, estimated: true }, ...p.activity];
     return w;
   },
-  /** The next "Add from Dash wallet" locks, then its approval ends before the apply: "Locked, not applied" offers Finish. */
+  /** The next "Add from Dash wallet" locks, then its approval ends before the apply: "Not added yet" offers Finish. */
   "paddr-fund-approval-ended": (t) => {
     const w = base(t);
     w.pending.platform!.nextFund = "approvalEnded";
@@ -1546,7 +1546,7 @@ const SCENARIOS = {
     const w = base(t);
     w.pending.shielded!.ready = false;
     w.pending.shielded!.balance = "0";
-    w.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: false, consumptionUnknown: false }];
+    w.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: true, consumptionUnknown: false }];
     return w;
   },
   /** A shield lock that may already be applied (`consumption_unknown`): "Checking", and Check again. */
@@ -1647,7 +1647,7 @@ const SCENARIOS = {
   "shielded-spends-off-pending": (t) => {
     const w = base(t);
     w.pending.shielded!.spendsAvailable = false;
-    w.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: false, consumptionUnknown: false }];
+    w.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: true, consumptionUnknown: false }];
     return w;
   },
   /** Shielded has too few notes to withdraw from. */
