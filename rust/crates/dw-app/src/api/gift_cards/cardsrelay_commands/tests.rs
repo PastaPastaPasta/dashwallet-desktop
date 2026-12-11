@@ -199,7 +199,7 @@ fn a_purchase_names_the_refund_address_and_keeps_the_order() {
     assert!(order.expires_at > order.created_at + 1700, "the 30-minute window, less a minute");
     let seen = server.join().unwrap();
     assert_eq!(seen[0].line, "POST /gift-cards HTTP/1.1");
-    assert_eq!(seen[0].header("x-client-id"), Some("dcg_ios"));
+    assert_eq!(seen[0].header("x-client-id"), Some("dcg_desktop"));
     assert_eq!(seen[0].header("authorization"), Some("Bearer access"));
     assert_eq!(seen[0].header("idempotency-key").map(str::len), Some(32));
     let body = seen[0].json();
@@ -443,9 +443,9 @@ fn cardsrelay_is_off_until_turned_on_for_the_network() {
     let state = demo.state();
     let (session, _) = block(state.session_and_epoch()).unwrap();
     let err = check_cardsrelay_enabled(&state, &session).unwrap_err();
-    assert!(err.message.contains("testnet only"), "{}", err.message);
-    assert!(base_url(&DashNetwork::Testnet).is_some());
-    assert_eq!(base_url(&DashNetwork::Mainnet), cardsrelay::PRODUCTION);
+    assert!(err.message.contains("mainnet and testnet only"), "{}", err.message);
+    assert_eq!(base_url(&DashNetwork::Testnet), Some(cardsrelay::STAGING));
+    assert_eq!(base_url(&DashNetwork::Mainnet), Some(cardsrelay::PRODUCTION));
     assert!(settings::UiSettings::default().cardsrelay_gift_cards_networks == vec!["testnet".to_owned()]);
 }
 

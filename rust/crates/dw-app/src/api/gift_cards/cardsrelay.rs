@@ -16,10 +16,8 @@ use super::logo;
 use crate::error::AppError;
 
 pub(super) const STAGING: &str = "https://api-staging1.cardsrelay.com/";
-/// Unset until CardsRelay's production server is announced; mainnet is
-/// refused until then.
-pub(super) const PRODUCTION: Option<&str> = None;
-const CLIENT_ID: &str = "dcg_ios";
+pub(super) const PRODUCTION: &str = "https://api.cardsrelay.com/";
+const CLIENT_ID: &str = "dcg_desktop";
 const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 const MAX_ERROR_RESPONSE: usize = 64 * 1024;
 /// The most cents one card may cost, as CTX's limit.

@@ -36,7 +36,7 @@ const BARCODE_FORMATS: &[&str] = &["code128", "code128a", "itf", "code39", "pdf4
 fn base_url(network: &DashNetwork) -> Option<&'static str> {
     match network {
         DashNetwork::Testnet => Some(cardsrelay::STAGING),
-        DashNetwork::Mainnet => cardsrelay::PRODUCTION,
+        DashNetwork::Mainnet => Some(cardsrelay::PRODUCTION),
         _ => None,
     }
 }
@@ -53,7 +53,7 @@ fn available(state: &AppState, network: &DashNetwork) -> bool {
 pub(super) fn check_cardsrelay_enabled(state: &AppState, session: &Arc<NetworkSession>) -> Result<(), AppError> {
     super::check_session(state, session)?;
     if !available(state, session.network()) {
-        return Err(fail("CardsRelay gift cards are available on testnet only for now."));
+        return Err(fail("CardsRelay gift cards work on mainnet and testnet only."));
     }
     if !settings::read(&state.data_root)
         .cardsrelay_gift_cards_networks
@@ -79,7 +79,7 @@ fn cardsrelay_client<'a>(state: &'a AppState, session: &NetworkSession) -> Resul
         return injected.as_ref().map_err(Clone::clone);
     }
     let base = base_url(session.network())
-        .ok_or_else(|| fail("CardsRelay gift cards are available on testnet only for now."))?;
+        .ok_or_else(|| fail("CardsRelay gift cards work on mainnet and testnet only."))?;
     let cell = if matches!(session.network(), DashNetwork::Mainnet) {
         &state.gift_cards.cardsrelay_production
     } else {
