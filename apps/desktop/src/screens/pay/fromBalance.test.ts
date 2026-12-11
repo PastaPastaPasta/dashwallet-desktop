@@ -188,7 +188,8 @@ describe("a payment from a balance's copy (D-C5 Copy)", () => {
     const err = (code: string, data: Record<string, unknown> | null = null) => ({ code, message: "", data }) as never;
     const below = fromErrorText(err("shielded.below_minimum", { kind: "number", value: 1_000_000_000 }), "1000", credits);
     expect(below).toContain("0.01 tDASH");
-    for (const code of ["shielded.below_minimum", "shielded.not_synced", "shielded.pool_too_small", "shielded.spend_refused", "shielded.unrecorded_spend"]) {
+    expect(fromErrorText(err("shielded.insufficient_funds", { kind: "credits", needed: "20000000000", available: "10000000000" }), "20000000000", credits)).toContain("0.1 tDASH");
+    for (const code of ["shielded.insufficient_funds", "shielded.below_minimum", "shielded.not_synced", "shielded.pool_too_small", "shielded.spend_refused", "shielded.unrecorded_spend"]) {
       expect(fromErrorText(err(code), "1000", credits)).not.toContain(code);
     }
     expect(fromErrorText(err("shielded.unrecorded_spend"), "1000", credits)).toBe("A shielded payment from before the restart may still go through. Confirm to send anyway.");
@@ -338,6 +339,20 @@ describe("a payment from a balance's flow", () => {
     expect(failed.reconcileShielded(null, [], failed.unresolved!.lostAt - 1)).toBeNull();
     expect(failed.reconcileShielded(undefined, [], failed.unresolved!.lostAt + 1)).toBeNull();
     expect(failed.unresolved).not.toBeNull();
+  });
+
+  it("refuses a Shielded payment before its grant when the contact's payments can't be read first", async () => {
+    const contactPay = vi.fn(() => Promise.reject(appError("internal")));
+    const contactActivity = vi.fn(() => Promise.reject(appError("platform.unavailable")));
+    const flow = new ContactPayFlow({ ...fakeVault({ encrypted: false }).api, ...noContactReads, contactActivity, contactPay, platformActivity: vi.fn(() => Promise.resolve([])) }, WALLET_A, "me", "bob");
+    await flow.pay(SHIELDED_QUOTE, null);
+    expect([flow.step, flow.unresolved]).toEqual(["refused", null]);
+    expect(contactPay).not.toHaveBeenCalled();
+    // And a lost reply with no list from before the attempt never reads as not sent.
+    const lost = payFlow(() => Promise.reject(appError("internal")));
+    await lost.pay(SHIELDED_QUOTE, null);
+    lost.unresolved = { ...lost.unresolved!, known: null };
+    expect(lost.reconcileShielded(null, [], lost.unresolved.lostAt + 1)).toBeNull();
   });
 
   it("a Shielded payout refused for the pool's note floor may be held by the engine: lost, not refused", async () => {

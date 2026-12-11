@@ -478,9 +478,11 @@ export function Pay({
     const r = await flow?.recheck();
     if (r && flow === currentFlow.current) setLostFound(resolveText(r));
   }, [flow]);
+  // Settled once lost, and again when the engine's lock on the contact goes: a Shielded payout's
+  // lost reply waits on that lock.
   useEffect(() => {
-    if (lost) void settleLost();
-  }, [lost, settleLost]);
+    if (lost && !lockHeld) void settleLost();
+  }, [lost, lockHeld, settleLost]);
   const lostHeld = !lockHeld && lost;
   const held = lockHeld || lostHeld;
   const shownFound = resolvedLock ?? lostFound;

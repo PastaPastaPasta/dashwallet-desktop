@@ -172,10 +172,9 @@ export function fromErrorText(e: unknown, credits: string | null, amount: (credi
   const held = platformHoldText(e);
   if (held) return held;
   if (!isAppError(e)) return failureText(e);
-  if (e.code.startsWith("shielded.") && e.code !== SHIELDED_CODES.insufficientFunds) return shieldedErrorText(e, amount, (d) => amount(String(BigInt(d) * 1000n)), "out");
+  if (e.code === SHIELDED_CODES.insufficientFunds && heldShort(e, hold)) return t("pay.contact.from.shieldedHeld");
+  if (e.code.startsWith("shielded.")) return shieldedErrorText(e, amount, (d) => amount(String(BigInt(d) * 1000n)), "out");
   switch (e.code) {
-    case "shielded.insufficient_funds":
-      return heldShort(e, hold) ? t("pay.contact.from.shieldedHeld") : moveErrorText(e, amount);
     case "credits.withdrawal_out_of_range":
       if (e.data?.kind === "creditRange" && credits !== null && BigInt(credits) < BigInt(e.data.min)) return t("pay.contact.from.belowMinimum", { min: amount(e.data.min) });
       return moveErrorText(e, amount);
@@ -260,25 +259,22 @@ export class ContactPayFlow extends Model {
   /** Settles a lost Shielded reply from reads that started at `startedAt` (ms): the contact's lock
    * and its payments (Shielded payouts are never Platform activity). The engine claims the lock
    * before anything is signed and keeps it while the payout may still land, so while it holds, so
-   * does the form. With the lock gone, a payout row to the contact since the attempt was sent, and
-   * none was not (a payout never sent is left out of the contact's payments). A failed read, or one
-   * started before the loss, settles nothing: `null`. */
+   * does the form. With the lock gone, a payout row the read before the attempt did not list was
+   * sent, and none was not (a payout never sent is left out of the contact's payments). A failed
+   * read, or one started before the loss, settles nothing: `null`. */
   reconcileShielded(lock: PaymentLockInfo | null | undefined, items: readonly ContactActivityItem[] | null | undefined, startedAt: number): Exclude<LockResolutionName, "unknown"> | null {
     const u = this.unresolved;
-    if (u === null || u.source !== "shielded" || lock === undefined || !items || startedAt < u.lostAt || lock !== null) return null;
-    const mine = items.filter((i) => i.source === "shielded" && i.direction === "sent" && (u.known ? !u.known.has(i.reference) : (i.timestamp ?? u.since) >= u.since));
+    if (u === null || u.source !== "shielded" || u.known === null || lock === undefined || !items || startedAt < u.lostAt || lock !== null) return null;
+    const known = u.known;
+    const mine = items.filter((i) => i.source === "shielded" && i.direction === "sent" && !known.has(i.reference));
     this.unresolved = null;
     this.changed();
     return mine.length > 0 ? "sent" : "notSent";
   }
 
-  /** This contact's Shielded payout references as last read, or `null` when the read failed. */
-  private async shieldedPayouts(): Promise<ContactActivityItem[] | null> {
-    try {
-      return (await this.api.contactActivity(this.walletId, this.identity, this.contact, null, "sent")).items.filter((i) => i.source === "shielded");
-    } catch {
-      return null;
-    }
+  /** This contact's Shielded payouts as read now. */
+  private async shieldedPayouts(): Promise<ContactActivityItem[]> {
+    return (await this.api.contactActivity(this.walletId, this.identity, this.contact, null, "sent")).items.filter((i) => i.source === "shielded");
   }
 
   /** A payout row of this contact; one the engine could not name may be this one too. */
@@ -294,7 +290,7 @@ export class ContactPayFlow extends Model {
       if (this.unresolved.source !== "shielded") return this.reconcile(await this.api.platformActivity(this.walletId), startedAt);
       const detail = await this.api.dashpayContact(this.walletId, this.identity, this.contact);
       const lock = detail ? detail.paymentLock : undefined;
-      return this.reconcileShielded(lock, lock === null ? await this.shieldedPayouts() : null, startedAt);
+      return this.reconcileShielded(lock, lock === null ? await this.shieldedPayouts().catch(() => null) : null, startedAt);
     } catch {
       return null;
     } finally {
@@ -326,10 +322,8 @@ export class ContactPayFlow extends Model {
     this.changed();
     let known: ReadonlySet<string> | null = before ? new Set(before.filter(this.isMine).map((r) => r.id)) : null;
     try {
-      if (shielded) {
-        const earlier = await this.shieldedPayouts();
-        known = earlier ? new Set(earlier.map((i) => i.reference)) : null;
-      }
+      // A lost reply is settled against the payouts listed now: without that read, nothing is sent.
+      if (shielded) known = new Set((await this.shieldedPayouts()).map((i) => i.reference));
       const grant = { kind: "platformOp" as const, maxDuffs: quote.grant.maxDuffs, maxCredits: quote.grant.maxCredits };
       const got = await this.grants.withGrant(grant, this.walletId, (g: AuthGrant) => {
         ran = true;
