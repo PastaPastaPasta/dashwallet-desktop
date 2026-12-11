@@ -340,7 +340,11 @@ impl NativeDevice for Phone {
             capabilities: DeviceCapabilities {
                 haptics: self.native.haptics,
                 share: true,
-                native_scan: self.native.camera,
+                // Off on purpose: the renderer's camera sheet is the default on
+                // phones (docs/mobile.md, "Scanning"). The official scanner's
+                // full-screen mode has no close control and ignores back, and
+                // on Android it waits for Play services' ML Kit module.
+                native_scan: false,
                 system_back: cfg!(target_os = "android"),
                 // iOS covers the app switcher and recordings, not screenshots.
                 screen_protection: cfg!(target_os = "android"),

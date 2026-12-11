@@ -130,7 +130,7 @@ in `ios/`, the same methods on both).
 | `haptic(kind)` | `device_haptic` | `tauri-plugin-haptics` | `tauri-plugin-haptics` |
 | `copied()` | `device_haptic("light")` | Android 13+ also shows its clipboard notice | |
 | `share({title,text,url,file})` | `device_share` | `DevicePlugin.share`: `ACTION_SEND` chooser, a file through the `${applicationId}.dwshare` FileProvider (cache `share/` only) | `UIActivityViewController` |
-| `scan()` | `plugin:barcode-scanner\|scan` (its Rust handle is private; `capabilities/mobile.json`, Android and iOS only) | ML Kit, full screen | AVFoundation |
+| `scan()` | `plugin:barcode-scanner\|scan` (its Rust handle is private; `capabilities/mobile.json`, Android and iOS only); off by default (`nativeScan: false`, see Scanning) | ML Kit, full screen | AVFoundation |
 | `setStatusBarStyle(style)` | `device_set_status_bar` | `WindowInsetsControllerCompat` light/dark bar icons | the window's interface style |
 | `openMaps(query)` | `device_open_maps` | `geo:0,0?q=` through the opener | `maps.apple.com/?q=` |
 | `notifications(ask)` / `notify(title, body)` | `device_notifications` / `device_notify` | `tauri-plugin-notification` | `tauri-plugin-notification` |
@@ -169,6 +169,30 @@ send reads `false`.
   finishing the activity, which would end the process; the cost is the system's
   predictive "back to home" animation. In-app back is predictive-back
   compatible (`enableOnBackInvokedCallback`, `OnBackPressedCallback`).
+
+### Scanning
+
+Phones scan with the renderer's camera sheet (`getUserMedia` in the web view),
+the same one the desktop uses: the web view's camera request goes through
+`shell::camera` (granted to the app's page; Android then asks for `CAMERA` at
+first use) and the sheet decodes the frames. It was proved on the emulator's
+virtual camera. `device_info` reports `nativeScan: false` on purpose:
+
+- the official scanner's full-screen mode draws the preview over the web view
+  with no close control, and back does not cancel it (the user is stuck until
+  a code is read);
+- on Android it decodes with Play services' unbundled ML Kit module, which is
+  downloaded on first use: on the test image it never arrived, and phones
+  without Google Play have none.
+
+`device.scan()` stays wired (and `capabilities/mobile.json` grants it) for a
+screen that brings its own overlay in `windowed: true` mode, or for iOS
+(AVFoundation, no download) once the iOS lane has tried it.
+
+The web view's permission request reaches `shell::camera` on Android's UI
+thread, where `Webview::url()` would wait for that same thread (and wry then
+aborts); on a phone the page is taken to be the app's, which the navigation
+guard and the CSP (`default-src 'self'`) make true.
 
 ### Deep links and shortcuts
 
