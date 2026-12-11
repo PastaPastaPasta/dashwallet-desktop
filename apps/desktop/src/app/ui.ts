@@ -237,7 +237,7 @@ export const ui = {
 
 /** A view holding unsaved work (DP4-03 D11): asked before `navigate` leaves for `route`; `true`
  * when it holds the navigation, which it runs with `go` once the user agrees. */
-export type LeaveGuard = (route: Route, go: () => void) => boolean;
+export type LeaveGuard = (route: Route | "more", go: () => void) => boolean;
 let leaveGuard: LeaveGuard | null = null;
 
 /** Installs `guard` until the returned function removes it. */
@@ -258,6 +258,13 @@ export function navigate(route: Route, patch: Partial<UiState> = {}) {
   const fresh = (): Partial<UiState> => (route === "pay" && ui.get().route !== "pay" ? { payPrefill: null, payRequest: null, payCoins: null, payContact: null } : {});
   const go = () => ui.set({ route, more: false, detail: null, activityFilter: null, dexOrderId: null, ...fresh(), ...patch });
   if (!leaveGuard?.(route, go)) go();
+}
+
+/** Opens the compact layout's More hub over the route, as `navigate` does: a view holding unsaved
+ * work is asked first. */
+export function openMore() {
+  const go = () => ui.set({ more: true, detail: null });
+  if (!leaveGuard?.("more", go)) go();
 }
 
 /** Opens a fresh Pay ▸ To an address form (each call starts a new one), with what a link or a

@@ -257,6 +257,9 @@ function WalletChrome({
   const more = useUi((s) => s.more) && compact;
   const stackDepth = usePageStack().length;
   const [money, setMoney] = useState(false);
+  useEffect(() => {
+    if (!compact) setMoney(false);
+  }, [compact]);
   const chip = chipState(dashpay.status, dashpay.main, registration);
   if (more)
     content = (
@@ -294,8 +297,8 @@ function WalletChrome({
           <div className="app-body">
             {!compact && <Sidebar joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} walletConnect={walletConnect} />}
             <ErrorBoundary
-              scope={`screen:${route}`}
-              resetKeys={[route, wallet?.walletId ?? null]}
+              scope={more ? "screen:more" : `screen:${route}`}
+              resetKeys={[route, wallet?.walletId ?? null, more]}
               fallback={({ error, componentStack, reset }) => (
                 <ScreenErrorFallback
                   scope={`screen:${route}`}

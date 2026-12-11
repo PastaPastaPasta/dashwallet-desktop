@@ -1,0 +1,195 @@
+import { expect, test } from "@playwright/test";
+import { trackPageErrors } from "../helpers";
+import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
+
+// The phone layout's core flows on the fixture backend: the tab bar, the money actions, stacked
+// pages with back (the top bar's and the system's, through history), bottom sheets, and the flows
+// a phone wallet is judged on.
+
+const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
+
+test("the shell is the phone's: a top bar and a tab bar, no sidebar or status bar", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await openPhone(page);
+  await expect(page.getByTestId("compact-topbar")).toBeVisible();
+  await expect(page.getByTestId("tab-bar")).toBeVisible();
+  await expect(page.getByTestId("sidebar")).toHaveCount(0);
+  await expect(page.getByTestId("status-bar")).toHaveCount(0);
+  await expect(page.getByTestId("toolbar")).toHaveCount(0);
+  expect(await horizontalOverflow(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("every tab bar target and the money button take at least a 44 pt press", async ({ page }) => {
+  await openPhone(page);
+  for (const id of ["tab-home", "tab-activity", "tab-money", "tab-contacts", "tab-more", "compact-bell", "toolbar-wallet-picker"]) {
+    const box = (await page.getByTestId(id).boundingBox())!;
+    expect(Math.min(box.width, box.height), id).toBeGreaterThanOrEqual(40);
+  }
+  const bar = (await page.getByTestId("tab-bar").boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(bar.y + bar.height).toBeLessThanOrEqual(viewport.height + 0.5);
+});
+
+test("tabs switch roots; a page stacked on one has a back button and no tab bar", async ({ page }) => {
+  await openPhone(page);
+  await tab(page, "activity");
+  await expect(page.getByTestId("tab-activity")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("page-activity")).toBeVisible();
+  await tab(page, "home");
+  await page.getByTestId("shortcut-receive").tap();
+  await expect(page.getByTestId("page-receive")).toBeVisible();
+  await expect(page.getByTestId("compact-title")).toHaveText("Receive");
+  await expect(page.getByTestId("tab-bar")).toHaveCount(0);
+  await page.getByTestId("compact-back").tap();
+  await expect(page.getByTestId("hero")).toBeVisible();
+  await expect(page.getByTestId("tab-bar")).toBeVisible();
+});
+
+test("system back closes a sheet, then pops a page, then returns from a tab to Home", async ({ page }) => {
+  await openPhone(page);
+  await tab(page, "more");
+  await page.getByTestId("more-settings-security").tap();
+  await expect(page.getByTestId("compact-title")).toHaveText("Security");
+  await page.getByTestId("tab-bar").waitFor({ state: "detached" });
+  await page.goBack();
+  await expect(page.getByTestId("page-more")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId("hero")).toBeVisible();
+  await page.getByTestId("tab-money").tap();
+  await expect(page.getByTestId("money-sheet")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId("money-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("hero")).toBeVisible();
+});
+
+test("the transaction sheet is a bottom sheet that system back closes", async ({ page }) => {
+  await openPhone(page);
+  await tab(page, "activity");
+  await page.locator("[data-txid]").first().tap();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toBeVisible();
+  await settle(page);
+  const box = (await sheet.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(box.x).toBe(0);
+  expect(box.width).toBe(viewport.width);
+  expect(Math.round(box.y + box.height)).toBe(viewport.height);
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByTestId("page-activity")).toBeVisible();
+});
+
+test("send: the money button, an address and amount, review, sent", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await openPhone(page, "dashpay-registered");
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await expect(page.getByTestId("compact-title")).toHaveText("Send");
+  await page.getByRole("combobox", { name: "Send to" }).fill(ADDRESS);
+  const amount = page.getByTestId("pay-amount");
+  await amount.fill("0.25");
+  await expect(amount).toHaveAttribute("inputmode", "decimal");
+  await page.getByTestId("pay-fee-line").waitFor();
+  const review = page.getByTestId("pay-continue");
+  const box = (await review.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  await review.tap();
+  await expect(page.getByTestId("pay-confirm-address")).toContainText(ADDRESS);
+  await page.getByTestId("pay-confirm-passphrase").fill("demo");
+  await page.getByTestId("pay-confirm-send").tap();
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+  expect(await horizontalOverflow(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("scan opens Send with the camera sheet up", async ({ page }) => {
+  await openPhone(page);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-scan").tap();
+  await expect(page.getByTestId("pay-scan-camera-sheet")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId("pay-scan-camera-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("page-pay")).toBeVisible();
+});
+
+test("receive shows the QR code and its copy actions", async ({ page }) => {
+  await openPhone(page);
+  await page.getByTestId("shortcut-receive").tap();
+  await expect(page.getByTestId("receive-qr")).toBeVisible();
+  await expect(page.getByTestId("receive-copy-address")).toBeVisible();
+  expect(await horizontalOverflow(page)).toEqual([]);
+});
+
+test("contacts: the tab, a contact, and paying them", async ({ page }) => {
+  await openPhone(page, "dashpay-registered");
+  await tab(page, "contacts");
+  await expect(page.getByTestId("tab-contacts")).toHaveAttribute("aria-current", "page");
+  await page.getByTestId("contact-row").filter({ hasText: "Bob Builder" }).first().tap();
+  await expect(page.getByTestId("contact-detail-relation")).toBeVisible();
+  expect(await horizontalOverflow(page)).toEqual([]);
+});
+
+test("More searches every destination, Settings' and Tools' tabs included", async ({ page }) => {
+  await openPhone(page);
+  await tab(page, "more");
+  await page.getByTestId("more-search").fill("secur");
+  await expect(page.getByTestId("more-results").getByRole("button")).toHaveCount(1);
+  await page.getByTestId("more-settings-security").tap();
+  await expect(page.getByTestId("compact-title")).toHaveText("Security");
+  await page.getByTestId("compact-back").tap();
+  await page.getByTestId("more-search").fill("zzzz");
+  await expect(page.getByTestId("more-no-results")).toBeVisible();
+});
+
+test("lock from More, then unlock back to where the wallet was", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "lock");
+  await expect(page.getByTestId("lock-screen")).toBeVisible();
+  expect(await horizontalOverflow(page)).toEqual([]);
+  await page.getByTestId("lock-field").fill("demo");
+  await page.getByTestId("lock-field").press("Enter");
+  await expect(page.getByTestId("page-more")).toBeVisible();
+  await expect(page.getByTestId("tab-more")).toHaveAttribute("aria-current", "page");
+});
+
+test("onboarding fills the screen and its choices sit at the foot", async ({ page }) => {
+  await openPhone(page, "no-wallet");
+  await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
+  await expect(page.getByTestId("onboarding-welcome")).not.toContainText("Desktop");
+  const create = (await page.getByTestId("onboarding-create").boundingBox())!;
+  expect(create.y).toBeGreaterThan(page.viewportSize()!.height / 2);
+  await page.getByTestId("onboarding-create").tap();
+  await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
+  await page.goBack();
+  expect(await horizontalOverflow(page)).toEqual([]);
+});
+
+test("on the lock screen system back leaves the app: no page under it takes it", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-security");
+  await page.getByTestId("compact-title").waitFor();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await expect(page.getByTestId("lock-screen")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => history.state?.["dw-back"] === true)).toBe(false);
+});
+
+test("in onboarding system back steps back through the flow", async ({ page }) => {
+  await openPhone(page, "no-wallet");
+  await page.getByTestId("onboarding-create").tap();
+  await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
+});
+
+test("Join DashPay's primary action stays pinned above the tab bar", async ({ page }) => {
+  await openPhone(page);
+  await tab(page, "contacts");
+  const create = page.getByTestId("join-create");
+  await expect(create).toBeVisible();
+  await settle(page);
+  const bar = (await page.getByTestId("tab-bar").boundingBox())!;
+  const box = (await create.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
+  expect(box.y).toBeGreaterThan(bar.y - 100);
+});

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { canGoBack, goBack, nextStack, pageStack } from "./navigation";
-import { navigate, ui } from "./ui";
+import { navigate, setLeaveGuard, ui } from "./ui";
 
 afterEach(() => navigate("home"));
 
@@ -26,12 +26,35 @@ describe("goBack", () => {
     expect(goBack()).toBe(false);
   });
 
-  it("keeps a page a leave guard holds", () => {
+  it("pops back to a page already on the stack", () => {
     navigate("pay");
     expect(pageStack()).toEqual(["home", "pay"]);
     navigate("receive");
     expect(pageStack()).toEqual(["home", "pay", "receive"]);
     goBack();
     expect(ui.get().route).toBe("pay");
+  });
+
+  it("asks a page holding unsaved work before back returns to More, and keeps it until agreed", () => {
+    ui.set({ more: true });
+    navigate("profile");
+    const asked: string[] = [];
+    let agree = () => {};
+    const remove = setLeaveGuard((route, go) => {
+      asked.push(route);
+      agree = go;
+      return true;
+    });
+    try {
+      goBack();
+      expect(asked).toEqual(["more"]);
+      expect(ui.get()).toMatchObject({ route: "profile", more: false });
+      expect(pageStack()).toEqual(["more", "profile"]);
+      agree();
+      expect(ui.get().more).toBe(true);
+      expect(pageStack()).toEqual(["more"]);
+    } finally {
+      remove();
+    }
   });
 });

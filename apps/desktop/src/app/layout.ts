@@ -55,7 +55,8 @@ export function installKeyboardInset(win: Window = window) {
   const update = () => {
     // Under 80 px is a browser bar or rounding, not a keyboard.
     const next = Math.max(0, Math.round(win.innerHeight - viewport.height - viewport.offsetTop));
-    const value = next > 80 && layoutClass() === "compact" ? next : 0;
+    // A pinch zoom shrinks the visual viewport too: only an unzoomed one has a keyboard under it.
+    const value = next > 80 && Math.abs(viewport.scale - 1) < 0.01 && layoutClass() === "compact" ? next : 0;
     if (value === inset) return;
     inset = value;
     if (value) root.style.setProperty("--keyboard-inset", `${value}px`);

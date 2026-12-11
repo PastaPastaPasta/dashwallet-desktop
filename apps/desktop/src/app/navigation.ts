@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { layoutClass, subscribeLayout } from "./layout";
-import { navigate, ui, type Route, type UiState } from "./ui";
+import { navigate, openMore, ui, type Route, type UiState } from "./ui";
 
 /** A page in the stack: a route, or the More hub. */
 export type StackKey = Route | "more";
@@ -32,12 +32,25 @@ export function nextStack(from: readonly StackKey[], key: StackKey): StackKey[] 
   return at >= 0 ? from.slice(0, at + 1) : [...from, key];
 }
 
+/** How the page just changed, for the compact layout's transition: `<html data-nav>`, cleared once
+ * the page has drawn in. */
+let navMark: ReturnType<typeof setTimeout> | undefined;
+function markNav(from: readonly StackKey[], to: readonly StackKey[]) {
+  if (typeof document === "undefined") return;
+  const kind = to.length === 1 && TAB_ROOTS.includes(to[0]) && from.length === 1 ? "tab" : to.length < from.length ? "pop" : "push";
+  document.documentElement.dataset.nav = kind;
+  clearTimeout(navMark);
+  navMark = setTimeout(() => delete document.documentElement.dataset.nav, 400);
+}
+
 let last = stack[0];
 ui.subscribe(() => {
   const key = stackKey(ui.get());
   if (key === last) return;
   last = key;
+  const from = stack;
   stack = nextStack(stack, key);
+  if (layoutClass() === "compact") markNav(from, stack);
   notify();
 });
 
@@ -59,7 +72,7 @@ export function usePageStack(): readonly StackKey[] {
 
 /** Opens a stack key: the More hub, or a route. */
 export function openKey(key: StackKey) {
-  if (key === "more") ui.set({ more: true, detail: null });
+  if (key === "more") openMore();
   else navigate(key);
 }
 
@@ -86,9 +99,26 @@ export function useBackHandler(active: boolean, onBack: () => void) {
   }, [active]);
 }
 
+// A screen that covers the pages (the lock screen, onboarding) keeps back away from the pages under
+// it: only its own sheets, or its own steps, take back; with none, back leaves the app.
+let suspended = 0;
+
+/** While `active`, back does not reach the pages under this screen. */
+export function useBackSuspended(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    suspended++;
+    scheduleGuard();
+    return () => {
+      suspended--;
+      scheduleGuard();
+    };
+  }, [active]);
+}
+
 /** Whether `goBack` has anything to do. */
 export function canGoBack(): boolean {
-  return handlers.length > 0 || stack.length > 1 || stack[0] !== "home";
+  return handlers.length > 0 || (suspended === 0 && (stack.length > 1 || stack[0] !== "home"));
 }
 
 /** Closes the topmost overlay, else pops a page, else goes from another tab to Home. */
@@ -98,6 +128,7 @@ export function goBack(): boolean {
     top.current();
     return true;
   }
+  if (suspended > 0) return false;
   if (stack.length > 1) {
     openKey(stack[stack.length - 2]);
     return true;
@@ -151,6 +182,12 @@ export function installSystemBack() {
     goBack();
     scheduleGuard();
   });
-  subscribeLayout(scheduleGuard);
+  // A window that turns compact starts its stack at the page it shows: the sidebar's clicks were no stack.
+  subscribeLayout(() => {
+    const key = stackKey(ui.get());
+    stack = nextStack(["home"], key);
+    last = key;
+    notify();
+  });
   scheduleGuard();
 }

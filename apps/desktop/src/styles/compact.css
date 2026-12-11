@@ -964,3 +964,122 @@
 [data-layout="compact"] [data-testid="onboarding-welcome"] > :first-child {
   margin-top: auto;
 }
+
+/* Marketplace: the search takes the line, its view switch goes under it. */
+[data-layout="compact"] .marketplace-toolbar {
+  flex-wrap: wrap;
+}
+
+[data-layout="compact"] .marketplace-toolbar .search-field {
+  flex: 1 1 100%;
+}
+
+/* A data table no card holds scrolls sideways in its own strip, never the page. */
+[data-layout="compact"] .data-table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+[data-layout="compact"] .segment {
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ the action bar (components/ActionBar.tsx) */
+
+/* What sits under the page: the tab bar, else only the home indicator; with the keyboard up, the keyboard. */
+[data-layout="compact"] {
+  --compact-chrome-bottom: var(--safe-bottom);
+}
+
+[data-layout="compact"]:has(.tab-bar) {
+  --compact-chrome-bottom: calc(var(--dw-layout-tab-bar-height) + 1px + var(--safe-bottom));
+}
+
+[data-layout="compact"][style*="--keyboard-inset"] {
+  --compact-chrome-bottom: 0px;
+}
+
+[data-layout="compact"] .action-bar {
+  position: fixed;
+  z-index: var(--z-sticky);
+  inset-inline: 0;
+  bottom: var(--compact-chrome-bottom);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-s);
+  margin: 0;
+  padding: var(--dw-space-m) var(--compact-gutter-end) var(--dw-space-m) var(--compact-gutter-start);
+  border-top: 1px solid var(--dw-role-separator);
+  background: var(--dw-role-canvas);
+}
+
+[data-layout="compact"] .action-bar > .dash-button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 50px;
+}
+
+[data-layout="compact"] .action-bar > :not(.dash-button) {
+  flex: 1 0 100%;
+  order: 1;
+}
+
+/* The page keeps its last lines clear of the pinned bar. */
+[data-layout="compact"] .app-body > main:has(.action-bar) > .page-column {
+  padding-bottom: calc(50px + 2 * var(--dw-space-m) + var(--dw-layout-section-gap)); /* one row of 50 pt buttons */
+}
+
+/* ------------------------------------------------------------------ page transitions */
+
+/* A page pushed slides in from the end, one popped from the start, a tab fades: under 250 ms. */
+[data-layout="compact"][data-nav="push"] .app-body > main {
+  animation: compact-push 220ms var(--compact-ease);
+}
+
+[data-layout="compact"][data-nav="pop"] .app-body > main {
+  animation: compact-pop 220ms var(--compact-ease);
+}
+
+[data-layout="compact"][data-nav="tab"] .app-body > main {
+  animation: compact-fade 140ms ease-out;
+}
+
+@keyframes compact-push {
+  from {
+    opacity: 0.6;
+    transform: translateX(24%);
+  }
+}
+
+@keyframes compact-pop {
+  from {
+    opacity: 0.6;
+    transform: translateX(-16%);
+  }
+}
+
+[dir="rtl"][data-layout="compact"][data-nav] .app-body > main {
+  animation-name: compact-fade;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"][data-nav] .app-body > main {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ Home's cards */
+
+/* A DashPay status card: its action under the text, beside the icon's column. */
+[data-layout="compact"] .dashpay-card {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+[data-layout="compact"] .dashpay-card-actions {
+  grid-column: 2;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-self: start;
+}

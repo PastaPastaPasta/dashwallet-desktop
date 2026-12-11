@@ -19,21 +19,28 @@ export async function fromMore(page: Page, row: string) {
   await page.getByTestId(`more-${row}`).tap();
 }
 
-/** The page's width against the viewport: no horizontal scroll anywhere. */
+/** What is wider than the screen: the document or a page that scrolls sideways, and any element
+ * past the screen's edge that no scroll strip of its own holds. */
 export async function horizontalOverflow(page: Page): Promise<string[]> {
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
   return page.evaluate(() => {
     const width = document.documentElement.clientWidth;
     const out: string[] = [];
     if (document.documentElement.scrollWidth > width + 1) out.push(`document ${document.documentElement.scrollWidth} > ${width}`);
-    for (const el of document.querySelectorAll<HTMLElement>("main, main *, .sheet, .sheet *")) {
-      const style = getComputedStyle(el);
-      if (style.overflowX === "auto" || style.overflowX === "scroll") continue;
-      if (el.closest(".tabs, [data-scroll-x]")) continue;
-      const r = el.getBoundingClientRect();
-      if (r.width > 0 && (r.right > width + 1 || r.left < -1) && style.position !== "fixed" && !el.closest(".sr-only")) {
-        const sr = el.closest('[class*="sr-only"]') || (r.width <= 1 && r.height <= 1);
-        if (!sr) out.push(`${el.tagName.toLowerCase()}.${[...el.classList].join(".")} [${Math.round(r.left)}, ${Math.round(r.right)}]`);
+    for (const main of document.querySelectorAll<HTMLElement>(".app-body > main, .sheet-body"))
+      if (main.scrollWidth > main.clientWidth + 1) out.push(`${main.className} scrolls sideways: ${main.scrollWidth} > ${main.clientWidth}`);
+    const inStrip = (el: HTMLElement) => {
+      for (let a = el.parentElement; a && !a.matches(".app-body > main, .sheet-body"); a = a.parentElement) {
+        const x = getComputedStyle(a).overflowX;
+        if (x === "auto" || x === "scroll" || x === "hidden" || x === "clip") return true;
       }
+      return false;
+    };
+    for (const el of document.querySelectorAll<HTMLElement>("main *, .sheet *")) {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 1 || r.height <= 1 || (r.right <= width + 1 && r.left >= -1)) continue;
+      if (getComputedStyle(el).position === "fixed" || inStrip(el)) continue;
+      out.push(`${el.tagName.toLowerCase()}.${[...el.classList].join(".")} [${Math.round(r.left)}, ${Math.round(r.right)}]`);
     }
     return out.slice(0, 10);
   });
