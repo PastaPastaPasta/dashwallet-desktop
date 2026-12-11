@@ -80,6 +80,8 @@
     "allow-shielded-sync-info",
     "allow-shielded-sync",
     "allow-shielded-receive-address",
+    "allow-shielded-fundraising",
+    "allow-reveal-shielded-viewing-key",
     "allow-shield-quote",
     "allow-shield-from-core",
     "allow-shield-mixed-quote",

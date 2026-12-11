@@ -24,6 +24,7 @@ use super::shielded_pool::{
     self as pool, on_pool, on_pool_keyset, on_pool_signing, on_pool_signing_keyset,
 };
 use crate::EngineError;
+use zeroize::Zeroizing;
 
 pub(super) mod move_progress;
 
@@ -178,6 +179,34 @@ pub struct ShieldedAddress {
     pub address: String,
     /// The Orchard account (ZIP-32 `account'`), 0.
     pub account: u32,
+}
+
+/// The Shielded balance's fundraising address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShieldedFundraising {
+    /// Bech32m, as [`ShieldedAddress::address`].
+    pub address: String,
+    /// The Orchard account, 0.
+    pub account: u32,
+    /// The address's diversifier index, 1 (`shielded_fundraising::FUNDRAISING_INDEX`).
+    pub diversifier_index: u32,
+    /// Payments into the Shielded balance so far (its history's incoming
+    /// rows, failed ones left out): what the viewing key would show today,
+    /// besides the change of the account's own spends.
+    pub received: u32,
+}
+
+/// The account's incoming viewing key, encoded. Secret: not in `Debug`, and
+/// not serialized.
+#[derive(Clone)]
+pub struct ShieldedViewingKey {
+    pub key: Zeroizing<String>,
+}
+
+impl std::fmt::Debug for ShieldedViewingKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ShieldedViewingKey(<redacted>)")
+    }
 }
 
 /// What moving `duffs` of the Core balance into the pool costs and buys.
@@ -694,6 +723,41 @@ impl DashPay {
             pool::receive_address(&lib).await
         })
         .await
+    }
+
+    /// The Shielded balance's fundraising address: the account's external
+    /// address at diversifier index 1, with the payments the account has
+    /// received so far. The refusals of [`Self::shielded_receive_address`].
+    pub async fn shielded_fundraising(&self) -> Result<ShieldedFundraising, ShieldedError> {
+        on_pool(&self.session, self.wallet_id, |_, lib| async move {
+            super::shielded_fundraising::fundraising(&lib).await
+        })
+        .await
+    }
+
+    /// The account's incoming viewing key (bech32m, `dashivk1…` on mainnet,
+    /// `tdashivk1…` elsewhere), derived from the seed under `grant`: a
+    /// `revealSecret` grant for this wallet, which the call consumes.
+    pub async fn reveal_shielded_viewing_key(
+        &self,
+        grant: String,
+    ) -> Result<ShieldedViewingKey, ShieldedError> {
+        let (session, wallet) = (std::sync::Arc::clone(&self.session), self.wallet_id);
+        let key = self
+            .session
+            .on_runtime(async move {
+                let _op = session.enter().await?;
+                session.require_wallet(&wallet)?;
+                let vault = session.vault.clone();
+                tokio::task::spawn_blocking(move || {
+                    super::shielded_fundraising::reveal_viewing_key(&vault, &wallet.0, &grant)
+                })
+                .await
+                .map_err(EngineError::from)
+            })
+            .await
+            .map_err(super::PlatformError::from)??;
+        Ok(ShieldedViewingKey { key })
     }
 
     /// What moving `amount` of the Core balance into the pool costs and

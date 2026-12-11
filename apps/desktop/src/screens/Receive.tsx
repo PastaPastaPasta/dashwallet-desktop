@@ -29,6 +29,7 @@ import { shortAddress } from "../format/tx";
 import { Page } from "./Routes";
 import { SHIELDED_COPY } from "../shielded/flow";
 import { useShieldedReceiveContent } from "./ShieldedSheet";
+import { FundraisingSheet } from "./FundraisingSheet";
 
 const QR_SIDE = 200;
 
@@ -217,7 +218,8 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
 
 /** The request column on Platform and Shielded: no payment URI carries those addresses (`build_payment_uri`
  * is Core's), so it says what the address is for and who can pay it. */
-function RequestUnavailable({ pool }: { pool: "platform" | "shielded" }) {
+/** `onFundraising`: the Shielded address is on show, so its fundraising address and key can be too. */
+function RequestUnavailable({ pool, onFundraising }: { pool: "platform" | "shielded"; onFundraising?: () => void }) {
   const t = useT();
   return (
     <section className="receive-card card-l1 request-unavailable" aria-labelledby="request-unavailable-title" data-testid="receive-request-unavailable" data-pool={pool}>
@@ -231,6 +233,14 @@ function RequestUnavailable({ pool }: { pool: "platform" | "shielded" }) {
         </p>
       )}
       <p className="placeholder-note">{t("receive.about.dashOnly")}</p>
+      {onFundraising && (
+        <div className="fundraising-entry">
+          <p className="field-hint">{t("receive.fundraising.entry")}</p>
+          <DashButton variant="tintedBlue" size="small" data-testid="fundraising-open" onClick={onFundraising}>
+            {t("receive.fundraising.open")}
+          </DashButton>
+        </div>
+      )}
     </section>
   );
 }
@@ -490,6 +500,7 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
   const t = useT();
   const [shown, setShown] = useState<ReceiveRequest | null>(null);
   const [pool, setPool] = useState<"dash" | "platform" | "shielded">("dash");
+  const [fundraising, setFundraising] = useState(false);
   const platform = usePlatformAddresses(walletId);
   const shielded = useShieldedSyncInfo(walletId);
   const selector = (
@@ -530,11 +541,12 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
         </section>
         <div className="receive-request" data-testid="receive-request-column">
           <RequestForm walletId={walletId} network={network} onCreated={setShown} inactive={pool !== "dash"} />
-          {pool !== "dash" && !(pool === "platform" && platformOff) && <RequestUnavailable pool={pool} />}
+          {pool !== "dash" && !(pool === "platform" && platformOff) && <RequestUnavailable pool={pool} onFundraising={pool === "shielded" && shieldedContent.after ? () => setFundraising(true) : undefined} />}
         </div>
       </div>
       <RequestList walletId={walletId} network={network} onShow={setShown} />
       {shown && <RequestSheet walletId={walletId} request={shown} network={network} onClose={() => setShown(null)} />}
+      {fundraising && <FundraisingSheet walletId={walletId} network={network} onClose={() => setFundraising(false)} />}
     </Page>
   );
 }

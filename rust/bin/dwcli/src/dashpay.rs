@@ -172,6 +172,14 @@ pub enum ShieldedCmd {
     Sync,
     /// The shielded receive address.
     Address,
+    /// The fundraising address (diversifier index 1) and how many payments
+    /// the Shielded balance has received. The incoming viewing key, which
+    /// shows every payment the balance receives, only with
+    /// `--reveal-viewing-key` (a `revealSecret` grant).
+    Fundraising {
+        #[arg(long)]
+        reveal_viewing_key: bool,
+    },
     /// Core -> Shielded: an asset lock of `--duffs` from the Core balance
     /// into the pool.
     Shield {
@@ -1801,6 +1809,17 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
         ShieldedCmd::Status => out(ctx.block_on(dp.shielded_status())?),
         ShieldedCmd::Sync => out(ctx.block_on(dp.shielded_sync())?),
         ShieldedCmd::Address => out(ctx.block_on(dp.shielded_receive_address())?),
+        ShieldedCmd::Fundraising { reveal_viewing_key } => {
+            let fundraising = ctx.block_on(dp.shielded_fundraising())?;
+            if !reveal_viewing_key {
+                return out(fundraising);
+            }
+            let grant = ctx.grant(&dp, GrantPurpose::RevealSecret)?;
+            let key = ctx.block_on(dp.reveal_shielded_viewing_key(grant))?;
+            let mut shown = out(fundraising)?;
+            shown["viewing_key"] = Value::from(key.key.as_str());
+            Ok(shown)
+        }
         ShieldedCmd::Shield { duffs, quote_only } => {
             let amount = dw_engine::platform::FundAmount::Duffs { duffs };
             let quote = ctx.block_on(dp.shield_quote(amount))?;
@@ -2970,6 +2989,7 @@ mod tests {
         // This build cannot spend from Shielded: no receive address is
         // issued and no way into or out of the pool is quoted.
         ("shielded address", NO_PLATFORM),
+        ("shielded fundraising", NO_PLATFORM),
         ("shielded shield --duffs 100000", NO_PLATFORM),
         (
             "shielded shield-resume ab12",
@@ -3217,6 +3237,7 @@ mod tests {
         ("shielded status", "DashPay.shielded_status"),
         ("shielded sync", "DashPay.shielded_sync"),
         ("shielded address", "DashPay.shielded_receive_address"),
+        ("shielded fundraising", "DashPay.shielded_fundraising"),
         ("shielded shield --duffs 100000", "DashPay.shield_quote"),
         ("shielded shield-resume ab12", "DashPay.resume_shield"),
         (

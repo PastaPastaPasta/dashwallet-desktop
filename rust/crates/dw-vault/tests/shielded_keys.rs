@@ -175,3 +175,34 @@ fn the_viewing_key_needs_the_full_key_without_a_prompt() {
     );
     assert_ne!(fvk, [0; 96]);
 }
+
+/// The fundraising page's incoming viewing key: account 0's, from the seed,
+/// only for an unused `revealSecret` grant of the wallet.
+#[test]
+fn the_incoming_viewing_key_needs_a_reveal_grant() {
+    use platform_wallet::wallet::shielded::OrchardKeySet;
+    let fx = Fixture::new();
+    let v = abandon_vault(&fx, Network::Testnet, "ivk");
+    let grant = |purpose| {
+        v.authorize(purpose, Some(&wallet(1)), Credential::None)
+            .unwrap()
+            .id
+    };
+    let reveal = grant(GrantPurpose::RevealSecret);
+    let ivk = v.reveal_shielded_viewing_key(&wallet(1), &reveal).unwrap();
+    let seed = dw_vault::mnemonic::derive_secret(ABANDON.as_bytes(), b"", false).unwrap();
+    let keys = OrchardKeySet::from_seed(&*seed.seed, Network::Testnet, 0).unwrap();
+    assert_eq!(*ivk, keys.incoming_viewing_key.to_bytes());
+    assert!(
+        matches!(
+            v.reveal_shielded_viewing_key(&wallet(1), &reveal),
+            Err(VaultError::GrantInvalid)
+        ),
+        "a grant reveals once"
+    );
+    let other = grant(GrantPurpose::SignMessage);
+    assert!(matches!(
+        v.reveal_shielded_viewing_key(&wallet(1), &other),
+        Err(VaultError::GrantPurposeMismatch)
+    ));
+}

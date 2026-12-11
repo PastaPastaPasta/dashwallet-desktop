@@ -101,6 +101,8 @@ export class IpcBackend implements Backend {
   shieldedStatus = (walletId: string) => orAbsent(cmd.shieldedStatus(walletId));
   shieldedSyncInfo = (walletId: string) => orAbsent(cmd.shieldedSyncInfo(walletId));
   shieldedReceiveAddress = (...a: Parameters<typeof cmd.shieldedReceiveAddress>) => orUnavailable(cmd.shieldedReceiveAddress(...a));
+  shieldedFundraising = (...a: Parameters<typeof cmd.shieldedFundraising>) => orUnavailable(cmd.shieldedFundraising(...a));
+  revealShieldedViewingKey = (...a: Parameters<typeof cmd.revealShieldedViewingKey>) => orUnavailable(cmd.revealShieldedViewingKey(...a));
   shieldQuote = (...a: Parameters<typeof cmd.shieldQuote>) => orUnavailable(cmd.shieldQuote(...a));
   shieldFromCore: Backend["shieldFromCore"] = (walletId, amount, grant, progressId) => orUnavailable(cmd.shieldFromCore(walletId, amount, grant, progressId ?? null));
   resumeShield = (...a: Parameters<typeof cmd.resumeShield>) => orUnavailable(cmd.resumeShield(...a));

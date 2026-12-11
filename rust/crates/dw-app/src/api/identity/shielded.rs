@@ -236,6 +236,58 @@ impl From<engine::ShieldedAddress> for ShieldedAddress {
     }
 }
 
+/// The Shielded balance's fundraising address: the account's external
+/// address at diversifier index 1, never its default address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ShieldedFundraising {
+    pub address: String,
+    pub account: u32,
+    pub diversifier_index: u32,
+    /// Payments the Shielded balance has received so far: what the viewing
+    /// key would show today.
+    pub received: u32,
+}
+
+impl From<engine::ShieldedFundraising> for ShieldedFundraising {
+    fn from(f: engine::ShieldedFundraising) -> Self {
+        let engine::ShieldedFundraising {
+            address,
+            account,
+            diversifier_index,
+            received,
+        } = f;
+        ShieldedFundraising {
+            address,
+            account,
+            diversifier_index,
+            received,
+        }
+    }
+}
+
+/// The Shielded balance's incoming viewing key (`dashivk1…` /
+/// `tdashivk1…`). Secret: it shows every payment the balance receives.
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ShieldedViewingKey {
+    pub key: String,
+}
+
+impl std::fmt::Debug for ShieldedViewingKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ShieldedViewingKey(<redacted>)")
+    }
+}
+
+impl From<engine::ShieldedViewingKey> for ShieldedViewingKey {
+    fn from(k: engine::ShieldedViewingKey) -> Self {
+        ShieldedViewingKey {
+            key: k.key.as_str().to_owned(),
+        }
+    }
+}
+
 /// How much of the Core balance a shield or an "Add from Dash wallet"
 /// moves: `duffs`, its fee on top, or everything the Dash wallet can fund
 /// a lock from, payments from contacts included (Max), the fee out of it.
