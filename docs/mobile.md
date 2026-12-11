@@ -142,10 +142,14 @@ xcrun simctl launch $udid org.dash.wallet.mobile
   unproven on a device.
 - The app's data is in `xcrun simctl get_app_container $udid
   org.dash.wallet.mobile data`, under `Library/Application Support/org.dash.wallet.mobile`.
-- The app's stderr (and `DW_LOG`) is not in the unified log. `xcrun simctl
-  log stream` shows WebKit and the OS. `xcrun simctl launch --console`
-  should attach stdout and stderr, and `SIMCTL_CHILD_DW_LOG=debug` set
-  `DW_LOG` (not tried yet).
+- The app's stdout and stderr (`DW_LOG`; a debug build logs at `info`) go to
+  the unified log (`shell/ios.rs` forwards them through `syslog`, as tao does to
+  logcat on Android): `xcrun simctl spawn $udid log stream --predicate
+  'process == "DashPay"'`.
+- `xcrun simctl openurl` shows iOS's "Open in "DashPay"?" confirmation, a
+  SpringBoard alert. XCTest-based drivers on iOS 27 time out on that alert
+  and on the home screen, so deep links and quick actions need a person to
+  tap through on a simulator.
 
 ### Project layout
 
@@ -161,8 +165,8 @@ xcrun simctl launch $udid org.dash.wallet.mobile
   in the phase reads `rust/rust-toolchain.toml`.
 - `dw-app_iOS/Info.plist` comes from `project.yml`. On each build the CLI
   merges `dw-app/Info.plist` (the desktop's) and then `dw-app/Info.ios.plist`
-  into it. `Info.ios.plist` sets the name "DashPay" and the camera wording.
-  Commit the merged file.
+  into it. `Info.ios.plist` sets the name "DashPay", the camera and Face ID
+  wording, the quick actions and 120 Hz. Commit the merged file.
 - The app is portrait-only on an iPhone. An iPad gets all four orientations.
 - The app icon is `dw-app/icons/ios-app-icon.svg`: the Dash mark on a full
   square, because iOS masks the corners itself (the desktop's `icon.png`
@@ -177,21 +181,47 @@ xcrun simctl launch $udid org.dash.wallet.mobile
 - A debug link prints `ld: __eh_frame section too large … compact unwind
   table`. It is harmless.
 
-### iOS seams still open
+### The web view on iOS
 
-These are the desktop-only seams `dw-app` either leaves out on iOS (`cfg(mobile)`, see
-below) or that need native code. Other lanes own most of them.
+`shell/ios.rs` sets what Tauri's config does not reach, once the main window
+exists (`RunEvent::Ready`):
 
-| Seam | iOS approach |
+- **Back swipe.** A pan that starts within 24 pt of the left edge and goes
+  right runs `history.back()`, which `app/navigation.ts`'s guard entry turns
+  into `goBack()` (sheet, page, then Home), as Android's back does. WebKit's
+  own back swipe (`allowsBackForwardNavigationGestures`) stays off: it skips
+  history entries a script pushed outside a tap, which the guard entry often
+  is, so it never starts. The pan sits on the web view's parent and only
+  watches (`cancelsTouchesInView = NO`, recognised with the page's own
+  gestures); a `UIScreenEdgePanGestureRecognizer` there never fired. There is
+  no interactive slide: the page changes when the finger lifts.
+- **Keyboard.** The web view's bottom edge follows the keyboard's top edge
+  (`UIKeyboardWillChangeFrameNotification`), as Android's `adjustResize` does.
+  Left under the keyboard, WebKit scrolls the whole document to show the
+  field: the top bar leaves the screen and a pinned action goes under the
+  keyboard. The accessory bar (previous, next, done) stays: a decimal pad has
+  no return key, and a tap outside a field does not close the keyboard.
+- **Launch.** The launch screen, the web view and its parent are
+  `LaunchBackground` (`Assets.xcassets`): the renderer's canvas, `#F7F7F7` in
+  light and `#141519` in dark. Nothing flashes white or black before the page
+  paints.
+- `tauri.ios.conf.json`: no long-press link previews (`allowLinkPreview`).
+  `Info.ios.plist`: `CADisableMinimumFrameDurationOnPhone`, so ProMotion
+  iPhones may draw at 120 Hz.
+- WebKit already does the rest: wry turns off the page's bounce, the viewport's
+  `maximum-scale=1` stops pinch and double-tap zoom, and fields of 16 px or
+  more (`compact.css`) do not zoom on focus. `compact.css` turns off text
+  selection and the long-press callout outside fields and what `app.css`
+  makes selectable (addresses, ids).
+
+### Still open on iOS
+
+| Seam | State |
 | --- | --- |
-| Deep links | `CFBundleURLTypes` for `dash`, `pay`, `dashwallet`, `dashpay`; the `deep-link` plugin for launch and running links. `RunEvent::Opened` is only handled on macOS. |
-| Camera QR scan | The `barcode-scanner` plugin. The web camera (`getUserMedia` in WKWebView) is the fallback. |
-| Notifications | The `notification` plugin (local notifications). `dw-desktop/notify.rs` is unsupported on iOS. |
-| Screen capture | iOS cannot block screenshots. The app can cover itself in the app switcher and blank screen recordings (`UIScreen.capturedDidChangeNotification`). |
 | OS secret store | `platform-wallet-storage` has no iOS keychain arm, so a vault without a passphrase fails closed (`vault.os_store_unavailable`). A passphrase wallet works. |
-| Biometric unlock | `api/vault.rs::enroll_quick_unlock` is macOS-only. The wrap key belongs in a keychain item with `.biometryCurrentSet`. |
+| Biometric unlock | Needs the keychain-backed quick unlock (`NSFaceIDUsageDescription` is set). The Security page still says "Touch ID or Windows Hello … this computer". |
 | File open and save | The `dialog` plugin returns security-scoped URLs, not paths; exports suit the share sheet better. |
-| Background | `WindowEvent::Suspended` lets the app lock and flush as it goes to the background. |
+| Background sync | iOS suspends the process a few seconds after it leaves the screen: SPV, the Auto-Lock timer and "payment received" notifications stop until it returns (see Background sync below). |
 
 ## Where the platforms split
 
@@ -252,7 +282,7 @@ in `ios/`, the same methods on both).
 | `setStatusBarStyle(style)` | `device_set_status_bar` | `WindowInsetsControllerCompat` light/dark bar icons | the window's interface style |
 | `openMaps(query)` | `device_open_maps` | `geo:0,0?q=` through the opener | `maps.apple.com/?q=` |
 | `notifications(ask)` / `notify(title, body)` | `device_notifications` / `device_notify` | `tauri-plugin-notification` | `tauri-plugin-notification` |
-| (secret shown) | `shell_sync` → `protect_secrets` | `DevicePlugin.setSecure`: `FLAG_SECURE` | `DevicePlugin.setSecure`: blur cover when inactive or captured (iOS cannot block a screenshot) |
+| (secret shown) | `shell_sync` → `protect_secrets` | `DevicePlugin.setSecure`: `FLAG_SECURE` | `DevicePlugin.setSecure`: an opaque cover in the launch colour while inactive, in the background or captured, so the app switcher's snapshot shows no secret (iOS cannot block a screenshot) |
 
 Adding a call: a method on `NativeDevice` (default `unsupported`), its
 implementation in `Phone`, a command in `api::device` with its `allow-` grant,
@@ -313,6 +343,8 @@ start); Scan is `dashwallet://scanqr`.
 - Nothing waits for `RunEvent::Exit`, which Android rarely sends. The engine
   persists as it goes (SQLite).
 - SPV reconnects its peers by itself after a resume.
+- iOS suspends the process soon after `Suspended`, so the background timer
+  does not run there: the lock happens on return.
 
 ### Notifications
 
