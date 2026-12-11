@@ -19,9 +19,9 @@ export const home = {
   /** The hero's line above the balance. */
   sync: {
     syncing: "Syncing, balance may change",
-    stopped: "Sync stopped, balance may be out of date",
+    stopped: "Sync stopped",
     notStarted: "Not synced yet",
-    unreadable: "Can't check sync, balance may change",
+    unreadable: "Can't check sync",
     unknownSyncing: "Syncing balance",
     unknownNotSynced: "Not synced yet",
   },

@@ -8,7 +8,7 @@ import { fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
 
 const ROW = "tx-row-5f0c2a6e9d-0";
 const SYNCING = "Syncing, balance may change";
-const STOPPED = "Sync stopped, balance may be out of date";
+const STOPPED = "Sync stopped";
 
 async function checked(page: Page, errors: string[]) {
   await fontsReady(page);

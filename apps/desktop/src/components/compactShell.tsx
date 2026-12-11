@@ -3,7 +3,6 @@
 // It stands in for the toolbar, sidebar and status bar below the compact width (app/layout.ts);
 // the screens under it are the desktop's own.
 
-import type { ReactNode } from "react";
 import type { WalletSummary } from "../api/generated/types";
 import type { WalletDashPayInfo } from "../api/queries";
 import { device } from "../app/device";
@@ -15,8 +14,9 @@ import { useT, type Translate } from "../i18n";
 import { walletAvatarLetter } from "../format/walletName";
 import { Avatar } from "../screens/contacts/Avatar";
 import { resetMore } from "../screens/More";
-import { EyeIcon } from "./basics";
-import { badgeText, BellIcon, WalletSwitcher, type ChipState } from "./shell";
+import { DashLogo } from "./basics";
+import { VectorIcon, type VectorName } from "./icons/vector";
+import { badgeText, WalletSwitcher, type ChipState } from "./shell";
 import { Sheet } from "./sheet";
 
 /** The title a stacked page shows in the top bar: its route's, or the open Settings or Tools tab's
@@ -26,14 +26,6 @@ function stackTitle(t: Translate, key: StackKey, settingsTab: SettingsTab, tools
   if (key === "settings") return t(`settings.tabs.${settingsTab}`);
   if (key === "tools") return t(`tools.tabs.${toolsTab}`);
   return t(`routes.${key}`);
-}
-
-function ChevronBack() {
-  return (
-    <svg viewBox="0 0 20 20" aria-hidden="true" className="compact-back-icon">
-      <path d="M12.5 4 6.5 10l6 6" />
-    </svg>
-  );
 }
 
 /** The top bar's leading slot for one wallet: the DashPay profile once there is a username (or
@@ -88,7 +80,7 @@ export function CompactTopBar({
       {pushed ? (
         <>
           <button type="button" className="compact-icon-button compact-back" data-testid="compact-back" aria-label={t("shell.mobile.back")} onClick={() => goBack()}>
-            <ChevronBack />
+            <VectorIcon name="back" size={24} className="compact-back-icon" stroke={2.1} />
           </button>
           <span className="compact-topbar-title" data-testid="compact-title">
             {sub ?? stackTitle(t, top, settingsTab, toolsTab)}
@@ -104,14 +96,16 @@ export function CompactTopBar({
               <ProfileButton wallet={wallet} chip={chip} walletDashPay={walletDashPay} />
             )}
           </span>
+          {/* Home's band carries the brand in the middle, as the phone wallets do. */}
+          <span className="compact-topbar-centre">{top === "home" && <DashLogo className="compact-topbar-logo" />}</span>
           <span className="compact-topbar-end">
             {top === "home" && (
               <button type="button" className="compact-icon-button" data-testid="compact-discreet" aria-pressed={discreet} aria-label={discreetLabel} onClick={() => ui.set({ discreet: !discreet })}>
-                <EyeIcon hidden={discreet} />
+                <VectorIcon name={discreet ? "eyeOff" : "eye"} size={24} />
               </button>
             )}
             <button type="button" className="compact-icon-button" data-testid="compact-bell" aria-label={bellLabel} onClick={() => navigate("notifications")}>
-              <BellIcon />
+              <VectorIcon name="bell" size={24} />
               {!!unread && (
                 <span className="toolbar-badge" aria-hidden="true">
                   {badgeText(unread)}
@@ -127,47 +121,11 @@ export function CompactTopBar({
 
 // ------------------------------------------------------------------ tab bar
 
-const TAB_ICONS: Record<"home" | "activity" | "contacts" | "more", { line: ReactNode; fill: ReactNode }> = {
-  home: {
-    line: <path d="M4 10.2 12 3.8l8 6.4V19a1.2 1.2 0 0 1-1.2 1.2H15v-5.6H9v5.6H5.2A1.2 1.2 0 0 1 4 19v-8.8Z" />,
-    fill: <path className="is-filled" d="M4 10.2 12 3.8l8 6.4V19a1.2 1.2 0 0 1-1.2 1.2H15v-5.6H9v5.6H5.2A1.2 1.2 0 0 1 4 19v-8.8Z" />,
-  },
-  activity: {
-    line: <path d="M4 6.5h2M9.5 6.5H20M4 12h2m3.5 0H20M4 17.5h2m3.5 0H20" />,
-    fill: <path className="is-bold" d="M4 6.5h2M9.5 6.5H20M4 12h2m3.5 0H20M4 17.5h2m3.5 0H20" />,
-  },
-  contacts: {
-    line: (
-      <>
-        <circle cx="12" cy="8.5" r="3.6" />
-        <path d="M5 19.5c.8-3.6 3.6-5.4 7-5.4s6.2 1.8 7 5.4" />
-      </>
-    ),
-    fill: (
-      <>
-        <circle className="is-filled" cx="12" cy="8.5" r="3.6" />
-        <path className="is-filled" d="M5 19.5c.8-3.6 3.6-5.4 7-5.4s6.2 1.8 7 5.4Z" />
-      </>
-    ),
-  },
-  more: {
-    line: (
-      <>
-        <rect x="4" y="4" width="6.5" height="6.5" rx="1.6" />
-        <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6" />
-        <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6" />
-        <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" />
-      </>
-    ),
-    fill: (
-      <>
-        <rect className="is-filled" x="4" y="4" width="6.5" height="6.5" rx="1.6" />
-        <rect className="is-filled" x="13.5" y="4" width="6.5" height="6.5" rx="1.6" />
-        <rect className="is-filled" x="4" y="13.5" width="6.5" height="6.5" rx="1.6" />
-        <rect className="is-filled" x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" />
-      </>
-    ),
-  },
+const TAB_ICONS: Record<"home" | "activity" | "contacts" | "more", { line: VectorName; fill: VectorName }> = {
+  home: { line: "home", fill: "homeFill" },
+  activity: { line: "activity", fill: "activityFill" },
+  contacts: { line: "person", fill: "personFill" },
+  more: { line: "grid", fill: "gridFill" },
 };
 
 /** Scrolls the open page to its top: a tap on the tab already open, as the OSes do. */
@@ -198,9 +156,7 @@ export function TabBar({ joined, requests, moreBadge, onMoney }: { joined: boole
         }}
       >
         <span className="tab-bar-icon-wrap">
-          <svg viewBox="0 0 24 24" aria-hidden="true" className="tab-bar-icon">
-            {current ? TAB_ICONS[icon].fill : TAB_ICONS[icon].line}
-          </svg>
+          <VectorIcon name={current ? TAB_ICONS[icon].fill : TAB_ICONS[icon].line} size={26} className="tab-bar-icon" />
           {badge > 0 && (
             <span className="toolbar-badge tab-bar-badge" data-testid={`tab-${icon}-badge`}>
               {badgeText(badge)}
@@ -227,9 +183,7 @@ export function TabBar({ joined, requests, moreBadge, onMoney }: { joined: boole
             onMoney();
           }}
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M8.5 19V5.5M4.8 9.2l3.7-3.7 3.7 3.7M15.5 5v13.5m3.7-3.7-3.7 3.7-3.7-3.7" />
-          </svg>
+          <VectorIcon name="payments" size={26} stroke={2.1} />
         </button>
       </span>
       {tab(contacts, "contacts", joined ? t("routes.contacts") : t("shell.mobile.tabs.dashpay"), requests)}
@@ -240,18 +194,18 @@ export function TabBar({ joined, requests, moreBadge, onMoney }: { joined: boole
 
 // ------------------------------------------------------------------ money actions
 
-type MoneyAction = { id: string; icon: ReactNode; tone: "receive" | "send" | "scan" | "swap" | "transfer"; title: string; hint: string; run: () => void };
+type MoneyAction = { id: string; icon: VectorName; tone: "receive" | "send" | "scan" | "swap" | "transfer"; title: string; hint: string; run: () => void };
 
 export function MoneySheet({ walletId, swap, onClose }: { walletId: string; swap: boolean; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
   const actions: MoneyAction[] = [
-    { id: "send", tone: "send", icon: <path d="M12 19V5m-6 6 6-6 6 6" />, title: t("shell.mobile.money.send"), hint: t("shell.mobile.money.sendHint"), run: () => openPayForm() },
-    { id: "receive", tone: "receive", icon: <path d="M12 5v14m-6-6 6 6 6-6" />, title: t("shell.mobile.money.receive"), hint: t("shell.mobile.money.receiveHint"), run: () => navigate("receive") },
+    { id: "send", tone: "send", icon: "send", title: t("shell.mobile.money.send"), hint: t("shell.mobile.money.sendHint"), run: () => openPayForm() },
+    { id: "receive", tone: "receive", icon: "receive", title: t("shell.mobile.money.receive"), hint: t("shell.mobile.money.receiveHint"), run: () => navigate("receive") },
     {
       id: "scan",
       tone: "scan",
-      icon: <path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5M4 12h16" />,
+      icon: "scan",
       title: t("shell.mobile.money.scan"),
       hint: t("shell.mobile.money.scanHint"),
       run: openScanner,
@@ -259,7 +213,7 @@ export function MoneySheet({ walletId, swap, onClose }: { walletId: string; swap
     {
       id: "transfer",
       tone: "transfer",
-      icon: <path d="M7 4.5v15m0 0-3.5-3.5M7 19.5l3.5-3.5M17 19.5v-15m0 0-3.5 3.5M17 4.5l3.5 3.5" />,
+      icon: "transfer",
       title: t("shell.mobile.money.transfer"),
       hint: t("shell.mobile.money.transferHint"),
       run: () => {
@@ -269,7 +223,7 @@ export function MoneySheet({ walletId, swap, onClose }: { walletId: string; swap
       },
     },
     ...(swap
-      ? [{ id: "swap", tone: "swap" as const, icon: <path d="M5 8.5h13m-3.5-3.5L18 8.5 14.5 12M19 15.5H6m3.5 3.5L6 15.5 9.5 12" />, title: t("shell.mobile.money.swap"), hint: t("shell.mobile.money.swapHint"), run: () => navigate("swap") }]
+      ? [{ id: "swap", tone: "swap" as const, icon: "swap" as const, title: t("shell.mobile.money.swap"), hint: t("shell.mobile.money.swapHint"), run: () => navigate("swap") }]
       : []),
   ];
   return (
@@ -287,9 +241,7 @@ export function MoneySheet({ walletId, swap, onClose }: { walletId: string; swap
               }}
             >
               <span className={`money-action-icon is-${a.tone}`}>
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  {a.icon}
-                </svg>
+                <VectorIcon name={a.icon} size={22} stroke={2.1} />
               </span>
               <span className="money-action-text">
                 <span className="money-action-title">{a.title}</span>
