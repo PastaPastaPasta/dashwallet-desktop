@@ -45,10 +45,12 @@ test("showing the key takes the statement, the tick and the passphrase; Hide dro
   await expect(statement).toContainText("It cannot be taken back.");
   await expect(statement).toContainText("It cannot spend, and it does not show who paid, whom this wallet pays or how much it sends.");
   await expect(statement).toContainText("It does show the change from this wallet's own shielded payments, so it shows when the wallet spends and how much it keeps.");
-  // The fixture's Shielded balance has received one payment: the key would show it.
+  // The fixture's Shielded balance holds three notes (a shield, a payment received and a payment's
+  // change): the key would show them all.
   await expect(sheet.getByTestId("fundraising-history")).toHaveText(
-    "This wallet's Shielded balance has already received 1 payment. The key would show it too. Create a separate wallet for the fundraiser.",
+    "This wallet's Shielded balance has already received money 3 times, counting change from its own payments. The key would show all of it too. Create a separate wallet for the fundraiser.",
   );
+  await expect(sheet.getByTestId("fundraising-checking")).toHaveCount(0);
   const field = sheet.getByTestId("fundraising-passphrase-form").getByLabel("Passphrase");
   await expect(field).toBeDisabled();
   await sheet.getByTestId("fundraising-understand").check();
@@ -100,6 +102,51 @@ test("a wallet with no Shielded payments yet is steered to a separate wallet, an
   expect(errors).toEqual([]);
 });
 
+test("while no scan has completed the sheet says it is still checking, never 0, and shows the count once one has", async ({ page }) => {
+  const { errors, sheet } = await openSheet(page, "light", "shielded-syncing");
+  await sheet.getByTestId("fundraising-show-key").click();
+  await expect(sheet.getByTestId("fundraising-checking")).toHaveText(
+    "Still checking what this wallet's Shielded balance has received. If it has received money before, the key would show that too. Create a separate wallet for the fundraiser.",
+  );
+  await expect(sheet.getByTestId("fundraising-history")).toHaveCount(0);
+  await expect(sheet.getByTestId("fundraising-separate")).toHaveCount(0);
+  await expect(sheet.getByTestId("fundraising-create-wallet")).toBeVisible();
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  // The reveal stays available behind the cautious warning.
+  await sheet.getByTestId("fundraising-understand").check();
+  await expect(sheet.getByTestId("fundraising-passphrase-form").getByLabel("Passphrase")).toBeEnabled();
+  // The scan completes: the next read gives the count in place of the checking warning.
+  await page.evaluate(() => {
+    const s = window.__dwFixture!.world.pending.shielded!;
+    s.ready = true;
+    s.receivedNotes = 1;
+  });
+  await expect(sheet.getByTestId("fundraising-history")).toHaveText(
+    "This wallet's Shielded balance has already received money once. The key would show it too. Create a separate wallet for the fundraiser.",
+    { timeout: 15_000 },
+  );
+  await expect(sheet.getByTestId("fundraising-checking")).toHaveCount(0);
+  await expect(sheet.getByTestId("fundraising-understand")).toBeChecked();
+  expect(await page.content()).not.toContain(FUNDRAISING_KEY);
+  expect(errors).toEqual([]);
+});
+
+test("a re-read that fails while still checking keeps the reveal in progress", async ({ page }) => {
+  const { errors, sheet } = await openSheet(page, "light", "shielded-syncing");
+  await sheet.getByTestId("fundraising-show-key").click();
+  await sheet.getByTestId("fundraising-understand").check();
+  const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shielded_fundraising").length);
+  const before = await reads();
+  await page.evaluate(() => {
+    window.__dwFixture!.world.pending.shielded!.closed = "failed";
+  });
+  await expect.poll(reads, { timeout: 15_000 }).toBeGreaterThan(before);
+  await expect(sheet.getByTestId("fundraising-error")).toHaveCount(0);
+  await expect(sheet.getByTestId("fundraising-checking")).toBeVisible();
+  await expect(sheet.getByTestId("fundraising-understand")).toBeChecked();
+  expect(errors).toEqual([]);
+});
+
 test("without the Shielded address there is no fundraising entry", async ({ page }) => {
   await page.goto(fixtureUrl("shielded-locked", "light"));
   await page.getByTestId("sidebar-receive").click();
@@ -129,6 +176,17 @@ for (const theme of THEMES) {
     await expect(sheet).toHaveCount(0);
     await fontsReady(page);
     await page.screenshot({ path: artifactPath(info, `${theme}-receive-shielded.png`) });
+    expect(errors).toEqual([]);
+  });
+
+  test(`fundraising while still checking, for the pull request (${theme})`, async ({ page }, info) => {
+    test.skip(process.env.DW_VISUAL !== "1", "screenshots with the visual run only");
+    const { errors, sheet } = await openSheet(page, theme, "shielded-syncing");
+    await sheet.getByTestId("fundraising-show-key").click();
+    await expect(sheet.getByTestId("fundraising-checking")).toBeVisible();
+    await sheet.getByTestId("fundraising-understand").check();
+    await fontsReady(page);
+    await page.screenshot({ path: artifactPath(info, `${theme}-fundraising-checking.png`) });
     expect(errors).toEqual([]);
   });
 }

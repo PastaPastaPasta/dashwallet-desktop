@@ -66,6 +66,10 @@ export interface ShieldedWorld {
   /** The notes the balance is made of (credits): a spend is then priced per action, as the engine's
    * note selection prices it. Unset: one flat fee. */
   notes?: string[];
+  /** The notes the account has received, spent ones and change included (the fundraising count).
+   * Unset: one per Activity row that did not fail (a payment in or a shield brings a note, a payment
+   * out its change). Unknown while not `ready`. */
+  receivedNotes?: number;
   proverReady: boolean;
   /** Spendable credits. */
   balance: string;
@@ -527,11 +531,12 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     if ((s.account ?? "bound") !== "bound") raise(SHIELDED_CODES.notSynced, "the fixture account's viewing key is not bound");
     return { address: s.address, account: 0 };
   },
-  // The receive address's refusals, then the address at index 1 and the payments the key would show.
+  // The receive address's refusals, then the address at index 1 and the notes the key would show.
   shielded_fundraising: ({ walletId }: { walletId: string }, ctx: Ctx): ShieldedFundraising => {
     (SHIELDED_HANDLERS.shielded_receive_address as (a: { walletId: string }, c: Ctx) => ShieldedAddress)({ walletId }, ctx);
-    const received = ctx.world.pending.shielded!.activity.filter((r) => r.direction === "in" && r.status !== "failed").length;
-    return { address: FUNDRAISING_ADDRESS, account: 0, diversifierIndex: 1, received };
+    const s = ctx.world.pending.shielded!;
+    const receivedNotes = s.ready ? (s.receivedNotes ?? s.activity.filter((r) => r.status !== "failed").length) : null;
+    return { address: FUNDRAISING_ADDRESS, account: 0, diversifierIndex: 1, receivedNotes };
   },
   reveal_shielded_viewing_key: ({ walletId, grant }: { walletId: string; grant: string }, ctx: Ctx): ShieldedViewingKey => {
     if (!checkGrant(ctx.world, grant, walletId, ["revealSecret"])) raise("platform.grant_invalid", "grant invalid");

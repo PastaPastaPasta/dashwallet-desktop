@@ -3989,7 +3989,8 @@ select.verbatim,
 }
 
 .fundraising-part > :is(h3, p),
-.fundraising-confirm > p {
+.fundraising-confirm > p,
+.fundraising-count > p {
   margin: 0;
 }
 

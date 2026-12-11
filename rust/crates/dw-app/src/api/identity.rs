@@ -1137,7 +1137,7 @@ commands! {
     }
 
     /// The Shielded balance's fundraising address (diversifier index 1)
-    /// and how many payments the balance has received.
+    /// and how many notes the balance has received (`null` while checking).
     #[facade("DashPay::shielded_fundraising")]
     fn shielded_fundraising(state, wallet_id: String) -> ShieldedFundraising {
         let dashpay = state.dashpay(&wallet_id).await?;

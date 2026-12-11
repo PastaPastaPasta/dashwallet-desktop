@@ -4389,10 +4389,13 @@ export type ShieldedDirection = "in" | "out" | "selfTransfer";
  */
 export type ShieldedFundraising = { address: string, account: number, diversifierIndex: number,
 /**
- * Payments the Shielded balance has received so far: what the viewing
- * key would show today.
+ * The notes the Shielded balance has received so far, spent ones
+ * included: payments into it and the change of its own spends, which
+ * the wallet cannot tell apart. What the viewing key would show today.
+ * `null` while the wallet is still checking (no scan completed since
+ * launch).
  */
-received: number, };
+receivedNotes: number | null, };
 
 /**
  * Why a wallet's removal is refused ([`ErrorData::ShieldedHold`]).

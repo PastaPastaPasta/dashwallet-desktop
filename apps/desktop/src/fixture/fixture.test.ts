@@ -237,7 +237,7 @@ describe("fixture backend", () => {
 
   it("gives the fundraising address with the payments received, and the viewing key only for an unused revealSecret grant", async () => {
     const { b } = backend({ scenario: "funded" });
-    expect(await b.shieldedFundraising(FIXTURE_WALLET_ID)).toEqual({ address: FUNDRAISING_ADDRESS, account: 0, diversifierIndex: 1, received: 1 });
+    expect(await b.shieldedFundraising(FIXTURE_WALLET_ID)).toEqual({ address: FUNDRAISING_ADDRESS, account: 0, diversifierIndex: 1, receivedNotes: 3 });
     const spend = await cmd.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits: "1" }, FIXTURE_WALLET_ID, { kind: "passphrase", passphrase: FIXTURE_PASSPHRASE });
     const refused = await b.revealShieldedViewingKey(FIXTURE_WALLET_ID, spend.id).catch((x: unknown) => x);
     expect(isAppError(refused) && refused.code).toBe("platform.grant_invalid");
@@ -249,6 +249,10 @@ describe("fixture backend", () => {
     const locked = backend({ scenario: "shielded-locked" }).b;
     const unbound = await locked.shieldedFundraising(FIXTURE_WALLET_ID).catch((x: unknown) => x);
     expect(isAppError(unbound) && unbound.code).toBe("shielded.not_synced");
+    clearMocks();
+    // Bound, no scan completed yet: the address, and no count rather than 0.
+    const syncing = backend({ scenario: "shielded-syncing" }).b;
+    expect(await syncing.shieldedFundraising(FIXTURE_WALLET_ID)).toEqual({ address: FUNDRAISING_ADDRESS, account: 0, diversifierIndex: 1, receivedNotes: null });
   });
 
   it("accepting a request moves it to contacts and signals the change", async () => {

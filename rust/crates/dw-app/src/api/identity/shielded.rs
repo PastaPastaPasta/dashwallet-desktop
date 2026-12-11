@@ -244,9 +244,12 @@ pub struct ShieldedFundraising {
     pub address: String,
     pub account: u32,
     pub diversifier_index: u32,
-    /// Payments the Shielded balance has received so far: what the viewing
-    /// key would show today.
-    pub received: u32,
+    /// The notes the Shielded balance has received so far, spent ones
+    /// included: payments into it and the change of its own spends, which
+    /// the wallet cannot tell apart. What the viewing key would show today.
+    /// `null` while the wallet is still checking (no scan completed since
+    /// launch).
+    pub received_notes: Option<u32>,
 }
 
 impl From<engine::ShieldedFundraising> for ShieldedFundraising {
@@ -255,13 +258,13 @@ impl From<engine::ShieldedFundraising> for ShieldedFundraising {
             address,
             account,
             diversifier_index,
-            received,
+            received_notes,
         } = f;
         ShieldedFundraising {
             address,
             account,
             diversifier_index,
-            received,
+            received_notes,
         }
     }
 }

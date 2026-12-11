@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { isAppError } from "../api/backend";
 import type { NetworkInfo, ShieldedViewingKey } from "../api/generated/types";
 import { platformHoldText } from "../api/platformHold";
-import { keys, useBackend, useLockStatus } from "../api/queries";
+import { keys, SHIELDED_SCAN_POLL_MS, useBackend, useLockStatus } from "../api/queries";
 import { ui, useSecretScreen } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { CopyValue } from "../components/detail";
@@ -37,19 +37,28 @@ export function FundraisingSheet({ walletId, network, onClose }: { walletId: str
   const t = useT();
   const b = useBackend();
   const fmt = useFormats(network);
-  const read = useQuery({ queryKey: keys.shieldedFundraising(walletId), queryFn: () => b.shieldedFundraising(walletId), retry: false });
+  // Until a scan has completed since launch the count is unknown: read again as the status bar does.
+  const read = useQuery({
+    queryKey: keys.shieldedFundraising(walletId),
+    queryFn: () => b.shieldedFundraising(walletId),
+    retry: false,
+    refetchInterval: (q) => (q.state.data?.receivedNotes === null ? SHIELDED_SCAN_POLL_MS : false),
+  });
   const id = useId();
   return (
     <Sheet title={t(`${P}.title`)} width="medium" testId="fundraising" onClose={onClose}>
       <p className="sheet-text">{t(`${P}.intro`)}</p>
-      {read.isError ? (
-        <p className="form-problem" role="alert" data-testid="fundraising-error">
-          {platformHoldText(read.error, false) ?? shieldedErrorText(read.error, fmt.credits, fmt.duffs)}
-        </p>
-      ) : !read.data ? (
-        <p className="sheet-text" role="status">
-          {t(`${P}.loading`)}
-        </p>
+      {/* A failed re-read while checking keeps what the sheet shows, the reveal in progress included. */}
+      {!read.data ? (
+        read.isError ? (
+          <p className="form-problem" role="alert" data-testid="fundraising-error">
+            {platformHoldText(read.error, false) ?? shieldedErrorText(read.error, fmt.credits, fmt.duffs)}
+          </p>
+        ) : (
+          <p className="sheet-text" role="status">
+            {t(`${P}.loading`)}
+          </p>
+        )
       ) : (
         <>
           <section className="fundraising-part" aria-labelledby={`${id}-address`}>
@@ -62,14 +71,15 @@ export function FundraisingSheet({ walletId, network, onClose }: { walletId: str
             </p>
             <p className="field-hint">{t(`${P}.addressNote`)}</p>
           </section>
-          <ViewingKey walletId={walletId} received={read.data.received} labelId={`${id}-key`} onClose={onClose} />
+          <ViewingKey walletId={walletId} received={read.data.receivedNotes} labelId={`${id}-key`} onClose={onClose} />
         </>
       )}
     </Sheet>
   );
 }
 
-function ViewingKey({ walletId, received, labelId, onClose }: { walletId: string; received: number; labelId: string; onClose: () => void }) {
+/** `received`: the notes the key would show today, change included; `null` while the wallet is still checking. */
+function ViewingKey({ walletId, received, labelId, onClose }: { walletId: string; received: number | null; labelId: string; onClose: () => void }) {
   const t = useT();
   const backend = useBackend();
   const [model] = useState(() => new GrantRevealModel<ShieldedViewingKey>(backend, walletId, (grant) => backend.revealShieldedViewingKey(walletId, grant), viewingKeyErrorText));
@@ -129,15 +139,21 @@ function ViewingKey({ walletId, received, labelId, onClose }: { walletId: string
             <li>{t(`${P}.statement.limits`)}</li>
             <li>{t(`${P}.statement.change`)}</li>
           </ul>
-          {received > 0 ? (
-            <p className="sheet-warning" role="note" data-testid="fundraising-history">
-              {t(`${P}.received`, { count: received })}
-            </p>
-          ) : (
-            <p className="field-hint" data-testid="fundraising-separate">
-              {t(`${P}.separate`)}
-            </p>
-          )}
+          <div className="fundraising-count" aria-live="polite">
+            {received === null ? (
+              <p className="sheet-warning" role="note" data-testid="fundraising-checking">
+                {t(`${P}.checking`)}
+              </p>
+            ) : received > 0 ? (
+              <p className="sheet-warning" role="note" data-testid="fundraising-history">
+                {t(`${P}.received`, { count: received })}
+              </p>
+            ) : (
+              <p className="field-hint" data-testid="fundraising-separate">
+                {t(`${P}.separate`)}
+              </p>
+            )}
+          </div>
           <div>
             <DashButton
               variant="tintedBlue"

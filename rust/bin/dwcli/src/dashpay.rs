@@ -172,8 +172,11 @@ pub enum ShieldedCmd {
     Sync,
     /// The shielded receive address.
     Address,
-    /// The fundraising address (diversifier index 1) and how many payments
-    /// the Shielded balance has received. The incoming viewing key, which
+    /// The fundraising address (diversifier index 1) and how many notes
+    /// the Shielded balance has received, spent ones and change included.
+    /// A fresh process has scanned nothing, so it runs a sync pass first
+    /// when the count is not known yet (`null` if that pass did not
+    /// complete; a failed sync fails the command). The incoming viewing key, which
     /// shows every payment the balance receives, only with
     /// `--reveal-viewing-key` (a `revealSecret` grant).
     Fundraising {
@@ -1810,7 +1813,11 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
         ShieldedCmd::Sync => out(ctx.block_on(dp.shielded_sync())?),
         ShieldedCmd::Address => out(ctx.block_on(dp.shielded_receive_address())?),
         ShieldedCmd::Fundraising { reveal_viewing_key } => {
-            let fundraising = ctx.block_on(dp.shielded_fundraising())?;
+            let mut fundraising = ctx.block_on(dp.shielded_fundraising())?;
+            if fundraising.received_notes.is_none() {
+                ctx.block_on(dp.shielded_sync())?;
+                fundraising = ctx.block_on(dp.shielded_fundraising())?;
+            }
             if !reveal_viewing_key {
                 return out(fundraising);
             }

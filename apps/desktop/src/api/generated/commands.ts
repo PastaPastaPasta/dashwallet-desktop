@@ -2612,7 +2612,7 @@ export function shieldedReceiveAddress(walletId: string): Promise<ShieldedAddres
 
 /**
  * The Shielded balance's fundraising address (diversifier index 1)
- * and how many payments the balance has received.
+ * and how many notes the balance has received (`null` while checking).
  */
 export function shieldedFundraising(walletId: string): Promise<ShieldedFundraising> {
   return invoke<ShieldedFundraising>("shielded_fundraising", { walletId });

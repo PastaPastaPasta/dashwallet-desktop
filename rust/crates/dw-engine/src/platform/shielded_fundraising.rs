@@ -20,9 +20,9 @@ use dashcore::Network;
 use dpp::address_funds::OrchardAddress;
 use dw_vault::{SHIELDED_ACCOUNT, Vault, WalletId};
 use grovedb_commitment_tree::{FullViewingKey, Scope};
-use platform_wallet::wallet::shielded::{
-    AccountViewingKeys, ShieldedActivityEntry, ShieldedActivityStatus, ShieldedDirection,
-};
+use std::collections::HashSet;
+
+use platform_wallet::wallet::shielded::AccountViewingKeys;
 use zeroize::Zeroizing;
 
 use super::errors::{PlatformError, ShieldedError};
@@ -51,12 +51,18 @@ fn encode_viewing_key(network: Network, ivk: &[u8; 64]) -> Zeroizing<String> {
     Zeroizing::new(bech32::encode::<bech32::Bech32m>(hrp, ivk).expect("64 bytes fit"))
 }
 
-fn received(entries: &[ShieldedActivityEntry]) -> u32 {
-    let incoming = (entries.iter())
-        .filter(|e| e.direction == ShieldedDirection::In)
-        .filter(|e| e.status != ShieldedActivityStatus::Failed)
-        .count();
-    u32::try_from(incoming).unwrap_or(u32::MAX)
+/// [`ShieldedFundraising::received_notes`]: the account's notes, spent ones
+/// too, each once, from the store the balance and spends read; `None` until
+/// a completed pass established the ledger this session. The store holds no
+/// note before that pass (the library keeps notes in memory, and each launch
+/// scans the pool again), and a pass holds the store until it completes, so
+/// a count read is never a partial one.
+pub(super) async fn received_notes(lib: &impl ShieldedLib) -> Result<Option<u32>, PlatformError> {
+    if lib.ledger().await?.is_none() {
+        return Ok(None);
+    }
+    let notes: HashSet<[u8; 32]> = (lib.all_notes().await?.iter()).map(|n| n.cmx).collect();
+    Ok(Some(u32::try_from(notes.len()).unwrap_or(u32::MAX)))
 }
 
 /// The fundraising address, once the account's viewing key is bound: the
@@ -69,7 +75,7 @@ pub(super) async fn fundraising(lib: &PwShielded) -> Result<ShieldedFundraising,
         address: fundraising_address(lib.network(), &fvk.full_viewing_key),
         account: SHIELDED_ACCOUNT,
         diversifier_index: FUNDRAISING_INDEX,
-        received: received(&lib.activity(0, u32::MAX).await?),
+        received_notes: received_notes(lib).await?,
     })
 }
 

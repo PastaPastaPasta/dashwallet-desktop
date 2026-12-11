@@ -70,7 +70,7 @@ export interface Backend {
   shieldedSyncInfo(walletId: string): Promise<ShieldedSyncInfo | null>;
   /** The account's receive address, for Receive and its QR. */
   shieldedReceiveAddress(walletId: string): Promise<ShieldedAddress>;
-  /** The Shielded balance's fundraising address (diversifier index 1) and how many payments it has received. */
+  /** The Shielded balance's fundraising address (diversifier index 1) and how many notes it has received (`null` while checking). */
   shieldedFundraising(walletId: string): Promise<ShieldedFundraising>;
   /** Consumes a `revealSecret` grant; the key is secret and never cached. */
   revealShieldedViewingKey(walletId: string, grant: string): Promise<ShieldedViewingKey>;

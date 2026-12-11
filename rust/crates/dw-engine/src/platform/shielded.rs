@@ -190,10 +190,14 @@ pub struct ShieldedFundraising {
     pub account: u32,
     /// The address's diversifier index, 1 (`shielded_fundraising::FUNDRAISING_INDEX`).
     pub diversifier_index: u32,
-    /// Payments into the Shielded balance so far (its history's incoming
-    /// rows, failed ones left out): what the viewing key would show today,
-    /// besides the change of the account's own spends.
-    pub received: u32,
+    /// The notes the account has received so far, spent ones included:
+    /// what the viewing key would show today. Each is a payment into the
+    /// Shielded balance (from someone else, or moved in from the wallet's
+    /// other balances) or the change of one of its own spends, which goes to
+    /// the default address and which the store cannot tell from a payment
+    /// to it. `None` until a pass completed this session: the store holds
+    /// no note before it.
+    pub received_notes: Option<u32>,
 }
 
 /// The account's incoming viewing key, encoded. Secret: not in `Debug`, and
@@ -726,7 +730,7 @@ impl DashPay {
     }
 
     /// The Shielded balance's fundraising address: the account's external
-    /// address at diversifier index 1, with the payments the account has
+    /// address at diversifier index 1, with the notes the account has
     /// received so far. The refusals of [`Self::shielded_receive_address`].
     pub async fn shielded_fundraising(&self) -> Result<ShieldedFundraising, ShieldedError> {
         on_pool(&self.session, self.wallet_id, |_, lib| async move {

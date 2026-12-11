@@ -60,9 +60,10 @@ export const receive = {
     },
     separate: "Best is a wallet made only for the fundraiser, so the key shows nothing else.",
     received: {
-      one: "This wallet's Shielded balance has already received {count} payment. The key would show it too. Create a separate wallet for the fundraiser.",
-      other: "This wallet's Shielded balance has already received {count} payments. The key would show them too. Create a separate wallet for the fundraiser.",
+      one: "This wallet's Shielded balance has already received money once. The key would show it too. Create a separate wallet for the fundraiser.",
+      other: "This wallet's Shielded balance has already received money {count} times, counting change from its own payments. The key would show all of it too. Create a separate wallet for the fundraiser.",
     },
+    checking: "Still checking what this wallet's Shielded balance has received. If it has received money before, the key would show that too. Create a separate wallet for the fundraiser.",
     createWallet: "Create a wallet for the fundraiser",
     understand: "I understand what publishing the key shows",
     needsPassphrase: "Enter your passphrase to show the key.",

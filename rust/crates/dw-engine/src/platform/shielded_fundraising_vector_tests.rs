@@ -88,34 +88,3 @@ fn the_key_never_prints() {
     };
     assert_eq!(format!("{key:?}"), "ShieldedViewingKey(<redacted>)");
 }
-
-#[test]
-fn received_counts_incoming_rows_that_did_not_fail() {
-    use platform_wallet::wallet::shielded::ShieldedActivityKind;
-    let row = |direction, status| ShieldedActivityEntry {
-        id: [0; 32],
-        kind: ShieldedActivityKind::Received,
-        direction,
-        amount: 1,
-        fee: None,
-        counterparty: None,
-        memo: None,
-        block_height: None,
-        status,
-        created_at_ms: 0,
-        min_note_position: None,
-        note_cmxs: Vec::new(),
-        spent_nullifiers: Vec::new(),
-    };
-    let rows = [
-        row(ShieldedDirection::In, ShieldedActivityStatus::Confirmed),
-        row(ShieldedDirection::In, ShieldedActivityStatus::Pending),
-        row(ShieldedDirection::In, ShieldedActivityStatus::Failed),
-        row(ShieldedDirection::Out, ShieldedActivityStatus::Confirmed),
-        row(
-            ShieldedDirection::SelfTransfer,
-            ShieldedActivityStatus::Confirmed,
-        ),
-    ];
-    assert_eq!(received(&rows), 2);
-}

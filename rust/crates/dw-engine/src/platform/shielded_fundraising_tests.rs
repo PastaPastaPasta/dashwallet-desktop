@@ -47,7 +47,12 @@ fn text(address: PaymentAddress) -> String {
 /// Someone else's payment of [`VALUE`] with [`MEMO`] to `to`, as the pool
 /// serves it, and the note it carries.
 fn payment_to(to: PaymentAddress) -> (ShieldedEncryptedNote, Note) {
-    let mut rng = StdRng::seed_from_u64(0xF0);
+    payment_with(to, 0xF0)
+}
+
+/// [`payment_to`] from the randomness of `seed`.
+fn payment_with(to: PaymentAddress, seed: u64) -> (ShieldedEncryptedNote, Note) {
+    let mut rng = StdRng::seed_from_u64(seed);
     let mut bytes = || {
         let mut b = [0u8; 32];
         rng.fill_bytes(&mut b);
@@ -97,12 +102,28 @@ fn payment_to(to: PaymentAddress) -> (ShieldedEncryptedNote, Note) {
 
 /// A pool of `payment` alone, whose one-leaf tree's root Platform records.
 fn pool_sdk(payment: ShieldedEncryptedNote) -> dash_sdk::Sdk {
-    let cmx: [u8; 32] = payment.cmx.clone().try_into().unwrap();
-    let cmx = ExtractedNoteCommitment::from_bytes(&cmx).unwrap();
+    pool_sdk_of(vec![payment])
+}
+
+/// A pool of `payments` (one or two), served in one chunk, whose tree's
+/// root Platform records.
+fn pool_sdk_of(payments: Vec<ShieldedEncryptedNote>) -> dash_sdk::Sdk {
+    assert!((1..=2).contains(&payments.len()));
+    let cmx = |p: &ShieldedEncryptedNote| {
+        let cmx: [u8; 32] = p.cmx.clone().try_into().unwrap();
+        ExtractedNoteCommitment::from_bytes(&cmx).unwrap()
+    };
+    let second = payments
+        .get(1)
+        .map(|p| MerkleHashOrchard::from_cmx(&cmx(p)));
     let siblings: [MerkleHashOrchard; NOTE_COMMITMENT_TREE_DEPTH] =
-        std::array::from_fn(|level| MerkleHashOrchard::empty_root(Level::from(level as u8)));
+        std::array::from_fn(|level| match (level, second) {
+            (0, Some(leaf)) => leaf,
+            _ => MerkleHashOrchard::empty_root(Level::from(level as u8)),
+        });
     let path = MerklePath::from_parts(0, siblings);
-    let root = path.root(cmx).to_bytes();
+    let root = path.root(cmx(&payments[0])).to_bytes();
+    let total = payments.len() as u64;
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -117,7 +138,7 @@ fn pool_sdk(payment: ShieldedEncryptedNote) -> dash_sdk::Sdk {
                     .shielded_queries
                     .max_query_chunks,
             );
-        let mut first = Some(vec![payment]);
+        let mut first = Some(payments);
         for chunk in 0..16 {
             sdk.mock()
                 .expect_fetch(
@@ -127,7 +148,7 @@ fn pool_sdk(payment: ShieldedEncryptedNote) -> dash_sdk::Sdk {
                     },
                     Some(ShieldedEncryptedNotes {
                         notes: first.take().unwrap_or_default(),
-                        total_count: 1,
+                        total_count: total,
                     }),
                 )
                 .await
@@ -138,7 +159,7 @@ fn pool_sdk(payment: ShieldedEncryptedNote) -> dash_sdk::Sdk {
             .await
             .unwrap();
         sdk.mock()
-            .expect_fetch(NoParamQuery {}, Some(ShieldedNotesCount(1)))
+            .expect_fetch(NoParamQuery {}, Some(ShieldedNotesCount(total)))
             .await
             .unwrap();
         sdk.mock()
@@ -196,8 +217,8 @@ fn a_payment_to_the_fundraising_address_is_found_counted_shown_and_spent() {
         fundraising_address(dashcore::Network::Regtest, &keys.full_viewing_key)
     );
     assert_eq!(
-        (fundraising.diversifier_index, fundraising.received),
-        (1, 1)
+        (fundraising.diversifier_index, fundraising.received_notes),
+        (1, Some(1))
     );
     let receive = engine.block_on(dashpay.shielded_receive_address()).unwrap();
     assert_eq!(receive.address, text(keys.default_address));
@@ -282,7 +303,7 @@ fn the_revealed_key_owns_the_fundraising_address() {
     .unwrap();
     let fundraising = engine.block_on(dashpay.shielded_fundraising()).unwrap();
     assert_eq!(text(ivk.address_at(FUNDRAISING_INDEX)), fundraising.address);
-    assert_eq!(fundraising.received, 0);
+    assert_eq!(fundraising.received_notes, None, "no pass ran");
 
     let used = engine.block_on(dashpay.reveal_shielded_viewing_key(reveal));
     assert_eq!(code(used), "platform.grant_invalid", "a grant reveals once");
@@ -306,4 +327,109 @@ fn the_revealed_key_owns_the_fundraising_address() {
         ),
         "no key from a locked vault"
     );
+}
+
+/// Where the first launch of the restart test keeps its data root.
+const RESTART_ROOT: &str = "DW_FUNDRAISING_RESTART_ROOT";
+
+/// Two payments from others, one to the fundraising address and one to the
+/// default address, which one scan batch finds together.
+fn two_payments() -> dash_sdk::Sdk {
+    let keys = wallet_keys();
+    let (fundraiser, _) = payment_with(keys.address_at(FUNDRAISING_INDEX), 0xF0);
+    let (receive, _) = payment_with(keys.default_address, 0xF1);
+    pool_sdk_of(vec![fundraiser, receive])
+}
+
+fn received_notes(engine: &Engine, session: &Arc<NetworkSession>, wallet: WalletId) -> Option<u32> {
+    let dashpay = session.dashpay(wallet);
+    engine
+        .block_on(dashpay.shielded_fundraising())
+        .unwrap()
+        .received_notes
+}
+
+fn pass(engine: &Engine, session: &Arc<NetworkSession>) {
+    let (s, m) = (Arc::clone(session), session.manager().unwrap());
+    assert!(
+        engine.block_on(async move { pool::guarded_pass(&s, &m, true).await }),
+        "the pass ran"
+    );
+}
+
+/// The first launch of the next test: a pass finds both payments, the
+/// count reads them, and the app quits.
+#[test]
+#[ignore = "the first launch of the fundraising restart test"]
+fn first_launch_with_two_fundraising_payments_child() {
+    let Some(root) = std::env::var_os(RESTART_ROOT) else {
+        return;
+    };
+    let root = Path::new(&root);
+    let engine = engine_at(root);
+    let options = crate::SessionOptions {
+        sdk: Some(two_payments()),
+        ..options()
+    };
+    let (session, wallet) = unbound_launch_with(&engine, options);
+    assert!(bind(&engine, &session, wallet));
+    pass(&engine, &session);
+    assert_eq!(received_notes(&engine, &session, wallet), Some(2));
+    std::fs::write(root.join("wallet"), wallet.to_string()).unwrap();
+    engine.block_on(engine.shutdown()).unwrap();
+    std::process::exit(0);
+}
+
+/// The count of what the viewing key shows survives a restart, and does
+/// not depend on which process scanned: after a relaunch it is unknown
+/// (not 0) until the relaunch's own pass, and then both payments again,
+/// though that pass derives their history in one batch. In the field the
+/// count came from the history's incoming rows: 1 after a relaunch, 0 in a
+/// fresh dwcli that had not scanned.
+#[test]
+fn the_fundraising_count_survives_a_restart() {
+    let dir = dw_testutil::private_tempdir();
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "platform::shielded_close_tests::fundraising_tests::first_launch_with_two_fundraising_payments_child",
+            "--exact",
+            "--ignored",
+            "--test-threads=1",
+        ])
+        .env(RESTART_ROOT, dir.path())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success() && dir.path().join("wallet").exists(),
+        "the first launch failed: {}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let engine = engine_at(dir.path());
+    let options = crate::SessionOptions {
+        sdk: Some(two_payments()),
+        ..options()
+    };
+    let session = engine
+        .block_on(engine.open_network(crate::DashNetwork::Regtest, options))
+        .unwrap();
+    let wallet: WalletId = (std::fs::read_to_string(dir.path().join("wallet")).unwrap())
+        .parse()
+        .unwrap();
+    engine
+        .block_on(session.vault_op(|v| v.unlock(PASS, dw_vault::UnlockScope::Full)))
+        .unwrap();
+    assert!(bind(&engine, &session, wallet));
+    assert_eq!(
+        received_notes(&engine, &session, wallet),
+        None,
+        "unknown before the relaunch's pass, never 0"
+    );
+    pass(&engine, &session);
+    assert_eq!(received_notes(&engine, &session, wallet), Some(2));
+    let status = engine
+        .block_on(session.dashpay(wallet).shielded_status())
+        .unwrap();
+    assert_eq!(status.balance, 2 * VALUE);
 }
