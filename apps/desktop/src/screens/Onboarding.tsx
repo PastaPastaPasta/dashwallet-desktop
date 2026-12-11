@@ -377,7 +377,7 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
     const intent = takeIntent();
     if (intent) void (intent === "create" ? model.startCreate() : model.startRestore());
   }, [compact, onCancel, wait, picker.firstRun, busy, model]);
-  // The first run's usual welcome: a phone shows the tagline in place of the generic line.
+  // The first run's usual welcome: a phone's title says it all, without the generic line.
   const generic = !onCancel && !restoreOnly;
   const picked = showPicker && <NetworkPicker state={picker} testId="onboarding-network" />;
   const fileRestore = model.file && !restoreOnly && (
@@ -393,11 +393,6 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
         </div>
       )}
       <Title>{onCancel ? t("onboarding.welcome.addTitle") : t("onboarding.welcome.title")}</Title>
-      {generic && (
-        <p className="compact-only welcome-tagline" data-testid="onboarding-tagline">
-          {t("onboarding.welcome.tagline")}
-        </p>
-      )}
       <p className="onboarding-text" data-generic={generic || undefined} data-testid="onboarding-welcome-text">
         {restoreOnly ? t(onCancel ? "onboarding.welcome.restoreOnlyAdd" : "onboarding.welcome.restoreOnly") : t("onboarding.welcome.text")}
       </p>

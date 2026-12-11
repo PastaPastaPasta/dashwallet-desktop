@@ -1071,15 +1071,6 @@
   }
 }
 
-[data-layout="compact"] .welcome-tagline {
-  max-width: 30ch;
-  margin: 0 auto;
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-body-size);
-  line-height: var(--dw-type-body-line);
-  text-align: center;
-}
-
 [data-layout="compact"] [data-testid="onboarding-welcome-text"][data-generic] {
   display: none;
 }
@@ -1100,7 +1091,7 @@
 }
 
 /* A phone's first welcome is a brand screen: hero blue edge to edge, the Dash mark on a white coin,
-   the promise in one line, Create in white and "I already have a wallet" beside it. The network
+   the title, Create in white and "I already have a wallet" beside it. The network
    and the rarer ways in wait under Advanced options. */
 [data-layout="compact"] .onboarding[data-hero] {
   background: var(--dw-role-hero);
@@ -1133,7 +1124,6 @@
   color: var(--dw-role-text-on-hero);
 }
 
-[data-layout="compact"] .onboarding[data-hero] .welcome-tagline,
 [data-layout="compact"] .onboarding[data-hero] .onboarding-advanced > summary,
 [data-layout="compact"] .onboarding[data-hero] .onboarding-advanced :is(.form-hint, .settings-hint, p) {
   color: color-mix(in srgb, var(--dw-role-text-on-hero) calc(var(--dw-opacity-hero-secondary-text) * 100%), transparent);

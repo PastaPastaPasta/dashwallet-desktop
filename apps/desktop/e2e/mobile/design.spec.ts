@@ -32,7 +32,7 @@ test("an iPhone's pages end clear of the floating bar, and pinned bars reach the
   await open(page, "fiat", "&device=ios&safeTop=62&safeBottom=34");
   await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
   const bar = await box(page, "tab-bar");
-  const last = (await page.getByTestId("page-home").locator(".page-column > :last-child").boundingBox())!;
+  const last = (await page.getByTestId("page-home").locator(".page-column > :visible").last().boundingBox())!;
   expect(last.y + last.height).toBeLessThanOrEqual(bar.y);
   await page.getByTestId("tab-contacts").tap();
   const action = page.locator(".action-bar").first();
@@ -157,4 +157,39 @@ test("a tap draws no focus ring; the keyboard does", async ({ page }) => {
   await page.keyboard.press("Tab");
   expect(await page.locator("html").getAttribute("data-input")).toBe("keyboard");
   expect(await outline()).not.toBe("none");
+});
+
+test("joining DashPay is one row on a phone's Home that can be put away, and stays away", async ({ page }) => {
+  await open(page, "funded", "&device=ios");
+  const row = page.getByTestId("home-join-row");
+  await expect(row).toBeVisible();
+  await expect(page.getByTestId("dashpay-card")).toBeHidden();
+  await expect(page.getByTestId("home-join-open")).toHaveText("Get a DashPay username");
+  await page.getByTestId("home-join-dismiss").tap();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByTestId("history-see-all")).toBeFocused();
+  await page.reload();
+  await page.getByTestId("hero").waitFor();
+  await expect(row).toHaveCount(0);
+});
+
+test("a phone's Home says no more than it must", async ({ page }) => {
+  await open(page, "funded", "&device=ios");
+  await expect(page.getByTestId("hero-rates-note")).toBeHidden();
+  await expect(page.getByTestId("see-all")).toBeHidden();
+  await expect(page.locator(".tx-group-weekday").first()).toBeHidden();
+  await expect(page.getByTestId("page-home")).not.toContainText("Tap to hide");
+});
+
+test("a pushed page's bar is native to each OS: a round back on iOS, Material's arrow and start title on Android", async ({ page }) => {
+  await open(page, "fiat", "&device=ios");
+  await tab(page, "more");
+  await page.getByTestId("more-settings").tap();
+  const title = page.getByTestId("compact-title");
+  await expect(title).toHaveCSS("text-align", "center");
+  await open(page, "fiat", "&device=android");
+  await tab(page, "more");
+  await page.getByTestId("more-settings").tap();
+  await expect(title).toHaveCSS("text-align", "start");
+  await expect(page.getByTestId("compact-back").locator("path")).toHaveAttribute("d", /h-15/);
 });
