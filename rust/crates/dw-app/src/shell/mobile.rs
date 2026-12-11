@@ -55,7 +55,8 @@ pub fn run() {
         .plugin(tauri_plugin_haptics::init())
         .plugin(tauri_plugin_barcode_scanner::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_deep_link::init());
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_dw_device::secure_store::init());
     let app = crate::app_builder(
         base,
         LaunchOptions::default(),
@@ -78,6 +79,12 @@ pub fn run() {
         eprintln!("dw-device: {:?}", phone.info());
         shell.set_native(Arc::new(phone));
         super::notices::follow_discreet(&shell);
+    }
+    // Device-protected wallets (docs/design/MOBILE-UNLOCK.md).
+    if let Some(state) = handle.try_state::<AppState>() {
+        state
+            .device
+            .install(Arc::new(crate::device_unlock::native::MobileStore(handle.clone())));
     }
     links(&handle);
     app.run(|handle, event| match event {

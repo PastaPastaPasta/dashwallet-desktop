@@ -21,6 +21,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 #[cfg(mobile)]
 mod mobile;
+pub mod secure_store;
 
 /// The plugin's name (`plugin:dw-device`); the Android class and the iOS
 /// binding register under it.

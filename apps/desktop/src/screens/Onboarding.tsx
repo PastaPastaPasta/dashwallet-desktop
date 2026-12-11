@@ -3,6 +3,7 @@
 // this renders them. The restore text is the only secret held here, in the textarea's state,
 // until the flow ends.
 
+import { useDeviceUnlock } from "../app/useDeviceUnlock";
 import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { errorMessage } from "../api/backend";
@@ -576,10 +577,33 @@ function FileDetails({ model, network }: { model: OnboardingModel; network: stri
 
 function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   const t = useT();
+  // On a phone the default is the phone's own lock (docs/design/MOBILE-UNLOCK.md); a passphrase
+  // stays the stronger choice, and is the only one without a secure screen lock.
+  const device = useDeviceUnlock();
+  const phone = device !== null && device.reason !== "notSupported";
   return (
     <>
-      <Title>{t("onboarding.passphrase.title")}</Title>
-      <p className="onboarding-text">{t("onboarding.passphrase.text")}</p>
+      {phone && (
+        <>
+          <Title>{t("onboarding.device.title")}</Title>
+          {device.available ? (
+            <>
+              <p className="onboarding-text">{t("onboarding.device.text")}</p>
+              <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-testid="onboarding-device-lock" onClick={() => void model.chooseDeviceLock()}>
+                {t("onboarding.device.use")}
+              </DashButton>
+              <p className="onboarding-note">{t("onboarding.device.recoveryNote")}</p>
+              <p className="onboarding-text">{t("onboarding.device.orPassphrase")}</p>
+            </>
+          ) : (
+            <p className="onboarding-warning" role="note" data-testid="onboarding-device-no-lock">
+              {t("onboarding.device.noLock")}
+            </p>
+          )}
+        </>
+      )}
+      {!phone && <Title>{t("onboarding.passphrase.title")}</Title>}
+      {!phone && <p className="onboarding-text">{t("onboarding.passphrase.text")}</p>}
       <NewPassphraseForm
         testId="onboarding-passphrase"
         error={model.passphraseError}
@@ -589,6 +613,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
       >
         <p className="onboarding-note">{PassphraseText.warning}</p>
       </NewPassphraseForm>
+      {!phone && (
       <details className="onboarding-advanced">
         <summary>{t("onboarding.advanced")}</summary>
         <p className="onboarding-note">{t("onboarding.passphrase.noPassphrase")}</p>
@@ -596,6 +621,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
           {t("onboarding.passphrase.skip")}
         </DashButton>
       </details>
+      )}
     </>
   );
 }

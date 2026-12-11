@@ -16,7 +16,7 @@
 // (`World.cut`), not derived from the leases.
 
 import type { AppError, AppEvent, CommandArgs, CommandName, CommandResults } from "../api/generated/commands";
-import type { NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome } from "../api/generated/types";
+import type { NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome, DeviceUnlockStatus } from "../api/generated/types";
 import { isCheckable } from "../api/lockReport";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import type { DashPayEventPage, DashPayProfile, ProfileFieldName, CostTable, GrantAction, PrivateContactDetails, EligibilityName, UserHit, ScannedContactInfo } from "../api/generated/types";
@@ -613,6 +613,19 @@ function markRead(ctx: Ctx, walletId: string, dp: DashPayWorld, identity: string
     ctx.emit({ kind: "platform", network: ctx.world.launch.network.dirName, walletId, change: { domain: "events", identity } });
 }
 
+/** What the fixture's phone offers: no device-protected wallets, and the biometric unlock where
+ * slot B is enrolled. */
+function deviceUnlockStatus(world: World): DeviceUnlockStatus {
+  return {
+    available: false,
+    reason: "notSupported",
+    biometrics: false,
+    protected: false,
+    keyLost: false,
+    biometricUnlock: world.lock.encrypted && world.lock.quickUnlockEnrolled,
+  };
+}
+
 /** `Vault::unlock`: a wrong passphrase counts and reports dw-vault's wait (`retryAfterSecs`, also
  * in `lock_status`). The fixture's clock stands still, so the wait is reported but never
  * enforced: the screens enforce their own (U-02 D8). Installing the data key ends the epoch
@@ -916,6 +929,25 @@ export const HANDLERS: Handlers = {
   },
   unlock: ({ passphrase }, ctx) => unlock(ctx, passphrase, "unlocked"),
   unlock_mixing_only: ({ passphrase }, ctx) => unlock(ctx, passphrase, "unlockedMixingOnly"),
+  // The phone's biometric unlock of a passphrase vault (docs/design/MOBILE-UNLOCK.md): the fixture
+  // keeps slot B as `quickUnlockEnrolled` and stands in for the OS prompt, which always passes.
+  device_unlock_status: (_, { world }) => deviceUnlockStatus(world),
+  enroll_biometric_unlock: ({ grantId }, { world }) => {
+    if (world.lock.state === "noVault") throw fail("vault.no_vault", "no vault");
+    if (!world.lock.encrypted) throw fail("vault.not_encrypted", "vault not encrypted");
+    if (!credentialGrant(world, grantId)) throw fail("vault.grant_invalid", "grant invalid");
+    useGrant(world, grantId);
+    world.lock = { ...world.lock, quickUnlockEnrolled: true };
+    return deviceUnlockStatus(world);
+  },
+  unlock_with_biometrics: ({ mixingOnly }, ctx) => {
+    if (!ctx.world.lock.encrypted || !ctx.world.lock.quickUnlockEnrolled) throw fail("app.device_unlock_not_protected", "biometric unlock is not on");
+    return unlock(ctx, ctx.world.passphrase, mixingOnly ? "unlockedMixingOnly" : "unlocked");
+  },
+  remove_biometric_unlock: (_, { world }) => {
+    world.lock = { ...world.lock, quickUnlockEnrolled: false };
+    return deviceUnlockStatus(world);
+  },
   lock: (_, ctx) => lockVault(ctx, false),
   // dw-engine `auto_lock_vault`: while a wallet mixes, the vault locks for everything but mixing.
   auto_lock: (_, ctx) => lockVault(ctx, Object.keys(ctx.world.coinjoin.mixers).some((id) => mixerBusy(ctx.world, id))),

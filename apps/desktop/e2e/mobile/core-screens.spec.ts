@@ -148,7 +148,7 @@ test("lock screen: show/hide, Unlock at the foot, no wallet content; no biometri
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);
 });
 
-test("lock screen: with a biometric unlock, its button unlocks with the stored passphrase", async ({ page }) => {
+test("lock screen: with a biometric unlock, its button unlocks with the vault's biometric key", async ({ page }) => {
   await openPhone(page, "funded", "light", "&biometrics=1");
   await fromMore(page, "lock");
   const button = page.getByTestId("lock-biometric");

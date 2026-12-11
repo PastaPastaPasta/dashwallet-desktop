@@ -1362,6 +1362,45 @@ impl Vault {
         Ok(self.status())
     }
 
+    /// Unlocks with the slot B wrap key (biometric unlock on a phone), under
+    /// slot B's rules: only while the passphrase was entered within
+    /// [`PASSPHRASE_MAX_AGE_SECS`] (`PassphraseStale`), and
+    /// `QuickUnlockUnavailable` when the key opens no slot B; `Throttled`
+    /// while a typed attempt would be. The passphrase
+    /// is not known, so purposes that require it still ask for it and no
+    /// backup key is derived: backup files wait for a passphrase unlock.
+    pub fn unlock_quick(
+        &self,
+        wrap_key: &[u8],
+        scope: UnlockScope,
+    ) -> Result<VaultStatus, VaultError> {
+        let writer = self.writer();
+        let (link_dek, vault_id) = {
+            let ops = self.epoch_guard();
+            let mut inner = self.inner();
+            let f = inner.file.as_ref().ok_or(VaultError::NoVault)?;
+            if let Some(secs) = retry_after(&f.throttle, self.now()) {
+                return Err(VaultError::Throttled {
+                    retry_after_secs: secs,
+                });
+            }
+            let (dek, _) = self.open_slot_b(&mut inner, wrap_key)?;
+            let link_dek = Zeroizing::new(*dek);
+            inner.install_key(dek, scope, &ops);
+            if scope == UnlockScope::Full {
+                arm_signing_window(&mut inner, self.clock());
+            } else {
+                clear_signing_window(&mut inner);
+            }
+            (link_dek, inner.file.as_ref().map(|f| f.vault_id.clone()))
+        };
+        if let Some(vault_id) = vault_id {
+            self.sync_links_after_key(&link_dek, &vault_id);
+        }
+        drop(writer);
+        Ok(self.status())
+    }
+
     /// Drops the data key, revokes every grant and invalidates every
     /// outstanding grant token and signer, including those that carry a
     /// grant's own key. Idempotent. On an unencrypted vault this drops the
@@ -1867,8 +1906,32 @@ impl Vault {
                 .ok_or(VaultError::CredentialRequired)?;
             total = total.saturating_add(value);
         }
-        let now = self.now();
         let mut inner = self.inner();
+        let (dek, policy) = self.open_slot_b(&mut inner, wrap_key)?;
+        if total > policy.spend_limit_duffs {
+            return Err(VaultError::QuickUnlockLimitExceeded {
+                limit_duffs: policy.spend_limit_duffs,
+            });
+        }
+        let full_in_memory = inner.dek.is_some() && inner.scope == UnlockScope::Full;
+        self.issue(
+            &mut inner,
+            purposes,
+            wallet,
+            (!full_in_memory).then_some(&dek),
+            false,
+        )
+    }
+
+    /// The data key slot B releases for `wrap_key`, and the sealed policy,
+    /// only while the passphrase was entered within
+    /// [`PASSPHRASE_MAX_AGE_SECS`] (`PassphraseStale`).
+    fn open_slot_b(
+        &self,
+        inner: &mut Inner,
+        wrap_key: &[u8],
+    ) -> Result<(Key32, PolicyPayload), VaultError> {
+        let now = self.now();
         let f = inner.file.as_ref().ok_or(VaultError::NoVault)?;
         let slot = f
             .slot_b
@@ -1899,19 +1962,7 @@ impl Vault {
         if !fresh {
             return Err(VaultError::PassphraseStale);
         }
-        if total > policy.spend_limit_duffs {
-            return Err(VaultError::QuickUnlockLimitExceeded {
-                limit_duffs: policy.spend_limit_duffs,
-            });
-        }
-        let full_in_memory = inner.dek.is_some() && inner.scope == UnlockScope::Full;
-        self.issue(
-            &mut inner,
-            purposes,
-            wallet,
-            (!full_in_memory).then_some(&dek),
-            false,
-        )
+        Ok((dek, policy))
     }
 
     /// Stores one new grant per purpose, dropping expired ones; each gets

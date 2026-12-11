@@ -28,7 +28,8 @@ export interface DeviceCapabilities {
   share: boolean;
   /** A live camera QR scanner the OS provides (otherwise the web camera sheet is used). */
   nativeScan: boolean;
-  /** Face ID, Touch ID, or the Android biometric prompt can unlock the wallet. */
+  /** Face ID, Touch ID, or the Android biometric prompt can unlock the wallet (the vault's
+   * biometric unlock, docs/design/MOBILE-UNLOCK.md; the key never reaches the renderer). */
   biometrics: boolean;
   /** A system back gesture or button (Android back, iOS edge swipe): the shell routes it to history. */
   systemBack: boolean;
@@ -220,19 +221,6 @@ export const device = {
       document.documentElement.dataset.statusBar = style;
     }
     void bridge.statusBar?.(style).catch(() => undefined);
-  },
-  /** The wallet's passphrase from the OS keystore behind the biometric prompt; `null` where there
-   * is none, or the user cancelled. */
-  async biometricPassphrase(walletId: string, reason: string): Promise<string | null> {
-    if (!bridge.info.capabilities.biometrics || !bridge.biometricPassphrase) return null;
-    return bridge.biometricPassphrase(walletId, reason).catch(() => null);
-  },
-  /** Turning the biometric unlock on and off for a wallet (Settings ▸ Security); `null` where the
-   * device or its shell has no keystore for it. */
-  get biometricKeystore(): { has(walletId: string): Promise<boolean>; store(walletId: string, passphrase: string): Promise<boolean>; remove(walletId: string): Promise<void> } | null {
-    const b = bridge;
-    if (!b.info.capabilities.biometrics || !b.hasBiometricPassphrase || !b.storeBiometricPassphrase || !b.removeBiometricPassphrase) return null;
-    return { has: (w) => b.hasBiometricPassphrase!(w), store: (w, p) => b.storeBiometricPassphrase!(w, p), remove: (w) => b.removeBiometricPassphrase!(w) };
   },
   /** The OS scanner's codes, `null` when closed; only where `capabilities.nativeScan`. */
   async scan(): Promise<string[] | null> {

@@ -224,6 +224,29 @@ codes! {
         /// doesn't send ([`ErrorData::SharedUnsupported`]): a key change.
         /// Nothing was signed or sent.
         SharedSendUnsupported = "app.shared_send_unsupported",
+        /// This device can't protect a wallet with its lock: no secure lock
+        /// screen, no hardware key store, or not a phone. The message says
+        /// which; `deviceUnlockStatus` gives the reason as a field.
+        DeviceUnlockUnavailable = "app.device_unlock_unavailable",
+        /// The user closed the system prompt. Nothing changed.
+        DeviceUnlockCancelled = "app.device_unlock_cancelled",
+        /// Too many failed biometric or screen-lock attempts: the OS refuses
+        /// for now. Nothing changed.
+        DeviceUnlockLockedOut = "app.device_unlock_locked_out",
+        /// The device key that protects this wallet is gone or no longer
+        /// opens it (the screen lock was removed, the store is damaged).
+        /// Only the recovery phrase restores the wallet.
+        DeviceUnlockKeyLost = "app.device_unlock_key_lost",
+        /// The system prompt got no answer in time and was closed.
+        DeviceUnlockTimeout = "app.device_unlock_timeout",
+        /// The secure store failed for another reason (the message says).
+        DeviceUnlockFailed = "app.device_unlock_failed",
+        /// The wallet is not protected by the device lock: it has a
+        /// passphrase, or no vault exists.
+        DeviceUnlockNotProtected = "app.device_unlock_not_protected",
+        /// A device-protected wallet's backup file would open only on this
+        /// phone: the recovery phrase is its backup. Nothing was written.
+        DeviceProtectedBackup = "app.device_protected_backup",
     }
 }
 

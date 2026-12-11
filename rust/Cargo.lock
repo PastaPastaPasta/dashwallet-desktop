@@ -9588,11 +9588,14 @@ dependencies = [
 name = "tauri-plugin-dw-device"
 version = "1.0.0"
 dependencies = [
+ "jni 0.21.1",
  "serde",
  "serde_json",
  "tauri",
  "tauri-plugin",
  "thiserror 2.0.21",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]
