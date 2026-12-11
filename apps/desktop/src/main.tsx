@@ -34,6 +34,7 @@ import { exposeSelftest, runTauriSelftest } from "./app/selftest";
 import { milestones } from "./app/startup";
 import { startVaultLockGuard, VaultLockContext, type VaultLockGuard } from "./app/vaultLockGuard";
 import { device } from "./app/device";
+import { productName } from "./i18n/deviceCopy";
 import { ErrorBoundary, handleCaughtError, handleRecoverableError, reportRenderError, RootErrorFallback } from "./components/ErrorBoundary";
 import { bootAgain } from "./network/switch";
 import { loadPrefs } from "./settings/prefs";
@@ -178,6 +179,6 @@ async function boot() {
 boot().catch((e) => {
   reportRenderError("boot", e);
   const root = document.getElementById("root")!;
-  root.textContent = "DashPay Desktop could not start. Please restart the app.";
+  root.textContent = productName("DashPay Desktop could not start. Please restart the app.", "en", device.info.mobile);
   root.className = "boot-error";
 });
