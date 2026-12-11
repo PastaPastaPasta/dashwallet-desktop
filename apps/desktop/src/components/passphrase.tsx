@@ -7,7 +7,7 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { passphraseStrength, STRENGTH_NAME, STRENGTHS, type Strength } from "../onboarding/passphrase";
 import { useT } from "../i18n";
 import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
-import { useDeviceProtected, useUnlockMethodName } from "../app/useDeviceUnlock";
+import { useDeviceProtected, useDeviceProtectedUnknown, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { DashButton } from "./basics";
 
 /** Four bars and the strength's name. */
@@ -126,6 +126,7 @@ export function PassphrasePrompt({
   const id = useId();
   const [text, setText] = useState("");
   const device = useDeviceProtected();
+  const unknown = useDeviceProtectedUnknown();
   const method = useUnlockMethodName();
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -134,6 +135,7 @@ export function PassphrasePrompt({
     setText("");
     void onSubmit(passphrase);
   };
+  if (unknown) return <div className="secret-form" data-testid={`${testId}-form`} aria-busy="true" />;
   if (device)
     return (
       <div className="secret-form" data-testid={`${testId}-form`} data-device-lock>

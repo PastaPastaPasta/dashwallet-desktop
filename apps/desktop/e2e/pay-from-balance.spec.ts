@@ -230,7 +230,7 @@ test("PAY-FROM an unknown payment locks the contact with the Platform banner", a
   });
   await payFromPlatform(page);
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment status unknown");
-  await expect(page.getByTestId("pay-balance-outcome-text")).toHaveText("We could not confirm this payment. It may still go through. Do not pay again until this is settled.");
+  await expect(page.getByTestId("pay-balance-outcome-text")).toHaveText("We couldn't confirm this payment. It may still go through. Don't pay again until it's settled.");
   await page.getByTestId("pay-balance-done").click();
   await expect(page.getByTestId("pay-banner-text")).toHaveText("A payment to this contact from your Platform balance may have been sent.");
   await expect(page.getByTestId("pay-banner-check")).toBeVisible();
@@ -280,7 +280,7 @@ test("PAY-FROM mixed coins held after a mixing session: the Mixed row shows them
   await page.goto(fixtureUrl("coinjoin-held", "light"));
   await page.getByTestId("shortcut-send").click();
   await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.10000100 tDASH");
-  await expect(page.getByTestId("pay-from-mixed-reason")).toHaveText("None of your mixed coins can be sent right now. Some of your CoinJoin coins are held after a mixing session: Return to Core in Settings ▸ CoinJoin moves them to your Dash wallet.");
+  await expect(page.getByTestId("pay-from-mixed-reason")).toHaveText("None of your mixed coins can be sent right now. Some are held after mixing: Return to wallet in Settings ▸ CoinJoin frees them.");
   await expect(page.getByTestId("pay-from-mixed").getByRole("radio")).toBeEnabled();
   await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
   expect(errors).toEqual([]);

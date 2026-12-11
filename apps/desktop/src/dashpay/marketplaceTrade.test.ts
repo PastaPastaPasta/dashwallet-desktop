@@ -109,7 +109,7 @@ describe("MarketplaceTrade", () => {
     const r = trade.buy(name());
     expect(grants.prompt).toBe(PAYMENT_PROMPT);
     await authorize();
-    expect(await r).toEqual({ kind: "buy", ok: false, text: "Your identity balance is too low. Top it up and try again." });
+    expect(await r).toEqual({ kind: "buy", ok: false, text: "Your DashPay balance is too low. Top it up and try again." });
     expect(calls.revoked).toEqual(["grant-1"]);
     expect(done).toEqual([null]);
     trade.list(name({ ownerId: ME }), "1");

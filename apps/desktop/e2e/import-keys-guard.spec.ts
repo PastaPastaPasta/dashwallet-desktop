@@ -53,7 +53,7 @@ for (const theme of THEMES) {
     const errors = await backups(page, theme);
     await page.evaluate(() => window.__dwFixture!.fail("shell_sync", "none"));
     await page.getByTestId("settings-import-keys").click();
-    await expect(page.getByTestId("protection-failed")).toContainText("so it will not take a seed or private key");
+    await expect(page.getByTestId("protection-failed")).toContainText("This screen can't be opened right now.");
     await expect(field(page)).toHaveCount(0);
     await axeClean(page);
 

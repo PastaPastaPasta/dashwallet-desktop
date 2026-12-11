@@ -103,7 +103,7 @@ for (const pool of ["platform", "shielded"] as const) {
     const panel = page.getByTestId("receive-request-unavailable");
     await expect(panel).toHaveAttribute("data-pool", pool);
     await expect(panel.getByRole("heading")).toHaveText("About this address");
-    await expect(panel).toContainText(pool === "platform" ? "This address holds Dash on Dash Platform. Anyone with a Platform address can pay it." : "Money sent to this address stays private. Anyone with a Shielded balance can pay it.");
+    await expect(panel).toContainText(pool === "platform" ? "Anyone with a Platform address can pay this one." : "Money sent to this address stays private. Anyone with a Shielded balance can pay it.");
     await expect(panel).toContainText("Payment requests are for Dash addresses only.");
     if (pool === "platform") await expect(panel.getByTestId("platform-receive-warning")).toHaveText("Most Dash wallets and exchanges cannot pay this address.");
     else await expect(page.getByTestId("platform-receive-warning")).toHaveCount(0);
@@ -143,7 +143,7 @@ test("Shielded unlocked for mixing only shows no address, and its Unlock fully s
   await page.goto(fixtureUrl("shielded-mixing-only", "light"));
   await page.getByTestId("sidebar-receive").click();
   await page.getByTestId("shielded-receive-open").click();
-  await expect(page.getByTestId("shielded-receive-locked")).toContainText("The wallet is unlocked for mixing only. Unlock it fully to show your Shielded address.");
+  await expect(page.getByTestId("shielded-receive-locked")).toContainText("Unlock the wallet fully to show your Shielded address.");
   await expect(page.getByTestId("shielded-receive-unlock")).toHaveText("Unlock fully");
   await expect(page.getByTestId("shielded-receive-address")).toHaveCount(0);
   await expect(page.getByTestId("shielded-receive-progress")).toHaveCount(0);

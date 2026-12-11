@@ -209,7 +209,7 @@ describe("stashed links", () => {
 
   it("DP5-01 an invitation that could not be kept says so", () => {
     const route = { kind: "rejected", reason: { kind: "notSaved" } } as const;
-    expect(linkProblem(route)).toMatch(/could not be saved/);
+    expect(linkProblem(route)).toMatch(/couldn't be saved/);
     expect(traceName(route)).toBe("rejected notSaved");
   });
 });
@@ -262,7 +262,7 @@ describe("App Connect links", () => {
     expect(linkProblem(rejected("unsupported"))).toBe("This app uses a sign-in method this version of DashPay Desktop doesn't support.");
     expect(linkProblem(rejected("needsNewerWallet"))).toBe("This link needs a newer version of DashPay Desktop.");
     expect(linkProblem(rejected("busy"))).toBe(
-      "DashPay Desktop already has too many sign-in requests in progress. Finish or close one, then start signing in again from the app.",
+      "Too many sign-ins in progress. Finish or close one, then start again from the app.",
     );
     expect(traceName(rejected("needsNewerWallet"))).toBe("rejected connect needsNewerWallet");
     expect(ui.get().appConnect).toBeNull();

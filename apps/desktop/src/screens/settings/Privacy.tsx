@@ -9,8 +9,6 @@ import { keys, useBackend, useUsernameInRequests, useWallets } from "../../api/q
 import { changingUsernameInRequests } from "../../api/username";
 import { useUi } from "../../app/ui";
 import { useContactPictures, useSetContactPictures } from "../../dashpay/profileQueries";
-import { walletNamePart } from "../../components/walletName";
-import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { failureText } from "../../onboarding/model";
 import { Hint, Problem, SettingsCard } from "./parts";
@@ -119,7 +117,7 @@ function UsernameInRequests({ wallet }: { wallet: WalletSummary }) {
         />
         {t("settings.privacy.usernameInRequests")}
       </label>
-      <Hint id={hint}>{t.rich("settings.privacy.usernameInRequestsHint", { wallet: <span className="verbatim">{walletNamePart(walletDisplayName(wallet))}</span> })}</Hint>
+      <Hint id={hint}>{t("settings.privacy.usernameInRequestsHint")}</Hint>
       <Problem text={problem} testId="settings-username-problem" />
     </>
   );

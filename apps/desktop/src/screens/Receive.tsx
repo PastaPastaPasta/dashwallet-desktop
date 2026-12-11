@@ -4,6 +4,7 @@
 // tabs above both columns switch the address; payment requests are for Dash addresses only, so on
 // the other tabs the request column says what the address is for instead.
 
+import { AddressLine } from "../components/AddressLine";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { errorMessage, hasCode } from "../api/backend";
@@ -20,8 +21,7 @@ import { AmountText, DashButton, Glyph } from "../components/basics";
 import { CopyValue, DetailRow } from "../components/detail";
 import { MarkedQrCode, QrCode, QrPlaceholder } from "../components/qr";
 import { Sheet } from "../components/sheet";
-import { CopiedLabel, CopyDashButton, useCopy } from "../components/copy";
-import { AddressChunks } from "./pay/ConfirmSheet";
+import { CopyDashButton, useCopy } from "../components/copy";
 import { useUi } from "../app/ui";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../fiat/entry";
 import { FiatLine, useFiat } from "../fiat/rates";
@@ -224,7 +224,6 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
       <button type="button" className="fold-row is-new-address" data-testid="receive-new-address" onClick={() => void newAddress()}>
         <span className="fold-row-text">
           <span className="fold-row-title">{t("receive.dash.newAddress")}</span>
-          <span className="fold-row-note">{t("receive.dash.newAddressNote")}</span>
         </span>
       </button>
     ) : null,
@@ -251,18 +250,17 @@ function ReceivedMoment({ duffs, network }: { duffs: number; network: NetworkInf
   );
 }
 
-/** The address as a phone shows it: in groups of four, the whole of it a button that copies it. */
+/** The address as a phone shows it: one line and a copy icon, the whole of it a button. */
 function AddressCopy({ address, testId, addressTestId }: { address: string; testId: string; addressTestId: string }) {
   const t = useT();
   const { copied, copy } = useCopy();
   return (
     <button type="button" className="receive-address-copy" data-testid={testId} data-copied={copied || undefined} aria-label={t("receive.copyAddressOf", { address })} onClick={() => void copy(address)}>
-      <span className="address-full verbatim" data-testid={addressTestId}>
-        <AddressChunks address={address} />
+      <span className="receive-address-text">
+        <AddressLine address={address} testId={addressTestId} />
       </span>
-      <span className="receive-address-hint" aria-hidden="true">
-        {copied ? <CopiedLabel /> : <><CopyGlyph />{t("receive.tapToCopy")}</>}
-      </span>
+      {copied ? <CopiedGlyph /> : <CopyGlyph />}
+      <span className="sr-only" role="status">{copied && t("components.copy.copied")}</span>
     </button>
   );
 }
@@ -272,6 +270,14 @@ function CopyGlyph() {
     <svg className="receive-copy-glyph" viewBox="0 0 20 20" aria-hidden="true">
       <rect x="7" y="7" width="10" height="10" rx="2.5" />
       <path d="M13 4.5A1.5 1.5 0 0 0 11.5 3h-6A2.5 2.5 0 0 0 3 5.5v6A1.5 1.5 0 0 0 4.5 13" />
+    </svg>
+  );
+}
+
+function CopiedGlyph() {
+  return (
+    <svg className="receive-copy-glyph is-copied" viewBox="0 0 20 20" aria-hidden="true" data-testid="copied">
+      <path d="M4 10.5l4 4 8-9" />
     </svg>
   );
 }
@@ -796,7 +802,7 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
         </section>
         <div className="receive-request" data-testid="receive-request-column">
           <InsetGroup className="receive-rows" testId="receive-rows">
-          <FoldOnPhone title={t("receive.request.phoneTitle")} note={t("receive.request.phoneNote")} testId="request-fold" disabled={pool !== "dash"}>
+          <FoldOnPhone title={t("receive.request.phoneTitle")} testId="request-fold" disabled={pool !== "dash"}>
             {(close) => (
               <RequestForm
                 walletId={walletId}

@@ -10,9 +10,9 @@ import { callsOf } from "./transfer";
 // Receive shows no Shielded address, with its own line. Nothing reaches the engine. The balance
 // carries on. With the flag on (main today), every one of them is as it was.
 
-const REASON = "This version of DashPay Desktop can't send from your Shielded balance yet. Your Shielded balance stays in your wallet and keeps syncing, and sending from it comes in a later update.";
-const SHIELD_IN = "This version of DashPay Desktop doesn't move funds into Shielded, because it can't send from Shielded yet. Both come in a later update.";
-const RECEIVE = "This version of DashPay Desktop doesn't show a Shielded address, because it can't send from Shielded yet. Payments to a Shielded address you gave out earlier still arrive, and they show in your Shielded balance.";
+const REASON = "Sending from Shielded isn't available in this version yet. Your Shielded balance is safe.";
+const SHIELD_IN = "Moving into Shielded isn't available in this version yet.";
+const RECEIVE = "Shielded addresses aren't available in this version yet. Payments to one you gave out earlier still arrive.";
 const SHIELDED_ADDRESS = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
 const SPENDS = ["shielded_send", "shielded_send_quote", "unshield_to_core", "unshield_quote", "unshield_to_platform", "unshield_to_platform_quote", "shield_from_core", "shield_quote", "shield_mixed_coins", "shield_mixed_quote", "platform_shield_quote", "platform_shield"];
 
@@ -115,7 +115,7 @@ test.describe("Shielded spends off", () => {
       const priced = page.getByTestId("repair-stuck-shield/0/funding");
       await expect(priced).toContainText(/Repair sends the move's 3 mixed coins \(0\.300003 t?DASH\) back to your wallet's main balance, at a network fee of 0\.00000488 t?DASH\./);
       await expect(priced).not.toContainText("into Shielded again");
-      await expect(page.getByText("Whether these moves' payment reached the network is unknown. Repair settles each with a payment back to your own wallet; you confirm its coins and its fee first.", { exact: true })).toBeVisible();
+      await expect(page.getByText("These moves' payments may not have reached the network. Repair settles each by paying yourself; you confirm the coins and fee first.", { exact: true })).toBeVisible();
       await expect(page.getByText("no new move into Shielded can start", { exact: false })).toHaveCount(0);
       await blocked.scrollIntoViewIfNeeded();
       await shot(page, `${theme}-repair-blocked-off`);
@@ -140,7 +140,7 @@ test.describe("Shielded spends off", () => {
       f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } } as never);
     });
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "repair" }));
-    await expect(page.getByText("Whether these moves' payment reached the network is unknown. Repair settles each with a payment back to your own wallet; you confirm its coins and its fee first.", { exact: true })).toBeVisible();
+    await expect(page.getByText("These moves' payments may not have reached the network. Repair settles each by paying yourself; you confirm the coins and fee first.", { exact: true })).toBeVisible();
     const priced = page.getByTestId("repair-stuck-shield/0/funding");
     await expect(priced).toContainText(/Repair sends the move's 3 mixed coins/);
     await expect(priced).not.toContainText("into Shielded again");

@@ -108,7 +108,7 @@ describe("Transfer endpoints", () => {
     const transfer = model();
     transfer.togglePicker("to");
     expect(picker(transfer)).toContain("Hold Dash for private payments.");
-    expect(picker(transfer)).toContain("Hold Dash on Platform to top up your DashPay identity.");
+    expect(picker(transfer)).toContain("Hold Dash on Platform to top up your DashPay balance.");
     expect(picker(transfer)).not.toContain("transfer-end-balance");
 
     transfer.togglePicker("from");

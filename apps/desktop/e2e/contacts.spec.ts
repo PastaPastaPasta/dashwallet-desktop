@@ -23,7 +23,7 @@ async function openContacts(page: Page, scenario = "dashpay-registered", theme: 
 const group = (page: Page, section: string) => page.getByTestId(`contacts-group-${section}`);
 const names = (page: Page, section: string) => group(page, section).locator(".contact-row-name");
 const row = (page: Page, name: string) => page.getByTestId("contact-row").filter({ has: page.locator(".contact-row-name", { hasText: name }) });
-const search = (page: Page) => page.getByRole("searchbox", { name: "Search contacts or a username" });
+const search = (page: Page) => page.getByRole("searchbox", { name: "Name or username" });
 const deliver = (page: Page, routes: LinkRoute[]) => page.evaluate((r) => window.__dwFixture!.deliverLinks(r), routes);
 
 test("#1703: a request row beside the pane keeps the sender's name and username whole", async ({ page }) => {
@@ -411,7 +411,7 @@ test("selecting a row shows it in the detail slot; a search that filters it out 
   // DP2-09 fills the rest of the slot: Carol's payments are still being set up; a payment
   // finishes that (DP3-06 D15).
   await expect(page.getByTestId("contact-pay")).toBeEnabled();
-  await expect(page.getByTestId("contact-pane-note")).toHaveText("Payments with this contact are still being set up. The payment finishes the setup.");
+  await expect(page.getByTestId("contact-pane-note")).toHaveText("Payments with this contact are still being set up. Your payment finishes the setup.");
 
   await search(page).fill("grace");
   await expect(names(page, "requests")).toHaveText(["Grace Hopper"]);

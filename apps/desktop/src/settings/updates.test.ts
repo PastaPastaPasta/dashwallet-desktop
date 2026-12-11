@@ -58,7 +58,7 @@ describe("unavailable", () => {
     const model = new UpdatesModel(b);
     await model.load();
     expect(model.view).toEqual({ kind: "unavailable", reason: "notInThisBuild" });
-    expect(unavailableText("notInThisBuild")).toMatch(/does not update itself/);
+    expect(unavailableText("notInThisBuild")).toMatch(/doesn't update itself/);
     expect(await automaticCheck(model, ON)).toBeNull();
     expect(feedReads()).toBe(0);
     await expect(b.checkForUpdate()).rejects.toMatchObject({ code: "app.updates_unavailable" });
@@ -155,7 +155,7 @@ describe("available", () => {
     await model.check();
     fixture.world.updates.fault = "offline";
     expect(await model.check()).toBeNull();
-    expect(model.problem).toMatch(/could not reach the update server/);
+    expect(model.problem).toMatch(/Couldn't reach the update server/);
     expect(model.view).toEqual({ kind: "found", version: "0.3.0" });
   });
 

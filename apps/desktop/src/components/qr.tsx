@@ -6,6 +6,7 @@
 import { useMemo } from "react";
 import qrcode from "qrcode-generator";
 import type { QrMatrix } from "../api/generated/types";
+import { DASH_MARK } from "./icons/dashMark";
 
 const QUIET = 4;
 
@@ -116,19 +117,19 @@ export function MarkedQrCode({ text, label, testId }: { text: string; label: str
   const { from, to } = span;
   const c = QUIET + (from + to) / 2;
   const r = (to - from) / 2 - 0.4;
-  // The Dash "D" on a 32-unit square, scaled to the mark.
-  const k = (2 * r) / 32;
+  const markWidth = 2 * r * 0.56;
+  const k = markWidth / DASH_MARK.width;
   return (
     <svg className="qr qr-marked" viewBox={`0 0 ${side} ${side}`} role="img" aria-label={label} data-testid={testId}>
       <rect className="qr-light" width={side} height={side} />
       <path className="qr-dark" d={path} shapeRendering="crispEdges" />
       <g className="qr-mark" aria-hidden="true" display={to > from ? undefined : "none"}>
         <circle cx={c} cy={c} r={r} className="qr-mark-disc" />
-        <path
-          transform={`translate(${c - r} ${c - r}) scale(${k})`}
-          className="qr-mark-d"
-          d="M12.6 9.5h7.6c3.2 0 5 1.8 4.4 5l-.6 3c-.6 3.2-3.2 5-6.4 5h-7.6l.8-3.4h6.4c1.6 0 2.7-.8 3-2.3l.3-1.6c.3-1.5-.4-2.3-2-2.3h-6.7l.8-3.4zM7.4 14.5h6.2l-.7 3H6.7l.7-3z"
-        />
+        <g transform={`translate(${c - markWidth / 2} ${c - (DASH_MARK.height * k) / 2}) scale(${k})`} className="qr-mark-d">
+          {DASH_MARK.paths.map((d) => (
+            <path key={d} d={d} />
+          ))}
+        </g>
       </g>
     </svg>
   );

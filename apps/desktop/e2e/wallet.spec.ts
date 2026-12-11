@@ -504,12 +504,12 @@ test.describe("Pay", () => {
     await openPaySection(page, "pay-more-options");
     await page.getByTestId("coin-choice-mixed").check();
     await expect(page.getByTestId("pay-problem")).toHaveText(
-      "Fully mixed coins are spent in whole denominations, so the 0.10000200 tDASH left over would go to fees.",
+      "Mixed coins are spent whole, so the 0.10000200 tDASH left over goes to fees.",
     );
     await expect(page.getByTestId("pay-offer")).toHaveText(/^\s*With Subtract fee it would send 0\.09999908 tDASH\./);
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
     // Review's description is the reason alone, not the offer (r1 Opus nit 2), and the state passes axe.
-    await expect(page.getByTestId("pay-continue")).toHaveAccessibleDescription(/^Fully mixed coins .* would go to fees\.$/);
+    await expect(page.getByTestId("pay-continue")).toHaveAccessibleDescription(/^Mixed coins are spent whole, so .* goes to fees\.$/);
     expect(await seriousAxeViolations(page)).toEqual([]);
     // While a changed amount is still being read, the old quote is not offered (r1 Sol minor).
     await page.getByTestId("pay-amount").fill("0.05");
@@ -528,7 +528,7 @@ test.describe("Pay", () => {
     });
     await page.getByTestId("pay-amount").fill("0.5");
     await page.getByTestId("pay-subtract-fee").uncheck();
-    await expect(page.getByTestId("pay-problem")).toHaveText("Fully mixed coins are spent in whole denominations, so the 0.50001000 tDASH left over would go to fees.");
+    await expect(page.getByTestId("pay-problem")).toHaveText("Mixed coins are spent whole, so the 0.50001000 tDASH left over goes to fees.");
     await expect(page.getByTestId("pay-subtract-offer")).toHaveCount(0);
   });
 
@@ -583,7 +583,7 @@ test.describe("Pay", () => {
     // A CoinJoin coin is no Selected coin for the engine (`send.outpoint_unavailable`): no figure, the reason.
     await page.getByRole("checkbox", { name: /^Use 0\.50 / }).uncheck();
     await page.getByRole("checkbox", { name: /^Use 0\.100001 / }).check();
-    await expect(page.getByTestId("pay-problem")).toHaveText("A selected coin is spent, locked or no longer in the wallet. Choose the coins again.");
+    await expect(page.getByTestId("pay-problem")).toHaveText("A selected coin is no longer available. Choose the coins again.");
     await expect(page.getByText(/^Available/)).toHaveCount(0);
 
   });
@@ -770,7 +770,7 @@ test.describe("Receive", () => {
   test("creates, shows and removes payment requests", async ({ page }) => {
     await open(page);
     await page.getByTestId("sidebar-receive").click();
-    await expect(page.getByTestId("requests-empty")).toHaveText("Requests you create show up here.");
+    await expect(page.getByTestId("requests-empty")).toHaveText("Ask for an amount with a code or a link, and see here when it's paid.");
     await page.getByTestId("request-label").fill("Rent");
     await page.getByTestId("request-amount").fill("0.25");
     await page.getByTestId("request-create").click();
@@ -823,7 +823,7 @@ test.describe("Receive", () => {
     await page.getByTestId("sidebar-receive").click();
     await page.getByTestId("request-message").fill("x".repeat(240));
     await page.getByTestId("request-create").click();
-    await expect(page.getByTestId("request-sheet")).toContainText("Resulting URI too long");
+    await expect(page.getByTestId("request-sheet")).toContainText("Too much text for a QR code");
   });
 
   test("an invalid amount holds the request", async ({ page }) => {
@@ -834,7 +834,7 @@ test.describe("Receive", () => {
     await expect(page.getByTestId("request-create")).toBeDisabled();
     // Zero is not "no amount": it is refused, not dropped.
     await page.getByTestId("request-amount").fill("0");
-    await expect(page.getByText("The amount must be larger than 0, or empty.")).toBeVisible();
+    await expect(page.getByText("Enter an amount above 0, or leave it empty.")).toBeVisible();
     await expect(page.getByTestId("request-create")).toBeDisabled();
   });
 });
@@ -908,7 +908,7 @@ test.describe("Activity", () => {
     await expect(page.getByTestId("tx-action-note")).toBeVisible();
     await page.getByTestId("tx-abandon").click();
     await expect(page.getByTestId("tx-detail-actions").locator(".tx-actions-question")).toHaveText(
-      "Abandon this transaction? DashPay Desktop stops counting it, but it may still send it again while retries stop. For payments, unspent coins come back after retries stop and the rescan finishes. Coins used to move or consolidate mixed coins stay reserved until the move or a competing spend is locked or confirmed. To retry an abandoned move, choose Resend in Activity. The original payment can still go through. Before paying again, check that it can no longer confirm. Using different coins could pay twice.",
+      "Abandon this transaction? It may still go through. Before paying again, make sure it can no longer confirm, or you could pay twice.",
     );
     await page.getByTestId("tx-abandon-confirm").click();
     await expect(page.getByTestId("tx-detail")).toContainText("Abandoned");
@@ -929,12 +929,12 @@ test.describe("Activity", () => {
     await page.getByTestId("sidebar-activity").click();
     await page.locator(`.tx-row[data-txid="${"d1".repeat(32)}"]`).first().click();
     await expect(page.getByTestId("tx-sweep-resend-hint")).toHaveText(
-      "Use Resend to finish moving these mixed coins. They stay reserved until the move or a competing spend is locked or confirmed.",
+      "Use Resend to finish moving these mixed coins.",
     );
     await expect(page.getByTestId("tx-abandon")).toHaveCount(0);
     await page.getByTestId("tx-resend").click();
     await expect(page.getByTestId("tx-sweep-resend-question")).toHaveText(
-      "Send the same move within this wallet again? There’s no new fee. The coins stay reserved until the move or a competing spend is locked or confirmed.",
+      "Send this move again? There's no new fee.",
     );
     await page.getByTestId("tx-sweep-resend-confirm").click();
     await expect(page.getByTestId("tx-action-note")).toHaveText("The transaction was sent to the network again.");
@@ -948,7 +948,7 @@ test.describe("Activity", () => {
     await page.locator(`.tx-row[data-txid="${"d0".repeat(32)}"]`).first().click();
     await page.getByTestId("tx-abandon").click();
     await expect(page.getByTestId("tx-detail-actions").locator(".tx-actions-question")).toHaveText(
-      "Abandon this transaction? DashPay Desktop stops counting it, but it may still send it again while retries stop. For payments, unspent coins come back after retries stop and the rescan finishes. Coins used to move or consolidate mixed coins stay reserved until the move or a competing spend is locked or confirmed. To retry an abandoned move, choose Resend in Activity. The original payment can still go through. Before paying again, check that it can no longer confirm. Using different coins could pay twice.",
+      "Abandon this transaction? It may still go through. Before paying again, make sure it can no longer confirm, or you could pay twice.",
     );
     expect(errors).toEqual([]);
   });
@@ -959,7 +959,7 @@ test.describe("Activity", () => {
     await page.locator(`.tx-row[data-txid="${"4e".repeat(32)}"]`).first().click();
     await page.getByTestId("tx-abandon").click();
     await expect(page.getByTestId("tx-abandon-restored-hint")).toHaveText(
-      "This payment was still pending in your wallet data from before the upgrade, and it hasn't confirmed since. Anything you did with it after the upgrade, such as abandoning it, is no longer recorded here.",
+      "This payment was pending before the upgrade and hasn't confirmed since.",
     );
     await page.getByTestId("tx-abandon-confirm").click();
     await expect(page.getByTestId("tx-action-note")).toHaveText("The transaction was abandoned.");
@@ -971,7 +971,7 @@ test.describe("Activity", () => {
     await page.getByTestId("sidebar-activity").click();
     await page.locator(`.tx-row[data-txid="${"4e".repeat(32)}"]`).first().click();
     await expect(page.getByTestId("tx-restored-gate")).toHaveText(
-      "DashPay Desktop is checking the wallet data it restored from before the upgrade. You can abandon this payment once the wallet has finished syncing.",
+      "You can abandon this payment once the wallet has synced.",
     );
     await expect(page.getByTestId("tx-abandon")).toHaveCount(0);
     await expect(page.getByTestId("tx-resend")).toHaveCount(0);
@@ -995,7 +995,7 @@ test.describe("Activity", () => {
     await page.getByTestId("tx-abandon").click();
     await page.getByTestId("tx-abandon-confirm").click();
     await expect(page.getByTestId("tx-action-note")).toHaveText(
-      "This transaction can't be abandoned because a later transaction that depends on it is already locked or confirmed.",
+      "This can't be abandoned: a later transaction that depends on it has already confirmed.",
     );
     await expect(page.getByTestId("tx-detail")).not.toContainText("Abandoned");
     expect(errors).toEqual([]);
@@ -1018,7 +1018,7 @@ test.describe("Activity", () => {
     await page.getByTestId("tx-abandon").click();
     await page.getByTestId("tx-abandon-confirm").click();
     await expect(page.getByTestId("tx-action-note")).toHaveText(
-      "This payment can't be abandoned, because it pays for a Platform transfer, identity balance top-up or username registration that hasn't finished. DashPay Desktop sends it again until that finishes.",
+      "This can't be abandoned: it pays for a Platform transfer, top-up or username that hasn't finished. DashPay Desktop keeps sending it until it does.",
     );
     await expect(page.getByTestId("tx-detail")).not.toContainText("Abandoned");
     expect(errors).toEqual([]);
@@ -1054,7 +1054,7 @@ test.describe("Activity", () => {
     await page.getByTestId("tx-abandon").click();
     await page.getByTestId("tx-abandon-confirm").click();
     await expect(page.getByTestId("tx-action-note")).toHaveText(
-      "DashPay Desktop can't read one of the transaction records in Main, so Abandon and Remove Unconfirmed are unavailable in every wallet until it's fixed. To fix it, you'll remove Main and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in Settings ▸ Wallet, remove Main and restore it with Add wallet… and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove Unconfirmed in any wallet.",
+      "DashPay Desktop can't read one of the transaction records in Main, so Abandon and Remove Unconfirmed are unavailable in every wallet until it's fixed. To fix it, you'll remove Main and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in Settings ▸ Wallet, remove Main and restore it with Add wallet and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove Unconfirmed in any wallet.",
     );
     await expect(page.getByTestId("tx-detail")).not.toContainText("Abandoned");
     expect(errors).toEqual([]);
@@ -1069,7 +1069,7 @@ test.describe("Activity", () => {
     await expect(page.getByTestId("tx-resend")).toHaveCount(0);
     await page.getByTestId("tx-abandon").click();
     await expect(page.getByTestId("tx-detail-actions").locator(".tx-actions-question")).toHaveText(
-      "Abandon this transaction? DashPay Desktop stops counting it, but it may still send it again while retries stop. Coins used to move or consolidate mixed coins stay reserved until the move or a competing spend is locked or confirmed. To retry an abandoned move, choose Resend in Activity. If the transaction is locked or confirmed anyway, it counts again. If you sent this payment, check that it can no longer confirm before paying again. Using different coins could pay twice.",
+      "Abandon this transaction? If it confirms anyway, it counts again. If you sent this payment, make sure it can no longer confirm before paying again, or you could pay twice.",
     );
     await page.getByTestId("tx-abandon-confirm").click();
     await expect(page.getByTestId("tx-detail")).toContainText("Abandoned");

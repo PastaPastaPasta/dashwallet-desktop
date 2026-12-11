@@ -33,7 +33,9 @@ for (const theme of THEMES) {
     const errors = trackPageErrors(page);
     await openExplore(page, theme);
     await expect(page.getByTestId("explore-tabs").getByRole("tab", { name: "Where to Spend" })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByTestId("explore-setup")).toContainText("firebasestorage.googleapis.com");
+    await page.getByTestId("explore-setup-privacy").click();
+    await expect(page.getByTestId("explore-setup-privacy-sheet")).toContainText("firebasestorage.googleapis.com");
+    await page.keyboard.press("Escape");
     await download(page);
     await expect(page.getByTestId("explore-need-place")).toBeVisible();
     await near(page, "Hobo", "Hoboken, New Jersey");
@@ -80,7 +82,7 @@ test("a failed download says why and keeps a way to try again", async ({ page, c
   await openExplore(page);
   await context.setOffline(true);
   await page.getByTestId("explore-agree").click();
-  await expect(page.getByTestId("explore-sync-failed")).toContainText("No connection to the directory server");
+  await expect(page.getByTestId("explore-sync-failed")).toContainText("Can't reach the directory");
   await context.setOffline(false);
   await page.getByTestId("explore-retry").click();
   await expect(page.getByTestId("explore-footer")).toBeVisible();
@@ -131,9 +133,12 @@ test("Gift cards asks once, in plain words, and turns on the same settings", asy
   await openExplore(page);
   await page.getByTestId("explore-tabs").getByRole("tab", { name: "Gift cards" }).click();
   const consent = page.getByTestId("explore-gift-consent");
-  await expect(consent).toContainText("PiggyCards");
-  await expect(consent).toContainText("CTX");
-  await expect(consent).toContainText("Bitrefill");
+  await consent.getByTestId("explore-gift-providers").click();
+  const providers = page.getByTestId("explore-gift-providers-sheet");
+  await expect(providers).toContainText("PiggyCards");
+  await expect(providers).toContainText("CTX");
+  await expect(providers).toContainText("Bitrefill");
+  await page.keyboard.press("Escape");
   expect(await calls(page)).not.toContain("gift_card_account");
   await page.getByTestId("explore-gift-agree").click();
   await expect(page.getByTestId("explore-gift-consent")).toHaveCount(0);

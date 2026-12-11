@@ -57,16 +57,6 @@ export function ToolCard({ title, testId, actions, children }: { title: string; 
   );
 }
 
-/** A row whose engine call or data source comes with a later task: said, not stubbed. */
-export function NotYet({ title, children, testId }: { title: string; children: ReactNode; testId: string }) {
-  return (
-    <section className="tool-card tool-not-yet card-l1" data-testid={testId} aria-label={title}>
-      <h2 className="card-title">{title}</h2>
-      <p className="placeholder-note">{children}</p>
-    </section>
-  );
-}
-
 /** A tab that needs a wallet, on a network without one. */
 export function NeedsWallet({ testId }: { testId: string }) {
   const t = useT();

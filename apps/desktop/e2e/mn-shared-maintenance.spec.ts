@@ -18,13 +18,13 @@ const FULL_EARLY_ALERT = (height: string) =>
   `Anyone who has this file can dissolve this masternode from block ${height}, when the full refund becomes valid. Every owner's share still goes back to its refund address, but the masternode stops earning. To leave immediately before block ${height}, use Create it to make a standby with an immediate line. Keep the file private, and give it only to co-owners you trust.`;
 const UNKNOWN_PENALTY_ALERT =
   "Anyone who has this file can dissolve this masternode at any time, and the masternode stops earning. The file also holds a line that pays the early-exit penalty: anyone who has it can send that line, even after the early period ends, and make your share pay the early-exit penalty to the other owners. Keep the file private, and give it only to co-owners you trust.";
-const REFUSED = "DashPay Desktop isn't connected to the Dash network, so this wasn't sent. Send it again from In progress.";
+const REFUSED = "Not connected, so this wasn't sent. Send it again from In progress.";
 const DISSOLVE_LINE =
   "This version can't send shared-masternode transactions on mainnet yet. To leave now, create a standby dissolution and save it with Save a copy… Then run sendrawtransaction in Dash Core's console with the hex line under FULL PRINCIPAL. Before the early period ends, use the line under IMMEDIATE instead, which pays the early-exit penalty. You can still follow this masternode and approve steps here.";
 const KEY_APPROVE_OFF = "This version can't change a shared masternode's keys on mainnet yet, so you can't approve this change here.";
 const CLOSE_NOTHING =
-  "None of this wallet's coins are reserved for this session. Keeping it lets you carry on where you left off. If you discard it while the others are still waiting for you, they have to start over.";
-const SEND_NOTE = "This version can't send shared-masternode transactions on mainnet yet. You can still follow this masternode, approve steps and save a standby dissolution here.";
+  "Keep it to carry on later. If you discard it, the others have to start over.";
+const SEND_NOTE = "This version can't send shared-masternode transactions on mainnet yet.";
 
 const go = async (page: Page, scenario: string, theme: Theme) => {
   await page.clock.setFixedTime(FIXTURE_NOW);
@@ -139,7 +139,7 @@ for (const theme of THEMES) {
     const setHandoff = () => page.evaluate((kind) => {
       if (kind === "unknown") window.__dwFixture!.world.shared.handoff = "send.broadcast_unknown";
     }, handoff);
-    const warning = handoff === "refused" ? REFUSED : "DashPay Desktop couldn't confirm that the dissolution reached the network. It may still confirm. You can send it again from In progress.";
+    const warning = handoff === "refused" ? REFUSED : "Couldn't confirm the dissolution was sent. It may still confirm. You can send it again from In progress.";
     await openPane(page, "sh-handoff-refused", theme);
     await setHandoff();
     await page.getByTestId("sh-dissolve-open").click();

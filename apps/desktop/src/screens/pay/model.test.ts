@@ -115,10 +115,10 @@ describe("the engine's refusals", () => {
     // 0.1.x-bal §1: the engine refuses a payment while a replay runs.
     // A replay ends by itself and needs no Repair; a stopped rescan does.
     const running = sendErrorText(err("rescan_in_progress"), "test");
-    expect(running).toEqual({ text: "The wallet is catching up with the network. You can send once it has finished.", field: null });
+    expect(running).toEqual({ text: "The wallet is catching up. You can send once it's done.", field: null });
     expect(running?.text).not.toMatch(/Repair|Rescan/);
     expect(sendErrorText(err("rescan_interrupted"), "test")).toEqual({
-      text: "The last rescan was interrupted. Finish it in Repair ▸ Rescan before sending.",
+      text: "The last check was interrupted. Finish it in Repair ▸ Rescan before sending.",
       field: null,
     });
     expect(sendErrorText(err("wallet_not_found"), "test")).toBeNull();
@@ -138,7 +138,7 @@ describe("the engine's refusals", () => {
     const stalledAfterMixing =
       "Denominations this wallet cannot mix use Advanced ▸ Selected coins, which can link your coins.";
     const finishingAlone =
-      "Coins still being mixed stay apart from normal payments; once mixing finishes them, they can be spent with Fully mixed funds only (CoinJoin).";
+      "Coins still mixing can't be sent yet. Once mixed, send them with Fully mixed funds only.";
     const finishingBeside = "Coins still being mixed can be spent that way once mixing finishes.";
     expect(sendErrorText(over, "test", "DASH")?.text).toBe(plain);
     expect(sendErrorText(over, "test", "DASH", none)?.text).toBe(plain);
@@ -183,8 +183,8 @@ describe("the engine's refusals", () => {
   it("says why a fully mixed payment's fee is absurd: no change, the rest is fee (MX-FEE)", () => {
     const mixed = { recipient, source: { kind: "fullyMixedOnly" } } as const;
     const absurd = err("send.absurd_fee", { kind: "fee", fee: 10_000_200, available: null });
-    expect(mixedFeeText(absurd, mixed, "test")).toBe("Fully mixed coins are spent in whole denominations, so the 0.10000200 tDASH left over would go to fees.");
-    expect(mixedFeeText(err("send.absurd_fee"), mixed, "test")).toBe("Fully mixed coins are spent in whole denominations, so what is left over would go to fees.");
+    expect(mixedFeeText(absurd, mixed, "test")).toBe("Mixed coins are spent whole, so the 0.10000200 tDASH left over goes to fees.");
+    expect(mixedFeeText(err("send.absurd_fee"), mixed, "test")).toBe("Mixed coins are spent whole, so what's left over goes to fees.");
     // Not for other coins, a payment already subtracting the fee, or another refusal.
     expect(mixedFeeText(absurd, { ...mixed, source: { kind: "any" } }, "test")).toBeNull();
     expect(mixedFeeText(absurd, { ...mixed, recipient: withSubtractFee(recipient) }, "test")).toBeNull();
@@ -229,7 +229,7 @@ describe("the engine's refusals", () => {
   it("says a payment not sent whose coins stay reserved needs a restart, with no retry", () => {
     const held = { txid: "ab".repeat(32), draft: 1, prepared: 2, amount: 5, fee: 1 };
     const text =
-      "The payment was not sent, but its coins stay reserved until you restart DashPay Desktop. After the restart it's listed as pending in Activity; abandon it there to get the coins back.";
+      "Not sent, but its coins stay reserved until you restart DashPay Desktop. Then abandon it in Activity to get them back.";
     expect(sendErrorText(err("send.held_until_restart"), "test")).toEqual({ text, field: null });
     for (const first of [true, false]) expect(broadcastFailure(err("send.held_until_restart"), "test", held, first)).toEqual({ kind: "failed", text });
   });
@@ -244,8 +244,8 @@ describe("the engine's refusals", () => {
 });
 
 describe("a contact payment's refusals over the contact's data (H-09)", () => {
-  const UNCHECKED = "DashPay Desktop can't check this contact's payment details yet. Try again in a few minutes.";
-  const MISMATCH = "DashPay Desktop couldn't confirm this contact's payment details with the Dash network, so nothing was sent. Try again later.";
+  const UNCHECKED = "This contact can't be checked yet. Try again in a few minutes.";
+  const MISMATCH = "This contact's payment details couldn't be confirmed, so nothing was sent. Try again later.";
 
   it("says the contact's details can't be checked yet, or don't match", () => {
     expect(contactDataText(err("platform.context_unavailable"))).toBe(UNCHECKED);
@@ -263,8 +263,8 @@ describe("a contact payment's refusals over the contact's data (H-09)", () => {
 });
 
 describe("a contact payment waiting for the contacts to be re-checked after a launch (H-09)", () => {
-  const NOTICE = "DashPay Desktop hasn't finished checking this contact's payment details, so nothing was sent. You can pay this contact once it has.";
-  const MISMATCH = "DashPay Desktop couldn't confirm this contact's payment details with the Dash network, so nothing was sent. Try again later.";
+  const NOTICE = "This contact is still being checked, so nothing was sent. Try again in a moment.";
+  const MISMATCH = "This contact's payment details couldn't be confirmed, so nothing was sent. Try again later.";
 
   it("is a notice with Try again, not an error", () => {
     const notice = { kind: "updating", text: NOTICE };

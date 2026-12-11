@@ -85,7 +85,7 @@ test.describe("StorageInUse", () => {
     test(`only a restart frees a store held until one, never onboarding (${scenario})`, async ({ page }) => {
       await page.goto(fixtureUrl(scenario, "light", "&storageInUse=restart"));
       await expect(page.getByTestId("storage-in-use-text")).toHaveText(
-        "DashPay Desktop hasn't finished closing the wallet data it had open before, so it can't open it again yet. Your wallets and funds aren't affected. Restart DashPay Desktop to finish.",
+        "DashPay Desktop is still closing your wallet data. Your funds are safe. Restart DashPay Desktop to finish.",
       );
       await expect(page.getByTestId("storage-in-use-retry")).toHaveCount(0);
       await expectNoWallet(page);

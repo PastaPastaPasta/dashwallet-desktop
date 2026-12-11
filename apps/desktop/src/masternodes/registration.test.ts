@@ -285,7 +285,7 @@ describe("Review's collateral line", () => {
   it.each([
     ["fund_new", "Locked against spending while the masternode is registered"],
     ["existing", "Locked against spending while the masternode is registered"],
-    ["external", "Keep it unspent in the wallet that holds it. Spending it removes this masternode from the masternode list."],
+    ["external", "Keep it unspent. Spending it ends this masternode."],
   ] as const)("%s", (pick, line) => {
     expect(t(collateralNote(pick))).toBe(line);
   });

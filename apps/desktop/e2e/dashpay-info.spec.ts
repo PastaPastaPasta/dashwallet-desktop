@@ -28,9 +28,9 @@ const STATES: [scenario: string, state: string, headline: string][] = [
   ["dashpay-registered", "degraded", "Quorum keys from a trusted service"],
   ["dashpay-info-fallback", "degraded", "Trusted quorum keys until masternode sync finishes"],
   ["dashpay-info-trusted-only", "degraded", "SPV quorum checks are off (developer setting)"],
-  ["dashpay-look-failed", "failed", "Could not finish looking for your DashPay identity"],
+  ["dashpay-look-failed", "failed", "Couldn't find your DashPay account"],
   ["dashpay-info-pass-failed", "failed", "The last DashPay pass failed"],
-  ["dashpay-starting", "starting", "Looking for your DashPay identity…"],
+  ["dashpay-starting", "starting", "Looking for your DashPay account…"],
   ["dashpay-info-bringup-running", "starting", "DashPay is starting"],
   ["dashpay-info-identity-incomplete", "running", "Quorum keys verified by SPV"],
   ["dashpay-info-registered-here", "running", "Quorum keys verified by SPV"],
@@ -83,7 +83,7 @@ test("D3: Sync now asks the engine for a pass, says so, and reads the card again
   const before = await calls(page, "dashpay_sync_status");
   await c.getByTestId("information-dashpay-sync-now").click();
   await expect(page.getByTestId("information-dashpay-outcome")).toHaveText(
-    "A DashPay pass was asked for. It runs in the background. Passes don't report their results yet, so this card may not show when it ends.",
+    "Started in the background. This card may not show when it ends.",
   );
   expect(await calls(page, "dashpay_sync_soon")).toBe(1);
   await page.clock.runFor(4_900);
@@ -105,7 +105,7 @@ test("D3: with the loops stopped, the card says Stopped and Sync now is held wit
   const button = c.getByTestId("information-dashpay-sync-now");
   await expect(button).toBeDisabled();
   const note = page.getByTestId("information-dashpay-sync-note");
-  await expect(note).toContainText("DashPay's sync loops are not running.");
+  await expect(note).toContainText("DashPay's sync isn't running.");
   await expect(button).toHaveAttribute("aria-describedby", (await note.getAttribute("id"))!);
   await expect(page.getByTestId("information-dashpay-rows")).toContainText("Stopped · last run");
 });
@@ -127,7 +127,7 @@ test("D3: without a known identity Sync now is held with the reason", async ({ p
   for (const [scenario, note] of [
     ["dashpay-look-failed", "Sync now waits until DashPay finds this wallet's identity."],
     ["dashpay-starting", "Sync now waits until DashPay finds this wallet's identity."],
-    ["dashpay-no-identity", "Sync now waits until this wallet has a DashPay identity."],
+    ["dashpay-no-identity", "Available once this wallet has a DashPay username."],
   ]) {
     const { c } = await card(page, scenario);
     await expect(c.getByTestId("information-dashpay-sync-now"), scenario).toBeDisabled();

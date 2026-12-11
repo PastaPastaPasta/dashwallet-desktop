@@ -26,6 +26,7 @@ import { RecoveryText } from "../onboarding/recovery";
 import { chooseFilePath, fileErrorText } from "../app/files";
 import type { WalletFileInfo } from "../api/generated/types";
 import { MethodGlyph, useLockTimer } from "./LockScreen";
+import { DashMark } from "../components/icons/dashMark";
 
 const BACK_STEPS: ReadonlySet<OnboardingStep> = new Set([
   "choosePassphrase",
@@ -388,11 +389,7 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
     <>
       {!onCancel && (
         <div className="compact-only welcome-art" aria-hidden="true">
-          {/* The Dash mark as a vector (src/dex/icons/dash.svg's D), sharp at any size. */}
-          <svg viewBox="5.5 8.5 20 15" className="welcome-mark">
-            <path d="M12.6 9.5h7.6c3.2 0 5 1.8 4.4 5l-.6 3c-.6 3.2-3.2 5-6.4 5h-7.6l.8-3.4h6.4c1.6 0 2.7-.8 3-2.3l.3-1.6c.3-1.5-.4-2.3-2-2.3h-6.7l.8-3.4z" />
-            <path d="M7.4 14.5h6.2l-.7 3H6.7l.7-3z" />
-          </svg>
+          <DashMark className="welcome-mark" />
         </div>
       )}
       <Title>{onCancel ? t("onboarding.welcome.addTitle") : t("onboarding.welcome.title")}</Title>

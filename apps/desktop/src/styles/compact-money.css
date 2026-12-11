@@ -1085,26 +1085,6 @@
   display: none;
 }
 
-/* The address in groups of four: a group never breaks, and no group is left alone at the end. */
-[data-layout="compact"] .address-chunks {
-  display: inline;
-  overflow-wrap: normal;
-  word-break: normal;
-}
-
-[data-layout="compact"] .address-chunk {
-  margin-inline-end: 0.4em;
-  white-space: nowrap;
-}
-
-[data-layout="compact"] .address-tail {
-  white-space: nowrap;
-}
-
-[data-layout="compact"] .address-tail > .address-chunk:last-child {
-  margin-inline-end: 0;
-}
-
 [data-layout="compact"] .confirm .phone-disclosure-body {
   display: flex;
   flex-direction: column;
@@ -1265,16 +1245,16 @@
   border-radius: var(--dw-radius-card);
 }
 
-/* The code leads; what it is follows it, as a caption over the address. */
+/* The code and the address under it say what they are; the title stays for screen readers. */
 [data-layout="compact"] .page-receive .receive-card[aria-labelledby="receive-address-title"] > .card-title {
-  order: 1;
-  align-self: stretch;
-  margin: var(--dw-space-xxs) 0 calc(-1 * var(--dw-space-s));
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  font-weight: var(--dw-type-subhead-medium-weight);
-  line-height: var(--dw-type-footnote-line);
-  text-align: center;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 [data-layout="compact"] .page-receive .receive-card[aria-labelledby="receive-address-title"] > :is(.receive-username, .receive-address-copy, .withdraw-to, .receive-watching, .receive-primary, .shielded-receive-scan, .form-problem, .field-hint) {
@@ -1420,21 +1400,19 @@
   line-height: var(--dw-type-headline-line);
 }
 
-/* The address: the whole of it is the copy button; the line under it says so, then "Copied". */
+/* The address: one line and a copy icon, the whole of it the copy button. */
 [data-layout="compact"] .receive-address-copy {
   display: flex;
-  flex-direction: column;
   align-items: center;
   align-self: stretch;
-  gap: var(--dw-space-xxs);
+  gap: var(--dw-space-xs);
   min-height: var(--compact-tap);
-  padding: var(--dw-space-s) var(--dw-space-m);
+  padding: var(--dw-space-xs) var(--dw-space-s);
   border: 0;
   border-radius: var(--dw-radius-standard);
   background: transparent;
   color: var(--dw-role-text-primary);
   font: inherit;
-  text-align: center;
   transition: background-color 150ms var(--compact-ease);
 }
 
@@ -1442,50 +1420,19 @@
   background: var(--dw-role-field-fill);
 }
 
-[data-layout="compact"] .receive-address-copy .address-full {
-  max-width: 100%;
-  margin: 0;
-  font-family: var(--dw-font-mono);
-  font-size: var(--dw-type-callout-size);
-  line-height: var(--dw-type-body-line);
-  letter-spacing: 0.01em;
-  text-wrap: balance;
+[data-layout="compact"] .receive-address-text {
+  flex: 1;
+  min-width: 0;
 }
 
-[data-layout="compact"] .receive-address-copy .address-chunks {
-  display: inline;
-}
-
-[data-layout="compact"] .receive-address-copy .address-chunk {
-  display: inline-block;
-  margin-inline: 0.22em;
-  white-space: nowrap;
-}
-
-[data-layout="compact"] .receive-address-copy .address-tail {
-  white-space: nowrap;
-}
-
-[data-layout="compact"] .receive-address-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--dw-space-xxs);
-  height: var(--dw-type-footnote-line);
+[data-layout="compact"] .receive-address-copy .receive-copy-glyph {
+  width: 20px;
+  height: 20px;
   color: var(--dw-role-text-link);
-  font-size: var(--dw-type-footnote-size);
-  font-weight: var(--dw-type-subhead-medium-weight);
-  line-height: var(--dw-type-footnote-line);
 }
 
-[data-layout="compact"] .receive-address-copy[data-copied] .receive-address-hint {
+[data-layout="compact"] .receive-address-copy .receive-copy-glyph.is-copied {
   color: var(--dw-role-success-text);
-}
-
-[data-layout="compact"] .receive-address-hint .copied-label {
-  gap: var(--dw-space-xxs);
-  color: inherit;
-  font-size: inherit;
-  line-height: inherit;
 }
 
 [data-layout="compact"] .receive-copy-glyph,
@@ -2048,4 +1995,37 @@
   background: transparent;
   box-shadow: none;
   color: var(--dw-role-text-link);
+}
+
+/* An address takes one line. It shrinks a little to fit whole; past that its middle is elided
+   (AddressLine: the head truncates, the tail stays). */
+[data-layout="compact"] :is(.receive-address-text, .confirm .detail-value > .address-full):has(> .address-line) {
+  display: block;
+  container-type: inline-size;
+}
+
+[data-layout="compact"] .address-line {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--dw-font-mono);
+  font-size: clamp(0.8125rem, calc(100cqi / (var(--address-chars) * 0.64)), var(--dw-type-callout-size));
+  line-height: var(--dw-type-body-line);
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .confirm .address-line {
+  justify-content: flex-start;
+}
+
+[data-layout="compact"] .address-line-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-layout="compact"] .address-line-tail {
+  flex: none;
 }

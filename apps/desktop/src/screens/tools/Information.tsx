@@ -11,7 +11,7 @@ import { LoadingState } from "../../components/history";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { informationSections, InformationModel } from "../../tools/information";
-import { NotYet, Outcome, ToolCard, useReloadOnSync } from "./common";
+import { Outcome, ToolCard, useReloadOnSync } from "./common";
 import { DashPayInfoCard } from "./DashPayInfo";
 
 export function InformationTab() {
@@ -49,9 +49,6 @@ export function InformationTab() {
           </ToolCard>
         ))}
       <DashPayInfoCard />
-      <NotYet title={t("tools.information.networkTraffic")} testId="information-traffic-not-yet">
-        {t("tools.information.networkTrafficSoon")}
-      </NotYet>
     </div>
   );
 }

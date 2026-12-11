@@ -216,7 +216,7 @@
 }
 
 /* The tab bar: four destinations and the money button in the middle. Its height, glyph and label
-   sizes and the selected tab's look are per-OS tokens (compact-design.css): iOS a 52 pt bar with a
+   sizes and the selected tab's look are per-OS tokens (compact-design.css): iOS a floating glass capsule with a
    tinted glyph, Android a 64 dp bar with the selected glyph in a pill. Under it, only the part of
    the inset that content must clear (--safe-bottom). */
 [data-layout="compact"] .tab-bar {
