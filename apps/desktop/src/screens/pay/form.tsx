@@ -612,7 +612,8 @@ export function phoneFee(duffs: number, shown: Shown, fiat: ((duffs: number) => 
   const money = fiat?.(duffs);
   if (money) return money;
   if (duffs > 0 && duffs < TINY_FEE) return t("pay.form.feeUnder", { amount: shown.brief(TINY_FEE), unit: shown.name });
-  return `${shown.brief(duffs)} ${shown.name}`;
+  const short = shown.brief(duffs);
+  return short === shown.exact(duffs) ? `${short} ${shown.name}` : t("pay.form.feeAbout", { amount: short, unit: shown.name });
 }
 
 /** Below this a fee is "under" it (0.0001 DASH). */

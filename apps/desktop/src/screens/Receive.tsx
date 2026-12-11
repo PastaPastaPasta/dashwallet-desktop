@@ -245,7 +245,6 @@ function ReceivedMoment({ duffs, network }: { duffs: number; network: NetworkInf
       <span className="received-moment-title">{t("receive.moment.title")}</span>
       {discreet ? null : <AmountText className="received-moment-amount" text={`+${display.compact(duffs)}`} unitName={display.name} glyphFactor={0.8} />}
       <FiatLine fiat={fiat} duffs={duffs} hidden={discreet} className="received-moment-fiat" testId="receive-moment-fiat" />
-      <span className="received-moment-next">{t("receive.moment.next")}</span>
     </div>
   );
 }

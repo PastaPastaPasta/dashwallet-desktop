@@ -319,11 +319,7 @@
   stroke-linejoin: round;
 }
 
-/* At rest and empty, the line under the field says what it takes (a username, an address, on
-   Mainnet another crypto's too); focus opens the suggestions in its place. */
-[data-layout="compact"] .pay-recipient:not(:focus-within):not(:has(.is-picked)) .pay-scan-hint.is-resting {
-  opacity: 1;
-}
+/* The placeholder says what the field takes: no line under it at rest (it is for a screen reader). */
 
 /* ------------------------------------------------------------------ the amount display (AmountInput) */
 
@@ -447,9 +443,11 @@
   display: contents;
 }
 
+/* The display keeps clear of Max on both sides, so a long amount never runs into it. */
 [data-layout="compact"] .pay-amount-main .amount-display {
   grid-row: 1;
   grid-column: 1 / -1;
+  max-width: calc(100% - 2 * 60px);
 }
 
 [data-layout="compact"] .pay-amount-main .amount-entry [data-testid="pay-max"] {
@@ -1379,13 +1377,6 @@
   line-height: var(--dw-type-subhead-line);
 }
 
-[data-layout="compact"] .received-moment-next {
-  margin-top: var(--dw-space-m);
-  color: var(--dw-role-text-tertiary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
-}
-
 @keyframes compact-moment-in {
   from {
     opacity: 0;
@@ -1529,6 +1520,10 @@
 
 /* Shielded on a phone: the address is the AddressCopy row above; the rest (the first scan's progress)
    stays under Share. */
+[data-layout="compact"] .page-receive .receive-shielded-rest:empty {
+  display: none;
+}
+
 [data-layout="compact"] .page-receive .receive-shielded-rest {
   order: 3;
   align-self: stretch;
@@ -1788,6 +1783,7 @@
 [data-layout="compact"] .transfer-amount-row > .form-field {
   grid-row: 1;
   grid-column: 1 / -1;
+  max-width: calc(100% - 2 * 60px);
   align-items: center;
   color: transparent;
   font-size: 0;
@@ -2028,4 +2024,41 @@
 
 [data-layout="compact"] .address-line-tail {
   flex: none;
+}
+
+/* ------------------------------------------------------------------ words a person can act without */
+
+/* Send: From already shows the balance, so no "available" line; nothing chosen yet needs no
+   sentence over Review (its description keeps it for a screen reader). */
+[data-layout="compact"] .pay-amount-main .pay-available-line,
+[data-layout="compact"] .pay-footer [data-testid="pay-incomplete"] {
+  display: none;
+}
+
+[data-layout="compact"] .pay-amount-main > .form-field {
+  grid-template-rows: auto var(--compact-tap);
+}
+
+/* Transfer: From and To say what moves where; the intro and "enter an amount" go. */
+[data-layout="compact"] .topup-form > .sheet-text:first-child,
+[data-layout="compact"] .topup-form .transfer-amount-actions > .dash-button-why {
+  display: none;
+}
+
+/* Receive: no requests yet, no section; Shielded's "about" card says plumbing. The request form's
+   amount is its display, its field label for a screen reader; Clear and "enter an amount" go. */
+[data-layout="compact"] .page-receive .requests:has([data-testid="requests-empty"]),
+[data-layout="compact"] .page-receive .request-unavailable[data-pool="shielded"],
+[data-layout="compact"] .fold-sheet .request-form .card-actions > .dash-button-tintedGray,
+[data-layout="compact"] .fold-sheet .request-form .card-actions > .dash-button-why {
+  display: none;
+}
+
+[data-layout="compact"] .fold-sheet .request-form > .form-field:has([data-testid="request-amount"]) > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

@@ -93,7 +93,7 @@ test("Transfer: the amount as on Send, the fee in money and what arrives short",
   await key(page, "0.5");
   await expect(page.locator(".transfer-amount-row .amount-unit .glyph")).toBeVisible();
   await expect(page.getByTestId("transfer-amount-fiat")).toBeVisible();
-  await expect(page.getByTestId("transfer-fee")).toContainText("Fee about $");
+  await expect(page.getByTestId("transfer-fee")).toHaveText(/^Fee (< )?\$\d/);
   await expect(page.getByTestId("transfer-fee")).not.toContainText(/\d\.\d{8}/);
 });
 
@@ -117,4 +117,16 @@ test("Receive: Shielded copies on a tap and shares like Dash; the request sheet 
   await page.getByTestId("request-create").tap();
   await expect(page.getByTestId("request-sheet").getByRole("heading").first()).toHaveText("Payment request");
   await expect(page.getByTestId("request-copy-address")).toBeVisible();
+});
+
+test("Send: a ten-character amount stays clear of Max", async ({ page }) => {
+  await openSend(page);
+  await key(page, "0.12345678");
+  await settle(page);
+  const display = (await page.locator(".pay-amount-main .amount-display").boundingBox())!;
+  const max = (await page.getByTestId("pay-max").boundingBox())!;
+  expect(display.x + display.width).toBeLessThanOrEqual(max.x);
+  const digits = (await page.getByTestId("pay-amount").boundingBox())!;
+  expect(digits.width).toBeGreaterThan(0);
+  expect(await page.getByTestId("pay-amount").evaluate((e) => (e as HTMLInputElement).scrollWidth <= (e as HTMLInputElement).clientWidth + 1)).toBe(true);
 });

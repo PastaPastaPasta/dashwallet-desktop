@@ -651,13 +651,13 @@ export function Pay({
     });
   };
 
-  // What the phone's Options row holds, on its second line.
+  // What the phone's Options row holds, on its second line: only what was chosen; nothing chosen, no line.
   const optionsNote = [
     subtractFee && !balance.active ? t("pay.options.feeFromAmount") : null,
     (contact ? note.trim() : label.trim() || message.trim()) ? t("pay.options.note") : null,
     more.length > 0 ? t("pay.options.recipients", { count: more.length }) : null,
     advanced.coins === "selected" || advanced.fee.kind === "custom" || advanced.changeAddress !== null ? t("pay.options.advanced") : null,
-  ].filter(Boolean).join(" · ") || t("pay.options.hint");
+  ].filter(Boolean).join(" · ") || undefined;
 
   // A Shielded address has its balances first, as a Platform one: its amount and memo show only
   // while Shielded pays, so they open under the tiles and picking a balance moves none of them.

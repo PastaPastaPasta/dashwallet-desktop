@@ -115,6 +115,8 @@ export const pay = {
     networkFee: "Network fee {amount}",
     /** A phone's fee too small to say in eight decimals, with no price to say it in money. */
     feeUnder: "under {amount} {unit}",
+    /** A phone's fee, shortened, with no price to say it in money. */
+    feeAbout: "about {amount} {unit}",
     /** `amount`: what leaves the wallet, the fee included, with its unit. */
     total: "Total {amount}",
     review: "Review",

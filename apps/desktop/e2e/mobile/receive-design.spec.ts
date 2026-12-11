@@ -162,7 +162,7 @@ test("a request is a row that opens its code, Share and Remove", async ({ page }
   await remove.tap();
   await expect(page.getByTestId("request-sheet")).toHaveCount(0);
   await expect(row).toHaveCount(0);
-  await expect(page.getByTestId("requests-empty")).toBeVisible();
+  await expect(page.getByTestId("requests")).toBeHidden();
 });
 
 test("Send: setting a recipient moves nothing above the keypad; a tap right after lands on From", async ({ page }) => {

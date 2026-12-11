@@ -1052,6 +1052,8 @@ describe("test gaps (review r1 §8)", () => {
     const quoted = <Q,>(quote: Q) => ({ kind: "quoted" as const, amount: 1, quote });
     // Dash wallet → Shielded: the lock's fee plus the pool's, in credits; you receive the credits.
     expect(feeText("coreToShielded", quoted({ duffs: 100_000, feeDuffs: 1_000, totalDuffs: 101_000, poolFeeCredits: "500000", credits: "99500000" } as ShieldQuote), fmt)).toBe("Fee about 1500 duffs · You receive about 99500 duffs");
+    // A phone: the fee as a phone says fees (a stand-in here), with no second "about".
+    expect(feeText("coreToShielded", quoted({ duffs: 100_000, feeDuffs: 1_000, totalDuffs: 101_000, poolFeeCredits: "500000", credits: "99500000" } as ShieldQuote), fmt, (d) => `< ${d} cents`)).toBe("Fee < 1500 cents · You receive about 99500 duffs");
     // Dash wallet → Platform: the lock's fee plus Platform's.
     expect(feeText("coreToPlatform", quoted({ duffs: 50_000, feeDuffs: 1_000, totalDuffs: 51_000, feeCredits: "2000000", credits: "48000000" } as PlatformFundQuote), fmt)).toBe("Fee about 3000 duffs · You receive about 48000 duffs");
     // Shielded → Dash wallet: the pool's fee and the payout's Core fee; what arrives in the Dash wallet.

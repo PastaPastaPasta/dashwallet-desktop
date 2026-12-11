@@ -34,6 +34,8 @@ export const transfer = {
   wholeBalance: "This moves the spendable balance on your Platform addresses.",
   platformToCoreIntro: "Your Platform balance moves to your Dash wallet.",
   fee: "Fee about {fee} · You receive about {receive}",
+  /** A phone's: `fee` is "< $0.01", "$0.05" or "about 0.0011 DASH". */
+  feePhone: "Fee {fee} · You receive about {receive}",
   quoting: "Working out the fee…",
   /** Under a transfer's progress once its call has run for a second (it may wait for the wallet's start-up). */
   preparing: "Preparing the transfer…",

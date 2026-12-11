@@ -461,7 +461,7 @@ function CoinLines({ walletId, txid }: { walletId: string; txid: string }) {
 }
 
 /** Abandon and Resend (QT-091), shown only when the engine says they apply. */
-export function Actions({ walletId, txid }: { walletId: string; txid: string }) {
+export function Actions({ walletId, txid, problem = false }: { walletId: string; txid: string; problem?: boolean }) {
   const b = useBackend();
   const client = useQueryClient();
   const extras = useTxDetailExtras(walletId, txid);
@@ -473,8 +473,11 @@ export function Actions({ walletId, txid }: { walletId: string; txid: string }) 
   // A phone offers Abandon only for a payment that spent this wallet's coins: on money that came in,
   // dropping it is not something a person needs here (the engine still allows it; a window offers it).
   const compact = useCompact();
-  const moneyIn = x?.totalDebit === 0 && x.net > 0;
-  const abandon = actionOffer(!!x?.canAbandon && !(compact && moneyIn), walletRestored);
+  // A phone does not offer Abandon on money coming in that is simply on its way (live, nothing of
+  // this wallet's spent, nothing held back): dropping it is not something a person does there. A
+  // payment that failed, is held, or left the network keeps it, as a window always does.
+  const arriving = x !== undefined && x.totalDebit === 0 && x.net > 0 && !problem && !withholds(x) && x.inMempool !== false;
+  const abandon = actionOffer(!!x?.canAbandon && !(compact && arriving), walletRestored);
   const resend = actionOffer(!!x?.canResend, walletRestored);
   useEffect(() => {
     if (confirming === "abandon" && abandon !== "offer") setConfirming(null);
@@ -693,7 +696,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const digits = compact ? phoneDigits(exact) : { major: exact, minor: "" };
   return (
     <>
-      <div className="tx-detail-summary" data-testid="tx-detail-summary" data-direction={amount < 0 ? "sent" : "received"}>
+      <div className="tx-detail-summary" data-testid="tx-detail-summary" data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
         {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : <Icon id={headerIcon} size={50} />}
         <div className="tx-detail-heading">
           <h3 className="tx-detail-title" title={what} data-testid="tx-detail-title">
@@ -821,7 +824,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
           ))}
         </ul>
         {/* A phone keeps Abandon and Resend with the technical details, not as a headline row. */}
-        {compact && <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} />}
+        {compact && <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} problem={isProblem(d.status)} />}
       </details>
     </>
   );

@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureUrl } from "../helpers";
@@ -176,7 +176,7 @@ const SHOTS: Shot[] = [
     name: "09-receive-empty-requests",
     go: async (p, theme, frame) => {
       await openReceive(p, theme, frame);
-      await p.getByTestId("requests").scrollIntoViewIfNeeded();
+      await p.locator("main").first().evaluate((m) => m.scrollTo(0, m.scrollHeight));
     },
   },
   { name: "10-receive-syncing", go: (p, theme, frame) => openReceive(p, theme, frame, "catching-up-payment") },
@@ -297,6 +297,43 @@ for (const shot of SHOTS)
       if (frame === "inset") await page.setViewportSize({ width: 402, height: 874 });
       await shot.go(page, variant.endsWith("dark") ? "dark" : "light", frame);
       await settle(page);
+      // DW_DM_WORDS=<file>: the words a person sees on the screen (390 × 844, light), one JSON line per state.
+      if (process.env.DW_DM_WORDS && project === "iphone-webkit" && variant === "light") {
+        const text = await page.evaluate(() => {
+          const out: string[] = [];
+          const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+            const el = n.parentElement;
+            if (!el || !n.textContent?.trim() || el.closest("[aria-hidden='true'] svg, script, style")) continue;
+            const cs = getComputedStyle(el);
+            if (cs.visibility === "hidden" || cs.opacity === "0" || cs.color === "rgba(0, 0, 0, 0)" || parseFloat(cs.fontSize) === 0) continue;
+            const range = document.createRange();
+            range.selectNodeContents(n);
+            const r = range.getBoundingClientRect();
+            if (r.width <= 1 || r.height <= 1 || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) continue;
+            if (el.closest("[inert]") && !el.closest('[aria-modal="true"]')) continue;
+            // A screen reader's text (a 1 px clipped box, or clipped by an ancestor) is not seen.
+            let clipped = false;
+            for (let a: Element | null = el; a && !clipped; a = a.parentElement) {
+              const st = getComputedStyle(a);
+              if (st.display === "contents") continue;
+              const b = a.getBoundingClientRect();
+              clipped = (b.width <= 1 && b.height <= 1) || st.clipPath === "inset(50%)" || (st.overflow === "hidden" && (r.right > b.right + 1 || r.left < b.left - 1) && b.width < 2);
+            }
+            if (clipped) continue;
+            // Covered by a layer above it (a sheet, the scanner): not seen.
+            const x = Math.min(Math.max(r.left + r.width / 2, 0), innerWidth - 1);
+            const y = Math.min(Math.max(r.top + r.height / 2, 0), innerHeight - 1);
+            const hits = document.elementsFromPoint(x, y);
+            const at = hits.findIndex((h) => h === el || el.contains(h) || h.contains(el));
+            const over = (at < 0 ? hits : hits.slice(0, at)).some((h) => !h.contains(el) && getComputedStyle(h).backgroundColor !== "rgba(0, 0, 0, 0)");
+            if (over) continue;
+            out.push(n.textContent.trim());
+          }
+          return out.join(" ");
+        });
+        appendFileSync(process.env.DW_DM_WORDS, `${JSON.stringify({ name: shot.name, words: text.split(/\s+/).filter(Boolean).length, text })}\n`);
+      }
       if (!OUT) return;
       const dir = join(OUT, project === "android-chromium" ? "360" : variant);
       mkdirSync(dir, { recursive: true });

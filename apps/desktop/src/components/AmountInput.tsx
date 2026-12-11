@@ -29,7 +29,7 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
 
 /** How large a phone draws an amount of `chars` characters, so a long one still fits its row. */
 export function amountSize(chars: number): "l" | "m" | "s" {
-  return chars > 10 ? "s" : chars > 7 ? "m" : "l";
+  return chars > 8 ? "s" : chars > 5 ? "m" : "l";
 }
 
 /** What a key press makes of `text` with `selected` of it chosen: a whole selection is replaced. */
