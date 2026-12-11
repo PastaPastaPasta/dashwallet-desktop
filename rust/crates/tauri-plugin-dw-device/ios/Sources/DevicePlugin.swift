@@ -381,8 +381,13 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
 
   static func openShortcut(_ item: UIApplicationShortcutItem) -> Bool {
     let app = UIApplication.shared
-    guard let url = URL(string: item.type), let delegate = app.delegate else { return false }
-    return delegate.application?(app, open: url, options: [:]) ?? false
+    guard let url = URL(string: item.type), let delegate = app.delegate,
+      delegate.application?(app, open: url, options: [:]) == true
+    else {
+      NSLog("%@", "dw-device: quick action \(item.type) not opened")
+      return false
+    }
+    return true
   }
 
   private func installQuickActions() {

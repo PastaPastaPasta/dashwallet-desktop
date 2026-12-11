@@ -43,16 +43,18 @@ export PATH="$desktop/scripts/mobile-cargo:$PATH"
 project=${SRCROOT:-$PWD}
 if [ "${1:-}" = ios ] && [ "${2:-}" = xcode-script ] && [ ! -f "$project/.tauri/cli-options-server.json" ]; then
   shift 2
-  platform='' configuration='' archs=()
+  # Xcode runs build phases with macOS's /bin/bash 3.2: no empty array may be expanded under set -u.
+  platform='' configuration='' archs=''
   while [ $# -gt 0 ]; do
     case "$1" in
       --platform) platform=$2; shift 2 ;;
       --configuration) configuration=$2; shift 2 ;;
       --sdk-root | --framework-search-paths | --header-search-paths | --gcc-preprocessor-definitions) shift 2 ;;
-      -*) shift ;;
-      *) archs+=("$1"); shift ;;
+      arm64 | x86_64) archs="$archs $1"; shift ;;
+      *) shift ;;
     esac
   done
+  [ -n "$archs" ] || { echo "error: no architecture to build (ARCHS)" >&2; exit 1; }
   app=$(cd "$desktop/../../rust/crates/dw-app" && pwd)
   echo "note: no Tauri CLI is running: building the renderer and libapp.a here (scripts/ios-tauri.sh)"
   # pnpm beside node, after rustup's cargo: a Homebrew cargo has no iOS standard library.
@@ -62,7 +64,7 @@ if [ "${1:-}" = ios ] && [ "${2:-}" = xcode-script ] && [ ! -f "$project/.tauri/
   [ -z "$before" ] || (cd "$desktop" && bash -c "$before")
   # The plugins' build scripts read their configuration as the CLI passes it: the iOS file merged
   # over the main one.
-  while IFS= read -r line; do export "${line?}"; done < <("$node" -e '
+  plugin_config=$("$node" -e '
     const [main, ios] = process.argv.slice(1).map((f) => { try { return require(f); } catch { return {}; } });
     const merge = (a, b) => (b && typeof b === "object" && !Array.isArray(b) && a && typeof a === "object" && !Array.isArray(a)
       ? Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => [k, k in b ? merge(a[k], b[k]) : a[k]]))
@@ -71,16 +73,17 @@ if [ "${1:-}" = ios ] && [ "${2:-}" = xcode-script ] && [ ! -f "$project/.tauri/
     for (const [name, config] of Object.entries(plugins))
       console.log(`TAURI_${name.toUpperCase().replaceAll("-", "_")}_PLUGIN_CONFIG=${JSON.stringify(config)}`);
   ' "$app/tauri.conf.json" "$app/tauri.ios.conf.json")
-  profile=debug release=()
-  if [ "$configuration" = release ]; then profile=release release=(--release); fi
+  while IFS= read -r line; do [ -z "$line" ] || export "${line?}"; done <<<"$plugin_config"
+  profile=debug release=''
+  if [ "$configuration" = release ]; then profile=release release=--release; fi
   target_dir=$(cargo metadata --format-version 1 --no-deps --manifest-path "$app/Cargo.toml" | "$node" -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => console.log(JSON.parse(s).target_directory))')
-  for arch in "${archs[@]}"; do
+  for arch in $archs; do
     case "$platform:$arch" in
       "iOS Simulator:arm64") triple=aarch64-apple-ios-sim ;;
       "iOS:arm64") triple=aarch64-apple-ios ;;
       *) echo "error: no iOS library for $platform $arch (an Intel Mac's simulator is not supported)" >&2; exit 1 ;;
     esac
-    cargo rustc --package dw-app --manifest-path "$app/Cargo.toml" --target "$triple" --features tauri/custom-protocol --lib "${release[@]}" --crate-type staticlib
+    cargo rustc --package dw-app --manifest-path "$app/Cargo.toml" --target "$triple" --features tauri/custom-protocol --lib ${release:+"$release"} --crate-type staticlib
     mkdir -p "$project/Externals/$arch/$configuration"
     cp "$target_dir/$triple/$profile/libdw_app.a" "$project/Externals/$arch/$configuration/libapp.a"
   done

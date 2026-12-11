@@ -168,8 +168,8 @@ fn links(app: &AppHandle<Wry>) {
 /// The launch link's first delivery ([`super::launch_duplicate`]).
 static LAUNCH_LINK: super::FirstLink = super::FirstLink::new();
 
-/// The launcher shortcuts (Android `res/xml/shortcuts.xml`, iOS
-/// `UIApplicationShortcutItems`): Receive, Send and Scan.
+/// The launcher shortcuts, set at runtime in the renderer's words
+/// (`set_texts`, the plugin's `setShortcuts`): Receive, Send and Scan.
 fn shortcut(url: &str) -> Option<ShellCommand> {
     let name = url.strip_prefix("dashwallet://shortcut/")?;
     Some(match name.trim_end_matches('/') {

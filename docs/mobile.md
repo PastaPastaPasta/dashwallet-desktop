@@ -533,8 +533,9 @@ Built and run on an iOS 27 simulator (Mac Studio, 2026-12-11), release build:
 
 - The phone library: `ios-build.sh`, and Xcode alone (`xcodebuild` with an
   empty environment and no CLI running; `ios-tauri.sh` builds the library
-  itself then), both reach `scripts/mobile-cargo` and land `libdw_app.a` as
-  `gen/apple/Externals/arm64/release/libapp.a`. `cargo check -p dw-app` is
+  itself then, under macOS's `/bin/bash` 3.2), both reach `scripts/mobile-cargo`
+  and land `libdw_app.a` as `gen/apple/Externals/arm64/<configuration>/libapp.a`,
+  in release and in debug (what Product > Run builds). `cargo check -p dw-app` is
   clean for `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
 - The app built from Xcode alone starts at the lock screen; Face ID unlocks
   it to Home.
