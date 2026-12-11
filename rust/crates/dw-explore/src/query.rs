@@ -275,7 +275,7 @@ impl std::fmt::Display for QueryError {
 impl std::error::Error for QueryError {}
 
 /// The FTS4 expression for the words a user typed: each word a prefix, all required.
-pub fn fts_expr(text: &str) -> Option<String> {
+fn fts_expr(text: &str) -> Option<String> {
     let words: Vec<String> = text
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -457,9 +457,9 @@ impl Store {
         }
         let d2 = d2_sql("m");
         let order = match (q.sort, q.at) {
-            (ExploreSort::Distance, Some(_)) => "d2, m.name COLLATE NOCASE",
-            (ExploreSort::Discount, _) => "discount DESC, m.name COLLATE NOCASE",
-            _ => "m.name COLLATE NOCASE",
+            (ExploreSort::Distance, Some(_)) => "d2, m.name COLLATE NOCASE, m.merchantId",
+            (ExploreSort::Discount, _) => "discount DESC, m.name COLLATE NOCASE, m.merchantId",
+            _ => "m.name COLLATE NOCASE, m.merchantId",
         };
         let filter = sql.filter();
         let at = q.at;
@@ -521,7 +521,7 @@ impl Store {
             "SELECT m.id, m.address1, m.address2, m.address3, m.city, m.territory, m.latitude, m.longitude, m.phone, {d2} AS d2
              FROM merchant m WHERE m.active = 1 AND m.merchantId = :id AND m.type <> 'online'
              ORDER BY {} LIMIT {MAX_LOCATIONS}",
-            if at.is_some() { "d2" } else { "m.territory, m.city, m.id" }
+            if at.is_some() { "d2, m.id" } else { "m.territory, m.city, m.id" }
         );
         let id = Value::Text(merchant_id.to_owned());
         self.query(|c| {
@@ -594,7 +594,7 @@ impl Store {
             });
         }
         let order = match (q.sort, q.at) {
-            (ExploreSort::Distance, Some(_)) => "d2, a.name COLLATE NOCASE",
+            (ExploreSort::Distance, Some(_)) => "d2, a.name COLLATE NOCASE, a.id",
             _ => "a.name COLLATE NOCASE, a.id",
         };
         let filter = sql.filter();
@@ -703,9 +703,12 @@ impl Store {
     /// The website, phone and place of one row, for `explore_open`.
     pub fn contact(&self, kind: RowKind, id: i64) -> Result<Option<Contact>, QueryError> {
         let sql = match kind {
-            // A store's row may leave out the brand's website another row gives.
+            // A store's row may leave out the brand's website another row gives;
+            // an online row, the brand's phone number too (a store's stays its own).
             RowKind::Merchant => {
-                "SELECT name, COALESCE(NULLIF(TRIM(website), ''), (SELECT x.website FROM merchant x WHERE x.merchantId = merchant.merchantId AND x.active = 1 AND TRIM(x.website) <> '' LIMIT 1)) AS website, phone, latitude, longitude, address1, address2, address3, city, territory, type FROM merchant WHERE id = ?1 AND active = 1"
+                "SELECT name, COALESCE(NULLIF(TRIM(website), ''), (SELECT x.website FROM merchant x WHERE x.merchantId = merchant.merchantId AND x.active = 1 AND TRIM(x.website) <> '' LIMIT 1)) AS website,
+                        CASE WHEN type = 'online' THEN COALESCE(NULLIF(TRIM(phone), ''), (SELECT x.phone FROM merchant x WHERE x.merchantId = merchant.merchantId AND x.active = 1 AND TRIM(x.phone) <> '' ORDER BY (x.website IS NULL OR x.website = ''), x.id LIMIT 1)) ELSE phone END AS phone,
+                        latitude, longitude, address1, address2, address3, city, territory, type FROM merchant WHERE id = ?1 AND active = 1"
             }
             RowKind::Atm => {
                 "SELECT name, website, phone, latitude, longitude, address1, address2, NULL AS address3, city, territory, type FROM atm WHERE id = ?1 AND active = 1"

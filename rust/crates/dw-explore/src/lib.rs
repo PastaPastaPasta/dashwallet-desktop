@@ -22,6 +22,7 @@ use std::sync::Mutex;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use md5::{Digest, Md5};
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -32,9 +33,8 @@ pub use query::*;
 pub const MAX_ARCHIVE_BYTES: u64 = 64 << 20;
 /// The largest database an archive may unpack to (mainnet: about 58 MB).
 pub const MAX_DB_BYTES: u64 = 256 << 20;
-/// The bucket the official wallets read.
-pub const BUCKET: &str = "dash-wallet-firebase.appspot.com";
-/// The Firebase Storage REST endpoint for objects in [`BUCKET`].
+/// The Firebase Storage REST endpoint for objects in the bucket the official
+/// wallets read.
 pub const OBJECT_BASE: &str =
     "https://firebasestorage.googleapis.com/v0/b/dash-wallet-firebase.appspot.com/o/";
 
@@ -63,7 +63,8 @@ impl ExploreNet {
         )
     }
 
-    fn stem(self) -> &'static str {
+    /// The network's name, as file names and the app's records use it.
+    pub fn name(self) -> &'static str {
         match self {
             Self::Mainnet => "mainnet",
             Self::Testnet => "testnet",
@@ -259,12 +260,8 @@ impl Store {
         }
     }
 
-    pub fn net(&self) -> ExploreNet {
-        self.net
-    }
-
     fn path(&self, ext: &str) -> PathBuf {
-        self.dir.join(format!("{}.{ext}", self.net.stem()))
+        self.dir.join(format!("{}.{ext}", self.net.name()))
     }
 
     /// Where the host writes the archive it downloads.
@@ -301,7 +298,7 @@ impl Store {
     ) -> Result<Installed, SyncError> {
         let result = self.install_inner(archive, remote, now);
         let _ = fs::remove_file(archive);
-        let _ = fs::remove_file(self.path("db.new"));
+        self.clear_staged();
         result
     }
 
@@ -337,12 +334,11 @@ impl Store {
             return Err(SyncError::Corrupt);
         }
         let staged = self.path("db.new");
-        let _ = fs::remove_file(&staged);
+        self.clear_staged();
         {
             let mut entry = match zip.by_name_decrypt("explore.db", remote.checksum.as_bytes()) {
                 Ok(entry) => entry,
                 Err(zip::result::ZipError::InvalidPassword) => return Err(SyncError::Checksum),
-                Err(zip::result::ZipError::FileNotFound) => return Err(SyncError::Corrupt),
                 Err(_) => return Err(SyncError::Corrupt),
             };
             if !entry.encrypted() {
@@ -377,11 +373,20 @@ impl Store {
         Ok(info)
     }
 
+    /// The staged database and any journal SQLite left beside it: a crash
+    /// mid-install must not leave a journal that the next install's file
+    /// would be rolled back from.
+    fn clear_staged(&self) {
+        for ext in STAGED {
+            let _ = fs::remove_file(self.path(ext));
+        }
+    }
+
     /// Deletes the installed database.
     pub fn remove(&self) -> io::Result<()> {
         let mut conn = self.conn.lock().unwrap_or_else(|p| p.into_inner());
         *conn = None;
-        for ext in ["json", "db", "db.new", "download"] {
+        for ext in ["json", "db", "download"].into_iter().chain(STAGED) {
             match fs::remove_file(self.path(ext)) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
                 _ => {}
@@ -435,11 +440,21 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), SyncError> {
     fs::rename(&tmp, path).map_err(|_| SyncError::Storage)
 }
 
+const STAGED: [&str; 4] = ["db.new", "db.new-journal", "db.new-wal", "db.new-shm"];
+
+/// The file is downloaded, so its schema is not trusted: no functions with
+/// side effects from views or triggers, and no writes to the schema itself.
+fn harden(conn: &Connection) -> rusqlite::Result<()> {
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
+    conn.pragma_update(None, "trusted_schema", false)
+}
+
 fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
+    harden(&conn)?;
     conn.pragma_update(None, "query_only", true)?;
     Ok(conn)
 }
@@ -455,6 +470,7 @@ fn validate(path: &Path) -> Result<(u32, u32), SyncError> {
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .map_err(|_| SyncError::Corrupt)?;
+    harden(&conn).map_err(|_| SyncError::Corrupt)?;
     let mode: String = conn
         .query_row("PRAGMA journal_mode=DELETE", [], |r| r.get(0))
         .map_err(|_| SyncError::Corrupt)?;

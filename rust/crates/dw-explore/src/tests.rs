@@ -32,6 +32,25 @@ fn private_dir() -> tempfile::TempDir {
     dw_testutil::private_tempdir()
 }
 
+/// merchantId, name, paymentMethod, type, redeemType, savingsPercentage, address1, city,
+/// territory, latitude, longitude, website, phone, logoLocation.
+type MerchantRow = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    i64,
+    &'static str,
+    &'static str,
+    &'static str,
+    f64,
+    f64,
+    &'static str,
+    &'static str,
+    &'static str,
+);
+
 /// A small directory: two coffee chains near Times Square, a shop that takes
 /// Dash directly in Caracas, an online store and three ATMs.
 fn build_db(path: &Path, with_atm: bool) {
@@ -46,22 +65,7 @@ fn build_db(path: &Path, with_atm: bool) {
     };
     c.execute_batch(&schema).unwrap();
     let m = "INSERT INTO merchant (merchantId, name, paymentMethod, type, redeemType, savingsPercentage, address1, city, territory, latitude, longitude, website, phone, logoLocation, denominationsType, source) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)";
-    let rows: &[(
-        &str,
-        &str,
-        &str,
-        &str,
-        &str,
-        i64,
-        &str,
-        &str,
-        &str,
-        f64,
-        f64,
-        &str,
-        &str,
-        &str,
-    )] = &[
+    let rows: &[MerchantRow] = &[
         (
             "bean",
             "Bean Co",
@@ -140,6 +144,22 @@ fn build_db(path: &Path, with_atm: bool) {
             0.0,
             "cloudzy.example",
             "",
+            "",
+        ),
+        (
+            "cloud",
+            "Cloudzy",
+            "dash",
+            "online",
+            "none",
+            0,
+            "",
+            "",
+            "",
+            0.0,
+            0.0,
+            "",
+            "+1 800 555 0199",
             "",
         ),
         (
@@ -310,7 +330,7 @@ fn installs_a_verified_archive_and_compares_timestamps() {
     let info = store.installed().unwrap();
     assert_eq!(info.timestamp, TS);
     assert_eq!(info.synced_at, 1_800_000_000);
-    assert_eq!(info.merchants, 6);
+    assert_eq!(info.merchants, 7);
     assert_eq!(info.atms, 3);
     let same = RemoteMeta {
         timestamp: TS,
@@ -526,6 +546,17 @@ fn online_all_payment_and_text_filters() {
     );
     assert_eq!(online.items[0].kind, MerchantKind::Online);
     assert!(online.items[0].nearest.is_none());
+    let cloud = store
+        .contact(RowKind::Merchant, online.items[0].row_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        cloud.phone.as_deref(),
+        Some("+1 800 555 0199"),
+        "an online row takes the brand's phone"
+    );
+    assert_eq!(cloud.website.as_deref(), Some("cloudzy.example"));
+    assert!(cloud.coord.is_none());
 
     let all = store.merchants(&query(MerchantScope::All, None)).unwrap();
     assert_eq!(all.total, 4);

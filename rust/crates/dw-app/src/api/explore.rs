@@ -129,13 +129,6 @@ fn net_of(network: &DashNetwork) -> ExploreNet {
     }
 }
 
-fn net_name(net: ExploreNet) -> &'static str {
-    match net {
-        ExploreNet::Mainnet => "mainnet",
-        ExploreNet::Testnet => "testnet",
-    }
-}
-
 /// The bucket URL, or the one `DW_EXPLORE_SOURCE` names: https, or plain http
 /// to this machine only (a test server).
 fn source() -> Result<Url, AppError> {
@@ -204,11 +197,11 @@ impl Explore {
 
     fn status(&self, net: ExploreNet) -> ExploreStatus {
         let checked = self.checked.lock().unwrap_or_else(|p| p.into_inner());
-        let c = checked.get(net_name(net));
+        let c = checked.get(net.name());
         ExploreStatus {
             consented: self.consented(),
             installed: self.store(net).installed(),
-            directory: net_name(net).to_owned(),
+            directory: net.name().to_owned(),
             source_host: source().ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default(),
             checked_at: c.and_then(|c| c.at),
             last_error: c.and_then(|c| c.error),
@@ -217,7 +210,7 @@ impl Explore {
 
     fn record(&self, net: ExploreNet, error: Option<SyncError>) {
         let mut checked = self.checked.lock().unwrap_or_else(|p| p.into_inner());
-        checked.insert(net_name(net), Checked { at: Some(now()), error });
+        checked.insert(net.name(), Checked { at: Some(now()), error });
     }
 
     /// `Ok(false)` when the directory was checked recently and not asked about again.
@@ -231,7 +224,7 @@ impl Explore {
         let recent = {
             let checked = self.checked.lock().unwrap_or_else(|p| p.into_inner());
             checked
-                .get(net_name(net))
+                .get(net.name())
                 .and_then(|c| c.at.filter(|_| c.error.is_none()))
                 .is_some_and(|at| now().saturating_sub(at) < RECHECK.as_secs())
         };

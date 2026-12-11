@@ -1068,4 +1068,9 @@ fn barcode_links_are_read_not_fetched() {
     )
     .unwrap();
     assert!(order.cards[0].barcode_link.is_some());
+    let odd: OrderData =
+        serde_json::from_str(r#"{"orderId":"1","status":"complete","cards":[{"name":"Bean","claimCode":"1","barcodelink":{"x":1}}]}"#)
+            .unwrap();
+    assert_eq!(odd.cards[0].claim_code.as_deref(), Some("1"));
+    assert!(odd.cards[0].barcode_link.is_none());
 }

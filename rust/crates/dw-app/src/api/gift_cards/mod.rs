@@ -665,6 +665,21 @@ pub struct GiftBarcode {
     content: String,
 }
 
+/// A barcode field a provider may send as a string, a number or something
+/// else: anything but a string or number reads as absent, so an unexpected
+/// shape never fails the order response it rides on.
+pub(super) fn lenient_barcode_field<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val: Option<serde_json::Value> = serde::Deserialize::deserialize(deserializer)?;
+    Ok(val.and_then(|v| match v {
+        serde_json::Value::String(s) => Some(s),
+        serde_json::Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }))
+}
+
 impl GiftBarcode {
     /// A provider's barcode type (`code128`, `code-128`, `qr`…) and content.
     pub(crate) fn new(kind: &str, content: &str) -> Option<Self> {

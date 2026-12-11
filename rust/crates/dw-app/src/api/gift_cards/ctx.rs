@@ -207,9 +207,9 @@ pub(in crate::api) struct GiftCardResponse {
     pub card_pin: Option<String>,
     #[serde(default)]
     pub redeem_url: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::lenient_barcode_field")]
     pub barcode_type: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::lenient_barcode_field")]
     pub barcode_content: Option<String>,
     #[serde(default, deserialize_with = "opt_f64_or_string")]
     pub payment_fiat_amount: Option<f64>,
@@ -606,6 +606,13 @@ mod tests {
         let resp: GiftCardResponse = serde_json::from_str(live).unwrap();
         assert_eq!(resp.barcode_type.as_deref(), Some("code128"));
         assert_eq!(resp.barcode_content.as_deref(), Some("60064912"));
+
+        let odd = r#"{"id": "ord-3", "status": "fulfilled", "number": "6006", "barcodeType": {"kind": 1},
+            "barcodeContent": 6006491234, "paymentUrls": {"DASH.DASH": "dash:Xabc?amount=0.1"}}"#;
+        let resp: GiftCardResponse = serde_json::from_str(odd).unwrap();
+        assert_eq!(resp.barcode_type, None);
+        assert_eq!(resp.barcode_content.as_deref(), Some("6006491234"));
+        assert_eq!(resp.dash_payment_uri(), Some("dash:Xabc?amount=0.1"));
     }
 
     #[test]
