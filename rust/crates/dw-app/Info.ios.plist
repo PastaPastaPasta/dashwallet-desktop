@@ -4,6 +4,14 @@
      deep-link plugin's config (tauri.ios.conf.json). -->
 <plist version="1.0">
 <dict>
+	<!-- dw-app/Info.plist (the desktop's) is merged first. -->
+	<key>CFBundleName</key>
+	<string>DashPay</string>
+	<key>CFBundleDisplayName</key>
+	<string>DashPay</string>
+	<!-- ProMotion iPhones may draw the web view at 120 Hz. -->
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>DashPay scans QR codes to pay, add contacts and sign in to apps.</string>
 	<key>NSFaceIDUsageDescription</key>

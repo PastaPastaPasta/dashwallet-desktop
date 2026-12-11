@@ -112,7 +112,12 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       "s.setProperty('--native-safe-${names[it]}','${insets[it]}px');"
     }
     webView?.post {
-      webView?.evaluateJavascript("(function(){var s=document.documentElement&&document.documentElement.style;if(s){$js}})()", null)
+      // Run at a page's start the root element may not exist yet: set them again once it does.
+      webView?.evaluateJavascript(
+        "(function(){var a=function(){var s=document.documentElement&&document.documentElement.style;if(s){$js}};" +
+          "a();if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',a,{once:true});})()",
+        null,
+      )
     }
   }
 
@@ -139,6 +144,8 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     val ret = JSObject()
     ret.put("haptics", vibrator?.hasVibrator() == true)
     ret.put("camera", activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY))
+    // The web view does not follow the system font size by itself: the renderer scales its type.
+    ret.put("textScale", activity.resources.configuration.fontScale.toDouble())
     invoke.resolve(ret)
   }
 

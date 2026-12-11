@@ -95,6 +95,12 @@
   padding-bottom: var(--dw-space-s);
 }
 
+/* A hint that opens the group (its title is drawn above the card) starts clear of the card's edge. */
+[data-layout="compact"] .page-settings .settings-card > .settings-card-title + :is(.settings-hint, .field-hint) {
+  margin-top: 0;
+  padding-top: var(--dw-space-s);
+}
+
 /* A checkbox is a switch at the row's end. */
 [data-layout="compact"] .page-settings .checkbox-row {
   flex-direction: row-reverse;
@@ -233,7 +239,7 @@
 }
 
 [data-layout="compact"] .page-settings :is(.settings-card > .dash-button, .settings-card > .card-actions > .dash-button):is(.dash-button-tintedGray, .dash-button-filledWhiteBlue, .dash-button-tintedWhite, .dash-button-filledBlue, .dash-button-tintedBlue) {
-  color: var(--dw-role-accent);
+  color: var(--dw-role-text-link);
 }
 
 [data-layout="compact"] .page-settings :is(.settings-card > .dash-button, .settings-card > .card-actions > .dash-button):active:not(:disabled) {
@@ -265,7 +271,7 @@
 }
 
 [data-layout="compact"] .page-settings .settings-wallet-actions > .dash-button:not(.dash-button-plainRed):not(:disabled) {
-  color: var(--dw-role-accent);
+  color: var(--dw-role-text-link);
 }
 
 [data-layout="compact"] .page-settings .settings-wallet-actions > .dash-button:disabled {

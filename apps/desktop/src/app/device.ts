@@ -28,7 +28,8 @@ export interface DeviceCapabilities {
   share: boolean;
   /** A live camera QR scanner the OS provides (otherwise the web camera sheet is used). */
   nativeScan: boolean;
-  /** Face ID, Touch ID, or the Android biometric prompt can unlock the wallet. */
+  /** Face ID, Touch ID, or the Android biometric prompt can unlock the wallet (the vault's
+   * biometric unlock, docs/design/MOBILE-UNLOCK.md; the key never reaches the renderer). */
   biometrics: boolean;
   /** A system back gesture or button (Android back, iOS edge swipe): the shell routes it to history. */
   systemBack: boolean;
@@ -58,6 +59,9 @@ export interface DeviceInfo {
   biometricKind?: BiometricKind;
   /** A phone or tablet build: touch first, the OS keyboard, no hover. */
   mobile: boolean;
+  /** The OS's text size as a factor of its default (1.3 at 130 %), where the shell reads one. The
+   * phone layout's type scales by it. */
+  textScale?: number;
   capabilities: DeviceCapabilities;
 }
 
@@ -82,16 +86,6 @@ export interface DeviceBridge {
   pasteText?(): Promise<string>;
   /** Sets the colour of the OS status bar's icons (clock, battery) over the page. */
   statusBar?(style: StatusBarStyle): Promise<void>;
-  /** Shows the OS biometric prompt and, once the user passes it, returns the wallet's passphrase
-   * from the OS keystore; `null` when the user cancelled or nothing is stored for the wallet. */
-  biometricPassphrase?(walletId: string, reason: string): Promise<string | null>;
-  /** Whether a passphrase is kept for the wallet (no prompt). */
-  hasBiometricPassphrase?(walletId: string): Promise<boolean>;
-  /** Keeps the wallet's passphrase in the OS keystore behind the biometric prompt; `false` when the
-   * user cancelled the prompt. */
-  storeBiometricPassphrase?(walletId: string, passphrase: string): Promise<boolean>;
-  /** Deletes the kept passphrase; nothing kept is fine. */
-  removeBiometricPassphrase?(walletId: string): Promise<void>;
   openMaps?(query: string): Promise<void>;
   notifications?(ask: boolean): Promise<NotificationPermission>;
   notify?(title: string, body: string): Promise<void>;
@@ -116,9 +110,12 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
   const mobile = os === "ios" || os === "android";
   // The fixture build can offer the biometric unlock (`?biometrics=1`) to show its button.
   const biometrics = mobile && params.get("biometrics") === "1";
+  // The fixture build can set the OS text size (`?textScale=1.3`).
+  const textScale = Number(params.get("textScale"));
   return {
     os,
     mobile,
+    ...(mobile && textScale > 0 ? { textScale } : {}),
     ...(biometrics ? { biometricKind: os === "ios" ? ("face" as const) : ("fingerprint" as const) } : {}),
     capabilities: {
       haptics: mobile && typeof nav?.vibrate === "function",
@@ -138,10 +135,12 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
   };
 }
 
-/** dw-app's `device_info`, in the renderer's shape. What the shell does not report (the web view's
- * own clipboard, `pasteText`; the biometric facts, lane N1b's) comes from `web`, the web view's facts. */
-export function fromNative(info: NativeInfo, web: DeviceCapabilities): DeviceInfo {
-  return { os: info.os, mobile: info.mobile, capabilities: { ...web, biometrics: false, ...info.capabilities } };
+/** dw-app's `device_info`, in the renderer's shape. The biometric facts are lane N1b's (off here). */
+export function fromNative(info: NativeInfo, nav?: Partial<Pick<Navigator, "clipboard">>): DeviceInfo {
+  // The shell does not report these two: the web view's own facts stand.
+  const web = { screenCapture: !info.mobile, pasteText: typeof nav?.clipboard?.readText === "function" };
+  const textScale = info.textScale ? { textScale: info.textScale } : {};
+  return { os: info.os, mobile: info.mobile, ...textScale, capabilities: { biometrics: false, ...web, ...info.capabilities } };
 }
 
 /** The calls dw-app's `device_*` commands make. */
@@ -177,7 +176,16 @@ let bridge: DeviceBridge = { info: webDeviceInfo(nav?.userAgent ?? "", search, n
 /** The native shell hands over its facts and calls (once, at start). */
 export function installDeviceBridge(next: DeviceBridge) {
   bridge = next;
-  if (typeof document !== "undefined") document.documentElement.dataset.os = next.info.os;
+  markDocument(next.info);
+}
+
+/** The device's facts the stylesheets read: its OS, and the text size the phone layout scales by. */
+function markDocument(info: DeviceInfo) {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  root.dataset.os = info.os;
+  if (info.textScale && info.textScale !== 1) root.style.setProperty("--compact-text-scale", String(info.textScale));
+  else root.style.removeProperty("--compact-text-scale");
 }
 
 /** Inside the app: asks dw-app what this device is and routes `device.*` to it. Outside (the
@@ -185,7 +193,7 @@ export function installDeviceBridge(next: DeviceBridge) {
 export async function installNativeDevice(inApp: boolean): Promise<void> {
   if (!inApp) return;
   try {
-    installDeviceBridge(nativeBridge(fromNative(await cmd.deviceInfo(), bridge.info.capabilities)));
+    installDeviceBridge(nativeBridge(fromNative(await cmd.deviceInfo(), nav)));
   } catch (e) {
     console.warn("device_info failed; using the web view's facts", e);
   }
@@ -240,19 +248,6 @@ export const device = {
     }
     void bridge.statusBar?.(style).catch(() => undefined);
   },
-  /** The wallet's passphrase from the OS keystore behind the biometric prompt; `null` where there
-   * is none, or the user cancelled. */
-  async biometricPassphrase(walletId: string, reason: string): Promise<string | null> {
-    if (!bridge.info.capabilities.biometrics || !bridge.biometricPassphrase) return null;
-    return bridge.biometricPassphrase(walletId, reason).catch(() => null);
-  },
-  /** Turning the biometric unlock on and off for a wallet (Settings ▸ Security); `null` where the
-   * device or its shell has no keystore for it. */
-  get biometricKeystore(): { has(walletId: string): Promise<boolean>; store(walletId: string, passphrase: string): Promise<boolean>; remove(walletId: string): Promise<void> } | null {
-    const b = bridge;
-    if (!b.info.capabilities.biometrics || !b.hasBiometricPassphrase || !b.storeBiometricPassphrase || !b.removeBiometricPassphrase) return null;
-    return { has: (w) => b.hasBiometricPassphrase!(w), store: (w, p) => b.storeBiometricPassphrase!(w, p), remove: (w) => b.removeBiometricPassphrase!(w) };
-  },
   /** The OS scanner's codes, `null` when closed; only where `capabilities.nativeScan`. */
   async scan(): Promise<string[] | null> {
     if (!bridge.info.capabilities.nativeScan || !bridge.scan) return null;
@@ -281,4 +276,4 @@ export const device = {
   },
 };
 
-if (typeof document !== "undefined") document.documentElement.dataset.os = bridge.info.os;
+markDocument(bridge.info);

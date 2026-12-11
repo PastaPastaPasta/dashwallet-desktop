@@ -15,8 +15,7 @@ import { vaultCredential } from "./security";
 import { nameRuleBroken, optionalName } from "./wallets";
 
 export const FilesText = {
-  // A phone keeps the backup inside the app and offers a copy to the share sheet (dw-app `backup_wallet`).
-  backedUp: (path: string) => (device.info.capabilities.fileManager ? `The backup was written to ${path}.` : "The backup was saved in the app and offered to the share sheet, to keep a copy elsewhere."),
+  backedUp: (path: string) => t("settings.backups.backedUp", { path }),
   backupPassphraseHint: "This wallet has no passphrase: choose one to protect the backup. You need it to restore the backup.",
   backupUnlocked: "The backup is protected with your wallet passphrase.",
   /** QT-078. */

@@ -5,7 +5,8 @@ import { absentAsUnavailable, orAbsent, orUnavailable } from "./pending";
 import { formatLocale, systemRegionLocale } from "../i18n";
 import * as cmd from "./generated/commands";
 import type { AppEvent, ShellEvent } from "./generated/commands";
-import type { AddressPurposeName, ChosenNetwork, DisplayUnit, FeeMode, OutPoint, JsonValue } from "./generated/types";
+import type { AddressPurposeName, ChosenNetwork, CredentialSpec, DisplayUnit, FeeMode, GrantPurposeSpec, OutPoint, JsonValue } from "./generated/types";
+import { devicePrompt, engineCredential, isBiometricCredential, isDeviceCredential } from "../app/deviceUnlock";
 
 // Read once, when the module loads: the fixture backend's mock IPC installs its own
 // `__TAURI_INTERNALS__` later, and must not make Tauri-only tools look reachable.
@@ -67,24 +68,40 @@ export class IpcBackend implements Backend {
   listWallets = () => cmd.listWallets();
   lockStatus = () => cmd.lockStatus();
   recentNotices = () => cmd.recentNotices();
-  unlock = (passphrase: string) => cmd.unlock(passphrase);
-  unlockMixingOnly = (passphrase: string) => cmd.unlockMixingOnly(passphrase);
+  // The device marker (app/deviceUnlock.ts) becomes the device commands: the engine shows the
+  // system prompt. It is never sent as a passphrase.
+  unlock = (passphrase: string) =>
+    isDeviceCredential(passphrase)
+      ? cmd.unlockWithDevice(false, devicePrompt("unlock"))
+      : isBiometricCredential(passphrase)
+        ? cmd.unlockWithBiometrics(false, devicePrompt("biometricUnlock"))
+        : cmd.unlock(passphrase);
+  unlockMixingOnly = (passphrase: string) =>
+    isDeviceCredential(passphrase)
+      ? cmd.unlockWithDevice(true, devicePrompt("unlock"))
+      : isBiometricCredential(passphrase)
+        ? cmd.unlockWithBiometrics(true, devicePrompt("biometricUnlock"))
+        : cmd.unlockMixingOnly(passphrase);
   lock = () => cmd.lock();
   autoLock = () => cmd.autoLock();
   lastLockReport = () => cmd.lastLockReport();
   leases = () => cmd.leases();
-  createVault = cmd.createVault;
+  createVault = (passphrase: string | null) => (isDeviceCredential(passphrase) ? cmd.createVaultWithDevice(devicePrompt("create")) : cmd.createVault(passphrase));
+  deviceUnlockStatus = () => orAbsent(cmd.deviceUnlockStatus());
+  enrollBiometricUnlock = (grantId: string) => cmd.enrollBiometricUnlock(grantId, devicePrompt("biometricEnroll"));
+  removeBiometricUnlock = () => cmd.removeBiometricUnlock();
   generateMnemonic = (wordCount: number) => cmd.generateMnemonic(wordCount, "english");
   checkMnemonic = cmd.checkMnemonic;
   importWallet = cmd.importWallet;
-  authorize = cmd.authorize;
-  authorizeSet = cmd.authorizeSet;
-  authorizePlatformSend = (...a: Parameters<typeof cmd.authorizePlatformSend>) => orUnavailable(cmd.authorizePlatformSend(...a));
+  authorize = (purpose: GrantPurposeSpec, walletId: string | null, credential: CredentialSpec) => cmd.authorize(purpose, walletId, engineCredential(credential));
+  authorizeSet = (purposes: GrantPurposeSpec[], walletId: string | null, credential: CredentialSpec) => cmd.authorizeSet(purposes, walletId, engineCredential(credential));
+  authorizePlatformSend = (walletId: string, operation: string, credential: CredentialSpec) => orUnavailable(cmd.authorizePlatformSend(walletId, operation, engineCredential(credential)));
   beginFlow = cmd.beginFlow;
   endFlow = cmd.endFlow;
   revokeGrant = cmd.revokeGrant;
   revealMnemonic = cmd.revealMnemonic;
-  recoverWithMnemonic = cmd.recoverWithMnemonic;
+  recoverWithMnemonic = (walletId: string, mnemonic: string, bip39Passphrase: string, newPassphrase: string) =>
+    isDeviceCredential(newPassphrase) ? cmd.recoverWithDevice(walletId, mnemonic, bip39Passphrase, devicePrompt("create")) : cmd.recoverWithMnemonic(walletId, mnemonic, bip39Passphrase, newPassphrase);
   dispatchStatus = cmd.dispatchStatus;
   balance = (walletId: string) => cmd.balance(walletId);
   syncStatus = () => cmd.syncStatus();
@@ -260,9 +277,10 @@ export class IpcBackend implements Backend {
   setRatesSettings = cmd.setRatesSettings;
   refreshRates = () => cmd.refreshRates();
   encryptVault = cmd.encryptVault;
-  changePassphrase = cmd.changePassphrase;
+  changePassphrase = (oldPassphrase: string, newPassphrase: string) =>
+    isDeviceCredential(oldPassphrase) ? cmd.addPassphrase(newPassphrase, devicePrompt("addPassphrase")) : cmd.changePassphrase(oldPassphrase, newPassphrase);
   setPaymentAuthentication = cmd.setPaymentAuthentication;
-  destroyVault = cmd.destroyVault;
+  destroyVault = (credential: CredentialSpec) => cmd.destroyVault(engineCredential(credential));
   walletLoadStates = () => cmd.walletLoadStates();
   loadWallet = cmd.loadWallet;
   unloadWallet = cmd.unloadWallet;

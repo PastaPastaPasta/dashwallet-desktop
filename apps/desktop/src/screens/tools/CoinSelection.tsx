@@ -101,15 +101,17 @@ export function CoinSelectionTab({ model, walletId, network }: { model: CoinSele
             </button>
           ))}
         </div>
-        <DashButton variant="tintedGray" size="small" data-testid="coins-coinjoin" onClick={() => model.setShowCoinJoin(!model.showCoinJoin)}>
-          {model.coinJoinToggleTitle}
-        </DashButton>
-        <DashButton variant="tintedGray" size="small" data-testid="coins-select-all" onClick={() => model.toggleAll()}>
-          {t("tools.coins.selectAll")}
-        </DashButton>
-        <DashButton variant="tintedGray" size="small" data-testid="coins-toggle-locks" onClick={() => void model.toggleLocks()}>
-          {t("tools.coins.toggleLocks")}
-        </DashButton>
+        <div className="tool-chips">
+          <DashButton variant="tintedGray" size="small" data-testid="coins-coinjoin" onClick={() => model.setShowCoinJoin(!model.showCoinJoin)}>
+            {model.coinJoinToggleTitle}
+          </DashButton>
+          <DashButton variant="tintedGray" size="small" data-testid="coins-select-all" onClick={() => model.toggleAll()}>
+            {t("tools.coins.selectAll")}
+          </DashButton>
+          <DashButton variant="tintedGray" size="small" data-testid="coins-toggle-locks" onClick={() => void model.toggleLocks()}>
+            {t("tools.coins.toggleLocks")}
+          </DashButton>
+        </div>
         {model.lockedText && (
           <span className="tool-note" data-testid="coins-locked">
             {model.lockedText}

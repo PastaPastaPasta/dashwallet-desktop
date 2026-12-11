@@ -2767,8 +2767,10 @@ dependencies = [
  "hex",
  "iana-time-zone",
  "image",
+ "libc",
  "libloading 0.9.1",
  "minisign",
+ "objc2",
  "open",
  "qrcode",
  "reqwest 0.13.5",
@@ -9586,11 +9588,14 @@ dependencies = [
 name = "tauri-plugin-dw-device"
 version = "1.0.0"
 dependencies = [
+ "jni 0.21.1",
  "serde",
  "serde_json",
  "tauri",
  "tauri-plugin",
  "thiserror 2.0.21",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]

@@ -141,6 +141,12 @@ tauri-plugin-barcode-scanner = "2.5"
 tauri-plugin-deep-link = "2.6"
 tauri-plugin-notification = "2.3"
 
+[target.'cfg(target_os = "ios")'.dependencies]
+# The main web view's settings Tauri's config lacks, and stdout/stderr to the
+# unified log (src/shell/ios.rs); wry's own versions.
+objc2 = "0.6"
+libc = "0.2"
+
 [dev-dependencies]
 # Test certificate chains and http to a loopback stub (api/bip70_tests.rs).
 dw-bip70 = { workspace = true, features = ["test-support"] }

@@ -35,6 +35,8 @@ static APP: OnceLock<AppHandle<Wry>> = OnceLock::new();
 /// The mobile entry point (`crate::run`).
 pub fn run() {
     let started = Instant::now();
+    #[cfg(target_os = "ios")]
+    super::ios::forward_stdio();
     // A panic message may quote a link: printed redacted (DP5-01 D14).
     dw_uri::redact::redact_panics();
     // No environment to set on a phone: debug builds log at info.
@@ -53,7 +55,8 @@ pub fn run() {
         .plugin(tauri_plugin_haptics::init())
         .plugin(tauri_plugin_barcode_scanner::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_deep_link::init());
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_dw_device::secure_store::init());
     let app = crate::app_builder(
         base,
         LaunchOptions::default(),
@@ -63,6 +66,9 @@ pub fn run() {
     .build(crate::app_context())
     .unwrap_or_else(|e| {
         eprintln!("dashpay: could not start: {e}");
+        // The forwarding thread may not log it before the process ends.
+        #[cfg(target_os = "ios")]
+        super::ios::log_now(&format!("dashpay: could not start: {e}"));
         std::process::exit(1);
     });
     crate::startup_phase(started, "built");
@@ -84,6 +90,19 @@ pub fn run() {
         let _ = std::fs::remove_dir_all(cache.join("share"));
     }
     app.run(|handle, event| match event {
+        RunEvent::Ready => {
+            // Device-protected wallets (docs/design/MOBILE-UNLOCK.md). Only now: the
+            // AppState is managed in setup, which runs at Ready, after `build`.
+            if let Some(state) = handle.try_state::<AppState>() {
+                state
+                    .device
+                    .install(Arc::new(crate::device_unlock::native::MobileStore(
+                        handle.clone(),
+                    )));
+            }
+            #[cfg(target_os = "ios")]
+            super::ios::install(handle);
+        }
         RunEvent::WindowEvent {
             event: WindowEvent::Suspended,
             ..
@@ -325,6 +344,9 @@ impl NativeDevice for Phone {
         DeviceInfo {
             os: DeviceOs::current(),
             mobile: true,
+            text_scale: (self.native.text_scale > 0.0
+                && (self.native.text_scale - 1.0).abs() > 0.01)
+                .then_some(self.native.text_scale),
             capabilities: DeviceCapabilities {
                 haptics: self.native.haptics,
                 share: true,
@@ -333,7 +355,8 @@ impl NativeDevice for Phone {
                 // full-screen mode has no close control and ignores back, and
                 // on Android it waits for Play services' ML Kit module.
                 native_scan: false,
-                system_back: cfg!(target_os = "android"),
+                // Android's back; on iOS the edge swipe (shell/ios.rs).
+                system_back: true,
                 // iOS covers the app switcher and recordings, not screenshots.
                 screen_protection: cfg!(target_os = "android"),
                 notifications: true,

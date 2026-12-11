@@ -93,7 +93,12 @@ class DevicePlugin: Plugin {
   /// What this device has.
   @objc public func info(_ invoke: Invoke) {
     let camera = UIImagePickerController.isSourceTypeAvailable(.camera)
-    invoke.resolve(["haptics": UIDevice.current.userInterfaceIdiom == .phone, "camera": camera])
+    // Dynamic Type against the default body size (17 pt).
+    let textScale = UIFontMetrics(forTextStyle: .body).scaledValue(for: 17) / 17
+    invoke.resolve([
+      "haptics": UIDevice.current.userInterfaceIdiom == .phone, "camera": camera,
+      "textScale": textScale,
+    ])
   }
 
   /// The status bar's style itself (Info.ios.plist sets UIViewControllerBasedStatusBarAppearance
@@ -145,11 +150,12 @@ class DevicePlugin: Plugin {
     let hide = secure && (resigned || UIScreen.main.isCaptured)
     guard let window = window() else { return }
     if hide && cover == nil {
-      let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
-      blur.frame = window.bounds
-      blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-      window.addSubview(blur)
-      cover = blur
+      // Opaque, in the launch screen's colour: a blur can leave large words readable.
+      let plain = UIView(frame: window.bounds)
+      plain.backgroundColor = UIColor(named: "LaunchBackground") ?? .systemBackground
+      plain.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      window.addSubview(plain)
+      cover = plain
     } else if !hide {
       cover?.removeFromSuperview()
       cover = nil

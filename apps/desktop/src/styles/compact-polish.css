@@ -1,0 +1,883 @@
+/* Polish across the phone screens: rules that make one screen match the others (the shared row,
+   button and sheet patterns), and the screens the earlier passes left as a window shrunk to fit.
+   Every rule is scoped to the compact layout, imported after every other compact-*.css. */
+
+/* ------------------------------------------------------------------ transaction details */
+
+/* The value at the price of the day leads the line under the amount, on its own line; the status
+   pill and the date follow, with no separator dot between them. */
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-fiat-then {
+  order: -2;
+  flex-basis: 100%;
+  text-align: center;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-status > *::before {
+  content: none;
+}
+
+/* A status pill's small text on its tint: the link colour a step toward the text colour, so it
+   meets AA on the tint in light and in dark. */
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-state:not(.is-problem):not(:is([data-state="confirmed"], [data-state="confirming"])) {
+  color: color-mix(in srgb, var(--dw-role-text-link) 82%, var(--dw-role-text-primary));
+}
+
+/* Abandon and Resend are rare: a grouped card of their own at the foot of the sheet, after the
+   details, each a row in the settings' pattern (the destructive one in red text, no outline). */
+[data-layout="compact"] [data-testid="tx-detail"] .tx-actions {
+  order: 1;
+  margin-top: var(--dw-space-s);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-actions > .sheet-actions:not(:has([data-testid$="-confirm"])) {
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-actions > .sheet-actions:not(:has([data-testid$="-confirm"])) > .dash-button {
+  justify-content: flex-start;
+  min-height: 50px;
+  padding-inline: var(--dw-layout-card-padding);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--dw-type-body-size);
+  font-weight: var(--dw-type-body-weight);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-actions > .sheet-actions:not(:has([data-testid$="-confirm"])) > .dash-button + .dash-button {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+/* ------------------------------------------------------------------ send */
+
+/* A picked address that does not fit reads as its start and its end around an ellipsis while the
+   field is not being edited; the field keeps the whole text (and takes the tap) underneath. */
+[data-layout="compact"] .pay-recipient-control.is-picked {
+  position: relative;
+}
+
+[data-layout="compact"] .pay-recipient-control.is-picked:has(> .pay-recipient-short) > input {
+  color: transparent;
+}
+
+[data-layout="compact"] .pay-recipient-short {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inset-inline-end: calc(var(--compact-tap) + var(--dw-space-xs));
+  display: flex;
+  align-items: center;
+  padding-inline-start: var(--dw-space-m);
+  overflow: hidden;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-body-size);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* What the amount can be: the spendable line on one line, what is still pending on its own. */
+[data-layout="compact"] .pay-amount-main :is(.pay-available, .pay-available-pending) {
+  display: block;
+}
+
+[data-layout="compact"] .pay-amount-main .pay-available-dot {
+  display: none;
+}
+
+/* While the keypad is up the amount block tightens, so From stays in view over the keypad on a
+   360 × 740 screen: the field's label and the resting hint give way, the amount stays large. */
+[data-layout="compact"]:has(.amount-keypad) .pay-amount-main {
+  padding-block: var(--dw-space-s) 0;
+}
+
+[data-layout="compact"]:has(.amount-keypad) .pay-amount-main .amount-entry input {
+  min-height: 52px;
+  line-height: 52px;
+}
+
+[data-layout="compact"]:has(.amount-keypad) .pay-amount-main > .form-field > :is(.form-field-foot, .field-hint, .field-error) {
+  min-height: 0;
+}
+
+[data-layout="compact"]:has(.amount-keypad) .pay-form {
+  gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"]:has(.amount-keypad) .pay-form .pay-recipient-feedback {
+  height: auto;
+}
+
+[data-layout="compact"]:has(.amount-keypad) .pay-form .pay-recipient-feedback .is-resting {
+  display: none;
+}
+
+[data-layout="compact"]:has(.amount-keypad) .pay-form .pay-recipient-head {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ the review sheet */
+
+/* A phone's confirmation: the amount and its value large, then one grouped card of facts in the
+   key-value pattern of a transaction's details, the recipient first and in full, the total last
+   and strongest. Every note, the passphrase and Send's countdown stay as the window has them. */
+[data-layout="compact"] .sheet[data-testid="pay-confirm"] {
+  background: var(--dw-role-canvas);
+}
+
+[data-layout="compact"] .confirm .card-l1 {
+  background: var(--dw-role-card);
+}
+
+/* A transfer's or a Shielded payment's review reads as Send's: its card of facts on the canvas. */
+[data-layout="compact"] .sheet:has(.review-summary) {
+  background: var(--dw-role-canvas);
+}
+
+[data-layout="compact"] .review-summary .review-summary-rows {
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .confirm-summary {
+  gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .confirm-summary > .confirm-fiat {
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+}
+
+[data-layout="compact"] .confirm-summary > .confirm-question {
+  margin-top: var(--dw-space-xs);
+}
+
+[data-layout="compact"] :is(.confirm, .review-summary) .detail-list {
+  padding: 0 var(--dw-space-m);
+}
+
+[data-layout="compact"] :is(.confirm, .review-summary) .review-summary-rows > .detail-row,
+[data-layout="compact"] .confirm .detail-row {
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--dw-space-m);
+  min-height: var(--compact-tap);
+  padding: var(--dw-space-s) 0;
+}
+
+[data-layout="compact"] :is(.confirm, .review-summary) .detail-label {
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+[data-layout="compact"] :is(.confirm, .review-summary) .detail-value {
+  min-width: 0;
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  text-align: end;
+}
+
+[data-layout="compact"] .confirm .detail-value > .confirm-fiat {
+  font-size: var(--dw-type-footnote-size);
+}
+
+/* Who is paid reads first and whole: the label over the full address, which wraps at any point. */
+[data-layout="compact"] .confirm .detail-row:is([data-testid="pay-confirm-address"], [data-testid^="pay-confirm-recipient-"], [data-testid="pay-confirm-change"]) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .confirm .detail-row:is([data-testid="pay-confirm-address"], [data-testid^="pay-confirm-recipient-"], [data-testid="pay-confirm-change"]) > .detail-value {
+  text-align: start;
+}
+
+[data-layout="compact"] .confirm .detail-row:is([data-testid="pay-confirm-address"], [data-testid^="pay-confirm-recipient-"]) .address-full {
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+  word-break: break-all;
+}
+
+[data-layout="compact"] .confirm .detail-row[data-testid="pay-confirm-total"] > :is(.detail-label, .detail-value),
+[data-layout="compact"] .review-summary .review-summary-total > :is(.detail-label, .detail-value) {
+  color: var(--dw-role-text-primary);
+  font-weight: var(--dw-type-headline-weight);
+}
+
+[data-layout="compact"] .confirm .detail-row[data-testid="pay-confirm-total"] .confirm-fiat {
+  font-weight: var(--dw-type-body-weight);
+}
+
+/* Send waits out its countdown: the button fills from its start as it does, and its text still
+   counts. */
+[data-layout="compact"] .confirm [data-testid="pay-confirm-send"][data-countdown] {
+  background-image: linear-gradient(var(--dw-role-accent-tint-strong), var(--dw-role-accent-tint-strong));
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 0% 100%;
+  animation: polish-countdown 3s linear both;
+}
+
+[data-layout="compact"][dir="rtl"] .confirm [data-testid="pay-confirm-send"][data-countdown] {
+  background-position: right center;
+}
+
+@keyframes polish-countdown {
+  from {
+    background-size: 0% 100%;
+  }
+
+  to {
+    background-size: 100% 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] .confirm [data-testid="pay-confirm-send"][data-countdown] {
+    animation: none;
+    background-image: none;
+  }
+}
+
+/* ------------------------------------------------------------------ Transfer */
+
+/* From and To are one grouped card of two rows in Send's From pattern (the end's name at the
+   start, the balance and its amount at the end, a chevron), the swap button on the line between
+   them. Cancel is the sheet's close and back, as on the review. */
+[data-layout="compact"] .transfer-ends {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding-inline: var(--dw-layout-card-padding);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .sheet[data-testid="transfer-sheet"] {
+  background: var(--dw-role-canvas);
+}
+
+[data-layout="compact"] .transfer-end {
+  position: relative;
+  align-items: flex-end;
+  gap: 0;
+  min-height: 64px;
+  justify-content: center;
+  padding-block: var(--dw-space-s);
+  padding-inline: 6.5em calc(16px + var(--dw-space-s));
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: end;
+}
+
+[data-layout="compact"] .transfer-end + .transfer-swap + .transfer-end {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .transfer-end::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 0;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-block-start: 2px solid var(--dw-role-text-tertiary);
+  border-inline-end: 2px solid var(--dw-role-text-tertiary);
+  transform: translateY(-50%) rotate(45deg);
+}
+
+[data-layout="compact"][dir="rtl"] .transfer-end::after {
+  transform: translateY(-50%) rotate(-45deg);
+}
+
+[data-layout="compact"] .transfer-end[aria-expanded="true"]::after {
+  transform: translateY(-75%) rotate(135deg);
+}
+
+[data-layout="compact"][dir="rtl"] .transfer-end[aria-expanded="true"]::after {
+  transform: translateY(-75%) rotate(-135deg);
+}
+
+[data-layout="compact"] .transfer-end-label {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 50%;
+  max-width: 6em;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+  text-align: start;
+  transform: translateY(-50%);
+}
+
+[data-layout="compact"] .transfer-end[aria-expanded="true"] > .transfer-end-label {
+  color: var(--dw-role-text-link);
+}
+
+[data-layout="compact"] .transfer-end > .transfer-end-balance {
+  align-self: flex-end;
+  min-block-size: 0;
+}
+
+[data-layout="compact"] .transfer-end-pool {
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+}
+
+[data-layout="compact"] .transfer-end > .field-hint {
+  font-size: var(--dw-type-footnote-size);
+}
+
+[data-layout="compact"] .transfer-swap {
+  position: absolute;
+  inset-inline-start: calc(6.5em - 36px - var(--dw-space-s));
+  top: 50%;
+  z-index: var(--z-raised);
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--dw-role-separator);
+  background: var(--dw-role-card);
+  color: var(--dw-role-text-link);
+  transform: translateY(-50%);
+}
+
+/* The swap's press reaches 44 pt around its 36 pt circle. */
+[data-layout="compact"] .transfer-swap::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+[data-layout="compact"] .transfer-picker-item {
+  min-height: var(--compact-tap);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"] .sheet-actions > .dash-button-tintedGray[data-testid="transfer-cancel"] {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ welcome */
+
+/* One brand element: the app's mark over its name. The wordmark and network capsule in the header
+   give way while the network picker is on the screen, which says the network itself. */
+[data-layout="compact"] .onboarding:has([data-testid="onboarding-welcome"] [data-testid="onboarding-network"]) .onboarding-brand {
+  display: none;
+}
+
+/* The mark, the name and the line sit in the upper middle; the choices at the foot, under the thumb. */
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .onboarding-actions {
+  margin-top: auto;
+  padding-top: var(--dw-space-xl);
+}
+
+/* Once a network is open the choice is quiet: under the two buttons, one centred line (the name
+   of the control and the two segments) and its explanation, both small. A first run, whose
+   buttons wait for the choice, keeps it above them. */
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-pressed="true"]) {
+  order: 1;
+  margin-top: var(--dw-space-xs);
+  text-align: center;
+}
+
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .onboarding-advanced {
+  order: 2;
+}
+
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-pressed="true"]) > .settings-row {
+  justify-content: center;
+  gap: var(--dw-space-s);
+  min-height: var(--compact-tap);
+  padding: 0;
+}
+
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-pressed="true"]) .settings-row-title {
+  flex: none;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-pressed="true"]) .segment {
+  min-height: 40px;
+  padding-inline: var(--dw-space-m);
+}
+
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-pressed="true"]) .settings-hint {
+  max-width: 34ch;
+  margin-inline: auto;
+  font-size: var(--dw-type-caption1-size);
+  line-height: var(--dw-type-caption1-line);
+}
+
+/* ------------------------------------------------------------------ onboarding steps */
+
+/* Back is the app's chevron, as on every pushed page, its name kept for a screen reader. */
+[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"] {
+  position: relative;
+  width: var(--compact-tap);
+  min-width: var(--compact-tap);
+  height: var(--compact-tap);
+  min-height: var(--compact-tap);
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: transparent;
+  font-size: 0;
+}
+
+[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 11px;
+  height: 11px;
+  border-block-end: 2.2px solid var(--dw-role-text-link);
+  border-inline-start: 2.2px solid var(--dw-role-text-link);
+  transform: translate(-30%, -50%) rotate(45deg);
+}
+
+[data-layout="compact"][dir="rtl"] .onboarding-header [data-testid="onboarding-back"]::before {
+  transform: translate(-70%, -50%) rotate(-45deg);
+}
+
+[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"]:active {
+  background: var(--dw-role-accent-tint);
+}
+
+/* A passphrase form followed by Advanced: the form's own parts join the step's column, so its
+   submit pins to the foot of the screen under the thumb with Advanced above it. */
+[data-layout="compact"] .onboarding-body > .secret-form:has(+ .onboarding-advanced) {
+  display: contents;
+}
+
+[data-layout="compact"] .onboarding-body > .secret-form:has(+ .onboarding-advanced) > .dash-button[type="submit"] {
+  order: 1;
+  margin-top: auto;
+}
+
+[data-layout="compact"] .onboarding-body > .secret-form:has(+ .onboarding-advanced) + .onboarding-advanced {
+  margin-bottom: var(--dw-space-l);
+}
+
+/* ------------------------------------------------------------------ shared controls */
+
+/* A segmented control's chosen segment stands above its track in dark too (the card colour sits
+   below the track's tint there, so the chosen one read as the unchosen). */
+[data-layout="compact"][data-theme="dark"] .segment[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--dw-role-text-primary) 24%, var(--dw-role-card));
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-layout="compact"]:not([data-theme="light"]) .segment[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--dw-role-text-primary) 24%, var(--dw-role-card));
+  }
+}
+
+/* ------------------------------------------------------------------ masternodes */
+
+/* The header is one row: the tab's main action filling it, More at its end. Shared masternode
+   folds into More on a phone (its menu lists it there). */
+[data-layout="compact"] .page-masternodes .top-intro-actions {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .page-masternodes .top-intro-actions > [data-testid="mn-shared"] {
+  display: none;
+}
+
+[data-layout="compact"] .page-masternodes .top-intro-actions > .mg-menu-anchor {
+  order: 1;
+}
+
+[data-layout="compact"] .page-masternodes .top-intro-actions > .dash-button-filledBlue {
+  flex: 1 1 auto;
+  min-height: var(--compact-tap);
+}
+
+[data-layout="compact"] .page-masternodes .top-intro-actions > .mg-menu-anchor > .dash-button {
+  min-height: var(--compact-tap);
+}
+
+/* A split list without its pane (the pane is a sheet on a phone) runs the full width, as the
+   summary card above it does. */
+[data-layout="compact"] .contacts-split > .contacts-list {
+  flex: 1 1 auto;
+}
+
+/* ------------------------------------------------------------------ tools */
+
+/* A tool's secondary actions run as one strip of pills under its purpose switch, scrolling
+   sideways inside the strip when they do not fit, never wrapping into rows of buttons. */
+[data-layout="compact"] .page-tools .tool-chips {
+  display: flex;
+  flex: 1 0 100%;
+  gap: var(--dw-space-xs);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+[data-layout="compact"] .page-tools .tool-chips::-webkit-scrollbar {
+  display: none;
+}
+
+[data-layout="compact"] .page-tools .tool-chips > :is(.dash-button, .tool-note) {
+  flex: none;
+  min-height: var(--compact-tap);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .page-tools .tool-chips > .dash-button {
+  border-radius: var(--dw-radius-capsule);
+}
+
+/* Address Book's New and Export share the row equally. */
+[data-layout="compact"] [data-testid="tools-addressBook"] > .tool-actions > .dash-button {
+  flex: 1 1 0;
+  min-height: var(--compact-tap);
+}
+
+/* ------------------------------------------------------------------ sheets */
+
+/* A list row's details (a proposal, a masternode, a name) are a destination, not a short task:
+   their sheet opens at its full height at once, whatever its content, so it never jumps taller
+   as the details load. */
+[data-layout="compact"] .sheet:has(.detail-pane-sheet) {
+  height: 100%;
+}
+
+/* ------------------------------------------------------------------ username marketplace */
+
+/* Names are one grouped list in the contacts' row pattern: the avatar, the name (and Yours), the
+   price at the row's end, a separator inset past the avatar. */
+[data-layout="compact"] .marketplace-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .marketplace-grid > li {
+  position: relative;
+}
+
+[data-layout="compact"] .marketplace-grid > li + li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: calc(var(--dw-layout-card-padding) + 44px + var(--dw-space-s)) 0;
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .marketplace-grid.is-compact > li + li::before {
+  inset-inline-start: var(--dw-layout-card-padding);
+}
+
+[data-layout="compact"] .marketplace-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--dw-space-s);
+  min-height: 64px;
+  padding: var(--dw-space-s) var(--dw-layout-card-padding);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .marketplace-card:active {
+  background: var(--dw-role-neutral-tint);
+}
+
+[data-layout="compact"] .marketplace-card-head {
+  flex: 1 1 auto;
+}
+
+[data-layout="compact"] .marketplace-card-price {
+  flex: none;
+  font-size: var(--dw-type-body-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: var(--dw-type-body-line);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-layout="compact"] .marketplace-card-note {
+  flex: none;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+}
+
+/* ------------------------------------------------------------------ Settings ▸ Identities */
+
+/* The page's and each identity's actions are strips of pills, as a tool's are: one line that
+   scrolls sideways inside itself, never rows of wrapped buttons. */
+[data-layout="compact"] :is(.identities-actions, .identity-row-actions) {
+  flex-wrap: nowrap;
+  gap: var(--dw-space-xs);
+  padding: var(--dw-space-xxs) 0 var(--dw-space-s);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+[data-layout="compact"] :is(.identities-actions, .identity-row-actions)::-webkit-scrollbar {
+  display: none;
+}
+
+[data-layout="compact"] :is(.identities-actions, .identity-row-actions) > .dash-button {
+  flex: none;
+  min-height: var(--compact-tap);
+  border-radius: var(--dw-radius-capsule);
+  white-space: nowrap;
+}
+
+/* An identity: the avatar, then its name, index and id, and balance; its actions under the text. */
+[data-layout="compact"] .identity-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  column-gap: var(--dw-space-s);
+  row-gap: var(--dw-space-xs);
+  align-items: start;
+  padding: var(--dw-space-m) 0 0;
+}
+
+[data-layout="compact"] .identity-row > .contact-avatar {
+  width: 44px;
+  height: 44px;
+}
+
+[data-layout="compact"] .identity-row > .identity-row-actions {
+  grid-column: 2;
+}
+
+[data-layout="compact"] .identity-row-title {
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+}
+
+[data-layout="compact"] .identity-row-text > .field-hint {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-xxs);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .identity-row-text > .field-hint .copy-value {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+[data-layout="compact"] .identity-row-balance {
+  margin-top: var(--dw-space-xxs);
+  color: var(--dw-role-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ notifications */
+
+/* What was seen, a grouped list per day, spaced as the page's other lists. */
+[data-layout="compact"] .notifications .bell-days {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-l);
+}
+
+/* ------------------------------------------------------------------ the recovery phrase */
+
+/* Revealing the phrase is a screen of its own: the sheet opens to its full height. The warning
+   before it leads with a crossed-out eye, centred; the words sit on one card of their own under a
+   line that says who may see them, the same eye leading it. */
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"]:has(:is([data-testid="recovery-words"], .sheet-warning[role="note"])) {
+  height: 100%;
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] > .sheet-body {
+  flex: 1 1 auto;
+  padding-top: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"]:has([data-testid="recovery-words"]) {
+  background: var(--dw-role-canvas);
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] {
+  --polish-eye-off: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3l18 18'/%3E%3Cpath d='M10.6 5.1A10.4 10.4 0 0 1 12 5c5 0 9 4.5 10 7-.4 1-1.3 2.4-2.6 3.7M6.6 6.6C4.4 8 2.8 10.2 2 12c1 2.5 5 7 10 7 1.9 0 3.6-.6 5.1-1.5'/%3E%3Cpath d='M9.9 9.9a3 3 0 0 0 4.2 4.2'/%3E%3C/svg%3E");
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-warning[role="note"] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-s);
+  padding: var(--dw-space-l) var(--dw-space-m);
+  border-radius: var(--dw-radius-card);
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+  text-align: center;
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-warning[role="note"]::before,
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-body:has([data-testid="recovery-words"]) > .sheet-text::before {
+  content: "";
+  flex: none;
+  width: 32px;
+  height: 32px;
+  background: var(--dw-role-danger);
+  -webkit-mask: var(--polish-eye-off) center / contain no-repeat;
+  mask: var(--polish-eye-off) center / contain no-repeat;
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-body:has([data-testid="recovery-words"]) > .sheet-text {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+  color: var(--dw-role-text-primary);
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-body:has([data-testid="recovery-words"]) > .sheet-text::before {
+  width: 24px;
+  height: 24px;
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] [data-testid="recovery-words"] {
+  padding: var(--dw-space-s);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+}
+
+/* Done (or the reveal) waits at the foot of the full-height sheet. */
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] :is([data-testid="recovery-done"], [data-testid="recovery-reveal"], [data-testid="recovery-passphrase-submit"]) {
+  margin-top: auto;
+}
+
+/* ------------------------------------------------------------------ backup and restore */
+
+/* Backing up and restoring lead with their subject: a document mark over calm, centred copy, the
+   one action at the foot. */
+/* The mark's stroke is the brand blue (--dw-c-app-dash-blue-color, the same in both themes): a
+   colour inside a data URI cannot read a token. */
+[data-layout="compact"] .sheet[data-testid="settings-backup-sheet"] .sheet-body::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23008DE4' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'/%3E%3Cpath d='M14 3v5h5'/%3E%3Cpath d='M12 17v-6m-3 3 3 3 3-3'/%3E%3C/svg%3E") center / 30px 30px no-repeat,
+    var(--dw-role-accent-tint);
+}
+
+[data-layout="compact"] .sheet[data-testid="settings-backup-sheet"] .sheet-body > :is(.sheet-text, .settings-done) {
+  text-align: center;
+}
+
+/* Settings ▸ Backups: the automatic backups' list ends inside its card. */
+[data-layout="compact"] .page-settings .settings-backup-list {
+  padding-bottom: var(--dw-space-xs);
+}
+
+/* ------------------------------------------------------------------ text size */
+
+/* The phone layout's type follows the OS text size: every size and line height of the scale is in
+   rem, and the root's size is the browser's default times the device's text scale (device.ts sets
+   --compact-text-scale from the shell, or the fixture's ?textScale=). A larger root font size
+   scales it the same way. At the default sizes every value is the token's own pixel value. */
+[data-layout="compact"] {
+  font-size: calc(100% * var(--compact-text-scale, 1));
+  --dw-type-large-title-size: calc(34rem / 16);
+  --dw-type-large-title-line: calc(41rem / 16);
+  --dw-type-title1-size: calc(28rem / 16);
+  --dw-type-title1-line: calc(34rem / 16);
+  --dw-type-title2-size: calc(22rem / 16);
+  --dw-type-title2-line: calc(28rem / 16);
+  --dw-type-title3-size: calc(20rem / 16);
+  --dw-type-title3-line: calc(25rem / 16);
+  --dw-type-title3-medium-size: calc(20rem / 16);
+  --dw-type-title3-medium-line: calc(25rem / 16);
+  --dw-type-headline-size: calc(17rem / 16);
+  --dw-type-headline-line: calc(22rem / 16);
+  --dw-type-body-size: calc(17rem / 16);
+  --dw-type-body-line: calc(22rem / 16);
+  --dw-type-callout-size: calc(16rem / 16);
+  --dw-type-callout-line: calc(21rem / 16);
+  --dw-type-callout-medium-size: calc(16rem / 16);
+  --dw-type-callout-medium-line: calc(21rem / 16);
+  --dw-type-subhead-size: calc(15rem / 16);
+  --dw-type-subhead-line: calc(20rem / 16);
+  --dw-type-subhead-medium-size: calc(15rem / 16);
+  --dw-type-subhead-medium-line: calc(20rem / 16);
+  --dw-type-footnote-size: calc(13rem / 16);
+  --dw-type-footnote-line: calc(18rem / 16);
+  --dw-type-footnote-medium-size: calc(13rem / 16);
+  --dw-type-footnote-medium-line: calc(18rem / 16);
+  --dw-type-caption1-size: calc(12rem / 16);
+  --dw-type-caption1-line: calc(16rem / 16);
+  --dw-type-caption1-medium-size: calc(12rem / 16);
+  --dw-type-caption1-medium-line: calc(16rem / 16);
+  --dw-type-caption2-size: calc(11rem / 16);
+  --dw-type-caption2-line: calc(13rem / 16);
+}
+
+/* ------------------------------------------------------------------ wide phones */
+
+/* A large phone in landscape or a small tablet window stays in the compact layout up to 700 px:
+   its pages keep a phone's reading width, centred, instead of stretching rows and buttons. */
+[data-layout="compact"] .app-body > main > .page-column,
+[data-layout="compact"] .app-body > main > .home-scroll > .page-column {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 600px;
+  margin-inline: auto;
+}
+
+/* Home's hero keeps the colour band full width; its balance, breakdown and shortcuts line up with
+   the column under them. */
+[data-layout="compact"] .hero-band > .hero {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(600px - var(--compact-gutter-start) - var(--compact-gutter-end));
+  margin-inline: auto;
+}
+
+/* ------------------------------------------------------------------ one card scale */
+
+/* Two surfaces, one radius each. A grouped list (rows with hairlines between them: Settings,
+   More, Activity, a transaction's facts, contacts, notifications, the review's facts) is flat,
+   on the canvas, at the standard radius, as most of the app's lists already were. A content card
+   (a QR code, a notice, a hero panel) keeps the card radius. */
+[data-layout="compact"] :is(
+    [data-testid="tx-detail"] .card-l1,
+    [data-testid="source-detail"] .card-l1,
+    .tx-detail-links,
+    .contact-detail-facts,
+    .contact-detail > .contact-pane-section,
+    .notifications .bell-section,
+    .page-contacts .tx-group,
+    .join-features,
+    .confirm .detail-list,
+    .review-summary .detail-list,
+    .transfer-ends,
+    .marketplace-grid,
+    [data-testid="tx-detail"] .tx-actions > .sheet-actions
+  ) {
+  border-radius: var(--dw-radius-standard);
+  box-shadow: none;
+}

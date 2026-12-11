@@ -59,7 +59,7 @@ describe("fromNative", () => {
         selfUpdate: false,
         screenCapture: false,
       },
-    }, webDeviceInfo(ANDROID, "", { clipboard: { readText: async () => "" } as unknown as Clipboard }).capabilities);
+    }, { clipboard: { readText: async () => "" } as unknown as Clipboard });
     expect(info).toMatchObject({ os: "android", mobile: true, capabilities: { haptics: true, screenProtection: true, fileManager: false, biometrics: false, pasteText: true, screenCapture: false } });
   });
 });

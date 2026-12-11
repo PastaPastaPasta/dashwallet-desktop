@@ -9,6 +9,9 @@ pub mod api;
 pub mod bridge;
 pub mod codegen;
 pub mod coverage;
+pub mod device_unlock;
+#[cfg(test)]
+mod device_unlock_tests;
 pub mod dto;
 pub mod error;
 #[cfg(test)]

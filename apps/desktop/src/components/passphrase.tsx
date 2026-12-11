@@ -6,6 +6,8 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { passphraseStrength, STRENGTH_NAME, STRENGTHS, type Strength } from "../onboarding/passphrase";
 import { useT } from "../i18n";
+import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
+import { useDeviceProtected } from "../app/useDeviceUnlock";
 import { DashButton } from "./basics";
 
 /** Four bars and the strength's name. */
@@ -102,7 +104,9 @@ export function NewPassphraseForm({
   );
 }
 
-/** One passphrase field and its submit button. `disabled`: no attempt is accepted now (a wait). */
+/** One passphrase field and its submit button. `disabled`: no attempt is accepted now (a wait).
+ * On a device-protected wallet (docs/design/MOBILE-UNLOCK.md) a button instead, which submits the
+ * device marker: the engine then shows the phone's own prompt. */
 export function PassphrasePrompt({
   testId,
   error,
@@ -121,6 +125,7 @@ export function PassphrasePrompt({
   const t = useT();
   const id = useId();
   const [text, setText] = useState("");
+  const device = useDeviceProtected();
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (busy || disabled || !text) return;
@@ -128,6 +133,26 @@ export function PassphrasePrompt({
     setText("");
     void onSubmit(passphrase);
   };
+  if (device)
+    return (
+      <div className="secret-form" data-testid={`${testId}-form`} data-device-lock>
+        <p className="form-hint">{t("lock.device.confirmHint")}</p>
+        <p id={`${id}-error`} className="form-problem" role="alert" data-testid={`${testId}-error`}>
+          {error}
+        </p>
+        <DashButton
+          variant="filledBlue"
+          size="large"
+          fill
+          disabled={busy || disabled}
+          data-testid={`${testId}-device`}
+          data-autofocus={!disabled || undefined}
+          onClick={() => void onSubmit(DEVICE_CREDENTIAL)}
+        >
+          {busy ? t("components.passphrase.checking") : t("lock.device.confirm")}
+        </DashButton>
+      </div>
+    );
   return (
     <form className="secret-form" onSubmit={submit} data-testid={`${testId}-form`}>
       <div className="form-field">

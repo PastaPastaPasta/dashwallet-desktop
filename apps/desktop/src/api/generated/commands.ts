@@ -81,6 +81,8 @@ import type {
   DashPayStatus,
   DashPaySyncStatus,
   DeviceInfo,
+  DevicePrompt,
+  DeviceUnlockStatus,
   DexCatalog,
   DexOrder,
   DexQuote,
@@ -807,6 +809,88 @@ export function recoverWithMnemonic(walletId: string, mnemonic: string, bip39Pas
  */
 export function destroyVault(credential: CredentialSpec): Promise<LockStatus> {
   return invoke<LockStatus>("destroy_vault", { credential });
+}
+
+/**
+ * Whether this phone can protect a wallet with its lock, and whether
+ * the network's vault is so protected (docs/design/MOBILE-UNLOCK.md).
+ * No prompt. On the desktop: unavailable, `notSupported`.
+ */
+export function deviceUnlockStatus(): Promise<DeviceUnlockStatus> {
+  return invoke<DeviceUnlockStatus>("device_unlock_status");
+}
+
+/**
+ * Creates a device-protected vault and leaves it unlocked: a random
+ * 256-bit secret, kept by the OS secure store behind the device's
+ * biometrics or screen lock (one system prompt), is the vault's
+ * passphrase. `app.device_unlock_unavailable` without a secure lock
+ * screen; nothing is created then.
+ */
+export function createVaultWithDevice(prompt: DevicePrompt): Promise<LockStatus> {
+  return invoke<LockStatus>("create_vault_with_device", { prompt });
+}
+
+/**
+ * Unlocks a device-protected vault after the system prompt: `unlock`
+ * (or `unlockMixingOnly`) with the secret the device releases. A
+ * cancelled prompt, a lockout or a lost key leaves it locked.
+ */
+export function unlockWithDevice(mixingOnly: boolean, prompt: DevicePrompt): Promise<LockStatus> {
+  return invoke<LockStatus>("unlock_with_device", { mixingOnly, prompt });
+}
+
+/**
+ * "Add a passphrase" on a device-protected vault: after the system
+ * prompt, re-wraps the data key under `newPassphrase` (as
+ * `changePassphrase` does, revoking every lease) and deletes the device
+ * secret. From then on the vault asks for the passphrase.
+ */
+export function addPassphrase(newPassphrase: string, prompt: DevicePrompt): Promise<LockStatus> {
+  return invoke<LockStatus>("add_passphrase", { newPassphrase, prompt });
+}
+
+/**
+ * Forgot passphrase / lost device key, onto a device-protected vault:
+ * `recoverWithMnemonic` whose new vault's passphrase is a new device
+ * secret (one system prompt). The replaced vault's secret is deleted
+ * once the new vault exists.
+ */
+export function recoverWithDevice(walletId: string, mnemonic: string, bip39Passphrase: string, prompt: DevicePrompt): Promise<VaultRecovery> {
+  return invoke<VaultRecovery>("recover_with_device", { walletId, mnemonic, bip39Passphrase, prompt });
+}
+
+/**
+ * Turns on biometric unlock of a passphrase vault on a phone
+ * (docs/design/MOBILE-UNLOCK.md): enrols slot B with a
+ * `changeCredential` grant (the passphrase issues it) and keeps the
+ * slot B key in the secure store, released only by a strong biometric
+ * and invalidated by a new enrollment (one system prompt). The key never
+ * reaches the renderer. Re-enrolling replaces it; a refused prompt
+ * leaves biometric unlock off.
+ */
+export function enrollBiometricUnlock(grantId: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus> {
+  return invoke<DeviceUnlockStatus>("enroll_biometric_unlock", { grantId, prompt });
+}
+
+/**
+ * Unlocks a passphrase vault with a strong biometric: the system
+ * prompt releases the slot B key, which unlocks under slot B's rules
+ * (`vault.passphrase_stale` once the passphrase is a week old;
+ * `vault.throttled` while a typed attempt would be). A key the OS
+ * invalidated (a new fingerprint or face) or one that no longer opens
+ * slot B turns biometric unlock off.
+ */
+export function unlockWithBiometrics(mixingOnly: boolean, prompt: DevicePrompt): Promise<LockStatus> {
+  return invoke<LockStatus>("unlock_with_biometrics", { mixingOnly, prompt });
+}
+
+/**
+ * Turns biometric unlock off: slot B goes from the vault and its key
+ * from the store. No prompt: it only removes a way in.
+ */
+export function removeBiometricUnlock(): Promise<DeviceUnlockStatus> {
+  return invoke<DeviceUnlockStatus>("remove_biometric_unlock");
 }
 
 /**
@@ -4650,6 +4734,14 @@ export type CommandArgs = {
   set_quick_unlock_spend_limit: { grantId: string; spendLimitDuffs: number };
   recover_with_mnemonic: { walletId: string; mnemonic: string; bip39Passphrase: string; newPassphrase: string };
   destroy_vault: { credential: CredentialSpec };
+  device_unlock_status: {  };
+  create_vault_with_device: { prompt: DevicePrompt };
+  unlock_with_device: { mixingOnly: boolean; prompt: DevicePrompt };
+  add_passphrase: { newPassphrase: string; prompt: DevicePrompt };
+  recover_with_device: { walletId: string; mnemonic: string; bip39Passphrase: string; prompt: DevicePrompt };
+  enroll_biometric_unlock: { grantId: string; prompt: DevicePrompt };
+  unlock_with_biometrics: { mixingOnly: boolean; prompt: DevicePrompt };
+  remove_biometric_unlock: {  };
   generate_mnemonic: { wordCount: number; language: MnemonicLanguageName };
   check_mnemonic: { phrase: string };
   list_wallets: {  };
@@ -5168,6 +5260,14 @@ export type CommandResults = {
   set_quick_unlock_spend_limit: QuickUnlockPolicy;
   recover_with_mnemonic: VaultRecovery;
   destroy_vault: LockStatus;
+  device_unlock_status: DeviceUnlockStatus;
+  create_vault_with_device: LockStatus;
+  unlock_with_device: LockStatus;
+  add_passphrase: LockStatus;
+  recover_with_device: VaultRecovery;
+  enroll_biometric_unlock: DeviceUnlockStatus;
+  unlock_with_biometrics: LockStatus;
+  remove_biometric_unlock: DeviceUnlockStatus;
   generate_mnemonic: string;
   check_mnemonic: MnemonicCheck;
   list_wallets: Array<WalletSummary>;
@@ -5688,6 +5788,14 @@ export const COMMANDS: Record<CommandName, string> = {
   set_quick_unlock_spend_limit: "vault",
   recover_with_mnemonic: "vault",
   destroy_vault: "vault",
+  device_unlock_status: "vault",
+  create_vault_with_device: "vault",
+  unlock_with_device: "vault",
+  add_passphrase: "vault",
+  recover_with_device: "vault",
+  enroll_biometric_unlock: "vault",
+  unlock_with_biometrics: "vault",
+  remove_biometric_unlock: "vault",
   generate_mnemonic: "vault",
   check_mnemonic: "vault",
   list_wallets: "wallets",
@@ -6195,6 +6303,14 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "app.transfer_preparing",
   "app.shared_send_off",
   "app.shared_send_unsupported",
+  "app.device_unlock_unavailable",
+  "app.device_unlock_cancelled",
+  "app.device_unlock_locked_out",
+  "app.device_unlock_key_lost",
+  "app.device_unlock_timeout",
+  "app.device_unlock_failed",
+  "app.device_unlock_not_protected",
+  "app.device_protected_backup",
   "invalid_config",
   "invalid_argument",
   "network_not_open",

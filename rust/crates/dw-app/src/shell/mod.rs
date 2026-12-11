@@ -15,6 +15,8 @@ pub mod appimage;
 pub mod camera;
 pub mod device;
 pub mod files;
+#[cfg(target_os = "ios")]
+pub mod ios;
 pub mod links;
 #[cfg(desktop)]
 pub mod menu;

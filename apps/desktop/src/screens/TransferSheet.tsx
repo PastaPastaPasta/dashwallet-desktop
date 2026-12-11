@@ -10,7 +10,7 @@ import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
 import { assetLockBalance, shieldedDuffs, useBackend, useBalance, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
 import { heldForRescan } from "../app/rescanHold";
 import { navigate, useUi } from "../app/ui";
-import { AmountInput } from "../components/AmountInput";
+import { AmountInput, useKeepsKeypad } from "../components/AmountInput";
 import { Chip, DashButton, Icon, VisuallyHidden } from "../components/basics";
 import { SheetErrorBoundary } from "../components/ErrorBoundary";
 import { Sheet } from "../components/sheet";
@@ -324,6 +324,7 @@ const INTRO: Record<RouteId, { readonly text: string; testId?: string }> = {
 function AmountForm({ t, route, pools, why, network, walletId, status }: { t: TransferModel; route: AmountRouteId; pools: Pools; why: string | null; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
   const tr = useT();
   const id = useId();
+  const keepsKeypad = useKeepsKeypad();
   const shown = useDisplay(network);
   const fmt = useAmount(network);
   const flow = t.flowOf(route);
@@ -421,6 +422,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           />
         </label>
         <DashButton
+          {...keepsKeypad}
           variant="tintedBlue"
           size="medium"
           data-testid="transfer-max"

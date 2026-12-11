@@ -6,7 +6,8 @@
       {
         "label": "main",
         "title": "DashPay",
-        "dragDropEnabled": false
+        "dragDropEnabled": false,
+        "allowLinkPreview": false
       }
     ]
   },

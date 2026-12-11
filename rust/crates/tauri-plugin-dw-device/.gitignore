@@ -4,3 +4,4 @@
 /android/build/
 /ios/.tauri/
 /ios/.build/
+/.tauri/

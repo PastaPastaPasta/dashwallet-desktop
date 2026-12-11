@@ -5383,6 +5383,12 @@ select.verbatim,
   gap: var(--dw-space-s);
 }
 
+/* A phone's strip of a tool's secondary actions (compact-polish.css); a window lays them out in the
+ * row as before. */
+.tool-chips {
+  display: contents;
+}
+
 .tool-inline-form label {
   font-size: var(--dw-type-footnote-size);
   color: var(--dw-role-text-secondary);

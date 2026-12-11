@@ -459,6 +459,12 @@ commands! {
         let passphrase = secret_bytes(backup_passphrase);
         let id = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
+        if crate::api::vault::device_protected(&state, &session).await {
+            return Err(AppError::app(
+                AppCode::DeviceProtectedBackup,
+                "a device-protected wallet's backup would open only on this device",
+            ));
+        }
         let dest = backup_destination(&session.backup_directory(), &file_name)?;
         prepare_backup_directory(&session, |e| BackupFailure::DestinationUnwritable(e).into()).await?;
         let summary: BackupSummary = session.backup_wallet(id, dest, passphrase).await?.into();

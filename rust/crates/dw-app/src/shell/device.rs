@@ -73,13 +73,17 @@ pub struct DeviceCapabilities {
 }
 
 /// What `device_info` answers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceInfo {
     pub os: DeviceOs,
     /// A phone or tablet build.
     pub mobile: bool,
     pub capabilities: DeviceCapabilities,
+    /// The OS text size against its default, where it is not 1 (a phone's
+    /// accessibility setting, which its web view does not apply itself).
+    #[ts(optional)]
+    pub text_scale: Option<f32>,
 }
 
 impl DeviceInfo {
@@ -89,6 +93,7 @@ impl DeviceInfo {
         DeviceInfo {
             os,
             mobile: cfg!(mobile),
+            text_scale: None,
             capabilities: DeviceCapabilities {
                 screen_protection: matches!(os, DeviceOs::Macos | DeviceOs::Windows),
                 file_manager: cfg!(desktop),
@@ -249,6 +254,7 @@ mod tests {
         let json = serde_json::to_value(DeviceInfo {
             os: DeviceOs::Android,
             mobile: true,
+            text_scale: Some(1.3),
             capabilities: DeviceCapabilities {
                 native_scan: true,
                 ..Default::default()
