@@ -1,0 +1,287 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { fontsReady, trackPageErrors, type Theme } from "../helpers";
+import { fromMore, horizontalOverflow, openPhone } from "./phone";
+
+// The money flows on a phone: Send (one recipient field with Paste and Scan, suggestions on focus,
+// the amount keypad, From and Options as sheets, one confirm, the sent state), the full-screen
+// scanner, Receive with Share and Request an amount, Transfer and paying a contact.
+// DW_MONEY_SHOTS=<dir> writes <dir>/<theme>/NN-name.png from one project (DW_SHOT_PROJECT).
+
+const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
+const SHOTS = process.env.DW_MONEY_SHOTS;
+
+/** The phone's clipboard and share sheet, as a native shell gives them; `clip` is what Paste reads. */
+async function phoneApis(page: Page, clip = "") {
+  await page.addInitScript((text) => {
+    const w = window as unknown as { __clip: string; __shared: unknown[] };
+    w.__clip = text;
+    w.__shared = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { readText: async () => w.__clip, writeText: async (t: string) => void (w.__clip = t) },
+    });
+    navigator.share = async (data) => void w.__shared.push(data);
+  }, clip);
+}
+
+async function shot(page: Page, info: TestInfo, theme: Theme, name: string) {
+  if (!SHOTS || info.project.name !== (process.env.DW_SHOT_PROJECT ?? "iphone-webkit")) return;
+  await fontsReady(page);
+  // Every finite animation ends; a spinner (Transfer's Max) never does.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+  const dir = join(SHOTS, theme);
+  mkdirSync(dir, { recursive: true });
+  await page.screenshot({ path: join(dir, `${name}.png`), animations: "disabled", caret: "hide" });
+}
+
+async function openSend(page: Page, scenario = "dashpay-registered", theme: Theme = "light", clip = "") {
+  await phoneApis(page, clip);
+  await openPhone(page, scenario, theme);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await expect(page.getByTestId("compact-title")).toHaveText("Send");
+}
+
+async function key(page: Page, keys: string) {
+  for (const k of keys) await page.getByTestId(`amount-key-${k === "." ? "point" : k === "<" ? "delete" : k}`).tap();
+}
+
+async function filled(page: Page) {
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  await page.getByTestId("pay-amount").tap();
+  await key(page, "0.25");
+  await page.getByTestId("pay-fee-line").waitFor();
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
+}
+
+for (const theme of ["light", "dark"] as Theme[]) {
+  test.describe(theme, () => {
+    test("send: one field with Paste and Scan; the desktop's sources stay off the phone", async ({ page }, info) => {
+      const errors = trackPageErrors(page);
+      await openSend(page, "dashpay-registered", theme);
+      await expect(page.getByTestId("pay-paste")).toBeVisible();
+      await expect(page.getByTestId("pay-scan-open")).toBeVisible();
+      for (const id of ["pay-contacts", "pay-address-book", "pay-myself", "pay-scan-screen", "pay-scan-image", "pay-subtract-fee"]) await expect(page.getByTestId(id)).toBeHidden();
+      await expect(page.getByTestId("pay-from-fold")).toContainText("Dash wallet");
+      await expect(page.getByTestId("pay-options-fold")).toBeVisible();
+      const scan = (await page.getByTestId("pay-scan-open").boundingBox())!;
+      expect(Math.min(scan.width, scan.height)).toBeGreaterThanOrEqual(44);
+      expect(await horizontalOverflow(page)).toEqual([]);
+      await shot(page, info, theme, "01-send");
+      expect(errors).toEqual([]);
+    });
+
+    test("send: focus offers Address book, Myself and recent contacts", async ({ page }, info) => {
+      await openSend(page, "dashpay-registered", theme);
+      await page.getByTestId("pay-address").tap();
+      await expect(page.getByTestId("pay-shortcut-address-book")).toBeVisible();
+      await expect(page.getByTestId("pay-shortcut-myself")).toBeVisible();
+      await expect(page.getByTestId("pay-frequent")).toBeVisible();
+      await shot(page, info, theme, "02-send-suggestions");
+      await page.getByTestId("pay-shortcut-myself").tap();
+      await expect(page.getByTestId("transfer-sheet")).toBeVisible();
+    });
+
+    test("send: the keypad types the amount and Review stays above it", async ({ page }, info) => {
+      await openSend(page, "dashpay-registered", theme);
+      await page.getByTestId("pay-address").fill(ADDRESS);
+      const amount = page.getByTestId("pay-amount");
+      await amount.tap();
+      await expect(amount).toHaveAttribute("inputmode", "none");
+      await expect(page.getByTestId("amount-keypad")).toBeVisible();
+      await key(page, "0.255<");
+      await expect(amount).toHaveValue("0.25");
+      await page.getByTestId("pay-fee-line").waitFor();
+      const review = (await page.getByTestId("pay-continue").boundingBox())!;
+      const pad = (await page.getByTestId("amount-keypad").boundingBox())!;
+      expect(review.y + review.height).toBeLessThanOrEqual(pad.y + 1);
+      expect(await horizontalOverflow(page)).toEqual([]);
+      await shot(page, info, theme, "03-send-keypad");
+      await page.getByTestId("compact-title").tap();
+      await expect(page.getByTestId("amount-keypad")).toHaveCount(0);
+      await shot(page, info, theme, "04-send-filled");
+    });
+
+    test("send: From is one row that opens the balances in a sheet", async ({ page }, info) => {
+      await openSend(page, "dashpay-registered", theme);
+      await page.getByTestId("pay-address").fill(ADDRESS);
+      await page.getByTestId("pay-from-fold").tap();
+      await expect(page.getByTestId("pay-from-fold-sheet")).toBeVisible();
+      await shot(page, info, theme, "05-from-sheet");
+      await page.getByTestId("pay-from-shielded").tap();
+      await expect(page.getByTestId("pay-from-fold-sheet")).toHaveCount(0);
+      await expect(page.getByTestId("pay-from-value")).toContainText("Shielded");
+    });
+
+    test("send: Options holds subtract fee, the note, more recipients and Advanced", async ({ page }, info) => {
+      await openSend(page, "dashpay-registered", theme);
+      await page.getByTestId("pay-options-fold").tap();
+      const sheet = page.getByTestId("pay-options-fold-sheet");
+      await expect(sheet.getByTestId("pay-add-note-toggle")).toBeVisible();
+      await expect(sheet.getByTestId("pay-add-recipient")).toBeVisible();
+      await expect(sheet.getByTestId("pay-more-options-toggle")).toBeVisible();
+      await sheet.getByTestId("pay-options-subtract-fee").check();
+      await shot(page, info, theme, "06-options");
+      await page.goBack();
+      await expect(sheet).toHaveCount(0);
+      await expect(page.getByTestId("pay-options-fold")).toContainText("Fee from amount");
+    });
+
+    test("send: review states the full address, fee and total with one confirm; sent names the recipient", async ({ page }, info) => {
+      const errors = trackPageErrors(page);
+      await openSend(page, "dashpay-registered", theme);
+      await filled(page);
+      await page.getByTestId("pay-continue").tap();
+      await expect(page.getByTestId("pay-confirm-address")).toContainText(ADDRESS);
+      await expect(page.getByTestId("pay-confirm-fee")).toBeVisible();
+      await expect(page.getByTestId("pay-confirm-total")).toBeVisible();
+      await expect(page.getByTestId("pay-confirm-cancel")).toBeHidden();
+      await expect(page.getByTestId("pay-confirm-unsigned")).toBeHidden();
+      await shot(page, info, theme, "07-review");
+      await page.getByTestId("pay-confirm-passphrase").fill("demo");
+      await page.getByTestId("pay-confirm-send").tap();
+      await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+      await expect(page.getByTestId("pay-result-to")).toContainText(ADDRESS);
+      await shot(page, info, theme, "08-sent");
+      await page.getByTestId("pay-result-view").tap();
+      await expect(page.getByTestId("page-activity")).toBeVisible();
+      expect(errors).toEqual([]);
+    });
+
+    test("send: Paste fills a payment link's address and amount", async ({ page }) => {
+      await openSend(page, "dashpay-registered", theme, `dash:${ADDRESS}?amount=0.1&label=Coffee`);
+      await page.getByTestId("pay-paste").tap();
+      await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
+      await expect(page.getByTestId("pay-amount")).toHaveValue(/^0\.10*$/);
+    });
+
+    test("scan: a full-screen scanner over the page; back returns to it", async ({ page }, info) => {
+      await phoneApis(page);
+      await openPhone(page, "funded", theme);
+      await page.getByTestId("tab-money").tap();
+      await page.getByTestId("money-scan").tap();
+      const scanner = page.getByTestId("scan-screen");
+      await expect(scanner).toBeVisible();
+      await expect(page.getByTestId("scan-screen-paste")).toBeVisible();
+      await expect(page.getByTestId("scan-screen-image")).toBeVisible();
+      expect(await horizontalOverflow(page)).toEqual([]);
+      await shot(page, info, theme, "09-scanner");
+      await page.goBack();
+      await expect(scanner).toHaveCount(0);
+      await expect(page.getByTestId("page-home")).toBeVisible();
+    });
+
+    test("scan: a payment link with an amount goes straight to its review", async ({ page }, info) => {
+      await phoneApis(page, `dash:${ADDRESS}?amount=0.1&label=Coffee`);
+      await openPhone(page, "funded", theme);
+      await page.getByTestId("tab-money").tap();
+      await page.getByTestId("money-scan").tap();
+      await page.getByTestId("scan-screen-paste").tap();
+      await expect(page.getByTestId("scan-screen")).toHaveCount(0);
+      await expect(page.getByTestId("pay-confirm-address")).toContainText(ADDRESS);
+      await expect(page.getByTestId("pay-confirm-address")).toContainText("Coffee");
+      await shot(page, info, theme, "10-scan-review");
+    });
+
+    test("scan: a code that is not a payment says so and keeps scanning", async ({ page }) => {
+      await phoneApis(page, "hello there");
+      await openPhone(page, "funded", theme);
+      await page.getByTestId("shortcut-scan").tap();
+      await page.getByTestId("scan-screen-paste").tap();
+      await expect(page.getByTestId("scan-screen-status")).toHaveAttribute("role", "alert");
+      await expect(page.getByTestId("scan-screen")).toBeVisible();
+    });
+
+    test("receive: a large code, the username, Copy and Share; Request an amount in a sheet", async ({ page }, info) => {
+      const errors = trackPageErrors(page);
+      await phoneApis(page);
+      await openPhone(page, "dashpay-registered", theme);
+      await page.getByTestId("shortcut-receive").tap();
+      const qr = page.getByTestId("receive-qr");
+      await expect(qr).toBeVisible();
+      expect((await qr.boundingBox())!.width).toBeGreaterThanOrEqual(0.68 * page.viewportSize()!.width);
+      // The username shows only where the wallet puts it in its requests (Settings ▸ Privacy).
+      await expect(page.getByTestId("receive-username")).toHaveCount(0);
+      await expect(page.getByTestId("receive-copy-address")).toBeVisible();
+      await page.getByTestId("receive-share").tap();
+      expect(await page.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared.length)).toBe(1);
+      expect(await horizontalOverflow(page)).toEqual([]);
+      await shot(page, info, theme, "11-receive");
+      await page.getByTestId("request-fold").tap();
+      await page.getByTestId("request-amount").tap();
+      await expect(page.getByTestId("amount-keypad")).toBeVisible();
+      await key(page, "1.5");
+      await shot(page, info, theme, "12-request-amount");
+      await page.getByTestId("request-create").tap();
+      await expect(page.getByTestId("request-sheet")).toBeVisible();
+      await expect(page.getByTestId("request-qr")).toBeVisible();
+      await expect(page.getByTestId("request-share")).toBeVisible();
+      await shot(page, info, theme, "13-request-qr");
+      expect(errors).toEqual([]);
+    });
+
+    test("receive: the username under the code once the wallet includes it in requests", async ({ page }, info) => {
+      await phoneApis(page);
+      await openPhone(page, "dashpay-registered", theme);
+      await fromMore(page, "settings-general");
+      await page.getByTestId("settings-username-in-requests").check();
+      await page.getByTestId("compact-back").tap();
+      await page.getByTestId("tab-home").tap();
+      await page.getByTestId("shortcut-receive").tap();
+      await expect(page.getByTestId("receive-username")).toHaveText(/^@\S+$/);
+      await shot(page, info, theme, "11b-receive-username");
+    });
+
+    test("transfer: the money sheet's Transfer types its amount on the keypad", async ({ page }, info) => {
+      await phoneApis(page);
+      await openPhone(page, "funded", theme);
+      await page.getByTestId("tab-money").tap();
+      await shot(page, info, theme, "14-money-sheet");
+      await page.getByTestId("money-transfer").tap();
+      await expect(page.getByTestId("transfer-sheet")).toBeVisible();
+      await page.getByTestId("transfer-amount").tap();
+      await expect(page.getByTestId("amount-keypad")).toBeVisible();
+      await key(page, "0.5");
+      await expect(page.getByTestId("transfer-amount")).toHaveValue("0.5");
+      await shot(page, info, theme, "15-transfer");
+    });
+
+    test("pay a contact: picked from the suggestions, then the same amount entry", async ({ page }, info) => {
+      await openSend(page, "dashpay-registered", theme);
+      await page.getByTestId("pay-address").tap();
+      await page.getByTestId("pay-picker-row").filter({ hasText: "Bob Builder" }).first().tap();
+      await expect(page.getByTestId("pay-payee-name")).toHaveText("Bob Builder");
+      await page.getByTestId("pay-amount").tap();
+      await key(page, "0.1");
+      await expect(page.getByTestId("pay-amount")).toHaveValue("0.1");
+      await page.getByTestId("pay-fee-line").waitFor();
+      await expect(page.getByTestId("pay-payee-change")).toBeVisible();
+      expect(await horizontalOverflow(page)).toEqual([]);
+      await shot(page, info, theme, "16-pay-contact");
+    });
+  });
+}
+
+test("the keypad moves from one amount to the next and keeps its room", async ({ page }) => {
+  await openSend(page);
+  await page.getByTestId("pay-options-fold").tap();
+  await page.getByTestId("pay-add-recipient").tap();
+  await page.getByTestId("pay-amount").tap();
+  await expect(page.getByTestId("amount-keypad")).toBeVisible();
+  await page.getByTestId("pay-more-2-amount").tap();
+  await key(page, "3");
+  await expect(page.getByTestId("pay-more-2-amount")).toHaveValue("3");
+  await expect(page.getByTestId("amount-keypad")).toHaveCount(1);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--keyboard-inset"))).not.toBe("");
+});
+
+test("Send's controls take at least a 44 pt press", async ({ page }) => {
+  await openSend(page);
+  for (const id of ["pay-paste", "pay-scan-open", "pay-from-fold", "pay-options-fold", "pay-continue", "pay-max"]) {
+    const box = (await page.getByTestId(id).boundingBox())!;
+    expect(box.height, id).toBeGreaterThanOrEqual(44);
+  }
+});

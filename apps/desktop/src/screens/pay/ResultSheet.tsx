@@ -4,6 +4,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
+import { device } from "../../app/device";
+import { PhoneOnly } from "../../components/adaptive";
 import { AmountText, DashButton, Icon } from "../../components/basics";
 import { DetailsPanel } from "../../components/ReviewSummary";
 import { CopyValue, DetailRow } from "../../components/detail";
@@ -29,9 +31,12 @@ export function ResultSheet({
   returnFocus,
   retrying,
   allowRetry = true,
+  to = null,
   onRetry,
   onDone,
 }: {
+  /** Who was paid, as the review named them (the phone's sent state says it under the amount). */
+  to?: string | null;
   outcome: Outcome;
   network: NetworkInfo;
   draft: DraftApi;
@@ -52,6 +57,7 @@ export function ResultSheet({
   const [tries, setTries] = useState(0);
   const shown = useDisplay(network);
   const unit = shown.name;
+  useEffect(() => device.haptic(outcome.kind === "sent" ? "success" : outcome.kind === "failed" ? "error" : "warning"), [outcome.kind]);
 
   const retryButton = useRef<HTMLButtonElement>(null);
   const retry = async () => {
@@ -109,6 +115,13 @@ export function ResultSheet({
         ) : (
           <>
             <AmountText className="result-amount" text={shown.full(outcome.amount)} unitName={unit} glyphFactor={0.8} />
+            {to && (
+              <PhoneOnly>
+                <p className="result-to" data-testid="pay-result-to">
+                  {t.rich("pay.result.to", { name: <span className="result-to-name verbatim">{to}</span> })}
+                </p>
+              </PhoneOnly>
+            )}
             {outcome.kind === "unknown" && (
               <p className="result-text" role="alert" data-testid="pay-result-text">
                 {t("pay.result.unknownText", { text: outcome.text })}
@@ -130,9 +143,16 @@ export function ResultSheet({
       ) : facts}
       <div className="sheet-actions" style={busy ? { display: "none" } : undefined}>
         {outcome.kind === "sent" && (
-          <DashButton variant="filledBlue" size="large" data-testid="pay-result-close" data-result-action onClick={() => onDone(false)}>
-            {t("transfer.outcome.done")}
-          </DashButton>
+          <>
+            <DashButton variant="filledBlue" size="large" data-testid="pay-result-close" data-result-action onClick={() => onDone(false)}>
+              {t("transfer.outcome.done")}
+            </DashButton>
+            <PhoneOnly>
+              <DashButton variant="tintedBlue" size="large" data-testid="pay-result-view" onClick={() => onDone(true)}>
+                {t("pay.result.view")}
+              </DashButton>
+            </PhoneOnly>
+          </>
         )}
         {outcome.kind === "unknown" && (
           <>

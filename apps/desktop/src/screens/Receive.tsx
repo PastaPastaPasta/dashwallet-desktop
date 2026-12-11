@@ -11,6 +11,9 @@ import type { AddressInfo, NetworkInfo, ReceiveRequest } from "../api/generated/
 import { keys, useBackend, usePlatformAddresses, usePlatformReceiveAddress, useQrMatrix, useShieldedSyncInfo, useReceiveAddress, useReceiveRequests, useReceiveUsername, useUsernameAllowed } from "../api/queries";
 import { withoutUsername } from "../api/username";
 import { useDebounced } from "../app/useDebounced";
+import { device } from "../app/device";
+import { FoldOnPhone, PhoneOnly } from "../components/adaptive";
+import { AmountInput } from "../components/AmountInput";
 import { AmountText, DashButton } from "../components/basics";
 import { CopyValue, DetailRow } from "../components/detail";
 import { QrCode, QrPlaceholder } from "../components/qr";
@@ -120,6 +123,11 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
           <div className={paid.length > 0 ? "receive-qr is-used" : "receive-qr"}>
             <Qr text={uri.data} label={t("receive.qr.ofAddress", { address: shown.address })} testId="receive-qr" />
           </div>
+          {typeof user === "string" && (
+            <PhoneOnly>
+              <p className="receive-username verbatim" data-testid="receive-username">{`@${user}`}</p>
+            </PhoneOnly>
+          )}
         </>
       )}
     </>,
@@ -136,6 +144,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
             <CopyDashButton variant="tintedBlue" data-testid="receive-copy-uri" disabled={!uri.data} why={t("receive.dash.linkNotReady")} text={uri.data ?? null}>
               {t("receive.dash.copyLink")}
             </CopyDashButton>
+            <ShareButton testId="receive-share" title={t("receive.dash.title")} text={uri.data ?? shown.address} />
             <DashButton variant="tintedBlue" data-testid="receive-new-address" onClick={() => void newAddress()}>
               {t("receive.dash.newAddress")}
             </DashButton>
@@ -208,6 +217,7 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
             <CopyDashButton variant="tintedBlue" data-testid="platform-receive-copy" text={address.data.address}>
               {t("receive.copyAddress")}
             </CopyDashButton>
+            <ShareButton testId="platform-receive-share" title={t("receive.platform.title")} text={address.data.address} />
           </div>
         </>
       )}
@@ -312,16 +322,15 @@ function RequestForm({ walletId, network, onCreated, inactive }: { walletId: str
       <div className="form-field">
         <label htmlFor={`${id}-amount`}>{t("receive.request.amount", { unit: fiat.unitName })}</label>
         <span className="amount-entry">
-          <input
+          <AmountInput
             id={`${id}-amount`}
             data-testid="request-amount"
             value={fiat.value}
-            inputMode="decimal"
             placeholder={t("receive.request.amountPlaceholder")}
             autoComplete="off"
             aria-invalid={!!amountError}
             aria-describedby={amountError ? `${id}-amount-error` : undefined}
-            onChange={(e) => fiat.onChange(e.target.value)}
+            onValue={fiat.onChange}
           />
           <FiatToggle entry={fiat} shown={shown} testId="request-amount-toggle" />
         </span>
@@ -369,6 +378,14 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
       <div className="request-qr">
         <Qr text={request.uri} label={t("receive.sheet.qrLabel", { address: request.address })} testId="request-qr" />
       </div>
+      <PhoneOnly>
+        <div className="request-share">
+          <CopyDashButton variant="tintedBlue" data-testid="request-copy-link" text={request.uri}>
+            {t("receive.sheet.copyLink")}
+          </CopyDashButton>
+          <ShareButton testId="request-share" title={title} text={request.uri} />
+        </div>
+      </PhoneOnly>
       <dl className="detail-list card-l1" data-testid="request-facts">
         <DetailRow label={t("receive.sheet.link")} testId="request-uri">
           <CopyValue value={request.uri} action={t("receive.sheet.copyLink")} />
@@ -529,12 +546,35 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
           {content.after}
         </section>
         <div className="receive-request" data-testid="receive-request-column">
-          <RequestForm walletId={walletId} network={network} onCreated={setShown} inactive={pool !== "dash"} />
+          <FoldOnPhone title={t("receive.request.phoneTitle")} note={t("receive.request.phoneNote")} testId="request-fold" disabled={pool !== "dash"}>
+            {(close) => (
+              <RequestForm
+                walletId={walletId}
+                network={network}
+                inactive={pool !== "dash"}
+                onCreated={(r) => {
+                  close();
+                  setShown(r);
+                }}
+              />
+            )}
+          </FoldOnPhone>
           {pool !== "dash" && !(pool === "platform" && platformOff) && <RequestUnavailable pool={pool} />}
         </div>
       </div>
       <RequestList walletId={walletId} network={network} onShow={setShown} />
       {shown && <RequestSheet walletId={walletId} request={shown} network={network} onClose={() => setShown(null)} />}
     </Page>
+  );
+}
+
+/** The OS share sheet for `text`, where the device has one (a phone); nothing elsewhere. */
+function ShareButton({ testId, title, text }: { testId: string; title: string; text: string }) {
+  const t = useT();
+  if (!device.info.capabilities.share) return null;
+  return (
+    <DashButton variant="tintedBlue" data-testid={testId} onClick={() => void device.share({ title, text })}>
+      {t("receive.share")}
+    </DashButton>
   );
 }

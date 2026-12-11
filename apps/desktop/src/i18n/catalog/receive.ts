@@ -2,6 +2,8 @@ import type { Tree } from "../core";
 
 export const receive = {
   copyAddress: "Copy address",
+  /** The OS share sheet, on a phone. */
+  share: "Share",
   selector: {
     label: "Receive in",
     dash: "Dash",
@@ -51,6 +53,9 @@ export const receive = {
     loadingUsername: "Loading username preference.",
     enterAmount: "Enter an amount first.",
     create: "Create request",
+    /** The phone's row that opens this form in a sheet. */
+    phoneTitle: "Request an amount",
+    phoneNote: "A QR code with the amount, on a new address",
   },
   sheet: {
     title: "Request payment to {to}",

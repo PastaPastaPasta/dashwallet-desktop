@@ -448,6 +448,8 @@
 /* ------------------------------------------------------------------ sheets: bottom sheets */
 
 [data-layout="compact"] .sheet-scrim {
+  /* A sheet sits on the keyboard (or the app's amount keypad), not under it. */
+  bottom: var(--keyboard-inset, 0px);
   place-items: end stretch;
   padding: calc(var(--safe-top) + var(--dw-space-xxl)) 0 0;
   animation: compact-fade var(--dw-motion-overlay) ease-out;
