@@ -16,6 +16,13 @@ use crate::dto::ThemeName;
 use crate::error::{AppError, EngineCode};
 use crate::updates::UpdateChannel;
 
+fn lenient_shortcuts<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<BTreeMap<String, Vec<String>>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(BTreeMap::deserialize(value).unwrap_or_default())
+}
+
 fn lenient_channel<'de, D: serde::Deserializer<'de>>(d: D) -> Result<UpdateChannel, D::Error> {
     let value = serde_json::Value::deserialize(d)?;
     Ok(UpdateChannel::deserialize(value).unwrap_or_default())
@@ -29,6 +36,31 @@ pub const DIGITS: std::ops::RangeInclusive<u8> = 2..=8;
 
 /// The longest auto-lock wait: 24 hours (IOS-015).
 pub const MAX_AUTO_LOCK_SECS: u32 = 86_400;
+
+/// The most shortcuts one wallet's Home bar keeps.
+pub const MAX_HOME_SHORTCUTS: usize = 8;
+
+/// The most wallets whose Home bar is kept.
+const MAX_SHORTCUT_WALLETS: usize = 256;
+
+/// A wallet id (lowercase hex) or a shortcut id (`camelCase` letters and
+/// digits), at most 64 bytes.
+fn is_shortcut_key(s: &str, hex: bool) -> bool {
+    (1..=64).contains(&s.len())
+        && s.bytes().all(|b| {
+            if hex {
+                b.is_ascii_digit() || (b'a'..=b'f').contains(&b)
+            } else {
+                b.is_ascii_alphanumeric()
+            }
+        })
+}
+
+fn shortcuts_ok(wallet: &str, ids: &[String]) -> bool {
+    is_shortcut_key(wallet, true)
+        && ids.len() <= MAX_HOME_SHORTCUTS
+        && ids.iter().all(|id| is_shortcut_key(id, false))
+}
 
 /// The auto-lock waits a file may hold, in seconds.
 const AUTO_LOCK_SECS: std::ops::RangeInclusive<u32> = 1..=MAX_AUTO_LOCK_SECS;
@@ -88,6 +120,11 @@ pub struct UiSettings {
     pub bitrefill_gift_cards_networks: Vec<String>,
     /// Networks on which the user enabled experimental WalletConnect.
     pub wallet_connect_networks: Vec<String>,
+    /// Home's shortcut bar as each wallet's user arranged it: wallet id to
+    /// shortcut ids in order, at most 8. A wallet not listed shows the
+    /// default bar; the renderer skips an id this build does not offer.
+    #[serde(deserialize_with = "lenient_shortcuts")]
+    pub home_shortcuts: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for UiSettings {
@@ -109,6 +146,7 @@ impl Default for UiSettings {
             ctx_gift_cards_networks: Vec::new(),
             bitrefill_gift_cards_networks: Vec::new(),
             wallet_connect_networks: Vec::new(),
+            home_shortcuts: BTreeMap::new(),
         }
     }
 }
@@ -198,6 +236,16 @@ impl UiSettings {
         {
             return Err(AppError::invalid_argument("language must be a BCP 47 tag"));
         }
+        if self.home_shortcuts.len() > MAX_SHORTCUT_WALLETS
+            || !self
+                .home_shortcuts
+                .iter()
+                .all(|(wallet, ids)| shortcuts_ok(wallet, ids))
+        {
+            return Err(AppError::invalid_argument(
+                "home shortcuts must be up to 8 ids per wallet id",
+            ));
+        }
         Ok(())
     }
 
@@ -223,6 +271,11 @@ impl UiSettings {
         }
         // WalletConnect is testnet-only: drop mainnet even if edited by hand.
         self.wallet_connect_networks.retain(|n| n == "testnet");
+        self.home_shortcuts
+            .retain(|wallet, ids| shortcuts_ok(wallet, ids));
+        if self.home_shortcuts.len() > MAX_SHORTCUT_WALLETS {
+            self.home_shortcuts.clear();
+        }
         self
     }
 }
@@ -324,6 +377,10 @@ mod tests {
             ctx_gift_cards_networks: vec!["mainnet".into()],
             bitrefill_gift_cards_networks: vec!["mainnet".into()],
             wallet_connect_networks: vec!["testnet".into()],
+            home_shortcuts: BTreeMap::from([(
+                "ab".repeat(32),
+                vec!["scan".into(), "send".into(), "buyDash".into()],
+            )]),
         };
         write(dir.path(), &s).unwrap();
         assert_eq!(read(dir.path()), s);
@@ -558,6 +615,48 @@ mod tests {
         assert!(!is_language_tag(&"e".repeat(MAX_LANGUAGE_LEN + 1)));
         assert!(!is_language_tag(&format!("en-{}", "-".repeat(64))));
         assert!(is_language_tag("en-Latn-US"));
+    }
+
+    #[test]
+    fn home_shortcuts_are_checked_on_write_and_cleaned_on_read() {
+        let dir = root();
+        let wallet = "ab".repeat(32);
+        let with = |ids: &[&str]| UiSettings {
+            home_shortcuts: BTreeMap::from([(
+                wallet.clone(),
+                ids.iter().map(|s| s.to_string()).collect(),
+            )]),
+            ..UiSettings::default()
+        };
+        assert!(with(&[]).check().is_ok());
+        assert!(with(&["receive"; 8]).check().is_ok());
+        assert!(with(&["receive"; 9]).check().is_err());
+        assert!(with(&["../x"]).check().is_err());
+        let bad_wallet = UiSettings {
+            home_shortcuts: BTreeMap::from([("Main".into(), vec![])]),
+            ..UiSettings::default()
+        };
+        assert!(bad_wallet.check().is_err());
+
+        std::fs::write(
+            path(dir.path()),
+            format!(
+                r#"{{"unit":"milliDash","homeShortcuts":{{"{wallet}":["scan","send"],"x y":["send"],"cd":["a b"]}}}}"#
+            ),
+        )
+        .unwrap();
+        let read = read(dir.path());
+        assert_eq!(read.home_shortcuts, with(&["scan", "send"]).home_shortcuts);
+        assert_eq!(read.unit, DisplayUnit::MilliDash);
+
+        std::fs::write(
+            path(dir.path()),
+            r#"{"unit":"milliDash","homeShortcuts":[1,2]}"#,
+        )
+        .unwrap();
+        let read = super::read(dir.path());
+        assert!(read.home_shortcuts.is_empty());
+        assert_eq!(read.unit, DisplayUnit::MilliDash, "the rest stays");
     }
 
     #[test]

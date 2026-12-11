@@ -93,7 +93,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const trailing = trailingStatus(row.status);
   const date = rowDate(row);
   const shown = shownAmount(row.amount, row.txType);
-  const amount = ctx.display.compact(shown.duffs, shown.signed);
+  const amount = ctx.display.brief(shown.duffs, shown.signed);
   const letters = contactLetters(row.counterparty);
   const aside = decor?.party ? null : contactAside(row, title);
   const leading =
@@ -159,7 +159,7 @@ function MixingGroupView({ group, ctx, onOpen, decorate }: { group: MixingGroup;
           </span>
           {shown && (
             <span className="tx-row-trailing">
-              <AmountText className="tx-row-amount" text={ctx.display.compact(shown.duffs, shown.signed)} unitName={ctx.display.name} />
+              <AmountText className="tx-row-amount" text={ctx.display.brief(shown.duffs, shown.signed)} unitName={ctx.display.name} />
               <FiatLine fiat={ctx.fiat} duffs={shown.duffs} hidden={ctx.discreet} className="tx-row-fiat" testId={`${testId}-fiat`} />
             </span>
           )}

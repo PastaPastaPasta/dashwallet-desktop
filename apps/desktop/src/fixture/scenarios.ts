@@ -6,7 +6,7 @@
 import { PORTRAIT_AVATARS } from "./avatarFixtures";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
-import type { AppError, AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
+import type { AppError, AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
 import { sampleConnectedApps } from "./connect";
@@ -23,7 +23,7 @@ import { newPendingWorld, PLATFORM_PAYEE, sendTerms, type PendingWorld } from ".
 import { scanWorld, type ScanWorld } from "./scan";
 import { holdShielded } from "./shielded";
 import { coinjoinScenarios, newCoinJoinWorld, type CoinJoinWorld } from "./coinjoin";
-import { newRatesWorld, onMainnet, ratesScenarios, withPrices, type RatesWorld } from "./rates";
+import { newRatesWorld, onMainnet, ratesScenarios, withPrices, withTestnetPrices, type RatesWorld } from "./rates";
 import { newUpdatesWorld, type UpdatesWorld } from "./updates";
 import { governanceScenarios, newGovernanceWorld, type GovernanceWorld } from "./governance";
 import { masternodesScenarios, noMasternodesWorld, type MasternodesWorld } from "./masternodes";
@@ -48,6 +48,8 @@ export interface FixtureWallet {
   scanHeight?: number | null;
   /** Dropped payments whose notice was dismissed. */
   droppedSeen?: string[];
+  /** Private notes and chosen tax categories by txid (`tx_notes` in the wallet's store). */
+  notes?: Record<string, TxNote>;
 }
 
 /** A 4 x 4 PNG in the DashPay blue: the fixture's avatar thumbnail (DP4-02). */
@@ -82,6 +84,8 @@ export interface World {
   /** `open_network` refuses a data folder others can change, before anything else: every open, a
    * restart's included, until a test clears it (the user changed the folder's permissions). */
   openNotPrivate?: NotPrivateData;
+  /** The shell answers `shell_sync` with `app.screen_capture_unavailable` while a secret is shown. */
+  captureUnavailable?: boolean;
   /** `open_network` fails with StorageInUse: `retryable`, once (Try again opens it); otherwise
    * every open until `restart_app`. */
   storageHeld?: { retryable: boolean };
@@ -2562,6 +2566,11 @@ const SCENARIOS = {
   "fiat-first-run": (t): World => onMainnet(buildWorld("no-wallet", t)),
   /** `dashpay-registered` with prices: paying a contact with the fiat toggle. */
   "fiat-contacts": (t): World => withPrices(buildWorld("dashpay-registered", t)),
+  /** `dashpay-registered` on Testnet with Mainnet's price: the phone's money flows with fiat. */
+  "fiat-testnet-dashpay": (t): World => withTestnetPrices(buildWorld("dashpay-registered", t)),
+  /** A funded wallet whose Shielded and Platform hold nothing and were never used, with prices: a
+   * phone's Home shows one balance. */
+  "fiat-testnet-dash-only": (t): World => withTestnetPrices(withEmptyPools(base(t))),
   /** Platform protocol version not learned yet (`null`). */
   "protocol-unknown": (t): World => ({ ...base(t, "default", true), protocolCompatibility: { networkVersion: null, supportedVersion: 15 } }),
   /** Platform protocol version equal to this build's supported version (`15`). */

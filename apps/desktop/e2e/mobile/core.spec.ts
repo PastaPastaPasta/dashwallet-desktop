@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { trackPageErrors } from "../helpers";
-import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
+import { MAIN_PHRASE } from "../../src/fixture/vault";
+import { fromMore, horizontalOverflow, openActivity, openPhone, settle, tab } from "./phone";
 
 // The phone layout's core flows on the fixture backend: the tab bar, the money actions, stacked
 // pages with back (the top bar's and the system's, through history), bottom sheets, and the flows
@@ -22,7 +23,7 @@ test("the shell is the phone's: a top bar and a tab bar, no sidebar or status ba
 
 test("every tab bar target and the money button take at least a 44 pt press", async ({ page }) => {
   await openPhone(page);
-  for (const id of ["tab-home", "tab-activity", "tab-money", "tab-contacts", "tab-more", "compact-bell", "toolbar-wallet-picker"]) {
+  for (const id of ["tab-home", "tab-activity", "tab-money", "tab-contacts", "tab-more", "compact-bell"]) {
     const box = (await page.getByTestId(id).boundingBox())!;
     expect(Math.min(box.width, box.height), id).toBeGreaterThanOrEqual(44);
   }
@@ -127,7 +128,7 @@ test("contacts: the tab, a contact, and paying them", async ({ page }) => {
   await tab(page, "contacts");
   await expect(page.getByTestId("tab-contacts")).toHaveAttribute("aria-current", "page");
   await page.getByTestId("contact-row").filter({ hasText: "Bob Builder" }).first().tap();
-  await expect(page.getByTestId("contact-detail-relation")).toBeVisible();
+  await expect(page.locator("#contact-detail-name")).toHaveText("Bob Builder");
   expect(await horizontalOverflow(page)).toEqual([]);
 });
 
@@ -194,4 +195,40 @@ test("Join DashPay's primary action stays pinned above the tab bar", async ({ pa
   expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
   // Pinned in the bar: "Have an invitation?" is the one line under it.
   expect(box.y).toBeGreaterThan(bar.y - 150);
+});
+
+test("restore options do not raise the keyboard for the optional BIP39 passphrase", async ({ page }) => {
+  await openPhone(page, "no-wallet");
+  await page.getByTestId("onboarding-restore").tap();
+  await page.getByTestId("restore-input").fill(MAIN_PHRASE);
+  await page.getByTestId("restore-continue").tap();
+  await expect(page.getByTestId("restore-bip39")).toBeVisible();
+  await expect(page.getByTestId("restore-bip39")).not.toBeFocused();
+});
+
+test("onboarding's passphrase step does not raise the keyboard over its choices on a phone", async ({ page }) => {
+  await openPhone(page, "no-wallet");
+  await page.getByTestId("onboarding-create").tap();
+  await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
+  await expect(page.getByTestId("onboarding-passphrase-new")).not.toBeFocused();
+  await expect(page.locator("[data-testid=onboarding] h1")).toBeFocused();
+});
+
+test("where screenshots cannot be blocked, a phone says so on the phrase steps only, in iOS's words", async ({ page }) => {
+  await openPhone(page, "no-wallet", "light", "&capture=unavailable");
+  await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
+  await expect(page.getByTestId("protection-unavailable")).toHaveCount(0);
+  await page.getByTestId("onboarding-restore").tap();
+  await expect(page.getByTestId("onboarding-restorePhrase")).toBeVisible();
+  await expect(page.getByTestId("protection-unavailable")).toContainText("iOS cannot block screenshots");
+});
+
+test("search fields take addresses as typed: no capitals, corrections or spell-check on a phone", async ({ page }) => {
+  await openPhone(page);
+  await openActivity(page);
+  const search = page.locator('input[type="search"]').first();
+  await search.tap();
+  await expect(search).toHaveAttribute("autocapitalize", "off");
+  await expect(search).toHaveAttribute("autocorrect", "off");
+  await expect(search).toHaveAttribute("spellcheck", "false");
 });

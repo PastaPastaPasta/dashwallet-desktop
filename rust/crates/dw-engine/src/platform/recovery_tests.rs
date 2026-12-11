@@ -3792,8 +3792,8 @@ fn opus_probe_b_pre_e0_10b_data_starts_unverified_and_is_refetched() {
     // payment-lock inputs, BL-229's governance registrations, MG-06's
     // proposals, MG-04's ProTx operations, MG-04b's shared sessions and
     // standbys, MP-01's price stamps, the requests' username choice, MG-13's
-    // withdrawals and payout barriers), which such a build never had, or the
-    // runner refuses the gap below them.
+    // withdrawals and payout barriers, the transactions' notes), which such a
+    // build never had, or the runner refuses the gap below them.
     let conn = rusqlite::Connection::open(&appdb).unwrap();
     let drop_triggers: String = conn
         .query_row(
@@ -3824,6 +3824,7 @@ fn opus_probe_b_pre_e0_10b_data_starts_unverified_and_is_refetched() {
              DROP TABLE mg_proposals;
              DROP TABLE mg_proposals_kept;
              DROP TABLE tx_fiat;
+             DROP TABLE tx_notes;
              ALTER TABLE receive_requests DROP COLUMN include_username;
              DELETE FROM refinery_schema_history WHERE version >= 2026101101;
              DELETE FROM settings_kv WHERE key = 'trust.fallback_used_at';",
@@ -4069,6 +4070,78 @@ fn an_off_while_the_first_seen_write_is_held_stamps_nothing() {
         assert!(seen(txid), "the first-seen time is written either way");
         assert_eq!(stamped(txid), !off, "stamped unless turned off meanwhile");
     }
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// Testnet shows Mainnet's price for display, and stamps nothing: a
+/// first-seen Testnet transaction gets no fiat stamp although the price is
+/// fresh. A local test network shows no price at all, and closing Testnet
+/// turns prices off again.
+#[test]
+fn testnet_shows_the_price_but_stamps_nothing() {
+    use key_wallet::transaction_checking::TransactionContext;
+
+    use crate::rates::{RateState, RatesOff};
+
+    let dir = dw_testutil::private_tempdir();
+    let now = crate::coins::now_secs();
+    crate::rates::fresh_rates_file_for_tests(&dir.path().join("data"), "USD", "49.0967", now);
+    let engine = engine(dir.path());
+    let opts = || SessionOptions {
+        dapi_addresses: vec!["http://127.0.0.1:1".into()],
+        quorum_url: Some("http://127.0.0.1:1".into()),
+        spv_peers: vec!["127.0.0.1:1".into()],
+        ..Default::default()
+    };
+    let r = engine
+        .block_on(engine.open_network(DashNetwork::Regtest, opts()))
+        .unwrap();
+    assert_eq!(
+        engine.rates().status().state,
+        RateState::Off(RatesOff::NotMainnet),
+        "a local test network shows no price"
+    );
+    let s = engine
+        .block_on(engine.open_network(DashNetwork::Testnet, opts()))
+        .unwrap();
+    let view = engine.rates().status();
+    assert_eq!(view.state, RateState::Fresh, "Testnet shows the price");
+    assert_eq!(view.rate.unwrap().price, "49.0967");
+    assert!(s.hub.stamp_rate().is_none(), "Testnet has no stamping rate");
+    assert!(r.hub.stamp_rate().is_none(), "nor has Regtest");
+
+    engine.block_on(s.vault_op(|v| v.create(None))).unwrap();
+    let id = restore(&engine, &s);
+    let db = s.live().unwrap().appdb;
+    let txid = crate::rates::tests::stamps::add_seen_to(
+        &s.hub,
+        id,
+        5,
+        TransactionContext::Mempool,
+        Some(now),
+    );
+    s.hub.pump.mark_history(id, Some(&[txid]));
+    wait_until("the first-seen write", || {
+        db.tx_seen_times(&id.to_string())
+            .unwrap()
+            .iter()
+            .any(|(t, _)| *t == txid.to_string())
+    });
+    assert!(
+        db.tx_fiat(&id.to_string()).unwrap().is_empty(),
+        "a Testnet transaction is never stamped"
+    );
+
+    assert!(
+        engine
+            .block_on(engine.close_network(DashNetwork::Testnet))
+            .unwrap()
+    );
+    assert_eq!(
+        engine.rates().status().state,
+        RateState::Off(RatesOff::NotMainnet),
+        "closing Testnet turns the price off again"
+    );
     engine.block_on(engine.shutdown()).unwrap();
 }
 

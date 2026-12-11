@@ -40,10 +40,12 @@ describe("the compact stylesheets", () => {
   it("include every area's compact-<area>.css", () => {
     expect(FILES).toContain("compact.css");
     expect(FILES).toContain("compact-core.css");
+    expect(FILES).toContain("compact-history.css");
     expect(FILES).toContain("compact-dashpay.css");
     expect(FILES).toContain("compact-money.css");
     expect(FILES).toContain("compact-polish.css");
     expect(FILES).toContain("compact-explore.css");
+    expect(FILES).toContain("compact-advanced.css");
   });
 
   it("are each imported after compact.css", () => {
@@ -75,3 +77,12 @@ describe("the compact stylesheets' order", () => {
     for (const f of FILES.filter((x) => x !== "compact.css")) expect(at(f), f).toBeGreaterThan(at("compact.css"));
   });
 });
+
+describe("the keyboard rules", () => {
+  it("also follow iOS's data-keyboard, where the web view ends at the keyboard and --keyboard-inset stays unset", () => {
+    const keyed = selectors(CSS).filter((s) => s.includes('[style*="--keyboard-inset"]'));
+    expect(keyed.length).toBeGreaterThan(0);
+    for (const s of keyed) expect(s, s).toContain("[data-keyboard]");
+  });
+});
+

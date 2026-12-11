@@ -18,6 +18,11 @@ export const components = {
   overflow: {
     more: "More actions",
   },
+  /** A phone's − and + beside a whole-number setting; `name` is the setting's. */
+  stepper: {
+    less: "Decrease {name}",
+    more: "Increase {name}",
+  },
   /** The ways to read a QR code, one group of equal buttons wherever a screen takes one. */
   qrSources: {
     group: "Scan a QR code",
@@ -82,10 +87,11 @@ export const components = {
   phrase: {
     preparing: "Preparing…",
     failed: "DashPay Desktop could not keep this window out of screenshots and screen sharing, so it will not show or take a recovery phrase.",
-    "failed@mobile": "DashPay Desktop could not keep its screen out of screenshots and screen recordings, so it will not show or take a recovery phrase.",
+    "failed@mobile": "DashPay could not keep its screen out of screenshots and screen recordings, so it will not show or take a recovery phrase.",
     failedKeys: "DashPay Desktop could not keep this window out of screenshots and screen sharing, so it will not take a seed or private key.",
-    "failedKeys@mobile": "DashPay Desktop could not keep its screen out of screenshots and screen recordings, so it will not take a seed or private key.",
+    "failedKeys@mobile": "DashPay could not keep its screen out of screenshots and screen recordings, so it will not take a seed or private key.",
     unavailable: "Screenshot and screen-recording protection is not available on this platform. Write down what you need in a safe place and avoid taking screenshots.",
+    "unavailable@ios": "iOS cannot block screenshots. DashPay hides this screen in the app switcher and in screen recordings; write the words on paper, not in a screenshot.",
     tryAgain: "Try again",
     label: "Recovery phrase",
     suggestions: "Suggestions",

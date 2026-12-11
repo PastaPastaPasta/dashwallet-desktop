@@ -101,7 +101,8 @@ const SHOTS: Shot[] = [
     go: async (p) => {
       await fromMore(p, "swap");
       await p.getByTestId("dex-start-buy").tap();
-      await p.getByLabel("Search by symbol, name, or network").fill("btc");
+      await p.getByTestId("dex-asset-fold").tap();
+      await p.getByLabel("Search coins").fill("btc");
       await p.getByTestId("dex-asset-BTC.BTC").tap();
       await p.getByTestId("dex-buy-amount").fill("0.01");
       await p.getByTestId("dex-buy-dry-quote").waitFor();

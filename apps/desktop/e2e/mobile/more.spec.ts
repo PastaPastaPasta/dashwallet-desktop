@@ -14,8 +14,11 @@ async function noSideways(page: Page) {
 test("More names what each row is for, and search finds a row by it", async ({ page }) => {
   await openPhone(page);
   await tab(page, "more");
+  await page.getByTestId("more-advanced-toggle").tap();
   await expect(page.getByTestId("more-coinJoin")).toContainText("Mix your coins for privacy");
+  await page.getByTestId("more-tools").tap();
   await expect(page.getByTestId("more-tools-psbt")).toContainText("Sign transactions made elsewhere");
+  await page.goBack();
   await page.getByTestId("more-search").fill("privacy");
   await expect(page.getByTestId("more-results").getByTestId("more-coinJoin")).toBeVisible();
   await noSideways(page);
@@ -251,4 +254,11 @@ test("the console's command line stays pinned at the bottom", async ({ page }) =
   await expect(line).toHaveAttribute("enterkeyhint", "send");
   await expect(page.locator(".action-bar").filter({ has: line })).toHaveCSS("position", "fixed");
   await expect(page.getByTestId("tools-information")).toHaveCount(0);
+});
+
+test("Backups' import card names the phone app DashPay", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-backups");
+  await expect(page.getByTestId("settings-import-card")).toContainText("A DashPay backup");
+  await expect(page.getByTestId("settings-import-card")).not.toContainText("Desktop");
 });

@@ -56,6 +56,13 @@ fn close_load_wait(_session: &NetworkSession) -> Duration {
     CLOSE_LOAD_WAIT
 }
 
+/// Networks whose wallets show fiat values: Mainnet, and Testnet at
+/// Mainnet's price so a test wallet looks as a real one does. Display only:
+/// only Mainnet stamps transactions with a price (`stamp_rate`).
+pub(crate) fn shows_prices(network: &DashNetwork) -> bool {
+    matches!(network, DashNetwork::Mainnet | DashNetwork::Testnet)
+}
+
 /// Why [`Engine::close_network_unless_busy`] left the session open.
 #[derive(Debug)]
 pub enum CloseRefused<B> {
@@ -340,7 +347,9 @@ impl Engine {
                 sessions.insert(network.clone(), Arc::clone(&session));
                 if network == DashNetwork::Mainnet {
                     session.hub.set_rates(Arc::downgrade(&shared.rates));
-                    shared.rates.mainnet_opened();
+                }
+                if shows_prices(&network) {
+                    shared.rates.priced_opened();
                 }
                 shared.sink.emit(EngineEvent::SessionOpened { network });
                 Ok(session)
@@ -559,8 +568,8 @@ impl Engine {
             }
             let _loads = hold.commit();
             sessions.remove(&network);
-            if network == DashNetwork::Mainnet {
-                shared.rates.mainnet_closed();
+            if shows_prices(&network) {
+                shared.rates.priced_closed();
             }
             session.close().await;
             Ok(true)
@@ -579,8 +588,8 @@ impl Engine {
                     session.platform.hook_fence.close();
                 }
                 for (network, session) in drained {
-                    if network == DashNetwork::Mainnet {
-                        shared.rates.mainnet_closed();
+                    if shows_prices(&network) {
+                        shared.rates.priced_closed();
                     }
                     session.close().await;
                 }

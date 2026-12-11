@@ -167,7 +167,7 @@ test("status bar: light icons over Home's band, the theme's elsewhere", async ({
 });
 
 test("Home: History links See all to Activity; the switcher is a bottom sheet a tap outside closes", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, "two-wallets");
   await page.getByTestId("hero").waitFor();
   await expect(page.getByTestId("history-header").getByRole("button", { name: "Filter" })).toBeHidden();
   await page.getByTestId("history-see-all").tap();

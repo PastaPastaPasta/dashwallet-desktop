@@ -179,7 +179,8 @@ for (const theme of THEMES) {
     test("recovery phrase: a full-height sheet, the words on a card of their own", async ({ page }, info) => {
       await openPhone(page, "funded", theme);
       await fromMore(page, "settings-wallets");
-      await page.getByTestId("settings-recovery-phrase").tap();
+      // A phone opens it from the wallet's own row.
+      await page.getByTestId("settings-wallet-list").locator('[data-testid$="-phrase"]').first().tap();
       const passphrase = page.getByTestId("recovery-phrase").locator("input[type=password]");
       await passphrase.fill("demo");
       await shot(page, info, theme, "11-recovery-confirm");
@@ -220,8 +221,9 @@ for (const theme of THEMES) {
       await openPhone(page, "funded", theme);
       await fromMore(page, "tools-coinSelection");
       await page.getByTestId("coin-table").first().waitFor();
-      const ys = await page.locator(".tool-chips > .dash-button").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
-      expect(new Set(ys).size).toBe(1);
+      const boxes = await page.locator(".tool-chips > .dash-button:visible").evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ top: Math.round(r.top), right: r.right })));
+      expect(new Set(boxes.map((b) => b.top)).size).toBe(1);
+      for (const b of boxes) expect(b.right).toBeLessThanOrEqual(page.viewportSize()!.width);
       expect(await horizontalOverflow(page)).toEqual([]);
       await shot(page, info, theme, "15-coin-selection");
     });

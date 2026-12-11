@@ -8,6 +8,9 @@ export const home = {
     "show@mobile": "Tap to show balance",
     hide: "Click to hide balance",
     "hide@mobile": "Tap to hide balance",
+    /** A phone shortens the hero (W4): a tap shows every decimal, the eye in the top bar hides it. */
+    whole: "Tap to show every decimal",
+    shorter: "Tap to show fewer decimals",
     unavailableTitle: "Not available until sync completes",
     unavailable: "Balance unavailable",
     /** A breakdown amount that could not be read; shown as "—", said to screen readers. */
@@ -26,7 +29,7 @@ export const home = {
   },
   /** The breakdown under the hero: each pool's name and what it is. */
   pools: {
-    core: { title: "Core", subtitle: "Dash wallet" },
+    core: { title: "Core", "title@mobile": "Dash", subtitle: "Dash wallet" },
     mixing: { title: "Mixing", subtitle: "CoinJoin in progress" },
     mixed: { title: "Mixed", subtitle: "CoinJoin funds" },
     shielded: { title: "Shielded", subtitle: "Private balance" },
@@ -34,11 +37,19 @@ export const home = {
   },
   mixed: { mixing: "Mixing" },
   poolInfo: {
-    mixing: { title: "Mixing balance", text: "Funds handed to CoinJoin that are not fully mixed yet. They show as Mixed once mixing finishes them. Stopping mixing returns to Core the Dash wallet funds set aside for mixing that are not in denominations yet. A payment from the Dash wallet can still use those funds, and mixing then takes less." },
+    /** A phone shows balances shortened (W4); a pool's sheet gives the whole amount. */
+    exact: "Exact balance: {amount}",
+    mixing: {
+      title: "Mixing balance",
+      text: "Funds handed to CoinJoin that are not fully mixed yet. They show as Mixed once mixing finishes them. Stopping mixing returns to Core the Dash wallet funds set aside for mixing that are not in denominations yet. A payment from the Dash wallet can still use those funds, and mixing then takes less.",
+      "text@mobile": "Dash that CoinJoin is still mixing. It shows as Mixed once it is done. A payment from Dash can still use it, and mixing then takes less.",
+    },
     mixed: { title: "Mixed balance", text: "Fully mixed CoinJoin funds. Choose Mixed in Send to spend them." },
     core: {
       title: "Dash wallet",
+      "title@mobile": "Dash",
       text: "Transparent Dash funds live on the Core chain. They can be sent to any Dash address and moved into Shielded or Platform when those pools are available.",
+      "text@mobile": "Your everyday Dash. Send it to any Dash address, or move it into Shielded or Platform.",
     },
     shielded: {
       title: "Shielded balance",
@@ -121,6 +132,51 @@ export const home = {
     send: "Send",
     backup: "Back up",
     scan: "Scan",
+    transfer: "Transfer",
+    payContact: "Pay contact",
+    requestAmount: "Request",
+    swap: "Swap",
+    explore: "Explore",
+    coinJoin: "CoinJoin",
+    shielded: "Shielded",
+    walletConnect: "WalletConnect",
+    activity: "Activity",
+    lock: "Lock",
+    /** The bar's own button, and its long press, open the editor. */
+    edit: "Edit shortcuts",
+    /** What each destination does, in the editor's list. */
+    hints: {
+      receive: "Show your address and QR code",
+      send: "Pay an address, a contact or a link",
+      scan: "Pay from a QR code",
+      transfer: "Move Dash between your balances",
+      payContact: "Pay someone in your contacts",
+      requestAmount: "Ask for a set amount with a QR code",
+      swap: "Swap Dash and other coins",
+      explore: "Gift cards and places to spend Dash",
+      coinJoin: "Mix coins for more privacy",
+      shielded: "Move Dash into your Shielded balance",
+      backup: "Back up your recovery phrase",
+      walletConnect: "Connect to a web app",
+      activity: "See all your transactions",
+      lock: "Lock the wallet now",
+    },
+    editor: {
+      title: "Edit shortcuts",
+      intro: "Choose the four actions at the top of Home. Pick a slot, then what goes in it.",
+      "intro@mobile": "Choose the four actions at the top of Home. Tap a slot, then what goes in it.",
+      /** The bar's slots, as buttons; {position} counts from 1, {name} is what is in it. */
+      slot: "Slot {position}: {name}",
+      slots: "Shortcuts on Home",
+      /** The list under the slots; {position} is the chosen slot. */
+      choose: "Put in slot {position}",
+      onHome: "On Home",
+      moveLeft: "Move left",
+      moveRight: "Move right",
+      reset: "Use the defaults",
+      done: "Done",
+      failed: "Your shortcuts couldn’t be saved. Try again.",
+    },
   },
   backupReminder: {
     title: "Back up your wallet",

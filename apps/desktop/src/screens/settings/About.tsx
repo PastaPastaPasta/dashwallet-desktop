@@ -1,21 +1,29 @@
 // Settings ▸ About (QT-018, QT-153, IOS-107): the versions, the network and where its data is, and
 // updates (PK-03), and the license (UX-SPEC §4.18).
-// Help ▸ About keeps U-01's small sheet. Command-line options (D22) are not shown yet; support is a
-// link to where problems are reported.
+// Help ▸ About keeps U-01's small sheet. Command-line options (D22) are not shown yet. Report a
+// problem composes redacted diagnostics (app/supportReport.ts) to share or copy, beside the link to
+// where problems are reported.
 
 import { device } from "../../app/device";
 import { useId, useState } from "react";
 import type { ProjectLinkName } from "../../api/generated/types";
 import { isAppError, type Backend } from "../../api/backend";
 import { Model, useModel } from "../../onboarding/model";
-import { useBackend, useBackupDirectory, useNodeInfo } from "../../api/queries";
+import { useBackend, useBackupDirectory, useNodeInfo, useSyncStatus } from "../../api/queries";
+import { useCompact } from "../../app/layout";
+import { supportReport } from "../../app/supportReport";
 import { DashButton } from "../../components/basics";
+import { CopiedLabel } from "../../components/copy";
+import { copyWithToast } from "../../components/toast";
 import { useLaunch } from "../../app/App";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { useT } from "../../i18n";
 import { NotYetRow, pendingText, SettingsCard } from "./parts";
 import { UpdatesCard } from "./Updates";
 import { Sheet } from "../../components/sheet";
+import { CompactOnly, RegularOnly } from "../../components/adaptive";
+import { usePushedPane } from "../../components/PushedPane";
+import { networkName } from "../../network/choice";
 
 /** The sentence with its `{url}` as selectable text and a copy button, wherever a translation puts it. */
 export function FailedLink({ url }: { url: string }) {
@@ -26,7 +34,7 @@ export function FailedLink({ url }: { url: string }) {
 /** The URL a failed `open_project_link` names; null for a failure without one. */
 export const failedLinkUrl = (e: unknown) => (isAppError(e) && e.data?.kind === "link" ? e.data.url : null);
 
-/** The links, the warning under Report a problem, and a failed open's link to copy. */
+/** The links, the warning under the issue tracker, and a failed open's link to copy. */
 export function ProjectLinksView({ failed, onOpen }: { failed: { url: string | null } | null; onOpen: (link: ProjectLinkName) => void }) {
   const t = useT();
   const hintId = useId();
@@ -34,7 +42,7 @@ export function ProjectLinksView({ failed, onOpen }: { failed: { url: string | n
     <SettingsCard title={t("settings.about.links.title")} testId="settings-about-links">
       <div className="settings-row">
         <DashButton variant="plainBlue" data-testid="settings-link-issues" aria-describedby={`${hintId}-issues`} onClick={() => onOpen("issues")}>
-          {t("settings.about.links.issues")}
+          {t("settings.about.links.issueTracker")}
         </DashButton>
         <p id={`${hintId}-issues`} className="field-hint settings-hint" data-testid="settings-link-issues-hint">
           {t("settings.about.links.issuesHint")}
@@ -81,6 +89,13 @@ export class LinkOpener extends Model {
       this.changed();
     }
   }
+
+  /** Forgets a failure shown (a phone's list it was tapped in has closed). */
+  clear() {
+    if (this.failed === null) return;
+    this.failed = null;
+    this.changed();
+  }
 }
 
 /** Support and the project's pages, opened in the browser by Rust (the renderer has no opener). */
@@ -91,19 +106,32 @@ function ProjectLinksCard() {
   return <ProjectLinksView failed={opener.failed} onOpen={(link) => void opener.open(link)} />;
 }
 
-function SupportSheet({ onClose }: { onClose: () => void }) {
+export function SupportSheet({ onClose }: { onClose: () => void }) {
   const t = useT();
   const backend = useBackend();
   const launch = useLaunch();
   const node = useNodeInfo();
+  const sync = useSyncStatus().raw;
+  const compact = useCompact();
   const [kind, setKind] = useState<"issue" | "feature">("issue");
-  const report = [
-    `Type: ${kind === "issue" ? "Issue" : "Feature request"}`,
-    `${t("settings.about.version")}: ${launch.buildVersion}`,
-    `${t("settings.about.engine")}: ${launch.engineVersion}`,
-    `${t("settings.about.network")}: ${launch.network.dirName}`,
-    node.data ? `${t("settings.about.userAgent")}: ${node.data.userAgent}` : `${t("settings.about.userAgent")}: ${t("settings.about.support.unavailable")}`,
-  ].join("\n");
+  const [copied, setCopied] = useState(false);
+  const report = supportReport({
+    kind,
+    appVersion: launch.buildVersion,
+    engineVersion: launch.engineVersion,
+    network: launch.network.dirName,
+    os: device.info.os,
+    mobile: device.info.mobile,
+    layout: compact ? "compact" : "regular",
+    language: t.language.tag,
+    userAgent: node.data?.userAgent ?? null,
+    sync: sync ?? null,
+  });
+  const copy = async () => setCopied(await copyWithToast(report));
+  // A phone hands it to the share sheet; with none (or a computer), it is copied.
+  const send = async () => {
+    if (!(await device.share({ title: t("settings.about.support.title"), text: report }))) await copy();
+  };
   return (
     <Sheet title={t("settings.about.support.title")} width="small" testId="contact-support" onClose={onClose}>
       <p className="sheet-text">{t("settings.about.support.intro")}</p>
@@ -116,14 +144,39 @@ function SupportSheet({ onClose }: { onClose: () => void }) {
       </label>
       <pre className="license-text" data-testid="contact-support-diagnostics">{report}</pre>
       <div className="sheet-actions">
-        <DashButton variant="filledBlue" onClick={() => void navigator.clipboard?.writeText(report)} data-testid="contact-support-copy">
-          {t("settings.about.support.copy")}
-        </DashButton>
+        {device.info.capabilities.share ? (
+          <DashButton variant="filledBlue" onClick={() => void send()} data-testid="contact-support-share">
+            {t("settings.about.support.share")}
+          </DashButton>
+        ) : (
+          <DashButton variant="filledBlue" onClick={() => void copy()} data-testid="contact-support-copy">
+            {copied ? <CopiedLabel /> : t("settings.about.support.copy")}
+          </DashButton>
+        )}
       </div>
       <DashButton variant="plainBlue" onClick={() => void backend.openProjectLink("issues")} data-testid="contact-support-issues">
         {t("settings.about.support.issues")}
       </DashButton>
     </Sheet>
+  );
+}
+
+/** A phone's licenses: a page pushed over About, in the app's own type (no nested scroll box). */
+function Licenses({ onBack }: { onBack: () => void }) {
+  const t = useT();
+  const pane = usePushedPane<HTMLElement>(true, t("settings.about.license.open"), onBack);
+  return (
+    <section ref={pane.ref} className={`licenses-page${pane.className}`} data-testid="settings-licenses" aria-label={t("settings.about.license.open")}>
+      <p className="licenses-intro">{t("settings.about.license.intro")}</p>
+      <div className="licenses-text" data-testid="settings-about-license-text">
+        {t("settings.about.license.text")
+          .split("\n\n")
+          .map((para, i) => (
+            <p key={i}>{para}</p>
+          ))}
+      </div>
+      <p className="licenses-intro">{t("settings.about.license.thirdParty")}</p>
+    </section>
   );
 }
 
@@ -133,6 +186,7 @@ export function AboutTab() {
   const node = useNodeInfo();
   const backups = useBackupDirectory();
   const [support, setSupport] = useState(false);
+  const [licenses, setLicenses] = useState(false);
   return (
     <>
       <SettingsCard title={t("settings.about.title")} testId="settings-about">
@@ -140,15 +194,23 @@ export function AboutTab() {
           <DetailRow label={t("settings.about.version")} testId="settings-about-version">
             <bdi dir="ltr">{launch.buildVersion}</bdi>
           </DetailRow>
-          <DetailRow label={t("settings.about.engine")} testId="settings-about-engine">
-            <bdi dir="ltr">{launch.engineVersion}</bdi>
-          </DetailRow>
-          <DetailRow label={t("settings.about.network")} testId="settings-about-network">
-            {launch.network.dirName}
-          </DetailRow>
-          <DetailRow label={t("settings.about.userAgent")} testId="settings-about-agent">
-            {node.data ? <bdi dir="ltr">{node.data.userAgent}</bdi> : pendingText(node)}
-          </DetailRow>
+          {/* A phone names the network as people do, and leaves the engine's details to the report. */}
+          <RegularOnly>
+            <DetailRow label={t("settings.about.engine")} testId="settings-about-engine">
+              <bdi dir="ltr">{launch.engineVersion}</bdi>
+            </DetailRow>
+            <DetailRow label={t("settings.about.network")} testId="settings-about-network">
+              {launch.network.dirName}
+            </DetailRow>
+            <DetailRow label={t("settings.about.userAgent")} testId="settings-about-agent">
+              {node.data ? <bdi dir="ltr">{node.data.userAgent}</bdi> : pendingText(node)}
+            </DetailRow>
+          </RegularOnly>
+          <CompactOnly>
+            <DetailRow label={t("settings.about.network")} testId="settings-about-network">
+              {launch.network.kind === "devnet" ? launch.network.dirName : networkName(launch.network.kind)}
+            </DetailRow>
+          </CompactOnly>
           {device.info.capabilities.fileManager && (
             <>
               <DetailRow label={t("settings.about.dataDir")} testId="settings-about-data-dir">
@@ -161,22 +223,36 @@ export function AboutTab() {
           )}
         </dl>
       </SettingsCard>
-      <SettingsCard title={t("settings.about.license.title")} testId="settings-about-license">
-        <p className="field-hint">{t("settings.about.license.intro")}</p>
-        <pre className="license-text" tabIndex={0} data-testid="settings-about-license-text">
-          {t("settings.about.license.text")}
-        </pre>
-        <p className="field-hint">{t("settings.about.license.thirdParty")}</p>
-      </SettingsCard>
+      <RegularOnly>
+        <SettingsCard title={t("settings.about.license.title")} testId="settings-about-license">
+          <p className="field-hint">{t("settings.about.license.intro")}</p>
+          <pre className="license-text" tabIndex={0} data-testid="settings-about-license-text">
+            {t("settings.about.license.text")}
+          </pre>
+          <p className="field-hint">{t("settings.about.license.thirdParty")}</p>
+        </SettingsCard>
+      </RegularOnly>
       {device.info.capabilities.selfUpdate && <UpdatesCard />}
       <SettingsCard title={t("settings.about.more")} testId="settings-about-more">
-        <NotYetRow testId="settings-command-line" title={t("settings.about.commandLine")} why={t("settings.about.commandLineWhy")} />
+        <RegularOnly>
+          <NotYetRow testId="settings-command-line" title={t("settings.about.commandLine")} why={t("settings.about.commandLineWhy")} />
+        </RegularOnly>
         <div className="card-actions">
           <DashButton variant="tintedBlue" data-testid="settings-contact-support" onClick={() => setSupport(true)}>
             {t("settings.about.support.open")}
           </DashButton>
+          <CompactOnly>
+            <DashButton variant="tintedBlue" data-testid="settings-about-licenses" onClick={() => setLicenses(true)}>
+              {t("settings.about.license.open")}
+            </DashButton>
+          </CompactOnly>
         </div>
       </SettingsCard>
+      {licenses && (
+        <CompactOnly>
+          <Licenses onBack={() => setLicenses(false)} />
+        </CompactOnly>
+      )}
       <ProjectLinksCard />
       {support && <SupportSheet onClose={() => setSupport(false)} />}
     </>

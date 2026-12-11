@@ -41,7 +41,7 @@ struct ShareArgs: Decodable {
 }
 
 /// DashPay's iOS shims (src/lib.rs). android/src/main/java/DevicePlugin.kt has the same methods.
-class DevicePlugin: Plugin {
+class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
   private var secure = false
   private var cover: UIView?
 
@@ -67,6 +67,160 @@ class DevicePlugin: Plugin {
       self, selector: #selector(updateCover), name: UIScreen.capturedDidChangeNotification,
       object: nil)
     installQuickActions()
+    followKeyboard(webview)
+    installBackSwipe(webview)
+  }
+
+  // MARK: back swipe
+
+  /// A swipe in from the left edge goes back, the page following the finger as in a navigation
+  /// controller. The renderer keeps one history entry while it can go back (`installSystemBack` in
+  /// app/navigation.ts), so `canGoBack` says whether there is anything to go back to, and
+  /// `history.back()` runs the renderer's own back. WebKit's own swipe stays off: it skips entries a
+  /// script pushed outside a tap, which the guard entry often is.
+  ///
+  /// The previous page does not exist until the renderer shows it, so while the finger moves a
+  /// snapshot of the current page slides over the canvas colour; on release the renderer goes back
+  /// under the snapshot, which slides away. A cancelled swipe slides back. As on iOS, a tab's root
+  /// has no back swipe: the renderer marks what back would do (`data-back` on <html>), and a swipe
+  /// that would only switch to the Home tab does nothing.
+  private weak var swipedWebView: WKWebView?
+  private var swipePage: UIView?
+  private var swipeRefused = false
+  private var swipeBackdrop: UIView?
+  private static let swipeEdge: CGFloat = 24
+
+  private func installBackSwipe(_ webview: WKWebView) {
+    swipedWebView = webview
+    let pan = UIPanGestureRecognizer(target: self, action: #selector(backSwipe(_:)))
+    // It only watches until it starts: the page gets every other touch.
+    pan.cancelsTouchesInView = false
+    pan.delaysTouchesEnded = false
+    pan.delegate = self
+    DispatchQueue.main.async { (webview.superview ?? webview).addGestureRecognizer(pan) }
+  }
+
+  func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+    guard let pan = recognizer as? UIPanGestureRecognizer, let view = pan.view,
+      let webview = swipedWebView, webview.canGoBack
+    else { return false }
+    let start = pan.location(in: view).x - pan.translation(in: view).x
+    let velocity = pan.velocity(in: view)
+    return start <= Self.swipeEdge && velocity.x > abs(velocity.y)
+  }
+
+  func gestureRecognizer(
+    _ recognizer: UIGestureRecognizer,
+    shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+  ) -> Bool { true }
+
+  @objc private func backSwipe(_ pan: UIPanGestureRecognizer) {
+    guard let webview = swipedWebView, let host = webview.superview else { return }
+    let width = max(webview.bounds.width, 1)
+    let moved = max(0, pan.translation(in: host).x)
+    if pan.state == .began { swipeRefused = false }
+    if swipeRefused { return }
+    switch pan.state {
+    case .began:
+      webview.evaluateJavaScript("document.documentElement.dataset.back ?? ''") { [weak self] value, _ in
+        guard let self, (value as? String) == "tab" else { return }
+        // Only a tab switch: drop the slide without going back.
+        self.swipeRefused = true
+        let page = self.swipePage
+        let backdrop = self.swipeBackdrop
+        self.swipePage = nil
+        self.swipeBackdrop = nil
+        UIView.animate(
+          withDuration: 0.15, animations: { page?.transform = .identity },
+          completion: { _ in
+            page?.removeFromSuperview()
+            backdrop?.removeFromSuperview()
+          })
+      }
+      guard let page = webview.snapshotView(afterScreenUpdates: false) else { return }
+      let backdrop = UIView(frame: webview.frame)
+      backdrop.backgroundColor = UIColor(named: "LaunchBackground") ?? .systemBackground
+      page.frame = webview.frame
+      page.layer.shadowColor = UIColor.black.cgColor
+      page.layer.shadowOpacity = 0.25
+      page.layer.shadowRadius = 8
+      page.layer.shadowOffset = CGSize(width: -2, height: 0)
+      host.addSubview(backdrop)
+      host.addSubview(page)
+      swipeBackdrop = backdrop
+      swipePage = page
+    case .changed:
+      swipePage?.transform = CGAffineTransform(translationX: moved, y: 0)
+    case .ended where moved > width * 0.3 || pan.velocity(in: host).x > 600:
+      webview.evaluateJavaScript("history.back()", completionHandler: nil)
+      swipeBackdrop?.removeFromSuperview()
+      swipeBackdrop = nil
+      let page = swipePage
+      swipePage = nil
+      UIView.animate(
+        withDuration: 0.22, delay: 0, options: .curveEaseOut,
+        animations: { page?.transform = CGAffineTransform(translationX: width, y: 0) },
+        completion: { _ in page?.removeFromSuperview() })
+    case .ended, .cancelled, .failed:
+      let page = swipePage
+      let backdrop = swipeBackdrop
+      swipePage = nil
+      swipeBackdrop = nil
+      UIView.animate(
+        withDuration: 0.2, delay: 0, options: .curveEaseOut,
+        animations: { page?.transform = .identity },
+        completion: { _ in
+          page?.removeFromSuperview()
+          backdrop?.removeFromSuperview()
+        })
+    default:
+      break
+    }
+  }
+
+  /// iOS 17+: the web view ends at the keyboard's top edge through the keyboard layout guide, which
+  /// also follows a hardware keyboard's bar, ignores an undocked iPad keyboard and animates with the
+  /// keyboard. Left under the keyboard, WebKit scrolls the whole document to show the field.
+  /// Earlier systems: shell/ios.rs resizes the web view on UIKeyboardWillChangeFrame.
+  private func followKeyboard(_ webview: WKWebView) {
+    guard #available(iOS 17.0, *) else { return }
+    DispatchQueue.main.async {
+      guard let host = webview.superview else { return }
+      // Without a keyboard the guide's top is the view's bottom, not the home indicator's top.
+      host.keyboardLayoutGuide.usesBottomSafeArea = false
+      webview.translatesAutoresizingMaskIntoConstraints = false
+      NSLayoutConstraint.activate([
+        webview.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+        webview.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+        webview.topAnchor.constraint(equalTo: host.topAnchor),
+        webview.bottomAnchor.constraint(equalTo: host.keyboardLayoutGuide.topAnchor),
+      ])
+    }
+    keyboardWebView = webview
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(keyboardWillChange(_:)),
+      name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+  }
+
+  private weak var keyboardWebView: WKWebView?
+  private var keyboardOpen = false
+
+  /// The page learns that a keyboard covers the bottom of the screen (`data-keyboard` on <html>):
+  /// the web view already ends above it, so the visual viewport says nothing, and the phone layout
+  /// hides the tab bar and the home indicator's margin while it is up.
+  @objc private func keyboardWillChange(_ note: Notification) {
+    guard let webview = keyboardWebView,
+      let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
+      let screen = webview.window?.screen
+    else { return }
+    let open = end.height > 0 && end.minY < screen.bounds.height - 1
+    guard open != keyboardOpen else { return }
+    keyboardOpen = open
+    let js =
+      open
+      ? "document.documentElement.setAttribute('data-keyboard', '')"
+      : "document.documentElement.removeAttribute('data-keyboard')"
+    webview.evaluateJavaScript(js, completionHandler: nil)
   }
 
   /// Home-screen quick actions (Info.ios.plist `UIApplicationShortcutItems`): each item's type is a

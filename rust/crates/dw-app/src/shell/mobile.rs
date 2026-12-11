@@ -531,6 +531,7 @@ impl NativeDevice for Phone {
                 screen_protection: cfg!(target_os = "android"),
                 notifications: true,
                 maps: true,
+                paste_text: cfg!(target_os = "ios").then_some(true),
                 ..DeviceCapabilities::default()
             },
         }

@@ -50,7 +50,9 @@ async function key(page: Page, keys: string) {
 
 async function filled(page: Page) {
   await page.getByTestId("pay-address").fill(ADDRESS);
-  await page.getByTestId("pay-amount").tap();
+  // A recipient docks the keypad on the amount by itself.
+  await expect(page.getByTestId("amount-keypad")).toBeVisible();
+  await expect(page.getByTestId("pay-amount")).toBeFocused();
   await key(page, "0.25");
   await page.getByTestId("pay-fee-line").waitFor();
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
@@ -64,7 +66,7 @@ for (const theme of ["light", "dark"] as Theme[]) {
       await expect(page.getByTestId("pay-paste")).toBeVisible();
       await expect(page.getByTestId("pay-scan-open")).toBeVisible();
       for (const id of ["pay-contacts", "pay-address-book", "pay-myself", "pay-scan-screen", "pay-scan-image", "pay-subtract-fee"]) await expect(page.getByTestId(id)).toBeHidden();
-      await expect(page.getByTestId("pay-from-fold")).toContainText("Dash wallet");
+      await expect(page.getByTestId("pay-from-fold")).toContainText("Dash");
       await expect(page.getByTestId("pay-options-fold")).toBeVisible();
       const scan = (await page.getByTestId("pay-scan-open").boundingBox())!;
       expect(Math.min(scan.width, scan.height)).toBeGreaterThanOrEqual(44);
@@ -88,9 +90,9 @@ for (const theme of ["light", "dark"] as Theme[]) {
       await openSend(page, "dashpay-registered", theme);
       await page.getByTestId("pay-address").fill(ADDRESS);
       const amount = page.getByTestId("pay-amount");
-      await amount.tap();
-      await expect(amount).toHaveAttribute("inputmode", "none");
       await expect(page.getByTestId("amount-keypad")).toBeVisible();
+      await expect(amount).toBeFocused();
+      await expect(amount).toHaveAttribute("inputmode", "none");
       await key(page, "0.255<");
       await expect(amount).toHaveValue("0.25");
       await page.getByTestId("pay-fee-line").waitFor();
@@ -143,7 +145,7 @@ for (const theme of ["light", "dark"] as Theme[]) {
       await page.getByTestId("pay-confirm-passphrase").fill("demo");
       await page.getByTestId("pay-confirm-send").tap();
       await expect(page.getByTestId("pay-result-sent")).toBeVisible();
-      await expect(page.getByTestId("pay-result-to")).toContainText(ADDRESS);
+      await expect(page.getByTestId("pay-result-to")).toHaveText(`To ${ADDRESS.slice(0, 8)}…${ADDRESS.slice(-7)}`);
       await shot(page, info, theme, "08-sent");
       await page.getByTestId("pay-result-view").tap();
       await expect(page.getByTestId("page-activity")).toBeVisible();
@@ -284,4 +286,17 @@ test("Send's controls take at least a 44 pt press", async ({ page }) => {
     const box = (await page.getByTestId(id).boundingBox())!;
     expect(box.height, id).toBeGreaterThanOrEqual(44);
   }
+});
+
+test("an amount typed from 0 (0, 0., 0.0) is on its way to 0.01, not refused", async ({ page }) => {
+  await openSend(page);
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  await page.getByTestId("pay-amount").tap();
+  for (const step of ["0", ".", "0"]) {
+    await key(page, step);
+    await page.waitForTimeout(400);
+    await expect(page.getByText("The amount to pay must be larger than 0.")).toHaveCount(0);
+  }
+  await key(page, "1");
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
 });

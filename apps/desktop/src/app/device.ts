@@ -129,6 +129,9 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
   const mobile = os === "ios" || os === "android";
   // The fixture build can offer the biometric unlock (`?biometrics=1`) to show its button.
   const biometrics = mobile && params.get("biometrics") === "1";
+  // The fixture build can show OS notifications (`&notifications=1`, or `=granted` already allowed):
+  // `fixtureNotifications` records them.
+  const notifications = mobile && (params.get("notifications") === "1" || params.get("notifications") === "granted");
   // The fixture build can set the OS text size (`?textScale=1.3`).
   const textScale = Number(params.get("textScale"));
   return {
@@ -148,7 +151,7 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
       launchAtLogin: !mobile,
       selfUpdate: !mobile,
       screenProtection: false,
-      notifications: false,
+      notifications,
       maps: false,
     },
   };
@@ -156,10 +159,10 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
 
 /** dw-app's `device_info`, in the renderer's shape. The biometric facts are lane N1b's (off here). */
 export function fromNative(info: NativeInfo, nav?: Partial<Pick<Navigator, "clipboard">>): DeviceInfo {
-  // The shell does not report these two: the web view's own facts stand.
-  const web = { screenCapture: !info.mobile, pasteText: typeof nav?.clipboard?.readText === "function" };
+  // Paste is the shell's where it reports it (iOS), else the web view's.
+  const pasteText = info.capabilities.pasteText ?? typeof nav?.clipboard?.readText === "function";
   const textScale = info.textScale ? { textScale: info.textScale } : {};
-  return { os: info.os, mobile: info.mobile, ...textScale, capabilities: { biometrics: false, ...web, ...info.capabilities } };
+  return { os: info.os, mobile: info.mobile, ...textScale, capabilities: { biometrics: false, ...info.capabilities, pasteText } };
 }
 
 /** The calls dw-app's `device_*` commands make. */
@@ -191,7 +194,27 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
 const nav = typeof navigator === "undefined" ? undefined : navigator;
 // Only the fixture build reads `?device=` (a release build is what its web view says it is).
 const search = typeof location === "undefined" || import.meta.env.MODE !== "fixture" ? "" : location.search;
-let bridge: DeviceBridge = { info: webDeviceInfo(nav?.userAgent ?? "", search, nav) };
+let bridge: DeviceBridge = fixtureNotifications({ info: webDeviceInfo(nav?.userAgent ?? "", search, nav) });
+
+/** The fixture build's notifications (`&notifications=1`): the first ask is granted (`=granted`:
+ * already), and each one shown lands in `window.__dwNotified` for the e2e to read. */
+function fixtureNotifications(web: DeviceBridge): DeviceBridge {
+  if (!web.info.capabilities.notifications || typeof window === "undefined") return web;
+  const shown: { title: string; body: string }[] = [];
+  (window as { __dwNotified?: typeof shown }).__dwNotified = shown;
+  let permission: NotificationPermission = search.includes("notifications=granted") ? "granted" : "prompt";
+  return {
+    ...web,
+    notifications: async (ask) => {
+      if (ask && permission === "prompt") permission = "granted";
+      return permission;
+    },
+    notify: async (title, body) => {
+      if (permission !== "granted") throw new Error("notifications are not allowed");
+      shown.push({ title, body });
+    },
+  };
+}
 
 /** The native shell hands over its facts and calls (once, at start). */
 export function installDeviceBridge(next: DeviceBridge) {
@@ -199,12 +222,32 @@ export function installDeviceBridge(next: DeviceBridge) {
   markDocument(next.info);
 }
 
+/** The page's title, which VoiceOver and TalkBack read for the app's web view: the phone app is
+ * DashPay; a desktop keeps index.html's. */
+export function documentTitle(info: DeviceInfo): string | null {
+  return info.mobile ? "DashPay" : null;
+}
+
+/** The largest OS text size the phone layout follows. iOS's accessibility sizes reach about 3× the
+ * default; past 1.5× the fixed-height bars, sheets and keypads no longer fit a phone, so larger
+ * settings get 1.5× (as native apps cap their chrome). */
+export const MAX_TEXT_SCALE = 1.5;
+
+/** The text scale the phone layout uses: the OS setting, capped at {@link MAX_TEXT_SCALE}. */
+export function layoutTextScale(info: Pick<DeviceInfo, "textScale">): number {
+  const scale = info.textScale ?? 1;
+  return scale > 0 ? Math.min(scale, MAX_TEXT_SCALE) : 1;
+}
+
 /** The device's facts the stylesheets read: its OS, and the text size the phone layout scales by. */
 function markDocument(info: DeviceInfo) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   root.dataset.os = info.os;
-  if (info.textScale && info.textScale !== 1) root.style.setProperty("--compact-text-scale", String(info.textScale));
+  const title = documentTitle(info);
+  if (title) document.title = title;
+  const scale = layoutTextScale(info);
+  if (scale !== 1) root.style.setProperty("--compact-text-scale", String(scale));
   else root.style.removeProperty("--compact-text-scale");
 }
 

@@ -947,6 +947,48 @@ fn address_book_follows_dash_qt_rules() {
     );
 }
 
+/// Private notes and tax categories (lane F2): stored per wallet, a note
+/// trimmed, an import never replacing a stored note, a removed wallet's
+/// write refused.
+#[test]
+fn tx_notes_and_categories_are_kept_per_wallet() {
+    use dw_appdb::{NoteImport, TaxCategory};
+    let f = fixture(false);
+    let s = &f.session;
+    let (t1, t2) = ("ab".repeat(32), "cd".repeat(32));
+    f.engine
+        .block_on(s.set_tx_note(f.wallet, t1.clone(), Some(" lunch ".into())))
+        .unwrap();
+    f.engine
+        .block_on(s.set_tx_tax_category(f.wallet, t1.clone(), Some(TaxCategory::Expense)))
+        .unwrap();
+    let got = f
+        .engine
+        .block_on(s.import_tx_notes(
+            f.wallet,
+            vec![(t1.clone(), "older".into()), (t2.clone(), "gift".into())],
+        ))
+        .unwrap();
+    assert_eq!(got, [NoteImport::Kept, NoteImport::Imported]);
+    let rows = f.engine.block_on(s.tx_notes(f.wallet)).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].note.as_deref(), Some("lunch"));
+    assert_eq!(rows[0].category, Some(TaxCategory::Expense));
+    assert_eq!(rows[1].note.as_deref(), Some("gift"));
+    assert!(matches!(
+        f.engine
+            .block_on(s.set_tx_note(f.wallet, "AB".repeat(32), Some("x".into()))),
+        Err(EngineError::InvalidArgument(_))
+    ));
+    assert!(matches!(
+        f.engine.block_on(s.import_tx_notes(
+            f.wallet,
+            vec![(t2.clone(), "y".repeat(crate::MAX_TX_NOTE_CHARS + 1))]
+        )),
+        Err(EngineError::InvalidArgument(_))
+    ));
+}
+
 #[test]
 fn close_waits_for_in_flight_prepare_and_broadcast() {
     let f = fixture(false);

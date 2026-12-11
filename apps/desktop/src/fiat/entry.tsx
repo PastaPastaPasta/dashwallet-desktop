@@ -10,7 +10,8 @@ import { useKeepsKeypad } from "../components/AmountInput";
 import { DashButton } from "../components/basics";
 import { useT } from "../i18n";
 import type { Display } from "../format/display";
-import { duffsToMinor, minorToDuffs, minorToPlain, minorUnits, parseFiat } from "../format/fiat";
+import { duffsToMinor, formatMinor, minorToDuffs, minorToPlain, minorUnits, parseFiat } from "../format/fiat";
+import { useBackend } from "../api/queries";
 import { FiatLine, useFiat } from "./rates";
 import { ENTRY_TEXT } from "./entryText";
 
@@ -174,6 +175,7 @@ export function FiatToggle({ entry, shown, testId }: { entry: FiatEntry; shown: 
 
 /** Under the field: the amount in the other unit, and why the field went back to DASH. */
 export function FiatSecondary({ entry, duffs, testId }: { entry: FiatEntry; duffs: number | null | undefined; testId: string }) {
+  const b = useBackend();
   return (
     <>
       {entry.active ? (
@@ -182,8 +184,15 @@ export function FiatSecondary({ entry, duffs, testId }: { entry: FiatEntry; duff
             <bdi dir="ltr">{entry.dash}</bdi>
           </span>
         )
+      ) : typeof duffs === "number" && duffs > 0 ? (
+        <FiatLine fiat={entry.fiat} duffs={duffs} hidden={entry.discreet} className="amount-secondary" testId={testId} />
       ) : (
-        <FiatLine fiat={entry.fiat} duffs={typeof duffs === "number" && duffs > 0 ? duffs : null} hidden={entry.discreet} className="amount-secondary" testId={testId} />
+        // No amount yet: a phone still shows the other currency, at zero (a window hides it, app.css).
+        entry.fiat.shown && !entry.discreet && entry.currency && (
+          <span className="amount-secondary is-zero" data-testid={`${testId}-zero`}>
+            {formatMinor(0n, entry.currency, b.locale)}
+          </span>
+        )
       )}
       {entry.toggle.shown && entry.toggle.why && (
         <span id={entry.toggle.whyId} className="field-hint" data-testid={`${testId}-why`}>

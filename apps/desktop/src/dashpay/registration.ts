@@ -16,6 +16,7 @@ import { INSTANT_COPY, type TemporaryOutcome } from "./instantOffer";
 import { PAY_WITH_COPY } from "./payWith";
 import { awaitsContinue, checksAgain, COPY, failureText, heldWithBoth, stepOf, waitLine, withTable, type CardStep } from "./status";
 import { platformHoldText } from "../api/platformHold";
+import { progressOffer } from "./alerts";
 
 /** The engine's cap (`check_username`'s `maxLength`); the field takes no more. */
 export const MAX_LABEL = 23;
@@ -56,6 +57,10 @@ export const REG_COPY = {
   name: reg("name", ["step", "addStep", "title", "addTitle", "field", "contested", "votingLink", "instantTitle", "instantOnly", "syncWait", "next", "cancel"]),
   confirm: withTable(reg("confirm", ["step", "title", "addTitle", "fee", "credits", "quoting", "quoteFailed", "accept", "syncWait", "pay", "register", "back"]), {
     message: (label: string) => t("dashpay.registration.confirm.message", username(label)),
+    offer: withTable(reg("confirm.offer", ["gets", "networkFee", "total"]), {
+      includes: (count: number) => t("dashpay.registration.confirm.offer.includes", { count }),
+      contested: (duration: string) => t("dashpay.registration.confirm.offer.contested", { duration }),
+    }),
     contested: (duration: string) => t("dashpay.registration.confirm.contested", { duration }),
     contestedCredits: (duration: string) => t("dashpay.registration.confirm.contestedCredits", { duration }),
     shortfall: (amount: string) => t("dashpay.registration.confirm.shortfall", { amount }),
@@ -72,7 +77,7 @@ export const REG_COPY = {
       },
     },
   }),
-  progress: withTable(reg("progress", ["title", "close", "home", "readFailed", "finish"]), {
+  progress: withTable(reg("progress", ["title", "close", "home", "ok", "readFailed", "finish"]), {
     message: (label: string) => t("dashpay.registration.progress.message", username(label)),
     authorize: (label: string) => t("dashpay.registration.progress.authorize", username(label)),
     unlock: (label: string) => t("dashpay.registration.progress.unlock", username(label)),
@@ -189,6 +194,33 @@ function shieldedLines(quote: RegistrationQuote, denomination: string, change: s
   else if (change !== null && balanceDuffs === creditsToDuffs(denomination)) lines.push(c.whole);
   return lines;
 }
+
+/** The phone's cost card for a quote paid from the Dash wallet: the username's price, the network
+ * fee and the total, and how many contact requests the identity balance it starts with pays for
+ * (`null` without the cost table). `null` for a Platform or Shielded quote, whose lines say what
+ * leaves those balances. */
+export interface PhoneOffer {
+  priceDuffs: number;
+  feeDuffs: number;
+  totalDuffs: number;
+  requests: number | null;
+}
+
+export function phoneOffer(quote: RegistrationQuote, contactRequestCredits: string | undefined): PhoneOffer | null {
+  if (quote.platform !== null || quote.readiness !== null) return null;
+  const cost = contactRequestCredits === undefined ? 0n : BigInt(contactRequestCredits);
+  const left = BigInt(quote.remainingCredits);
+  return {
+    priceDuffs: quote.lockDuffs,
+    feeDuffs: quote.feeDuffs,
+    totalDuffs: quote.totalDuffs,
+    requests: cost > 0n && left > 0n ? Number(left / cost) : null,
+  };
+}
+
+/** The progress screen's way out: "OK" on a phone that cannot notify when `newIdentity`'s run
+ * ends (alerts.ts). */
+const homeLabel = (newIdentity: boolean) => (progressOffer(newIdentity) === "ok" ? REG_COPY.progress.ok : REG_COPY.progress.home);
 
 /** The quote's cost: from the Dash wallet, its total and what the funding can spend; from the
  * Platform balance (C-funding F9), what leaves it, the identity's funding and the fee; from the
@@ -399,7 +431,7 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
   if (row.waiting === "unlock") return base("unlock", progressTitle, [REG_COPY.progress.unlock(label)], [act("unlock", REG_COPY.progress.unlockAction)]);
 
   const wait = waitLine(row);
-  return base("progress", progressTitle, [REG_COPY.progress.message(label), ...(wait ? [wait] : []), ...(existing ? [] : [REG_COPY.progress.close])], [act("home", REG_COPY.progress.home)], {
+  return base("progress", progressTitle, [REG_COPY.progress.message(label), ...(wait ? [wait] : []), ...(existing ? [] : [REG_COPY.progress.close])], [act("home", homeLabel(!existing))], {
     busy: true,
   });
 }
@@ -414,7 +446,7 @@ export function pendingModel(readFailed = false): ScreenModel {
     lines: readFailed ? [REG_COPY.progress.readFailed] : [],
     step: null,
     busy: !readFailed,
-    actions: [act("home", REG_COPY.progress.home)],
+    actions: [act("home", homeLabel(false))],
   };
 }
 
