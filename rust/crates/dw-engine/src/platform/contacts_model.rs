@@ -33,7 +33,7 @@
 //!   identity has no class: its verified request binds the keys and the xpub
 //!   the channel uses (m4 §5). E0-10b's re-fetch writes the records; the library keeps
 //!   no contact usernames, so each one shown is reported to it
-//!   (`Provenance::show_label`).
+//!   (`Provenance::show_labels`).
 //! - **Rotation.** A contact's `since` is the later of its two requests, and
 //!   the library replaces a request in place when either side rotates its
 //!   key: the contact then dates from the rotation (declared residual).
@@ -494,6 +494,8 @@ pub(super) fn detail(
         request_received_at: at(e.incoming),
         // `dp_payment_lock`, joined by `contact_detail` (DP3-01).
         payment_lock: None,
+        // Joined by `contact_detail`.
+        usernames: Vec::new(),
     })
 }
 
@@ -696,7 +698,7 @@ impl NetworkSession {
             }
             _ => None,
         };
-        let username = |c: &Identifier| names.label(c);
+        let username = |c: &Identifier| names.shown(&id, c);
         // Memory only (m4 §1); the first read of a wallet loads its digests
         // in the background and signals when they land.
         self.load_digests(id);
@@ -753,7 +755,12 @@ impl NetworkSession {
             let pair = (identifier(&identity)?, identifier(&contact)?);
             let owned = owned.ok_or(PlatformError::Unavailable)?;
             let payment_lock = self.platform.payments.get(&id, &pair);
-            Ok(detail(owned, &pair.1, join).map(|d| ContactDetail { payment_lock, ..d }))
+            let usernames = self.platform.contacts.names.labels(&pair.1);
+            Ok(detail(owned, &pair.1, join).map(|d| ContactDetail {
+                payment_lock,
+                usernames,
+                ..d
+            }))
         })
     }
 

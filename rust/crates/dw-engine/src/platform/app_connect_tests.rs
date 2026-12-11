@@ -1623,6 +1623,40 @@ fn a_group_of_another_owner_is_refused() {
     assert_eq!(f.sheet(&devnet(request())), Err(ConnectError::Owner));
 }
 
+/// Runs `read` while a sync pass holds the library lock, then releases it.
+fn while_held<T: Send + 'static>(
+    f: &Fixture,
+    read: impl std::future::Future<Output = T> + Send + 'static,
+) -> T {
+    let wm = f.s.manager().unwrap().wallet_manager_arc();
+    f.engine.block_on(async move {
+        let held = wm.write().await;
+        let read = tokio::spawn(read);
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(!read.is_finished(), "read while the lock is held");
+        drop(held);
+        read.await.unwrap()
+    })
+}
+
+/// A sync pass holding the library lock: the sheet and the quote each wait
+/// for it rather than read the snapshot, which shows no names (DEC-138) and
+/// so would refuse the wallet as having no username.
+#[test]
+fn a_sync_pass_holding_the_library_does_not_refuse_the_username() {
+    let f = Fixture::new();
+    let l = devnet(request());
+    assert_eq!(f.sheet(&l).unwrap().identities[0].username, "alice");
+    let (net, s, w, link) = (Arc::clone(&f.net), Arc::clone(&f.s), f.wallet, l.clone());
+    let sheet = while_held(&f, async move { sheet(&*net, &s, w, &link).await });
+    assert_eq!(sheet.unwrap().identities[0].username, "alice");
+    let (net, s, w) = (Arc::clone(&f.net), Arc::clone(&f.s), f.wallet);
+    let quote = while_held(&f, async move {
+        quote(&*net, &s, w, &l, &Fixture::choice()).await
+    });
+    assert!(quote.is_ok(), "{quote:?}");
+}
+
 #[test]
 fn a_hint_for_an_identity_not_in_the_wallet_is_refused() {
     let f = Fixture::new();

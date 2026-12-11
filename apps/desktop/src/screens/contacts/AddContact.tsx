@@ -97,7 +97,7 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
     setText(query);
     const h = intent?.hit;
     if (!h) return model.clear();
-    pickHit(searchHits.data?.find((x) => x.identity === h.identity) ?? { ...h, displayName: null, relation: "stranger", unverified: true, readSeq: 0 }, query);
+    pickHit(searchHits.data?.find((x) => x.identity === h.identity && x.username === h.username) ?? { ...h, displayName: null, relation: "stranger", unverified: true, readSeq: 0 }, query);
   }, [model, link, intent, searchHits.data]);
   const typed = networkPrefix(text);
   const stale = model.candidate?.source === "search" && typed !== pickedFor.current;
@@ -201,7 +201,7 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
   let button = null;
   switch (line?.next) {
     case "send":
-      button = <SendRequestButton key="send" actions={actions} contact={c.identity} name={name} scan={c.claim?.scan ?? null} testId="add-contact-send" onDone={(o) => done("send", o)} />;
+      button = <SendRequestButton key="send" actions={actions} contact={c.identity} name={name} scan={c.claim?.scan ?? null} username={c.username} testId="add-contact-send" onDone={(o) => done("send", o)} />;
       break;
     case "showContact":
     case "showRequest":
@@ -364,7 +364,7 @@ function SearchTab({
           const relation = currentRelation(h, ctx.listed);
           return (
             <Row
-              key={h.identity}
+              key={`${h.identity}/${h.username}`}
               letters={initials(displayName || h.username)}
               identity={h.identity}
               name={displayName || h.username}

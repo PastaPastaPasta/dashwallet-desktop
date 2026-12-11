@@ -68,6 +68,7 @@ use dpp::prelude::Identifier;
 use dpp::util::strings::convert_to_homograph_safe_chars;
 use dw_vault::{GrantKind, KeyHold, ScanKey, Vault, VaultError};
 use platform_wallet::changeset::{DpnsNameSaleStatus, DpnsNameStateEntry};
+use platform_wallet::key_wallet_manager::WalletManager;
 use platform_wallet::manager::startup::DEFAULT_STARTUP_BUDGET;
 use platform_wallet::wallet::identity::network::IdentityDiscoveryOptions;
 use platform_wallet::{DashPayProfile, DpnsNameInfo, PlatformWalletInfo};
@@ -488,6 +489,14 @@ pub(super) fn row_owned(
         .collect()
 }
 
+/// The wallet's identities in the library, none for a wallet it does not
+/// hold.
+fn owned_of(wm: &WalletManager<PlatformWalletInfo>, id: &WalletId) -> Vec<OwnedIdentity> {
+    (wm.get_wallet_info(&id.0))
+        .map(|info| owned_identities(info, id))
+        .unwrap_or_default()
+}
+
 /// The wallet's identities from the library's state.
 pub(super) fn owned_identities(info: &PlatformWalletInfo, id: &WalletId) -> Vec<OwnedIdentity> {
     info.identity_manager
@@ -552,27 +561,56 @@ impl NetworkSession {
         let _op = self.try_enter()?;
         self.require_wallet(&id)?;
         let manager = self.manager()?;
-        let wm = manager.wallet_manager_arc();
-        let recovery = &self.platform.recovery;
         // Before the identity state: a name settled or refused after this
         // read is at worst hidden by it, never shown.
         let names = wallet_name_prefs(&self.live()?.appdb, id)?;
-        let (owned, current) = match wm.try_read() {
-            Ok(wm) => {
-                let owned = wm
-                    .get_wallet_info(&id.0)
-                    .map(|info| owned_identities(info, &id))
-                    .unwrap_or_default();
-                drop(wm);
+        // A writer holds the lock (a sync pass applying its results): the
+        // last snapshot, which that write is about to replace.
+        let live = (manager.wallet_manager_arc().try_read().ok()).map(|wm| owned_of(&wm, &id));
+        self.read_of(&manager, id, names, live)
+    }
+
+    /// [`Self::identity_summaries`] from the library: waits out a sync pass
+    /// that holds its lock rather than read the snapshot, which shows no
+    /// names (DEC-138).
+    pub(crate) async fn identity_summaries_live(
+        &self,
+        id: WalletId,
+    ) -> Result<Vec<IdentitySummary>, EngineError> {
+        let manager = {
+            let _op = self.try_enter()?;
+            self.require_wallet(&id)?;
+            self.manager()?
+        };
+        let wm = manager.wallet_manager_arc();
+        let wm = wm.read().await;
+        let _op = self.try_enter()?;
+        self.require_wallet(&id)?;
+        // Under the lock, as `identity_read` reads them: the wait can take a
+        // whole sync pass, which may settle or refuse a name.
+        let names = wallet_name_prefs(&self.live()?.appdb, id)?;
+        let owned = owned_of(&wm, &id);
+        drop(wm);
+        Ok(self.read_of(&manager, id, names, Some(owned))?.summaries)
+    }
+
+    /// The read of `live`, the library's identities, or of the snapshot
+    /// without them.
+    fn read_of(
+        &self,
+        manager: &Manager,
+        id: WalletId,
+        names: HashMap<String, MainNamePrefs>,
+        live: Option<Vec<OwnedIdentity>>,
+    ) -> Result<IdentityRead, EngineError> {
+        let recovery = &self.platform.recovery;
+        let current = live.is_some();
+        let owned = match live {
+            Some(owned) => {
                 guard(&recovery.snapshots).insert(id, owned.clone());
-                (owned, true)
+                owned
             }
-            // A writer holds the lock (a sync pass applying its results):
-            // the last snapshot, which that write is about to replace.
-            Err(_) => {
-                let snapshot = guard(&recovery.snapshots).get(&id).cloned();
-                (snapshot.unwrap_or_default(), false)
-            }
+            None => (guard(&recovery.snapshots).get(&id).cloned()).unwrap_or_default(),
         };
         let choices = IdentityChoices {
             names,

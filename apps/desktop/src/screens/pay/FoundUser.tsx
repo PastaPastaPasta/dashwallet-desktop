@@ -66,7 +66,7 @@ export function FoundUser({
   let button = null;
   switch (line?.next) {
     case "send":
-      button = <SendRequestButton key="send" actions={actions} contact={hit.identity} name={payee.name} size="small" testId="pay-found-send" onDone={sent} />;
+      button = <SendRequestButton key="send" actions={actions} contact={hit.identity} name={payee.name} username={hit.username} size="small" testId="pay-found-send" onDone={sent} />;
       break;
     case "pay":
     case "acceptAndPay":

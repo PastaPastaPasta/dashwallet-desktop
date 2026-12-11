@@ -181,7 +181,7 @@ test("PAY-6 under two characters without contacts asks to keep typing", async ({
   await page.getByTestId("pay-contacts").click();
   await searchFor(page, "z");
   await expect(page.getByTestId("pay-picker-none")).toContainText("Keep typing to search DashPay usernames.");
-  await searchFor(page, "zz");
+  await searchFor(page, "zx");
   await expect(page.getByTestId("pay-picker-none")).toContainText("No one found");
   await expect(page.getByTestId("pay-search-announce")).toHaveText("No one found");
 });

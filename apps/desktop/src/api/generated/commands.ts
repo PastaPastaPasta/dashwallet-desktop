@@ -2772,10 +2772,12 @@ export function dashpayEligibility(walletId: string, identity: string, contact: 
 /**
  * Sends a contact request to `to` under `grant` (a `contactRequest`
  * flow). `scan` is the proof id of `dashpayVerifyScanned`, when the
- * request answers a scanned code.
+ * request answers a scanned code. `username` is the name the user
+ * added `to` by (the search hit or the link's name): `to` shows by it
+ * from then on, if `to` holds it.
  */
-export function dashpaySendRequest(walletId: string, identity: string, to: string, scan: string | null, grant: string): Promise<ContactRequestOutcome> {
-  return invoke<ContactRequestOutcome>("dashpay_send_request", { walletId, identity, to, scan, grant });
+export function dashpaySendRequest(walletId: string, identity: string, to: string, scan: string | null, username: string | null, grant: string): Promise<ContactRequestOutcome> {
+  return invoke<ContactRequestOutcome>("dashpay_send_request", { walletId, identity, to, scan, username, grant });
 }
 
 /**
@@ -4834,7 +4836,7 @@ export type CommandArgs = {
   dashpay_contact: { walletId: string; identity: string; contact: string };
   dashpay_pending_setup_count: { walletId: string };
   dashpay_eligibility: { walletId: string; identity: string; contact: string };
-  dashpay_send_request: { walletId: string; identity: string; to: string; scan: string | null; grant: string };
+  dashpay_send_request: { walletId: string; identity: string; to: string; scan: string | null; username: string | null; grant: string };
   dashpay_accept_request: { walletId: string; identity: string; from: string; grant: string };
   dashpay_ignore_contact: { walletId: string; identity: string; contact: string };
   dashpay_unignore_contact: { walletId: string; identity: string; contact: string };

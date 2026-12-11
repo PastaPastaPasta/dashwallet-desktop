@@ -33,6 +33,7 @@ const detail = (over: Partial<ContactSummaryInfo> = {}, more: Partial<ContactDet
   requestSentAt: null,
   requestReceivedAt: null,
   paymentLock: null,
+  usernames: [],
   ...more,
 });
 const input = (over: Partial<BannerInput> = {}): BannerInput => ({

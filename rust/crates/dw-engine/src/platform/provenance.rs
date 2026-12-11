@@ -98,9 +98,9 @@ pub(crate) struct Provenance {
     latch_durable: AtomicBool,
     /// `(kind, key)` → the digest of the content that verified.
     verified: Mutex<HashMap<(String, String), String>>,
-    /// Contact → the DPNS label the read models show for it, as spelled
-    /// ([`Self::show_label`]). In memory.
-    shown_labels: Mutex<HashMap<Identifier, String>>,
+    /// Contact → the DPNS labels the read models may show for it, as
+    /// spelled ([`Self::show_labels`]). In memory.
+    shown_labels: Mutex<HashMap<Identifier, Vec<String>>>,
 }
 
 impl Provenance {
@@ -192,21 +192,31 @@ impl Provenance {
         Ok(())
     }
 
-    /// The read models show `label` as `contact`'s DPNS name (`None`: no
-    /// name). platform-wallet keeps no contact names, so the re-fetch
-    /// verifies the shown ones from here, with `contact` as their owner.
-    pub(crate) fn show_label(&self, contact: Identifier, label: Option<&str>) {
+    /// The read models may show any of `labels` as `contact`'s DPNS name
+    /// (each wallet shows the one it added the contact by; none: no name).
+    /// platform-wallet keeps no contact names, so the re-fetch verifies the
+    /// shown ones from here, with `contact` as their owner.
+    pub(crate) fn show_labels(&self, contact: Identifier, labels: &[String]) {
         let mut shown = guard(&self.shown_labels);
-        match label {
-            Some(l) => shown.insert(contact, l.to_string()),
-            None => shown.remove(&contact),
+        match labels {
+            [] => shown.remove(&contact),
+            _ => shown.insert(contact, labels.to_vec()),
         };
+    }
+
+    /// [`Self::show_labels`] of one name or none.
+    #[cfg(test)]
+    pub(crate) fn show_label(&self, contact: Identifier, label: Option<&str>) {
+        self.show_labels(
+            contact,
+            &label.map(str::to_owned).into_iter().collect::<Vec<_>>(),
+        );
     }
 
     /// The contact labels shown, as spelled, each with its contact.
     pub(super) fn shown_labels(&self) -> Vec<(Identifier, String)> {
         (guard(&self.shown_labels).iter())
-            .map(|(c, l)| (*c, l.clone()))
+            .flat_map(|(c, labels)| labels.iter().map(|l| (*c, l.clone())))
             .collect()
     }
 

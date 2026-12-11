@@ -80,7 +80,9 @@ commands! {
 
     /// Sends a contact request to `to` under `grant` (a `contactRequest`
     /// flow). `scan` is the proof id of `dashpayVerifyScanned`, when the
-    /// request answers a scanned code.
+    /// request answers a scanned code. `username` is the name the user
+    /// added `to` by (the search hit or the link's name): `to` shows by it
+    /// from then on, if `to` holds it.
     #[facade("DashPay::send_request")]
     fn dashpay_send_request(
         state,
@@ -88,10 +90,11 @@ commands! {
         identity: String,
         to: String,
         scan: Option<String>,
+        username: Option<String>,
         grant: String,
     ) -> ContactRequestOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
-        Ok(dashpay.send_request(identity, to, scan, grant).await?.into())
+        Ok(dashpay.send_request(identity, to, scan, username, grant).await?.into())
     }
 
     /// Accepts the request `from` sent, under `grant` (an `accept` or

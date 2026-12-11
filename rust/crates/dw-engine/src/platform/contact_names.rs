@@ -1,21 +1,36 @@
 //! Contact usernames for the contacts read model (DP2-01). platform-wallet
 //! keeps contacts' profiles but not their DPNS names, so the session keeps
-//! them: a read that shows a contact whose name is not known (or is stale)
+//! them: a read that shows a contact whose names are not known (or are stale)
 //! queues a background fetch, and the fetch signals `Platform{Contacts}` for
-//! the identities that asked once a name lands or changes. Reads never wait.
+//! the identities that asked once the names land or change. Reads never wait.
 //! In memory only: a cold start shows display names and aliases until the
-//! first fetch answers. Each name as it lands is reported to provenance
-//! (`Provenance::show_label`), whose re-fetch verifies the names shown.
+//! first fetch answers. Every name as it lands is reported to provenance
+//! (`Provenance::show_labels`), whose re-fetch verifies the names shown.
+//!
+//! An identity may own several names. The one a contact shows is [`pick`]ed
+//! from them: the name the wallet added the contact by (the search hit or
+//! link a request went out under, kept in app.sqlite as the wallet's
+//! `CHOSEN_PREFIX` setting so it survives a restart, a re-sync and a
+//! `.dwbackup`), unless the identity also owns a contested name, which then
+//! wins; a contact added any other way shows the first by normalized label,
+//! as before. A chosen name shows only once a fetch found the identity
+//! owning it.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use dash_sdk::platform::dpns_usernames::{convert_to_homograph_safe_chars, is_contested_username};
+use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 
 use super::errors::PlatformError;
 use super::runtime::guard;
 use crate::{NetworkSession, PlatformChange, WalletId};
+
+/// The wallet-scoped setting that holds the name a contact was added by:
+/// the key is this and the contact's Base58 id, the value the name.
+pub(super) const CHOSEN_PREFIX: &str = "dp_contact_name/";
 
 /// How long a fetched name is shown before it is asked for again.
 const FRESH: Duration = Duration::from_secs(3600);
@@ -30,24 +45,24 @@ pub(super) type BoxedFuture<'a, T> = std::pin::Pin<Box<dyn Future<Output = T> + 
 
 /// Where usernames come from: the SDK, or a test's script.
 pub(super) trait NameSource: Send + Sync {
-    /// The username `identity` shows, `None` if it holds none.
-    fn username(
+    /// The usernames `identity` holds, in any order; empty if none.
+    fn usernames(
         &self,
         identity: Identifier,
-    ) -> BoxedFuture<'_, Result<Option<String>, PlatformError>>;
+    ) -> BoxedFuture<'_, Result<Vec<String>, PlatformError>>;
 }
 
 /// DPNS through the SDK: of the first `NAMES_PER_IDENTITY` domains Platform
 /// returns for the identity, those whose `records.identity` and owner are
-/// the identity, the first by normalized label (Platform has no main name;
-/// the contact's own pick is local to their wallet).
+/// the identity (Platform has no main name; the contact's own pick is local
+/// to their wallet).
 struct SdkNames(Arc<dash_sdk::Sdk>);
 
 impl NameSource for SdkNames {
-    fn username(
+    fn usernames(
         &self,
         identity: Identifier,
-    ) -> BoxedFuture<'_, Result<Option<String>, PlatformError>> {
+    ) -> BoxedFuture<'_, Result<Vec<String>, PlatformError>> {
         Box::pin(async move {
             let names = (self.0)
                 .get_dpns_usernames_by_identity(identity, Some(NAMES_PER_IDENTITY))
@@ -55,15 +70,48 @@ impl NameSource for SdkNames {
             Ok(names
                 .into_iter()
                 .filter(|n| n.owner_id == identity && n.records_identity_id == Some(identity))
-                .min_by(|a, b| a.normalized_label.cmp(&b.normalized_label))
-                .map(|n| n.label))
+                .map(|n| n.label)
+                .collect())
         })
     }
 }
 
+/// `names` first by normalized label (then spelling), one per normalized
+/// label.
+fn ordered(mut names: Vec<String>) -> Vec<String> {
+    names.sort_by_cached_key(|n| (convert_to_homograph_safe_chars(n), n.clone()));
+    names.dedup_by_key(|n| convert_to_homograph_safe_chars(n));
+    names
+}
+
+/// The name a contact shows of `labels`, the names its identity holds first
+/// by normalized label. With `chosen` (the name the wallet added it by)
+/// among them: a contested name of the identity, the chosen one first, else
+/// the chosen one as Platform spells it. Otherwise the first, as a contact
+/// added any other way shows.
+pub(super) fn pick<'a>(labels: &'a [String], chosen: Option<&str>) -> Option<&'a str> {
+    let first = labels.first()?;
+    let Some(named) = chosen.and_then(|c| {
+        let c = convert_to_homograph_safe_chars(c);
+        (labels.iter()).find(|l| convert_to_homograph_safe_chars(l) == c)
+    }) else {
+        return Some(first);
+    };
+    if is_contested_username(named) {
+        return Some(named);
+    }
+    Some(
+        labels
+            .iter()
+            .find(|l| is_contested_username(l))
+            .unwrap_or(named),
+    )
+}
+
 #[derive(Debug, Default)]
 struct NameState {
-    label: Option<String>,
+    /// The identity's names, first by normalized label.
+    labels: Vec<String>,
     /// When the last fetch answered, and whether it failed.
     checked: Option<(Instant, bool)>,
     in_flight: bool,
@@ -81,19 +129,111 @@ impl NameState {
     }
 }
 
+/// A wallet's chosen names (`CHOSEN_PREFIX`), by contact.
+#[derive(Debug, Default)]
+struct Chosen {
+    names: HashMap<Identifier, String>,
+    loaded: bool,
+    /// The load running now, by its epoch; a load of an earlier entry (a
+    /// wallet forgotten meanwhile) lands nothing.
+    loading: Option<u64>,
+    /// The identities whose reads came before the load: each gets a
+    /// `Contacts` signal when it lands.
+    waiters: BTreeSet<String>,
+}
+
 /// The session's contact usernames. Clones share them.
 #[derive(Default, Clone)]
 pub(crate) struct ContactNames {
     states: Arc<Mutex<HashMap<Identifier, NameState>>>,
+    chosen: Arc<Mutex<HashMap<WalletId, Chosen>>>,
+    loads: Arc<std::sync::atomic::AtomicU64>,
     /// Tests: replaces the SDK.
     #[cfg(test)]
     pub(super) source: Arc<Mutex<Option<Arc<dyn NameSource>>>>,
 }
 
 impl ContactNames {
-    /// The last name fetched for `identity`.
+    /// The first name fetched for `identity`, as a contact added without a
+    /// chosen name shows.
+    #[cfg(test)]
     pub(super) fn label(&self, identity: &Identifier) -> Option<String> {
-        guard(&self.states).get(identity)?.label.clone()
+        guard(&self.states).get(identity)?.labels.first().cloned()
+    }
+
+    /// Every name fetched for `identity`, first by normalized label.
+    pub(super) fn labels(&self, identity: &Identifier) -> Vec<String> {
+        (guard(&self.states).get(identity)).map_or_else(Vec::new, |s| s.labels.clone())
+    }
+
+    /// The name `contact` shows to wallet `wallet` ([`pick`]).
+    pub(crate) fn shown(&self, wallet: &WalletId, contact: &Identifier) -> Option<String> {
+        let chosen = guard(&self.chosen);
+        let chosen = chosen.get(wallet).and_then(|c| c.names.get(contact));
+        let states = guard(&self.states);
+        pick(&states.get(contact)?.labels, chosen.map(String::as_str)).map(str::to_owned)
+    }
+
+    /// Records in memory that wallet `wallet` added `contact` by `name`; the
+    /// name chosen before, for [`Self::unchoose`].
+    pub(super) fn choose(
+        &self,
+        wallet: WalletId,
+        contact: Identifier,
+        name: String,
+    ) -> Option<String> {
+        (guard(&self.chosen).entry(wallet).or_default().names).insert(contact, name)
+    }
+
+    /// Undoes [`Self::choose`]: `before` is what it returned.
+    pub(super) fn unchoose(&self, wallet: WalletId, contact: Identifier, before: Option<String>) {
+        let mut chosen = guard(&self.chosen);
+        let names = &mut chosen.entry(wallet).or_default().names;
+        match before {
+            Some(name) => names.insert(contact, name),
+            None => names.remove(&contact),
+        };
+    }
+
+    /// The epoch of a load of wallet `wallet`'s chosen names to start now,
+    /// if one is due; records `waiter` while one runs.
+    fn claim_chosen(&self, wallet: WalletId, waiter: &str) -> Option<u64> {
+        let mut chosen = guard(&self.chosen);
+        let c = chosen.entry(wallet).or_default();
+        if c.loaded {
+            return None;
+        }
+        c.waiters.insert(waiter.to_owned());
+        if c.loading.is_some() {
+            return None;
+        }
+        let epoch = (self.loads).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        c.loading = Some(epoch);
+        Some(epoch)
+    }
+
+    /// Lands load `epoch` of wallet `wallet`'s chosen names (`None`: it
+    /// failed and the next read retries); the identities to signal. A name
+    /// chosen meanwhile stays.
+    fn land_chosen(
+        &self,
+        wallet: WalletId,
+        epoch: u64,
+        rows: Option<Vec<(Identifier, String)>>,
+    ) -> BTreeSet<String> {
+        let mut chosen = guard(&self.chosen);
+        let Some(c) = (chosen.get_mut(&wallet)).filter(|c| c.loading == Some(epoch)) else {
+            return BTreeSet::new();
+        };
+        c.loading = None;
+        let Some(rows) = rows else {
+            return BTreeSet::new();
+        };
+        c.loaded = true;
+        for (contact, name) in rows {
+            c.names.entry(contact).or_insert(name);
+        }
+        std::mem::take(&mut c.waiters)
     }
 
     /// Marks the due ones of `ids` in flight and records `waiter` on each
@@ -140,44 +280,45 @@ impl ContactNames {
     pub(super) fn show(&self, identity: Identifier, name: &str) {
         let mut states = guard(&self.states);
         let state = states.entry(identity).or_default();
-        state.label = Some(name.to_owned());
+        state.labels = vec![name.to_owned()];
         state.checked = Some((Instant::now(), false));
     }
 
     /// Shows no name for `identity`, as a fetch that found none does.
     #[cfg(test)]
     pub(super) fn hide(&self, identity: Identifier) {
-        guard(&self.states).entry(identity).or_default().label = None;
+        guard(&self.states).entry(identity).or_default().labels = Vec::new();
     }
 
-    /// Drops the waiters of a wallet the session forgets.
+    /// Drops the waiters and chosen names of a wallet the session forgets.
     pub(super) fn forget(&self, wallet: &WalletId) {
         for state in guard(&self.states).values_mut() {
             state.waiters.retain(|(w, _)| w != wallet);
         }
+        guard(&self.chosen).remove(wallet);
     }
 
     /// Stores a fetch's answer; the identities to signal (none when nothing
-    /// shown changed). A changed name is published while the names are
+    /// shown changed). Changed names are published while the names are
     /// locked, so publications follow the landings and the last one is the
-    /// name shown (Sol r3 R3-01). A failure keeps the name and publishes
+    /// names shown (Sol r3 R3-01). A failure keeps the names and publishes
     /// nothing.
     fn land(
         &self,
         id: Identifier,
-        answer: Result<Option<String>, PlatformError>,
+        answer: Result<Vec<String>, PlatformError>,
         publish: Publish<'_>,
     ) -> BTreeSet<(WalletId, String)> {
         let mut states = guard(&self.states);
         let state = states.entry(id).or_default();
         state.in_flight = false;
         let waiters = std::mem::take(&mut state.waiters);
-        match answer {
-            Ok(label) => {
+        match answer.map(ordered) {
+            Ok(labels) => {
                 state.checked = Some((Instant::now(), false));
-                if state.label != label {
-                    state.label = label;
-                    publish(id, state.label.as_deref());
+                if state.labels != labels {
+                    state.labels = labels;
+                    publish(id, &state.labels);
                     return waiters;
                 }
             }
@@ -196,8 +337,8 @@ impl ContactNames {
     }
 }
 
-/// Where a landing publishes a changed name: `Provenance::show_label`.
-type Publish<'a> = &'a dyn Fn(Identifier, Option<&str>);
+/// Where a landing publishes changed names: `Provenance::show_labels`.
+type Publish<'a> = &'a dyn Fn(Identifier, &[String]);
 
 /// The names a fetch task still owes an answer. Whatever it has not landed
 /// when it ends (session close, a panic, the runtime shutting down) lands
@@ -226,8 +367,8 @@ impl NetworkSession {
     }
 
     /// Queues a background fetch of the due names among `ids`, shown to
-    /// `identity` of wallet `id`. Session close cancels it
-    /// (`ContactsRuntime::close`).
+    /// `identity` of wallet `id`, and a load of the wallet's chosen names
+    /// once. Session close cancels them (`ContactsRuntime::close`).
     pub(super) fn fetch_contact_names(
         &self,
         id: WalletId,
@@ -237,6 +378,7 @@ impl NetworkSession {
         if !self.platform.enabled {
             return;
         }
+        self.load_chosen_names(id, identity);
         let names = self.platform.contacts.names.clone();
         let claimed = names.claim(ids, (id, identity.to_owned()));
         if claimed.is_empty() {
@@ -255,17 +397,71 @@ impl NetworkSession {
         };
         (self.platform.contacts).spawn(&self.rt, async move {
             while let Some(&contact) = owed.ids.front() {
-                let answer = tokio::time::timeout(FETCH_TIMEOUT, source.username(contact))
+                let answer = tokio::time::timeout(FETCH_TIMEOUT, source.usernames(contact))
                     .await
                     .unwrap_or(Err(PlatformError::Timeout));
                 owed.ids.pop_front();
-                let publish = |c, label: Option<&str>| provenance.show_label(c, label);
+                let publish = |c, labels: &[String]| provenance.show_labels(c, labels);
                 for (wallet, identity) in owed.names.land(contact, answer, &publish) {
                     (hub.pump).mark_platform(wallet, [PlatformChange::Contacts { identity }]);
                 }
             }
         });
     }
+
+    /// Loads wallet `id`'s chosen names from app.sqlite in the background,
+    /// once; `identity` gets a `Contacts` signal when they land.
+    fn load_chosen_names(&self, id: WalletId, identity: &str) {
+        let names = self.platform.contacts.names.clone();
+        let Some(epoch) = names.claim_chosen(id, identity) else {
+            return;
+        };
+        let Ok(live) = self.live() else {
+            names.land_chosen(id, epoch, None);
+            return;
+        };
+        let (db, hub) = (live.appdb, Arc::clone(&self.hub));
+        (self.platform.contacts).spawn(&self.rt, async move {
+            let scope = id.to_string();
+            let read = crate::coins::appdb_job(db, move |db| {
+                db.settings_with_prefix(&scope, CHOSEN_PREFIX)
+            })
+            .await;
+            let rows = read
+                .inspect_err(|e| tracing::warn!(wallet_id = %id, error = %e, "chosen contact names not loaded"))
+                .ok()
+                .map(|rows| {
+                    (rows.into_iter())
+                        .filter_map(|(key, name)| {
+                            let contact = key.strip_prefix(CHOSEN_PREFIX)?;
+                            Some((Identifier::from_string(contact, Encoding::Base58).ok()?, name))
+                        })
+                        .collect()
+                });
+            let waiters = names.land_chosen(id, epoch, rows);
+            if !waiters.is_empty() {
+                let changes = waiters.into_iter().map(|identity| PlatformChange::Contacts { identity });
+                (hub.pump).mark_platform(id, changes);
+            }
+        });
+    }
+
+    /// Records durably that wallet `id` added `contact` by `name`.
+    pub(super) async fn record_chosen_name(
+        &self,
+        id: WalletId,
+        contact: Identifier,
+        name: String,
+    ) -> Result<(), crate::EngineError> {
+        let (scope, key) = (id.to_string(), chosen_key(&contact));
+        self.appdb_op(move |db| db.set_setting_durable(&scope, &key, Some(&name)))
+            .await
+    }
+}
+
+/// The `CHOSEN_PREFIX` key of `contact`.
+fn chosen_key(contact: &Identifier) -> String {
+    format!("{CHOSEN_PREFIX}{}", contact.to_string(Encoding::Base58))
 }
 
 #[cfg(test)]
@@ -292,7 +488,7 @@ mod tests {
         assert_eq!(names.claim([id(2), id(3)], waiter("a")), [id(2), id(3)]);
         assert!(names.claim([id(2)], waiter("b")).is_empty());
         assert_eq!(
-            names.land(id(2), Ok(Some("bob".into())), &|_, _| {}),
+            names.land(id(2), Ok(vec!["bob".into()]), &|_, _| {}),
             BTreeSet::from([waiter("a"), waiter("b")])
         );
         assert_eq!(names.label(&id(2)).as_deref(), Some("bob"));
@@ -311,14 +507,14 @@ mod tests {
         assert_eq!(names.claim([id(2)], waiter("a")), [id(2)]);
         assert!(
             names
-                .land(id(2), Ok(Some("bob".into())), &|_, _| {})
+                .land(id(2), Ok(vec!["bob".into()]), &|_, _| {})
                 .is_empty()
         );
         // A name that goes away is a change.
         guard(&names.states).get_mut(&id(2)).unwrap().checked = None;
         assert_eq!(names.claim([id(2)], waiter("a")), [id(2)]);
         assert_eq!(
-            names.land(id(2), Ok(None), &|_, _| {}),
+            names.land(id(2), Ok(vec![]), &|_, _| {}),
             BTreeSet::from([waiter("a")])
         );
         assert_eq!(names.label(&id(2)), None);
@@ -334,7 +530,7 @@ mod tests {
         names.claim([id(2)], other.clone());
         names.forget(&W);
         assert_eq!(
-            names.land(id(2), Ok(Some("bob".into())), &|_, _| {}),
+            names.land(id(2), Ok(vec!["bob".into()]), &|_, _| {}),
             BTreeSet::from([other])
         );
 
@@ -366,20 +562,24 @@ mod tests {
             let provenance = Arc::new(Provenance::open(appdb));
             let b = Mutex::new(None);
             names.claim([bob], waiter("a"));
-            names.land(bob, Ok(Some("bob".into())), &|contact, label| {
+            names.land(bob, Ok(vec!["bob".into()]), &|contact, labels| {
                 assert!(names.states.try_lock().is_err(), "published unlocked");
                 // Worker B.
                 let (b_names, b_provenance) = (names.clone(), Arc::clone(&provenance));
                 *guard(&b) = Some(std::thread::spawn(move || {
                     b_names.expire(&bob);
                     assert_eq!(b_names.claim([bob], waiter("a")), [bob]);
-                    let publish = |c, label: Option<&str>| b_provenance.show_label(c, label);
-                    b_names.land(bob, Ok(later.map(str::to_owned)), &publish);
+                    let publish = |c, labels: &[String]| b_provenance.show_labels(c, labels);
+                    b_names.land(
+                        bob,
+                        Ok(later.map(str::to_owned).into_iter().collect()),
+                        &publish,
+                    );
                 }));
                 std::thread::sleep(Duration::from_millis(200));
                 let landed = guard(&b).as_ref().is_some_and(|b| b.is_finished());
                 assert!(!landed, "B landed during A's publication");
-                provenance.show_label(contact, label);
+                provenance.show_labels(contact, labels);
             });
             guard(&b).take().unwrap().join().unwrap();
             assert_eq!(names.label(&bob).as_deref(), later);
@@ -388,7 +588,7 @@ mod tests {
 
             names.expire(&bob);
             assert_eq!(names.claim([bob], waiter("a")), [bob]);
-            let published = |_, _: Option<&str>| panic!("a failure published");
+            let published = |_, _: &[String]| panic!("a failure published");
             names.land(bob, Err(PlatformError::Unavailable), &published);
             assert_eq!(names.label(&bob).as_deref(), later);
             assert_eq!(provenance.shown_labels(), shown);
@@ -415,5 +615,97 @@ mod tests {
             ..Default::default()
         };
         assert!(!flying.due(now + FRESH));
+    }
+
+    fn labels(names: &[&str]) -> Vec<String> {
+        ordered(names.iter().map(|n| n.to_string()).collect())
+    }
+
+    /// The issue's identity holds three names. Added by any of them, it
+    /// shows that one as Platform spells it; with no choice, or a choice it
+    /// does not hold, the first by normalized label, as before.
+    #[test]
+    fn a_contact_shows_the_name_it_was_added_by() {
+        let held = labels(&["xkIsAlittle69", "23456789876543234567", "zz-top-2"]);
+        assert_eq!(held, ["23456789876543234567", "xkIsAlittle69", "zz-top-2"]);
+        assert_eq!(pick(&held, None), Some("23456789876543234567"));
+        assert_eq!(pick(&held, Some("xkisalittle69")), Some("xkIsAlittle69"));
+        assert_eq!(pick(&held, Some("XK1SAL1TTLE69")), Some("xkIsAlittle69"));
+        assert_eq!(pick(&held, Some("zz-top-2")), Some("zz-top-2"));
+        assert_eq!(
+            pick(&held, Some("someone-else")),
+            Some("23456789876543234567")
+        );
+        assert_eq!(pick(&[], Some("xkisalittle69")), None);
+    }
+
+    /// A contested name the identity holds wins over the chosen one; a
+    /// chosen contested name stays itself. Without a choice the first name
+    /// shows, contested or not.
+    #[test]
+    fn a_contested_name_wins_over_the_chosen_one() {
+        let held = labels(&["xkisalittle69", "23456789876543234567", "premium"]);
+        assert_eq!(pick(&held, Some("xkisalittle69")), Some("premium"));
+        assert_eq!(pick(&held, None), Some("23456789876543234567"));
+        let two = labels(&["alpha", "bravo", "x-9"]);
+        assert_eq!(pick(&two, Some("bravo")), Some("bravo"));
+        assert_eq!(pick(&two, Some("x-9")), Some("alpha"));
+    }
+
+    /// A single-name identity shows its name whatever was chosen.
+    #[test]
+    fn a_single_name_identity_is_unchanged() {
+        let one = labels(&["bob"]);
+        for chosen in [None, Some("bob"), Some("B0B"), Some("other")] {
+            assert_eq!(pick(&one, chosen), Some("bob"));
+        }
+    }
+
+    /// The names shown: a fetch's names with the wallet's choice, per
+    /// wallet. A load lands once, signals its waiters, and keeps a name
+    /// chosen meanwhile; a failed one is claimed again.
+    #[test]
+    fn chosen_names_load_once_per_wallet() {
+        let names = ContactNames::default();
+        let other = WalletId([0xBB; 32]);
+        names.claim([id(2)], waiter("a"));
+        names.land(id(2), Ok(vec!["zed".into(), "amy".into()]), &|_, _| {});
+        assert_eq!(names.labels(&id(2)), ["amy", "zed"]);
+        assert_eq!(names.shown(&W, &id(2)).as_deref(), Some("amy"));
+
+        let first = names.claim_chosen(W, "a").unwrap();
+        assert_eq!(names.claim_chosen(W, "b"), None);
+        assert!(names.land_chosen(W, first, None).is_empty());
+        let second = names.claim_chosen(W, "a").unwrap();
+        assert_ne!(first, second);
+        assert_eq!(names.choose(W, id(3), "carol".into()), None);
+        assert_eq!(names.choose(W, id(4), "dan".into()), None);
+        names.unchoose(W, id(4), None);
+        let rows = vec![(id(2), "zed".to_owned()), (id(3), "stale".to_owned())];
+        // An earlier load lands nothing.
+        assert!(names.land_chosen(W, first, Some(rows.clone())).is_empty());
+        assert_eq!(names.shown(&W, &id(2)).as_deref(), Some("amy"));
+        assert_eq!(
+            names.land_chosen(W, second, Some(rows)),
+            BTreeSet::from(["a".to_owned(), "b".to_owned()])
+        );
+        assert_eq!(names.claim_chosen(W, "a"), None);
+        assert_eq!(names.shown(&W, &id(2)).as_deref(), Some("zed"));
+        assert_eq!(names.shown(&other, &id(2)).as_deref(), Some("amy"));
+        assert_eq!(guard(&names.chosen)[&W].names[&id(3)], "carol");
+        assert!(!guard(&names.chosen)[&W].names.contains_key(&id(4)));
+
+        // A load from before a forget lands nothing into the new entry.
+        let stale = names.claim_chosen(other, "a").unwrap();
+        names.forget(&other);
+        let fresh = names.claim_chosen(other, "a").unwrap();
+        let rows = vec![(id(2), "zed".to_owned())];
+        assert!(names.land_chosen(other, stale, Some(rows)).is_empty());
+        assert_eq!(names.shown(&other, &id(2)).as_deref(), Some("amy"));
+        assert!(!names.land_chosen(other, fresh, Some(vec![])).is_empty());
+
+        names.forget(&W);
+        assert_eq!(names.shown(&W, &id(2)).as_deref(), Some("amy"));
+        assert!(names.claim_chosen(W, "a").is_some());
     }
 }
