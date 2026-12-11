@@ -11,9 +11,9 @@ import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageError
 const world = <T>(page: Page, fn: (w: NonNullable<Window["__dwFixture"]>["world"]) => T) =>
   page.evaluate(`(${fn.toString()})(window.__dwFixture.world)`) as Promise<T>;
 
-async function openBob(page: Page, theme: Theme = "light") {
+async function openBob(page: Page, theme: Theme = "light", extra = "") {
   const errors = trackPageErrors(page);
-  await page.goto(fixtureUrl("dashpay-registered", theme));
+  await page.goto(fixtureUrl("dashpay-registered", theme, extra));
   await page.getByTestId("toolbar").waitFor();
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
   await page.getByTestId("pay-contacts").click();
@@ -89,21 +89,23 @@ test("PAY-FROM pays a contact from the Platform balance", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("PAY-FROM pays a contact from the Shielded balance", async ({ page }) => {
-  const errors = await openBob(page);
+for (const network of ["mainnet", "testnet"]) test(`PAY-FROM pays a contact directly from Shielded on ${network}`, async ({ page }) => {
+  const errors = await openBob(page, "light", `&network=${network}`);
+  const unit = network === "mainnet" ? "DASH" : "tDASH";
   await page.getByTestId("pay-from-shielded").locator("input").check();
   await expect(page.getByTestId("pay-problem")).toHaveCount(0);
   await page.getByTestId("pay-amount").fill("0.1");
   await page.getByTestId("pay-fee-line").waitFor();
   await page.getByTestId("pay-continue").click();
-  await expect(page.getByTestId("pay-balance-confirm")).toContainText("Send 0.10000000 tDASH to Bob Builder from your Shielded balance.");
-  await expect(page.getByTestId("pay-balance-total")).toContainText("leaves your Shielded balance: 0.10000000 tDASH to Bob Builder");
+  await expect(page.getByTestId("pay-balance-confirm")).toContainText(`Send 0.10000000 ${unit} to Bob Builder from your Shielded balance.`);
+  await expect(page.getByTestId("pay-balance-total")).toContainText(`leaves your Shielded balance: 0.10000000 ${unit} to Bob Builder`);
   await page.getByTestId("pay-balance-go").click();
   await authorize(page);
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
   await expect(page.getByTestId("pay-balance-outcome-text")).toHaveText("The payment is on its way to Bob Builder’s wallet.");
   await page.getByTestId("pay-balance-done").click();
   await expect(page.getByTestId("pay-amount")).toHaveValue("");
+  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("send_route_start");
   expect(await world(page, (w) => w.pending.shielded!.activity[0])).toMatchObject({ kind: "withdrawal", status: "confirmed", credits: "10000000000", contact: { username: "bob" } });
   expect(errors).toEqual([]);
 });

@@ -289,6 +289,8 @@ pub struct ShieldRepairCost {
 /// A Core → Shielded asset lock not applied to the pool yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingShield {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipient: Option<String>,
     /// The asset lock's txid (hex, display order).
     pub txid: String,
     pub duffs: u64,

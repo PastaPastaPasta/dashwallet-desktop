@@ -119,7 +119,8 @@ describe("fixture contact payment from a balance", () => {
     expect(row).toMatchObject({ kind: "contactPayment", state: "done", contact: { identity: BOB } });
   });
 
-  it("pays from Shielded: an unshield whose row names the contact, and the contact's activity", async () => {
+  it.each(["testnet", "mainnet"] as const)("pays from Shielded directly to the contact on %s", async (network) => {
+    if (network === "mainnet") fixture.world.launch.network = { kind: "mainnet", dirName: "mainnet", unitName: "DASH" };
     const before = BigInt((await cmd.shieldedStatus(W)).balance);
     const q = await cmd.contactPayQuote(W, ME, BOB, CREDITS, "shielded");
     expect(q).toMatchObject({ source: "shielded", credits: CREDITS });
@@ -141,12 +142,6 @@ describe("fixture contact payment from a balance", () => {
     const out = await cmd.contactPay(W, ME, BOB, { credits: CREDITS, source: "shielded", note: null, confirmUnrecorded: false }, grant.id);
     expect(out.state).toBe("pending");
     expect((await cmd.dashpayContact(W, ME, BOB))?.paymentLock).toMatchObject({ source: "shielded", reference: out.reference });
-  });
-
-  it("keeps Shielded off on mainnet, as the engine's shielded_contact_payment flag", async () => {
-    fixture.world.launch.network = { kind: "mainnet", dirName: "mainnet", unitName: "DASH" };
-    expect(await cmd.contactPayQuote(W, ME, BOB, CREDITS, "shielded").then(() => null, (e: cmd.AppError) => e)).toMatchObject({ code: "platform.feature_off", data: { feature: "shielded_contact_payment" } });
-    expect(await refusal(cmd.contactPay(W, ME, BOB, { credits: CREDITS, source: "shielded", note: null, confirmUnrecorded: false }, "g"))).toBe("platform.feature_off");
   });
 
   it("refuses a grant smaller than the quote's", async () => {

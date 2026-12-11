@@ -585,6 +585,9 @@ impl From<engine::StuckShieldFunding> for StuckShieldFunding {
 #[serde(rename_all = "camelCase")]
 pub struct PendingShield {
     pub txid: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub recipient: Option<String>,
     pub duffs: u64,
     pub proved: bool,
     /// Broadcast evidence for this asset lock.
@@ -603,6 +606,7 @@ impl From<engine::PendingShield> for PendingShield {
     fn from(p: engine::PendingShield) -> Self {
         let engine::PendingShield {
             txid,
+            recipient,
             duffs,
             proved,
             pending_dispatch,
@@ -610,6 +614,7 @@ impl From<engine::PendingShield> for PendingShield {
         } = p;
         PendingShield {
             txid,
+            recipient,
             duffs,
             proved,
             pending_dispatch: Some(pending_dispatch.into()),

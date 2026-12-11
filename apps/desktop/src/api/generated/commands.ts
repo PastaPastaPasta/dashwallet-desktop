@@ -2367,8 +2367,6 @@ export function sendRouteQuote(walletId: string, source: SendRouteSource, recipi
  * address of the wallet under `grant` (a `platformOp` grant of the
  * quote's caps). Refused when step 1 would now take more than
  * `step1_credits`, or while another two-step payment is unfinished.
- * `auto`: the confirm sheet said step 2 runs on its own. Step 2 is
- * armed only then, and only if the wallet's settings agree.
  */
 export function sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, spendGrant: string, grant: string): Promise<SendRouteView> {
   return invoke<SendRouteView>("send_route_start", { walletId, source, recipient, amountDuffs, step1Credits, spendGrant, grant });
@@ -2651,10 +2649,6 @@ export function shieldQuote(walletId: string, amount: FundAmount): Promise<Shiel
   return invoke<ShieldQuote>("shield_quote", { walletId, amount });
 }
 
-/**
- * Core → Shielded: moves `amount` of the Core balance into the pool
- * under `grant`.
- */
 export function shieldPaymentQuote(walletId: string, to: string, amountDuffs: number): Promise<ShieldQuote> {
   return invoke<ShieldQuote>("shield_payment_quote", { walletId, to, amountDuffs });
 }
@@ -2663,6 +2657,10 @@ export function shieldPayment(walletId: string, to: string, amountDuffs: number,
   return invoke<ShieldOutcome>("shield_payment", { walletId, to, amountDuffs, grant });
 }
 
+/**
+ * Core → Shielded: moves `amount` of the Core balance into the pool
+ * under `grant`.
+ */
 export function shieldFromCore(walletId: string, amount: FundAmount, grant: string, progressId: number | null): Promise<ShieldOutcome> {
   return invoke<ShieldOutcome>("shield_from_core", { walletId, amount, grant, progressId });
 }
@@ -4965,7 +4963,7 @@ export type CommandArgs = {
   platform_shield: { walletId: string; amount: WithdrawAmount; grant: string };
   platform_move_to_core: { walletId: string; amount: WithdrawAmount; to: string; exitOf: string | null; grant: string; progressId: number | null };
   send_route_quote: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number };
-  send_route_start: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; auto: boolean; grant: string };
+  send_route_start: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; spendGrant: string; grant: string };
   send_routes: { walletId: string };
   send_route_finish: { walletId: string; id: string; grant: string };
   send_route_cancel: { walletId: string; id: string };
@@ -5001,6 +4999,8 @@ export type CommandArgs = {
   shielded_sync: { walletId: string };
   shielded_receive_address: { walletId: string };
   shield_quote: { walletId: string; amount: FundAmount };
+  shield_payment_quote: { walletId: string; to: string; amountDuffs: number };
+  shield_payment: { walletId: string; to: string; amountDuffs: number; grant: string };
   shield_from_core: { walletId: string; amount: FundAmount; grant: string; progressId: number | null };
   shield_mixed_quote: { walletId: string };
   stuck_shield_fundings: { walletId: string };
@@ -5542,6 +5542,8 @@ export type CommandResults = {
   shielded_sync: ShieldedStatus;
   shielded_receive_address: ShieldedAddress;
   shield_quote: ShieldQuote;
+  shield_payment_quote: ShieldQuote;
+  shield_payment: ShieldOutcome;
   shield_from_core: ShieldOutcome;
   shield_mixed_quote: MixedShieldQuote;
   stuck_shield_fundings: Array<StuckShieldFunding>;
@@ -6085,6 +6087,8 @@ export const COMMANDS: Record<CommandName, string> = {
   shielded_sync: "identity",
   shielded_receive_address: "identity",
   shield_quote: "identity",
+  shield_payment_quote: "identity",
+  shield_payment: "identity",
   shield_from_core: "identity",
   shield_mixed_quote: "identity",
   stuck_shield_fundings: "identity",

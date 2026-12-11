@@ -576,9 +576,12 @@ export const pay = {
       actionShielded: "Move to Shielded",
       actionPlatform: "Move to Platform",
     },
-    /** The route pays one recipient; the form holds more. */
+    memo: "Use your Shielded balance to include a memo, or clear the memo to pay from your Dash wallet.",
     selectedCoins: "Clear your coin selection to pay a Shielded address.",
-    pending: "Payment pending. Check the status in Transfer before sending again.",
+    unknown: "Check Activity before sending again.",
+    pendingTitle: "Payment pending",
+    pending: "Check Unfinished transfers on Home before sending again.",
+    pendingTo: "Payment pending to {recipient}.",
     oneRecipient: "Remove the other recipients to send from your {source}.",
     confirm: {
       to: "To",
@@ -619,7 +622,7 @@ export const pay = {
       changed: "The fees changed. Check the amounts and start again.",
       cancelled: "This payment was cancelled.",
       retry: "Payment unavailable. Try again in a moment.",
-      short: "Your Dash wallet has insufficient funds. Add funds to resume this payment or cancel it.",
+      short: "Add funds to your Dash wallet to resume this payment, or cancel it.",
       failed: "Payment failed. Try again or cancel the payment.",
       passphrase: "Enter your passphrase to resume this payment.",
     },

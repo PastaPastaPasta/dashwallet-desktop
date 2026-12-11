@@ -91,13 +91,37 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("pay-route-confirm-from")).toHaveText("Dash wallet");
     await page.getByTestId("pay-route-go").click();
     await authorize(page);
-    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment sent.");
+    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment sent");
     const pool = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!);
     expect(pool.balance).toBe("0");
     expect(pool.activity[0]).toMatchObject({ counterparty: ADDRESSES.shielded, credits: "10000000000", direction: "out" });
   });
 
-  test(`SEND-MATRIX a refused automatic step 2 says why in plain words, and Finish still pays (${theme})`, async ({ page }, info) => {
+  for (const outcome of ["pending", "unknown"]) test(`SEND-MATRIX a Shielded payment with ${outcome} status cannot be submitted twice (${theme})`, async ({ page }) => {
+    await payTo(page, "shielded-empty", theme, ADDRESSES.shielded, "0.1", outcome === "unknown" ? "&fail=shield_payment:none" : "");
+    if (outcome === "pending") await page.evaluate(() => { window.__dwFixture!.world.pending.shielded!.shield = "proofWaiting"; });
+    await page.getByTestId("pay-continue").click();
+    await page.getByTestId("pay-route-go").click();
+    await authorize(page);
+    await expect(page.getByTestId("pay-route-sheet")).toContainText(outcome === "pending" ? "Payment pending" : "Payment status unknown");
+    await expect(page.getByTestId("pay-route-back")).toHaveCount(0);
+    await page.getByTestId("pay-route-go").click();
+    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "shield_payment"))).toHaveLength(1);
+    if (outcome === "pending") {
+      await page.getByTestId("sidebar-home").click();
+      await expect(page.getByTestId("shielded-unfinished")).toContainText(ADDRESSES.shielded);
+      await page.getByTestId("shielded-finish").click();
+      await authorize(page);
+      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Payment sent");
+      await expect(page.getByTestId("shielded-outcome-text")).toContainText(ADDRESSES.shielded);
+      const pool = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!);
+      expect(pool.balance).toBe("0");
+      expect(pool.activity[0]).toMatchObject({ kind: "sent", counterparty: ADDRESSES.shielded, direction: "out" });
+    }
+  });
+
+  test(`SEND-MATRIX a refused automatic payment says why and can be resumed (${theme})`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("two-step-auto-refused", theme));
     await page.getByTestId("hero-amount").waitFor();
@@ -170,7 +194,7 @@ for (const theme of THEMES) {
     await page.getByTestId("pay-route-finish").click();
     await authorize(page);
     const refused = page.getByTestId("pay-route-row-refused");
-    await expect(refused).toHaveText("Your Dash wallet has insufficient funds. Add funds to resume this payment or cancel it.");
+    await expect(refused).toHaveText("Add funds to your Dash wallet to resume this payment, or cancel it.");
     await expect(refused).not.toContainText("send.");
     await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-state", "ready");
     await expect(page.getByTestId("pay-route-finish")).toBeEnabled();

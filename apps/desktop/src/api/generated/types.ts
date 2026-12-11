@@ -2832,7 +2832,7 @@ state: UnfinishedState, };
 /**
  * A Core → Shielded lock not applied yet.
  */
-export type PendingShield = { txid: string, duffs: number, proved: boolean,
+export type PendingShield = { txid: string, recipient?: string, duffs: number, proved: boolean,
 /**
  * Broadcast evidence for this asset lock.
  */

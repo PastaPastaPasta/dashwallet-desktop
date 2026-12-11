@@ -3,6 +3,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import type { SendRouteView } from "../../api/generated/types";
+import { fakeVault } from "../../tools/testApi";
 import { appError } from "../../onboarding/testWorld";
 import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeText, SendRouteFlow, type SendRouteApi } from "./sendRouteFlow";
 
@@ -87,7 +88,7 @@ describe("two-step payment words", () => {
   });
 
   it("reads a Resume that fails for an ordinary send reason in plain words, never as a code", () => {
-    const short = "Your Dash wallet has insufficient funds. Add funds to resume this payment or cancel it.";
+    const short = "Add funds to your Dash wallet to resume this payment, or cancel it.";
     expect(routeErrorText(appError("send.amount_exceeds_balance", { kind: "duffs", needed: null, available: 10 }), "finish", fmt)).toBe(short);
     expect(routeErrorText(appError("send.amount_with_fee_exceeds_balance", { kind: "fee", fee: 1_000, available: 10 }), "finish", fmt)).toBe(short);
     expect(routeErrorText(appError("send.no_peers"), "finish", fmt)).toBe("No connection to the Dash network. The payment was not sent.");
@@ -118,7 +119,7 @@ describe("two-step payment words", () => {
   it("gives a refused automatic step 2's reason in Resume's plain words, only while Resume is offered", () => {
     const refusedAuto = (state: SendRouteView["state"], code: string): SendRouteView => ({ ...view(state), auto: { kind: "refused", error: appError(code as never) } });
     expect(autoRefusalText(refusedAuto({ kind: "ready" }, "send.amount_with_fee_exceeds_balance"), fmt)).toBe(
-      "Couldn't send automatically. Your Dash wallet has insufficient funds. Add funds to resume this payment or cancel it.",
+      "Couldn't send automatically. Add funds to your Dash wallet to resume this payment, or cancel it.",
     );
     expect(autoRefusalText(refusedAuto({ kind: "ready" }, "send.no_peers"), fmt)).toBe("Couldn't send automatically. No connection to the Dash network. The payment was not sent.");
     expect(autoRefusalText(refusedAuto({ kind: "ready" }, "vault.credential_required"), fmt)).toBe("Couldn't send automatically. Enter your passphrase to resume this payment.");
@@ -137,6 +138,16 @@ describe("two-step payment words", () => {
 });
 
 describe("SendRouteFlow", () => {
+  it("does not offer a second payment when a Core to Shielded reply is lost", async () => {
+    const { api, calls } = fakeVault({ encrypted: false });
+    const shieldPayment = vi.fn().mockRejectedValue(new Error("connection lost"));
+    const flow = new SendRouteFlow({ ...api, shieldPayment } as unknown as SendRouteApi, "wallet");
+    const outcome = await flow.start({ source: "core", recipient: "tdash1z...", amountDuffs: 1000, totalDuffs: 2000, grant: { maxDuffs: 2000, maxCredits: "0" } });
+    expect(outcome).toBe("unknown");
+    expect(shieldPayment).toHaveBeenCalledTimes(1);
+    expect(calls.revoked).toEqual(["grant-1"]);
+  });
+
   it("runs one call at a time and keeps a refusal for its route", async () => {
     let release: () => void = () => {};
     const api = {

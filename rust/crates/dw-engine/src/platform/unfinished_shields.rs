@@ -213,7 +213,8 @@ impl<L: ShieldedLib> LockKind for ShieldLocks<'_, L> {
         signer: &LockKeySigner<'_>,
     ) -> Result<ApplyReply, PlatformError> {
         let recipient =
-            super::shielded_pool::payment_recipient(self.session, self.wallet, outpoint).await?;
+            super::shielded_pool::payment_recipient(self.session, self.wallet, outpoint.txid)
+                .await?;
         let applied = self.lib.apply(outpoint, recipient, signer).await;
         (self.session.hub.pump).mark_platform(self.wallet, [PlatformChange::Shielded]);
         let taken = matches!(applied, Ok(Applied::Taken));

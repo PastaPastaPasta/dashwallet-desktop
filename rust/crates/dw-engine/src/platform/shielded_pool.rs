@@ -149,7 +149,8 @@ use platform_wallet::wallet::shielded::{
     CachedOrchardProver, DispatchRefused, NetworkShieldedCoordinator, ShieldedActivityEntry,
     ShieldedActivityKind as Kind, ShieldedActivityStatus as Status, ShieldedBalanceSource,
     ShieldedDirection as Direction, ShieldedDispatch, ShieldedDispatchKind,
-    ShieldedDispatchPayload, ShieldedLocalBalanceState, ShieldedNote, ShieldedStore, SubwalletId,
+    ShieldedDispatchPayload, ShieldedLocalBalanceState, ShieldedNote, ShieldedOutgoingNote,
+    ShieldedStore, SubwalletId,
 };
 use platform_wallet::{AssetLockFundingType, PlatformWalletError};
 use sha2::{Digest, Sha256};
@@ -875,6 +876,12 @@ pub(crate) async fn marked_status(
     wallet: WalletId,
     mut status: ShieldedStatus,
 ) -> Result<ShieldedStatus, ShieldedError> {
+    for pending in &mut status.pending_shields {
+        let txid = pending.txid.parse::<Txid>().map_err(internal)?;
+        pending.recipient = payment_recipient(session, wallet, txid)
+            .await?
+            .map(|address| address.to_bech32m_string(session.vault.network()));
+    }
     let markers = (session.leases.unrecorded_spends(wallet).await)
         .map_err(|detail| PlatformError::Storage { detail })?;
     status.unrecorded_spends = (markers.into_iter())
@@ -1183,6 +1190,30 @@ pub(super) fn mark_sends_to_self(
         let all_own = !e.note_cmxs.is_empty() && e.note_cmxs.iter().all(|c| own.contains(c));
         if to_default || all_own {
             e.direction = Direction::SelfTransfer;
+        }
+    }
+}
+
+pub(super) fn mark_shield_payments(
+    entries: &mut [ShieldedActivityEntry],
+    own: &[ShieldedNote],
+    outgoing: Vec<ShieldedOutgoingNote>,
+) {
+    let own: HashSet<_> = own.iter().map(|note| note.cmx).collect();
+    let sent: HashMap<_, _> = outgoing
+        .into_iter()
+        .filter(|note| !own.contains(&note.cmx))
+        .map(|note| (note.cmx, note))
+        .collect();
+    for row in entries {
+        if row.kind == Kind::ShieldFromAssetLock
+            && let [cmx] = row.note_cmxs.as_slice()
+            && let Some(note) = sent.get(cmx)
+            && note.value == row.amount
+        {
+            row.kind = Kind::Sent;
+            row.direction = Direction::Out;
+            row.counterparty = Some(note.recipient.clone());
         }
     }
 }
@@ -2228,6 +2259,7 @@ pub(super) async fn open_shields(lib: &impl ShieldedLib) -> Result<Vec<OpenShiel
 async fn pending_shields(lib: &impl ShieldedLib) -> Result<Vec<PendingShield>, ShieldedError> {
     let mut out: Vec<_> = (open_shields(lib).await?.into_iter())
         .map(|o| PendingShield {
+            recipient: None,
             txid: o.lock.outpoint.txid.to_string(),
             duffs: o.lock.amount,
             proved: o.lock.status.has_proof(),
@@ -2463,9 +2495,9 @@ fn payment_step(value: &str) -> String {
 pub(super) async fn payment_recipient(
     session: &NetworkSession,
     wallet: WalletId,
-    outpoint: OutPoint,
+    txid: Txid,
 ) -> Result<Option<OrchardAddress>, PlatformError> {
-    let Some(step) = session.leases.shield_payment_step(wallet, outpoint.txid)? else {
+    let Some(step) = session.leases.shield_payment_step(wallet, txid)? else {
         return Ok(None);
     };
     let key = step.clone();
@@ -2723,7 +2755,7 @@ pub(super) async fn apply(
     let applied = lease
         .scope(async {
             let permit = lease.call_permit("shield", None)?;
-            let recipient = payment_recipient(session, wallet, outpoint).await?;
+            let recipient = payment_recipient(session, wallet, outpoint.txid).await?;
             let applied = lib.apply(outpoint, recipient, signer).await;
             permit.finish(applied.is_ok());
             applied
@@ -4637,7 +4669,18 @@ impl ShieldedLib for PwShielded {
         limit: u32,
     ) -> Result<Vec<ShieldedActivityEntry>, PlatformError> {
         let store = self.coordinator.store().read().await;
-        (store.get_activity(self.subwallet(), offset as usize, limit as usize)).map_err(store_error)
+        let account = self.subwallet();
+        let mut rows = store
+            .get_activity(account, offset as usize, limit as usize)
+            .map_err(store_error)?;
+        if rows.iter().any(|row| row.kind == Kind::ShieldFromAssetLock) {
+            let outgoing = store.get_outgoing_notes(account).map_err(store_error)?;
+            if !outgoing.is_empty() {
+                let own = store.get_all_notes(account).map_err(store_error)?;
+                mark_shield_payments(&mut rows, &own, outgoing);
+            }
+        }
+        Ok(rows)
     }
 
     async fn kept_rows(&self) -> (Vec<ShieldedActivityEntry>, HashSet<[u8; 32]>) {

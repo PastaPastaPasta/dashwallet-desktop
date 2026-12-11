@@ -152,13 +152,24 @@ export class SendRouteFlow extends Model {
 
   start(quote: PaymentQuote) {
     return this.run("start", null, async () => {
-      const purpose = { kind: "platformOp" as const, ...quote.grant, spendDuffs: quote.source === "core" ? undefined : quote.amountDuffs + quote.step2FeeDuffs };
-      const got = await this.grants.withGrant<SendRouteView | ShieldOutcome>(purpose, this.walletId, (grant) => {
-        if (quote.source === "core") return this.api.shieldPayment(this.walletId, quote.recipient, quote.amountDuffs, grant.id);
-        if (!grant.spendGrant) throw new Error("missing payment authorization");
-        return this.api.sendRouteStart(this.walletId, quote.source, quote.recipient, quote.amountDuffs, quote.step1Credits, grant.spendGrant.id, grant.id);
-      });
-      return got?.value ?? null;
+      const move = { kind: "platformOp" as const, ...quote.grant };
+      const purpose = quote.source === "core" ? move : { ...move, spendDuffs: quote.amountDuffs + quote.step2FeeDuffs };
+      let submitted = false;
+      try {
+        const got = await this.grants.withGrant<SendRouteView | ShieldOutcome>(purpose, this.walletId, (grant) => {
+          if (quote.source === "core") {
+            submitted = true;
+            return this.api.shieldPayment(this.walletId, quote.recipient, quote.amountDuffs, grant.id);
+          }
+          if (!grant.spendGrant) throw new Error("missing payment authorization");
+          submitted = true;
+          return this.api.sendRouteStart(this.walletId, quote.source, quote.recipient, quote.amountDuffs, quote.step1Credits, grant.spendGrant.id, grant.id);
+        });
+        return got?.value ?? null;
+      } catch (error) {
+        if (submitted && (!isAppError(error) || ["internal", "storage", "platform.broadcast_unknown", "platform.will_be_sent"].includes(error.code))) return "unknown" as const;
+        throw error;
+      }
     });
   }
 

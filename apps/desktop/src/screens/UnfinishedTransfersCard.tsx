@@ -44,7 +44,7 @@ import { GrantSheet } from "./tools/common";
 const actionLabel = (a: CardAction): string => C[a];
 
 export function UnfinishedTransfersCard({ walletId, network }: { walletId: string; network: NetworkInfo }) {
-  useT();
+  const tr = useT();
   const backend = useBackend();
   const model = recoveryFor(backend, walletId);
   useModel(model);
@@ -120,15 +120,17 @@ export function UnfinishedTransfersCard({ walletId, network }: { walletId: strin
             )}
             {shields.map((p) => (
               <p key={p.txid} className="platform-card-text" data-testid={p.consumptionUnknown ? "shielded-checking" : "shielded-unfinished"}>
-                {p.consumptionUnknown ? (
+                {p.recipient ? (
+                  tr.rich("pay.route.pendingTo", { recipient: <bdi className="withdraw-to" dir="ltr">{p.recipient}</bdi> })
+                ) : p.consumptionUnknown ? (
                   <>
                     <strong>{S.done.checking.title}.</strong> {S.done.checking.row}
                   </>
                 ) : (
                   S.card.unfinished(fmt.duffs(p.duffs))
                 )}{" "}
-                <DashButton variant="tintedBlue" size="small" data-testid="shielded-finish" disabled={shieldWhy !== null} why={shieldWhy} whyId={shielded.unseen && !shieldSyncing && !shielded.running ? "shielded-unseen-line" : undefined} onClick={() => void shielded.resume(p.txid)}>
-                  {p.consumptionUnknown ? S.card.checkAgain : S.card.finish}
+                <DashButton variant="tintedBlue" size="small" data-testid="shielded-finish" disabled={shieldWhy !== null} why={shieldWhy} whyId={shielded.unseen && !shieldSyncing && !shielded.running ? "shielded-unseen-line" : undefined} onClick={() => void shielded.resume(p.txid, p.recipient)}>
+                  {p.consumptionUnknown ? S.card.checkAgain : p.recipient ? tr("pay.route.card.finish") : S.card.finish}
                 </DashButton>
               </p>
             ))}

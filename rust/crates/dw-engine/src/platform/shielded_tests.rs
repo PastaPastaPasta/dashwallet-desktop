@@ -232,6 +232,29 @@ fn entry(kind: Kind, amount: u64, status: Status) -> ShieldedActivityEntry {
     }
 }
 
+#[test]
+fn only_the_recovered_external_output_marks_a_shield_as_a_payment() {
+    use platform_wallet::wallet::shielded::ShieldedOutgoingNote;
+    let rows = &mut [1, 2, 3].map(|index| ShieldedActivityEntry {
+        direction: Direction::In,
+        note_cmxs: vec![[index; 32]],
+        ..entry(Kind::ShieldFromAssetLock, 50, Status::Confirmed)
+    });
+    let outgoing = [1, 2].map(|index| ShieldedOutgoingNote {
+        cmx: [index; 32],
+        recipient: vec![index; 43],
+        value: 50,
+        memo: Vec::new(),
+        block_height: 1,
+    });
+    pool::mark_shield_payments(rows, &[note(1, 50)], outgoing.into());
+    assert_eq!(rows[0].direction, Direction::In);
+    assert_eq!(rows[1].kind, Kind::Sent);
+    assert_eq!(rows[1].direction, Direction::Out);
+    assert_eq!(rows[1].counterparty, Some(vec![2; 43]));
+    assert_eq!(rows[2].direction, Direction::In);
+}
+
 /// The library's spend kinds the wallet does not make show as own spends,
 /// with credits only where the entry's amount is credits: a token amount
 /// (in the token's units) never reads as credits, and a private document's
@@ -6021,6 +6044,13 @@ fn a_missing_shield_payment_recipient_never_falls_back_to_the_wallet() {
         .unwrap();
         assert_eq!(outcome.state, ShieldState::ProofWaiting);
         let outpoint = lib.funded.lock().unwrap()[0].outpoint;
+        let status = pool::marked_status(&session, wallet, pool::status(&*lib).await.unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            status.pending_shields[0].recipient.as_deref(),
+            Some(to.as_str())
+        );
         let key = session
             .leases
             .shield_payment_step(wallet, outpoint.txid)
@@ -6032,7 +6062,7 @@ fn a_missing_shield_payment_recipient_never_falls_back_to_the_wallet() {
             .await
             .unwrap();
         assert!(
-            pool::payment_recipient(&session, wallet, outpoint)
+            pool::payment_recipient(&session, wallet, outpoint.txid)
                 .await
                 .is_err()
         );

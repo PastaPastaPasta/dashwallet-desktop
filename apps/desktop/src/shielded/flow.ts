@@ -40,7 +40,7 @@ export type ShieldedRequest =
   /** `to`: the Dash address Pay sends to; without it, the wallet's next receive address (Transfer). */
   | { kind: "out"; credits: string; to?: string }
   | { kind: "toPlatform"; credits: string }
-  | { kind: "resume"; txid: string };
+  | { kind: "resume"; txid: string; recipient?: string };
 
 export type ShieldedStep = "form" | "confirm" | "running" | "done" | "refused";
 
@@ -700,14 +700,14 @@ export class ShieldedFlow extends Model {
   }
 
   /** Finishes the lock `txid` that was not applied: a grant of one duff (its one-time key), no confirm. */
-  async resume(txid: string): Promise<void> {
+  async resume(txid: string, recipient?: string): Promise<void> {
     this.open = true;
     if (this.running) return this.changed();
     this.kind = "resume";
     this.step = "form";
     this.result = null;
     this.error = null;
-    this.request = { kind: "resume", txid };
+    this.request = { kind: "resume", txid, ...(recipient && { recipient }) };
     this.changed();
     await this.run({ maxDuffs: 1, maxCredits: "0" });
   }

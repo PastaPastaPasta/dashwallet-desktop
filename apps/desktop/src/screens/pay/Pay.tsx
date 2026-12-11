@@ -399,7 +399,7 @@ export function Pay({
   useEffect(() => {
     if (started !== null || sheets.held) return;
     if (recipientPool) {
-      if (suggested) setStartedOn({ key: pickKey, choice: suggested });
+      if (suggested && !memo) setStartedOn({ key: pickKey, choice: suggested });
       return;
     }
     const typed = amountOrigin.current === "user" || amountOrigin.current === "coreMax";
@@ -438,6 +438,7 @@ export function Pay({
     : watchOnly ? t("pay.error.watchOnly")
     : multi && more.length > 0 ? t("pay.route.oneRecipient", { source: sourceLabel(routeSource) })
     : routeSource === "core" && spendsOff ? SHIELDED_SPENDS_COPY.unavailable
+    : routeSource === "core" && memo.trim() ? t("pay.route.memo")
     : routeSource === "core" && advanced.coins === "selected" ? t("pay.route.selectedCoins")
     : routeSource === "shielded" ? shielded.problem : chosenReason(rows, routeSource);
   const routeDuffs = routed && amount.settled && !amount.fiat.error && typeof duffs === "number" && duffs > 0 ? duffs : null;
@@ -638,6 +639,19 @@ export function Pay({
     clearAll();
   };
 
+  const footer = routed ? {
+    problem: routeProblem,
+    fee: quote && routeTotal !== null ? routeTotal - quote.amountDuffs : null,
+    total: routeTotal,
+    ready: !!quote && !routeQuote.isFetching,
+    incomplete: routeDuffs === null,
+  } : shieldedActive ? shielded : balance.active ? { ...balance, total: null } : {
+    problem: general,
+    fee: estimate.data && spec ? estimate.data.fee : null,
+    total: estimate.data && spec ? confirmedOf(spec.recipient, estimate.data, spec.change, spec.more).total : null,
+    ready,
+    incomplete: !spec,
+  };
   const amountUnderFrom = address?.route === "shielded";
   const amountFields = (
     <>
@@ -656,7 +670,7 @@ export function Pay({
           {(coreForm || routeSource === "core") && !balance.active && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
         </section>
       )}
-      {shieldedActive && shieldedPayTo?.route === "shielded" && (
+      {shieldedTo && (shieldedActive || (routeSource === "core" && memo !== "")) && (
         <section className="pay-section">
           <ShieldedMemo memo={memo} onChange={setMemo} />
         </section>
@@ -869,13 +883,13 @@ export function Pay({
               <PayFooter
                 form={contact ? "contact" : "address"}
                 reviewLabel={!routed && contact === null && watchOnly ? t("pay.toAddress.reviewPsbt") : t("pay.form.review")}
-                problem={routed ? routeProblem : shieldedActive ? shielded.problem : balance.active ? balance.problem : general}
+                problem={footer.problem}
                 offer={routed || shieldedActive || balance.active || offer === null || !amount.settled ? null : { amount: offer, accept: () => setSubtractFee(true) }}
-                fee={routed ? (quote && routeTotal !== null ? routeTotal - quote.amountDuffs : null) : shieldedActive ? shielded.fee : balance.active ? balance.fee : estimate.data && spec ? estimate.data.fee : null}
-                total={routed ? routeTotal : shieldedActive ? shielded.total : !balance.active && estimate.data && spec ? confirmedOf(spec.recipient, estimate.data, spec.change, spec.more).total : null}
+                fee={footer.fee}
+                total={footer.total}
                 shown={shown}
-                ready={routed ? !!quote && !routeQuote.isFetching : shieldedActive ? shielded.ready : balance.active ? balance.ready : ready}
-                incomplete={routed ? routeDuffs === null : shieldedActive ? shielded.incomplete : balance.active ? balance.incomplete : !spec}
+                ready={footer.ready}
+                incomplete={footer.incomplete}
                 reviewRef={reviewButton}
               />
             )}

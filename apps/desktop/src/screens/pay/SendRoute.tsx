@@ -8,6 +8,7 @@ import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
 import { useFormats } from "../ShieldedSheet";
+import { sourceLabel } from "./fromBalance";
 import { autoRefusalText, paymentTotal, routeErrorText, routeOpen, routeText, sendRouteFor, type PaymentQuote, type SendRouteFlow } from "./sendRouteFlow";
 
 function Row({ label, testId, children, address }: { label: string; testId: string; children: ReactNode; address?: boolean }) {
@@ -25,7 +26,6 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
   quote: PaymentQuote;
   walletId: string;
   network: NetworkInfo;
-  /** `started`: step 1 was handed off; the route card follows it from here. */
   onClose: (started: boolean) => void;
 }) {
   const t = useT();
@@ -33,21 +33,26 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
   const client = useQueryClient();
   const flow = useModel(sendRouteFor(b, walletId));
   const fmt = useFormats(network);
-  const sourceName = quote.source === "core" ? t("pay.contact.from.core") : quote.source === "shielded" ? t("pay.contact.from.shielded") : t("pay.contact.from.platform");
   const total = paymentTotal(quote);
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<"sent" | "pending" | "unknown" | null>(null);
+  const close = () => {
+    if (flow.busy !== null) return;
+    flow.clearError();
+    onClose(result !== null);
+  };
   const refused = flow.error !== null && flow.error.id === null ? routeErrorText(flow.error.error, flow.error.call, { credits: fmt.credits, chain: fmt.shown.chain, unit: fmt.shown.amountUnit }) : null;
   const start = async () => {
     const view = await flow.start(quote);
     void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
     if (view === null) return;
-    if ("txid" in view) {
+    if (view === "unknown") setResult("unknown");
+    else if ("txid" in view) {
       void client.invalidateQueries({ queryKey: keys.shieldedStatus(walletId) });
-      setResult(view.state.kind === "applied" ? t("pay.route.card.sent") : t("pay.route.pending"));
+      setResult(view.state.kind === "applied" ? "sent" : "pending");
     } else onClose(true);
   };
   return (
-    <Sheet title={t("pay.confirm.title")} width="small" testId="pay-route-sheet" onClose={() => { if (flow.busy === null) onClose(result !== null); }}>
+    <Sheet title={result === null ? t("pay.confirm.title") : result === "sent" ? t("pay.result.title.sent") : result === "pending" ? t("pay.route.pendingTitle") : t("pay.result.title.unknown")} width="small" testId="pay-route-sheet" onClose={close}>
       <div className="form-stack">
         <dl className="detail-list topup-quote" data-testid="pay-route-confirm">
           <Row label={t("pay.route.confirm.to")} testId="pay-route-confirm-to" address>
@@ -57,22 +62,23 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
             <bdi dir="ltr">{fmt.duffs(quote.amountDuffs)}</bdi>
           </Row>
           <Row label={t("pay.route.confirm.from")} testId="pay-route-confirm-from">
-            {sourceName}
+            {sourceLabel(quote.source)}
           </Row>
           <Row label={t("pay.confirm.networkFee")} testId="pay-route-fee">{fmt.duffs(total - quote.amountDuffs)}</Row>
           <Row label={t("pay.confirm.total")} testId="pay-route-total">{fmt.duffs(total)}</Row>
         </dl>
-        {result && <p role="status" className="sheet-text">{result}</p>}
+        {result === "pending" && <p role="status" className="sheet-text">{t("pay.route.pending")}</p>}
+        {result === "unknown" && <p role="status" className="sheet-text">{t("pay.route.unknown")}</p>}
         {refused && (
           <p className="form-problem" role="alert" data-testid="pay-route-refused">
             {refused}
           </p>
         )}
         <div className="sheet-actions">
-          {result === null && <DashButton variant="tintedGray" size="large" data-testid="pay-route-back" disabled={flow.busy !== null} onClick={() => onClose(false)}>
+          {result === null && <DashButton variant="tintedGray" size="large" data-testid="pay-route-back" disabled={flow.busy !== null} onClick={close}>
             {t("pay.route.confirm.back")}
           </DashButton>}
-          <DashButton variant="filledBlue" size="large" data-testid="pay-route-go" disabled={flow.busy !== null} onClick={() => result ? onClose(true) : void start()}>
+          <DashButton variant="filledBlue" size="large" data-testid="pay-route-go" disabled={flow.busy !== null} onClick={() => result ? close() : void start()}>
             {result ? t("pay.route.card.dismiss") : flow.busy === "start" ? t("pay.route.card.finishing") : t("pay.confirm.send")}
           </DashButton>
         </div>

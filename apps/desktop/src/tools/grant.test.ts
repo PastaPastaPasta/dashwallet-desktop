@@ -27,6 +27,21 @@ describe("GrantModel", () => {
     expect(calls.revoked).toEqual(["grant-1"]);
   });
 
+  it("revokes both parts of a payment cancelled during authorization", async () => {
+    const { api, calls } = fakeVault();
+    const move = { kind: "platformOp", maxDuffs: 0, maxCredits: "1234000" } as const;
+    const authorizeSet = vi.fn(async () => Promise.all([move, SPEND].map((purpose) => api.authorize(purpose, WALLET_A, { kind: "passphrase", passphrase: "pw" }))));
+    const grants = new GrantModel({ ...api, authorizeSet });
+    const answer = grants.obtain({ ...move, spendDuffs: SPEND.maxDuffs }, WALLET_A);
+    await until(() => grants.pending !== null);
+    const submitted = grants.submit("pw");
+    grants.cancel();
+    expect(await submitted).toBe(false);
+    expect(await answer).toBeNull();
+    expect(authorizeSet).toHaveBeenCalledExactlyOnceWith([move, SPEND], WALLET_A, { kind: "passphrase", passphrase: "pw" });
+    expect(calls.revoked.sort()).toEqual(["grant-1", "grant-2"]);
+  });
+
   it("asks for a Platform send's grant by its operation, behind the payment passphrase", async () => {
     const { api, calls } = fakeVault();
     const grants = new GrantModel(api);
