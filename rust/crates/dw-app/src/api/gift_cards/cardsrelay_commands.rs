@@ -360,10 +360,32 @@ impl OrderResponse {
         }
     }
 
-    /// Before paying: CardsRelay still awaits this exact payment.
-    pub(super) fn verify_quote(&self, invoice: &GiftInvoice, network: dashcore::Network) -> Result<(), AppError> {
+    /// CardsRelay holds no payment for the order: it still awaits one, or
+    /// its quote ran out or was cancelled with nothing paid.
+    fn nothing_received(&self) -> bool {
+        match order_status(&self.status) {
+            CardsRelayOrderStatus::Unpaid => true,
+            CardsRelayOrderStatus::Rejected => matches!(
+                order_reason(self.reason.as_deref()),
+                Some(CardsRelayOrderReason::QuoteExpired | CardsRelayOrderReason::Cancelled)
+            ),
+            _ => false,
+        }
+    }
+
+    /// Before paying: CardsRelay still awaits this exact payment, with any
+    /// refund going where the order asked.
+    pub(super) fn verify_quote(
+        &self,
+        invoice: &GiftInvoice,
+        refund_address: Option<&str>,
+        network: dashcore::Network,
+    ) -> Result<(), AppError> {
         if !matches!(order_status(&self.status), CardsRelayOrderStatus::Unpaid) {
             return Err(fail("This CardsRelay order is no longer awaiting payment. Refresh its status."));
+        }
+        if self.refund_address.is_some() && self.refund_address.as_deref() != refund_address {
+            return Err(fail("CardsRelay changed this order's refund address. Get a new quote before paying."));
         }
         let uri = self
             .dash_payment_uri()
@@ -383,6 +405,7 @@ fn clean_text(raw: Option<&str>) -> Option<String> {
 
 fn card_view(card: &cardsrelay::Card) -> CardsRelayCard {
     let barcode_value = clean_text(card.barcode_value.as_deref());
+    let exact = barcode_value.as_deref() == card.barcode_value.as_deref();
     CardsRelayCard {
         number: clean_text(card.number.as_deref()),
         pin: clean_text(card.pin.as_deref()),
@@ -394,6 +417,7 @@ fn card_view(card: &cardsrelay::Card) -> CardsRelayCard {
         redeem_challenge: clean_text(card.redeem_url_challenge.as_deref()),
         barcode_format: barcode_value
             .as_ref()
+            .filter(|_| exact)
             .and(card.barcode_format.as_deref())
             .map(|f| f.trim().to_ascii_lowercase())
             .filter(|f| BARCODE_FORMATS.contains(&f.as_str())),
@@ -465,7 +489,11 @@ pub(super) async fn cardsrelay_check_before_prepare(
         return Err(fail("A payment was already started for this CardsRelay order."));
     }
     let data = context.provider_order(&stored).await?;
-    data.verify_quote(invoice, context.session.network().core_network())?;
+    data.verify_quote(
+        invoice,
+        stored.view.refund_address.as_deref(),
+        context.session.network().core_network(),
+    )?;
     let deadline = state.gift_cards.open_quote(&key)?;
     context.check()?;
     Ok((invoice.address().to_owned(), invoice.duffs(), deadline))
@@ -528,7 +556,10 @@ pub(super) async fn cardsrelay_merchants(state: &AppState) -> Result<Vec<CardsRe
     check_cardsrelay_enabled(state, &session)?;
     let mut sources = std::collections::HashMap::new();
     let mut merchants = Vec::new();
-    for entry in entries.iter().filter(|e| e.orderable() && checked_id(&e.id).is_ok()) {
+    for entry in entries
+        .iter()
+        .filter(|e| e.orderable() && checked_id(&e.id).is_ok() && e.name.trim().chars().count() <= MAX_TEXT)
+    {
         let logo = entry.logo_url();
         if let Some(url) = logo.clone() {
             sources.insert(entry.id.clone(), url);
@@ -780,27 +811,45 @@ pub(super) async fn cardsrelay_order_details(
     let payment = context.session.invoice_payment(key).await?;
     let status = order_status(&data.status);
     let reason = order_reason(data.reason.as_deref());
-    if !matches!(status, CardsRelayOrderStatus::Unknown)
-        && (stored.view.status != status || stored.view.reason != reason)
+    let network = context.session.network().core_network();
+    let mut first_invoice = if stored.view.invoice.is_none()
+        && matches!(status, CardsRelayOrderStatus::Unpaid)
+        && state.gift_cards.quote_deadline(&key).is_some()
     {
+        data.dash_payment_uri()
+            .and_then(|uri| GiftInvoice::parse(uri, network).ok())
+    } else {
+        None
+    };
+    let known = !matches!(status, CardsRelayOrderStatus::Unknown);
+    if first_invoice.is_some() || (known && (stored.view.status != status || stored.view.reason != reason)) {
         let mut updated = stored.clone();
-        updated.view.status = status.clone();
-        updated.view.reason = reason.clone();
-        let _ = context.save_order(&updated).await;
+        if known {
+            updated.view.status = status.clone();
+            updated.view.reason = reason.clone();
+        }
+        if first_invoice.is_some() {
+            updated.view.invoice = first_invoice.clone();
+        }
+        if context.save_order(&updated).await.is_err() {
+            first_invoice = None;
+        }
     }
     context.check()?;
-    let network = context.session.network().core_network();
     let mut view = stored.view;
     view.status = status;
     view.reason = reason;
     view.txid = payment;
+    if first_invoice.is_some() {
+        view.invoice = first_invoice;
+    }
     if state.gift_cards.quote_deadline(&key).is_none() {
         view.expires_at = 0;
     }
     let invoice_verifiable = view
         .invoice
         .as_ref()
-        .is_some_and(|invoice| data.verify_quote(invoice, network).is_ok());
+        .is_some_and(|invoice| data.verify_quote(invoice, view.refund_address.as_deref(), network).is_ok());
     Ok(CardsRelayOrderDetails {
         invoice_verifiable,
         finished: data.finished(view.created_at),
@@ -861,25 +910,15 @@ pub(super) async fn cardsrelay_delete_order(state: &AppState, wallet_id: &str, o
     let Some(deletion) = state.sends.reserve_invoice_deletion(key) else {
         return Err(fail("Finish or cancel the active payment before deleting this order."));
     };
-    let paid_here = context.session.invoice_payment(key).await?.is_some();
-    let paid_elsewhere = matches!(stored.view.status, CardsRelayOrderStatus::Paid | CardsRelayOrderStatus::Fulfilled)
-        || matches!(
-            stored.view.reason,
-            Some(CardsRelayOrderReason::Underpaid | CardsRelayOrderReason::RefundPending)
-        );
-    if paid_here || paid_elsewhere {
+    if context.session.invoice_payment(key).await?.is_some() {
         context.check_owner(&stored).await?;
-    }
-    if paid_elsewhere
-        && !paid_here
-        && !context
-            .provider_order(&stored)
-            .await
-            .is_ok_and(|data| data.finished(stored.view.created_at))
-    {
-        return Err(fail(
-            "CardsRelay received a payment for this order. Delete it once it is complete or refunded.",
-        ));
+    } else {
+        let data = context.provider_order(&stored).await?;
+        if !data.nothing_received() && !data.finished(stored.view.created_at) {
+            return Err(fail(
+                "CardsRelay received a payment for this order. Delete it once it is complete or refunded.",
+            ));
+        }
     }
     refuse_if_paid(&context.session, key, || async {
         context
@@ -950,7 +989,11 @@ pub(super) async fn cardsrelay_broadcast(
         context
             .provider_order(&stored)
             .await?
-            .verify_quote(invoice, context.session.network().core_network())?;
+            .verify_quote(
+                invoice,
+                stored.view.refund_address.as_deref(),
+                context.session.network().core_network(),
+            )?;
     }
     let deadline = state.gift_cards.first_dispatch_deadline(&key, previous.as_deref())?;
     context.check()?;

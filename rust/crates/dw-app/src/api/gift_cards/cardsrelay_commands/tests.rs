@@ -386,12 +386,31 @@ fn a_paid_order_stays_until_cardsrelay_owes_nothing() {
 }
 
 #[test]
-fn an_unpaid_order_can_be_deleted_without_asking_cardsrelay() {
-    let (base, server) = mock(Vec::new());
+fn an_unpaid_order_is_deleted_once_cardsrelay_reads_it_unpaid() {
+    for (live, deletes) in [
+        (order_json("unpaid", json!({})), true),
+        (order_json("rejected", json!({ "reason": "QUOTE_EXPIRED" })), true),
+        (order_json("rejected", json!({ "reason": "CANCELLED" })), true),
+        (order_json("paid", json!({})), false),
+        (order_json("rejected", json!({ "reason": "UNDERPAID" })), false),
+        (order_json("rejected", json!({ "reason": "MANUAL_REVIEW" })), false),
+    ] {
+        let (base, server) = mock(vec![ok(live.clone())]);
+        let (demo, wallet, _) = wallet(base, true);
+        let result = block(cardsrelay_delete_order(&demo.state(), &wallet.to_string(), ORDER_ID.into()));
+        assert_eq!(result.is_ok(), deletes, "{live}");
+        assert_eq!(server.join().unwrap().len(), 1, "{live}");
+    }
+}
+
+#[test]
+fn an_order_cardsrelay_cannot_read_stays() {
+    let (base, server) = mock(vec![(503, "{}".into())]);
     let (demo, wallet, _) = wallet(base, true);
     let state = demo.state();
-    block(cardsrelay_delete_order(&state, &wallet.to_string(), ORDER_ID.into())).unwrap();
-    assert!(server.join().unwrap().is_empty());
+    assert!(block(cardsrelay_delete_order(&state, &wallet.to_string(), ORDER_ID.into())).is_err());
+    assert_eq!(block(cardsrelay_orders(&state, &wallet.to_string())).unwrap().len(), 1);
+    server.join().unwrap();
 }
 
 #[test]
@@ -419,6 +438,9 @@ fn details_show_cards_and_refunds_cleaned() {
     assert!(details.finished);
     assert!(!details.invoice_verifiable, "a fulfilled order awaits no payment");
     let [barcode, url, other] = details.cards.as_slice() else { panic!("three cards") };
+    let control = card_view(
+        &serde_json::from_value(json!({ "barcodeValue": "AB\t1", "barcodeFormat": "code128" })).unwrap(),
+    );
     assert_eq!(barcode.number.as_deref(), Some("TEST-6A3A"));
     assert_eq!(barcode.barcode_format.as_deref(), Some("code128"));
     assert_eq!(barcode.barcode_value.as_deref(), Some("1234567890123456"));
@@ -426,6 +448,8 @@ fn details_show_cards_and_refunds_cleaned() {
     assert_eq!(url.redeem_challenge.as_deref(), Some("9034"));
     assert_eq!(url.barcode_format, None, "no value, nothing to draw");
     assert_eq!(other.barcode_format, None, "an unknown format shows as text");
+    assert_eq!(control.barcode_value.as_deref(), Some("AB1"));
+    assert_eq!(control.barcode_format, None, "a value the wallet cleaned is not drawn");
     assert_eq!(other.redeem_host, None, "only an HTTPS page opens");
     let partial = details.partial_refund.unwrap();
     assert!(partial.sent);
@@ -594,6 +618,7 @@ fn an_unreadable_catalogue_entry_is_skipped() {
         { "id": "a-fixed", "name": "Good", "enabled": true, "currency": "USD", "savingsPercentage": 70 },
         { "id": 7, "name": "Bad" },
         { "id": "c-fixed", "name": null, "enabled": null, "savingsPercentage": 70 },
+        { "id": "d-fixed", "name": "N".repeat(MAX_TEXT + 1), "enabled": true, "currency": "USD" },
     ]);
     let (base, server) = mock(vec![ok(catalog.to_string())]);
     let (demo, _wallet, _) = wallet(base, false);
@@ -654,4 +679,35 @@ fn an_order_cardsrelay_saw_paid_from_elsewhere_stays_until_it_is_finished() {
     assert!(err.message.contains("received a payment"), "{}", err.message);
     delete().unwrap();
     assert_eq!(server.join().unwrap().len(), 3);
+}
+
+#[test]
+fn a_changed_refund_address_is_not_paid() {
+    let network = dashcore::Network::Regtest;
+    let invoice = GiftInvoice::parse(&uri(), network).unwrap();
+    let read = |refund: Option<&str>| -> OrderResponse {
+        serde_json::from_str(&order_json("unpaid", json!({ "refundAddress": refund }))).unwrap()
+    };
+    assert!(read(Some(REGTEST_ADDR)).verify_quote(&invoice, Some(REGTEST_ADDR), network).is_ok());
+    assert!(read(None).verify_quote(&invoice, Some(REGTEST_ADDR), network).is_ok());
+    let err = read(Some("yOther")).verify_quote(&invoice, Some(REGTEST_ADDR), network).unwrap_err();
+    assert!(err.message.contains("refund address"), "{}", err.message);
+}
+
+#[test]
+fn an_invoice_cardsrelay_adds_later_is_kept_while_the_quote_is_open() {
+    let (base, server) = mock(vec![ok(order_json("unpaid", json!({})))]);
+    let (demo, wallet, _) = wallet(base, true);
+    let state = demo.state();
+    block(async {
+        let context = CardsRelayContext::open_wallet(&state, wallet).await.unwrap();
+        let mut stored = context.stored_order(ORDER_ID).await.unwrap();
+        stored.view.invoice = None;
+        context.save_order(&stored).await.unwrap();
+    });
+    let details = block(cardsrelay_order_details(&state, &wallet.to_string(), ORDER_ID.into())).unwrap();
+    assert!(details.invoice_verifiable);
+    assert_eq!(details.order.invoice.as_ref().map(GiftInvoice::duffs), Some(12_345_678));
+    block(cardsrelay_draft(&state, &wallet.to_string(), ORDER_ID.into())).unwrap();
+    server.join().unwrap();
 }

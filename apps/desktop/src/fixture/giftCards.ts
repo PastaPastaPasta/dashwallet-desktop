@@ -565,12 +565,15 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     cardsrelay_gift_card_details: ({ orderId }, { world }) => {
       const order = cardsrelaySignedIn(world).orders.find((o) => o.id === orderId);
       if (!order) throw fail("This CardsRelay order is unavailable.");
+      if (world.cardsrelayRefund && !order.paid) {
+        Object.assign(order, { status: "rejected", reason: "refunded", invoice: null, expiresAt: 0 });
+      }
       return {
         order: { ...order },
         invoiceVerifiable: order.status === "unpaid" && order.invoice !== null && !world.giftCardQuoteUnconfirmed,
-        finished: order.status === "fulfilled",
+        finished: order.status === "fulfilled" || order.reason === "refunded",
         cards: order.paid ? cardsrelayCards(order) : [],
-        refund: null,
+        refund: order.reason === "refunded" ? (world.cardsrelayRefund ?? null) : null,
         partialRefund: null,
       };
     },

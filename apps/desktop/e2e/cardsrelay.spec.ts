@@ -88,6 +88,24 @@ test("a redemption page opens on its own host and shows the code to enter", asyn
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.giftClaimOpened)).toBe("redeem.fixture.invalid");
 });
 
+test("a refund CardsRelay sent shows its transaction even without an amount", async ({ page }) => {
+  await openCardsRelay(page, "light");
+  await page.getByTestId("gift-merchant-fixture barcode").click();
+  await page.getByTestId("gift-amount-2500").click();
+  await page.getByTestId("gift-quote-submit").click();
+  await signInInline(page);
+  await page.getByTestId("gift-quote-submit").click();
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toBeVisible();
+  await page.evaluate(() => {
+    window.__dwFixture!.world.cardsrelayRefund = { sent: true, txid: "3f2a".repeat(16), duffs: null, address: null, cards: null };
+  });
+  await page.getByTestId("gift-tab-orders").click();
+  await page.getByTestId("gift-order-cr-order-1").click();
+  await page.getByRole("button", { name: "Refresh order" }).click();
+  await expect(page.getByTestId("cardsrelay-reason")).toContainText("CardsRelay refunded this order");
+  await expect(page.getByTestId("cardsrelay-refund-sent")).toContainText("3f2a3f2a");
+});
+
 test("CardsRelay is offered on mainnet only once it is turned on", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
   await page.getByTestId("sidebar-settings").click();
