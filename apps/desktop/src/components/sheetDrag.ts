@@ -10,6 +10,8 @@ export const DISMISS_FRACTION = 0.3;
 /** A release faster than this (px/ms, downward) closes the sheet once it has moved `FLICK_MIN_PX`. */
 export const FLICK_VELOCITY = 0.5;
 const FLICK_MIN_PX = 24;
+/** A finger still this long before it lifts has no speed left: it lifts at rest. */
+const REST_MS = 100;
 const SLOP_PX = 6;
 const OUT_MS = 200;
 const BACK_MS = 260;
@@ -47,16 +49,15 @@ export function useSheetDrag(panel: RefObject<HTMLElement | null>, enabled: bool
     let offset = 0;
     let last = { y: 0, t: 0 };
     let velocity = 0;
-    let scrimColor: number[] | null = null;
 
     const place = (y: number, ms = 0, ease = EASE_OUT) => {
       sheet.style.transition = ms ? `transform ${ms}ms ${ease}` : "none";
       sheet.style.transform = y ? `translateY(${y}px)` : "";
-      if (scrim && scrimColor) {
-        const [r, g, b, a] = scrimColor;
+      if (scrim) {
         const shown = Math.max(0, Math.min(1, 1 - y / Math.max(1, sheet.offsetHeight)));
         scrim.style.transition = ms ? `background-color ${ms}ms ${ease}` : "none";
-        scrim.style.backgroundColor = y > 0 ? `rgba(${r}, ${g}, ${b}, ${a * shown})` : "";
+        if (y > 0) scrim.style.setProperty("--sheet-shown", String(shown));
+        else scrim.style.removeProperty("--sheet-shown");
       }
     };
 
@@ -83,8 +84,6 @@ export function useSheetDrag(panel: RefObject<HTMLElement | null>, enabled: bool
         if (Math.abs(dx) > Math.abs(dy) || (!start.header && dy < 0)) return void (start = null);
         dragging = true;
         sheet.style.animation = "none";
-        const m = scrim ? getComputedStyle(scrim).backgroundColor.match(/[\d.]+/g) : null;
-        scrimColor = m && m.length >= 3 ? [Number(m[0]), Number(m[1]), Number(m[2]), m.length > 3 ? Number(m[3]) : 1] : null;
       }
       e.preventDefault();
       const dt = Math.max(1, e.timeStamp - last.t);
@@ -94,8 +93,9 @@ export function useSheetDrag(panel: RefObject<HTMLElement | null>, enabled: bool
       place(offset);
     };
 
-    const onEnd = () => {
+    const onEnd = (e: TouchEvent) => {
       if (!start) return;
+      if (e.timeStamp - last.t > REST_MS) velocity = 0;
       const was = dragging;
       start = null;
       dragging = false;

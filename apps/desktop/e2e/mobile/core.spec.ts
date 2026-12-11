@@ -234,9 +234,10 @@ test("search fields take addresses as typed: no capitals, corrections or spell-c
 });
 
 /** A one-finger drag from (x, y) down by `dy` px in `steps` moves of `stepMs`, as touch events. */
-async function touchDrag(page: Page, x: number, y: number, dy: number, steps: number, stepMs: number) {
+/** A one-finger drag of `dy` px from (x, y); without `release` the finger stays down until `touchRelease`. */
+async function touchDrag(page: Page, x: number, y: number, dy: number, steps: number, stepMs: number, release = true) {
   await page.evaluate(
-    async ({ x, y, dy, steps, stepMs }) => {
+    async ({ x, y, dy, steps, stepMs, release }) => {
       const target = document.elementFromPoint(x, y)!;
       const at = (py: number) => new Touch({ identifier: 1, target, clientX: x, clientY: py, pageX: x, pageY: py });
       const fire = (type: string, py: number, ended = false) =>
@@ -246,11 +247,19 @@ async function touchDrag(page: Page, x: number, y: number, dy: number, steps: nu
         await new Promise((r) => setTimeout(r, stepMs));
         fire("touchmove", y + (dy * i) / steps);
       }
-      fire("touchend", y + dy, true);
+      if (release) fire("touchend", y + dy, true);
+      else (window as unknown as { release: () => void }).release = () => fire("touchend", y + dy, true);
     },
-    { x, y, dy, steps, stepMs },
+    { x, y, dy, steps, stepMs, release },
   );
 }
+
+const touchRelease = (page: Page) => page.evaluate(() => (window as unknown as { release: () => void }).release());
+const scrimAlpha = (page: Page) =>
+  page.locator(".sheet-scrim").evaluate((el) => {
+    const c = getComputedStyle(el).backgroundColor;
+    return c === "transparent" ? 0 : Number(c.match(/[\d.]+/g)![3] ?? 1);
+  });
 
 test("a bottom sheet follows a drag from its grabber: a long pull closes it, a short one springs back", async ({ page }) => {
   // Desktop WebKit has no Touch constructor to synthesize the drag; the iOS simulator walk covers WebKit.
@@ -264,10 +273,19 @@ test("a bottom sheet follows a drag from its grabber: a long pull closes it, a s
   const header = (await sheet.locator(".sheet-header").boundingBox())!;
   const x = header.x + header.width / 2;
   const y = header.y + 10;
-  await touchDrag(page, x, y, 40, 8, 40);
+  const backdrop = await scrimAlpha(page);
+  expect(backdrop).toBeGreaterThan(0);
+  // Held a little way down: the sheet is under the finger and the backdrop lighter; lifted after a
+  // pause, at rest, it springs back however fast it moved.
+  await touchDrag(page, x, y, 80, 4, 16, false);
+  expect(await sheet.evaluate((el) => (el as HTMLElement).style.transform)).toBe("translateY(80px)");
+  expect(await scrimAlpha(page)).toBeLessThan(backdrop);
+  await page.waitForTimeout(200);
+  await touchRelease(page);
   await page.waitForTimeout(400);
   await expect(sheet).toBeVisible();
   expect(await sheet.evaluate((el) => (el as HTMLElement).style.transform)).toBe("");
+  expect(await scrimAlpha(page)).toBeCloseTo(backdrop, 2);
   await touchDrag(page, x, y, 420, 10, 16);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByTestId("page-activity")).toBeVisible();
