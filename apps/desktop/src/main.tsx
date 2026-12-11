@@ -6,6 +6,7 @@ import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
 import "./styles/tokens.generated.css";
 import "./styles/app.css";
+import "./styles/pin.css";
 import "./styles/compact.css";
 import "./styles/compact-core.css";
 import "./styles/compact-datalist.css";

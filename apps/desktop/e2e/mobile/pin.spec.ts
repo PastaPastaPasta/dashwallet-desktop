@@ -1,0 +1,385 @@
+import { expect, test, type Page } from "@playwright/test";
+import { MAIN_PHRASE } from "../../src/fixture/vault";
+import { seriousAxeViolations } from "../axe";
+import { trackPageErrors } from "../helpers";
+import { fromMore, openPhone } from "./phone";
+import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
+
+// The app PIN on a phone (briefs/pin-unlock.md): the fixture phone's default wallet is a PIN wallet
+// with Face ID; `unlock=pin-nobio` has no biometric on it, `pinFailed=<n>` counts wrong PINs.
+
+const world = <T,>(page: Page, read: string) => page.evaluate(`window.__dwFixture.world.${read}`) as Promise<T>;
+const prompts = (page: Page) => world<number>(page, "phone.prompts");
+const lockState = (page: Page) => world<string>(page, "lock.state");
+const answer = (page: Page, a: "ok" | "cancel") => page.evaluate((x) => window.__dwFixture!.setPromptAnswers([x]), a);
+
+async function lock(page: Page) {
+  await fromMore(page, "lock");
+  await page.getByTestId("lock-screen").waitFor();
+}
+
+/** The lock screen with the Face ID prompt cancelled: the pad is what is left. */
+async function lockToPad(page: Page, extra = "") {
+  await openPhone(page, "funded", "light", `&prompt=cancel${extra}`);
+  await lock(page);
+  await expect(page.getByTestId("lock-screen")).toHaveAttribute("data-unlock", "pin");
+  await expect(page.getByTestId("lock-pin-keys")).toBeVisible();
+}
+
+const dots = (page: Page, pad: string) => page.getByTestId(`${pad}-dots`);
+const home = (page: Page) => expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
+
+test.describe.configure({ timeout: 120_000 });
+
+test.describe("lock screen", () => {
+  test("Face ID asks once by itself and opens the wallet", async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await openPhone(page);
+    const before = await prompts(page);
+    await lock(page);
+    await home(page);
+    expect(await prompts(page)).toBe(before + 1);
+    expect(await lockState(page)).toBe("unlocked");
+    expect(errors).toEqual([]);
+  });
+
+  test("a cancelled Face ID leaves the pad, silent; the PIN opens the wallet", async ({ page }) => {
+    await lockToPad(page);
+    await expect(page.getByTestId("lock-error")).toHaveText("");
+    await expect(page.getByTestId("lock-screen").locator("input")).toHaveCount(0);
+    await enterPin(page, "lock-pin", "123");
+    await expect(dots(page, "lock-pin")).toHaveAttribute("data-count", "3");
+    await expect(page.getByRole("status").filter({ hasText: "3 of 6 entered" })).toHaveCount(1);
+    await enterPin(page, "lock-pin", "456");
+    await home(page);
+  });
+
+  test("a wrong PIN shakes and clears, says nothing, and the wallet stays locked", async ({ page }) => {
+    await lockToPad(page);
+    await enterPin(page, "lock-pin", "000000");
+    await expect(dots(page, "lock-pin")).toHaveClass(/is-shaking/);
+    await expect(dots(page, "lock-pin")).toHaveAttribute("data-count", "0");
+    await expect(page.getByTestId("lock-error")).toHaveText("");
+    expect(await lockState(page)).toBe("locked");
+    expect(await world<number>(page, "lock.failedAttempts")).toBe(1);
+  });
+
+  test("Delete takes back a digit; a hardware keyboard types and deletes too", async ({ page }) => {
+    await lockToPad(page);
+    await enterPin(page, "lock-pin", "12");
+    await page.getByTestId("lock-pin-delete").tap();
+    await expect(dots(page, "lock-pin")).toHaveAttribute("data-count", "1");
+    await page.keyboard.press("Backspace");
+    await expect(dots(page, "lock-pin")).toHaveAttribute("data-count", "0");
+    await page.keyboard.type(PIN);
+    await home(page);
+  });
+
+  test("the pad's Face ID key asks again", async ({ page }) => {
+    await lockToPad(page);
+    const before = await prompts(page);
+    await answer(page, "ok");
+    await page.getByTestId("lock-pin-biometric").tap();
+    await home(page);
+    expect(await prompts(page)).toBe(before + 1);
+  });
+
+  test("a wallet without Face ID: no prompt, no biometric key", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio");
+    const before = await prompts(page);
+    await lock(page);
+    await expect(page.getByTestId("lock-pin-keys")).toBeVisible();
+    await expect(page.getByTestId("lock-pin-biometric")).toHaveCount(0);
+    expect(await prompts(page)).toBe(before);
+    await enterPin(page, "lock-pin", PIN);
+    await home(page);
+  });
+
+  test("a wait is a countdown, and the keys wait with it", async ({ page }) => {
+    await lockToPad(page, "&pinFailed=4");
+    await expect(page.getByTestId("lock-error")).toHaveText(/^\d+:\d\d$/);
+    await expect(page.getByTestId("lock-pin-key-1")).toBeDisabled();
+  });
+
+  test("the third wrong PIN starts a wait", async ({ page }) => {
+    await lockToPad(page, "&pinFailed=2");
+    await enterPin(page, "lock-pin", "000000");
+    await expect(page.getByTestId("lock-error")).toHaveText(/^\d+:\d\d$/);
+    await expect(page.getByTestId("lock-pin-key-5")).toBeDisabled();
+  });
+
+  test("after the last attempt only the recovery phrase is offered", async ({ page }) => {
+    await lockToPad(page, "&pinFailed=8").catch(() => undefined);
+    await expect(page.getByTestId("lock-pin-keys")).toHaveCount(0);
+    await expect(page.getByTestId("lock-quick")).toHaveCount(0);
+    await expect(page.getByTestId("lock-forgot")).toHaveText("Restore with recovery phrase");
+  });
+
+  test("Quick Receive and Scan to pay sit above the pad, apart from it, on a small phone", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await lockToPad(page);
+    const keys = (await page.getByTestId("lock-pin-keys").boundingBox())!;
+    for (const id of ["lock-receive", "lock-scan-pay", "lock-pin-key-1", "lock-pin-key-0", "lock-pin-delete"]) {
+      const box = (await page.getByTestId(id).boundingBox())!;
+      expect(box.y + box.height, id).toBeLessThanOrEqual(640);
+      expect(box.height, id).toBeGreaterThanOrEqual(44);
+      if (!id.startsWith("lock-pin")) expect(box.y + box.height, id).toBeLessThanOrEqual(keys.y);
+    }
+  });
+
+  test("the pad has no serious axe violation", async ({ page }) => {
+    await lockToPad(page);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await expect(page.getByTestId("lock-pin-key-5")).toHaveAccessibleName(/^5/);
+    await expect(page.getByTestId("lock-pin-delete")).toHaveAccessibleName("Delete");
+    await expect(page.getByTestId("lock-pin-biometric")).toHaveAccessibleName("Face ID");
+  });
+
+  test("a passphrase wallet's field waits for a tap on a phone", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=passphrase");
+    await lock(page);
+    const field = page.getByTestId("lock-field");
+    await expect(field).toBeVisible();
+    await expect(field).not.toBeFocused();
+    await field.tap();
+    await expect(field).toBeFocused();
+  });
+});
+
+test.describe("onboarding", () => {
+  test("create: Set a PIN, Confirm PIN, Use Face ID?, the phrase, then Home; Face ID opens it", async ({ page }) => {
+    await openPhone(page, "no-wallet");
+    let taps = 0;
+    const tap = async (id: string) => {
+      taps++;
+      await page.getByTestId(id).tap();
+    };
+    const pin = async (digits: string) => {
+      taps += digits.length;
+      await enterPin(page, "onboarding-pin", digits);
+    };
+    await tap("onboarding-create");
+    await expect(page.getByRole("heading", { name: "Set a PIN" })).toBeVisible();
+    await expect(page.getByTestId("onboarding-choosePassphrase").locator("input")).toHaveCount(0);
+    await pin(PIN);
+    await expect(page.getByRole("heading", { name: "Confirm PIN" })).toBeVisible();
+    await pin("654321");
+    await expect(page.getByTestId("onboarding-pin-status")).toHaveText("Doesn't match");
+    await expect(page.getByRole("heading", { name: "Confirm PIN" })).toBeVisible();
+    taps -= 6;
+    await pin(PIN);
+    await expect(page.getByRole("heading", { name: "Use Face ID?" })).toBeVisible();
+    await tap("onboarding-biometric-yes");
+    await page.getByTestId("onboarding-showPhrase").waitFor();
+    const words = await page.getByTestId("onboarding-phrase-words").locator(".phrase-word").allTextContents();
+    taps++;
+    await page.getByTestId("onboarding-written-down").check();
+    await tap("onboarding-phrase-continue");
+    await page.getByTestId("onboarding-verifyPhrase").waitFor();
+    for (const slot of await page.getByTestId("verify-slot").all()) {
+      const n = Number((await slot.locator(".verify-slot-label").textContent())!.replace(/\D/g, ""));
+      taps++;
+      await page.getByTestId("verify-chip").filter({ hasText: new RegExp(`^${words[n - 1].trim()}$`) }).first().tap();
+    }
+    await expect(page.getByTestId("onboarding")).toHaveCount(0, { timeout: 15_000 });
+    // 1 Create + 6 + 6 + Use Face ID + 2 for the phrase + 4 chips (and one Face ID glance).
+    expect(taps).toBe(20);
+    expect(await world<boolean>(page, "phone.pin")).toBe(true);
+    expect(await world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(true);
+    await lock(page);
+    await home(page);
+  });
+
+  test("restore: the phrase, Set a PIN, Confirm PIN, Not now, Home; then the PIN opens it", async ({ page }) => {
+    await openPhone(page, "no-wallet");
+    await page.getByTestId("onboarding-restore").tap();
+    await page.getByTestId("restore-input").fill(MAIN_PHRASE);
+    await page.getByTestId("restore-continue").tap();
+    await enterPin(page, "onboarding-pin", PIN);
+    await enterPin(page, "onboarding-pin", PIN);
+    await page.getByTestId("onboarding-biometric-no").tap();
+    await expect(page.getByTestId("onboarding")).toHaveCount(0, { timeout: 15_000 });
+    expect(await world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(false);
+    await lock(page);
+    await expect(page.getByTestId("lock-pin-biometric")).toHaveCount(0);
+    await enterPin(page, "lock-pin", PIN);
+    await home(page);
+  });
+
+  test("a phone without Face ID or a fingerprint is not asked about it", async ({ page }) => {
+    await openPhone(page, "no-wallet", "light", "&phoneLock=passcode");
+    await page.getByTestId("onboarding-create").tap();
+    await enterPin(page, "onboarding-pin", PIN);
+    await enterPin(page, "onboarding-pin", PIN);
+    await page.getByTestId("onboarding-showPhrase").waitFor();
+  });
+
+  test("a passphrase is under Advanced, and the PIN is one tap back", async ({ page }) => {
+    await openPhone(page, "no-wallet");
+    await page.getByTestId("onboarding-create").tap();
+    await expect(page.getByTestId("onboarding-use-passphrase")).toBeHidden();
+    await page.getByTestId("onboarding-pin-advanced").locator("summary").tap();
+    await page.getByTestId("onboarding-use-passphrase").tap();
+    await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
+    await expect(page.getByTestId("onboarding-passphrase-new")).not.toBeFocused();
+    await page.getByTestId("onboarding-use-pin").tap();
+    await expect(page.getByTestId("onboarding-pin-keys")).toBeVisible();
+  });
+
+  test("Set a PIN has no serious axe violation", async ({ page }) => {
+    await openPhone(page, "no-wallet");
+    await page.getByTestId("onboarding-create").tap();
+    await page.getByTestId("onboarding-pin-keys").waitFor();
+    expect(await seriousAxeViolations(page)).toEqual([]);
+  });
+});
+
+/** Send 0.25 DASH to a sample address up to the review sheet, past Send's countdown. */
+async function toReview(page: Page) {
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await page.getByTestId("pay-amount").fill("0.25");
+  await page.getByTestId("pay-continue").tap();
+  await page.getByTestId("pay-confirm-credential").waitFor();
+  await page.waitForTimeout(3500);
+}
+
+test.describe("credential prompts", () => {
+  test("Send with Face ID sends", async ({ page }) => {
+    await openPhone(page);
+    await toReview(page);
+    await expect(page.getByTestId("pay-confirm-send")).toHaveText("Send with Face ID", { timeout: 15_000 });
+    await expect(page.getByTestId("pay-confirm-pin-keys")).toHaveCount(0);
+    await page.getByTestId("pay-confirm-send").tap();
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "draft_broadcast").length), { timeout: 20_000 }).toBe(1);
+  });
+
+  test("a cancelled Face ID shows the pad in the sheet; a wrong PIN shakes; the right one sends", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&prompt=cancel");
+    await toReview(page);
+    await page.getByTestId("pay-confirm-send").tap();
+    await expect(page.getByTestId("pay-confirm-pin-keys")).toBeVisible();
+    await expect(page.getByTestId("pay-confirm-send")).toHaveCount(0);
+    await enterPin(page, "pay-confirm-pin", "000000");
+    await expect(dots(page, "pay-confirm-pin")).toHaveClass(/is-shaking/);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "draft_broadcast").length)).toBe(0);
+    await enterPin(page, "pay-confirm-pin", PIN);
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "draft_broadcast").length), { timeout: 20_000 }).toBe(1);
+  });
+
+  test("a wallet without Face ID shows the pad right away", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio");
+    await toReview(page);
+    await expect(page.getByTestId("pay-confirm-pin-keys")).toBeVisible();
+    await enterPin(page, "pay-confirm-pin", PIN);
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "draft_broadcast").length), { timeout: 20_000 }).toBe(1);
+  });
+
+  test("the recovery phrase takes the PIN itself, never Face ID", async ({ page }) => {
+    await openPhone(page);
+    await fromMore(page, "settings-security");
+    const before = await prompts(page);
+    await page.getByTestId("settings-security-recovery-phrase").tap();
+    await expect(page.getByTestId("recovery-passphrase-pin-keys")).toBeVisible();
+    await expect(page.getByTestId("recovery-passphrase-pin-biometric")).toHaveCount(0);
+    await expect(page.getByTestId("recovery-passphrase-biometric")).toHaveCount(0);
+    await enterPin(page, "recovery-passphrase-pin", "000000");
+    await expect(dots(page, "recovery-passphrase-pin")).toHaveClass(/is-shaking/);
+    await enterPin(page, "recovery-passphrase-pin", PIN);
+    await expect(page.getByTestId("recovery-words")).toBeVisible();
+    expect(await prompts(page)).toBe(before);
+  });
+});
+
+test.describe("Security", () => {
+  test("a PIN wallet's page: PIN, Face ID, Confirm every payment; no passphrase, no Forgot", async ({ page }) => {
+    await openPhone(page);
+    await fromMore(page, "settings-security");
+    await expect(page.getByTestId("settings-encryption-state")).toHaveText("Protected by your PIN and Face ID");
+    await expect(page.getByTestId("settings-change-pin")).toHaveText("Change PIN");
+    await expect(page.getByTestId("settings-change-passphrase")).toHaveCount(0);
+    await expect(page.getByTestId("settings-forgot")).toHaveCount(0);
+    await expect(page.getByTestId("settings-biometric-row")).toHaveText("Face ID");
+    await expect(page.getByTestId("settings-payments")).toContainText("Confirm every payment");
+    await expect(page.getByTestId("settings-use-passphrase")).toBeHidden();
+  });
+
+  test("Change PIN: the current PIN, then the new one twice; the new PIN opens the wallet", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio");
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-change-pin").tap();
+    await expect(page.getByTestId("settings-pin-sheet")).toContainText("Current PIN");
+    await enterPin(page, "settings-pin", "000000");
+    await expect(dots(page, "settings-pin")).toHaveClass(/is-shaking/);
+    await enterPin(page, "settings-pin", PIN);
+    await expect(page.getByTestId("settings-pin-sheet")).toContainText("New PIN");
+    await enterPin(page, "settings-pin", "246810");
+    await expect(page.getByTestId("settings-pin-sheet")).toContainText("Confirm PIN");
+    await enterPin(page, "settings-pin", "246811");
+    await expect(page.getByTestId("settings-pin-status")).toHaveText("Doesn't match");
+    await enterPin(page, "settings-pin", "246810");
+    await expect(page.getByTestId("settings-pin-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("settings-security-notice")).toHaveText("PIN changed");
+    await lock(page);
+    await enterPin(page, "lock-pin", PIN);
+    await expect(dots(page, "lock-pin")).toHaveClass(/is-shaking/);
+    await enterPin(page, "lock-pin", "246810");
+    await home(page);
+  });
+
+  test("Face ID off, then on again with the PIN", async ({ page }) => {
+    await openPhone(page);
+    await fromMore(page, "settings-security");
+    const toggle = page.getByTestId("settings-biometric-unlock");
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(page.getByTestId("settings-biometric-passphrase-pin-keys")).toBeVisible();
+    await expect(page.getByTestId("settings-biometric-passphrase-pin-biometric")).toHaveCount(0);
+    await enterPin(page, "settings-biometric-passphrase-pin", PIN);
+    await expect(toggle).toBeChecked({ timeout: 15_000 });
+  });
+
+  test("Advanced: a passphrase instead of the PIN; the lock screen then asks for it", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio");
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-protection-advanced").locator("summary").tap();
+    await page.getByTestId("settings-use-passphrase").tap();
+    await enterPin(page, "settings-pin", PIN);
+    await page.getByTestId("settings-pin-passphrase-new").fill("Fixture pass 42!");
+    await page.getByTestId("settings-pin-passphrase-repeat").fill("Fixture pass 42!");
+    await page.getByTestId("settings-pin-passphrase-submit").tap();
+    await expect(page.getByTestId("settings-security-notice")).toHaveText("Passphrase set");
+    expect(await world<boolean>(page, "phone.pin")).toBe(false);
+    await lock(page);
+    await expect(page.getByTestId("lock-field")).toBeVisible();
+  });
+
+  test("a wallet the phone's lock protects can set a PIN", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=device");
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-protection-advanced").locator("summary").tap();
+    await page.getByTestId("settings-set-pin").tap();
+    await expect(page.getByTestId("settings-pin-sheet")).toContainText("Set a PIN");
+    await enterPin(page, "settings-pin", PIN);
+    await enterPin(page, "settings-pin", PIN);
+    await expect(page.getByTestId("settings-security-notice")).toHaveText("PIN set");
+    expect(await world<boolean>(page, "phone.pin")).toBe(true);
+    expect(await world<boolean>(page, "phone.protected")).toBe(false);
+  });
+
+  test("a passphrase wallet can use a PIN instead", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=passphrase");
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-protection-advanced").locator("summary").tap();
+    await page.getByTestId("settings-use-pin").tap();
+    await page.getByTestId("settings-pin-current-field").fill("demo");
+    await page.getByTestId("settings-pin-current-submit").tap();
+    await enterPin(page, "settings-pin", PIN);
+    await enterPin(page, "settings-pin", PIN);
+    await expect(page.getByTestId("settings-security-notice")).toHaveText("PIN set");
+    expect(await world<boolean>(page, "phone.pin")).toBe(true);
+  });
+});

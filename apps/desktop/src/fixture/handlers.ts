@@ -16,6 +16,8 @@
 // (`World.cut`), not derived from the leases.
 
 import { DEVICE_SECRET, deviceUnlockStatus } from "./phone";
+import { BIOMETRIC_CREDENTIAL } from "../app/deviceUnlock";
+import { isPinCredential } from "../app/pin";
 import type { AppError, AppEvent, CommandArgs, CommandName, CommandResults } from "../api/generated/commands";
 import type { NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome } from "../api/generated/types";
 import { isCheckable } from "../api/lockReport";
@@ -319,6 +321,9 @@ function checkCredential(w: World, credential: CredentialSpec, purposes: GrantPu
     throw fail("vault.credential_required", "every payment needs authentication");
   switch (credential.kind) {
     case "passphrase": {
+      // A PIN wallet's Face ID: the prompt passed (fixture/index.ts shows it first), and the
+      // biometric item holds the vault's secret.
+      if (credential.passphrase === BIOMETRIC_CREDENTIAL && w.phone?.pin && w.lock.quickUnlockEnrolled) return;
       if (credential.passphrase !== w.passphrase) {
         // As `unlock` counts a wrong passphrase.
         const failedAttempts = w.lock.failedAttempts + 1;
@@ -953,6 +958,8 @@ export const HANDLERS: Handlers = {
     if (newPassphrase === "") throw fail("vault.passphrase_rejected", "the passphrase is empty");
     world.passphrase = newPassphrase;
     world.phone.protected = false;
+    // Set a PIN (Security ▸ Advanced) moves a device-protected wallet to a PIN the same way.
+    world.phone.pin = isPinCredential(newPassphrase);
     endVaultEpoch(ctx, "passphraseChange");
     return world.lock;
   },
@@ -988,8 +995,11 @@ export const HANDLERS: Handlers = {
     const { world } = ctx;
     if (world.lock.state !== "noVault") throw fail("vault.already_exists", "vault already exists");
     if (passphrase !== null) world.passphrase = passphrase;
-    if (world.phone) world.phone.protected = false;
-    world.lock = { ...world.lock, encrypted: passphrase !== null, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
+    if (world.phone) {
+      world.phone.protected = false;
+      world.phone.pin = isPinCredential(passphrase);
+    }
+    world.lock = { ...world.lock, encrypted: passphrase !== null, quickUnlockEnrolled: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
     setLock(ctx, passphrase === null ? "noKeys" : "unlocked");
     return world.lock;
   },
@@ -1015,7 +1025,10 @@ export const HANDLERS: Handlers = {
       if (walletsWithoutSecrets.includes(w.summary.walletId)) w.summary = { ...w.summary, watchOnly: true, hasMnemonic: false };
     world.phrases = { [walletId]: world.phrases[walletId] };
     world.passphrase = newPassphrase;
-    if (world.phone) world.phone.protected = false;
+    if (world.phone) {
+      world.phone.protected = false;
+      world.phone.pin = isPinCredential(newPassphrase);
+    }
     // A new vault: no grant or lease of the old one survives (E0-13 D3: `recoverWithMnemonic` revokes every lease).
     revokeGrants(world);
     for (const lease of world.leases.filter(live)) setLease(ctx, { ...lease, state: { kind: "revoked", cause: "passphraseChange" }, keyExpiresInSecs: null });
@@ -1046,6 +1059,8 @@ export const HANDLERS: Handlers = {
     checkCredential(world, { kind: "passphrase", passphrase: oldPassphrase }, []);
     if (newPassphrase === "") throw fail("vault.passphrase_rejected", "the passphrase is empty");
     world.passphrase = newPassphrase;
+    // PIN ⇄ passphrase (Security ▸ Advanced): the new credential says which the wallet is now.
+    if (world.phone) world.phone.pin = isPinCredential(newPassphrase);
     endVaultEpoch(ctx, "passphraseChange");
     return world.lock;
   },
@@ -1098,7 +1113,10 @@ export const HANDLERS: Handlers = {
     checkCredential(world, credential, []);
     endVaultEpoch(ctx, "passphraseChange");
     world.passphrase = "";
-    if (world.phone) world.phone.protected = false;
+    if (world.phone) {
+      world.phone.protected = false;
+      world.phone.pin = false;
+    }
     world.paymentAuth = true;
     world.lock = { ...world.lock, encrypted: false, quickUnlockEnrolled: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
     setLock(ctx, "noVault");

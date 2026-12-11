@@ -20,8 +20,11 @@ import { CopyValue, DetailRow } from "../components/detail";
 import { PassphrasePrompt } from "../components/passphrase";
 import { Sheet } from "../components/sheet";
 import { useT, type Translate } from "../i18n";
-import { LockModel } from "../onboarding/lock";
+import { LockModel, LockoutPolicy } from "../onboarding/lock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
+import { isPinWallet, pinCredential } from "../app/pin";
+import { PinDots, PinKeys, useCountdown, usePinEntry } from "../components/PinPad";
+import { useBiometricKey } from "../components/passphrase";
 import { biometricMethod, unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, useUnlockMethodName, type UnlockMethod } from "../app/useDeviceUnlock";
 import { useModel } from "../onboarding/model";
 import { ScanToPay, scanPrompt, type ScanToPayState } from "./LockScanToPay";
@@ -138,7 +141,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   // when the screen appears and again on the button; a lost key leaves only the recovery phrase.
   const deviceUnlock = useDeviceUnlock();
   const unlockPending = useDeviceUnlockPending();
-  const deviceLock = deviceUnlock?.protected === true;
+  // An app PIN wallet (briefs/pin-unlock.md): the pad, with its biometric offered by itself.
+  const pinWallet = isPinWallet(deviceUnlock);
+  const deviceLock = deviceUnlock?.protected === true && !pinWallet;
   const keyLost = deviceLock && deviceUnlock?.keyLost === true;
   const offered = useRef(false);
   // A passphrase wallet with biometric unlock on (Settings ▸ Security): Face ID or the fingerprint
@@ -155,7 +160,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const welcome = promptCredential !== null && !typing;
   // A phone with a biometric unlock keeps its keyboard down until the field is tapped, and so
   // does a phone that has not yet heard whether it has one.
-  const keyboardWaits = device.info.mobile && ((biometric && !typing) || unlockPending);
+  // A phone never focuses a secret field by itself: it waits for the user's tap (a field focused
+  // at mount may never raise WKWebView's keyboard).
+  const keyboardWaits = device.info.mobile;
   // No attempt is taken during a wait, nor after eight failures; then Forgot passphrase is
   // the way on.
   const { blocked, disabled } = model;
@@ -219,6 +226,14 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     await unlockWith(promptCredential);
   };
 
+  const pinEntry = usePinEntry({
+    onComplete: (pin) => unlockWith(pinCredential(pin)),
+    disabled: !pinWallet || covered || model.working || blocked,
+    active: pinWallet && !covered,
+  });
+  const pinWait = useCountdown(pinWallet ? model.retryAt : null);
+  const biometricKey = useBiometricKey(() => void promptUnlock());
+
   // One Scan to pay (it keeps the page it opened Pay over): a tile in a phone's thumb zone, a button
   // beside Quick Receive in the regular layout (a tablet, a phone turned sideways). Not for a wallet
   // this screen cannot open.
@@ -226,6 +241,78 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
 
   const message = model.code === CANCELLED ? (biometric ? null : t("lock.device.stillLocked")) : model.message;
   const unlockLabel = model.working ? t("lock.unlocking") : t("lock.device.unlockWith", { method });
+  // A phone draws nothing to type into until it knows which wallet this is: never a field, then a pad.
+  if (device.info.mobile && unlockPending)
+    return (
+      <div ref={root} className="lock-screen" role="dialog" aria-modal="true" aria-label={t("lock.title")} data-testid="lock-screen" aria-busy="true" inert={covered}>
+        <div className="lock-column">
+          <DashLogo className="lock-logo" />
+        </div>
+      </div>
+    );
+  if (pinWallet) {
+    // After the last attempt the PIN and biometric are gone: only the recovery phrase opens it.
+    const gone = model.disabled;
+    // A wait is a countdown; once it is over, the last few attempts are counted.
+    const left = LockoutPolicy.attemptsRemaining(model.failedAttempts);
+    const lastFew = model.failedAttempts > 0 && left <= 3 ? t("lock.pin.attemptsLeft", { count: left }) : null;
+    const lineError = pinWait ?? (model.code === CANCELLED ? null : (model.message ?? lastFew));
+    return (
+      <div ref={root} className="lock-screen" role="dialog" aria-modal="true" aria-labelledby="lock-title" data-testid="lock-screen" data-unlock="pin" inert={covered}>
+        <div className="pin-lock">
+          <div className="pin-lock-hero">
+            <div className="pin-lock-brand">
+              <DashLogo className="lock-logo" />
+              <NetworkCapsule network={network} />
+            </div>
+            {gone ? (
+              <div className="pin-lock-gone">
+                <h1 id="lock-title" className="sr-only">
+                  {t("lock.title")}
+                </h1>
+                <DashButton variant="filledWhiteBlue" size="large" fill data-testid="lock-forgot" onClick={onForgot}>
+                  {t("lock.device.restore")}
+                </DashButton>
+              </div>
+            ) : (
+              <div className="pin-lock-entry">
+                <h1 id="lock-title" className="pin-title">
+                  {t("lock.pin.enter")}
+                </h1>
+                <PinDots entry={pinEntry} testId="lock-pin" />
+                {lineError === null && scanned ? (
+                  <p className="pin-status" aria-live="polite" data-testid={scanned.testId}>
+                    {t(scanned.key)}
+                  </p>
+                ) : (
+                  <p className="pin-status" role="alert" data-testid="lock-error">
+                    {lineError}
+                  </p>
+                )}
+                {model.canRecover && (
+                  <button type="button" className="pin-lock-link" data-testid="lock-forgot" onClick={onForgot}>
+                    {t("lock.pin.forgot")}
+                  </button>
+                )}
+              </div>
+            )}
+            <LockReportNotice />
+            {!gone && walletId && (
+              <div className="pin-lock-quick" data-testid="lock-quick">
+                <QuickReceiveButton walletId={walletId} tile />
+                {walletId && !keyLost ? <ScanToPay network={network} state={scan} setState={setScan} tile /> : null}
+              </div>
+            )}
+          </div>
+          {!gone && (
+            <div className="pin-lock-pad">
+              <PinKeys entry={pinEntry} disabled={model.working || blocked} biometric={biometric ? biometricKey : null} testId="lock-pin" />
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
   return (
     <div
       ref={root}
@@ -474,10 +561,11 @@ export function UnlockSheet({ onClose }: { onClose: () => void }) {
   const t = useT();
   const model = useLockModel(useBackend());
   const deviceLock = useDeviceProtected();
+  const pin = isPinWallet(useDeviceUnlock());
   const method = useUnlockMethodName();
   return (
     <Sheet title={t("lock.title")} width="small" testId="unlock-sheet" onClose={onClose}>
-      <p className="sheet-text">{deviceLock ? t("lock.device.screenWith", { method }) : t("lock.prompt")}</p>
+      {!pin && <p className="sheet-text">{deviceLock ? t("lock.device.screenWith", { method }) : t("lock.prompt")}</p>}
       <PassphrasePrompt
         testId="unlock-sheet"
         error={model.message}

@@ -1,0 +1,146 @@
+// Settings ▸ Security on a phone (briefs/pin-unlock.md): Change PIN (the current PIN, never the
+// biometric, then the new one twice), and under Advanced the moves between a PIN and a passphrase,
+// and from a wallet the phone's lock protects to a PIN. The current credential is checked first
+// (a `changeCredential` grant, revoked at once) under the vault's lockout, then kept in a ref until
+// the new one is set, and dropped with the sheet.
+
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useBackend } from "../../api/queries";
+import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
+import { pinCredential } from "../../app/pin";
+import { device } from "../../app/device";
+import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
+import { PinPadView, useCountdown, usePinEntry } from "../../components/PinPad";
+import { Sheet } from "../../components/sheet";
+import { useT } from "../../i18n";
+import { LockModel } from "../../onboarding/lock";
+import { failureText, useModel } from "../../onboarding/model";
+import { passphraseProblem } from "../../onboarding/passphrase";
+import { useLockTimer } from "../LockScreen";
+
+export type PinChange = "change" | "toPassphrase" | "fromPassphrase" | "fromDevice";
+
+type Step = "currentPin" | "currentPassphrase" | "newPin" | "confirmPin" | "newPassphrase";
+
+const FIRST: Record<PinChange, Step> = { change: "currentPin", toPassphrase: "currentPin", fromPassphrase: "currentPassphrase", fromDevice: "newPin" };
+
+export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (done: boolean) => void }) {
+  const t = useT();
+  const b = useBackend();
+  const queryClient = useQueryClient();
+  const [lock] = useState(() => new LockModel(b));
+  useModel(lock);
+  useLockTimer(lock);
+  useEffect(() => void lock.load(), [lock]);
+  const [step, setStep] = useState<Step>(FIRST[mode]);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+  /** The checked current credential, and the new PIN's first entry: refs, dropped with the sheet. */
+  const old = useRef<string | null>(mode === "fromDevice" ? DEVICE_CREDENTIAL : null);
+  const first = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      old.current = null;
+      first.current = null;
+    },
+    [],
+  );
+
+  /** Checks the current credential under the lockout, without changing anything. */
+  const check = (credential: string) =>
+    lock.attempt(credential, async (c) => {
+      const grant = await b.authorize({ kind: "changeCredential" }, null, { kind: "passphrase", passphrase: c });
+      b.revokeGrant(grant.id).catch(() => undefined);
+    });
+
+  const apply = async (next: string): Promise<boolean> => {
+    if (old.current === null) return false;
+    setWorking(true);
+    setProblem(null);
+    try {
+      await b.changePassphrase(old.current, next);
+      old.current = null;
+      device.haptic("success");
+      void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+      onClose(true);
+      return true;
+    } catch (e) {
+      setProblem(failureText(e));
+      return false;
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const entry = usePinEntry({
+    disabled: working || lock.working || lock.blocked,
+    onComplete: async (pin) => {
+      setProblem(null);
+      if (step === "currentPin") {
+        const credential = pinCredential(pin);
+        if (!(await check(credential))) return false;
+        old.current = credential;
+        setStep(mode === "toPassphrase" ? "newPassphrase" : "newPin");
+        return true;
+      }
+      if (step === "newPin") {
+        first.current = pin;
+        setStep("confirmPin");
+        return true;
+      }
+      if (pin !== first.current) {
+        setProblem(t("lock.pin.mismatch"));
+        return false;
+      }
+      first.current = null;
+      return apply(pinCredential(pin));
+    },
+  });
+
+  const title = mode === "change" ? t("settings.security.pin.change") : mode === "toPassphrase" ? t("settings.security.pin.usePassphrase") : t("settings.security.pin.set");
+  const padTitle = step === "currentPin" ? t("lock.pin.current") : step === "newPin" ? (mode === "change" ? t("lock.pin.new") : t("lock.pin.set")) : t("lock.pin.confirm");
+  const wait = useCountdown(lock.retryAt);
+  return (
+    <Sheet title={title} width="small" testId="settings-pin-sheet" focusKey={step} closable={!working && !lock.working} onClose={() => onClose(false)}>
+      {step === "currentPassphrase" ? (
+        <PassphrasePrompt
+          testId="settings-pin-current"
+          error={lock.message}
+          busy={lock.working}
+          disabled={lock.blocked}
+          submitLabel={t("settings.security.pin.next")}
+          onSubmit={async (p) => {
+            const ok = await check(p);
+            if (ok) {
+              old.current = p;
+              setStep("newPin");
+            }
+            return ok;
+          }}
+        />
+      ) : step === "newPassphrase" ? (
+        <NewPassphraseForm
+          testId="settings-pin-passphrase"
+          error={problem}
+          submitLabel={t("settings.security.pin.usePassphrase")}
+          onEdit={() => setProblem(null)}
+          onSubmit={(text, confirmation) => {
+            const refused = passphraseProblem(text, confirmation);
+            if (refused) return setProblem(refused);
+            void apply(text);
+          }}
+        />
+      ) : (
+        <PinPadView
+          key={step}
+          title={padTitle}
+          testId="settings-pin"
+          entry={entry}
+          disabled={working || lock.working || lock.blocked}
+          status={wait ?? problem ?? lock.message}
+        />
+      )}
+    </Sheet>
+  );
+}

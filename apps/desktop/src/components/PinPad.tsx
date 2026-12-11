@@ -1,0 +1,285 @@
+// The app PIN's pad (briefs/pin-unlock.md): six dots and a numeric pad drawn as the phone's own
+// (iOS: the passcode pad's round keys; Android: Material's flat keys). No text field, so no caret
+// and no system keyboard; a hardware keyboard types into it too. The digits live in a ref, never in
+// React state or the DOM, and are handed over once, when the last one is entered.
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { device } from "../app/device";
+import { PIN_LENGTH } from "../app/pin";
+import { useT } from "../i18n";
+
+/** `false`: the PIN was wrong (the dots shake). */
+export type PinSubmit = (pin: string) => boolean | void | Promise<boolean | void>;
+
+export interface PinEntry {
+  /** Digits entered so far. */
+  count: number;
+  /** Bumped by each refusal; the dots shake when it changes. */
+  shake: number;
+  busy: boolean;
+  press(digit: string): void;
+  remove(): void;
+  /** Shakes the dots and clears them (a refusal the submit did not return). */
+  refuse(): void;
+  /** Clears the dots without a shake (a held PIN the caller used or dropped). */
+  reset(): void;
+}
+
+/** The entry behind a pad: `active` takes a hardware keyboard's digits (one pad at a time). */
+export function usePinEntry({
+  onComplete,
+  disabled = false,
+  active = true,
+  hold = false,
+  onClear,
+}: {
+  onComplete: PinSubmit;
+  disabled?: boolean;
+  active?: boolean;
+  /** The PIN is a field's value: the dots stay full after the last digit until Delete or `reset`. */
+  hold?: boolean;
+  /** Delete on a held PIN: the caller drops it. */
+  onClear?: () => void;
+}): PinEntry {
+  const digits = useRef("");
+  const [count, setCount] = useState(0);
+  const [shake, setShake] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      digits.current = "";
+    };
+  }, []);
+  const complete = useRef(onComplete);
+  complete.current = onComplete;
+  const cleared = useRef(onClear);
+  cleared.current = onClear;
+  const held = useRef(false);
+  const blocked = disabled || busy;
+
+  const reset = useCallback(() => {
+    digits.current = "";
+    held.current = false;
+    setCount(0);
+  }, []);
+
+  const refuse = useCallback(() => {
+    digits.current = "";
+    held.current = false;
+    setCount(0);
+    setShake((n) => n + 1);
+    device.haptic("error");
+  }, []);
+
+  const press = useCallback(
+    (digit: string) => {
+      if (blocked || held.current || !/^\d$/.test(digit) || digits.current.length >= PIN_LENGTH) return;
+      digits.current += digit;
+      device.haptic("selection");
+      if (digits.current.length < PIN_LENGTH) return setCount(digits.current.length);
+      const pin = digits.current;
+      digits.current = "";
+      setCount(PIN_LENGTH);
+      if (hold) {
+        held.current = true;
+        void complete.current(pin);
+        return;
+      }
+      setBusy(true);
+      void Promise.resolve(complete.current(pin))
+        .catch(() => false)
+        .then((ok) => {
+          if (!mounted.current) return;
+          setBusy(false);
+          setCount(0);
+          if (ok === false) refuse();
+        });
+    },
+    [blocked, hold, refuse],
+  );
+
+  const remove = useCallback(() => {
+    if (blocked) return;
+    if (held.current) {
+      reset();
+      cleared.current?.();
+      return;
+    }
+    if (digits.current.length === 0) return;
+    digits.current = digits.current.slice(0, -1);
+    device.haptic("selection");
+    setCount(digits.current.length);
+  }, [blocked, reset]);
+
+  useEffect(() => {
+    if (!active || blocked) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      if (/^\d$/.test(e.key)) press(e.key);
+      else if (e.key === "Backspace") remove();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, blocked, press, remove]);
+
+  // A wait or a lockout clears what was typed (a held PIN stays: the caller is about to use it).
+  useEffect(() => {
+    if (!disabled || held.current) return;
+    digits.current = "";
+    setCount(0);
+  }, [disabled]);
+
+  return { count, shake, busy, press, remove, refuse, reset };
+}
+
+/** The dots; a screen reader hears how many are entered, never which digits. */
+export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "shake">; testId: string }) {
+  const t = useT();
+  return (
+    <div className="pin-dots-wrap">
+      <div key={entry.shake} className={`pin-dots${entry.shake > 0 ? " is-shaking" : ""}`} data-testid={`${testId}-dots`} data-count={entry.count} aria-hidden="true">
+        {Array.from({ length: PIN_LENGTH }, (_, i) => (
+          <span key={i} className={`pin-dot${i < entry.count ? " is-filled" : ""}`} />
+        ))}
+      </div>
+      <span className="sr-only" role="status" aria-live="polite">
+        {t("components.pin.entered", { count: entry.count, total: PIN_LENGTH })}
+      </span>
+    </div>
+  );
+}
+
+const LETTERS: Record<string, string> = { "2": "ABC", "3": "DEF", "4": "GHI", "5": "JKL", "6": "MNO", "7": "PQRS", "8": "TUV", "9": "WXYZ" };
+
+/** The bottom-left key: the phone's biometric, when the wallet can use it. */
+export interface PinBiometricKey {
+  label: string;
+  kind: "face" | "fingerprint";
+  onPress: () => void;
+}
+
+/** The pad's keys, drawn as the phone's own. */
+export function PinKeys({ entry, disabled = false, biometric, testId }: { entry: PinEntry; disabled?: boolean; biometric?: PinBiometricKey | null; testId: string }) {
+  const t = useT();
+  const off = disabled || entry.busy;
+  const key = (d: string) => (
+    <button key={d} type="button" className="pin-key" data-testid={`${testId}-key-${d}`} disabled={off} onClick={() => entry.press(d)}>
+      <span className="pin-key-digit">{d}</span>
+      {device.info.os === "ios" && d !== "0" && <span className="pin-key-letters" aria-hidden="true">{LETTERS[d] ?? " "}</span>}
+    </button>
+  );
+  return (
+    <div className="pin-keys" data-os={device.info.os === "ios" ? "ios" : "android"} data-testid={`${testId}-keys`} role="group" aria-label={t("components.pin.pad")}>
+      {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(key)}
+      {biometric ? (
+        <button type="button" className="pin-key pin-key-icon" data-testid={`${testId}-biometric`} aria-label={biometric.label} disabled={entry.busy} onClick={biometric.onPress}>
+          <BiometricGlyph kind={biometric.kind} />
+        </button>
+      ) : (
+        <span className="pin-key-blank" aria-hidden="true" />
+      )}
+      {key("0")}
+      <button type="button" className="pin-key pin-key-icon" data-testid={`${testId}-delete`} aria-label={t("components.pin.delete")} disabled={off || entry.count === 0} onClick={entry.remove}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" className="pin-glyph">
+          <path d="M8.5 5.5h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-10L3 12Z" />
+          <path d="m11 9.5 5 5m0-5-5 5" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+/** Dots over keys, for a sheet or a step: `title` names what the PIN is for. */
+export function PinPad({
+  title,
+  testId,
+  onComplete,
+  disabled = false,
+  active = true,
+  biometric,
+  status,
+}: {
+  title: ReactNode;
+  testId: string;
+  onComplete: PinSubmit;
+  disabled?: boolean;
+  active?: boolean;
+  biometric?: PinBiometricKey | null;
+  /** One line under the dots (a wrong PIN, a wait); its height is kept when empty. */
+  status?: ReactNode;
+}) {
+  const entry = usePinEntry({ onComplete, disabled, active });
+  return <PinPadView title={title} testId={testId} entry={entry} disabled={disabled} biometric={biometric} status={status} />;
+}
+
+/** `PinPad`'s drawing, for a caller that keeps the entry itself. */
+export function PinPadView({
+  title,
+  testId,
+  entry,
+  disabled = false,
+  biometric,
+  status,
+}: {
+  /** The pad's own heading; leave it out where the screen's title says it. */
+  title?: ReactNode;
+  testId: string;
+  entry: PinEntry;
+  disabled?: boolean;
+  biometric?: PinBiometricKey | null;
+  status?: ReactNode;
+}) {
+  return (
+    <div className="pin-pad" data-testid={testId}>
+      {title !== undefined && <h2 className="pin-title">{title}</h2>}
+      <PinDots entry={entry} testId={testId} />
+      <p className="pin-status" role="alert" data-testid={`${testId}-status`}>
+        {status}
+      </p>
+      <PinKeys entry={entry} disabled={disabled} biometric={biometric} testId={testId} />
+    </div>
+  );
+}
+
+/** "1:05" until `retryAt` (ms since the epoch), ticking each second; `null` once it is over. */
+export function useCountdown(retryAt: number | null): string | null {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (retryAt === null) return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [retryAt]);
+  if (retryAt === null) return null;
+  const left = Math.ceil((retryAt - now) / 1000);
+  return left > 0 ? countdownText(left) : null;
+}
+
+/** `secs` as a countdown: "0:59", "1:05:00". */
+export function countdownText(secs: number): string {
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = String(secs % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+
+/** Face ID's frame or a fingerprint, as the OS draws its key. */
+export function BiometricGlyph({ kind }: { kind: "face" | "fingerprint" }) {
+  return kind === "face" ? (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="pin-glyph">
+      <path d="M3.5 8V6a2.5 2.5 0 0 1 2.5-2.5h2M16 3.5h2A2.5 2.5 0 0 1 20.5 6v2M20.5 16v2a2.5 2.5 0 0 1-2.5 2.5h-2M8 20.5H6A2.5 2.5 0 0 1 3.5 18v-2" />
+      <path d="M8.5 9v1.5M15.5 9v1.5M12 9v4h-1M9 15.5c1.7 1.3 4.3 1.3 6 0" />
+    </svg>
+  ) : (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="pin-glyph">
+      <path d="M6 7a8 8 0 0 1 12 0M4.5 12a7.5 7.5 0 0 1 15 0v1.5M7.5 19a12 12 0 0 0 1-4.5V12a3.5 3.5 0 0 1 7 0v2M12 12v2.5a10 10 0 0 1-2 6M15.5 16.5a15 15 0 0 1-1 4M19.5 16a13 13 0 0 1-.5 2.5" />
+    </svg>
+  );
+}

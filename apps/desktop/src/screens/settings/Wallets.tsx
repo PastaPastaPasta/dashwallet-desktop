@@ -305,6 +305,7 @@ export function RemoveSheet({ row, displayName, network, onClose }: { row: Walle
       {model.encrypted ? (
         <PassphrasePrompt
           testId="settings-remove-passphrase"
+          pinOnly
           error={model.message}
           busy={model.busy}
           disabled={model.lock.blocked}

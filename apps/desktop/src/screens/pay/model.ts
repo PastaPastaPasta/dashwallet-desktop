@@ -14,6 +14,7 @@ import { t } from "../../i18n";
 import { en } from "../../i18n/en";
 import { requestErrorText } from "./paymentRequest";
 import { failureText as vaultFailureText } from "../../onboarding/model";
+import { LockoutPolicy } from "../../onboarding/lock";
 
 /** The coins a payment may use (coin control, U-03 D7). */
 export type CoinChoice = "any" | "mixed" | "selected";
@@ -454,7 +455,9 @@ export type AuthRefusal =
 
 const DEVICE_FINAL: ReadonlySet<string> = new Set(["app.device_unlock_key_lost", "app.device_unlock_not_protected"]);
 
-export function authRefusal(e: AppError): AuthRefusal {
+/** `pin`: the credential was an app PIN, whose refusals read as the pad's: words only for the last
+ * few attempts, and a wait shown as a countdown (briefs/pin-unlock.md). */
+export function authRefusal(e: AppError, pin = false): AuthRefusal {
   if (e.code === "vault.credential_required") return { kind: "needsPassphrase" };
   // The phone's prompt was cancelled or failed (docs/design/MOBILE-UNLOCK.md): nothing was
   // authorized, and the same button asks again; no attempt is counted. A lost key, or a wallet the
@@ -464,6 +467,10 @@ export function authRefusal(e: AppError): AuthRefusal {
   if (e.code === "vault.wrong_passphrase" || e.code === "vault.throttled") {
     const wait = retryAfterSecs(e);
     const attempts = e.data?.kind === "wrongPassphrase" ? e.data.failedAttempts : null;
+    if (pin) {
+      const left = attempts === null ? null : LockoutPolicy.attemptsRemaining(attempts);
+      return { kind: "wrongPassphrase", text: wait === 0 && left !== null && left <= 3 ? t("lock.pin.attemptsLeft", { count: left }) : "", waitSecs: wait };
+    }
     const base = e.code === "vault.throttled" ? t("pay.auth.throttled") : t("pay.auth.wrongPassphrase");
     const count = attempts !== null && attempts > 1 ? ` ${t("pay.auth.failedAttempts", { count: attempts })}` : "";
     return { kind: "wrongPassphrase", text: `${base}${count}`, waitSecs: wait };

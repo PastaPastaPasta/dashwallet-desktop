@@ -9,6 +9,7 @@ import type { Backend } from "../api/backend";
 import { hasCode, isAppError, retryAfterSecs } from "../api/backend";
 import type { LockStateName, LockStatus } from "../api/generated/types";
 import { t } from "../i18n";
+import { isPinCredential } from "../app/pin";
 import { failureText, Model, tryAgainIn } from "./model";
 
 export type LockVerdict = { kind: "allowed" } | { kind: "wait"; secs: number } | { kind: "disabled" };
@@ -57,6 +58,8 @@ export class LockModel extends Model {
   message: string | null = null;
   /** The engine's code for the last refused attempt (a cancelled phone prompt reads differently). */
   code: string | null = null;
+  /** The last attempt was an app PIN: its refusals read as the pad's (no sentence, a countdown). */
+  pin = false;
   working = false;
   /** The vault holds secrets of at least one wallet, so Forgot passphrase can recover it. */
   canRecover = false;
@@ -139,6 +142,7 @@ export class LockModel extends Model {
     if (!passphrase) return this.#say(t("lock.passphraseRequired"));
     this.working = true;
     this.code = null;
+    this.pin = isPinCredential(passphrase);
     this.#seq++;
     this.changed();
     try {
@@ -158,7 +162,7 @@ export class LockModel extends Model {
         this.#failed(failures, retryAfterSecs(e));
       } else if (hasCode(e, "vault.throttled")) {
         this.#wait(retryAfterSecs(e));
-        this.message = tryAgainIn(retryAfterSecs(e));
+        this.message = this.pin ? null : tryAgainIn(retryAfterSecs(e));
       } else {
         this.message = failureText(e);
       }
@@ -193,6 +197,12 @@ export class LockModel extends Model {
     }
     const wait = Math.max(verdict.kind === "wait" ? verdict.secs : 0, vaultWait);
     this.#wait(wait);
+    // A wrong PIN: the dots shake; words only for the last few attempts, and a wait is a countdown.
+    if (this.pin) {
+      const left = LockoutPolicy.attemptsRemaining(failures);
+      this.message = wait === 0 && left <= 3 ? t("lock.pin.attemptsLeft", { count: left }) : null;
+      return;
+    }
     this.message =
       wait > 0
         ? `${t("lock.wrongPassphrase")} ${tryAgainIn(wait)}`

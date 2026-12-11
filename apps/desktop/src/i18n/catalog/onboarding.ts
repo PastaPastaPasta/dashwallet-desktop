@@ -100,6 +100,10 @@ export const onboarding = {
     useWith: "Protect with {method}",
     usePassphrase: "Use a passphrase instead",
   },
+  /** A phone's app PIN (briefs/pin-unlock.md). */
+  pin: {
+    usePin: "Use a PIN instead",
+  },
   passphrase: {
     title: "Choose a passphrase",
     text: "You'll use it to unlock the wallet and to send Dash.",
