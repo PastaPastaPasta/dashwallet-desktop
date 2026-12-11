@@ -22,6 +22,7 @@ import { LockModel } from "../onboarding/lock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import { useDeviceUnlockQuery } from "../app/useDeviceUnlock";
 import { useModel } from "../onboarding/model";
+import { ScanToPay, scanPrompt, type ScanToPayState } from "./LockScanToPay";
 
 /** Re-renders with `model` and clears its wait when it runs out. */
 export function useLockTimer(model: LockModel) {
@@ -127,6 +128,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const [passphrase, setPassphrase] = useState("");
   const [shown, setShown] = useState(false);
   const [mixingOnly, setMixingOnly] = useState(false);
+  const [scan, setScan] = useState<ScanToPayState>("idle");
+  const scanned = scanPrompt(scan);
   const queryClient = useQueryClient();
   // A device-protected wallet (docs/design/MOBILE-UNLOCK.md): the phone's prompt, offered once
   // when the screen appears and again on the button; a lost key leaves only the recovery phrase.
@@ -196,7 +199,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
         <h1 id="lock-title" className="lock-title">
           {t("lock.title")}
         </h1>
-        <p className="lock-prompt">{deviceLock ? t("lock.device.screen") : t("lock.prompt")}</p>
+        <p className="lock-prompt" aria-live="polite" data-testid={scanned?.testId}>
+          {scanned ? t(scanned.key) : deviceLock ? t("lock.device.screen") : t("lock.prompt")}
+        </p>
         {mixingContinues && (
           <p className="lock-prompt" role="status" data-testid="lock-mixing-continues">
             {t("lock.mixingContinues")}
@@ -286,6 +291,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             </DashButton>
           )}
           {walletId && <QuickReceiveButton walletId={walletId} />}
+          {walletId && <ScanToPay network={network} state={scan} setState={setScan} />}
         </div>
         <LockReportNotice />
       </div>

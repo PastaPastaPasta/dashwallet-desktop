@@ -1312,7 +1312,13 @@ screenCapture: boolean,
 /**
  * The app updates itself (otherwise an app store does).
  */
-selfUpdate: boolean, };
+selfUpdate: boolean,
+/**
+ * The web view reads clipboard text on request (Paste beside a field):
+ * WKWebView shows the system Paste bubble. Absent where the shell does not
+ * know, so the renderer asks the web view itself.
+ */
+pasteText?: boolean, };
 
 /**
  * What `device_info` answers.
@@ -5096,6 +5102,13 @@ phases: Array<SyncPhaseStatus>, activePhase: SyncPhaseName | null, tipHeight: nu
  */
 tipTime: number | null, chainlockHeight: number | null, connectedPeers: number, caughtUp: boolean, secondsSinceProgress: number | null, };
 
+/**
+ * How a transaction counts for taxes, as the user chose it: money that is
+ * income, an expense, or a transfer in or out between the user's own
+ * wallets.
+ */
+export type TaxCategoryName = "income" | "expense" | "transferIn" | "transferOut";
+
 export type ThemeName = "light" | "dark";
 
 /**
@@ -5357,6 +5370,30 @@ rateAt: number, source: RateSourceName, };
 export type TxInput = { previousTxid: string, previousVout: number, address: string | null, amount: number | null, isMine: boolean, };
 
 /**
+ * A transaction's private note and the tax category the user chose, kept
+ * in the wallet's metadata store and its backups; never sent anywhere.
+ */
+export type TxNote = { txid: string, note: string | null,
+/**
+ * `null`: the transaction's default category applies.
+ */
+category: TaxCategoryName | null,
+/**
+ * UNIX seconds of the last change.
+ */
+updatedAt: number, };
+
+/**
+ * A note kept outside the wallet (the web view's storage) to move in.
+ */
+export type TxNoteImport = { txid: string, note: string, };
+
+/**
+ * What `importTxNotes` did with one note.
+ */
+export type TxNoteImportOutcome = "imported" | "same" | "kept";
+
+/**
  * One notification row (one per dash-qt record).
  */
 export type TxNoticeRow = { txid: string, recordIndex: number,
@@ -5510,7 +5547,13 @@ bitrefillGiftCardsNetworks: Array<string>,
 /**
  * Networks on which the user enabled experimental WalletConnect.
  */
-walletConnectNetworks: Array<string>, };
+walletConnectNetworks: Array<string>,
+/**
+ * Home's shortcut bar as each wallet's user arranged it: wallet id to
+ * shortcut ids in order, at most 8. A wallet not listed shows the
+ * default bar; the renderer skips an id this build does not offer.
+ */
+homeShortcuts: { [key in string]: Array<string> }, };
 
 export type UnfinishedLock = { txid: string, vout: number, kind: LockKind,
 /**

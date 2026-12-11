@@ -70,7 +70,7 @@ describe("the stacking scale", () => {
       ['[data-layout="compact"] .pushed-pane', ["var(--z-sticky)"]],
       ['[data-layout="compact"] .scan-screen', ["var(--z-overlay)"]],
       ['[data-layout="compact"] .wallet-menu-scrim', ["var(--z-menu)"]],
-      ['[data-layout="compact"][style*="--keyboard-inset"] .phrase-suggestions', ["var(--z-popover)"]],
+      ['[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .phrase-suggestions', ["var(--z-popover)"]],
     ]);
   });
 });

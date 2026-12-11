@@ -1,0 +1,812 @@
+/* The phone's design system: its tokens (type scale, shapes, surfaces, bar metrics) and the look of
+   the shared primitives (buttons, fields, segmented controls, cards, sheets, toasts, list rows,
+   icons). Imported last of the compact sheets, so these win over the areas' own looks where they
+   style the same primitive. iOS and Android differ only through the per-OS tokens below, keyed on
+   <html data-os> (app/device.ts). Everything is scoped to the compact layout, as compact.css is. */
+
+/* ------------------------------------------------------------------ tokens */
+
+[data-layout="compact"] {
+  /* Type: one scale for every phone screen, in rem so it follows the OS text size (compact-polish.css). */
+  --ph-large-title-size: calc(32rem / 16);
+  --ph-large-title-line: calc(38rem / 16);
+  --ph-title-size: calc(22rem / 16);
+  --ph-title-line: calc(28rem / 16);
+  --ph-section-size: calc(20rem / 16);
+  --ph-section-line: calc(25rem / 16);
+  --ph-headline-size: calc(17rem / 16);
+  --ph-headline-line: calc(22rem / 16);
+  --ph-body-size: calc(17rem / 16);
+  --ph-body-line: calc(22rem / 16);
+  --ph-callout-size: calc(16rem / 16);
+  --ph-callout-line: calc(21rem / 16);
+  --ph-subhead-size: calc(15rem / 16);
+  --ph-subhead-line: calc(20rem / 16);
+  --ph-footnote-size: calc(13rem / 16);
+  --ph-footnote-line: calc(18rem / 16);
+  --ph-caption-size: calc(12rem / 16);
+  --ph-caption-line: calc(16rem / 16);
+  --ph-weight-regular: 400;
+  --ph-weight-medium: 500;
+  --ph-weight-semibold: 600;
+  --ph-weight-bold: 700;
+
+  /* Shapes. */
+  --ph-radius-card: 16px;
+  --ph-radius-tile: 8px;
+  --ph-radius-field: 12px;
+  --ph-radius-button: var(--dw-radius-capsule);
+  --ph-hairline: 0.5px;
+  --ph-button-large: 50px;
+  --ph-button-medium: 44px;
+  --ph-button-small: 36px;
+
+  /* Surfaces (light; dark below). */
+  --ph-card-shadow: 0 1px 2px color-mix(in srgb, var(--dw-role-text-primary) 5%, transparent), 0 4px 14px color-mix(in srgb, var(--dw-role-text-primary) 4%, transparent);
+  --ph-card-ring: transparent;
+  --ph-bar-fill: var(--dw-role-card);
+  --ph-bar-border: var(--dw-role-separator);
+  --ph-chevron: color-mix(in srgb, var(--dw-role-text-tertiary) 70%, transparent);
+  --ph-pressed: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
+  --ph-tint-button: color-mix(in srgb, var(--dw-role-accent) 12%, transparent);
+  --ph-tint-button-pressed: color-mix(in srgb, var(--dw-role-accent) 20%, transparent);
+  --ph-tint-button-text: color-mix(in srgb, var(--dw-role-accent) 85%, var(--dw-role-text-primary)); /* AA on the tint, pressed too */
+  --ph-segment-track: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
+  --ph-segment-thumb: var(--dw-role-card);
+  --ph-segment-thumb-shadow: 0 1px 3px color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent), 0 0 0 0.5px color-mix(in srgb, var(--dw-role-text-primary) 6%, transparent);
+  --ph-toast-fill: color-mix(in srgb, var(--dw-role-text-primary) 88%, transparent);
+  --ph-toast-text: var(--dw-role-card);
+  --ph-tab-idle: var(--dw-role-text-tertiary);
+  --ph-tab-active: var(--dw-role-accent);
+  --ph-money-shadow: 0 2px 8px color-mix(in srgb, var(--dw-role-accent) 35%, transparent);
+
+  /* iOS by default: a 52 pt tab bar, a tinted glyph for the selected tab, a capsule label size of
+     10.5 pt, a 46 pt money button, and the home indicator taking 12 pt of the inset. */
+  --ph-inset-tuck: 12px;
+  --dw-layout-tab-bar-height: 52px;
+  --dw-layout-compact-top-bar-height: 48px;
+  --ph-tab-pad-top: 5px;
+  --ph-tab-gap: 1px;
+  --ph-tab-icon: 26px;
+  --ph-tab-indicator: transparent;
+  --ph-tab-indicator-width: 44px;
+  --ph-tab-indicator-height: 30px;
+  /* Tab labels follow the text size up to the point the bar's height holds, as the OSes cap them. */
+  --ph-tab-label-size: min(calc(10.5rem / 16), 13px);
+  --ph-tab-label-line: min(calc(13rem / 16), 16px);
+  --ph-tab-label-weight: 500;
+  --ph-tab-label-active-weight: 600;
+  --ph-tab-label-tracking: 0.1px;
+  --ph-money-size: 46px;
+  --ph-sheet-radius: 22px;
+  --ph-toast-top: calc(var(--safe-top) + var(--dw-space-xxs)); /* over the bar, as the OS's own banners */
+}
+
+/* Android: Material's short navigation bar (the selected glyph in a pill), 12 sp labels, a 52 dp
+   money button, and none of the inset taken (its bars hold buttons or a gesture handle). */
+[data-layout="compact"][data-os="android"] {
+  --ph-inset-tuck: 0px;
+  --dw-layout-tab-bar-height: 64px;
+  --ph-tab-pad-top: 8px;
+  --ph-tab-gap: 4px;
+  --ph-tab-icon: 24px;
+  --ph-tab-indicator: color-mix(in srgb, var(--dw-role-accent) 16%, transparent);
+  --ph-tab-indicator-width: 56px;
+  --ph-tab-label-size: min(calc(12rem / 16), 14px);
+  --ph-tab-label-line: min(calc(16rem / 16), 18px);
+  --ph-tab-label-active-weight: 700;
+  --ph-tab-label-tracking: 0.2px;
+  --ph-tab-idle: var(--dw-role-text-secondary);
+  --ph-money-size: 52px;
+  --ph-sheet-radius: 28px;
+  --ph-large-title-size: calc(28rem / 16);
+  --ph-large-title-line: calc(34rem / 16);
+  --ph-toast-top: auto;
+}
+
+/* Dark: stepped surfaces with a faint ring instead of shadows, softer separators, a lighter
+   selected-tab colour, and a toast that stands off the canvas. */
+[data-layout="compact"][data-theme="dark"] {
+  --ph-card-shadow: none;
+  --ph-card-ring: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
+  --ph-bar-border: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
+  --ph-pressed: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
+  --ph-tint-button: color-mix(in srgb, var(--dw-role-text-link) 14%, transparent);
+  --ph-tint-button-pressed: color-mix(in srgb, var(--dw-role-text-link) 22%, transparent);
+  --ph-tint-button-text: color-mix(in srgb, var(--dw-role-text-link) 65%, var(--dw-role-text-on-hero));
+  --ph-segment-track: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
+  --ph-segment-thumb: color-mix(in srgb, var(--dw-role-text-primary) 22%, var(--dw-role-card));
+  --ph-segment-thumb-shadow: none;
+  --ph-toast-fill: color-mix(in srgb, var(--dw-role-text-primary) 18%, var(--dw-role-card));
+  --ph-toast-text: var(--dw-role-text-primary);
+  --ph-tab-active: var(--dw-role-text-link);
+  --ph-money-shadow: 0 2px 10px color-mix(in srgb, var(--dw-role-accent) 45%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-layout="compact"]:not([data-theme="light"]) {
+    --ph-card-shadow: none;
+    --ph-card-ring: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
+    --ph-bar-border: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
+    --ph-pressed: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
+    --ph-tint-button: color-mix(in srgb, var(--dw-role-text-link) 14%, transparent);
+    --ph-tint-button-pressed: color-mix(in srgb, var(--dw-role-text-link) 22%, transparent);
+    --ph-tint-button-text: color-mix(in srgb, var(--dw-role-text-link) 65%, var(--dw-role-text-on-hero));
+    --ph-segment-track: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
+    --ph-segment-thumb: color-mix(in srgb, var(--dw-role-text-primary) 22%, var(--dw-role-card));
+    --ph-segment-thumb-shadow: none;
+    --ph-toast-fill: color-mix(in srgb, var(--dw-role-text-primary) 18%, var(--dw-role-card));
+    --ph-toast-text: var(--dw-role-text-primary);
+    --ph-tab-active: var(--dw-role-text-link);
+    --ph-money-shadow: 0 2px 10px color-mix(in srgb, var(--dw-role-accent) 45%, transparent);
+  }
+}
+
+/* ------------------------------------------------------------------ the vector icon set (components/icons/vector.tsx) */
+
+[data-layout="compact"] .vicon {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-layout="compact"] .vicon .is-fill {
+  fill: currentColor;
+}
+
+[data-layout="compact"] .vicon .is-bold {
+  stroke-width: 2.4;
+}
+
+[data-layout="compact"] .vbadge {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--vbadge-size);
+  height: var(--vbadge-size);
+  border-radius: 50%;
+}
+
+[data-layout="compact"] .vbadge.is-disc > .vicon {
+  width: 50%;
+  height: 50%;
+}
+
+[data-layout="compact"] .vbadge.is-tint > .vicon {
+  width: 52%;
+  height: 52%;
+}
+
+[data-layout="compact"] .vbadge.is-disc {
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
+}
+
+[data-layout="compact"] .vbadge.is-tint.is-accent {
+  background: color-mix(in srgb, var(--dw-role-accent) 12%, transparent);
+  color: var(--dw-role-text-link);
+}
+
+[data-layout="compact"] .vbadge.is-tint.is-success {
+  background: color-mix(in srgb, var(--dw-role-success) 16%, transparent);
+  color: var(--dw-role-success-text);
+}
+
+[data-layout="compact"] .vbadge.is-tint.is-danger {
+  background: color-mix(in srgb, var(--dw-role-danger) 12%, transparent);
+  color: var(--dw-role-danger);
+}
+
+[data-layout="compact"] .vbadge.is-tint.is-neutral {
+  background: var(--dw-role-neutral-tint);
+  color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] .vbadge.is-tint.is-mixing {
+  background: color-mix(in srgb, var(--dw-role-hero) 14%, transparent);
+  color: var(--dw-role-text-link);
+}
+
+[data-layout="compact"] .vbadge.is-tint.is-reward {
+  background: color-mix(in srgb, var(--dw-role-caution) 22%, transparent);
+  color: var(--dw-role-warning);
+}
+
+/* The Dash glyph and wordmark draw from their SVGs on a phone (icons.ts `vectorMasks`). */
+[data-layout="compact"] .glyph {
+  -webkit-mask-image: var(--glyph-vector, var(--glyph-url));
+  mask-image: var(--glyph-vector, var(--glyph-url));
+}
+
+[data-layout="compact"] .dash-logo {
+  -webkit-mask-image: var(--logo-vector, var(--logo-url));
+  mask-image: var(--logo-vector, var(--logo-url));
+}
+
+/* ------------------------------------------------------------------ focus and pressed states */
+
+/* A ring shows for a keyboard only (app/layout.ts marks <html data-input>): a tap, or focus moved
+   by a sheet opening, draws none; fields show their own focused border. */
+[data-layout="compact"]:not([data-input="keyboard"]) :focus-visible,
+[data-layout="compact"]:not([data-input="keyboard"]) .sheet [data-result-action]:focus {
+  outline: none;
+}
+
+[data-layout="compact"] .dash-button:active:not(:disabled):not([aria-disabled="true"]) {
+  filter: brightness(0.9);
+}
+
+/* ------------------------------------------------------------------ buttons */
+
+[data-layout="compact"] .dash-button-large {
+  min-height: var(--ph-button-large);
+  padding-inline: var(--dw-space-xl);
+  border-radius: var(--ph-radius-button);
+  font-size: var(--ph-headline-size);
+  font-weight: var(--ph-weight-semibold);
+  line-height: var(--ph-headline-line);
+}
+
+[data-layout="compact"] .dash-button-medium {
+  min-height: var(--ph-button-medium);
+  padding-inline: var(--dw-space-l);
+  border-radius: var(--ph-radius-button);
+  font-size: var(--ph-subhead-size);
+  font-weight: var(--ph-weight-semibold);
+}
+
+[data-layout="compact"] .dash-button-small {
+  min-height: var(--ph-button-small);
+  padding-inline: var(--dw-space-m);
+  border-radius: var(--ph-radius-button);
+  font-size: var(--ph-footnote-size);
+  font-weight: var(--ph-weight-semibold);
+}
+
+/* The secondary (tinted) style reads as a button, not a wash: a clear tint, and a deeper one while
+   pressed; the grey one the same on the neutral ink. */
+[data-layout="compact"] .dash-button-tintedBlue:not(:disabled) {
+  background: var(--ph-tint-button);
+  color: var(--ph-tint-button-text);
+}
+
+[data-layout="compact"] .dash-button-tintedBlue:active:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--ph-tint-button-pressed);
+  filter: none;
+}
+
+[data-layout="compact"] .dash-button-tintedGray:not(:disabled) {
+  background: var(--ph-segment-track);
+  color: var(--dw-role-text-primary);
+}
+
+[data-layout="compact"] .dash-button-tintedGray:active:not(:disabled):not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent);
+  filter: none;
+}
+
+/* ------------------------------------------------------------------ segmented controls */
+
+[data-layout="compact"] .segmented {
+  gap: 0;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--ph-segment-track);
+}
+
+[data-layout="compact"] .segment {
+  min-height: 32px;
+  border-radius: 8px;
+  color: var(--dw-role-text-primary);
+  font-size: var(--ph-footnote-size);
+  font-weight: var(--ph-weight-medium);
+  line-height: var(--ph-footnote-line);
+}
+
+[data-layout="compact"] .segment[aria-pressed="true"] {
+  background: var(--ph-segment-thumb);
+  box-shadow: var(--ph-segment-thumb-shadow);
+  font-weight: var(--ph-weight-semibold);
+}
+
+/* ------------------------------------------------------------------ cards */
+
+[data-layout="compact"] .card-l1 {
+  border: 0;
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+}
+
+/* ------------------------------------------------------------------ sheets */
+
+[data-layout="compact"] .sheet {
+  border-radius: var(--ph-sheet-radius) var(--ph-sheet-radius) 0 0;
+}
+
+[data-layout="compact"] .sheet-header {
+  height: 52px;
+}
+
+[data-layout="compact"] .sheet-header::before {
+  width: 36px;
+  height: 5px;
+  background: color-mix(in srgb, var(--dw-role-text-tertiary) 40%, transparent);
+}
+
+[data-layout="compact"] .sheet-title {
+  font-size: var(--ph-headline-size);
+  font-weight: var(--ph-weight-semibold);
+  line-height: var(--ph-headline-line);
+}
+
+/* The close button: a small filled circle with a 44 pt press around it, as the OS sheets draw it. */
+[data-layout="compact"] .sheet-close {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin: 7px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--ph-segment-track);
+  color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] .sheet-close::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+
+[data-layout="compact"] .sheet-close svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.6;
+}
+
+[data-layout="compact"] .sheet-close:active {
+  background: color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent);
+}
+
+/* ------------------------------------------------------------------ toasts */
+
+/* iOS shows a toast at the top, over the bar's title, where it covers no content, nothing pinned
+   and nothing under the thumb; Android a snackbar above the tab bar or the pinned action. */
+[data-layout="compact"][data-os="ios"] .toast-stack {
+  top: var(--ph-toast-top);
+  bottom: auto;
+}
+
+[data-layout="compact"] :is(.toast, .toast-alert) {
+  border-radius: var(--dw-radius-capsule);
+  padding: var(--dw-space-sm) var(--dw-space-xl);
+  background: var(--ph-toast-fill);
+  color: var(--ph-toast-text);
+  box-shadow: 0 6px 24px color-mix(in srgb, var(--dw-role-text-primary) 16%, transparent);
+  font-size: var(--ph-subhead-size);
+  font-weight: var(--ph-weight-medium);
+  line-height: var(--ph-subhead-line);
+  animation: compact-toast-in 200ms var(--compact-ease);
+}
+
+[data-layout="compact"] .toast-alert {
+  border-radius: var(--ph-radius-card);
+  padding-inline: var(--dw-space-l) var(--dw-space-s);
+}
+
+@keyframes compact-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] :is(.toast, .toast-alert) {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ fields */
+
+[data-layout="compact"] .form-field :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea) {
+  border-radius: var(--ph-radius-field);
+  transition: border-color var(--dw-motion-hover), box-shadow var(--dw-motion-hover);
+}
+
+[data-layout="compact"] .form-field :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea):focus {
+  border-color: var(--dw-role-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dw-role-accent) 16%, transparent);
+  outline: none;
+}
+
+/* ------------------------------------------------------------------ page titles and section headers */
+
+[data-layout="compact"] .top-intro-title {
+  font-size: var(--ph-large-title-size);
+  font-weight: var(--ph-weight-bold);
+  line-height: var(--ph-large-title-line);
+  letter-spacing: -0.4px;
+}
+
+[data-layout="compact"] .compact-topbar-title {
+  font-size: var(--ph-headline-size);
+  font-weight: var(--ph-weight-semibold);
+}
+
+[data-layout="compact"] .compact-back {
+  color: var(--ph-tab-active);
+}
+
+/* ------------------------------------------------------------------ list rows */
+
+[data-layout="compact"] :is(.more-row, .choice-row, .money-action, .wallet-menu-item):active {
+  background: var(--ph-pressed);
+}
+
+[data-layout="compact"] .more-row-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--ph-radius-tile);
+}
+
+[data-layout="compact"] .more-group {
+  border-radius: var(--ph-radius-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+}
+
+/* ------------------------------------------------------------------ the money sheet */
+
+/* Its actions are a list in the settings pattern: a tile per action in the action's colour. */
+[data-layout="compact"] .money-action-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+
+[data-layout="compact"] .money-action-icon.is-transfer {
+  background: var(--dw-role-hero);
+}
+
+[data-layout="compact"] .money-action-title {
+  font-size: var(--ph-body-size);
+  font-weight: var(--ph-weight-semibold);
+}
+
+/* ------------------------------------------------------------------ Home */
+
+/* The band's first row holds the network capsule and, while the wallet syncs, the one line that
+   says so (with its progress): the row is there whether or not they are, so nothing under it
+   moves when syncing ends. */
+[data-layout="compact"] .hero-band > .hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
+  grid-template-rows: max(26px, var(--ph-footnote-line));
+  justify-items: center;
+}
+
+/* The caption stays the hero's live region for assistive tech; the pill says it on screen. */
+[data-layout="compact"] .hero-band > .hero > .hero-caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .hero-band > .hero > * {
+  grid-column: 1 / -1;
+}
+
+[data-layout="compact"] .hero-band > .hero > :is(.network-capsule, .network-capsule-slot) {
+  grid-row: 1;
+  grid-column: 2;
+  align-self: center;
+}
+
+[data-layout="compact"] .hero-band > .hero > .hero-sync {
+  grid-row: 1;
+  grid-column: 3;
+}
+
+[data-layout="compact"] .hero-band > .hero > .network-capsule + .hero-caption + .hero-sync {
+  margin-inline-start: var(--dw-space-s);
+}
+
+[data-layout="compact"] .hero-sync {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  min-height: 26px;
+  max-width: calc(100vw - 2 * var(--compact-gutter-start) - 96px);
+  padding: 0 var(--dw-space-m);
+  border: 0;
+  border-radius: var(--dw-radius-capsule);
+  background: color-mix(in srgb, var(--dw-role-hero-card) 16%, transparent);
+  color: var(--dw-role-text-on-hero);
+  font-size: var(--ph-footnote-size);
+  font-weight: var(--ph-weight-medium);
+  line-height: var(--ph-footnote-line);
+  white-space: nowrap;
+}
+
+/* A 44 pt press around the 26 pt pill. */
+[data-layout="compact"] .hero-sync::after {
+  content: "";
+  position: absolute;
+  inset: -9px 0;
+}
+
+[data-layout="compact"] .hero-sync:active {
+  background: color-mix(in srgb, var(--dw-role-hero-card) 26%, transparent);
+}
+
+[data-layout="compact"] .hero-sync-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-layout="compact"] .hero-sync-track {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--dw-radius-capsule);
+  background: color-mix(in srgb, var(--dw-role-hero-card) 28%, transparent);
+}
+
+[data-layout="compact"] .hero-sync-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-radius: inherit;
+  background: var(--dw-role-text-on-hero);
+  transition: inline-size var(--dw-motion-standard) ease-out;
+}
+
+/* The hero says the wallet is syncing; the History header does not say it again. */
+[data-layout="compact"] .page-overview:has(.hero-sync[data-running]) .history-syncing {
+  display: none;
+}
+
+/* The shortcut card: one row of discs, one label size, an immediate press. */
+[data-layout="compact"] .shortcut-card {
+  border-radius: var(--dw-radius-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+}
+
+[data-layout="compact"] .shortcut-item .vbadge {
+  transition: transform var(--dw-motion-hover);
+}
+
+[data-layout="compact"] .shortcut-item:active:not([aria-disabled="true"]) {
+  background: transparent;
+}
+
+[data-layout="compact"] .shortcut-item:active:not([aria-disabled="true"]) .vbadge {
+  transform: scale(0.92);
+  transition: none;
+}
+
+[data-layout="compact"] .shortcut-title {
+  font-size: var(--ph-footnote-size);
+  font-weight: var(--ph-weight-medium);
+  line-height: var(--ph-footnote-line);
+}
+
+/* Section headers on a tab's page: History on Home, and the like. */
+[data-layout="compact"] .history-title {
+  font-size: var(--ph-section-size);
+  font-weight: var(--ph-weight-bold);
+  line-height: var(--ph-section-line);
+}
+
+[data-layout="compact"] .history-see-all {
+  font-size: var(--ph-subhead-size);
+  font-weight: var(--ph-weight-medium);
+}
+
+/* A history still arriving shows its shape, not an illustration: three placeholder rows under a
+   quiet line, at a list's height (the hero already says the wallet is syncing). */
+[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) {
+  display: grid;
+  gap: var(--dw-space-xxs);
+  padding: var(--dw-space-l);
+  text-align: start;
+}
+
+[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) :is(.empty-state-art, .empty-state-icon) {
+  display: none;
+}
+
+[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) .empty-state-title {
+  margin: 0;
+  color: var(--dw-role-text-primary);
+  font-size: var(--ph-subhead-size);
+  font-weight: var(--ph-weight-semibold);
+  line-height: var(--ph-subhead-line);
+}
+
+[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) .empty-state-message {
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--ph-footnote-size);
+  line-height: var(--ph-footnote-line);
+}
+
+[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"])::after {
+  --sk: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
+  content: "";
+  display: block;
+  height: 168px;
+  margin-top: var(--dw-space-m);
+  background:
+    radial-gradient(circle at 20px 28px, var(--sk) 19.5px, transparent 20px) 0 0 / 100% 56px repeat-y,
+    linear-gradient(to bottom, transparent 19px, var(--sk) 19px 29px, transparent 29px) 56px 0 / 45% 56px repeat-y,
+    linear-gradient(to bottom, transparent 35px, var(--sk) 35px 42px, transparent 42px) 56px 0 / 26% 56px repeat-y;
+  -webkit-mask-image: linear-gradient(to bottom, black 40%, transparent);
+  mask-image: linear-gradient(to bottom, black 40%, transparent);
+}
+
+/* ------------------------------------------------------------------ the wallet switcher */
+
+/* The trigger is the bar's title: the wallet's avatar, its name and a small chevron, no capsule at
+   rest (a tint while pressed). On Home's band the avatar turns white with the band's blue letter. */
+[data-layout="compact"] .compact-topbar .toolbar-wallet-trigger {
+  gap: var(--dw-space-s);
+  height: var(--compact-tap);
+  min-height: var(--compact-tap);
+  padding-inline: var(--dw-space-xxs) var(--dw-space-s);
+  background: transparent;
+  font-size: var(--ph-callout-size);
+  font-weight: var(--ph-weight-semibold);
+}
+
+[data-layout="compact"] .compact-topbar .toolbar-wallet-trigger:active,
+[data-layout="compact"] .compact-topbar .toolbar-wallet-trigger[aria-expanded="true"] {
+  background: var(--ph-pressed);
+}
+
+[data-layout="compact"] .compact-topbar[data-hero] .toolbar-wallet-trigger:is(:active, [aria-expanded="true"]) {
+  background: color-mix(in srgb, var(--dw-role-hero-card) 16%, transparent);
+}
+
+[data-layout="compact"] .compact-topbar .toolbar-wallet-trigger .identity-chip-avatar {
+  width: 30px;
+  height: 30px;
+  margin: 0;
+  font-size: var(--ph-footnote-size);
+  font-weight: var(--ph-weight-semibold);
+  line-height: 1;
+}
+
+[data-layout="compact"] .compact-topbar[data-hero] .toolbar-wallet-trigger .identity-chip-avatar {
+  background: var(--dw-role-hero-card);
+  color: var(--dw-role-hero);
+}
+
+[data-layout="compact"] .compact-topbar .toolbar-wallet-chevron {
+  width: 12px;
+  height: 12px;
+  margin-inline-start: calc(-1 * var(--dw-space-xxs));
+  stroke-width: 2;
+  opacity: 0.75;
+}
+
+/* The menu: a sheet titled Wallets, the wallets as large rows, then its actions in the settings
+   row pattern. */
+[data-layout="compact"] .compact-topbar .wallet-menu {
+  gap: 0;
+  padding-top: var(--dw-space-xl);
+  border-radius: var(--ph-sheet-radius) var(--ph-sheet-radius) 0 0;
+}
+
+[data-layout="compact"] .wallet-menu-title {
+  padding: var(--dw-space-xxs) var(--dw-space-m) var(--dw-space-s);
+  color: var(--dw-role-text-primary);
+  font-size: var(--ph-headline-size);
+  font-weight: var(--ph-weight-semibold);
+  line-height: var(--ph-headline-line);
+  text-align: center;
+}
+
+[data-layout="compact"] .compact-topbar .wallet-menu-item {
+  gap: var(--dw-space-m);
+  min-height: 60px;
+  padding-inline: var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  font-size: var(--ph-body-size);
+  font-weight: var(--ph-weight-regular);
+  line-height: var(--ph-body-line);
+}
+
+[data-layout="compact"] .compact-topbar .wallet-menu-item.is-current {
+  font-weight: var(--ph-weight-semibold);
+}
+
+[data-layout="compact"] .compact-topbar .wallet-menu-item .identity-chip-avatar {
+  width: 40px;
+  height: 40px;
+  font-size: var(--ph-callout-size);
+  font-weight: var(--ph-weight-semibold);
+  line-height: 1;
+}
+
+[data-layout="compact"] .compact-topbar .wallet-menu-check {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.2;
+}
+
+[data-layout="compact"] .compact-topbar .wallet-menu-sep {
+  height: var(--ph-hairline);
+  margin: var(--dw-space-s) var(--dw-space-m);
+  background: var(--dw-role-separator);
+}
+
+[data-layout="compact"] .compact-topbar .wallet-menu-action {
+  min-height: 52px;
+  color: var(--dw-role-text-primary);
+}
+
+[data-layout="compact"] .compact-topbar .wallet-menu-action > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+[data-layout="compact"] .wallet-menu-action-icon {
+  box-sizing: content-box;
+  padding: 5px;
+  border-radius: var(--ph-radius-tile);
+  background: var(--dw-role-switch-off);
+  color: var(--dw-role-text-on-hero);
+}
+
+[data-layout="compact"] .wallet-menu-action-chevron {
+  color: var(--ph-chevron);
+}
+
+/* ------------------------------------------------------------------ pinned bars */
+
+[data-layout="compact"] :is(.action-bar, .pay-panel > .pay-footer) {
+  border-top: var(--ph-hairline) solid var(--ph-bar-border);
+}
+
+/* Every row's chevron: one size, one weight, one quiet colour. */
+[data-layout="compact"] :is(.choice-row-chevron, .data-list-chevron) {
+  width: 18px;
+  height: 18px;
+  stroke: var(--ph-chevron);
+  stroke-width: 2.1;
+}
+
+/* The Sent result shows its success mark alone: the transaction's badge stays hidden there, as its
+   PNG is (compact-money.css). */
+[data-layout="compact"] .result-sent > .vbadge {
+  display: none;
+}
+
+/* Home's shortcut editor: what is on Home reads quietly, the slot being filled carries the check. */
+[data-layout="compact"] .shortcut-choice-on {
+  color: var(--dw-role-text-tertiary);
+  font-size: var(--ph-footnote-size);
+}
+
+[data-layout="compact"] .shortcut-choice[aria-current="true"] .shortcut-choice-on {
+  color: var(--dw-role-accent);
+  font-size: var(--ph-headline-size);
+  font-weight: var(--ph-weight-bold);
+}
+
+[data-layout="compact"] .shortcut-edit {
+  color: var(--dw-role-text-tertiary);
+}

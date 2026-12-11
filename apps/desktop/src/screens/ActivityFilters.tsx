@@ -119,6 +119,9 @@ export function FilterSheet({
   dates,
   date,
   onDate,
+  taxes,
+  tax,
+  onTax,
   minAmount,
   count,
   canClear,
@@ -131,6 +134,10 @@ export function FilterSheet({
   dates: Choice[];
   date: string;
   onDate: (id: string) => void;
+  /** Tax categories (history/taxCategory.ts), after the date. */
+  taxes: Choice[];
+  tax: string;
+  onTax: (id: string) => void;
   /** The minimum-amount field with its error line, as the page builds it. */
   minAmount: ReactNode;
   /** The matches so far, `null` while they are counted. */
@@ -146,6 +153,7 @@ export function FilterSheet({
       <div className="filter-sheet">
         <ChoiceList label={t("activity.list.type")} choices={types} current={type} onPick={onType} testId="tx-filter-type" />
         <ChoiceList label={t("activity.list.date")} choices={dates} current={date} onPick={onDate} testId="tx-filter-date" />
+        <ChoiceList label={t("activity.list.taxCategory")} choices={taxes} current={tax} onPick={onTax} testId="tx-filter-tax" />
         <div className="filter-sheet-group">
           <span className="filter-sheet-legend">{t("activity.list.minAmount")}</span>
           {minAmount}

@@ -7,7 +7,7 @@
 // and dw-uri's, tested in Rust; this models their answers and refusals for the screens.
 // `World.send.broadcast` picks what the next broadcast does.
 
-import type { AddressClass, AddressInfo, AppError, CoinSource, ChangePolicy, ContactRecipient, DisplayUnit, FeeMode, FeePolicy, OutPoint, PreparedTxSummary, QrMatrix, ReceiveRequest, Recipient, TxActionRefusalName, TxDetailExtrasInfo, TxEstimate, TxRow, Utxo, LockResolutionName, PaymentLockInfo, TxCounterparty } from "../api/generated/types";
+import type { AddressClass, AddressInfo, AppError, CoinSource, ChangePolicy, ContactRecipient, DisplayUnit, FeeMode, FeePolicy, OutPoint, PreparedTxSummary, QrMatrix, ReceiveRequest, Recipient, TxActionRefusalName, TxDetailExtrasInfo, TxEstimate, TxRow, Utxo, LockResolutionName, PaymentLockInfo, TxCounterparty, TxNote, TxNoteImportOutcome } from "../api/generated/types";
 import type { Ctx, Handlers } from "./handlers";
 import type { FixtureGrant, FixtureWallet, World } from "./scenarios";
 import { mainUsername } from "./dashpay";
@@ -990,6 +990,33 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
       return null;
     },
 
+    // Private notes and tax categories (dw-appdb `tx_notes`): any lower-case txid, a note trimmed,
+    // a row with neither dropped; an import never replaces a stored note.
+    tx_notes: ({ walletId }, { world }) => Object.values(wallet(world, walletId).notes ?? {}).sort((a, b) => (a.txid < b.txid ? -1 : 1)),
+    set_tx_note: ({ walletId, txid, note }, { world }) => {
+      writeNote(wallet(world, walletId), txid, { note: checkNote(note)?.trim() || null });
+      return null;
+    },
+    set_tx_tax_category: ({ walletId, txid, category }, { world }) => {
+      writeNote(wallet(world, walletId), txid, { category });
+      return null;
+    },
+    import_tx_notes: ({ walletId, notes }, { world }) => {
+      const w = wallet(world, walletId);
+      for (const n of notes) {
+        checkTxid(n.txid);
+        checkNote(n.note);
+      }
+      return notes.map(({ txid, note }): TxNoteImportOutcome => {
+        const text = note.trim();
+        const stored = w.notes?.[txid]?.note ?? null;
+        if (!text || stored === text) return "same";
+        if (stored !== null) return "kept";
+        writeNote(w, txid, { note: text });
+        return "imported";
+      });
+    },
+
     // Receive: the first unused receiving address, fresh ones up to the gap limit, requests.
     current_receive_address: ({ walletId }, { world }) => {
       const w = wallet(world, walletId);
@@ -1033,4 +1060,23 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
       return null;
     },
   };
+}
+
+const TXID = /^[0-9a-f]{64}$/;
+
+function checkTxid(txid: string) {
+  if (!TXID.test(txid)) throw fail("invalid_argument", `txid ${JSON.stringify(txid)} is not 64 lowercase hex`);
+}
+
+function checkNote(note: string | null): string | null {
+  if (note !== null && [...note].length > 10_000) throw fail("invalid_argument", "a note is at most 10000 characters");
+  return note;
+}
+
+function writeNote(w: FixtureWallet, txid: string, patch: Partial<Pick<TxNote, "note" | "category">>) {
+  checkTxid(txid);
+  const notes = (w.notes ??= {});
+  const next: TxNote = { ...(notes[txid] ?? { txid, note: null, category: null }), ...patch, updatedAt: secs(FIXTURE_NOW) };
+  if (next.note === null && next.category === null) delete notes[txid];
+  else notes[txid] = next;
 }

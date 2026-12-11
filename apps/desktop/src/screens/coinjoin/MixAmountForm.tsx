@@ -10,6 +10,7 @@ import type { NetworkInfo } from "../../api/generated/types";
 import { keys, useBackend } from "../../api/queries";
 import { useUi } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
+import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { DashButton } from "../../components/basics";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -65,6 +66,8 @@ export function MixAmountForm({
   const discreet = useUi((s) => s.discreet);
   const fmt = (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
   const id = useId();
+  // Max fills the amount without closing the keypad under it.
+  const keepsKeypad = useKeepsKeypad();
   const coinjoin = useCoinJoinStatus(walletId).data;
   const settings = useCoinJoinSettings().data;
   const limits = useCoinJoinLimits().data;
@@ -148,24 +151,23 @@ export function MixAmountForm({
       <div className="transfer-amount-row">
         <label className="form-field">
           {tr("transfer.amountIn", { unit: shown.name })}
-          <input
+          <AmountInput
             data-testid="mix-amount-amount"
             data-autofocus
-            inputMode="decimal"
             placeholder={shown.placeholder}
             value={hidden ? mask : flow.text}
             disabled={flow.busy}
             aria-invalid={problem !== null}
             aria-describedby={`${id}-line`}
             onFocus={(e) => hidden && e.target.select()}
-            onChange={(e) => {
+            onValue={(next) => {
               setMaxProblem(null);
-              flow.setText(hidden ? e.target.value.split(mask).join("") : e.target.value);
+              flow.setText(hidden ? next.split(mask).join("") : next);
             }}
           />
         </label>
         {!discreet && (
-          <DashButton variant="tintedBlue" size="medium" data-testid="mix-amount-max" disabled={flow.busy || most === null || coreDuffs === 0} why={most === null ? T.loading : null} whyId={problem ? `${id}-loading` : `${id}-line`} onClick={fillMax}>
+          <DashButton {...keepsKeypad} variant="tintedBlue" size="medium" data-testid="mix-amount-max" disabled={flow.busy || most === null || coreDuffs === 0} why={most === null ? T.loading : null} whyId={problem ? `${id}-loading` : `${id}-line`} onClick={fillMax}>
             {T.max}
           </DashButton>
         )}

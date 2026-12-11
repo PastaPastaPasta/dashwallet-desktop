@@ -9,7 +9,11 @@
      edge-to-edge bars, so its shell sets --native-safe-* on <html> (tauri-plugin-dw-device);
      iOS and browsers use env(). */
   --safe-top: var(--native-safe-top, env(safe-area-inset-top, 0px));
-  --safe-bottom: var(--native-safe-bottom, env(safe-area-inset-bottom, 0px));
+  /* The bottom inset content clears: the device's, less what may sit over a gesture area (iOS's
+     home indicator takes a few points of the tab bar, a pinned button or a sheet's foot; Android's
+     bars take none). --ph-inset-tuck is set per OS in compact-design.css. */
+  --safe-bottom-device: var(--native-safe-bottom, env(safe-area-inset-bottom, 0px));
+  --safe-bottom: max(0px, calc(var(--safe-bottom-device) - var(--ph-inset-tuck, 0px)));
   --safe-left: var(--native-safe-left, env(safe-area-inset-left, 0px));
   --safe-right: var(--native-safe-right, env(safe-area-inset-right, 0px));
   /* Pages, cards and sheets take the phone's margins; every rule that reads these follows. */
@@ -31,8 +35,9 @@
   height: calc(100% - var(--keyboard-inset, 0px));
 }
 
-/* With the keyboard up the tab bar steps aside: the field and its action get the room. */
-[data-layout="compact"][style*="--keyboard-inset"] .tab-bar {
+/* With the keyboard up the tab bar steps aside: the field and its action get the room. iOS's shell
+   ends the web view at the keyboard and says so with `data-keyboard` (DevicePlugin.swift). */
+[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .tab-bar {
   display: none;
 }
 
@@ -78,7 +83,11 @@
   grid-template-rows: minmax(0, 1fr) auto;
 }
 
+/* The page is the containing block of what it positions: an absolute element with no positioned
+   ancestor (a screen reader's label in an amount) is clipped by the page's own scroll instead of
+   making the document taller than the screen, which let the top bar scroll out of sight. */
 [data-layout="compact"] .app-body > main {
+  position: relative;
   grid-area: 1 / 1;
 }
 
@@ -96,9 +105,29 @@
   color: var(--dw-role-text-primary);
 }
 
+/* A tab's root: what the wallet is at the start, the brand in the middle on Home, the bar's
+   buttons at the end; the side columns share the width so the middle stays centred. */
 [data-layout="compact"] .compact-topbar:not([data-pushed]) {
-  grid-template-columns: minmax(0, 1fr) auto;
-  padding-inline-start: max(var(--dw-space-m), var(--safe-left));
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+/* Off Home the middle is empty: the wallet's name may take the width up to the bar's buttons. */
+[data-layout="compact"] .compact-topbar:not([data-pushed]):not([data-hero]) {
+  grid-template-columns: minmax(0, 1fr) 0 auto;
+}
+
+[data-layout="compact"] .compact-topbar-centre {
+  display: flex;
+  justify-content: center;
+}
+
+[data-layout="compact"] .compact-topbar-logo {
+  display: block;
+  width: 74px;
+  height: 20px;
+  background: currentColor;
+  -webkit-mask-image: var(--logo-vector);
+  mask-image: var(--logo-vector);
 }
 
 /* Home's bar is the top of its blue band: one surface from the status bar down to the balance. */
@@ -149,28 +178,9 @@
   background: color-mix(in srgb, var(--dw-role-hero-card) 16%, transparent);
 }
 
-[data-layout="compact"] .compact-icon-button .toolbar-icon {
-  width: 22px; /* the phone's 22 pt bar glyph */
-  height: 22px;
-}
-
 [data-layout="compact"] .compact-icon-button .toolbar-badge {
   top: var(--dw-space-xs);
   inset-inline-end: var(--dw-space-xxs);
-}
-
-[data-layout="compact"] .compact-back {
-  color: var(--dw-role-text-link);
-}
-
-[data-layout="compact"] .compact-back-icon {
-  width: 24px;
-  height: 24px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 /* The wallet switcher as the bar's leading title: avatar, name, chevron; its menu a sheet-like card. */
@@ -183,7 +193,6 @@
 }
 
 [data-layout="compact"] .compact-topbar[data-hero] .toolbar-wallet-trigger {
-  background: color-mix(in srgb, var(--dw-role-hero-card) 14%, transparent);
   color: var(--dw-role-text-on-hero);
 }
 
@@ -206,7 +215,10 @@
   min-height: var(--compact-tap);
 }
 
-/* The tab bar: four destinations and the money button raised in the middle, above the home indicator. */
+/* The tab bar: four destinations and the money button in the middle. Its height, glyph and label
+   sizes and the selected tab's look are per-OS tokens (compact-design.css): iOS a 52 pt bar with a
+   tinted glyph, Android a 64 dp bar with the selected glyph in a pill. Under it, only the part of
+   the inset that content must clear (--safe-bottom). */
 [data-layout="compact"] .tab-bar {
   grid-area: 2 / 1;
   position: relative;
@@ -216,59 +228,54 @@
   box-sizing: content-box;
   height: var(--dw-layout-tab-bar-height);
   padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
-  border-top: 1px solid var(--dw-role-separator);
-  background: var(--dw-role-card);
+  border-top: var(--ph-hairline) solid var(--ph-bar-border);
+  background: var(--ph-bar-fill);
 }
 
 [data-layout="compact"] .tab-bar-item {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: var(--dw-space-xxxs);
+  justify-content: flex-start;
+  gap: var(--ph-tab-gap);
   min-width: 0;
-  padding: var(--dw-space-xxs) 0 0;
+  padding: var(--ph-tab-pad-top) 0 0;
   border: 0;
   background: transparent;
-  color: var(--dw-role-text-tertiary);
+  color: var(--ph-tab-idle);
 }
 
 [data-layout="compact"] .tab-bar-item[aria-current="page"] {
-  color: var(--dw-role-text-link);
-}
-
-[data-layout="compact"] .tab-bar-item:active .tab-bar-icon {
-  transform: scale(var(--dw-motion-nav-press-scale));
+  color: var(--ph-tab-active);
 }
 
 [data-layout="compact"] .tab-bar-icon-wrap {
   position: relative;
   display: grid;
+  place-items: center;
+  width: var(--ph-tab-indicator-width);
+  height: var(--ph-tab-indicator-height);
+  border-radius: var(--dw-radius-capsule);
+  transition: background-color var(--dw-motion-hover), transform var(--dw-motion-hover);
+}
+
+[data-layout="compact"] .tab-bar-item[aria-current="page"] .tab-bar-icon-wrap {
+  background: var(--ph-tab-indicator);
+}
+
+[data-layout="compact"] .tab-bar-item:active .tab-bar-icon-wrap {
+  transform: scale(var(--dw-motion-nav-press-scale));
 }
 
 [data-layout="compact"] .tab-bar-icon {
-  width: 26px;
-  height: 26px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: transform var(--dw-motion-hover);
-}
-
-[data-layout="compact"] .tab-bar-icon .is-filled {
-  fill: currentColor;
-}
-
-[data-layout="compact"] .tab-bar-icon .is-bold {
-  stroke-width: 2.3;
+  width: var(--ph-tab-icon);
+  height: var(--ph-tab-icon);
 }
 
 [data-layout="compact"] .tab-bar-badge {
   position: absolute;
   top: calc(-1 * var(--dw-space-xxs));
-  inset-inline-start: 60%;
+  inset-inline-start: 58%;
 }
 
 [data-layout="compact"] .tab-bar-label {
@@ -276,11 +283,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--dw-type-caption2-size);
-  font-weight: var(--dw-type-caption1-medium-weight);
-  line-height: var(--dw-type-caption2-line);
+  font-size: var(--ph-tab-label-size);
+  font-weight: var(--ph-tab-label-weight);
+  line-height: var(--ph-tab-label-line);
+  letter-spacing: var(--ph-tab-label-tracking);
 }
 
+[data-layout="compact"] .tab-bar-item[aria-current="page"] .tab-bar-label {
+  font-weight: var(--ph-tab-label-active-weight);
+}
+
+/* The money button sits in the bar, level with the tabs' glyphs and labels: a filled circle, no
+   ring, a short shadow in its own colour. */
 [data-layout="compact"] .tab-bar-centre {
   display: grid;
   place-items: center;
@@ -289,15 +303,14 @@
 [data-layout="compact"] .tab-bar-money {
   display: grid;
   place-items: center;
-  width: 56px; /* the raised centre button: the tab bar's height */
-  height: 56px;
-  margin-top: calc(-1 * var(--dw-space-l));
+  width: var(--ph-money-size);
+  height: var(--ph-money-size);
   padding: 0;
-  border: 4px solid var(--dw-role-card);
+  border: 0;
   border-radius: 50%;
   background: var(--dw-role-accent);
   color: var(--dw-role-text-on-hero);
-  box-shadow: var(--dw-shadow-floating);
+  box-shadow: var(--ph-money-shadow);
   transition: transform var(--dw-motion-hover);
 }
 
@@ -305,14 +318,9 @@
   transform: scale(var(--dw-motion-press-scale));
 }
 
-[data-layout="compact"] .tab-bar-money svg {
+[data-layout="compact"] .tab-bar-money .vicon {
   width: 26px;
   height: 26px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 /* ------------------------------------------------------------------ the money actions */
@@ -354,14 +362,9 @@
   color: var(--dw-role-text-on-hero);
 }
 
-[data-layout="compact"] .money-action-icon svg {
+[data-layout="compact"] .money-action-icon .vicon {
   width: 22px;
   height: 22px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 [data-layout="compact"] .money-action-icon.is-send {
@@ -688,10 +691,7 @@
   inset-inline-start: var(--dw-space-m);
   width: 18px;
   height: 18px;
-  fill: none;
-  stroke: var(--dw-role-text-tertiary);
-  stroke-width: 1.8;
-  stroke-linecap: round;
+  color: var(--dw-role-text-tertiary);
   transform: translateY(-50%);
   pointer-events: none;
 }
@@ -768,14 +768,9 @@
   color: var(--dw-role-text-on-hero);
 }
 
-[data-layout="compact"] .more-row-icon svg {
+[data-layout="compact"] .more-row-icon .vicon {
   width: 20px;
   height: 20px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.9;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 [data-layout="compact"] .more-row-icon.is-blue {
@@ -833,13 +828,9 @@
 
 [data-layout="compact"] .more-row-chevron {
   flex: none;
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: var(--dw-role-text-tertiary);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  width: 18px;
+  height: 18px;
+  color: var(--ph-chevron);
 }
 
 [data-layout="compact"] .more-empty {
@@ -1019,7 +1010,7 @@
   --compact-chrome-bottom: calc(var(--dw-layout-tab-bar-height) + 1px + var(--safe-bottom));
 }
 
-[data-layout="compact"][style*="--keyboard-inset"] {
+[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) {
   --compact-chrome-bottom: 0px;
 }
 
@@ -1049,9 +1040,20 @@
   order: 1;
 }
 
+/* With no tab bar under it the bar runs to the screen's foot and pads by the inset alone, so the
+   button sits just above the home indicator instead of a full inset and a margin above it. */
+[data-layout="compact"]:not(:has(.tab-bar)):not([style*="--keyboard-inset"], [data-keyboard]) .action-bar {
+  bottom: 0;
+  padding-bottom: max(var(--dw-space-m), var(--safe-bottom));
+}
+
 /* The page keeps its last lines clear of the pinned bar. */
 [data-layout="compact"] .app-body > main:has(.action-bar) > .page-column {
   padding-bottom: calc(50px + 2 * var(--dw-space-m) + var(--dw-layout-section-gap)); /* one row of 50 pt buttons */
+}
+
+[data-layout="compact"] .app-body:not(:has(> .tab-bar)) > main:has(.action-bar) > .page-column {
+  padding-bottom: calc(50px + var(--dw-space-m) + max(var(--dw-space-m), var(--safe-bottom)) + var(--dw-layout-section-gap));
 }
 
 /* ------------------------------------------------------------------ page transitions */
@@ -1124,7 +1126,7 @@
 
 [data-layout="compact"] .pay-panel > .pay-footer {
   margin-inline: calc(-1 * var(--compact-gutter-start)) calc(-1 * var(--compact-gutter-end));
-  padding: var(--dw-space-m) var(--compact-gutter-end) calc(var(--dw-space-m) + var(--safe-bottom)) var(--compact-gutter-start);
+  padding: var(--dw-space-m) var(--compact-gutter-end) max(var(--dw-space-m), var(--safe-bottom)) var(--compact-gutter-start);
   border-radius: 0;
   background: var(--dw-role-canvas);
 }

@@ -91,7 +91,8 @@ export function installKeyboardInset(win: Window = window) {
   };
   viewport.addEventListener("resize", update);
   viewport.addEventListener("scroll", update);
-  win.document.addEventListener("focusin", () => {
+  win.document.addEventListener("focusin", (event) => {
+    plainSearch(event.target);
     if (inset) win.requestAnimationFrame(() => revealFocus(win.document));
   });
 }
@@ -100,4 +101,27 @@ function revealFocus(doc: Document) {
   if (layoutClass() !== "compact") return;
   const el = doc.activeElement;
   if (el instanceof HTMLElement && el.matches("input, textarea, select, [contenteditable]")) el.scrollIntoView({ block: "center", behavior: "auto" });
+}
+
+/** On a phone a search field takes addresses, ids and usernames: unless the field says otherwise, the
+ * keyboard does not capitalise, correct or spell-check them (iOS's would turn "yQ8V" into "YQ8V"). */
+export function plainSearch(target: EventTarget | null) {
+  if (layoutClass() !== "compact" || typeof HTMLInputElement === "undefined" || !(target instanceof HTMLInputElement) || target.type !== "search") return;
+  if (!target.hasAttribute("autocapitalize")) target.setAttribute("autocapitalize", "off");
+  if (!target.hasAttribute("autocorrect")) target.setAttribute("autocorrect", "off");
+  if (!target.hasAttribute("spellcheck")) target.spellcheck = false;
+}
+
+
+/** How the user last acted, as `<html data-input>`: `keyboard` after Tab or an arrow key (keys that move focus), `touch`
+ * after a tap or a click. The compact layout draws focus rings for the keyboard only. */
+export function installInputModality(win: Window = window) {
+  const root = win.document.documentElement;
+  const set = (mode: "keyboard" | "touch") => {
+    if (root.dataset.input !== mode) root.dataset.input = mode;
+  };
+  win.addEventListener("keydown", (e) => {
+    if (e.key === "Tab" || e.key?.startsWith("Arrow")) set("keyboard");
+  }, true);
+  win.addEventListener("pointerdown", () => set("touch"), true);
 }

@@ -124,6 +124,26 @@ describe("the lock gate", () => {
     expect(refusedWhileLocked({ code: "vault.locked", message: "", data: null })).toBe(false);
   });
 
+  it("lets Scan to pay read a code while locked, and still refuses the send it leads to", async () => {
+    const client = new QueryClient();
+    const asked: string[] = [];
+    const ask = (name: string) => async () => (asked.push(name), name);
+    const backend = guardWhileLocked({
+      kind: "fixture",
+      scanQrImage: ask("scanQrImage"),
+      classifyAddress: ask("classifyAddress"),
+      routeLink: ask("routeLink"),
+      draftBroadcast: ask("draftBroadcast"),
+      onEvent: ask("onEvent"),
+    } as unknown as Backend);
+    closeWalletGate(client);
+    expect(await backend.scanQrImage("frame")).toBe("scanQrImage");
+    expect(await backend.classifyAddress("testnet", "x")).toBe("classifyAddress");
+    expect(await backend.routeLink("testnet", "dash:x")).toBe("routeLink");
+    await expect(backend.draftBroadcast(1, 2)).rejects.toMatchObject({ code: "vault.locked" });
+    expect(asked).toEqual(["scanQrImage", "classifyAddress", "routeLink"]);
+  });
+
   it("lets a first run read and make its network choice through a gate that never opened (#1867)", async () => {
     resetWalletGate(true);
     const asked: string[] = [];

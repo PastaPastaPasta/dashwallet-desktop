@@ -95,3 +95,11 @@ describe("a phone's shortened amounts (W4)", () => {
     expect(phone(8).shortens).toBe(false);
   });
 });
+
+describe("a phone's hidden amount", () => {
+  it("is dots, whatever the unit; a window keeps dash-qt's #.##", () => {
+    expect(display({ unit: "dash", decimalDigits: 2 }, TESTNET, true).masked()).toBe("••••");
+    expect(display({ unit: "duffs", decimalDigits: 2 }, TESTNET, true).masked()).toBe("••••");
+    expect(display({ unit: "dash", decimalDigits: 2 }, TESTNET, false).masked()).toBe("#.##");
+  });
+});

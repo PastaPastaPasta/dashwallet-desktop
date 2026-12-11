@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readTxNote, writeTxNote } from "../history/notes";
+import { legacyNote } from "../history/notes";
 import { noteFunded } from "./backupReminder";
 import { noteBip39Restore, restoredWithBip39 } from "./bip39Restore";
 import { forgetWalletLocalState } from "./walletLocalState";
@@ -23,9 +23,9 @@ describe("forgetWalletLocalState", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("purges every per-wallet localStorage key while preserving other wallets and UI prefs", () => {
-    writeTxNote("w-1", "tx-a", "Private memo");
-    writeTxNote("w-1", "tx-b", "Another memo");
-    writeTxNote("w-2", "tx-a", "Second wallet memo");
+    localStorage.setItem(`dashpay.tx-note.w-1.tx-a`, "Private memo");
+    localStorage.setItem(`dashpay.tx-note.w-1.tx-b`, "Another memo");
+    localStorage.setItem(`dashpay.tx-note.w-2.tx-a`, "Second wallet memo");
     noteFunded("w-1", 1000);
     noteFunded("w-2", 2000);
     noteBip39Restore("w-1");
@@ -38,9 +38,9 @@ describe("forgetWalletLocalState", () => {
 
     forgetWalletLocalState("w-1");
 
-    expect(readTxNote("w-1", "tx-a")).toBe("");
-    expect(readTxNote("w-1", "tx-b")).toBe("");
-    expect(readTxNote("w-2", "tx-a")).toBe("Second wallet memo");
+    expect(legacyNote("w-1", "tx-a")).toBeNull();
+    expect(legacyNote("w-1", "tx-b")).toBeNull();
+    expect(legacyNote("w-2", "tx-a")).toBe("Second wallet memo");
     expect(JSON.parse(store.get("dashwallet.backup-reminders") ?? "{}")).toEqual({ "w-2": { fundedAt: 2000 } });
     expect(restoredWithBip39("w-1")).toBe(false);
     expect(restoredWithBip39("w-2")).toBe(true);
