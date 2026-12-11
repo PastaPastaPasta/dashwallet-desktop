@@ -22,6 +22,8 @@ pub mod menu;
 pub mod mobile;
 #[cfg(desktop)]
 pub mod native;
+#[cfg_attr(desktop, allow(dead_code))]
+pub mod notices;
 #[cfg(desktop)]
 pub mod quit;
 pub mod sleep;

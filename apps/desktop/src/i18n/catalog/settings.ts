@@ -152,6 +152,7 @@ export const settings = {
     automaticFailed: {
       title: "The latest automatic backup failed",
       body: "DashPay Desktop could not write an automatic backup of {wallet} on {date}. Your funds are not affected, and your recovery phrase still restores them. Make a backup now with Back up wallet…, and check that the backup folder has free space and that DashPay Desktop can write to it.",
+      "body@mobile": "DashPay Desktop could not write an automatic backup of {wallet} on {date}. Your funds are not affected, and your recovery phrase still restores them. Make a backup now with Back up wallet…, and check that this device has free storage.",
       toast: "An automatic backup failed. Open Settings ▸ Backups to see what to do.",
     },
   },
@@ -199,13 +200,17 @@ export const settings = {
     removeConfirm: "Remove wallet",
     removeQuestion:
       "Remove the wallet {name} from this computer? Its keys, history and settings are deleted. Keep its recovery phrase and its BIP39 passphrase, if you set one, to restore its signing keys. A wallet backup or export made before removal can restore the wallet and its saved settings.",
+    "removeQuestion@mobile": "Remove the wallet {name} from this device? Its keys, history and settings are deleted. Keep its recovery phrase and its BIP39 passphrase, if you set one, to restore its signing keys. A wallet backup or export made before removal can restore the wallet and its saved settings.",
     removeBackupQuestion:
       "Remove the wallet {name} from this computer? Its keys, history and settings are deleted. Only a wallet backup or export made before removal can restore it. Make one before removing the wallet.",
+    "removeBackupQuestion@mobile": "Remove the wallet {name} from this device? Its keys, history and settings are deleted. Only a wallet backup or export made before removal can restore it. Make one before removing the wallet.",
     removeWatchOnlyQuestion: "Remove the watch-only wallet {name} from this computer? Its history and settings are deleted. Its extended public key adds it again.",
+    "removeWatchOnlyQuestion@mobile": "Remove the watch-only wallet {name} from this device? Its history and settings are deleted. Its extended public key adds it again.",
     /** Above the Remove question of an open wallet whose balance (Home's total) is above zero. */
     removeFunded: "{name} holds {amount}. Once it is removed, only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring these funds back.",
     removeFundedBackup: "{name} holds {amount}. Once it is removed, only a wallet backup or export made beforehand can bring these funds back.",
     removeFundedWatchOnly: "{name} watches {amount}. Removing it does not move these funds: their keys are not on this computer.",
+    "removeFundedWatchOnly@mobile": "{name} watches {amount}. Removing it does not move these funds: their keys are not on this device.",
     removed: "{name} was removed.",
     removeHeldTitle: "This wallet can't be removed yet",
     removeHeldInFlight: "A Shielded payment from this wallet may still be going through, so nothing was removed. Try again once it has confirmed.",
@@ -213,6 +218,7 @@ export const settings = {
       "DashPay Desktop can't tell whether an earlier Shielded payment from this wallet went through, so nothing was removed. You can keep using this wallet, but this version may not be able to remove it.",
     removeHeldKeysRemoved:
       "DashPay Desktop removed this wallet's keys from this computer, but it keeps the wallet in the list until it knows whether a Shielded payment from this wallet went through. Try removing it again later.",
+    "removeHeldKeysRemoved@mobile": "DashPay Desktop removed this wallet's keys from this device, but it keeps the wallet in the list until it knows whether a Shielded payment from this wallet went through. Try removing it again later.",
     removeHeldOk: "OK",
     removeAwaitingTitle: "Wait before removing this wallet",
     removeAwaiting:
@@ -372,6 +378,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     encrypted: "Encrypted",
     notEncrypted: "Not encrypted",
     encryptHint: "Anyone who can use this computer can spend from this wallet. Encrypt it with a passphrase.",
+    "encryptHint@mobile": "Anyone who can use this device can spend from this wallet. Encrypt it with a passphrase.",
     encrypt: "Encrypt wallet…",
     change: "Change passphrase…",
     showPhrase: "Show recovery phrase…",
@@ -379,19 +386,35 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     /** dash-qt `AskPassphraseDialog` after `encryptWallet`, then the lock that follows. */
     encryptedLocked:
       "Your wallet is now encrypted. Remember that encrypting your wallet cannot fully protect your funds from being stolen by malware infecting your computer. The wallet is locked: unlock it with the new passphrase.",
+    "encryptedLocked@mobile": "Your wallet is now encrypted. Remember that encrypting your wallet cannot fully protect your funds from being stolen by malware on your device. The wallet is locked: unlock it with the new passphrase.",
     /** `osKeyRetirementPending`: the passphrase is set, but deleting the data key from the OS
      * secret store (onboarding's "no passphrase" choice) has not finished. */
     oldKeyNotRemoved:
       "The wallet's old key is still in this computer's secret store: removing it did not work. Until it is removed, anyone who can use your account on this computer can open the wallet without your passphrase. The app tries again each time you unlock with your passphrase.",
+    "oldKeyNotRemoved@mobile": "The wallet's old key is still in this device's secret store: removing it did not work. Until it is removed, anyone who can use this device can open the wallet without your passphrase. The app tries again each time you unlock with your passphrase.",
     /** dash-qt `AskPassphraseDialog` after `changePassphrase`. */
     passphraseChanged: "Wallet passphrase was successfully changed.",
     sameAsOld: "The new passphrase is the same as the current one.",
     unlocking: "Unlocking",
     quickUnlock: "Touch ID or Windows Hello, and its spending limit",
+    "quickUnlock@android": "Fingerprint or face unlock, and its spending limit",
+    "quickUnlock@ios": "Face ID or Touch ID, and its spending limit",
     quickUnlockUnavailable: "Not available on this computer",
+    "quickUnlockUnavailable@mobile": "Not available on this device",
     quickUnlockWhy: "Touch ID and Windows Hello are coming soon.",
+    "quickUnlockWhy@android": "Fingerprint and face unlock are coming soon.",
+    "quickUnlockWhy@ios": "Face ID and Touch ID are coming soon.",
+    /** A phone's biometric unlock switch (its name is the lock screen's, lock.biometric). */
+    biometric: {
+      hint: "Open the wallet without typing your passphrase. Your passphrase always works too.",
+      needsEncryption: "Encrypt the wallet with a passphrase first.",
+      confirm: "Enter your passphrase. Your phone keeps it behind its biometric lock and asks you once to confirm.",
+      turnOn: "Turn on",
+      failed: "Biometric unlock didn't change. Try again.",
+    },
     autoLock: "Lock automatically after",
     autoLockHint: "Counts from the last key press, click or scroll in this window.",
+    "autoLockHint@mobile": "Counts from the last tap, key press or scroll in the app.",
     never: "Never",
     /** `amount` is `count` as written, ungrouped. */
     seconds: { one: "{amount} second", other: "{amount} seconds" },
@@ -433,11 +456,13 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     changeSubmit: "Change passphrase",
     wipeCard: "Delete wallet data",
     wipeHint: "Removes every wallet of this network from this computer.",
+    "wipeHint@mobile": "Removes every wallet of this network from this device.",
     wipe: "Wipe wallet…",
     /** IOS-009 "Delete All Wallets?". */
     wipeTitle: "Delete all wallet data?",
     wipeMessage:
       "Every wallet on this network is removed from this computer: its keys, its recovery phrase, its history and its settings. Your coins stay on the network. A wallet that spends comes back from its recovery phrase, or from a backup or export you kept; a watch-only wallet comes back with its extended public key. A governance proposal you paid for is kept, so it comes back when you add its wallet again.",
+    "wipeMessage@mobile": "Every wallet on this network is removed from this device: its keys, its recovery phrase, its history and its settings. Your coins stay on the network. A wallet that spends comes back from its recovery phrase, or from a backup or export you kept; a watch-only wallet comes back with its extended public key. A governance proposal you paid for is kept, so it comes back when you add its wallet again.",
     /** iOS's sentence, which the user types exactly, in the app's language. */
     wipeAcceptPhrase: "I accept that I will lose my coins if I no longer possess the recovery phrase",
     wipeType: "Type: {sentence}",
@@ -456,8 +481,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     /** The wallets are gone but not all of the vault (D33, D45). */
     vaultKept:
       "Every wallet was removed, but the vault could not be fully deleted: {reason} Try again. If you close this instead, part of it may stay on this computer, and a wallet you add next may be kept under the old passphrase.",
+    "vaultKept@mobile": "Every wallet was removed, but the vault could not be fully deleted: {reason} Try again. If you close this instead, part of it may stay on this device, and a wallet you add next may be kept under the old passphrase.",
     vaultKeptNoReason:
       "Every wallet was removed, but the vault could not be fully deleted. Try again. If you close this instead, part of it may stay on this computer, and a wallet you add next may be kept under the old passphrase.",
+    "vaultKeptNoReason@mobile": "Every wallet was removed, but the vault could not be fully deleted. Try again. If you close this instead, part of it may stay on this device, and a wallet you add next may be kept under the old passphrase.",
     wipeStoppedNone: "{name} could not be removed: {reason} Nothing was deleted.",
     wipeStopped: {
       one: "{name} could not be removed: {reason} The wallet before it was removed; the others and the vault were kept.",

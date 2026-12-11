@@ -59,20 +59,15 @@ pub struct DeviceCapabilities {
     /// The OS can show the app's notifications (`device_notifications`,
     /// `device_notify`).
     pub notifications: bool,
-    /// `device_set_status_bar` styles the system bars.
-    pub status_bar: bool,
     /// `device_open_maps` opens the OS's maps app.
     pub maps: bool,
-    /// The OS's open and save dialogs give file paths (`open_file`, `save_file`).
-    pub file_dialogs: bool,
-    /// The tray (or menu bar) companion.
-    pub tray: bool,
-    /// Start at login.
-    pub autostart: bool,
+    /// A file manager the app can show a folder in, and paths the user
+    /// browses (a computer).
+    pub file_manager: bool,
+    /// The app can start with the user's session.
+    pub launch_at_login: bool,
     /// The app updates itself (otherwise an app store does).
     pub self_update: bool,
-    /// Files and folders have paths the user can see ("Show in folder").
-    pub file_system_paths: bool,
 }
 
 /// What `device_info` answers.
@@ -94,11 +89,9 @@ impl DeviceInfo {
             mobile: cfg!(mobile),
             capabilities: DeviceCapabilities {
                 screen_protection: matches!(os, DeviceOs::Macos | DeviceOs::Windows),
-                file_dialogs: cfg!(desktop),
-                tray: cfg!(desktop),
-                autostart: matches!(os, DeviceOs::Linux | DeviceOs::Windows),
+                file_manager: cfg!(desktop),
+                launch_at_login: matches!(os, DeviceOs::Linux | DeviceOs::Windows),
                 self_update: cfg!(desktop),
-                file_system_paths: cfg!(desktop),
                 ..DeviceCapabilities::default()
             },
         }
@@ -229,7 +222,7 @@ mod tests {
         assert_eq!(info.os, DeviceOs::current());
         assert!(!info.mobile);
         let caps = info.capabilities;
-        assert!(caps.file_dialogs && caps.tray && caps.self_update && caps.file_system_paths);
+        assert!(caps.file_manager && caps.self_update);
         assert!(!caps.haptics && !caps.share && !caps.native_scan && !caps.system_back);
         assert_eq!(
             caps.screen_protection,
@@ -254,6 +247,6 @@ mod tests {
         .unwrap();
         assert_eq!(json["os"], "android");
         assert_eq!(json["capabilities"]["nativeScan"], true);
-        assert_eq!(json["capabilities"]["fileSystemPaths"], false);
+        assert_eq!(json["capabilities"]["fileManager"], false);
     }
 }

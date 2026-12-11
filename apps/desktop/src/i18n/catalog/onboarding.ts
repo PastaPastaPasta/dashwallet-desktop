@@ -12,13 +12,18 @@ export const onboarding = {
     text: "Create a new wallet, or restore one with its recovery phrase or a backup file.",
     restoreOnly:
       "Your earlier wallet data couldn't be read, so DashPay Desktop started with a new data folder. Enter a recovery phrase to set up a wallet again.",
+    "restoreOnly@mobile": "Your earlier wallet data couldn't be read, so DashPay Desktop started again with empty wallet data. Enter a recovery phrase to set up a wallet again.",
     restoreOnlyAdd:
       "Until DashPay Desktop has finished its first sync, you can only add a wallet from its recovery phrase. The other ways to add a wallet come back after that.",
     create: "Create a new wallet",
     restore: "Restore from recovery phrase",
     restoreFile: "Restore from a file",
     words24: "Create a 24-word recovery phrase",
+    /** A phone's welcome: what the app is for, in one line under the title. */
+    tagline: "Send and receive Dash in seconds, and pay friends by their username.",
   },
+  /** A phone's step indicator in the create and restore flows. */
+  progress: "Step {step} of {count}",
   unlock: {
     title: "Unlock wallet",
     text: "Enter your wallet passphrase to add a wallet.",
@@ -54,6 +59,7 @@ export const onboarding = {
     passphraseMissing: "Enter the file's passphrase.",
     /** `network`: the file's network, as the engine names it (mainnet, testnet). */
     otherNetwork: "This file is for {network}, not for the network this window uses.",
+    "otherNetwork@mobile": "This file is for {network}, not for the network the app is using.",
     unknownNetwork: "This file is for a network this version of DashPay Desktop doesn't know.",
     emptyBackup: "This backup holds no wallet.",
     psbtRefusal: "Open a partially signed transaction in Tools ▸ PSBT once a wallet is set up.",
@@ -87,8 +93,10 @@ export const onboarding = {
   passphrase: {
     title: "Choose a passphrase",
     text: "The passphrase encrypts the wallet on this computer. You need it to unlock the wallet and to send Dash.",
+    "text@mobile": "The passphrase encrypts the wallet on this device. You need it to unlock the wallet and to send Dash.",
     noPassphrase:
       "Without a passphrase, the wallet's key is kept in this computer's secret store, and anyone who can use your account on this computer can spend your Dash.",
+    "noPassphrase@mobile": "Without a passphrase, the wallet's key is kept in this device's secret store, and anyone who can use this device can spend your Dash.",
     skip: "Continue without a passphrase",
     empty: "Enter a passphrase.",
     mismatch: "The supplied passphrases do not match.",
@@ -196,12 +204,14 @@ export const onboarding = {
     not_implemented: "DashPay Desktop cannot do this yet.",
     io: "The file could not be read or written.",
     storage: "DashPay Desktop could not read or write its data folder. Check that the disk has free space, then try again or restart DashPay Desktop.",
+    "storage@mobile": "DashPay Desktop could not read or write its data. Check that this device has free storage, then try again or restart DashPay Desktop.",
     vault: {
       wallet_secret_exists: "This wallet's keys are already in the wallet.",
       locked: "Unlock the wallet and try again.",
       mixing_only: "Unlock the wallet fully and try again.",
       passphrase_rejected: "The wallet rejected this passphrase. Choose another one.",
       os_store_unavailable: "This computer has no secret store to keep an unencrypted wallet's key. Choose a passphrase instead.",
+      "os_store_unavailable@mobile": "This device has no secret store to keep an unencrypted wallet's key. Choose a passphrase instead.",
       recovery_mismatch: "This recovery phrase does not belong to the selected wallet.",
       no_secret: "This wallet has no recovery phrase.",
       no_vault: "This network has no wallet yet.",

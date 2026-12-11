@@ -150,10 +150,10 @@ export function MorePage({ wallet, joined, explore, walletConnect, masternodes, 
       id: "wallet",
       title: t("shell.mobile.more.wallet"),
       rows: [
-        { id: "swap", title: t("routes.swap"), icon: ICONS.swap, tone: "blue", run: () => navigate("swap") },
-        { id: "coinJoin", title: t("routes.coinJoin"), icon: ICONS.coinJoin, tone: "deep", run: () => navigate("coinJoin") },
-        ...(explore ? [{ id: "explore", title: t("routes.explore"), icon: ICONS.explore, tone: "orange" as const, run: () => navigate("explore") }] : []),
-        ...(masternodes.shown ? [{ id: "masternodes", title: t("routes.masternodes"), icon: ICONS.masternodes, tone: "gray" as const, badge: masternodes.badge, run: () => navigate("masternodes") }] : []),
+        { id: "swap", title: t("routes.swap"), hint: t("shell.mobile.more.hints.swap"), icon: ICONS.swap, tone: "blue", run: () => navigate("swap") },
+        { id: "coinJoin", title: t("routes.coinJoin"), hint: t("shell.mobile.more.hints.coinJoin"), icon: ICONS.coinJoin, tone: "deep", run: () => navigate("coinJoin") },
+        ...(explore ? [{ id: "explore", title: t("routes.explore"), hint: t("shell.mobile.more.hints.explore"), icon: ICONS.explore, tone: "orange" as const, run: () => navigate("explore") }] : []),
+        ...(masternodes.shown ? [{ id: "masternodes", title: t("routes.masternodes"), hint: t("shell.mobile.more.hints.masternodes"), icon: ICONS.masternodes, tone: "gray" as const, badge: masternodes.badge, run: () => navigate("masternodes") }] : []),
       ],
     },
     {
@@ -164,19 +164,19 @@ export function MorePage({ wallet, joined, explore, walletConnect, masternodes, 
           ? { id: "profile", title: t("routes.profile"), hint: t("shell.mobile.more.profileOpen"), icon: ICONS.profile, run: () => navigate("profile") }
           : { id: "joinDashPay", title: t("routes.joinDashPay"), hint: t("shell.mobile.more.profileJoin"), icon: ICONS.profile, run: () => navigate("joinDashPay") },
         { id: "notifications", title: t("routes.notifications"), icon: ICONS.notifications, tone: "orange", run: () => navigate("notifications") },
-        { id: "marketplace", title: t("routes.marketplace"), icon: ICONS.marketplace, tone: "green", run: () => navigate("marketplace") },
-        ...(walletConnect ? [{ id: "walletConnect", title: t("routes.walletConnect"), icon: ICONS.walletConnect, run: () => navigate("walletConnect") }] : []),
+        { id: "marketplace", title: t("routes.marketplace"), hint: t("shell.mobile.more.hints.marketplace"), icon: ICONS.marketplace, tone: "green", run: () => navigate("marketplace") },
+        ...(walletConnect ? [{ id: "walletConnect", title: t("routes.walletConnect"), hint: t("shell.mobile.more.hints.walletConnect"), icon: ICONS.walletConnect, run: () => navigate("walletConnect") }] : []),
       ],
     },
     {
       id: "settings",
       title: settingsTitle,
-      rows: SETTINGS_TABS.map((tab) => ({ id: `settings-${tab}`, title: t(`settings.tabs.${tab}`), ...SETTINGS_ICONS[tab], run: () => navigate("settings", { settingsTab: tab }) })),
+      rows: SETTINGS_TABS.map((tab) => ({ id: `settings-${tab}`, title: t(`settings.tabs.${tab}`), hint: t(`shell.mobile.more.hints.${tab}`), ...SETTINGS_ICONS[tab], run: () => navigate("settings", { settingsTab: tab }) })),
     },
     {
       id: "tools",
       title: toolsTitle,
-      rows: TOOLS_TABS.map((tab) => ({ id: `tools-${tab}`, title: t(`tools.tabs.${tab}`), icon: TOOLS_ICONS[tab], tone: "gray" as const, run: () => navigate("tools", { toolsTab: tab }) })),
+      rows: TOOLS_TABS.map((tab) => ({ id: `tools-${tab}`, title: t(`tools.tabs.${tab}`), hint: t(`shell.mobile.more.hints.${tab}`), icon: TOOLS_ICONS[tab], tone: "gray" as const, run: () => navigate("tools", { toolsTab: tab }) })),
     },
     {
       id: "app",
@@ -197,7 +197,7 @@ export function MorePage({ wallet, joined, explore, walletConnect, masternodes, 
     ? groups.flatMap((g) =>
         g.rows
           .filter((r) => `${r.title} ${r.hint ?? ""} ${g.title}`.toLocaleLowerCase().includes(q))
-          .map((r) => (g.id === "settings" || g.id === "tools" ? { ...r, hint: g.title } : r)),
+          .map((r) => (g.id === "settings" || g.id === "tools" ? { ...r, hint: r.hint ? `${g.title} · ${r.hint}` : g.title } : r)),
       )
     : [];
 

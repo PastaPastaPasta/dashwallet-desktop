@@ -9,6 +9,8 @@ import type { NetworkKind, NetworkInfo, TxCounterparty, TxDetailExtrasInfo, TxDe
 import { keys, useBackend, useDexOrders, useTxDetail, useTxDetailExtras } from "../api/queries";
 import { useRestoredGate } from "../api/restoreGate";
 import { navigate, ui, useUi } from "../app/ui";
+import { device } from "../app/device";
+import { useCompact } from "../app/layout";
 import { AmountText, DashButton, Icon } from "../components/basics";
 import type { UsedIcon } from "../components/icons";
 import { LoadingState } from "../components/history";
@@ -56,35 +58,77 @@ export function statusText(s: TxStatusInfo): string {
 
 /** Opens the transaction on Insight in the system browser. The app builds the URL from its own
  * network; this only asks, and only when this network has a page. A failure stays on the sheet. */
-function ExplorerButton({ txid, kind }: { txid: string; kind: NetworkKind }) {
+function ExplorerButton({ txid, kind, row = false }: { txid: string; kind: NetworkKind; row?: boolean }) {
   const backend = useBackend();
   const [problem, setProblem] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
   if (!explorerUrl(kind, txid)) return null;
+  const open = () => {
+    setProblem(null);
+    setOpening(true);
+    void backend
+      .openTxInExplorer(txid)
+      .catch(() => setProblem("Could not open the explorer."))
+      .finally(() => setOpening(false));
+  };
+  const label = opening ? "Opening the explorer…" : "View in explorer";
   return (
     <>
-      <button
-        type="button"
-        className="tx-detail-explorer"
-        data-testid="tx-detail-explorer"
-        disabled={opening}
-        onClick={() => {
-          setProblem(null);
-          setOpening(true);
-          void backend
-            .openTxInExplorer(txid)
-            .catch(() => setProblem("Could not open the explorer."))
-            .finally(() => setOpening(false));
-        }}
-      >
-        {opening ? "Opening the explorer…" : "View in explorer"}
-      </button>
+      {row ? (
+        <button type="button" className="tx-detail-link" data-testid="tx-detail-explorer-row" disabled={opening} onClick={open}>
+          {label}
+          <Chevron />
+        </button>
+      ) : (
+        <button type="button" className="tx-detail-explorer" data-testid="tx-detail-explorer" disabled={opening} onClick={open}>
+          {label}
+        </button>
+      )}
       {problem && (
-        <p className="field-error" role="alert" data-testid="tx-detail-explorer-error">
+        <p className="field-error" role="alert" data-testid={row ? "tx-detail-explorer-row-error" : "tx-detail-explorer-error"}>
           {problem}
         </p>
       )}
     </>
+  );
+}
+
+function Chevron() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" className="tx-detail-link-chevron">
+      <path d="M6 3.5 10.5 8 6 12.5" />
+    </svg>
+  );
+}
+
+/** A phone's links under the facts: the explorer and the OS share sheet, each a row. A window keeps
+ * the explorer link under the amount and has no share sheet. */
+function DetailLinks({ txid, kind }: { txid: string; kind: NetworkKind }) {
+  const t = useT();
+  const url = explorerUrl(kind, txid);
+  const canShare = device.info.capabilities.share;
+  if (!url && !canShare) return null;
+  return (
+    <ul className="compact-only tx-detail-links card-l1" role="list" data-testid="tx-detail-links">
+      {url && (
+        <li>
+          <ExplorerButton txid={txid} kind={kind} row />
+        </li>
+      )}
+      {canShare && (
+        <li>
+          <button
+            type="button"
+            className="tx-detail-link"
+            data-testid="tx-detail-share"
+            onClick={() => void device.share({ title: t("activity.detail.shareTitle"), text: txid, url: url ?? undefined })}
+          >
+            {t("activity.detail.share")}
+            <Chevron />
+          </button>
+        </li>
+      )}
+    </ul>
   );
 }
 
@@ -116,12 +160,18 @@ function FiatThen({ stamp, duffs, sent, internal, locale }: { stamp: TxFiat; duf
 /** The transaction's label (QT-093): saved on Save, cleared when empty. */
 function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string; label: string | null }) {
   const b = useBackend();
+  // A phone edits in place: the field saves when it loses focus or on Done, with no Save button.
+  const inPlace = useCompact();
   const client = useQueryClient();
   const id = useId();
   const [text, setText] = useState(label ?? "");
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const changed = text.trim() !== (label ?? "");
+  // A phone's sheet can close (back, Escape) with no blur: what was typed is saved then.
+  const pending = useRef<(() => void) | null>(null);
+  pending.current = inPlace && changed && !busy ? () => void save() : null;
+  useEffect(() => () => pending.current?.(), []);
   const save = async () => {
     setBusy(true);
     setProblem(null);
@@ -129,8 +179,10 @@ function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string
       await b.setTxLabel(walletId, txid, text.trim() || null);
       await client.invalidateQueries({ queryKey: keys.historyAll(walletId) });
       await client.invalidateQueries({ queryKey: keys.txDetail(walletId, txid) });
+      device.haptic("success");
     } catch (e) {
       setProblem(errorMessage(e));
+      device.haptic("error");
     } finally {
       setBusy(false);
     }
@@ -145,7 +197,16 @@ function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string
       }}
     >
       <label htmlFor={id}>Label</label>
-      <input id={id} data-testid="tx-label-input" value={text} autoComplete="off" placeholder="Add a label" onChange={(e) => setText(e.target.value)} />
+      <input
+        id={id}
+        data-testid="tx-label-input"
+        value={text}
+        autoComplete="off"
+        enterKeyHint="done"
+        placeholder="Add a label"
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => inPlace && changed && !busy && void save()}
+      />
       <DashButton type="submit" variant="tintedBlue" size="small" data-testid="tx-label-save" disabled={!changed || busy}>
         Save
       </DashButton>
@@ -160,24 +221,49 @@ function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string
 
 function NoteEditor({ walletId, txid }: { walletId: string; txid: string }) {
   const id = useId();
+  const inPlace = useCompact();
   const [text, setText] = useState(() => readTxNote(walletId, txid));
   const [saved, setSaved] = useState(false);
+  const save = () => {
+    writeTxNote(walletId, txid, text);
+    setText(readTxNote(walletId, txid));
+    setSaved(true);
+  };
+  const unsaved = useRef<string | null>(null);
+  unsaved.current = inPlace && text !== readTxNote(walletId, txid) ? text : null;
+  useEffect(
+    () => () => {
+      if (unsaved.current !== null) writeTxNote(walletId, txid, unsaved.current);
+    },
+    [walletId, txid],
+  );
   return (
     <form
       className="tx-notes-field"
       data-testid="tx-detail-note"
       onSubmit={(e) => {
         e.preventDefault();
-        writeTxNote(walletId, txid, text);
-        setText(readTxNote(walletId, txid));
-        setSaved(true);
+        save();
       }}
     >
       <span className="tx-notes-head">
         <label htmlFor={id}>Private note</label>
         {saved && <span className="placeholder-note" role="status">Saved on this device.</span>}
       </span>
-      <textarea id={id} data-testid="tx-note-input" value={text} placeholder="Add a private note" rows={3} onChange={(e) => { setText(e.target.value); setSaved(false); }} />
+      <textarea
+        id={id}
+        data-testid="tx-note-input"
+        value={text}
+        placeholder="Add a private note"
+        rows={3}
+        onChange={(e) => { setText(e.target.value); setSaved(false); }}
+        onBlur={() => {
+          if (inPlace && text !== readTxNote(walletId, txid)) {
+            save();
+            device.haptic("success");
+          }
+        }}
+      />
       <DashButton type="submit" variant="tintedBlue" size="small" data-testid="tx-note-save">
         Save note
       </DashButton>
@@ -496,7 +582,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
             {what}
           </h3>
           {who && who !== what && (
-            <p className="tx-detail-who" title={sub ? `${who} ${sub}` : who} data-testid="tx-detail-who">
+            <p className="tx-detail-who" title={sub ? `${who} ${sub}` : who} data-address={who === counterparty || undefined} data-testid="tx-detail-who">
               <span className="tx-detail-who-name">{who}</span>
               {sub && <span className="tx-detail-who-user"> {sub}</span>}
             </p>
@@ -510,7 +596,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
               {detailDate(date, backend.locale)}
             </span>
           )}
-          <span className={isProblem(d.status) ? "tx-detail-state is-problem" : "tx-detail-state"} data-testid="tx-detail-status">
+          <span className={isProblem(d.status) ? "tx-detail-state is-problem" : "tx-detail-state"} data-state={d.status.dropped ? "dropped" : d.status.kind} data-testid="tx-detail-status">
             {statusText(d.status)}
           </span>
         </div>
@@ -564,6 +650,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         <LabelEditor key={`label-${d.txid}`} walletId={walletId} txid={d.txid} label={d.label} />
         <NoteEditor key={`note-${d.txid}`} walletId={walletId} txid={d.txid} />
       </div>
+      <DetailLinks txid={d.txid} kind={network.kind} />
       <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} />
       <details className="disclosure card-l1" data-testid="tx-detail-technical">
         <summary>Details</summary>

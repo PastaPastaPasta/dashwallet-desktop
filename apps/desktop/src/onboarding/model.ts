@@ -7,6 +7,7 @@ import type { ErrorCode } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
 import { flatten, type KeyOf } from "../i18n/core";
 import { en } from "../i18n/en";
+import { variantBase, type DeviceVariant } from "../i18n/deviceCopy";
 
 export abstract class Model {
   #version = 0;
@@ -52,8 +53,9 @@ export const WRONG_PASSPHRASE = en.lock.wrongPassphrase;
 export const PASSPHRASE_REQUIRED = en.lock.passphraseRequired;
 
 /** Each code with its own copy; `tsc` fails on a catalog key that is no error code. */
-type FailureCode = KeyOf<typeof en.onboarding.failure>;
-const FAILURE_CODES = [...flatten(en.onboarding.failure).keys()] as FailureCode[] satisfies ErrorCode[];
+type FailureCode = Exclude<KeyOf<typeof en.onboarding.failure>, `${string}@${DeviceVariant}`>;
+// A device's wording of a code's copy (i18n/deviceCopy.ts) is no code of its own.
+const FAILURE_CODES = [...flatten(en.onboarding.failure).keys()].filter((k) => variantBase(k) === null) as FailureCode[] satisfies ErrorCode[];
 
 /** Copy for a failure chosen by its code alone (U-02 D16): the engine's `message` can quote the
  * input (a mnemonic error names the word), so it is never shown. */

@@ -148,7 +148,7 @@ send reads `false`.
 - Edge to edge (`MainActivity.enableEdgeToEdge`), transparent bars. Android's
   web view may report `env(safe-area-inset-*)` as 0 there, so
   `DevicePlugin.load` sends the bars' and cutout's insets as
-  `--dw-native-safe-{top,right,bottom,left}` on `<html>`, again after every
+  `--native-safe-{top,right,bottom,left}` on `<html>`, again after every
   page load. `styles/compact.css` reads them first, then `env()`: the one place
   safe areas are defined. iOS reports `env()` itself.
 - The keyboard: `adjustResize`, and with edge to edge `DevicePlugin` pads the
@@ -198,12 +198,18 @@ start); Scan is `dashwallet://scanqr`.
 
 ### Notifications
 
-A payment announced while the app is in the background
-(`screens/notifications/Received.tsx`, the same `onReceived` batch the toast
-uses; discreet mode hides the amount) becomes an OS notification. Permission is
-asked the first time a payment arrives while the app is open, not at launch.
-The desktop has no OS notification in 1.0 (`docs/qa/1.0-rc.md`, QT-031:
-in-app only), which is why `dw-desktop/src/notify.rs` is unused.
+A payment that arrives while the app is in the background becomes an OS
+notification: `shell::notices` watches the engine's `newTransactions` (live,
+not a catch-up) before the renderer's queue, reads the batch with
+`tx_notices`, keeps what the renderer counts as a payment, and shows "Received
+1.50 tDASH", or "Received a payment" in discreet mode or while the vault is
+locked. The web view is paused in the background (wry calls
+`WebView.onPause`), so the renderer cannot do it; in the foreground its toast
+and bell do. Permission is asked the first time a payment arrives while the
+app is open (`screens/notifications/Received.tsx`), not at launch. The text is
+English for now. The desktop has no OS notification in 1.0
+(`docs/qa/1.0-rc.md`, QT-031: in-app only), which is why
+`dw-desktop/src/notify.rs` is unused. Contact requests are not announced yet.
 
 ### Background sync (not built)
 

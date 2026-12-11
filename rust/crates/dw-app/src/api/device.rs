@@ -26,6 +26,41 @@ impl From<DeviceError> for AppError {
     }
 }
 
+/// Hands a file to the OS share sheet (a phone's "save or send" for an
+/// export: `save_file_as`, `backup_wallet`, `export_for_core` under
+/// `cfg(mobile)`). `true` when the user picked a target.
+#[cfg_attr(not(mobile), allow(dead_code))]
+pub(crate) async fn share_file(
+    state: &crate::state::AppState,
+    name: &str,
+    data: &[u8],
+) -> Result<bool, AppError> {
+    use ::base64::Engine as _;
+    let content = ShareContent {
+        title: Some(name.to_owned()),
+        text: None,
+        url: None,
+        file: Some(crate::shell::device::ShareFile {
+            name: name.to_owned(),
+            mime_type: mime_type(name).to_owned(),
+            data_base64: ::base64::engine::general_purpose::STANDARD.encode(data),
+        }),
+    };
+    let outcome = native(state.shell.device(), move |d| d.share(content)).await?;
+    Ok(outcome == ShareOutcome::Shared)
+}
+
+/// A file's type for the receiving app, by its extension.
+fn mime_type(name: &str) -> &'static str {
+    match name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).as_deref() {
+        Some("csv") => "text/csv",
+        Some("txt") => "text/plain",
+        Some("json") => "application/json",
+        Some("png") => "image/png",
+        _ => "application/octet-stream",
+    }
+}
+
 /// Runs a blocking native call off the async runtime.
 async fn native<T: Send + 'static>(
     device: Arc<dyn NativeDevice>,
@@ -35,6 +70,16 @@ async fn native<T: Send + 'static>(
         .await
         .map_err(|e| AppError::new(AppCode::Device, e.to_string()))?
         .map_err(Into::into)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn exports_carry_their_type() {
+        assert_eq!(super::mime_type("DashPay history 2026-12-11.csv"), "text/csv");
+        assert_eq!(super::mime_type("wallet.dwbackup"), "application/octet-stream");
+        assert_eq!(super::mime_type("noext"), "application/octet-stream");
+    }
 }
 
 commands! {

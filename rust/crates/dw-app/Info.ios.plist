@@ -8,6 +8,9 @@
 	<string>DashPay scans QR codes to pay, add contacts and sign in to apps.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>DashPay uses Face ID to unlock your wallet.</string>
+	<!-- tauri-plugin-dw-device sets the status bar's style itself (device.statusBar). -->
+	<key>UIViewControllerBasedStatusBarAppearance</key>
+	<false/>
 	<key>UIApplicationShortcutItems</key>
 	<array>
 		<dict>

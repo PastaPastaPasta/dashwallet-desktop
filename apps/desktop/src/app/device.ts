@@ -18,7 +18,7 @@ import type { DeviceInfo as NativeInfo } from "../api/generated/types";
 
 export type DeviceOs = "macos" | "windows" | "linux" | "ios" | "android" | "web";
 export type HapticKind = "selection" | "light" | "success" | "warning" | "error";
-/** The system bars' icons: `light` icons over a dark app, `dark` over a light one. */
+/** The status bar's icons: `light` over a dark or coloured band (Home's blue header), `dark` over a light page. */
 export type StatusBarStyle = "light" | "dark";
 
 export interface DeviceCapabilities {
@@ -32,28 +32,26 @@ export interface DeviceCapabilities {
   biometrics: boolean;
   /** A system back gesture or button (Android back, iOS edge swipe): the shell routes it to history. */
   systemBack: boolean;
+  /** A file manager the app can show a folder in, and folders the user browses (a computer). */
+  fileManager: boolean;
+  /** The app can start with the user's session (a computer's login items). */
+  launchAtLogin: boolean;
+  /** The app downloads and installs its own updates (an app store updates a phone's). */
+  selfUpdate: boolean;
   /** A shown secret is really kept out of screenshots, recordings and the app switcher. */
   screenProtection: boolean;
-  /** The OS can show the app's notifications. */
+  /** The OS can show the app's notifications (`notifications`, `notify`). */
   notifications: boolean;
-  /** `setStatusBarStyle` styles the system bars. */
-  statusBar: boolean;
   /** `openMaps` opens the OS maps app. */
   maps: boolean;
-  /** The OS open and save dialogs give file paths. */
-  fileDialogs: boolean;
-  /** A tray or menu-bar companion. */
-  tray: boolean;
-  /** Start at login. */
-  autostart: boolean;
-  /** The app updates itself (otherwise an app store does). */
-  selfUpdate: boolean;
-  /** Files and folders have paths the user can see ("Show in folder"). */
-  fileSystemPaths: boolean;
 }
+
+export type BiometricKind = "face" | "fingerprint";
 
 export interface DeviceInfo {
   os: DeviceOs;
+  /** What the biometric unlock reads, where `capabilities.biometrics` (Face ID, a fingerprint). */
+  biometricKind?: BiometricKind;
   /** A phone or tablet build: touch first, the OS keyboard, no hover. */
   mobile: boolean;
   capabilities: DeviceCapabilities;
@@ -76,28 +74,22 @@ export interface DeviceBridge {
   share?(content: ShareContent): Promise<"shared" | "cancelled">;
   /** Opens the OS scanner; the codes read, or `null` when the user closed it. */
   scan?(): Promise<string[] | null>;
-  setStatusBarStyle?(style: StatusBarStyle): Promise<void>;
+  /** Sets the colour of the OS status bar's icons (clock, battery) over the page. */
+  statusBar?(style: StatusBarStyle): Promise<void>;
+  /** Shows the OS biometric prompt and, once the user passes it, returns the wallet's passphrase
+   * from the OS keystore; `null` when the user cancelled or nothing is stored for the wallet. */
+  biometricPassphrase?(walletId: string, reason: string): Promise<string | null>;
+  /** Whether a passphrase is kept for the wallet (no prompt). */
+  hasBiometricPassphrase?(walletId: string): Promise<boolean>;
+  /** Keeps the wallet's passphrase in the OS keystore behind the biometric prompt; `false` when the
+   * user cancelled the prompt. */
+  storeBiometricPassphrase?(walletId: string, passphrase: string): Promise<boolean>;
+  /** Deletes the kept passphrase; nothing kept is fine. */
+  removeBiometricPassphrase?(walletId: string): Promise<void>;
   openMaps?(query: string): Promise<void>;
   notifications?(ask: boolean): Promise<NotificationPermission>;
   notify?(title: string, body: string): Promise<void>;
 }
-
-const NONE: DeviceCapabilities = {
-  haptics: false,
-  share: false,
-  nativeScan: false,
-  biometrics: false,
-  systemBack: false,
-  screenProtection: false,
-  notifications: false,
-  statusBar: false,
-  maps: false,
-  fileDialogs: false,
-  tray: false,
-  autostart: false,
-  selfUpdate: false,
-  fileSystemPaths: false,
-};
 
 function osFromAgent(agent: string, touchPoints: number): DeviceOs {
   if (/Android/i.test(agent)) return "android";
@@ -112,29 +104,35 @@ function osFromAgent(agent: string, touchPoints: number): DeviceOs {
 
 /** The facts the web view itself can tell, before (or without) a native bridge. */
 export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<Navigator, "share" | "vibrate" | "maxTouchPoints">>): DeviceInfo {
-  const forced = new URLSearchParams(search).get("device");
+  const params = new URLSearchParams(search);
+  const forced = params.get("device");
   const os = forced === "ios" || forced === "android" ? forced : osFromAgent(agent, nav?.maxTouchPoints ?? 0);
   const mobile = os === "ios" || os === "android";
-  const desktop = !mobile && os !== "web";
+  // The fixture build can offer the biometric unlock (`?biometrics=1`) to show its button.
+  const biometrics = mobile && params.get("biometrics") === "1";
   return {
     os,
     mobile,
+    ...(biometrics ? { biometricKind: os === "ios" ? ("face" as const) : ("fingerprint" as const) } : {}),
     capabilities: {
-      ...NONE,
       haptics: mobile && typeof nav?.vibrate === "function",
       share: mobile && typeof nav?.share === "function",
+      nativeScan: false,
+      biometrics,
       systemBack: mobile,
-      fileDialogs: desktop,
-      tray: desktop,
-      selfUpdate: desktop,
-      fileSystemPaths: desktop,
+      fileManager: !mobile,
+      launchAtLogin: !mobile,
+      selfUpdate: !mobile,
+      screenProtection: false,
+      notifications: false,
+      maps: false,
     },
   };
 }
 
-/** dw-app's `device_info`, in the renderer's shape: a flag the shell does not know is off. */
+/** dw-app's `device_info`, in the renderer's shape. The biometric facts are lane N1b's (off here). */
 export function fromNative(info: NativeInfo): DeviceInfo {
-  return { os: info.os, mobile: info.mobile, capabilities: { ...NONE, ...info.capabilities } };
+  return { os: info.os, mobile: info.mobile, capabilities: { biometrics: false, ...info.capabilities } };
 }
 
 /** The calls dw-app's `device_*` commands make. */
@@ -143,7 +141,7 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
     info,
     haptic: (kind) => cmd.deviceHaptic(kind).then(() => undefined),
     share: (content) => cmd.deviceShare(content),
-    // The official plugin keeps its Rust handle private, so its own command (capabilities/mobile.json).
+    // The official plugin keeps its Rust handle private: its own commands (capabilities/mobile.json).
     scan: async () => {
       const granted = await invoke<{ camera: string }>("plugin:barcode-scanner|request_permissions");
       if (granted.camera !== "granted") return null;
@@ -151,11 +149,11 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
         const read = await invoke<{ content: string }>("plugin:barcode-scanner|scan", { formats: ["QR_CODE"], windowed: false });
         return [read.content];
       } catch (e) {
-        if (String(e).includes("cancel")) return null;
+        if (String(e).toLowerCase().includes("cancel")) return null;
         throw e;
       }
     },
-    setStatusBarStyle: (style) => cmd.deviceSetStatusBar(style).then(() => undefined),
+    statusBar: (style) => cmd.deviceSetStatusBar(style).then(() => undefined),
     openMaps: (query) => cmd.deviceOpenMaps(query).then(() => undefined),
     notifications: (ask) => cmd.deviceNotifications(ask),
     notify: (title, body) => cmd.deviceNotify(title, body).then(() => undefined),
@@ -183,8 +181,6 @@ export async function installNativeDevice(inApp: boolean): Promise<void> {
     console.warn("device_info failed; using the web view's facts", e);
   }
 }
-
-let barStyle: StatusBarStyle | null = null;
 
 export const device = {
   get info(): DeviceInfo {
@@ -216,18 +212,32 @@ export const device = {
       return false;
     }
   },
+  /** The status bar's icon colour for the page under it; remembered in `<html data-status-bar>`. */
+  statusBar(style: StatusBarStyle) {
+    if (!bridge.info.mobile) return;
+    if (typeof document !== "undefined") {
+      if (document.documentElement.dataset.statusBar === style) return;
+      document.documentElement.dataset.statusBar = style;
+    }
+    void bridge.statusBar?.(style).catch(() => undefined);
+  },
+  /** The wallet's passphrase from the OS keystore behind the biometric prompt; `null` where there
+   * is none, or the user cancelled. */
+  async biometricPassphrase(walletId: string, reason: string): Promise<string | null> {
+    if (!bridge.info.capabilities.biometrics || !bridge.biometricPassphrase) return null;
+    return bridge.biometricPassphrase(walletId, reason).catch(() => null);
+  },
+  /** Turning the biometric unlock on and off for a wallet (Settings ▸ Security); `null` where the
+   * device or its shell has no keystore for it. */
+  get biometricKeystore(): { has(walletId: string): Promise<boolean>; store(walletId: string, passphrase: string): Promise<boolean>; remove(walletId: string): Promise<void> } | null {
+    const b = bridge;
+    if (!b.info.capabilities.biometrics || !b.hasBiometricPassphrase || !b.storeBiometricPassphrase || !b.removeBiometricPassphrase) return null;
+    return { has: (w) => b.hasBiometricPassphrase!(w), store: (w, p) => b.storeBiometricPassphrase!(w, p), remove: (w) => b.removeBiometricPassphrase!(w) };
+  },
   /** The OS scanner's codes, `null` when closed; only where `capabilities.nativeScan`. */
   async scan(): Promise<string[] | null> {
     if (!bridge.info.capabilities.nativeScan || !bridge.scan) return null;
     return bridge.scan().catch(() => null);
-  },
-  /** The system bars' icons follow the app's theme; repeated styles are not sent again. */
-  setStatusBarStyle(style: StatusBarStyle) {
-    if (!bridge.info.capabilities.statusBar || !bridge.setStatusBarStyle || style === barStyle) return;
-    barStyle = style;
-    void bridge.setStatusBarStyle(style).catch(() => {
-      barStyle = null;
-    });
   },
   /** Opens the OS maps app at an address or `lat,lon`; `false` where there is none. */
   async openMaps(query: string): Promise<boolean> {
@@ -253,34 +263,3 @@ export const device = {
 };
 
 if (typeof document !== "undefined") document.documentElement.dataset.os = bridge.info.os;
-
-/** The luminance of the first painted background under the status bar. */
-function topLuminance(): number | null {
-  if (typeof document === "undefined" || typeof window === "undefined") return null;
-  let el: Element | null = document.elementFromPoint(window.innerWidth / 2, 1);
-  for (; el; el = el.parentElement) {
-    const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/.exec(getComputedStyle(el).backgroundColor);
-    if (m && (m[4] === undefined || Number(m[4]) > 0.5)) return (0.2126 * Number(m[1]) + 0.7152 * Number(m[2]) + 0.0722 * Number(m[3])) / 255;
-  }
-  return null;
-}
-
-/** Keeps the system bars' icons readable: light over a dark top edge (a dark theme, the blue lock
- * screen), dark over a light one. Follows the page as it changes, at most once a frame. */
-export function installStatusBarFollow() {
-  if (!device.info.capabilities.statusBar || typeof MutationObserver === "undefined") return;
-  let queued = false;
-  const sample = () => {
-    queued = false;
-    const lum = topLuminance();
-    if (lum !== null) device.setStatusBarStyle(lum < 0.5 ? "light" : "dark");
-  };
-  const queue = () => {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(sample);
-  };
-  new MutationObserver(queue).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "data-theme", "data-layout"] });
-  window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener("change", queue);
-  queue();
-}

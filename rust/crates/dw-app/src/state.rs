@@ -657,6 +657,13 @@ impl AppState {
                 Arc::clone(&sink_memory),
                 Some(Arc::new(move |event| {
                     wc.observe_engine_event(event);
+                    // A payment while a phone app is in the background: an OS notification.
+                    #[cfg(mobile)]
+                    crate::shell::notices::observe(
+                        &route_app,
+                        event,
+                        crate::shell::mobile::in_background,
+                    );
                     // A two-step payment's step 2 runs on its own once its
                     // funds are ready (dw-engine `send::route`).
                     if crate::api::identity::send_route::wakes_auto_finish(event) {
@@ -696,6 +703,9 @@ impl AppState {
             bip70: Default::default(),
             walletconnect,
             apply_theme: Box::new(move |theme| {
+                // Tauri's window theme does nothing on a phone: the shell's own.
+                #[cfg(mobile)]
+                crate::shell::mobile::apply_theme(&window, theme);
                 if let Some(w) = window.get_webview_window("main") {
                     let _ = w.set_theme(theme.map(Into::into));
                     // Tao turns GTK's dark preference off for "System"

@@ -4,6 +4,7 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { WalletSummary } from "../../api/generated/types";
+import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
@@ -99,6 +100,8 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
           </div>
         ))}
       </div>
+      {/* On a phone the command line pins above the keyboard. */}
+      <ActionBar className="action-bar-inline">
       <form
         className="console-input"
         onSubmit={(e) => {
@@ -116,6 +119,8 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
           value={line}
           autoComplete="off"
           autoCapitalize="off"
+          autoCorrect="off"
+          enterKeyHint="send"
           spellCheck={false}
           list={`${id}-commands`}
           aria-invalid={!!model.error}
@@ -132,6 +137,7 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
           {model.running ? t("tools.console.running") : t("tools.console.run")}
         </DashButton>
       </form>
+      </ActionBar>
       {model.error && (
         <p id={`${id}-error`} className="form-problem" role="alert" data-testid="console-error">
           {model.error}

@@ -6,7 +6,7 @@ import type { NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useWalletGateClosed } from "../../api/lockGate";
 import { useBackend } from "../../api/queries";
 import { device } from "../../app/device";
-import { ui, useUi } from "../../app/ui";
+import { useUi } from "../../app/ui";
 import { showToast } from "../../components/toast";
 import { useDisplay, type Display } from "../../format/display";
 import { detailDate } from "../../format/tx";
@@ -41,9 +41,9 @@ export function ReceivedToaster({ network, walletId, wallets }: { network: Netwo
     return onReceived((batch) => {
       const toast = receivedToast(batch, walletId, names, shown);
       showToast(toast.text, undefined, toast.discreet);
-      // In the background the OS says it (asked for at the first payment seen in the app).
-      if (document.hidden) void device.notify("DashPay", ui.get().discreet ? toast.discreet : toast.text);
-      else void device.notifications(true);
+      // A payment in the background is announced by the shell (dw-app shell::notices); the OS
+      // asks for that permission here, at the first payment seen in the app, not at launch.
+      void device.notifications(true);
     });
   }, [shown, locked, walletId, names]);
   return null;

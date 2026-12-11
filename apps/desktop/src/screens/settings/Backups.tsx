@@ -23,6 +23,7 @@ import { failureText, useModel } from "../../onboarding/model";
 import { BackupModel, deletedByKeep, ExportModel, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, keepAsks, KEY_KINDS, type ImportDone, type KeyKind } from "../../settings/files";
 import { useLockTimer } from "../LockScreen";
 import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
+import { device } from "../../app/device";
 
 type BackupsSheet = { kind: "backup" | "export"; wallet: WalletSummary } | { kind: "importFile" | "importKeys" } | null;
 
@@ -116,6 +117,8 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
   const [problem, setProblem] = useState<string | null>(null);
   const t = useT();
   const [folderProblem, setFolderProblem] = useState<string | null>(null);
+  // A phone's backups stay in the app's own storage: no folder or path to show.
+  const paths = device.info.capabilities.fileManager;
   const showFolder = async () => {
     setFolderProblem(null);
     try {
@@ -184,18 +187,22 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
           </div>
         </Sheet>
       )}
-      <div className="settings-row" data-testid="settings-backup-folder">
-        <span className="settings-row-title">Folder</span>
-        <span className="settings-row-value">
-          {directory.data ? <CopyValue value={directory.data} label="backup folder" mono /> : pendingText(directory)}
-        </span>
-      </div>
-      <div className="card-actions">
-        <DashButton variant="tintedBlue" data-testid="settings-show-folder" onClick={() => void showFolder()}>
-          {t("settings.backups.showFolder")}
-        </DashButton>
-      </div>
-      <Problem text={folderProblem} testId="settings-show-folder-error" />
+      {paths && (
+        <>
+          <div className="settings-row" data-testid="settings-backup-folder">
+            <span className="settings-row-title">Folder</span>
+            <span className="settings-row-value">
+              {directory.data ? <CopyValue value={directory.data} label="backup folder" mono /> : pendingText(directory)}
+            </span>
+          </div>
+          <div className="card-actions">
+            <DashButton variant="tintedBlue" data-testid="settings-show-folder" onClick={() => void showFolder()}>
+              {t("settings.backups.showFolder")}
+            </DashButton>
+          </div>
+          <Problem text={folderProblem} testId="settings-show-folder-error" />
+        </>
+      )}
       {backups.data && backups.data.length === 0 && <Hint>No automatic backup yet.</Hint>}
       {backups.data && backups.data.length > 0 && (
         <ul className="settings-backup-list" data-testid="settings-backup-list">
@@ -204,7 +211,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
               <span>
                 <WalletName className="verbatim" name={names.get(b.walletId) ?? `${b.walletId.slice(0, 8)}…`} /> · {detailDate(new Date(b.createdAt * 1000), backend.locale)}
               </span>
-              <CopyValue value={b.path} label="backup path" mono />
+              {paths && <CopyValue value={b.path} label="backup path" mono />}
             </li>
           ))}
         </ul>
@@ -262,11 +269,13 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
       {model.done ? (
         <>
           <Done text={FilesText.backedUp(model.done.path)} testId="settings-backup-done" />
-          <dl className="detail-list card-l1">
-            <DetailRow label="File" testId="settings-backup-path">
-              <CopyValue value={model.done.path} label="backup path" mono />
-            </DetailRow>
-          </dl>
+          {device.info.capabilities.fileManager && (
+            <dl className="detail-list card-l1">
+              <DetailRow label="File" testId="settings-backup-path">
+                <CopyValue value={model.done.path} label="backup path" mono />
+              </DetailRow>
+            </dl>
+          )}
           <DashButton variant="filledBlue" size="large" fill data-autofocus onClick={onClose}>
             Done
           </DashButton>
@@ -578,11 +587,13 @@ function ExportSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
               {FilesText.warnings[w]}
             </p>
           ))}
-          <dl className="detail-list card-l1">
-            <DetailRow label="File" testId="settings-export-path">
-              <CopyValue value={model.done.path} label="export path" mono />
-            </DetailRow>
-          </dl>
+          {device.info.capabilities.fileManager && (
+            <dl className="detail-list card-l1">
+              <DetailRow label="File" testId="settings-export-path">
+                <CopyValue value={model.done.path} label="export path" mono />
+              </DetailRow>
+            </dl>
+          )}
           <DashButton variant="filledBlue" size="large" fill data-autofocus onClick={onClose}>
             Done
           </DashButton>
