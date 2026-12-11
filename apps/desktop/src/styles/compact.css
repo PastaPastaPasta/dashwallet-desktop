@@ -1206,7 +1206,7 @@
 }
 
 [data-layout="compact"] .choice-row-value {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
   max-width: 55%;
   overflow: hidden;
