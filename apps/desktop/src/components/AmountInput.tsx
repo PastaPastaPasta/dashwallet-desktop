@@ -23,8 +23,8 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
 
 /** What a key press makes of `text` with `selected` of it chosen: a whole selection is replaced. */
 export function keyed(text: string, key: string, selected: boolean): string {
+  if (key === "delete") return selected ? "" : text.slice(0, -1);
   const base = selected ? "" : text;
-  if (key === "delete") return base === text ? text.slice(0, -1) : "";
   if (key === ".") {
     if (base.includes(".")) return base;
     return base === "" ? "0." : `${base}.`;

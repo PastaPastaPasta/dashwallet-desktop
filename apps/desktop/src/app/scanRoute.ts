@@ -21,8 +21,9 @@ export async function routeScanned(api: ScanRouteApi, network: string, texts: re
   for (const text of texts) {
     const code = text.trim();
     if (!code) continue;
+    const link = ANY_LINK.test(code);
     try {
-      if (ANY_LINK.test(code) && !detectExternalCrypto(code)) {
+      if (link && !detectExternalCrypto(code)) {
         const route = await api.routeLink(network, code);
         const why = linkProblem(route);
         if (why !== null) {
@@ -35,7 +36,7 @@ export async function routeScanned(api: ScanRouteApi, network: string, texts: re
         } else applyLink(route);
         return null;
       }
-      const kind = ANY_LINK.test(code) ? null : (await api.classifyAddress(network, code)).kind;
+      const kind = link ? null : (await api.classifyAddress(network, code)).kind;
       if (kind === "core" || kind === "platform" || detectExternalCrypto(code)) {
         openPayForm({ payPrefill: { address: code, amount: null, label: null, message: null, username: null } });
         return null;

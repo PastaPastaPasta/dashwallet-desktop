@@ -169,10 +169,10 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
     try {
       texts = (await b.scanQrImage(bytesToBase64(new Uint8Array(await picked.arrayBuffer())))).filter((s) => s.trim() !== "");
     } catch (e) {
-      setBusy(false);
       return setProblem(imageError(e));
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
     if (texts.length === 0) return setProblem(t("components.scanner.noCode"));
     take.current(texts);
   };

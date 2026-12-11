@@ -946,6 +946,8 @@
 }
 
 [data-layout="compact"] .fold-sheet .request-form {
+  display: flex;
+  flex-direction: column;
   padding: 0;
   background: transparent;
   box-shadow: none;
@@ -956,11 +958,6 @@
   display: none;
 }
 
-[data-layout="compact"] .fold-sheet .request-form {
-  display: flex;
-  flex-direction: column;
-}
-
 [data-layout="compact"] .fold-sheet .request-form > .form-field:has([data-testid="request-amount"]) {
   order: -1;
   align-items: center;
@@ -969,35 +966,16 @@
   text-align: center;
 }
 
-/* The requested amount as Send's: large and centred, the unit switch under it. */
+/* The requested amount as Send's: large and centred, the unit switch under it. The input itself is
+   drawn as Transfer's, below. */
 [data-layout="compact"] .fold-sheet .request-form .amount-entry {
   flex-direction: column;
   align-self: stretch;
 }
 
-[data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"] {
-  width: 100%;
-  min-height: 60px;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  caret-color: var(--dw-role-accent);
-  color: var(--dw-role-text-primary);
-  font-size: 40px; /* as Transfer's amount */
-  font-weight: var(--dw-type-large-title-weight);
-  line-height: 52px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
 [data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"]::placeholder {
-  color: var(--dw-role-text-tertiary);
   font-size: var(--dw-type-title2-size);
   font-weight: var(--dw-type-body-weight);
-}
-
-[data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"]:focus-visible {
-  outline: none;
 }
 
 [data-layout="compact"] .fold-sheet .request-form .card-actions {
@@ -1093,7 +1071,8 @@
   text-align: center;
 }
 
-[data-layout="compact"] .transfer-amount-row input[data-testid="transfer-amount"] {
+[data-layout="compact"] .transfer-amount-row input[data-testid="transfer-amount"],
+[data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"] {
   width: 100%;
   min-height: 60px;
   border: 0;
@@ -1108,11 +1087,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-[data-layout="compact"] .transfer-amount-row input[data-testid="transfer-amount"]::placeholder {
+[data-layout="compact"] .transfer-amount-row input[data-testid="transfer-amount"]::placeholder,
+[data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"]::placeholder {
   color: var(--dw-role-text-tertiary);
 }
 
-[data-layout="compact"] .transfer-amount-row input[data-testid="transfer-amount"]:focus-visible {
+[data-layout="compact"] .transfer-amount-row input[data-testid="transfer-amount"]:focus-visible,
+[data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"]:focus-visible {
   outline: none;
 }
 
