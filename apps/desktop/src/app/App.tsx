@@ -353,7 +353,7 @@ function WalletChrome({
             />
             )}
           </div>
-          {money && compact && wallet && <MoneySheet walletId={wallet.walletId} swap onClose={() => setMoney(false)} />}
+          {money && compact && wallet && <MoneySheet walletId={wallet.walletId} network={network.dirName} swap onClose={() => setMoney(false)} />}
           {scanning && compact && wallet && <ScanScreen onCodes={(texts) => routeScanned(backend, network.dirName, texts)} onClose={() => ui.set({ scanner: false })} />}
         </SheetLayer.Provider>
       </div>

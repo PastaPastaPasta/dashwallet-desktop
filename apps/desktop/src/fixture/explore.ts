@@ -407,7 +407,7 @@ export function exploreHandlers(): Handlers {
     },
     explore_sync: (_a, { world }) => {
       const e = exploreOf(world);
-      if (!e.consented) throw fail("Explore's download was not agreed to.");
+      if (!e.consented) throw fail("The directory download was not agreed to.");
       e.checkedAt = Math.floor(Date.now() / 1000);
       if (offline()) e.lastError = "offline";
       else {

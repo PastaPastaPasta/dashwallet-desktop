@@ -11,6 +11,8 @@ export type ThemeChoice = ThemeName | null;
 
 /** Settings' tabs (U-04 D1). */
 export type SettingsTab = "general" | "security" | "wallets" | "coinjoin" | "backups" | "advanced" | "about";
+/** The tabs of Spend & buy (screens/explore/ExplorePage.tsx). */
+export type ExploreTabId = "spend" | "giftCards" | "atms" | "buy";
 
 /** Pay's two ways (DASHPAY §4): to a contact, or to an address. */
 
@@ -95,6 +97,8 @@ export interface UiState {
    * the clipboard. The tab takes it once. */
   psbtPrefill: { psbt: string; copied: boolean } | null;
   settingsTab: SettingsTab;
+  /** The Spend & buy tab a link to one product asks for (the money sheet, a shortcut); the page takes it once. */
+  exploreTab: ExploreTabId | null;
   /** The invitation the claim screen shows (DP5-03 D3): its stash id, and whether onboarding's
    * replayed link (`welcome`) or a link opened in a wallet (`join`) opened it; `null`: none. */
   invitation: { linkId: string; entry: "welcome" | "join" } | null;
@@ -201,6 +205,7 @@ let state: UiState = {
   toolsTab: "information",
   psbtPrefill: null,
   settingsTab: "general",
+  exploreTab: null,
   invitation: null,
   appConnect: null,
   appConnectQueue: [],
@@ -264,6 +269,9 @@ export function navigate(route: Route, patch: Partial<UiState> = {}) {
   const go = () => ui.set({ route, more: false, scanner: false, payReview: false, detail: null, activityFilter: null, dexOrderId: null, ...fresh(), ...patch });
   if (!leaveGuard?.(route, go)) go();
 }
+
+/** Opens Spend & buy on one product's tab. */
+export const openExplore = (tab: ExploreTabId) => navigate("explore", { exploreTab: tab });
 
 /** Opens the compact layout's More hub over the route, as `navigate` does: a view holding unsaved
  * work is asked first. */

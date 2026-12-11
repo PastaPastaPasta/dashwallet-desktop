@@ -1,12 +1,5 @@
-/* Explore: Where to Spend, Gift cards, ATMs and Buy Dash. The phone layout's own rules are in
+/* Spend & buy: Stores, Gift cards, ATMs and Buy Dash. The phone layout's own rules are in
    styles/compact-explore.css. */
-
-.explore-subtitle {
-  margin: 0 0 var(--dw-space-l);
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-subhead-size);
-  line-height: var(--dw-type-subhead-line);
-}
 
 .explore-glyph {
   flex: none;
