@@ -41,8 +41,52 @@
 	<key>CFBundleDisplayName</key>
 	<string>DashPay</string>
 	<key>NSCameraUsageDescription</key>
-	<string>DashPay uses the camera only while you scan a QR code, such as a payment request or a contact&apos;s code.</string>
+	<string>DashPay scans QR codes to pay, add contacts and sign in to apps.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>DashPay uses Face ID to unlock your wallet.</string>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>dashwallet://shortcut/receive</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Receive</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>arrow.down</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>dashwallet://shortcut/send</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Send</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>arrow.up</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>dashwallet://shortcut/scan</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Scan</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>qrcode.viewfinder</string>
+		</dict>
+	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>dash</string>
+				<string>pay</string>
+				<string>dashwallet</string>
+				<string>dashpay</string>
+				<string>dash-key</string>
+			</array>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).dash</string>
+		</dict>
+	</array>
 </dict>
 </plist>

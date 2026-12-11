@@ -260,7 +260,8 @@ impl NativeDevice for Phone {
                 haptics: self.native.haptics,
                 share: true,
                 native_scan: self.native.camera,
-                system_back: cfg!(target_os = "android"),
+                // Android's back; on iOS the edge swipe (shell/ios.rs).
+                system_back: true,
                 screen_protection: true,
                 notifications: true,
                 status_bar: true,

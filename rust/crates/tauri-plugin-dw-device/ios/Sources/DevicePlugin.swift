@@ -28,6 +28,7 @@ struct ShareArgs: Decodable {
 /// DashPay's iOS shims (src/lib.rs). android/src/main/java/DevicePlugin.kt has the same methods.
 class DevicePlugin: Plugin {
   private var secure = false
+  private var inactive = false
   private var cover: UIView?
 
   override func load(webview: WKWebView) {
@@ -37,11 +38,16 @@ class DevicePlugin: Plugin {
     // The web view reports env(safe-area-inset-*) itself (viewport-fit=cover): no CSS variables.
     webview.scrollView.contentInsetAdjustmentBehavior = .never
     let center = NotificationCenter.default
+    // applicationState is still .active while willResignActive is posted, and the app switcher's
+    // snapshot is taken after didEnterBackground: the events themselves say "inactive".
     center.addObserver(
-      self, selector: #selector(updateCover), name: UIApplication.willResignActiveNotification,
+      self, selector: #selector(resignActive), name: UIApplication.willResignActiveNotification,
       object: nil)
     center.addObserver(
-      self, selector: #selector(updateCover), name: UIApplication.didBecomeActiveNotification,
+      self, selector: #selector(resignActive), name: UIApplication.didEnterBackgroundNotification,
+      object: nil)
+    center.addObserver(
+      self, selector: #selector(becomeActive), name: UIApplication.didBecomeActiveNotification,
       object: nil)
     center.addObserver(
       self, selector: #selector(updateCover), name: UIScreen.capturedDidChangeNotification,
@@ -99,17 +105,26 @@ class DevicePlugin: Plugin {
     }
   }
 
+  @objc private func resignActive() {
+    inactive = true
+    updateCover()
+  }
+
+  @objc private func becomeActive() {
+    inactive = false
+    updateCover()
+  }
+
   @objc private func updateCover() {
-    let hide =
-      secure
-      && (UIApplication.shared.applicationState != .active || UIScreen.main.isCaptured)
+    let hide = secure && (inactive || UIScreen.main.isCaptured)
     guard let window = window() else { return }
     if hide && cover == nil {
-      let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
-      blur.frame = window.bounds
-      blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-      window.addSubview(blur)
-      cover = blur
+      // Opaque, in the launch screen's colour: a blur can leave large words readable.
+      let plain = UIView(frame: window.bounds)
+      plain.backgroundColor = UIColor(named: "LaunchBackground") ?? .systemBackground
+      plain.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      window.addSubview(plain)
+      cover = plain
     } else if !hide {
       cover?.removeFromSuperview()
       cover = nil
