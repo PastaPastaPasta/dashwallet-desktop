@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, openTransfer } from "./helpers";
+import { authorize, fixtureUrl, openTransfer, transferSourceNotOffered } from "./helpers";
 import { PAYEE } from "./wallet";
 
 // DEC-1058 fix round 1 (Sol's review): the cases the first batch's tests did not reach. Each test
@@ -359,8 +359,7 @@ test.describe("disabled reasons are visible and described", () => {
   test("Send and Move from Shielded say why they wait with nothing in Shielded", async ({ page }) => {
     await page.goto(fixtureUrl("shielded-empty", "light"));
     await page.getByTestId("hero-amount").waitFor();
-    await openTransfer(page, "shieldedToCore");
-    expect(await reasonOf(page, "transfer-continue")).toContain("Nothing in Shielded to send yet.");
+    await transferSourceNotOffered(page, "shielded");
     await page.getByTestId("transfer-cancel").click();
     await openTransfer(page, "coreToShielded");
     await expect(page.getByTestId("transfer-unavailable")).toHaveCount(0);

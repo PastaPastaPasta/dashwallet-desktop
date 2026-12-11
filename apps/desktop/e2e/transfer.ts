@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { MoveStage } from "../src/api/generated/types";
-import { authorize, openTransfer, type TransferRoute } from "./helpers";
+import { authorize, openTransfer, transferSourceNotOffered, type TransferRoute } from "./helpers";
 
 // Transfer's states (POLISH 25) on the fixture backend: each route × idle, unavailable, insufficient,
 // Max, confirm, in progress, done, failed and its pending lock or answer, and the sheet's own rows.
@@ -551,9 +551,7 @@ export const TRANSFER_STATES: TransferState[] = [
     id: "shieldedToCore-unavailable",
     scenario: "shielded-empty",
     go: async (page) => {
-      await openTransfer(page, "shieldedToCore");
-      await expect(page.getByTestId("transfer-unavailable")).toContainText("Nothing in Shielded to send yet.");
-      await expect(page.getByTestId("transfer-continue")).toBeDisabled();
+      await transferSourceNotOffered(page, "shielded");
       expect(await callsOf(page, "unshield_quote")).toBe(0);
     },
   },
@@ -633,9 +631,7 @@ export const TRANSFER_STATES: TransferState[] = [
     id: "shieldedToPlatform-unavailable",
     scenario: "shielded-empty",
     go: async (page) => {
-      await openTransfer(page, "shieldedToPlatform");
-      await expect(page.getByTestId("transfer-unavailable")).toContainText("Nothing in Shielded to send yet.");
-      await expect(page.getByTestId("transfer-continue")).toBeDisabled();
+      await transferSourceNotOffered(page, "shielded");
       expect(await callsOf(page, "unshield_to_platform_quote")).toBe(0);
     },
   },
@@ -740,9 +736,7 @@ export const TRANSFER_STATES: TransferState[] = [
     id: "platformToCore-unavailable",
     scenario: "platform-empty",
     go: async (page) => {
-      await openTransfer(page, "platformToCore");
-      await expect(page.getByTestId("transfer-unavailable")).toHaveText("Nothing on your Platform addresses to move yet.");
-      await expect(page.getByTestId("transfer-continue")).toBeDisabled();
+      await transferSourceNotOffered(page, "platform");
       await noMoveQuote(page);
     },
   },
@@ -750,9 +744,7 @@ export const TRANSFER_STATES: TransferState[] = [
     id: "platformToCore-insufficient",
     scenario: "platform-dust",
     go: async (page) => {
-      await openTransfer(page, "platformToCore");
-      await expect(page.getByTestId("transfer-unavailable")).toContainText("cannot be moved to your Dash wallet right now");
-      await expect(page.getByTestId("transfer-continue")).toBeDisabled();
+      await transferSourceNotOffered(page, "platform");
       await noMoveQuote(page);
     },
   },

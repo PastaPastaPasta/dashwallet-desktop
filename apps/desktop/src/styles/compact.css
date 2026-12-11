@@ -1428,3 +1428,65 @@
   stroke-width: 1.8;
   stroke-linecap: round;
 }
+
+/* ------------------------------------------------------------------ Dropdown (components/Dropdown.tsx) */
+
+/* An iPhone's pull-down menu: a raised rounded panel, rows parted by hairlines, the check before
+   the name, the trigger marked with the up-and-down chevrons. */
+[data-layout="compact"] .dropdown-menu {
+  padding: 0;
+  border-radius: 14px;
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--dw-role-text-primary) 18%, transparent), 0 0 0 0.5px var(--dw-role-separator);
+}
+
+[data-layout="compact"] .dropdown-option {
+  gap: var(--dw-space-s);
+  min-height: var(--compact-tap);
+  padding: var(--dw-space-s) var(--dw-space-m) var(--dw-space-s) var(--dw-space-s);
+  border-radius: 0;
+  font-size: var(--ph-body-size);
+  line-height: var(--ph-body-line);
+}
+
+[data-layout="compact"] .dropdown-option + .dropdown-option {
+  border-top: 0.5px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .dropdown-option:active:not([aria-disabled="true"]) {
+  background: var(--ph-pressed);
+}
+
+[data-layout="compact"] .dropdown-check {
+  color: var(--dw-role-text-primary);
+}
+
+[data-layout="compact"][data-os="ios"] .dropdown-chevron-down,
+[data-layout="compact"]:not([data-os="ios"]) .dropdown-chevron-pair {
+  display: none;
+}
+
+[data-layout="compact"][data-os="ios"] .dropdown-chevron-pair {
+  display: inline;
+}
+
+/* Android: Material's menu, a small-cornered surface without dividers, the check at the row's end
+   in the accent. */
+[data-layout="compact"][data-os="android"] .dropdown-menu {
+  padding-block: var(--dw-space-xs);
+  border-radius: 4px;
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--dw-role-text-primary) 15%, transparent), 0 1px 2px color-mix(in srgb, var(--dw-role-text-primary) 30%, transparent);
+}
+
+[data-layout="compact"][data-os="android"] .dropdown-option {
+  min-height: 48px;
+  padding-inline: var(--dw-space-m);
+}
+
+[data-layout="compact"][data-os="android"] .dropdown-option + .dropdown-option {
+  border-top: 0;
+}
+
+[data-layout="compact"][data-os="android"] .dropdown-check {
+  order: 1;
+  color: var(--dw-role-accent);
+}

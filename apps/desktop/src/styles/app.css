@@ -6645,14 +6645,16 @@ button.bell-row-open:focus-visible {
   gap: var(--dw-space-xs);
 }
 
-.transfer-end,
-.transfer-picker-item {
+.transfer-end {
+  position: relative;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--dw-space-xxs);
   min-width: 0;
   padding: var(--dw-space-sm) var(--dw-space-m);
+  padding-inline-end: calc(var(--dw-space-m) + 12px + var(--dw-space-xs));
   border: 1px solid var(--dw-role-field-stroke);
   border-radius: var(--dw-radius-text-field);
   background: var(--dw-role-field-fill);
@@ -6661,8 +6663,7 @@ button.bell-row-open:focus-visible {
   text-align: start;
 }
 
-.transfer-end[aria-expanded="true"],
-.transfer-picker-item[aria-pressed="true"] {
+.transfer-end[aria-expanded="true"] {
   border-color: var(--dw-role-accent);
 }
 
@@ -6708,17 +6709,15 @@ button.bell-row-open:focus-visible {
   opacity: 0.4;
 }
 
-.transfer-picker {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-xs);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.transfer-end-menu .dropdown-option-body {
+  gap: var(--dw-space-xxs);
 }
 
-.transfer-picker-item {
-  width: 100%;
+.transfer-end-chevron {
+  position: absolute;
+  inset-inline-end: var(--dw-space-m);
+  top: 50%;
+  translate: 0 -50%;
 }
 
 .transfer-amount-row {
@@ -7733,6 +7732,12 @@ details[open]:not(.row-menu) > summary::before,
   gap: var(--dw-space-m);
 }
 
+/* Transfer's line about the route keeps two lines' room, so a route whose line wraps moves
+   nothing under it. */
+[data-testid="transfer-body"] .topup-form > .sheet-text:first-child {
+  min-height: calc(2 * var(--dw-type-subhead-line));
+}
+
 .mix-amount-fields {
   display: contents;
 }
@@ -8702,6 +8707,114 @@ details[open]:not(.row-menu) > summary::before,
 .mg-list-height {
   min-height: var(--dw-type-footnote-line);
   margin-bottom: var(--dw-space-s);
+}
+
+/* A dropdown (components/Dropdown.tsx): its list drawn over what is under the trigger, never
+   moving it; above the trigger when there is no room below. */
+.dropdown {
+  position: relative;
+  min-width: 0;
+}
+
+.dropdown-menu {
+  position: absolute;
+  top: calc(100% + var(--dw-space-xxs));
+  inset-inline-start: 0;
+  z-index: var(--z-menu);
+  box-sizing: border-box;
+  min-width: max(100%, 220px);
+  margin: 0;
+  padding: var(--dw-space-xxs);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: var(--dw-border-floating);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card-raised);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent), 0 0 0 1px var(--dw-role-separator);
+  list-style: none;
+  animation: dropdown-in var(--dw-motion-hover) ease-out;
+}
+
+.dropdown-menu[data-align="end"] {
+  inset-inline: auto 0;
+}
+
+.dropdown-menu[data-placement="above"] {
+  top: auto;
+  bottom: calc(100% + var(--dw-space-xxs));
+}
+
+@keyframes dropdown-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.dropdown-option {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  min-height: 40px;
+  padding: var(--dw-space-xs) var(--dw-space-s);
+  border-radius: var(--dw-radius-small);
+  color: var(--dw-role-text-primary);
+  cursor: default;
+  outline: none;
+}
+
+.dropdown-option:focus-visible {
+  background: var(--dw-role-accent-tint);
+  box-shadow: inset 0 0 0 2px var(--dw-role-accent);
+}
+
+.dropdown-option[aria-disabled="true"] {
+  color: var(--dw-role-text-tertiary);
+}
+
+.dropdown-option[aria-disabled="true"] :is(.transfer-end-balance, .field-hint) {
+  color: inherit;
+}
+
+.dropdown-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--dw-role-accent);
+}
+
+.dropdown-check svg,
+.dropdown-chevron {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dropdown-check svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2;
+}
+
+.dropdown-option-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.dropdown-chevron {
+  width: 12px;
+  height: 16px;
+  color: var(--dw-role-text-tertiary);
+  stroke-width: 1.8;
+}
+
+.dropdown-chevron-pair {
+  display: none;
 }
 
 /* A "More" button's menu (mg-00.css's .mg-menu, with real menu items). */
@@ -10086,7 +10199,7 @@ button.hero-amount:hover:not(:disabled) {
   .segment,
   .filter-chip,
   .transfer-end,
-  .transfer-picker-item,
+  .dropdown-option,
   .transfer-swap,
   .currency-row,
   .marketplace-card,
@@ -10101,7 +10214,7 @@ button.hero-amount:hover:not(:disabled) {
 .tab:hover:not(:disabled):not([aria-selected="true"]),
 .segment:hover:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-checked="true"]),
 .transfer-end:hover:not(:disabled),
-.transfer-picker-item:hover:not(:disabled),
+.dropdown-option:hover:not([aria-disabled="true"]),
 .transfer-swap:hover:not(:disabled),
 .currency-row:hover:not(:disabled),
 .topup-choice:hover:not([data-disabled]):not(:has(input:disabled)):not(:has(input[aria-disabled="true"])),

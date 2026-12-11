@@ -184,6 +184,19 @@ export async function openTransfer(page: Page, route: TransferRoute) {
   await expect(body).toHaveAttribute("data-route", route);
 }
 
+/** Transfer does not offer `pool` as the source: it has nothing to move. Its From row is shown,
+ * not chosen, and the swap does not make it the source either. */
+export async function transferSourceNotOffered(page: Page, pool: "shielded" | "platform") {
+  await page.getByTestId("shortcut-transfer").click();
+  await page.getByTestId("transfer-body").waitFor();
+  await page.getByTestId("transfer-from").click();
+  await expect(page.getByTestId(`transfer-picker-${pool}`)).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("transfer-picker")).toHaveCount(0);
+  await expect(page.getByTestId("transfer-from")).not.toHaveAttribute("data-pool", pool);
+  if ((await page.getByTestId("transfer-to").getAttribute("data-pool")) === pool) await expect(page.getByTestId("transfer-swap")).toBeDisabled();
+}
+
 /** Platform → Dash wallet through Transfer, at the move's own confirmation. */
 export async function moveFromPlatform(page: Page) {
   await openTransfer(page, "platformToCore");

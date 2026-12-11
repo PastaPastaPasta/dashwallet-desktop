@@ -834,7 +834,12 @@ export class TransferModel extends Model {
   }
 
   togglePicker(end: "from" | "to") {
-    this.picking = this.picking === end ? null : end;
+    this.setPicking(this.picking === end ? null : end);
+  }
+
+  setPicking(end: "from" | "to" | null) {
+    if (this.picking === end) return;
+    this.picking = end;
     this.changed();
   }
 

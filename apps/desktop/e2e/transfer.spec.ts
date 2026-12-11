@@ -28,20 +28,83 @@ test.describe("Transfer states", () => {
   }
 });
 
-test("only the From picker shows account balances", async ({ page }) => {
+test("both menus list each balance with its amount", async ({ page }) => {
   await open(page, "funded");
   await openTransfer(page, "coreToShielded");
   const picker = page.getByTestId("transfer-picker");
 
   await page.getByTestId("transfer-to").click();
-  await expect(picker.getByRole("button", { name: /Shielded.*private payments/ })).toBeVisible();
-  await expect(picker.getByRole("button", { name: /Platform.*DashPay balance/ })).toBeVisible();
-  await expect(picker.locator(".transfer-end-balance")).toHaveCount(0);
+  await expect(picker).toHaveAttribute("role", "listbox");
+  for (const pool of ["shielded", "platform"]) {
+    await expect(picker.getByTestId(`transfer-picker-${pool}`).locator(".transfer-end-balance")).toContainText(/\d.*tDASH/);
+  }
+  await expect(picker.getByTestId("transfer-picker-mixing").locator(".transfer-end-balance")).toHaveCount(0);
 
   await page.getByTestId("transfer-from").click();
   for (const pool of ["core", "shielded", "platform"]) {
     await expect(picker.getByTestId(`transfer-picker-${pool}`).locator(".transfer-end-balance")).toContainText(/\d.*tDASH/);
   }
+});
+
+test("From and To are dropdowns over the sheet: nothing moves; keys, a click outside and a scroll close them", async ({ page }) => {
+  await open(page, "funded");
+  await openTransfer(page, "coreToShielded");
+  await fontsReady(page);
+  const ids = ["transfer-amount", "transfer-max", "transfer-continue"];
+  const boxes = () => Promise.all(ids.map((id) => page.getByTestId(id).boundingBox()));
+  const before = await boxes();
+  expect(before.every((b) => b !== null && b.height > 0)).toBe(true);
+  const from = page.getByTestId("transfer-from");
+  const menu = page.getByTestId("transfer-picker");
+
+  for (const end of ["from", "to"] as const) {
+    const trigger = page.getByTestId(`transfer-${end}`);
+    await trigger.click();
+    await expect(menu).toBeVisible();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(await boxes()).toEqual(before);
+    await trigger.click();
+    await expect(menu).toHaveCount(0);
+    expect(await boxes()).toEqual(before);
+  }
+
+  // Keys: the chosen value takes focus; arrows skip what cannot be chosen; typing finds a name;
+  // Escape closes the menu (not the sheet) and gives focus back to From.
+  await from.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("transfer-picker-core")).toBeFocused();
+  await expect(page.getByTestId("transfer-picker-core")).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("End");
+  await expect(page.getByTestId("transfer-picker-platform")).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(page.getByTestId("transfer-picker-core")).toBeFocused();
+  await page.keyboard.press("p");
+  await expect(page.getByTestId("transfer-picker-platform")).toBeFocused();
+  expect(await boxes()).toEqual(before);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByTestId("transfer-sheet")).toBeVisible();
+  await expect(from).toBeFocused();
+
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("s");
+  await expect(page.getByTestId("transfer-picker-shielded")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
+  await expect(from).toHaveAttribute("data-pool", "shielded");
+  await expect(page.getByTestId("transfer-to")).toHaveAttribute("data-pool", "core");
+  expect(await boxes()).toEqual(before);
+
+  await page.getByTestId("transfer-to").click();
+  await expect(menu).toBeVisible();
+  await page.getByTestId("transfer-sheet-header").click();
+  await expect(menu).toHaveCount(0);
+
+  await page.getByTestId("transfer-to").click();
+  await expect(menu).toBeVisible();
+  await page.locator('[data-testid="transfer-sheet"] .sheet-body').dispatchEvent("scroll");
+  await expect(menu).toHaveCount(0);
+  expect(await boxes()).toEqual(before);
 });
 
 test("the To amount appears and clears without moving the form", async ({ page }) => {
@@ -76,7 +139,7 @@ test("the To picker excludes From, including after a source change", async ({ pa
 
   await to.click();
   await expect(picker.getByTestId("transfer-picker-core")).toHaveCount(0);
-  await expect(picker.getByTestId("transfer-picker-shielded")).toHaveAttribute("aria-pressed", "true");
+  await expect(picker.getByTestId("transfer-picker-shielded")).toHaveAttribute("aria-selected", "true");
 
   await page.getByTestId("transfer-from").click();
   await picker.getByTestId("transfer-picker-shielded").click();
@@ -84,7 +147,7 @@ test("the To picker excludes From, including after a source change", async ({ pa
   await expect(to).toHaveAttribute("data-pool", "core");
   await to.click();
   await expect(picker.getByTestId("transfer-picker-shielded")).toHaveCount(0);
-  await expect(picker.getByTestId("transfer-picker-core")).toHaveAttribute("aria-pressed", "true");
+  await expect(picker.getByTestId("transfer-picker-core")).toHaveAttribute("aria-selected", "true");
 });
 
 for (const route of ["coreToShielded", "coreToPlatform"] as const) {
