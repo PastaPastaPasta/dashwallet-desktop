@@ -1,7 +1,7 @@
 // Explore's pure parts: distance units and labels, the radius steps, discounts as percentages, the
 // list queries a screen state stands for, and the Buy Dash providers.
 
-import type { AtmFilter, AtmKind, AtmQuery, BuyProvider, ExploreSort, MerchantQuery, MerchantScope, MerchantSummary, PaymentFilter } from "../api/generated/types";
+import type { AtmFilter, AtmQuery, BuyProvider, ExploreSort, MerchantQuery, MerchantScope, MerchantSummary, PaymentFilter } from "../api/generated/types";
 import { systemRegionLocale } from "../i18n";
 
 export type DistanceUnit = "km" | "mi";
@@ -32,7 +32,7 @@ export function radiusSteps(unit: DistanceUnit): { km: number; shown: number }[]
   return shown.map((n) => ({ km: unit === "mi" ? n * KM_PER_MI : n, shown: n }));
 }
 
-export const DEFAULT_RADIUS_STEP = 2;
+const DEFAULT_RADIUS_STEP = 2;
 
 /** A discount in hundredths of a percent as a short percentage: 280 → "2.8%". */
 export function discountText(bps: number, locale?: string): string {
@@ -53,7 +53,7 @@ export function filtersChanged(f: SpendFilters, scope: MerchantScope): number {
   return [f.payment !== "any", f.sort !== "distance", scope === "nearby" && f.radiusStep !== DEFAULT_RADIUS_STEP, scope !== "nearby" && f.territory !== null].filter(Boolean).length;
 }
 
-export const PAGE = 30;
+const PAGE = 30;
 
 export function merchantQuery(text: string, scope: MerchantScope, f: SpendFilters, at: { lat: number; lon: number } | null, unit: DistanceUnit, offset: number): MerchantQuery {
   return {
@@ -92,10 +92,6 @@ export function nearestLine(m: Pick<MerchantSummary, "nearest">): string | null 
   const n = m.nearest;
   if (!n) return null;
   return [n.address[0], n.city].filter(Boolean).join(", ") || null;
-}
-
-export function atmKindKey(kind: AtmKind): "explore.atm.buy" | "explore.atm.sell" | "explore.atm.buyAndSell" {
-  return kind === "buy" ? "explore.atm.buy" : kind === "sell" ? "explore.atm.sell" : "explore.atm.buyAndSell";
 }
 
 export interface BuyOption {

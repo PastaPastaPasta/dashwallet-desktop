@@ -5,10 +5,10 @@ import type { AtmFilter, AtmSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
-import { atmKindKey, atmQuery } from "../../explore/model";
+import { atmQuery } from "../../explore/model";
 import { useAtms } from "../../explore/queries";
 import { useT } from "../../i18n";
-import { EXPLORE_ICONS, Glyph20, LocationBar, PlaceSheet, RowActions, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
+import { AtmBadge, EXPLORE_ICONS, Glyph20, LocationBar, PlaceSheet, RowActions, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
 
 let lastFilter: AtmFilter = "any";
 
@@ -68,7 +68,7 @@ export function AtmsTab({ net }: { net: string }) {
                   <span className="explore-row-title">{a.name}</span>
                   <span className="explore-row-sub">{[a.address[0], a.city].filter(Boolean).join(", ")}</span>
                   <span className="explore-badges">
-                    <span className={`explore-badge ${a.kind === "sell" ? "is-gift" : "is-dash"}`}>{t(atmKindKey(a.kind))}</span>
+                    <AtmBadge kind={a.kind} />
                     {a.manufacturer && <span className="explore-row-maker">{a.manufacturer}</span>}
                   </span>
                 </span>
@@ -145,7 +145,7 @@ function AtmDetail({ atm, distance, inSheet = false }: { atm: AtmSummary; distan
           {!inSheet && <h2>{atm.name}</h2>}
           <p className="explore-muted">{[atm.manufacturer, distance && t("explore.merchant.away", { distance })].filter(Boolean).join(" · ")}</p>
           <span className="explore-badges">
-            <span className={`explore-badge ${atm.kind === "sell" ? "is-gift" : "is-dash"}`}>{t(atmKindKey(atm.kind))}</span>
+            <AtmBadge kind={atm.kind} />
           </span>
         </div>
       </header>

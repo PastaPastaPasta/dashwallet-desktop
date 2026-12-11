@@ -5,8 +5,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClie
 import * as cmd from "../api/generated/commands";
 import type { AtmQuery, Coord, ExploreStatus, MerchantQuery } from "../api/generated/types";
 
-export const exploreKeys = {
-  all: ["explore"] as const,
+const exploreKeys = {
   status: (net: string) => ["explore", net, "status"] as const,
   merchants: (net: string, q: Omit<MerchantQuery, "offset">) => ["explore", net, "merchants", q] as const,
   merchant: (net: string, id: string, at: Coord | null) => ["explore", net, "merchant", id, at] as const,
@@ -19,6 +18,14 @@ export const exploreKeys = {
 // These are local IPC calls; the sync reports "offline" itself. React Query's default pauses them
 // while the browser reports no network, which would leave the screen waiting.
 const LOCAL = { networkMode: "always" } as const;
+
+/** Paged lists: the next page starts after the last row read, until `total`. */
+const PAGED = {
+  ...LOCAL,
+  initialPageParam: 0,
+  getNextPageParam: (last: { items: unknown[]; total: number; offset: number }) => (last.offset + last.items.length < last.total ? last.offset + last.items.length : undefined),
+  staleTime: 5 * 60_000,
+} as const;
 
 export function useExploreStatus(net: string) {
   return useQuery({ queryKey: exploreKeys.status(net), queryFn: () => cmd.exploreStatus(), staleTime: Infinity, ...LOCAL });
@@ -55,13 +62,10 @@ export function useExploreConsent(net: string) {
 export function useMerchants(net: string, q: MerchantQuery, enabled: boolean) {
   const { offset: _offset, ...key } = q;
   return useInfiniteQuery({
-    ...LOCAL,
+    ...PAGED,
     queryKey: exploreKeys.merchants(net, key),
     queryFn: ({ pageParam }) => cmd.exploreMerchants({ ...q, offset: pageParam }),
-    initialPageParam: 0,
-    getNextPageParam: (last) => (last.offset + last.items.length < last.total ? last.offset + last.items.length : undefined),
     enabled,
-    staleTime: 5 * 60_000,
     placeholderData: (prev) => prev,
   });
 }
@@ -69,13 +73,10 @@ export function useMerchants(net: string, q: MerchantQuery, enabled: boolean) {
 export function useAtms(net: string, q: AtmQuery, enabled: boolean) {
   const { offset: _offset, ...key } = q;
   return useInfiniteQuery({
-    ...LOCAL,
+    ...PAGED,
     queryKey: exploreKeys.atms(net, key),
     queryFn: ({ pageParam }) => cmd.exploreAtms({ ...q, offset: pageParam }),
-    initialPageParam: 0,
-    getNextPageParam: (last) => (last.offset + last.items.length < last.total ? last.offset + last.items.length : undefined),
     enabled,
-    staleTime: 5 * 60_000,
     placeholderData: (prev) => prev,
   });
 }

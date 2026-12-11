@@ -3,12 +3,12 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import * as cmd from "../../api/generated/commands";
-import type { ExploreAction, RowKind } from "../../api/generated/types";
+import type { AtmKind, ExploreAction, MerchantSummary, RowKind } from "../../api/generated/types";
 import { device, type GeoPoint } from "../../app/device";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
-import { distanceNumber, distanceUnit, monogram, monogramTone, type DistanceUnit } from "../../explore/model";
+import { discountText, distanceNumber, distanceUnit, monogram, monogramTone, type DistanceUnit } from "../../explore/model";
 import { useMerchantLogo, usePlaces } from "../../explore/queries";
 import { useT } from "../../i18n";
 
@@ -86,6 +86,24 @@ export function ExploreLogo({ net, id, name, hasLogo, size = "row" }: { net: str
   );
 }
 
+// ------------------------------------------------------------------ badges
+
+/** "Dash accepted" or "Gift card", and the discount when there is one. */
+export function MerchantBadges({ m }: { m: Pick<MerchantSummary, "payment" | "discountBps"> }) {
+  const t = useT();
+  return (
+    <span className="explore-badges">
+      {m.payment === "dash" ? <span className="explore-badge is-dash">{t("explore.merchant.dash")}</span> : <span className="explore-badge is-gift">{t("explore.merchant.giftCard")}</span>}
+      {m.discountBps > 0 && <span className="explore-badge is-discount">{t("explore.merchant.discount", { percent: discountText(m.discountBps) })}</span>}
+    </span>
+  );
+}
+
+export function AtmBadge({ kind }: { kind: AtmKind }) {
+  const t = useT();
+  return <span className={`explore-badge ${kind === "sell" ? "is-gift" : "is-dash"}`}>{t(`explore.atm.${kind}`)}</span>;
+}
+
 // ------------------------------------------------------------------ distance
 
 export function useDistance(): (km: number | null | undefined) => string | null {
@@ -96,7 +114,7 @@ export function useDistance(): (km: number | null | undefined) => string | null 
 
 // ------------------------------------------------------------------ location
 
-export interface ExploreSpot {
+interface ExploreSpot {
   at: GeoPoint;
   /** A place's name; `null` for the device's own fix. */
   label: string | null;
@@ -118,7 +136,7 @@ function readSavedSpot(): ExploreSpot | null {
   }
 }
 
-export function setExploreSpot(next: ExploreSpot | null) {
+function setExploreSpot(next: ExploreSpot | null) {
   spot = next;
   try {
     if (next?.label) localStorage.setItem(SPOT_KEY, JSON.stringify(next));
@@ -231,7 +249,7 @@ export function PlaceSheet({ net, onClose }: { net: string; onClose: () => void 
 
 /** Website, call and directions for a directory row, through `explore_open` (the URL is built in
  * Rust from the row). Directions go to the OS's maps app first where the shell offers one. */
-export function useOpenRow() {
+function useOpenRow() {
   const t = useT();
   return async (kind: RowKind, id: number, action: ExploreAction, target?: { lat: number; lon: number; label: string }) => {
     const run = () => cmd.exploreOpen(kind, id, action);

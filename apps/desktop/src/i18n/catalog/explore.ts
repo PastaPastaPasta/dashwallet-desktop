@@ -9,13 +9,13 @@ export const explore = {
   },
   setup: {
     title: "Find places that take Dash",
-    body: "Explore downloads the merchant and ATM directory that Dash Core Group publishes for the DashPay wallets, about {size}. After that it works offline.",
-    who: "The file comes from Google Firebase Storage ({host}). Google sees your IP address, as with any download. Your searches and your location stay on this device.",
+    body: "Explore downloads the merchant and ATM directory that Dash Core Group publishes for the DashPay wallets, about {size}. After that, search and the lists work offline.",
+    who: "The file comes from Google Firebase Storage ({host}). Merchant logos load as you browse, from Google, CTX and PiggyCards. Each sees your IP address, as with any download. Your searches and your location stay on this device.",
     agree: "Download the directory",
-    notNow: "Not now",
     downloading: "Downloading the directory…",
     downloadingHint: "About {size}. You can keep using the wallet.",
     failedTitle: "The directory could not be downloaded",
+    unreadableTitle: "Explore could not open the directory",
     retry: "Try again",
   },
   errors: {
@@ -69,7 +69,6 @@ export const explore = {
   filters: {
     open: "Filters",
     title: "Filters",
-    count: { one: "{count} filter", other: "{count} filters" },
     payment: "Payment",
     paymentAny: "Any",
     paymentDash: "Pay with Dash",
@@ -126,14 +125,11 @@ export const explore = {
     noLocations: "This merchant sells online only.",
     notFound: "This merchant is no longer in the directory.",
     openFailed: "That could not be opened on this device.",
-    close: "Close",
   },
   atm: {
     buy: "Buy Dash",
     sell: "Sell Dash",
     buyAndSell: "Buy and sell",
-    by: "{manufacturer}",
-    title: "ATM",
     hint: "Fees and limits are set by the ATM operator. Check them on the machine before you pay.",
   },
   giftCards: {
@@ -148,7 +144,6 @@ export const explore = {
     agree: "Turn on gift cards",
   },
   buy: {
-    title: "How to get Dash",
     swapTitle: "Swap in DashPay",
     swapBody: "Trade Bitcoin, USDC or other coins for Dash without an account. The swap runs in this app.",
     swapAction: "Open Swap",
@@ -160,7 +155,6 @@ export const explore = {
     uphold: "Bank transfer or card, with an Uphold account.",
     coinbase: "Bank transfer or card, with a Coinbase account.",
     kraken: "Bank transfer or card, with a Kraken account.",
-    open: "Open {provider}",
     addressCopied: "Your Dash address is copied. Paste it when {provider} asks where to send your Dash.",
     addressNote: "When you open a provider, DashPay copies your receiving address so you can paste it there.",
     atmsTitle: "Pay cash at an ATM",

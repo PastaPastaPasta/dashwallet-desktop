@@ -9,7 +9,7 @@ import { discountText, providerName } from "../../explore/model";
 import { useMerchant } from "../../explore/queries";
 import { useT } from "../../i18n";
 import type { OpenGiftCards } from "./ExplorePage";
-import { ExploreLogo, RowActions, useDistance } from "./parts";
+import { ExploreLogo, MerchantBadges, RowActions, useDistance } from "./parts";
 
 export function MerchantDetailView({ net, id, at, onGiftCards, inSheet = false }: { net: string; id: string; at: Coord | null; onGiftCards: OpenGiftCards; inSheet?: boolean }) {
   const t = useT();
@@ -49,10 +49,7 @@ function Detail({ net, d, onGiftCards, inSheet }: { net: string; d: MerchantDeta
             {kindLine}
             {nearest?.distanceKm != null && ` · ${t("explore.merchant.away", { distance: distance(nearest.distanceKm) ?? "" })}`}
           </p>
-          <span className="explore-badges">
-            {dash ? <span className="explore-badge is-dash">{t("explore.merchant.dash")}</span> : <span className="explore-badge is-gift">{t("explore.merchant.giftCard")}</span>}
-            {m.discountBps > 0 && <span className="explore-badge is-discount">{t("explore.merchant.discount", { percent: discountText(m.discountBps) })}</span>}
-          </span>
+          <MerchantBadges m={m} />
         </div>
       </header>
 

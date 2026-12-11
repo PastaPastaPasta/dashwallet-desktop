@@ -19,12 +19,18 @@
   color: var(--dw-c-black);
 }
 
-.gift-barcode-bars {
-  display: block;
-  color: var(--dw-c-black);
+.gift-barcode-box {
+  display: flex;
+  justify-content: center;
   width: 100%;
   max-width: 320px;
-  height: 88px;
+  min-height: 88px;
+}
+
+.gift-barcode-bars {
+  display: block;
+  flex: none;
+  color: var(--dw-c-black);
 }
 
 .gift-barcode-ground {
@@ -35,9 +41,9 @@
   padding: var(--dw-space-xl);
 }
 
-.gift-barcode-paper.is-large .gift-barcode-bars {
+.gift-barcode-paper.is-large .gift-barcode-box {
   max-width: 100%;
-  height: 140px;
+  min-height: 140px;
 }
 
 .gift-barcode-text {

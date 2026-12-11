@@ -135,15 +135,22 @@ export const device = {
     if (bridge.locate) return bridge.locate().catch((): Located => ({ kind: "unavailable" }));
     const geo = nav?.geolocation;
     if (!geo) return { kind: "unavailable" };
+    // The timeout below does not count the wait for a permission answer, which a web view may
+    // never give: the app's own limit keeps the sheet from waiting forever.
     return new Promise<Located>((done) => {
+      const giveUp = setTimeout(() => done({ kind: "unavailable" }), 20_000);
+      const finish = (l: Located) => {
+        clearTimeout(giveUp);
+        done(l);
+      };
       try {
         geo.getCurrentPosition(
-          (p) => done({ kind: "found", at: { lat: p.coords.latitude, lon: p.coords.longitude } }),
-          (e) => done({ kind: e.code === 1 ? "denied" : "unavailable" }),
+          (p) => finish({ kind: "found", at: { lat: p.coords.latitude, lon: p.coords.longitude } }),
+          (e) => finish({ kind: e.code === 1 ? "denied" : "unavailable" }),
           { enableHighAccuracy: false, timeout: 10_000, maximumAge: 10 * 60_000 },
         );
       } catch {
-        done({ kind: "unavailable" });
+        finish({ kind: "unavailable" });
       }
     });
   },

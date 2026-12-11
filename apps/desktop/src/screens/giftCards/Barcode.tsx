@@ -3,7 +3,7 @@
 // with the card number and PIN large below. Other symbologies fall back to reading the number out.
 
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import * as cmd from "../../api/generated/commands";
 import type { GiftBarcode } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
@@ -13,17 +13,49 @@ import { code128Bars } from "../../explore/barcode";
 import { useT } from "../../i18n";
 import "./barcode.css";
 
+/** Whole device pixels per module that fit `room` CSS pixels: a scanner misreads bars whose
+ * widths round unevenly. */
+function moduleSize(room: number, modules: number): number {
+  const dpr = window.devicePixelRatio || 1;
+  return Math.max(1, Math.floor((room * dpr) / modules)) / dpr;
+}
+
 function Bars({ content, height }: { content: string; height: number }) {
   const t = useT();
   const drawn = code128Bars(content);
+  const box = useRef<HTMLSpanElement>(null);
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setRoom(el.clientWidth);
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(el);
+    return () => observer?.disconnect();
+  }, []);
   if (!drawn) return null;
   return (
-    <svg className="gift-barcode-bars" viewBox={`0 0 ${drawn.width} ${height}`} preserveAspectRatio="none" role="img" aria-label={t("explore.barcode.label")} shapeRendering="crispEdges" data-testid="gift-barcode-bars">
-      <rect className="gift-barcode-ground" width={drawn.width} height={height} />
-      {drawn.bars.map(([x, w]) => (
-        <rect key={x} x={x} width={w} height={height} fill="currentColor" />
-      ))}
-    </svg>
+    <span ref={box} className="gift-barcode-box">
+      {room > 0 && (
+        <svg
+          className="gift-barcode-bars"
+          width={drawn.width * moduleSize(room, drawn.width)}
+          height={height}
+          viewBox={`0 0 ${drawn.width} ${height}`}
+          preserveAspectRatio="none"
+          role="img"
+          aria-label={t("explore.barcode.label")}
+          shapeRendering="crispEdges"
+          data-testid="gift-barcode-bars"
+        >
+          <rect className="gift-barcode-ground" width={drawn.width} height={height} />
+          {drawn.bars.map(([x, w]) => (
+            <rect key={x} x={x} width={w} height={height} fill="currentColor" />
+          ))}
+        </svg>
+      )}
+    </span>
   );
 }
 
@@ -35,7 +67,7 @@ function Qr({ content, size }: { content: string; size: number }) {
 }
 
 /** Whether this app can draw the barcode. */
-export function drawable(b: GiftBarcode | null | undefined): b is GiftBarcode {
+function drawable(b: GiftBarcode | null | undefined): b is GiftBarcode {
   return !!b && (b.format === "qr" || (b.format === "code128" && code128Bars(b.content) !== null));
 }
 

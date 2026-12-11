@@ -7,12 +7,12 @@ import type { MerchantScope, MerchantSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
-import { DEFAULT_SPEND_FILTERS, discountText, distanceUnit, filtersChanged, merchantQuery, nearestLine, radiusSteps, type SpendFilters } from "../../explore/model";
+import { DEFAULT_SPEND_FILTERS, distanceUnit, filtersChanged, merchantQuery, nearestLine, radiusSteps, type SpendFilters } from "../../explore/model";
 import { useMerchants, useTerritories } from "../../explore/queries";
 import { useT } from "../../i18n";
 import type { OpenGiftCards } from "./ExplorePage";
 import { MerchantDetailView } from "./MerchantDetail";
-import { EXPLORE_ICONS, ExploreLogo, Glyph20, LocationBar, PlaceSheet, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
+import { EXPLORE_ICONS, ExploreLogo, Glyph20, LocationBar, MerchantBadges, PlaceSheet, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
 
 let lastScope: MerchantScope = "nearby";
 let lastFilters: SpendFilters = DEFAULT_SPEND_FILTERS;
@@ -39,7 +39,8 @@ export function SpendTab({ net, onGiftCards }: { net: string; onGiftCards: OpenG
     setFiltersState(f);
   };
   const needsPlace = scope === "nearby" && !spot;
-  const q = merchantQuery(query, scope, filters, scope === "online" ? null : (spot?.at ?? null), unit, 0);
+  const at = scope === "online" ? null : (spot?.at ?? null);
+  const q = merchantQuery(query, scope, filters, at, unit, 0);
   const list = useMerchants(net, q, !needsPlace);
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   const total = list.data?.pages[0]?.total ?? 0;
@@ -129,7 +130,6 @@ export function SpendTab({ net, onGiftCards }: { net: string; onGiftCards: OpenG
       </>
     );
 
-  const at = scope === "online" ? null : (spot?.at ?? null);
   return (
     <div className={split ? "explore-split" : "explore-stack"}>
       <div className="explore-list-pane">
@@ -158,7 +158,7 @@ export function SpendTab({ net, onGiftCards }: { net: string; onGiftCards: OpenG
   );
 }
 
-export function MerchantRow({ net, m, selected, onOpen, distance }: { net: string; m: MerchantSummary; selected: boolean; onOpen: () => void; distance: string | null }) {
+function MerchantRow({ net, m, selected, onOpen, distance }: { net: string; m: MerchantSummary; selected: boolean; onOpen: () => void; distance: string | null }) {
   const t = useT();
   const line = m.kind === "online" ? t("explore.merchant.online") : nearestLine(m);
   return (
@@ -168,10 +168,7 @@ export function MerchantRow({ net, m, selected, onOpen, distance }: { net: strin
         <span className="explore-row-text">
           <span className="explore-row-title">{m.name}</span>
           <span className="explore-row-sub">{line}</span>
-          <span className="explore-badges">
-            {m.payment === "dash" ? <span className="explore-badge is-dash">{t("explore.merchant.dash")}</span> : <span className="explore-badge is-gift">{t("explore.merchant.giftCard")}</span>}
-            {m.discountBps > 0 && <span className="explore-badge is-discount">{t("explore.merchant.discount", { percent: discountText(m.discountBps) })}</span>}
-          </span>
+          <MerchantBadges m={m} />
         </span>
         <span className="explore-row-end">
           {distance && <span className="explore-row-distance">{distance}</span>}

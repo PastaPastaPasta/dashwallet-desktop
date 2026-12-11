@@ -17,7 +17,7 @@ import { EXPLORE_ICONS, Glyph20 } from "./parts";
 import { SpendTab } from "./Spend";
 import "./explore.css";
 
-export type ExploreTab = "spend" | "giftCards" | "atms" | "buy";
+type ExploreTab = "spend" | "giftCards" | "atms" | "buy";
 const TABS: ExploreTab[] = ["spend", "giftCards", "atms", "buy"];
 
 // The tab lasts while the app runs: Back to Explore returns to it. The first time, someone who
@@ -36,6 +36,12 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
     lastTab = next;
     setTabState(next);
   };
+  // A merchant's "Buy a gift card" opens the tab searching for it; choosing the tab yourself
+  // does not repeat an older search.
+  const selectTab = (next: ExploreTab) => {
+    setGiftSearch((g) => (g ? { name: "", n: g.n + 1 } : g));
+    setTab(next);
+  };
   const openGiftCards: OpenGiftCards = (name) => {
     setGiftSearch((g) => ({ name, n: (g?.n ?? 0) + 1 }));
     setTab("giftCards");
@@ -44,13 +50,13 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
   return (
     <Page route="explore">
       <p className="explore-subtitle">{t("explore.subtitle")}</p>
-      <Tabs label={t("explore.tabs.label")} tabs={TABS.map((id) => ({ id, title: t(`explore.tabs.${id}`) }))} current={tab} onSelect={setTab} testId="explore-tabs">
+      <Tabs label={t("explore.tabs.label")} tabs={TABS.map((id) => ({ id, title: t(`explore.tabs.${id}`) }))} current={tab} onSelect={selectTab} testId="explore-tabs">
         {tab === "spend" && (
           <ExploreGate net={net}>
             <SpendTab net={net} onGiftCards={openGiftCards} />
           </ExploreGate>
         )}
-        {tab === "giftCards" && <GiftCardsTab key={giftSearch?.n ?? 0} wallet={wallet} network={network} search={giftSearch?.name} />}
+        {tab === "giftCards" && <GiftCardsTab key={giftSearch?.n ?? 0} wallet={wallet} network={network} search={giftSearch?.name || undefined} />}
         {tab === "atms" && (
           <ExploreGate net={net}>
             <AtmsTab net={net} />
@@ -64,7 +70,7 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
 
 const SIZE = "14 MB";
 
-export function syncErrorKey(e: SyncError | null | undefined): `explore.errors.${SyncError | "generic"}` {
+function syncErrorKey(e: SyncError | null | undefined): `explore.errors.${SyncError | "generic"}` {
   return `explore.errors.${e ?? "generic"}`;
 }
 
@@ -86,6 +92,18 @@ function ExploreGate({ net, children }: { net: string; children: ReactNode }) {
     sync.mutate(false);
   }, [s?.consented, net]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  if (!s && status.isError)
+    return (
+      <section className="explore-setup card-l1" data-testid="explore-status-failed" role="alert">
+        <h2 className="explore-setup-title">{t("explore.setup.unreadableTitle")}</h2>
+        <p>{t("explore.errors.generic")}</p>
+        <div className="explore-setup-actions">
+          <DashButton variant="filledBlue" size="large" fill data-testid="explore-status-retry" disabled={status.isFetching} onClick={() => void status.refetch()}>
+            {t("explore.setup.retry")}
+          </DashButton>
+        </div>
+      </section>
+    );
   if (!s) return <div className="explore-gate-placeholder" aria-busy="true" />;
 
   if (!s.consented)
@@ -182,7 +200,7 @@ function DirectoryFooter({ net }: { net: string }) {
         >
           {sync.isPending ? t("explore.footer.checking") : asked && !failed && sync.isSuccess ? t("explore.footer.upToDate") : t("explore.footer.update")}
         </DashButton>
-        <DashButton variant="plainRed" size="small" data-testid="explore-remove" onClick={() => setConfirm(true)}>
+        <DashButton variant="plainRed" size="small" data-testid="explore-remove" disabled={consent.isPending} onClick={() => setConfirm(true)}>
           {t("explore.footer.remove")}
         </DashButton>
       </span>

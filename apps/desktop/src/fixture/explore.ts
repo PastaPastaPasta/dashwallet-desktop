@@ -261,7 +261,7 @@ function installedOrThrow(w: World) {
   if (!exploreOf(w).installed) throw fail("The directory is not downloaded.");
 }
 
-export function kmBetween(a: Coord, b: Coord): number {
+function kmBetween(a: Coord, b: Coord): number {
   const rad = Math.PI / 180;
   const dLat = (b.lat - a.lat) * rad;
   const dLon = (b.lon - a.lon) * rad;

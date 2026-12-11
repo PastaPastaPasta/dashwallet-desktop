@@ -71,7 +71,7 @@ export function BuyDashTab({ wallet, network, onAtms }: { wallet: WalletSummary;
           {BUY_OPTIONS.map((o) => (
             <li key={o.id}>
               <button type="button" className="explore-row" data-testid={`explore-buy-${o.id}`} disabled={busy !== null} onClick={() => void open(o.id, o.name)}>
-                <span className={`explore-logo is-row is-provider provider-${o.id}`} aria-hidden="true">
+                <span className="explore-logo is-row is-provider" aria-hidden="true">
                   {o.name[0]}
                 </span>
                 <span className="explore-row-text">
