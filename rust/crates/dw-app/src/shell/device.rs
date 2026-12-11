@@ -220,6 +220,9 @@ pub trait NativeDevice: Send + Sync {
     fn notify(&self, _title: &str, _body: &str) -> DeviceResult<()> {
         unsupported()
     }
+    /// The renderer's first frame worth showing is up: a launch screen the
+    /// shell keeps over the window goes (iOS).
+    fn launch_done(&self) {}
 }
 
 /// The desktop: its facts, no native calls.

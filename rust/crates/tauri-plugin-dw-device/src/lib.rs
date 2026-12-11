@@ -156,6 +156,13 @@ impl<R: Runtime> DwDevice<R> {
             .map(drop)
     }
 
+    /// iOS: lifts the copy of the launch screen the plugin keeps over the
+    /// window while the renderer starts (`DevicePlugin.launchDone`).
+    pub fn launch_done(&self) -> Result<()> {
+        self.call::<serde_json::Value>("launchDone", serde_json::json!({}))
+            .map(drop)
+    }
+
     /// Keeps the window out of screenshots and recordings (Android:
     /// `FLAG_SECURE`), or covers it whenever the app is not active (the app
     /// switcher's snapshot) and while the screen is captured (iOS, which

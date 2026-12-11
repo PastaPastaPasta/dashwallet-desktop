@@ -1,6 +1,7 @@
 import SwiftRs
 import Tauri
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import WebKit
 
 struct PingArgs: Decodable {
@@ -56,9 +57,48 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
     center.addObserver(
       self, selector: #selector(updateCover), name: UIScreen.capturedDidChangeNotification,
       object: nil)
+    coverLaunch()
     installQuickActions()
     followKeyboard(webview)
     installBackSwipe(webview)
+  }
+
+  // MARK: launch cover
+
+  /// The launch screen stays up, as the system's copy of LaunchScreen.storyboard, until the renderer
+  /// has drawn its first frame worth showing (`launchDone`, from dw-app's `startup_mark("ready")`):
+  /// the web view's own loading frames are never seen, and the launch screen fades into the lock
+  /// screen or Home. If the renderer never says so, it goes after `launchCoverLimit`.
+  private var launchCover: UIView?
+  private static let launchCoverLimit: TimeInterval = 8
+
+  private func coverLaunch() {
+    DispatchQueue.main.async {
+      guard self.launchCover == nil, let window = self.window(),
+        let cover = UIStoryboard(name: "LaunchScreen", bundle: nil).instantiateInitialViewController()?.view
+      else { return }
+      cover.frame = window.bounds
+      cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      window.addSubview(cover)
+      self.launchCover = cover
+      DispatchQueue.main.asyncAfter(deadline: .now() + Self.launchCoverLimit) { self.uncoverLaunch() }
+    }
+  }
+
+  private func uncoverLaunch() {
+    guard let cover = launchCover else { return }
+    launchCover = nil
+    UIView.animate(
+      withDuration: 0.18, delay: 0, options: .curveEaseOut, animations: { cover.alpha = 0 },
+      completion: { _ in cover.removeFromSuperview() })
+  }
+
+  /// The renderer's first frame worth showing is on screen.
+  @objc public func launchDone(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      self.uncoverLaunch()
+      invoke.resolve()
+    }
   }
 
   // MARK: back swipe
@@ -67,18 +107,33 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
   /// controller. The renderer keeps one history entry while it can go back (`installSystemBack` in
   /// app/navigation.ts), so `canGoBack` says whether there is anything to go back to, and
   /// `history.back()` runs the renderer's own back. WebKit's own swipe stays off: it skips entries a
-  /// script pushed outside a tap, which the guard entry often is.
+  /// script pushed outside a tap, which the guard entry often is. As on iOS, a tab's root has no
+  /// back swipe: the renderer marks what back would do (`data-back` on <html>), and a swipe that
+  /// would only switch to the Home tab does nothing.
   ///
-  /// The previous page does not exist until the renderer shows it, so while the finger moves a
-  /// snapshot of the current page slides over the canvas colour; on release the renderer goes back
-  /// under the snapshot, which slides away. A cancelled swipe slides back. As on iOS, a tab's root
-  /// has no back swipe: the renderer marks what back would do (`data-back` on <html>), and a swipe
-  /// that would only switch to the Home tab does nothing.
+  /// The previous page is not in the web view while the current one is, so the plugin keeps
+  /// pictures of the pages under it: every touch takes a snapshot, and when a touch finds the
+  /// renderer one step deeper (`data-depth`), the previous touch's snapshot was the page it left.
+  /// The swipe moves a snapshot of the current page off a dimmed, slightly offset picture of that
+  /// page, as UIKit does; on release the renderer goes back underneath, and the pictures go once it
+  /// has drawn. A page reached without a touch (a link) has no picture: the canvas colour stands in.
   private weak var swipedWebView: WKWebView?
   private var swipePage: UIView?
-  private var swipeRefused = false
   private var swipeBackdrop: UIView?
+  private var swipeUnder: UIView?
+  private var swipeDim: UIView?
+  private var swipeRefused = false
   private static let swipeEdge: CGFloat = 24
+  /// How far left the page under starts, as a share of the width (UIKit's parallax).
+  private static let underParallax: CGFloat = 0.3
+
+  private struct PagePicture {
+    let depth: Int
+    let view: UIView
+  }
+  private var pictures: [PagePicture] = []
+  private var lastTouchPicture: UIView?
+  private var lastTouchDepth = 0
 
   private func installBackSwipe(_ webview: WKWebView) {
     swipedWebView = webview
@@ -87,10 +142,36 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
     pan.cancelsTouchesInView = false
     pan.delaysTouchesEnded = false
     pan.delegate = self
-    DispatchQueue.main.async { (webview.superview ?? webview).addGestureRecognizer(pan) }
+    let watcher = TouchWatcher { [weak self] in self?.touched() }
+    watcher.delegate = self
+    DispatchQueue.main.async {
+      let host = webview.superview ?? webview
+      host.addGestureRecognizer(pan)
+      host.addGestureRecognizer(watcher)
+    }
+  }
+
+  /// A finger came down: a picture of the page as it is, and the renderer's depth, which says
+  /// whether the last touch pushed a page (its picture is then the page under) or a page was left.
+  private func touched() {
+    guard let webview = swipedWebView, swipePage == nil else { return }
+    let picture = webview.snapshotView(afterScreenUpdates: false)
+    webview.evaluateJavaScript("Number(document.documentElement.dataset.depth ?? 0)") { [weak self] value, _ in
+      guard let self else { return }
+      let depth = (value as? NSNumber)?.intValue ?? 0
+      if depth > self.lastTouchDepth, let under = self.lastTouchPicture {
+        self.pictures.removeAll { $0.depth >= self.lastTouchDepth }
+        self.pictures.append(PagePicture(depth: self.lastTouchDepth, view: under))
+        if self.pictures.count > 8 { self.pictures.removeFirst() }
+      }
+      self.pictures.removeAll { $0.depth >= depth }
+      self.lastTouchPicture = picture
+      self.lastTouchDepth = depth
+    }
   }
 
   func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+    if recognizer is TouchWatcher { return true }
     guard let pan = recognizer as? UIPanGestureRecognizer, let view = pan.view,
       let webview = swipedWebView, webview.canGoBack
     else { return false }
@@ -104,10 +185,38 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
     shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
   ) -> Bool { true }
 
+  private func clearSwipe(animated: Bool) {
+    let views = [swipePage, swipeBackdrop]
+    swipePage = nil
+    swipeBackdrop = nil
+    swipeUnder = nil
+    swipeDim = nil
+    guard animated else { return views.forEach { $0?.removeFromSuperview() } }
+    UIView.animate(
+      withDuration: 0.12, animations: { views.forEach { $0?.alpha = 0 } },
+      completion: { _ in views.forEach { $0?.removeFromSuperview() } })
+  }
+
+  /// Runs `done` once the renderer has drawn two frames (its back is on screen), or after a limit.
+  private func afterRendererDraws(_ webview: WKWebView, _ done: @escaping () -> Void) {
+    var called = false
+    let once = {
+      if called { return }
+      called = true
+      done()
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: once)
+    webview.callAsyncJavaScript(
+      "await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));",
+      arguments: [:], in: nil, in: .page
+    ) { _ in DispatchQueue.main.async(execute: once) }
+  }
+
   @objc private func backSwipe(_ pan: UIPanGestureRecognizer) {
     guard let webview = swipedWebView, let host = webview.superview else { return }
     let width = max(webview.bounds.width, 1)
     let moved = max(0, pan.translation(in: host).x)
+    let progress = min(1, moved / width)
     if pan.state == .began { swipeRefused = false }
     if swipeRefused { return }
     switch pan.state {
@@ -117,19 +226,24 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
         // Only a tab switch: drop the slide without going back.
         self.swipeRefused = true
         let page = self.swipePage
-        let backdrop = self.swipeBackdrop
-        self.swipePage = nil
-        self.swipeBackdrop = nil
         UIView.animate(
           withDuration: 0.15, animations: { page?.transform = .identity },
-          completion: { _ in
-            page?.removeFromSuperview()
-            backdrop?.removeFromSuperview()
-          })
+          completion: { _ in self.clearSwipe(animated: false) })
       }
       guard let page = webview.snapshotView(afterScreenUpdates: false) else { return }
       let backdrop = UIView(frame: webview.frame)
       backdrop.backgroundColor = UIColor(named: "LaunchBackground") ?? .systemBackground
+      backdrop.clipsToBounds = true
+      if let under = pictures.last(where: { $0.depth == lastTouchDepth - 1 })?.view {
+        under.frame = backdrop.bounds
+        under.transform = CGAffineTransform(translationX: -width * Self.underParallax, y: 0)
+        backdrop.addSubview(under)
+        swipeUnder = under
+      }
+      let dim = UIView(frame: backdrop.bounds)
+      dim.backgroundColor = UIColor.black.withAlphaComponent(0.12)
+      backdrop.addSubview(dim)
+      swipeDim = dim
       page.frame = webview.frame
       page.layer.shadowColor = UIColor.black.cgColor
       page.layer.shadowOpacity = 0.25
@@ -141,28 +255,38 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
       swipePage = page
     case .changed:
       swipePage?.transform = CGAffineTransform(translationX: moved, y: 0)
+      swipeUnder?.transform = CGAffineTransform(
+        translationX: -width * Self.underParallax * (1 - progress), y: 0)
+      swipeDim?.alpha = 1 - progress
     case .ended where moved > width * 0.3 || pan.velocity(in: host).x > 600:
+      // The renderer goes back under the pictures; they go once it has drawn.
       webview.evaluateJavaScript("history.back()", completionHandler: nil)
-      swipeBackdrop?.removeFromSuperview()
-      swipeBackdrop = nil
       let page = swipePage
-      swipePage = nil
+      let under = swipeUnder
+      let dim = swipeDim
       UIView.animate(
-        withDuration: 0.22, delay: 0, options: .curveEaseOut,
-        animations: { page?.transform = CGAffineTransform(translationX: width, y: 0) },
-        completion: { _ in page?.removeFromSuperview() })
+        withDuration: 0.25, delay: 0, options: .curveEaseOut,
+        animations: {
+          page?.transform = CGAffineTransform(translationX: width, y: 0)
+          under?.transform = .identity
+          dim?.alpha = 0
+        },
+        completion: { _ in
+          page?.isHidden = true
+          self.afterRendererDraws(webview) { self.clearSwipe(animated: true) }
+        })
     case .ended, .cancelled, .failed:
       let page = swipePage
-      let backdrop = swipeBackdrop
-      swipePage = nil
-      swipeBackdrop = nil
+      let under = swipeUnder
+      let dim = swipeDim
       UIView.animate(
         withDuration: 0.2, delay: 0, options: .curveEaseOut,
-        animations: { page?.transform = .identity },
-        completion: { _ in
-          page?.removeFromSuperview()
-          backdrop?.removeFromSuperview()
-        })
+        animations: {
+          page?.transform = .identity
+          under?.transform = CGAffineTransform(translationX: -width * Self.underParallax, y: 0)
+          dim?.alpha = 1
+        },
+        completion: { _ in self.clearSwipe(animated: false) })
     default:
       break
     }
@@ -354,3 +478,22 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
 func initPlugin() -> Plugin {
   return DevicePlugin()
 }
+
+/// Calls `began` when a finger comes down, then steps aside: it never takes a touch from the page.
+final class TouchWatcher: UIGestureRecognizer {
+  private let began: () -> Void
+
+  init(began: @escaping () -> Void) {
+    self.began = began
+    super.init(target: nil, action: nil)
+    cancelsTouchesInView = false
+    delaysTouchesBegan = false
+    delaysTouchesEnded = false
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    began()
+    state = .failed
+  }
+}
+

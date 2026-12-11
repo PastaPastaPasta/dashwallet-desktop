@@ -324,39 +324,7 @@ commands! {
         network: Option<String>,
         settings: Option<SessionSettings>,
     ) -> OpenedNetwork {
-        // Before the wait and before a retry: "moon" is `invalid_argument`
-        // even while the engine is still starting, and it must not start
-        // another build after a failure.
-        let requested = network.as_deref().map(parse_network).transpose()?;
-        state.retry_engine_if_failed();
-        let engines = state.engine.clone();
-        let engine = engines.wait().await?;
-        let settings = settings.unwrap_or_default();
-        let mut slot = state.session_slot().await;
-        // Read under the slot: a switch moves the window network while it
-        // holds it.
-        let window = state.window_network();
-        let network = requested.unwrap_or_else(|| window.clone());
-        settings.check_trust(&network)?;
-        let session = match &*slot {
-            Some(s) if *s.network() == network => Arc::clone(s),
-            active => {
-                let previous = active.as_ref().map(|s| s.network().clone());
-                if let Some(old) = &previous {
-                    close_active(&state, &mut slot, engine.close_network(old.clone()).await)?;
-                }
-                let s = open_any_network(&state, &network, settings).await?;
-                if let Some(old) = &previous
-                    && let Err(error) = engine.clear_gift_card_sessions(old).await
-                {
-                    engine.close_network(network.clone()).await?;
-                    return Err(AppError::from(error));
-                }
-                *slot = Some(Arc::clone(&s));
-                s
-            }
-        };
-        Ok(OpenedNetwork::of(&session, NetworkInfo::opened(&session)))
+        open_network_for(&state, network, settings).await
     }
 
     /// Moves the window to `network` (onboarding, Settings), saving the
@@ -790,6 +758,63 @@ async fn open_any_network(
 /// was saved, or an earlier start left a network's data (builds before
 /// #1867 saved no choice for the network they opened unasked). Until then a
 /// first run opens and syncs nothing.
+/// [`open_network`]'s work: also run at a phone's start, before the
+/// renderer asks ([`prewarm_window_network`]).
+pub(crate) async fn open_network_for(
+    state: &AppState,
+    network: Option<String>,
+    settings: Option<SessionSettings>,
+) -> Result<OpenedNetwork, AppError> {
+    // Before the wait and before a retry: "moon" is `invalid_argument`
+    // even while the engine is still starting, and it must not start
+    // another build after a failure.
+    let requested = network.as_deref().map(parse_network).transpose()?;
+    state.retry_engine_if_failed();
+    let engines = state.engine.clone();
+    let engine = engines.wait().await?;
+    let settings = settings.unwrap_or_default();
+    let mut slot = state.session_slot().await;
+    // Read under the slot: a switch moves the window network while it
+    // holds it.
+    let window = state.window_network();
+    let network = requested.unwrap_or_else(|| window.clone());
+    settings.check_trust(&network)?;
+    let session = match &*slot {
+        Some(s) if *s.network() == network => Arc::clone(s),
+        active => {
+            let previous = active.as_ref().map(|s| s.network().clone());
+            if let Some(old) = &previous {
+                close_active(state, &mut slot, engine.close_network(old.clone()).await)?;
+            }
+            let s = open_any_network(state, &network, settings).await?;
+            if let Some(old) = &previous
+                && let Err(error) = engine.clear_gift_card_sessions(old).await
+            {
+                engine.close_network(network.clone()).await?;
+                return Err(AppError::from(error));
+            }
+            *slot = Some(Arc::clone(&s));
+            s
+        }
+    };
+    Ok(OpenedNetwork::of(&session, NetworkInfo::opened(&session)))
+}
+
+/// Opens the window's network as the renderer's first `openNetwork` will,
+/// while its web view is still starting, so that call finds it open. Only
+/// once a network was chosen: a first run opens none until the choice. The
+/// vault opens locked, as it does for the renderer; a failure is the
+/// renderer's to show, when its own call meets it again.
+#[cfg(mobile)]
+pub(crate) async fn prewarm_window_network(state: &AppState) {
+    if !network_chosen(state) {
+        return;
+    }
+    if let Err(e) = open_network_for(state, None, None).await {
+        tracing::info!(code = e.code_str(), "the network did not open before the renderer asked");
+    }
+}
+
 fn network_chosen(state: &AppState) -> bool {
     state.launch.pinned()
         || network_choice::read_network_choice(&state.data_root).is_some()

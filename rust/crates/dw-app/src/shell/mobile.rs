@@ -413,6 +413,13 @@ impl NativeDevice for Phone {
         }
     }
 
+    fn launch_done(&self) {
+        #[cfg(target_os = "ios")]
+        if let Err(e) = self.app.dw_device().launch_done() {
+            eprintln!("dw-device: launch cover: {e}");
+        }
+    }
+
     fn set_status_bar(&self, style: BarStyle) -> DeviceResult<()> {
         self.app
             .dw_device()

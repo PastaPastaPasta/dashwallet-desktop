@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { backKind, canGoBack, closeSubPage, goBack, nextStack, openSubPage, pageStack, renameSubPage, subPageTitle } from "./navigation";
+import { backDepth, backKind, canGoBack, closeSubPage, goBack, nextStack, openSubPage, pageStack, renameSubPage, subPageTitle } from "./navigation";
 import { navigate, setLeaveGuard, ui } from "./ui";
 
 afterEach(() => navigate("home"));
@@ -19,6 +19,7 @@ describe("goBack", () => {
     navigate("settings", { settingsTab: "security" });
     expect(pageStack()).toEqual(["more", "settings"]);
     expect(backKind()).toBe("page");
+    expect(backDepth()).toBe(1);
     expect(goBack()).toBe(true);
     expect(backKind()).toBe("tab");
     expect(ui.get().more).toBe(true);
