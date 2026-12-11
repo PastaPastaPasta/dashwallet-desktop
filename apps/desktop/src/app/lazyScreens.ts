@@ -1,19 +1,31 @@
 // The screens and sheets that are not on the launch path, each in its own chunk, so the entry
 // chunk holds only what draws the first frame: the shell, the lock screen and onboarding. Home is
 // the first to load, while the lock screen is up.
-// Each is loaded after the first frame (`preloadScreens`), so a later navigation finds it loaded;
-// one opened before its chunk arrives renders nothing for that moment, in its own place only (every
-// screen here has its own Suspense boundary).
+// Each is loaded after the first frame (`preloadScreens`), so a later navigation finds it loaded and
+// draws it in the same frame; one opened before its chunk arrives renders nothing for that moment,
+// in its own place only (every screen here has its own Suspense boundary).
 
-import { createElement, lazy, Suspense, type ComponentType } from "react";
+import { createElement, lazy, Suspense, useState, type ComponentType } from "react";
 
 const loaders: (() => Promise<unknown>)[] = [];
 
 /** `module[key]`, loaded on first render (or by `preloadScreens`), behind its own boundary. */
 function screen<M, K extends keyof M>(load: () => Promise<M>, key: K): M[K] {
-  loaders.push(load);
-  const Lazy = lazy(() => load().then((m) => ({ default: m[key] as unknown as ComponentType<object> })));
-  const Wrapped = (props: object) => createElement(Suspense, { fallback: null }, createElement(Lazy, props));
+  let loaded: ComponentType<object> | null = null;
+  const loadScreen = () =>
+    load().then((m) => {
+      loaded = m[key] as unknown as ComponentType<object>;
+      return { default: loaded };
+    });
+  loaders.push(loadScreen);
+  const Lazy = lazy(loadScreen);
+  // A lazy component suspends on its first render even when its module is in: one blank frame. A
+  // screen whose module is in renders it directly; each mount keeps the way it started, so a
+  // screen never remounts when its chunk arrives.
+  const Wrapped = (props: object) => {
+    const [Direct] = useState(() => loaded);
+    return Direct ? createElement(Direct, props) : createElement(Suspense, { fallback: null }, createElement(Lazy, props));
+  };
   Wrapped.displayName = `Lazy(${String(key)})`;
   return Wrapped as unknown as M[K];
 }

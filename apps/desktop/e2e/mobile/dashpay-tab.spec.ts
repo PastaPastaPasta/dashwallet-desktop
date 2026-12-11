@@ -73,7 +73,7 @@ test.describe("a contact's page", () => {
     await expect(page.getByTestId("contact-pay")).toHaveText("Pay");
     await expect(page.getByTestId("contact-detail-channel")).toBeHidden();
     const days = page.locator('[data-testid^="contact-activity-day-"]');
-    expect(await days.count()).toBeGreaterThan(1);
+    await expect(days.nth(1)).toBeVisible();
     const row = page.getByTestId("contact-activity-row").first();
     const sub = row.locator(".tx-row-subtitle");
     await expect(sub).toHaveText(/^\d{1,2}:\d\d\s?(AM|PM)$/);
