@@ -3222,7 +3222,7 @@ select.verbatim,
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--dw-role-text-link);
+  color: var(--dw-role-accent);
   vertical-align: middle;
 }
 
