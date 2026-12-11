@@ -696,7 +696,13 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   return (
     <>
       <Title>{t("onboarding.passphrase.title")}</Title>
-      <p className="onboarding-text">{t("onboarding.passphrase.text")}</p>
+      {phone && !pinSupported && !unlock.available ? (
+        <p className="onboarding-warning" role="note" data-testid="onboarding-device-no-lock">
+          {unlock.reason === "noSecureLockScreen" ? t("onboarding.device.noLock") : t("onboarding.device.unsupported")}
+        </p>
+      ) : (
+        <p className="onboarding-text">{t("onboarding.passphrase.text")}</p>
+      )}
       <NewPassphraseForm
         testId="onboarding-passphrase"
         error={model.passphraseError}

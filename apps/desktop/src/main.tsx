@@ -104,7 +104,7 @@ async function connect(): Promise<{ backend: IpcBackend; fixturePassphrase: stri
     const { installFixture, fixtureOptionsFromUrl } = await import("./fixture");
     const fixture = installFixture(fixtureOptionsFromUrl(location.search));
     window.__dwFixture = fixture;
-    const backend = new IpcBackend("fixture", () => fixture.now, fixture.locale);
+    const backend = new IpcBackend("fixture", () => fixture.now, fixture.locale, fixture.pinSupported);
     // The fixture's phone and its wallet kind (device-protected, passphrase, biometric) are the
     // world's own (fixture/phone.ts).
     return { backend: guardWhileLocked(backend), fixturePassphrase: fixture.world.passphrase };

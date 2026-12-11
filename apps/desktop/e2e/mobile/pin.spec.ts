@@ -113,6 +113,12 @@ test.describe("lock screen", () => {
     await lockToPad(page, "&pinFailed=2");
     await enterPin(page, "lock-pin", "000000");
     await expect(page.getByTestId("lock-error")).toHaveText(/^\d+:\d\d$/);
+    await expect(page.getByTestId("lock-error")).toHaveAttribute("role", "timer");
+    // A screen reader hears the wait start once; the timer itself is not read out each second.
+    await expect(page.getByTestId("lock-error-wait-said")).toHaveText(/^Too many attempts\. Try again in \d+:\d\d\.$/);
+    const said = await page.getByTestId("lock-error-wait-said").textContent();
+    await page.waitForTimeout(2_100);
+    await expect(page.getByTestId("lock-error-wait-said")).toHaveText(said!);
     await expect(page.getByTestId("lock-pin-key-5")).toBeDisabled();
   });
 

@@ -287,16 +287,27 @@ export function NewPin({ testId, error, busy = false, onPin }: { testId: string;
 }
 
 /** The line under the dots: a refusal, announced once, or a wait's countdown, a timer a screen
- * reader does not read out each second. Its height is kept when empty. */
+ * reader does not read out each second; the wait's start is said once. Its height is kept when empty. */
 export function PinStatus({ testId, status, countdown }: { testId: string; status?: ReactNode; countdown?: string | null }) {
-  return countdown ? (
-    <p className="pin-status" role="timer" data-testid={testId}>
-      {countdown}
-    </p>
-  ) : (
-    <p className="pin-status" role="alert" data-testid={testId}>
-      {status}
-    </p>
+  const t = useT();
+  const waitFrom = useRef<string | null>(null);
+  if (!countdown) waitFrom.current = null;
+  else waitFrom.current ??= countdown;
+  return (
+    <>
+      {countdown ? (
+        <p className="pin-status" role="timer" data-testid={testId}>
+          {countdown}
+        </p>
+      ) : (
+        <p className="pin-status" role="alert" data-testid={testId}>
+          {status}
+        </p>
+      )}
+      <span className="sr-only" role="status" data-testid={`${testId}-wait-said`}>
+        {waitFrom.current && t("lock.tryAgainIn", { wait: waitFrom.current })}
+      </span>
+    </>
   );
 }
 

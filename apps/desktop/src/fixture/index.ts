@@ -87,6 +87,8 @@ export interface FixtureOptions {
   notPrivate?: NotPrivateReason;
   /** `capture=unavailable`: the shell cannot keep a shown secret out of screenshots (iOS, Linux). */
   captureUnavailable?: boolean;
+  /** `pin=unsupported`: no PIN flow is offered and the PIN commands refuse, as in the app today. */
+  pinUnsupported?: boolean;
   /** `storageInUse=retry|restart`: `open_network` finds the data still held, once or until a restart
    * (a fresh world only). */
   storageInUse?: "retry" | "restart";
@@ -168,6 +170,8 @@ export interface FixtureHandle {
   /** The renderer's clock (`Backend.now`). A test may move it; the handlers keep FIXTURE_NOW. */
   now: Date;
   readonly locale: string;
+  /** `pin=unsupported`: the build makes no PIN wallets, as the app's until its PIN commands land. */
+  readonly pinSupported: boolean;
 }
 
 const notImplemented = (call: string): AppError => ({
@@ -455,10 +459,11 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
     },
     now: FIXTURE_NOW,
     locale: "en-US",
+    pinSupported: !opts.pinUnsupported,
   };
 }
 
-/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&capture=unavailable&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
+/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&capture=unavailable&pin=unsupported&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
  * `error-<class>` scenario is `funded` with `list_wallets` failing with that class. Unknown
  * names throw, so a typo in a test URL fails loudly instead of showing the default. */
 export function fixtureOptionsFromUrl(search: string): FixtureOptions {
@@ -548,6 +553,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     openRefused,
     notPrivate,
     captureUnavailable,
+    pinUnsupported: oneOf(p, "pin", ["unsupported"] as const) === "unsupported" || undefined,
     storageInUse,
     openRestore,
     openRetry,

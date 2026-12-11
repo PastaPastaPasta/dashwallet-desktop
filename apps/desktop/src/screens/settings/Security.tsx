@@ -67,8 +67,8 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
       device.haptic("success");
       setAsking(false);
     }
-    // A cancelled system prompt after the right PIN is no wrong PIN: the pad does not shake.
-    return ok || lock.code === "app.device_unlock_cancelled";
+    // Only a refused PIN shakes the pad; a cancelled or failed system prompt after the right one does not.
+    return ok || !PIN_REFUSALS.has(lock.code ?? "");
   };
   const turnOn = async (passphrase: string): Promise<boolean | void> => {
     if (pin) return setWithPin(passphrase);
@@ -174,6 +174,9 @@ type SecuritySheet = "encrypt" | "change" | "wipe" | "change-pin" | Exclude<PinC
  * when the lock screen replaces them, and the sheet opens again with it once unlocked, the shell
  * held meanwhile (D33, D38). */
 let wipeAcrossLock: WipeModel | null = null;
+
+/** What a refused PIN answers: the pad shakes for these only. */
+const PIN_REFUSALS = new Set(["app.pin_wrong", "app.pin_wait", "app.pin_destroyed"]);
 
 export function SecurityTab(_props: { walletId?: string | null }) {
   const t = useT();

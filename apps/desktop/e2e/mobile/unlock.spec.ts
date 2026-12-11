@@ -216,6 +216,53 @@ test("onboarding: a brand welcome with one primary action, the network under Adv
   await expect(page.getByTestId("onboarding-restore-file")).toBeVisible();
 });
 
+// A build without app PINs (the app until its PIN commands land: `pin=unsupported`) keeps the
+// round-1 flows: the phone's lock in one tap, and a passphrase with the reason on a phone without one.
+test("a build without app PINs: create protects with Face ID in one tap; launch to Home in 8 taps", async ({ page }) => {
+  await openPhone(page, "no-wallet", "light", "&pin=unsupported");
+  let taps = 0;
+  const tap = async (id: string) => {
+    taps++;
+    await page.getByTestId(id).tap();
+  };
+  await tap("onboarding-create");
+  await expect(page.getByTestId("onboarding-device-lock")).toHaveText("Protect with Face ID");
+  await expect(page.getByTestId("onboarding-pin-keys")).toHaveCount(0);
+  await tap("onboarding-device-lock");
+  await page.getByTestId("onboarding-showPhrase").waitFor();
+  const words = await page.getByTestId("onboarding-phrase-words").locator(".phrase-word").allTextContents();
+  taps++;
+  await page.getByTestId("onboarding-written-down").check();
+  await tap("onboarding-phrase-continue");
+  await page.getByTestId("onboarding-verifyPhrase").waitFor();
+  for (const slot of await page.getByTestId("verify-slot").all()) {
+    const n = Number((await slot.locator(".verify-slot-label").textContent())!.replace(/\D/g, ""));
+    const word = words[n - 1].trim();
+    taps++;
+    await page.getByTestId("verify-chip").filter({ hasText: new RegExp(`^${word}$`) }).first().tap();
+  }
+  await expect(page.getByTestId("onboarding")).toHaveCount(0, { timeout: 15_000 });
+  expect(taps).toBe(8);
+  expect(await page.evaluate(() => window.__dwFixture!.world.phone!.protected)).toBe(true);
+  expect(await page.evaluate(() => window.__dwFixture!.world.phone!.pin)).toBe(false);
+});
+
+test("a build without app PINs on a phone without a screen lock: a passphrase only, and it says why", async ({ page }) => {
+  await openPhone(page, "no-wallet", "light", "&pin=unsupported&phoneLock=none");
+  await page.getByTestId("onboarding-create").tap();
+  await expect(page.getByTestId("onboarding-device-no-lock")).toBeVisible();
+  await expect(page.getByTestId("onboarding-device-lock")).toHaveCount(0);
+  await expect(page.getByTestId("onboarding-use-pin")).toHaveCount(0);
+  await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
+});
+
+test("a build without app PINs: Security offers no PIN", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&pin=unsupported&unlock=device");
+  await fromMore(page, "settings-security");
+  await expect(page.getByTestId("settings-change-pin")).toHaveCount(0);
+  await expect(page.getByTestId("settings-protection-advanced")).toHaveCount(0);
+});
+
 test("create on a phone without a screen lock: the app PIN still protects it", async ({ page }) => {
   await openPhone(page, "no-wallet", "light", "&phoneLock=none");
   await page.getByTestId("onboarding-create").tap();

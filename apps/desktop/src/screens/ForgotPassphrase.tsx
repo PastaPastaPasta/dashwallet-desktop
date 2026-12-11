@@ -27,6 +27,7 @@ export function ForgotPassphraseSheet({ onClose }: { onClose: () => void }) {
         checkMnemonic: (phrase) => backend.checkMnemonic(phrase),
         recoverWithMnemonic: (...args) => backend.recoverWithMnemonic(...args),
         listWallets: () => walletNamesForRecovery(backend),
+        setPinBiometric: backend.setPinBiometric && ((pin, on) => backend.setPinBiometric!(pin, on)),
       }),
   );
   useModel(model);

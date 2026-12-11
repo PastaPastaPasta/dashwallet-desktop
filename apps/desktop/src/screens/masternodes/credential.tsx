@@ -4,7 +4,7 @@
 // window covers payments only; a vault that asks anyway shows the field; a wrong passphrase says
 // so and holds the button for the vault's wait.
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { isAppError } from "../../api/backend";
 import type { AuthGrant, CredentialSpec, GrantPurposeSpec } from "../../api/generated/types";
 import { useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy } from "../../api/queries";
@@ -31,6 +31,10 @@ export interface Credential {
   setPadShown: (shown: boolean) => void;
   /** Bumped by each refused PIN: the dots shake. */
   refusals: number;
+  /** The pad holds a whole PIN for the button; the PIN itself is in a ref, never in state. */
+  pinHeld: boolean;
+  /** Holds the PIN's credential marker for the button, or drops it (`""`). */
+  holdPin: (marker: string) => void;
   passphrase: string;
   setPassphrase: (p: string) => void;
   error: string | null;
@@ -57,6 +61,13 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const quick = useQuickUnlockPolicy(active && policy.data === false);
   const [askAnyway, setAskAnyway] = useState(false);
   const [passphrase, setPassphrase] = useState("");
+  const heldPin = useRef("");
+  const [pinHeld, setPinHeld] = useState(false);
+  const holdPin = useCallback((marker: string) => {
+    heldPin.current = marker;
+    setPinHeld(marker !== "");
+  }, []);
+  useEffect(() => () => void (heldPin.current = ""), []);
   const [error, setError] = useState<string | null>(null);
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [waitKnown, setWaitKnown] = useState(false);
@@ -72,6 +83,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
       // Held again: what was typed, refused or waited on goes, and the wait is read afresh on return.
       setWaitKnown(false);
       setPassphrase("");
+      holdPin("");
       setError(null);
       setRetryAt(null);
       setAskAnyway(false);
@@ -90,7 +102,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     return () => {
       live = false;
     };
-  }, [b, active]);
+  }, [b, active, holdPin]);
   const windowNeeded = policy.data === false;
   const cover =
     quick.isSuccess && windowAmount !== null
@@ -101,13 +113,15 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
 
   const padShown = pin && (padAsked || !pinBiometric);
   const authorize = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
-    if (prompt === "passphrase" && (pin ? padShown : !device) && passphrase === "") {
+    const typed = pin && padShown ? heldPin.current : passphrase;
+    if (prompt === "passphrase" && (pin ? padShown : !device) && typed === "") {
       setError(pin ? null : ask);
       return null;
     }
-    const secret = pin ? (padShown ? passphrase : BIOMETRIC_CREDENTIAL) : device ? DEVICE_CREDENTIAL : passphrase;
+    const secret = pin ? (padShown ? typed : BIOMETRIC_CREDENTIAL) : device ? DEVICE_CREDENTIAL : passphrase;
     const credential: CredentialSpec = prompt === "passphrase" ? { kind: "passphrase", passphrase: secret } : { kind: "unencrypted" };
     setPassphrase("");
+    holdPin("");
     setError(null);
     try {
       return await b.authorize(purpose, walletId, credential);
@@ -145,6 +159,8 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     padShown,
     setPadShown: setPadAsked,
     refusals,
+    pinHeld,
+    holdPin,
     passphrase,
     setPassphrase,
     error,
@@ -160,14 +176,14 @@ function CredentialPin({ c, busy, testId }: { c: Credential; busy: boolean; test
   const entry = usePinEntry({
     hold: true,
     disabled: busy || c.waitSecs > 0,
-    onComplete: (pin) => c.setPassphrase(pinCredential(pin)),
-    onClear: () => c.setPassphrase(""),
+    onComplete: (pin) => c.holdPin(pinCredential(pin)),
+    onClear: () => c.holdPin(""),
   });
   // The sheet's button took the PIN (or a refusal dropped it): the dots go with it.
   const { refuse, reset } = entry;
   useEffect(() => {
-    if (c.passphrase === "") reset();
-  }, [c.passphrase, reset]);
+    if (!c.pinHeld) reset();
+  }, [c.pinHeld, reset]);
   // Shake for a refusal made while this pad was up, not again when it mounts after one.
   const seen = useRef(c.refusals);
   useEffect(() => {
@@ -176,7 +192,7 @@ function CredentialPin({ c, busy, testId }: { c: Credential; busy: boolean; test
   }, [c.refusals, refuse]);
   const key = useBiometricKey(() => {
     // Back to the biometric: a PIN held for the button goes.
-    c.setPassphrase("");
+    c.holdPin("");
     c.setPadShown(false);
   });
   return (

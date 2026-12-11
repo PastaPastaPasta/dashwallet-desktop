@@ -55,17 +55,14 @@ export class IpcBackend implements Backend {
     private readonly clock: () => Date = () => new Date(),
     /** The fixture's fixed locale; the system's (`undefined`) otherwise. */
     private readonly baseLocale: string | undefined = undefined,
+    /** Only the fixture build makes PIN wallets until the native lane's PIN commands land. */
+    readonly pinSupported: boolean = kind === "fixture",
   ) {}
-
-  /** Only the fixture build makes PIN wallets until the native lane's PIN commands land. */
-  get pinSupported(): boolean {
-    return this.kind === "fixture";
-  }
 
   /** A PIN flow: `app.pin_unavailable` in the app until the native lane's PIN commands land; the
    * fixture build's phone takes the PIN marker in its passphrase commands (src/fixture/phone.ts). */
   #pin<T>(fixture: () => Promise<T>): Promise<T> {
-    return this.kind === "fixture" ? fixture() : pinNotYet();
+    return this.kind === "fixture" && this.pinSupported ? fixture() : pinNotYet();
   }
 
   /** The base locale, or the language chosen in Settings when it is not the system's (MP-14). */
@@ -114,7 +111,11 @@ export class IpcBackend implements Backend {
     this.#pin(async () => {
       // Both ways take the PIN itself, under its counter.
       const grant = await cmd.authorize({ kind: "changeCredential" }, null, engineCredential({ kind: "passphrase", passphrase: pin }));
-      if (on) return cmd.enrollBiometricUnlock(grant.id, devicePrompt("biometricEnroll"));
+      if (on)
+        return cmd.enrollBiometricUnlock(grant.id, devicePrompt("biometricEnroll")).catch(async (e: unknown) => {
+          await cmd.revokeGrant(grant.id).catch(() => null);
+          throw e;
+        });
       await cmd.revokeGrant(grant.id).catch(() => null);
       return cmd.removeBiometricUnlock();
     });
