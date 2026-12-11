@@ -406,13 +406,14 @@ element comes from iOS; new strings only where neither has one (mark them in L10
 
 ### 4.1 Shell: main window, sidebar, toolbar, status bar, title, menus
 
-Desktop: the 56 px toolbar groups the wordmark and wallet selector at the start and
-notifications, discreet mode and lock at the end. The sidebar separates money movement
+On all desktop platforms, the 56 px toolbar starts with the Dash wordmark and wallet picker (QT-014)
+and ends with notifications, discreet mode and lock. The sidebar separates money movement
 from contacts and activity. `⌘B` / `Ctrl+B` toggles the compact icon rail. Selection
 uses a leading accent and tinted fill. The sync dot supplements, never replaces, the status text.
 
 ```
-┌● ● ●  DashPay Desktop - Main - [testnet]                       [wallet ▾] [👁] [🔒]┐
+┌● ● ●  DashPay Desktop - Main - [testnet]                                       ┐
+│ Dash  [wallet ▾]                             [Notifications] [Discreet] [Lock] │
 ├────────────┬───────────────────────────────────────────────────────────────────┤
 │ ⌂ Overview │                                                                   │
 │ ↗ Send     │                     page (canvas, centred column)                 │
@@ -440,9 +441,8 @@ uses a leading accent and tinted fill. The sync dot supplements, never replaces,
   a second section "More" with Address Book, Sign / Verify, Tools, PSBT, Wallets, Options, Security,
   About as normal rows (same style, PNG `settings-*` icons), replacing today's bold blue link buttons
   (`CrossUI/WalletRootView.swift` `toolButton`).
-- **Toolbar** (macOS): wallet picker (QT-014), discreet toggle (`eye`/`eye.slash`), lock button. Nothing
-  else. The lock button and the menu's "Lock wallet" stay enabled in the "key held" state: they run Lock, which
-  revokes the flow's lease although the vault is already locked.
+- **Lock controls**: the toolbar button and the menu's "Lock wallet" stay enabled in the "key held" state.
+  Both revoke the flow's lease even though the vault is already locked.
 - **Status bar**: §C3. Left: sync text (dash-qt strings) + thin `accent` progress bar while syncing
   (click → sync overlay). Right, in dash-qt order: unit selector, HD (green `checkmark.shield` /
   hidden), lock (`lock.fill` green = locked, `lock.open.fill` red = unlocked/unencrypted, orange =
