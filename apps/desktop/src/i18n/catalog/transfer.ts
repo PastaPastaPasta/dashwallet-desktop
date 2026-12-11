@@ -500,7 +500,7 @@ export const transfer = {
     closed: {
       title: "Shielded couldn't open",
       inUse: "Shielded is in use by another copy of DashPay Desktop. Close it, then restart. The rest of your wallet works as usual.",
-      failed: "Shielded couldn't be opened. Restart to try again; if it still doesn't open, choose Report a problem. The rest of your wallet works as usual.",
+      failed: "Shielded couldn't be opened. Restart to try again; if it still doesn't open, choose Report a problem, and keep your wallet data as it is. The rest of your wallet works as usual.",
       damaged: "Shielded couldn't be opened. Choose Report a problem, and keep your wallet data as it is. The rest of your wallet works as usual.",
       noUpgradeCopy: "Shielded couldn't be opened after the update. Choose Report a problem, and keep your wallet data as it is. The rest of your wallet works as usual.",
       restart: "Restart",
