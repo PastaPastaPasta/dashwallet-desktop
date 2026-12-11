@@ -24,6 +24,7 @@ import {
   merchantInitials,
   merchantSearchKey,
   mergeMerchants,
+  QUERY_ROOT,
   SUPPORTED_COUNTRIES,
   type ProviderId,
   type UnifiedMerchant,
@@ -835,15 +836,7 @@ function UnifiedGiftCards({
             onClose={() => setSelectedKey(null)}
             onOrderCreated={(created) => {
               setActiveOrder(created);
-              const root =
-                created.provider === "ctx"
-                  ? "ctxGiftCards"
-                  : created.provider === "bitrefill"
-                    ? "bitrefillGiftCards"
-                    : created.provider === "cardsrelay"
-                      ? "cardsrelayGiftCards"
-                      : "giftCards";
-              void client.invalidateQueries({ queryKey: [root, walletId, "orders"] });
+              void client.invalidateQueries({ queryKey: [QUERY_ROOT[created.provider], walletId, "orders"] });
             }}
           />
         ) : null}

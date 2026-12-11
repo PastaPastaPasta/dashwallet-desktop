@@ -1092,7 +1092,7 @@ export function quotedShortfall(error: unknown): Shortfall | null {
   return shortfall(data.needed, data.available, true);
 }
 
-const QUERY_ROOT: Record<ProviderId, string> = {
+export const QUERY_ROOT: Record<ProviderId, string> = {
   piggy: "giftCards",
   ctx: "ctxGiftCards",
   bitrefill: "bitrefillGiftCards",

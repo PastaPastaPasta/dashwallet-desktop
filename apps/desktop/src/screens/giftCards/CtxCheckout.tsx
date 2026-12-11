@@ -12,7 +12,7 @@ import { draftSpec, useEstimate, usePaySheets } from "../pay/form";
 import { confirmedOf, DEFAULT_ADVANCED, failureText } from "../pay/model";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import { useDraft } from "../pay/useDraft";
-import { confirmSheetVisible, invoiceRecipient, paymentSent, showExpiredNotice } from "./model";
+import { confirmSheetVisible, invoiceRecipient, paymentSent, QUERY_ROOT, showExpiredNotice } from "./model";
 import { ProviderIdentity, useProviderName } from "./ProviderIdentity";
 
 function formatRemaining(ms: number): string {
@@ -50,7 +50,7 @@ export function CtxCheckout({
   const shown = useDisplay(network);
   const locked = useLockStatus().data?.state === "locked";
   const draft = useDraft(walletId, locked, order.id, provider);
-  const root = provider === "ctx" ? "ctxGiftCards" : "cardsrelayGiftCards";
+  const root = QUERY_ROOT[provider];
   const [paidHere, setPaidHere] = useState(false);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {

@@ -40,7 +40,7 @@ pub(super) enum CrError {
     /// Any other refusal, by its stable code.
     Declined {
         code: String,
-        fields: Value,
+        fields: Box<Value>,
         attempts_left: Option<u64>,
         retry_after: Option<u64>,
     },
@@ -115,32 +115,26 @@ fn declined(code: &str, fields: &Value, attempts_left: Option<u64>) -> AppError 
 
 /// Exact cents of a decimal money string ("10", "47.5", "47.50").
 pub(super) fn fiat_cents(text: &str) -> Option<u32> {
-    let text = text.trim();
-    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
-    if whole.is_empty()
-        || whole.len() > 7
-        || fraction.len() > 2
-        || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit())
-    {
-        return None;
-    }
-    let cents = whole.parse::<u32>().ok()?.checked_mul(100)?;
-    cents.checked_add(format!("{fraction:0<2}").parse::<u32>().ok()?)
+    u32::try_from(decimal_units(text, 7, 2)?).ok()
 }
 
 /// Exact duffs of a DASH amount string with at most 8 decimals.
 pub(super) fn dash_duffs(text: &str) -> Option<u64> {
+    decimal_units(text, 8, 8)
+}
+
+fn decimal_units(text: &str, max_whole: usize, decimals: usize) -> Option<u64> {
     let text = text.trim();
     let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
     if whole.is_empty()
-        || whole.len() > 8
-        || fraction.len() > 8
+        || whole.len() > max_whole
+        || fraction.len() > decimals
         || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit())
     {
         return None;
     }
-    let duffs = whole.parse::<u64>().ok()?.checked_mul(100_000_000)?;
-    duffs.checked_add(format!("{fraction:0<8}").parse::<u64>().ok()?)
+    let units = whole.parse::<u64>().ok()?.checked_mul(10u64.pow(decimals as u32))?;
+    units.checked_add(format!("{fraction:0<decimals$}").parse::<u64>().ok()?)
 }
 
 pub(super) struct CardsRelay {
@@ -326,26 +320,26 @@ impl CardsRelay {
     }
 
     pub async fn login(&self, email: &str) -> Result<(), CrError> {
-        let _: Value = self.send(Method::POST, &["login"], &[], None, None, Some(json!({ "email": email }))).await?;
+        let _: Value = self.send(Method::POST, &["login"], None, None, Some(json!({ "email": email }))).await?;
         Ok(())
     }
 
     pub async fn verify_email(&self, email: &str, code: &str) -> Result<TokenPair, CrError> {
-        self.send(Method::POST, &["verify-email"], &[], None, None, Some(json!({ "email": email, "code": code })))
+        self.send(Method::POST, &["verify-email"], None, None, Some(json!({ "email": email, "code": code })))
             .await
     }
 
     pub async fn refresh_token(&self, refresh: &str) -> Result<TokenPair, CrError> {
-        self.send(Method::POST, &["refresh-token"], &[], None, None, Some(json!({ "refreshToken": refresh })))
+        self.send(Method::POST, &["refresh-token"], None, None, Some(json!({ "refreshToken": refresh })))
             .await
     }
 
     pub async fn catalog(&self) -> Result<Vec<CatalogEntry>, CrError> {
-        self.send(Method::GET, &["catalog"], &[], None, None, None).await
+        self.send(Method::GET, &["catalog"], None, None, None).await
     }
 
     pub async fn merchant(&self, id: &str) -> Result<MerchantDetails, CrError> {
-        let details: MerchantDetails = self.send(Method::GET, &["merchants", id], &[], None, None, None).await?;
+        let details: MerchantDetails = self.send(Method::GET, &["merchants", id], None, None, None).await?;
         if details.id != id {
             return Err(CrError::Malformed);
         }
@@ -367,12 +361,12 @@ impl CardsRelay {
             "fiatAmount": super::cents_text(cents),
             "refundAddress": refund_address,
         });
-        self.send(Method::POST, &["gift-cards"], &[], Some(access), Some(idempotency_key), Some(body))
+        self.send(Method::POST, &["gift-cards"], Some(access), Some(idempotency_key), Some(body))
             .await
     }
 
     pub async fn order(&self, access: &str, id: &str) -> Result<OrderResponse, CrError> {
-        let order: OrderResponse = self.send(Method::GET, &["gift-cards", id], &[], Some(access), None, None).await?;
+        let order: OrderResponse = self.send(Method::GET, &["gift-cards", id], Some(access), None, None).await?;
         if order.id != id {
             return Err(CrError::Malformed);
         }
@@ -383,7 +377,6 @@ impl CardsRelay {
         &self,
         method: Method,
         path: &[&str],
-        query: &[(&str, &str)],
         token: Option<&str>,
         idempotency_key: Option<&str>,
         body: Option<Value>,
@@ -393,9 +386,6 @@ impl CardsRelay {
             .map_err(|_| CrError::Malformed)?
             .pop_if_empty()
             .extend(path);
-        if !query.is_empty() {
-            url.query_pairs_mut().extend_pairs(query);
-        }
         let mut req = self
             .client
             .request(method, url)
@@ -462,13 +452,13 @@ fn error_of(status: StatusCode, bytes: &[u8]) -> CrError {
         _ => match body.filter(|b| !b.code.is_empty()) {
             Some(b) => CrError::Declined {
                 code: b.code.chars().filter(|c| c.is_ascii_uppercase() || *c == '_').take(64).collect(),
-                fields: b.fields,
+                fields: Box::new(b.fields),
                 attempts_left: b.attempts_left,
                 retry_after: b.retry_after,
             },
             None if status == StatusCode::NOT_FOUND => CrError::Declined {
                 code: "NOT_FOUND".into(),
-                fields: Value::Null,
+                fields: Box::default(),
                 attempts_left: None,
                 retry_after: None,
             },
@@ -514,7 +504,7 @@ mod tests {
         assert_eq!(low.into_app().message, "The amount is below this card's minimum of $5.00.");
         assert_eq!(error_of(StatusCode::NOT_FOUND, b"<html></html>"), CrError::Declined {
             code: "NOT_FOUND".into(),
-            fields: Value::Null,
+            fields: Box::default(),
             attempts_left: None,
             retry_after: None,
         });

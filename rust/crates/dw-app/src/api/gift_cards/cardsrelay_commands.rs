@@ -746,7 +746,7 @@ pub(super) async fn cardsrelay_order_details(
     }
     context.check()?;
     let network = context.session.network().core_network();
-    let mut view = stored.view.clone();
+    let mut view = stored.view;
     view.status = status;
     view.reason = reason;
     view.txid = payment;
