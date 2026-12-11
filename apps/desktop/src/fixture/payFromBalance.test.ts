@@ -146,7 +146,7 @@ describe("fixture contact payment from a balance", () => {
   it("keeps Shielded off on mainnet, as the engine's shielded_contact_payment flag", async () => {
     fixture.world.launch.network = { kind: "mainnet", dirName: "mainnet", unitName: "DASH" };
     expect(await cmd.contactPayQuote(W, ME, BOB, CREDITS, "shielded").then(() => null, (e: cmd.AppError) => e)).toMatchObject({ code: "platform.feature_off", data: { feature: "shielded_contact_payment" } });
-    expect(await refusal(cmd.contactPay(W, ME, BOB, { credits: CREDITS, source: "shielded", note: null, confirmUnrecorded: false }, ""))).toBe("platform.feature_off");
+    expect(await refusal(cmd.contactPay(W, ME, BOB, { credits: CREDITS, source: "shielded", note: null, confirmUnrecorded: false }, "g"))).toBe("platform.feature_off");
   });
 
   it("refuses a grant smaller than the quote's", async () => {

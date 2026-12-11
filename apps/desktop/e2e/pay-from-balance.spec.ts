@@ -108,6 +108,43 @@ test("PAY-FROM pays a contact from the Shielded balance", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("PAY-FROM a Shielded payment refused for an unrecorded spend can be sent anyway", async ({ page }) => {
+  const errors = await openBob(page);
+  await world(page, (w) => {
+    w.pending.shielded!.unrecorded = [{ activityId: "sh-9", since: 1_700_000_000 }];
+  });
+  await page.getByTestId("pay-from-shielded").locator("input").check();
+  await page.getByTestId("pay-amount").fill("0.1");
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").click();
+  await page.getByTestId("pay-balance-go").click();
+  await authorize(page);
+  await expect(page.getByTestId("pay-balance-refusal")).toHaveText("A shielded payment from before the restart may still go through. Confirm to send anyway.");
+  await expect(page.getByTestId("pay-balance-unrecorded")).toBeVisible();
+  await page.getByTestId("pay-balance-anyway").click();
+  await authorize(page);
+  await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
+  expect(errors).toEqual([]);
+});
+
+test("PAY-FROM a lost Shielded reply settles from the contact's payments, never from Platform activity", async ({ page }) => {
+  const errors = await openBob(page);
+  await page.getByTestId("pay-from-shielded").locator("input").check();
+  await page.getByTestId("pay-amount").fill("0.1");
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").click();
+  // The payout is sent, but its reply is lost.
+  await world(page, (w) => {
+    w.pending.platform!.loseReply = true;
+  });
+  await page.getByTestId("pay-balance-go").click();
+  await authorize(page);
+  await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment status unknown");
+  await page.getByTestId("pay-balance-done").click();
+  await expect(page.getByTestId("pay-lock-resolve")).toHaveText("The payment was sent. You can pay this contact again.");
+  expect(errors).toEqual([]);
+});
+
 test("PAY-FROM a lost reply keeps the contact held until a later read settles it", async ({ page }) => {
   const errors = await openBob(page);
   await reviewFromPlatform(page);

@@ -412,7 +412,7 @@ export function Pay({
   const balance = useBalancePay({
     walletId, identity, contact, source: balanceSource, duffs, shown, blocked: chosenReason(rows, balanceSource),
     settled: amount.settled && !amount.fiat.error && !scanner.busy,
-    basis: `${pools.platform}|${activity.dataUpdatedAt}`,
+    basis: balanceSource === "shielded" ? `${pools.shielded}|${pools.shieldedHold?.credits ?? ""}` : `${pools.platform}|${activity.dataUpdatedAt}`,
     recipientRevision: revision,
   });
   const { flow } = balance;
@@ -484,7 +484,10 @@ export function Pay({
   const lostHeld = !lockHeld && lost;
   const held = lockHeld || lostHeld;
   const shownFound = resolvedLock ?? lostFound;
-  const shownBanner: Banner | null = lostHeld ? { kind: "paymentLock", text: t("pay.contact.banner.paymentLockPlatform"), txid: "", source: "platform" } : banner;
+  const lostSource = flow?.unresolved?.source === "shielded" ? "shielded" : "platform";
+  const shownBanner: Banner | null = lostHeld
+    ? { kind: "paymentLock", text: t(lostSource === "shielded" ? "pay.contact.banner.paymentLockShielded" : "pay.contact.banner.paymentLockPlatform"), txid: "", source: lostSource }
+    : banner;
   const recheck = () => {
     setLostFound(null);
     void settleLost();
@@ -937,10 +940,11 @@ export function Pay({
           onRetry={() => void balance.retry()}
           onClose={(paid) => {
             const unknown = flow.outcome?.state === "pending" ? flow.outcome.reference : null;
+            const paidFrom = balance.confirmed?.source ?? "platform";
             balance.close();
             if (unknown !== null)
               client.setQueryData<ContactDetailInfo>([...keys.contactsAll(walletId), "detail", identity, contact], (d) =>
-                d && !d.paymentLock ? { ...d, paymentLock: { txid: unknown, since: Math.floor(Date.now() / 1000), source: "platform", reference: unknown } } : d,
+                d && !d.paymentLock ? { ...d, paymentLock: { txid: unknown, since: Math.floor(Date.now() / 1000), source: paidFrom, reference: unknown } } : d,
               );
             if (paid) {
               setAmountFrom("none", "");
