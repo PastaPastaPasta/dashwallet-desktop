@@ -1321,7 +1321,7 @@ test.describe("Home balance", () => {
   for (const theme of THEMES) {
     test(`shows Core, Shielded and Platform and a hero that adds them up (${theme})`, async ({ page }) => {
       const errors = await open(page, "funded", theme);
-      await expect(page.getByTestId("breakdown-core")).toContainText("Core");
+      await expect(page.getByTestId("breakdown-core")).toContainText("Dash");
       await expect(page.getByTestId("breakdown-shielded")).toContainText("Shielded");
       await expect(page.getByTestId("breakdown-platform")).toContainText("Platform");
       // Core 30.39698287 (confirmed + unconfirmed) + Shielded 1.25 + Platform 0.4, the exact sum.

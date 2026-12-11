@@ -13,7 +13,7 @@ const PAYEE = "dash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h";
 // A made-up mainnet-style Platform address for the fixture's receive address: no funds are tied to it.
 const RECEIVE = "dash1k9w4v7d2n8x3c5m0q6z8r2t4y6u8p0s2a4d6f8h0";
 const OFF = "This version can move and send from Platform addresses on test networks only.";
-const HELD = /^[\d.]+ DASH is on your Platform addresses\. It's still yours\. This version can move it to your Dash wallet on test networks only\.$/;
+const HELD = /^[\d.]+ DASH is on Platform\. It's still yours, but this version can only move it on test networks\.$/;
 const EXIT =
   "An earlier payment or move from Platform hasn't finished. You can move these funds to your Dash wallet instead. Only one of the two can go through: if the move does, the earlier one doesn't.";
 

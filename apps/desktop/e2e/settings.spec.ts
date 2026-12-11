@@ -396,7 +396,7 @@ test.describe("Wallets", () => {
     await page.getByTestId("settings-remove-passphrase-field").fill(PASS);
     await page.getByTestId("settings-remove-passphrase-submit").click();
     await expect(page.getByTestId("settings-remove-sheet")).toContainText("Wait before removing this wallet");
-    await expect(page.getByTestId("settings-remove-awaiting")).toContainText("isn't final on the network yet");
+    await expect(page.getByTestId("settings-remove-awaiting")).toContainText("isn't final yet");
     await expect(page.getByTestId("settings-remove-anyway")).toHaveText("Remove anyway");
     // Cancel leaves the wallet in place.
     await page.getByTestId("settings-remove-awaiting-cancel").click();
@@ -513,7 +513,7 @@ test.describe("Backups", () => {
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("The latest automatic backup failed");
     const year = new Date(failedAt * 1000).getUTCFullYear();
-    await expect(row).toContainText(new RegExp(`Couldn't back up Main on [^.]*${year}`));
+    await expect(row).toContainText(new RegExp(`Couldn't back up Main automatically on [^.]*${year}`));
     await expect(row).toContainText("and check the backup folder has free space.");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await row.getByTestId("settings-backup-failed-back-up").click();

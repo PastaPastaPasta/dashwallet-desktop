@@ -283,7 +283,7 @@ test("C-funding F16: while Shielded cannot pay, a tip card and its two buttons r
   await page.getByTestId("join-create").click();
   await shieldFirst.click();
   await expect(page.getByTestId("transfer-sheet")).toBeVisible();
-  await expect(page.getByTestId("transfer-from")).toContainText("Dash wallet");
+  await expect(page.getByTestId("transfer-from")).toContainText("Dash");
   await expect(page.getByTestId("transfer-to")).toContainText("Shielded");
   expect(errors).toEqual([]);
 });
@@ -767,7 +767,7 @@ test.describe("the instant username beside a contested one", () => {
     await expect(page.getByTestId("instant-offer")).toHaveCount(0);
     await expect(page.getByTestId("registration-instant")).toBeVisible();
     await expect(page.getByTestId("registration-instant-field")).toHaveValue("alice2");
-    await expect(page.getByTestId("registration-instant-explainer")).toContainText("While “alice” is out for a vote");
+    await expect(page.getByTestId("registration-instant-explainer")).toContainText("“alice” isn't yours until the vote ends");
   });
 
   test("the form's checks, then one start carrying the instant name, then iOS's success line", async ({ page }) => {

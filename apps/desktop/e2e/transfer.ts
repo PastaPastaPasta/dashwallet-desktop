@@ -404,7 +404,7 @@ export const TRANSFER_STATES: TransferState[] = [
     go: async (page) => {
       await confirm(page, "coreToShielded", "0.001");
       await expect(page.getByTestId("transfer-route")).toBeHidden();
-      await expect(page.getByTestId("shielded-quote-rows")).toContainText(/From\s*Dash wallet\s*To\s*Shielded/);
+      await expect(page.getByTestId("shielded-quote-rows")).toContainText(/From\s*Dash\s*To\s*Shielded/);
       await expect(page.getByTestId("shielded-quote-total")).toContainText("0.00101");
     },
   },
@@ -844,7 +844,7 @@ export const TRANSFER_STATES: TransferState[] = [
     go: async (page) => {
       await openTransfer(page, "platformToShielded");
       await view(page, "platformToShielded", "form");
-      await expect(page.getByTestId("platform-shield-intro")).toContainText("in one step");
+      await expect(page.getByTestId("platform-shield-intro")).toContainText("into Shielded");
       await expect(page.getByTestId("transfer-body")).not.toContainText("Dash wallet");
       await expect(page.getByTestId("transfer-max")).toBeEnabled();
       const received = page.getByTestId("transfer-to").locator(".transfer-end-balance");
@@ -915,7 +915,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "transfer-none",
     go: async (page) => {
       await page.getByTestId("shortcut-transfer").click();
-      await expect(page.getByTestId("transfer-unavailable")).toHaveText(/Shielded is not active on this network yet/);
+      await expect(page.getByTestId("transfer-unavailable")).toHaveText(/Shielded and Platform aren't available on this network yet/);
     },
   },
   {

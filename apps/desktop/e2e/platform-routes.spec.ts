@@ -169,7 +169,7 @@ test.describe("Pay from Platform", () => {
     await expect(page.getByTestId("platform-send-outcome-text")).toContainText("Don't pay again");
     await page.getByTestId("platform-send-done").click();
     await page.getByTestId("pay-address").fill(PAYEE);
-    await expect(page.getByTestId("pay-problem")).toContainText("not confirmed yet");
+    await expect(page.getByTestId("pay-problem")).toContainText("isn't confirmed yet");
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
     await page.getByTestId("sidebar-home").click();
     await page.getByTestId("hero").waitFor();
@@ -406,7 +406,7 @@ test.describe("Pay from Platform", () => {
   test("a held send keeps Pay from Platform back", async ({ page }) => {
     await open(page, "platform-send-held");
     await payTo(page, PAYEE);
-    await expect(page.getByTestId("pay-problem")).toContainText("not confirmed yet");
+    await expect(page.getByTestId("pay-problem")).toContainText("isn't confirmed yet");
     await expect(page.getByTestId("platform-send-waiting-view")).toBeVisible();
   });
 
@@ -439,7 +439,7 @@ test.describe("Home", () => {
     await page.getByTestId("transfer-amount").fill("0.5");
     await page.getByTestId("transfer-continue").click();
     const confirm = page.getByTestId("platform-fund-confirm");
-    await expect(page.getByTestId("platform-fund-confirm-rows")).toContainText(/From\s*Dash wallet/);
+    await expect(page.getByTestId("platform-fund-confirm-rows")).toContainText(/From\s*Dash\s*To/);
     await expect(page.getByTestId("platform-fund-confirm-to-label")).toHaveText("Your Platform address");
     const to = page.getByTestId("platform-fund-confirm-to");
     await expect(to.locator("bdi")).toHaveAttribute("title", "tdash1k9w4v7d2n8x3c5m0q6z8r2t4y6u8p0s2a4d6f8h0");

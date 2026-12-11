@@ -61,7 +61,7 @@ for (const theme of THEMES)
 
     await generalSettings(page);
     await expect(box(page)).toBeChecked();
-    await expect(box(page)).toHaveAccessibleDescription(/“Main” show its DashPay username/);
+    await expect(box(page)).toHaveAccessibleDescription(/Shows your username on your Receive code/);
     await box(page).uncheck();
     await expect(box(page)).not.toBeChecked();
     await expect(box(page)).toBeEnabled();

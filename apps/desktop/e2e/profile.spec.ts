@@ -323,7 +323,7 @@ test("IOS-069 D5: a custom amount below the floor is refused before Continue; a 
   await expect(page.getByTestId("topup-amount-problem")).toBeEmpty();
   await page.getByTestId("topup-next").click();
   await expect(page.getByTestId("topup-quote")).toContainText("Top-up fee");
-  await expect(sheet(page)).toContainText("Topping up now.");
+  await expect(sheet(page)).toContainText("This amount is taken from your balance.");
   await page.getByTestId("topup-pay").click();
   await authorize(page);
   await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
@@ -358,7 +358,7 @@ test("D16: a stuck top-up funding routes to Tools ▸ Repair, which resolves it"
   const row = page.getByTestId("repair-stuck-topup/0-1/funding");
   await expect(row).toContainText("A top-up of @alice's DashPay balance");
   await page.getByTestId("repair-resolve-topup/0-1/funding").click();
-  await expect(page.getByTestId("repair-confirm")).toContainText("These top-ups' payments may not have reached the network");
+  await expect(page.getByTestId("repair-confirm")).toContainText("It settles the top-up's payment");
   await page.getByTestId("repair-confirm-ok").click();
   await authorize(page);
   await expect(page.getByTestId("repair-outcome")).toContainText("You can top up again once it confirms.");
@@ -487,7 +487,7 @@ test("D2: My Profile without an identity is DP1-08's card with its action", asyn
 // DP1-09 D4 reversed: the request's details while the own contest is open, and the won card.
 test("the request card: a temporary name that failed offers Try again prefilled; short credits offer Top up", async ({ page }) => {
   await openProfile(page, "dashpay-instant-failed");
-  await expect(request(page)).toContainText("“alice2” could not be registered");
+  await expect(request(page)).toContainText("“alice2” couldn't be registered");
   await expect(page.getByTestId("profile-instant")).toHaveCount(0);
   await page.getByTestId("profile-instant-retry").click();
   await expect(page.getByTestId("registration-name-field")).toHaveValue("alice2");
