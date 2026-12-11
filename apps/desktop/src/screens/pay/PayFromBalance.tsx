@@ -16,7 +16,7 @@ import { FiatSecondary, FiatToggle } from "../../fiat/entry";
 import { useT } from "../../i18n";
 import { GrantSheet } from "../tools/common";
 import { FoldOnPhone } from "../../components/adaptive";
-import { AmountInput } from "../../components/AmountInput";
+import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { FormField, type usePayAmount } from "./form";
 import { contactPayFor, fromErrorText, outcomeText, sourceLabel, totalText, type ContactPayFlow, type FromRow, type PaySource } from "./fromBalance";
 import { contactsUpdatingNotice } from "./model";
@@ -147,6 +147,7 @@ export function BalanceAmount({ shown, amount, inputRef, max, error = null }: {
 }) {
   const t = useT();
   const { fiat } = amount;
+  const keepsKeypad = useKeepsKeypad();
   return (
     <FormField kept label={t("pay.form.amount", { unit: fiat.unitName })} error={fiat.error ?? amount.error ?? error} hint={fiat.toggle.shown ? <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" /> : undefined}>
       {(p) => (
@@ -154,7 +155,7 @@ export function BalanceAmount({ shown, amount, inputRef, max, error = null }: {
           <AmountInput {...p} inputRef={inputRef} data-testid="pay-amount" value={fiat.value} autoComplete="off" placeholder={fiat.placeholder} onValue={fiat.onChange} />
           <FiatToggle entry={fiat} shown={shown} testId="pay-amount-toggle" />
           {max && (
-            <DashButton variant="tintedBlue" size="small" data-testid="pay-max" aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
+            <DashButton {...keepsKeypad} variant="tintedBlue" size="small" data-testid="pay-max" aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
               {t("pay.form.max")}
             </DashButton>
           )}

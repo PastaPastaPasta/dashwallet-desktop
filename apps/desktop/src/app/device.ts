@@ -59,6 +59,9 @@ export interface DeviceInfo {
   biometricKind?: BiometricKind;
   /** A phone or tablet build: touch first, the OS keyboard, no hover. */
   mobile: boolean;
+  /** The OS's text size as a factor of its default (1.3 at 130 %), where the shell reads one. The
+   * phone layout's type scales by it. */
+  textScale?: number;
   capabilities: DeviceCapabilities;
 }
 
@@ -107,9 +110,12 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
   const mobile = os === "ios" || os === "android";
   // The fixture build can offer the biometric unlock (`?biometrics=1`) to show its button.
   const biometrics = mobile && params.get("biometrics") === "1";
+  // The fixture build can set the OS text size (`?textScale=1.3`).
+  const textScale = Number(params.get("textScale"));
   return {
     os,
     mobile,
+    ...(mobile && textScale > 0 ? { textScale } : {}),
     ...(biometrics ? { biometricKind: os === "ios" ? ("face" as const) : ("fingerprint" as const) } : {}),
     capabilities: {
       haptics: mobile && typeof nav?.vibrate === "function",
@@ -169,7 +175,16 @@ let bridge: DeviceBridge = { info: webDeviceInfo(nav?.userAgent ?? "", search, n
 /** The native shell hands over its facts and calls (once, at start). */
 export function installDeviceBridge(next: DeviceBridge) {
   bridge = next;
-  if (typeof document !== "undefined") document.documentElement.dataset.os = next.info.os;
+  markDocument(next.info);
+}
+
+/** The device's facts the stylesheets read: its OS, and the text size the phone layout scales by. */
+function markDocument(info: DeviceInfo) {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  root.dataset.os = info.os;
+  if (info.textScale && info.textScale !== 1) root.style.setProperty("--compact-text-scale", String(info.textScale));
+  else root.style.removeProperty("--compact-text-scale");
 }
 
 /** Inside the app: asks dw-app what this device is and routes `device.*` to it. Outside (the
@@ -260,4 +275,4 @@ export const device = {
   },
 };
 
-if (typeof document !== "undefined") document.documentElement.dataset.os = bridge.info.os;
+markDocument(bridge.info);

@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { device } from "../../app/device";
-import { PhoneOnly } from "../../components/adaptive";
+import { CompactOnly } from "../../components/adaptive";
 import { AmountText, DashButton, Icon } from "../../components/basics";
 import { DetailsPanel } from "../../components/ReviewSummary";
 import { CopyValue, DetailRow } from "../../components/detail";
@@ -116,11 +116,11 @@ export function ResultSheet({
           <>
             <AmountText className="result-amount" text={shown.full(outcome.amount)} unitName={unit} glyphFactor={0.8} />
             {to && (
-              <PhoneOnly>
+              <CompactOnly>
                 <p className="result-to" data-testid="pay-result-to">
                   {t.rich("pay.result.to", { name: <span className="result-to-name verbatim">{to}</span> })}
                 </p>
-              </PhoneOnly>
+              </CompactOnly>
             )}
             {outcome.kind === "unknown" && (
               <p className="result-text" role="alert" data-testid="pay-result-text">
@@ -147,11 +147,11 @@ export function ResultSheet({
             <DashButton variant="filledBlue" size="large" data-testid="pay-result-close" data-result-action onClick={() => onDone(false)}>
               {t("transfer.outcome.done")}
             </DashButton>
-            <PhoneOnly>
+            <CompactOnly>
               <DashButton variant="tintedBlue" size="large" data-testid="pay-result-view" onClick={() => onDone(true)}>
                 {t("pay.result.view")}
               </DashButton>
-            </PhoneOnly>
+            </CompactOnly>
           </>
         )}
         {outcome.kind === "unknown" && (

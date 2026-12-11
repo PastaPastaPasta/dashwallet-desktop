@@ -23,7 +23,7 @@ import { ShieldedSheet } from "../ShieldedSheet";
 import { AddressBookPicker } from "../tools/AddressBook";
 import { Outcome as ActionLine } from "../tools/common";
 import { QuestionSheet } from "../../components/sheet";
-import { FoldOnPhone, PhoneOnly } from "../../components/adaptive";
+import { FoldOnPhone, CompactOnly } from "../../components/adaptive";
 import { CoinControl } from "./CoinControl";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { ExternalAmountFields, useExternalPayAmount } from "./ExternalAmountFields";
@@ -829,12 +829,12 @@ export function Pay({
                 <FoldOnPhone title={t("pay.options.title")} note={optionsNote} testId="pay-options-fold">
                   {(closeOptions) => (<>
                 {!balance.active && (
-                  <PhoneOnly>
+                  <CompactOnly>
                     <label className="checkbox-row pay-options-subtract">
                       <input type="checkbox" data-testid="pay-options-subtract-fee" checked={subtractFee} onChange={(e) => setSubtractFee(e.target.checked)} />
                       {t("pay.form.subtractFee")}
                     </label>
-                  </PhoneOnly>
+                  </CompactOnly>
                 )}
                 <div className="pay-options-bar">
                   <DashButton variant="tintedGray" size="small" className="pay-option" id={`${instance}-note-toggle`} data-testid="pay-add-note-toggle" aria-expanded={noteShown} aria-controls={`${instance}-note`} onClick={() => setNoteOpen(!noteShown)}>

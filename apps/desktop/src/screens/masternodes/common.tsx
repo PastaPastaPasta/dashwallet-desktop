@@ -3,6 +3,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { VoteTally } from "../../api/generated/types";
+import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { GovText, voteBar, type ChipView } from "../../governance/model";
 import { useT } from "../../i18n";
@@ -66,11 +67,15 @@ export interface MenuItem {
   title: string;
   onSelect: () => void;
   disabled?: boolean;
+  /** Listed only in the compact layout: an action the page header shows as its own button in a
+   * window folds in here on a phone. */
+  compactOnly?: boolean;
 }
 
 /** "More": a menu button whose items close it; Escape and a click elsewhere close it too. */
 export function MoreMenu({ items, testId }: { items: MenuItem[]; testId: string }) {
   useT();
+  const compact = useCompact();
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -116,7 +121,7 @@ export function MoreMenu({ items, testId }: { items: MenuItem[]; testId: string 
       </DashButton>
       {open && (
         <ul className="mg-menu" role="menu" id={id} aria-label={GovText.more} onKeyDown={move}>
-          {items.map((item) => (
+          {items.filter((item) => compact || !item.compactOnly).map((item) => (
             <li key={item.id} role="none">
               <button
                 type="button"

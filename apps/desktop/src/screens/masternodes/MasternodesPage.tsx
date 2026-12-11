@@ -167,6 +167,7 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
           items={[
             { id: "track", title: t("masternodes.myMasternodes.track.menu"), onSelect: () => setTracking(true) },
             { id: "keys", title: t("masternodes.keys.open"), onSelect: () => ui.set({ dialog: "mnKeys", mnKeysRole: null }) },
+            ...(wallet.watchOnly ? [] : [{ id: "shared", title: t("masternodes.shared.headerButton"), onSelect: () => setShared("start"), compactOnly: true }]),
           ]}
         />
         <DashButton

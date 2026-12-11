@@ -5,16 +5,17 @@
 //     In a window: its children, in place, exactly as before. On a phone: one row (title, value,
 //     chevron) that opens its children in a bottom sheet. Children may be a function of `close`,
 //     for a pick that ends the choice.
-//   <PhoneOnly>…</PhoneOnly>
-//     Only on a phone: an affordance the phone layout adds (Paste beside a field, Share).
+//   <CompactOnly>…</CompactOnly>
+//     Only in the compact layout: an affordance it adds (Paste beside a field, Share). A regular
+//     window renders nothing of it, so its layout stays exactly as is.
 
 import { useState, type ReactNode } from "react";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { Sheet } from "./sheet";
 
-export function PhoneOnly({ children }: { children: ReactNode }) {
-  return useCompact() ? <>{children}</> : null;
+export function CompactOnly({ children }: { children: ReactNode }) {
+  return useCompact() ? children : null;
 }
 
 export function FoldOnPhone({

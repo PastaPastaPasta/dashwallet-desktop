@@ -53,10 +53,12 @@
   -webkit-touch-callout: default;
 }
 
-/* Fields at 16 px or more where nothing sets their size: a smaller font makes iOS zoom the page on
-   focus (index.html also caps the zoom, as a native app has none). A field styled larger keeps its size. */
-:where([data-layout="compact"]) :where(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
-  font-size: max(var(--dw-type-callout-size), 1em);
+/* Fields at 16 px or more: a smaller font makes iOS zoom the page on focus, and pinch zoom stays
+   allowed (index.html), so nothing else stops it. The floor outranks the regular layout's own field
+   sizes (a 13 px mono field, the console's 15 px); a phone rule that styles a field larger (an
+   amount) is more specific and keeps its size. */
+[data-layout="compact"] :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
+  font-size: max(16px, var(--dw-type-callout-size), 1em);
 }
 
 /* No hover on touch: a pressed state instead, quick and subtle. */
