@@ -323,6 +323,13 @@ export const weekday = (day: Date, locale?: string) => day.toLocaleDateString(lo
 
 export const timeOfDay = (d: Date, locale?: string) => d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
 
+/** A notification row's one value, never a date its heading already says: the time today or under a
+ * day's heading (`timeOnly`), else the day alone ("Oct 5", with the year only when it isn't this one). */
+export function rowWhen(at: Date, now: Date, locale: string | undefined, timeOnly = false): string {
+  if (timeOnly || at.toDateString() === now.toDateString()) return timeOfDay(at, locale);
+  return at.toLocaleDateString(locale, { month: "short", day: "numeric", year: at.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+}
+
 /** "Oct 6, 2026 at 1:39 AM" (UX-SPEC §5.7 detail style). */
 export function detailDate(d: Date, locale?: string): string {
   const date = d.toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" });

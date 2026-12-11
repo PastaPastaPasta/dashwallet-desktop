@@ -15,7 +15,7 @@ import { EmptyState, LoadingState } from "../../components/history";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
 import { avatarLetters, initials, shownName, subtitle } from "../../contacts/model";
 import { useContactActions, useContactList, useContactsOwner, useHasKeys } from "../../contacts/queries";
-import { dayTitle, detailDate, groupByDay, timeOfDay } from "../../format/tx";
+import { dayTitle, detailDate, groupByDay, rowWhen } from "../../format/tx";
 import { dayKey } from "../../app/localDay";
 import { useCompact } from "../../app/layout";
 import { useT } from "../../i18n";
@@ -319,13 +319,6 @@ function EarlierByDay({ events, nameOf, onOpen }: { events: DashPayEventInfo[]; 
       })}
     </div>
   );
-}
-
-/** One value per row, never a date a heading already says: the time today or under a day's
- * heading, else the day alone ("Oct 5", with the year only when it isn't this one). */
-function rowWhen(at: Date, now: Date, locale: string | undefined, timeOnly: boolean): string {
-  if (timeOnly || at.toDateString() === now.toDateString()) return timeOfDay(at, locale);
-  return at.toLocaleDateString(locale, { month: "short", day: "numeric", year: at.getFullYear() === now.getFullYear() ? undefined : "numeric" });
 }
 
 /** A list of events (D13); a row with somewhere to go is a button (D12). `timeOnly`: the list is

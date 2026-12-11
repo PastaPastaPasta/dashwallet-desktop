@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TxStatusInfo } from "../api/generated/types";
-import { contactAside, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
+import { contactAside, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
 import { mergeActivity } from "../history/sourceRows";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -308,5 +308,21 @@ describe("bounded undated history rows", () => {
     const nov1 = sec(2026, 10, 1, 11, 1);
     const rows = [row("sent", null, { notBefore: nov24 }), row("s2", nov24), row("s1", nov1)];
     expect(firstShownRows(rows, 2, now).map((r) => r.txid)).toEqual(["sent", "s2"]);
+  });
+});
+
+describe("a notification row's one value", () => {
+  const now = new Date(2026, 9, 6, 15, 0);
+  it("is the time today, or under a day's heading whatever the day", () => {
+    const today = new Date(2026, 9, 6, 9, 5);
+    expect(rowWhen(today, now, "en-US")).toBe(timeOfDay(today, "en-US"));
+    const old = new Date(2024, 2, 20, 9, 5);
+    expect(rowWhen(old, now, "en-US", true)).toBe(timeOfDay(old, "en-US"));
+  });
+
+  it("is the day alone on another day, with the year only when it isn't this one", () => {
+    expect(rowWhen(new Date(2026, 9, 5, 23, 59), now, "en-US")).toBe("Oct 5");
+    expect(rowWhen(new Date(2026, 2, 20, 8, 0), now, "en-US")).toBe("Mar 20");
+    expect(rowWhen(new Date(2025, 2, 20, 8, 0), now, "en-US")).toBe("Mar 20, 2025");
   });
 });
