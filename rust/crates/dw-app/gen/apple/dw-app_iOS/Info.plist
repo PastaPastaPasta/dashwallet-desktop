@@ -42,5 +42,7 @@
 	<string>DashPay</string>
 	<key>NSCameraUsageDescription</key>
 	<string>DashPay uses the camera only while you scan a QR code, such as a payment request or a contact&apos;s code.</string>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 </dict>
 </plist>

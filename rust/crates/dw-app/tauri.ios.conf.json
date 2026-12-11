@@ -7,7 +7,6 @@
         "label": "main",
         "title": "DashPay",
         "dragDropEnabled": false,
-        "disableInputAccessoryView": true,
         "allowLinkPreview": false
       }
     ]

@@ -23,6 +23,8 @@ static APP: OnceLock<AppHandle<Wry>> = OnceLock::new();
 /// The mobile entry point (`crate::run`).
 pub fn run() {
     let started = Instant::now();
+    #[cfg(target_os = "ios")]
+    super::ios::forward_stdio();
     // A panic message may quote a link: printed redacted (DP5-01 D14).
     dw_uri::redact::redact_panics();
     // No environment to set on a phone: debug builds log at info.
