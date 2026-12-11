@@ -34,7 +34,7 @@ async function openSend(page: Page, scenario = "fiat-testnet-dashpay") {
   await page.getByTestId("pay-amount").waitFor();
 }
 
-test("Home: balances shortened, every decimal one tap away, named Dash, with fiat on Testnet", async ({ page }) => {
+test("Home: balances shortened, a tap on the balance hides it, every decimal in its pool's sheet, named Dash, with fiat on Testnet", async ({ page }) => {
   const errors = trackPageErrors(page);
   await openPhone(page, "fiat-testnet");
   const hero = page.getByTestId("hero-amount");
@@ -42,10 +42,9 @@ test("Home: balances shortened, every decimal one tap away, named Dash, with fia
   await expect(hero).not.toContainText("32.04698287");
   await expect(page.getByTestId("hero-fiat")).toHaveText(/^\$1,5\d\d\.\d\d$/);
   await hero.tap();
-  await expect(hero).toContainText("32.04698287");
-  await expect(hero).toHaveAttribute("aria-pressed", "true");
+  await expect(hero).toContainText("••••");
   await hero.tap();
-  await expect(hero).not.toContainText("32.04698287");
+  await expect(hero).toContainText("32.04");
   const core = page.getByTestId("breakdown-core");
   await expect(core.locator(".breakdown-title")).toHaveText("Dash");
   await expect(core).toContainText("30.39");

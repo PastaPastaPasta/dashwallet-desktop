@@ -8,9 +8,6 @@ export const home = {
     "show@mobile": "Tap to show balance",
     hide: "Click to hide balance",
     "hide@mobile": "Tap to hide balance",
-    /** A phone shortens the hero (W4): a tap shows every decimal, the eye in the top bar hides it. */
-    whole: "Tap to show every decimal",
-    shorter: "Tap to show fewer decimals",
     unavailableTitle: "Not available until sync completes",
     unavailable: "Balance unavailable",
     /** A breakdown amount that could not be read; shown as "—", said to screen readers. */
