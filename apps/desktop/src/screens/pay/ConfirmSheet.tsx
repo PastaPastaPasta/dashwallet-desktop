@@ -9,11 +9,12 @@
 // and "Accept and pay" accepts the contact's request and pays it under one credential and one
 // lease, ended once the first broadcast returned.
 
-import { useDeviceProtected, useUnlockMethodName } from "../../app/useDeviceUnlock";
+import { AddressLine } from "../../components/AddressLine";
+import { useDeviceProtected, useDeviceProtectedUnknown, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { useCompact } from "../../app/layout";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
@@ -138,6 +139,7 @@ export function ConfirmSheet({
   const [passphrase, setPassphrase] = useState("");
   // A device-protected wallet (docs/design/MOBILE-UNLOCK.md): Send raises the phone's prompt.
   const deviceLock = useDeviceProtected();
+  const deviceUnknown = useDeviceProtectedUnknown();
   const method = useUnlockMethodName();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -213,7 +215,7 @@ export function ConfirmSheet({
     retry: false,
   });
   const policyKnown =
-    !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && (!contact?.acceptsToo || acceptQuote.isSuccess || acceptQuote.isError);
+    !deviceUnknown && !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && (!contact?.acceptsToo || acceptQuote.isSuccess || acceptQuote.isError);
   // Accept and pay also spends the quoted platform value. Until that quote is known, ask.
   const coveredAmount = !contact?.acceptsToo ? total : acceptQuote.isSuccess ? acceptAndPayValue(total, acceptQuote.data) : Number.MAX_SAFE_INTEGER;
   const cover = quick.isSuccess
@@ -515,14 +517,14 @@ export function ConfirmSheet({
             many.map((r, i) => (
               <DetailRow key={r.address} label={i === 0 ? t("pay.confirm.recipients", { count: many.length }) : ""} testId={`pay-confirm-recipient-${i}`}>
                 {r.label && <span className="confirm-label verbatim">{r.label}</span>}
-                <span className="address-full">{r.address}</span>
+                <span className="address-full">{compact ? <AddressLine address={r.address} /> : r.address}</span>
                 <AmountText text={shown.exact(received[i])} unitName={unit} glyph={false} />
               </DetailRow>
             ))
           ) : (
             <DetailRow label={t("pay.confirm.payTo")} testId="pay-confirm-address">
               {recipient.label && <span className="confirm-label verbatim">{recipient.label}</span>}
-              <span className="address-full">{compact ? <AddressChunks address={recipient.address} /> : recipient.address}</span>
+              <span className="address-full">{compact ? <AddressLine address={recipient.address} /> : recipient.address}</span>
             </DetailRow>
           )}
           {contact?.acceptsToo && (
@@ -538,7 +540,7 @@ export function ConfirmSheet({
           {!compact && feeRows}
           {changeAddress !== null && (
             <DetailRow label={t("pay.confirm.changeTo")} testId="pay-confirm-change">
-              <span className="address-full">{changeAddress}</span>
+              <span className="address-full">{compact ? <AddressLine address={changeAddress} /> : changeAddress}</span>
               <AmountText text={shown.exact(estimate.change ?? 0)} unitName={unit} glyph={false} />
             </DetailRow>
           )}
@@ -744,30 +746,5 @@ export function RequestRows({ request, nowMs }: { request: RequestFacts; nowMs: 
         {expiryText(request.expiresAt, nowMs)}
       </DetailRow>
     </>
-  );
-}
-
-/** An address in groups of four, each group kept whole, so a line never ends on a stray pair of
- * characters. Copying it still gives the address with no spaces. */
-export function AddressChunks({ address }: { address: string }) {
-  const groups = address.match(/.{1,4}/g) ?? [address];
-  // The last two groups share a line, so a short last group never stands alone.
-  const tail = groups.length > 1 ? groups.splice(-2) : [];
-  const chunk = (g: string, i: number) => <span key={i} className="address-chunk">{g}</span>;
-  return (
-    <span className="address-chunks" data-testid="address-chunks">
-      {groups.map((g, i) => (
-        <Fragment key={i}>
-          {i > 0 && <wbr />}
-          {chunk(g, i)}
-        </Fragment>
-      ))}
-      {tail.length > 0 && (
-        <>
-          {groups.length > 0 && <wbr />}
-          <span className="address-tail">{tail.map(chunk)}</span>
-        </>
-      )}
-    </span>
   );
 }

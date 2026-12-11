@@ -17,6 +17,12 @@ function useDeviceUnlockQuery(enabled = true) {
   });
 }
 
+/** A phone has not yet said whether the open wallet is device-protected. A credential prompt
+ * waits for it, so it never draws a passphrase field and then swaps it for the device button. */
+export function useDeviceProtectedUnknown(): boolean {
+  return useDeviceUnlockQuery().isPending && device.info.mobile;
+}
+
 /** What the phone offers and whether the open wallet is device-protected; `null` on the desktop
  * and before the engine answers. Read again whenever the vault's state changes. */
 export function useDeviceUnlock(): DeviceUnlockStatus | null {

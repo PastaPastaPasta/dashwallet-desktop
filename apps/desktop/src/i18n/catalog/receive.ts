@@ -4,7 +4,6 @@ export const receive = {
   copyAddress: "Copy address",
   /** A phone's address is a button that copies it. */
   copyAddressOf: "Copy the address {address}",
-  tapToCopy: "Tap to copy",
   /** The OS share sheet, on a phone. */
   share: "Share",
   /** A phone's one primary action on Receive: the share sheet, with the payment link. */
@@ -27,8 +26,6 @@ export const receive = {
     linkNotReady: "The payment link is not ready yet.",
     copyLink: "Copy link",
     newAddress: "New address",
-    /** A phone's row under the code. */
-    newAddressNote: "For the next person who pays you",
     /** Under a phone's code while nothing has been paid to it. */
     watching: "Waiting for a payment",
     gapLimit: "All your new addresses are waiting for payments. Use one of them.",
@@ -69,7 +66,6 @@ export const receive = {
     create: "Create request",
     /** The phone's row that opens this form in a sheet. */
     phoneTitle: "Request an amount",
-    phoneNote: "A QR code with the amount",
   },
   sheet: {
     title: "Request payment to {to}",

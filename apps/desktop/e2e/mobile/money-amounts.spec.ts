@@ -136,13 +136,8 @@ test("Confirm: To, fee and total with fiat; the rest under Details; the address 
   await expect(page.getByTestId("pay-confirm-fee-fiat")).toBeVisible();
   await expect(page.getByTestId("pay-confirm-fee-mode")).toBeHidden();
   await expect(page.locator(".confirm-question")).toBeHidden();
-  const chunks = page.getByTestId("pay-confirm-address").locator(".address-chunk");
-  await expect(chunks).toHaveCount(9);
-  await expect(chunks.last()).toHaveText("Pf");
-  expect((await page.getByTestId("pay-confirm-address").locator(".address-chunks").textContent())!).toBe(ADDRESS);
-  // No line ends on the lone last pair: it shares its line with at least one more group.
-  const tops = await page.getByTestId("pay-confirm-address").locator(".address-chunk").evaluateAll((els) => els.slice(-2).map((e) => e.getBoundingClientRect().top));
-  expect(Math.abs(tops[0] - tops[1])).toBeLessThan(2);
+  // The address is written whole: no spaces or groups are put into it.
+  await expect(page.getByTestId("pay-confirm-address").locator(".address-full")).toHaveText(ADDRESS);
   await page.getByTestId("pay-confirm-details").tap();
   await expect(page.getByTestId("pay-confirm-fee-mode")).toBeVisible();
   // A phone's default wallet is protected by the phone's lock: no field, Send raises its prompt.
