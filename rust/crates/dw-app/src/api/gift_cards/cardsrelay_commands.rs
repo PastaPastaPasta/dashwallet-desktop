@@ -36,8 +36,8 @@ const QUOTE_MARGIN_SECS: u64 = 60;
 /// refund address, this wallet's, so the cards it can still issue are
 /// issued by then; a refund it still owes reaches the wallet either way.
 const SETTLED_SECS: u64 = 7 * 24 * 3600;
-/// CardsRelay honours a payment that arrives this long after the order,
-/// even once its quote has expired.
+/// CardsRelay honours a payment that arrives this long after an order's
+/// quote expires.
 const LATE_PAYMENT_SECS: u64 = 24 * 3600;
 const MAX_TEXT: usize = 256;
 const BARCODE_FORMATS: &[&str] = &["code128", "code128a", "itf", "code39", "pdf417", "ean13", "upca", "qr"];
@@ -371,7 +371,9 @@ impl OrderResponse {
             CardsRelayOrderStatus::Unpaid => true,
             CardsRelayOrderStatus::Rejected => match order_reason(self.reason.as_deref()) {
                 Some(CardsRelayOrderReason::Cancelled) => true,
-                Some(CardsRelayOrderReason::QuoteExpired) => now().saturating_sub(created_at) > LATE_PAYMENT_SECS,
+                Some(CardsRelayOrderReason::QuoteExpired) => {
+                    now().saturating_sub(created_at) > QUOTE_SECS + LATE_PAYMENT_SECS
+                }
                 _ => false,
             },
             _ => false,
@@ -921,16 +923,23 @@ pub(super) async fn cardsrelay_delete_order(state: &AppState, wallet_id: &str, o
         let data = context.provider_order(&stored).await?;
         let status = order_status(&data.status);
         let reason = order_reason(data.reason.as_deref());
+        if matches!(status, CardsRelayOrderStatus::Unknown) {
+            return Err(fail("CardsRelay reports a status this wallet doesn't know for this order, so it stays."));
+        }
         if stored.view.status != status || stored.view.reason != reason {
-            if !matches!(status, CardsRelayOrderStatus::Unknown) {
-                let mut updated = stored.clone();
-                updated.view.status = status;
-                updated.view.reason = reason;
-                let _ = context.save_order(&updated).await;
-            }
+            let mut updated = stored.clone();
+            updated.view.status = status;
+            updated.view.reason = reason;
+            let _ = context.save_order(&updated).await;
             return Err(fail("CardsRelay updated this order. Check it before deleting."));
         }
-        if !data.nothing_received(stored.view.created_at) && !data.finished(stored.view.created_at) {
+        let created_at = stored.view.created_at;
+        if matches!(reason, Some(CardsRelayOrderReason::QuoteExpired)) && !data.nothing_received(created_at) {
+            return Err(fail(
+                "CardsRelay still accepts a late payment for this order. Delete it a day after ordering.",
+            ));
+        }
+        if !data.nothing_received(created_at) && !data.finished(created_at) {
             return Err(fail(
                 "CardsRelay received a payment for this order. Delete it once it is complete or refunded.",
             ));

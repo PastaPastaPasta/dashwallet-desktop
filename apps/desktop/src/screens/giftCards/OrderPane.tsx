@@ -1261,10 +1261,13 @@ function CardsRelayOrderPane({
     hadRecentSend ||
     (details !== undefined &&
       (details.order.txid !== null || details.order.status === "paid" || details.order.status === "fulfilled"));
-  const canDelete = deleteOffered(
-    inGraceWindow || hadRecentSend || (details !== undefined && (details.order.txid !== null || details.order.paymentUnknown)),
-    isFinished,
-  );
+  const canDelete =
+    !info.isFetching &&
+    !info.isError &&
+    deleteOffered(
+      inGraceWindow || hadRecentSend || (details !== undefined && (details.order.txid !== null || details.order.paymentUnknown)),
+      isFinished,
+    );
   const isSafeOneClick = () =>
     !inGraceWindow &&
     !hadRecentSend &&
@@ -1277,7 +1280,7 @@ function CardsRelayOrderPane({
     try {
       await b.cardsrelayGiftCardDeleteOrder(walletId, orderId);
     } catch (e) {
-      void client.invalidateQueries({ queryKey: ["cardsrelayGiftCards", walletId] });
+      await client.invalidateQueries({ queryKey: ["cardsrelayGiftCards", walletId] });
       throw e;
     }
     recentSends.delete(sendKey);

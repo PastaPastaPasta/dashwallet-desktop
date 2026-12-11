@@ -387,20 +387,35 @@ fn a_paid_order_stays_until_cardsrelay_owes_nothing() {
 
 #[test]
 fn an_unpaid_order_is_deleted_once_cardsrelay_reads_it_unpaid() {
-    for (live, deletes) in [
-        (order_json("unpaid", json!({})), true),
-        (order_json("rejected", json!({ "reason": "CANCELLED" })), false),
-        (order_json("fulfilled", json!({})), false),
-        (order_json("paid", json!({})), false),
-        (order_json("rejected", json!({ "reason": "UNDERPAID" })), false),
-        (order_json("rejected", json!({ "reason": "MANUAL_REVIEW" })), false),
+    let (base, server) = mock(vec![ok(order_json("unpaid", json!({})))]);
+    let (demo, unpaid, _) = wallet(base, true);
+    block(cardsrelay_delete_order(&demo.state(), &unpaid.to_string(), ORDER_ID.into())).unwrap();
+    assert_eq!(server.join().unwrap().len(), 1);
+    for live in [
+        order_json("paid", json!({})),
+        order_json("fulfilled", json!({ "partialRefund": { "cardsRefunded": 1, "status": "REFUND_PENDING" } })),
+        order_json("rejected", json!({ "reason": "UNDERPAID" })),
+        order_json("rejected", json!({ "reason": "REFUND_PENDING" })),
+        order_json("rejected", json!({ "reason": "MANUAL_REVIEW" })),
     ] {
-        let (base, server) = mock(vec![ok(live.clone())]);
+        let (base, server) = mock(vec![ok(live.clone()), ok(live.clone())]);
         let (demo, wallet, _) = wallet(base, true);
-        let result = block(cardsrelay_delete_order(&demo.state(), &wallet.to_string(), ORDER_ID.into()));
-        assert_eq!(result.is_ok(), deletes, "{live}");
-        assert_eq!(server.join().unwrap().len(), 1, "{live}");
+        let state = demo.state();
+        let delete = || block(cardsrelay_delete_order(&state, &wallet.to_string(), ORDER_ID.into()));
+        assert!(delete().unwrap_err().message.contains("updated this order"), "{live}");
+        let err = delete().unwrap_err();
+        assert!(err.message.contains("received a payment"), "{live}: {}", err.message);
+        assert_eq!(server.join().unwrap().len(), 2, "{live}");
     }
+}
+
+#[test]
+fn an_order_in_a_status_the_wallet_does_not_know_stays() {
+    let (base, server) = mock(vec![ok(order_json("on_hold", json!({})))]);
+    let (demo, wallet, _) = wallet(base, true);
+    let err = block(cardsrelay_delete_order(&demo.state(), &wallet.to_string(), ORDER_ID.into())).unwrap_err();
+    assert!(err.message.contains("doesn't know"), "{}", err.message);
+    assert_eq!(server.join().unwrap().len(), 1);
 }
 
 #[test]
@@ -702,7 +717,8 @@ fn a_delete_shows_cardsrelay_s_new_read_first() {
 fn an_expired_order_goes_only_after_a_late_payment_could_arrive() {
     for (reason, age, deletes) in [
         ("QUOTE_EXPIRED", 0, false),
-        ("QUOTE_EXPIRED", LATE_PAYMENT_SECS + 60, true),
+        ("QUOTE_EXPIRED", LATE_PAYMENT_SECS + 60, false),
+        ("QUOTE_EXPIRED", QUOTE_SECS + LATE_PAYMENT_SECS + 60, true),
         ("CANCELLED", 0, true),
     ] {
         let live = order_json("rejected", json!({ "reason": reason }));
@@ -710,8 +726,14 @@ fn an_expired_order_goes_only_after_a_late_payment_could_arrive() {
         let (demo, wallet, _) = wallet_with(base, true, now() - age);
         let state = demo.state();
         let delete = || block(cardsrelay_delete_order(&state, &wallet.to_string(), ORDER_ID.into()));
-        assert!(delete().is_err(), "{reason}: the new read is shown first");
-        assert_eq!(delete().is_ok(), deletes, "{reason} at {age}s");
+        assert!(delete().unwrap_err().message.contains("updated this order"), "{reason}: the new read is shown first");
+        match delete() {
+            Ok(()) => assert!(deletes, "{reason} at {age}s"),
+            Err(err) => {
+                assert!(!deletes, "{reason} at {age}s: {}", err.message);
+                assert!(err.message.contains("late payment"), "{}", err.message);
+            }
+        }
         assert_eq!(server.join().unwrap().len(), 2);
     }
 }
