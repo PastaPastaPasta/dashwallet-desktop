@@ -22,9 +22,8 @@ import { nextMove, pairNote, pairRoute, type SendDest } from "./sendMatrix";
 
 export type PaySource = PaymentSourceName | "mixed";
 
-/** The sources this build's engine pays a contact from. Shielded reads "Not available in this
- * version" while it is not a live source for contact payments. */
-export const LIVE_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core", "platform"]);
+/** The sources this build's engine pays a contact from. */
+export const LIVE_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core", "shielded", "platform"]);
 
 const CORE_ONLY: ReadonlySet<PaySource> = new Set<PaySource>(["core"]);
 
@@ -123,9 +122,8 @@ export function fromRows(i: FromInputs): FromRow[] {
   const poolReason = (source: "shielded" | "platform", duffs: number | undefined): string | null => {
     const route = routed(source).reason;
     if (route !== null) return route;
-    if (source === "shielded") {
-      if (i.shieldedSpendsOff || (!i.directAddress && !live.has(source))) return SHIELDED_SPENDS_COPY.source;
-    } else if (!i.directAddress && !live.has(source)) return t("pay.contact.from.notOffered");
+    if (source === "shielded" && i.shieldedSpendsOff) return SHIELDED_SPENDS_COPY.source;
+    if (!i.directAddress && !live.has(source)) return t("pay.contact.from.notOffered");
     if (i.acceptsToo) return t("pay.contact.from.acceptsToo");
     if (duffs !== 0) return null;
     return source === "shielded" && i.shieldedHold ? t("pay.contact.from.shieldedHeld") : t("pay.contact.from.empty");

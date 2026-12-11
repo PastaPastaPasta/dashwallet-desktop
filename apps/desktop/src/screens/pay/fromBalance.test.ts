@@ -84,24 +84,27 @@ describe("the From step (C-funding P16)", () => {
   });
 
   it("lists a source that cannot pay with its reason, never hides it", () => {
-    const rows = fromRows({ ...base, platform: "absent" });
-    expect(rows.find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");
+    const rows = fromRows({ ...base, platform: "absent", shielded: 0 });
+    expect(rows.find((r) => r.source === "shielded")?.reason).toBe("No balance to send from.");
     expect(rows.find((r) => r.source === "platform")?.reason).toBe("No balance to send from.");
     expect(rows.find((r) => r.source === "core")?.reason).toBeNull();
     expect(rows).toHaveLength(4);
   });
 
-  it("says Shielded is not in this version even when Shielded spends are on", () => {
-    expect(fromRows(base).find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");
-    expect(fromRows({ ...base, shieldedSpendsOff: false }).find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");
+  it("pays a contact from Shielded where this build can spend from it", () => {
+    expect(fromRows(base).find((r) => r.source === "shielded")?.reason).toBeNull();
+    expect(fromRows({ ...base, shieldedSpendsOff: false }).find((r) => r.source === "shielded")?.reason).toBeNull();
     expect(fromRows({ ...base, shieldedSpendsOff: true }).find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");
   });
 
   it("keeps the balances off on mainnet", () => {
     const rows = fromRows({ ...base, live: liveSources("mainnet") });
-    expect(rows.map((r) => r.reason)).toEqual([null, "No fully mixed funds available to send.", "Not available in this version", "Not available on this network yet."]);
+    expect(rows.map((r) => r.reason)).toEqual([null, "No fully mixed funds available to send.", "Not available on this network yet.", "Not available on this network yet."]);
     expect(chosenReason(rows, "platform")).toBe("Not available on this network yet.");
+    expect(chosenReason(rows, "shielded")).toBe("Not available on this network yet.");
+    expect(fromRows({ ...base, live: liveSources("mainnet"), shieldedSpendsOff: true }).find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");
     expect(fromRows({ ...base, live: liveSources("testnet") }).find((r) => r.source === "platform")?.reason).toBeNull();
+    expect(fromRows({ ...base, live: liveSources("testnet") }).find((r) => r.source === "shielded")?.reason).toBeNull();
   });
 
   it("offers Platform on mainnet for a pasted Platform address: the engine sends address to address there", () => {
@@ -130,7 +133,7 @@ describe("the From step (C-funding P16)", () => {
     // A balance read late, or refreshed to nothing, after Platform was chosen.
     expect(chosenReason(fromRows({ ...base, platform: "loading" }), "platform")).toBeNull();
     expect(chosenReason(fromRows({ ...base, platform: 0 }), "platform")).toBe("No balance to send from.");
-    expect(chosenReason(fromRows(base), "shielded")).toBe("Not available in this version");
+    expect(chosenReason(fromRows({ ...base, shielded: 0 }), "shielded")).toBe("No balance to send from.");
     expect(chosenReason(fromRows({ ...base, platform: 0 }), "core")).toBeNull();
   });
 });
