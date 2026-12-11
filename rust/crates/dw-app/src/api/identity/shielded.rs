@@ -5,6 +5,7 @@
 use dw_engine::platform as engine;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+use zeroize::Zeroizing;
 
 use super::flows::GrantRequest;
 use crate::dto::mirror_enum;
@@ -271,10 +272,11 @@ impl From<engine::ShieldedFundraising> for ShieldedFundraising {
 
 /// The Shielded balance's incoming viewing key (`dashivk1…` /
 /// `tdashivk1…`). Secret: it shows every payment the balance receives.
-#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ShieldedViewingKey {
-    pub key: String,
+    #[ts(type = "string")]
+    pub key: Zeroizing<String>,
 }
 
 impl std::fmt::Debug for ShieldedViewingKey {
@@ -285,9 +287,7 @@ impl std::fmt::Debug for ShieldedViewingKey {
 
 impl From<engine::ShieldedViewingKey> for ShieldedViewingKey {
     fn from(k: engine::ShieldedViewingKey) -> Self {
-        ShieldedViewingKey {
-            key: k.key.as_str().to_owned(),
-        }
+        ShieldedViewingKey { key: k.key }
     }
 }
 

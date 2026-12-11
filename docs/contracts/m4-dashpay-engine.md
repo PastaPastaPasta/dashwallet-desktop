@@ -2930,7 +2930,6 @@ pub struct ShieldedFundraising {
     pub diversifier_index: u32,
     pub received_notes: Option<u32>,
 }
-#[derive(Clone)]
 pub struct ShieldedViewingKey {
     pub key: Zeroizing<String>,
 }

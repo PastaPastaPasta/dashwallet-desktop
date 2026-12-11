@@ -202,7 +202,6 @@ pub struct ShieldedFundraising {
 
 /// The account's incoming viewing key, encoded. Secret: not in `Debug`, and
 /// not serialized.
-#[derive(Clone)]
 pub struct ShieldedViewingKey {
     pub key: Zeroizing<String>,
 }
