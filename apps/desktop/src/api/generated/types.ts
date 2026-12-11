@@ -462,8 +462,9 @@ refundAddress: string | null, createdAt: number, expiresAt: number, };
 
 export type CardsRelayOrderDetails = { order: CardsRelayOrder, invoiceVerifiable: boolean,
 /**
- * CardsRelay owes nothing more: the cards are issued and any refund is
- * sent. An expired or underpaid order may still be paid or refunded.
+ * The order may go from the wallet: its cards are issued and any refund
+ * sent, or it expired or was cancelled a week ago. An underpaid order,
+ * a refund due or an unknown reason keeps it.
  */
 finished: boolean, cards: Array<CardsRelayCard>, refund: CardsRelayRefund | null, partialRefund: CardsRelayRefund | null, };
 

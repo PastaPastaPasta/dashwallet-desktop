@@ -980,8 +980,9 @@ pub struct CardsRelayRefund {
 pub struct CardsRelayOrderDetails {
     pub order: CardsRelayOrder,
     pub invoice_verifiable: bool,
-    /// CardsRelay owes nothing more: the cards are issued and any refund is
-    /// sent. An expired or underpaid order may still be paid or refunded.
+    /// The order may go from the wallet: its cards are issued and any refund
+    /// sent, or it expired or was cancelled a week ago. An underpaid order,
+    /// a refund due or an unknown reason keeps it.
     pub finished: bool,
     pub cards: Vec<CardsRelayCard>,
     pub refund: Option<CardsRelayRefund>,

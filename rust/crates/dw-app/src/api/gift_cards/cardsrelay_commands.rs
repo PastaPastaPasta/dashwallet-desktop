@@ -30,9 +30,11 @@ const ACCESS_SECS: u64 = 900;
 /// payment a minute before it closes.
 const QUOTE_SECS: u64 = 30 * 60;
 const QUOTE_MARGIN_SECS: u64 = 60;
-/// An expired or cancelled order CardsRelay still reads so a week after it
-/// was placed took no payment it owes for: a late payment is honoured or
-/// refunded within a day.
+/// How long after it was placed an expired or cancelled order may go,
+/// although a payment was recorded for it. CardsRelay honours a late
+/// payment only within 24 hours and refunds a later one to the order's
+/// refund address, this wallet's, so the cards it can still issue are
+/// issued by then; a refund it still owes reaches the wallet either way.
 const SETTLED_SECS: u64 = 7 * 24 * 3600;
 const MAX_TEXT: usize = 256;
 const BARCODE_FORMATS: &[&str] = &["code128", "code128a", "itf", "code39", "pdf417", "ean13", "upca", "qr"];
@@ -253,9 +255,9 @@ impl<'a> CardsRelayContext<'a> {
         request(access).await.map_err(CrError::into_app)
     }
 
-    /// CardsRelay's current read of a stored order, asked as the account
-    /// that placed it.
-    async fn provider_order(&self, stored: &StoredOrder) -> Result<OrderResponse, AppError> {
+    /// Refuses an order placed by another CardsRelay account than the one
+    /// signed in, naming it.
+    async fn check_owner(&self, stored: &StoredOrder) -> Result<(), AppError> {
         let email = self.signed_in_session().await?.email;
         if email != stored.email {
             return Err(AppError::invalid_argument(format!(
@@ -263,6 +265,13 @@ impl<'a> CardsRelayContext<'a> {
                 stored.email
             )));
         }
+        Ok(())
+    }
+
+    /// CardsRelay's current read of a stored order, asked as the account
+    /// that placed it.
+    async fn provider_order(&self, stored: &StoredOrder) -> Result<OrderResponse, AppError> {
+        self.check_owner(stored).await?;
         let order_id = stored.view.id.as_str();
         let client = self.client;
         self.with_access(|access| async move { client.order(&access, order_id).await })
@@ -323,10 +332,10 @@ pub(super) fn order_reason(raw: Option<&str>) -> Option<CardsRelayOrderReason> {
 }
 
 impl OrderResponse {
-    /// Whether CardsRelay owes nothing more on this order: every card
-    /// issued with any refund for the rest sent, or the whole payment
-    /// refunded. An expired or underpaid order can still be paid late or
-    /// refunded, so it is not finished.
+    /// Whether the order may go from the wallet: every card issued with any
+    /// refund for the rest sent, the whole payment refunded, or an expired
+    /// or cancelled order a week old. An underpaid order, a refund due, or a
+    /// reason this wallet doesn't know keeps it.
     pub(super) fn finished(&self, created_at: u64) -> bool {
         match order_status(&self.status) {
             CardsRelayOrderStatus::Fulfilled => self
@@ -335,7 +344,7 @@ impl OrderResponse {
                 .is_none_or(|p| p.status.eq_ignore_ascii_case("REFUNDED")),
             CardsRelayOrderStatus::Rejected => match order_reason(self.reason.as_deref()) {
                 Some(CardsRelayOrderReason::Refunded) => true,
-                Some(CardsRelayOrderReason::QuoteExpired | CardsRelayOrderReason::Cancelled | CardsRelayOrderReason::Other) => {
+                Some(CardsRelayOrderReason::QuoteExpired | CardsRelayOrderReason::Cancelled) => {
                     now().saturating_sub(created_at) > SETTLED_SECS
                 }
                 _ => false,
@@ -596,7 +605,7 @@ pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -
         let mut values = Vec::new();
         let mut bps: Option<i64> = None;
         for (raw, cents) in &amounts {
-            if details.stock.get(raw).copied().unwrap_or(0) == 0 {
+            if *cents > cardsrelay::MAX_CENTS || details.stock.get(raw).copied().unwrap_or(0) == 0 {
                 continue;
             }
             let Some(saving) = details
@@ -844,6 +853,9 @@ pub(super) async fn cardsrelay_delete_order(state: &AppState, wallet_id: &str, o
     let Some(deletion) = state.sends.reserve_invoice_deletion(key) else {
         return Err(fail("Finish or cancel the active payment before deleting this order."));
     };
+    if context.session.invoice_payment(key).await?.is_some() {
+        context.check_owner(&stored).await?;
+    }
     refuse_if_paid(&context.session, key, || async {
         context
             .provider_order(&stored)

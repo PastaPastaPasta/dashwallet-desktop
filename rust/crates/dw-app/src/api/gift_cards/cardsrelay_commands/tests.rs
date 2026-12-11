@@ -87,10 +87,6 @@ fn mock(responses: Vec<(u16, String)>) -> (Url, thread::JoinHandle<Vec<Seen>>) {
 /// A mock answer: the created order, naming the refund address it was asked for.
 const ECHO: &str = "ECHO";
 
-fn mock_with(responses: Vec<(u16, String)>) -> (Url, thread::JoinHandle<Vec<Seen>>) {
-    mock(responses)
-}
-
 fn mock_echo_refund() -> (Url, thread::JoinHandle<Vec<Seen>>) {
     mock(vec![(200, ECHO.into())])
 }
@@ -241,7 +237,7 @@ fn a_purchase_names_the_refund_address_and_keeps_the_order() {
 
 #[test]
 fn a_purchase_retries_a_lost_answer_with_the_same_key() {
-    let (base, server) = mock_with(vec![
+    let (base, server) = mock(vec![
         (503, json!({ "code": "SERVICE_UNAVAILABLE" }).to_string()),
         (409, json!({ "code": "REQUEST_IN_PROGRESS", "retryAfter": 1 }).to_string()),
         (200, ECHO.into()),
@@ -484,10 +480,10 @@ fn cardsrelay_is_off_until_turned_on_for_the_network() {
 fn merchant_amounts_skip_sold_out_values_and_never_overstate_the_saving() {
     let fixed: cardsrelay::MerchantDetails = serde_json::from_value(json!({
         "id": MERCHANT, "enabled": true, "denominationsType": "fixed",
-        "denominations": ["10", "25", "50", "100"],
+        "denominations": ["10", "25", "50", "100", "5000"],
         "savingsPercentage": 450,
-        "savingsByDenomination": { "10": 500, "25": 520, "100": 450 },
-        "stock": { "10": 3, "25": 2, "50": 0, "100": 3 },
+        "savingsByDenomination": { "10": 500, "25": 520, "100": 450, "5000": 100 },
+        "stock": { "10": 3, "25": 2, "50": 0, "100": 3, "5000": 3 },
     }))
     .unwrap();
     let m = merchant_of(&fixed, "Mock Number".into());
@@ -545,15 +541,16 @@ fn an_expired_order_cardsrelay_still_reads_so_a_week_on_can_be_deleted() {
     record_payment(&demo, key);
     block(cardsrelay_delete_order(&demo.state(), &wallet.to_string(), ORDER_ID.into())).unwrap();
     assert_eq!(server.join().unwrap().len(), 1);
-    let pending = order_json("rejected", json!({ "reason": "REFUND_PENDING" }));
-    let old: OrderResponse = serde_json::from_str(&pending).unwrap();
-    assert!(!old.finished(1), "a refund still due keeps the order however old");
+    for reason in ["REFUND_PENDING", "UNDERPAID", "MANUAL_REVIEW"] {
+        let old: OrderResponse = serde_json::from_str(&order_json("rejected", json!({ "reason": reason }))).unwrap();
+        assert!(!old.finished(1), "{reason} keeps the order however old");
+    }
 }
 
 #[test]
 fn another_accounts_order_says_whose_it_is() {
     let (base, server) = mock(Vec::new());
-    let (demo, wallet, _) = wallet(base, true);
+    let (demo, wallet, key) = wallet(base, true);
     let state = demo.state();
     block(async {
         let context = CardsRelayContext::open_wallet(&state, wallet).await.unwrap();
@@ -565,6 +562,9 @@ fn another_accounts_order_says_whose_it_is() {
     });
     let err = block(cardsrelay_order_details(&state, &wallet.to_string(), ORDER_ID.into())).err().unwrap();
     assert!(err.message.contains(EMAIL), "{}", err.message);
+    record_payment(&demo, key);
+    let err = block(cardsrelay_delete_order(&state, &wallet.to_string(), ORDER_ID.into())).err().unwrap();
+    assert!(err.message.contains(EMAIL), "a paid order names its account: {}", err.message);
     assert!(server.join().unwrap().is_empty(), "nothing is asked as the wrong account");
 }
 
@@ -584,4 +584,18 @@ fn an_overlong_card_value_is_left_out_not_cut() {
     let long = "9".repeat(MAX_TEXT + 1);
     assert_eq!(clean_text(Some(&long)), None);
     assert_eq!(clean_text(Some(" 1234 ")).as_deref(), Some("1234"));
+}
+
+#[test]
+fn an_unreadable_catalogue_entry_is_skipped() {
+    let catalog = json!([
+        { "id": "a-fixed", "name": "Good", "enabled": true, "currency": "USD", "savingsPercentage": 70 },
+        { "id": 7, "name": "Bad" },
+        { "id": "c-fixed", "name": null, "enabled": null, "savingsPercentage": 70 },
+    ]);
+    let (base, server) = mock(vec![ok(catalog.to_string())]);
+    let (demo, _wallet, _) = wallet(base, false);
+    let merchants = block(cardsrelay_merchants(&demo.state())).unwrap();
+    assert_eq!(merchants.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["a-fixed"]);
+    server.join().unwrap();
 }
