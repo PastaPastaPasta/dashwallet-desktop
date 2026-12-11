@@ -154,7 +154,7 @@ test("contested invitation offers an instant username by default and pays for bo
   expect(row).toMatchObject({ label: "diana", temporaryLabel: "diana2", invitation: { inviter: IDENTITY.bob } });
   await complete(page, row.draft);
   await expect(screen(page)).toHaveAttribute("data-kind", "voting");
-  await expect(page.getByTestId("registration-lines")).toContainText("you are reachable at “diana2”");
+  await expect(page.getByTestId("registration-lines")).toContainText("friends can find you as “diana2”");
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.assetLocks)).toBe(0);
 });
 

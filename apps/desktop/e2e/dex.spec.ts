@@ -696,7 +696,7 @@ for (const theme of THEMES) {
     for (const id of [LAUSDC, BASE_LOOKALIKE]) await expect(page.getByTestId(id).getByTestId("dex-asset-unverified")).toHaveText("Unverified");
     await expect(page.getByTestId(GTUSDCP)).toHaveCount(0);
     await shot(page, `dex-picker-usdc-${theme}`);
-    await page.getByRole("button", { name: "Show 1 asset with a zero or missing price" }).click();
+    await page.getByRole("button", { name: "Show 1 more without a price" }).click();
     await expect(page.getByTestId(GTUSDCP).getByTestId("dex-asset-unverified")).toBeVisible();
     await expect(rows.last()).toHaveAttribute("data-canonical", "false");
     await page.getByRole("button", { name: "Hide coins without a price" }).click();

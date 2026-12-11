@@ -671,7 +671,7 @@ test("C-funding F4: a start refused for a changed cost writes nothing, and Pay w
   await page.getByTestId("registration-name-field").fill(LABEL);
   await expect(page.getByTestId("registration-next")).toBeEnabled();
   await page.getByTestId("registration-next").click();
-  await expect(page.getByTestId("registration-cost")).toContainText("a Platform fee of about 0.000415 tDASH.");
+  await expect(page.getByTestId("registration-cost")).toContainText("including a fee of about 0.000415 tDASH.");
   // The balances change after the quote: no address alone pays now, so the plan takes two inputs.
   await page.evaluate(() => {
     const p = window.__dwFixture!.world.pending.platform!;

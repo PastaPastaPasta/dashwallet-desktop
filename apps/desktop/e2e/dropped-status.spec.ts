@@ -38,7 +38,7 @@ test.describe("Dropped payments", () => {
   test("Home counts several dropped payments, and Details opens Activity", async ({ page }) => {
     await page.goto(fixtureUrl("dropped-several", "light"));
     await expect(page.getByTestId("dropped-notice-text")).toHaveText(
-      "2 payments didn't go through. The Dash they used came from an incoming transaction that was never valid, so DashPay Desktop dropped them.",
+      "2 payments didn't go through. Any of your own Dash they used is back.",
     );
     await page.getByTestId("dropped-notice-details").click();
     await expect(page.getByTestId("tx-list")).toBeVisible();
@@ -61,10 +61,10 @@ test.describe("Dropped payments", () => {
       await expect(page.getByTestId("dropped-notice")).toHaveCount(0);
       await openActivity(page);
       const lines: [number, string][] = [
-        [0, "when the current rescan finishes."],
+        [0, "when the current check finishes."],
         [1, "open Tools and run Rescan from the wallet's birth."],
         [2, "open Tools and set Wallet birth height to 2103500 or lower."],
-        [3, "came from a transaction that hasn't confirmed yet."],
+        [3, "if the payment that funded them confirms."],
         [4, "open What can I do? under the held amount on Home."],
         [5, "because it was never valid, so it can never confirm. It no longer counts toward your balance."],
       ];

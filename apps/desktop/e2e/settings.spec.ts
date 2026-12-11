@@ -335,9 +335,9 @@ test.describe("Wallets", () => {
 
   test("the Remove wallet warning matches the wallet's recovery material", async ({ page }) => {
     for (const [summary, warning] of [
-      [{ hasMnemonic: true, legacyIssued: false }, "recovery phrase and its BIP39 passphrase"],
-      [{ hasMnemonic: false, legacyIssued: false }, "Only a wallet backup or export"],
-      [{ hasMnemonic: true, legacyIssued: true }, "Only a wallet backup or export"],
+      [{ hasMnemonic: true, legacyIssued: false }, "recovery phrase (and BIP39 passphrase, if set)"],
+      [{ hasMnemonic: false, legacyIssued: false }, "Only a backup made before removal"],
+      [{ hasMnemonic: true, legacyIssued: true }, "Only a backup made before removal"],
     ] as const) {
       await page.goto(fixtureUrl("two-wallets", "light"));
       await page.getByTestId("toolbar").waitFor();

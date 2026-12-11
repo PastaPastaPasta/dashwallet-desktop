@@ -210,7 +210,7 @@ test("contested extra username offers the instant name and quotes both from the 
     while (fixture.advanceRegistration(row.draft));
   });
   await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "voting");
-  await expect(page.getByTestId("registration-lines")).toContainText("you are reachable at “diana2”");
+  await expect(page.getByTestId("registration-lines")).toContainText("friends can find you as “diana2”");
   expect(await assetLocks(page)).toBe(locksBefore);
   expect(await identityCount(page)).toBe(1);
   await page.getByTestId("registration-done").click();

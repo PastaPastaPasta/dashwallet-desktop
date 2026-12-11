@@ -278,10 +278,10 @@ const SETTINGS_ENGLISH = [
   "Target balance",
   "Parallel sessions",
   "Coins per amount",
-  "This setting determines the amount of individual masternodes",
-  "This amount acts as a threshold",
-  "Use this many separate masternodes",
-  "How many inputs of each denominated amount",
+  "More rounds: more privacy",
+  "Mixing stops once this much is mixed",
+  "Masternodes to mix with at once",
+  "How many coins of each amount",
 ];
 
 {
