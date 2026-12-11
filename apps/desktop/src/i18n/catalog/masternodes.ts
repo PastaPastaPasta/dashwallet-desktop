@@ -10,6 +10,7 @@ export const masternodes = {
     showEnded: "Show ended proposals",
     hideEnded: "Hide ended proposals",
     numbers: "Governance numbers…",
+    "numbers@mobile": "Governance numbers",
     search: "Search proposals",
     sortBy: "Sort by",
     disabled: "Governance data is off for this network.",
@@ -418,6 +419,7 @@ export const masternodes = {
   /** Masternodes ▸ My masternodes (MG-10 §1.2, S1). Collateral, payout and key lines are funds copy. */
   myMasternodes: {
     tab: "My masternodes",
+    "tab@mobile": "My nodes",
     /** `height` is a block height, grouped for the display language. */
     listHeight: "Masternode list at block {height}",
     loading: "Loading the masternode list…",
@@ -460,6 +462,7 @@ export const masternodes = {
     voteRetired: "A retired masternode can't vote",
     voteRegistering: "A masternode can vote once its registration confirms",
     rename: "Rename…",
+    "rename@mobile": "Rename",
     renameTitle: "Rename masternode",
     renameName: "Name",
     /** A masternode's name is kept for every wallet on this network (app.sqlite's global settings, or the tracked registry). */
@@ -542,6 +545,7 @@ export const masternodes = {
     /** Change keys or payout (ProUpRegTx): signed with the owner key, never the operator key. */
     changeKeys: {
       action: "Change keys or payout…",
+      "action@mobile": "Change keys or payout",
       /** Why Change keys or payout is off while the ProRegTx is not in a block: a registrar update names the listed registration. */
       registering: "You can change keys or payout once its registration confirms",
       /** Off while the synced list doesn't have it yet, as after its registration's first block. */
@@ -627,6 +631,7 @@ export const masternodes = {
     /** More ▸ Service update or revoke…: operator-signed, so an explanation only (MG-00 D24). */
     operatorSheet: {
       menu: "Service update or revoke…",
+      "menu@mobile": "Service update or revoke",
       title: "Service update or revoke",
       hosted:
         "Your operator signs these with the operator key, which stays on the server. DashPay Desktop doesn't hold that key, so it can't send them.",
@@ -644,6 +649,7 @@ export const masternodes = {
     /** Track a masternode (MG-10 §1.3). */
     track: {
       menu: "Track a masternode…",
+      "menu@mobile": "Track a masternode",
       title: "Track a masternode",
       query: "IP address or ProTx hash",
       queryHelp: "Find any masternode on the network to follow it here.",
@@ -664,6 +670,7 @@ export const masternodes = {
     /** Add keys and Keys you added (MG-10 §1.4; MG-00 D13, amended for 1.0: the voting key only). */
     keys: {
       menu: "Add keys…",
+      "menu@mobile": "Add keys",
       title: "Add a key",
       votingHelp: "Lets this wallet vote on proposals and usernames with this masternode.",
       input: "Private key",
@@ -975,6 +982,7 @@ export const masternodes = {
   /** Release collateral / Lock it again (MG-10 §1.7, MG-00 `upd-release`). */
   release: {
     action: "Release collateral…",
+    "action@mobile": "Release collateral",
     lockAgain: "Lock it again",
     title: "Release collateral",
     text: "{name}'s {amount} Dash collateral is locked so you don't spend it by accident. Releasing it makes it spendable again.",
@@ -989,6 +997,7 @@ export const masternodes = {
   /** Masternodes ▸ Username voting (MG-07). */
   names: {
     tab: "Username voting",
+    "tab@mobile": "Usernames",
     intro:
       "When more than one identity asks for the same username, masternodes vote on who gets it. When voting ends, the contender with the most votes gets the name, unless Lock has more votes: then nobody does.",
     search: "Search usernames",
@@ -1167,6 +1176,7 @@ export const masternodes = {
   shared: {
     title: "Shared masternode",
     headerButton: "Shared masternode…",
+    "headerButton@mobile": "Shared masternode",
     /** The Start or join wizard (`sh-start`): one question per step. */
     landing: {
       steps: { choose: "Start or join", terms: "Terms", invitation: "Message" },
@@ -1195,6 +1205,7 @@ export const masternodes = {
     readPasted: "Read message",
     openFile: "Open file…",
     joinMenu: "Join a shared masternode…",
+    "joinMenu@mobile": "Join a shared masternode",
     facts: {
       shares: "Shares",
       sharesText: "2 to 8. Each is at least 100 Dash, and together they make exactly 1,000 Dash.",
@@ -1290,6 +1301,7 @@ export const masternodes = {
       close: "Close",
       more: "More",
       changeFee: "Change network fee…",
+      "changeFee@mobile": "Change network fee",
       unlock: "Unlock terms",
       unlockConfirm: "Unlocking drops everyone's approvals.",
       copyFailed: "Couldn't copy. Select the text and copy it yourself.",
@@ -1634,7 +1646,9 @@ export const masternodes = {
         sent: "Standby dissolution sent. It applies once it's in a block.",
       },
       dissolveAction: "Dissolve…",
+      "dissolveAction@mobile": "Dissolve",
       changeKeysAction: "Change keys together…",
+      "changeKeysAction@mobile": "Change keys together",
       backups: "Shared-masternode sessions and standbys aren't in wallet backups. Save a copy of the standby to keep a way out.",
       eligibility: {
         upgrade_unknown: "Available once the masternode list has synced.",
@@ -1739,6 +1753,7 @@ export const masternodes = {
     title: "Masternode keys",
     /** The Masternodes tab's More menu item that opens the sheet. */
     open: "Masternode keys…",
+    "open@mobile": "Masternode keys",
     intro: "Keys this wallet derives for masternodes it registers.",
     matchedCount: { one: "{count} matched to a known masternode.", other: "{count} matched to known masternodes." },
     roles: { owner: "Owner", voting: "Voting", operator: "Operator", platform_node: "Platform node" },

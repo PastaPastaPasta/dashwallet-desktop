@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fiatText } from "../../src/format/fiat";
 import { trackPageErrors } from "../helpers";
-import { horizontalOverflow, openPhone, settle } from "./phone";
+import { confirmSend, horizontalOverflow, openPhone, settle } from "./phone";
 
 // A phone's amounts and money flows (W4): shortened balances with every decimal one tap away, one
 // balance vocabulary (Dash, Shielded, Platform) with the quiet pools left out, fiat on Testnet at
@@ -118,7 +118,7 @@ test("Send: the available line follows Home's eye", async ({ page }) => {
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-send").tap();
   await page.getByTestId("pay-address").fill(ADDRESS);
-  await expect(page.getByTestId("pay-available")).toHaveText("#.## tDASH available");
+  await expect(page.getByTestId("pay-available")).toHaveText("•••• tDASH available");
   await expect(page.getByTestId("pay-available-info")).toHaveCount(0);
 });
 
@@ -144,7 +144,9 @@ test("Confirm: To, fee and total with fiat; the rest under Details; the address 
   expect(Math.abs(tops[0] - tops[1])).toBeLessThan(2);
   await page.getByTestId("pay-confirm-details").tap();
   await expect(page.getByTestId("pay-confirm-fee-mode")).toBeVisible();
-  await expect(page.getByTestId("pay-confirm-credential")).toContainText("Passphrase");
+  // A phone's default wallet is protected by the phone's lock: no field, Send raises its prompt.
+  await expect(page.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
+  await expect(page.getByTestId("pay-confirm-send")).toHaveText("Send with Face ID", { timeout: 15_000 });
 });
 
 test("Sent: a check, the amount with fiat, a short recipient, haptics; the form waits behind until Done", async ({ page }) => {
@@ -154,11 +156,10 @@ test("Sent: a check, the amount with fiat, a short recipient, haptics; the form 
   await key(page, "0.25");
   await page.getByTestId("pay-fee-line").waitFor();
   await page.getByTestId("pay-continue").tap();
-  await page.getByTestId("pay-confirm-passphrase").fill("demo");
-  await page.getByTestId("pay-confirm-send").tap();
+  await confirmSend(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
   await expect(page.getByTestId("pay-result-mark")).toBeVisible();
-  await expect(page.locator(".result-sent > img")).toBeHidden();
+  await expect(page.locator(".result-sent > :is(img, .vbadge)")).toBeHidden();
   await expect(page.getByTestId("pay-result-fiat")).toHaveText(fiatText(25_000_000, PRICE, "USD", "en-US")!);
   await expect(page.getByTestId("pay-result-to")).toHaveText(`To ${ADDRESS.slice(0, 8)}…${ADDRESS.slice(-7)}`);
   await expect(page.getByTestId("pay-result-details")).toHaveCount(0);

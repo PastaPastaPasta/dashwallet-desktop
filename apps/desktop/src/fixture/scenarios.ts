@@ -4,9 +4,10 @@
 // `installFixture({ scenario })` (vitest).
 
 import { PORTRAIT_AVATARS } from "./avatarFixtures";
+import type { PhoneWorld } from "./phone";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
-import type { AppError, AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
+import type { AppError, AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
 import { sampleConnectedApps } from "./connect";
@@ -48,6 +49,8 @@ export interface FixtureWallet {
   scanHeight?: number | null;
   /** Dropped payments whose notice was dismissed. */
   droppedSeen?: string[];
+  /** Private notes and chosen tax categories by txid (`tx_notes` in the wallet's store). */
+  notes?: Record<string, TxNote>;
 }
 
 /** A 4 x 4 PNG in the DashPay blue: the fixture's avatar thumbnail (DP4-02). */
@@ -117,6 +120,8 @@ export interface World {
   launch: LaunchInfo;
   passphrase: string;
   lock: LockStatus;
+  /** The fixture phone (`?device=ios|android`, fixture/phone.ts); unset on the desktop. */
+  phone?: PhoneWorld;
   /** The recovery phrase of each wallet whose secrets the vault holds (U-02). */
   phrases: Record<string, string>;
   wallets: FixtureWallet[];

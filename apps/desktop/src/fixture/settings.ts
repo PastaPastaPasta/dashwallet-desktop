@@ -9,18 +9,19 @@
 
 import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary, CoreExportWarningName, CoreImportReport, ImportOptions, UiSettings, WalletFileInfo } from "../api/generated/types";
 import { hasRefusedNameCharacter } from "../format/walletName";
+import { defaultAutoLockSecs } from "../settings/autoLock";
 import type { Ctx, Handlers } from "./handlers";
 import { emptyWallet, type FixtureGrant, type FixtureWallet, type World } from "./scenarios";
 import { walletIdOf } from "./vault";
 import { BASE58, FIXTURE_NOW, secs } from "./wallet";
 
-/** dw-app's `settings.rs` defaults and bounds. */
+/** dw-app's `settings.rs` defaults and bounds (a computer's; a phone's Auto-Lock is fixture/phone.ts's). */
 export const DEFAULT_UI_SETTINGS: UiSettings = {
   theme: null,
   unit: "dash",
   decimalDigits: 2,
   autohideBalance: false,
-  autoLockSecs: null,
+  autoLockSecs: defaultAutoLockSecs(false),
   subtractFeeByDefault: false,
   masternodesItem: "auto",
   masternodesTab: "myMasternodes",
@@ -34,8 +35,13 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
   ctxGiftCardsNetworks: [],
   bitrefillGiftCardsNetworks: [],
   walletConnectNetworks: [],
+  homeShortcuts: {},
 };
 const MAX_AUTO_LOCK_SECS = 86_400;
+/** dw-app `settings.rs`: at most 8 shortcuts for each of at most 256 wallets, ids of 1–64 letters or digits. */
+const shortcutsOk = (map: Record<string, string[]>) =>
+  Object.keys(map).length <= 256 &&
+  Object.entries(map).every(([wallet, ids]) => /^[0-9a-f]{1,64}$/.test(wallet) && ids.length <= 8 && ids.every((id) => /^[A-Za-z0-9]{1,64}$/.test(id)));
 /** The language tags `settings.rs` accepts: narrower than BCP 47. A 2–3 letter language, subtags of
  * 1–8 letters or digits, and each single-character subtag followed by a longer one. */
 export function isLanguageTag(tag: string): boolean {
@@ -280,6 +286,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       if (settings.autoLockSecs !== null && (settings.autoLockSecs < 1 || settings.autoLockSecs > MAX_AUTO_LOCK_SECS))
         throw fail("invalid_argument", "auto lock must be 1 s to 24 hours");
       if (settings.language !== null && !isLanguageTag(settings.language)) throw fail("invalid_argument", "language must be a BCP 47 tag");
+      if (!shortcutsOk(settings.homeShortcuts)) throw fail("invalid_argument", "home shortcuts must be at most 8 known ids per wallet");
       world.settings.ui = { ...settings };
       return world.settings.ui;
     },

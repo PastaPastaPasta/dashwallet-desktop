@@ -46,11 +46,13 @@ describe("Information (QT-143, QT-144, QT-040)", () => {
   it("QT143_unknownAndFullNodeOnlyRowsShowADash", () => {
     expect(row(NODE, "Number of connections")?.value).toBe("8 (In: 0 / Out: 8)");
     expect(row(NODE, "Name")?.value).toBe("test");
-    expect(row(NODE, "Current number of transactions")).toEqual({ title: "Current number of transactions", value: NONE, note: "Requires full-node data source" });
+    expect(row(NODE, "Current number of transactions")).toEqual({ title: "Current number of transactions", value: NONE, note: "Requires full-node data source", missing: true });
     expect(row(NODE, "Memory usage")?.note).toBe("Requires full-node data source");
     expect(row(NODE, "Masternodes")?.value).toBe("Total: 3000 (Enabled: 2900)");
     expect(row(NODE, "EvoNodes")?.value).toBe(NONE);
-    expect(row(NODE, "Local Addresses")?.value).toBe(NONE);
+    expect(row(NODE, "Local Addresses")).toEqual({ title: "Local Addresses", value: NONE, missing: true });
+    // A phone names the network as the app does elsewhere, not dash-qt's "test".
+    expect(row(NODE, "Name")?.phoneValue).toBe("Testnet");
     expect(row(NODE, "ChainLocks")?.value).toBe(`1199998, ${"11".repeat(32)}`);
     expect(row(NODE, "Client version")).toEqual({ title: "Client version", value: "0.1.0-dev.57.g1a2b3c4", ltr: true });
     expect(row(NODE, "Engine version")).toEqual({ title: "Engine version", value: "0.4.2", ltr: true });

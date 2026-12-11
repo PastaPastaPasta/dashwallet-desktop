@@ -702,6 +702,7 @@ test.describe("Export CSV", () => {
     const filters = page.getByTestId("tx-filter-bar");
     const before = await filters.boundingBox();
     await page.getByTestId("tx-export-csv").click();
+    await page.getByTestId("tx-export-run").click();
     await expect(page.locator(".toast-host")).toContainText("Exported to ");
     expect(await filters.boundingBox()).toEqual(before);
     const saved = await world(page, (w) => w.tools.files.saved);
@@ -719,10 +720,12 @@ test.describe("Export CSV", () => {
     await page.getByTestId("sidebar-activity").click();
     await page.getByTestId("tx-list").waitFor();
     await page.getByTestId("tx-export-csv").click();
+    await page.getByTestId("tx-export-run").click();
     await expect(page.locator(".toast-host")).toContainText("Exported to ");
     await page.getByTestId("tx-category-received").click();
     await expect(page.getByTestId("tx-footer")).toBeVisible();
     await page.getByTestId("tx-export-csv").click();
+    await page.getByTestId("tx-export-run").click();
     await expect.poll(() => world(page, (w) => w.tools.files.saved.length)).toBe(2);
     const [all, received] = await world(page, (w) => w.tools.files.saved.map((f) => f.data));
     const lines = (b64: string) => page.evaluate((s) => atob(s).split("\n").length, b64);
@@ -737,15 +740,18 @@ test.describe("Export CSV", () => {
     const failSave = (on: boolean) => page.evaluate((o) => window.__dwFixture!.fail("save_file_as", o ? "call" : null), on);
     await failSave(true);
     await page.getByTestId("tx-export-csv").click();
+    await page.getByTestId("tx-export-run").click();
     await expect(alert).toContainText("The history could not be exported.");
     // The retry clears it, and its result is the toast.
     await failSave(false);
     await page.getByTestId("tx-export-csv").click();
+    await page.getByTestId("tx-export-run").click();
     await expect(page.locator(".toast-host")).toContainText("Exported to ");
     await expect(alert).toHaveCount(0);
 
     await failSave(true);
     await page.getByTestId("tx-export-csv").click();
+    await page.getByTestId("tx-export-run").click();
     await expect(alert).toContainText("The history could not be exported.");
     await selectWallet(page, { index: 1 });
     await expect(alert).toHaveCount(0);
@@ -758,6 +764,7 @@ test.describe("Export CSV", () => {
     await page.getByTestId("tx-list").waitFor();
     await page.evaluate(() => window.__dwFixture!.fail("save_file_as", "call"));
     await page.getByTestId("tx-export-csv").click();
+    await page.getByTestId("tx-export-run").click();
     const alert = page.getByTestId("toast-alert");
     await expect(alert).toBeVisible();
 
@@ -794,6 +801,7 @@ test.describe("Export CSV", () => {
     const release = await page.evaluateHandle(() => window.__dwFixture!.hold("save_file_as"));
     await page.evaluate(() => window.__dwFixture!.fail("save_file_as", "call"));
     await page.getByTestId("tx-export-csv").click();
+    await page.getByTestId("tx-export-run").click();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "about" }));
     const about = page.getByTestId("about");
     await expect(about).toBeVisible();
@@ -827,6 +835,7 @@ test.describe("Export CSV", () => {
       }).observe(document.querySelector(".toast-stack")!, { childList: true, subtree: true, characterData: true });
     });
     await page.getByTestId("tx-export-csv").click();
+    await page.getByTestId("tx-export-run").click();
     await expect(page.getByTestId("tx-export-csv")).toBeEnabled();
     await expect.poll(() => world(page, (w) => w.tools.files.dialogs.length)).toBe(1);
     expect(await page.evaluate(() => (window as unknown as { __toastsSaid: string[] }).__toastsSaid)).toEqual([]);

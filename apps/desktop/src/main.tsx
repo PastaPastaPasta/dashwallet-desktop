@@ -13,7 +13,10 @@ import "./styles/compact-more.css";
 import "./styles/compact-dashpay.css";
 import "./styles/compact-money.css";
 import "./styles/compact-explore.css";
+import "./styles/compact-history.css";
 import "./styles/compact-polish.css";
+import "./styles/compact-advanced.css";
+import "./styles/compact-design.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useRef, useSyncExternalStore } from "react";
@@ -27,7 +30,7 @@ import { App, LaunchContext } from "./app/App";
 import { installContextMenuGuard } from "./app/contextMenuGuard";
 import { installNativeDevice } from "./app/device";
 import { installDropGuard } from "./app/dropGuard";
-import { installKeyboardInset, installLayoutClass } from "./app/layout";
+import { installInputModality, installKeyboardInset, installLayoutClass } from "./app/layout";
 import { installSystemBack } from "./app/navigation";
 import { resetRootQueries } from "./app/retryQueries";
 import { exposeSelftest, runTauriSelftest } from "./app/selftest";
@@ -103,17 +106,8 @@ async function connect(): Promise<{ backend: IpcBackend; fixturePassphrase: stri
     const fixture = installFixture(fixtureOptionsFromUrl(location.search));
     window.__dwFixture = fixture;
     const backend = new IpcBackend("fixture", () => fixture.now, fixture.locale);
-    // The fixture's phone has its biometric unlock on (`?biometrics=1`), through the vault's own
-    // commands as on a phone, before the lock gate (closed at start) wraps the backend; a scenario
-    // without an encrypted vault has none.
-    if (device.info.capabilities.biometrics) {
-      try {
-        const grant = await backend.authorize({ kind: "changeCredential" }, null, { kind: "passphrase", passphrase: fixture.world.passphrase });
-        await backend.enrollBiometricUnlock(grant.id);
-      } catch {
-        // Nothing to enrol in this scenario.
-      }
-    }
+    // The fixture's phone and its wallet kind (device-protected, passphrase, biometric) are the
+    // world's own (fixture/phone.ts).
     return { backend: guardWhileLocked(backend), fixturePassphrase: fixture.world.passphrase };
   }
   throw new Error("this page runs only inside the DashPay Desktop app");
@@ -142,6 +136,7 @@ async function boot() {
   // The compact (phone) layout and its system back (app/layout.ts, app/navigation.ts).
   installLayoutClass();
   installKeyboardInset();
+  installInputModality();
   installSystemBack();
   // A release build (not `vite dev`) has no default context menu outside text fields (DEC-1058 #8).
   installContextMenuGuard(import.meta.env.PROD);

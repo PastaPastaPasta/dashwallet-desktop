@@ -126,8 +126,8 @@ test("Activity: every filter choice in the sheet takes a 44 pt press", async ({ 
 });
 
 
-test("lock screen: show/hide, Unlock at the foot, no wallet content; no biometric button without the capability", async ({ page }) => {
-  await openPhone(page);
+test("lock screen (passphrase wallet): show/hide, Unlock right under the field, no wallet content; no biometric button without biometric unlock", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
   await fromMore(page, "lock");
   await expect(page.getByTestId("lock-screen")).toBeVisible();
   await expect(page.getByTestId("lock-screen")).not.toContainText("Main");
@@ -142,18 +142,20 @@ test("lock screen: show/hide, Unlock at the foot, no wallet content; no biometri
   await page.getByTestId("lock-reveal").tap();
   await expect(field).toHaveAttribute("type", "password");
   const submit = (await page.getByTestId("lock-submit").boundingBox())!;
-  expect(submit.y).toBeGreaterThan(page.viewportSize()!.height / 2);
+  const fieldBox = (await field.boundingBox())!;
+  expect(submit.y - (fieldBox.y + fieldBox.height)).toBeLessThan(40);
   await noOverflow(page);
   await page.getByTestId("lock-submit").tap();
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);
 });
 
 test("lock screen: with a biometric unlock, its button unlocks with the vault's biometric key", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&biometrics=1");
+  // The prompt it offers by itself is cancelled: the button asks again.
+  await openPhone(page, "funded", "light", "&unlock=biometric&prompt=cancel");
   await fromMore(page, "lock");
   const button = page.getByTestId("lock-biometric");
   await expect(button).toHaveText(/Unlock with Face ID/);
-  await expect(page.getByTestId("lock-field")).not.toBeFocused();
+  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["ok"]));
   await button.tap();
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);
 });
@@ -208,7 +210,9 @@ test("welcome: the value in a line, the phone's name, Create and Restore at the 
   await page.getByTestId("onboarding-create").tap();
   await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-valuenow", "1");
   await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-label", "Step 1 of 3");
-  await expect(page.getByTestId("onboarding-choosePassphrase")).toContainText("encrypts the wallet on this device");
+  await expect(page.getByTestId("onboarding-device-lock")).toHaveText("Protect with Face ID");
+  await page.getByTestId("onboarding-use-passphrase").tap();
+  await expect(page.getByTestId("onboarding-choosePassphrase")).toContainText("You'll use it to unlock the wallet and to send Dash.");
   await expect(page.getByTestId("onboarding-choosePassphrase")).not.toContainText("computer");
 });
 

@@ -5,30 +5,27 @@
 
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type WheelEvent } from "react";
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
-import { useCompact } from "../app/layout";
 import { launchReady, mark } from "../app/startup";
-import { navigate, openPayForm, openScanner, ui, useUi } from "../app/ui";
+import { navigate, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useStatusBarOver } from "../app/statusBar";
 import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AmountText, DashButton, Icon, NetworkCapsule, VisuallyHidden } from "../components/basics";
+import { AmountText, DashButton, NetworkCapsule, VisuallyHidden } from "../components/basics";
 import { historyEmptyCopy, listDisplay, optionalHistorySource, sourceGap, type ListArrival, type ListSource } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
 import { Sheet } from "../components/sheet";
-import type { UsedIcon } from "../components/icons";
 import { useContactsOwner } from "../contacts/queries";
 import { dashpayKeys, useStatusInputs } from "../dashpay/queries";
 import { homeCard, type CardActionKind } from "../dashpay/status";
 import { useDisplay } from "../format/display";
-import { RatesConsentCard } from "../fiat/consent";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, coreSubtitle, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { firstShownRows } from "../format/tx";
@@ -55,6 +52,7 @@ import { SendRoutesCard } from "./pay/SendRoute";
 import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
 import { SAVED_LINKS_KEY } from "./SavedLinks";
+import { ShortcutCard } from "./HomeShortcuts";
 
 /** dash-qt's overview shows this many recent transactions; adjacent mixing rows fold into one. */
 const RECENT_COUNT = 5;
@@ -158,7 +156,26 @@ function HeldLine({ text, walletId, awaiting }: { text: string; walletId: string
   );
 }
 
-function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shieldedHold, shieldedSyncing, shieldedStale, platform, platformHold, coinjoin, network, hero }: { walletId: string; balances: Balances | null; shielded: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; shieldedSyncing: boolean; shieldedStale: boolean; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync }) {
+/** The phone's one word on syncing (the compact layout shows it in place of the hero's caption, which
+ * stays the live region for assistive tech, and of the History header's percent): while this
+ * wallet syncs, how far it is, with a bar; else the caption's line. A tap opens the sync sheet. */
+function HeroSyncPill({ line, running, percent }: { line: string; running: boolean; percent: number | null }) {
+  const tr = useT();
+  if (!line) return null;
+  const progress = running && percent !== null;
+  return (
+    <button type="button" className="compact-only hero-sync" data-testid="hero-sync" data-running={running || undefined} onClick={() => ui.set({ dialog: "sync" })}>
+      <span className="hero-sync-text">{progress ? tr("home.history.syncing", { percent: oneDecimal(percent) }) : line}</span>
+      {progress && (
+        <span className="hero-sync-track" aria-hidden="true">
+          <span className="hero-sync-fill" style={{ inlineSize: `${Math.max(2, Math.min(100, percent))}%` }} />
+        </span>
+      )}
+    </button>
+  );
+}
+
+function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shieldedHold, shieldedSyncing, shieldedStale, platform, platformHold, coinjoin, network, hero, percent }: { walletId: string; balances: Balances | null; shielded: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; shieldedSyncing: boolean; shieldedStale: boolean; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync; percent: number | null }) {
   const tr = useT();
   const discreet = useUi((s) => s.discreet);
   const shown = useDisplay(network);
@@ -180,12 +197,14 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
   const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
+  const syncLine = heroSyncLine(balances, hero);
   return (
     <section className="hero" data-testid="hero" aria-label={tr("home.hero.label")}>
       {network.kind === "mainnet" ? <span className="network-capsule-slot" /> : <NetworkCapsule network={network} testId="hero-capsule" />}
       <span className="hero-caption" role="status" data-testid="hero-sync-line">
-        {heroSyncLine(balances, hero)}
+        {syncLine}
       </span>
+      <HeroSyncPill line={syncLine} running={hero.running && syncLine === HERO_SYNC.syncing} percent={percent} />
       {home && digits ? (
         <button
           type="button"
@@ -289,41 +308,6 @@ function HeroFiat({ fiat, duffs, hidden }: { fiat: Fiat; duffs: number; hidden: 
         </span>
       )}
     </p>
-  );
-}
-
-// U-03 D16: the Home shortcut bar; Back up comes with the recovery phrase (U-02).
-// Transfer opens the sheet at Dash wallet → Shielded, or → Platform when Shielded is not active.
-// Titles are read at render, so a language change shows at once.
-// A phone (the compact layout) scans where the desktop backs up: Back up stays in More ▸ Settings.
-const SHORTCUTS: { id: string; icon: UsedIcon; title: () => string; run: ((transfer: () => void) => void) | null; why?: () => string; layout?: "compact" | "regular" }[] = [
-  { id: "receive", icon: "shortcutReceive", title: () => t("home.shortcuts.receive"), run: () => navigate("receive") },
-  { id: "send", icon: "shortcutSend", title: () => t("home.shortcuts.send"), run: () => openPayForm() },
-  { id: "scan", icon: "shortcutScanQR", title: () => t("home.shortcuts.scan"), run: openScanner, layout: "compact" },
-  { id: "transfer", icon: "transfer", title: () => t("transfer.shortcut"), run: (transfer) => transfer() },
-  { id: "backup", icon: "shortcutBackup", title: () => t("home.shortcuts.backup"), run: () => navigate("settings", { settingsTab: "backups" }), layout: "regular" },
-];
-
-function ShortcutCard({ onTransfer }: { onTransfer: () => void }) {
-  const tr = useT();
-  const layout = useCompact() ? "compact" : "regular";
-  return (
-    <nav className="shortcut-card" aria-label={tr("home.shortcuts.label")} data-testid="shortcut-card">
-      {SHORTCUTS.filter((s) => (s.layout ?? layout) === layout).map((s) => (
-        <button
-          key={s.id}
-          type="button"
-          className="shortcut-item"
-          data-testid={`shortcut-${s.id}`}
-          aria-disabled={s.run ? undefined : "true"}
-          title={s.why?.()}
-          onClick={() => s.run?.(onTransfer)}
-        >
-          <Icon id={s.icon} size={46} className="shortcut-icon" />
-          <span className="shortcut-title">{s.title()}</span>
-        </button>
-      ))}
-    </nav>
   );
 }
 
@@ -576,8 +560,14 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             coinjoin={coinjoin}
             network={network}
             hero={hero}
+            percent={syncing ? percent : null}
           />
-          <ShortcutCard onTransfer={() => transfer.start(defaultRoute(transferPools))} />
+          <ShortcutCard
+            walletId={walletId}
+            network={network}
+            shieldedActive={transferPools.shielded?.active === true}
+            actions={{ transfer: () => transfer.start(defaultRoute(transferPools)), shielded: () => transfer.start("coreToShielded") }}
+          />
         </div>
         <div className="page-column">
           <HomeDashPayCard walletId={walletId} network={network} />
@@ -645,7 +635,6 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <UnfinishedTransfersCard walletId={walletId} network={network} />
         <SendRoutesCard walletId={walletId} network={network} />
         <ExportStagingBanner />
-        <RatesConsentCard network={network} />
         <BackupReminder walletId={walletId} />
         <CoinJoinCard walletId={walletId} network={network} />
       </div>

@@ -10,7 +10,7 @@ import { keys, useBackend, useBackupDirectory, useLockStatus } from "../../api/q
 import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
-import { useDeviceProtected, useDeviceUnlock } from "../../app/useDeviceUnlock";
+import { unlockMethod, useDeviceProtected, useDeviceUnlock, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
 import { Sheet } from "../../components/sheet";
@@ -18,9 +18,8 @@ import { showToast } from "../../components/toast";
 import { useT } from "../../i18n";
 import { LockModel } from "../../onboarding/lock";
 import { failureText, useModel } from "../../onboarding/model";
-import { PassphraseText } from "../../onboarding/passphrase";
-import { AUTO_LOCK_CHOICES, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SPEND_LIMITS, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel } from "../../settings/security";
-import { biometricLabel, useLockTimer } from "../LockScreen";
+import { autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SPEND_LIMITS, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel } from "../../settings/security";
+import { biometricLabel, biometricName, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, NotYetRow, Problem, SettingsCard } from "./parts";
 
@@ -85,7 +84,9 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
     }
   };
   const title = biometricLabel(t);
-  const hint = !available ? SecurityText.quickUnlockWhy : !encrypted ? t("settings.security.biometric.needsEncryption") : t("settings.security.biometric.hint");
+  // A phone without a biometric, or a wallet without a passphrase, has nothing to turn on: no row.
+  if (!available || !encrypted) return null;
+  const hint = t("settings.security.biometric.hint");
   return (
     <>
       <label className="checkbox-row" data-testid="settings-biometric-row">
@@ -94,7 +95,7 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
           role="switch"
           data-testid="settings-biometric-unlock"
           checked={on === true}
-          disabled={!available || !encrypted || busy || on === null}
+          disabled={busy || on === null}
           aria-describedby={`${id}-hint`}
           onChange={(e) => {
             if (!e.target.checked) return void turnOff();
@@ -124,6 +125,21 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
   );
 }
 
+/** A phone's one line on what protects the wallet: "Protected by Face ID and your iPhone passcode". */
+function useProtectionLine(encrypted: boolean): string {
+  const t = useT();
+  const status = useDeviceUnlock();
+  const method = useUnlockMethodName();
+  if (!encrypted) return t("settings.security.protectedBy.nothing");
+  // Until the phone answers, only what the vault says.
+  if (!status) return SecurityText.encrypted;
+  if (status.protected) {
+    const kind = unlockMethod(status);
+    return kind === "passcode" || kind === "screenLock" ? t("settings.security.protectedBy.screenLock") : t("settings.security.protectedBy.device", { method });
+  }
+  return status.biometricUnlock ? t("settings.security.protectedBy.passphraseAnd", { method: biometricName(t) }) : t("settings.security.protectedBy.passphrase");
+}
+
 type SecuritySheet = "encrypt" | "change" | "wipe" | null;
 
 /** The wipe sheet's flow when the vault locked with it open: Settings unmounts with the other pages
@@ -142,12 +158,23 @@ export function SecurityTab(_props: { walletId?: string | null }) {
   const encrypted = status?.encrypted === true;
   const canForget = encrypted && (status?.walletsWithSecrets.length ?? 0) > 0;
   const deviceLock = useDeviceProtected();
+  const mobile = device.info.mobile;
+  const protection = useProtectionLine(encrypted);
+  // A phone's settings file can hold a desktop time (two minutes) or "Immediately": shown as is.
+  const choices = autoLockChoices(mobile);
   return (
     <>
       <SettingsCard title={t("settings.security.encryption")} testId="settings-encryption">
+        {/* A phone says in one line what protects the wallet; a computer shows its status row. */}
         <p className="settings-row" data-testid="settings-encryption-state">
-          <span className="settings-row-title">{t("settings.security.status")}</span>
-          <span>{deviceLock ? t("settings.security.deviceProtected") : encrypted ? SecurityText.encrypted : SecurityText.notEncrypted}</span>
+          {mobile ? (
+            <span className="settings-row-title">{protection}</span>
+          ) : (
+            <>
+              <span className="settings-row-title">{t("settings.security.status")}</span>
+              <span>{deviceLock ? t("settings.security.deviceProtected") : encrypted ? SecurityText.encrypted : SecurityText.notEncrypted}</span>
+            </>
+          )}
         </p>
         {deviceLock && <Hint>{t("settings.security.deviceHint")}</Hint>}
         <Problem text={encrypted && status?.osKeyRetirementPending ? SecurityText.oldKeyNotRemoved : null} testId="settings-old-key-not-removed" />
@@ -167,7 +194,7 @@ export function SecurityTab(_props: { walletId?: string | null }) {
           <DashButton variant="tintedBlue" data-testid="settings-security-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null })}>
             {t("settings.security.showPhrase")}
           </DashButton>
-          {canForget && (
+          {canForget && !deviceLock && (
             <DashButton variant="tintedGray" data-testid="settings-forgot" onClick={() => ui.set({ forgotPassphrase: true })}>
               {t("settings.security.forgot")}
             </DashButton>
@@ -175,12 +202,8 @@ export function SecurityTab(_props: { walletId?: string | null }) {
         </div>
       </SettingsCard>
       <SettingsCard title={t("settings.security.unlocking")} testId="settings-unlocking">
-        {deviceLock ? (
-          <p className="settings-row" data-testid="settings-device-unlock">
-            <span className="settings-row-title">{t("settings.security.deviceUnlock")}</span>
-            <span>{t("settings.security.deviceUnlockOn")}</span>
-          </p>
-        ) : device.info.mobile ? (
+        {/* The protection line already names a device-protected wallet's unlock. */}
+        {deviceLock ? null : mobile ? (
           <BiometricUnlockRow encrypted={encrypted} />
         ) : (
           <NotYetRow
@@ -203,20 +226,20 @@ export function SecurityTab(_props: { walletId?: string | null }) {
             onChange={(e) => void save({ autoLockSecs: e.target.value === "null" ? null : Number(e.target.value) })}
           >
             {/* settings.json can hold a time that is not a choice: shown as it is, not as "Never". */}
-            {!AUTO_LOCK_CHOICES.some((c) => c.secs === prefs.autoLockSecs) && (
+            {!choices.some((c) => c.secs === prefs.autoLockSecs) && (
               <option value={String(prefs.autoLockSecs)}>{SecurityText.autoLockSeconds(prefs.autoLockSecs!)}</option>
             )}
-            {AUTO_LOCK_CHOICES.map((c) => (
+            {choices.map((c) => (
               <option key={c.label} value={String(c.secs)}>
                 {c.label}
               </option>
             ))}
           </select>
         </div>
-        <Hint>{encrypted ? t("settings.security.autoLockHint") : SecurityText.encryptFirst}</Hint>
+        {!encrypted && <Hint>{SecurityText.encryptFirst}</Hint>}
         <Problem text={problem} testId="settings-security-not-saved" />
       </SettingsCard>
-      <PaymentAuthCard encrypted={encrypted} known={!!status} />
+      <PaymentAuthCard encrypted={encrypted} known={!!status} deviceLock={deviceLock} />
       <SettingsCard title={t("settings.security.privacy")} testId="settings-privacy">
         <label className="checkbox-row">
           <input
@@ -256,8 +279,11 @@ export function SecurityTab(_props: { walletId?: string | null }) {
   );
 }
 
-function PaymentAuthCard({ encrypted, known }: { encrypted: boolean; known: boolean }) {
+function PaymentAuthCard({ encrypted, known, deviceLock }: { encrypted: boolean; known: boolean; deviceLock: boolean }) {
   const t = useT();
+  // A device-protected wallet confirms with the phone's prompt: the words name it, not a passphrase.
+  const method = useUnlockMethodName();
+  const requireLabel = deviceLock ? t("settings.security.requireDevice", { method }) : SecurityText.requireAuthentication;
   const backend = useBackend();
   const id = useId();
   const [model] = useState(() => new PaymentAuthModel(backend));
@@ -285,9 +311,13 @@ function PaymentAuthCard({ encrypted, known }: { encrypted: boolean; known: bool
           disabled={!known || !encrypted || model.on === null}
           onChange={(e) => model.ask(e.target.checked)}
         />
-        {SecurityText.requireAuthentication}
+        {requireLabel}
       </label>
-      <Hint>{encrypted ? (askEveryTime ? SecurityText.requireAuthenticationHint : SecurityText.signingWindowHint) : SecurityText.encryptFirst}</Hint>
+      {/* The switch says what it does; off, one line says what the window allows. */}
+      {!encrypted ? <Hint>{SecurityText.encryptFirst}</Hint> : !askEveryTime && <Hint>{SecurityText.signingWindowHint}</Hint>}
+      {/* The limit applies only while payments do not all ask: a phone shows it only then (screen-level phone branch). */}
+      {!(device.info.mobile && askEveryTime) && (
+        <>
       <div className="settings-row">
         <label className="settings-row-title" htmlFor={`${id}-spend-limit`}>
           {SecurityText.spendLimit}
@@ -320,17 +350,19 @@ function PaymentAuthCard({ encrypted, known }: { encrypted: boolean; known: bool
       ) : (
         <Hint>{SecurityText.spendLimitHint}</Hint>
       )}
+        </>
+      )}
       {model.pending === null && limit.pending === null && <Problem text={model.error ?? limit.error} testId="settings-payment-auth-error" />}
       {model.pending !== null && (
         <Sheet
-          title={SecurityText.requireAuthentication}
+          title={requireLabel}
           width="small"
           testId="settings-payment-auth-sheet"
           closable={!model.busy}
           onClose={() => model.cancel()}
         >
           <p className="sheet-text">
-            {model.pending ? t("settings.security.turnOnText") : t("settings.security.turnOffText")}
+            {model.pending ? (deviceLock ? t("settings.security.turnOnDeviceText", { method }) : t("settings.security.turnOnText")) : t("settings.security.turnOffText")}
           </p>
           <PassphrasePrompt
             testId="settings-payment-auth-passphrase"
@@ -372,9 +404,6 @@ function EncryptSheet({ onClose }: { onClose: (done: boolean) => void }) {
   }, [model.step, onClose]);
   return (
     <Sheet title={t("settings.security.encryptTitle")} width="medium" testId="settings-encrypt-sheet" focusKey={model.step} closable={model.step !== "working"} onClose={() => onClose(false)}>
-      <p className="sheet-warning" role="note">
-        {PassphraseText.warning}
-      </p>
       {model.step === "working" ? (
         <p className="sheet-text" role="status">
           {t("settings.security.encrypting")}
@@ -395,6 +424,7 @@ function EncryptSheet({ onClose }: { onClose: (done: boolean) => void }) {
 /** On a device-protected wallet this adds a passphrase: the phone's prompt stands for the current one. */
 function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: (done: boolean) => void }) {
   const t = useT();
+  const method = useUnlockMethodName();
   const backend = useBackend();
   const [model] = useState(() => new ChangePassphraseModel(backend));
   useModel(model);
@@ -423,8 +453,8 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
   return (
     <Sheet title={device ? t("settings.security.addPassphraseTitle") : t("settings.security.changeTitle")} width="medium" testId="settings-change-sheet" closable={!model.lock.working} onClose={() => onClose(false)}>
       {device && (
-        <p className="sheet-warning" role="note">
-          {t("settings.security.addPassphraseText")} {PassphraseText.warning}
+        <p className="sheet-text" role="note">
+          {t("settings.security.addPassphraseText", { method })}
         </p>
       )}
       <form className="secret-form" onSubmit={submit} data-testid="settings-change-form">

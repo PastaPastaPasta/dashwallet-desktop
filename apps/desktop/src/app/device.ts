@@ -125,8 +125,10 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
   const forced = params.get("device");
   const os = forced === "ios" || forced === "android" ? forced : osFromAgent(agent, nav?.maxTouchPoints ?? 0);
   const mobile = os === "ios" || os === "android";
-  // The fixture build can offer the biometric unlock (`?biometrics=1`) to show its button.
-  const biometrics = mobile && params.get("biometrics") === "1";
+  // The fixture build's phone has Face ID or a fingerprint unless `?phoneLock=passcode|none` says
+  // it has only a passcode or no lock (fixture/phone.ts); `?biometrics=1` keeps them on.
+  const phoneLock = params.get("phoneLock");
+  const biometrics = mobile && forced !== null && (phoneLock === null || phoneLock === "biometric" || params.get("biometrics") === "1");
   // The fixture build can show OS notifications (`&notifications=1`, or `=granted` already allowed):
   // `fixtureNotifications` records them.
   const notifications = mobile && (params.get("notifications") === "1" || params.get("notifications") === "granted");
@@ -366,3 +368,16 @@ export const device = {
 };
 
 markDocument(bridge.info);
+fixtureSafeAreas(search);
+
+/** The fixture build's simulated safe areas, set the way the native shells set them:
+ * `&safeTop=62&safeBottom=34` is a Face ID iPhone, `&safeBottom=16` Android's gesture bar,
+ * `&safeBottom=48` its three buttons (also `safeLeft`, `safeRight`; px). */
+export function fixtureSafeAreas(query: string, root: HTMLElement | undefined = typeof document === "undefined" ? undefined : document.documentElement) {
+  if (!root || !query) return;
+  const params = new URLSearchParams(query);
+  for (const side of ["top", "bottom", "left", "right"] as const) {
+    const px = Number(params.get(`safe${side[0].toUpperCase()}${side.slice(1)}`));
+    if (px > 0) root.style.setProperty(`--native-safe-${side}`, `${px}px`);
+  }
+}

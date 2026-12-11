@@ -10,10 +10,10 @@ import { fillSearch, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme
 import type { TxRow } from "../src/api/generated/types";
 
 // MP-01 on the fixture backend (src/fixture/rates.ts): the Home hero and breakdown in fiat, the
-// stale, volatile and unavailable lines, discreet mode, the one-time disclosure (Home card,
-// onboarding's last step), Settings ▸ General ▸ Local currency, and Activity with the transaction
-// detail (the value now, and the price stamp a payment was first seen with). Prices are Mainnet's;
-// Testnet shows them too (`fiat-testnet`), unstamped; the other testnet scenarios never disclosed.
+// stale, volatile and unavailable lines, discreet mode, prices on by default without a question
+// (fiat/consent.tsx), Settings ▸ General ▸ Local currency, and Activity with the transaction detail
+// (the value now, and the price stamp a payment was first seen with). Prices are Mainnet's; Testnet
+// shows them too (`fiat-testnet`), unstamped; the other testnet scenarios never turned them on.
 
 async function open(page: Page, scenario: string, theme: Theme = "light") {
   const errors = trackPageErrors(page);
@@ -55,6 +55,7 @@ test("fresh USD: the hero and each breakdown row show their value, from the exac
 
 test("testnet shows no fiat and keeps the band's height", async ({ page }) => {
   await open(page, "funded");
+  await page.waitForTimeout(1_000);
   await expect(page.getByTestId("hero-fiat-row")).toHaveCount(0);
   await expect(page.locator(".fiat-line")).toHaveCount(0);
   await expect(page.getByTestId("rates-consent-card")).toHaveCount(0);
@@ -101,6 +102,34 @@ test("prices off: no fiat, no line, no attempt", async ({ page }) => {
   expect(await world(page, (w) => w.rates.requests)).toBe(0);
 });
 
+/** Locks and unlocks again, so the shell mounts afresh. */
+async function relock(page: Page) {
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-field").fill("demo");
+  await page.getByTestId("lock-field").press("Enter");
+  await expect(page.getByTestId("hero")).toBeVisible();
+  // Long enough for a default save, which would land within a frame or two.
+  await page.waitForTimeout(1_000);
+}
+
+test("Off on Mainnet stays off: the default is never applied over it", async ({ page }) => {
+  await open(page, "fiat-off");
+  await relock(page);
+  expect(await world(page, (w) => w.rates.settings)).toEqual({ enabled: false, currency: "USD", disclosed: true });
+  expect(await world(page, (w) => w.rates.requests)).toBe(0);
+});
+
+// The engine deletes rates.json when it cannot save an Off, and reads the missing file as never
+// disclosed: the default, applied once per install, does not come back over it.
+test("a settings file the engine lost does not turn prices back on", async ({ page }) => {
+  await open(page, "fiat");
+  await expect(page.getByTestId("hero-fiat")).toBeVisible();
+  await page.evaluate(() => void (window.__dwFixture!.world.rates.settings = { enabled: true, currency: null, disclosed: false }));
+  await relock(page);
+  expect(await world(page, (w) => w.rates.settings)).toEqual({ enabled: true, currency: null, disclosed: false });
+  await expect(page.getByTestId("hero-fiat-row")).toHaveCount(0);
+});
+
 test("yen has no minor unit", async ({ page }) => {
   await open(page, "fiat-jpy");
   const home = await totals(page);
@@ -108,27 +137,21 @@ test("yen has no minor unit", async ({ page }) => {
   await expect(page.getByTestId("hero-fiat")).toHaveText(/^¥[\d,]+$/);
 });
 
-test("a 0.1 install on Mainnet: Home asks once, and OK turns prices on in the locale's currency", async ({ page }) => {
+// Prices are on by default and nothing asks (the owner's call, wave 4; fiat/consent.tsx): the default is
+// saved once, so the engine, which fetches nothing before that, starts.
+test("a 0.1 install on Mainnet: prices turn on in the locale's currency without asking", async ({ page }) => {
   await open(page, "fiat-disclosure");
-  const card = page.getByTestId("rates-consent-card");
-  await expect(card).toContainText("Show prices in US Dollar?");
-  await expect(card).toContainText("The wallet fetches exchange rates from CTX");
-  await expect(page.locator(".fiat-line")).toHaveCount(0);
-  await page.getByTestId("rates-consent-ok").click();
-  await expect(card).toHaveCount(0);
-  expect(await world(page, (w) => w.rates.settings)).toEqual({ enabled: true, currency: "USD", disclosed: true });
-});
-
-test("a 0.1 install on Mainnet: Turn off answers once and fetches nothing", async ({ page }) => {
-  await open(page, "fiat-disclosure");
-  await page.getByTestId("rates-consent-off").click();
+  await expect(page.getByTestId("hero")).toBeVisible();
   await expect(page.getByTestId("rates-consent-card")).toHaveCount(0);
-  expect(await world(page, (w) => w.rates.settings)).toMatchObject({ enabled: false, disclosed: true });
-  expect(await world(page, (w) => w.rates.requests)).toBe(0);
+  await expect.poll(() => world(page, (w) => w.rates.settings)).toEqual({ enabled: true, currency: "USD", disclosed: true });
 });
 
-test("a new wallet on Mainnet sees the disclosure on onboarding's last step", async ({ page }) => {
+test("a new wallet on Mainnet is not asked about prices: they are on once it opens", async ({ page }) => {
   await open(page, "fiat-first-run");
+  // Nothing is saved, so nothing is asked for, before there is a wallet.
+  await page.waitForTimeout(1_000);
+  expect(await world(page, (w) => w.rates.settings.disclosed)).toBe(false);
+  expect(await world(page, (w) => w.rates.requests)).toBe(0);
   // Restoring is the shortest path to the last step.
   await page.getByTestId("onboarding-restore").click();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
@@ -140,13 +163,10 @@ test("a new wallet on Mainnet sees the disclosure on onboarding's last step", as
   await page.getByTestId("onboarding-passphrase-repeat").fill("restored pass");
   await page.getByTestId("onboarding-passphrase-submit").click();
   await expect(page.getByTestId("onboarding-done")).toBeVisible();
-  await expect(page.getByTestId("onboarding-rates")).toContainText("rates.ctx.com");
-  await expect(page.getByTestId("onboarding-rates-on")).toBeChecked();
-  expect(await world(page, (w) => w.rates.settings.disclosed)).toBe(false);
+  await expect(page.getByTestId("onboarding-rates")).toHaveCount(0);
   await page.getByTestId("onboarding-open").click();
   await expect(page.getByTestId("hero")).toBeVisible();
-  expect(await world(page, (w) => w.rates.settings)).toEqual({ enabled: true, currency: "USD", disclosed: true });
-  await expect(page.getByTestId("rates-consent-card")).toHaveCount(0);
+  await expect.poll(() => world(page, (w) => w.rates.settings)).toEqual({ enabled: true, currency: "USD", disclosed: true });
 });
 
 test.describe("Settings ▸ General ▸ Local currency", () => {

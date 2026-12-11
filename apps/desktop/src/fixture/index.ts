@@ -39,6 +39,8 @@ import { FIXTURE_NOW } from "./wallet";
 import { ui } from "../app/ui";
 import { isLanguage } from "../i18n";
 import { FIXTURE_DATA_DIR, isLanguageTag } from "./settings";
+import { forgetPricesDefault } from "../fiat/consent";
+import { answerPrompt, applyPhone, PHONE_LOCKS, PHONE_WALLETS, PROMPT_ANSWERS, promptFor, systemPrompt, type PhoneOptions, type PromptAnswer } from "./phone";
 
 /** Present in every fixture build and in no production build (scripts/check-bundle.mjs). */
 export const FIXTURE_SENTINEL = "dw-fixture-backend:U-07";
@@ -47,6 +49,9 @@ export interface FixtureOptions {
   scenario: ScenarioName;
   theme?: ThemeName | null;
   network?: NetworkKind;
+  /** The fixture phone (`device=ios|android` with `phoneLock=`, `unlock=`, `prompt=`, `promptMs=`;
+   * fixture/phone.ts): its lock, the vault's kind and the system prompt's answers. */
+  phone?: PhoneOptions;
   /** Commands that reject with a sample of the error class instead of running. */
   failures?: Partial<Record<CommandName, ErrorClass>>;
   /** Every engine command answers after this many ms (loading states). `launch_info` does not
@@ -110,6 +115,10 @@ export interface FixtureOptions {
 
 export interface FixtureHandle {
   readonly sentinel: string;
+  /** How the phone's next system prompts end (fixture/phone.ts); the last one stays. */
+  setPromptAnswers(answers: PromptAnswer[]): void;
+  /** Ends a held system prompt (`prompt=hold`). */
+  answerPrompt(answer: Exclude<PromptAnswer, "hold">): void;
   readonly scenario: ScenarioName;
   readonly world: World;
   /** Sends an engine event, as dw-app's bridge would. */
@@ -259,7 +268,11 @@ function applyMainnetLook(world: World) {
 export function installFixture(opts: FixtureOptions): FixtureHandle {
   const carried = relaunchedWorld() ?? switchedWorld();
   const world = carried ?? buildWorld(opts.scenario, opts.theme ?? null);
+  // A new world is a fresh install: prices' once-per-install default (fiat/consent.tsx) is due again.
+  if (!carried) forgetPricesDefault();
   if (!carried && opts.mainnetLook) applyMainnetLook(world);
+  if (!carried && opts.phone) applyPhone(world, opts.phone);
+  if (world.phone && opts.phone?.promptMs !== undefined) world.phone.promptMs = opts.phone.promptMs;
   if (!carried && opts.savedLanguage) world.settings.ui = { ...world.settings.ui, language: opts.savedLanguage };
   if (opts.language) world.settings.ui = { ...world.settings.ui, language: opts.language };
   if (opts.updates) world.updates.availability = opts.updates;
@@ -334,6 +347,9 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       if (cls && !held.has(cmd) && !progress) throw sampleError(cls);
       const handler = (HANDLERS[cmd as CommandName] ?? PENDING_HANDLERS[cmd]) as ((args: unknown, ctx: Ctx) => unknown) | undefined;
       if (!handler) throw notImplemented(cmd);
+      // The phone's system prompt comes first, as dw-app shows it before it reads the device secret.
+      const asked = promptFor(world, cmd, (payload ?? {}) as Record<string, unknown>);
+      if (asked && world.phone) await systemPrompt(world.phone, asked.prompt, asked.biometricOnly);
       const stages: MoveStage[] = ["checkTransfer"];
       const callContext: Ctx = progress ? { ...ctx, moveStage: (stage) => stages.push(stage) } : ctx;
       let answer: FixtureAnswer;
@@ -399,6 +415,10 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
 
   return {
     sentinel: FIXTURE_SENTINEL,
+    setPromptAnswers: (answers) => {
+      if (world.phone) world.phone.answers = answers.length > 0 ? answers : ["ok"];
+    },
+    answerPrompt,
     scenario: opts.scenario,
     world,
     emit: ctx.emit,
@@ -491,6 +511,20 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
   const wcCfg = oneOf(p, "wcConfigured", ["yes", "no"] as const);
   const wcBlocked = oneOf(p, "wcPersistenceBlocked", ["yes", "no"] as const);
   const wcVerify = oneOf(p, "wcVerify", ["verified", "unverified", "domainMismatch", "scam"] as const);
+  const os = oneOf(p, "device", ["ios", "android"] as const);
+  const promptMs = p.has("promptMs") ? Number(p.get("promptMs")) : undefined;
+  const answers = p.getAll("prompt").map((a) => {
+    if (!(PROMPT_ANSWERS as readonly string[]).includes(a)) throw new Error(`bad prompt=${a}: expected ${PROMPT_ANSWERS.join("|")}`);
+    return a as PromptAnswer;
+  });
+  const biometricsAlias = p.get("biometrics") === "1" ? ("biometric" as const) : undefined;
+  const phone: PhoneOptions | undefined = os && {
+    os,
+    lock: oneOf(p, "phoneLock", PHONE_LOCKS) ?? "biometric",
+    wallet: oneOf(p, "unlock", PHONE_WALLETS) ?? biometricsAlias ?? "device",
+    answers,
+    promptMs: promptMs !== undefined && Number.isFinite(promptMs) && promptMs >= 0 ? promptMs : undefined,
+  };
   return {
     scenario,
     theme,
@@ -520,6 +554,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     wcConfigured: wcCfg === undefined ? undefined : wcCfg === "yes",
     wcPersistenceBlocked: wcBlocked === undefined ? undefined : wcBlocked === "yes",
     wcVerify,
+    phone,
   };
 
 }

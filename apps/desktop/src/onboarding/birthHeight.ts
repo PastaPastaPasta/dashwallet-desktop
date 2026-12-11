@@ -10,7 +10,7 @@
 
 import type { NetworkInfo } from "../api/generated/types";
 
-const SAFETY_MARGIN_SECS = 7 * 24 * 3600;
+export const SAFETY_MARGIN_SECS = 7 * 24 * 3600;
 
 /** `[height, block time (Unix seconds)]`, both ascending. */
 const ANCHORS: Partial<Record<NetworkInfo["kind"], readonly (readonly [number, number])[]>> = {
@@ -49,4 +49,15 @@ export function birthHeightFor(date: Date, network: NetworkInfo["kind"]): number
     height = h;
   }
   return height;
+}
+
+/** When block `height` was mined, about (Unix seconds): read between the two checkpoints around it;
+ * `null` past the last checkpoint, or on a network without them. */
+export function checkpointTime(height: number, network: NetworkInfo["kind"]): number | null {
+  const anchors = ANCHORS[network] ?? [];
+  const at = anchors.findIndex(([h]) => h >= height);
+  if (at < 0) return null;
+  if (at === 0) return anchors[0][1];
+  const [[h0, t0], [h1, t1]] = [anchors[at - 1], anchors[at]];
+  return t0 + ((height - h0) / (h1 - h0)) * (t1 - t0);
 }
