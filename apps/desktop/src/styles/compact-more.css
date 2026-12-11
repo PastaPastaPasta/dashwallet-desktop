@@ -350,3 +350,95 @@
 [data-layout="compact"] .page-coinJoin .action-bar .coinjoin-start-toward {
   margin: 0;
 }
+
+/* ------------------------------------------------------------------ Explore: gift cards */
+
+/* A merchant opens as a page of its own: the list, its toolbar and the in-pane back step aside
+   (the top bar's back returns to the merchants), and the quote button pins under the thumb. */
+[data-layout="compact"] .page-explore .gift-layout:has(.gift-body.has-detail) .gift-toolbar,
+[data-layout="compact"] .page-explore .gift-body.has-detail > .gift-list-pane,
+[data-layout="compact"] .page-explore .gift-detail-pane > .gift-back {
+  display: none;
+}
+
+[data-layout="compact"] .page-explore .gift-detail-pane {
+  position: static;
+}
+
+[data-layout="compact"] .page-explore :is(.gift-chip-btn, .gift-preset-btn) {
+  min-height: 48px;
+}
+
+[data-layout="compact"] .page-explore .gift-merchant-card {
+  min-height: 72px;
+}
+
+/* ------------------------------------------------------------------ Swap */
+
+/* The steps shrink to a stepper: the current step named, the others short bars (green once done). */
+[data-layout="compact"] .page-swap .dex-panel-head:has(> .dex-steps) {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+[data-layout="compact"] .page-swap .dex-steps {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--dw-space-xxs);
+  min-width: 0;
+}
+
+[data-layout="compact"] .page-swap .dex-step.is-active {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .page-swap .dex-step:not(.is-active) {
+  flex: none;
+  width: 20px;
+  height: 6px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--dw-role-switch-off);
+  font-size: 0;
+  color: transparent;
+}
+
+[data-layout="compact"] .page-swap .dex-step.is-done:not(.is-active) {
+  background: var(--dw-role-success);
+}
+
+[data-layout="compact"] .page-swap .dex-panel-head > .dash-button {
+  flex: none;
+}
+
+/* The status picture runs the card's width. */
+[data-layout="compact"] .page-swap .dex-stage-visual {
+  width: 100%;
+  height: auto;
+  min-height: 180px;
+}
+
+[data-layout="compact"] .page-swap .dex-qr-layout {
+  justify-items: center;
+}
+
+[data-layout="compact"] .page-swap .dex-mono {
+  font-size: var(--dw-type-footnote-size);
+}
+
+/* The review's Back and Amount steps sit under the pinned Confirm. */
+[data-layout="compact"] .page-swap .action-bar .dex-actions-end {
+  display: flex;
+  gap: var(--dw-space-s);
+}
+
+[data-layout="compact"] .page-swap .action-bar .dex-actions-end > .dash-button {
+  flex: 1 1 0;
+}

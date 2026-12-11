@@ -26,6 +26,32 @@ const turnOn = async (p: Page, id: string) => {
   await p.getByTestId("compact-back").tap();
 };
 
+async function sellToReview(p: Page) {
+  await fromMore(p, "swap");
+  await p.getByTestId("dex-start-sell").tap();
+  await p.getByTestId("dex-sell-amount").fill("1.5");
+  await p.getByTestId("dex-sell-dry-quote").waitFor();
+  await p.getByTestId("dex-sell-next-dest").tap();
+  await p.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+  await p.getByTestId("dex-sell-next-review").tap();
+  await p.getByTestId("dex-sell-summary-line").waitFor();
+}
+
+/** Explore with PiggyCards on and its account signed in: the catalog. */
+async function giftSignIn(p: Page) {
+  await turnOn(p, "settings-gift-cards-piggycards");
+  await fromMore(p, "explore");
+  await p.getByLabel("First name").fill("Fixture");
+  await p.getByLabel("Last name").fill("Buyer");
+  await p.getByLabel("US state").selectOption("CA");
+  await p.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
+  await p.getByLabel("I accept the PiggyCards terms and conditions").check();
+  await p.getByRole("button", { name: "Send email code" }).tap();
+  await p.getByLabel("Email code", { exact: true }).fill("123456");
+  await p.getByRole("button", { name: "Verify email" }).tap();
+  await p.getByTestId("gift-merchant-fixture groceries").waitFor();
+}
+
 const SHOTS: Shot[] = [
   { name: "01-more", go: async (p) => void (await p.getByTestId("tab-more").tap()) },
   { name: "02-settings-general", go: settings("general") },
@@ -37,7 +63,53 @@ const SHOTS: Shot[] = [
   { name: "08-settings-about", go: settings("about") },
   { name: "10-coinjoin", go: async (p) => void (await fromMore(p, "coinJoin")) },
   { name: "11-coinjoin-mixing", scenario: "coinjoin-mixing", go: async (p) => void (await fromMore(p, "coinJoin")) },
-  { name: "20-swap", go: async (p) => void (await fromMore(p, "swap")) },
+  { name: "20-swap", extra: "&network=mainnet", go: async (p) => void (await fromMore(p, "swap")) },
+  {
+    name: "21-swap-sell",
+    extra: "&network=mainnet",
+    go: async (p) => {
+      await fromMore(p, "swap");
+      await p.getByTestId("dex-start-sell").tap();
+      await p.getByTestId("dex-sell-amount").fill("1.5");
+      await p.getByTestId("dex-sell-dry-quote").waitFor();
+    },
+  },
+  {
+    name: "22-swap-review",
+    extra: "&network=mainnet",
+    go: async (p) => {
+      await sellToReview(p);
+    },
+  },
+  {
+    name: "23-swap-progress",
+    extra: "&network=mainnet",
+    go: async (p) => {
+      await sellToReview(p);
+      await p.getByTestId("dex-sell-confirm").tap();
+      const pass = p.getByTestId("pay-confirm-passphrase");
+      await p.getByTestId("pay-confirm").waitFor();
+      if (await pass.isVisible()) await pass.fill("demo");
+      await p.getByTestId("pay-confirm-send").tap();
+      await p.getByTestId("dex-sell-progress").waitFor();
+    },
+  },
+  {
+    name: "24-swap-buy-deposit",
+    extra: "&network=mainnet",
+    go: async (p) => {
+      await fromMore(p, "swap");
+      await p.getByTestId("dex-start-buy").tap();
+      await p.getByLabel("Search by symbol, name, or network").fill("btc");
+      await p.getByTestId("dex-asset-BTC.BTC").tap();
+      await p.getByTestId("dex-buy-amount").fill("0.01");
+      await p.getByTestId("dex-buy-dry-quote").waitFor();
+      await p.getByTestId("dex-buy-next-refund").tap();
+      await p.getByTestId("dex-buy-refund").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+      await p.getByTestId("dex-buy-create-order").tap();
+      await p.getByTestId("dex-buy-qr").waitFor();
+    },
+  },
   {
     name: "30-explore",
     extra: "&network=mainnet",
@@ -45,6 +117,26 @@ const SHOTS: Shot[] = [
       await turnOn(p, "settings-gift-cards-piggycards");
       await fromMore(p, "explore");
       await p.locator(".gift-panel").first().waitFor();
+    },
+  },
+  { name: "31-explore-catalog", extra: "&network=mainnet", go: async (p) => void (await giftSignIn(p)) },
+  {
+    name: "32-explore-merchant",
+    extra: "&network=mainnet",
+    go: async (p) => {
+      await giftSignIn(p);
+      await p.getByTestId("gift-merchant-fixture groceries").tap();
+      await p.getByTestId("gift-amount-2500").waitFor();
+    },
+  },
+  {
+    name: "33-explore-amount",
+    extra: "&network=mainnet",
+    go: async (p) => {
+      await giftSignIn(p);
+      await p.getByTestId("gift-merchant-fixture groceries").tap();
+      await p.getByTestId("gift-amount-2500").tap();
+      await p.getByTestId("gift-summary").waitFor();
     },
   },
   {

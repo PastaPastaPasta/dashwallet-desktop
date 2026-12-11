@@ -7,6 +7,8 @@ import { keys, useBackend, useBalance, useDexAssets, useLockStatus, usePlainSpen
 import { closeSendDraft } from "../../api/send";
 import { navigate, ui, useUi, type DexPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
+import { useBackHandler } from "../../app/navigation";
+import { ActionBar } from "../../components/ActionBar";
 import { DashButton, Icon } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
@@ -964,6 +966,16 @@ export function SellFlow({
     maxRequest.current += 1;
     resetMaxResult();
   };
+  // A phone's back steps back through the flow, then to the swap portal; never while a payment is held.
+  useBackHandler(true, () => {
+    if (sheets.held || sent !== null) return;
+    if (step === "review") goStep("destination");
+    else if (step === "destination") goStep("amount");
+    else {
+      resetMax();
+      onBackToPortal();
+    }
+  });
   const maxProblem = max.isError
     ? sellMaxError(max.error, shown.withUnit)
     : max.isSuccess && max.data === null ? noMax : null;
@@ -1100,7 +1112,7 @@ export function SellFlow({
               )}
             </div>
 
-            <div className="dex-actions">
+            <ActionBar className="dex-actions">
               <DashButton variant="tintedGray" onClick={onBackToPortal}>{t("dex.sell.back")}</DashButton>
               <DashButton
                 variant="filledBlue"
@@ -1110,7 +1122,7 @@ export function SellFlow({
               >
                 {t("dex.sell.continueToAddress")}
               </DashButton>
-            </div>
+            </ActionBar>
           </section>
         </>
       )}
@@ -1137,7 +1149,7 @@ export function SellFlow({
             )}
           </FormField>
 
-          <div className="dex-actions">
+          <ActionBar className="dex-actions">
             <DashButton variant="tintedGray" onClick={() => goStep("amount")}>{t("dex.sell.back")}</DashButton>
             <DashButton
               variant="filledBlue"
@@ -1147,7 +1159,7 @@ export function SellFlow({
             >
               {t("dex.sell.continueToReview")}
             </DashButton>
-          </div>
+          </ActionBar>
         </section>
       )}
 
@@ -1239,7 +1251,7 @@ export function SellFlow({
             </>
           )}
 
-          <div className="dex-actions">
+          <ActionBar className="dex-actions">
             <div className="dex-actions-end">
               <DashButton variant="tintedGray" disabled={sheets.held || sent !== null} onClick={() => goStep("destination")}>{t("dex.sell.back")}</DashButton>
               <DashButton variant="tintedBlue" disabled={sheets.held || sent !== null} onClick={() => goStep("amount")}>{t("dex.sell.stepAmount")}</DashButton>
@@ -1260,7 +1272,7 @@ export function SellFlow({
             >
               {t("dex.sell.confirmAndSend")}
             </DashButton>
-          </div>
+          </ActionBar>
         </section>
       )}
 
@@ -1360,6 +1372,11 @@ export function BuyFlow({
   const refundError = asset ? validateDexAddress(asset.chain, refundAddress) : null;
 
   const [creating, setCreating] = useState(false);
+  useBackHandler(true, () => {
+    if (creating) return;
+    if (step === "refund") setStep("amount");
+    else onBackToPortal();
+  });
   const [createError, setCreateError] = useState<string | null>(null);
   const [refreshFailure, setRefreshFailure] = useState<{ text: string; refreshOk: number } | null>(null);
   const [createdQuote, setCreatedQuote] = useState<DexQuote | null>(null);
@@ -1500,7 +1517,7 @@ export function BuyFlow({
               )}
             </div>
 
-            <div className="dex-actions">
+            <ActionBar className="dex-actions">
               <DashButton variant="tintedGray" onClick={onBackToPortal}>{t("dex.sell.back")}</DashButton>
               <DashButton
                 variant="filledBlue"
@@ -1510,7 +1527,7 @@ export function BuyFlow({
               >
                 {t("dex.buy.continueToRefund")}
               </DashButton>
-            </div>
+            </ActionBar>
           </section>
         </>
       )}
@@ -1540,7 +1557,7 @@ export function BuyFlow({
           <div className="dex-banner dex-banner-warn">{t("dex.buy.refundWarning")}</div>
           {createError && <p className="form-problem" role="alert">{createError}</p>}
 
-          <div className="dex-actions">
+          <ActionBar className="dex-actions">
             <DashButton variant="tintedGray" disabled={creating} onClick={() => setStep("amount")}>{t("dex.sell.back")}</DashButton>
             <DashButton
               variant="filledBlue"
@@ -1550,7 +1567,7 @@ export function BuyFlow({
             >
               {creating ? t("dex.buy.creatingOrder") : t("dex.buy.createOrder")}
             </DashButton>
-          </div>
+          </ActionBar>
         </section>
       )}
 
@@ -1916,6 +1933,7 @@ function OrderDetailView({
   const [refreshing, setRefreshing] = useState(false);
   const [refreshFailure, setRefreshFailure] = useState<{ text: string; refreshOk: number } | null>(null);
   const error = refreshFailure?.refreshOk === refreshOk ? refreshFailure.text : null;
+  useBackHandler(true, onBack);
 
   if (!order) {
     return (
