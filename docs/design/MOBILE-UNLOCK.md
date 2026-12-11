@@ -291,7 +291,7 @@ slot after they succeed. `backup_wallet` refuses a device-protected wallet with
 The owner's ruling (2026-12-11): on a phone the default is an app PIN with Face ID / Touch ID /
 fingerprint on top; a passphrase is the advanced choice; the device-protected mode above is no
 longer offered to new wallets (existing ones keep working). Desktop is unchanged. The design of the
-PIN item and its attempt counter is in "App PIN (design)" below, once built.
+PIN item and its attempt counter is in "App PIN (design)" below.
 
 ### Renderer contract
 
@@ -333,6 +333,74 @@ PIN item and its attempt counter is in "App PIN (design)" below, once built.
 | `app.pin_not_protected` | | a PIN for a wallet without one |
 | `app.pin_rejected` | | a new PIN that is not `PIN_LENGTH` digits; nothing changed |
 | `app.pin_unavailable` | | no app PIN in this build or on this device |
+
+## App PIN (design)
+
+A PIN wallet is a device-protected wallet whose secret S the PIN releases instead of the phone's
+prompt: the vault's passphrase is the hex of S, so `dw-vault` does not change and every vault rule
+(Locked state, grants, `requires_credential`, signing window, auto-lock) applies as is. The code is
+`rust/crates/dw-app/src/pin_unlock.rs` (seal, attempt record, boot clock, attempt gate) and the PIN
+parts of `device_unlock.rs` and `api/vault.rs`.
+
+### Items
+
+| Slot kind | Index | Store label | Holds | Released by |
+| --- | --- | --- | --- | --- |
+| `Pin` | `pin-unlock.json` | `dw-pin-<32 hex>` | version ‖ salt ‖ nonce ‖ AES-256-GCM(S), key Argon2id(PIN, salt; 64 MiB, 3 passes, 1 lane), AAD the label (77 bytes) | the device-bound store key, no prompt |
+| (record) | | `dw-pinstate-<same hex>` | version ‖ failures ‖ boot id ‖ ms since boot of the last failure | the device-bound store key, no prompt |
+| `PinBiometric` | `pin-biometric.json` | `dw-biounlock-pin-<32 hex>` | S | a strong biometric only; a new enrollment invalidates it |
+
+- **Device-bound key** (`dw-pin` prefix). Android: an AES-256-GCM Keystore key in StrongBox or the
+  TEE (a software key is refused, as for the other kinds), `setUnlockedDeviceRequired(true)`, no
+  user authentication, kept across rewrites; the ciphertext in `noBackupFilesDir`
+  (`allowBackup=false`). iOS: a Keychain generic password, `WhenUnlockedThisDeviceOnly`, no access
+  control, not synchronizable, rewritten with `SecItemUpdate` (no Secure Enclave wrap: see the iOS
+  list). The blob alone (a backup, a copied file) opens nothing without this key; the key alone
+  opens nothing without the PIN.
+- **PIN.** Exactly six digits (`PIN_LENGTH`, `app.pin_rejected` otherwise). It crosses IPC once per
+  call, is moved into `Zeroizing` at the command boundary and is never logged, stored or returned;
+  S, the derived key and the hex passphrase are zeroing buffers too (`DeviceSecret`'s `Debug` is
+  redacted).
+- The slot index machinery (pending, previous, superseding) is the device slot's, by kind.
+
+### Attempts
+
+One mutex (the store's prompt lock) serialises every PIN attempt, so two never read the same count.
+`pin_unlock::attempt`:
+
+1. Read the record. Missing or undecodable while the seal exists counts as tampering: seven failures
+   just now (three attempts left, and the wait for the eighth runs).
+2. At `PIN_MAX_ATTEMPTS` (10, the brief's cap; the vault throttle itself has none): destroy the seal,
+   the record and the biometric item; `app.pin_destroyed`.
+3. During a wait: `app.pin_wait` (`retryAfter.secs`); nothing is counted, not even the right PIN is
+   tried.
+4. Write the record with one more failure, durably (`put_bound` returns after fsync + rename on
+   Android, `SecItemUpdate` on iOS). Only then:
+5. Read the seal and open it. Right: reset the record, return S. Wrong: `app.pin_wrong`
+   (`attemptsLeft` once ≤ 3), or at the tenth, destroy everything and `app.pin_destroyed`.
+
+A process killed between 4 and 5 leaves the attempt counted. Waits follow the vault throttle's
+schedule (`dw_vault::throttle_wait_secs`: free for three, then 60 s × 6^(n−3)) on the **boot clock**
+(Android/Linux `CLOCK_BOOTTIME` with `/proc/sys/kernel/random/boot_id`; Darwin `CLOCK_MONOTONIC`,
+which counts sleep, with `kern.bootsessionuuid`). A wall-clock change cannot move it; after a reboot
+the wait counts from boot, so a restart never shortens it (it may lengthen it). The biometric item
+counts no PIN attempt: a cancel or a failed match is the OS's (its own lockout applies).
+
+### Flows
+
+| Command | What it does |
+| --- | --- |
+| `create_vault_with_pin(pin)` | new S, PIN slot (index pending → record → seal), vault created with hex(S), slot committed |
+| `recover_with_pin(wallet, phrase, bip39, pin)` | as `recover_with_device`, onto a new PIN slot; the old device, biometric and PIN-biometric slots go |
+| `unlock_with_pin(pin, mixingOnly)` | one attempt, then `Vault::unlock` with hex(S) |
+| `unlock_with_biometrics` on a PIN wallet | the biometric item (prompt), then `Vault::unlock`; invalidated → the item goes, `app.pin_biometric_changed` |
+| `CredentialSpec::Pin` / `::Biometric` | grants, `destroy_vault`; the biometric one is refused before any prompt for `revealSecret`, `changeCredential` and `wipe` (`app.pin_required`) |
+| `change_pin(old, new)` | one attempt with the old PIN, then S re-sealed under the new one in place; the vault does not change |
+| `pin_to_passphrase(pin, new)` | attempt, mark the PIN slot superseding, change the vault passphrase hex(S) → new, forget the PIN and biometric items |
+| `passphrase_to_pin(passphrase, pin)` | a new S in a PIN slot written already marked superseding, then the vault passphrase typed → hex(S), then commit; slot B (biometric unlock of the passphrase) goes. Interrupted before the change: an unlock with the PIN finds the vault refusing S, removes the marked slot and answers `app.device_unlock_not_protected` (the wallet asks for its passphrase) |
+| `device_to_pin(pin, prompt)` | the device secret (one prompt) sealed under the PIN in a new PIN slot, then the device slot goes; the vault does not change. A PIN slot wins over a leftover device slot |
+| `set_pin_biometric(pin, on)` | attempt; on: the biometric item (one biometric prompt); off: it goes |
+| typed passphrase / device lock on a PIN wallet | `app.pin_required`, nothing counted (`refuse_typed`, also the console's `walletpassphrase` and Back up, which refuses as for a device-protected wallet) |
 
 ## Lifecycle
 
@@ -390,6 +458,19 @@ it:
 | (b) Stolen phone, unlocked, app locked | The thief needs a strong biometric or the screen-lock credential at a fresh prompt. A thief who watched the owner type the PIN can open the wallet. This is the main reason to "Add a passphrase" | The thief needs the passphrase, or, with biometric unlock on, the owner's enrolled finger or face. The phone's PIN does not help, and enrolling a new finger with it ends biometric unlock. Revealing the recovery phrase, Wipe, and changing a credential still need the passphrase | The thief needs the app PIN. Watching the phone's PIN does not help, but a 4-digit PIN is guessable within the app's lockout schedule |
 | (c) App-data backup (adb backup, cloud, iTunes) | Nothing leaves Android: `allowBackup=false`, the ciphertext sits in `noBackupFilesDir`, and keys are hardware-bound. On iOS, a backup can carry the vault file, but the item is `ThisDeviceOnly` and does not move. Either way the vault opens only with the 256-bit secret | Android: nothing leaves. iOS: the vault file can, and it is as strong as the passphrase under Argon2id | Depends on each app's backup settings. A PIN-protected file falls to offline brute force |
 | (d) Root on a running, unlocked phone | Root cannot export the Keystore key, but it can drive the app or read process memory while the wallet is unlocked. While the wallet is locked, root still needs a user authentication to use the key. A root attacker with the PIN can use it | Root can read the passphrase from memory while it is typed, or the key while unlocked. The slot B key is usable only after a biometric match, which root cannot fake on the secure sensor path | Root reads the PIN as it is typed, or brute-forces it offline |
+
+### App PIN against the same attackers
+
+| Attacker | PIN wallet |
+| --- | --- |
+| Thief with the phone, unlocked, app locked | Ten PIN tries in total on the vault throttle's waits (three free, then 1 min, 6 min, 36 min, 3.6 h, 21.6 h, 5.4 d, 32 d), then the items are destroyed: one in 100,000 for a random six-digit PIN. A thief who watched the PIN being typed opens the wallet; the biometric item needs the owner's finger or face and a new enrollment kills it. The phrase, Wipe and key export need the PIN itself |
+| Thief with the phone, locked | The device-bound key is usable only while the device is unlocked (`setUnlockedDeviceRequired`, `WhenUnlocked`); the thief must get past the screen lock first |
+| Backup thief (adb, cloud, iTunes) | Nothing: Android backs up no app data; on iOS the seal and record are `ThisDeviceOnly` and the vault file opens only with S |
+| Malware in the app's sandbox (or root) on the running phone | It runs as the app: it can use the device-bound key, read the seal and **roll the attempt record back or delete it** (a deleted one leaves three attempts; an old copy restores the count). It can also unwrap the seal once through the device key and guess the PIN offline on any machine at Argon2id's cost (64 MiB × 3 passes a guess: all 10^6 PINs are days on one phone core, hours on a rented server), or capture the PIN as it is typed. Neither platform offers an app a rollback-proof counter; this is disclosed, as is the matching limit of the official apps |
+
+Where an attempt can be made without being counted: nowhere through the app (the count is written
+before the PIN is tried; a crash after the write keeps it). Outside the app: only by code that
+already runs as the app (the malware row), which can call `open` on a copied seal itself.
 
 Two limits are disclosed:
 
@@ -498,3 +579,34 @@ run: this box has no Xcode. Check:
    Security.framework are out of our hands.
 10. The simulator has no Secure Enclave, but the Keychain and `LAContext`
     work there. Run the scenarios on a real device too.
+
+### App PIN items (iOS)
+
+Written, not compiled or run here. Check:
+
+1. A `dw-pin-` or `dw-pinstate-` put stores a generic password with
+   `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, no `kSecAttrAccessControl`, not
+   synchronizable, and never shows a prompt (no `LAContext`, no Face ID usage).
+2. A rewrite of the same label (every counted attempt rewrites `dw-pinstate-`) goes through
+   `SecItemUpdate` and returns only once the item is written; `errSecItemNotFound` falls back to
+   `SecItemAdd`. Kill the app right after a wrong PIN and check the count held.
+3. While the phone is locked, a read returns `errSecInteractionNotAllowed`; check it maps to
+   `unavailable` (no item removed, no attempt counted), not `keyLost`.
+4. `dw-biounlock-pin-` items take the biometric path (`.biometryCurrentSet`); a new enrollment must
+   make the read fail as `keyLost`, which removes the item and answers
+   `app.pin_biometric_changed`. Same open question as above on `errSecAuthFailed`.
+5. `NSFaceIDUsageDescription` is present (the PIN wallet's Face ID unlock uses it).
+6. The boot clock: `clock_gettime(CLOCK_MONOTONIC)` must keep counting while the phone sleeps
+   (Darwin's does; `CLOCK_UPTIME_RAW` would not), and `sysctl kern.bootsessionuuid` must return a
+   UUID string the sandbox may read. If it fails, every attempt sees a "new boot" and waits restart
+   from boot time; check the wait after a lock/sleep of several minutes reads as elapsed.
+7. `maxSecret` is 128: the seal is 77 bytes; the transfer channel's limit matches the Rust side.
+8. No Secure Enclave wrap: the seal's key is a Keychain item, not an SE key. Wrapping it with an SE
+   P-256 key (ECIES, no access control) would stop an attacker who reads the Keychain off a
+   jailbroken phone from copying the seal elsewhere; it was not done because it cannot be tested
+   here. Decide whether 1.x wants it.
+9. Keychain items survive an uninstall: a reinstall with an old `dw-pin-` item and no vault must
+   show "no wallet", and a create must write new labels (the index files are app data and go with
+   the uninstall).
+10. The simulator: Keychain and the PIN path work; Face ID enrollment toggles through
+    Features → Face ID. Run the attempts/waits/cap and the enrollment change on a real device too.

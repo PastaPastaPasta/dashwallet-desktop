@@ -32,7 +32,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use zeroize::Zeroizing;
 
-use crate::error::{AppCode, AppError};
+use crate::error::{AppCode, AppError, ErrorData};
+use crate::pin_unlock::{self, AttemptRecord, BootClock, PinItems, PinRefusal, SystemBootClock};
 
 /// Bytes of a device secret.
 pub const SECRET_LEN: usize = 32;
@@ -51,6 +52,13 @@ pub enum SlotKind {
     /// A passphrase vault's slot B key: only a strong biometric releases it,
     /// and a new enrollment invalidates it.
     Biometric,
+    /// A PIN wallet's secret sealed by its PIN (src/pin_unlock.rs), under a
+    /// device-bound key no prompt guards; its attempt record sits beside it
+    /// ([`pin_record_label`]).
+    Pin,
+    /// A PIN wallet's secret behind a strong biometric only, invalidated by
+    /// a new enrollment.
+    PinBiometric,
 }
 
 impl SlotKind {
@@ -58,6 +66,8 @@ impl SlotKind {
         match self {
             Self::Device => "device-unlock.json",
             Self::Biometric => "biometric-unlock.json",
+            Self::Pin => "pin-unlock.json",
+            Self::PinBiometric => "pin-biometric.json",
         }
     }
 
@@ -65,7 +75,16 @@ impl SlotKind {
         match self {
             Self::Device => "dw-unlock-",
             Self::Biometric => "dw-biounlock-",
+            Self::Pin => "dw-pin-",
+            Self::PinBiometric => "dw-biounlock-pin-",
         }
+    }
+
+    /// The kind whose label `label` is.
+    pub(crate) fn of(label: &str) -> Option<Self> {
+        [Self::Device, Self::Biometric, Self::Pin, Self::PinBiometric]
+            .into_iter()
+            .find(|k| k.owns(label))
     }
 
     fn owns(self, label: &str) -> bool {
@@ -214,6 +233,19 @@ pub trait DeviceSecretStore: Send + Sync {
     /// Deletes the entry and its key. `Ok(false)` when there was none.
     fn delete(&self, label: &str) -> Result<bool, DeviceStoreError>;
     fn name(&self) -> &'static str;
+    /// Keeps `bytes` under a device-bound key no prompt guards (a PIN
+    /// slot's seal and attempt record), durably before it returns.
+    fn put_bound(&self, _label: &str, _bytes: &[u8]) -> Result<(), DeviceStoreError> {
+        Err(DeviceStoreError::Unavailable(
+            DeviceUnavailableReason::NotSupported,
+        ))
+    }
+    /// What [`Self::put_bound`] kept. `KeyLost` when there is none.
+    fn get_bound(&self, _label: &str) -> Result<Zeroizing<Vec<u8>>, DeviceStoreError> {
+        Err(DeviceStoreError::Unavailable(
+            DeviceUnavailableReason::NotSupported,
+        ))
+    }
 }
 
 /// The desktop's store: there is none.
@@ -248,7 +280,36 @@ impl DeviceSecretStore for NoDeviceStore {
 
 /// Whether `label` is one this module makes.
 pub fn valid_label(label: &str) -> bool {
-    SlotKind::Device.owns(label) || SlotKind::Biometric.owns(label)
+    [
+        SlotKind::Device,
+        SlotKind::Biometric,
+        SlotKind::Pin,
+        SlotKind::PinBiometric,
+    ]
+    .iter()
+    .any(|k| k.owns(label))
+        || label
+            .strip_prefix(PIN_RECORD_PREFIX)
+            .is_some_and(|hex| SlotKind::Pin.owns(&format!("{}{hex}", SlotKind::Pin.prefix())))
+}
+
+const PIN_RECORD_PREFIX: &str = "dw-pinstate-";
+
+/// The attempt record's label of a PIN slot.
+pub(crate) fn pin_record_label(pin_label: &str) -> String {
+    let hex = pin_label
+        .strip_prefix(SlotKind::Pin.prefix())
+        .unwrap_or(pin_label);
+    format!("{PIN_RECORD_PREFIX}{hex}")
+}
+
+/// Deletes the entry `label`, and a PIN slot's attempt record with it.
+fn delete_slot(store: &dyn DeviceSecretStore, label: &str) -> Result<bool, DeviceStoreError> {
+    let deleted = store.delete(label)?;
+    if SlotKind::Pin.owns(label) {
+        store.delete(&pin_record_label(label))?;
+    }
+    Ok(deleted)
 }
 
 fn new_label(kind: SlotKind) -> Result<String, AppError> {
@@ -260,6 +321,12 @@ fn new_label(kind: SlotKind) -> Result<String, AppError> {
 
 /// A device secret, zeroed on drop.
 pub struct DeviceSecret(Zeroizing<Vec<u8>>);
+
+impl std::fmt::Debug for DeviceSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DeviceSecret(<redacted>)")
+    }
+}
 
 impl DeviceSecret {
     pub(crate) fn generate() -> Result<Self, AppError> {
@@ -419,6 +486,10 @@ fn remove_index(dir: &Path, kind: SlotKind) -> std::io::Result<()> {
 /// The app's device store and the lock that keeps its prompts one at a time.
 pub struct DeviceUnlock {
     store: RwLock<Arc<dyn DeviceSecretStore>>,
+    /// The clock PIN waits run on (src/pin_unlock.rs).
+    clock: RwLock<Arc<dyn BootClock>>,
+    /// One store call at a time: prompts, and PIN attempts, so no two read
+    /// the same attempt count.
     prompt: tokio::sync::Mutex<()>,
     changes: tokio::sync::Mutex<()>,
     unsettled: Mutex<Weak<NetworkSession>>,
@@ -428,6 +499,7 @@ impl Default for DeviceUnlock {
     fn default() -> Self {
         Self {
             store: RwLock::new(Arc::new(NoDeviceStore)),
+            clock: RwLock::new(Arc::new(SystemBootClock)),
             prompt: tokio::sync::Mutex::new(()),
             changes: tokio::sync::Mutex::new(()),
             unsettled: Mutex::new(Weak::new()),
@@ -575,6 +647,39 @@ impl DeviceUnlock {
                 }
             }
         };
+        // A PIN wallet first: a device slot left by an interrupted "device lock -> PIN" is
+        // superseded by it. An index that can't be read is a PIN wallet whose PIN is lost.
+        if encrypted {
+            let pin = match self.slot(dir, SlotKind::Pin, vault_id.clone()).await {
+                Ok(slot) => slot.map(Ok),
+                Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => Some(Err(())),
+                Err(e) => return Err(e),
+            };
+            if let Some(pin) = pin {
+                let state = match &pin {
+                    Ok(slot) => self.pin_state(slot).await?,
+                    Err(()) => PinState {
+                        destroyed: true,
+                        wait_secs: None,
+                    },
+                };
+                let biometric = self
+                    .slot(dir, SlotKind::PinBiometric, vault_id)
+                    .await
+                    .ok()
+                    .flatten();
+                return Ok(DeviceUnlockStatus {
+                    available: availability.available(),
+                    reason: availability.reason,
+                    biometrics: availability.biometrics,
+                    protected: true,
+                    key_lost: state.destroyed,
+                    biometric_unlock: !state.destroyed && present(biometric.as_ref(), false).await,
+                    pin: true,
+                    pin_wait_secs: state.wait_secs,
+                });
+            }
+        }
         // An index that can't be read is a device-protected vault whose key is lost, never a
         // passphrase vault.
         let (protected, key_lost) = if encrypted {
@@ -729,7 +834,7 @@ impl DeviceUnlock {
             )
             .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", kind.index_file())))?;
             for stale in old.iter().flat_map(Index::labels).filter(|l| *l != label) {
-                if let Err(e) = store.delete(stale) {
+                if let Err(e) = delete_slot(&*store, stale) {
                     tracing::warn!(error = %e, "a replaced device-unlock slot was not deleted");
                 }
             }
@@ -769,7 +874,7 @@ impl DeviceUnlock {
                 restored
                     .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", kind.index_file())))?;
             }
-            store.delete(&label).map(|_| ())
+            delete_slot(&*store, &label).map(|_| ())
         })
         .await;
         if let Err(e) = done {
@@ -896,13 +1001,273 @@ impl DeviceUnlock {
             remove_index(&dir, kind)
                 .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", kind.index_file())))?;
             for label in index.iter().flat_map(Index::labels) {
-                if let Err(e) = store.delete(label) {
+                if let Err(e) = delete_slot(&*store, label) {
                     tracing::warn!(error = %e, "a device-unlock slot was not deleted");
                 }
             }
             Ok(true)
         })
         .await
+    }
+}
+
+/// A PIN slot's device-bound items in the store.
+struct StoreItems<'a> {
+    store: &'a dyn DeviceSecretStore,
+    label: &'a str,
+    record: String,
+}
+
+impl<'a> StoreItems<'a> {
+    fn new(store: &'a dyn DeviceSecretStore, label: &'a str) -> Self {
+        Self {
+            store,
+            label,
+            record: pin_record_label(label),
+        }
+    }
+}
+
+impl PinItems for StoreItems<'_> {
+    fn read_record(&self) -> Result<Option<Zeroizing<Vec<u8>>>, DeviceStoreError> {
+        match self.store.get_bound(&self.record) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(DeviceStoreError::KeyLost(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+    fn write_record(&self, record: &[u8]) -> Result<(), DeviceStoreError> {
+        self.store.put_bound(&self.record, record)
+    }
+    fn read_seal(&self) -> Result<Zeroizing<Vec<u8>>, DeviceStoreError> {
+        self.store.get_bound(self.label)
+    }
+    fn destroy(&self) -> Result<(), DeviceStoreError> {
+        self.store.delete(self.label)?;
+        self.store.delete(&self.record).map(|_| ())
+    }
+}
+
+/// A refused PIN as the renderer reads it (docs/design/MOBILE-UNLOCK.md,
+/// "App PIN": error codes).
+pub(crate) fn pin_error(r: PinRefusal) -> AppError {
+    match r {
+        PinRefusal::Wrong { attempts_left } => {
+            AppError::app(AppCode::PinWrong, "wrong PIN").with(ErrorData::PinWrong {
+                attempts_left: (attempts_left <= 3).then_some(attempts_left),
+            })
+        }
+        PinRefusal::Wait { secs } => {
+            AppError::app(AppCode::PinWait, "wrong PINs: wait").with(ErrorData::RetryAfter { secs })
+        }
+        PinRefusal::Destroyed => AppError::app(
+            AppCode::PinDestroyed,
+            "the PIN is gone: restore with the recovery phrase",
+        ),
+        PinRefusal::Store(DeviceStoreError::Unavailable(_)) => {
+            AppError::app(AppCode::PinUnavailable, "this device can't keep an app PIN")
+        }
+        PinRefusal::Store(e) => e.into(),
+    }
+}
+
+fn pin_store_error(e: DeviceStoreError) -> AppError {
+    match e {
+        DeviceStoreError::Unavailable(_) => AppError::app(
+            AppCode::PinUnavailable,
+            format!("this device can't keep an app PIN: {e}"),
+        ),
+        e => e.into(),
+    }
+}
+
+/// What a PIN slot says without a PIN: whether its seal is gone (only the
+/// recovery phrase helps) and the wait before the next attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PinState {
+    pub destroyed: bool,
+    pub wait_secs: Option<u64>,
+}
+
+impl DeviceUnlock {
+    /// Puts the clock PIN waits run on in place (tests).
+    pub fn install_clock(&self, clock: Arc<dyn BootClock>) {
+        *self.clock.write().unwrap_or_else(|p| p.into_inner()) = clock;
+    }
+
+    fn clock(&self) -> Arc<dyn BootClock> {
+        Arc::clone(&self.clock.read().unwrap_or_else(|p| p.into_inner()))
+    }
+
+    /// A new PIN slot holding `secret` sealed under `pin`: the index names
+    /// it as pending first (as [`Self::create`] does), then the attempt
+    /// record is written, then the seal, so a seal never exists without its
+    /// record. No prompt. `superseding` writes it already marked: its secret
+    /// does not open the vault until the caller changes the vault's
+    /// passphrase to it (passphrase -> PIN), so a crash before that leaves a
+    /// slot a refused unlock removes.
+    pub(crate) async fn create_pin(
+        &self,
+        dir: &Path,
+        previous: Option<Slot>,
+        replaces: Option<&[u8]>,
+        secret: &DeviceSecret,
+        pin: &str,
+        superseding: bool,
+    ) -> Result<String, AppError> {
+        let _one = self.prompt.lock().await;
+        let store = self.store();
+        let label = new_label(SlotKind::Pin)?;
+        let sealed = {
+            let pin = Zeroizing::new(pin.to_owned());
+            let secret = DeviceSecret::from_key(Zeroizing::new(secret.bytes().to_vec()))?;
+            let label = label.clone();
+            blocking(move || pin_unlock::seal(&pin, &secret, &label)).await?
+        };
+        let index = Index {
+            version: INDEX_VERSION,
+            slot: label.clone(),
+            vault_id: None,
+            previous: previous.map(|p| Entry {
+                slot: p.label,
+                vault_id: hex::encode(p.vault_id),
+            }),
+            replaces: replaces.map(hex::encode),
+            superseding,
+        };
+        let dir = dir.to_owned();
+        let kind = SlotKind::Pin;
+        let stored = blocking({
+            let label = label.clone();
+            move || {
+                write_index(&dir, kind, &index)
+                    .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", kind.index_file())))?;
+                let written = store
+                    .put_bound(
+                        &pin_record_label(&label),
+                        &AttemptRecord::default().encode(),
+                    )
+                    .and_then(|()| store.put_bound(&label, &sealed));
+                if let Err(e) = written {
+                    let restored = match index.previous {
+                        Some(p) => write_index(
+                            &dir,
+                            kind,
+                            &Index {
+                                version: INDEX_VERSION,
+                                slot: p.slot,
+                                vault_id: Some(p.vault_id),
+                                previous: None,
+                                replaces: None,
+                                superseding: false,
+                            },
+                        ),
+                        None => remove_index(&dir, kind),
+                    };
+                    if let Err(r) = restored {
+                        tracing::warn!(error = %r, "the PIN index was not restored");
+                    }
+                    let _ = delete_slot(&*store, &label);
+                    return Err(e);
+                }
+                Ok(())
+            }
+        })
+        .await;
+        stored.map_err(|e| match e {
+            e if e.code_str() == AppCode::DeviceUnlockUnsupported.as_str() => {
+                AppError::app(AppCode::PinUnavailable, e.message)
+            }
+            e => e,
+        })?;
+        Ok(label)
+    }
+
+    /// One PIN attempt on `slot` (src/pin_unlock.rs `attempt`): counted
+    /// before the PIN is tried, refused during a wait, the items destroyed at
+    /// the cap. The PIN is zeroed when this returns.
+    pub(crate) async fn pin_attempt(
+        &self,
+        slot: &Slot,
+        pin: Zeroizing<String>,
+    ) -> Result<DeviceSecret, AppError> {
+        let _one = self.prompt.lock().await;
+        let store = self.store();
+        let clock = self.clock();
+        let label = slot.label.clone();
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            let items = StoreItems::new(&*store, &label);
+            pin_unlock::attempt(&items, &*clock, &pin, &label)
+        })
+        .await
+        .map_err(|e| AppError::app(AppCode::DeviceUnlockFailed, format!("store task: {e}")))?;
+        result.map_err(pin_error)
+    }
+
+    /// Seals `secret` under `pin` in `slot` in place of what it held (change
+    /// PIN), and resets its attempt record. The store replaces the entry
+    /// atomically, so a crash leaves the old seal or the new one.
+    pub(crate) async fn reseal_pin(
+        &self,
+        slot: &Slot,
+        secret: &DeviceSecret,
+        pin: &str,
+    ) -> Result<(), AppError> {
+        let _one = self.prompt.lock().await;
+        let store = self.store();
+        let pin = Zeroizing::new(pin.to_owned());
+        let secret = DeviceSecret::from_key(Zeroizing::new(secret.bytes().to_vec()))?;
+        let label = slot.label.clone();
+        blocking(move || {
+            let sealed = pin_unlock::seal(&pin, &secret, &label)?;
+            store.put_bound(&label, &sealed)?;
+            store.put_bound(
+                &pin_record_label(&label),
+                &AttemptRecord::default().encode(),
+            )
+        })
+        .await
+        .map_err(|e| match e {
+            e if e.code_str() == AppCode::DeviceUnlockUnsupported.as_str() => {
+                AppError::app(AppCode::PinUnavailable, e.message)
+            }
+            e => e,
+        })
+    }
+
+    /// `slot`'s state without a PIN.
+    pub(crate) async fn pin_state(&self, slot: &Slot) -> Result<PinState, AppError> {
+        let store = self.store();
+        let clock = self.clock();
+        let label = slot.label.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let seal = store.key_state(&label).map_err(pin_store_error)?;
+            if seal != DeviceKeyState::Present {
+                return Ok(PinState {
+                    destroyed: true,
+                    wait_secs: None,
+                });
+            }
+            let items = StoreItems::new(&*store, &label);
+            let record = pin_unlock::current_record(&items, &*clock).map_err(pin_error)?;
+            let now = clock.now().map_err(pin_store_error)?;
+            let wait = record.wait_secs(now);
+            Ok(PinState {
+                destroyed: record.failures >= pin_unlock::PIN_MAX_ATTEMPTS,
+                wait_secs: (wait > 0).then_some(wait),
+            })
+        })
+        .await
+        .map_err(|e| AppError::app(AppCode::DeviceUnlockFailed, format!("store task: {e}")))?
+    }
+
+    /// The PIN wallet's secret behind the biometric prompt.
+    pub(crate) async fn read_pin_biometric(
+        &self,
+        slot: &Slot,
+        prompt: DevicePrompt,
+    ) -> Result<DeviceSecret, AppError> {
+        self.read(slot, prompt).await
     }
 }
 
@@ -937,6 +1302,14 @@ pub mod native {
             StoreError::Failed(why) => DeviceStoreError::Failed(why),
         }
     }
+
+    /// Device-bound entries (`dw-pin`) show no prompt; the native side
+    /// ignores this.
+    const BOUND_PROMPT: Prompt<'static> = Prompt {
+        title: "",
+        subtitle: None,
+        cancel: "",
+    };
 
     fn prompt(p: &DevicePrompt) -> Prompt<'_> {
         Prompt {
@@ -997,6 +1370,20 @@ pub mod native {
             self.0.secure_store().delete(label).map_err(error)
         }
 
+        fn put_bound(&self, label: &str, bytes: &[u8]) -> Result<(), DeviceStoreError> {
+            self.0
+                .secure_store()
+                .put(label, bytes, &BOUND_PROMPT, PROMPT_TIMEOUT)
+                .map_err(error)
+        }
+
+        fn get_bound(&self, label: &str) -> Result<Zeroizing<Vec<u8>>, DeviceStoreError> {
+            self.0
+                .secure_store()
+                .get(label, &BOUND_PROMPT, PROMPT_TIMEOUT)
+                .map_err(error)
+        }
+
         fn name(&self) -> &'static str {
             "mobile-secure-store"
         }
@@ -1037,6 +1424,8 @@ pub(crate) mod fake {
         pub reason: Mutex<Option<DeviceUnavailableReason>>,
         pub no_biometrics: Mutex<bool>,
         pub state_error: Mutex<Option<DeviceStoreError>>,
+        /// The next device-bound reads of labels with this prefix fail so.
+        pub bound_failures: Mutex<VecDeque<(String, DeviceStoreError)>>,
     }
 
     impl FakeStore {
@@ -1064,16 +1453,24 @@ pub(crate) mod fake {
                 .lock()
                 .unwrap()
                 .keys()
-                .filter(|l| SlotKind::Biometric.owns(l))
+                .filter(|l| SlotKind::Biometric.owns(l) || SlotKind::PinBiometric.owns(l))
                 .cloned()
                 .collect();
             self.invalidated.lock().unwrap().extend(labels);
         }
 
-        /// The screen lock was removed: every key is invalidated.
+        /// The screen lock was removed: every key that needs an
+        /// authentication is invalidated (device-bound ones need none).
         pub fn remove_screen_lock(&self) {
             self.set_unavailable(Some(DeviceUnavailableReason::NoSecureLockScreen));
-            let labels: Vec<String> = self.entries.lock().unwrap().keys().cloned().collect();
+            let labels: Vec<String> = self
+                .entries
+                .lock()
+                .unwrap()
+                .keys()
+                .filter(|l| !l.starts_with("dw-pin"))
+                .cloned()
+                .collect();
             self.invalidated.lock().unwrap().extend(labels);
         }
 
@@ -1169,6 +1566,40 @@ pub(crate) mod fake {
 
         fn name(&self) -> &'static str {
             "fake"
+        }
+
+        fn put_bound(&self, label: &str, bytes: &[u8]) -> Result<(), DeviceStoreError> {
+            assert!(valid_label(label), "{label}");
+            if let Some(reason) = *self.reason.lock().unwrap()
+                && reason != DeviceUnavailableReason::NoSecureLockScreen
+                && reason != DeviceUnavailableReason::NoBiometrics
+            {
+                return Err(DeviceStoreError::Unavailable(reason));
+            }
+            self.entries
+                .lock()
+                .unwrap()
+                .insert(label.to_owned(), Zeroizing::new(bytes.to_vec()));
+            Ok(())
+        }
+
+        fn get_bound(&self, label: &str) -> Result<Zeroizing<Vec<u8>>, DeviceStoreError> {
+            assert!(valid_label(label), "{label}");
+            {
+                let mut failures = self.bound_failures.lock().unwrap();
+                if let Some(at) = failures
+                    .iter()
+                    .position(|(prefix, _)| label.starts_with(prefix.as_str()))
+                {
+                    return Err(failures.remove(at).unwrap().1);
+                }
+            }
+            self.entries
+                .lock()
+                .unwrap()
+                .get(label)
+                .cloned()
+                .ok_or_else(|| DeviceStoreError::KeyLost("no entry".into()))
         }
     }
 }

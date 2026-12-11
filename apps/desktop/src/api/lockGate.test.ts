@@ -25,6 +25,7 @@ import {
   walletNamesForRecovery,
 } from "./lockGate";
 import { keys } from "./queries";
+import { pinCredential } from "../app/deviceUnlock";
 
 const STATUS: LockStatus = { state: "unlocked", encrypted: true, quickUnlockEnrolled: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
 
@@ -122,6 +123,29 @@ describe("the lock gate", () => {
     expect(backend.kind).toBe("fixture");
     expect(asked).toEqual(["balance", "unlock", "lockStatus"]);
     expect(refusedWhileLocked({ code: "vault.locked", message: "", data: null })).toBe(false);
+  });
+
+  it("lets a PIN unlock and a restore onto a PIN through while locked, and nothing else a PIN does", async () => {
+    const client = new QueryClient();
+    const asked: string[] = [];
+    const ask = (name: string) => async () => (asked.push(name), name);
+    const backend = guardWhileLocked({
+      kind: "fixture",
+      unlock: ask("unlock"),
+      unlockMixingOnly: ask("unlockMixingOnly"),
+      recoverWithMnemonic: ask("recoverWithMnemonic"),
+      changePassphrase: ask("changePassphrase"),
+      setPinBiometric: ask("setPinBiometric"),
+      onEvent: ask("onEvent"),
+    } as unknown as Backend);
+    closeWalletGate(client);
+    const pin = pinCredential("482916");
+    expect(await backend.unlock(pin)).toBe("unlock");
+    expect(await backend.unlockMixingOnly(pin)).toBe("unlockMixingOnly");
+    expect(await backend.recoverWithMnemonic("w", "phrase", "", pin)).toBe("recoverWithMnemonic");
+    await expect(backend.changePassphrase(pin, pinCredential("000000"))).rejects.toMatchObject({ code: "vault.locked" });
+    await expect(backend.setPinBiometric!(pin, true)).rejects.toMatchObject({ code: "vault.locked" });
+    expect(asked).toEqual(["unlock", "unlockMixingOnly", "recoverWithMnemonic"]);
   });
 
   it("lets Scan to pay read a code while locked, and still refuses the send it leads to", async () => {
