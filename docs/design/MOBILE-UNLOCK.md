@@ -228,7 +228,13 @@ shared `open_slot_b`, so there is one implementation.
   is "Add a passphrase" whose index removal a crash undid after its key was
   deleted. The removal is written through (the directory is synced) before
   the keys are deleted, so this needs the file system to lose a synced
-  removal, or the screen lock to be removed while marked.
+  removal, or the screen lock to be removed while marked. Once a typed
+  passphrase opens the vault, that index and its slots are removed (in a
+  settled session), so a later key-state error can't make the slot answer
+  for the vault again. Disclosed limit: a recovery onto the device lock that
+  is refused at its prompt restores the previous slot unmarked; a marked slot
+  whose "Add a passphrase" had landed then reads as key lost until the
+  recovery phrase restores it.
 - A label the index no longer names (a corrupt index, a create killed during
   its prompt) stays in the store as an orphan that opens nothing.
 - `device_unlock_status` reports `keyLost` only when the store says the key
@@ -383,8 +389,12 @@ Two limits are disclosed:
   Emulator runs prove the flows and prompts, not the hardware level or the
   release (R8) build.
 - A sensor that is there but busy (`BIOMETRIC_ERROR_HW_UNAVAILABLE`,
-  `STATUS_UNKNOWN`, the prompt's `ERROR_HW_UNAVAILABLE`) is `failed`, which
-  the user can retry, not `noHardware`.
+  `STATUS_UNKNOWN`, the prompt's `ERROR_HW_UNAVAILABLE`) is `failed` at `put`
+  and `get`, which the user can retry, not `noHardware`. `availability`
+  still reports it as `noHardware`, so a create or recovery started while
+  it is busy is refused as unsupported (onboarding shows the passphrase
+  form); with the screen lock allowed, Android reports success whatever the
+  sensor is doing, so this reaches the biometric-only slot B in practice.
 - `SecureStoreNative`'s JNI methods are kept by the plugin's
   `consumer-rules.pro`, so R8 can't rename them. The worker catches every
   `Throwable`, so a link error rejects the call (`failed`) rather than ending

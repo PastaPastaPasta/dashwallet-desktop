@@ -654,6 +654,20 @@ pub(crate) async fn refuse_typed(state: &AppState, session: &NetworkSession) -> 
     }
 }
 
+/// A typed passphrase opened the vault: a device slot marked superseding
+/// whose key is gone goes with its index, so a later key-state error can't
+/// make the slot answer for the vault again.
+async fn forget_keyless_mark(state: &AppState, session: &Arc<NetworkSession>) {
+    let _changes = state.device.changes().await;
+    if state.device.settled(session).is_err() {
+        return;
+    }
+    let vault_id = session.vault().vault_id();
+    if let Err(e) = state.device.forget_keyless_mark(session.data_dir(), vault_id).await {
+        tracing::warn!(error = %e, "a stale device-unlock slot was not removed");
+    }
+}
+
 /// The system prompt, then the device-protected vault's passphrase and the
 /// slot it was read from.
 async fn device_passphrase(
@@ -1144,6 +1158,7 @@ commands! {
         let status = session
             .vault_op(move |v| v.unlock(passphrase.as_bytes(), UnlockScope::Full))
             .await?;
+        forget_keyless_mark(&state, &session).await;
         Ok(status.into())
     }
 
@@ -1157,6 +1172,7 @@ commands! {
         let status = session
             .vault_op(move |v| v.unlock(&passphrase, UnlockScope::MixingOnly))
             .await?;
+        forget_keyless_mark(&state, &session).await;
         Ok(status.into())
     }
 

@@ -532,12 +532,21 @@ fn a_recovery_write_that_may_have_landed_holds_the_next_one() {
     );
     demo.err("recover_with_device", args.clone(), "storage");
     let kept = index(&demo);
+    let entries = store.entries.lock().unwrap().len();
     demo.err(
         "recover_with_device",
         args.clone(),
         "app.device_unlock_restart",
     );
     assert_eq!(index(&demo), kept);
+    // "Add a passphrase" would abandon the pending slot the vault on disk may now use.
+    demo.err(
+        "add_passphrase",
+        json!({ "newPassphrase": "stronger", "prompt": prompt() }),
+        "app.device_unlock_restart",
+    );
+    assert_eq!(index(&demo), kept);
+    assert_eq!(store.entries.lock().unwrap().len(), entries);
 
     demo.ok("close_network", json!({}));
     demo.open();
@@ -620,6 +629,11 @@ fn a_marked_slot_whose_key_is_gone_takes_the_typed_passphrase() {
     let status = demo.ok("device_unlock_status", json!({}));
     assert_eq!(status["protected"], false, "{status}");
     assert_eq!(status["keyLost"], false, "{status}");
+    demo.ok("unlock", json!({ "passphrase": "stronger" }));
+    // The passphrase opened it: the stale index goes, so no later key-state error revives it.
+    assert!(index(&demo).is_none());
+    *store.state_error.lock().unwrap() = Some(DeviceStoreError::Failed("busy".into()));
+    demo.ok("lock", json!({}));
     demo.ok("unlock", json!({ "passphrase": "stronger" }));
 }
 

@@ -913,6 +913,46 @@ impl DeviceUnlock {
         .await
     }
 
+    /// A typed passphrase just opened the vault `vault_id`: an index that
+    /// still names its slot as marked superseding, with the slot's key gone,
+    /// is an "Add a passphrase" that landed, so the index and its slots go.
+    /// Whether they went. The caller holds [`Self::changes`].
+    pub(crate) async fn forget_keyless_mark(
+        &self,
+        dir: &Path,
+        vault_id: Option<Vec<u8>>,
+    ) -> Result<bool, AppError> {
+        let Some(vault_id) = vault_id else {
+            return Ok(false);
+        };
+        let id = hex::encode(&vault_id);
+        let read = {
+            let dir = dir.to_owned();
+            move || read_index(&dir, SlotKind::Device)
+        };
+        let marked = |i: &Index, id: &str| i.superseding && i.slot_of(id) == Some(&*i.slot);
+        let Some(label) = blocking(read)
+            .await?
+            .filter(|i| marked(i, &id))
+            .map(|i| i.slot)
+        else {
+            return Ok(false);
+        };
+        let store = self.store();
+        let probe = label.clone();
+        let state = blocking(move || store.key_state(&probe)).await;
+        if !matches!(
+            state,
+            Ok(DeviceKeyState::Missing | DeviceKeyState::Invalidated)
+        ) {
+            return Ok(false);
+        }
+        self.forget_where(dir, SlotKind::Device, move |index| {
+            index.is_some_and(|i| marked(i, &id) && i.slot == label)
+        })
+        .await
+    }
+
     async fn forget_where(
         &self,
         dir: &Path,
