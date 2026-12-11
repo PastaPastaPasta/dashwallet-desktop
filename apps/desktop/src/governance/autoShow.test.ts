@@ -14,7 +14,7 @@ const op = (kind: ProTxOperation["kind"], state: string) => ({ kind, state: { ki
 describe("Show Masternodes' Auto", () => {
   it("shows the item for exactly the conditions its hint names", () => {
     expect(settings.general.showMasternodesHint).toBe(
-      "Shows Masternodes in the sidebar, where you set up and follow masternodes and vote on proposals and usernames. Auto shows it while this wallet holds a masternode or one of its keys, tracks a masternode, holds a coin of exactly 1,000 or 4,000 Dash, has a registration in progress, or has a proposal in progress.",
+      "Auto shows it when this wallet has a masternode or its keys, or a coin of exactly 1,000 or 4,000 Dash.",
     );
     // "holds a masternode or one of its keys": mn_list's rows carry every role the wallet holds.
     expect(autoShowsMasternodes(overview([{ mine: true, tracked: false }]), [], [])).toBe(true);

@@ -78,7 +78,6 @@ export const fr: Record<string, Message> = {
   "dex.sell.maxUnavailable": "Impossible de calculer le maximum. Réessayez.",
   "lock.mixingContinues": "Verrouillé, le mélange continue. Le portefeuille se verrouille entièrement quand le mélange se termine ou s’arrête.",
   "settings.security.lockedMixingContinues": "Verrouillé automatiquement. Le mélange continue.",
-  "coinjoin.autoLock": "Le verrouillage automatique est activé ({after}) : quand il verrouille le portefeuille, le mélange continue et tout le reste demande votre mot de passe.",
   "pay.route.warning.title": "De nombreux commerçants et services d’échange ne reconnaîtront pas ce paiement",
   "pay.route.warning.text": "Envoyer à une adresse Dash directement depuis votre {source} fait sortir les fonds de Dash Platform, et non sous la forme d’une transaction Dash ordinaire. Les boutiques et les services d’échange ne parviennent souvent pas à rattacher un tel paiement à une commande ou à un dépôt. Par prudence, transférez d’abord les fonds vers votre portefeuille Dash et envoyez-les depuis celui-ci.",
   "pay.route.warning.route": "Transférer vers mon portefeuille Dash, puis envoyer",

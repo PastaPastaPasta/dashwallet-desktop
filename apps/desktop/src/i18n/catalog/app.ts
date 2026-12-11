@@ -124,13 +124,13 @@ export const app = {
   /** Shown by React error boundaries instead of a blank window when a screen, sheet or the app throws during render. */
   errorBoundary: {
     screenTitle: "Something went wrong on this screen",
-    screenMessage: "This screen could not be displayed. Any action already started continues in the background; check Activity to confirm its status. Try loading this screen again, or open another screen from the sidebar.",
+    screenMessage: "This screen couldn't be shown. Anything already started keeps running; check Activity to see its status. Reload the screen, or go to another one.",
     sheetTitle: "Could not display this panel",
-    sheetMessage: "This panel could not be displayed. Any action already started continues in the background. Try again or close this panel.",
-    sheetMessageNoClose: "This panel could not be displayed. Any action already started continues in the background. Try again to restore it.",
+    sheetMessage: "This couldn't be shown. Anything already started keeps running. Try again or close it.",
+    sheetMessageNoClose: "This couldn't be shown. Anything already started keeps running. Try again.",
     rootTitle: "Something went wrong",
-    rootMessage: "DashPay Desktop ran into an unexpected display error. Any action already started continues in the background. Reload the window, or copy the details to report it.",
-    "rootMessage@mobile": "DashPay Desktop ran into an unexpected display error. Any action already started continues in the background. Reload the app, or copy the details to report it.",
+    rootMessage: "Something went wrong showing this screen. Anything already started keeps running. Reload the window, or copy the details to report it.",
+    "rootMessage@mobile": "Something went wrong showing this screen. Anything already started keeps running. Reload the app, or copy the details to report it.",
     reloadScreen: "Reload screen",
     goHome: "Go to Home",
     tryAgain: "Try again",

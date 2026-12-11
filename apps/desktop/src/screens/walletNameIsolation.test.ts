@@ -49,7 +49,7 @@ describe("a wallet name with bidi controls", () => {
   it("sits in an isolated element in the Remove wallet question", () => {
     const html = render(createElement(RemoveSheet, { row, displayName: SPOOF, network: { kind: "testnet", dirName: "testnet", unitName: "tDASH" }, onClose: () => {} }));
     const question = html.match(/<p class="sheet-warning"[^>]*>(.*?)<\/p>/s)?.[1] ?? "";
-    expect(question).toMatch(/^Remove the wallet <bdi>/);
+    expect(question).toMatch(/^Remove <bdi>/);
     expect(question).toContain(`<bdi>${SPOOF}</bdi>`);
     expect(question.replace(/<bdi>.*<\/bdi>/s, "")).not.toContain(SPOOF);
   });

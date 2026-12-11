@@ -473,7 +473,7 @@ describe("shielded activity rows", () => {
     const noAmount = t("activity.sourceDetail.refusal.heldNoAmount");
     for (const copy of [withAmount, noAmount]) {
       expect(copy).not.toContain("the funds become spendable again");
-      expect(copy).toContain("the hold ends, and any of those funds that another payment hasn't spent become spendable again.");
+      expect(copy).toContain("stay held until it goes through or no longer can");
     }
   });
 });

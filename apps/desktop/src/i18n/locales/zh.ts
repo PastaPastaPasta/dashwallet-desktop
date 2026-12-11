@@ -78,7 +78,6 @@ export const zh: Record<string, Message> = {
   "dex.sell.maxUnavailable": "无法计算最大金额。请重试。",
   "lock.mixingContinues": "已锁定，混币继续进行。混币完成或停止后，钱包将完全锁定。",
   "settings.security.lockedMixingContinues": "已自动锁定。混币继续进行。",
-  "coinjoin.autoLock": "自动锁定已开启（{after}）：锁定钱包时混币会继续，其他所有操作都需要输入密码。",
   "pay.route.warning.title": "许多商家和交易所将无法识别这笔付款",
   "pay.route.warning.text": "直接从 {source} 向 Dash 地址发送，会将资金从 Dash Platform 转出，而不是作为普通的 Dash 交易发送。商店和交易所通常无法将这类付款与订单或充值对应起来。为稳妥起见，请先将资金转入你的 Dash 钱包，再从那里发送。",
   "pay.route.warning.route": "先转入我的 Dash 钱包，再发送",

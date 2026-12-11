@@ -22,15 +22,15 @@ describe("history gap notice", () => {
   it("names the one wallet and counts several", () => {
     const wallets = [wallet("a", "Main"), wallet("b", "Savings")];
     expect(HistoryGapText.body({ startHeight: 1_100_000, walletIds: ["a"] }, wallets)).toBe(
-      "The history of “Main” starts before block 1100000, where this app's block data begins. Its payments before that block aren't shown yet, so its balance may be missing coins.",
+      "Payments in “Main” before block 1100000 aren't shown yet, so its balance may be missing coins.",
     );
     expect(HistoryGapText.body({ startHeight: 1_100_000, walletIds: ["a", "b"] }, wallets)).toBe(
-      "The history of 2 wallets starts before block 1100000, where this app's block data begins. Their payments before that block aren't shown yet, so their balances may be missing coins.",
+      "Payments in 2 wallets before block 1100000 aren't shown yet, so their balances may be missing coins.",
     );
   });
 
   it("offers the reset under Repair's own label", () => {
-    expect(HistoryGapText.reset).toBe("Reset chain data and resync…");
+    expect(HistoryGapText.reset).toBe("Reset chain data and resync");
     expect(HistoryGapText.reset).toBe(RepairText.resetChainDataButton);
   });
 

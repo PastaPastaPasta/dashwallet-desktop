@@ -32,10 +32,10 @@ describe("the evonode withdrawal over unverified data (H-09)", () => {
 });
 
 describe("the evonode withdrawal held by an unconfirmed payout change", () => {
-  const LINE = "A payout change for this evonode hasn't confirmed yet. You can withdraw once it confirms, so the rewards go to the new payout address.";
-  const WAIT = "This evonode's payout is changing, and the change hasn't confirmed yet. Withdraw once it confirms, so the rewards go to the new payout address.";
+  const LINE = "A payout change hasn't confirmed yet. Withdraw once it does, so rewards go to the new address.";
+  const WAIT = "A payout change hasn't confirmed yet. Withdraw once it does, so rewards go to the new address.";
   const ABANDON =
-    "If the change will never confirm, because it was replaced or dropped from the network, you can abandon it in History and withdraw then. Don't abandon a change that may still be on the network: if it confirms after you withdraw, the rewards can go to the old payout address.";
+    "If the change will never confirm, abandon it in History and withdraw then. Don't abandon one that may still confirm, or rewards can go to the old address.";
 
   it("says under the destination that the change hasn't confirmed", () => {
     expect(destinationNote(checking("payout_change_unconfirmed"))).toBe(LINE);
@@ -44,7 +44,7 @@ describe("the evonode withdrawal held by an unconfirmed payout change", () => {
 
   it("says under the destination that an abandoned payout change holds withdrawals (P16)", () => {
     expect(destinationNote(checking("payout_change_abandoned"))).toBe(
-      "An abandoned change to this masternode's payout address may still confirm, so withdrawals wait. To end the wait, send one of that change's coins to yourself. Withdrawals resume once that payment is in a block.",
+      "An abandoned payout change may still confirm, so withdrawals wait. Send one of its coins to yourself to end the wait.",
     );
   });
 
@@ -61,7 +61,7 @@ describe("the evonode withdrawal held by an unconfirmed payout change", () => {
 describe("the owner-key withdrawal of an evonode whose payout is P2SH", () => {
   it("says why the owner key can't withdraw and what to do", () => {
     expect(destinationNote(checking("owner_payout_p2sh"))).toBe(
-      "Owner-key withdrawals don't work with this evonode's payout address, because it's a P2SH address: Platform would send the rewards to an address nobody can spend. To withdraw with the owner key, change the payout to a regular address first. You can withdraw once that change confirms.",
+      "The owner key can't withdraw to this P2SH payout address: the rewards would be lost. Change the payout to a regular address first.",
     );
     expect(payoutUnconfirmedRefusal(err("masternodes.withdrawal_destination_checking"), checking("owner_payout_p2sh"))).toBeNull();
   });
@@ -69,7 +69,7 @@ describe("the owner-key withdrawal of an evonode whose payout is P2SH", () => {
 
 describe("the owner-key withdrawal of an evonode whose payout the wallet can't see", () => {
   const NOTE =
-    "DashPay Desktop can't confirm this evonode's current payout address, so it can't tell whether it's a P2SH address. If it is, don't withdraw with the owner key: Platform would send the rewards to an address nobody can spend. You can check the payout address in the wallet that registered the evonode.";
+    "Can't check this evonode's payout address. If it's a P2SH address, don't withdraw with the owner key: the rewards would be lost.";
   const CONFIRM = "I checked that this evonode's payout address isn't a P2SH address";
   const unknown = { owner_destination: fixed, owner_payout_unknown: true };
   const p2pkh = { owner_destination: fixed, owner_payout_unknown: false };
@@ -89,7 +89,7 @@ describe("the owner-key withdrawal of an evonode whose payout the wallet can't s
 
   it("keeps the P2SH refusal for a known P2SH payout", () => {
     expect(ownerPayoutUnknownNote(p2sh)).toBeNull();
-    expect(destinationNote(p2sh.owner_destination)).toMatch(/^Owner-key withdrawals don't work/);
+    expect(destinationNote(p2sh.owner_destination)).toMatch(/^The owner key can't withdraw to this P2SH/);
   });
 
   it("says nothing while the destination still checks or there is no owner key", () => {

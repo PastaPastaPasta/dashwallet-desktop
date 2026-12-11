@@ -78,7 +78,6 @@ export const tr: Record<string, Message> = {
   "dex.sell.maxUnavailable": "Azami tutar hesaplanamadı. Tekrar deneyin.",
   "lock.mixingContinues": "Kilitli, karıştırma devam ediyor. Karıştırma bittiğinde veya durduğunda cüzdan tamamen kilitlenir.",
   "settings.security.lockedMixingContinues": "Otomatik olarak kilitlendi. Karıştırma devam ediyor.",
-  "coinjoin.autoLock": "Otomatik kilit açık ({after}): cüzdanı kilitlediğinde karıştırma devam eder ve diğer her şey için parolanız gerekir.",
   "pay.route.warning.title": "Birçok satıcı ve borsa bu ödemeyi tanımayacak",
   "pay.route.warning.text": "Bir Dash adresine doğrudan {source} kaynağından göndermek, fonları sıradan bir Dash işlemi olarak değil, Dash Platform'dan çıkararak gönderir. Mağazalar ve borsalar böyle bir ödemeyi çoğu zaman bir siparişle veya para yatırma işlemiyle eşleştiremez. Güvenli olması için fonları önce Dash cüzdanınıza taşıyın ve oradan gönderin.",
   "pay.route.warning.route": "Dash cüzdanıma taşı, sonra gönder",

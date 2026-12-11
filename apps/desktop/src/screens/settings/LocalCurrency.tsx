@@ -12,6 +12,7 @@ import { FoldOnPhone } from "../../components/adaptive";
 import { DashButton } from "../../components/basics";
 import { pricedNetwork, ratesStatusText, useRateCurrencies, useRates } from "../../fiat/rates";
 import { currencyName, fiatText, firstCurrency, isLocalCurrency } from "../../format/fiat";
+import { InfoTip } from "../../components/InfoTip";
 import { useT } from "../../i18n";
 import { failureText } from "../../onboarding/model";
 import { Hint, Problem, SettingsCard } from "./parts";
@@ -27,7 +28,6 @@ export function LocalCurrencyCard() {
   const currencies = useRateCurrencies(on);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const id = useId();
   if (!view) return null;
 
   const save = async (patch: Partial<RatesSettings>) => {
@@ -64,15 +64,16 @@ export function LocalCurrencyCard() {
           data-testid="settings-currency-on"
           checked={on}
           disabled={busy}
-          aria-describedby={`${id}-disclosure`}
           // On: the disclosure beside it was seen, and a first currency comes from the system region.
           onChange={(e) =>
             void save(e.target.checked ? { enabled: true, disclosed: true, currency: firstCurrency(view.settings.currency, b.regionLocale) } : { enabled: false })
           }
         />
-        {t("settings.currency.switchLabel")}
+        {t("settings.currency.switchLabel")}{" "}
+        <InfoTip label={t("common.privacy")} title={t("common.privacy")} testId="settings-currency-privacy">
+          <p className="sheet-text">{t("rates.disclosure")}</p>
+        </InfoTip>
       </label>
-      <Hint id={`${id}-disclosure`}>{t("rates.disclosure")}</Hint>
       {on && (
         <FoldOnPhone title={t("settings.currency.row")} value={view.settings.currency ?? undefined} testId="settings-currency-fold">
           {(close) => (

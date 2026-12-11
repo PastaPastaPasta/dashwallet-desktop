@@ -150,8 +150,7 @@ export const pay = {
   },
   recipient: {
     form: "Payment",
-    placeholder: "Name, username or Dash address",
-    "placeholder@mobile": "Username or address",
+    placeholder: "Username or address",
     contacts: "Contacts",
     /** Opens Transfer: a move between the wallet's own balances. */
     myself: "Myself",
@@ -368,8 +367,7 @@ export const pay = {
     show: "Show in Activity",
     /** The phone's sent state: who was paid, under the amount. */
     to: "To {name}",
-    view: "View transaction",
-    "view@mobile": "View details",
+    view: "View details",
     toMany: { one: "{count} recipient", other: "{count} recipients" },
     close: "Close",
     sending: "Sending…",
@@ -457,11 +455,8 @@ export const pay = {
       /** The form started on `source` (a row's label) because the Dash wallet is empty and it can pay. */
       chosenForYou: "Selected because {source} has funds that can pay this recipient.",
       core: "Dash wallet",
-      "core@mobile": "Dash",
       shielded: "Shielded balance",
-      "shielded@mobile": "Shielded",
       platform: "Platform balance",
-      "platform@mobile": "Platform",
       mixedEmpty: "No fully mixed funds available to send.",
       /** Mixed holds coins, none of them free to send, and some CoinJoin coins (mixed or not) are held after a mixing session. */
       mixedHeld: "None of your mixed coins can be sent right now. Some of your CoinJoin coins are held after a mixing session: Return to Core in Settings ▸ CoinJoin moves them to your Dash wallet.",

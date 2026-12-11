@@ -78,7 +78,6 @@ export const ko: Record<string, Message> = {
   "dex.sell.maxUnavailable": "최대 금액을 계산할 수 없습니다. 다시 시도하세요.",
   "lock.mixingContinues": "잠겼지만 믹싱은 계속됩니다. 믹싱이 끝나거나 멈추면 지갑이 완전히 잠깁니다.",
   "settings.security.lockedMixingContinues": "자동으로 잠겼습니다. 믹싱은 계속됩니다.",
-  "coinjoin.autoLock": "자동 잠금이 켜져 있습니다({after}): 지갑을 잠가도 믹싱은 계속되며, 그 외의 모든 작업에는 암호가 필요합니다.",
   "pay.route.warning.title": "많은 판매자와 거래소가 이 결제를 인식하지 못합니다",
   "pay.route.warning.text": "{source}에서 Dash 주소로 바로 보내면 자금이 일반 Dash 거래가 아닌 방식으로 Dash Platform에서 빠져나갑니다. 상점과 거래소는 이런 결제를 주문이나 입금과 연결하지 못하는 경우가 많습니다. 안전하게 하려면 먼저 자금을 Dash 지갑으로 옮긴 다음 거기에서 보내세요.",
   "pay.route.warning.route": "내 Dash 지갑으로 옮긴 후 보내기",

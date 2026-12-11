@@ -78,7 +78,6 @@ export const es: Record<string, Message> = {
   "dex.sell.maxUnavailable": "No se pudo calcular el máximo. Inténtalo de nuevo.",
   "lock.mixingContinues": "Bloqueada, la mezcla continúa. La billetera se bloquea por completo cuando la mezcla termina o se detiene.",
   "settings.security.lockedMixingContinues": "Bloqueada automáticamente. La mezcla continúa.",
-  "coinjoin.autoLock": "El bloqueo automático está activado ({after}): cuando bloquea la billetera, la mezcla continúa y todo lo demás necesita tu contraseña.",
   "pay.route.warning.title": "Muchos comercios y exchanges no reconocerán este pago",
   "pay.route.warning.text": "Enviar a una dirección Dash directamente desde tu {source} saca los fondos de Dash Platform, no como una transacción Dash normal. Las tiendas y los exchanges a menudo no pueden asociar un pago así a un pedido o a un depósito. Para mayor seguridad, mueve primero los fondos a tu billetera Dash y envíalos desde allí.",
   "pay.route.warning.route": "Mover a mi billetera Dash y luego enviar",

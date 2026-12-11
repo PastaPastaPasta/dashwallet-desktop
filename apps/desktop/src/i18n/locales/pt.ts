@@ -78,7 +78,6 @@ export const pt: Record<string, Message> = {
   "dex.sell.maxUnavailable": "Não foi possível calcular o máximo. Tente novamente.",
   "lock.mixingContinues": "Bloqueada, a mistura continua. A carteira é bloqueada por completo quando a mistura termina ou para.",
   "settings.security.lockedMixingContinues": "Bloqueada automaticamente. A mistura continua.",
-  "coinjoin.autoLock": "O bloqueio automático está ativado ({after}): quando ele bloqueia a carteira, a mistura continua e todo o resto precisa da sua senha.",
   "pay.route.warning.title": "Muitos comerciantes e corretoras não vão reconhecer este pagamento",
   "pay.route.warning.text": "Enviar para um endereço Dash diretamente de {source} tira os fundos da Dash Platform, e não como uma transação Dash comum. Lojas e corretoras muitas vezes não conseguem associar um pagamento assim a um pedido ou depósito. Por segurança, mova primeiro os fundos para sua carteira Dash e envie-os de lá.",
   "pay.route.warning.route": "Mover para minha carteira Dash e depois enviar",

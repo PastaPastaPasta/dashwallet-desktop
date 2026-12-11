@@ -130,7 +130,7 @@ describe("the clock card", () => {
   it("counts down to the estimated cutoff while voting is open", () => {
     const c = clockView(INFO, NOW, L);
     expect(c.title).toBe("About 1 day 7 hours left to vote for the Oct 10 payout");
-    expect(c.sub).toMatch(/^Next payout to proposals: Oct 10, around .+ · block 2,375,048\. Later votes may only count for later payouts\.$/);
+    expect(c.sub).toMatch(/^Next payout: Oct 10, around .+ · block 2,375,048$/);
     expect(c.statusBar).toBe("Oct 10 votes: about 1 d 7 h left");
     expect(c.labels[1]).toBe("estimated cutoff, Oct 7");
     expect(c.labels[0]).toMatch(/ · last payout$/);
@@ -178,7 +178,7 @@ describe("the list", () => {
     expect(listState(s)).toEqual({ kind: "ready" });
     expect(listState({ ...s, phase: "syncingVotes", objects: 1_204, votes: 12_345 })).toMatchObject({
       kind: "syncing",
-      line: "1,204 proposals and 12,345 votes so far. Counts appear when the sync is complete, never partly.",
+      line: "1,204 proposals and 12,345 votes so far. Counts appear when the sync is complete.",
     });
     expect(listState({ ...s, phase: "waiting" }).kind).toBe("syncing");
   });
@@ -321,7 +321,7 @@ describe("error sentences", () => {
     for (const code of ["sync_disabled", "not_synced", "proposal_not_found", "no_peers", "list_unavailable", "invalid_proposal", "not_implemented"])
       expect(governanceErrorText(err(`governance.${code}`)), code).toMatch(/\.$/);
     expect(governanceErrorText(err("governance.proposal_in_progress", { kind: "proposalHash", hash: "ab".repeat(32) }))).toBe(
-      "A proposal with this name is already in progress, and its fee may have gone out. Don't pay again: Mine shows it.",
+      "A proposal with this name is already in progress. Don't pay again: Mine shows it.",
     );
     expect(governanceErrorText(err("send.grant_exceeded"))).toBeNull();
     expect(governanceErrorText(new Error("x"))).toBeNull();
@@ -461,7 +461,7 @@ describe("Create proposal", () => {
     const near = defaultFirstPayment([sb(0, true), sb(1)], NOW, L);
     expect(near.height).toBe(sb(1).height);
     expect(near.notice).toBe(
-      "The estimated cutoff for the Oct 10 payout is in about 1 day, so the first payment is Nov 9. New proposals rarely gather enough votes in a day.",
+      "The Oct 10 payout closes in about 1 day, so the first payment is Nov 9.",
     );
   });
 
@@ -480,7 +480,7 @@ describe("Create proposal", () => {
     expect(FIELD_STEP.payload).toBe(1);
     expect(fieldText("payment_address", "testnet")).toBe("Enter a Dash address on testnet.");
     expect(budgetNotice(governanceInfo(newGovernanceWorld()), String)).toBeNull();
-    expect(budgetNotice(INFO, (d) => `${d / COIN} DASH`)).toMatch(/^Up to 6018 DASH is available at each superblock\. .+ about 1500 DASH, /);
+    expect(budgetNotice(INFO, (d) => `${d / COIN} DASH`)).toMatch(/^Up to 6018 DASH is paid per superblock, .+ about 1500 DASH\. /);
   });
 });
 

@@ -78,7 +78,6 @@ export const ar: Record<string, Message> = {
   "dex.sell.maxUnavailable": "تعذّر حساب الحد الأقصى. أعد المحاولة.",
   "lock.mixingContinues": "مقفلة، والخلط مستمر. تُقفل المحفظة بالكامل عند انتهاء الخلط أو توقفه.",
   "settings.security.lockedMixingContinues": "قُفلت تلقائيًا. الخلط مستمر.",
-  "coinjoin.autoLock": "القفل التلقائي مفعّل ({after}): عندما يقفل المحفظة يستمر الخلط، ويحتاج كل ما عداه إلى كلمة المرور.",
   "pay.route.warning.title": "لن يتعرّف كثير من التجار والبورصات على هذه الدفعة",
   "pay.route.warning.text": "الإرسال إلى عنوان Dash مباشرةً من {source} يُخرج الأموال من Dash Platform، وليس كمعاملة Dash عادية. كثيرًا ما تعجز المتاجر والبورصات عن مطابقة دفعة كهذه مع طلب أو إيداع. للأمان، انقل الأموال أولًا إلى محفظة Dash الخاصة بك ثم أرسلها من هناك.",
   "pay.route.warning.route": "انقل إلى محفظة Dash الخاصة بي ثم أرسل",

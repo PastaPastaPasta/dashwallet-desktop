@@ -37,8 +37,7 @@ export const contacts = {
   clearSearch: "Clear search",
   /** The phone's own-profile row over the contacts: it opens My Profile. */
   ownProfile: "View profile",
-  search: "Search contacts or a username",
-  "search@mobile": "Name or username",
+  search: "Name or username",
   sortBy: "Sort by",
   sort: {
     displayName: "Name",
@@ -129,11 +128,9 @@ export const contacts = {
     },
     unreadable: "Could not read this contact: {error}",
     acceptPay: "Accept and send",
-    "acceptPay@mobile": "Accept and pay",
     sentNote: "Contact request sent. You become contacts once they accept it.",
     lockedNote: "A payment to this contact may have been sent. The Send screen shows it and checks it again.",
     pay: "Send",
-    "pay@mobile": "Pay",
     ignoredNote: "You ignored this contact request.",
     unignore: "Unignore",
     unignoring: "Unignoring…",

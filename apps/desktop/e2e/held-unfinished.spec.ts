@@ -104,7 +104,7 @@ for (const theme of THEMES) {
     await hold(page, 150_000_000, 0, {}, true);
     const text = await openWayOut(page);
     await expect(text).toHaveText(
-      "DashPay Desktop stopped this payment but still holds the coins it was using, and this version can't release them on its own. A transaction that uses some of these coins isn't final on the network yet. When it is, DashPay Desktop shows here how to get back any coins the payment didn't spend. Until then, don't remove or restore Main.",
+      "This payment was stopped, but the coins it was using are still held. A transaction using some of them isn't final yet. When it is, this shows how to get the rest back. Until then, don't remove or restore Main.",
     );
     await page.getByTestId("held-way-out").screenshot({ path: artifactPath(info, `${theme}-home-held-waiting.png`) });
     await page.keyboard.press("Escape");
@@ -116,7 +116,7 @@ for (const theme of THEMES) {
     await page.goto(fixtureUrl("funded", theme));
     await hold(page, 150_000_000, 0, { hasMnemonic: false });
     const text = await openWayOut(page);
-    await expect(text).toContainText("Keep Main: don't remove it to get them back. It was added from a seed without a recovery phrase");
+    await expect(text).toContainText("Keep Main: it has no recovery phrase");
     await expect(text).not.toContainText("remove Main and");
     await page.getByTestId("held-way-out").screenshot({ path: artifactPath(info, `${theme}-home-held-keep-no-phrase.png`) });
   });
@@ -125,7 +125,7 @@ for (const theme of THEMES) {
     await page.goto(fixtureUrl("funded", theme));
     await hold(page, 150_000_000, 0, { legacyIssued: true });
     const text = await openWayOut(page);
-    await expect(text).toContainText("Keep Main: don't remove it to get them back. It was added from a Dash Core wallet.dat that uses older addresses");
+    await expect(text).toContainText("Keep Main: it came from a Dash Core wallet.dat");
     await page.getByTestId("held-way-out").screenshot({ path: artifactPath(info, `${theme}-home-held-keep-legacy.png`) });
   });
 }

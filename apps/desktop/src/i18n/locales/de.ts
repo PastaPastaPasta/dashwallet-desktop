@@ -78,7 +78,6 @@ export const de: Record<string, Message> = {
   "dex.sell.maxUnavailable": "Der Höchstbetrag konnte nicht berechnet werden. Versuche es erneut.",
   "lock.mixingContinues": "Gesperrt, das Mischen läuft weiter. Die Wallet wird vollständig gesperrt, wenn das Mischen endet oder stoppt.",
   "settings.security.lockedMixingContinues": "Automatisch gesperrt. Das Mischen läuft weiter.",
-  "coinjoin.autoLock": "Automatische Sperre ist an ({after}): Wenn sie die Wallet sperrt, läuft das Mischen weiter, und alles andere braucht dein Passwort.",
   "pay.route.warning.title": "Viele Händler und Börsen erkennen diese Zahlung nicht",
   "pay.route.warning.text": "Wenn du direkt aus „{source}“ an eine Dash-Adresse sendest, werden die Mittel aus Dash Platform heraus gesendet und nicht als gewöhnliche Dash-Transaktion. Shops und Börsen können eine solche Zahlung oft keiner Bestellung oder Einzahlung zuordnen. Verschiebe die Mittel sicherheitshalber zuerst in deine Dash-Wallet und sende sie von dort.",
   "pay.route.warning.route": "In meine Dash-Wallet verschieben, dann senden",

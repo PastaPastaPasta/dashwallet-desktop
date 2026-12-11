@@ -2,6 +2,7 @@
 // Buy Dash, one page that adapts to the window. The merchant and ATM tabs read the directory Dash
 // Core Group publishes, downloaded only after the user agrees (ExploreGate).
 
+import { InfoTip } from "../../components/InfoTip";
 import { useEffect, useState, type ReactNode } from "react";
 import type { NetworkInfo, SyncError, WalletSummary } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
@@ -116,8 +117,12 @@ function ExploreGate({ net, children }: { net: string; children: ReactNode }) {
         <h2 id="explore-setup-title" className="explore-setup-title">
           {t("explore.setup.title")}
         </h2>
-        <p>{t("explore.setup.body", { size: SIZE })}</p>
-        <p className="explore-muted">{t("explore.setup.who", { host: s.sourceHost })}</p>
+        <p>
+          {t("explore.setup.body", { size: SIZE })}{" "}
+          <InfoTip label={t("common.privacy")} title={t("common.privacy")} testId="explore-setup-privacy">
+            <p className="sheet-text">{t("explore.setup.who", { host: s.sourceHost })}</p>
+          </InfoTip>
+        </p>
         <div className="explore-setup-actions">
           <DashButton
             variant="filledBlue"

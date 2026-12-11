@@ -78,7 +78,6 @@ export const ja: Record<string, Message> = {
   "dex.sell.maxUnavailable": "最大額を計算できませんでした。もう一度お試しください。",
   "lock.mixingContinues": "ロック中ですが、ミキシングは続いています。ミキシングが完了または停止すると、ウォレットは完全にロックされます。",
   "settings.security.lockedMixingContinues": "自動的にロックされました。ミキシングは続いています。",
-  "coinjoin.autoLock": "自動ロックはオンです（{after}）：ウォレットをロックしてもミキシングは続き、それ以外の操作にはパスフレーズが必要です。",
   "pay.route.warning.title": "多くの店舗や取引所はこの支払いを認識できません",
   "pay.route.warning.text": "{source} から Dash アドレスへ直接送金すると、資金は通常の Dash トランザクションとしてではなく、Dash Platform から送り出されます。店舗や取引所では、このような支払いを注文や入金と照合できないことがよくあります。安全のため、まず資金を Dash ウォレットに移動し、そこから送金してください。",
   "pay.route.warning.route": "Dash ウォレットに移動してから送金",

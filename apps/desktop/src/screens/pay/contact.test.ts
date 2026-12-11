@@ -1,4 +1,4 @@
-// IOS-050: Pay ▸ To a contact's view model (DP3-06): the banner, the picker, "Accept and pay"'s
+// IOS-050: Pay ▸ To a contact's view model (DP3-06): the banner, the picker, "Accept and send"'s
 // steps against a fake backend, and the contact branch of U-03's promise check and refusals.
 
 import { describe, expect, it, vi } from "vitest";

@@ -78,7 +78,6 @@ export const it: Record<string, Message> = {
   "dex.sell.maxUnavailable": "Impossibile calcolare il massimo. Riprova.",
   "lock.mixingContinues": "Bloccato, il mixing continua. Il wallet si blocca del tutto quando il mixing finisce o si ferma.",
   "settings.security.lockedMixingContinues": "Bloccato automaticamente. Il mixing continua.",
-  "coinjoin.autoLock": "Il blocco automatico è attivo ({after}): quando blocca il wallet, il mixing continua e tutto il resto richiede la tua password.",
   "pay.route.warning.title": "Molti commercianti ed exchange non riconosceranno questo pagamento",
   "pay.route.warning.text": "Inviare a un indirizzo Dash direttamente dal tuo {source} fa uscire i fondi da Dash Platform, non come una normale transazione Dash. Negozi ed exchange spesso non riescono ad abbinare un pagamento del genere a un ordine o a un deposito. Per sicurezza, sposta prima i fondi nel tuo portafoglio Dash e inviali da lì.",
   "pay.route.warning.route": "Sposta nel mio portafoglio Dash, poi invia",

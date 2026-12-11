@@ -46,7 +46,7 @@ export function CoinJoinExplainer({ onClose, onStart, returnFocus }: { onClose: 
   return (
     <Sheet title={t("coinjoin.explainer.title")} width="small" testId="coinjoin-explainer" onClose={onClose} returnFocus={returnFocus}>
       <div className="coinjoin-explainer">
-        {(["what", "rounds", "control", "cost", "pay"] as const).map((k) => (
+        {(["what", "rounds", "pay"] as const).map((k) => (
           <p key={k}>{t(`coinjoin.explainer.${k}`)}</p>
         ))}
       </div>
