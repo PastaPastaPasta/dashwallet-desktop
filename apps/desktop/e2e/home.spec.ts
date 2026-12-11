@@ -16,7 +16,7 @@ for (const theme of THEMES) {
 
   test(`Home has no pool card with only Platform dust, and Transfer says why (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("platform-dust-small", theme));
-    await expect(page.getByTestId("hero-amount")).toBeVisible();
+    await expect(page.getByTestId("hero-amount").locator(".amount-number")).toHaveText(/\d/);
     await expect(page.getByTestId("breakdown-platform")).toHaveCount(0);
     for (const id of POOL_CARDS) await expect(page.getByTestId(id)).toHaveCount(0);
     await expect(page.getByTestId("page-home")).not.toContainText("cannot be moved");
