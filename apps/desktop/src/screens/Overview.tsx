@@ -5,6 +5,7 @@
 
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type WheelEvent } from "react";
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
+import { device } from "../app/device";
 import { mark } from "../app/startup";
 import { navigate, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
@@ -14,6 +15,7 @@ import { useStatusBarOver } from "../app/statusBar";
 import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, NetworkCapsule, VisuallyHidden } from "../components/basics";
+import { VectorIcon, type VectorName } from "../components/icons/vector";
 import { historyEmptyCopy, listDisplay, optionalHistorySource, sourceGap, type ListArrival, type ListSource } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
 import { Sheet } from "../components/sheet";
@@ -71,8 +73,11 @@ const POOL_INFO = {
 } as const;
 
 
+/** Each pool's glyph on a phone's balance rows. */
+const POOL_ICON: Record<"core" | "mixing" | "mixed" | "shielded" | "platform", VectorName> = { core: "wallet", mixing: "shuffle", mixed: "coinJoin", shielded: "security", platform: "layers" };
+
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
-function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode }) {
+function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName }) {
   const tr = useT();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
@@ -97,6 +102,7 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
       onFocus={() => setDismissed(false)}
       onPointerEnter={() => setDismissed(false)}
     >
+      <VectorIcon name={icon} size={22} className="compact-only breakdown-icon" />
       <span className="breakdown-title">{title}</span>
       {amount === null || amount === undefined ? (
         <span className="breakdown-amount">
@@ -186,9 +192,9 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const unit = shown.name;
   const home = balances && homeBalance(balances, shielded, platform, coinjoin);
   const held = balances ? heldLine(balances, fmt) : "";
-  // Where amounts are shortened (a phone), a tap on the hero shows every decimal and the eye hides it.
-  const [whole, setWhole] = useState(false);
-  const digits = home ? heroDigits(whole && !discreet ? shown.compact(home.total) : fmt(home.total)) : null;
+  // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
+  // shortened balance's every decimal is in its pool's sheet.
+  const digits = home ? heroDigits(fmt(home.total)) : null;
   const quiet = useQuietPools(walletId);
   const rows = home ? breakdownRows(home.pools).filter((row) => !(row.pool === "platform" && quiet.platform) && !(row.pool === "shielded" && quiet.shielded)) : [];
   // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
@@ -211,9 +217,11 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
           type="button"
           className="hero-amount"
           data-testid="hero-amount"
-          title={discreet ? tr("home.hero.show") : shown.shortens ? tr(whole ? "home.hero.shorter" : "home.hero.whole") : tr("home.hero.hide")}
-          aria-pressed={shown.shortens && !discreet ? whole : undefined}
-          onClick={() => (shown.shortens && !discreet ? setWhole(!whole) : ui.set({ discreet: !discreet }))}
+          title={discreet ? tr("home.hero.show") : tr("home.hero.hide")}
+          onClick={() => {
+            device.haptic("selection");
+            ui.set({ discreet: !discreet });
+          }}
         >
           <AmountText text={digits.major} minor={digits.minor} unitName={unit} title={full(home.total)} />
         </button>
@@ -224,6 +232,11 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
         </div>
       )}
       {home && <HeroFiat fiat={fiat} duffs={home.total} hidden={discreet} />}
+      {home && (
+        <span className="compact-only hero-hint" aria-hidden="true">
+          {discreet ? tr("home.hero.show") : tr("home.hero.hide")}
+        </span>
+      )}
       {singlePending && (
         <button type="button" className="hero-pending" data-testid="hero-pending" onClick={() => setInfoPool("core")}>
           {singlePending}
@@ -257,6 +270,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
                   amount={known(reading) ? fmt(reading) : reading === "failed" ? null : undefined}
                   unitName={unit}
                   testId={`breakdown-${row.pool}`}
+                  icon={POOL_ICON[row.pool]}
                   fiat={known(reading) && <FiatLine fiat={fiat} duffs={reading} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
                   onOpen={() => setInfoPool(row.pool)}
                   action={row.pool === "mixing" && resume.resume ? <ResumeTileAction r={resume} onRefused={() => setInfoPool("mixing")} /> : undefined}

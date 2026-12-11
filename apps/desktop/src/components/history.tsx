@@ -12,6 +12,7 @@ import { useUi } from "../app/ui";
 import { Avatar } from "../screens/contacts/Avatar";
 import {
   contactAside,
+  TxTitle,
   contactLetters,
   detailDate,
   groupAmount,
@@ -38,6 +39,7 @@ import {
 } from "../format/tx";
 import { t as tNow, useT } from "../i18n";
 import { AmountText, Chip, Icon, VisuallyHidden } from "./basics";
+import { VectorIcon } from "./icons/vector";
 import { EmptyArt, type EmptyArtId } from "./emptyArt";
 import type { UsedIcon } from "./icons";
 
@@ -102,6 +104,11 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const body = (
     <>
       {leading}
+      {letters !== null && !decor?.leading && (
+        <span className={`compact-only tx-row-direction is-${row.amount < 0 ? "sent" : "received"}`} aria-hidden="true">
+          <VectorIcon name={row.amount < 0 ? "send" : "receive"} size={10} stroke={3.4} />
+        </span>
+      )}
       <span className="tx-row-text">
         <span className={`tx-row-title ${isProblem(row.status) ? "is-problem" : ""}`}>{title}</span>
         {aside && <VisuallyHidden>{aside}</VisuallyHidden>}
@@ -109,7 +116,11 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
           {decor?.party && <span className="tx-row-party">{decor.party}</span>}
           {date && <span className="tx-row-time">{timeOfDay(date, ctx.locale)}</span>}
           {decor?.tag && <Chip tone="info">{decor.tag}</Chip>}
-          {chip && <Chip tone={isProblem(row.status) ? "danger" : "info"}>{chip}</Chip>}
+          {chip && (
+            <Chip tone={isProblem(row.status) ? "danger" : "info"} quiet={chip === TxTitle.chipInstantSend}>
+              {chip}
+            </Chip>
+          )}
         </span>
       </span>
       <span className="tx-row-trailing">

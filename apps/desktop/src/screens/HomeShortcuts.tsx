@@ -9,10 +9,10 @@ import { useLaunch } from "../app/App";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { navigate, openPayForm, openScanner, ui, useUi } from "../app/ui";
-import { available, moveShortcut, placeShortcut, shownShortcuts, withShortcuts, type ShortcutContext, type ShortcutId } from "../app/shortcuts";
+import { available, moveShortcut, moveShortcutTo, placeShortcut, shownShortcuts, withShortcuts, type ShortcutContext, type ShortcutId } from "../app/shortcuts";
 import { useVaultLockGuard } from "../app/vaultLockGuard";
 import { DashButton, GlyphIcon, Icon } from "../components/basics";
-import type { VectorName } from "../components/icons/vector";
+import { VectorIcon, type VectorName } from "../components/icons/vector";
 import type { UsedIcon } from "../components/icons";
 import { Sheet } from "../components/sheet";
 import { sidebarJoins } from "../components/shell";
@@ -176,11 +176,14 @@ function useLongPress(onLong: (slot: number) => void) {
 
 function EditGlyph() {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="shortcut-edit-glyph">
-      <path d="M5 7h8m4 0h2M5 17h2m4 0h8" />
-      <circle cx="15" cy="7" r="2.2" />
-      <circle cx="9" cy="17" r="2.2" />
-    </svg>
+    <>
+      <svg viewBox="0 0 24 24" aria-hidden="true" className="regular-only shortcut-edit-glyph">
+        <path d="M5 7h8m4 0h2M5 17h2m4 0h8" />
+        <circle cx="15" cy="7" r="2.2" />
+        <circle cx="9" cy="17" r="2.2" />
+      </svg>
+      <VectorIcon name="pencil" size={14} className="compact-only shortcut-edit-pencil" />
+    </>
   );
 }
 
@@ -228,6 +231,40 @@ export function ShortcutCard({ walletId, network, shieldedActive, actions }: { w
   );
 }
 
+/** A touch drags a slot along the row and drops it where it is let go (the Move buttons do the same
+ * for a keyboard or a screen reader). A mouse keeps its click. */
+function useSlotDrag(count: number, onDrop: (from: number, to: number) => void) {
+  const [dragging, setDragging] = useState<{ from: number; dx: number; over: number } | null>(null);
+  const start = useRef<{ x: number; from: number; left: number; width: number } | null>(null);
+  const end = () => {
+    start.current = null;
+    setDragging(null);
+  };
+  const props = (i: number) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType === "mouse") return;
+      const row = e.currentTarget.parentElement!.getBoundingClientRect();
+      start.current = { x: e.clientX, from: i, left: row.left, width: row.width / count };
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      const s = start.current;
+      if (!s) return;
+      const dx = e.clientX - s.x;
+      if (!dragging && Math.abs(dx) < 8) return;
+      if (!dragging) e.currentTarget.setPointerCapture?.(e.pointerId);
+      const over = Math.max(0, Math.min(count - 1, Math.floor((e.clientX - s.left) / s.width)));
+      setDragging({ from: s.from, dx, over });
+    },
+    onPointerUp: () => {
+      const d = dragging;
+      end();
+      if (d && d.over !== d.from) onDrop(d.from, d.over);
+    },
+    onPointerCancel: end,
+  });
+  return { dragging, props };
+}
+
 function ShortcutEditor({ walletId, ctx, bar, initialSlot, onClose }: { walletId: string; ctx: ShortcutContext; bar: ShortcutId[]; initialSlot: number; onClose: () => void }) {
   const t = useT();
   const backend = useBackend();
@@ -241,10 +278,15 @@ function ShortcutEditor({ walletId, ctx, bar, initialSlot, onClose }: { walletId
     void savePrefs(backend, launch, { homeShortcuts: map }).catch(() => showToast(t("home.shortcuts.editor.failed")));
   };
   const isDefault = bar.join() === shownShortcuts(undefined, ctx).join();
+  const { dragging, props: drag } = useSlotDrag(bar.length, (from, to) => {
+    device.haptic("light");
+    save(moveShortcutTo(bar, from, to));
+    setSlot(to);
+  });
   return (
     <Sheet title={t("home.shortcuts.editor.title")} width="small" testId="shortcut-editor" onClose={onClose}>
       <p className="sheet-text">{t("home.shortcuts.editor.intro")}</p>
-      <div className="shortcut-slots" role="radiogroup" aria-label={t("home.shortcuts.editor.slots")} data-testid="shortcut-slots">
+      <div className="shortcut-slots" role="radiogroup" aria-label={t("home.shortcuts.editor.slots")} data-testid="shortcut-slots" data-dragging={dragging?.from ?? undefined}>
         {bar.map((id, i) => (
           <button
             key={`${i}-${id}`}
@@ -252,6 +294,9 @@ function ShortcutEditor({ walletId, ctx, bar, initialSlot, onClose }: { walletId
             role="radio"
             aria-checked={slot === i}
             className="shortcut-slot"
+            data-drop={dragging && dragging.over === i && dragging.from !== i ? "" : undefined}
+            style={dragging?.from === i ? { transform: `translateX(${dragging.dx}px) scale(1.06)`, zIndex: 1 } : undefined}
+            {...drag(i)}
             data-testid={`shortcut-slot-${i}`}
             aria-label={t("home.shortcuts.editor.slot", { position: i + 1, name: shortcutTitle(t, id) })}
             onClick={() => {

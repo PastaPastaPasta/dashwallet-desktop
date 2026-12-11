@@ -14,7 +14,7 @@ export function Icon({ id, size, className }: { id: UsedIcon; size: number; clas
   const compact = useCompact();
   const vector = compact && id !== "dashCurrency" && id !== "dashLogo" ? VECTOR_ICONS[id] : null;
   if (vector) {
-    const look = vector.discFrom !== undefined && size >= vector.discFrom ? "disc" : vector.look;
+    const look = vector.badgeFrom !== undefined && size >= vector.badgeFrom ? "tint" : vector.look;
     if (look === "plain") return <VectorIcon name={vector.glyph} size={size} className={className} />;
     return <VectorBadge name={vector.glyph} look={look} tone={vector.tone ?? "accent"} size={size} className={className} />;
   }
@@ -24,9 +24,9 @@ export function Icon({ id, size, className }: { id: UsedIcon; size: number; clas
 }
 
 /** A drawn glyph on a tinted circle (`className` sets the circle) in a window; on a phone the same
- * destination as a disc from the vector set, like the icons above. */
+ * destination as a tinted badge from the vector set, like the icons above. */
 export function GlyphIcon({ vector, size, className, children }: { vector: VectorName; size: number; className: string; children: ReactNode }) {
-  if (useCompact()) return <VectorBadge name={vector} look="disc" tone="accent" size={size} className={className} />;
+  if (useCompact()) return <VectorBadge name={vector} look="tint" tone="accent" size={size} className={className} />;
   return (
     <span className={className} aria-hidden="true">
       <svg viewBox="0 0 24 24">{children}</svg>
@@ -117,8 +117,9 @@ export function AmountText({
 
 export type Tone = "info" | "warning" | "danger";
 
-export function Chip({ tone = "info", children }: { tone?: Tone; children: ReactNode }) {
-  return <span className={`chip chip-${tone}`}>{children}</span>;
+/** `quiet`: an ordinary state (InstantSend) a phone's list leaves out, where only the unusual shows. */
+export function Chip({ tone = "info", quiet = false, children }: { tone?: Tone; quiet?: boolean; children: ReactNode }) {
+  return <span className={quiet ? `chip chip-${tone} chip-quiet` : `chip chip-${tone}`}>{children}</span>;
 }
 
 export { DashButton, type ButtonSize, type ButtonStyle } from "./button";

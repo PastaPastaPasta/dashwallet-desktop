@@ -75,6 +75,12 @@ export function CompactTopBar({
   const pushed = stack.length > 1 || sub !== null;
   const bellLabel = unread ? t("shell.toolbar.notificationsUnread", { count: unread }) : t("shell.toolbar.notifications");
   const discreetLabel = discreet ? t("shell.toolbar.showBalance") : t("shell.toolbar.hideBalance");
+  const profile = !!wallet && chip !== null;
+  const eye = (
+    <button type="button" className="compact-icon-button" data-testid="compact-discreet" aria-pressed={discreet} aria-label={discreetLabel} onClick={() => ui.set({ discreet: !discreet })}>
+      <VectorIcon name={discreet ? "eyeOff" : "eye"} size={24} />
+    </button>
+  );
   return (
     <header className="compact-topbar" data-testid="compact-topbar" data-hero={top === "home" || undefined} data-pushed={pushed || undefined}>
       {pushed ? (
@@ -92,18 +98,17 @@ export function CompactTopBar({
           <span className="compact-topbar-start">
             {wallets.length > 1 ? (
               <WalletSwitcher wallets={wallets} current={wallet} chip={chip} walletDashPay={walletDashPay} />
-            ) : (
+            ) : profile ? (
               <ProfileButton wallet={wallet} chip={chip} walletDashPay={walletDashPay} />
+            ) : (
+              top === "home" && eye
             )}
           </span>
           {/* Home's band carries the brand in the middle, as the phone wallets do. */}
           <span className="compact-topbar-centre">{top === "home" && <DashLogo className="compact-topbar-logo" />}</span>
           <span className="compact-topbar-end">
-            {top === "home" && (
-              <button type="button" className="compact-icon-button" data-testid="compact-discreet" aria-pressed={discreet} aria-label={discreetLabel} onClick={() => ui.set({ discreet: !discreet })}>
-                <VectorIcon name={discreet ? "eyeOff" : "eye"} size={24} />
-              </button>
-            )}
+            {/* The eye balances the bar: at the start when nothing else is there, else beside the bell. */}
+            {top === "home" && (wallets.length > 1 || profile) && eye}
             <button type="button" className="compact-icon-button" data-testid="compact-bell" aria-label={bellLabel} onClick={() => navigate("notifications")}>
               <VectorIcon name="bell" size={24} />
               {!!unread && (
