@@ -409,10 +409,16 @@ fn write_index_bytes(dir: &Path, kind: SlotKind, bytes: &[u8]) -> std::io::Resul
     renamed
 }
 
+/// Removes the index, written through: the caller deletes the slots it
+/// named next, and an index that came back after a crash would name them.
 fn remove_index(dir: &Path, kind: SlotKind) -> std::io::Result<()> {
     match std::fs::remove_file(index_path(dir, kind)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+        #[cfg(not(windows))]
+        Ok(()) => std::fs::File::open(dir)?.sync_all(),
+        #[cfg(windows)]
+        Ok(()) => Ok(()),
     }
 }
 
@@ -512,7 +518,10 @@ impl DeviceUnlock {
         Arc::clone(&self.store.read().unwrap_or_else(|p| p.into_inner()))
     }
 
-    /// The `kind` slot of the vault `vault_id` in `dir`, if it has one.
+    /// The `kind` slot of the vault `vault_id` in `dir`, if it has one. A
+    /// slot marked superseding whose key is gone is none: "Add a passphrase"
+    /// changed the vault and then deleted the key, and its index removal did
+    /// not survive (a crash), so the vault takes its typed passphrase.
     pub(crate) async fn slot(
         &self,
         dir: &Path,
@@ -525,13 +534,22 @@ impl DeviceUnlock {
         let dir = dir.to_owned();
         let id = hex::encode(&vault_id);
         let index = blocking(move || read_index(&dir, kind)).await?;
-        Ok(index
-            .as_ref()
-            .and_then(|i| i.slot_of(&id))
-            .map(|label| Slot {
-                label: label.to_owned(),
-                vault_id,
-            }))
+        let Some((label, marked)) = index.as_ref().and_then(|i| {
+            i.slot_of(&id)
+                .map(|l| (l.to_owned(), i.superseding && i.slot == l))
+        }) else {
+            return Ok(None);
+        };
+        if marked {
+            let store = self.store();
+            let probe = label.clone();
+            if let Ok(DeviceKeyState::Missing | DeviceKeyState::Invalidated) =
+                blocking(move || store.key_state(&probe)).await
+            {
+                return Ok(None);
+            }
+        }
+        Ok(Some(Slot { label, vault_id }))
     }
 
     pub(crate) async fn availability(&self) -> Result<DeviceAvailability, AppError> {
@@ -779,9 +797,12 @@ impl DeviceUnlock {
 
     /// Marks (`on`) or unmarks `slot` as about to stop opening its vault (an
     /// "Add a passphrase" is changing the vault's passphrase). Only the
-    /// index's own slot is marked: marking another one (a recovery's
-    /// previous slot) is refused. Whether it was marked before. The caller
-    /// holds [`Self::changes`].
+    /// index's own slot is marked. A recovery still pending whose vault was
+    /// not written (the open vault resolves to the recovery's previous slot)
+    /// is abandoned first, so that slot is the index's own again; marking
+    /// any other slot is refused. Whether it was marked before. The caller
+    /// holds [`Self::changes`] in a [`Self::settled`] session, so no write of
+    /// that recovery can still land.
     pub(crate) async fn mark_superseding(
         &self,
         dir: &Path,
@@ -789,21 +810,46 @@ impl DeviceUnlock {
         slot: &Slot,
         on: bool,
     ) -> Result<bool, AppError> {
+        let store = self.store();
         let dir = dir.to_owned();
         let label = slot.label.clone();
+        let id = hex::encode(&slot.vault_id);
         blocking(move || {
             let Some(mut index) = read_index(&dir, kind)? else {
                 return Ok(false);
             };
             let was = index.superseding;
             if index.slot != label {
-                return if on {
-                    Err(DeviceStoreError::Failed(
+                if !on {
+                    return Ok(was);
+                }
+                let unwritten = index.vault_id.is_none()
+                    && index
+                        .previous
+                        .as_ref()
+                        .is_some_and(|p| p.slot == label && p.vault_id == id);
+                if !unwritten {
+                    return Err(DeviceStoreError::Failed(
                         "the device slot is still being replaced".into(),
-                    ))
-                } else {
-                    Ok(was)
-                };
+                    ));
+                }
+                let pending = std::mem::replace(
+                    &mut index,
+                    Index {
+                        version: INDEX_VERSION,
+                        slot: label,
+                        vault_id: Some(id),
+                        previous: None,
+                        replaces: None,
+                        superseding: true,
+                    },
+                );
+                write_index(&dir, kind, &index)
+                    .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", kind.index_file())))?;
+                if let Err(e) = store.delete(&pending.slot) {
+                    tracing::warn!(error = %e, "an unused device-unlock slot was not deleted");
+                }
+                return Ok(false);
             }
             if was == on {
                 return Ok(was);

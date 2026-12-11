@@ -249,7 +249,7 @@ export const onboarding = {
     /** The phone's lock (docs/design/MOBILE-UNLOCK.md). */
     app: {
       device_unlock_unavailable: "This phone can't protect the wallet with its lock. Set a screen lock (a PIN, pattern or password) in the phone's settings, or choose a passphrase.",
-      device_unlock_unsupported: "This phone can't protect the wallet with its lock. Choose a passphrase.",
+      device_unlock_unsupported: "This phone can't protect the wallet with its lock.",
       device_unlock_cancelled: "Cancelled. Nothing changed.",
       device_unlock_locked_out: "Too many attempts. Wait, then try again, or unlock another way.",
       device_unlock_key_lost: "This phone no longer has the key that protects this wallet. Restore the wallet with its recovery phrase.",

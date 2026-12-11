@@ -206,8 +206,11 @@ shared `open_slot_b`, so there is one implementation.
   refuses is the one stored, and either the vault's passphrase changed since
   or the vault file is damaged. "Add a passphrase" marks the slot
   `superseding` before it changes the passphrase, and unmarks it when the
-  change is refused without a write. Only the index's own slot can be marked
-  (a recovery's previous slot is refused), and a device unlock, which holds
+  change is refused without a write. Only the index's own slot can be marked.
+  A recovery still pending whose vault was never written (the open vault
+  still resolves to the recovery's previous slot, in a settled session) is
+  abandoned first, so its previous slot is the index's own again; any other
+  slot is refused. A device unlock, which holds
   the change lock from its read to its unlock, clears a mark the vault has
   just disproved, but not in a session whose "Add a passphrase" failed in a
   way that may have written the file: that session still holds the old
@@ -220,6 +223,12 @@ shared `open_slot_b`, so there is one implementation.
   asks for its passphrase from then on. An unmarked one is kept, as the only
   key to any copy of the vault, and the answer is
   `app.device_unlock_key_lost`.
+- A marked slot whose key is missing or invalidated resolves to no slot: the
+  vault takes its typed passphrase and the lock screen offers the field. That
+  is "Add a passphrase" whose index removal a crash undid after its key was
+  deleted. The removal is written through (the directory is synced) before
+  the keys are deleted, so this needs the file system to lose a synced
+  removal, or the screen lock to be removed while marked.
 - A label the index no longer names (a corrupt index, a create killed during
   its prompt) stays in the store as an orphan that opens nothing.
 - `device_unlock_status` reports `keyLost` only when the store says the key
@@ -351,22 +360,35 @@ Two limits are disclosed:
   passphrase. The app's `minSdk` stays 24.
 - The error codes are `cancelled`, `lockedOut`, `lockedOutPermanent`,
   `timeout`, `unavailable` (the message carries the reason), `keyLost` and
-  `failed`. They map to `app.device_unlock_*`. An `unavailable` that a screen
-  lock or a fingerprint would fix (`noSecureLockScreen`, `noBiometrics`) is
-  `app.device_unlock_unavailable`; one it would not (`noHardware`, `osTooOld`,
-  `notSupported`) is `app.device_unlock_unsupported`, which says to choose a
-  passphrase.
+  `failed`. They map to `app.device_unlock_*`. `noSecureLockScreen` and
+  `noBiometrics` are `app.device_unlock_unavailable`, whose copy names the
+  screen lock (Security offers biometric unlock only with a biometric
+  enrolled, so `noBiometrics` there needs a race). `noHardware`, `osTooOld`
+  and `notSupported` are `app.device_unlock_unsupported`, which only says the
+  phone can't protect the wallet with its lock; onboarding shows the
+  passphrase form next to it.
 - `availability` can't tell a key outside secure hardware before one is made,
   so such a phone offers its lock and then refuses at `put` with `noHardware`
   (logged with the level it saw). Nothing is stored and no vault is written.
 - The emulator's KeyMint is software, so the rule above refuses every key
-  there. For testing only, a debuggable build on the emulator accepts a
-  software key when `debug.dw.secure_store.software` is `1`
+  there. For testing only, a debug build (the plugin's `BuildConfig.DEBUG`,
+  and a debuggable app) on the emulator accepts a software key when
+  `debug.dw.secure_store.software` is `1`
   (`adb shell setprop debug.dw.secure_store.software 1`) and logs
   `TEST ONLY: emulator software key accepted`. Keystore2 still enforces the
-  per-use authentication, so the prompts behave as on a phone. A release build
-  is never debuggable, so it never takes a software key. Emulator runs prove
-  the flows and prompts, not the hardware level.
+  per-use authentication, so the prompts behave as on a phone. In a release
+  build `BuildConfig.DEBUG` is a constant `false`, so R8 drops the seam, and
+  the app is never debuggable. A key made under the seam is not re-checked
+  when read, so a debug install keeps it after the property is cleared.
+  Emulator runs prove the flows and prompts, not the hardware level or the
+  release (R8) build.
+- A sensor that is there but busy (`BIOMETRIC_ERROR_HW_UNAVAILABLE`,
+  `STATUS_UNKNOWN`, the prompt's `ERROR_HW_UNAVAILABLE`) is `failed`, which
+  the user can retry, not `noHardware`.
+- `SecureStoreNative`'s JNI methods are kept by the plugin's
+  `consumer-rules.pro`, so R8 can't rename them. The worker catches every
+  `Throwable`, so a link error rejects the call (`failed`) rather than ending
+  the process with the call unanswered.
 - The logcat tag is `DwSecureStore`. It logs labels and outcomes, never
   secrets.
 

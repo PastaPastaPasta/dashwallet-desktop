@@ -104,7 +104,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun availability(invoke: Invoke) {
     val result = JSObject()
-    result.put("reason", unavailableReason(false))
+    result.put("reason", unavailableReason(false)?.let { if (it == SENSOR_BUSY) "noHardware" else it })
     result.put("biometrics", biometricsEnrolled())
     invoke.resolve(result)
   }
@@ -116,7 +116,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
       try {
         checkLabel(args.label)
         invoke.resolve(JSObject().put("state", stateOf(args.label)))
-      } catch (e: Exception) {
+      } catch (e: Throwable) {
         reject(invoke, e)
       }
     }
@@ -130,7 +130,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
       try {
         checkLabel(args.label)
         val biometricOnly = biometricOnly(args.label)
-        unavailableReason(biometricOnly)?.let { throw Refused("unavailable", it) }
+        refuseUnavailable(biometricOnly)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw Refused("unavailable", "osTooOld")
         val key = newKey(alias, biometricOnly)
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -146,7 +146,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
           Log.i(TAG, "stored ${args.label}")
           invoke.resolve(JSObject())
         }
-      } catch (e: Exception) {
+      } catch (e: Throwable) {
         deleteKey(alias)
         reject(invoke, e)
       }
@@ -168,7 +168,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
           throw Refused("keyLost", "invalidated")
         }
         val biometricOnly = biometricOnly(args.label)
-        unavailableReason(biometricOnly)?.let { throw Refused("unavailable", it) }
+        refuseUnavailable(biometricOnly)
         authenticate(invoke, args.prompt, cipher, biometricOnly, onError = {}) { authorized ->
           val secret = try {
             authorized.doFinal(sealed)
@@ -184,7 +184,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
           Log.i(TAG, "released ${args.label}")
           invoke.resolve(JSObject())
         }
-      } catch (e: Exception) {
+      } catch (e: Throwable) {
         reject(invoke, e)
       }
     }
@@ -202,7 +202,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
         val hadKey = deleteKey(aliasOf(args.label))
         Log.i(TAG, "deleted ${args.label}")
         invoke.resolve(JSObject().put("deleted", hadFile || hadKey))
-      } catch (e: Exception) {
+      } catch (e: Throwable) {
         reject(invoke, e)
       }
     }
@@ -259,7 +259,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
             try {
               if (authorized == null) throw Refused("failed", "the prompt returned no cipher")
               then(authorized)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
               onError()
               reject(invoke, e)
             }
@@ -300,12 +300,11 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     BiometricPrompt.ERROR_NO_BIOMETRICS -> "unavailable" to "noBiometrics"
     BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL -> "unavailable" to "noSecureLockScreen"
     BiometricPrompt.ERROR_HW_NOT_PRESENT,
-    BiometricPrompt.ERROR_HW_UNAVAILABLE,
     BiometricPrompt.ERROR_SECURITY_UPDATE_REQUIRED -> "unavailable" to "noHardware"
     else -> "failed" to null
   }
 
-  private fun reject(invoke: Invoke, e: Exception) {
+  private fun reject(invoke: Invoke, e: Throwable) {
     when (e) {
       is Refused -> invoke.reject(e.message, e.code)
       is KeyPermanentlyInvalidatedException -> invoke.reject("invalidated", "keyLost")
@@ -316,6 +315,13 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /** Refuses before a prompt: `unavailable` with its reason, or `failed` while the sensor is busy. */
+  private fun refuseUnavailable(biometricOnly: Boolean) {
+    val reason = unavailableReason(biometricOnly) ?: return
+    if (reason == SENSOR_BUSY) throw Refused("failed", "the biometric hardware is unavailable for now")
+    throw Refused("unavailable", reason)
+  }
+
   private fun unavailableReason(biometricOnly: Boolean): String? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return "osTooOld"
     val keyguard = activity.getSystemService(KeyguardManager::class.java)
@@ -324,6 +330,8 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     return when (BiometricManager.from(activity).canAuthenticate(allowed)) {
       BiometricManager.BIOMETRIC_SUCCESS -> null
       BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> if (biometricOnly) "noBiometrics" else "noSecureLockScreen"
+      BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE,
+      BiometricManager.BIOMETRIC_STATUS_UNKNOWN -> SENSOR_BUSY
       else -> "noHardware"
     }
   }
@@ -404,10 +412,11 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
   /**
    * TEST ONLY. The Android emulator's KeyMint is software, so every key above is refused there. A
    * debuggable build on the emulator takes it when `debug.dw.secure_store.software` is `1`, which
-   * only adb can set, so the prompts and flows can be proven on the emulator. A release build is
-   * never debuggable, and a phone is not the emulator.
+   * only adb can set, so the prompts and flows can be proven on the emulator. A release build
+   * drops it (`BuildConfig.DEBUG` is false) and is never debuggable; a phone is not the emulator.
    */
   private fun softwareKeyAllowedForTest(): Boolean {
+    if (!BuildConfig.DEBUG) return false
     if (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return false
     val emulator = systemProperty("ro.kernel.qemu") == "1" || systemProperty("ro.boot.qemu") == "1"
     return emulator && systemProperty("debug.dw.secure_store.software") == "1"
@@ -487,5 +496,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     const val FORMAT: Byte = 1
     val LABEL = Regex("^[A-Za-z0-9._-]{1,64}$")
     const val BIOMETRIC_PREFIX = "dw-biounlock-"
+    /** [unavailableReason]: the sensor is there but busy or not ready; a retry may work. */
+    const val SENSOR_BUSY = "sensorBusy"
   }
 }
