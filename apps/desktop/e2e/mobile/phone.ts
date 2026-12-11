@@ -2,8 +2,8 @@ import { expect, type Page } from "@playwright/test";
 import { fixtureUrl, fontsReady, type Theme } from "../helpers";
 
 /** Opens the fixture app in the phone layout and waits for the shell (or onboarding). */
-export async function openPhone(page: Page, scenario = "funded", theme: Theme = "light", extra = "") {
-  await page.goto(fixtureUrl(scenario, theme, `&device=ios${extra}`));
+export async function openPhone(page: Page, scenario = "funded", theme: Theme = "light", extra = "", os: "ios" | "android" = "ios") {
+  await page.goto(fixtureUrl(scenario, theme, `&device=${os}${extra}`));
   await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
   await page.locator('[data-testid="compact-topbar"], [data-testid="onboarding"], [data-testid="lock-screen"]').first().waitFor();
 }
@@ -73,4 +73,35 @@ export async function settle(page: Page) {
   await fontsReady(page);
   // Sheets slide up in 240 ms; let every animation end (a spinner's never does).
   await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+}
+
+/** Sends from the review sheet as the wallet confirms: the phone's prompt on a device-protected
+ * wallet (the fixture phone's default), else the passphrase `demo` typed first. */
+export async function confirmSend(page: Page) {
+  const send = page.getByTestId("pay-confirm-send");
+  await expect(send).toBeEnabled({ timeout: 15_000 });
+  const field = page.getByTestId("pay-confirm-passphrase");
+  if (await field.isVisible()) await field.fill("demo");
+  await send.tap();
+}
+
+/** Answers a `PassphrasePrompt` (testId `prefix`): its device button, else `demo` in its field. */
+export async function confirmPrompt(page: Page, prefix: string) {
+  const deviceButton = page.getByTestId(`${prefix}-device`);
+  const field = page.getByTestId(`${prefix}-field`);
+  await deviceButton.or(field).first().waitFor();
+  if (await deviceButton.isVisible()) return deviceButton.tap();
+  await field.fill("demo");
+  await field.press("Enter");
+}
+
+/** Onboarding's protect step the phone's way: its lock where offered, else a passphrase. */
+export async function protectWallet(page: Page) {
+  const deviceLock = page.getByTestId("onboarding-device-lock");
+  const field = page.getByTestId("onboarding-passphrase-new");
+  await deviceLock.or(field).first().waitFor();
+  if (await deviceLock.isVisible()) return deviceLock.tap();
+  await field.fill("Fixture pass 42!");
+  await page.getByTestId("onboarding-passphrase-repeat").fill("Fixture pass 42!");
+  await page.getByTestId("onboarding-passphrase-submit").tap();
 }

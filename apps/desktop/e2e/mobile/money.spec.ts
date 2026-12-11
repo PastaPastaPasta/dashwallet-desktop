@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { fontsReady, trackPageErrors, type Theme } from "../helpers";
-import { fromMore, horizontalOverflow, openPhone } from "./phone";
+import { confirmSend, fromMore, horizontalOverflow, openPhone } from "./phone";
 
 // The money flows on a phone: Send (one recipient field with Paste and Scan, suggestions on focus,
 // the amount keypad, From and Options as sheets, one confirm, the sent state), the full-screen
@@ -142,8 +142,7 @@ for (const theme of ["light", "dark"] as Theme[]) {
       await expect(page.getByTestId("pay-confirm-cancel")).toBeHidden();
       await expect(page.getByTestId("pay-confirm-unsigned")).toBeHidden();
       await shot(page, info, theme, "07-review");
-      await page.getByTestId("pay-confirm-passphrase").fill("demo");
-      await page.getByTestId("pay-confirm-send").tap();
+      await confirmSend(page);
       await expect(page.getByTestId("pay-result-sent")).toBeVisible();
       await expect(page.getByTestId("pay-result-to")).toHaveText(`To ${ADDRESS.slice(0, 8)}…${ADDRESS.slice(-7)}`);
       await shot(page, info, theme, "08-sent");

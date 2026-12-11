@@ -6,6 +6,15 @@
 
 import type { LockStateName } from "../api/generated/types";
 
+/** "Immediately", a phone's choice: the wallet locks as soon as the app leaves the screen (the
+ * native shell one second into the background, docs/design/MOBILE-UNLOCK.md; the renderer when the
+ * page is hidden), and never after a second without a tap in front. */
+export const LOCK_ON_LEAVE_SECS = 1;
+
+/** The Auto-Lock a fresh install starts with: a minute on a phone, as the official Dash wallets
+ * do; never on a computer. dw-app's `UiSettings::default()` (settings.rs) is the same per build. */
+export const defaultAutoLockSecs = (mobile: boolean): number | null => (mobile ? 60 : null);
+
 /** The input that counts as activity. */
 export const ACTIVITY_EVENTS = ["keydown", "pointerdown", "pointermove", "wheel"] as const;
 

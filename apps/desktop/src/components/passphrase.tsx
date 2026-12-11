@@ -7,7 +7,7 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { passphraseStrength, STRENGTH_NAME, STRENGTHS, type Strength } from "../onboarding/passphrase";
 import { useT } from "../i18n";
 import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
-import { useDeviceProtected } from "../app/useDeviceUnlock";
+import { useDeviceProtected, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { DashButton } from "./basics";
 
 /** Four bars and the strength's name. */
@@ -126,6 +126,7 @@ export function PassphrasePrompt({
   const id = useId();
   const [text, setText] = useState("");
   const device = useDeviceProtected();
+  const method = useUnlockMethodName();
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (busy || disabled || !text) return;
@@ -136,7 +137,6 @@ export function PassphrasePrompt({
   if (device)
     return (
       <div className="secret-form" data-testid={`${testId}-form`} data-device-lock>
-        <p className="form-hint">{t("lock.device.confirmHint")}</p>
         <p id={`${id}-error`} className="form-problem" role="alert" data-testid={`${testId}-error`}>
           {error}
         </p>
@@ -149,7 +149,7 @@ export function PassphrasePrompt({
           data-autofocus={!disabled || undefined}
           onClick={() => void onSubmit(DEVICE_CREDENTIAL)}
         >
-          {busy ? t("components.passphrase.checking") : t("lock.device.confirm")}
+          {busy ? t("components.passphrase.checking") : t("lock.device.confirmWith", { method })}
         </DashButton>
       </div>
     );
@@ -185,5 +185,17 @@ export function PassphrasePrompt({
         {busy ? t("components.passphrase.checking") : submitLabel}
       </DashButton>
     </form>
+  );
+}
+
+/** A device-protected wallet's stand-in for the passphrase field (docs/design/MOBILE-UNLOCK.md):
+ * one line naming the phone's prompt that the confirming button raises. */
+export function DeviceConfirmNote({ testId }: { testId: string }) {
+  const t = useT();
+  const method = useUnlockMethodName();
+  return (
+    <p className="form-hint device-confirm-note" data-testid={testId}>
+      {t("lock.device.confirmNote", { method })}
+    </p>
   );
 }

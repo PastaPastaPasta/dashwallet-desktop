@@ -84,11 +84,18 @@ export function writeJson(path: string, value: unknown) {
   writeFileSync(path, JSON.stringify(value, null, 2));
 }
 
-/** The passphrase sheet of a pending grant, answered (the fixture's passphrase by default). */
+/** The passphrase sheet of a pending grant, answered (the fixture's passphrase by default); on a
+ * fixture phone's device-protected wallet, its button raises the phone's prompt instead. */
 export async function authorize(page: Page, passphrase = "demo") {
   const sheet = page.getByTestId("grant-sheet");
-  await sheet.locator("input[type=password]").fill(passphrase);
-  await sheet.locator("input[type=password]").press("Enter");
+  const field = sheet.locator("input[type=password]");
+  const deviceButton = page.getByTestId("grant-sheet-device");
+  await field.or(deviceButton).first().waitFor();
+  if (await deviceButton.isVisible()) await deviceButton.click();
+  else {
+    await field.fill(passphrase);
+    await field.press("Enter");
+  }
   await expect(sheet).toHaveCount(0);
 }
 

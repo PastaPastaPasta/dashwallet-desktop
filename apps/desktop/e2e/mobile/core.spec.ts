@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { trackPageErrors } from "../helpers";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
-import { fromMore, horizontalOverflow, openActivity, openPhone, settle, tab } from "./phone";
+import { confirmSend, fromMore, horizontalOverflow, openActivity, openPhone, settle, tab } from "./phone";
 
 // The phone layout's core flows on the fixture backend: the tab bar, the money actions, stacked
 // pages with back (the top bar's and the system's, through history), bottom sheets, and the flows
@@ -98,8 +98,7 @@ test("send: the money button, an address and amount, review, sent", async ({ pag
   expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
   await review.tap();
   await expect(page.getByTestId("pay-confirm-address")).toContainText(ADDRESS);
-  await page.getByTestId("pay-confirm-passphrase").fill("demo");
-  await page.getByTestId("pay-confirm-send").tap();
+  await confirmSend(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
   expect(await horizontalOverflow(page)).toEqual([]);
   expect(errors).toEqual([]);
@@ -145,7 +144,7 @@ test("More searches every destination, Settings' and Tools' tabs included", asyn
 });
 
 test("lock from More, then unlock back to where the wallet was", async ({ page }) => {
-  await openPhone(page);
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
   await fromMore(page, "lock");
   await expect(page.getByTestId("lock-screen")).toBeVisible();
   expect(await horizontalOverflow(page)).toEqual([]);
@@ -201,26 +200,28 @@ test("restore options do not raise the keyboard for the optional BIP39 passphras
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-restore").tap();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-  await page.getByTestId("restore-continue").tap();
+  // On a phone the options sit on the phrase's own screen, under Advanced.
+  await page.getByTestId("restore-advanced").locator("summary").tap();
   await expect(page.getByTestId("restore-bip39")).toBeVisible();
   await expect(page.getByTestId("restore-bip39")).not.toBeFocused();
 });
 
-test("onboarding's passphrase step does not raise the keyboard over its choices on a phone", async ({ page }) => {
+test("onboarding's protect step raises no keyboard, and its passphrase field waits for a tap", async ({ page }) => {
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-create").tap();
   await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
-  await expect(page.getByTestId("onboarding-passphrase-new")).not.toBeFocused();
   await expect(page.locator("[data-testid=onboarding] h1")).toBeFocused();
+  await expect(page.getByTestId("onboarding-choosePassphrase").locator("input")).toHaveCount(0);
+  await page.getByTestId("onboarding-use-passphrase").tap();
+  await expect(page.getByTestId("onboarding-passphrase-new")).not.toBeFocused();
 });
 
-test("where screenshots cannot be blocked, a phone says so on the phrase steps only, in iOS's words", async ({ page }) => {
+test("where screenshots cannot be blocked, a phone shows no note about it: the phrase's guidance is enough", async ({ page }) => {
   await openPhone(page, "no-wallet", "light", "&capture=unavailable");
   await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
-  await expect(page.getByTestId("protection-unavailable")).toHaveCount(0);
   await page.getByTestId("onboarding-restore").tap();
   await expect(page.getByTestId("onboarding-restorePhrase")).toBeVisible();
-  await expect(page.getByTestId("protection-unavailable")).toContainText("iOS cannot block screenshots");
+  await expect(page.getByTestId("protection-unavailable")).toHaveCount(0);
 });
 
 test("search fields take addresses as typed: no capitals, corrections or spell-check on a phone", async ({ page }) => {
