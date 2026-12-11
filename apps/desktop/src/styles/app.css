@@ -1604,6 +1604,12 @@ select.verbatim,
   filter: brightness(0.96); /* UX-SPEC §3.2: buttons darken 4 % on hover */
 }
 
+/* An action bar (components/ActionBar.tsx) around a control that sits in its parent's own flow in a
+   window: no box of its own there; the compact layout pins it. */
+.action-bar-inline {
+  display: contents;
+}
+
 .dash-button-fill {
   width: 100%;
 }

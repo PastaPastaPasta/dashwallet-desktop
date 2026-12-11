@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo } from "../../api/generated/types";
 import { keys, useBackend } from "../../api/queries";
 import { useUi } from "../../app/ui";
+import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -114,6 +115,7 @@ export function MixAmountForm({
     });
   };
   const showStart = !idleAction || text !== "" || flow.busy;
+  const Actions = onCancel ? PlainActions : ActionBar;
   return (
     <div className="topup-form">
     <form
@@ -179,7 +181,8 @@ export function MixAmountForm({
     </form>
       {/* Outside the form, so Enter on a level never submits it; Start submits it by `form`. */}
       {level}
-      <div className="sheet-actions">
+      {/* On the CoinJoin page (no Cancel) the start or stop pins above the tab bar on a phone. */}
+      <Actions className="sheet-actions">
         {onCancel && (
           <DashButton variant="tintedGray" size="large" type="button" data-testid="mix-amount-cancel" disabled={flow.busy} onClick={onCancel}>
             {T.cancel}
@@ -191,9 +194,13 @@ export function MixAmountForm({
             {MIX_AMOUNT_COPY.start}
           </DashButton>
         )}
-      </div>
+      </Actions>
       {!showStart && idleNote}
       {caveat}
     </div>
   );
+}
+
+function PlainActions({ className, children }: { className: string; children: ReactNode }) {
+  return <div className={className}>{children}</div>;
 }

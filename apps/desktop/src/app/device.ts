@@ -27,6 +27,8 @@ export interface DeviceCapabilities {
   fileManager: boolean;
   /** The app can start with the user's session (a computer's login items). */
   launchAtLogin: boolean;
+  /** The app downloads and installs its own updates (an app store updates a phone's). */
+  selfUpdate: boolean;
 }
 
 export type BiometricKind = "face" | "fingerprint";
@@ -58,6 +60,13 @@ export interface DeviceBridge {
   /** Shows the OS biometric prompt and, once the user passes it, returns the wallet's passphrase
    * from the OS keystore; `null` when the user cancelled or nothing is stored for the wallet. */
   biometricPassphrase?(walletId: string, reason: string): Promise<string | null>;
+  /** Whether a passphrase is kept for the wallet (no prompt). */
+  hasBiometricPassphrase?(walletId: string): Promise<boolean>;
+  /** Keeps the wallet's passphrase in the OS keystore behind the biometric prompt; `false` when the
+   * user cancelled the prompt. */
+  storeBiometricPassphrase?(walletId: string, passphrase: string): Promise<boolean>;
+  /** Deletes the kept passphrase; nothing kept is fine. */
+  removeBiometricPassphrase?(walletId: string): Promise<void>;
 }
 
 function osFromAgent(agent: string, touchPoints: number): DeviceOs {
@@ -91,6 +100,7 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
       systemBack: mobile,
       fileManager: !mobile,
       launchAtLogin: !mobile,
+      selfUpdate: !mobile,
     },
   };
 }
@@ -146,6 +156,13 @@ export const device = {
   async biometricPassphrase(walletId: string, reason: string): Promise<string | null> {
     if (!bridge.info.capabilities.biometrics || !bridge.biometricPassphrase) return null;
     return bridge.biometricPassphrase(walletId, reason).catch(() => null);
+  },
+  /** Turning the biometric unlock on and off for a wallet (Settings ▸ Security); `null` where the
+   * device or its shell has no keystore for it. */
+  get biometricKeystore(): { has(walletId: string): Promise<boolean>; store(walletId: string, passphrase: string): Promise<boolean>; remove(walletId: string): Promise<void> } | null {
+    const b = bridge;
+    if (!b.info.capabilities.biometrics || !b.hasBiometricPassphrase || !b.storeBiometricPassphrase || !b.removeBiometricPassphrase) return null;
+    return { has: (w) => b.hasBiometricPassphrase!(w), store: (w, p) => b.storeBiometricPassphrase!(w, p), remove: (w) => b.removeBiometricPassphrase!(w) };
   },
   /** The OS scanner's codes, `null` when closed; only where `capabilities.nativeScan`. */
   async scan(): Promise<string[] | null> {

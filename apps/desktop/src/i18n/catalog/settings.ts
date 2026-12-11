@@ -404,6 +404,14 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     quickUnlockWhy: "Touch ID and Windows Hello are coming soon.",
     "quickUnlockWhy@android": "Fingerprint and face unlock are coming soon.",
     "quickUnlockWhy@ios": "Face ID and Touch ID are coming soon.",
+    /** A phone's biometric unlock switch (its name is the lock screen's, lock.biometric). */
+    biometric: {
+      hint: "Open the wallet without typing your passphrase. Your passphrase always works too.",
+      needsEncryption: "Encrypt the wallet with a passphrase first.",
+      confirm: "Enter your passphrase. Your phone keeps it behind its biometric lock and asks you once to confirm.",
+      turnOn: "Turn on",
+      failed: "Biometric unlock didn't change. Try again.",
+    },
     autoLock: "Lock automatically after",
     autoLockHint: "Counts from the last key press, click or scroll in this window.",
     "autoLockHint@mobile": "Counts from the last tap, key press or scroll in the app.",

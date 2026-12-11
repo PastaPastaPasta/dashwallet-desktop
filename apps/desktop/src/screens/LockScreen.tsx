@@ -242,7 +242,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
 }
 
 /** The biometric button's name: the OS's own name for the feature it uses. */
-function biometricLabel(t: Translate): string {
+export function biometricLabel(t: Translate): string {
   const { os, biometricKind } = device.info;
   if (os === "ios") return biometricKind === "fingerprint" ? t("lock.biometric.touchId") : t("lock.biometric.faceId");
   return biometricKind === "face" ? t("lock.biometric.face") : biometricKind === "fingerprint" ? t("lock.biometric.fingerprint") : t("lock.biometric.generic");

@@ -78,17 +78,19 @@ export function openKey(key: StackKey) {
 
 // ------------------------------------------------------------------ overlays
 
-type Handler = { current: () => void };
+type Handler = { current: () => void; page: boolean };
 const handlers: Handler[] = [];
 
 /** While `active`, system back (and the top bar's back) runs `onBack` instead of leaving the page:
- * a sheet closes, a menu folds. The last one registered is the one on top. */
-export function useBackHandler(active: boolean, onBack: () => void) {
+ * a sheet closes, a menu folds. The last one registered is the one on top. A `page` handler steps
+ * back within a page (a flow's previous step); a screen that covers the pages (useBackSuspended)
+ * keeps back from it. */
+export function useBackHandler(active: boolean, onBack: () => void, { page = false }: { page?: boolean } = {}) {
   const ref = useRef(onBack);
   ref.current = onBack;
   useEffect(() => {
     if (!active) return;
-    const h: Handler = { current: () => ref.current() };
+    const h: Handler = { current: () => ref.current(), page };
     handlers.push(h);
     scheduleGuard();
     return () => {
@@ -96,7 +98,7 @@ export function useBackHandler(active: boolean, onBack: () => void) {
       if (at >= 0) handlers.splice(at, 1);
       scheduleGuard();
     };
-  }, [active]);
+  }, [active, page]);
 }
 
 // ------------------------------------------------------------------ sub-pages
@@ -136,7 +138,7 @@ export const subPageTitle = (): string | null => subPages.at(-1)?.title ?? null;
 
 /** While `open`, the page shows a sub-page titled `title`, which back (`onBack`) closes. */
 export function useSubPage(open: boolean, title: string, onBack: () => void) {
-  useBackHandler(open, onBack);
+  useBackHandler(open, onBack, { page: true });
   const entry = useRef<SubPage | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -181,14 +183,17 @@ export function useBackSuspended(active: boolean) {
   }, [active]);
 }
 
+/** The handlers back may run: a covering screen hides the pages' own. */
+const live = () => (suspended > 0 ? handlers.filter((h) => !h.page) : handlers);
+
 /** Whether `goBack` has anything to do. */
 export function canGoBack(): boolean {
-  return handlers.length > 0 || (suspended === 0 && (stack.length > 1 || stack[0] !== "home"));
+  return live().length > 0 || (suspended === 0 && (stack.length > 1 || stack[0] !== "home"));
 }
 
 /** Closes the topmost overlay, else pops a page, else goes from another tab to Home. */
 export function goBack(): boolean {
-  const top = handlers.at(-1);
+  const top = live().at(-1);
   if (top) {
     top.current();
     return true;

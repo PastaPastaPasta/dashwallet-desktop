@@ -26,4 +26,11 @@ describe("webDeviceInfo", () => {
     expect(webDeviceInfo(ANDROID, "", nav).capabilities).toMatchObject({ haptics: true, share: true });
     expect(webDeviceInfo(ANDROID, "").capabilities).toMatchObject({ haptics: false, share: false });
   });
+
+  it("keeps paths, start at login and self-update for a computer; a phone has none of them", () => {
+    const desktop = { fileManager: true, launchAtLogin: true, selfUpdate: true };
+    expect(webDeviceInfo(MAC, "").capabilities).toMatchObject(desktop);
+    expect(webDeviceInfo(IPHONE, "").capabilities).toMatchObject({ fileManager: false, launchAtLogin: false, selfUpdate: false });
+    expect(webDeviceInfo(ANDROID, "").capabilities).toMatchObject({ fileManager: false, launchAtLogin: false, selfUpdate: false });
+  });
 });
