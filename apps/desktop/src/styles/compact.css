@@ -37,6 +37,16 @@
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
+  /* A long press selects nothing and opens no callout, as in a native app, except in fields and
+     what app.css makes selectable (addresses, ids). */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+:where([data-layout="compact"]) :where(input, textarea, [contenteditable]) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* Fields at 16 px or more where nothing sets their size: a smaller font makes iOS zoom the page on

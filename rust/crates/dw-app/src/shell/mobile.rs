@@ -54,6 +54,10 @@ pub fn run() {
     super::protect_secrets(app.handle());
     super::files::install(app.handle());
     app.run(|handle, event| {
+        #[cfg(target_os = "ios")]
+        if let RunEvent::Ready = event {
+            super::ios::install(handle);
+        }
         if let RunEvent::Exit = event
             && let Some(state) = handle.try_state::<AppState>()
             && let Err(e) = tauri::async_runtime::block_on(Box::pin(state.shutdown_engine()))
