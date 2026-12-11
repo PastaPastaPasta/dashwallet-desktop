@@ -86,6 +86,9 @@ pub struct UiSettings {
     /// Networks on which the user enabled experimental Bitrefill gift cards.
     /// Bitrefill spends wallet funds and remains opt-in independently.
     pub bitrefill_gift_cards_networks: Vec<String>,
+    /// Networks on which CardsRelay gift cards are on: testnet until the
+    /// user turns them off, mainnet only once the user turns them on.
+    pub cardsrelay_gift_cards_networks: Vec<String>,
     /// Networks on which the user enabled experimental WalletConnect.
     pub wallet_connect_networks: Vec<String>,
 }
@@ -108,6 +111,7 @@ impl Default for UiSettings {
             gift_cards_networks: Vec::new(),
             ctx_gift_cards_networks: Vec::new(),
             bitrefill_gift_cards_networks: Vec::new(),
+            cardsrelay_gift_cards_networks: vec!["testnet".into()],
             wallet_connect_networks: Vec::new(),
         }
     }
@@ -323,6 +327,7 @@ mod tests {
             gift_cards_networks: vec!["mainnet".into()],
             ctx_gift_cards_networks: vec!["mainnet".into()],
             bitrefill_gift_cards_networks: vec!["mainnet".into()],
+            cardsrelay_gift_cards_networks: vec!["mainnet".into()],
             wallet_connect_networks: vec!["testnet".into()],
         };
         write(dir.path(), &s).unwrap();

@@ -1,6 +1,8 @@
 mod account;
 pub(crate) mod bitrefill;
 mod bitrefill_commands;
+pub(crate) mod cardsrelay;
+mod cardsrelay_commands;
 pub(crate) mod ctx;
 mod ctx_commands;
 mod legacy;
@@ -76,6 +78,15 @@ pub(crate) struct GiftCards {
     bitrefill_keys: Mutex<HashSet<[u8; 32]>>,
     bitrefill_pending_auth: Mutex<HashMap<WalletScope, Arc<tokio::sync::watch::Sender<bool>>>>,
     bitrefill_wallet_gen: Mutex<HashMap<WalletScope, u64>>,
+    // --- CardsRelay ---
+    cardsrelay_staging: OnceLock<Result<cardsrelay::CardsRelay, AppError>>,
+    cardsrelay_production: OnceLock<Result<cardsrelay::CardsRelay, AppError>>,
+    #[cfg(test)]
+    cardsrelay_test: OnceLock<Result<cardsrelay::CardsRelay, AppError>>,
+    pub(super) cardsrelay_logos: logo::Logos,
+    pub(super) cardsrelay_serial: tokio::sync::Mutex<()>,
+    /// Invoice keys of CardsRelay drafts, so a prepare is checked against CardsRelay.
+    cardsrelay_keys: Mutex<HashSet<[u8; 32]>>,
 }
 
 type BitrefillCatalog = HashMap<(WalletScope, String), bitrefill_commands::CachedCatalog>;
@@ -115,6 +126,13 @@ impl Default for GiftCards {
             bitrefill_keys: Mutex::new(HashSet::new()),
             bitrefill_pending_auth: Mutex::new(HashMap::new()),
             bitrefill_wallet_gen: Mutex::new(HashMap::new()),
+            cardsrelay_staging: OnceLock::new(),
+            cardsrelay_production: OnceLock::new(),
+            #[cfg(test)]
+            cardsrelay_test: OnceLock::new(),
+            cardsrelay_logos: logo::Logos::any_of(logo::CARDSRELAY),
+            cardsrelay_serial: tokio::sync::Mutex::new(()),
+            cardsrelay_keys: Mutex::new(HashSet::new()),
         }
     }
 }
@@ -217,6 +235,27 @@ impl GiftCards {
 
     pub(super) fn forget_ctx_key(&self, key: &[u8; 32]) {
         self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner()).remove(key);
+    }
+
+    pub(super) fn mark_cardsrelay_key(&self, key: [u8; 32], in_use: impl Fn(&[u8; 32]) -> bool) {
+        let now = tokio::time::Instant::now();
+        let open: HashSet<[u8; 32]> = self
+            .quotes()
+            .iter()
+            .filter(|(_, deadline)| **deadline > now)
+            .map(|(k, _)| *k)
+            .collect();
+        let mut keys = self.cardsrelay_keys.lock().unwrap_or_else(|p| p.into_inner());
+        keys.retain(|k| open.contains(k) || in_use(k));
+        keys.insert(key);
+    }
+
+    fn is_cardsrelay_key(&self, key: &[u8; 32]) -> bool {
+        self.cardsrelay_keys.lock().unwrap_or_else(|p| p.into_inner()).contains(key)
+    }
+
+    pub(super) fn forget_cardsrelay_key(&self, key: &[u8; 32]) {
+        self.cardsrelay_keys.lock().unwrap_or_else(|p| p.into_inner()).remove(key);
     }
 
     pub(super) fn mark_bitrefill_key(&self, key: [u8; 32], in_use: impl Fn(&[u8; 32]) -> bool) {
@@ -407,6 +446,7 @@ impl GiftCards {
         self.quotes().clear();
         self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner()).clear();
         self.bitrefill_keys.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        self.cardsrelay_keys.lock().unwrap_or_else(|p| p.into_inner()).clear();
         self.bitrefill_guest_tokens
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -835,6 +875,124 @@ pub struct BitrefillPurchase {
     pub guest: bool,
 }
 
+// --- CardsRelay types ---
+
+#[derive(Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum CardsRelayAccount {
+    SignedOut,
+    CanSignIn { email: String },
+    SignedIn { email: String },
+}
+
+/// One CardsRelay listing. The catalogue gives no amounts: `values`, `min`
+/// and `max` come with a merchant's details. `discount_bps` is the lowest
+/// saving of its amounts, negative for a card sold above face value.
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CardsRelayMerchant {
+    pub id: String,
+    pub name: String,
+    pub values: Vec<u32>,
+    pub min: Option<u32>,
+    pub max: Option<u32>,
+    pub whole_dollars_only: bool,
+    pub discount_bps: i32,
+    pub has_logo: bool,
+    /// The card is issued a little after payment, not at once.
+    pub delayed: bool,
+    pub range: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum CardsRelayOrderStatus {
+    Unpaid,
+    Paid,
+    Fulfilled,
+    Rejected,
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum CardsRelayOrderReason {
+    QuoteExpired,
+    Underpaid,
+    Cancelled,
+    RefundPending,
+    Refunded,
+    Other,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CardsRelayOrder {
+    pub(crate) id: String,
+    pub(crate) merchant_id: String,
+    pub(crate) merchant_name: String,
+    /// The card's face value.
+    pub(crate) cents: u32,
+    /// What CardsRelay charges for it, in US cents.
+    pub(crate) payment_cents: Option<u32>,
+    pub(crate) discount_bps: Option<i32>,
+    pub(crate) status: CardsRelayOrderStatus,
+    pub(crate) reason: Option<CardsRelayOrderReason>,
+    pub(crate) invoice: Option<GiftInvoice>,
+    pub(crate) txid: Option<String>,
+    #[serde(default)]
+    pub(crate) payment_unknown: bool,
+    /// Where CardsRelay sends any refund of this order.
+    pub(crate) refund_address: Option<String>,
+    pub(crate) created_at: u64,
+    #[serde(default)]
+    pub(crate) expires_at: u64,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CardsRelayCard {
+    pub number: Option<String>,
+    pub pin: Option<String>,
+    /// The host of the card's HTTPS redemption page.
+    pub redeem_host: Option<String>,
+    /// The code to enter on the redemption page.
+    pub redeem_challenge: Option<String>,
+    pub barcode_value: Option<String>,
+    /// How to draw `barcode_value`; `None` shows it as text.
+    pub barcode_format: Option<String>,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CardsRelayRefund {
+    /// CardsRelay has sent it; until then it is due.
+    pub sent: bool,
+    pub txid: Option<String>,
+    pub duffs: Option<u64>,
+    pub address: Option<String>,
+    /// For a partial refund, how many of the cards ordered it covers.
+    pub cards: Option<u32>,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CardsRelayOrderDetails {
+    pub order: CardsRelayOrder,
+    pub invoice_verifiable: bool,
+    /// CardsRelay owes nothing more: the cards are issued and any refund is
+    /// sent. An expired or underpaid order may still be paid or refunded.
+    pub finished: bool,
+    pub cards: Vec<CardsRelayCard>,
+    pub refund: Option<CardsRelayRefund>,
+    pub partial_refund: Option<CardsRelayRefund>,
+}
+
+/// `cents` as a decimal string with two places.
+fn cents_text(cents: u32) -> String {
+    format!("{}.{:02}", cents / 100, cents % 100)
+}
+
 fn fail(message: &'static str) -> AppError {
     AppError::invalid_argument(message)
 }
@@ -1251,6 +1409,11 @@ pub(super) async fn check_before_prepare(
             .await
             .map(Some);
     }
+    if state.gift_cards.is_cardsrelay_key(&key) {
+        return cardsrelay_commands::cardsrelay_check_before_prepare(state, key, wallet)
+            .await
+            .map(Some);
+    }
     let ctx = Context::open_wallet(state, wallet).await?;
     let book = ctx.store.read().await?;
     let id = book
@@ -1648,6 +1811,98 @@ commands! {
     #[facade("NetworkSession::vault", "Vault::status", "TxDraft::wallet_id", "PreparedTx::summary", "NetworkSession::invoice_payment", "TxDraft::broadcast_invoice", "TxDraft::broadcast_invoice_before", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
     fn ctx_gift_card_broadcast(state, order_id: String, draft: u64, prepared: u64) -> BroadcastOutcome {
         ctx_commands::ctx_broadcast(&state, order_id, draft, prepared).await
+    }
+
+    // --- CardsRelay gift card commands ---
+
+    /// Sends a CardsRelay sign-in code to the email.
+    #[facade("NetworkSession::vault", "Vault::status")]
+    fn cardsrelay_gift_card_login(state, email: String) -> () {
+        cardsrelay_commands::cardsrelay_login(&state, email).await
+    }
+
+    /// Checks the emailed code and keeps the CardsRelay session in the wallet.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    fn cardsrelay_gift_card_verify(state, wallet_id: String, email: String, code: String) -> CardsRelayAccount {
+        cardsrelay_commands::cardsrelay_verify(&state, &wallet_id, email, code).await
+    }
+
+    /// The wallet's CardsRelay sign-in state.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    fn cardsrelay_gift_card_account(state, wallet_id: String) -> CardsRelayAccount {
+        cardsrelay_commands::cardsrelay_account(&state, &wallet_id).await
+    }
+
+    /// Resumes the wallet's saved CardsRelay session.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    fn cardsrelay_gift_card_sign_in(state, wallet_id: String) -> CardsRelayAccount {
+        cardsrelay_commands::cardsrelay_sign_in(&state, &wallet_id).await
+    }
+
+    /// Signs the wallet out of CardsRelay.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::write_gift_card_rows")]
+    fn cardsrelay_gift_card_sign_out(state, wallet_id: String) -> CardsRelayAccount {
+        cardsrelay_commands::cardsrelay_sign_out(&state, &wallet_id).await
+    }
+
+    /// CardsRelay's orderable merchants (no sign-in needed).
+    #[facade("NetworkSession::vault", "Vault::status")]
+    fn cardsrelay_gift_card_merchants(state) -> Vec<CardsRelayMerchant> {
+        cardsrelay_commands::cardsrelay_merchants(&state).await
+    }
+
+    /// A CardsRelay merchant's logo as a PNG `data:` URL, cached locally on disk.
+    #[facade("NetworkSession::vault", "Vault::status")]
+    fn cardsrelay_gift_card_logo(state, merchant_id: String) -> Option<String> {
+        cardsrelay_commands::cardsrelay_logo(&state, merchant_id).await
+    }
+
+    /// A CardsRelay merchant's live amounts and savings (no sign-in needed).
+    #[facade("NetworkSession::vault", "Vault::status")]
+    fn cardsrelay_gift_card_merchant(state, merchant_id: String, name: String) -> CardsRelayMerchant {
+        cardsrelay_commands::cardsrelay_merchant(&state, merchant_id, name).await
+    }
+
+    /// Orders one CardsRelay gift card, refunds to this wallet.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::current_receive_address")]
+    fn cardsrelay_gift_card_purchase(state, wallet_id: String, merchant_id: String, merchant_name: String, cents: u32) -> CardsRelayOrder {
+        cardsrelay_commands::cardsrelay_purchase(&state, &wallet_id, merchant_id, merchant_name, cents).await
+    }
+
+    /// The wallet's CardsRelay orders, newest first.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payments")]
+    fn cardsrelay_gift_card_orders(state, wallet_id: String) -> Vec<CardsRelayOrder> {
+        cardsrelay_commands::cardsrelay_orders(&state, &wallet_id).await
+    }
+
+    /// A CardsRelay order's status, cards and refunds.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payment")]
+    fn cardsrelay_gift_card_details(state, wallet_id: String, order_id: String) -> CardsRelayOrderDetails {
+        cardsrelay_commands::cardsrelay_order_details(&state, &wallet_id, order_id).await
+    }
+
+    /// Opens a CardsRelay card's verified HTTPS redemption page.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    fn cardsrelay_gift_card_open_claim(state, wallet_id: String, order_id: String, card: u32, host: String) -> () {
+        cardsrelay_commands::cardsrelay_open_claim(&state, &wallet_id, order_id, card, host).await
+    }
+
+    /// Removes a saved CardsRelay order from this wallet.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    fn cardsrelay_gift_card_delete_order(state, wallet_id: String, order_id: String) -> () {
+        cardsrelay_commands::cardsrelay_delete_order(&state, &wallet_id, order_id).await
+    }
+
+    /// Opens a Pay draft bound to a CardsRelay order.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft", "TxDraft::keep_out_of_address_book")]
+    fn cardsrelay_gift_card_draft(state, wallet_id: String, order_id: String) -> u64 {
+        cardsrelay_commands::cardsrelay_draft(&state, &wallet_id, order_id).await
+    }
+
+    /// Broadcasts a Pay draft bound to a CardsRelay order.
+    #[facade("NetworkSession::vault", "Vault::status", "TxDraft::wallet_id", "PreparedTx::summary", "NetworkSession::invoice_payment", "TxDraft::broadcast_invoice", "TxDraft::broadcast_invoice_before", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    fn cardsrelay_gift_card_broadcast(state, order_id: String, draft: u64, prepared: u64) -> BroadcastOutcome {
+        cardsrelay_commands::cardsrelay_broadcast(&state, order_id, draft, prepared).await
     }
 
     // --- Bitrefill gift card commands ---

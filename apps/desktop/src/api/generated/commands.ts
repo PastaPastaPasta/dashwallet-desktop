@@ -32,6 +32,10 @@ import type {
   BitrefillOrderDetails,
   BitrefillPurchase,
   BroadcastOutcome,
+  CardsRelayAccount,
+  CardsRelayMerchant,
+  CardsRelayOrder,
+  CardsRelayOrderDetails,
   ChangePolicy,
   ChosenNetwork,
   CoinJoinLimits,
@@ -4143,6 +4147,111 @@ export function ctxGiftCardBroadcast(orderId: string, draft: number, prepared: n
 }
 
 /**
+ * Sends a CardsRelay sign-in code to the email.
+ */
+export function cardsrelayGiftCardLogin(email: string): Promise<null> {
+  return invoke<null>("cardsrelay_gift_card_login", { email });
+}
+
+/**
+ * Checks the emailed code and keeps the CardsRelay session in the wallet.
+ */
+export function cardsrelayGiftCardVerify(walletId: string, email: string, code: string): Promise<CardsRelayAccount> {
+  return invoke<CardsRelayAccount>("cardsrelay_gift_card_verify", { walletId, email, code });
+}
+
+/**
+ * The wallet's CardsRelay sign-in state.
+ */
+export function cardsrelayGiftCardAccount(walletId: string): Promise<CardsRelayAccount> {
+  return invoke<CardsRelayAccount>("cardsrelay_gift_card_account", { walletId });
+}
+
+/**
+ * Resumes the wallet's saved CardsRelay session.
+ */
+export function cardsrelayGiftCardSignIn(walletId: string): Promise<CardsRelayAccount> {
+  return invoke<CardsRelayAccount>("cardsrelay_gift_card_sign_in", { walletId });
+}
+
+/**
+ * Signs the wallet out of CardsRelay.
+ */
+export function cardsrelayGiftCardSignOut(walletId: string): Promise<CardsRelayAccount> {
+  return invoke<CardsRelayAccount>("cardsrelay_gift_card_sign_out", { walletId });
+}
+
+/**
+ * CardsRelay's orderable merchants (no sign-in needed).
+ */
+export function cardsrelayGiftCardMerchants(): Promise<Array<CardsRelayMerchant>> {
+  return invoke<Array<CardsRelayMerchant>>("cardsrelay_gift_card_merchants");
+}
+
+/**
+ * A CardsRelay merchant's logo as a PNG `data:` URL, cached locally on disk.
+ */
+export function cardsrelayGiftCardLogo(merchantId: string): Promise<string | null> {
+  return invoke<string | null>("cardsrelay_gift_card_logo", { merchantId });
+}
+
+/**
+ * A CardsRelay merchant's live amounts and savings (no sign-in needed).
+ */
+export function cardsrelayGiftCardMerchant(merchantId: string, name: string): Promise<CardsRelayMerchant> {
+  return invoke<CardsRelayMerchant>("cardsrelay_gift_card_merchant", { merchantId, name });
+}
+
+/**
+ * Orders one CardsRelay gift card, refunds to this wallet.
+ */
+export function cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number): Promise<CardsRelayOrder> {
+  return invoke<CardsRelayOrder>("cardsrelay_gift_card_purchase", { walletId, merchantId, merchantName, cents });
+}
+
+/**
+ * The wallet's CardsRelay orders, newest first.
+ */
+export function cardsrelayGiftCardOrders(walletId: string): Promise<Array<CardsRelayOrder>> {
+  return invoke<Array<CardsRelayOrder>>("cardsrelay_gift_card_orders", { walletId });
+}
+
+/**
+ * A CardsRelay order's status, cards and refunds.
+ */
+export function cardsrelayGiftCardDetails(walletId: string, orderId: string): Promise<CardsRelayOrderDetails> {
+  return invoke<CardsRelayOrderDetails>("cardsrelay_gift_card_details", { walletId, orderId });
+}
+
+/**
+ * Opens a CardsRelay card's verified HTTPS redemption page.
+ */
+export function cardsrelayGiftCardOpenClaim(walletId: string, orderId: string, card: number, host: string): Promise<null> {
+  return invoke<null>("cardsrelay_gift_card_open_claim", { walletId, orderId, card, host });
+}
+
+/**
+ * Removes a saved CardsRelay order from this wallet.
+ */
+export function cardsrelayGiftCardDeleteOrder(walletId: string, orderId: string): Promise<null> {
+  return invoke<null>("cardsrelay_gift_card_delete_order", { walletId, orderId });
+}
+
+/**
+ * Opens a Pay draft bound to a CardsRelay order.
+ */
+export function cardsrelayGiftCardDraft(walletId: string, orderId: string): Promise<number> {
+  return invoke<number>("cardsrelay_gift_card_draft", { walletId, orderId });
+}
+
+/**
+ * Broadcasts a Pay draft bound to a CardsRelay order.
+ */
+export function cardsrelayGiftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome> {
+  return invoke<BroadcastOutcome>("cardsrelay_gift_card_broadcast", { orderId, draft, prepared });
+}
+
+/**
  * The Bitrefill sign-in state for the wallet (guest, resumable, or signed in).
  */
 export function bitrefillGiftCardAccount(walletId: string): Promise<BitrefillAccount> {
@@ -5004,6 +5113,21 @@ export type CommandArgs = {
   ctx_gift_card_orders: { walletId: string };
   ctx_gift_card_draft: { walletId: string; orderId: string };
   ctx_gift_card_broadcast: { orderId: string; draft: number; prepared: number };
+  cardsrelay_gift_card_login: { email: string };
+  cardsrelay_gift_card_verify: { walletId: string; email: string; code: string };
+  cardsrelay_gift_card_account: { walletId: string };
+  cardsrelay_gift_card_sign_in: { walletId: string };
+  cardsrelay_gift_card_sign_out: { walletId: string };
+  cardsrelay_gift_card_merchants: {  };
+  cardsrelay_gift_card_logo: { merchantId: string };
+  cardsrelay_gift_card_merchant: { merchantId: string; name: string };
+  cardsrelay_gift_card_purchase: { walletId: string; merchantId: string; merchantName: string; cents: number };
+  cardsrelay_gift_card_orders: { walletId: string };
+  cardsrelay_gift_card_details: { walletId: string; orderId: string };
+  cardsrelay_gift_card_open_claim: { walletId: string; orderId: string; card: number; host: string };
+  cardsrelay_gift_card_delete_order: { walletId: string; orderId: string };
+  cardsrelay_gift_card_draft: { walletId: string; orderId: string };
+  cardsrelay_gift_card_broadcast: { orderId: string; draft: number; prepared: number };
   bitrefill_gift_card_account: { walletId: string };
   bitrefill_gift_card_resume: { walletId: string };
   bitrefill_gift_card_sign_in: { walletId: string };
@@ -5515,6 +5639,21 @@ export type CommandResults = {
   ctx_gift_card_orders: Array<CtxOrder>;
   ctx_gift_card_draft: number;
   ctx_gift_card_broadcast: BroadcastOutcome;
+  cardsrelay_gift_card_login: null;
+  cardsrelay_gift_card_verify: CardsRelayAccount;
+  cardsrelay_gift_card_account: CardsRelayAccount;
+  cardsrelay_gift_card_sign_in: CardsRelayAccount;
+  cardsrelay_gift_card_sign_out: CardsRelayAccount;
+  cardsrelay_gift_card_merchants: Array<CardsRelayMerchant>;
+  cardsrelay_gift_card_logo: string | null;
+  cardsrelay_gift_card_merchant: CardsRelayMerchant;
+  cardsrelay_gift_card_purchase: CardsRelayOrder;
+  cardsrelay_gift_card_orders: Array<CardsRelayOrder>;
+  cardsrelay_gift_card_details: CardsRelayOrderDetails;
+  cardsrelay_gift_card_open_claim: null;
+  cardsrelay_gift_card_delete_order: null;
+  cardsrelay_gift_card_draft: number;
+  cardsrelay_gift_card_broadcast: BroadcastOutcome;
   bitrefill_gift_card_account: BitrefillAccount;
   bitrefill_gift_card_resume: BitrefillAccount;
   bitrefill_gift_card_sign_in: BitrefillAccount;
@@ -6028,6 +6167,21 @@ export const COMMANDS: Record<CommandName, string> = {
   ctx_gift_card_orders: "gift_cards",
   ctx_gift_card_draft: "gift_cards",
   ctx_gift_card_broadcast: "gift_cards",
+  cardsrelay_gift_card_login: "gift_cards",
+  cardsrelay_gift_card_verify: "gift_cards",
+  cardsrelay_gift_card_account: "gift_cards",
+  cardsrelay_gift_card_sign_in: "gift_cards",
+  cardsrelay_gift_card_sign_out: "gift_cards",
+  cardsrelay_gift_card_merchants: "gift_cards",
+  cardsrelay_gift_card_logo: "gift_cards",
+  cardsrelay_gift_card_merchant: "gift_cards",
+  cardsrelay_gift_card_purchase: "gift_cards",
+  cardsrelay_gift_card_orders: "gift_cards",
+  cardsrelay_gift_card_details: "gift_cards",
+  cardsrelay_gift_card_open_claim: "gift_cards",
+  cardsrelay_gift_card_delete_order: "gift_cards",
+  cardsrelay_gift_card_draft: "gift_cards",
+  cardsrelay_gift_card_broadcast: "gift_cards",
   bitrefill_gift_card_account: "gift_cards",
   bitrefill_gift_card_resume: "gift_cards",
   bitrefill_gift_card_sign_in: "gift_cards",

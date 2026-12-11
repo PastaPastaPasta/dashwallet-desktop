@@ -419,6 +419,68 @@ export type Budget = { purpose: BudgetPurposeName, ceiling: string, spent: strin
  */
 export type BudgetPurposeName = "funding" | "credits" | "spend" | "crypto" | "masternode" | "voting";
 
+export type CardsRelayAccount = { "kind": "signedOut" } | { "kind": "canSignIn", email: string, } | { "kind": "signedIn", email: string, };
+
+export type CardsRelayCard = { number: string | null, pin: string | null,
+/**
+ * The host of the card's HTTPS redemption page.
+ */
+redeemHost: string | null,
+/**
+ * The code to enter on the redemption page.
+ */
+redeemChallenge: string | null, barcodeValue: string | null,
+/**
+ * How to draw `barcode_value`; `None` shows it as text.
+ */
+barcodeFormat: string | null, };
+
+/**
+ * One CardsRelay listing. The catalogue gives no amounts: `values`, `min`
+ * and `max` come with a merchant's details. `discount_bps` is the lowest
+ * saving of its amounts, negative for a card sold above face value.
+ */
+export type CardsRelayMerchant = { id: string, name: string, values: Array<number>, min: number | null, max: number | null, wholeDollarsOnly: boolean, discountBps: number, hasLogo: boolean,
+/**
+ * The card is issued a little after payment, not at once.
+ */
+delayed: boolean, range: boolean, };
+
+export type CardsRelayOrder = { id: string, merchantId: string, merchantName: string,
+/**
+ * The card's face value.
+ */
+cents: number,
+/**
+ * What CardsRelay charges for it, in US cents.
+ */
+paymentCents: number | null, discountBps: number | null, status: CardsRelayOrderStatus, reason: CardsRelayOrderReason | null, invoice: GiftInvoice | null, txid: string | null, paymentUnknown: boolean,
+/**
+ * Where CardsRelay sends any refund of this order.
+ */
+refundAddress: string | null, createdAt: number, expiresAt: number, };
+
+export type CardsRelayOrderDetails = { order: CardsRelayOrder, invoiceVerifiable: boolean,
+/**
+ * CardsRelay owes nothing more: the cards are issued and any refund is
+ * sent. An expired or underpaid order may still be paid or refunded.
+ */
+finished: boolean, cards: Array<CardsRelayCard>, refund: CardsRelayRefund | null, partialRefund: CardsRelayRefund | null, };
+
+export type CardsRelayOrderReason = "quoteExpired" | "underpaid" | "cancelled" | "refundPending" | "refunded" | "other";
+
+export type CardsRelayOrderStatus = "unpaid" | "paid" | "fulfilled" | "rejected" | "unknown";
+
+export type CardsRelayRefund = {
+/**
+ * CardsRelay has sent it; until then it is due.
+ */
+sent: boolean, txid: string | null, duffs: number | null, address: string | null,
+/**
+ * For a partial refund, how many of the cards ordered it covers.
+ */
+cards: number | null, };
+
 export type ChainLock = { height: number, blockHash: string, blockTime: number | null, };
 
 export type ChangePolicy = { "kind": "auto" } | { "kind": "address", address: string, };
@@ -5137,6 +5199,11 @@ ctxGiftCardsNetworks: Array<string>,
  * Bitrefill spends wallet funds and remains opt-in independently.
  */
 bitrefillGiftCardsNetworks: Array<string>,
+/**
+ * Networks on which CardsRelay gift cards are on: testnet until the
+ * user turns them off, mainnet only once the user turns them on.
+ */
+cardsrelayGiftCardsNetworks: Array<string>,
 /**
  * Networks on which the user enabled experimental WalletConnect.
  */
