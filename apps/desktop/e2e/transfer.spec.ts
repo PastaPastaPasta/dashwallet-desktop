@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { CORE_TO_PLATFORM_STAGES, PLATFORM_TO_CORE_STAGES, RESUME_PLATFORM_FUND_STAGES } from "../src/transfer/progress";
-import { authorize, fixtureUrl, fontsReady, openTransfer, trackPageErrors } from "./helpers";
+import { authorize, finishFromBalance, fixtureUrl, fontsReady, openTransfer, trackPageErrors } from "./helpers";
 import { amountsInClear, breakdownInPlace, callsOf, FEE_ON_NEXT_STEP, hold, lastGrant, moveProgressAt, reconciles, release, TRANSFER_STATES } from "./transfer";
 
 /** A Shielded address of the fixture's network, for Pay from Shielded. */
@@ -264,9 +264,9 @@ test.describe("Live transfer steps", () => {
 
   for (const stage of RESUME_PLATFORM_FUND_STAGES) {
     test(`Finish reports ${stage} on the existing lock`, async ({ page }) => {
-      await open(page, "paddr-fund-proof-waiting");
+      await open(page, "home-pending-fund-ask");
       await hold(page, "resume_platform_fund", stage);
-      await page.getByTestId("platform-fund-finish").click();
+      await finishFromBalance(page, "platform");
       await authorize(page);
       const list = page.getByTestId("platform-fund-progress");
       await expect(list.locator('[aria-current="step"]')).toHaveAttribute("data-stage", stage);
@@ -494,9 +494,9 @@ test.describe("Transfer grants", () => {
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
   });
 
-  test("a card's Finish opens Transfer at its route, with the one-duff grant", async ({ page }) => {
-    await open(page, "transfer-shield-pending");
-    await page.getByTestId("shielded-finish").click();
+  test("the Shielded sheet's Finish opens Transfer at its route, with the one-duff grant", async ({ page }) => {
+    await open(page, "home-pending-shield-ask");
+    await finishFromBalance(page, "shielded");
     await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "coreToShielded");
     await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-view", "steps");
     await authorize(page);
@@ -705,7 +705,7 @@ test.describe("Transfer quotes", () => {
     expect(await callsOf(page, "unshield_to_core")).toBe(0);
   });
 
-  test("an unseen result's Show on a card opens Transfer at that route's result", async ({ page }) => {
+  test("an unseen result's Show on Home opens Transfer at that route's result", async ({ page }) => {
     await open(page, "funded");
     await hold(page, "platform_move_to_core");
     await openTransfer(page, "platformToCore");
@@ -717,13 +717,13 @@ test.describe("Transfer quotes", () => {
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     await release(page);
     await expect(page.getByTestId("platform-move-unseen")).toBeVisible();
-    await page.getByTestId("platform-move-show").click();
+    await page.getByTestId("platform-move-unseen-action").click();
     await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "platformToCore");
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
   });
 
-  test("an unseen Shielded → Platform result holds the card's Finish and Pay from Shielded until it is seen", async ({ page }) => {
-    await open(page, "transfer-shield-pending");
+  test("an unseen Shielded → Platform result holds the sheet's Finish and Pay from Shielded until it is seen", async ({ page }) => {
+    await open(page, "home-pending-shield-ask");
     await hold(page, "unshield_to_platform");
     await openTransfer(page, "shieldedToPlatform");
     await page.getByTestId("transfer-amount").fill("0.5");
@@ -734,22 +734,24 @@ test.describe("Transfer quotes", () => {
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     await release(page);
     await expect(page.getByTestId("shielded-unseen")).toBeVisible();
-    await expect(page.getByTestId("shielded-finish")).toBeDisabled();
-    // Its reason is the card's own unseen line, not a second copy of it.
-    await expect(page.getByTestId("shielded-finish")).toHaveAttribute("aria-describedby", "shielded-unseen-line");
-    await expect(page.getByTestId("unfinished-card").locator(".dash-button-why")).toHaveCount(0);
+    await page.getByTestId("breakdown-shielded").click();
+    await expect(page.getByTestId("pending-finish")).toBeDisabled();
+    await expect(page.getByTestId("balance-info-sheet").locator(".dash-button-why")).toHaveText("Your Shielded move has an update.");
+    await page.keyboard.press("Escape");
     await page.getByTestId("sidebar-pay").click();
     await page.getByTestId("pay-address").fill(SHIELDED_TO);
     await page.getByTestId("pay-amount").fill("0.1");
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
     await expect(page.getByTestId("pay-problem")).toHaveText("Your last Shielded move has an update. Open it before you send from Shielded again.");
     await page.getByTestId("sidebar-home").click();
-    await page.getByTestId("shielded-show").click();
+    await page.getByTestId("shielded-unseen-action").click();
     await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "shieldedToPlatform");
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved to Platform");
     await page.getByTestId("shielded-done").click();
     // Seen: Finish and Pay from Shielded are offered again, and nothing ran in between.
-    await expect(page.getByTestId("shielded-finish")).toBeEnabled();
+    await page.getByTestId("breakdown-shielded").click();
+    await expect(page.getByTestId("pending-finish")).toBeEnabled();
+    await page.keyboard.press("Escape");
     expect(await callsOf(page, "resume_shield")).toBe(0);
     await page.getByTestId("sidebar-pay").click();
     await page.getByTestId("pay-address").fill(SHIELDED_TO);

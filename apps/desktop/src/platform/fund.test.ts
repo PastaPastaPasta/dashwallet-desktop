@@ -236,7 +236,7 @@ describe("the Add from Dash wallet flow", () => {
     const ctx = { request: flow.request, pending: [pendingFund({ txid: "other", duffs: 70_000_000 })] };
     expect(finishAfter(flow.error, ctx)).toBeNull();
     expect(fundErrorText(flow.error, credits, duffs, ctx)).toBe(
-      "This didn't finish. If Unfinished transfers on Home shows it, choose Finish there: it adds the same Dash, not more. Otherwise, try again.",
+      "This didn't finish. If Home shows it pending, finish it there. Otherwise, try again.",
     );
   });
 
@@ -257,14 +257,14 @@ describe("the Add from Dash wallet error texts", () => {
 
   it("has words for the too-many-coins and unfinished-add refusals", () => {
     expect(text(appError("credits.too_many_inputs", { kind: "number", value: 700 }))).toBe("That uses too many coins at once. Try a smaller amount.");
-    expect(text(appError("credits.fund_pending", { kind: "txid", txid: "ab" }))).toBe("An earlier move to Platform isn't finished. Finish it from Unfinished transfers on Home first.");
+    expect(text(appError("credits.fund_pending", { kind: "txid", txid: "ab" }))).toBe("An earlier move to Platform is still pending.");
     expect(text(appError("platform.feature_off", { kind: "feature", feature: "platform" }))).toBe("Nothing was sent: Dash Platform is off until you next start DashPay Desktop, and this needs it.");
   });
 
   it("a refused Finish names its own lock only while it can still be finished", () => {
     const ended = ["platform.needs_grant", "platform.lease_revoked", "platform.lease_expired"] as const;
     const resume = { kind: "resume", txid: "lock1" } as const;
-    const unknown = "This didn't finish. If Unfinished transfers on Home shows it, choose Finish there: it adds the same Dash, not more. Otherwise, try again.";
+    const unknown = "This didn't finish. If Home shows it pending, finish it there. Otherwise, try again.";
     for (const code of ended) {
       const e = appError(code);
       expect(finishAfter(e, { request: resume, pending: [pendingFund({ txid: "lock1" })] })?.action).toBe("finish");
@@ -305,11 +305,11 @@ describe("the Add from Dash wallet error texts", () => {
   });
 });
 
-describe("Home's Unfinished transfers rows for adds that are not applied", () => {
+describe("the actions of adds that are not applied", () => {
   const row = (state: PendingPlatformFund["state"], consumptionUnknown = false) => fundRowView({ duffs: 5_000, state, consumptionUnknown }, duffs);
 
   it("a lock that can be finished has Finish", () => {
-    for (const state of ["ready", "confirming"] as const) expect(row(state)).toEqual({ kind: "unfinished", text: "0.00005 tDASH was locked to add to Platform and is not applied yet.", action: "finish" });
+    for (const state of ["ready", "confirming"] as const) expect(row(state)).toEqual({ kind: "pending", text: "", action: "finish" });
   });
 
   it("a lock that may already be applied has Check again", () => {
@@ -329,5 +329,26 @@ describe("Add from Dash wallet refused by a network flag", () => {
   it("says Platform addresses are turned off for the addresses' own flag, and not active below their protocol version", () => {
     expect(fundErrorText(off("platform_address_sends"), n, n)).toBe("Platform addresses are turned off.");
     expect(fundErrorText(off("platform_addresses"), n, n)).toBe("Platform addresses are not active on this network yet.");
+  });
+});
+describe("the wallet's own finish of an add (finishQuietly)", () => {
+  it("applies the lock with no sheet, no prompt and no unseen result", async () => {
+    const { flow, calls } = setup();
+    expect(await flow.finishQuietly("lock1")).toEqual({ kind: "ran", outcome: APPLIED });
+    expect(calls).toEqual(["resume lock1 grant-1"]);
+    expect([flow.open, flow.step, flow.unseen, flow.grants.pending, flow.running]).toEqual([false, "form", false, null, false]);
+  });
+
+  it("calls nothing where the vault would ask for a credential", async () => {
+    const { flow, api } = setup({ encrypted: true });
+    expect(await flow.finishQuietly("lock1")).toEqual({ kind: "needsUser" });
+    expect([api.resumePlatformFund.mock.calls.length, flow.grants.pending]).toEqual([0, null]);
+  });
+
+  it("revokes the grant of a refused call", async () => {
+    const { flow, api, vault } = setup();
+    api.resumePlatformFund.mockRejectedValueOnce(appError("platform.broadcast_unknown"));
+    expect((await flow.finishQuietly("lock1")).kind).toBe("refused");
+    expect(vault.calls.revoked).toEqual(["grant-1"]);
   });
 });

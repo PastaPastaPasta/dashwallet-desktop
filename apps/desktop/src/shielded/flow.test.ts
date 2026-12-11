@@ -383,7 +383,7 @@ describe("shielded refusal copy", () => {
     expect(minimum("add", 20_000)).toBe("Too small to add: the smallest amount is 0.0002 tDASH.");
     expect(minimum("send", 2_000_000_000)).toBe("Too small: the smallest amount is 0.02 tDASH.");
     expect(text("shielded.invalid_address", { kind: "reason", reason: "x" })).toBe("Enter a Shielded address of this network.");
-    expect(text("shielded.shield_pending", { kind: "txid", txid: "t" })).toContain("Finish it");
+    expect(text("shielded.shield_pending", { kind: "txid", txid: "t" })).toBe("An earlier move into Shielded is still pending.");
     expect(text("platform.unavailable")).toBe("Dash Platform did not answer. Try again.");
   });
 
@@ -645,4 +645,39 @@ describe("a move ends on Platform's confirmation; the balance refreshes after it
     stop();
   });
 
+});
+
+describe("the wallet's own finish of a lock (finishQuietly)", () => {
+  it("applies the lock with no sheet, no prompt and no unseen result", async () => {
+    const { flow, calls } = setup();
+    const settled = vi.fn();
+    const off = onShieldedSettled(settled);
+    expect(await flow.finishQuietly("lock1")).toEqual({ kind: "ran", outcome: APPLIED });
+    expect(calls).toEqual(["resume lock1 grant-1"]);
+    expect([flow.open, flow.step, flow.unseen, flow.grants.pending, flow.running]).toEqual([false, "form", false, null, false]);
+    await vi.waitFor(() => expect(settled).toHaveBeenCalled());
+    off();
+  });
+
+  it("calls nothing where the vault would ask for a credential", async () => {
+    const { flow, api } = setup({ encrypted: true });
+    expect(await flow.finishQuietly("lock1")).toEqual({ kind: "needsUser" });
+    expect([api.resumeShield.mock.calls.length, flow.grants.pending, flow.open]).toEqual([0, null, false]);
+  });
+
+  it("stands aside while another call runs", async () => {
+    const { flow, api } = setup();
+    flow.running = true;
+    expect(await flow.finishQuietly("lock1")).toEqual({ kind: "busy" });
+    expect(api.resumeShield).not.toHaveBeenCalled();
+  });
+
+  it("revokes the grant of a refused call and reports the refusal", async () => {
+    const { flow, api, vault } = setup();
+    const refusal = appError("platform.broadcast_unknown");
+    api.resumeShield.mockRejectedValueOnce(refusal);
+    expect(await flow.finishQuietly("lock1")).toEqual({ kind: "refused", error: refusal, ran: true });
+    expect(vault.calls.revoked).toEqual(["grant-1"]);
+    expect([flow.step, flow.unseen]).toEqual(["form", false]);
+  });
 });
