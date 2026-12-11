@@ -112,12 +112,12 @@ describe("the From step (C-funding P16)", () => {
   });
 
   it("leaves Accept and pay to the Dash wallet", () => {
-    expect(fromRows({ ...base, acceptsToo: true }).find((r) => r.source === "platform")?.reason).toBe("Accept and send can only use your Dash wallet balance.");
+    expect(fromRows({ ...base, acceptsToo: true }).find((r) => r.source === "platform")?.reason).toBe("Accept and pay can only use your Dash wallet balance.");
   });
 
   it("says an empty balance has nothing to pay with, in MG's words", () => {
     expect(fromRows({ ...base, platform: 0 }).find((r) => r.source === "platform")?.reason).toBe("No balance to send from.");
-    expect(fromRows({ ...base, platform: 0, acceptsToo: true }).find((r) => r.source === "platform")?.reason).toBe("Accept and send can only use your Dash wallet balance.");
+    expect(fromRows({ ...base, platform: 0, acceptsToo: true }).find((r) => r.source === "platform")?.reason).toBe("Accept and pay can only use your Dash wallet balance.");
   });
 
   it("shows no balance in discreet mode or while unread", () => {
@@ -146,7 +146,7 @@ describe("a Shielded payment waiting on a hold", () => {
     expect(shielded({ shielded: 0, shieldedHold: hold })).toBe(HELD);
     expect(shielded({ shielded: 0 })).toBe("No balance to send from.");
     expect(shielded({ shieldedHold: hold })).toBeNull();
-    expect(shielded({ shielded: 0, shieldedHold: hold, acceptsToo: true })).toBe("Accept and send can only use your Dash wallet balance.");
+    expect(shielded({ shielded: 0, shieldedHold: hold, acceptsToo: true })).toBe("Accept and pay can only use your Dash wallet balance.");
     expect(fromRows({ ...base, live, platform: 0, shieldedHold: hold }).find((r) => r.source === "platform")?.reason).toBe("No balance to send from.");
   });
 

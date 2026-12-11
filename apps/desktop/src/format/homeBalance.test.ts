@@ -36,7 +36,7 @@ describe("Home's balance", () => {
     expect(b.pools.core).toBe(4 * COIN);
     expect(b.total).toBe(9.5 * COIN);
     expect(corePools(withPending).core).toBe(3 * COIN);
-    expect(coreSubtitle(withPending, fmt, "Dash wallet")).toBe("1.00 pending · 0.50 held");
+    expect(coreSubtitle(withPending, fmt, "Dash")).toBe("1.00 pending · 0.50 held");
     expect(coreDetails(withPending, fmt)).toBe(
       "Included in your balance while it confirms · Not included until it's confirmed",
     );
@@ -46,13 +46,13 @@ describe("Home's balance", () => {
     expect(r.pools.core).toBe(3.5 * COIN);
     expect(r.total).toBe(3.5 * COIN);
     expect(corePools(withRestoreHold).core).toBe(3 * COIN);
-    expect(coreSubtitle(withRestoreHold, fmt, "Dash wallet")).toBe("0.50 pending · 1.50 held");
+    expect(coreSubtitle(withRestoreHold, fmt, "Dash")).toBe("0.50 pending · 1.50 held");
 
     const onlyRestoreHold = { ...core, coinjoin: 0, unconfirmed: COIN, restoreHeld: COIN };
     const ro = homeBalance(onlyRestoreHold, 0, 0);
     expect(ro.pools.core).toBe(3 * COIN);
     expect(ro.total).toBe(3 * COIN);
-    expect(coreSubtitle(onlyRestoreHold, fmt, "Dash wallet")).toBe("1.00 held");
+    expect(coreSubtitle(onlyRestoreHold, fmt, "Dash")).toBe("1.00 held");
   });
 
   it("moves the CoinJoin pool out of Core without changing the hero total, as Mixing until a status says what is fully mixed", () => {
@@ -106,11 +106,11 @@ describe("Home's balance", () => {
   });
 
   it("names what is pending, immature and locked under the Core row", () => {
-    expect(coreSubtitle(core, fmt, "Dash wallet")).toBe("1.00 pending");
+    expect(coreSubtitle(core, fmt, "Dash")).toBe("1.00 pending");
     expect(coreDetails(core, fmt)).toBe("Included in your balance while it confirms");
     const held = { ...core, unconfirmed: 0, immature: 2 * COIN, locked: 10 * COIN };
-    expect(coreSubtitle(held, fmt, "Dash wallet")).toBe("2.00 immature · 10.00 locked");
-    expect(coreSubtitle({ ...held, immature: 0, locked: 0 }, fmt, "Dash wallet")).toBe("Dash wallet");
+    expect(coreSubtitle(held, fmt, "Dash")).toBe("2.00 immature · 10.00 locked");
+    expect(coreSubtitle({ ...held, immature: 0, locked: 0 }, fmt, "Dash")).toBe("Dash");
     expect(coreDetails(held, fmt)).toBe("2.00 immature · 10.00 locked");
   });
 

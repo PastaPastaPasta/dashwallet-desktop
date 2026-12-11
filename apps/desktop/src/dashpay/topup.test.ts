@@ -142,8 +142,8 @@ describe("the top-up sheet (IOS-069, AND-078)", () => {
     expect(topUpErrorText(insufficient, amount)).toBe("Not enough Dash: 0.0500226 tDASH needed, 0.01 tDASH available.");
     expect(topUpErrorText(insufficient, amount, true)).toBe("Not enough Dash: 0.0500226 tDASH needed.");
     expect(topUpErrorText(appError("credits.below_minimum", { kind: "limit", duffs: 1_000_000 }), amount)).toBe("The smallest top-up is 0.01 tDASH.");
-    expect(topUpErrorText(appError("platform.context_unavailable"), amount)).toBe("Waiting for the network to sync and verify this identity. Try again shortly.");
-    expect(topUpErrorText(appError("platform.trust_mismatch"), amount)).toBe("This identity's data could not be verified against the network. Nothing was paid.");
+    expect(topUpErrorText(appError("platform.context_unavailable"), amount)).toBe("Still syncing. Try again shortly.");
+    expect(topUpErrorText(appError("platform.trust_mismatch"), amount)).toBe("Couldn't verify with the network. Nothing was paid.");
     expect(topUpErrorText(appError("platform.will_be_sent"), amount)).toBe("The payment is still being sent. Try again in a minute.");
     expect(topUpErrorText(appError("rescan_interrupted"), amount)).toBe("The last check was interrupted. Finish it in Repair ▸ Rescan before sending.");
   });

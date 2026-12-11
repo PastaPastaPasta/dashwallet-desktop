@@ -79,7 +79,7 @@ describe("C1, C2 (D5, F7): the claim's own row comes before the status", () => {
 
   it("C1: the progress screen steps say what a claim does (D10)", () => {
     expect(screenModel(row({ phase: "draft" }), screen).step).toEqual({ n: 1, text: "Checking the invitation" });
-    expect(screenModel(row(), screen).step).toEqual({ n: 2, text: "Creating identity" });
+    expect(screenModel(row(), screen).step).toEqual({ n: 2, text: "Creating your account" });
     expect(screenModel(row({ phase: "nameRequested", identity: BOB }), screen).step?.n).toBe(3);
   });
 

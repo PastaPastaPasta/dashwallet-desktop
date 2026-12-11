@@ -63,11 +63,11 @@ export const pay = {
     recordUnreadable:
       "Quit DashPay Desktop and open it again.",
     contactLocked: "Another payment to this contact may have been sent. Try again once it's settled.",
-    pendingIncoming: "Accept the contact request first, or use Accept and send.",
+    pendingIncoming: "Accept the contact request first, or use Accept and pay.",
     privateRequest: "They sent you a private contact request, which this version can't pay. You can ignore it in Contacts.",
     ineligible: "This contact cannot be paid now.",
     self: "This is you.",
-    noIdentity: "Your DashPay identity is not available. Try again once DashPay has synced.",
+    noIdentity: "Your DashPay account isn't available. Try again once DashPay has synced.",
     platformUnreachable: "Could not reach Dash Platform. Try again.",
     /** A contact payment whose contact's data the wallet could not check in time (H-09). */
     contactUnchecked: "This contact can't be checked yet. Try again in a few minutes.",
@@ -279,8 +279,8 @@ export const pay = {
     checkingContact: "Checking contact…",
     /** While Create Unsigned works: nothing is signed or sent. */
     creatingUnsigned: "Creating the unsigned transaction…",
-    acceptAndPay: "Accept and send",
-    acceptAndPayCountdown: "Accept and send ({secs})",
+    acceptAndPay: "Accept and pay",
+    acceptAndPayCountdown: "Accept and pay ({secs})",
     send: "Send",
     sendCountdown: "Send ({secs})",
   },
@@ -393,7 +393,7 @@ export const pay = {
     noOneFound: "No one found",
     searchFailed: "Could not search",
     peopleFound: { one: "{count} person found on DashPay", other: "{count} people found on DashPay" },
-    rowAcceptAndPay: "Accept and send",
+    rowAcceptAndPay: "Accept and pay",
     rowBroken: "Payments cannot be sent right now",
     foundSend: "You can pay {name} once they accept your contact request.",
     foundRequested: "Contact request sent. You can pay {name} once they accept.",
@@ -406,7 +406,7 @@ export const pay = {
       paymentLockPlatform: "A payment to this contact from your Platform balance may have been sent.",
       paymentLockShielded: "A payment to this contact from your Shielded balance may have been sent.",
       mixingOnly: "The wallet is unlocked for mixing only. Unlock it fully to pay.",
-      request: "They sent you a contact request. Accept and send accepts it and pays in one step.",
+      request: "They sent you a contact request. Accept and pay accepts it and pays in one step.",
     },
     resolve: {
       sent: "The payment was sent. You can pay this contact again.",
@@ -446,7 +446,7 @@ export const pay = {
     checkAgain: "Check again",
     unlock: "Unlock",
     pay: "Send to {name}",
-    acceptAndPay: "Accept and send",
+    acceptAndPay: "Accept and pay",
     unverified: "Unverified",
     /** The "From" step (C-funding D-C5, P16): each form starts on a source that can pay, never remembered. */
     from: {
@@ -466,7 +466,7 @@ export const pay = {
       mixedAvailable: "{amount} available to send",
       notOffered: "Not available on this network yet.",
       empty: "No balance to send from.",
-      acceptsToo: "Accept and send can only use your Dash wallet balance.",
+      acceptsToo: "Accept and pay can only use your Dash wallet balance.",
       /** `name` the payee, `amount` and `received` with their unit, `source` a row's label. */
       confirm: "Send {amount} to {name} from your {source}. They receive about {received}. Network fee {fee}.",
       /** `total` the amount and the network fee, with its unit. */

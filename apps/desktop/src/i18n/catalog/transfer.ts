@@ -12,7 +12,7 @@ export const transfer = {
   destinationDescription: {
     mixing: "Mix Dash with CoinJoin.",
     shielded: "Hold Dash for private payments.",
-    platform: "Hold Dash on Platform to top up your DashPay identity.",
+    platform: "Hold Dash on Platform to top up your DashPay balance.",
   },
   unknownBalance: "—",
   /** A phone's ⓘ beside a route's one-line intro: how the move works. */
@@ -407,7 +407,7 @@ export const transfer = {
       receive: "You receive about",
       to: "To",
       memo: "Memo",
-      slow: "Making the private proof takes up to a minute. Keep DashPay Desktop open.",
+      slow: "This takes up to a minute. Keep DashPay Desktop open.",
       slowFirst: "The first Shielded payment takes a little longer.",
       back: "Back",
       go: "Confirm",

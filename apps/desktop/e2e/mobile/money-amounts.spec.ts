@@ -182,9 +182,9 @@ test("Transfer: Dash by name, one plain line, how it works behind ⓘ", async ({
   const sheet = page.getByTestId("transfer-sheet");
   await expect(sheet).toContainText("Move Dash into Shielded to pay privately.");
   await expect(sheet).not.toContainText("It is locked first");
-  await expect(sheet).not.toContainText("Dash wallet");
+  await expect(sheet).not.toContainText("Dash");
   await page.getByTestId("transfer-how").tap();
-  await expect(page.getByTestId("transfer-how-text")).toContainText("locked on the Dash network first");
+  await expect(page.getByTestId("transfer-how-text")).toContainText("usually within a minute");
 });
 
 test("the phone's new controls take at least a 44 pt press", async ({ page }) => {

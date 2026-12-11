@@ -93,7 +93,7 @@ test.describe("Layout stability across results and loading states", () => {
     await openToolsTab(page, "psbt");
     await fontsReady(page);
 
-    const externalCard = [page.getByTestId("psbt-external-signer-not-yet")];
+    const externalCard = [page.getByTestId("psbt-load-text")];
     const beforeError = await boxesOf(externalCard);
     await page.getByTestId("psbt-paste").fill("not base64!");
     await page.getByTestId("psbt-load-text").click();

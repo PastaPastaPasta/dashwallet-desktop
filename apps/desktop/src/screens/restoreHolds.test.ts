@@ -101,7 +101,7 @@ describe("a coin a restored payment still holds (H1)", () => {
     const spendable = (await coinsOf()).filter((u) => notSelectable(u) === null).reduce((n, u) => n + u.amount, 0);
     expect(b.confirmed).toBe(spendable);
     expect(homeBalance(b, "absent", "absent").pools.core).toBe(b.confirmed + before.unconfirmed);
-    expect(coreSubtitle(b, (d) => String(d), "Dash wallet")).toBe(
+    expect(coreSubtitle(b, (d) => String(d), "Dash")).toBe(
       `${t("home.core.pending", { amount: String(before.unconfirmed) })}${t("home.core.separator")}${t("home.core.pendingExcluded", { amount: String(held.amount) })}`,
     );
   });

@@ -64,7 +64,7 @@ test.describe("a contact's page", () => {
     await openContact(page, "Bob Builder");
     const id = page.getByTestId("contact-detail-identity");
     const text = (await id.locator(".copy-value > :first-child").boundingBox())!;
-    const button = (await id.getByRole("button", { name: "Copy identity" }).boundingBox())!;
+    const button = (await id.getByRole("button", { name: "Copy DashPay ID" }).boundingBox())!;
     expect(Math.abs(text.y + text.height / 2 - (button.y + button.height / 2))).toBeLessThan(3);
   });
 

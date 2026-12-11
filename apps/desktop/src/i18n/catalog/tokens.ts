@@ -7,7 +7,7 @@ export const tokens = {
   error: "Couldn't read token balances from Dash Platform. Try again in a moment.",
   retry: "Try again",
   empty: "No tokens on the list yet",
-  emptyText: "Add a token by its ID to see this identity's balance.",
+  emptyText: "Add a token by its ID to see your balance.",
   add: "Add token",
   unnamed: "Unnamed token",
   unknownBalance: "Not checked",

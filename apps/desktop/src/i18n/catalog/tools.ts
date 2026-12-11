@@ -31,8 +31,6 @@ export const tools = {
     loading: "Reading the node information",
     loadFailed: "The node information could not be read: {error}",
     requiresFullNode: "Requires full-node data source",
-    networkTraffic: "Network traffic",
-    networkTrafficSoon: "Network traffic details are coming soon.",
     connectionsValue: "{total} (In: {inCount} / Out: {outCount})",
     masternodeCounts: "Total: {total} (Enabled: {enabled})",
     sections: {
@@ -342,8 +340,6 @@ export const tools = {
     finishTitle: "Finish transfers",
     finishHint: "Finishes registrations, top-ups and moves whose payment was sent but never completed. Nothing more is paid.",
     finishButton: "Finish transfers",
-    assetLocksTitle: "Asset locks",
-    assetLocksSoon: "Sending or cancelling unfinished transfers is coming soon.",
     errors: {
       spvRunning: "Stop syncing first.",
       spvNotRunning: "Sync is not running.",
@@ -469,8 +465,6 @@ export const tools = {
     save: "Save…",
     /** Phone: the PSBT through the share sheet (a phone has no folder to save it in). */
     share: "Share",
-    externalSignerTitle: "External signer",
-    externalSignerSoon: "Signing with a hardware wallet is coming soon.",
     sends: " * Sends {amount} to {to}",
     "sends@mobile": "Sends {amount} to {to}",
     sendsOwn: " * Sends {amount} to {to} (own address)",

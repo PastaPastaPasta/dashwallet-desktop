@@ -91,7 +91,7 @@ describe("connect.failed's detail", () => {
   });
 
   it("adds what is on the identity only where the engine proved it, never after notConfirmed", () => {
-    const added = "The keys were added to your identity.";
+    const added = "The keys were added.";
     const suffix = (failure: string) => {
       const text = connectErrorText(err("connect.failed", { kind: "connectFailure", failure } as AppError["data"]), "testnet");
       return text.endsWith(added) ? "added" : null;
@@ -112,7 +112,7 @@ describe("connect.failed's detail", () => {
     expect(FAILURE_KEYS).toEqual(pinned);
     for (const [failure, keys] of Object.entries(pinned)) expect([failure, suffix(failure)]).toEqual([failure, keys]);
     expect(connectErrorText(err("connect.failed", { kind: "connectFailure", failure: "scopeChanged" }), "testnet")).toBe(
-      "Sign-in didn't finish: the app changed its contracts or keys on Dash Platform after your keys were added. The keys were added to your identity.",
+      "Sign-in didn't finish: the app changed its contracts or keys on Dash Platform after your keys were added. The keys were added.",
     );
   });
 });
@@ -126,7 +126,7 @@ describe("refusals", () => {
     );
     expect(connectErrorText(err("connect.network"), "testnet")).toBe("Couldn't check this request with Platform. Try again.");
     expect(connectErrorText(err("connect.credits", { kind: "credits", needed: "120000000", available: "4000000" }), "testnet")).toBe(
-      "Your identity needs 116000 more to add these keys. Top up its DashPay balance, then try again.",
+      "You need 116000 more in your DashPay balance. Top up, then try again.",
     );
     expect(connectErrorText(err("platform.unavailable"), "testnet")).toContain("Dash Platform isn't available right now");
     expect(connectErrorText(err("platform.restored"), "testnet")).toContain("Finish checking the restored wallet data");
@@ -758,7 +758,7 @@ describe("the flow over the fixture", () => {
     expect(t("dashpay.connect.deniedAfterApprove")).toBe(
       "You declined. Keys from your earlier approval may already be with the app.",
     );
-    expect(t("dashpay.connect.denied")).toBe("You declined this sign-in request. Nothing was added to your identity.");
+    expect(t("dashpay.connect.denied")).toBe("You declined. Nothing was added.");
   });
 
   it("a refusal shows its code's text", async () => {
@@ -786,10 +786,10 @@ describe("the flow over the fixture", () => {
   it("a credit shortfall keeps the sheet open, Approve off", async () => {
     const { flow } = await open("credits");
     expect([flow.phase, flow.quote]).toEqual(["sheet", null]);
-    expect(connectErrorText(flow.quoteError, "testnet")).toMatch(/^Your identity needs \d+ more to add these keys/);
+    expect(connectErrorText(flow.quoteError, "testnet")).toMatch(/^You need \d+ more in your DashPay balance/);
     await flow.requote();
     expect([flow.phase, flow.quote, flow.quoting]).toEqual(["sheet", null, false]);
-    expect(connectErrorText(flow.quoteError, "testnet")).toMatch(/^Your identity needs \d+ more to add these keys/);
+    expect(connectErrorText(flow.quoteError, "testnet")).toMatch(/^You need \d+ more in your DashPay balance/);
   });
 
   it("carries token-cost state on the sheet: none for ok, named for tokenCost, unknown for tokenCostUnknown", async () => {

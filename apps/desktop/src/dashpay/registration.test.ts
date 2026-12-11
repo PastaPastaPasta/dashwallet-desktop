@@ -182,7 +182,7 @@ describe("C-funding F20: Confirm from the Shielded balance", () => {
   });
 
   it("drops the credits-left clause at or below zero", () => {
-    expect(confirmModel(shielded("0", "0"), amount, VOTE).lines[2]).toBe("Your identity starts with 0.007 tDASH. The username and profile are paid from it.");
+    expect(confirmModel(shielded("0", "0"), amount, VOTE).lines[2]).toBe("The username and profile are paid from 0.007 tDASH.");
   });
 
   it("a contested name adds the voting line", () => {
@@ -316,7 +316,7 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
       actions: [{ kind: "wallet", label: "Go to wallet" }],
     });
     const taken = screenModel(row({ phase: "done", waiting: null, identity: "A", nameFailure: "name.taken" }), I);
-    expect(taken).toMatchObject({ kind: "nameFailed", title: "Your identity is ready", lines: ["@alice could not be registered. Username was taken by another user."] });
+    expect(taken).toMatchObject({ kind: "nameFailed", title: "Your account is ready", lines: ["@alice could not be registered. Username was taken by another user."] });
     expect(taken.actions.map((a) => a.kind)).toEqual(["another"]);
     expect(kinds(row({ phase: "done", waiting: null }), { ...I, contestPending: true, contestEndsAt: 7 })).toEqual(["voting", "done", "votingInfo"]);
     expect(screenModel(row({ phase: "contested", waiting: null, contestEndsAt: 9 }), I).lines).toEqual([REG_COPY.voting.message("alice"), "Results on day 9."]);

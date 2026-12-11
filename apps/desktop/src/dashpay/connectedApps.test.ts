@@ -179,7 +179,7 @@ describe("Disconnect confirm with fee, passphrase, success and errors", () => {
     fixture.world.disconnectOutcome = "credits";
     await model.openDisconnect(yappr);
     expect(model.quote).toBeNull();
-    expect(disconnectErrorText(model.quoteError)).toContain("more to disable these keys");
+    expect(disconnectErrorText(model.quoteError)).toContain("to disable these keys");
 
     // Not confirmed at disconnect time: shows plain error, refreshes list, and keeps the row in the list.
     fixture.world.disconnectOutcome = "ok";

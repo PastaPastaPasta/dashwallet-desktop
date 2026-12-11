@@ -267,7 +267,7 @@ describe("D4 steps and D5 failure copy", () => {
   it("counts Android's three steps; a failure counts as the phase it stopped in", () => {
     expect(stepOf("draft", null).n).toBe(1);
     expect(stepOf("fundingSent", null).n).toBe(1);
-    expect(stepOf("proofWaiting", null)).toEqual({ n: 2, text: "Creating identity" });
+    expect(stepOf("proofWaiting", null)).toEqual({ n: 2, text: "Creating your account" });
     expect(stepOf("identityRegistered", null).n).toBe(3);
     expect(stepOf("failed", failure("x", { phase: "proofWaiting" })).n).toBe(2);
     expect(stepOf("failed", null).n).toBe(3);
@@ -275,7 +275,7 @@ describe("D4 steps and D5 failure copy", () => {
 
   it("DP5-03 D10: a claim checks, then creates the identity; nothing is paid", () => {
     expect(stepOf("draft", null, true)).toEqual({ n: 1, text: "Checking the invitation" });
-    expect(stepOf("keysPrepared", null, true)).toEqual({ n: 2, text: "Creating identity" });
+    expect(stepOf("keysPrepared", null, true)).toEqual({ n: 2, text: "Creating your account" });
     expect(stepOf("identityRegistered", null, true)).toEqual({ n: 3, text: "Registering username" });
     expect(stepOf("failed", failure("x", { phase: "keysPrepared" }), true).n).toBe(2);
     expect(stepOf("draft", null).text).toBe("Processing payment");

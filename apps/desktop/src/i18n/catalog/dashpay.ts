@@ -4,11 +4,11 @@ export const dashpay = {
   /** The DashPay card on Home and the Join page, by state. `username` is "@" and the name. */
   card: {
     error: { title: "Could not read DashPay's state", message: "Your wallet works as usual.", action: "Try again" },
-    looking: { title: "Looking for your DashPay identity…" },
+    looking: { title: "Looking for your DashPay account…" },
     notStarted: { title: "DashPay has not started", message: "It starts when the wallet connects to the Dash network." },
-    unlockToLook: { title: "Unlock to look for your DashPay identity", message: "DashPay looks for your identity once the wallet is fully unlocked." },
-    lookFailed: { title: "Could not finish looking for your DashPay identity", message: "DashPay Desktop looks again the next time it starts." },
-    unverified: { title: "Could not confirm your DashPay identity", message: "Its keys could not be checked against this wallet's recovery phrase." },
+    unlockToLook: { title: "Unlock to find your DashPay account", message: "DashPay finds your account once the wallet is unlocked." },
+    lookFailed: { title: "Couldn't find your DashPay account", message: "DashPay Desktop looks again the next time it starts." },
+    unverified: { title: "Couldn't confirm your DashPay account", message: "Its keys could not be checked against this wallet's recovery phrase." },
     join: { title: "Get a DashPay username", message: "Pay friends by name instead of an address.", action: "Join DashPay" },
     joinWaiting: {
       note: "Available after sync finishes",
@@ -36,7 +36,7 @@ export const dashpay = {
       temporary: "Until then you are {username}.",
       action: "What is username voting?",
     },
-    noUsername: { title: "Finish username registration", message: "Your identity is ready. Use its existing DashPay balance to register a username.", action: "Choose a username" },
+    noUsername: { title: "Finish username registration", message: "Your account is ready. Use its DashPay balance to register a username.", action: "Choose a username" },
     lowCredits: {
       title: "Your DashPay balance is low",
       message: "Top up your username's DashPay balance to keep editing your profile and adding contacts.",
@@ -86,7 +86,7 @@ export const dashpay = {
     progress: "Registration progress",
     checkingInvitation: "Checking the invitation",
     payment: "Processing payment",
-    identity: "Creating identity",
+    identity: "Creating your account",
     username: "Registering username",
   },
   /** What a running registration waits for. */
@@ -142,8 +142,8 @@ export const dashpay = {
   /** An invitation claim's refusals. */
   refusal: {
     hasIdentity: "This wallet already has a DashPay username. Use the invitation with another wallet.",
-    claimed: { title: "This invitation has already been used", text: "Each invitation creates one identity. Ask for a new one." },
-    claimedSentence: "This invitation has already been used. Each invitation creates one identity. Ask for a new one.",
+    claimed: { title: "This invitation has already been used", text: "Ask for a new one." },
+    claimedSentence: "This invitation has already been used. Ask for a new one.",
     expired: { title: "This invitation is no longer saved", text: "Open the invitation link again." },
     expiredSentence: "This invitation is no longer saved. Open the invitation link again.",
     invalid: "This invitation link is not valid",
@@ -178,13 +178,13 @@ export const dashpay = {
     joined: "You have joined DashPay.",
     shieldedReadiness: {
       title: "Private funding readiness",
-      ready: "Shielded funds are ready to pay for this identity.",
-      waiting: "Shielded funds need a little more preparation before they can pay for this identity.",
+      ready: "Your Shielded funds are ready to pay.",
+      waiting: "Your Shielded funds need a little longer before they can pay.",
       poolNotes: "{notes} / {required} Shielded notes",
       checks: {
         poolActive: { title: "Shielded pool", ready: "Available", notReady: "Unavailable on this network" },
         featureOn: { title: "Private registration", ready: "Supported", notReady: "Not supported on this network" },
-        denomination: { title: "Registration amount", ready: "A matching denomination is available", notReady: "Waiting for a matching denomination" },
+        denomination: { title: "Registration amount", ready: "A matching amount is ready", notReady: "Waiting for a matching amount" },
         balance: { title: "Shielded balance", ready: "Enough funds", notReady: "Add more Shielded funds" },
         noUnsettledSpend: { title: "Pending spends", ready: "None pending", notReady: "Wait for the pending spend to finish" },
         synced: { title: "Shielded sync", ready: "Up to date", notReady: "Wait for Shielded to sync" },
@@ -344,7 +344,7 @@ export const dashpay = {
       available: "Username available",
       contestOpen: "Someone already asked for this username. You can ask too, and the network votes.",
       taken: "Username taken",
-      alreadyOwned: "This identity already owns this username",
+      alreadyOwned: "You already own this username",
       locked: "This username is blocked",
       invalid: "This username is not valid",
       unknown: "Could not check availability. You can still continue.",
@@ -387,7 +387,7 @@ export const dashpay = {
         fee: "Network fee: about {fee}.",
         starts: "The username and profile are paid from {start}. About {left} stays in your DashPay balance for contacts and profile changes.",
         /** `starts` when nothing is left after the username and profile. */
-        startsNoneLeft: "Your identity starts with {start}. The username and profile are paid from it.",
+        startsNoneLeft: "The username and profile are paid from {start}.",
         change: "{change} returns to your Shielded balance after the next sync.",
         whole: "This uses your whole Shielded balance.",
       },
@@ -424,7 +424,7 @@ export const dashpay = {
     /** Completion of an extra username added to an existing identity. */
     extraDone: {
       title: "Added {username}",
-      message: "{username} is now registered to your identity. You can choose your primary username in My Profile.",
+      message: "{username} is now yours. Choose your main username in My Profile.",
       backToProfile: "Back to My Profile",
       backToIdentities: "Back to Identities",
     },
@@ -435,7 +435,7 @@ export const dashpay = {
       share: { title: "Share my username", text: "Show my QR code or copy my link." },
     },
     nameFailed: {
-      title: "Your identity is ready",
+      title: "Your account is ready",
       /** `why` is a sentence. */
       message: "{username} could not be registered. {why}",
       another: "Choose another username",
@@ -529,8 +529,8 @@ export const dashpay = {
     editProfile: "Edit Profile",
     share: "Share Username",
     usernames: "Usernames",
-    identity: "Identity",
-    copyIdentityId: "Copy identity ID",
+    identity: "DashPay ID",
+    copyIdentityId: "Copy DashPay ID",
     noUsername: "No username",
     /** The requested name while its vote runs and no other name is held. */
     contested: "{username} · Pending",
@@ -542,7 +542,7 @@ export const dashpay = {
     primaryName: "Primary",
     setPrimary: "Set as primary",
     setPrimaryFor: "Set {username} as primary",
-    primaryNotOwned: "This identity no longer owns this username.",
+    primaryNotOwned: "You no longer own this username.",
     primaryFailed: "Could not change your primary username. Try again.",
     /** A top-up waiting to be added. `amount` is an amount with its unit. */
     pending: {
@@ -665,8 +665,8 @@ export const dashpay = {
       credits: "Your DashPay balance is too low. Top it up and try again.",
       unavailable: "Could not reach Dash Platform. Try again.",
       unlock: "Unlock the wallet and try again.",
-      context: "Waiting for the network to sync and verify this identity. Try again shortly.",
-      trust: "This identity's data could not be verified against the network. Nothing was changed.",
+      context: "Still syncing. Try again shortly.",
+      trust: "Couldn't verify your profile with the network. Nothing was changed.",
       grant: "The cost went above what you approved.",
       dialog: "The file dialog could not be shown.",
       fileRead: "The file could not be read.",
@@ -700,7 +700,7 @@ export const dashpay = {
       cancel: "Cancel",
     },
     confirm: {
-      message: "You have chosen to top up your identity. The following amount will be deducted from your balance.",
+      message: "This amount is taken from your balance.",
       amount: "Amount",
       fee: "Top-up fee",
       total: "Total",
@@ -756,7 +756,7 @@ export const dashpay = {
       },
       done: {
         title: "Funds on Platform",
-        text: "Your Shielded funds arrived at your Platform address. Topping up your identity now.",
+        text: "Your Shielded funds arrived. Topping up now.",
       },
     },
     /** As `transfer.status`, for a top-up from the Platform addresses. */
@@ -769,7 +769,7 @@ export const dashpay = {
     /** A top-up from the Platform addresses. `identity` is the username or "your identity"; `amount`,
      * `total` and `fee` are amounts; `address` is the address the fee is taken from. */
     fromPlatform: {
-      you: "your identity",
+      you: "your DashPay balance",
       confirm: "Top up {identity} with {amount} from Platform? About {total} leaves it, including a fee of about {fee} from {address}.",
       fee: "Estimated Platform fee",
       pending: {
@@ -798,8 +798,8 @@ export const dashpay = {
       coinsLocked: "The coins to pay with are held by another payment.",
       maybeSent: "The payment may have been sent. Open Tools ▸ Repair to settle it; you can top up again once it has.",
       willBeSent: "The payment is still being sent. Try again in a minute.",
-      context: "Waiting for the network to sync and verify this identity. Try again shortly.",
-      trust: "This identity's data could not be verified against the network. Nothing was paid.",
+      context: "Still syncing. Try again shortly.",
+      trust: "Couldn't verify with the network. Nothing was paid.",
       unavailable: "Dash Platform did not answer. Try again.",
       signer: "Unlock the wallet fully and try again.",
       grantExceeded: "The cost went above what you approved.",
@@ -871,12 +871,12 @@ export const dashpay = {
       rangeUnknown: "Dash Platform does not take a withdrawal of this amount.",
       credits: "Not enough Dash: {needed} needed with the fee, {available} available.",
       creditsShort: "Not enough Dash.",
-      keysMissing: "This identity has no transfer key in this wallet, so it cannot withdraw.",
+      keysMissing: "This wallet can't withdraw from this account.",
       address: "Enter a Dash address of this network.",
       maybeSent: "It may have been sent. Check your withdrawals in My Profile before trying again.",
       landed: "Your last withdrawal went through after all, so this one didn't. Withdraw again only if you want a second one.",
-      context: "Waiting for the network to sync and verify this identity. Try again shortly.",
-      trust: "This identity's data could not be verified against the network. Nothing was withdrawn.",
+      context: "Still syncing. Try again shortly.",
+      trust: "Couldn't verify with the network. Nothing was withdrawn.",
       unavailable: "Dash Platform did not answer. Try again.",
       signer: "Unlock the wallet fully and try again.",
       grantExceeded: "The cost went above what you approved.",
@@ -898,8 +898,8 @@ export const dashpay = {
     paid: "Paid by the invitation: nothing is paid from this wallet.",
     confirm: {
       recipient: "A contact request goes to {who}, so you can pay each other. It shares your extended public key, so {who} can see the payments between you.",
-      recipientId: "Their identity",
-      copyIdentityId: "Copy identity ID",
+      recipientId: "Their DashPay ID",
+      copyIdentityId: "Copy DashPay ID",
       request: "Send a contact request to {who}",
       claim: "Claim invitation",
     },
@@ -1006,12 +1006,12 @@ export const dashpay = {
     deny: "Deny",
     close: "Close",
     step: {
-      keys: "Adding keys to your identity…",
+      keys: "Adding keys…",
       confirm: "Waiting for Platform…",
       send: "Sending to the app…",
     },
     done: "You're signed in to “{label}”.",
-    denied: "You declined this sign-in request. Nothing was added to your identity.",
+    denied: "You declined. Nothing was added.",
     /** Declined after an approval of this request stopped before its response was sent. */
     deniedAfterApprove: "You declined. Keys from your earlier approval may already be with the app.",
     return: "Return to {host}",
@@ -1032,9 +1032,9 @@ export const dashpay = {
       expiredGranted: "The app's request expired, but it may still have access. Review or disconnect it in Settings ▸ Advanced ▸ Connected apps.",
       protocol: "This network doesn't support app sign-in yet.",
       noIdentity: "You need a DashPay username to sign in to apps. Create one in DashPay first.",
-      hint: "This sign-in is for an identity that isn't in this wallet.",
+      hint: "This sign-in is for a DashPay account that isn't in this wallet.",
       owner: "DashPay Desktop refused this request: the app asked for keys covering contracts it doesn't own.",
-      credits: "Your identity needs {amount} more to add these keys. Top up its DashPay balance, then try again.",
+      credits: "You need {amount} more in your DashPay balance. Top up, then try again.",
       answered: "You've already answered this request. Ask the app for a new one.",
       check: "Couldn't check this request with Platform. Try again.",
       platformRestored: "Finish checking the restored wallet data with Dash Platform before trying again. If you finish the restore without Dash Platform, reopen DashPay Desktop with Dash Platform on before trying again.",
@@ -1044,7 +1044,7 @@ export const dashpay = {
     },
     /** After `err.failed`, only where the wallet read the identity back: never after `notConfirmed`. */
     failed: {
-      added: "The keys were added to your identity.",
+      added: "The keys were added.",
     },
     /** `err.failed`'s `detail`, by where the approval stopped. */
     failure: {
@@ -1097,7 +1097,7 @@ export const dashpay = {
       fee: "Disabling these keys costs about {amount}.",
       priorChargeKnown: "An earlier disconnect attempt couldn't finish after another change to this identity, and up to {amount} were debited. Disconnecting again sends a new paid update.",
       priorChargePossible: "An earlier disconnect attempt couldn't finish after another change to this identity and may already have been charged a Dash Platform fee. Disconnecting again sends a new paid update.",
-      lowCredits: "This identity needs {amount} more to disable these keys. Top up its DashPay balance, then try again.",
+      lowCredits: "You need {amount} more in your DashPay balance to disable these keys. Top up, then try again.",
       busy: "Disabling keys on Dash Platform…",
       cancel: "Cancel",
       err: {

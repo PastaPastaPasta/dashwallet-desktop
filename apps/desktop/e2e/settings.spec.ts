@@ -117,8 +117,10 @@ test.describe("General", () => {
     await expect(page.getByTestId("settings-network-choice")).toBeVisible();
     // MP-01 brought the local currency: a 0.1 install has not seen the disclosure, so it is off.
     await expect(page.getByTestId("settings-currency-on")).not.toBeChecked();
-    await expect(page.getByTestId("settings-currency")).toContainText("rates.ctx.com");
-    await expect(page.getByTestId("settings-proxy")).toContainText("Tor and SOCKS5 proxy support are coming soon.");
+    await page.getByTestId("settings-currency-privacy").click();
+    await expect(page.getByTestId("settings-currency-privacy-sheet")).toContainText("rates.ctx.com");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("settings-proxy")).toHaveCount(0);
     await expect(page.getByTestId("settings-data-dir")).toContainText("/home/user/.local/share/dashwallet");
   });
 });
