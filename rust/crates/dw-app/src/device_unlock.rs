@@ -145,7 +145,10 @@ pub enum DeviceStoreError {
 impl From<DeviceStoreError> for AppError {
     fn from(e: DeviceStoreError) -> Self {
         let code = match &e {
-            DeviceStoreError::Unavailable(_) => AppCode::DeviceUnlockUnavailable,
+            DeviceStoreError::Unavailable(
+                DeviceUnavailableReason::NoSecureLockScreen | DeviceUnavailableReason::NoBiometrics,
+            ) => AppCode::DeviceUnlockUnavailable,
+            DeviceStoreError::Unavailable(_) => AppCode::DeviceUnlockUnsupported,
             DeviceStoreError::Cancelled => AppCode::DeviceUnlockCancelled,
             DeviceStoreError::LockedOut { .. } => AppCode::DeviceUnlockLockedOut,
             DeviceStoreError::KeyLost(_) => AppCode::DeviceUnlockKeyLost,
@@ -1011,6 +1014,9 @@ pub(crate) mod fake {
         Corrupt,
         /// The store returns these bytes instead of the secret.
         Return(Vec<u8>),
+        /// The store refuses once its key is made, though it was available
+        /// (Android: a key outside secure hardware).
+        Refuse(DeviceUnavailableReason),
     }
 
     #[derive(Default)]
@@ -1084,6 +1090,7 @@ pub(crate) mod fake {
                 Outcome::Cancel => Err(DeviceStoreError::Cancelled),
                 Outcome::LockOut => Err(DeviceStoreError::LockedOut { permanent: false }),
                 Outcome::Timeout => Err(DeviceStoreError::Timeout),
+                Outcome::Refuse(reason) => Err(DeviceStoreError::Unavailable(reason)),
             }
         }
     }

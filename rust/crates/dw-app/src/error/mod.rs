@@ -224,10 +224,14 @@ codes! {
         /// doesn't send ([`ErrorData::SharedUnsupported`]): a key change.
         /// Nothing was signed or sent.
         SharedSendUnsupported = "app.shared_send_unsupported",
-        /// This device can't protect a wallet with its lock: no secure lock
-        /// screen, no hardware key store, or not a phone. The message says
-        /// which; `deviceUnlockStatus` gives the reason as a field.
+        /// This device can't protect a wallet with its lock now: no secure
+        /// lock screen, or (biometric unlock) no enrolled biometric.
+        /// `deviceUnlockStatus` gives the reason as a field.
         DeviceUnlockUnavailable = "app.device_unlock_unavailable",
+        /// This device can't protect a wallet with its lock at all: no
+        /// hardware key store, an OS too old, or not a phone. Setting a
+        /// screen lock would not help.
+        DeviceUnlockUnsupported = "app.device_unlock_unsupported",
         /// The user closed the system prompt. Nothing changed.
         DeviceUnlockCancelled = "app.device_unlock_cancelled",
         /// Too many failed biometric or screen-lock attempts: the OS refuses

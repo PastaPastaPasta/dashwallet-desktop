@@ -83,10 +83,26 @@ fn the_desktop_has_no_device_unlock() {
     demo.err(
         "create_vault_with_device",
         json!({ "prompt": prompt() }),
-        "app.device_unlock_unavailable",
+        "app.device_unlock_unsupported",
     );
     assert_eq!(lock_state(&demo)["state"], "noVault");
     assert!(index(&demo).is_none());
+}
+
+#[test]
+fn a_store_without_secure_hardware_is_unsupported_not_unset() {
+    let store = FakeStore::new();
+    let demo = phone(&store);
+    store.then(Outcome::Refuse(DeviceUnavailableReason::NoHardware));
+    demo.err(
+        "create_vault_with_device",
+        json!({ "prompt": prompt() }),
+        "app.device_unlock_unsupported",
+    );
+    assert_eq!(lock_state(&demo)["state"], "noVault");
+    assert!(index(&demo).is_none());
+    assert!(store.entries.lock().unwrap().is_empty());
+    demo.ok("create_vault", json!({ "passphrase": "typed" }));
 }
 
 #[test]

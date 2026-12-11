@@ -351,7 +351,22 @@ Two limits are disclosed:
   passphrase. The app's `minSdk` stays 24.
 - The error codes are `cancelled`, `lockedOut`, `lockedOutPermanent`,
   `timeout`, `unavailable` (the message carries the reason), `keyLost` and
-  `failed`. They map to `app.device_unlock_*`.
+  `failed`. They map to `app.device_unlock_*`. An `unavailable` that a screen
+  lock or a fingerprint would fix (`noSecureLockScreen`, `noBiometrics`) is
+  `app.device_unlock_unavailable`; one it would not (`noHardware`, `osTooOld`,
+  `notSupported`) is `app.device_unlock_unsupported`, which says to choose a
+  passphrase.
+- `availability` can't tell a key outside secure hardware before one is made,
+  so such a phone offers its lock and then refuses at `put` with `noHardware`
+  (logged with the level it saw). Nothing is stored and no vault is written.
+- The emulator's KeyMint is software, so the rule above refuses every key
+  there. For testing only, a debuggable build on the emulator accepts a
+  software key when `debug.dw.secure_store.software` is `1`
+  (`adb shell setprop debug.dw.secure_store.software 1`) and logs
+  `TEST ONLY: emulator software key accepted`. Keystore2 still enforces the
+  per-use authentication, so the prompts behave as on a phone. A release build
+  is never debuggable, so it never takes a software key. Emulator runs prove
+  the flows and prompts, not the hardware level.
 - The logcat tag is `DwSecureStore`. It logs labels and outcomes, never
   secrets.
 
