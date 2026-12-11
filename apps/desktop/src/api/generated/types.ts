@@ -1306,6 +1306,10 @@ fileManager: boolean,
  */
 launchAtLogin: boolean,
 /**
+ * A screen region to read a QR code from (a computer's).
+ */
+screenCapture: boolean,
+/**
  * The app updates itself (otherwise an app store does).
  */
 selfUpdate: boolean, };
@@ -1317,7 +1321,12 @@ export type DeviceInfo = { os: DeviceOs,
 /**
  * A phone or tablet build.
  */
-mobile: boolean, capabilities: DeviceCapabilities, };
+mobile: boolean, capabilities: DeviceCapabilities,
+/**
+ * The OS text size against its default, where it is not 1 (a phone's
+ * accessibility setting, which its web view does not apply itself).
+ */
+textScale?: number, };
 
 /**
  * The OS the app runs on.

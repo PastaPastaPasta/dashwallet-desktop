@@ -156,7 +156,8 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
 export function fromNative(info: NativeInfo, nav?: Partial<Pick<Navigator, "clipboard">>): DeviceInfo {
   // The shell does not report these two: the web view's own facts stand.
   const web = { screenCapture: !info.mobile, pasteText: typeof nav?.clipboard?.readText === "function" };
-  return { os: info.os, mobile: info.mobile, capabilities: { biometrics: false, ...web, ...info.capabilities } };
+  const textScale = info.textScale ? { textScale: info.textScale } : {};
+  return { os: info.os, mobile: info.mobile, ...textScale, capabilities: { biometrics: false, ...web, ...info.capabilities } };
 }
 
 /** The calls dw-app's `device_*` commands make. */

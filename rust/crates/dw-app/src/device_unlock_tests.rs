@@ -283,7 +283,10 @@ fn adding_a_passphrase_retires_the_device_secret() {
     assert_eq!(status["encrypted"], true, "{status}");
     assert!(index(&demo).is_none());
     assert!(store.entries.lock().unwrap().is_empty());
-    assert_eq!(demo.ok("device_unlock_status", json!({}))["protected"], false);
+    assert_eq!(
+        demo.ok("device_unlock_status", json!({}))["protected"],
+        false
+    );
     demo.ok("lock", json!({}));
     demo.err(
         "unlock_with_device",
@@ -334,7 +337,13 @@ fn a_lost_key_restores_from_the_recovery_phrase_onto_a_new_device_secret() {
     let now = index(&demo).unwrap();
     assert_ne!(now["slot"], old, "{now}");
     assert!(now.get("previous").is_none_or(Value::is_null), "{now}");
-    assert!(!store.entries.lock().unwrap().contains_key(old.as_str().unwrap()));
+    assert!(
+        !store
+            .entries
+            .lock()
+            .unwrap()
+            .contains_key(old.as_str().unwrap())
+    );
     demo.ok("lock", json!({}));
     assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
 }
@@ -365,7 +374,10 @@ fn a_passphrase_recovery_or_wipe_forgets_the_device_secret() {
         "app.device_unlock_cancelled",
     );
     assert!(index(&demo).is_some());
-    demo.ok("destroy_vault", json!({ "credential": device_credential() }));
+    demo.ok(
+        "destroy_vault",
+        json!({ "credential": device_credential() }),
+    );
     assert_eq!(lock_state(&demo)["state"], "noVault");
     assert!(index(&demo).is_none());
     assert!(store.entries.lock().unwrap().is_empty());
