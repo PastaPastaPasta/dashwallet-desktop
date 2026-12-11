@@ -107,6 +107,7 @@ function Picture({ m, letters }: { m: EditProfileModel; letters: string }) {
       className="edit-profile-picture"
       data-testid="edit-profile-picture"
       data-choice={p.kind}
+      data-upload={m.uploadAvailable ? "on" : "off"}
       aria-label={C.picture.change}
       onDragOver={(e: DragEvent) => {
         if (!m.canUse("file")) return;
@@ -246,6 +247,7 @@ function SourceStep({ m, kind }: { m: EditProfileModel; kind: "url" | "gravatar"
           type={type}
           data-autofocus
           autoComplete="off"
+          enterKeyHint="go"
           spellCheck={false}
           value={value}
           placeholder={placeholder}

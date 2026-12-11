@@ -16,7 +16,9 @@ import { CompactOnly } from "../../components/adaptive";
 import { Sheet, useLayeredSheet } from "../../components/sheet";
 import { useBackend, usePoolBalances } from "../../api/queries";
 import { MAINNET_SOURCES, PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow } from "../../dashpay/payWith";
-import { timeText } from "../../fiat/rates";
+import { FiatLine, timeText, useFiat } from "../../fiat/rates";
+import { useCompact } from "../../app/layout";
+import { useCostTable } from "../../dashpay/profileQueries";
 import { known } from "../../format/homeBalance";
 import { useInstantChecks, useLabelQuote, useNameChecks, useNameCredits, usePlatformSource, useShieldedReadiness, useUsernameCheck, useUsernameQuote, useVoteFor } from "../../dashpay/queries";
 import { instantCheck, suggest } from "../../dashpay/instantName";
@@ -28,6 +30,7 @@ import {
   canChoose,
   confirmModel,
   MAX_LABEL,
+  phoneOffer,
   platformRefusalText,
   REG_COPY,
   RULE_TEXT,
@@ -411,6 +414,7 @@ function CostLines({
   const credits = useNameCredits(walletId, pair ? null : identity, wiz.label);
   const pools = usePoolBalances(walletId);
   const block = useShieldedBlock(wiz, quote.data, inputs);
+  const compact = useCompact();
   // Either read failing says so (review r2 L1); a balance quote's refusal says why.
   const failed = identity !== null && !pair ? credits : quote;
   if (failed.isError) {
@@ -440,17 +444,24 @@ function CostLines({
   const model = confirmModel(quote.data, inputs.amount, voteFor, wiz.fromShielded && known(pools.shielded) ? pools.shielded : null, inputs.discreet);
   return (
     <>
-      <p className="registration-fee">
-        <span>{REG_COPY.confirm.fee}</span>
-        <span className="registration-fee-amount" data-testid="registration-fee">
-          {model.cost}
-        </span>
-      </p>
-      {model.lines.map((line) => (
-        <p key={line} className="registration-line">
-          {line}
-        </p>
-      ))}
+      {/* A phone leads with what the name gets and its price, with the network fee after it. */}
+      {compact && phoneOffer(quote.data, undefined) ? (
+        <OfferLines walletId={walletId} quote={quote.data} voteFor={voteFor} inputs={inputs} />
+      ) : (
+        <>
+          <p className="registration-fee">
+            <span>{REG_COPY.confirm.fee}</span>
+            <span className="registration-fee-amount" data-testid="registration-fee">
+              {model.cost}
+            </span>
+          </p>
+          {model.lines.map((line) => (
+            <p key={line} className="registration-line">
+              {line}
+            </p>
+          ))}
+        </>
+      )}
       {model.shortfall && (
         <p className="registration-line registration-problem" data-testid="registration-shortfall">
           {model.shortfall}
@@ -462,6 +473,52 @@ function CostLines({
         </p>
       )}
     </>
+  );
+}
+
+/** The phone's cost card (the step's message names the username): what the name gets, its price
+ * with its value, then the network fee and the total; a contested name's vote in one sentence. */
+function OfferLines({ walletId, quote, voteFor, inputs }: { walletId: string; quote: RegistrationQuote; voteFor: string; inputs: StatusInputs }) {
+  useT();
+  const fiat = useFiat();
+  const costs = useCostTable(walletId);
+  const offer = phoneOffer(quote, costs.data?.contactRequest);
+  if (!offer) return null;
+  const O = REG_COPY.confirm.offer;
+  const value = (duffs: number, testId: string) => <FiatLine fiat={fiat} duffs={duffs} hidden={inputs.discreet} className="registration-offer-fiat" testId={testId} />;
+  const row = (label: string, duffs: number, testId: string, total = false) => (
+    <div className={total ? "registration-offer-row is-total" : "registration-offer-row"}>
+      <dt>{label}</dt>
+      <dd data-testid={testId}>
+        {inputs.amount(duffs)}
+        {value(duffs, `${testId}-fiat`)}
+      </dd>
+    </div>
+  );
+  return (
+    <div className="registration-offer" data-testid="registration-offer">
+      <p className="registration-offer-gets">{O.gets}</p>
+      <p className="registration-offer-price">
+        <span className="registration-fee-amount" data-testid="registration-fee">
+          {inputs.amount(offer.priceDuffs)}
+        </span>
+        {value(offer.priceDuffs, "registration-fee-fiat")}
+      </p>
+      {offer.requests !== null && (
+        <p className="registration-offer-includes" data-testid="registration-offer-includes">
+          {O.includes(offer.requests)}
+        </p>
+      )}
+      <dl className="registration-offer-rows">
+        {row(O.networkFee, offer.feeDuffs, "registration-network-fee")}
+        {row(O.total, offer.totalDuffs, "registration-total", true)}
+      </dl>
+      {quote.contested && (
+        <p className="registration-offer-contested" data-testid="registration-confirm-contested">
+          {O.contested(voteFor)}
+        </p>
+      )}
+    </div>
   );
 }
 

@@ -127,7 +127,7 @@ test("contacts: the tab, a contact, and paying them", async ({ page }) => {
   await tab(page, "contacts");
   await expect(page.getByTestId("tab-contacts")).toHaveAttribute("aria-current", "page");
   await page.getByTestId("contact-row").filter({ hasText: "Bob Builder" }).first().tap();
-  await expect(page.getByTestId("contact-detail-relation")).toBeVisible();
+  await expect(page.locator("#contact-detail-name")).toHaveText("Bob Builder");
   expect(await horizontalOverflow(page)).toEqual([]);
 });
 
