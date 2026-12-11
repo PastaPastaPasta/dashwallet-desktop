@@ -13,5 +13,10 @@ need=$(sed -n 's/^highest glibc symbol version needed: GLIBC_\([0-9.]*\) .*/\1/p
 if out=$("$script" 2.0 "$bin" 2>&1); then fail "a limit below the highest version passed: $out"; fi
 grep -q "needs GLIBC_$need, newer than 2.0" <<< "$out" || fail "no error names the version: $out"
 if "$script" 99.0 "$script" > /dev/null 2>&1; then fail "a non-ELF file passed"; fi
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+printf '\177ELFjunk' > "$work/junk"
+if "$script" 99.0 "$work/junk" > /dev/null 2>&1; then fail "an ELF file objdump cannot read passed"; fi
+if "$script" 99.0 "$bin" "$work/junk" > /dev/null 2>&1; then fail "an unreadable ELF file beside a good one passed"; fi
 if "$script" 99.0 > /dev/null 2>&1; then fail "no file passed"; fi
 echo "linux-glibc-floor-test: ok (bash needs GLIBC_$need)"

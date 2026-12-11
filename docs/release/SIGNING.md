@@ -46,7 +46,7 @@ container yet):
 
 | Target | Reproducible today? | Why |
 |---|---|---|
-| Linux AppImage, `.deb`, Flatpak | **No** | The AppImage and `.deb` are built on hosted `ubuntu-22.04` (glibc 2.35 floor, #2155) and the Flatpak on `ubuntu-24.04`, with live apt packages (so any WebKitGTK update 22.04 publishes reaches the AppImage), runner timestamps, and non-hermetic `linuxdeploy` / `dpkg-deb` / `flatpak-builder` metadata. |
+| Linux AppImage, `.deb`, Flatpak | **No** | The AppImage and `.deb` are built on hosted `ubuntu-22.04` (glibc 2.35 floor, #2155) and the Flatpak on `ubuntu-24.04`, with live apt packages. The AppImage bundles 22.04's WebKitGTK, 2.50.4 (24.04 has 2.52.6): 22.04's last WebKitGTK update was in January 2026, so the AppImage gets a WebKitGTK update only if 22.04 publishes one. The renderer loads only the app's own content (CSP `default-src 'self'`), runner timestamps, and non-hermetic `linuxdeploy` / `dpkg-deb` / `flatpak-builder` metadata. |
 | macOS universal `.dmg` / `.app` | **No** | Built on hosted `macos-latest` with Xcode/SDK updates, Vite/Rust timestamps, and non-deterministic `hdiutil` HFS+/APFS volume UUIDs and timestamps. |
 | Windows NSIS `.exe` | **No** | Built on hosted `windows-latest` with MSVC/Windows SDK/NSIS timestamps. |
 

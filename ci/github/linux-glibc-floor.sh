@@ -6,8 +6,9 @@
 #
 #   ci/github/linux-glibc-floor.sh MAX FILE...
 #
-# Each FILE is an ELF file, or an AppImage, whose bundled ELF files are all checked. Prints the
-# highest GLIBC_ symbol version each one needs.
+# Each FILE is an ELF file, or an AppImage, whose bundled ELF files are all checked. Prints how many
+# ELF files each AppImage holds and the highest GLIBC_ symbol version needed overall. A FILE given
+# here that needs no GLIBC_ version at all fails: objdump could not read it, so nothing was checked.
 set -euo pipefail
 
 max=${1:?usage: linux-glibc-floor.sh MAX FILE...}
@@ -23,7 +24,12 @@ worst=0 status=0
 check() {
   local file=$1 label=$2 need
   need=$(objdump -T "$file" 2>/dev/null | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -n 1 || true)
-  [[ -n "$need" ]] || return 0
+  if [[ -z "$need" ]]; then
+    [[ "$label" == "$file" ]] || return 0
+    echo "::error::$file: no GLIBC_ symbol version read (objdump -T failed or found none)" >&2
+    status=1
+    return 0
+  fi
   if [[ "$(printf '%s\n%s\n' "$need" "$worst" | sort -V | tail -n 1)" == "$need" ]]; then worst=$need; fi
   if [[ "$(printf '%s\n%s\n' "$need" "$max" | sort -V | tail -n 1)" != "$max" ]]; then
     echo "::error::$label needs GLIBC_$need, newer than $max" >&2
@@ -50,5 +56,6 @@ for file in "$@"; do
     check "$file" "$file"
   fi
 done
+[[ "$worst" != 0 ]] || { echo "::error::no GLIBC_ symbol version read from any file" >&2; exit 1; }
 echo "highest glibc symbol version needed: GLIBC_$worst (limit $max)"
 exit "$status"
