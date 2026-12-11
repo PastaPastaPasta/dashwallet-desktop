@@ -55,8 +55,8 @@ test("showing the key takes the statement, the tick and the passphrase; Hide dro
     "It shows the amount, time and message of every payment this wallet's Shielded balance receives, at any of its addresses, past and future.",
     "On networks with shielded tokens, it also shows the tokens this wallet receives.",
     "It cannot be taken back.",
-    "It cannot spend. For payments from and to other shielded addresses, it does not show who paid, whom this wallet pays or how much it sends.",
-    "It does show the change from this wallet's own shielded payments, so it shows when the wallet spends and how much it keeps.",
+    "It cannot spend. For payments from and to other shielded addresses, it does not show who paid or whom this wallet pays.",
+    "It does show the change from this wallet's own shielded payments, so it shows when the wallet spends and how much it keeps, which can be enough to work out how much it sent.",
     "Money moved into Shielded from a Core address, a Platform address or an identity balance, or out to one, is public: anyone can see where it came from or went and the amount, and the key shows it was this wallet.",
   ]);
   // The fixture's Shielded balance holds three notes (a shield, a payment received and a payment's
