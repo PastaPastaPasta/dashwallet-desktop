@@ -5,9 +5,7 @@ export const home = {
   hero: {
     label: "Balance",
     show: "Show balance",
-    "show@mobile": "Tap to show balance",
     hide: "Hide balance",
-    "hide@mobile": "Tap to hide balance",
     unavailableTitle: "Not available until sync completes",
     unavailable: "Balance unavailable",
     /** A breakdown amount that could not be read; shown as "—", said to screen readers. */

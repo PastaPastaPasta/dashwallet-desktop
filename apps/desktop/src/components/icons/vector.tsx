@@ -118,6 +118,7 @@ export const GLYPHS = {
   chevronRight: <path d="m9.5 5.5 6.5 6.5-6.5 6.5" />,
   chevronDown: <path d="m6 9.5 6 6 6-6" />,
   back: <path d="M15 4.5 7.5 12l7.5 7.5" />,
+  arrowBack: <path d="M19.5 12h-15m6.5-6.5L4.5 12l6.5 6.5" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
   close: <path d="M6.5 6.5l11 11m0-11-11 11" />,
   plus: <path d="M12 5v14M5 12h14" />,

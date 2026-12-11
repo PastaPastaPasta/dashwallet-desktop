@@ -216,7 +216,7 @@ Tauri's config does not reach:
   system Paste bubble; `device_info.capabilities.pasteText` says so on iOS.
 - **Launch.** The launch screen, the web view and its parent are
   `LaunchBackground` (`Assets.xcassets`): the renderer's canvas, `#F7F7F7` in
-  light and `#141519` in dark. Nothing flashes white or black before the page
+  light and `#0D0D0F` in dark. Nothing flashes white or black before the page
   paints.
 - `tauri.ios.conf.json`: no long-press link previews (`allowLinkPreview`).
   `Info.ios.plist`: `CADisableMinimumFrameDurationOnPhone`, so ProMotion
