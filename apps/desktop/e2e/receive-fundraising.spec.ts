@@ -332,6 +332,7 @@ test("without the Shielded address there is no fundraising entry", async ({ page
 
 test("each key step puts focus on that step's first action", async ({ page }) => {
   const { errors, sheet } = await openSheet(page);
+  await expect(sheet.getByRole("button", { name: "Close", exact: true })).toBeFocused();
   const show = sheet.getByTestId("fundraising-show-key");
   const understand = sheet.getByTestId("fundraising-understand");
   await show.focus();
