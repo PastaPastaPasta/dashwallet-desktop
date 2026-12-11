@@ -1,8 +1,11 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const CSS = readFileSync(resolve(import.meta.dirname, "compact.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+/** compact.css and every area's `compact-<area>.css`, comments left out. */
+const FILES = readdirSync(import.meta.dirname).filter((f) => f === "compact.css" || /^compact-[a-z0-9-]+\.css$/.test(f));
+const read = (f: string) => readFileSync(resolve(import.meta.dirname, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const CSS = FILES.map(read).join("\n");
 
 /** A selector list split at its top-level commas (not those inside `:is()` or `:not()`). */
 function split(list: string): string[] {
@@ -33,7 +36,13 @@ function selectors(css: string): string[] {
   return out;
 }
 
-describe("the compact stylesheet", () => {
+describe("the compact stylesheets", () => {
+  it("are each imported after compact.css", () => {
+    const main = readFileSync(resolve(import.meta.dirname, "../main.tsx"), "utf8");
+    expect(FILES.length).toBeGreaterThan(1);
+    for (const f of FILES) expect(main.indexOf(`./styles/${f}`)).toBeGreaterThanOrEqual(main.indexOf("./styles/compact.css"));
+  });
+
   it("scopes every selector to the compact layout, so a regular window never matches one", () => {
     const all = selectors(CSS);
     expect(all.length).toBeGreaterThan(100);

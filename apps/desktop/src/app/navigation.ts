@@ -99,6 +99,57 @@ export function useBackHandler(active: boolean, onBack: () => void) {
   }, [active]);
 }
 
+// ------------------------------------------------------------------ sub-pages
+
+// A page within a tab's page (a contact's profile over the contact list): it takes back like an
+// overlay, and the top bar shows back and its title as for a pushed page. The last one opened is
+// the one on top.
+type SubPage = { title: string };
+let subPages: SubPage[] = [];
+const subWatchers = new Set<() => void>();
+const subChanged = () => {
+  for (const w of subWatchers) w();
+};
+
+/** While `open`, the page shows a sub-page titled `title`, which back (`onBack`) closes. */
+export function useSubPage(open: boolean, title: string, onBack: () => void) {
+  useBackHandler(open, onBack);
+  const entry = useRef<SubPage | null>(null);
+  const named = useRef(title);
+  named.current = title;
+  useEffect(() => {
+    if (!open) return;
+    const e: SubPage = { title: named.current };
+    entry.current = e;
+    subPages = [...subPages, e];
+    subChanged();
+    return () => {
+      entry.current = null;
+      subPages = subPages.filter((x) => x !== e);
+      subChanged();
+    };
+  }, [open]);
+  useEffect(() => {
+    const e = entry.current;
+    if (!e || e.title === title) return;
+    e.title = title;
+    subPages = [...subPages];
+    subChanged();
+  }, [title]);
+}
+
+/** The title of the sub-page on top, or `null` when none is open. */
+export function useSubPageTitle(): string | null {
+  return useSyncExternalStore(
+    (w) => {
+      subWatchers.add(w);
+      return () => void subWatchers.delete(w);
+    },
+    () => subPages.at(-1)?.title ?? null,
+    () => null,
+  );
+}
+
 // A screen that covers the pages (the lock screen, onboarding) keeps back away from the pages under
 // it: only its own sheets, or its own steps, take back; with none, back leaves the app.
 let suspended = 0;

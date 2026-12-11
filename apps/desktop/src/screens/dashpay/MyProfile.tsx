@@ -12,6 +12,7 @@ import type { IdentitySummary, PendingTopUp, NetworkInfo } from "../../api/gener
 import { mainIdentityOf, useBackend, useDashPayShell, useWallets } from "../../api/queries";
 import { navigate, setLeaveGuard, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { CompactOnly } from "../../components/CompactOnly";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { canAddUsername, creditsModel, headerModel, holdsTopUp, outcomeRows, pageModel, primaryErrorText, PROFILE_COPY, requestModel, type ContestRef, type CreditsModel } from "../../dashpay/profile";
 import { editProfileFor, type EditProfileModel } from "../../dashpay/editProfile";
@@ -36,7 +37,12 @@ import { DashPayCard, defaultCardAction, moveToDashWallet } from "./DashPayCard"
 import { TopUpSheet } from "./TopUpSheet";
 import { FROM_PLATFORM_COPY } from "../../dashpay/topupSource";
 import { INSTANT_COPY, VOTE_COPY } from "../../dashpay/instantOffer";
+import { MyQrTab } from "../contacts/AddContact";
 import { ShareSheet } from "./ShareSheet";
+
+/** The "add me" code on a phone's identity card: scannable across a table, small enough to leave
+ * the balance in view. */
+const PROFILE_QR_SIZE = 176;
 import { ConnectAppSheet } from "./ConnectAppSheet";
 import { RecentWithdrawals, WithdrawButton, WithdrawSheet } from "./WithdrawSheet";
 import { TokensCard } from "./TokensCard";
@@ -124,6 +130,13 @@ export function ProfileHeader({
           {h.names === "named" ? <bdi dir="ltr">{h.username}</bdi> : h.username}
         </p>
         {h.message && <p className="profile-message">{h.message}</p>}
+        {canShare && (
+          <CompactOnly>
+            <div className="profile-qr" data-testid="profile-qr">
+              <MyQrTab walletId={walletId} identity={main.identity} qrSize={PROFILE_QR_SIZE} username={main.mainName} />
+            </div>
+          </CompactOnly>
+        )}
         {h.names === "none" && contest === null && (
           <DashButton variant="tintedBlue" size="small" data-testid="profile-choose-name" onClick={() => chooseName(b, walletId, main.identity, false)}>
             {PROFILE_COPY.chooseName}

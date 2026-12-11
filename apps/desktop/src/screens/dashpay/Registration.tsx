@@ -10,7 +10,9 @@ import { hasCode } from "../../api/backend";
 import { myQr } from "../../contacts/add";
 import { useMyUserLink } from "../../contacts/queries";
 import { CLAIM_COPY, claimErrorText } from "../../dashpay/claim";
+import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
+import { CompactOnly } from "../../components/CompactOnly";
 import { Sheet, useLayeredSheet } from "../../components/sheet";
 import { useBackend, usePoolBalances } from "../../api/queries";
 import { MAINNET_SOURCES, PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow } from "../../dashpay/payWith";
@@ -33,7 +35,7 @@ import {
   type ScreenActionKind,
   type ScreenModel,
 } from "../../dashpay/registration";
-import { isWaitingForSync, type StatusInputs } from "../../dashpay/status";
+import { isWaitingForSync, type CardStep, type StatusInputs } from "../../dashpay/status";
 import type { RegistrationWizard } from "../../dashpay/wizard";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
@@ -149,14 +151,14 @@ function InstantStep({ wiz, walletId }: { wiz: RegistrationWizard; walletId: str
         <p className="registration-availability" id={`${id}-check`} role="status" data-testid="registration-instant-check" data-kind={c.kind} data-tone={c.line?.tone}>
           {c.line?.text}
         </p>
-        <div className="registration-actions">
+        <ActionBar className="registration-actions">
           <DashButton variant="tintedGray" data-testid="registration-back" onClick={() => wiz.back()}>
             {REG_COPY.confirm.back}
           </DashButton>
           <DashButton variant="filledBlue" type="submit" data-testid="registration-next" disabled={!c.ok}>
             {REG_COPY.name.next}
           </DashButton>
-        </div>
+        </ActionBar>
       </form>
     </section>
   );
@@ -251,7 +253,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
             {REG_COPY.name.syncWait}
           </p>
         )}
-        <div className="registration-actions">
+        <ActionBar className="registration-actions">
           {wiz.picked ? (
             <DashButton variant="tintedGray" data-testid="registration-back" onClick={() => wiz.back()}>
               {REG_COPY.confirm.back}
@@ -270,7 +272,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
           >
             {REG_COPY.name.next}
           </DashButton>
-        </div>
+        </ActionBar>
       </form>
       {votingInfo && <VotingInfoSheet onClose={() => setVotingInfo(false)} />}
       {wiz.offer && !waitingForSync && <InstantOfferSheet wiz={wiz} network={network} votePollMs={availability?.kind === "available" ? availability.votePollMs : undefined} />}
@@ -527,7 +529,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
         </p>
       )}
       {shortfall === null && <ErrorLine wiz={wiz} inputs={inputs} />}
-      <div className="registration-actions">
+      <ActionBar className="registration-actions">
         <DashButton variant="tintedGray" data-testid="registration-back" disabled={wiz.running !== null} onClick={() => wiz.back()}>
           {REG_COPY.confirm.back}
         </DashButton>
@@ -546,7 +548,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
           {wiz.running !== null && <span className="spinner" aria-hidden="true" />}
           {identity !== null ? REG_COPY.confirm.register : REG_COPY.confirm.pay}
         </DashButton>
-      </div>
+      </ActionBar>
       {wiz.wedge !== null && quote.data && <WedgeSheet wiz={wiz} quote={quote.data} inputs={inputs} />}
       {identity !== null && shortfall !== null && (
         <IdentityTopUp
@@ -679,7 +681,7 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
             {PRIVACY_COPY.advanced}
           </DashButton>
         )}
-        <div className="registration-actions">
+        <ActionBar className="registration-actions">
           {wiz.sourceDeferred ? (
             <DashButton variant="tintedGray" data-testid="registration-back" onClick={() => wiz.back()}>
               {REG_COPY.confirm.back}
@@ -708,7 +710,7 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
               {REG_COPY.name.next}
             </DashButton>
           )}
-        </div>
+        </ActionBar>
       </form>
     </section>
   );
@@ -727,6 +729,28 @@ export function WizardSteps({ wiz, walletId, inputs, network, onCore }: { wiz: R
       {wiz.step === "confirm" && <ConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} network={network} />}
       <GrantSheet grants={wiz.grants} />
     </>
+  );
+}
+
+const STEP_STATE: Partial<Record<ScreenModel["kind"], "failed" | "waiting">> = { retry: "failed", failed: "failed", stopped: "failed", paused: "waiting", unlock: "waiting", repair: "waiting", held: "waiting" };
+
+/** The three steps of a registration as a phone's stepper: those passed ticked, the one under way
+ * running (or waiting on the user, or stopped), the rest to come. */
+function RegistrationStepper({ step, claim, kind }: { step: CardStep; claim: boolean; kind: ScreenModel["kind"] }) {
+  const tr = useT();
+  const names = [claim ? tr("dashpay.step.checkingInvitation") : tr("dashpay.step.payment"), tr("dashpay.step.identity"), tr("dashpay.step.username")];
+  return (
+    <ol className="registration-stepper" data-testid="registration-stepper" aria-label={tr("dashpay.step.progress")}>
+      {names.map((name, i) => {
+        const n = i + 1;
+        const state = n < step.n ? "done" : n > step.n ? "todo" : (STEP_STATE[kind] ?? "current");
+        return (
+          <li key={name} data-state={state} aria-current={n === step.n ? "step" : undefined}>
+            {name}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -857,6 +881,11 @@ export function RegistrationScreen({
           ))}
         </div>
       </div>
+      {step && (
+        <CompactOnly>
+          <RegistrationStepper step={step} claim={claim} kind={model.kind} />
+        </CompactOnly>
+      )}
       {wiz.finished && (
         <p className="registration-line verbatim" role="status" data-testid="registration-finished">
           {REG_COPY.finished(wiz.finished)}
@@ -871,7 +900,7 @@ export function RegistrationScreen({
           onStep={(kind) => (kind === "share" ? setSharing(true) : onAction(kind))}
         />
       )}
-      <div className="registration-actions">
+      <ActionBar className="registration-actions">
         {model.actions.map((a, i) => (
           <DashButton
             key={a.kind}
@@ -884,7 +913,7 @@ export function RegistrationScreen({
             {a.label}
           </DashButton>
         ))}
-      </div>
+      </ActionBar>
       <GrantSheet grants={wiz.grants} />
       {votingInfo && <VotingInfoSheet onClose={() => setVotingInfo(false)} />}
       {sharing && share && sheetOpen && (

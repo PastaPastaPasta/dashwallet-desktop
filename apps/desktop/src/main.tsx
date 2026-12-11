@@ -7,6 +7,7 @@ import "@fontsource/inter/700.css";
 import "./styles/tokens.generated.css";
 import "./styles/app.css";
 import "./styles/compact.css";
+import "./styles/compact-dashpay.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useRef, useSyncExternalStore } from "react";

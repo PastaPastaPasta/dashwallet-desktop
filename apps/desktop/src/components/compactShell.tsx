@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import type { WalletSummary } from "../api/generated/types";
 import type { WalletDashPayInfo } from "../api/queries";
 import { device } from "../app/device";
-import { goBack, openKey, usePageStack, type StackKey } from "../app/navigation";
+import { goBack, openKey, usePageStack, useSubPageTitle, type StackKey } from "../app/navigation";
 import { navigate, openPayForm, ui, useUi, type SettingsTab, type ToolsTab } from "../app/ui";
 import { useT, type Translate } from "../i18n";
 import { EyeIcon } from "./basics";
@@ -50,7 +50,8 @@ export function CompactTopBar({
   const toolsTab = useUi((s) => s.toolsTab);
   const discreet = useUi((s) => s.discreet);
   const top = stack[stack.length - 1];
-  const pushed = stack.length > 1;
+  const sub = useSubPageTitle();
+  const pushed = stack.length > 1 || sub !== null;
   const bellLabel = unread ? t("shell.toolbar.notificationsUnread", { count: unread }) : t("shell.toolbar.notifications");
   const discreetLabel = discreet ? t("shell.toolbar.showBalance") : t("shell.toolbar.hideBalance");
   return (
@@ -61,7 +62,7 @@ export function CompactTopBar({
             <ChevronBack />
           </button>
           <span className="compact-topbar-title" data-testid="compact-title">
-            {stackTitle(t, top, settingsTab, toolsTab)}
+            {sub ?? stackTitle(t, top, settingsTab, toolsTab)}
           </span>
           <span className="compact-topbar-end" />
         </>
