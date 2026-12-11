@@ -135,7 +135,7 @@ export function paymentRequestHandlers(send: Handlers): Handlers {
       if (failure) return { kind: "failed", reason: failure, fallback: null };
       const template = TEMPLATES[host];
       if (!template) {
-        const fallback = link.address ? { address: link.address, amount: null, label: null, message: null } : null;
+        const fallback = link.address ? { address: link.address, amount: null, label: null, message: null, memo: null } : null;
         return { kind: "failed", reason: { kind: "fetchFailed" }, fallback };
       }
       const state = stateOf(world);

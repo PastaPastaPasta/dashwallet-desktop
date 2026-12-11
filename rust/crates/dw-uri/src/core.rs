@@ -50,6 +50,23 @@ pub fn query_items(uri: &str) -> Option<Vec<(String, String)>> {
     (url.scheme == "dash").then(|| url.query.map(qurl::query_items).unwrap_or_default())
 }
 
+/// The raw value of the last query item named exactly `key`, split as
+/// [`query_items`] splits (the query runs from the first `?` to the first
+/// `#`, items on `&`, the value after the first `=`), with no decoding.
+/// `None` when dash-qt does not parse `uri` as a `dash:` URL or no item has
+/// that name.
+pub fn raw_query_value<'a>(uri: &'a str, key: &str) -> Option<&'a str> {
+    let url = qurl::parse(uri)?;
+    if url.scheme != "dash" {
+        return None;
+    }
+    (url.query?.split('&'))
+        .map(|item| item.split_once('=').unwrap_or((item, "")))
+        .filter(|(k, _)| *k == key)
+        .map(|(_, v)| v)
+        .next_back()
+}
+
 /// `GUIUtil::parseBitcoinURI(QString, …)`. `None` is dash-qt's `false`.
 pub fn parse_bitcoin_uri(uri: &str) -> Option<SendCoinsRecipient> {
     let url = qurl::parse(uri)?;

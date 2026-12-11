@@ -129,7 +129,7 @@ export function applyLink(route: LinkRoute) {
   switch (route.kind) {
     case "pay": {
       const { uri, username } = route;
-      openPayForm({ payPrefill: { address: uri.address, amount: uri.amount, label: uri.label, message: uri.message, username } });
+      openPayForm({ payPrefill: { address: uri.address, amount: uri.amount, label: uri.label, message: uri.message, username, memo: uri.memo } });
       break;
     }
     // Fetched by Pay once it shows: the user opened the link.

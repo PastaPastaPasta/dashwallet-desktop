@@ -135,7 +135,7 @@ export function Pay({
   };
   const [linkUsername, setLinkUsername] = useState(prefill?.username ?? null);
   const [note, setNote] = useState("");
-  const [memo, setMemo] = useState("");
+  const [memo, setMemo] = useState(prefill?.memo ?? "");
   // The source the user picked, and the one the form started on (defaultSource.ts), each for one
   // recipient: the address form, or one contact.
   const [explicitSource, setExplicitSource] = useState<{ key: string; source: "core" | "shielded" | "platform" } | null>(null);
@@ -266,6 +266,7 @@ export function Pay({
     if (s.amount !== null && (amountOrigin.current === "none" || amountOrigin.current === "link")) setAmountFrom("link", shown.full(s.amount));
     if (s.label) setLabelFrom("link", s.label);
     if (s.message) setMessageFrom("link", s.message);
+    if (s.memo) setMemo(s.memo);
   };
   const onScanned = useRef<(s: Scanned) => void>(() => undefined);
   onScanned.current = (s) => {

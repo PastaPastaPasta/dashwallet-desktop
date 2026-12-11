@@ -216,7 +216,7 @@ fn only_a_merchant_that_does_not_answer_leaves_the_uris_own_address() {
     let uri = |base: &str| format!("dash:{REGTEST_A}?amount=0.5&label=Shop&r={base}/pr");
     // Nothing listening: the address is offered.
     let (base, _) = stub(vec![]);
-    let fallback = json!({ "address": REGTEST_A, "amount": 50_000_000, "label": "Shop", "message": null });
+    let fallback = json!({ "address": REGTEST_A, "amount": 50_000_000, "label": "Shop", "message": null, "memo": null });
     assert_eq!(
         open(&demo, &uri(&base)),
         json!({ "kind": "failed", "reason": { "kind": "fetchFailed" }, "fallback": fallback })
