@@ -470,6 +470,12 @@
   width: 100%;
 }
 
+/* With the keypad (or the keyboard) up, the footer sits on it: the keypad clears the home indicator,
+   so the footer does not leave that band empty a second time. */
+[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .pay-panel > .pay-footer {
+  padding-bottom: var(--dw-space-m);
+}
+
 /* ------------------------------------------------------------------ the amount keypad (AmountInput) */
 
 [data-layout="compact"] .amount-keypad {
