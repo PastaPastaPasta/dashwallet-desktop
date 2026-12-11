@@ -213,3 +213,12 @@ test("onboarding's passphrase step does not raise the keyboard over its choices 
   await expect(page.getByTestId("onboarding-passphrase-new")).not.toBeFocused();
   await expect(page.locator("[data-testid=onboarding] h1")).toBeFocused();
 });
+
+test("where screenshots cannot be blocked, a phone says so on the phrase steps only, in iOS's words", async ({ page }) => {
+  await openPhone(page, "no-wallet", "light", "&capture=unavailable");
+  await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
+  await expect(page.getByTestId("protection-unavailable")).toHaveCount(0);
+  await page.getByTestId("onboarding-restore").tap();
+  await expect(page.getByTestId("onboarding-restorePhrase")).toBeVisible();
+  await expect(page.getByTestId("protection-unavailable")).toContainText("iOS cannot block screenshots");
+});

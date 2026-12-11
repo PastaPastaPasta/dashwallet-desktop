@@ -1167,6 +1167,7 @@ export const HANDLERS: Handlers = {
   },
   shell_sync: ({ sync }, { world }) => {
     world.shellSync = sync;
+    if (world.captureUnavailable && sync.secretShown) throw fail("app.screen_capture_unavailable", "unsupported: screenshots cannot be blocked here");
     return null;
   },
 

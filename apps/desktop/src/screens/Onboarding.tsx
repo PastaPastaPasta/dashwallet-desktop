@@ -35,6 +35,9 @@ const BACK_STEPS: ReadonlySet<OnboardingStep> = new Set([
   "restoreOptions",
   "restoreFile",
 ]);
+/** The steps that show or take a recovery phrase: on a phone the only ones that carry the note that
+ * screenshots are not blocked (a computer's window shows it throughout). */
+const PHRASE_STEPS: ReadonlySet<OnboardingStep> = new Set(["showPhrase", "verifyPhrase", "restorePhrase"]);
 
 export function Onboarding({
   network,
@@ -121,7 +124,7 @@ export function Onboarding({
         <main className="onboarding-body" ref={body} data-testid={ready ? `onboarding-${step}` : "onboarding-preparing"}>
           {ready ? (
             <>
-              {protection === "unavailable" && <CaptureUnavailableNotice />}
+              {protection === "unavailable" && (!compactFlow || PHRASE_STEPS.has(step)) && <CaptureUnavailableNotice />}
               <Step model={model} network={network} onCancel={onCancel} onDone={onDone} restoreText={restoreText} setRestoreText={setRestoreText} />
             </>
           ) : (
