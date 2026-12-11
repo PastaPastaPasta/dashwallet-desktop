@@ -442,3 +442,30 @@
 [data-layout="compact"] .page-swap .action-bar .dex-actions-end > .dash-button {
   flex: 1 1 0;
 }
+
+/* ------------------------------------------------------------------ WalletConnect */
+
+[data-layout="compact"] .page-walletConnect .wc-or-paste {
+  margin: var(--dw-space-xs) 0 0;
+}
+
+[data-layout="compact"] .page-walletConnect .wc-pair-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--dw-space-s);
+}
+
+[data-layout="compact"] .page-walletConnect .wc-pair-row > .dash-button {
+  min-height: var(--compact-tap);
+}
+
+[data-layout="compact"] .page-walletConnect .wc-panel {
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  box-shadow: none;
+}
+
+[data-layout="compact"] .page-walletConnect .wc-pair-row .form-field {
+  flex: none;
+}

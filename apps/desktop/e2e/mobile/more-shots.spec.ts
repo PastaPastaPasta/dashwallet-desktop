@@ -148,6 +148,17 @@ const SHOTS: Shot[] = [
       await p.getByTestId("walletconnect-pair-card").waitFor();
     },
   },
+  {
+    name: "41-walletconnect-proposal",
+    extra: "&network=testnet",
+    go: async (p) => {
+      await turnOn(p, "settings-walletconnect-toggle");
+      await fromMore(p, "walletConnect");
+      await p.getByTestId("walletconnect-uri").fill(`wc:${"ab".repeat(32)}@2?relay-protocol=irn&symKey=${"cd".repeat(32)}`);
+      await p.getByTestId("walletconnect-pair").tap();
+      await p.getByTestId("walletconnect-proposal-sheet").waitFor();
+    },
+  },
   { name: "50-masternodes", scenario: "mn-list", go: async (p) => void (await fromMore(p, "masternodes")) },
   {
     name: "51-governance",

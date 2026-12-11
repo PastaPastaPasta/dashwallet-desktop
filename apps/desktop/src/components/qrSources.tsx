@@ -5,6 +5,7 @@
 // for a screen reader and in its tooltip: Send to's row, where they sit beside the named sources.
 
 import { useEffect, useState, type ReactNode } from "react";
+import { device } from "../app/device";
 import { useT } from "../i18n";
 import { DashButton, type ButtonSize } from "./basics";
 import { CameraScanSheet } from "./CameraScanSheet";
@@ -63,7 +64,9 @@ export function QrSources({ testIds, primary = false, size = "small", fill = fal
       {supported &&
         source(testIds.camera, <CameraIcon />, t("components.qrSources.camera"), () => {
           onCameraOpen?.();
-          setCamera(true);
+          // A phone's own scanner where the shell has one; the web camera sheet otherwise.
+          if (device.info.capabilities.nativeScan) void device.scan().then((codes) => codes && onCodes(codes));
+          else setCamera(true);
         }, primary && present)}
       {screen &&
         (screen.capturing
