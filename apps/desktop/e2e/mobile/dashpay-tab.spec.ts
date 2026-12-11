@@ -63,8 +63,13 @@ test.describe("a contact's page", () => {
   test("the copy button sits on the identity's line, centred on its text", async ({ page }) => {
     await openContact(page, "Bob Builder");
     const id = page.getByTestId("contact-detail-identity");
-    const text = (await id.locator(".copy-value > :first-child").boundingBox())!;
-    const button = (await id.getByRole("button", { name: "Copy identity" }).boundingBox())!;
+    // Both in one read: the contact's activity above may still be loading and move the line.
+    const [text, button] = await id.evaluate((el) =>
+      [el.querySelector(".copy-value > :first-child")!, el.querySelector('button[aria-label="Copy identity"]')!].map((e) => {
+        const r = e.getBoundingClientRect();
+        return { y: r.y, height: r.height };
+      }),
+    );
     expect(Math.abs(text.y + text.height / 2 - (button.y + button.height / 2))).toBeLessThan(3);
   });
 
