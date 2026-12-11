@@ -1,8 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { trackPageErrors, type Theme } from "../helpers";
-import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
+import { fontsReady, trackPageErrors, type Theme } from "../helpers";
+import { fromMore, horizontalOverflow, openPhone } from "./phone";
 
 // The money flows on a phone: Send (one recipient field with Paste and Scan, suggestions on focus,
 // the amount keypad, From and Options as sheets, one confirm, the sent state), the full-screen
@@ -28,7 +28,9 @@ async function phoneApis(page: Page, clip = "") {
 
 async function shot(page: Page, info: TestInfo, theme: Theme, name: string) {
   if (!SHOTS || info.project.name !== (process.env.DW_SHOT_PROJECT ?? "iphone-webkit")) return;
-  await settle(page);
+  await fontsReady(page);
+  // Every finite animation ends; a spinner (Transfer's Max) never does.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
   const dir = join(SHOTS, theme);
   mkdirSync(dir, { recursive: true });
   await page.screenshot({ path: join(dir, `${name}.png`), animations: "disabled", caret: "hide" });
@@ -254,6 +256,7 @@ for (const theme of ["light", "dark"] as Theme[]) {
       await page.getByTestId("pay-amount").tap();
       await key(page, "0.1");
       await expect(page.getByTestId("pay-amount")).toHaveValue("0.1");
+      await page.getByTestId("pay-fee-line").waitFor();
       await expect(page.getByTestId("pay-payee-change")).toBeVisible();
       expect(await horizontalOverflow(page)).toEqual([]);
       await shot(page, info, theme, "16-pay-contact");
