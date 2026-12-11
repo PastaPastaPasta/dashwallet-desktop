@@ -50,7 +50,9 @@ async function key(page: Page, keys: string) {
 
 async function filled(page: Page) {
   await page.getByTestId("pay-address").fill(ADDRESS);
-  await page.getByTestId("pay-amount").tap();
+  // A recipient docks the keypad on the amount by itself.
+  await expect(page.getByTestId("amount-keypad")).toBeVisible();
+  await expect(page.getByTestId("pay-amount")).toBeFocused();
   await key(page, "0.25");
   await page.getByTestId("pay-fee-line").waitFor();
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
@@ -88,9 +90,9 @@ for (const theme of ["light", "dark"] as Theme[]) {
       await openSend(page, "dashpay-registered", theme);
       await page.getByTestId("pay-address").fill(ADDRESS);
       const amount = page.getByTestId("pay-amount");
-      await amount.tap();
-      await expect(amount).toHaveAttribute("inputmode", "none");
       await expect(page.getByTestId("amount-keypad")).toBeVisible();
+      await expect(amount).toBeFocused();
+      await expect(amount).toHaveAttribute("inputmode", "none");
       await key(page, "0.255<");
       await expect(amount).toHaveValue("0.25");
       await page.getByTestId("pay-fee-line").waitFor();
