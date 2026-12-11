@@ -40,13 +40,6 @@
   color: var(--dw-role-text-primary);
 }
 
-.dex-portal-copy p {
-  margin: 0;
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
-}
-
 .dex-panel {
   display: grid;
   gap: var(--dw-space-l);

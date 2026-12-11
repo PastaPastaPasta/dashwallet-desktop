@@ -132,7 +132,7 @@ async function toConfirmAndPay(page: Page, label: string) {
   // Step 1: the field has focus; availability is a live status as typed.
   const field = page.getByTestId("registration-name-field");
   await expect(field).toBeFocused();
-  await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2 · Choose a username");
+  await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2");
   await expectAxeClean(page);
   const availability = await liveRegion(page, '[data-testid="registration-availability"]');
   await page.keyboard.type(label);
@@ -140,7 +140,7 @@ async function toConfirmAndPay(page: Page, label: string) {
   await expect(field).toBeFocused();
   await page.keyboard.press("Enter");
 
-  await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2 · Confirm");
+  await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2");
   await expect(page.getByTestId("registration-fee")).toBeVisible();
   await expectAxeClean(page);
   const pay = page.getByTestId("registration-pay");
@@ -499,7 +499,7 @@ test("#286: after Confirm & pay's passphrase, focus moves to the registration pr
   });
   await expect(screen).toHaveAttribute("data-kind", "done");
   await expect(title).toBeFocused();
-  await expect(page.getByTestId("registration-announced")).toHaveText("Welcome to DashPay, @alice-77. Your username is ready. Friends can now find you and pay you by name.");
+  await expect(page.getByTestId("registration-announced")).toHaveText("Welcome to DashPay, @alice-77");
 });
 
 // Each passphrase-gated action of a registration's screen, pressed with Enter, its call held after
@@ -719,7 +719,7 @@ const finishRegistration = (page: Page) =>
     while (window.__dwFixture!.advanceRegistration(d));
   });
 
-const WELCOME = "Welcome to DashPay, @alice-77. Your username is ready. Friends can now find you and pay you by name.";
+const WELCOME = "Welcome to DashPay, @alice-77";
 
 test("a registration that finishes behind a sheet is welcomed once the sheet closes: focus at the title (#317)", async ({ page }) => {
   const errors = await open(page, "dashpay-no-identity");

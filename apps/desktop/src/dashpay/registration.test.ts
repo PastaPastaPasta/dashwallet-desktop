@@ -93,7 +93,7 @@ describe("IOS-066 step 1: the checklist and availability (F4, D3, D16)", () => {
     expect(availabilityLine(check(true), { kind: "taken", owner: null }, false)).toMatchObject({ text: "Username taken", tone: "problem" });
     expect(availabilityLine(check(true), { kind: "locked" }, false)).toMatchObject({ tone: "problem" });
     expect(availabilityLine(check(true), { kind: "invalid", rules: ["minLength"] }, false)).toMatchObject({ tone: "problem" });
-    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1 }, false)?.text).toMatch(/the network votes/);
+    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1 }, false)?.text).toMatch(/network votes/);
     expect(availabilityLine(check(true), { kind: "unknown" }, false)).toMatchObject({ text: "Could not check availability. You can still continue.", tone: "neutral" });
   });
 
@@ -111,9 +111,9 @@ describe("IOS-066 step 1: the checklist and availability (F4, D3, D16)", () => {
 });
 
 describe("IOS-067 step 2: the cost (D2, D5)", () => {
-  it("the quote's total in Dash, the credits line, and the voting line for a contested name", () => {
-    expect(confirmModel(quote(), amount, VOTE)).toEqual({ cost: "0.0300226 tDASH", lines: [REG_COPY.confirm.credits], shortfall: null });
-    expect(confirmModel(quote({ contested: true }), amount, VOTE).lines).toEqual([REG_COPY.confirm.credits, REG_COPY.confirm.contested(VOTE)]);
+  it("the quote's total in Dash, and the voting line for a contested name", () => {
+    expect(confirmModel(quote(), amount, VOTE)).toEqual({ cost: "0.0300226 tDASH", lines: [], shortfall: null });
+    expect(confirmModel(quote({ contested: true }), amount, VOTE).lines).toEqual([REG_COPY.confirm.contested(VOTE)]);
     expect(REG_COPY.confirm.contested(VOTE)).toContain("The network votes on this username for 1 hour 30 minutes.");
     expect(REG_COPY.confirm.contestedCredits(VOTE)).toContain("The network votes on this username for 1 hour 30 minutes.");
   });
@@ -124,7 +124,6 @@ describe("IOS-067 step 2: the cost (D2, D5)", () => {
     expect(phoneOffer(q, undefined)?.requests).toBeNull();
     expect(phoneOffer(q, "0")?.requests).toBeNull();
     expect(phoneOffer(quote({ remainingCredits: "0" }), "500000")?.requests).toBeNull();
-    expect(REG_COPY.confirm.offer.includes(2000)).toBe("What's left becomes your DashPay balance: about 2,000 contact requests.");
     expect(REG_COPY.confirm.offer.contested(VOTE)).toBe("The network votes on this name for 1 hour 30 minutes. If someone else gets it, the voting fee isn't returned.");
   });
 
@@ -194,7 +193,7 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
   it("R1: a running row: its step and wait, busy, Let me know when it's done", () => {
     const m = screenModel(row(), I);
     expect(m).toMatchObject({ kind: "progress", busy: true, step: { n: 1 } });
-    expect(m.lines).toEqual([REG_COPY.progress.message("alice"), "Waiting for the network to confirm the payment.", REG_COPY.progress.close]);
+    expect(m.lines).toEqual(["Waiting for the network to confirm the payment.", REG_COPY.progress.close]);
     expect(m.actions).toEqual([{ kind: "home", label: "Let me know when it's done" }]);
     expect(isRunning(row())).toBe(true);
   });
@@ -209,7 +208,7 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
   it("#685: a held Platform payment's screen offers Continue, then Move to Dash wallet", () => {
     const m = screenModel(row({ waiting: "paymentHeld", running: false, fundsCommitted: true, fromPlatform: true }), I);
     expect(m).toMatchObject({ kind: "held", busy: false, step: { n: 1 } });
-    expect(m.lines).toEqual([REG_COPY.progress.message("alice"), heldWithBoth()]);
+    expect(m.lines).toEqual([heldWithBoth()]);
     expect(m.actions).toEqual([
       { kind: "continue", label: "Continue" },
       { kind: "moveToCore", label: "Move to Dash wallet" },
@@ -220,7 +219,7 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
     const idle = row({ waiting: "paymentUnknown", running: false, fundsCommitted: true, fromShielded: true });
     const m = screenModel(idle, I);
     expect(m).toMatchObject({ kind: "paused", busy: false });
-    expect(m.lines).toEqual([REG_COPY.progress.message("alice"), waitLine(idle)]);
+    expect(m.lines).toEqual([waitLine(idle)]);
     expect(waitLine(idle)).toMatch(/Choose Continue to check it/);
     expect(m.actions).toEqual([{ kind: "continue", label: "Continue" }]);
     expect(isRunning(idle)).toBe(false);
@@ -310,7 +309,7 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
     expect(done).toMatchObject({
       kind: "done",
       title: "Welcome to DashPay, @alice",
-      lines: ["Your username is ready. Friends can now find you and pay you by name."],
+      lines: [],
       step: null,
       busy: false,
       actions: [{ kind: "wallet", label: "Go to wallet" }],

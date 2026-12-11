@@ -324,33 +324,6 @@
   order: -1;
 }
 
-[data-layout="compact"] .gift-how {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-s);
-  margin-top: var(--dw-space-l);
-  padding-top: var(--dw-space-l);
-  border-top: 1px solid var(--dw-role-separator);
-}
-
-[data-layout="compact"] .gift-how-title {
-  margin: 0;
-  font-size: var(--dw-type-subhead-medium-size);
-  font-weight: var(--dw-type-subhead-medium-weight);
-  line-height: var(--dw-type-subhead-medium-line);
-}
-
-[data-layout="compact"] .gift-how-steps {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-xs);
-  margin: 0;
-  padding-inline-start: var(--dw-space-l);
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
-}
-
 /* A wizard's or vote's footer: its note ("Step 2 of 5", the selection's weight) on a line of its
    own above the buttons, so neither wraps into a column of words. */
 [data-layout="compact"] .mg-sheet-footer > .mg-sheet-footer-note {

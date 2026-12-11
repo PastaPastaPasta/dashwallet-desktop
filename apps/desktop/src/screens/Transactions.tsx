@@ -398,7 +398,6 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
           testId={historyList.kind === "empty" ? "tx-empty" : "tx-syncing"}
           art={empty.art}
           title={empty.title}
-          message={empty.message}
           action={
             empty.action && (
               <DashButton variant="filledBlue" data-testid={empty.action.testId} onClick={() => (historyList.kind !== "empty" ? recheck() : filtered ? clearFilters() : navigate("receive"))}>

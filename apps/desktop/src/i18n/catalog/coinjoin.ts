@@ -42,7 +42,7 @@ export const coinjoin = {
   /** The CoinJoin page while no run is going: the mixed balance alone, with its unit. */
   mixedBalance: "{mixed} mixed",
   /** Under Start while no amount is typed: the target Start mixes toward (`target`, with its unit). */
-  startToward: "Mixes up to {target}. To mix less, type an amount above.",
+  startToward: "Mixes up to {target}.",
   /** The heading of the page's secondary area: the session's details and the CoinJoin settings. */
   more: "Details and settings",
   announcement: "{title}. {line}",
@@ -69,7 +69,7 @@ export const coinjoin = {
   mixingOnly: "Unlocked for mixing only.",
   mixingOnlyHow: "To mix with sending locked, unlock with “For mixing only”.",
   autoLock: "Auto lock is on ({after}). Mixing continues after it locks.",
-  persists: "These apply to every wallet on this network. Mixing stops when you lock or quit.",
+  persists: "These apply to every wallet on this network.",
   vaultLocked: "Unlock the wallet and try again.",
   disabled: "CoinJoin is turned off in Settings ▸ CoinJoin.",
   moveRunning: "Wait for the move of your mixed coins to finish, then start mixing.",
@@ -82,17 +82,12 @@ export const coinjoin = {
     close: "Close",
   },
   enableFeatures: "Enable CoinJoin features",
-  enableFeaturesTip: "Turning this off stops mixing in every wallet.",
   mixingRounds: "Mixing rounds",
   mixingRoundsTip: "More rounds: more privacy, higher fees.",
   targetBalance: "Target balance (DASH)",
-  targetBalanceTip: "Mixing stops once this much is mixed.",
   multiSession: "Enable multi-session",
-  multiSessionTip: "Experimental: several mixing sessions per block.",
   parallelSessions: "Parallel sessions",
-  parallelSessionsTip: "Masternodes to mix with at once.",
   inputsPerDenomination: "Coins per amount",
-  inputsPerDenominationTip: "How many coins of each amount to create.",
   denomsTarget: "Target",
   denomsMaximum: "Maximum",
   restoreDefaults: "Restore defaults",
@@ -203,8 +198,6 @@ export const coinjoin = {
   move: {
     card: {
       title: "Move mixed coins",
-      text: "Move your CoinJoin balance back to your wallet.",
-      textShielded: "Move your CoinJoin balance back to your wallet or into Shielded.",
       open: "Move to wallet",
       shield: "Move to Shielded",
     },

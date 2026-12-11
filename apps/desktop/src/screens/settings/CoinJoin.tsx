@@ -19,10 +19,10 @@ import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
 
 const fields = (): { field: FormField; label: string; hint?: string }[] => [
   { field: "rounds", label: CoinJoinText.mixingRounds, hint: CoinJoinText.mixingRoundsTip },
-  { field: "targetAmountDash", label: CoinJoinText.targetBalance, hint: CoinJoinText.targetBalanceTip },
-  { field: "maxSessions", label: CoinJoinText.parallelSessions, hint: CoinJoinText.parallelSessionsTip },
+  { field: "targetAmountDash", label: CoinJoinText.targetBalance },
+  { field: "maxSessions", label: CoinJoinText.parallelSessions },
   { field: "denomsGoal", label: `${CoinJoinText.inputsPerDenomination}: ${CoinJoinText.denomsTarget}` },
-  { field: "denomsHardCap", label: `${CoinJoinText.inputsPerDenomination}: ${CoinJoinText.denomsMaximum}`, hint: CoinJoinText.inputsPerDenominationTip },
+  { field: "denomsHardCap", label: `${CoinJoinText.inputsPerDenomination}: ${CoinJoinText.denomsMaximum}` },
 ];
 
 const NONE: Partial<CoinJoinSettings> = {};
@@ -166,7 +166,7 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
       setDone(CoinJoinText.saved);
     });
 
-  const box = (testId: string, label: string, hint: string, on: boolean, patch: (on: boolean) => Partial<CoinJoinSettings>) => (
+  const box = (testId: string, label: string, on: boolean, patch: (on: boolean) => Partial<CoinJoinSettings>) => (
     <div className="coinjoin-setting">
       <label className="checkbox-row">
         <input
@@ -174,7 +174,6 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
           data-testid={testId}
           checked={on}
           disabled={saving}
-          aria-describedby={`${id}-${testId}`}
           onChange={(e) => {
             const p = patch(e.target.checked);
             setTurning(p);
@@ -189,15 +188,14 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
         />
         {label}
       </label>
-      <Hint id={`${id}-${testId}`}>{hint}</Hint>
     </div>
   );
 
   return (
     <>
       <SettingsCard title={t("settings.coinjoin.title")} testId="settings-coinjoin">
-        {box("settings-coinjoin-enabled", CoinJoinText.enableFeatures, CoinJoinText.enableFeaturesTip, shown.enabled, (enabled) => ({ enabled }))}
-        {box("settings-coinjoin-multisession", CoinJoinText.multiSession, CoinJoinText.multiSessionTip, shown.multiSession, (multiSession) => ({ multiSession }))}
+        {box("settings-coinjoin-enabled", CoinJoinText.enableFeatures, shown.enabled, (enabled) => ({ enabled }))}
+        {box("settings-coinjoin-multisession", CoinJoinText.multiSession, shown.multiSession, (multiSession) => ({ multiSession }))}
         <Hint>{CoinJoinText.persists}</Hint>
       </SettingsCard>
       <SettingsCard title={t("settings.coinjoin.mixing")} testId="settings-coinjoin-mixing">
@@ -238,7 +236,7 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
                 choices={presets(field, [Number(text), Number(saved[field])], [min, max]).map((n) => ({ value: n, label: n.toLocaleString(), testId: `settings-coinjoin-${field}-${n}` }))}
                 current={Number(text)}
                 onPick={(n) => typed(String(n))}
-                note={hint ?? (field === "denomsGoal" ? CoinJoinText.inputsPerDenominationTip : undefined)}
+                note={hint}
                 testId={`settings-coinjoin-${field}-row`}
               >
                 {input}

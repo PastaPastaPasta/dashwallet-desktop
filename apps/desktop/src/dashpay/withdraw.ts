@@ -22,7 +22,7 @@ const wd = <K extends string>(prefix: string, keys: readonly K[]) => messageTabl
 
 export const WITHDRAW_COPY = withTable(wd("", ["title", "action", "unseen", "show", "close"]), {
   form: withTable(
-    wd("form", ["intro", "amount", "max", "maxLine", "to", "toHint", "invalidAmount", "first", "noCosts", "invalidTo", "platformTo", "unconfirmed", "next", "cancel"]),
+    wd("form", ["amount", "max", "to", "toHint", "invalidAmount", "first", "noCosts", "invalidTo", "platformTo", "unconfirmed", "next", "cancel"]),
     { amountUnit: (unit: string) => t("dashpay.withdraw.form.amountUnit", { unit }) },
   ),
   confirm: wd("confirm", ["message", "quoting", "back", "go"]),

@@ -6136,7 +6136,6 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-subhead-medium-line);
 }
 
-.join-feature-text,
 .about-dashpay-item-text {
   margin: 0;
   color: var(--dw-role-text-secondary);
@@ -6436,12 +6435,6 @@ button.bell-row-open:focus-visible {
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);
-}
-
-.welcome-step-detail {
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
 }
 
 .welcome-step-chevron {
@@ -9841,14 +9834,6 @@ details[open]:not(.row-menu) > summary::before,
   display: flex;
   align-items: center;
   gap: var(--dw-space-s);
-  margin: 0;
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
-}
-
-.marketplace-why {
-  max-width: 72ch;
   margin: 0;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);

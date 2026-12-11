@@ -154,7 +154,6 @@ export function NotificationsPage({ walletId, network }: { walletId: string; net
         testId="notifications-no-identity"
         art={EMPTY.notificationsNoIdentity.art}
         title={EMPTY.notificationsNoIdentity.title}
-        message={EMPTY.notificationsNoIdentity.message}
         action={
           owner.kind === "join" && owner.reason === null && (
             <DashButton variant="filledBlue" data-testid={EMPTY.notificationsNoIdentity.action.testId} onClick={() => navigate("joinDashPay")}>
@@ -206,7 +205,6 @@ function NotificationsView({ walletId, identity, network }: { walletId: string; 
           testId="notifications-empty"
           art={EMPTY.notifications.art}
           title={EMPTY.notifications.title}
-          message={EMPTY.notifications.message}
           action={
             <DashButton
               variant="filledBlue"

@@ -52,7 +52,6 @@ export const GovText = messageTable("masternodes.governance", [
   "feeAfter",
   "firstPaymentHelp",
   "nameHelp",
-  "linkHelp",
   "submitting",
 ]);
 

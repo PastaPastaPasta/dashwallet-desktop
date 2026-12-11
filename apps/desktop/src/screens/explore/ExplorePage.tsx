@@ -51,7 +51,6 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
   const net = network.dirName;
   return (
     <Page route="explore">
-      <p className="explore-subtitle">{t("explore.subtitle")}</p>
       <Tabs label={t("explore.tabs.label")} tabs={TABS.map((id) => ({ id, title: t(`explore.tabs.${id}`) }))} current={tab} onSelect={selectTab} testId="explore-tabs">
         {tab === "spend" && (
           <ExploreGate net={net}>
@@ -163,7 +162,6 @@ function ExploreGate({ net, children }: { net: string; children: ReactNode }) {
       <section className="explore-setup card-l1" data-testid="explore-syncing" role="status">
         <span className="spinner explore-setup-spinner" aria-hidden="true" />
         <h2 className="explore-setup-title">{t("explore.setup.downloading")}</h2>
-        <p className="explore-muted">{t("explore.setup.downloadingHint", { size: SIZE })}</p>
         <span className="explore-progress" aria-hidden="true" />
       </section>
     );

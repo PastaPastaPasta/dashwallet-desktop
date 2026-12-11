@@ -279,9 +279,6 @@ const SETTINGS_ENGLISH = [
   "Parallel sessions",
   "Coins per amount",
   "More rounds: more privacy",
-  "Mixing stops once this much is mixed",
-  "Masternodes to mix with at once",
-  "How many coins of each amount",
 ];
 
 {

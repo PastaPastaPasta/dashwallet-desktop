@@ -98,7 +98,7 @@ test("Security turns Face ID unlock off, and on again once the passphrase is che
   await fromMore(page, "settings-security");
   const toggle = page.getByTestId("settings-biometric-unlock");
   await expect(page.getByTestId("settings-biometric-row")).toContainText("Unlock with Face ID");
-  await expect(page.getByTestId("page-settings")).toContainText("Unlock without typing your passphrase.");
+  await expect(page.getByTestId("page-settings")).not.toContainText("Unlock without typing your passphrase.");
   await expect(toggle).toBeEnabled();
   await expect(toggle).toBeChecked();
   await toggle.click();

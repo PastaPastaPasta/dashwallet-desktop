@@ -3,15 +3,12 @@ import type { Tree } from "../core";
 export const walletconnect = {
   title: "WalletConnect",
   enable: "Enable experimental WalletConnect",
-  settingHint: "Testnet only.",
   mainnetUnavailable: "WalletConnect is available on testnet only.",
   notConfigured: "WalletConnect is not configured.",
   notConfiguredHint: "Set DW_WALLETCONNECT_PROJECT_ID before launching DashPay Desktop to connect to the relay.",
-  intro: "Sign in to Dash testnet apps with your DashPay username.",
   uriLabel: "App link",
   /** A phone's first way to pair: the app's QR code. */
   scan: "Scan the app's QR code",
-  orPaste: "Or paste the link the app gives you.",
   scanNoLink: "That QR code isn't a WalletConnect link.",
   uriPlaceholder: "wc:…",
   uriInvalid: "Paste the app's link. It starts with wc:.",

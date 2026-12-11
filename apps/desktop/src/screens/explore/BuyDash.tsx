@@ -42,7 +42,6 @@ export function BuyDashTab({ wallet, network, onAtms }: { wallet: WalletSummary;
         <div className="explore-buy-hero-text">
           <span className="explore-tag is-app">{t("explore.buy.inApp")}</span>
           <h2 id="explore-buy-swap">{t("explore.buy.swapTitle")}</h2>
-          <p className="explore-muted">{t("explore.buy.swapBody")}</p>
         </div>
         <DashButton variant="filledBlue" size="large" data-testid="explore-buy-swap" onClick={() => navigate("swap")}>
           {t("explore.buy.swapAction")}
@@ -54,7 +53,6 @@ export function BuyDashTab({ wallet, network, onAtms }: { wallet: WalletSummary;
           <div>
             <span className="explore-tag">{t("explore.buy.inBrowser")}</span>
             <h3>{t("explore.buy.faucetTitle")}</h3>
-            <p className="explore-muted">{t("explore.buy.faucetBody")}</p>
           </div>
           <DashButton variant="tintedBlue" disabled={busy !== null} onClick={() => void open("faucet", t("explore.buy.faucetTitle"))}>
             {t("explore.buy.faucetAction")}
@@ -77,9 +75,7 @@ export function BuyDashTab({ wallet, network, onAtms }: { wallet: WalletSummary;
                 <span className="explore-row-text">
                   <span className="explore-row-title">{o.name}</span>
                   <span className="explore-row-sub">{t(o.hintKey)}</span>
-                  <span className="explore-badges">
-                    <span className="explore-tag">{t("explore.buy.inBrowser")}</span>
-                  </span>
+                  <span className="sr-only">{t("explore.buy.inBrowser")}</span>
                 </span>
                 <span className="explore-row-end">
                   <Glyph20 className="explore-chevron">{EXPLORE_ICONS.globe}</Glyph20>
@@ -94,7 +90,6 @@ export function BuyDashTab({ wallet, network, onAtms }: { wallet: WalletSummary;
       <section className="explore-buy-card card-l1" data-testid="explore-buy-atms">
         <div>
           <h3>{t("explore.buy.atmsTitle")}</h3>
-          <p className="explore-muted">{t("explore.buy.atmsBody")}</p>
         </div>
         <DashButton variant="tintedBlue" onClick={onAtms}>
           {t("explore.buy.atmsAction")}

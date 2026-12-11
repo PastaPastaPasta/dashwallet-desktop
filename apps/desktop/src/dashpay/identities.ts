@@ -17,7 +17,6 @@ const id = <K extends string>(prefix: string, keys: readonly K[]) => messageTabl
 export const IDENTITIES_COPY = withTable(
   id("", [
     "title",
-    "intro",
     "loading",
     "readFailed",
     "tryAgain",

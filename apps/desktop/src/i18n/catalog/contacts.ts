@@ -205,7 +205,6 @@ export const contacts = {
     copyIdentity: "Copy DashPay ID",
     verified: "Verified on the Dash network",
     checking: "Checking…",
-    searchHint: "Find people by their username.",
     usernames: "Usernames",
     searchField: "Search username",
     drop: "Drop a QR code image here",
@@ -216,7 +215,6 @@ export const contacts = {
     usernameUpdating: "Your username is being updated…",
     qrLabel: "Your DashPay QR code",
     copyLink: "Copy Link",
-    myQrHint: "Others scan this code or open the link to add you.",
   },
   eligibility: {
     isSelf: "This is you.",

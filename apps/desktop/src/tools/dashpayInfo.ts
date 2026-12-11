@@ -204,7 +204,7 @@ export function quorumRow(source: QuorumSource | undefined, trustedOnly: Trusted
       if (trustedOnly === "failed") return { title, value: t("tools.dashpayInfo.quorum.trustedFailed"), note: t("tools.dashpayInfo.quorum.trustedFailedNote") };
       return trustedOnly === true
         ? { title, value: t("tools.dashpayInfo.quorum.trustedOnly"), note: t("tools.dashpayInfo.quorum.trustedOnlyNote") }
-        : { title, value: t("tools.dashpayInfo.quorum.trustedDegraded"), note: t("tools.dashpayInfo.quorum.trustedDegradedNote") };
+        : { title, value: t("tools.dashpayInfo.quorum.trustedDegraded") };
   }
 }
 

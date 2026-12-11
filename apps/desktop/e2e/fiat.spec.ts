@@ -180,7 +180,7 @@ test.describe("Settings ▸ General ▸ Local currency", () => {
   test("search and pick a currency: Home follows", async ({ page }) => {
     await openSettings(page, "fiat");
     await expect(page.getByTestId("settings-currency-on")).toBeChecked();
-    await expect(page.getByTestId("settings-currency-status")).toHaveText(/^Updated .+ from rates\.ctx\.com\.$/);
+    await expect(page.getByTestId("settings-currency-status")).toHaveText(/^Updated .+\.$/);
     await expect(page.getByTestId("settings-currency-USD")).toHaveAttribute("aria-pressed", "true");
     await fillSearch(page.getByTestId("settings-currency-search"), "yen");
     await expect(page.locator(".currency-row")).toHaveCount(1);

@@ -1,13 +1,6 @@
 /* Explore: Where to Spend, Gift cards, ATMs and Buy Dash. The phone layout's own rules are in
    styles/compact-explore.css. */
 
-.explore-subtitle {
-  margin: 0 0 var(--dw-space-l);
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-subhead-size);
-  line-height: var(--dw-type-subhead-line);
-}
-
 .explore-glyph {
   flex: none;
   width: 20px;
@@ -575,16 +568,6 @@ button.explore-row:hover {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-.explore-detail-hint {
-  margin: 0;
-  padding: var(--dw-space-sm) var(--dw-space-m);
-  border-radius: var(--dw-radius-standard);
-  background: var(--dw-role-field-fill);
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
 }
 
 .explore-detail-section {

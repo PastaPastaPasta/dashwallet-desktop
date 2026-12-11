@@ -152,7 +152,6 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
         if (payable && (duffs !== null || max)) flow.next(max ? null : duffs);
       }}
     >
-      <p className="sheet-text">{TOPUP_COPY.amount.intro}</p>
       <PayWith flow={flow} walletId={walletId} rows={sources.rows} hold={sources.hold} coreHeld={sources.coreHeld} />
       <fieldset className="topup-choices" aria-label={TOPUP_COPY.amount.field}>
         <legend className="detail-label">{TOPUP_COPY.amount.field}</legend>

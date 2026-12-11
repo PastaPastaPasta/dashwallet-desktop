@@ -214,13 +214,11 @@ test("IOS-065 J1: the intro and the cost; Create username opens the wizard's fir
   const errors = await openJoin(page, "dashpay-no-identity");
   await expect(page.getByTestId("join-intro").locator("h2")).toHaveText("Pay friends by name");
   await expect(page.getByTestId("join-readiness")).toHaveAttribute("data-kind", "join");
-  await expect(page.getByTestId("join-cost")).toHaveText(
-    "A username costs about 0.031 tDASH; names the network votes on cost more.",
-  );
+  await expect(page.getByTestId("join-cost")).toHaveText("From about 0.031 tDASH.");
   await expect(page.getByTestId("join-shortfall")).toHaveCount(0);
   await page.getByTestId("join-create").click();
   await payFromDashWallet(page);
-  await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2 · Choose a username");
+  await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2");
   await page.getByTestId("registration-back").click();
   await expect(page.getByTestId("registration-pay-with")).toBeVisible();
   await page.getByTestId("registration-cancel").click();
@@ -247,7 +245,7 @@ test("IOS-065 J1 a shortfall, J3 watch-only, J2 held until synced, J7 a failed q
   await expect(page.getByTestId("join-waiting")).toHaveText("Available after sync finishes");
 
   await openJoin(page, "dashpay-no-identity", "light", "&fail=registration_quote:none");
-  await expect(page.getByTestId("join-cost")).toHaveText("Usernames the network votes on cost more than others. The exact cost is shown before you pay.");
+  await expect(page.getByTestId("join-cost")).toHaveText("The cost is shown before you pay.");
   await expect(page.getByTestId("join-create")).toBeEnabled();
 });
 

@@ -75,7 +75,6 @@ function IdentitiesCard({ walletId, network }: { walletId: string; network: Netw
   const header = model.result?.identity === null ? model.result : null;
   return (
     <SettingsCard title={C.title} testId="identities-page">
-      <p className="field-hint settings-hint">{C.intro}</p>
       <div className="identities-actions">
         <DashButton variant="tintedBlue" size="small" data-testid="identities-refresh-all" disabled={busy || page.kind !== "rows"} onClick={() => void model.refreshAll()}>
           {C.refreshAll}

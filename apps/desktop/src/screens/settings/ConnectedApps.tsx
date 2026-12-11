@@ -384,7 +384,6 @@ export function ConnectedAppsCard({
       ) : query.data.apps.length === 0 ? (
         <div className="identities-empty" data-testid="connected-apps-empty">
           <p>{t("dashpay.connect.connected.empty")}</p>
-          <p className="field-hint">{t("dashpay.connect.connected.emptySub")}</p>
         </div>
       ) : (
         <ul className="connected-apps-list" data-testid="connected-apps-list">

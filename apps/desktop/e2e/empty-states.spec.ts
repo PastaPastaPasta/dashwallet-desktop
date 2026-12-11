@@ -137,7 +137,7 @@ for (const theme of THEMES) {
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "notifications" }));
     const empty = page.getByTestId("notifications-empty");
     await expect(empty).toContainText("No notifications yet");
-    await expect(empty).toContainText("Contact requests and payments from your contacts show up here.");
+    await expect(empty.locator(".empty-state-message")).toHaveCount(0);
     await expect(empty.locator("[data-art=notifications]")).toBeVisible();
     await expect(page.getByTestId("contact-requests-empty")).toHaveCount(0);
     await expect(page.locator("[data-testid=page-notifications] .empty-state")).toHaveCount(1);
@@ -232,7 +232,7 @@ for (const theme of THEMES) {
     await tools(page, "coinSelection");
     const empty = page.getByTestId("coins-none");
     await expect(empty).toContainText("No coins yet");
-    await expect(empty).toContainText("Coins you receive show up here.");
+    await expect(empty.locator(".empty-state-message")).toHaveCount(0);
     await expect(empty.locator("[data-art=coins]")).toBeVisible();
     await checked(page, errors);
     await page.getByTestId("coins-empty-receive").click();
@@ -350,7 +350,6 @@ for (const theme of THEMES) {
     await tools(page, "coinSelection");
     const empty = page.getByTestId("coins-none");
     await expect(empty).toContainText("Every coin here is a CoinJoin coin");
-    await expect(empty).toContainText("CoinJoin coins are hidden from this list.");
     await page.getByTestId("coins-empty-show").click();
     await expect(page.getByTestId("coins-mode-list")).toBeFocused();
     await expect(page.getByTestId("coin-table")).toBeVisible();

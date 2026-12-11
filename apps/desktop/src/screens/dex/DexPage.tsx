@@ -560,7 +560,6 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
         <section className="card-l1 dex-portal-card" data-testid="dex-buy-card">
           <div className="dex-portal-copy">
             <h2>{t("dex.portal.buyTitle")}</h2>
-            <p>{t("dex.portal.buyDesc")}</p>
           </div>
           <DashButton
             variant="filledBlue"
@@ -583,7 +582,6 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
         <section className="card-l1 dex-portal-card" data-testid="dex-sell-card">
           <div className="dex-portal-copy">
             <h2>{t("dex.portal.sellTitle")}</h2>
-            <p>{t("dex.portal.sellDesc")}</p>
           </div>
           <DashButton
             variant="tintedBlue"
@@ -1130,7 +1128,7 @@ export function SellFlow({
                 <>
                   <span className="dex-quote-big is-placeholder">— {asset?.symbol ?? ""}</span>
                   <span className="field-hint" role="status">
-                    {dryQuoting ? t("dex.sell.quoting") : t("dex.sell.quotePlaceholder")}
+                    {dryQuoting && t("dex.sell.quoting")}
                   </span>
                 </>
               )}
@@ -1530,7 +1528,7 @@ export function BuyFlow({
                 <>
                   <span className="dex-quote-big is-placeholder">— DASH</span>
                   <span className="field-hint" role="status">
-                    {dryQuote.isFetching ? t("dex.sell.quoting") : t("dex.sell.quotePlaceholder")}
+                    {dryQuote.isFetching && t("dex.sell.quoting")}
                   </span>
                 </>
               )}
@@ -1697,7 +1695,7 @@ function BuyProgressCard({
     : isSwapping
       ? t("dex.buy.swappingSubtitle")
       : isAwaiting
-        ? t("dex.buy.depositSubtitle", { chain: asset.chainName })
+        ? null
         : status === "expired"
           ? t("dex.buy.expired")
           : order?.refundReason ?? t(`dex.order.status.${status}`);
@@ -1749,7 +1747,7 @@ function BuyProgressCard({
         </span>
       </div>
 
-      <p className="field-hint" data-testid={isCompleted ? "dex-buy-completed" : undefined}>{subtitle}</p>
+      {subtitle && <p className="field-hint" data-testid={isCompleted ? "dex-buy-completed" : undefined}>{subtitle}</p>}
 
       {refreshError && <p className="form-problem" role="alert">{refreshError}</p>}
       {isAwaiting && depositMemo && (
@@ -2060,7 +2058,7 @@ function SellProgressCard({
     : isSwapping
       ? t("dex.sell.swappingSubtitle", { symbol: order.symbol, chain: asset.chainName })
       : isActive
-        ? t("dex.sell.pendingSubtitle", { symbol: order.symbol })
+        ? null
         : order.refundReason ?? t(`dex.order.status.${status}`);
 
   const stage1State = isAwaiting ? "is-active" : status === "expired" ? "is-stopped" : "is-done";
@@ -2102,7 +2100,7 @@ function SellProgressCard({
         </span>
       </div>
 
-      <p className="field-hint" data-testid={isCompleted ? "dex-sell-completed" : undefined}>{subtitle}</p>
+      {subtitle && <p className="field-hint" data-testid={isCompleted ? "dex-sell-completed" : undefined}>{subtitle}</p>}
 
       {refreshError && <p className="form-problem" role="alert">{refreshError}</p>}
 

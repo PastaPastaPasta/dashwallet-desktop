@@ -142,14 +142,13 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
             choices={places.map((n) => ({ value: n, label: String(n), testId: `settings-decimals-${n}` }))}
             current={Math.min(decimalPlaces(prefs.decimalDigits), places[places.length - 1])}
             onPick={(decimalDigits) => void save({ decimalDigits })}
-            note={t("settings.general.decimalsHint")}
             testId="settings-decimals-row"
           >
             <div className="settings-row">
               <span className="settings-row-title" id={`${id}-decimals`}>
                 {t("settings.general.decimals")}
               </span>
-              <div className="segmented" role="group" aria-labelledby={`${id}-decimals`} aria-describedby={`${id}-decimals-hint`}>
+              <div className="segmented" role="group" aria-labelledby={`${id}-decimals`}>
                 {places.map((n) => (
                   <button
                     key={n}
@@ -164,7 +163,6 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
                 ))}
               </div>
             </div>
-            <Hint id={`${id}-decimals-hint`}>{t("settings.general.decimalsHint")}</Hint>
           </ChoiceOnPhone>
         )}
         <label className="checkbox-row">
@@ -186,7 +184,6 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
             type="checkbox"
             data-testid="settings-gift-cards-piggycards"
             checked={prefs.giftCardsNetworks.includes(network.dirName)}
-            aria-describedby={`${id}-gift-cards-hint`}
             onChange={(e) => void save({
               giftCardsNetworks: e.target.checked
                 ? [...prefs.giftCardsNetworks, network.dirName]
@@ -195,7 +192,6 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
           />
           {t("giftCards.enable")}
         </label>
-        <Hint id={`${id}-gift-cards-hint`}>{t("giftCards.settingHint")}</Hint>
         <label className="checkbox-row">
           <input
             type="checkbox"
@@ -209,7 +205,6 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
           />
           {t("giftCards.ctxEnable")}
         </label>
-        <Hint>{t("giftCards.ctxSettingHint")}</Hint>
         <label className="checkbox-row">
           <input
             type="checkbox"
@@ -223,7 +218,6 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
           />
           {t("giftCards.bitrefillEnable")}
         </label>
-        <Hint>{t("giftCards.bitrefillSettingHint")}</Hint>
       </SettingsCard>
       <WalletCard />
       {walletConnectPlatformSupported() && network.kind === "testnet" && (
@@ -233,7 +227,6 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
               type="checkbox"
               data-testid="settings-walletconnect-toggle"
               checked={prefs.walletConnectNetworks.includes("testnet")}
-              aria-describedby={`${id}-walletconnect-hint`}
               onChange={(e) => void save({
                 walletConnectNetworks: e.target.checked
                   ? [...prefs.walletConnectNetworks.filter((name) => name !== "testnet"), "testnet"]
@@ -242,7 +235,6 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
             />
             {t("walletconnect.enable")}
           </label>
-          <Hint id={`${id}-walletconnect-hint`}>{t("walletconnect.settingHint")}</Hint>
         </SettingsCard>
       )}
       <DustCard />
@@ -293,7 +285,6 @@ function WalletCard() {
   const t = useT();
   const backend = useBackend();
   const client = useQueryClient();
-  const id = useId();
   const setting = useSpendUnconfirmedChange();
   const [turning, setTurning] = useState<boolean | null>(null);
   if (setting.isPending) return null;
@@ -318,7 +309,6 @@ function WalletCard() {
         />
         {t("settings.general.spendUnconfirmedChange")}
       </label>
-      <Hint id={`${id}-spend-hint`}>{t("settings.general.spendUnconfirmedChangeHint")}</Hint>
     </SettingsCard>
   );
 }
@@ -468,7 +458,6 @@ function LanguageRow({ choice, save }: { choice: string | null; save: (patch: Pa
       current={value}
       onPick={(language) => void save({ language: language || null })}
       value={choice === null ? t("settings.general.languageSystemShort", { language: system.name }) : undefined}
-      note={t("settings.general.languageHint")}
       testId="settings-language-row"
     >
       <div className="settings-row">
@@ -479,7 +468,6 @@ function LanguageRow({ choice, save }: { choice: string | null; save: (patch: Pa
           id={`${id}-language`}
           className="settings-select"
           data-testid="settings-language"
-          aria-describedby={`${id}-language-hint`}
           value={value}
           onChange={(e) => void save({ language: e.target.value || null })}
         >
@@ -492,7 +480,6 @@ function LanguageRow({ choice, save }: { choice: string | null; save: (patch: Pa
           ))}
         </select>
       </div>
-      <Hint id={`${id}-language-hint`}>{t("settings.general.languageHint")}</Hint>
     </ChoiceOnPhone>
   );
 }
@@ -520,14 +507,13 @@ function ShowMasternodesRow({ choice, save }: { choice: MasternodesItem; save: (
         choices={MASTERNODES_ITEM.map((c) => ({ value: c.item, label: t(`settings.general.${c.label}`), testId: `settings-show-masternodes-${c.item}` }))}
         current={choice}
         onPick={(item) => void change(item)}
-        note={t("settings.general.showMasternodesHint")}
         testId="settings-show-masternodes-row"
       >
       <div className="settings-row">
         <span className="settings-row-title" id={`${id}-masternodes`}>
           {t("settings.general.showMasternodes")}
         </span>
-        <div className="segmented" role="group" aria-labelledby={`${id}-masternodes`} aria-describedby={`${id}-masternodes-hint`}>
+        <div className="segmented" role="group" aria-labelledby={`${id}-masternodes`}>
           {MASTERNODES_ITEM.map((c) => (
             <button
               key={c.item}
@@ -542,7 +528,6 @@ function ShowMasternodesRow({ choice, save }: { choice: MasternodesItem; save: (
           ))}
         </div>
       </div>
-      <Hint id={`${id}-masternodes-hint`}>{t("settings.general.showMasternodesHint")}</Hint>
       </ChoiceOnPhone>
       {ask && (
         <QuestionSheet

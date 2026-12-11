@@ -48,7 +48,6 @@ export function TokensCard({ walletId, identity, show }: { walletId: string; ide
       {read.isSuccess && rows.length === 0 && (
         <div className="tokens-empty" data-testid="tokens-empty">
           <p className="profile-row-title">{t("tokens.empty")}</p>
-          <p className="profile-credits-line">{t("tokens.emptyText")}</p>
         </div>
       )}
       {rows.length > 0 && (
@@ -68,9 +67,6 @@ export function TokensCard({ walletId, identity, show }: { walletId: string; ide
           ))}
         </ul>
       )}
-      <p className="profile-credits-line" data-testid="tokens-why">
-        {t("tokens.why")}
-      </p>
       <div className="profile-credits-actions">
         <DashButton variant="tintedBlue" data-testid="tokens-add" disabled={!read.isSuccess} onClick={() => setAdding(true)}>
           {t("tokens.add")}

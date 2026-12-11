@@ -330,12 +330,7 @@ function SearchTab({
   const prefix = typed === debounced ? debounced : null;
   const search = useNetworkSearch(ctx.walletId, identity, prefix);
   const results = (): ReactNode => {
-    if (typed === null)
-      return (
-        <p className="placeholder-note" data-testid="add-contact-search-hint">
-          {t("contacts.addContact.searchHint")}
-        </p>
-      );
+    if (typed === null) return null;
     if (prefix === null || search.isPending || (search.isError && search.isFetching))
       return (
         <p className="contacts-network-note" role="status">
@@ -532,7 +527,6 @@ export function MyQrTab({ walletId, identity, qrSize = 220, username = null }: {
   }
   return (
     <div className="add-contact-my-qr" data-testid="add-contact-my-qr">
-      <p className="placeholder-note">{t("contacts.addContact.myQrHint")}</p>
       {body}
       {(state.kind === "loading" || state.kind === "link") && (
         <div className="add-contact-qr-footer">

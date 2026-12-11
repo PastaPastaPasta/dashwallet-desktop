@@ -1,11 +1,8 @@
 export const giftCards = {
   title: "Gift cards",
   enable: "Enable experimental PiggyCards gift cards",
-  settingHint: "PiggyCards works on mainnet only.",
   ctxEnable: "Enable experimental CTX gift cards",
-  ctxSettingHint: "Pay for CTX cards with a Dash payment request.",
   bitrefillEnable: "Enable experimental Bitrefill gift cards",
-  bitrefillSettingHint: "Works in 170+ countries. Mainnet only.",
   unavailable: "On this network only CTX gift cards work. Turn them on in Settings.",
   openSettings: "Open Settings",
   provider: "US gift cards from PiggyCards",
@@ -38,7 +35,6 @@ export const giftCards = {
   noProducts: "This merchant has no gift cards in stock right now.",
   card: "Gift card",
   value: "Card value ({currency})",
-  chooseValue: "Choose the card's value to go on.",
   range: "From {min} to {max}",
   amountProblem: {
     invalid: "Enter the amount as a number.",
@@ -50,10 +46,6 @@ export const giftCards = {
   quote: "Continue to payment",
   /** Phone: under the amounts, what happens after Continue to payment. */
   how: {
-    title: "How it works",
-    pay: "You pay with Dash from this wallet.",
-    code: "The card's code shows up in My gift cards once it's ready.",
-    use: "Use it in the store or online, like any gift card.",
   },
   gettingQuote: "Getting quote…",
   watchOnly: "Choose a wallet that can send DASH to buy a gift card.",

@@ -67,7 +67,6 @@ function FormStep({ flow, walletId, identity, costs, network }: { flow: Withdraw
         if (ready) flow.next(amount, to);
       }}
     >
-      <p className="sheet-text">{C.form.intro}</p>
       {unconfirmedIn(recent.data, unconfirmed) !== null && (
         <p className="form-problem" role="status" data-testid="withdraw-unconfirmed">
           {C.form.unconfirmed}
@@ -77,7 +76,6 @@ function FormStep({ flow, walletId, identity, costs, network }: { flow: Withdraw
         <label className="topup-choice" data-testid="withdraw-max">
           <input type="radio" name={`${id}-amount`} checked={flow.max} onChange={() => flow.setMax(true)} />
           <span className="topup-choice-amount">{C.form.max}</span>
-          <span className="topup-choice-buys">{C.form.maxLine}</span>
         </label>
         <label className="topup-choice" data-testid="withdraw-other">
           <input type="radio" name={`${id}-amount`} checked={!flow.max} onChange={() => flow.setMax(false)} />

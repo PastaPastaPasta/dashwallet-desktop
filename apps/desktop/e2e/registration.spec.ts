@@ -46,7 +46,7 @@ async function chooseName(page: Page, label: string) {
   await expect(page.getByTestId("registration-next")).toBeEnabled();
   await page.getByTestId("registration-next").click();
   if (checkUsername(label).contested) await page.getByTestId("instant-offer-decline").click();
-  await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2 · Confirm");
+  await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2");
 }
 
 /** From the Join page: Create username, `label`, Confirm & pay, the passphrase. The progress
@@ -67,7 +67,7 @@ test("IOS-066: the checklist as typed, availability once valid, the contested ex
   await toJoin(page);
   await page.getByTestId("join-create").click();
   await payFromDashWallet(page);
-  await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2 · Choose a username");
+  await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2");
   const field = page.getByTestId("registration-name-field");
   const rules = page.getByTestId("registration-rules").locator("li");
   const next = page.getByTestId("registration-next");
@@ -196,7 +196,7 @@ test("C-funding F19: Shielded is preferred, with Dash wallet and Platform choice
   await page.getByTestId("join-create").click();
   const step = page.getByTestId("registration-pay-with");
   await expect(step.getByRole("heading", { level: 2 })).toHaveText("Make your username private");
-  await expect(page.getByTestId("privacy-body")).toHaveText("Paying from your Shielded balance keeps your payment activity private.");
+  await expect(page.getByTestId("privacy-body")).toHaveCount(0);
   await expect(step).toHaveAttribute("data-kind", "sources");
   const radio = (s: string) => page.getByTestId(`pay-with-${s}`).getByRole("radio");
   await expect(page.getByTestId("pay-with-sources").or(step.locator(".pay-with-source"))).toHaveCount(2);
@@ -215,10 +215,10 @@ test("C-funding F19: Shielded is preferred, with Dash wallet and Platform choice
   await page.getByTestId("registration-next").click();
   await expect(page.getByTestId("mix-dash-first")).toBeVisible();
   await page.getByTestId("mix-dash-first-continue").click();
-  await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2 · Choose a username");
+  await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2");
   await chooseName(page, LABEL);
   await page.getByTestId("registration-back").click();
-  await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2 · Choose a username");
+  await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2");
   // Step 1's Back returns to the step, Dash wallet still chosen; Cancel leaves.
   await page.getByTestId("registration-back").click();
   await expect(radio("core")).toBeChecked();
@@ -804,7 +804,7 @@ test.describe("the instant username beside a contested one", () => {
   test("No, thanks: Confirm for the contested name alone", async ({ page }) => {
     await offer(page);
     await page.getByTestId("instant-offer-decline").click();
-    await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2 · Confirm");
+    await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2");
     await expect(page.getByTestId("registration-confirm-instant")).toHaveCount(0);
     await page.getByTestId("registration-accept").check();
     await page.getByTestId("registration-pay").click();

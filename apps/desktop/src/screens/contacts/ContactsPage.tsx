@@ -299,7 +299,6 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
         testId="contacts-empty"
         art={EMPTY.contacts.art}
         title={EMPTY.contacts.title}
-        message={EMPTY.contacts.message}
         action={
           <DashButton variant="filledBlue" data-testid={EMPTY.contacts.action.testId} onClick={() => openAdd({ walletId, query: "", hit: null })}>
             {EMPTY.contacts.action.label}

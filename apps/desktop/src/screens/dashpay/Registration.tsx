@@ -12,7 +12,7 @@ import { useMyUserLink } from "../../contacts/queries";
 import { CLAIM_COPY, claimErrorText } from "../../dashpay/claim";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
-import { CompactOnly } from "../../components/adaptive";
+import { CompactOnly, RegularOnly } from "../../components/adaptive";
 import { Sheet, useLayeredSheet } from "../../components/sheet";
 import { useBackend, usePoolBalances } from "../../api/queries";
 import { MAINNET_SOURCES, PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow } from "../../dashpay/payWith";
@@ -50,12 +50,12 @@ import { ShareSheet } from "./ShareSheet";
 import { IdentityTopUp } from "./TopUpSheet";
 import { WelcomeSteps } from "./Welcome";
 
-export function StepHeader({ n, step, title, id }: { n: 1 | 2; step: string; title: string; id: string }) {
+export function StepHeader({ n, title, id }: { n: 1 | 2; title: string; id: string }) {
   useT();
   return (
     <header className="registration-header">
       <p className="registration-step" data-testid="registration-step">
-        {REG_COPY.header(n, step)}
+        {REG_COPY.header(n)}
       </p>
       <h2 className="registration-title" id={id}>
         {title}
@@ -124,7 +124,7 @@ function InstantStep({ wiz, walletId }: { wiz: RegistrationWizard; walletId: str
   const c = instantCheck(wiz.label, candidate, check, availability, pending);
   return (
     <section className="registration card-l1" data-testid="registration-instant" aria-labelledby={`${id}-title`}>
-      <StepHeader n={1} step={REG_COPY.name.step} title={REG_COPY.name.instantTitle} id={`${id}-title`} />
+      <StepHeader n={1} title={REG_COPY.name.instantTitle} id={`${id}-title`} />
       <p className="registration-line verbatim" data-testid="registration-instant-explainer">
         {INSTANT_COPY.explainer(wiz.label)}
       </p>
@@ -203,7 +203,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
   };
   return (
     <section className="registration card-l1" data-testid="registration-name" aria-labelledby={`${id}-title`}>
-      <StepHeader n={1} step={extra ? REG_COPY.name.addStep : REG_COPY.name.step} title={stepTitle} id={`${id}-title`} />
+      <StepHeader n={1} title={stepTitle} id={`${id}-title`} />
       <form
         className="registration-form"
         onSubmit={(e) => {
@@ -497,18 +497,12 @@ function OfferLines({ walletId, quote, voteFor, inputs }: { walletId: string; qu
   );
   return (
     <div className="registration-offer" data-testid="registration-offer">
-      <p className="registration-offer-gets">{O.gets}</p>
       <p className="registration-offer-price">
         <span className="registration-fee-amount" data-testid="registration-fee">
           {inputs.amount(offer.priceDuffs)}
         </span>
         {value(offer.priceDuffs, "registration-fee-fiat")}
       </p>
-      {offer.requests !== null && (
-        <p className="registration-offer-includes" data-testid="registration-offer-includes">
-          {O.includes(offer.requests)}
-        </p>
-      )}
       <dl className="registration-offer-rows">
         {row(O.networkFee, offer.feeDuffs, "registration-network-fee")}
         {row(O.total, offer.totalDuffs, "registration-total", true)}
@@ -568,7 +562,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
   };
   return (
     <section className="registration card-l1" data-testid="registration-confirm" aria-labelledby={`${id}-title`}>
-      <StepHeader n={2} step={REG_COPY.confirm.step} title={extra ? REG_COPY.confirm.addTitle : REG_COPY.confirm.title} id={`${id}-title`} />
+      <StepHeader n={2} title={extra ? REG_COPY.confirm.addTitle : REG_COPY.confirm.title} id={`${id}-title`} />
       <p className="registration-line verbatim">{REG_COPY.confirm.message(wiz.label)}</p>
       <InstantConfirmation label={wiz.temporaryLabel} />
       <div className="registration-cost" data-testid="registration-cost">
@@ -702,11 +696,6 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
           {heading.title}
         </h2>
       </header>
-      {heading.body !== null && (
-        <p className="registration-line" data-testid="privacy-body">
-          {heading.body}
-        </p>
-      )}
       <form
         className="registration-form"
         onSubmit={(e) => {
@@ -924,11 +913,14 @@ export function RegistrationScreen({
           {model.title}
           {model.busy && <span className="spinner registration-spinner" aria-hidden="true" />}
         </h2>
+        {/* A phone's stepper below names every step: the line would say the current one again. */}
         {step && (
-          <div className="dashpay-card-step" data-testid="registration-progress-step">
-            <span>{tr("dashpay.step.shown", { step: `${step.n}/3`, text: step.text })}</span>
-            <progress className="dashpay-card-progress" max={3} value={step.n} aria-label={tr("dashpay.step.progress")} />
-          </div>
+          <RegularOnly>
+            <div className="dashpay-card-step" data-testid="registration-progress-step">
+              <span>{tr("dashpay.step.shown", { step: `${step.n}/3`, text: step.text })}</span>
+              <progress className="dashpay-card-progress" max={3} value={step.n} aria-label={tr("dashpay.step.progress")} />
+            </div>
+          </RegularOnly>
         )}
         <div data-testid="registration-lines" id={`${id}-lines`}>
           {model.lines.map((line) => (

@@ -37,7 +37,6 @@ function AddressBookEmpty({ model, actions }: { model: AddressBookModel; actions
       testId="address-book-none"
       art={copy.art}
       title={copy.title}
-      message={copy.message}
       action={
         copy.action && go ? (
           <DashButton variant="filledBlue" data-testid={copy.action.testId} onClick={go}>
@@ -260,9 +259,6 @@ export function AddressBookTab({ walletId, network }: { walletId: string; networ
           {t("tools.addressBook.export")}
         </DashButton>
       </div>
-      <p className="placeholder-note" data-testid="address-book-header">
-        {model.header}
-      </p>
       <Outcome ok={false} text={editing === undefined ? model.error : null} testId="address-book-problem" />
       <AddressList
         model={model}
@@ -326,7 +322,6 @@ export function AddressBookPicker({
   return (
     <Sheet title={purpose === "send" ? t("tools.addressBook.chooseSend") : t("tools.addressBook.chooseSign")} width="medium" testId="address-book-picker" onClose={onClose}>
       <div className="tool-stack">
-        <p className="placeholder-note">{model.header}</p>
         <Outcome ok={false} text={model.error} testId="address-book-problem" />
         <AddressList
           model={model}

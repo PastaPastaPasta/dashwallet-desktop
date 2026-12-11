@@ -18,12 +18,11 @@ export const settings = {
     themeLight: "Light",
     themeDark: "Dark",
     themeForced: {
-      light: "Light is in use for now. Your choice applies from the next start.",
-      dark: "Dark is in use for now. Your choice applies from the next start.",
+      light: "Light until the next start.",
+      dark: "Dark until the next start.",
     },
     unit: "Unit to show amounts in",
     decimals: "Decimal places",
-    decimalsHint: "Amounts show at least this many decimals.",
     subtractFee: "Subtract fee from amount",
     language: "Language",
     languageSystem: "System default ({language})",
@@ -31,9 +30,7 @@ export const settings = {
     languageSystemShort: "System ({language})",
     /** A saved language this build does not ship; the app follows the system instead. */
     languageUnavailable: "{tag} (not available, using System default)",
-    languageHint: "The language of DashPay Desktop's own screens. Messages that come from the network stay in English.",
     showMasternodes: "Show Masternodes",
-    showMasternodesHint: "Auto shows it when this wallet has a masternode or its keys, tracks one, holds a coin of exactly 1,000 or 4,000 Dash, or has a registration or proposal in progress.",
     masternodesAuto: "Auto",
     masternodesOn: "On",
     masternodesOff: "Off",
@@ -48,7 +45,6 @@ export const settings = {
     resetDone: "The options were reset.",
     wallet: "Wallet",
     spendUnconfirmedChange: "Spend unconfirmed change",
-    spendUnconfirmedChangeHint: "Use change from your own payments before it confirms.",
     dust: "Dust attack protection",
     dustOn: "Hide received coins at or under a threshold",
     dustThreshold: "Threshold (duffs)",
@@ -77,22 +73,12 @@ export const settings = {
   privacy: {
     title: "Privacy",
     contactPictures: "Load contact pictures",
-    contactPicturesHint:
-      "Off: contacts show initials instead.",
     usernameInRequests: "Include my username in payment requests",
-    usernameInRequestsHint:
-      "Shows your username on your Receive code and new requests.",
   },
   updates: {
     title: "Updates",
     auto: "Check for updates automatically",
-    autoHint:
-      "Checks GitHub once a day. Nothing installs until you choose.",
     candidates: "Get release candidates",
-    candidatesHint:
-      "Test builds of the next version, before its stable release.",
-    channelStable: "Update track: stable releases.",
-    channelCandidate: "Update track: release candidates.",
     check: "Check for updates",
     checking: "Checking for updates…",
     upToDate: "DashPay Desktop is up to date.",
@@ -101,13 +87,11 @@ export const settings = {
     notes: "Release notes",
     install: "Download and install",
     installAndRestart: "Install and restart",
-    installClosesApp: "DashPay Desktop closes to install the update and opens again when it is done. Your wallet is locked and saved first.",
     downloading: "Downloading DashPay Desktop {version}…",
     downloadingPercent: "Downloading DashPay Desktop {version}… {percent}%",
     installing: "Installing DashPay Desktop {version}…",
     installed: "DashPay Desktop {version} is installed. Restart DashPay Desktop to use it.",
     restart: "Restart now",
-    restartHint: "Your wallet is locked and saved before DashPay Desktop restarts.",
     restartRequiredTitle: "Restart DashPay Desktop",
     restartRequired: "The update couldn't be installed. Restart DashPay Desktop to keep using it; your wallet was saved.",
     foundToast: "DashPay Desktop {version} is available. See Settings ▸ About.",
@@ -140,7 +124,6 @@ export const settings = {
   backups: {
     backUp: "Back up wallet…",
     /** What Settings ▸ Backups ▸ Import reads. */
-    importHint: "A DashPay Desktop backup, a Dash Core dumpwallet file or wallet.dat, or raw keys.",
     /** Shows the automatic-backup folder in the system file manager. */
     showFolder: "Show Folder",
     /** A backup was written; `path` is its file. */
@@ -152,7 +135,6 @@ export const settings = {
     showFolderFailed: "The backup folder couldn't be opened. Copy its path and open it in your file manager.",
     /** Import a wallet file: the system's open dialog fills the path. */
     browse: "Choose File…",
-    pathHint: "Choose the file, or paste its full path.",
     automaticFailed: {
       title: "The latest automatic backup failed",
       body: "Couldn't back up {wallet} automatically on {date}. Your funds are safe. Make a backup now with Back up wallet…, and check the backup folder has free space.",
@@ -198,7 +180,6 @@ export const settings = {
     nameRule: "A wallet name is 1 to 64 characters.",
     nameCharacters: "A wallet name can't contain control characters or text direction marks.",
     renameTitle: "Rename wallet",
-    renameHint: "Leave blank to use your DashPay username or the default wallet name.",
     name: "Name",
     removeTitle: "Remove wallet",
     removeConfirm: "Remove wallet",
@@ -228,13 +209,12 @@ export const settings = {
       "A payment from {name} isn't final yet. If you remove and restore it now, its balance may be wrong until that payment confirms. Wait, or remove it anyway.",
     removeAnyway: "Remove anyway",
     xpubTitle: "Extended public key",
-    xpubHint: "Anyone with this key can see this account's payments, but can't spend.",
+    xpubHint: "Anyone with this key can see this wallet's payments.",
     xpubQr: "QR code of the extended public key of {name}",
     account: "Account",
     key: "Key",
     copyXpub: "Copy extended public key",
     watchOnlyTitle: "Add watch-only wallet",
-    watchOnlyHint: "Paste the account's extended public key (xpub or tpub). You'll see its balance but can't spend.",
     watchOnlyField: "Extended public key",
     watchOnlyName: "Name (optional)",
     watchOnlyAdd: "Add wallet",
@@ -245,11 +225,10 @@ export const settings = {
   },
   identities: {
     title: "Identities",
-    intro: "Your Dash Platform identities. DashPay uses the main one.",
     loading: "Loading identities…",
     readFailed: "Could not read this wallet's identities.",
     tryAgain: "Try again",
-    none: "This wallet has no identities.",
+    none: "No identities",
     main: "Main",
     index: "Index {index}",
     setMain: "Set as main",
@@ -340,7 +319,7 @@ export const settings = {
     support: {
       open: "Report a problem",
       title: "Report a problem",
-      intro: "It includes your app version, network and sync status. Never addresses, names, keys or balances.",
+      intro: "Includes app version, network and sync status. Never addresses, names, keys or balances.",
       /** Phones hand the report to the share sheet; a computer copies it. */
       share: "Share report",
       type: "Report type",
@@ -368,7 +347,6 @@ export const settings = {
       title: "License",
       /** A phone's row, and the page it opens. */
       open: "Licenses",
-      intro: "DashPay Desktop is free software, released under the MIT License.",
       text: `MIT License
 
 Copyright (c) Dash Wallet Desktop contributors
@@ -398,8 +376,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     encrypted: "Encrypted",
     notEncrypted: "Not encrypted",
     deviceProtected: "Protected by this phone's lock",
-    deviceHint: "Add a passphrase if someone else knows your screen lock.",
-    "deviceHint@ios": "Add a passphrase if someone else knows your passcode.",
     addPassphrase: "Add a passphrase…",
     "addPassphrase@mobile": "Add a passphrase",
     addPassphraseTitle: "Add a passphrase",
@@ -407,8 +383,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     passphraseAdded: "The wallet is now protected by your passphrase.",
     deviceUnlock: "Fingerprint or screen lock",
     deviceUnlockOn: "On: this phone's lock unlocks the wallet",
-    encryptHint: "Anyone who can use this computer can spend from this wallet. Encrypt it with a passphrase.",
-    "encryptHint@mobile": "Anyone who can use this device can spend from this wallet. Encrypt it with a passphrase.",
+    encryptHint: "Anyone using this device can spend from this wallet.",
     encrypt: "Encrypt wallet…",
     "encrypt@mobile": "Encrypt wallet",
     change: "Change passphrase…",
@@ -426,17 +401,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     sameAsOld: "The new passphrase is the same as the current one.",
     unlocking: "Unlocking",
     "unlocking@mobile": "Unlock and auto-lock",
-    quickUnlock: "Touch ID or Windows Hello, and its spending limit",
-    "quickUnlock@android": "Fingerprint or face unlock, and its spending limit",
-    "quickUnlock@ios": "Face ID or Touch ID, and its spending limit",
-    quickUnlockUnavailable: "Not available on this computer",
-    "quickUnlockUnavailable@mobile": "Not available on this device",
-    quickUnlockWhy: "Touch ID and Windows Hello are coming soon.",
-    "quickUnlockWhy@android": "Fingerprint and face unlock are coming soon.",
-    "quickUnlockWhy@ios": "Face ID and Touch ID are coming soon.",
     /** A phone's biometric unlock switch (its name is the lock screen's, lock.biometric). */
     biometric: {
-      hint: "Unlock without typing your passphrase.",
       needsEncryption: "Encrypt the wallet with a passphrase first.",
       confirm: "Enter your passphrase to turn this on.",
       turnOn: "Turn on",
@@ -465,7 +431,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     turnOn: "Turn on",
     turnOff: "Turn off",
     spendLimit: "Spending limit",
-    spendLimitHint: "How much payments can add up to in the 5 minutes after you unlock.",
     /** A spending limit: `amount` is a number of DASH. */
     dash: "{amount} DASH",
     duffs: "{amount} duffs",
@@ -483,8 +448,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     repeat: "Repeat the new passphrase",
     changeSubmit: "Change passphrase",
     wipeCard: "Delete wallet data",
-    wipeHint: "Removes every wallet of this network from this computer.",
-    "wipeHint@mobile": "Removes every wallet of this network from this device.",
     wipe: "Wipe wallet…",
     "wipe@mobile": "Wipe wallet",
     /** IOS-009 "Delete All Wallets?". */

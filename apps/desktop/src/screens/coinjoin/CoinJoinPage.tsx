@@ -194,7 +194,6 @@ function MoveMixedCard({ walletId, network, status }: { walletId: string; networ
       <h2 className="card-title" id={`${id}-title`}>
         {hasFree ? MOVE_COPY.card.title : RETURN_COPY.settingsTitle}
       </h2>
-      {hasFree && <p className="field-hint">{shielded ? MOVE_COPY.card.textShielded : MOVE_COPY.card.text}</p>}
       {status.balances.heldFromMixing > 0 && (
         <p className="field-hint" data-testid="coinjoin-held-note">
           {RETURN_COPY.cardHeld(shownAmount(status.balances.heldFromMixing))}

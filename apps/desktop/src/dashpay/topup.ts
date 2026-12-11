@@ -72,7 +72,7 @@ export const FINISH_GRANT: GrantRequest = { maxDuffs: 1, maxCredits: "0" };
 const top = <K extends string>(prefix: string, keys: readonly K[]) => messageTable(`dashpay.topUp.${prefix}`, keys);
 
 export const TOPUP_COPY = withTable(messageTable("dashpay.topUp", ["title", "done", "close"]), {
-  amount: withTable(top("amount", ["intro", "field", "invalid", "first", "next", "cancel"]), {
+  amount: withTable(top("amount", ["field", "invalid", "first", "next", "cancel"]), {
     get other() {
       return t("dashpay.topUp.amount.custom");
     },
