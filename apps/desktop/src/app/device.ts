@@ -21,6 +21,13 @@ export interface DeviceCapabilities {
   biometrics: boolean;
   /** A system back gesture or button (Android back, iOS edge swipe): the shell routes it to history. */
   systemBack: boolean;
+  /** The user sees files and folders by path: Show Folder, a data directory, a backup file's path. A
+   * phone's apps keep their files private, so it shows none of these. */
+  fileSystemPaths: boolean;
+  /** The app can start itself when the user signs in to the computer. */
+  autostart: boolean;
+  /** The app downloads and installs its own updates (an app store updates a phone's). */
+  selfUpdate: boolean;
 }
 
 export interface DeviceInfo {
@@ -43,6 +50,10 @@ export interface DeviceBridge {
   share?(content: ShareContent): Promise<"shared" | "cancelled">;
   /** Opens the OS scanner; the codes read, or `null` when the user closed it. */
   scan?(): Promise<string[] | null>;
+  /** Unlocking with Face ID, Touch ID or a fingerprint: whether it is on, and turning it on or off.
+   * The native side runs the OS prompt and keeps the unlock secret; `set` resolves to the state after
+   * (unchanged when the user cancelled the prompt). */
+  biometricUnlock?: { get(): Promise<boolean>; set(on: boolean): Promise<boolean> };
 }
 
 function osFromAgent(agent: string, touchPoints: number): DeviceOs {
@@ -70,6 +81,9 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
       nativeScan: false,
       biometrics: false,
       systemBack: mobile,
+      fileSystemPaths: !mobile,
+      autostart: !mobile,
+      selfUpdate: !mobile,
     },
   };
 }
@@ -77,7 +91,18 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
 const nav = typeof navigator === "undefined" ? undefined : navigator;
 // Only the fixture build reads `?device=` (a release build is what its web view says it is).
 const search = typeof location === "undefined" || import.meta.env.MODE !== "fixture" ? "" : location.search;
-let bridge: DeviceBridge = { info: webDeviceInfo(nav?.userAgent ?? "", search, nav) };
+let bridge: DeviceBridge = fixtureBridge(webDeviceInfo(nav?.userAgent ?? "", search, nav), search);
+
+/** The fixture build's phone can also pretend to have Face ID or a fingerprint (`&biometrics=1`),
+ * kept in memory, so the screens that offer it can be seen and tested without the native side. */
+function fixtureBridge(info: DeviceInfo, query: string): DeviceBridge {
+  if (!info.mobile || new URLSearchParams(query).get("biometrics") !== "1") return { info };
+  let on = false;
+  return {
+    info: { ...info, capabilities: { ...info.capabilities, biometrics: true } },
+    biometricUnlock: { get: async () => on, set: async (next) => (on = next) },
+  };
+}
 
 /** The native shell hands over its facts and calls (once, at start). */
 export function installDeviceBridge(next: DeviceBridge) {
@@ -110,6 +135,16 @@ export const device = {
     } catch {
       return false;
     }
+  },
+  /** Whether biometric unlock is on; `null` where the device has none or it could not be read. */
+  async biometricUnlock(): Promise<boolean | null> {
+    if (!bridge.info.capabilities.biometrics || !bridge.biometricUnlock) return null;
+    return bridge.biometricUnlock.get().catch(() => null);
+  },
+  /** Turns biometric unlock on or off; the state after, `null` when the shell refused. */
+  async setBiometricUnlock(on: boolean): Promise<boolean | null> {
+    if (!bridge.info.capabilities.biometrics || !bridge.biometricUnlock) return null;
+    return bridge.biometricUnlock.set(on).catch(() => null);
   },
   /** The OS scanner's codes, `null` when closed; only where `capabilities.nativeScan`. */
   async scan(): Promise<string[] | null> {

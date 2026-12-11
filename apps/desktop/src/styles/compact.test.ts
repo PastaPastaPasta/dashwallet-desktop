@@ -1,8 +1,10 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const CSS = readFileSync(resolve(import.meta.dirname, "compact.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+/** The compact stylesheet and every area's own `compact-*.css`, each held to the same gate. */
+const FILES = readdirSync(import.meta.dirname).filter((f) => f === "compact.css" || /^compact-[a-z0-9-]+\.css$/.test(f));
+const read = (f: string) => readFileSync(resolve(import.meta.dirname, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** A selector list split at its top-level commas (not those inside `:is()` or `:not()`). */
 function split(list: string): string[] {
@@ -33,10 +35,11 @@ function selectors(css: string): string[] {
   return out;
 }
 
-describe("the compact stylesheet", () => {
+describe.each(FILES)("the compact stylesheet %s", (file) => {
+  const CSS = read(file);
   it("scopes every selector to the compact layout, so a regular window never matches one", () => {
     const all = selectors(CSS);
-    expect(all.length).toBeGreaterThan(100);
+    expect(all.length).toBeGreaterThan(file === "compact.css" ? 100 : 0);
     expect(all.filter((s) => !s.startsWith('[data-layout="compact"]') && !s.startsWith(':where([data-layout="compact"])'))).toEqual([]);
   });
 

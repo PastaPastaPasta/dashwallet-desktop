@@ -3,6 +3,7 @@
 // Help ▸ About keeps U-01's small sheet. Command-line options (D22) are not shown yet; support is a
 // link to where problems are reported.
 
+import { device } from "../../app/device";
 import { useId, useState } from "react";
 import type { ProjectLinkName } from "../../api/generated/types";
 import { isAppError, type Backend } from "../../api/backend";
@@ -148,12 +149,16 @@ export function AboutTab() {
           <DetailRow label={t("settings.about.userAgent")} testId="settings-about-agent">
             {node.data ? <bdi dir="ltr">{node.data.userAgent}</bdi> : pendingText(node)}
           </DetailRow>
-          <DetailRow label={t("settings.about.dataDir")} testId="settings-about-data-dir">
-            {node.data ? <CopyValue value={node.data.dataDir} action={t("settings.about.copyDataDir")} mono ltr /> : pendingText(node)}
-          </DetailRow>
-          <DetailRow label={t("settings.about.backups")} testId="settings-about-backups">
-            {backups.data ? <CopyValue value={backups.data} action={t("settings.about.copyBackups")} mono ltr /> : pendingText(backups)}
-          </DetailRow>
+          {device.info.capabilities.fileSystemPaths && (
+            <>
+              <DetailRow label={t("settings.about.dataDir")} testId="settings-about-data-dir">
+                {node.data ? <CopyValue value={node.data.dataDir} action={t("settings.about.copyDataDir")} mono ltr /> : pendingText(node)}
+              </DetailRow>
+              <DetailRow label={t("settings.about.backups")} testId="settings-about-backups">
+                {backups.data ? <CopyValue value={backups.data} action={t("settings.about.copyBackups")} mono ltr /> : pendingText(backups)}
+              </DetailRow>
+            </>
+          )}
         </dl>
       </SettingsCard>
       <SettingsCard title={t("settings.about.license.title")} testId="settings-about-license">
@@ -163,7 +168,7 @@ export function AboutTab() {
         </pre>
         <p className="field-hint">{t("settings.about.license.thirdParty")}</p>
       </SettingsCard>
-      <UpdatesCard />
+      {device.info.capabilities.selfUpdate && <UpdatesCard />}
       <SettingsCard title={t("settings.about.more")} testId="settings-about-more">
         <NotYetRow testId="settings-command-line" title={t("settings.about.commandLine")} why={t("settings.about.commandLineWhy")} />
         <div className="card-actions">

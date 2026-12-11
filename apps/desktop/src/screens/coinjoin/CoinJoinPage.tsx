@@ -11,6 +11,7 @@ import { MIX_AMOUNT_COPY, mixAmountFor, mixCore } from "../../coinjoin/mixAmount
 import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, showsMoveCard } from "../../coinjoin/move";
 import { navigate, ui, useUi } from "../../app/ui";
 import { DashButton, Icon } from "../../components/basics";
+import { DataList } from "../../components/DataList";
 import { DetailRow } from "../../components/detail";
 import { CoinJoinText, coinjoinCaveats, LEVELS, levelOf, pageFacts, poolMessageText, POOL_STATE_TEXT, settingsFailureText } from "../../coinjoin/model";
 import { useCoinJoinAmount, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useSaveCoinJoinSettings } from "../../coinjoin/queries";
@@ -342,31 +343,19 @@ function SessionDetails({ status, network }: { status: CoinJoinStatus; network: 
         {status.sessions.length === 0 ? (
           <p className="field-hint">{CoinJoinText.noSessions}</p>
         ) : (
-          <table className="data-table">
-            <caption className="sr-only">{CoinJoinText.sessions}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{t("coinjoin.sessionColumns.masternode")}</th>
-                <th scope="col">{t("coinjoin.sessionColumns.denomination")}</th>
-                <th scope="col">{t("coinjoin.sessionColumns.state")}</th>
-                <th scope="col" className="num">
-                  {t("coinjoin.sessionColumns.entries")}
-                </th>
-                <th scope="col">{t("coinjoin.sessionColumns.lastMessage")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {status.sessions.map((s, i) => (
-                <tr key={s.proTxHash ?? i}>
-                  <td className="mono">{s.service ? <bdi>{s.service}</bdi> : "—"}</td>
-                  <td>{s.denomination === null ? "—" : <bdi dir="ltr">{shown(s.denomination)}</bdi>}</td>
-                  <td>{POOL_STATE_TEXT[s.state]}</td>
-                  <td className="num">{s.entries}</td>
-                  <td>{s.lastMessage === null ? "—" : poolMessageText(s.lastMessage)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <DataList
+            testId="coinjoin-sessions-table"
+            caption={CoinJoinText.sessions}
+            rows={status.sessions.map((s, i) => ({ s, key: s.proTxHash ?? String(i) }))}
+            rowKey={(r) => r.key}
+            columns={[
+              { id: "masternode", header: t("coinjoin.sessionColumns.masternode"), className: "mono", cell: ({ s }) => (s.service ? <bdi>{s.service}</bdi> : "—"), phone: "title" },
+              { id: "denomination", header: t("coinjoin.sessionColumns.denomination"), cell: ({ s }) => (s.denomination === null ? "—" : <bdi dir="ltr">{shown(s.denomination)}</bdi>), phone: "trailing" },
+              { id: "state", header: t("coinjoin.sessionColumns.state"), cell: ({ s }) => POOL_STATE_TEXT[s.state], phone: "subtitle" },
+              { id: "entries", header: t("coinjoin.sessionColumns.entries"), numeric: true, cell: ({ s }) => s.entries },
+              { id: "lastMessage", header: t("coinjoin.sessionColumns.lastMessage"), cell: ({ s }) => (s.lastMessage === null ? "—" : poolMessageText(s.lastMessage)) },
+            ]}
+          />
         )}
       </div>
     </details>

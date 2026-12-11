@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ChangeEvent, type FormEvent } from "react";
 import type { LockStatus } from "../../api/generated/types";
 import { keys, useBackend, useBackupDirectory, useLockStatus } from "../../api/queries";
+import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
@@ -19,6 +20,58 @@ import { AUTO_LOCK_CHOICES, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptM
 import { useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./General";
 import { Done, Hint, NotYetRow, Problem, SettingsCard } from "./parts";
+
+/** A phone's Face ID or fingerprint unlock: a switch the native side carries out (`device.setBiometricUnlock`). */
+function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
+  const t = useT();
+  const id = useId();
+  const method = t(device.info.os === "ios" ? "settings.security.biometric.faceId" : "settings.security.biometric.fingerprint");
+  const available = device.info.capabilities.biometrics;
+  const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void device.biometricUnlock().then((v) => live && setOn(v));
+    return () => void (live = false);
+  }, []);
+  const change = async (next: boolean) => {
+    setBusy(true);
+    setFailed(false);
+    const after = await device.setBiometricUnlock(next);
+    setBusy(false);
+    if (after === null) {
+      setFailed(true);
+      device.haptic("error");
+      return;
+    }
+    setOn(after);
+    if (after === next) device.haptic("success");
+  };
+  const hint = !available
+    ? t("settings.security.biometric.unavailable", { method })
+    : !encrypted
+      ? t("settings.security.biometric.needsEncryption")
+      : t("settings.security.biometric.hint", { method });
+  return (
+    <>
+      <label className="checkbox-row" data-testid="settings-biometric-row">
+        <input
+          type="checkbox"
+          role="switch"
+          data-testid="settings-biometric-unlock"
+          checked={on === true}
+          disabled={!available || !encrypted || busy || on === null}
+          aria-describedby={`${id}-hint`}
+          onChange={(e) => void change(e.target.checked)}
+        />
+        {t("settings.security.biometric.title", { method })}
+      </label>
+      <Hint id={`${id}-hint`}>{hint}</Hint>
+      <Problem text={failed ? t("settings.security.biometric.failed", { method }) : null} testId="settings-biometric-failed" />
+    </>
+  );
+}
 
 type SecuritySheet = "encrypt" | "change" | "wipe" | null;
 
@@ -69,12 +122,16 @@ export function SecurityTab() {
         </div>
       </SettingsCard>
       <SettingsCard title={t("settings.security.unlocking")} testId="settings-unlocking">
-        <NotYetRow
-          testId="settings-quick-unlock"
-          title={t("settings.security.quickUnlock")}
-          label={SecurityText.quickUnlockUnavailable}
-          why={SecurityText.quickUnlockWhy}
-        />
+        {device.info.mobile ? (
+          <BiometricUnlockRow encrypted={encrypted} />
+        ) : (
+          <NotYetRow
+            testId="settings-quick-unlock"
+            title={t("settings.security.quickUnlock")}
+            label={SecurityText.quickUnlockUnavailable}
+            why={SecurityText.quickUnlockWhy}
+          />
+        )}
         <div className="settings-row">
           <label className="settings-row-title" htmlFor={`${id}-auto-lock`}>
             {t("settings.security.autoLock")}

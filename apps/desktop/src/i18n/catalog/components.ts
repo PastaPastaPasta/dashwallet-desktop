@@ -70,6 +70,14 @@ export const components = {
     wallets: "Wallets",
     index: "{count}",
   },
+  /** DataList on a phone: a table's rows as a list, its sort in a sheet. */
+  dataList: {
+    sortedBy: "Sorted by {column}",
+    sortTitle: "Sort by",
+    ascending: "Ascending",
+    descending: "Descending",
+    sortHint: "Choose the selected column again to reverse the order.",
+  },
   coins: {
     caption: "Coins of this wallet",
     select: "Select",
