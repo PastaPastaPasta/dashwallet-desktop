@@ -25,7 +25,7 @@ import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, coreSubtitle, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { firstShownRows } from "../format/tx";
@@ -156,7 +156,26 @@ function HeldLine({ text, walletId, awaiting }: { text: string; walletId: string
   );
 }
 
-function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shieldedHold, shieldedSyncing, shieldedStale, platform, platformHold, coinjoin, network, hero }: { walletId: string; balances: Balances | null; shielded: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; shieldedSyncing: boolean; shieldedStale: boolean; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync }) {
+/** The phone's one word on syncing (the compact layout shows it in place of the hero's caption, which
+ * stays the live region for assistive tech, and of the History header's percent): while this
+ * wallet syncs, how far it is, with a bar; else the caption's line. A tap opens the sync sheet. */
+function HeroSyncPill({ line, running, percent }: { line: string; running: boolean; percent: number | null }) {
+  const tr = useT();
+  if (!line) return null;
+  const progress = running && percent !== null;
+  return (
+    <button type="button" className="compact-only hero-sync" data-testid="hero-sync" data-running={running || undefined} onClick={() => ui.set({ dialog: "sync" })}>
+      <span className="hero-sync-text">{progress ? tr("home.history.syncing", { percent: oneDecimal(percent) }) : line}</span>
+      {progress && (
+        <span className="hero-sync-track" aria-hidden="true">
+          <span className="hero-sync-fill" style={{ inlineSize: `${Math.max(2, Math.min(100, percent))}%` }} />
+        </span>
+      )}
+    </button>
+  );
+}
+
+function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shieldedHold, shieldedSyncing, shieldedStale, platform, platformHold, coinjoin, network, hero, percent }: { walletId: string; balances: Balances | null; shielded: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; shieldedSyncing: boolean; shieldedStale: boolean; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync; percent: number | null }) {
   const tr = useT();
   const discreet = useUi((s) => s.discreet);
   const shown = useDisplay(network);
@@ -178,12 +197,14 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
   const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
+  const syncLine = heroSyncLine(balances, hero);
   return (
     <section className="hero" data-testid="hero" aria-label={tr("home.hero.label")}>
       {network.kind === "mainnet" ? <span className="network-capsule-slot" /> : <NetworkCapsule network={network} testId="hero-capsule" />}
       <span className="hero-caption" role="status" data-testid="hero-sync-line">
-        {heroSyncLine(balances, hero)}
+        {syncLine}
       </span>
+      <HeroSyncPill line={syncLine} running={hero.running && syncLine === HERO_SYNC.syncing} percent={percent} />
       {home && digits ? (
         <button
           type="button"
@@ -538,6 +559,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             coinjoin={coinjoin}
             network={network}
             hero={hero}
+            percent={syncing ? percent : null}
           />
           <ShortcutCard
             walletId={walletId}

@@ -14,6 +14,7 @@ import { keys, useBackend, useLastLockReport, useLockDrain, useLockReconcile, us
 import { device } from "../app/device";
 import { useStatusBarOver } from "../app/statusBar";
 import { DashButton, DashLogo, EyeIcon, NetworkCapsule } from "../components/basics";
+import { VectorIcon } from "../components/icons/vector";
 import { QrCode, QrPlaceholder } from "../components/qr";
 import { CopyValue, DetailRow } from "../components/detail";
 import { PassphrasePrompt } from "../components/passphrase";
@@ -266,7 +267,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             </p>
             {!keyLost && (
               <DashButton variant="filledWhiteBlue" size="large" fill disabled={model.working || blocked} data-testid="lock-device" onClick={() => void promptUnlock()}>
-                <UnlockGlyph />
+                {compact && <VectorIcon name="lock" size={22} />}
                 {unlockLabel}
               </DashButton>
             )}
@@ -333,7 +334,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
               data-testid="lock-biometric"
               onClick={() => void promptUnlock()}
             >
-              <BiometricGlyph />
+              {compact && <BiometricGlyph />}
               {biometricLabel(t)}
             </DashButton>
           )}
@@ -389,23 +390,7 @@ export function MethodGlyph({ method }: { method: UnlockMethod }) {
   );
 }
 
-/** The phone's lock: a padlock, as the system prompt's own button would read. */
-function UnlockGlyph() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="lock-biometric-glyph">
-      <rect x="5" y="11" width="14" height="9" rx="2" />
-      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-    </svg>
-  );
-}
 
-function ReceiveGlyph() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="lock-tile-glyph">
-      <path d="M12 4v12M6.5 10.5 12 16l5.5-5.5M5 20h14" />
-    </svg>
-  );
-}
 
 
 /** The biometric's own name inside a sentence ("Face ID", "fingerprint"). */
@@ -437,7 +422,7 @@ function QuickReceiveButton({ walletId, tile = false }: { walletId: string; tile
     <>
       {tile ? (
         <button type="button" className="lock-tile" data-testid="lock-receive" onClick={() => setOpen(true)}>
-          <ReceiveGlyph />
+          <VectorIcon name="receive" size={28} />
           <span>{t("lock.quickReceive.button")}</span>
         </button>
       ) : (

@@ -805,16 +805,6 @@
   opacity: 0.5;
 }
 
-[data-layout="compact"] .lock-tile-glyph {
-  width: 28px;
-  height: 28px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 /* While the keyboard is up the brand and the tiles step aside, so the field and Unlock keep the room. */
 [data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) :is(.lock-column > .lock-logo, .lock-column > .network-capsule, .lock-quick) {
   display: none;

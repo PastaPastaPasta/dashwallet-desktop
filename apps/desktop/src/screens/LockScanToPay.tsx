@@ -11,6 +11,7 @@ import { navigate, openPayForm, openPaymentRequest, ui, type Route } from "../ap
 import { CameraScanSheet } from "../components/CameraScanSheet";
 import { cameraSupported } from "../components/cameraScan";
 import { DashButton } from "../components/basics";
+import { VectorIcon } from "../components/icons/vector";
 import { useT } from "../i18n";
 import "./everyday.css";
 
@@ -72,7 +73,7 @@ export function ScanToPay({ network, state, setState, tile }: { network: Network
     <>
       {tile ? (
         <button type="button" className="lock-tile" {...action}>
-          {ready ? <DiscardGlyph /> : <ScanGlyph />}
+          <VectorIcon name={ready ? "close" : "scan"} size={28} />
           <span>{label}</span>
         </button>
       ) : (
@@ -82,22 +83,5 @@ export function ScanToPay({ network, state, setState, tile }: { network: Network
       )}
       {camera && <CameraScanSheet testId="lock-scan-camera-sheet" onClose={() => setCamera(false)} onCodes={(texts) => void read(texts)} />}
     </>
-  );
-}
-
-function ScanGlyph() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="lock-tile-glyph">
-      <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
-      <path d="M8 8h3v3H8zM13 13h3v3h-3zM13 8h3M8 13v3" />
-    </svg>
-  );
-}
-
-function DiscardGlyph() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="lock-tile-glyph">
-      <path d="M6 6l12 12M18 6 6 18" />
-    </svg>
   );
 }

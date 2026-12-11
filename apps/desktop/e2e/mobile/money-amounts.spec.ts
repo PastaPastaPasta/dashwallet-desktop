@@ -118,7 +118,7 @@ test("Send: the available line follows Home's eye", async ({ page }) => {
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-send").tap();
   await page.getByTestId("pay-address").fill(ADDRESS);
-  await expect(page.getByTestId("pay-available")).toHaveText("#.## tDASH available");
+  await expect(page.getByTestId("pay-available")).toHaveText("•••• tDASH available");
   await expect(page.getByTestId("pay-available-info")).toHaveCount(0);
 });
 
@@ -159,7 +159,7 @@ test("Sent: a check, the amount with fiat, a short recipient, haptics; the form 
   await confirmSend(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
   await expect(page.getByTestId("pay-result-mark")).toBeVisible();
-  await expect(page.locator(".result-sent > img")).toBeHidden();
+  await expect(page.locator(".result-sent > :is(img, .vbadge)")).toBeHidden();
   await expect(page.getByTestId("pay-result-fiat")).toHaveText(fiatText(25_000_000, PRICE, "USD", "en-US")!);
   await expect(page.getByTestId("pay-result-to")).toHaveText(`To ${ADDRESS.slice(0, 8)}…${ADDRESS.slice(-7)}`);
   await expect(page.getByTestId("pay-result-details")).toHaveCount(0);
