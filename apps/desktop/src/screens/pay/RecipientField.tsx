@@ -4,7 +4,8 @@ import { errorMessage } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { navigate, openPaymentRequest } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
-import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
+import { Chip, DashButton, Glyph, VisuallyHidden } from "../../components/basics";
+import { CrossIcon, RoundIconButton } from "../../components/RoundIconButton";
 import { CompactOnly } from "../../components/adaptive";
 import { middleTruncate } from "../../components/detail";
 import { CameraIcon, QrSources } from "../../components/qrSources";
@@ -342,9 +343,20 @@ export function RecipientField({
           )}
           {(address || external) && !focused && (
             <CompactOnly>
-              <bdi className="pay-recipient-short" dir="ltr" aria-hidden="true">
-                {middleTruncate(text.trim(), 10)}
-              </bdi>
+              {/* What was picked, as a row: what kind of address, its ends, the kind in words. */}
+              <span className="pay-recipient-picked" aria-hidden="true">
+                <span className={`pay-recipient-icon is-${external ? "external" : address!.route}`}>
+                  {!external && address!.route === "core" && <Glyph factor={0.62} />}
+                </span>
+                <span className="pay-recipient-lines">
+                  <bdi className="pay-recipient-short" dir="ltr">
+                    {middleTruncate(text.trim(), 10)}
+                  </bdi>
+                  <span className="pay-recipient-kind" data-testid="pay-recipient-kind">
+                    {external ? t("pay.recipient.kind.external", { chain: external.chainName }) : t(`pay.recipient.kind.${address!.route}`)}
+                  </span>
+                </span>
+              </span>
             </CompactOnly>
           )}
           {!selectedUser && !address && !external && (
@@ -361,7 +373,19 @@ export function RecipientField({
               </span>
             </CompactOnly>
           )}
-          {(address || external || selectedUser) && (
+          {(address || external || selectedUser) && (phone ? (
+            <RoundIconButton
+              label={t("pay.recipient.clear")}
+              icon={<CrossIcon />}
+              data-testid={contact ? "pay-payee-change" : "pay-recipient-clear"}
+              disabled={disabled}
+              onClick={() => {
+                close();
+                scanner.dismiss();
+                onClear();
+              }}
+            />
+          ) : (
             <DashButton variant="tintedGray" size="small" data-testid={contact ? "pay-payee-change" : "pay-recipient-clear"} disabled={disabled} onClick={() => {
               close();
               scanner.dismiss();
@@ -369,7 +393,7 @@ export function RecipientField({
             }}>
               {t("pay.recipient.clear")}
             </DashButton>
-          )}
+          ))}
         </div>
         {open && (
           <div className="pay-recipient-popover" data-testid="pay-recipient-popover">

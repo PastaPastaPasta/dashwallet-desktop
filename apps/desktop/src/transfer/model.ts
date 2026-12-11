@@ -635,12 +635,13 @@ export type AmountRouteId = Exclude<RouteId, "platformToCore" | "coreToMixing">;
 
 /** What the fee line says for a quote of the amount (`null`: nothing yet; a refusal says its own): every
  * fee, and what arrives, so what leaves less the fees is what arrives (`reviewFigures`). */
-export function feeText(route: AmountRouteId, state: LineState<unknown>, fmt: (d: number) => string): string | null {
+/** `feeFmt` says the fee (a phone says it in money); `fmt` what arrives. */
+export function feeText(route: AmountRouteId, state: LineState<unknown>, fmt: (d: number) => string, feeFmt: (d: number) => string = fmt): string | null {
   if (state.kind === "idle" || state.kind === "refused") return null;
   if (state.kind === "quoting") return TRANSFER_COPY.quoting;
-  const credits = (c: bigint) => fmt(Number(c / CREDITS_PER_DUFF));
+  const duffs = (c: bigint) => Number(c / CREDITS_PER_DUFF);
   const f = reviewFigures({ route, quote: state.quote } as ReviewQuote);
-  return TRANSFER_COPY.fee(credits(f.fees), credits(f.received));
+  return TRANSFER_COPY.fee(feeFmt(duffs(f.fees)), fmt(duffs(f.received)));
 }
 
 export type TransferApi = ShieldedApi & PlatformFundApi & PlatformMoveApi & PlatformShieldApi & MixAmountApi & MoveMixedApi & ReturnToCoreApi & Pick<Backend, "shieldQuote" | "unshieldQuote" | "unshieldToPlatformQuote" | "platformFundQuote">;

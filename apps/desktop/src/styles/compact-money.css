@@ -113,29 +113,118 @@
   outline: none;
 }
 
+/* A picked recipient is a row, not a filled field: the kind of address as an icon, its two ends,
+   the kind in words, and a small clear button. The field stays under it (and takes the tap to edit). */
 [data-layout="compact"] .pay-recipient-control.is-picked {
-  min-height: 56px;
+  position: relative;
+  box-sizing: border-box;
+  min-height: 56px; /* the empty field's height: picking moves nothing */
+  border: 1px solid var(--dw-role-card-border);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+  box-shadow: var(--dw-shadow-card);
 }
 
-/* Clear (or change) the picked recipient: a round ✕ on a phone, its name kept for a screen reader,
-   so the recipient keeps the row's width. Scoped to the form so a later button-size rule does not
-   bring the label back. */
-[data-layout="compact"] .pay-form :is([data-testid="pay-recipient-clear"], [data-testid="pay-payee-change"]) {
+[data-layout="compact"] .pay-recipient-control.is-picked:has(> .pay-recipient-picked) > input {
+  min-height: 54px;
+  color: transparent;
+}
+
+[data-layout="compact"] .pay-recipient-picked {
+  position: absolute;
+  inset-block: 0;
+  inset-inline: 0 calc(var(--compact-tap) + var(--dw-space-xs));
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-m);
+  padding-inline-start: var(--dw-space-m);
+  pointer-events: none;
+}
+
+[data-layout="compact"] .pay-recipient-icon {
+  position: relative;
   flex: none;
-  width: var(--compact-tap);
-  min-width: var(--compact-tap);
-  height: var(--compact-tap);
-  min-height: var(--compact-tap);
-  padding: 0;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  font-size: 0;
+  background: var(--dw-c-app-dash-blue-color);
 }
 
-[data-layout="compact"] .pay-form :is([data-testid="pay-recipient-clear"], [data-testid="pay-payee-change"])::before {
-  content: "✕";
-  font-size: var(--dw-type-subhead-size);
-  line-height: 1;
+[data-layout="compact"] .pay-recipient-icon::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  background: var(--dw-c-white);
+  -webkit-mask: var(--money-glyph-kind) center / contain no-repeat;
+  mask: var(--money-glyph-kind) center / contain no-repeat;
 }
+
+/* Dash: the Dash glyph itself (the app's vector), white on the Dash blue. */
+[data-layout="compact"] .pay-recipient-icon.is-core {
+  display: grid;
+  place-items: center;
+  color: var(--dw-c-white);
+  font-size: 26px;
+}
+
+[data-layout="compact"] .pay-recipient-icon.is-core::before {
+  content: none;
+}
+
+[data-layout="compact"] .pay-recipient-icon.is-core .glyph {
+  margin: 0;
+}
+
+[data-layout="compact"] .pay-recipient-icon.is-shielded {
+  background: var(--dw-role-success);
+  --money-glyph-kind: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M12 3 5 6v5.5c0 4.4 3 8 7 9.5 4-1.5 7-5.1 7-9.5V6l-7-3Z'/%3E%3C/svg%3E");
+}
+
+[data-layout="compact"] .pay-recipient-icon.is-platform {
+  background: var(--dw-c-blue-text);
+  --money-glyph-kind: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M12 3 3 8l9 5 9-5-9-5ZM3 13l9 5 9-5'/%3E%3C/svg%3E");
+}
+
+[data-layout="compact"] .pay-recipient-icon.is-external {
+  background: var(--dw-role-text-secondary);
+  --money-glyph-kind: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'/%3E%3C/svg%3E");
+}
+
+[data-layout="compact"] .pay-recipient-lines {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+[data-layout="compact"] .pay-recipient-picked .pay-recipient-short {
+  position: static;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  color: var(--dw-role-text-primary);
+  font-family: var(--dw-font-mono);
+  font-size: var(--dw-type-callout-size);
+  line-height: var(--dw-type-body-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .pay-recipient-kind {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+/* A chosen contact: the same row, their picture and name. */
+[data-layout="compact"] .pay-recipient-control.is-picked .pay-recipient-person {
+  padding-inline-start: var(--dw-space-m);
+}
+
+/* Clear (or change) the picked recipient: a RoundIconButton at the row's end. */
+[data-layout="compact"] .pay-recipient-control .round-icon-button {
+  margin-inline-end: var(--dw-space-xxs);
+}
+
 
 [data-layout="compact"] .pay-recipient-tools {
   display: flex;
@@ -236,76 +325,221 @@
   opacity: 1;
 }
 
+/* ------------------------------------------------------------------ the amount display (AmountInput) */
+
+/* On a phone an amount is a display, not a box: large digits sized to their text, the unit (the Dash
+   glyph, or the code of the currency being typed) right after them, no field, no focus ring; the
+   keypad below is the input. Long amounts step down so they keep to one line. */
+[data-layout="compact"] .amount-display {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1em;
+  max-width: 100%;
+  min-height: 60px;
+  color: var(--dw-role-text-primary);
+  font-size: 48px; /* the phone's large amount, as the OS wallets draw it */
+  font-weight: var(--dw-type-large-title-weight);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-layout="compact"] .amount-display[data-size="m"] {
+  font-size: 38px;
+}
+
+[data-layout="compact"] .amount-display[data-size="s"] {
+  font-size: 30px;
+}
+
+[data-layout="compact"] .amount-sizer {
+  display: inline-grid;
+  min-width: 0.6em;
+}
+
+[data-layout="compact"] .amount-sizer::after {
+  content: attr(data-value);
+  grid-area: 1 / 1;
+  padding-inline: 0.02em;
+  visibility: hidden;
+  white-space: pre;
+}
+
+/* Doubled class: the shared field rules (compact-design.css) load later at the same weight. */
+[data-layout="compact"] .amount-display.amount-display .amount-sizer > input {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  caret-color: var(--dw-role-accent);
+  color: inherit;
+  font: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  text-align: center;
+}
+
+[data-layout="compact"] .amount-display.amount-display .amount-sizer > input:focus,
+[data-layout="compact"] .amount-display.amount-display .amount-sizer > input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .amount-display .amount-sizer > input::placeholder {
+  color: var(--dw-role-text-tertiary);
+  opacity: 1;
+}
+
+[data-layout="compact"] .amount-unit .glyph {
+  margin: 0;
+}
+
+[data-layout="compact"] .amount-unit {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.58em;
+  font-weight: var(--dw-type-headline-weight);
+  letter-spacing: 0;
+}
+
+[data-layout="compact"] .amount-display:has(input:placeholder-shown) .amount-unit {
+  color: var(--dw-role-text-tertiary);
+}
+
 /* ------------------------------------------------------------------ Send: the amount */
 
-/* The amount is the page's centre: large and centred, the other unit live under it, then Max and
-   the unit switch as two pills. The field's label stays for a screen reader. */
+/* One grid: the amount with Max at the row's end; under it the other currency, which is itself the
+   switch (a tap types in it); then what can be sent, on one quiet line. The field's label is for a
+   screen reader. Rows keep their room, so an error in place of the lines moves nothing. */
 [data-layout="compact"] .pay-amount-main {
-  padding-block: var(--dw-space-l) var(--dw-space-s);
+  padding-block: var(--dw-space-m) 0;
 }
 
 [data-layout="compact"] .pay-amount-main > .form-field {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-rows: auto var(--compact-tap) minmax(var(--dw-type-footnote-line), auto);
   justify-items: center;
-  column-gap: var(--dw-space-xs);
-  row-gap: var(--dw-space-xxs);
+  align-items: center;
+  row-gap: 0;
 }
 
 [data-layout="compact"] .pay-amount-main > .form-field > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .pay-amount-main :is(.amount-entry, .form-field-foot, .form-field-said, .form-field-said > .field-hint) {
+  display: contents;
+}
+
+[data-layout="compact"] .pay-amount-main .amount-display {
+  grid-row: 1;
   grid-column: 1 / -1;
+}
+
+[data-layout="compact"] .pay-amount-main .amount-entry [data-testid="pay-max"] {
+  grid-row: 1;
+  grid-column: 3;
+  justify-self: end;
+  min-height: var(--compact-tap);
+  padding-inline: var(--dw-space-s);
+  border-radius: var(--dw-radius-capsule);
+  background: transparent;
+  color: var(--dw-role-text-link);
+  font-size: var(--dw-type-subhead-size);
+  font-weight: var(--dw-type-headline-weight);
+}
+
+[data-layout="compact"] .pay-amount-main .amount-entry [data-testid="pay-max"]:disabled {
+  color: var(--dw-role-text-tertiary);
+}
+
+[data-layout="compact"] .pay-amount-main .amount-secondary {
+  grid-row: 2;
+  grid-column: 2;
   color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-callout-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: var(--dw-type-body-line);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The switch lies over the other currency's line: its words are for a screen reader, a ⇅ after the
+   figure says the line can be tapped. */
+[data-layout="compact"] .pay-amount-main .form-field:has(.amount-toggle) .amount-secondary {
+  padding-inline-end: calc(18px + var(--dw-space-xxs));
+}
+
+[data-layout="compact"] .pay-amount-main .amount-entry .amount-toggle {
+  position: relative; /* over the figure's line, which is not positioned */
+  grid-row: 2;
+  grid-column: 2;
+  justify-self: stretch;
+  min-width: 44px;
+  min-height: var(--compact-tap);
+  padding: 0;
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  background: transparent;
+  font-size: 0;
+}
+
+[data-layout="compact"] .pay-amount-main .amount-entry .amount-toggle:active:not(:disabled) {
+  background: var(--dw-role-neutral-tint);
+}
+
+[data-layout="compact"] .pay-amount-main .amount-entry .amount-toggle::before {
+  content: "";
+  position: absolute;
+  inset-inline-end: 0;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin-top: -9px;
+  background: var(--dw-role-text-link);
+  -webkit-mask: var(--money-glyph-swap) center / contain no-repeat;
+  mask: var(--money-glyph-swap) center / contain no-repeat;
+}
+
+[data-layout="compact"] .pay-amount-main .pay-available-line {
+  display: inline-flex;
+  grid-row: 3;
+  grid-column: 1 / -1;
+  align-items: center;
+  color: var(--dw-role-text-tertiary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
 }
 
-[data-layout="compact"] .pay-amount-main .amount-entry {
-  display: contents;
-}
-
-[data-layout="compact"] .pay-amount-main .amount-entry input {
+[data-layout="compact"] .pay-amount-main .form-field-said > .field-hint > .field-hint,
+[data-layout="compact"] .pay-amount-main .form-field-said > .field-error {
   grid-column: 1 / -1;
-  grid-row: 2;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 64px;
-  padding: 0 var(--dw-space-xs);
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  caret-color: var(--dw-role-accent);
-  font-size: 44px; /* the phone's large amount, as the OS wallets draw it */
-  font-weight: var(--dw-type-large-title-weight);
-  line-height: 56px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
-}
-
-[data-layout="compact"] .pay-amount-main .amount-entry input::placeholder {
-  color: var(--dw-role-text-tertiary);
-}
-
-[data-layout="compact"] .pay-amount-main .amount-entry input:focus-visible {
-  outline: none;
-}
-
-[data-layout="compact"] .pay-amount-main > .form-field > :is(.form-field-foot, .field-hint, .field-error) {
-  grid-column: 1 / -1;
-  grid-row: 3;
-  justify-content: center;
-  width: 100%;
-  min-height: calc(2 * var(--dw-type-footnote-line));
+  grid-row: 2 / 4;
+  max-width: 100%;
   text-align: center;
 }
 
-[data-layout="compact"] .pay-amount-main .form-field-said {
-  flex: 1 1 100%;
+[data-layout="compact"] .pay-amount-main .form-field-said > .field-hint > .field-hint {
+  grid-row: 4;
 }
 
-[data-layout="compact"] .pay-amount-main .amount-secondary {
-  font-size: var(--dw-type-subhead-size);
-  line-height: var(--dw-type-subhead-line);
+[data-layout="compact"] {
+  --money-glyph-swap: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 4v16m0-16L3.5 7.5M7 4l3.5 3.5M17 20V4m0 16-3.5-3.5M17 20l3.5-3.5'/%3E%3C/svg%3E");
 }
 
 /* Subtract fee lives in Options on a phone. */
@@ -313,43 +547,10 @@
   display: none;
 }
 
-[data-layout="compact"] .pay-amount-main .amount-entry .dash-button {
-  grid-row: 4;
-  min-height: var(--compact-tap);
-  padding-inline: var(--dw-space-l);
-  border-radius: var(--dw-radius-capsule);
-}
-
-[data-layout="compact"] .pay-amount-main .amount-entry .dash-button:last-child {
-  grid-column: 2;
-}
-
-[data-layout="compact"] .pay-amount-main .amount-entry .amount-toggle {
-  grid-column: 3;
-}
-
-/* Max alone (no unit switch): it takes the middle. */
-[data-layout="compact"] .pay-amount-main .amount-entry .dash-button:only-of-type {
-  grid-column: 2 / 4;
-}
-
-[data-layout="compact"] .pay-amount-main .amount-entry .dash-button-tintedBlue:not(:disabled) {
-  background: var(--dw-c-button-tinted-blue-background);
-}
-
 /* The other currency always shows under the amount, at zero before one is typed (W4). */
 [data-layout="compact"] .amount-secondary.is-zero {
   display: block;
   color: var(--dw-role-text-tertiary);
-}
-
-/* What can be sent, on one line; what is pending, and the exact amount, behind the ⓘ. */
-[data-layout="compact"] .pay-amount-main .field-hint:has(.info-sheet-tip) .pay-available-pending {
-  display: none;
-}
-
-[data-layout="compact"] .pay-amount-main .field-hint .pay-available {
-  display: inline;
 }
 
 [data-layout="compact"] .info-sheet-tip {
@@ -479,6 +680,9 @@
 
 /* ------------------------------------------------------------------ the amount keypad (AmountInput) */
 
+/* The keypad reads as the phone's own. iOS: borderless digits on a raised panel with rounded top
+   corners, a soft disc while pressed. Android: Material tonal keys, a pill each. Delete repeats when
+   held; every press ticks (AmountInput). */
 [data-layout="compact"] .amount-keypad {
   position: fixed;
   /* Over a sheet it types into: on the overlay level, and later in the document than the sheets. */
@@ -487,10 +691,12 @@
   bottom: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--dw-space-xs);
-  padding: var(--dw-space-xs) max(var(--dw-space-xs), var(--safe-right)) calc(var(--dw-space-xs) + var(--safe-bottom)) max(var(--dw-space-xs), var(--safe-left));
-  border-top: 1px solid var(--dw-role-separator);
-  background: var(--dw-role-canvas);
+  gap: var(--dw-space-xxs) var(--dw-space-s);
+  padding: var(--dw-space-s) max(var(--dw-space-l), var(--safe-right)) calc(var(--dw-space-s) + var(--safe-bottom)) max(var(--dw-space-l), var(--safe-left));
+  border-start-start-radius: var(--dw-radius-card);
+  border-start-end-radius: var(--dw-radius-card);
+  background: var(--dw-role-card-raised);
+  box-shadow: 0 -1px 0 var(--dw-role-separator);
   touch-action: manipulation;
   user-select: none;
   animation: compact-keypad-in 180ms var(--compact-ease);
@@ -499,25 +705,59 @@
 [data-layout="compact"] .amount-key {
   display: grid;
   place-items: center;
-  height: 50px;
+  height: 52px;
   border: 0;
   border-radius: var(--dw-radius-standard);
-  background: var(--dw-role-card);
+  background: transparent;
   color: var(--dw-role-text-primary);
   font: inherit;
-  font-size: var(--dw-type-title2-size);
+  font-size: 28px;
   font-weight: var(--dw-type-body-weight);
   font-variant-numeric: tabular-nums;
-  box-shadow: var(--dw-shadow-card);
+  box-shadow: none;
+  transition: background-color 90ms ease-out;
 }
 
 [data-layout="compact"] .amount-key:active {
   background: var(--dw-role-neutral-tint);
+  transition: none;
 }
 
 [data-layout="compact"] .amount-key.is-delete {
   background: transparent;
   box-shadow: none;
+}
+
+[data-layout="compact"] .amount-key.is-delete:active {
+  background: var(--dw-role-neutral-tint);
+}
+
+[data-layout="compact"][data-os="android"] .amount-keypad {
+  gap: var(--dw-space-s);
+  border-radius: 0;
+  background: var(--dw-role-canvas);
+  box-shadow: none;
+}
+
+[data-layout="compact"][data-os="android"] .amount-key {
+  border-radius: var(--dw-radius-capsule);
+  background: var(--dw-role-neutral-tint);
+  font-size: var(--dw-type-title2-size);
+}
+
+[data-layout="compact"][data-os="android"] .amount-key:active {
+  background: var(--dw-role-accent-tint-strong);
+}
+
+[data-layout="compact"][data-os="android"] .amount-key.is-delete {
+  background: var(--dw-role-accent-tint);
+}
+
+/* A short screen (an SE, 360 × 640) keeps Review above the keypad with no scrolling. */
+@media (max-height: 700px) {
+  [data-layout="compact"] .amount-key {
+    height: 46px;
+  }
 }
 
 [data-layout="compact"] .amount-key svg {
@@ -1315,7 +1555,6 @@
 }
 
 /* Another kind's address takes no request: its row goes, and so does the line saying why. */
-[data-layout="compact"] .page-receive .receive-request > .fold-row:disabled,
 [data-layout="compact"] .page-receive .request-unavailable > .placeholder-note {
   display: none;
 }
@@ -1336,6 +1575,18 @@
   line-height: var(--dw-type-subhead-line);
 }
 
+/* Shielded on a phone: the address is the AddressCopy row above; the rest (the first scan's progress)
+   stays under Share. */
+[data-layout="compact"] .page-receive .receive-shielded-rest {
+  order: 3;
+  align-self: stretch;
+  text-align: center;
+}
+
+[data-layout="compact"] .page-receive .receive-shielded-rest > .withdraw-to {
+  display: none;
+}
+
 /* The Shielded address: long, so smaller, centred, with its copy button. */
 [data-layout="compact"] .page-receive .receive-card > .withdraw-to {
   max-width: 100%;
@@ -1351,32 +1602,22 @@
   gap: 0;
 }
 
-[data-layout="compact"] .page-receive .receive-request > .fold-row {
+[data-layout="compact"] .page-receive .receive-rows > .fold-row {
   position: relative;
   min-height: 64px;
   padding-inline-start: calc(var(--dw-space-l) + 36px + var(--dw-space-m));
-  border-radius: 0;
-  box-shadow: none;
 }
 
-[data-layout="compact"] .page-receive .receive-request > .fold-row:first-child {
-  border-start-start-radius: var(--dw-radius-card);
-  border-start-end-radius: var(--dw-radius-card);
+[data-layout="compact"] .page-receive .receive-rows {
+  --inset-group-indent: calc(var(--dw-space-l) + 36px + var(--dw-space-m));
 }
 
-[data-layout="compact"] .page-receive .receive-request > .fold-row:last-of-type {
-  border-end-start-radius: var(--dw-radius-card);
-  border-end-end-radius: var(--dw-radius-card);
+/* Another kind's address takes no request: the group goes with its only row. */
+[data-layout="compact"] .page-receive .receive-rows:has(> .fold-row:disabled:only-child) {
+  display: none;
 }
 
-[data-layout="compact"] .page-receive .receive-request > .fold-row + .fold-row::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto calc(var(--dw-space-l) + 36px + var(--dw-space-m));
-  border-top: 1px solid var(--dw-role-separator);
-}
-
-[data-layout="compact"] .page-receive .receive-request > .fold-row::before {
+[data-layout="compact"] .page-receive .receive-rows > .fold-row::before {
   content: "";
   position: absolute;
   inset-inline-start: var(--dw-space-l);
@@ -1388,7 +1629,7 @@
   background: var(--dw-role-accent-tint);
 }
 
-[data-layout="compact"] .page-receive .receive-request > .fold-row > .fold-row-text::before {
+[data-layout="compact"] .page-receive .receive-rows > .fold-row > .fold-row-text::before {
   content: "";
   position: absolute;
   inset-inline-start: calc(var(--dw-space-l) + 8px);
@@ -1401,7 +1642,7 @@
   mask: var(--receive-glyph-amount) center / contain no-repeat;
 }
 
-[data-layout="compact"] .page-receive .receive-request > .is-new-address > .fold-row-text::before {
+[data-layout="compact"] .page-receive .receive-rows > .is-new-address > .fold-row-text::before {
   -webkit-mask-image: var(--receive-glyph-new);
   mask-image: var(--receive-glyph-new);
 }
@@ -1425,18 +1666,6 @@
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   text-align: center;
-}
-
-/* The requested amount as Send's: large and centred, the unit switch under it. The input itself is
-   drawn as Transfer's, below. */
-[data-layout="compact"] .fold-sheet .request-form .amount-entry {
-  flex-direction: column;
-  align-self: stretch;
-}
-
-[data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"]::placeholder {
-  font-size: var(--dw-type-title2-size);
-  font-weight: var(--dw-type-body-weight);
 }
 
 [data-layout="compact"] .fold-sheet .request-form .card-actions {
@@ -1593,58 +1822,60 @@
   text-align: center;
 }
 
-/* ------------------------------------------------------------------ Transfer */
+/* ------------------------------------------------------------------ Transfer and a requested amount */
 
-/* The amount as on Send: large and centred, Max a pill under it. */
+/* The amount as on Send: the display large and centred (its label for a screen reader), Max at the
+   row's end, today's value under it. */
 [data-layout="compact"] .transfer-amount-row {
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: var(--dw-space-xs);
+  justify-items: center;
 }
 
 [data-layout="compact"] .transfer-amount-row > .form-field {
-  align-self: stretch;
+  grid-row: 1;
+  grid-column: 1 / -1;
   align-items: center;
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  text-align: center;
+  color: transparent;
+  font-size: 0;
 }
 
-[data-layout="compact"] .transfer-amount-row input[data-testid="transfer-amount"],
-[data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"] {
-  width: 100%;
-  min-height: 60px;
-  border: 0;
+[data-layout="compact"] .transfer-amount-row > [data-testid="transfer-max"].dash-button {
+  grid-row: 1;
+  grid-column: 3;
+  justify-self: end;
+  min-height: var(--compact-tap);
+  margin: 0;
+  padding-inline: var(--dw-space-s);
+  border-radius: var(--dw-radius-capsule);
   background: transparent;
-  box-shadow: none;
-  caret-color: var(--dw-role-accent);
-  color: var(--dw-role-text-primary);
-  font-size: 40px; /* Send's large amount, a step smaller in a sheet */
-  font-weight: var(--dw-type-large-title-weight);
-  line-height: 52px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
+  color: var(--dw-role-text-link);
+  font-size: var(--dw-type-subhead-size);
+  font-weight: var(--dw-type-headline-weight);
 }
 
-[data-layout="compact"] .transfer-amount-row input[data-testid="transfer-amount"]::placeholder,
-[data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"]::placeholder {
+[data-layout="compact"] .transfer-amount-row > [data-testid="transfer-max"].dash-button:disabled {
   color: var(--dw-role-text-tertiary);
 }
 
-[data-layout="compact"] .transfer-amount-row input[data-testid="transfer-amount"]:focus-visible,
-[data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"]:focus-visible {
-  outline: none;
-}
-
-[data-layout="compact"] .transfer-amount-row > .dash-button {
-  min-height: var(--compact-tap);
-  margin: 0;
-  padding-inline: var(--dw-space-xl);
-  border-radius: var(--dw-radius-capsule);
+[data-layout="compact"] .transfer-fiat {
+  display: block;
+  margin-top: calc(-1 * var(--dw-space-xs));
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-callout-size);
+  text-align: center;
 }
 
 [data-layout="compact"] .topup-form .transfer-fee {
   text-align: center;
+}
+
+/* The request's amount: the same display, the unit switch under it. */
+[data-layout="compact"] .fold-sheet .request-form .amount-entry {
+  flex-direction: column;
+  align-items: center;
+  align-self: stretch;
 }
 
 /* ------------------------------------------------------------------ the money sheet */
@@ -1777,4 +2008,39 @@
 
 [data-layout="compact"] [data-testid="tx-detail"] {
   --receive-glyph-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+}
+
+/* The hero says the direction with confidence: money in is drawn in the success colour, as its disc. */
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-summary[data-direction="received"] .tx-detail-amount {
+  color: var(--dw-role-success-text);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-summary > :is(.icon, img):first-child {
+  width: 64px;
+  height: 64px;
+}
+
+/* Every row of the sheet the same height, its value at the end; what is still to add reads as a
+   placeholder, quieter than a value. */
+[data-layout="compact"] [data-testid="tx-detail"] :is(.detail-row, .tx-notes-field, .tx-detail-link) {
+  min-height: 52px;
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field :is(input, textarea)::placeholder {
+  color: var(--dw-role-text-tertiary);
+  opacity: 1;
+}
+
+/* Abandon and Resend under Details: a quiet group at its end. */
+[data-layout="compact"] [data-testid="tx-detail-technical"] .tx-actions {
+  margin-top: var(--dw-space-m);
+  padding-top: var(--dw-space-m);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+/* Sent: one primary (Done); View details is a quiet link under the moment. */
+[data-layout="compact"] [data-testid="pay-result-view"].dash-button-tintedBlue:not(:disabled) {
+  background: transparent;
+  box-shadow: none;
+  color: var(--dw-role-text-link);
 }

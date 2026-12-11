@@ -11,7 +11,9 @@ import { assetLockBalance, shieldedDuffs, useBackend, useBalance, usePlainSpenda
 import { heldForRescan } from "../app/rescanHold";
 import { navigate, useUi } from "../app/ui";
 import { AmountInput, useKeepsKeypad } from "../components/AmountInput";
-import { Chip, DashButton, Icon, VisuallyHidden } from "../components/basics";
+import { Chip, DashButton, Glyph, Icon, VisuallyHidden } from "../components/basics";
+import { FiatLine, useFiat } from "../fiat/rates";
+import { phoneFee } from "./pay/form";
 import { SheetErrorBoundary } from "../components/ErrorBoundary";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
@@ -348,6 +350,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const pending = usePendingPlatformFunds(walletId).data;
   const platformActivity = usePlatformActivity(walletId).data;
   const discreet = useUi((s) => s.discreet);
+  const fiat = useFiat();
   const own = t.begunRoute === route;
   const text = own ? flow.text : "";
   // Max's figure is the pool's balance: in discreet mode it shows masked until it is typed over.
@@ -388,7 +391,13 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           : route === "platformToShielded"
           ? platformShieldErrorText(line.state.error, (c) => fmt(creditsToDuffs(c)), platformActivity)
           : shieldedErrorText(line.state.error, (c) => fmt(creditsToDuffs(c)), fmt, route === "coreToShielded" ? "add" : "out", shieldedWait(status), maxRefused, shieldedSpendsOff(status))));
-  const fee = QUOTE_ON_CONTINUE.has(route) ? T.feeOnNextStep : feeText(route, line.state, fmt);
+  // A phone says the fee in money and what arrives as its balances read; a window, exactly.
+  const phoneAmount = (duffs: number) => (discreet ? shown.masked() : `${shown.brief(duffs)} ${shown.name}`);
+  const fee = QUOTE_ON_CONTINUE.has(route)
+    ? T.feeOnNextStep
+    : shown.phone
+      ? feeText(route, line.state, phoneAmount, (duffs) => (discreet ? shown.masked() : phoneFee(duffs, shown, fiat.text)))
+      : feeText(route, line.state, fmt);
   // A refusal of this very amount: Continue would only meet it again.
   const refusedHere = line.state.kind === "refused" && line.state.amount === amount;
   const ready = !blocked && amount != null && amountProblem === null && !refusedHere;
@@ -429,6 +438,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           {tr("transfer.amountIn", { unit: shown.name })}
           <AmountInput
             data-testid="transfer-amount"
+            unit={<Glyph factor={0.78} />}
             data-autofocus
             placeholder={shown.placeholder}
             value={hidden ? mask : text}
@@ -459,6 +469,9 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           {T.max}<span className="spinner" aria-hidden="true" style={{ visibility: line.maxing ? "visible" : "hidden" }} />
         </DashButton>
       </div>
+      <CompactOnly>
+        <FiatLine fiat={fiat} duffs={amount ?? 0} hidden={discreet} className="transfer-fiat" testId="transfer-amount-fiat" />
+      </CompactOnly>
       <p className={`transfer-fee ${problem ? "form-problem" : "field-hint"}`} id={`${id}-fee`} role="status" data-testid="transfer-fee">
         {problem ?? unavailable ?? fee ?? ""}
       </p>

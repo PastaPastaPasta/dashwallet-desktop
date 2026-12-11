@@ -156,6 +156,11 @@ export const activity = {
   },
   /** Transaction details ▸ Details (QT-090, IOS-032). */
   detail: {
+    /** The address row of a sent and of a received transaction. */
+    to: "To",
+    receivedWith: "Received with",
+    /** After an address the wallet owns. */
+    ownAddress: "(own address)",
     rawTransaction: "Raw transaction",
     /** The row's copy button. */
     copyRawTransaction: "Copy raw transaction",

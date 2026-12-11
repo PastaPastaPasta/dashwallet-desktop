@@ -1,7 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { confirmSend, openPhone, settle } from "./phone";
+import { fixtureUrl } from "../helpers";
+import { confirmSend, openPhone as openIos, settle } from "./phone";
 
 // The money screens' design shots: DW_DM_SHOTS=<dir> writes <dir>/{light,dark}/NN-name.png from
 // iphone-webkit (390 × 844), <dir>/360/NN-name.png from android-chromium (360 × 740) and
@@ -37,6 +38,16 @@ async function phoneApis(page: Page, clip = "", frame: Frame = "plain") {
     },
     [clip, frame === "inset"] as const,
   );
+}
+
+/** The OS the fixture plays: the 360 × 740 shots are Android's. */
+let os: "ios" | "android" = "ios";
+
+async function openPhone(page: Page, scenario: string, theme: "light" | "dark") {
+  if (os === "ios") return openIos(page, scenario, theme);
+  await page.goto(fixtureUrl(scenario, theme, "&device=android"));
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await page.locator('[data-testid="compact-topbar"], [data-testid="lock-screen"]').first().waitFor();
 }
 
 async function key(page: Page, keys: string) {
@@ -282,6 +293,7 @@ for (const shot of SHOTS)
       if (only && !only.test(shot.name)) test.skip();
       if (project === "iphone-chromium" || (project === "android-chromium" && variant !== "light")) test.skip();
       const frame: Frame = variant.startsWith("inset") && project === "iphone-webkit" ? "inset" : "plain";
+      os = project === "android-chromium" ? "android" : "ios";
       if (frame === "inset") await page.setViewportSize({ width: 402, height: 874 });
       await shot.go(page, variant.endsWith("dark") ? "dark" : "light", frame);
       await settle(page);

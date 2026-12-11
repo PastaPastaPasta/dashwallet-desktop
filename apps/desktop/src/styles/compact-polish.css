@@ -56,30 +56,7 @@
 
 /* ------------------------------------------------------------------ send */
 
-/* A picked address that does not fit reads as its start and its end around an ellipsis while the
-   field is not being edited; the field keeps the whole text (and takes the tap) underneath. */
-[data-layout="compact"] .pay-recipient-control.is-picked {
-  position: relative;
-}
-
-[data-layout="compact"] .pay-recipient-control.is-picked:has(> .pay-recipient-short) > input {
-  color: transparent;
-}
-
-[data-layout="compact"] .pay-recipient-short {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: 0;
-  inset-inline-end: calc(var(--compact-tap) + var(--dw-space-xs));
-  display: flex;
-  align-items: center;
-  padding-inline-start: var(--dw-space-m);
-  overflow: hidden;
-  color: var(--dw-role-text-primary);
-  font-size: var(--dw-type-body-size);
-  white-space: nowrap;
-  pointer-events: none;
-}
+/* A picked address: its row is compact-money.css's (the icon, its two ends, the kind). */
 
 /* What the amount can be: the spendable line on one line, what is still pending on its own. */
 [data-layout="compact"] .pay-amount-main :is(.pay-available, .pay-available-pending) {
@@ -94,19 +71,6 @@
    keypad) moves nothing above it: the amount block is tight and the field's label is for screen
    readers (the placeholder and the line under the field say what it takes), and that line keeps
    its two reserved lines. From stays in view over the keypad on a 360 × 740 screen. */
-[data-layout="compact"] .pay-amount-main {
-  padding-block: var(--dw-space-s) 0;
-}
-
-[data-layout="compact"] .pay-amount-main .amount-entry input {
-  min-height: 52px;
-  line-height: 52px;
-}
-
-[data-layout="compact"] .pay-amount-main > .form-field > :is(.form-field-foot, .field-hint, .field-error) {
-  min-height: 0;
-}
-
 [data-layout="compact"]:has(.amount-keypad) .pay-form {
   gap: var(--dw-space-xs);
 }
