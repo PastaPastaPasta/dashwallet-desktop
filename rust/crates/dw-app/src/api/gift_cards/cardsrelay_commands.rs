@@ -212,9 +212,16 @@ impl<'a> CardsRelayContext<'a> {
         if let Some(access) = saved.access.as_ref().and_then(AccessToken::live) {
             return Ok(access);
         }
-        let mut result = self.client.refresh_token(&saved.refresh).await;
+        let refresh = || async {
+            let pair = self.client.refresh_token(&saved.refresh).await?;
+            if pair.access_token.trim().is_empty() || pair.refresh_token.trim().is_empty() {
+                return Err(CrError::Malformed);
+            }
+            Ok(pair)
+        };
+        let mut result = refresh().await;
         if matches!(result, Err(CrError::Unreachable | CrError::Unavailable | CrError::Malformed)) {
-            result = self.client.refresh_token(&saved.refresh).await;
+            result = refresh().await;
         }
         match result {
             Ok(pair) => {
@@ -602,18 +609,20 @@ pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -
             _ => (Vec::new(), None, None, 0),
         }
     } else {
+        let mut savings: std::collections::HashMap<u32, i64> = std::collections::HashMap::new();
+        for (raw, saving) in &details.savings_by_denomination {
+            if let Some(cents) = cardsrelay::fiat_cents(raw) {
+                let lowest = savings.entry(cents).or_insert(*saving);
+                *lowest = (*lowest).min(*saving);
+            }
+        }
         let mut values = Vec::new();
         let mut bps: Option<i64> = None;
         for (raw, cents) in &amounts {
             if *cents > cardsrelay::MAX_CENTS || details.stock.get(raw).copied().unwrap_or(0) == 0 {
                 continue;
             }
-            let Some(saving) = details
-                .savings_by_denomination
-                .iter()
-                .find(|(k, _)| cardsrelay::fiat_cents(k) == Some(*cents))
-                .map(|(_, v)| *v)
-            else {
+            let Some(&saving) = savings.get(cents) else {
                 continue;
             };
             values.push(*cents);
@@ -689,7 +698,7 @@ pub(super) async fn cardsrelay_purchase(
         || created
             .payment_fiat_currency
             .as_deref()
-            .is_some_and(|c| !c.eq_ignore_ascii_case("USD"))
+            .is_none_or(|c| !c.eq_ignore_ascii_case("USD"))
         || created.refund_address.as_deref() != Some(refund_address.as_str())
     {
         return Err(fail("CardsRelay returned an order that differs from the one asked for."));
@@ -704,8 +713,7 @@ pub(super) async fn cardsrelay_purchase(
         .expires_at_secs()
         .map_or(QUOTE_SECS, |at| at.saturating_sub(created_at))
         .min(QUOTE_SECS.saturating_sub(asked.elapsed().as_secs()))
-        .saturating_sub(QUOTE_MARGIN_SECS)
-        .max(30);
+        .saturating_sub(QUOTE_MARGIN_SECS);
     let view = CardsRelayOrder {
         id: created.id.clone(),
         merchant_id: merchant_id.clone(),
@@ -853,8 +861,25 @@ pub(super) async fn cardsrelay_delete_order(state: &AppState, wallet_id: &str, o
     let Some(deletion) = state.sends.reserve_invoice_deletion(key) else {
         return Err(fail("Finish or cancel the active payment before deleting this order."));
     };
-    if context.session.invoice_payment(key).await?.is_some() {
+    let paid_here = context.session.invoice_payment(key).await?.is_some();
+    let paid_elsewhere = matches!(stored.view.status, CardsRelayOrderStatus::Paid | CardsRelayOrderStatus::Fulfilled)
+        || matches!(
+            stored.view.reason,
+            Some(CardsRelayOrderReason::Underpaid | CardsRelayOrderReason::RefundPending)
+        );
+    if paid_here || paid_elsewhere {
         context.check_owner(&stored).await?;
+    }
+    if paid_elsewhere
+        && !paid_here
+        && !context
+            .provider_order(&stored)
+            .await
+            .is_ok_and(|data| data.finished(stored.view.created_at))
+    {
+        return Err(fail(
+            "CardsRelay received a payment for this order. Delete it once it is complete or refunded.",
+        ));
     }
     refuse_if_paid(&context.session, key, || async {
         context

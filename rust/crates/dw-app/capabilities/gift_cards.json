@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "gift_cards",
-  "description": "PiggyCards and CTX gift card accounts, catalogs and orders, available only after opting in.",
+  "description": "PiggyCards, CTX, Bitrefill and CardsRelay gift card accounts, catalogs and orders, each available only on the networks its setting turns on.",
   "windows": ["main"],
   "local": true,
   "permissions": [

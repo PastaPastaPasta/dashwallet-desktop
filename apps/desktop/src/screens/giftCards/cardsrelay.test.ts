@@ -83,6 +83,12 @@ describe("CardsRelay in the merchant list", () => {
     expect(resolveAmountOptions(null, null, null, loaded)).toMatchObject({ fixedValues: [1000, 2500], range: { min: 500, max: 10_000 } });
     expect(providerCatalogs(null, null, null, [listing({})])).toEqual([]);
     expect(providerCatalogs(null, null, null, loaded).map((c) => c.provider)).toEqual(["cardsrelay"]);
+    const premium = [listing({ values: [2500], discountBps: -150 })];
+    const bitrefill = {
+      id: "b-1", name: "Mock Dual", country: "US", currency: "USD", inStock: true, supportsDash: true,
+      packages: [], minMinor: 500, maxMinor: 10_000, stepMinor: 100, instructions: null,
+    };
+    expect(providerCatalogs(null, null, bitrefill, premium).map((c) => c.provider)).toEqual(["bitrefill", "cardsrelay"]);
   });
 });
 

@@ -1185,9 +1185,11 @@ function RefundNote({ details, network }: { details: CardsRelayOrderDetails; net
           </p>
         </div>
       )}
-      {sent?.sent && sent.duffs !== null && sent.address && (
+      {sent?.sent && (sent.txid || (sent.duffs !== null && sent.address)) && (
         <div className="gift-state-card" data-testid="cardsrelay-refund-sent">
-          <p className="field-hint">{t("giftCards.cardsrelay.refundSent", { amount: shown.withUnit(sent.duffs), address: sent.address })}</p>
+          {sent.duffs !== null && sent.address && (
+            <p className="field-hint">{t("giftCards.cardsrelay.refundSent", { amount: shown.withUnit(sent.duffs), address: sent.address })}</p>
+          )}
           {sent.txid && <CopyValue value={sent.txid} label={t("giftCards.cardsrelay.refundTxLabel")} mono />}
         </div>
       )}

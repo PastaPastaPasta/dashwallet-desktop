@@ -143,3 +143,10 @@ describe("ean13 and upca", () => {
     expect(encodeLinear("upca", "0360002914")).toBeNull();
   });
 });
+
+describe("code39 input", () => {
+  it("refuses a character that only uppercases into the alphabet", () => {
+    expect(encodeLinear("code39", "ß")).toBeNull();
+    expect(encodeLinear("code39", "abc-12")).toEqual(encodeLinear("code39", "ABC-12"));
+  });
+});

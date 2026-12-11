@@ -61,9 +61,11 @@ fn mock(responses: Vec<(u16, String)>) -> (Url, thread::JoinHandle<Vec<Seen>>) {
             }
             let mut request_body = vec![0; length];
             reader.read_exact(&mut request_body).unwrap();
-            let body = if body == ECHO {
+            let body = if let Some(extra) = body.strip_prefix(ECHO) {
                 let asked: serde_json::Value = serde_json::from_slice(&request_body).unwrap();
-                order_json("unpaid", json!({ "refundAddress": asked["refundAddress"] }))
+                let mut fields: serde_json::Value = serde_json::from_str(if extra.is_empty() { "{}" } else { extra }).unwrap();
+                fields["refundAddress"] = asked["refundAddress"].clone();
+                order_json("unpaid", fields)
             } else {
                 body
             };
@@ -598,4 +600,58 @@ fn an_unreadable_catalogue_entry_is_skipped() {
     let merchants = block(cardsrelay_merchants(&demo.state())).unwrap();
     assert_eq!(merchants.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["a-fixed"]);
     server.join().unwrap();
+}
+
+#[test]
+fn a_purchase_needs_cardsrelay_to_say_usd() {
+    let (base, _server) = mock(vec![(200, format!("{ECHO}{}", json!({ "paymentFiatCurrency": null })))]);
+    let (demo, wallet, _) = wallet(base, false);
+    let state = demo.state();
+    let err = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000))
+        .err()
+        .unwrap();
+    assert!(err.message.contains("differs"), "{}", err.message);
+}
+
+#[test]
+fn a_quote_already_at_its_margin_is_not_payable() {
+    let soon = time::OffsetDateTime::now_utc() + time::Duration::seconds(10);
+    let at = soon.format(&time::format_description::well_known::Rfc3339).unwrap();
+    let (base, _server) = mock(vec![(200, format!("{ECHO}{}", json!({ "expiresAt": at })))]);
+    let (demo, wallet, _) = wallet(base, false);
+    let state = demo.state();
+    let order = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000)).unwrap();
+    assert_eq!(order.expires_at, order.created_at, "no time left after the margin");
+    let err = block(cardsrelay_draft(&state, &wallet.to_string(), order.id.clone())).err().unwrap();
+    assert!(err.message.contains("expired"), "{}", err.message);
+}
+
+#[test]
+fn a_refresh_answer_with_a_blank_token_is_retried_once() {
+    let (base, server) = mock(vec![
+        ok(json!({ "accessToken": "", "refreshToken": "refresh-2" }).to_string()),
+        ok(json!({ "accessToken": "access-2", "refreshToken": "refresh-2" }).to_string()),
+    ]);
+    let (demo, wallet, _) = wallet(base, false);
+    expire_access(&demo, wallet);
+    let account = block(cardsrelay_account(&demo.state(), &wallet.to_string())).unwrap();
+    assert!(matches!(account, CardsRelayAccount::SignedIn { .. }));
+    assert_eq!(server.join().unwrap().len(), 2);
+}
+
+#[test]
+fn an_order_cardsrelay_saw_paid_from_elsewhere_stays_until_it_is_finished() {
+    let (base, server) = mock(vec![
+        ok(order_json("paid", json!({}))),
+        ok(order_json("paid", json!({}))),
+        ok(order_json("fulfilled", json!({}))),
+    ]);
+    let (demo, wallet, _) = wallet(base, true);
+    let state = demo.state();
+    block(cardsrelay_order_details(&state, &wallet.to_string(), ORDER_ID.into())).unwrap();
+    let delete = || block(cardsrelay_delete_order(&state, &wallet.to_string(), ORDER_ID.into()));
+    let err = delete().unwrap_err();
+    assert!(err.message.contains("received a payment"), "{}", err.message);
+    delete().unwrap();
+    assert_eq!(server.join().unwrap().len(), 3);
 }

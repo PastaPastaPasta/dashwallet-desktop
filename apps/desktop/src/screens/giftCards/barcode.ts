@@ -115,6 +115,7 @@ function code128(value: string): boolean[] | null {
 }
 
 function code39(value: string): boolean[] | null {
+  if (/[^\x20-\x7e]/.test(value)) return null;
   const upper = value.toUpperCase();
   if (upper.length === 0 || upper.includes("*")) return null;
   const out: boolean[] = [];

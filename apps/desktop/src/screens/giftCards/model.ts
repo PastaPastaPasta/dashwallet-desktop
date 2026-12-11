@@ -711,8 +711,9 @@ export function providerCatalogs(
   }
   const relayed = cardsrelay.filter((l) => l.values.length > 0 || (l.min !== null && l.max !== null));
   if (relayed.length > 0) out.push(catalogOf("cardsrelay", relayed));
+  const tier = (c: ProviderCatalog) => (c.discountBps === null ? 1 : c.discountBps < 0 ? 2 : 0);
   return out.sort((a, b) => {
-    if ((a.discountBps === null) !== (b.discountBps === null)) return a.discountBps === null ? 1 : -1;
+    if (tier(a) !== tier(b)) return tier(a) - tier(b);
     if (a.discountBps !== null && b.discountBps !== null && a.discountBps !== b.discountBps) return b.discountBps - a.discountBps;
     return providerRank(a.provider) - providerRank(b.provider);
   });
