@@ -2,3 +2,7 @@
 # The Swift package targets macOS 14; build the Rust static library for the
 # same floor so the linker does not warn about newer object files.
 MACOSX_DEPLOYMENT_TARGET = { value = "14.0", force = false }
+# The iOS floor of the Xcode project `tauri ios init` generates (15.0). Without it the
+# cc-built C objects (blst, ring, secp256k1, sqlite) target the SDK's version
+# while rustc links for iOS 10, and blst's ___chkstk_darwin goes unresolved.
+IPHONEOS_DEPLOYMENT_TARGET = { value = "15.0", force = false }
