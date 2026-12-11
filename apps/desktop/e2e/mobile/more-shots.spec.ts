@@ -61,6 +61,7 @@ const SHOTS: Shot[] = [
   { name: "06-settings-backups", go: settings("backups") },
   { name: "07-settings-advanced", go: settings("advanced") },
   { name: "08-settings-about", go: settings("about") },
+  { name: "09-settings-security-face-id", extra: "&biometrics=1", go: settings("security") },
   { name: "10-coinjoin", go: async (p) => void (await fromMore(p, "coinJoin")) },
   { name: "11-coinjoin-mixing", scenario: "coinjoin-mixing", go: async (p) => void (await fromMore(p, "coinJoin")) },
   { name: "20-swap", extra: "&network=mainnet", go: async (p) => void (await fromMore(p, "swap")) },
