@@ -28,11 +28,23 @@ async function key(page: Page, keys: string) {
   for (const k of keys) await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
 }
 
-async function openSend(page: Page, scenario: string, theme: Theme) {
-  await openPhone(page, scenario, theme);
+async function goSend(page: Page) {
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-send").tap();
   await page.getByTestId("pay-amount").waitFor();
+}
+
+async function openSend(page: Page, scenario: string, theme: Theme) {
+  await openPhone(page, scenario, theme);
+  await goSend(page);
+}
+
+async function openReview(page: Page, theme: Theme) {
+  await openSend(page, "fiat", theme);
+  await page.getByTestId("pay-address").fill(MAINNET_ADDRESS);
+  await page.getByTestId("pay-amount").fill("0.25");
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").tap();
 }
 
 for (const theme of THEMES) {
@@ -102,11 +114,7 @@ for (const theme of THEMES) {
     });
 
     test("send: the review is one card, the recipient whole, Send counting down", async ({ page }, info) => {
-      await openSend(page, "fiat", theme);
-      await page.getByTestId("pay-address").fill(MAINNET_ADDRESS);
-      await page.getByTestId("pay-amount").fill("0.25");
-      await page.getByTestId("pay-fee-line").waitFor();
-      await page.getByTestId("pay-continue").tap();
+      await openReview(page, theme);
       const send = page.getByTestId("pay-confirm-send");
       await expect(send).toHaveAttribute("data-countdown", /[123]/);
       await expect(send).toBeDisabled();
@@ -172,9 +180,10 @@ for (const theme of THEMES) {
       await openPhone(page, "funded", theme);
       await fromMore(page, "settings-wallets");
       await page.getByTestId("settings-recovery-phrase").tap();
-      await page.getByTestId("recovery-phrase").locator("input[type=password]").fill("demo");
+      const passphrase = page.getByTestId("recovery-phrase").locator("input[type=password]");
+      await passphrase.fill("demo");
       await shot(page, info, theme, "11-recovery-confirm");
-      await page.getByTestId("recovery-phrase").locator("input[type=password]").press("Enter");
+      await passphrase.press("Enter");
       await expect(page.getByTestId("recovery-words")).toBeVisible();
       await settle(page);
       const sheet = (await page.getByTestId("recovery-phrase").boundingBox())!;
@@ -271,15 +280,7 @@ const CORE: Screen[] = [
       await p.getByTestId("tx-detail-facts").waitFor();
     },
   },
-  {
-    name: "send",
-    scenario: "fiat",
-    go: async (p) => {
-      await p.getByTestId("tab-money").tap();
-      await p.getByTestId("money-send").tap();
-      await p.getByTestId("pay-amount").waitFor();
-    },
-  },
+  { name: "send", scenario: "fiat", go: goSend },
   {
     name: "receive",
     go: async (p) => {
@@ -331,10 +332,11 @@ for (const screen of CORE) {
 }
 
 test("text size: Home's type grows with the OS setting", async ({ page }) => {
+  const rowSize = () => page.locator(".tx-row-title, .tx-row-text").first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   await openPhone(page, "fiat", "light");
-  const base = await page.locator(".tx-row-title, .tx-row-text").first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const base = await rowSize();
   await openPhone(page, "fiat", "light", "&textScale=1.3");
-  const large = await page.locator(".tx-row-title, .tx-row-text").first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const large = await rowSize();
   expect(large / base).toBeCloseTo(1.3, 1);
 });
 
@@ -375,11 +377,7 @@ test("focus: a sheet takes the focus and gives it back to what opened it", async
 
 test("reduced motion: sheets and the countdown do not animate", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await openSend(page, "fiat", "light");
-  await page.getByTestId("pay-address").fill(MAINNET_ADDRESS);
-  await page.getByTestId("pay-amount").fill("0.25");
-  await page.getByTestId("pay-fee-line").waitFor();
-  await page.getByTestId("pay-continue").tap();
+  await openReview(page, "light");
   await expect(page.getByTestId("pay-confirm-send")).toHaveAttribute("data-countdown", /[123]/);
   const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").map((a) => (a as CSSAnimation).animationName ?? ""));
   expect(moving.filter((n) => n.startsWith("compact-sheet") || n.startsWith("polish-"))).toEqual([]);

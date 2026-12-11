@@ -19,6 +19,12 @@
   content: none;
 }
 
+/* A status pill's small text on its tint: the link colour a step toward the text colour, so it
+   meets AA on the tint in light and in dark. */
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-state:not(.is-problem):not(:is([data-state="confirmed"], [data-state="confirming"])) {
+  color: color-mix(in srgb, var(--dw-role-text-link) 82%, var(--dw-role-text-primary));
+}
+
 /* Abandon and Resend are rare: a grouped card of their own at the foot of the sheet, after the
    details, each a row in the settings' pattern (the destructive one in red text, no outline). */
 [data-layout="compact"] [data-testid="tx-detail"] .tx-actions {
@@ -30,7 +36,6 @@
   flex-direction: column;
   gap: 0;
   overflow: hidden;
-  border-radius: var(--dw-radius-card);
   background: var(--dw-role-card);
 }
 
@@ -134,6 +139,15 @@
   background: var(--dw-role-card);
 }
 
+/* A transfer's or a Shielded payment's review reads as Send's: its card of facts on the canvas. */
+[data-layout="compact"] .sheet:has(.review-summary) {
+  background: var(--dw-role-canvas);
+}
+
+[data-layout="compact"] .review-summary .review-summary-rows {
+  background: var(--dw-role-card);
+}
+
 [data-layout="compact"] .confirm-summary {
   gap: var(--dw-space-xxs);
 }
@@ -149,7 +163,6 @@
 
 [data-layout="compact"] :is(.confirm, .review-summary) .detail-list {
   padding: 0 var(--dw-space-m);
-  border-radius: var(--dw-radius-card);
 }
 
 [data-layout="compact"] :is(.confirm, .review-summary) .review-summary-rows > .detail-row,
@@ -245,7 +258,6 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
   padding-inline: var(--dw-layout-card-padding);
-  border-radius: var(--dw-radius-card);
   background: var(--dw-role-card);
 }
 
@@ -496,14 +508,14 @@
   min-height: var(--compact-tap);
 }
 
+[data-layout="compact"] .page-masternodes .top-intro-actions > .mg-menu-anchor > .dash-button {
+  min-height: var(--compact-tap);
+}
+
 /* A split list without its pane (the pane is a sheet on a phone) runs the full width, as the
    summary card above it does. */
 [data-layout="compact"] .contacts-split > .contacts-list {
   flex: 1 1 auto;
-}
-
-[data-layout="compact"] .page-masternodes .top-intro-actions > .mg-menu-anchor > .dash-button {
-  min-height: var(--compact-tap);
 }
 
 /* ------------------------------------------------------------------ tools */
@@ -556,12 +568,8 @@
   display: flex;
   flex-direction: column;
   gap: 0;
-  margin: 0;
-  padding: 0;
   overflow: hidden;
-  border-radius: var(--dw-radius-card);
   background: var(--dw-role-card);
-  list-style: none;
 }
 
 [data-layout="compact"] .marketplace-grid > li {
@@ -585,7 +593,6 @@
   flex-direction: row;
   align-items: center;
   gap: var(--dw-space-s);
-  width: 100%;
   min-height: 64px;
   padding: var(--dw-space-s) var(--dw-layout-card-padding);
   border: 0;
@@ -600,7 +607,6 @@
 
 [data-layout="compact"] .marketplace-card-head {
   flex: 1 1 auto;
-  min-width: 0;
 }
 
 [data-layout="compact"] .marketplace-card-price {
@@ -666,7 +672,6 @@
 
 [data-layout="compact"] .identity-row-text > .field-hint {
   display: flex;
-  flex-wrap: nowrap;
   align-items: center;
   gap: var(--dw-space-xxs);
   min-width: 0;
@@ -701,6 +706,15 @@
    line that says who may see them, the same eye leading it. */
 [data-layout="compact"] .sheet[data-testid="recovery-phrase"]:has(:is([data-testid="recovery-words"], .sheet-warning[role="note"])) {
   height: 100%;
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] > .sheet-body {
+  flex: 1 1 auto;
+  padding-top: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"]:has([data-testid="recovery-words"]) {
+  background: var(--dw-role-canvas);
 }
 
 [data-layout="compact"] .sheet[data-testid="recovery-phrase"] {
@@ -753,10 +767,6 @@
   margin-top: auto;
 }
 
-[data-layout="compact"] .review-summary .review-summary-rows {
-  background: var(--dw-role-card);
-}
-
 /* ------------------------------------------------------------------ backup and restore */
 
 /* Backing up and restoring lead with their subject: a document mark over calm, centred copy, the
@@ -782,17 +792,6 @@
 /* Settings ▸ Backups: the automatic backups' list ends inside its card. */
 [data-layout="compact"] .page-settings .settings-backup-list {
   padding-bottom: var(--dw-space-xs);
-}
-
-/* ------------------------------------------------------------------ the recovery phrase (layout) */
-
-[data-layout="compact"] .sheet[data-testid="recovery-phrase"] > .sheet-body {
-  flex: 1 1 auto;
-  padding-top: var(--dw-space-xs);
-}
-
-[data-layout="compact"] .sheet[data-testid="recovery-phrase"]:has([data-testid="recovery-words"]) {
-  background: var(--dw-role-canvas);
 }
 
 /* ------------------------------------------------------------------ text size */
@@ -835,12 +834,6 @@
   --dw-type-caption1-medium-line: calc(16rem / 16);
   --dw-type-caption2-size: calc(11rem / 16);
   --dw-type-caption2-line: calc(13rem / 16);
-}
-
-/* A status pill's small text on its tint: the link colour a step toward the text colour, so it
-   meets AA on the tint in light and in dark. */
-[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-state:not(.is-problem):not(:is([data-state="confirmed"], [data-state="confirming"])) {
-  color: color-mix(in srgb, var(--dw-role-text-link) 82%, var(--dw-role-text-primary));
 }
 
 /* ------------------------------------------------------------------ wide phones */
@@ -887,9 +880,4 @@
   ) {
   border-radius: var(--dw-radius-standard);
   box-shadow: none;
-}
-
-/* A transfer's or a Shielded payment's review reads as Send's: its card of facts on the canvas. */
-[data-layout="compact"] .sheet:has(.review-summary) {
-  background: var(--dw-role-canvas);
 }

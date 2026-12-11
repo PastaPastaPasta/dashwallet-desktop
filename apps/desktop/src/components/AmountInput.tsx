@@ -56,12 +56,14 @@ export function useKeypad(): boolean {
   return useCompact() && device.info.mobile;
 }
 
+type Press = (e: { preventDefault: () => void }) => void;
+
 /** Props for a button beside an amount field (Max, the unit switch): with the keypad up, a press on
  * it keeps the focus, and so the keypad, on the field. A window's button behaves as before. */
-export function useKeepsKeypad(): { onPointerDown?: (e: { preventDefault: () => void }) => void; onMouseDown?: (e: { preventDefault: () => void }) => void } {
+export function useKeepsKeypad(): { onPointerDown?: Press; onMouseDown?: Press } {
   const keypad = useKeypad();
   if (!keypad) return {};
-  const keep = (e: { preventDefault: () => void }) => {
+  const keep: Press = (e) => {
     if (activeField !== null) e.preventDefault();
   };
   return { onPointerDown: keep, onMouseDown: keep };

@@ -301,19 +301,22 @@ function EarlierByDay({ events, nameOf, onOpen }: { events: DashPayEventInfo[]; 
   const now = backend.now();
   return (
     <div className="bell-days" data-testid="notifications-earlier">
-      {groupByDay(events, (e) => new Date(e.at * 1000)).map((d) => (
-        <Events
-          key={d.day ? dayKey(d.day) : "undated"}
-          title={d.day ? dayTitle(d.day, now, backend.locale) : ""}
-          events={d.items}
-          fresh={false}
-          more={0}
-          nameOf={nameOf}
-          onOpen={onOpen}
-          timeOnly
-          testId={d.day ? `notifications-day-${dayKey(d.day)}` : "notifications-day-undated"}
-        />
-      ))}
+      {groupByDay(events, (e) => new Date(e.at * 1000)).map((d) => {
+        const day = d.day ? dayKey(d.day) : "undated";
+        return (
+          <Events
+            key={day}
+            title={d.day ? dayTitle(d.day, now, backend.locale) : ""}
+            events={d.items}
+            fresh={false}
+            more={0}
+            nameOf={nameOf}
+            onOpen={onOpen}
+            timeOnly
+            testId={`notifications-day-${day}`}
+          />
+        );
+      })}
     </div>
   );
 }
