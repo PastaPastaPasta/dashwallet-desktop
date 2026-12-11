@@ -13,6 +13,7 @@
     "allow-device-set-status-bar",
     "allow-device-open-maps",
     "allow-device-notifications",
-    "allow-device-notify"
+    "allow-device-notify",
+    "allow-device-set-texts"
   ]
 }

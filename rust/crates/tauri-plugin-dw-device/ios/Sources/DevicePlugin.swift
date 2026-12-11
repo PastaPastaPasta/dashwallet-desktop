@@ -1,6 +1,8 @@
 import SwiftRs
 import Tauri
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
+import UserNotifications
 import WebKit
 
 struct PingArgs: Decodable {
@@ -10,6 +12,16 @@ struct PingArgs: Decodable {
 struct BarArgs: Decodable {
   /// "light": light icons (a dark app); "dark": dark icons.
   var style: String
+}
+
+struct ShortcutArg: Decodable {
+  let id: String
+  let title: String
+  let url: String
+}
+
+struct ShortcutsArgs: Decodable {
+  let shortcuts: [ShortcutArg]
 }
 
 struct ThemeArgs: Decodable {
@@ -31,7 +43,7 @@ struct ShareArgs: Decodable {
 }
 
 /// DashPay's iOS shims (src/lib.rs). android/src/main/java/DevicePlugin.kt has the same methods.
-class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
+class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler {
   private var secure = false
   private var cover: UIView?
 
@@ -56,9 +68,47 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
     center.addObserver(
       self, selector: #selector(updateCover), name: UIScreen.capturedDidChangeNotification,
       object: nil)
-    installQuickActions()
+    coverLaunch()
     followKeyboard(webview)
     installBackSwipe(webview)
+  }
+
+  // MARK: launch cover
+
+  /// The launch screen stays up, as the system's copy of LaunchScreen.storyboard, until the renderer
+  /// has drawn its first frame worth showing (`launchDone`, from dw-app's `startup_mark("ready")`):
+  /// the web view's own loading frames are never seen, and the launch screen fades into the lock
+  /// screen or Home. If the renderer never says so, it goes after `launchCoverLimit`.
+  private var launchCover: UIView?
+  private static let launchCoverLimit: TimeInterval = 8
+
+  private func coverLaunch() {
+    DispatchQueue.main.async {
+      guard self.launchCover == nil, let window = self.window(),
+        let cover = UIStoryboard(name: "LaunchScreen", bundle: nil).instantiateInitialViewController()?.view
+      else { return }
+      cover.frame = window.bounds
+      cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      window.addSubview(cover)
+      self.launchCover = cover
+      DispatchQueue.main.asyncAfter(deadline: .now() + Self.launchCoverLimit) { self.uncoverLaunch() }
+    }
+  }
+
+  private func uncoverLaunch() {
+    guard let cover = launchCover else { return }
+    launchCover = nil
+    UIView.animate(
+      withDuration: 0.18, delay: 0, options: .curveEaseOut, animations: { cover.alpha = 0 },
+      completion: { _ in cover.removeFromSuperview() })
+  }
+
+  /// The renderer's first frame worth showing is on screen.
+  @objc public func launchDone(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      self.uncoverLaunch()
+      invoke.resolve()
+    }
   }
 
   // MARK: back swipe
@@ -67,18 +117,37 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
   /// controller. The renderer keeps one history entry while it can go back (`installSystemBack` in
   /// app/navigation.ts), so `canGoBack` says whether there is anything to go back to, and
   /// `history.back()` runs the renderer's own back. WebKit's own swipe stays off: it skips entries a
-  /// script pushed outside a tap, which the guard entry often is.
+  /// script pushed outside a tap, which the guard entry often is. As on iOS, a tab's root has no
+  /// back swipe: the renderer marks what back would do (`data-back` on <html>), and a swipe that
+  /// would only switch to the Home tab does nothing.
   ///
-  /// The previous page does not exist until the renderer shows it, so while the finger moves a
-  /// snapshot of the current page slides over the canvas colour; on release the renderer goes back
-  /// under the snapshot, which slides away. A cancelled swipe slides back. As on iOS, a tab's root
-  /// has no back swipe: the renderer marks what back would do (`data-back` on <html>), and a swipe
-  /// that would only switch to the Home tab does nothing.
+  /// The previous page is not in the web view while the current one is, so the plugin keeps
+  /// pictures of the pages under it, as a browser keeps its history: the renderer names the page
+  /// that is up as it changes (`dwPage`, `pageMark` in app/navigation.ts), and every touch takes a
+  /// snapshot of the page as it is. When the page then changes, that snapshot is the page left; a
+  /// page seen before is a step back, and what came after it goes. The swipe moves a snapshot of
+  /// the current page off a dimmed, slightly offset picture of the page before it, as UIKit does;
+  /// on release the renderer goes back underneath, and the pictures go once it has drawn. A page
+  /// left without a touch (a link) has no picture: the canvas colour stands in.
   private weak var swipedWebView: WKWebView?
   private var swipePage: UIView?
-  private var swipeRefused = false
   private var swipeBackdrop: UIView?
+  private var swipeUnder: UIView?
+  private var swipeDim: UIView?
+  private var swipeRefused = false
   private static let swipeEdge: CGFloat = 24
+  /// How far left the page under starts, as a share of the width (UIKit's parallax).
+  private static let underParallax: CGFloat = 0.3
+
+  private struct Visit {
+    let page: String
+    var picture: UIView?
+  }
+  /// The pages up so far, oldest first, the current one last; empty while a screen (the lock
+  /// screen) covers them.
+  private var visits: [Visit] = []
+  /// The page at the last touch, and its picture then.
+  private var lastTouch: Visit?
 
   private func installBackSwipe(_ webview: WKWebView) {
     swipedWebView = webview
@@ -87,11 +156,51 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
     pan.cancelsTouchesInView = false
     pan.delaysTouchesEnded = false
     pan.delegate = self
-    DispatchQueue.main.async { (webview.superview ?? webview).addGestureRecognizer(pan) }
+    let watcher = TouchWatcher { [weak self] in self?.touched() }
+    watcher.delegate = self
+    webview.configuration.userContentController.add(self, name: "dwPage")
+    DispatchQueue.main.async {
+      let host = webview.superview ?? webview
+      host.addGestureRecognizer(pan)
+      host.addGestureRecognizer(watcher)
+    }
+  }
+
+  /// A finger came down: a picture of the page as it is, before the touch changes anything.
+  private func touched() {
+    guard let webview = swipedWebView, swipePage == nil, let page = visits.last?.page,
+      let picture = webview.snapshotView(afterScreenUpdates: false)
+    else { return }
+    lastTouch = Visit(page: page, picture: picture)
+  }
+
+  /// Another page is up: the last touch's picture is the page left, if it was taken there. A page
+  /// already visited is a step back to it; any other is a step forward. A covering screen hides the
+  /// pages and may change them: they go, and its own picture never passes for a page under.
+  func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+    guard message.name == "dwPage", let page = message.body as? String else { return }
+    if page == "covered" {
+      visits.removeAll()
+      lastTouch = nil
+      return
+    }
+    if let touch = lastTouch, touch.page == visits.last?.page {
+      visits[visits.count - 1].picture = touch.picture
+    }
+    lastTouch = nil
+    if let at = visits.lastIndex(where: { $0.page == page }) {
+      visits.removeSubrange((at + 1)...)
+    } else {
+      visits.append(Visit(page: page, picture: nil))
+      if visits.count > 10 { visits.removeFirst() }
+    }
   }
 
   func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-    guard let pan = recognizer as? UIPanGestureRecognizer, let view = pan.view,
+    if recognizer is TouchWatcher { return true }
+    // One swipe at a time: the last one's pictures are still settling.
+    guard swipePage == nil, swipeBackdrop == nil,
+      let pan = recognizer as? UIPanGestureRecognizer, let view = pan.view,
       let webview = swipedWebView, webview.canGoBack
     else { return false }
     let start = pan.location(in: view).x - pan.translation(in: view).x
@@ -104,10 +213,38 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
     shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
   ) -> Bool { true }
 
+  private func clearSwipe(animated: Bool) {
+    let views = [swipePage, swipeBackdrop]
+    swipePage = nil
+    swipeBackdrop = nil
+    swipeUnder = nil
+    swipeDim = nil
+    guard animated else { return views.forEach { $0?.removeFromSuperview() } }
+    UIView.animate(
+      withDuration: 0.12, animations: { views.forEach { $0?.alpha = 0 } },
+      completion: { _ in views.forEach { $0?.removeFromSuperview() } })
+  }
+
+  /// Runs `done` once the renderer has drawn two frames (its back is on screen), or after a limit.
+  private func afterRendererDraws(_ webview: WKWebView, _ done: @escaping () -> Void) {
+    var called = false
+    let once = {
+      if called { return }
+      called = true
+      done()
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: once)
+    webview.callAsyncJavaScript(
+      "await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));",
+      arguments: [:], in: nil, in: .page
+    ) { _ in DispatchQueue.main.async(execute: once) }
+  }
+
   @objc private func backSwipe(_ pan: UIPanGestureRecognizer) {
     guard let webview = swipedWebView, let host = webview.superview else { return }
     let width = max(webview.bounds.width, 1)
     let moved = max(0, pan.translation(in: host).x)
+    let progress = min(1, moved / width)
     if pan.state == .began { swipeRefused = false }
     if swipeRefused { return }
     switch pan.state {
@@ -117,19 +254,24 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
         // Only a tab switch: drop the slide without going back.
         self.swipeRefused = true
         let page = self.swipePage
-        let backdrop = self.swipeBackdrop
-        self.swipePage = nil
-        self.swipeBackdrop = nil
         UIView.animate(
           withDuration: 0.15, animations: { page?.transform = .identity },
-          completion: { _ in
-            page?.removeFromSuperview()
-            backdrop?.removeFromSuperview()
-          })
+          completion: { _ in self.clearSwipe(animated: false) })
       }
       guard let page = webview.snapshotView(afterScreenUpdates: false) else { return }
       let backdrop = UIView(frame: webview.frame)
       backdrop.backgroundColor = UIColor(named: "LaunchBackground") ?? .systemBackground
+      backdrop.clipsToBounds = true
+      if visits.count > 1, let under = visits[visits.count - 2].picture {
+        under.frame = backdrop.bounds
+        under.transform = CGAffineTransform(translationX: -width * Self.underParallax, y: 0)
+        backdrop.addSubview(under)
+        swipeUnder = under
+      }
+      let dim = UIView(frame: backdrop.bounds)
+      dim.backgroundColor = UIColor.black.withAlphaComponent(0.12)
+      backdrop.addSubview(dim)
+      swipeDim = dim
       page.frame = webview.frame
       page.layer.shadowColor = UIColor.black.cgColor
       page.layer.shadowOpacity = 0.25
@@ -141,28 +283,38 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
       swipePage = page
     case .changed:
       swipePage?.transform = CGAffineTransform(translationX: moved, y: 0)
+      swipeUnder?.transform = CGAffineTransform(
+        translationX: -width * Self.underParallax * (1 - progress), y: 0)
+      swipeDim?.alpha = 1 - progress
     case .ended where moved > width * 0.3 || pan.velocity(in: host).x > 600:
+      // The renderer goes back under the pictures; they go once it has drawn.
       webview.evaluateJavaScript("history.back()", completionHandler: nil)
-      swipeBackdrop?.removeFromSuperview()
-      swipeBackdrop = nil
       let page = swipePage
-      swipePage = nil
+      let under = swipeUnder
+      let dim = swipeDim
       UIView.animate(
-        withDuration: 0.22, delay: 0, options: .curveEaseOut,
-        animations: { page?.transform = CGAffineTransform(translationX: width, y: 0) },
-        completion: { _ in page?.removeFromSuperview() })
+        withDuration: 0.25, delay: 0, options: .curveEaseOut,
+        animations: {
+          page?.transform = CGAffineTransform(translationX: width, y: 0)
+          under?.transform = .identity
+          dim?.alpha = 0
+        },
+        completion: { _ in
+          page?.isHidden = true
+          self.afterRendererDraws(webview) { self.clearSwipe(animated: true) }
+        })
     case .ended, .cancelled, .failed:
       let page = swipePage
-      let backdrop = swipeBackdrop
-      swipePage = nil
-      swipeBackdrop = nil
+      let under = swipeUnder
+      let dim = swipeDim
       UIView.animate(
         withDuration: 0.2, delay: 0, options: .curveEaseOut,
-        animations: { page?.transform = .identity },
-        completion: { _ in
-          page?.removeFromSuperview()
-          backdrop?.removeFromSuperview()
-        })
+        animations: {
+          page?.transform = .identity
+          under?.transform = CGAffineTransform(translationX: -width * Self.underParallax, y: 0)
+          dim?.alpha = 1
+        },
+        completion: { _ in self.clearSwipe(animated: false) })
     default:
       break
     }
@@ -213,23 +365,65 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
     webview.evaluateJavaScript(js, completionHandler: nil)
   }
 
-  /// Home-screen quick actions (Info.ios.plist `UIApplicationShortcutItems`): each item's type is a
-  /// `dashwallet://shortcut/…` link, opened as the app's own link so it reaches the deep-link
-  /// intake (RunEvent::Opened) like any other. Tauri's app delegate has no handler: one is added.
+  /// Home-screen quick actions (`setShortcuts`): each item's type is a `dashwallet://shortcut/…`
+  /// link, handed to the app delegate as an opened link so it reaches the deep-link intake
+  /// (RunEvent::Opened) like any other; `UIApplication.open` with the app's own scheme does not
+  /// come back to a running app. Tao has no quick-action handlers, so they are added here, as the
+  /// plugin is made, before UIApplicationMain makes the delegates (UIKit reads which methods a
+  /// delegate has when it is set). On the scene lifecycle (tao always offers its scene delegate) a
+  /// quick action goes to the scene delegate, and the one that launches the app comes in the scene's
+  /// connection options, after which tao's own connection runs as before; without scenes it goes to
+  /// the app delegate.
+  override init() {
+    super.init()
+    installQuickActions()
+  }
+
+  static func openShortcut(_ item: UIApplicationShortcutItem) -> Bool {
+    let app = UIApplication.shared
+    guard let url = URL(string: item.type), let delegate = app.delegate,
+      delegate.application?(app, open: url, options: [:]) == true
+    else {
+      NSLog("%@", "dw-device: quick action \(item.type) not opened")
+      return false
+    }
+    return true
+  }
+
   private func installQuickActions() {
-    guard let delegate = UIApplication.shared.delegate,
-      let delegateClass = object_getClass(delegate)
-    else { return }
-    let selector = #selector(
-      UIApplicationDelegate.application(_:performActionFor:completionHandler:))
-    let handler: @convention(block)
-      (AnyObject, UIApplication, UIApplicationShortcutItem, @escaping (Bool) -> Void) -> Void = {
-        _, app, item, done in
-        guard let url = URL(string: item.type) else { return done(false) }
-        app.open(url, options: [:], completionHandler: done)
-      }
     let types = "v@:@@@?"
-    class_addMethod(delegateClass, selector, imp_implementationWithBlock(handler), types)
+    if let appDelegate: AnyClass = NSClassFromString("AppDelegate") {
+      let handler: @convention(block)
+        (AnyObject, UIApplication, UIApplicationShortcutItem, @escaping (Bool) -> Void) -> Void = {
+          _, _, item, done in done(DevicePlugin.openShortcut(item))
+        }
+      class_addMethod(
+        appDelegate,
+        #selector(UIApplicationDelegate.application(_:performActionFor:completionHandler:)),
+        imp_implementationWithBlock(handler), types)
+    }
+    guard let sceneDelegate: AnyClass = NSClassFromString("TaoSceneDelegate") else { return }
+    let action: @convention(block)
+      (AnyObject, UIWindowScene, UIApplicationShortcutItem, @escaping (Bool) -> Void) -> Void = {
+        _, _, item, done in done(DevicePlugin.openShortcut(item))
+      }
+    class_addMethod(
+      sceneDelegate,
+      #selector(UIWindowSceneDelegate.windowScene(_:performActionFor:completionHandler:)),
+      imp_implementationWithBlock(action), types)
+    let connect = #selector(UISceneDelegate.scene(_:willConnectTo:options:))
+    guard let method = class_getInstanceMethod(sceneDelegate, connect) else { return }
+    typealias Connect = @convention(c) (
+      AnyObject, Selector, UIScene, UISceneSession, UIScene.ConnectionOptions
+    ) -> Void
+    let original = unsafeBitCast(method_getImplementation(method), to: Connect.self)
+    let connected: @convention(block)
+      (AnyObject, UIScene, UISceneSession, UIScene.ConnectionOptions) -> Void = {
+        delegate, scene, session, options in
+        original(delegate, connect, scene, session, options)
+        if let item = options.shortcutItem { _ = DevicePlugin.openShortcut(item) }
+      }
+    method_setImplementation(method, imp_implementationWithBlock(connected))
   }
 
   @objc public func ping(_ invoke: Invoke) throws {
@@ -262,6 +456,41 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
     DispatchQueue.main.async {
       let style: UIStatusBarStyle = args.style == "light" ? .lightContent : .darkContent
       UIApplication.shared.setStatusBarStyle(style, animated: true)
+      invoke.resolve()
+    }
+  }
+
+  /// Android hands the taps from before shell::mobile listened over here. On iOS, shell::mobile
+  /// calls this once its `notificationTap` listener is in place, before the app's run loop starts:
+  /// from here on a tap reaches that listener ([`NotificationTaps`]), also the tap that launches the
+  /// app, which iOS hands over only once the app has launched. It answers at once: Rust waits for it
+  /// before the app's run loop starts.
+  @objc public func launchNotification(_ invoke: Invoke) {
+    if notificationTaps == nil {
+      let center = UNUserNotificationCenter.current()
+      let taps = NotificationTaps(inner: center.delegate) { [weak self] id in
+        try? self?.trigger("notificationTap", data: NotificationTap(id: id))
+      }
+      center.delegate = taps
+      notificationTaps = taps
+    }
+    invoke.resolve(["ids": []])
+  }
+  /// The notification center's delegate (it holds it weakly).
+  private var notificationTaps: NotificationTaps?
+
+  /// The home-screen quick actions, titled in the user's language. Each item's type is its link,
+  /// which the quick-action handler opens.
+  @objc public func setShortcuts(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(ShortcutsArgs.self)
+    let symbols = ["receive": "arrow.down", "send": "arrow.up", "scan": "qrcode.viewfinder"]
+    DispatchQueue.main.async {
+      UIApplication.shared.shortcutItems = args.shortcuts.map { s in
+        UIApplicationShortcutItem(
+          type: s.url, localizedTitle: s.title, localizedSubtitle: nil,
+          icon: symbols[s.id].map { UIApplicationShortcutIcon(systemImageName: $0) },
+          userInfo: nil)
+      }
       invoke.resolve()
     }
   }
@@ -353,4 +582,69 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
 @_cdecl("init_plugin_dw_device")
 func initPlugin() -> Plugin {
   return DevicePlugin()
+}
+
+/// Calls `began` when a finger comes down, then steps aside: it never takes a touch from the page.
+final class TouchWatcher: UIGestureRecognizer {
+  private let began: () -> Void
+
+  init(began: @escaping () -> Void) {
+    self.began = began
+    super.init(target: nil, action: nil)
+    cancelsTouchesInView = false
+    delaysTouchesBegan = false
+    delaysTouchesEnded = false
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    began()
+    state = .failed
+  }
+}
+
+struct NotificationTap: Encodable {
+  let id: Int
+}
+
+/// The notification center's delegate in front of tauri-plugin-notification's. That plugin looks a
+/// tapped or arriving notification up in a map it keeps in memory, force-unwrapped
+/// (`NotificationHandler.toActiveNotification`): a notification an earlier process posted (the tap
+/// that launches the app) is not in it, and the app would crash. The app's notifications are its
+/// own (shell::notices) and say where they lead by id: a tap goes to `tapped` with that id. The app
+/// posts only once it is leaving the front; iOS may still count it as active then, and the
+/// notification shows as it would in the background.
+final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
+  private weak var inner: UNUserNotificationCenterDelegate?
+  private let tapped: (Int) -> Void
+
+  init(inner: UNUserNotificationCenterDelegate?, tapped: @escaping (Int) -> Void) {
+    self.inner = inner
+    self.tapped = tapped
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    done([.banner, .list, .sound, .badge])
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+    withCompletionHandler done: @escaping () -> Void
+  ) {
+    let request = response.notification.request
+    if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+      !(request.trigger is UNPushNotificationTrigger), let id = Int(request.identifier)
+    {
+      tapped(id)
+    }
+    done()
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, openSettingsFor notification: UNNotification?
+  ) {
+    inner?.userNotificationCenter?(center, openSettingsFor: notification)
+  }
 }

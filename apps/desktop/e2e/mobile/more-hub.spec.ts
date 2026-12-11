@@ -19,6 +19,8 @@ test("the hub: Join first, the everyday group, the wallet, Advanced folded; noth
   const errors = trackPageErrors(page);
   await openPhone(page);
   await tab(page, "more");
+  // Opened this soon after the start, the hub may draw once its chunk is in.
+  await expect(page.getByTestId("more-joinDashPay")).toBeVisible();
   const rows = await hubRows(page);
   expect(rows.slice(0, 7)).toEqual(["more-joinDashPay", "more-marketplace", "more-swap", "more-explore", "more-settings-security", "more-settings", "more-help"]);
   expect(new Set(rows).size).toBe(rows.length);

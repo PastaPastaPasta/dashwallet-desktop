@@ -451,8 +451,21 @@
   font-size: var(--dw-type-footnote-size);
 }
 
+/* The contact takes the row's width under its label: beside it, avatar, name and View contact
+   leave the name a few letters. */
+[data-layout="compact"] [data-testid="tx-detail"] [data-testid="tx-detail-contact"] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] [data-testid="tx-detail-contact"] .detail-value {
+  justify-content: flex-start;
+  text-align: start;
+}
+
 [data-layout="compact"] [data-testid="tx-detail"] .tx-detail-contact {
-  justify-content: flex-end;
+  flex: 1;
+  min-width: 0;
 }
 
 /* A shortened value is a button that shows the whole of it; on the narrowest screens even the

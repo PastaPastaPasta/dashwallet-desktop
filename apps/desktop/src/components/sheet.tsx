@@ -12,6 +12,10 @@
 // A sheet opened from inside the shell (Pay, Receive) renders into App's sheet layer, above the
 // shell and below the lock screen, and the shell goes inert while it is open (U-03 D22).
 
+import { device } from "../app/device";
+import { useCompact } from "../app/layout";
+import { scriptFocus } from "../app/userGesture";
+import { useSheetDrag } from "./sheetDrag";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useBackHandler } from "../app/navigation";
@@ -101,7 +105,9 @@ export function resultTakesFocus(at: Element | null, panel: Element, placed: Ele
 
 /** Focuses where the sheet starts (`focusTarget`) and remembers it as the sheet's own placement. */
 export function placeFocus(panel: HTMLElement, placed: { current: Element | null }) {
-  placed.current = focusTarget(panel);
+  // iOS types only into a field focused while a tap is handled (app/userGesture.ts): a sheet that
+  // opened by itself (a background step's grant) starts on the dialog, and the field waits for a tap.
+  placed.current = scriptFocus(focusTarget(panel), panel, device.info.os);
   (placed.current as HTMLElement).focus();
 }
 
@@ -162,6 +168,8 @@ export function Sheet({
   const panel = useRef<HTMLDivElement>(null);
   const openedAt = useRef(performance.now());
   const layer = useContext(SheetLayer);
+  // On a phone a downward drag closes it too (sheetDrag.ts).
+  useSheetDrag(panel, useCompact() && !inert, closable, onClose);
   // System back (Android back, iOS edge swipe) closes the sheet, or does nothing while it is held open.
   useBackHandler(true, () => {
     if (closable) onClose();

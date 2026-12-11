@@ -1,5 +1,6 @@
 package org.dash.wallet.mobile
 
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.OnBackPressedCallback
@@ -23,5 +24,13 @@ class MainActivity : TauriActivity() {
       }
     })
     super.onCreate(savedInstanceState)
+  }
+
+  // The latest intent is the activity's: a notification tapped after the process died restores the
+  // task's activity with its old intent and hands the tap over here, before the plugins load
+  // (DevicePlugin reads it in load).
+  override fun onNewIntent(intent: Intent) {
+    setIntent(intent)
+    super.onNewIntent(intent)
   }
 }

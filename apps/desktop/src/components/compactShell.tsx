@@ -13,7 +13,7 @@ import { transferFor } from "../transfer/model";
 import { useT, type Translate } from "../i18n";
 import { walletAvatarLetter } from "../format/walletName";
 import { Avatar } from "../screens/contacts/Avatar";
-import { resetMore } from "../screens/More";
+import { resetMore } from "../screens/moreSection";
 import { DashLogo } from "./basics";
 import { VectorIcon, type VectorName } from "./icons/vector";
 import { badgeText, WalletSwitcher, type ChipState } from "./shell";

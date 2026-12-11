@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { device, installDeviceBridge, webDeviceInfo } from "../app/device";
 import type { HistoryRequest, TxNote, TxRow, TxStatusKindName, TxTypeName } from "../api/generated/types";
 import { defaultTaxClass, taxClassOf } from "./taxCategory";
 import { allHistory, dashText, exportTax, fiatValue, taxBitCsv, taxFileName, taxReportCsv, utcText } from "./taxCsv";
@@ -85,6 +86,16 @@ describe("tax export values", () => {
   it("names the files with the local date", () => {
     expect(taxFileName("taxReport", new Date(2026, 10, 1))).toBe("DashPay Desktop tax report 2026-11-01.csv");
     expect(taxFileName("taxBit", new Date(2026, 0, 9))).toBe("DashPay Desktop TaxBit 2026-01-09.csv");
+  });
+
+  it("names the app as a phone does on a phone", () => {
+    const desktop = device.info;
+    installDeviceBridge({ info: webDeviceInfo("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", "") });
+    try {
+      expect(taxFileName("taxReport", new Date(2026, 10, 1))).toBe("DashPay tax report 2026-11-01.csv");
+    } finally {
+      installDeviceBridge({ info: desktop });
+    }
   });
 });
 

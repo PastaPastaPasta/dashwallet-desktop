@@ -472,6 +472,8 @@
   place-items: end stretch;
   padding: calc(var(--safe-top) + var(--dw-space-xxl)) 0 0;
   animation: compact-fade var(--dw-motion-overlay) ease-out;
+  /* A sheet dragged down shows this much of the backdrop (components/sheetDrag.ts). */
+  background: color-mix(in srgb, var(--dw-role-overlay) calc(var(--sheet-shown, 1) * 100%), transparent);
 }
 
 [data-layout="compact"] .sheet {

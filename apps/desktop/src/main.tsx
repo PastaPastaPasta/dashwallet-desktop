@@ -29,13 +29,16 @@ import { inTauri, IpcBackend } from "./api/tauri";
 import { App, LaunchContext } from "./app/App";
 import { installContextMenuGuard } from "./app/contextMenuGuard";
 import { installNativeDevice } from "./app/device";
+import { installShellTexts } from "./app/shellTexts";
 import { installDropGuard } from "./app/dropGuard";
 import { installInputModality, installKeyboardInset, installLayoutClass } from "./app/layout";
 import { installSystemBack } from "./app/navigation";
 import { resetRootQueries } from "./app/retryQueries";
 import { exposeSelftest, runTauriSelftest } from "./app/selftest";
-import { milestones } from "./app/startup";
+import { launchReady, milestones } from "./app/startup";
 import { startVaultLockGuard, VaultLockContext, type VaultLockGuard } from "./app/vaultLockGuard";
+import { device } from "./app/device";
+import { productName } from "./i18n/deviceCopy";
 import { ErrorBoundary, handleCaughtError, handleRecoverableError, reportRenderError, RootErrorFallback } from "./components/ErrorBoundary";
 import { bootAgain } from "./network/switch";
 import { loadPrefs } from "./settings/prefs";
@@ -136,6 +139,7 @@ async function boot() {
   installKeyboardInset();
   installInputModality();
   installSystemBack();
+  installShellTexts();
   // A release build (not `vite dev`) has no default context menu outside text fields (DEC-1058 #8).
   installContextMenuGuard(import.meta.env.PROD);
   createRoot(document.getElementById("root")!, {
@@ -172,6 +176,7 @@ async function boot() {
 boot().catch((e) => {
   reportRenderError("boot", e);
   const root = document.getElementById("root")!;
-  root.textContent = "DashPay Desktop could not start. Please restart the app.";
+  root.textContent = productName("DashPay Desktop could not start. Please restart the app.", "en", device.info.mobile);
   root.className = "boot-error";
+  launchReady();
 });

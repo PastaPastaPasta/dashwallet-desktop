@@ -6,7 +6,8 @@
 // destination wherever it lives, Advanced or not, and each row opens its page on the stack; Back
 // returns to the list it was opened from.
 
-import { useDeferredValue, useEffect, useState, useSyncExternalStore } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
+import { setOpenSection, useOpenSection, type Section } from "./moreSection";
 import type { WalletSummary } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { useLaunch } from "../app/App";
@@ -55,34 +56,6 @@ interface Row {
   /** What the row's end shows: a chevron for a page (the default), nothing for an action done in
    * place or in a sheet, an arrow for a page that opens in the browser. */
   kind?: "page" | "action" | "external";
-}
-
-/** The lists pushed over the hub. */
-type Section = "settings" | "tools" | "help";
-
-// The list the hub had open when a row on it opened a page: Back to the hub shows it again. A tab
-// bar tap on More starts at the hub (resetMore).
-let openSection: Section | null = null;
-const sectionWatchers = new Set<() => void>();
-const setOpenSection = (s: Section | null) => {
-  openSection = s;
-  for (const w of sectionWatchers) w();
-};
-
-/** The More tab tapped: the hub, with no list pushed over it. */
-export function resetMore() {
-  if (openSection !== null) setOpenSection(null);
-}
-
-function useOpenSection(): Section | null {
-  return useSyncExternalStore(
-    (w) => {
-      sectionWatchers.add(w);
-      return () => void sectionWatchers.delete(w);
-    },
-    () => openSection,
-    () => null,
-  );
 }
 
 // Whether Advanced is open, per device: a convenience, so storage that throws or is empty only
