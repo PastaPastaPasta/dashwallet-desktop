@@ -323,7 +323,6 @@ function checkCredential(w: World, credential: CredentialSpec, purposes: GrantPu
     throw fail("vault.credential_required", "every payment needs authentication");
   switch (credential.kind) {
     case "passphrase": {
-      refuseTyped(w);
       if (credential.passphrase !== w.passphrase) {
         // As `unlock` counts a wrong passphrase.
         const failedAttempts = w.lock.failedAttempts + 1;

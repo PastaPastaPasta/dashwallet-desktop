@@ -459,8 +459,15 @@ pub struct DeviceUnlockStatus {
     /// wallet again.
     pub key_lost: bool,
     /// The network's passphrase vault unlocks with a strong biometric (its
-    /// slot B key is in the store and readable).
+    /// slot B key is in the store and readable), or, on a PIN wallet, the
+    /// PIN's biometric item exists.
     pub biometric_unlock: bool,
+    /// The network's vault is protected by an app PIN
+    /// (docs/design/MOBILE-UNLOCK.md, "App PIN"): `protected` is true as
+    /// well, and every place that asks for the passphrase takes the PIN.
+    pub pin: bool,
+    /// A PIN wallet's wait before the next PIN attempt, after wrong ones.
+    pub pin_wait_secs: Option<u64>,
 }
 
 /// The store entry of a vault and the vault it was read for.
@@ -614,6 +621,8 @@ impl DeviceUnlock {
             protected,
             key_lost,
             biometric_unlock,
+            pin: false,
+            pin_wait_secs: None,
         })
     }
 

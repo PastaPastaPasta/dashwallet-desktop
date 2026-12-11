@@ -162,7 +162,7 @@ test("a request is a row that opens its code, Share and Remove", async ({ page }
   await remove.tap();
   await expect(page.getByTestId("request-sheet")).toHaveCount(0);
   await expect(row).toHaveCount(0);
-  await expect(page.getByTestId("requests-empty")).toBeVisible();
+  await expect(page.getByTestId("requests")).toBeHidden();
 });
 
 test("Send: setting a recipient moves nothing above the keypad; a tap right after lands on From", async ({ page }) => {
@@ -189,7 +189,7 @@ test("Send: setting a recipient moves nothing above the keypad; a tap right afte
   expect(await at()).toEqual(before);
 });
 
-test("Send: the picked recipient's clear button is a round ✕ whose name is for screen readers only", async ({ page }) => {
+test("Send: the picked recipient is a row with its kind; its clear button is a round ✕ named for screen readers only", async ({ page }) => {
   await phoneApis(page);
   await openPhone(page, "fiat-testnet-dashpay");
   await page.getByTestId("tab-money").tap();
@@ -197,7 +197,11 @@ test("Send: the picked recipient's clear button is a round ✕ whose name is for
   await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   const clear = page.getByTestId("pay-recipient-clear");
   await expect(clear).toHaveAccessibleName(/Clear recipient/);
-  expect(await clear.evaluate((e) => getComputedStyle(e).fontSize)).toBe("0px");
+  await expect(clear).toHaveText("");
   const box = (await clear.boundingBox())!;
   expect(Math.round(box.width)).toBe(Math.round(box.height));
+  expect(Math.round(box.width)).toBeGreaterThanOrEqual(44);
+  await expect(page.getByTestId("pay-recipient-kind")).toHaveText("Dash address");
+  await clear.tap();
+  await expect(page.getByTestId("pay-recipient-chip")).toHaveCount(0);
 });

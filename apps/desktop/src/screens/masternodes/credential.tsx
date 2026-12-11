@@ -112,7 +112,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   };
 
   return {
-    ready: active && !deviceUnknown && !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && waitKnown && retryAt === null,
+    ready: active && !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && waitKnown && retryAt === null,
     prompt,
     device,
     deviceUnknown,

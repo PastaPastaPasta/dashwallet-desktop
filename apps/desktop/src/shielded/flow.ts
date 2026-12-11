@@ -46,6 +46,30 @@ export type ShieldedStep = "form" | "confirm" | "running" | "done" | "refused";
 
 export type ShieldedResult = { kind: "shield"; outcome: ShieldOutcome } | { kind: "spend"; outcome: ShieldedSpendOutcome };
 
+/** What a quiet finish (`finishQuietly`) came to. `refused.ran`: the call was made under a grant. */
+export type QuietFinish<T> = { kind: "ran"; outcome: T } | { kind: "needsUser" } | { kind: "busy" } | { kind: "refused"; error: unknown; ran: boolean };
+
+/** A flow's `resume` call (`call`) under a one-duff grant the vault issues with no credential:
+ * `needsUser` where it would ask. Only a call that ran settles (`settled`). */
+export async function quietResume<T>(grants: GrantModel, walletId: string, call: (grantId: string) => Promise<T>, settled: () => void): Promise<QuietFinish<T>> {
+  let ran = false;
+  try {
+    const grant = await grants.obtainQuietly(platformOp({ maxDuffs: 1, maxCredits: "0" }), walletId);
+    if (!grant) return { kind: "needsUser" };
+    ran = true;
+    try {
+      return { kind: "ran", outcome: await call(grant.id) };
+    } finally {
+      // Single use: spent by the call, or dropped if the call never redeemed it.
+      grants.revoke(grant);
+    }
+  } catch (error) {
+    return { kind: "refused", error, ran };
+  } finally {
+    if (ran) settled();
+  }
+}
+
 // A move ends on Platform's confirmation: the Shielded balance refreshes after it, in the background (Home's Shielded row says so).
 const SPEND_STAGES: readonly MoveStage[] = ["checkTransfer", "shieldedProof", "platformSubmission"];
 const SHIELD_STAGES: readonly MoveStage[] = ["checkTransfer", "coreAssetLock", "shieldedProof", "platformSubmission"];
@@ -79,7 +103,6 @@ export const SHIELDED_COPY = {
         return t("transfer.shielded.card.why.refreshing");
       },
     },
-    unfinished: (amount: string) => t("transfer.shielded.card.unfinished", { amount }),
   },
   /** What payments that may still go through hold of the balance. */
   held: (amount: string, count: number) => t("transfer.shielded.held", { amount, count }),
@@ -184,9 +207,6 @@ export const SHIELDED_COPY = {
       },
       get text() {
         return t("transfer.shielded.done.checking.text");
-      },
-      get row() {
-        return t("transfer.shielded.done.checking.row");
       },
     },
     notApplied: {
@@ -712,9 +732,38 @@ export class ShieldedFlow extends Model {
     await this.run({ maxDuffs: 1, maxCredits: "0" });
   }
 
+  /** A quiet finish running (`finishQuietly`): the user's own calls wait for it, nothing else shows it. */
+  private quiet: Promise<unknown> | null = null;
+
+  get quietRunning(): boolean {
+    return this.quiet !== null;
+  }
+
+  /** The flow is the user's now (a call, its sheet, a result not seen yet): no quiet finish starts. */
+  get quietBlocked(): boolean {
+    return this.running || this.quiet !== null || this.open || this.unseen;
+  }
+
+  /** The wallet's own finish of the lock `txid`, with no sheet and no prompt: `resume`'s call under
+   * a grant the vault issues with no credential. `needsUser` where it would ask (the pending line's
+   * Finish then asks), `busy` while the flow is the user's. Leaves the flow's step, result and
+   * `running` alone; the user's own calls wait for it. Only a call that ran settles. */
+  finishQuietly(txid: string): Promise<QuietFinish<ShieldOutcome>> {
+    if (this.quietBlocked) return Promise.resolve({ kind: "busy" });
+    const call = quietResume(this.grants, this.walletId, (grantId) => this.api.resumeShield(this.walletId, txid, grantId), shieldedSettled);
+    this.quiet = call;
+    this.changed();
+    return call.finally(() => {
+      this.quiet = null;
+      this.changed();
+    });
+  }
+
   /** Confirm: the quote's grant, then the call (one at a time). `confirmUnrecorded`: the user
    * confirmed going on while the wallet holds a spend whose record was lost (DEC-1057). */
   async run(grant: GrantRequest, confirmUnrecorded = false, coinSet?: string, optimistic?: OptimisticShieldedMove | null): Promise<void> {
+    // A quiet finish of the wallet's own runs first: the call waits for it, never beside it.
+    while (this.quiet) await this.quiet.catch(() => undefined);
     const request = this.request;
     if (this.running || request === null) return;
     let ran = false;

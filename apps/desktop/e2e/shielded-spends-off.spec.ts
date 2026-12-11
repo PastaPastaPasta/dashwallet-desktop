@@ -198,8 +198,9 @@ test.describe("Shielded spends off", () => {
 
   test("a shield already sent can still be finished", async ({ page }) => {
     const errors = await open(page, "shielded-spends-off-pending", "light");
-    await expect(page.getByTestId("shielded-finish")).toBeEnabled();
-    await page.getByTestId("shielded-finish").click();
+    await page.getByTestId("breakdown-shielded").click();
+    await expect(page.getByTestId("pending-finish")).toBeEnabled();
+    await page.getByTestId("pending-finish").click();
     await authorize(page);
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     // No sync has found the resumed lock's note yet: no "New balance".
@@ -213,9 +214,10 @@ test.describe("Shielded spends off", () => {
   test("a shield Platform still refuses to finish says so, not that it was added", async ({ page }) => {
     const errors = await open(page, "shielded-spends-off-pending", "light");
     await page.evaluate(() => (window.__dwFixture!.world.pending.shielded!.resumeNotApplied = true));
-    await page.getByTestId("shielded-finish").click();
+    await page.getByTestId("breakdown-shielded").click();
+    await page.getByTestId("pending-finish").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Locked, not applied");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Not added yet");
     await expect(page.getByTestId("shielded-refreshing")).toHaveCount(0);
     expect(await callsOf(page, "resume_shield")).toBe(1);
     expect(errors).toEqual([]);

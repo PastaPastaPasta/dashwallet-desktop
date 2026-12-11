@@ -1586,48 +1586,34 @@ for (const theme of THEMES) {
   });
 }
 
-// Unfinished transfers on Home: the card for a restored Core → Shielded lock in each state, and
-// the Details sheet with a lock this version can't finish.
+// A restore's transfers on their way: Shielded's sheet with them, Home's one line for those the network
+// gave no answer for, and the Details sheet with a lock this version can't finish.
 for (const theme of THEMES) {
-  for (const scenario of ["recovery-one", "recovery-restored-mixed", "recovery-checking"]) {
-    test(`visual unfinished-card ${scenario} ${theme}`, async ({ page }) => {
+  for (const scenario of ["recovery-one", "recovery-restored-mixed"]) {
+    test(`visual pending-sheet ${scenario} ${theme}`, async ({ page }) => {
       await page.clock.setFixedTime(FIXTURE_NOW);
       await page.goto(fixtureUrl(scenario, theme));
-      const card = page.getByTestId("unfinished-card");
-      await expect(card.getByTestId("unfinished-text")).toBeVisible();
+      await page.getByTestId("breakdown-shielded").click();
+      const sheet = page.getByTestId("balance-info-sheet");
+      await expect(sheet.getByTestId("pending-shielded")).toBeVisible();
       await fontsReady(page);
-      await expect(card).toHaveScreenshot(`${theme}-unfinished-card-${scenario}.png`, SHOT);
+      await expect(sheet).toHaveScreenshot(`${theme}-pending-sheet-${scenario}.png`, SHOT);
     });
   }
-  // The background check of restored transfers: still running (no count, no action), and after it
-  // the transfers the network gave no answer for.
-  for (const [scenario, kind] of [
-    ["recovery-auto-checking", "verifying"],
-    ["recovery-auto-unresolved", "checking"],
-  ] as const) {
-    test(`visual unfinished-card ${scenario} ${theme}`, async ({ page }) => {
+  for (const scenario of ["recovery-checking", "recovery-auto-unresolved"]) {
+    test(`visual transfer-attention ${scenario} ${theme}`, async ({ page }) => {
       await page.clock.setFixedTime(FIXTURE_NOW);
       await page.goto(fixtureUrl(scenario, theme));
-      const card = page.getByTestId("unfinished-card");
-      await expect(card).toHaveAttribute("data-kind", kind);
+      const card = page.getByTestId("transfer-attention");
+      await expect(card.getByTestId("restored-checking")).toBeVisible();
       await fontsReady(page);
-      await expect(card).toHaveScreenshot(`${theme}-unfinished-card-${scenario}.png`, SHOT);
+      await expect(card).toHaveScreenshot(`${theme}-transfer-attention-${scenario}.png`, SHOT);
     });
   }
-  test(`visual unfinished-card recovery-auto-finished ${theme}`, async ({ page }) => {
-    await page.clock.setFixedTime(FIXTURE_NOW);
-    await page.goto(fixtureUrl("recovery-auto-ready", theme));
-    const card = page.getByTestId("unfinished-card");
-    await expect(card).toHaveAttribute("data-kind", "ready");
-    await card.getByTestId("unfinished-finish").click();
-    await authorize(page);
-    await expect(card).toHaveAttribute("data-kind", "done");
-    await fontsReady(page);
-    await expect(card).toHaveScreenshot(`${theme}-unfinished-card-recovery-auto-finished.png`, SHOT);
-  });
   test(`visual unfinished-sheet recovery-unsupported ${theme}`, async ({ page }) => {
     await page.clock.setFixedTime(FIXTURE_NOW);
     await page.goto(fixtureUrl("recovery-unsupported", theme));
+    await page.getByTestId("breakdown-shielded").click();
     await page.getByTestId("unfinished-details").click();
     const sheet = page.getByTestId("unfinished-sheet");
     await expect(sheet.getByTestId("unfinished-row").first()).toBeVisible();

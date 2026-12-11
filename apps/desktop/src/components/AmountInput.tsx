@@ -9,7 +9,7 @@
 //
 // `onValue` gets the new text, typed or keyed. Every other prop is the <input>'s own.
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type InputHTMLAttributes, type Ref } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type InputHTMLAttributes, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { device } from "../app/device";
 import { clearKeypadInset, setKeypadInset, useCompact } from "../app/layout";
@@ -22,7 +22,15 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
   /** On a phone, the keypad comes up by itself when this turns true (Send, once a recipient is set);
    * a window ignores it. */
   dock?: boolean;
+  /** On a phone the amount is a display, not a box: this follows the digits (the Dash glyph, or the
+   * code of the currency being typed). A window ignores it. */
+  unit?: ReactNode;
 };
+
+/** How large a phone draws an amount of `chars` characters, so a long one still fits its row. */
+export function amountSize(chars: number): "l" | "m" | "s" {
+  return chars > 8 ? "s" : chars > 5 ? "m" : "l";
+}
 
 /** What a key press makes of `text` with `selected` of it chosen: a whole selection is replaced. */
 export function keyed(text: string, key: string, selected: boolean): string {
@@ -72,7 +80,7 @@ export function useKeepsKeypad(): { onPointerDown?: Press; onMouseDown?: Press }
   return { onPointerDown: keep, onMouseDown: keep };
 }
 
-export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disabled, dock = false, ...rest }: Props) {
+export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disabled, dock = false, unit, ...rest }: Props) {
   const keypad = useKeypad();
   const field = useId();
   const active = useSyncExternalStore(subscribeActive, () => activeField === field, () => false);
@@ -109,14 +117,15 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
       el.setSelectionRange?.(at, at);
     });
   };
-  return (
-    <>
+  const input = (
       <input
         {...rest}
         ref={bind}
         value={value}
         disabled={disabled}
         inputMode={keypad ? "none" : "decimal"}
+        // The phone's display sizes the field to its text (`.amount-sizer`), not to a default width.
+        size={keypad ? 1 : undefined}
         onChange={(e) => onValue(e.target.value)}
         onFocus={(e) => {
           setHost(e.currentTarget.closest<HTMLElement>('[aria-modal="true"]') ?? document.body);
@@ -133,6 +142,25 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
           onBlur?.(e);
         }}
       />
+  );
+  // A phone sizes the field to its text, so the unit sits right after the digits.
+  const sized = value || (typeof rest.placeholder === "string" ? rest.placeholder : "");
+  return (
+    <>
+      {keypad ? (
+        <span className="amount-display" data-size={amountSize(sized.length)}>
+          <span className="amount-sizer" data-value={sized}>
+            {input}
+          </span>
+          {unit && (
+            <span className="amount-unit" aria-hidden="true">
+              {unit}
+            </span>
+          )}
+        </span>
+      ) : (
+        input
+      )}
       {shown && <Keypad host={host} onKey={press} />}
     </>
   );

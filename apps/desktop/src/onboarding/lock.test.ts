@@ -203,6 +203,18 @@ describe("lock view model", () => {
     expect((await loaded(empty)).canRecover).toBe(false);
   });
 
+  it("aClosedPhonePromptSaysNothingAndCountsNoAttempt", async () => {
+    const world = lockedWorld();
+    const model = await loaded(world);
+    world.unlockErrors.push(appError("app.device_unlock_cancelled"));
+    expect(await model.unlock(DEVICE_CREDENTIAL, false)).toBe(false);
+    expect(model.message).toBeNull();
+    world.unlockErrors.push(appError("app.device_unlock_timeout"));
+    expect(await model.unlock(BIOMETRIC_CREDENTIAL, false)).toBe(false);
+    expect(model.message).toBeNull();
+    expect(model.failedAttempts).toBe(0);
+  });
+
   it("aPhoneLockTimeoutOrLockoutIsSaid", async () => {
     const world = lockedWorld();
     const model = await loaded(world);

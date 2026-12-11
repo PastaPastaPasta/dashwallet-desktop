@@ -653,6 +653,8 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   const method = unlockMethod(unlock);
   const methodName = useUnlockMethodName();
   const [passphrase, setPassphrase] = useState(false);
+  // Never on a phone, even before the engine answers: it has no OS keyring to hold the key.
+  const keyringOffered = !device.info.mobile && !phone;
   // A phone shows its choices once it knows them, never one and then the other.
   const waiting = useDeviceUnlockPending() && device.info.mobile;
   const choice = waiting ? "waiting" : deviceOffered && !passphrase ? "device" : "passphrase";
@@ -706,8 +708,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
           </DashButton>
         )}
       </NewPassphraseForm>
-      {/* Never on a phone, even when the engine has not answered: a phone keeps no unencrypted wallet. */}
-      {!phone && !device.info.mobile && (
+      {keyringOffered && (
       <details className="onboarding-advanced">
         <summary>{t("onboarding.advanced")}</summary>
         <p className="onboarding-note">{t("onboarding.passphrase.noPassphrase")}</p>

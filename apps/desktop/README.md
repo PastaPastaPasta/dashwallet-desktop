@@ -197,6 +197,7 @@ URL parameters (`pnpm dev`, `pnpm preview:fixture`, Playwright):
 | `delay=<ms>` | every command but `launch_info` answers after this long (loading states) |
 | `device=ios\|android` | the phone layout's device (`src/app/device.ts`); the fixture phone has Face ID (iOS) or a fingerprint (Android) over a passcode, and its wallet is **device-protected** by default: every passphrase prompt is the phone's own (`src/fixture/phone.ts`, `docs/design/MOBILE-UNLOCK.md`) |
 | `unlock=device\|passphrase\|biometric` | with `device=`: the wallet kind, protected by the phone's lock (default), a passphrase (`demo`), or a passphrase with biometric unlock on; `biometrics=1` is kept as `unlock=biometric` |
+| `coinjoin=on\|off` | with `device=`: the CoinJoin option. A phone has it off by default, as the real app does; a scenario whose wallet mixes or holds mixed coins has it on |
 | `phoneLock=biometric\|passcode\|none` | with `device=`: the phone's own lock; `passcode` has no biometric, `none` no secure lock screen (a passphrase wallet only) |
 | `prompt=ok\|cancel\|fail\|lockedOut\|timeout\|hold` | with `device=`: how the phone's system prompts end, in order (repeat it); the last one stays. `hold` waits for `__dwFixture.answerPrompt(...)`; `__dwFixture.setPromptAnswers([...])` changes them later, `world.phone.prompts` counts them |
 | `promptMs=<ms>` | how long a system prompt shows (450 by default) |
