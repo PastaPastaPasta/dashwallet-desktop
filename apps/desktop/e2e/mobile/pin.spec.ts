@@ -18,10 +18,11 @@ async function lock(page: Page) {
   await page.getByTestId("lock-screen").waitFor();
 }
 
-/** The lock screen: a changed credential may have locked the vault already, else lock it. */
+/** Locks from a page without the tab bar (Settings ▸ Security), as the auto-lock would. */
 async function lockedOrLock(page: Page) {
-  await page.getByTestId("lock-screen").or(page.getByTestId("compact-topbar")).first().waitFor();
-  if (!(await page.getByTestId("lock-screen").isVisible())) await lock(page);
+  await expect(page.getByTestId("settings-pin-sheet")).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
 }
 
 /** The lock screen with the Face ID prompt cancelled: the pad is what is left. */
@@ -67,7 +68,8 @@ test.describe("lock screen", () => {
     await expect(dots(page, "lock-pin")).toHaveAttribute("data-count", "0");
     await expect(page.getByTestId("lock-error")).toHaveText("");
     expect(await lockState(page)).toBe("locked");
-    expect(await world<number>(page, "lock.failedAttempts")).toBe(1);
+    // The PIN's own counter (the native lane's), not the vault's passphrase count.
+    expect(await world<number>(page, "phone.pinFailed")).toBe(1);
   });
 
   test("Delete takes back a digit; a hardware keyboard types and deletes too", async ({ page }) => {
@@ -244,10 +246,12 @@ test.describe("onboarding", () => {
 async function toReview(page: Page) {
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-amount").waitFor();
   await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   await page.getByTestId("pay-amount").fill("0.25");
+  await page.getByTestId("pay-fee-line").waitFor();
   await page.getByTestId("pay-continue").tap();
-  await page.getByTestId("pay-confirm-credential").waitFor();
+  await page.getByTestId("pay-confirm-send").or(page.getByTestId("pay-confirm-pin-keys")).first().waitFor();
   await page.waitForTimeout(3500);
 }
 
@@ -338,8 +342,10 @@ test.describe("Security", () => {
     await fromMore(page, "settings-security");
     const toggle = page.getByTestId("settings-biometric-unlock");
     await expect(toggle).toBeChecked();
+    // Off takes the PIN too (setPinBiometric), never the biometric itself.
     await toggle.click();
-    await expect(toggle).not.toBeChecked();
+    await enterPin(page, "settings-biometric-passphrase-pin", PIN);
+    await expect(toggle).not.toBeChecked({ timeout: 15_000 });
     await toggle.click();
     await expect(page.getByTestId("settings-biometric-passphrase-pin-keys")).toBeVisible();
     await expect(page.getByTestId("settings-biometric-passphrase-pin-biometric")).toHaveCount(0);

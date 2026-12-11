@@ -1,5 +1,5 @@
-// The app PIN's pad (briefs/pin-unlock.md): six dots and a numeric pad drawn as the phone's own
-// (iOS: the passcode pad's round keys; Android: Material's flat keys). No text field, so no caret
+// The app PIN's pad (briefs/pin-unlock.md): six dots and a numeric pad drawn as the money keypad's,
+// the phone's own (iOS: borderless digits; Android: Material tonal keys). No text field, so no caret
 // and no system keyboard; a hardware keyboard types into it too. The digits live in a ref, never in
 // React state or the DOM, and are handed over once, when the last one is entered.
 
@@ -156,8 +156,6 @@ export function PinDots({ entry, testId }: { entry: Pick<PinEntry, "count" | "sh
   );
 }
 
-const LETTERS: Record<string, string> = { "2": "ABC", "3": "DEF", "4": "GHI", "5": "JKL", "6": "MNO", "7": "PQRS", "8": "TUV", "9": "WXYZ" };
-
 /** The bottom-left key: the phone's biometric, when the wallet can use it. */
 export interface PinBiometricKey {
   label: string;
@@ -171,8 +169,7 @@ export function PinKeys({ entry, disabled = false, biometric, testId }: { entry:
   const off = disabled || entry.busy;
   const key = (d: string) => (
     <button key={d} type="button" className="pin-key" data-testid={`${testId}-key-${d}`} disabled={off} onClick={() => entry.press(d)}>
-      <span className="pin-key-digit">{d}</span>
-      {device.info.os === "ios" && d !== "0" && <span className="pin-key-letters" aria-hidden="true">{LETTERS[d] ?? " "}</span>}
+      {d}
     </button>
   );
   return (
