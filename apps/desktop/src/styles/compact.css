@@ -105,7 +105,6 @@
    buttons at the end; the side columns share the width so the middle stays centred. */
 [data-layout="compact"] .compact-topbar:not([data-pushed]) {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  padding-inline-start: max(var(--dw-space-m), var(--safe-left));
 }
 
 [data-layout="compact"] .compact-topbar-centre {

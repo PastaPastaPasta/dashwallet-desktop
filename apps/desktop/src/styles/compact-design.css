@@ -7,25 +7,25 @@
 /* ------------------------------------------------------------------ tokens */
 
 [data-layout="compact"] {
-  /* Type: one scale for every phone screen. */
-  --ph-large-title-size: 32px;
-  --ph-large-title-line: 38px;
-  --ph-title-size: 22px;
-  --ph-title-line: 28px;
-  --ph-section-size: 20px;
-  --ph-section-line: 25px;
-  --ph-headline-size: 17px;
-  --ph-headline-line: 22px;
-  --ph-body-size: 17px;
-  --ph-body-line: 22px;
-  --ph-callout-size: 16px;
-  --ph-callout-line: 21px;
-  --ph-subhead-size: 15px;
-  --ph-subhead-line: 20px;
-  --ph-footnote-size: 13px;
-  --ph-footnote-line: 18px;
-  --ph-caption-size: 12px;
-  --ph-caption-line: 16px;
+  /* Type: one scale for every phone screen, in rem so it follows the OS text size (compact-polish.css). */
+  --ph-large-title-size: calc(32rem / 16);
+  --ph-large-title-line: calc(38rem / 16);
+  --ph-title-size: calc(22rem / 16);
+  --ph-title-line: calc(28rem / 16);
+  --ph-section-size: calc(20rem / 16);
+  --ph-section-line: calc(25rem / 16);
+  --ph-headline-size: calc(17rem / 16);
+  --ph-headline-line: calc(22rem / 16);
+  --ph-body-size: calc(17rem / 16);
+  --ph-body-line: calc(22rem / 16);
+  --ph-callout-size: calc(16rem / 16);
+  --ph-callout-line: calc(21rem / 16);
+  --ph-subhead-size: calc(15rem / 16);
+  --ph-subhead-line: calc(20rem / 16);
+  --ph-footnote-size: calc(13rem / 16);
+  --ph-footnote-line: calc(18rem / 16);
+  --ph-caption-size: calc(12rem / 16);
+  --ph-caption-line: calc(16rem / 16);
   --ph-weight-regular: 400;
   --ph-weight-medium: 500;
   --ph-weight-semibold: 600;
@@ -48,8 +48,9 @@
   --ph-bar-border: var(--dw-role-separator);
   --ph-chevron: color-mix(in srgb, var(--dw-role-text-tertiary) 70%, transparent);
   --ph-pressed: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
-  --ph-tint-button: color-mix(in srgb, var(--dw-role-accent) 11%, transparent);
+  --ph-tint-button: color-mix(in srgb, var(--dw-role-accent) 12%, transparent);
   --ph-tint-button-pressed: color-mix(in srgb, var(--dw-role-accent) 20%, transparent);
+  --ph-tint-button-text: color-mix(in srgb, var(--dw-role-accent) 85%, var(--dw-role-text-primary)); /* AA on the tint, pressed too */
   --ph-segment-track: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
   --ph-segment-thumb: var(--dw-role-card);
   --ph-segment-thumb-shadow: 0 1px 3px color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent), 0 0 0 0.5px color-mix(in srgb, var(--dw-role-text-primary) 6%, transparent);
@@ -77,7 +78,7 @@
   --ph-tab-label-tracking: 0.1px;
   --ph-money-size: 46px;
   --ph-sheet-radius: 22px;
-  --ph-toast-top: calc(var(--safe-top) + var(--dw-layout-compact-top-bar-height) + var(--dw-space-s));
+  --ph-toast-top: calc(var(--safe-top) + var(--dw-space-xxs)); /* over the bar, as the OS's own banners */
 }
 
 /* Android: Material's short navigation bar (the selected glyph in a pill), 12 sp labels, a 52 dp
@@ -99,8 +100,8 @@
   --ph-tab-idle: var(--dw-role-text-secondary);
   --ph-money-size: 52px;
   --ph-sheet-radius: 28px;
-  --ph-large-title-size: 28px;
-  --ph-large-title-line: 34px;
+  --ph-large-title-size: calc(28rem / 16);
+  --ph-large-title-line: calc(34rem / 16);
   --ph-toast-top: auto;
 }
 
@@ -112,8 +113,9 @@
   --ph-bar-fill: var(--dw-role-card);
   --ph-bar-border: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
   --ph-pressed: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
-  --ph-tint-button: color-mix(in srgb, var(--dw-role-text-link) 18%, transparent);
-  --ph-tint-button-pressed: color-mix(in srgb, var(--dw-role-text-link) 28%, transparent);
+  --ph-tint-button: color-mix(in srgb, var(--dw-role-text-link) 14%, transparent);
+  --ph-tint-button-pressed: color-mix(in srgb, var(--dw-role-text-link) 22%, transparent);
+  --ph-tint-button-text: color-mix(in srgb, var(--dw-role-text-link) 65%, var(--dw-role-text-on-hero));
   --ph-segment-track: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
   --ph-segment-thumb: color-mix(in srgb, var(--dw-role-text-primary) 22%, var(--dw-role-card));
   --ph-segment-thumb-shadow: none;
@@ -129,8 +131,9 @@
     --ph-card-ring: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
     --ph-bar-border: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
     --ph-pressed: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
-    --ph-tint-button: color-mix(in srgb, var(--dw-role-text-link) 18%, transparent);
-    --ph-tint-button-pressed: color-mix(in srgb, var(--dw-role-text-link) 28%, transparent);
+    --ph-tint-button: color-mix(in srgb, var(--dw-role-text-link) 14%, transparent);
+    --ph-tint-button-pressed: color-mix(in srgb, var(--dw-role-text-link) 22%, transparent);
+    --ph-tint-button-text: color-mix(in srgb, var(--dw-role-text-link) 65%, var(--dw-role-text-on-hero));
     --ph-segment-track: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
     --ph-segment-thumb: color-mix(in srgb, var(--dw-role-text-primary) 22%, var(--dw-role-card));
     --ph-segment-thumb-shadow: none;
@@ -262,6 +265,7 @@
    pressed; the grey one the same on the neutral ink. */
 [data-layout="compact"] .dash-button-tintedBlue:not(:disabled) {
   background: var(--ph-tint-button);
+  color: var(--ph-tint-button-text);
 }
 
 [data-layout="compact"] .dash-button-tintedBlue:active:not(:disabled):not([aria-disabled="true"]) {
@@ -370,8 +374,8 @@
 
 /* ------------------------------------------------------------------ toasts */
 
-/* iOS shows a toast at the top, under the bar, where nothing pinned or under the thumb is covered;
-   Android a snackbar above the tab bar or the pinned action. */
+/* iOS shows a toast at the top, over the bar's title, where it covers no content, nothing pinned
+   and nothing under the thumb; Android a snackbar above the tab bar or the pinned action. */
 [data-layout="compact"][data-os="ios"] .toast-stack {
   top: var(--ph-toast-top);
   bottom: auto;
@@ -760,4 +764,12 @@
 
 [data-layout="compact"] :is(.action-bar, .pay-panel > .pay-footer) {
   border-top: var(--ph-hairline) solid var(--ph-bar-border);
+}
+
+/* Every row's chevron: one size, one weight, one quiet colour. */
+[data-layout="compact"] :is(.choice-row-chevron, .data-list-chevron) {
+  width: 18px;
+  height: 18px;
+  stroke: var(--ph-chevron);
+  stroke-width: 2.1;
 }

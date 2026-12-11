@@ -59,6 +59,9 @@ export function decimalPlaces(n: number): number {
   return Math.min(8, Math.max(2, Math.trunc(n) || 2));
 }
 
+/** The phone's hidden amount (Home's eye, discreet mode). */
+export const PHONE_MASK = "••••";
+
 export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, network: NetworkInfo, phone: boolean = device.info.mobile): Display {
   const unit = UNIT_OF[prefs.unit];
   const chain = chainOf(network);
@@ -78,7 +81,8 @@ export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, netwo
     name: unitName(unit, chain),
     full: whole,
     compact: short,
-    masked: () => masked(undefined, unit),
+    // A phone hides an amount as the OS wallets do, with dots; a window keeps dash-qt's "#.##".
+    masked: () => (phone ? PHONE_MASK : masked(undefined, unit)),
     withUnit: (amount) => formatWithUnit(unit, amount, false, "standard", chain),
     placeholder: duffs ? "0" : "0.00",
     get invalidAmount() {

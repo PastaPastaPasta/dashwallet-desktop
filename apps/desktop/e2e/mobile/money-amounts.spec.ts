@@ -118,7 +118,7 @@ test("Send: the available line follows Home's eye", async ({ page }) => {
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-send").tap();
   await page.getByTestId("pay-address").fill(ADDRESS);
-  await expect(page.getByTestId("pay-available")).toHaveText("#.## tDASH available");
+  await expect(page.getByTestId("pay-available")).toHaveText("•••• tDASH available");
   await expect(page.getByTestId("pay-available-info")).toHaveCount(0);
 });
 

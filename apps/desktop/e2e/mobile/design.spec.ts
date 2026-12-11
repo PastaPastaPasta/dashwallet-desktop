@@ -1,0 +1,108 @@
+import { expect, test, type Page } from "@playwright/test";
+import { fixtureUrl } from "../helpers";
+import { settle, tab } from "./phone";
+
+// The phone shell's design rules: the bottom inset each OS gets, the one vector icon set, Home's
+// one sync line, the wallet sheet, hidden amounts and focus rings on touch.
+
+async function open(page: Page, scenario: string, extra: string) {
+  await page.goto(fixtureUrl(scenario, "light", extra));
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await page.getByTestId("compact-topbar").waitFor();
+}
+
+const box = async (page: Page, testId: string) => (await page.getByTestId(testId).boundingBox())!;
+
+test("an iPhone's tab bar takes the home indicator's area less 12 pt; Android's keeps its whole inset", async ({ page }) => {
+  await open(page, "fiat", "&device=ios&safeTop=62&safeBottom=34");
+  const vh = page.viewportSize()!.height;
+  let bar = await box(page, "tab-bar");
+  expect(Math.round(vh - (bar.y + bar.height))).toBe(0);
+  // 52 pt of bar, 22 pt of the 34 pt inset under it, and its hairline.
+  expect(Math.round(bar.height)).toBeGreaterThanOrEqual(74);
+  expect(Math.round(bar.height)).toBeLessThanOrEqual(75);
+  await open(page, "fiat", "&device=android&safeBottom=48");
+  bar = await box(page, "tab-bar");
+  // Material's 64 dp bar over the whole 48 dp of three-button navigation.
+  expect(Math.round(bar.height)).toBeGreaterThanOrEqual(112);
+  expect(Math.round(bar.height)).toBeLessThanOrEqual(113);
+});
+
+test("the money button sits inside the tab bar, not above it", async ({ page }) => {
+  await open(page, "fiat", "&device=ios&safeBottom=34");
+  const bar = await box(page, "tab-bar");
+  const money = await box(page, "tab-money");
+  expect(money.y).toBeGreaterThanOrEqual(bar.y);
+});
+
+test("a pinned action runs to the screen's foot and pads by the inset alone", async ({ page }) => {
+  await open(page, "fiat", "&device=ios&safeBottom=34");
+  await page.getByTestId("shortcut-send").tap();
+  await page.getByTestId("pay-amount").waitFor();
+  await settle(page);
+  const review = await page.getByRole("button", { name: "Review" }).boundingBox();
+  const vh = page.viewportSize()!.height;
+  // 34 pt less the 12 pt the home indicator takes: 22 pt under the button.
+  expect(Math.round(vh - (review!.y + review!.height))).toBe(22);
+});
+
+test("Home's shortcuts, the tab bar and history rows draw vector icons, not PNGs", async ({ page }) => {
+  await open(page, "fiat", "&device=ios");
+  for (const id of ["shortcut-receive", "shortcut-send", "shortcut-scan", "shortcut-transfer", "tab-home", "tab-money"]) {
+    await expect(page.getByTestId(id).locator("svg.vicon").first()).toBeVisible();
+    await expect(page.getByTestId(id).locator("img")).toHaveCount(0);
+  }
+  await expect(page.getByTestId("page-home").locator('img[src*=".png"]')).toHaveCount(0);
+  await expect(page.locator(".compact-topbar-logo")).toBeVisible();
+});
+
+test("a syncing Home says so once, with its progress, and the pill opens the sync sheet", async ({ page }) => {
+  await open(page, "empty-syncing", "&device=ios");
+  const pill = page.getByTestId("hero-sync");
+  await expect(pill).toBeVisible();
+  await expect(pill).toHaveText(/Syncing \d+(\.\d)?%/);
+  await expect(page.getByTestId("hero-sync-line")).toBeHidden();
+  await expect(page.locator(".page-overview .history-syncing")).toBeHidden();
+  await pill.tap();
+  await expect(page.locator(".sheet")).toBeVisible();
+});
+
+test("a stopped sync reads short in the pill", async ({ page }) => {
+  await open(page, "wallet-behind-stopped", "&device=ios");
+  await expect(page.getByTestId("hero-sync")).toHaveText("Sync stopped");
+});
+
+test("the wallet switcher opens a sheet titled Wallets, its actions as rows", async ({ page }) => {
+  await open(page, "two-wallets", "&device=ios");
+  await page.getByTestId("toolbar-wallet-picker").tap();
+  const menu = page.getByTestId("toolbar-wallet-menu");
+  await expect(menu.locator(".wallet-menu-title")).toHaveText("Wallets");
+  await expect(page.getByTestId("toolbar-menu-manage-wallets").locator("svg.vicon")).toHaveCount(2);
+});
+
+test("one wallet: Home's bar has the brand in the middle and nothing to switch", async ({ page }) => {
+  await open(page, "fiat", "&device=ios");
+  await expect(page.getByTestId("toolbar-wallet-picker")).toHaveCount(0);
+  const bar = await box(page, "compact-topbar");
+  const logo = (await page.locator(".compact-topbar-logo").boundingBox())!;
+  expect(Math.abs(logo.x + logo.width / 2 - (bar.x + bar.width / 2))).toBeLessThan(2);
+});
+
+test("hidden amounts on a phone are dots", async ({ page }) => {
+  await open(page, "fiat", "&device=ios");
+  await page.getByTestId("compact-discreet").tap();
+  await expect(page.getByTestId("hero-amount")).toContainText("••••");
+});
+
+test("a tap draws no focus ring; the keyboard does", async ({ page }) => {
+  await open(page, "fiat", "&device=ios");
+  await tab(page, "activity");
+  await page.getByTestId("tx-list").waitFor();
+  const outline = () => page.evaluate(() => getComputedStyle(document.activeElement as Element).outlineStyle);
+  await page.getByTestId("tab-home").tap();
+  await page.getByTestId("tab-home").focus();
+  expect(await outline()).toBe("none");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  expect(await page.locator("html").getAttribute("data-input")).toBe("keyboard");
+});
