@@ -228,11 +228,12 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
             onChange={(e) => wiz.setLabel(e.target.value)}
           />
         </label>
-        {/* Only a rule the typed name breaks shows, as it breaks it. */}
+        {/* One line, always there so nothing below moves: the first rule the typed name breaks. */}
         <ul className="registration-rules" id={`${id}-rules`} data-testid="registration-rules">
           {label !== "" &&
             (Object.keys(RULE_TEXT) as (keyof typeof RULE_TEXT)[])
               .filter((rule) => passed(rule) === false)
+              .slice(0, 1)
               .map((rule) => (
                 <li key={rule} data-passed="false">
                   {RULE_TEXT[rule]}

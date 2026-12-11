@@ -6267,6 +6267,7 @@ button.bell-row-open:focus-visible {
 }
 
 .registration-rules {
+  min-block-size: var(--dw-type-footnote-line);
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-xxs);
@@ -6282,10 +6283,6 @@ button.bell-row-open:focus-visible {
   display: inline-block;
   width: 1.25em;
   content: "•";
-}
-
-.registration-rules:empty {
-  display: none;
 }
 
 .registration-rules li[data-passed="false"] {
@@ -7111,11 +7108,6 @@ details[open]:not(.row-menu) > summary::before,
 
 .coinjoin-status-action {
   align-self: center;
-}
-
-.coinjoin-subtitle {
-  margin: 0 0 var(--dw-space-s);
-  color: var(--dw-role-text-secondary);
 }
 
 .coinjoin-explainer-link {

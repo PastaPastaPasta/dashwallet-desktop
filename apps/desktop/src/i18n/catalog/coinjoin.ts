@@ -1,7 +1,6 @@
 import type { Tree } from "../core";
 
 export const coinjoin = {
-  subtitle: "Make your payments more private.",
   loading: "Loading…",
   mixingProgress: "Mixing progress",
   settingsButton: "CoinJoin settings",

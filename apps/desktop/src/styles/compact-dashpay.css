@@ -939,12 +939,9 @@
   pointer-events: none;
 }
 
-/* The rules a typed name breaks: a cross in a red dot each. */
+/* The first rule a typed name breaks, a cross in a red dot, on a line kept while empty. */
 [data-layout="compact"] .registration-rules {
-  gap: var(--dw-space-xs);
-  padding: var(--dw-space-m) var(--dw-space-l);
-  border-radius: var(--dw-radius-card);
-  background: var(--dw-role-card);
+  min-block-size: max(20px, var(--dw-type-subhead-line));
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
 }

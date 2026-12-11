@@ -74,7 +74,7 @@ test("IOS-066: the checklist as typed, availability once valid, the contested ex
 
   await expect(rules).toHaveCount(0);
   await field.fill("a-");
-  await expect(rules).toHaveText(["At least 3 characters", "Must start and end with a letter or number"]);
+  await expect(rules).toHaveText(["At least 3 characters"]);
   await expect(rules.nth(0)).toHaveAttribute("data-passed", "false");
   await expect(field).toHaveAttribute("aria-invalid", "true");
   await expect(next).toBeDisabled();

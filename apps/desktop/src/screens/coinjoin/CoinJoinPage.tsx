@@ -88,10 +88,11 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
   ));
   return (
     <Page route="coinJoin">
-      <p className="coinjoin-subtitle">{CoinJoinText.subtitle}</p>
-      <DashButton ref={explainerOpener} variant="tintedBlue" size="small" className="coinjoin-explainer-link" data-testid="coinjoin-explainer-open" onClick={() => setExplainer("help")}>
-        {t("coinjoin.explainer.link")}
-      </DashButton>
+      {view.state !== "disabled" && (
+        <DashButton ref={explainerOpener} variant="tintedBlue" size="small" className="coinjoin-explainer-link" data-testid="coinjoin-explainer-open" onClick={() => setExplainer("help")}>
+          {t("coinjoin.explainer.link")}
+        </DashButton>
+      )}
       {explainer && (
         <CoinJoinExplainer
           returnFocus={() => (explainer === "start" ? actionButton.current : explainerOpener.current)}
@@ -107,8 +108,10 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
               {view.state === "loading" ? t("coinjoin.loading") : view.title}
               {view.busy && <span className="spinner coinjoin-spinner" aria-hidden="true" />}
             </h2>
-            <ViewFacts view={facts} testId="coinjoin-status" />
+            {/* Off, the title and its one action say it all. */}
+            {view.state === "disabled" ? null : <ViewFacts view={facts} testId="coinjoin-status" />}
           </div>
+          {view.state === "disabled" && primary && primary(false)}
           {act.problem && (
             <p className="form-problem" role="alert" data-testid="coinjoin-problem">
               {act.problem}
@@ -116,7 +119,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
           )}
         </div>
       </section>
-      <MixAmountCard
+      {view.state !== "disabled" && <MixAmountCard
         walletId={walletId}
         network={network}
         level={<LevelCard mixing={status?.state === "mixing"} />}
@@ -129,9 +132,9 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
           </p>
         ) : null}
         caveat={caveat}
-      />
+      />}
       {status && <MoveMixedCard walletId={walletId} network={network} status={status} />}
-      <section className="coinjoin-more card-l1" data-testid="coinjoin-more" aria-labelledby={`${id}-more`}>
+      {view.state !== "disabled" && <section className="coinjoin-more card-l1" data-testid="coinjoin-more" aria-labelledby={`${id}-more`}>
         <h2 className="card-title" id={`${id}-more`}>
           {CoinJoinText.more}
         </h2>
@@ -140,7 +143,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
         <DashButton variant="tintedGray" size="small" className="coinjoin-settings-link" data-testid="coinjoin-open-settings" onClick={() => navigate("settings", { settingsTab: "coinjoin" })}>
           {t("coinjoin.settingsButton")}
         </DashButton>
-      </section>
+      </section>}
     </Page>
   );
 }

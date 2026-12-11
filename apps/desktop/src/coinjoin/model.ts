@@ -13,9 +13,6 @@ import { en } from "../i18n/en";
 import { failureText } from "../onboarding/model";
 
 export const CoinJoinText = {
-  get subtitle() {
-    return t("coinjoin.subtitle");
-  },
   get start() {
     return t("coinjoin.start");
   },
