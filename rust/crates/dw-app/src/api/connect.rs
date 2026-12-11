@@ -733,7 +733,7 @@ commands! {
         let url = link
             .return_url()
             .ok_or_else(|| AppError::invalid_argument("no return link to open"))?;
-        tauri::async_runtime::spawn_blocking(move || open::that_detached(&url))
+        tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(&url))
             .await
             .map_err(|e| AppError::app(AppCode::BrowserOpen, e.to_string()))?
             .map_err(|e| AppError::app(AppCode::BrowserOpen, e.to_string()))?;
