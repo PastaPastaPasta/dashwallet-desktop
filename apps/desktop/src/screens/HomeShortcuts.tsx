@@ -11,7 +11,8 @@ import { useCompact } from "../app/layout";
 import { navigate, openPayForm, openScanner, ui, useUi } from "../app/ui";
 import { available, moveShortcut, placeShortcut, shownShortcuts, withShortcuts, type ShortcutContext, type ShortcutId } from "../app/shortcuts";
 import { useVaultLockGuard } from "../app/vaultLockGuard";
-import { DashButton, Icon } from "../components/basics";
+import { DashButton, GlyphIcon, Icon } from "../components/basics";
+import type { VectorName } from "../components/icons/vector";
 import type { UsedIcon } from "../components/icons";
 import { Sheet } from "../components/sheet";
 import { sidebarJoins } from "../components/shell";
@@ -22,7 +23,7 @@ import { walletConnectPlatformSupported } from "../walletconnect/model";
 import "./everyday.css";
 
 type Tone = "green" | "blue" | "lightBlue" | "orange" | "gray";
-type Look = { icon: UsedIcon } | { tone: Tone; glyph: ReactNode };
+type Look = { icon: UsedIcon } | { vector: VectorName; tone: Tone; glyph: ReactNode };
 
 const LOOKS: Record<ShortcutId, Look> = {
   receive: { icon: "shortcutReceive" },
@@ -30,15 +31,15 @@ const LOOKS: Record<ShortcutId, Look> = {
   scan: { icon: "shortcutScanQR" },
   transfer: { icon: "transfer" },
   backup: { icon: "shortcutBackup" },
-  payContact: { tone: "green", glyph: <path d="M9.5 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4 19c.6-3 2.8-4.5 5.5-4.5S14.4 16 15 19M16 8.5h5m-2-2 2 2-2 2" /> },
-  requestAmount: { tone: "green", glyph: <path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M6 19h12" /> },
-  swap: { tone: "lightBlue", glyph: <path d="M5 8.5h13m-3.5-3.5L18 8.5 14.5 12M19 15.5H6m3.5 3.5L6 15.5 9.5 12" /> },
-  explore: { tone: "orange", glyph: <path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm3.5 4.5-2.2 4.8-4.8 2.2 2.2-4.8 4.8-2.2Z" /> },
-  coinJoin: { tone: "blue", glyph: <path d="M7 7.5h7.5a3 3 0 0 1 0 6H9.5a3 3 0 0 0 0 6H17M7 7.5l2.5-2.5M7 7.5 9.5 10M17 19.5 14.5 17M17 19.5 14.5 22" /> },
-  shielded: { tone: "blue", glyph: <path d="M12 3.5 5.5 6v5.5c0 4 2.8 7.2 6.5 8.5 3.7-1.3 6.5-4.5 6.5-8.5V6L12 3.5Zm-3 8.5 2.2 2.2L15.5 10" /> },
-  walletConnect: { tone: "lightBlue", glyph: <path d="M6.5 10a7.8 7.8 0 0 1 11 0M4 13l3 3 3-3 2 2 2-2 3 3 3-3" /> },
-  activity: { tone: "lightBlue", glyph: <path d="M5 7h14M5 12h14M5 17h9" /> },
-  lock: { tone: "gray", glyph: <path d="M7 11V8.5a5 5 0 0 1 10 0V11M6 11h12v8.5H6V11Zm6 3.5v2" /> },
+  payContact: { vector: "payContact", tone: "green", glyph: <path d="M9.5 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4 19c.6-3 2.8-4.5 5.5-4.5S14.4 16 15 19M16 8.5h5m-2-2 2 2-2 2" /> },
+  requestAmount: { vector: "request", tone: "green", glyph: <path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M6 19h12" /> },
+  swap: { vector: "swap", tone: "lightBlue", glyph: <path d="M5 8.5h13m-3.5-3.5L18 8.5 14.5 12M19 15.5H6m3.5 3.5L6 15.5 9.5 12" /> },
+  explore: { vector: "explore", tone: "orange", glyph: <path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm3.5 4.5-2.2 4.8-4.8 2.2 2.2-4.8 4.8-2.2Z" /> },
+  coinJoin: { vector: "coinJoin", tone: "blue", glyph: <path d="M7 7.5h7.5a3 3 0 0 1 0 6H9.5a3 3 0 0 0 0 6H17M7 7.5l2.5-2.5M7 7.5 9.5 10M17 19.5 14.5 17M17 19.5 14.5 22" /> },
+  shielded: { vector: "security", tone: "blue", glyph: <path d="M12 3.5 5.5 6v5.5c0 4 2.8 7.2 6.5 8.5 3.7-1.3 6.5-4.5 6.5-8.5V6L12 3.5Zm-3 8.5 2.2 2.2L15.5 10" /> },
+  walletConnect: { vector: "walletConnect", tone: "lightBlue", glyph: <path d="M6.5 10a7.8 7.8 0 0 1 11 0M4 13l3 3 3-3 2 2 2-2 3 3 3-3" /> },
+  activity: { vector: "activity", tone: "lightBlue", glyph: <path d="M5 7h14M5 12h14M5 17h9" /> },
+  lock: { vector: "lock", tone: "gray", glyph: <path d="M7 11V8.5a5 5 0 0 1 10 0V11M6 11h12v8.5H6V11Zm6 3.5v2" /> },
 };
 
 export function shortcutTitle(t: Translate, id: ShortcutId): string {
@@ -49,9 +50,9 @@ function ShortcutIcon({ id }: { id: ShortcutId }) {
   const look = LOOKS[id];
   if ("icon" in look) return <Icon id={look.icon} size={46} className="shortcut-icon" />;
   return (
-    <span className={`shortcut-icon shortcut-glyph is-${look.tone}`} aria-hidden="true">
-      <svg viewBox="0 0 24 24">{look.glyph}</svg>
-    </span>
+    <GlyphIcon vector={look.vector} size={46} className={`shortcut-icon shortcut-glyph is-${look.tone}`}>
+      {look.glyph}
+    </GlyphIcon>
   );
 }
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { documentTitle, fromNative, layoutTextScale, MAX_TEXT_SCALE, webDeviceInfo } from "./device";
+import { documentTitle, fixtureSafeAreas, fromNative, layoutTextScale, MAX_TEXT_SCALE, webDeviceInfo } from "./device";
 
 const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
@@ -140,5 +140,17 @@ describe("layoutTextScale", () => {
     expect(layoutTextScale({ textScale: 1.3 })).toBe(1.3);
     expect(layoutTextScale({ textScale: 2.82 })).toBe(MAX_TEXT_SCALE);
     expect(layoutTextScale({ textScale: 0.82 })).toBe(0.82);
+  });
+});
+
+describe("fixtureSafeAreas", () => {
+  it("sets the native safe areas the fixture URL names, in px, and nothing else", () => {
+    const set = new Map<string, string>();
+    const root = { style: { setProperty: (k: string, v: string) => void set.set(k, v) } } as unknown as HTMLElement;
+    fixtureSafeAreas("?scenario=funded&safeTop=62&safeBottom=34&safeLeft=0&safeRight=x", root);
+    expect(Object.fromEntries(set)).toEqual({ "--native-safe-top": "62px", "--native-safe-bottom": "34px" });
+    set.clear();
+    fixtureSafeAreas("", root);
+    expect(set.size).toBe(0);
   });
 });

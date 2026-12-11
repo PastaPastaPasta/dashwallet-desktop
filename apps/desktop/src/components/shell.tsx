@@ -12,6 +12,7 @@ import { namesState, type NamesState } from "../dashpay/status";
 import { walletAvatarLetter, walletDisplayName } from "../format/walletName";
 import { useT, type Translate } from "../i18n";
 import { DashButton, EyeIcon } from "./basics";
+import { VectorIcon } from "./icons/vector";
 import { WalletName } from "./walletName";
 import { barSync, type SyncItem } from "../format/syncItems";
 import { Avatar } from "../screens/contacts/Avatar";
@@ -444,6 +445,10 @@ export function WalletSwitcher({
           aria-label={t("shell.toolbar.wallet")}
           onKeyDown={onMenuKeyDown}
         >
+          {/* A phone's menu is a sheet: it names itself, and its actions read as rows (an icon, a chevron). */}
+          <div className="compact-only wallet-menu-title" aria-hidden="true">
+            {t("settings.tabs.wallets")}
+          </div>
           {wallets.map((w) => {
             const selected = w.walletId === current.walletId;
             const info = walletDashPay?.get(w.walletId);
@@ -474,7 +479,9 @@ export function WalletSwitcher({
                 navigate("profile");
               }}
             >
+              <VectorIcon name="person" size={20} className="compact-only wallet-menu-action-icon" />
               <span>{chip.kind === "contest" ? chipText(t, chip) : t("shell.toolbar.myProfile")}</span>
+              <VectorIcon name="chevronRight" size={18} className="compact-only wallet-menu-action-chevron" />
             </button>
           )}
           {chip?.kind === "registering" && (
@@ -488,7 +495,9 @@ export function WalletSwitcher({
                 navigate("joinDashPay");
               }}
             >
+              <VectorIcon name="person" size={20} className="compact-only wallet-menu-action-icon" />
               <span>{chipText(t, chip)}</span>
+              <VectorIcon name="chevronRight" size={18} className="compact-only wallet-menu-action-chevron" />
             </button>
           )}
           {/* A phone lists the marketplace under the profile on More. */}
@@ -503,7 +512,9 @@ export function WalletSwitcher({
                 navigate("marketplace");
               }}
             >
+              <VectorIcon name="marketplace" size={20} className="compact-only wallet-menu-action-icon" />
               <span>{t("routes.marketplace")}</span>
+              <VectorIcon name="chevronRight" size={18} className="compact-only wallet-menu-action-chevron" />
             </button>
           )}
           <button
@@ -516,7 +527,9 @@ export function WalletSwitcher({
               navigate("settings", { settingsTab: "wallets" });
             }}
           >
+            <VectorIcon name="settings" size={20} className="compact-only wallet-menu-action-icon" />
             <span>{t("shell.toolbar.manageWallets")}</span>
+            <VectorIcon name="chevronRight" size={18} className="compact-only wallet-menu-action-chevron" />
           </button>
         </div>
       )}
