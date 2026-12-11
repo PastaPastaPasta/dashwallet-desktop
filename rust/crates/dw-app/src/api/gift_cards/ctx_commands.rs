@@ -751,7 +751,7 @@ pub(super) async fn ctx_open_claim(
         })?;
     check_ctx_enabled(state, &context.session)?;
     let open_failed = || fail("Could not open the gift card redemption link.");
-    tauri::async_runtime::spawn_blocking(move || open::that_detached(url.as_str()))
+    tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(url.as_str()))
         .await
         .map_err(|_| open_failed())?
         .map_err(|_| open_failed())

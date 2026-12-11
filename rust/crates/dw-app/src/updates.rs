@@ -219,8 +219,12 @@ pub fn movable_only(exe: &Path) -> bool {
 /// OpenPGP key, and the candidate track sets its own key. The shipped config
 /// has no endpoint; `tauri-build.sh` adds the stable feed on a stable tag
 /// and the candidate feed on a release candidate. The stable feed counts
-/// only while the build pins the owner key ([`owner_keys`]).
+/// only while the build pins the owner key ([`owner_keys`]). Android and
+/// iOS read none: their app stores update them.
 pub fn build_channels(config: &tauri::Config) -> Channels {
+    if cfg!(mobile) {
+        return Channels::default();
+    }
     channels_for(config, owner_keys().is_ok())
 }
 
