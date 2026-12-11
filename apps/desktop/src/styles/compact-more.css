@@ -469,3 +469,115 @@
 [data-layout="compact"] .page-walletConnect .wc-pair-row .form-field {
   flex: none;
 }
+
+/* ------------------------------------------------------------------ Masternodes and Governance */
+
+/* The three tabs are one segmented control the width of the screen: nothing scrolls out of sight. */
+[data-layout="compact"] .page-masternodes .tabs {
+  display: flex;
+  width: 100%;
+  overflow: visible;
+}
+
+[data-layout="compact"] .page-masternodes .tab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 40px;
+  padding: var(--dw-space-xxs);
+  text-align: center;
+  white-space: normal;
+}
+
+/* The governance clock and the budget stack: one summary, a hairline between its two halves. */
+[data-layout="compact"] .page-masternodes .mg-clock {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dw-space-l);
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  box-shadow: none;
+}
+
+[data-layout="compact"] .page-masternodes .mg-clock > [data-testid="governance-budget"] {
+  padding-top: var(--dw-space-l);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .page-masternodes .mg-clock-title {
+  font-size: var(--dw-type-title3-size);
+  line-height: var(--dw-type-title3-line);
+}
+
+/* Search on its own line; the filter fills the width; the sort sits under it. */
+[data-layout="compact"] .page-masternodes .mg-toolbar,
+[data-layout="compact"] .page-masternodes .mg-toolbar-controls {
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+}
+
+[data-layout="compact"] .page-masternodes .mg-toolbar .segmented {
+  width: 100%;
+}
+
+[data-layout="compact"] .page-masternodes .mg-toolbar .segment {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 36px;
+  padding-inline: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select {
+  justify-content: space-between;
+}
+
+/* A phone has no selected row: a row opens its pane in a sheet. */
+[data-layout="compact"] .page-masternodes .mg-row[aria-current="true"] {
+  background: transparent;
+}
+
+[data-layout="compact"] .page-masternodes .mg-row {
+  min-height: 64px;
+}
+
+[data-layout="compact"] .page-masternodes :is(.mg-summary, .tx-group, .mg-group) {
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  box-shadow: none;
+}
+
+/* A pane in its sheet: the sheet's title names it, the sheet is its surface. */
+[data-layout="compact"] .detail-pane-sheet .contacts-pane {
+  display: contents;
+}
+
+[data-layout="compact"] .detail-pane-sheet .mg-pane {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .detail-pane-sheet .mg-pane-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .detail-pane-sheet :is(.mg-pane-actions, .mg-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space-s);
+}
+
+[data-layout="compact"] .detail-pane-sheet :is(.mg-pane-actions, .mg-actions) > .dash-button {
+  flex: 1 1 auto;
+  min-height: var(--compact-tap);
+}
+
+/* The header's actions wrap as equal buttons. */
+[data-layout="compact"] .page-masternodes .top-intro-actions {
+  flex-wrap: wrap;
+}

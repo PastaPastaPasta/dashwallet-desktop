@@ -179,6 +179,25 @@ const SHOTS: Shot[] = [
     },
   },
   {
+    name: "54-proposal-sheet",
+    scenario: "governance",
+    go: async (p) => {
+      await fromMore(p, "masternodes");
+      await p.getByTestId("masternodes-tabs-governance").tap();
+      await p.getByTestId("proposal-row-dash-incubator-nov").tap();
+      await p.getByTestId("proposal-detail-sheet").waitFor();
+    },
+  },
+  {
+    name: "55-masternode-sheet",
+    scenario: "mn-list",
+    go: async (p) => {
+      await fromMore(p, "masternodes");
+      await p.locator("[data-testid^='mn-row-']").first().tap();
+      await p.getByTestId("mn-detail-sheet").waitFor();
+    },
+  },
+  {
     name: "53-names",
     scenario: "governance",
     go: async (p) => {
