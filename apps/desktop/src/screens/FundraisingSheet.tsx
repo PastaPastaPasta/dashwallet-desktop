@@ -10,7 +10,7 @@ import { isAppError } from "../api/backend";
 import type { NetworkInfo, ShieldedViewingKey } from "../api/generated/types";
 import { platformHoldText } from "../api/platformHold";
 import { keys, SHIELDED_SCAN_POLL_MS, useBackend, useLockStatus } from "../api/queries";
-import { ui, useSecretScreen } from "../app/ui";
+import { ui, useSecretScreen, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { CopyValue } from "../components/detail";
 import { PassphrasePrompt } from "../components/passphrase";
@@ -44,9 +44,10 @@ export function FundraisingSheet({ walletId, network, onClose }: { walletId: str
     retry: false,
     refetchInterval: (q) => (q.state.data?.receivedNotes === null ? SHIELDED_SCAN_POLL_MS : false),
   });
+  const viewingKey = useViewingKey(walletId);
   const id = useId();
   return (
-    <Sheet title={t(`${P}.title`)} width="medium" testId="fundraising" onClose={onClose}>
+    <Sheet title={t(`${P}.title`)} width="medium" testId="fundraising" focusKey={viewingKey.focusKey} onClose={onClose}>
       <p className="sheet-text">{t(`${P}.intro`)}</p>
       {/* A failed re-read while checking keeps what the sheet shows, the reveal in progress included. */}
       {!read.data ? (
@@ -71,16 +72,14 @@ export function FundraisingSheet({ walletId, network, onClose }: { walletId: str
             </p>
             <p className="field-hint">{t(`${P}.addressNote`)}</p>
           </section>
-          <ViewingKey walletId={walletId} received={read.data.receivedNotes} labelId={`${id}-key`} onClose={onClose} />
+          <ViewingKey state={viewingKey} received={read.data.receivedNotes} labelId={`${id}-key`} onClose={onClose} />
         </>
       )}
     </Sheet>
   );
 }
 
-/** `received`: the notes the key would show today, change included; `null` while the wallet is still checking. */
-function ViewingKey({ walletId, received, labelId, onClose }: { walletId: string; received: number | null; labelId: string; onClose: () => void }) {
-  const t = useT();
+function useViewingKey(walletId: string) {
   const backend = useBackend();
   const [model] = useState(() => new GrantRevealModel<ShieldedViewingKey>(backend, walletId, (grant) => backend.revealShieldedViewingKey(walletId, grant), viewingKeyErrorText));
   const [asking, setAsking] = useState(false);
@@ -96,16 +95,30 @@ function ViewingKey({ walletId, received, labelId, onClose }: { walletId: string
     setAsking(false);
     setUnderstood(false);
   }, [model]);
-  // A shown key, and the confirmation, go when the window loses focus and when the vault locks.
+  // Vault lock resets the section in every state; window blur hides a shown key without wiping the confirmation form.
   const lock = useLockStatus();
   const locked = lock.data?.state === "locked" || lock.data?.state === "unlockedMixingOnly";
   useEffect(() => {
     if (locked) reset();
   }, [locked, reset]);
   useEffect(() => {
-    window.addEventListener("blur", reset);
-    return () => window.removeEventListener("blur", reset);
-  }, [reset]);
+    const onBlur = () => {
+      if (model.step === "shown") reset();
+      else if (model.step === "working") model.hide();
+    };
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, [model, reset]);
+  const protection = useUi((s) => (s.secrets > 0 ? s.protection : "pending"));
+  const shown = model.step === "shown" && model.secret !== null;
+  const focusKey = shown ? `shown ${protection}` : asking ? "asking" : "hidden";
+  return { model, asking, setAsking, understood, setUnderstood, reset, focusKey };
+}
+
+/** `received`: the notes the key would show today, change included; `null` while the wallet is still checking. */
+function ViewingKey({ state, received, labelId, onClose }: { state: ReturnType<typeof useViewingKey>; received: number | null; labelId: string; onClose: () => void }) {
+  const t = useT();
+  const { model, asking, setAsking, understood, setUnderstood, reset } = state;
   const working = model.lock.working || model.step === "working";
   return (
     <section className="fundraising-part" aria-labelledby={labelId} data-testid="fundraising-key">
@@ -139,20 +152,34 @@ function ViewingKey({ walletId, received, labelId, onClose }: { walletId: string
             <li>{t(`${P}.statement.limits`)}</li>
             <li>{t(`${P}.statement.change`)}</li>
           </ul>
-          <div className="fundraising-count" aria-live="polite">
-            {received === null ? (
-              <p className="sheet-warning" role="note" data-testid="fundraising-checking">
-                {t(`${P}.checking`)}
-              </p>
-            ) : received > 0 ? (
-              <p className="sheet-warning" role="note" data-testid="fundraising-history">
-                {t(`${P}.received`, { count: received })}
-              </p>
-            ) : (
-              <p className="field-hint" data-testid="fundraising-separate">
-                {t(`${P}.separate`)}
-              </p>
-            )}
+          <div className="fundraising-count">
+            <div aria-live="polite">
+              {received === null ? (
+                <p className="sheet-warning" role="note" data-testid="fundraising-checking">
+                  {t(`${P}.checking`)}
+                </p>
+              ) : received > 0 ? (
+                <p className="sheet-warning" role="note" data-testid="fundraising-history">
+                  {t(`${P}.received`, { count: received })}
+                </p>
+              ) : (
+                <p className="field-hint" data-testid="fundraising-separate">
+                  {t(`${P}.separate`)}
+                </p>
+              )}
+            </div>
+            <p className="sheet-warning fundraising-count-sizer" aria-hidden="true">
+              {t(`${P}.checking`)}
+            </p>
+            <p className="sheet-warning fundraising-count-sizer" aria-hidden="true">
+              {t(`${P}.received`, { count: 999 })}
+            </p>
+            <p className="sheet-warning fundraising-count-sizer" aria-hidden="true">
+              {t(`${P}.received`, { count: 1 })}
+            </p>
+            <p className="field-hint fundraising-count-sizer" aria-hidden="true">
+              {t(`${P}.separate`)}
+            </p>
           </div>
           <div>
             <DashButton

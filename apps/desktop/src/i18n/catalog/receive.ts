@@ -53,7 +53,7 @@ export const receive = {
     show: "Show viewing key",
     statementTitle: "Before you publish the viewing key",
     statement: {
-      sees: "It shows the amount, time and message of every shielded payment this wallet receives, at any of its addresses, past and future.",
+      sees: "It shows the amount, time and message of every payment this wallet's Shielded balance receives, at any of its addresses, past and future.",
       final: "It cannot be taken back.",
       limits: "It cannot spend, and it does not show who paid, whom this wallet pays or how much it sends.",
       change: "It does show the change from this wallet's own shielded payments, so it shows when the wallet spends and how much it keeps.",

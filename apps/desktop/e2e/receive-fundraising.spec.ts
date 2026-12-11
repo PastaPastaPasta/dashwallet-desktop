@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
@@ -41,7 +41,7 @@ test("showing the key takes the statement, the tick and the passphrase; Hide dro
   const { errors, sheet } = await openSheet(page);
   await sheet.getByTestId("fundraising-show-key").click();
   const statement = sheet.getByTestId("fundraising-statement");
-  await expect(statement).toContainText("It shows the amount, time and message of every shielded payment this wallet receives, at any of its addresses, past and future.");
+  await expect(statement).toContainText("It shows the amount, time and message of every payment this wallet's Shielded balance receives, at any of its addresses, past and future.");
   await expect(statement).toContainText("It cannot be taken back.");
   await expect(statement).toContainText("It cannot spend, and it does not show who paid, whom this wallet pays or how much it sends.");
   await expect(statement).toContainText("It does show the change from this wallet's own shielded payments, so it shows when the wallet spends and how much it keeps.");
@@ -112,9 +112,11 @@ test("while no scan has completed the sheet says it is still checking, never 0, 
   await expect(sheet.getByTestId("fundraising-separate")).toHaveCount(0);
   await expect(sheet.getByTestId("fundraising-create-wallet")).toBeVisible();
   expect(await seriousAxeViolations(page)).toEqual([]);
-  // The reveal stays available behind the cautious warning.
-  await sheet.getByTestId("fundraising-understand").check();
+  // The reveal stays available behind the cautious warning, and its controls do not shift when the count arrives.
+  const understand = sheet.getByTestId("fundraising-understand");
+  await understand.check();
   await expect(sheet.getByTestId("fundraising-passphrase-form").getByLabel("Passphrase")).toBeEnabled();
+  const topBefore = (await understand.boundingBox())!.y;
   // The scan completes: the next read gives the count in place of the checking warning.
   await page.evaluate(() => {
     const s = window.__dwFixture!.world.pending.shielded!;
@@ -126,7 +128,8 @@ test("while no scan has completed the sheet says it is still checking, never 0, 
     { timeout: 15_000 },
   );
   await expect(sheet.getByTestId("fundraising-checking")).toHaveCount(0);
-  await expect(sheet.getByTestId("fundraising-understand")).toBeChecked();
+  await expect(understand).toBeChecked();
+  expect(Math.abs((await understand.boundingBox())!.y - topBefore)).toBeLessThanOrEqual(0.5);
   expect(await page.content()).not.toContain(FUNDRAISING_KEY);
   expect(errors).toEqual([]);
 });
@@ -153,6 +156,102 @@ test("without the Shielded address there is no fundraising entry", async ({ page
   await page.getByTestId("shielded-receive-open").click();
   await expect(page.getByTestId("shielded-receive-locked")).toBeVisible();
   await expect(page.getByTestId("fundraising-open")).toHaveCount(0);
+});
+
+const activeInSheet = (sheet: Locator) =>
+  sheet.evaluate((el) => document.activeElement !== null && document.activeElement !== document.body && el.contains(document.activeElement));
+
+test("focus stays inside the sheet across every key step change", async ({ page }) => {
+  const { errors, sheet } = await openSheet(page);
+  await sheet.getByTestId("fundraising-show-key").focus();
+  await page.keyboard.press("Enter");
+  await expect(sheet.getByTestId("fundraising-confirm")).toBeVisible();
+  expect(await activeInSheet(sheet)).toBe(true);
+
+  await sheet.getByTestId("fundraising-cancel").focus();
+  await page.keyboard.press("Enter");
+  await expect(sheet.getByTestId("fundraising-key-hidden")).toBeVisible();
+  expect(await activeInSheet(sheet)).toBe(true);
+
+  await sheet.getByTestId("fundraising-show-key").focus();
+  await page.keyboard.press("Enter");
+  await expect(sheet.getByTestId("fundraising-confirm")).toBeVisible();
+  expect(await activeInSheet(sheet)).toBe(true);
+
+  await sheet.getByTestId("fundraising-understand").check();
+  const field = sheet.getByTestId("fundraising-passphrase-form").getByLabel("Passphrase");
+  await field.fill(FIXTURE_PASSPHRASE);
+  await field.press("Enter");
+  await expect(sheet.getByTestId("fundraising-key-value")).toBeVisible();
+  expect(await activeInSheet(sheet)).toBe(true);
+
+  await sheet.getByTestId("fundraising-hide-key").focus();
+  await page.keyboard.press("Enter");
+  await expect(sheet.getByTestId("fundraising-key-hidden")).toBeVisible();
+  expect(await activeInSheet(sheet)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("window blur leaves the confirmation form intact, and hides a shown key", async ({ page }) => {
+  const { errors, sheet } = await openSheet(page);
+  await sheet.getByTestId("fundraising-show-key").click();
+  await sheet.getByTestId("fundraising-understand").check();
+  const field = sheet.getByTestId("fundraising-passphrase-form").getByLabel("Passphrase");
+  await field.fill(FIXTURE_PASSPHRASE);
+
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(sheet.getByTestId("fundraising-confirm")).toBeVisible();
+  await expect(sheet.getByTestId("fundraising-understand")).toBeChecked();
+  await expect(field).toHaveValue(FIXTURE_PASSPHRASE);
+
+  await field.press("Enter");
+  await expect(sheet.getByTestId("fundraising-key-value")).toContainText(FUNDRAISING_KEY);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(sheet.getByTestId("fundraising-key-value")).toHaveCount(0);
+  await expect(sheet.getByTestId("fundraising-key-hidden")).toBeVisible();
+  expect(await page.content()).not.toContain(FUNDRAISING_KEY);
+  expect(errors).toEqual([]);
+});
+
+test("vault lock hides a shown key and resets an open confirmation form", async ({ page }) => {
+  const { errors, sheet } = await openSheet(page);
+  const setLock = (state: "unlocked" | "unlockedMixingOnly" | "locked") =>
+    page.evaluate((next) => {
+      const f = window.__dwFixture!;
+      f.world.lock = { ...f.world.lock, state: next };
+      f.emit({ kind: "vaultLockState", network: f.world.launch.network.dirName, state: next });
+    }, state);
+
+  await sheet.getByTestId("fundraising-show-key").click();
+  await sheet.getByTestId("fundraising-understand").check();
+  const field = sheet.getByTestId("fundraising-passphrase-form").getByLabel("Passphrase");
+  await field.fill(FIXTURE_PASSPHRASE);
+  await field.press("Enter");
+  await expect(sheet.getByTestId("fundraising-key-value")).toContainText(FUNDRAISING_KEY);
+  await setLock("unlockedMixingOnly");
+  await expect(sheet.getByTestId("fundraising-key-value")).toHaveCount(0);
+  await expect(sheet.getByTestId("fundraising-key-hidden")).toBeVisible();
+  expect(await page.content()).not.toContain(FUNDRAISING_KEY);
+
+  await setLock("unlocked");
+  await sheet.getByTestId("fundraising-show-key").click();
+  await sheet.getByTestId("fundraising-understand").check();
+  await sheet.getByTestId("fundraising-passphrase-form").getByLabel("Passphrase").fill(FIXTURE_PASSPHRASE);
+  await setLock("unlockedMixingOnly");
+  await expect(sheet.getByTestId("fundraising-confirm")).toHaveCount(0);
+  await expect(sheet.getByTestId("fundraising-key-hidden")).toBeVisible();
+
+  await setLock("unlocked");
+  await sheet.getByTestId("fundraising-show-key").click();
+  await sheet.getByTestId("fundraising-understand").check();
+  const field2 = sheet.getByTestId("fundraising-passphrase-form").getByLabel("Passphrase");
+  await field2.fill(FIXTURE_PASSPHRASE);
+  await field2.press("Enter");
+  await expect(sheet.getByTestId("fundraising-key-value")).toContainText(FUNDRAISING_KEY);
+  await setLock("locked");
+  await expect(page.getByTestId("fundraising-key-value")).toHaveCount(0);
+  expect(await page.content()).not.toContain(FUNDRAISING_KEY);
+  expect(errors).toEqual([]);
 });
 
 for (const theme of THEMES) {

@@ -217,8 +217,8 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
 }
 
 /** The request column on Platform and Shielded: no payment URI carries those addresses (`build_payment_uri`
- * is Core's), so it says what the address is for and who can pay it. */
-/** `onFundraising`: the Shielded address is on show, so its fundraising address and key can be too. */
+ * is Core's), so it says what the address is for and who can pay it. `onFundraising`: the Shielded
+ * address is on show, so its fundraising address and key can be too. */
 function RequestUnavailable({ pool, onFundraising }: { pool: "platform" | "shielded"; onFundraising?: () => void }) {
   const t = useT();
   return (

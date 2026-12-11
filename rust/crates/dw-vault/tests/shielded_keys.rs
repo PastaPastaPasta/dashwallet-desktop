@@ -206,3 +206,25 @@ fn the_incoming_viewing_key_needs_a_reveal_grant() {
         Err(VaultError::GrantPurposeMismatch)
     ));
 }
+
+#[test]
+fn a_reveal_grant_for_one_wallet_is_refused_for_another() {
+    let fx = Fixture::new();
+    let v = abandon_vault(&fx, Network::Testnet, "ivk-other-wallet");
+    v.store_wallet_secret(&wallet(2), &secret(2)).unwrap();
+    let reveal_for_a = v
+        .authorize(
+            GrantPurpose::RevealSecret,
+            Some(&wallet(1)),
+            Credential::None,
+        )
+        .unwrap()
+        .id;
+    assert_eq!(
+        v.reveal_shielded_viewing_key(&wallet(2), &reveal_for_a)
+            .unwrap_err(),
+        VaultError::GrantPurposeMismatch
+    );
+    v.reveal_shielded_viewing_key(&wallet(1), &reveal_for_a)
+        .unwrap();
+}
