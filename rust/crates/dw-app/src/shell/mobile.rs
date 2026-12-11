@@ -6,14 +6,26 @@
 //!
 //! The data root is the app's private data directory (Tauri's
 //! `app_data_dir`), created owner-only by [`crate::app_builder`]'s setup.
+//!
+//! The native side: the official plugins (haptics, barcode scanner, deep
+//! links, notifications, opener) and our own `tauri-plugin-dw-device`,
+//! behind [`super::device::NativeDevice`] ([`Phone`]).
 
 use std::ffi::OsStr;
 use std::io;
-use std::sync::OnceLock;
-use std::time::Instant;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
 
-use tauri::{AppHandle, Manager, RunEvent, Wry};
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent, Wry};
+use tauri_plugin_dw_device::DwDeviceExt as _;
 
+use super::device::{
+    BarStyle, DeviceCapabilities, DeviceError, DeviceInfo, DeviceOs, DeviceResult, HapticKind,
+    NativeDevice, NotificationPermission, ShareContent, ShareOutcome,
+};
+use super::links::LinkSource;
+use super::{Route, ShellCommand};
 use crate::launch::LaunchOptions;
 use crate::state::AppState;
 
@@ -37,7 +49,11 @@ pub fn run() {
     let base = tauri::Builder::<Wry>::new()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_dw_device::init());
+        .plugin(tauri_plugin_dw_device::init())
+        .plugin(tauri_plugin_haptics::init())
+        .plugin(tauri_plugin_barcode_scanner::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_deep_link::init());
     let app = crate::app_builder(
         base,
         LaunchOptions::default(),
@@ -50,25 +66,309 @@ pub fn run() {
         std::process::exit(1);
     });
     crate::startup_phase(started, "built");
-    let _ = APP.set(app.handle().clone());
-    {
-        use tauri_plugin_dw_device::DwDeviceExt as _;
-        match app.dw_device().ping("ready") {
-            Ok(v) => eprintln!("dw-device: native shims up ({v})"),
-            Err(e) => eprintln!("dw-device: native shims unavailable: {e}"),
-        }
+    let handle = app.handle().clone();
+    let _ = APP.set(handle.clone());
+    super::sleep::install(&handle);
+    super::protect_secrets(&handle);
+    super::files::install(&handle);
+    if let Some(shell) = super::shell(&handle) {
+        let phone = Phone::new(handle.clone());
+        eprintln!("dw-device: {:?}", phone.info());
+        shell.set_native(Arc::new(phone));
     }
-    super::sleep::install(app.handle());
-    super::protect_secrets(app.handle());
-    super::files::install(app.handle());
-    app.run(|handle, event| {
-        if let RunEvent::Exit = event
-            && let Some(state) = handle.try_state::<AppState>()
-            && let Err(e) = tauri::async_runtime::block_on(Box::pin(state.shutdown_engine()))
-        {
-            eprintln!("dashpay: engine shutdown: {e}");
+    links(&handle);
+    app.run(|handle, event| match event {
+        RunEvent::WindowEvent {
+            event: WindowEvent::Suspended,
+            ..
+        } => suspended(handle),
+        RunEvent::WindowEvent {
+            event: WindowEvent::Resumed,
+            ..
+        } => resumed(handle),
+        // Android rarely sends it (the OS ends the process): nothing may wait for it.
+        RunEvent::Exit => {
+            if let Some(state) = handle.try_state::<AppState>()
+                && let Err(e) = tauri::async_runtime::block_on(Box::pin(state.shutdown_engine()))
+            {
+                eprintln!("dashpay: engine shutdown: {e}");
+            }
+        }
+        _ => {}
+    });
+}
+
+/// Deep links: a link that launched the app, then each one the OS hands
+/// the running app, into the same queue as the desktop's
+/// ([`super::deliver_links`]). A launcher shortcut (`dashwallet://shortcut/…`)
+/// is a command instead ([`shortcut`]).
+fn links(app: &AppHandle<Wry>) {
+    use tauri_plugin_deep_link::DeepLinkExt as _;
+    if let Some(shell) = super::shell(app) {
+        let handle = app.clone();
+        shell.set_emitter(Box::new(move |event| super::emit(&handle, event)));
+    }
+    let intake = |app: &AppHandle<Wry>, urls: Vec<tauri::Url>, source: LinkSource| {
+        let (shortcuts, links): (Vec<_>, Vec<_>) = urls
+            .into_iter()
+            .map(String::from)
+            // Scan is iOS's own link: Pay ▸ To an address, ready for a QR code.
+            .map(|u| match u.trim_end_matches('/') {
+                "dashwallet://shortcut/scan" => "dashwallet://scanqr".to_owned(),
+                _ => u,
+            })
+            .partition(|u| shortcut(u).is_some());
+        if let Some(shell) = super::shell(app) {
+            for command in shortcuts.iter().filter_map(|u| shortcut(u)) {
+                shell.command(command);
+            }
+        }
+        super::deliver_links(app, links, source);
+    };
+    let handle = app.clone();
+    app.deep_link()
+        .on_open_url(move |event| intake(&handle, event.urls(), LinkSource::Opened));
+    if let Ok(Some(urls)) = app.deep_link().get_current() {
+        intake(app, urls, LinkSource::Launch);
+    }
+}
+
+/// The launcher shortcuts (Android `res/xml/shortcuts.xml`, iOS
+/// `UIApplicationShortcutItems`): Receive, Send and Scan.
+fn shortcut(url: &str) -> Option<ShellCommand> {
+    let name = url.strip_prefix("dashwallet://shortcut/")?;
+    Some(match name.trim_end_matches('/') {
+        "receive" => ShellCommand::Navigate {
+            route: Route::Receive,
+        },
+        "send" => ShellCommand::Navigate { route: Route::Pay },
+        _ => return None,
+    })
+}
+
+/// When the app went to the background, by the wall clock: a phone's
+/// monotonic clock stops in deep sleep. 0: in the foreground.
+static BACKGROUND_SINCE: AtomicU64 = AtomicU64::new(0);
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// The app left the screen. The signing window ends (as on a desktop
+/// sleep), and Auto-Lock runs from here: the web view's timers may be
+/// paused, so the shell locks the vault itself once the deadline passes,
+/// or at the latest on return.
+fn suspended(app: &AppHandle<Wry>) {
+    let since = now_ms();
+    BACKGROUND_SINCE.store(since, Ordering::SeqCst);
+    eprintln!("dw-lifecycle: suspended");
+    super::sleep::end_signing_window(app);
+    let Some(secs) = auto_lock_secs(app) else {
+        return;
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(secs)).await;
+        if BACKGROUND_SINCE.load(Ordering::SeqCst) == since {
+            lock(&app, "auto-lock deadline in the background").await;
         }
     });
+}
+
+/// Back on screen: an Auto-Lock deadline that passed while the timer could
+/// not run (deep sleep) locks now. SPV reconnects its peers by itself.
+fn resumed(app: &AppHandle<Wry>) {
+    let since = BACKGROUND_SINCE.swap(0, Ordering::SeqCst);
+    eprintln!("dw-lifecycle: resumed");
+    if since != 0
+        && let Some(secs) = auto_lock_secs(app)
+        && now_ms().saturating_sub(since) >= secs * 1000
+    {
+        let app = app.clone();
+        tauri::async_runtime::block_on(lock(&app, "auto-lock deadline passed in the background"));
+    }
+}
+
+/// The Auto-Lock the user set (Settings ▸ Security), if any.
+fn auto_lock_secs(app: &AppHandle<Wry>) -> Option<u64> {
+    let state = app.try_state::<AppState>()?;
+    crate::settings::read(&state.data_root)
+        .auto_lock_secs
+        .map(u64::from)
+}
+
+async fn lock(app: &AppHandle<Wry>, why: &str) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let Some(session) = state.session_now() else {
+        return;
+    };
+    let status = session.vault().status();
+    if !status.encrypted
+        || !matches!(
+            status.state,
+            dw_vault::LockState::Unlocked | dw_vault::LockState::UnlockedMixingOnly
+        )
+    {
+        return;
+    }
+    match crate::api::vault::auto_lock_now(&state).await {
+        Ok(_) => eprintln!("dw-lifecycle: locked ({why})"),
+        Err(e) => eprintln!("dw-lifecycle: lock failed ({why}): {:?}", e.code),
+    }
+}
+
+/// [`super::protect_secrets`] on a phone: Android's `FLAG_SECURE`, iOS's
+/// cover (tauri-plugin-dw-device).
+pub(crate) fn protect<R: tauri::Runtime>(app: &AppHandle<R>, on: bool) -> Result<(), String> {
+    app.dw_device().set_secure(on).map_err(|e| e.to_string())
+}
+
+/// The phone's native calls.
+struct Phone {
+    app: AppHandle<Wry>,
+    native: tauri_plugin_dw_device::NativeInfo,
+}
+
+impl Phone {
+    fn new(app: AppHandle<Wry>) -> Self {
+        let native = app.dw_device().info().unwrap_or_else(|e| {
+            eprintln!("dw-device: info: {e}");
+            Default::default()
+        });
+        Phone { app, native }
+    }
+}
+
+fn failed(e: impl std::fmt::Display) -> DeviceError {
+    DeviceError::Failed(e.to_string())
+}
+
+impl NativeDevice for Phone {
+    fn info(&self) -> DeviceInfo {
+        DeviceInfo {
+            os: DeviceOs::current(),
+            mobile: true,
+            capabilities: DeviceCapabilities {
+                haptics: self.native.haptics,
+                share: true,
+                native_scan: self.native.camera,
+                system_back: cfg!(target_os = "android"),
+                screen_protection: true,
+                notifications: true,
+                status_bar: true,
+                maps: true,
+                ..DeviceCapabilities::default()
+            },
+        }
+    }
+
+    fn haptic(&self, kind: HapticKind) -> DeviceResult<()> {
+        use tauri_plugin_haptics::{
+            HapticsExt as _, ImpactFeedbackStyle, NotificationFeedbackType,
+        };
+        if !self.native.haptics {
+            return Err(DeviceError::Unsupported);
+        }
+        let haptics = self.app.haptics();
+        match kind {
+            HapticKind::Selection => haptics.selection_feedback(),
+            HapticKind::Light => haptics.impact_feedback(ImpactFeedbackStyle::Light),
+            HapticKind::Success => haptics.notification_feedback(NotificationFeedbackType::Success),
+            HapticKind::Warning => haptics.notification_feedback(NotificationFeedbackType::Warning),
+            HapticKind::Error => haptics.notification_feedback(NotificationFeedbackType::Error),
+        }
+        .map_err(failed)
+    }
+
+    fn share(&self, content: ShareContent) -> DeviceResult<ShareOutcome> {
+        let cache = self.app.path().app_cache_dir().map_err(failed)?;
+        let share = tauri_plugin_dw_device::Share {
+            title: content.title,
+            text: content.text,
+            url: content.url,
+            file: content
+                .file
+                .map(|f| {
+                    use base64::Engine as _;
+                    let data = base64::engine::general_purpose::STANDARD
+                        .decode(f.data_base64)
+                        .map_err(failed)?;
+                    Ok(tauri_plugin_dw_device::ShareFile {
+                        name: f.name,
+                        mime_type: f.mime_type,
+                        data,
+                    })
+                })
+                .transpose()?,
+        };
+        match self.app.dw_device().share(share, &cache) {
+            Ok(true) => Ok(ShareOutcome::Shared),
+            Ok(false) => Ok(ShareOutcome::Cancelled),
+            Err(e) => Err(failed(e)),
+        }
+    }
+
+    fn set_status_bar(&self, style: BarStyle) -> DeviceResult<()> {
+        self.app
+            .dw_device()
+            .set_status_bar(style == BarStyle::Light)
+            .map_err(failed)
+    }
+
+    fn open_maps(&self, query: &str) -> DeviceResult<()> {
+        use tauri_plugin_opener::OpenerExt as _;
+        let q: String = tauri::Url::parse_with_params("x:", [("q", query)])
+            .map_err(failed)?
+            .query()
+            .unwrap_or_default()
+            .to_owned();
+        // Android: any maps app through a geo: intent; iOS: Apple Maps.
+        let url = if cfg!(target_os = "android") {
+            format!("geo:0,0?{q}")
+        } else {
+            format!("https://maps.apple.com/?{q}")
+        };
+        self.app
+            .opener()
+            .open_url(url, None::<&str>)
+            .map_err(failed)
+    }
+
+    fn notifications(&self, ask: bool) -> DeviceResult<NotificationPermission> {
+        use tauri::plugin::PermissionState;
+        use tauri_plugin_notification::NotificationExt as _;
+        let n = self.app.notification();
+        let mut state = n.permission_state().map_err(failed)?;
+        if ask
+            && matches!(
+                state,
+                PermissionState::Prompt | PermissionState::PromptWithRationale
+            )
+        {
+            state = n.request_permission().map_err(failed)?;
+        }
+        Ok(match state {
+            PermissionState::Granted => NotificationPermission::Granted,
+            PermissionState::Denied => NotificationPermission::Denied,
+            _ => NotificationPermission::Prompt,
+        })
+    }
+
+    fn notify(&self, title: &str, body: &str) -> DeviceResult<()> {
+        use tauri_plugin_notification::NotificationExt as _;
+        self.app
+            .notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .auto_cancel()
+            .show()
+            .map_err(failed)
+    }
 }
 
 /// [`super::open_detached`] on a phone: a link (`https:`, `mailto:`, …)

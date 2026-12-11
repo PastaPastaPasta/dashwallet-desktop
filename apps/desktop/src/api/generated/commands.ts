@@ -23,6 +23,7 @@ import type {
   BackupPolicyInfo,
   BackupSummary,
   Balances,
+  BarStyle,
   Bip70Open,
   Bip70Payment,
   BitrefillAccount,
@@ -79,6 +80,7 @@ import type {
   DashPayStartupInfo,
   DashPayStatus,
   DashPaySyncStatus,
+  DeviceInfo,
   DexCatalog,
   DexOrder,
   DexQuote,
@@ -116,6 +118,7 @@ import type {
   GrantAction,
   GrantPurposeSpec,
   GrantRequest,
+  HapticKind,
   HistoryFilterRequest,
   HistoryRequest,
   HistoryRows,
@@ -172,6 +175,7 @@ import type {
   NetworkSwitch,
   NodeSummary,
   NodeWarning,
+  NotificationPermission,
   OpenedFile,
   OpenedNetwork,
   OutPoint,
@@ -231,6 +235,8 @@ import type {
   SendRouteSource,
   SendRouteView,
   SessionSettings,
+  ShareContent,
+  ShareOutcome,
   SharedCapability,
   SharedImport,
   SharedMessage,
@@ -3244,6 +3250,58 @@ export function cancelScreenScan(): Promise<null> {
 }
 
 /**
+ * What the device is and what this build can do on it: the OS,
+ * whether it is a phone, and a flag per native call that works here.
+ */
+export function deviceInfo(): Promise<DeviceInfo> {
+  return invoke<DeviceInfo>("device_info");
+}
+
+/**
+ * A short feel (a tap, a success, an error).
+ */
+export function deviceHaptic(kind: HapticKind): Promise<null> {
+  return invoke<null>("device_haptic", { kind });
+}
+
+/**
+ * The OS share sheet with `content`; answers once it closed.
+ */
+export function deviceShare(content: ShareContent): Promise<ShareOutcome> {
+  return invoke<ShareOutcome>("device_share", { content });
+}
+
+/**
+ * The system bars' icon colour, to follow the app's theme.
+ */
+export function deviceSetStatusBar(style: BarStyle): Promise<null> {
+  return invoke<null>("device_set_status_bar", { style });
+}
+
+/**
+ * Opens the OS maps app at `query` (an address, or `lat,lon`).
+ */
+export function deviceOpenMaps(query: string): Promise<null> {
+  return invoke<null>("device_open_maps", { query });
+}
+
+/**
+ * Whether the OS shows the app's notifications; with `ask`, asks the
+ * user first if they were not asked yet.
+ */
+export function deviceNotifications(ask: boolean): Promise<NotificationPermission> {
+  return invoke<NotificationPermission>("device_notifications", { ask });
+}
+
+/**
+ * Shows an OS notification now (a payment while the app is in the
+ * background). The renderer decides what it says and when.
+ */
+export function deviceNotify(title: string, body: string): Promise<null> {
+  return invoke<null>("device_notify", { title, body });
+}
+
+/**
  * Whether governance sync is on (off by default).
  */
 export function governanceSyncEnabled(): Promise<boolean> {
@@ -4892,6 +4950,13 @@ export type CommandArgs = {
   scan_qr_image: { data: string };
   scan_qr_screen: {  };
   cancel_screen_scan: {  };
+  device_info: {  };
+  device_haptic: { kind: HapticKind };
+  device_share: { content: ShareContent };
+  device_set_status_bar: { style: BarStyle };
+  device_open_maps: { query: string };
+  device_notifications: { ask: boolean };
+  device_notify: { title: string; body: string };
   governance_sync_enabled: {  };
   governance_set_sync_enabled: { enabled: boolean };
   governance_sync_state: {  };
@@ -5403,6 +5468,13 @@ export type CommandResults = {
   scan_qr_image: Array<string>;
   scan_qr_screen: Array<string> | null;
   cancel_screen_scan: null;
+  device_info: DeviceInfo;
+  device_haptic: null;
+  device_share: ShareOutcome;
+  device_set_status_bar: null;
+  device_open_maps: null;
+  device_notifications: NotificationPermission;
+  device_notify: null;
   governance_sync_enabled: boolean;
   governance_set_sync_enabled: null;
   governance_sync_state: GovernanceSyncState;
@@ -5916,6 +5988,13 @@ export const COMMANDS: Record<CommandName, string> = {
   scan_qr_image: "scan",
   scan_qr_screen: "scan",
   cancel_screen_scan: "scan",
+  device_info: "device",
+  device_haptic: "device",
+  device_share: "device",
+  device_set_status_bar: "device",
+  device_open_maps: "device",
+  device_notifications: "device",
+  device_notify: "device",
   governance_sync_enabled: "governance",
   governance_set_sync_enabled: "governance",
   governance_sync_state: "governance",
@@ -6096,6 +6175,8 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "app.no_qr_code",
   "app.screen_capture_unavailable",
   "app.screen_capture",
+  "app.device_unsupported",
+  "app.device",
   "app.network_busy",
   "app.network_switch_failed",
   "app.explorer_open",
