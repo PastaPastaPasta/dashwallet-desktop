@@ -32,6 +32,16 @@ for (const theme of THEMES) {
   });
 }
 
+test("the Portuguese finder suggests the searchable Settings label", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&lang=pt-BR"));
+  await page.getByTestId("finder-trigger").click();
+  const finder = page.getByTestId("page-finder");
+  const search = finder.getByRole("combobox");
+  await expect(search).toHaveAttribute("placeholder", /definições/i);
+  await search.fill("definições");
+  await expect(finder.getByRole("option", { selected: true })).toHaveText("Definições");
+});
+
 test("dismissing the finder preserves the draft and a sheet blocks its shortcut", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light"));
   await page.getByTestId("sidebar-pay").click();

@@ -2195,7 +2195,6 @@ select.verbatim,
   display: none;
   position: absolute;
   inset-block-end: 100%;
-  pointer-events: none;
   inset-inline-start: 0;
   z-index: var(--z-popover);
   inline-size: max-content;

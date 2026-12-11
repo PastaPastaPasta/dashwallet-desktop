@@ -174,6 +174,20 @@ const setCore = async (page: Page, over: Record<string, number>) => {
   }, over);
 };
 
+test("the balance explanation stays open when the pointer moves onto it", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  const core = page.getByTestId("breakdown-core");
+  await core.hover();
+  const tooltip = core.getByRole("tooltip");
+  await expect(tooltip).toBeVisible();
+  const box = (await tooltip.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
+  await expect(tooltip).toBeVisible();
+  await core.focus();
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toBeHidden();
+});
+
 test("Home keeps Core alone while it has funds pending, masks them in discreet mode, and drops the strip when they clear", async ({ page }) => {
   await page.goto(fixtureUrl("pools-absent", "light"));
   await expect(page.getByTestId("hero-amount")).toContainText("30.39698287");
