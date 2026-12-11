@@ -78,6 +78,7 @@ dw-update-manifest = { path = "crates/dw-update-manifest" }
 dw-uri = { path = "crates/dw-uri" }
 dw-vault = { path = "crates/dw-vault" }
 dw-walletconnect = { path = "crates/dw-walletconnect" }
+tauri-plugin-dw-device = { path = "crates/tauri-plugin-dw-device" }
 
 # ---- third party ----
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }

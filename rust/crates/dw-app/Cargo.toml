@@ -131,6 +131,8 @@ tauri-plugin-single-instance = "2.5"
 # Links open in the system browser through the OS (an Android intent,
 # UIApplication on iOS), from Rust only: no capability grants its commands.
 tauri-plugin-opener = "2"
+# Our own OS shims (Kotlin, Swift): system chrome, share, screen protection, …
+tauri-plugin-dw-device = { workspace = true }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 # The main web view's settings Tauri's config lacks (src/shell/ios.rs); wry's own version.

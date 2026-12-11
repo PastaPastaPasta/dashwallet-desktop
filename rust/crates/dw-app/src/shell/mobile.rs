@@ -36,7 +36,8 @@ pub fn run() {
     }
     let base = tauri::Builder::<Wry>::new()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dw_device::init());
     let app = crate::app_builder(
         base,
         LaunchOptions::default(),
@@ -50,6 +51,13 @@ pub fn run() {
     });
     crate::startup_phase(started, "built");
     let _ = APP.set(app.handle().clone());
+    {
+        use tauri_plugin_dw_device::DwDeviceExt as _;
+        match app.dw_device().ping("ready") {
+            Ok(v) => eprintln!("dw-device: native shims up ({v})"),
+            Err(e) => eprintln!("dw-device: native shims unavailable: {e}"),
+        }
+    }
     super::sleep::install(app.handle());
     super::protect_secrets(app.handle());
     super::files::install(app.handle());
