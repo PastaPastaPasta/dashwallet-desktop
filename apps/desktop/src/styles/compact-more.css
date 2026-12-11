@@ -744,3 +744,9 @@
   flex: 1 1 0;
   min-height: 36px;
 }
+
+/* The empty page's three points stack. */
+[data-layout="compact"] .mg-empty-points {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dw-space-m);
+}

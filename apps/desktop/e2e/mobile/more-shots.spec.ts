@@ -1,8 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { THEMES } from "../helpers";
-import { fromMore, openPhone, settle } from "./phone";
+import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
 
 // Everything behind More on a phone, light and dark, written as PNGs for review:
 // DW_MORE_SHOTS=<dir> writes <dir>/<theme>/NN-name.png. Without it the spec only walks the screens.
@@ -239,6 +239,7 @@ const SHOTS: Shot[] = [
       await p.getByTestId("masternodes-tabs-names").tap();
     },
   },
+  { name: "59-masternodes-empty", scenario: "reg", go: async (p) => void (await fromMore(p, "masternodes")) },
   { name: "60-tools-information", go: tools("information", "tools-information") },
   { name: "61-tools-console", go: tools("console", "page-tools") },
   { name: "62-tools-peers", go: tools("peers", "peers-table") },
@@ -257,7 +258,7 @@ for (const theme of THEMES) {
       await openPhone(page, shot.scenario ?? "funded", theme, shot.extra ?? "");
       await shot.go(page);
       await settle(page);
-      await page.waitForTimeout(300);
+      expect(await horizontalOverflow(page)).toEqual([]);
       if (!OUT || info.project.name !== (process.env.DW_SHOT_PROJECT ?? "iphone-webkit")) return;
       const dir = join(OUT, theme);
       mkdirSync(dir, { recursive: true });

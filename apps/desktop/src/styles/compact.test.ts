@@ -53,3 +53,11 @@ describe.each(FILES)("the compact stylesheet %s", (file) => {
     expect(CSS).not.toMatch(/#[0-9a-fA-F]{3,6}\b|\brgba?\(|\bhsla?\(/);
   });
 });
+
+describe("the compact stylesheets' order", () => {
+  it("loads every area's compact-*.css after compact.css", () => {
+    const main = readFileSync(resolve(import.meta.dirname, "../main.tsx"), "utf8");
+    const at = (f: string) => main.indexOf(`import "./styles/${f}";`);
+    for (const f of FILES.filter((x) => x !== "compact.css")) expect(at(f), f).toBeGreaterThan(at("compact.css"));
+  });
+});
