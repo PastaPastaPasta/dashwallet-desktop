@@ -75,7 +75,7 @@ export function applyPhone(world: World, options: PhoneOptions) {
 export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
   const phone = world.phone;
   const biometricUnlock = world.lock.encrypted && world.lock.quickUnlockEnrolled;
-  if (!phone) return { available: false, reason: "notSupported", biometrics: false, protected: false, keyLost: false, biometricUnlock };
+  if (!phone) return { available: false, reason: "notSupported", biometrics: false, protected: false, keyLost: false, biometricUnlock, pin: false, pinWaitSecs: null };
   const secure = phone.lock !== "none";
   return {
     available: secure,
@@ -84,6 +84,8 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
     protected: phone.protected && world.lock.encrypted,
     keyLost: phone.protected && phone.keyLost,
     biometricUnlock,
+    pin: false,
+    pinWaitSecs: null,
   };
 }
 

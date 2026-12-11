@@ -33,7 +33,7 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CoinJoinSettings {
-    /// `enablecoinjoin`, default on.
+    /// `enablecoinjoin`, default on; off by default on a phone.
     pub enabled: bool,
     /// `coinjoinmultisession`, default off.
     pub multi_session: bool,

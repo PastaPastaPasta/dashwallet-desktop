@@ -9,6 +9,10 @@
 // A passphrase wallet can turn on biometric unlock instead (Settings ▸ Security): the vault's slot B
 // key, kept behind a strong biometric only. The lock screen passes `BIOMETRIC_CREDENTIAL` for it, and
 // the engine unlocks with the key it reads; the passphrase is never stored.
+//
+// A PIN wallet (the phone default, docs/design/MOBILE-UNLOCK.md "App PIN") takes `pinCredential(pin)`
+// wherever a passphrase is passed, and `BIOMETRIC_CREDENTIAL` for its biometric item. The PIN crosses
+// to the engine once per attempt and is not kept by the renderer after the call.
 
 import type { CredentialSpec, DevicePrompt } from "../api/generated/types";
 import { t } from "../i18n";
@@ -22,6 +26,22 @@ export const isDeviceCredential = (passphrase: string | null | undefined): boole
 export const BIOMETRIC_CREDENTIAL = "\u0000dw:biometric";
 
 export const isBiometricCredential = (passphrase: string | null | undefined): boolean => passphrase === BIOMETRIC_CREDENTIAL;
+
+/** The app PIN's length: digits only. */
+export const PIN_LENGTH = 6;
+
+const PIN_MARKER = "\u0000dw:pin:";
+
+/** Stands for "this app PIN" where a flow passes the vault passphrase. */
+export const pinCredential = (pin: string): string => `${PIN_MARKER}${pin}`;
+
+export const isPinCredential = (passphrase: string | null | undefined): passphrase is string => !!passphrase && passphrase.startsWith(PIN_MARKER);
+
+/** The PIN a `pinCredential` carries. */
+export const pinOf = (credential: string): string => credential.slice(PIN_MARKER.length);
+
+/** A PIN as the engine takes it: exactly `PIN_LENGTH` digits. */
+export const isWellFormedPin = (pin: string): boolean => pin.length === PIN_LENGTH && /^[0-9]+$/.test(pin);
 
 export type DevicePromptKind = "unlock" | "confirm" | "create" | "addPassphrase" | "biometricUnlock" | "biometricEnroll";
 
@@ -40,7 +60,12 @@ export function devicePrompt(kind: DevicePromptKind): DevicePrompt {
   return { title: text[0], subtitle: text[1], cancel };
 }
 
-/** A credential as the engine takes it: the device marker becomes the device credential. */
+/** A credential as the engine takes it: the device marker becomes the device credential, a PIN
+ * marker the PIN credential, and the biometric marker a PIN wallet's biometric item. */
 export function engineCredential(credential: CredentialSpec): CredentialSpec {
-  return credential.kind === "passphrase" && isDeviceCredential(credential.passphrase) ? { kind: "device", prompt: devicePrompt("confirm") } : credential;
+  if (credential.kind !== "passphrase") return credential;
+  if (isDeviceCredential(credential.passphrase)) return { kind: "device", prompt: devicePrompt("confirm") };
+  if (isPinCredential(credential.passphrase)) return { kind: "pin", pin: pinOf(credential.passphrase) };
+  if (isBiometricCredential(credential.passphrase)) return { kind: "biometric", prompt: devicePrompt("biometricUnlock") };
+  return credential;
 }
