@@ -290,8 +290,11 @@ export const dashpay = {
       link: "Pay another way",
       title: "Pay with",
       core: "Dash wallet",
+      "core@mobile": "Dash",
       platform: "Platform balance",
+      "platform@mobile": "Platform",
       shielded: "Shielded balance",
+      "shielded@mobile": "Shielded",
       /** `amount` is the least the source must hold, with its unit. */
       short: "Not enough here. You need at least {amount}.",
       notOffered: "Not available on this network yet.",
@@ -745,6 +748,7 @@ export const dashpay = {
     payWith: {
       title: "Pay with",
       core: "Dash wallet",
+      "core@mobile": "Dash",
       platform: "Platform",
       shielded: "Shielded",
       nothing: "Your Platform addresses don't hold enough for a top-up and its fee.",

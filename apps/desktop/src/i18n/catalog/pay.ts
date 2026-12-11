@@ -100,6 +100,14 @@ export const pay = {
   form: {
     amount: "Amount ({unit})",
     availableLine: "{label}: {amount} {unit}",
+    /** A phone's one line under the amount (W4); what is pending is behind `availableInfo`. */
+    availableShort: "{amount} {unit} available",
+    availableInfo: {
+      open: "About your available balance",
+      title: "Available to send",
+      available: "You can send {amount}.",
+      pending: "{amount} is still arriving. You can send it once it confirms.",
+    },
     max: "Max",
     subtractFee: "Subtract fee from amount",
     offer: "With Subtract fee it would send {amount}.",
@@ -143,6 +151,7 @@ export const pay = {
   recipient: {
     form: "Payment",
     placeholder: "Name, username or Dash address",
+    "placeholder@mobile": "Username or address",
     contacts: "Contacts",
     /** Opens Transfer: a move between the wallet's own balances. */
     myself: "Myself",
@@ -172,6 +181,11 @@ export const pay = {
   /** Pay ▸ To an address: a QR code from the camera, the screen or an image (IOS-043; the buttons are components.qrSources). */
   scan: {
     hint: "You can also paste or drop a QR code image into Send to.",
+    /** A phone says under the empty field what it takes (W4): on Mainnet, another crypto's address too (the swap). */
+    "hint@mobile": "Pay a username, a Dash address or another crypto address.",
+    /** `hint` on a network without the swap. */
+    hintDashOnly: "You can also paste or drop a QR code image into Send to.",
+    "hintDashOnly@mobile": "Pay a username or a Dash address.",
     reading: "Reading the image…",
     capturing: "Select a region of the screen…",
     noPayment: "There is no Dash address or payment link in this QR code.",
@@ -211,6 +225,8 @@ export const pay = {
     changePlaceholder: "Dash address for the change",
   },
   confirm: {
+    /** A phone's disclosure under the total: the fee's target, the coins used, the relay-fee note. */
+    details: "Details",
     using: {
       any: "Any available funds",
       mixed: "Fully mixed funds only",
@@ -353,6 +369,7 @@ export const pay = {
     /** The phone's sent state: who was paid, under the amount. */
     to: "To {name}",
     view: "View transaction",
+    "view@mobile": "View details",
     toMany: { one: "{count} recipient", other: "{count} recipients" },
     close: "Close",
     sending: "Sending…",
@@ -440,8 +457,11 @@ export const pay = {
       /** The form started on `source` (a row's label) because the Dash wallet is empty and it can pay. */
       chosenForYou: "Selected because {source} has funds that can pay this recipient.",
       core: "Dash wallet",
+      "core@mobile": "Dash",
       shielded: "Shielded balance",
+      "shielded@mobile": "Shielded",
       platform: "Platform balance",
+      "platform@mobile": "Platform",
       mixedEmpty: "No fully mixed funds available to send.",
       /** Mixed holds coins, none of them free to send, and some CoinJoin coins (mixed or not) are held after a mixing session. */
       mixedHeld: "None of your mixed coins can be sent right now. Some of your CoinJoin coins are held after a mixing session: Return to Core in Settings ▸ CoinJoin moves them to your Dash wallet.",

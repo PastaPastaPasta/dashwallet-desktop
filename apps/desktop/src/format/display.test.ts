@@ -69,3 +69,29 @@ describe("display unit", () => {
   });
 });
 
+
+describe("a phone's shortened amounts (W4)", () => {
+  const phone = (decimalDigits = 2) => display({ unit: "dash", decimalDigits }, TESTNET, true);
+  const desk = display({ unit: "dash", decimalDigits: 2 }, TESTNET, false);
+
+  it("a window shows every amount exactly, as before", () => {
+    expect(desk.brief(3_219_698_287)).toBe("32.19698287");
+    expect(desk.exact(25_000_000)).toBe("0.25000000");
+    expect(desk.shortens).toBe(false);
+  });
+
+  it("a phone shortens balances and keeps payments exact, trimmed", () => {
+    expect(phone().brief(3_219_698_287)).toBe("32.19");
+    expect(phone().brief(-12_345_678, true)).toBe("-0.1234");
+    expect(phone().exact(25_000_000)).toBe("0.25");
+    expect(phone().exact(25_000_226)).toBe("0.25000226");
+    expect(phone().exact(226)).toBe("0.00000226");
+    expect(phone().shortens).toBe(true);
+  });
+
+  it("a chosen precision is kept; 8 shows every duff and nothing is shortened", () => {
+    expect(phone(5).brief(3_219_698_287)).toBe("32.19698");
+    expect(phone(8).brief(3_219_698_287)).toBe("32.19698287");
+    expect(phone(8).shortens).toBe(false);
+  });
+});

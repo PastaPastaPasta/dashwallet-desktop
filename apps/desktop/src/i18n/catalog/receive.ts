@@ -73,6 +73,8 @@ export const receive = {
     loadFailed: "Could not load the requests: {error}",
     loading: "Loading requests…",
     empty: "Requests you create show up here.",
+    /** A phone's empty list says what the feature is (W4). */
+    "empty@mobile": "Ask for an amount with a code or a link, and see here when it's paid.",
     date: "Date",
     label: "Label",
     message: "Message",
