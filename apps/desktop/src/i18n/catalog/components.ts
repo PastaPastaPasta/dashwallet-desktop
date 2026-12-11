@@ -18,6 +18,11 @@ export const components = {
   overflow: {
     more: "More actions",
   },
+  /** A phone's − and + beside a whole-number setting; `name` is the setting's. */
+  stepper: {
+    less: "Decrease {name}",
+    more: "Increase {name}",
+  },
   /** The ways to read a QR code, one group of equal buttons wherever a screen takes one. */
   qrSources: {
     group: "Scan a QR code",

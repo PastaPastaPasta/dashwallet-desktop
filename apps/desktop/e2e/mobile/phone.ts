@@ -19,10 +19,27 @@ export async function openActivity(page: Page) {
   await page.getByTestId("tx-list").waitFor();
 }
 
-/** Opens a More row by its test id suffix (`settings-general`, `swap`, …). */
+/** Opens a More row by its test id suffix (`settings-general`, `swap`, …), wherever the hub holds
+ * it: on the hub, in its Settings, Tools or Help & support list, or under Advanced. */
 export async function fromMore(page: Page, row: string) {
   await tab(page, "more");
-  await page.getByTestId(`more-${row}`).tap();
+  await page.getByTestId("page-more").waitFor();
+  const target = page.getByTestId(`more-${row}`);
+  // CoinJoin's settings open from CoinJoin's page; the hub's search finds them too.
+  if (row === "settings-coinjoin") {
+    await page.getByTestId("more-search").fill("CoinJoin settings");
+    return page.getByTestId("more-results").getByTestId("more-settings-coinjoin").tap();
+  }
+  if (!(await target.isVisible())) {
+    const section = row.startsWith("settings-") ? "settings" : row.startsWith("help-") ? "help" : null;
+    if (section) await page.getByTestId(`more-${section}`).tap();
+    else {
+      const advanced = page.getByTestId("more-advanced-toggle");
+      if ((await advanced.getAttribute("aria-expanded")) === "false") await advanced.tap();
+      if (row.startsWith("tools-")) await page.getByTestId("more-tools").tap();
+    }
+  }
+  await target.tap();
 }
 
 /** What is wider than the screen: the document or a page that scrolls sideways, and any element

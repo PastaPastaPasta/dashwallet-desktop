@@ -179,7 +179,8 @@ for (const theme of THEMES) {
     test("recovery phrase: a full-height sheet, the words on a card of their own", async ({ page }, info) => {
       await openPhone(page, "funded", theme);
       await fromMore(page, "settings-wallets");
-      await page.getByTestId("settings-recovery-phrase").tap();
+      // A phone opens it from the wallet's own row.
+      await page.getByTestId("settings-wallet-list").locator('[data-testid$="-phrase"]').first().tap();
       const passphrase = page.getByTestId("recovery-phrase").locator("input[type=password]");
       await passphrase.fill("demo");
       await shot(page, info, theme, "11-recovery-confirm");

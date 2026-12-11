@@ -5,6 +5,7 @@ import type { DashPayStatus, IdentitySummary, LockStatus, RegistrationStatus, Sy
 import { useBackend, type WalletDashPayInfo } from "../api/queries";
 import { navigate, switchWallet, ui, useUi, type Route } from "../app/ui";
 import { useBackHandler } from "../app/navigation";
+import { useCompact } from "../app/layout";
 import { IS_MAC, isSidebarShortcut, sidebarShortcutLive, toggleSidebar } from "../app/sidebar";
 import { useShownMainName } from "../dashpay/queries";
 import { namesState, type NamesState } from "../dashpay/status";
@@ -307,6 +308,7 @@ export function WalletSwitcher({
   walletDashPay?: ReadonlyMap<string, WalletDashPayInfo>;
 }) {
   const t = useT();
+  const compact = useCompact();
   const [open, setOpen] = useState(false);
   const [focusTarget, setFocusTarget] = useState<MenuFocusTarget>("active");
   const rootRef = useRef<HTMLDivElement>(null);
@@ -489,18 +491,21 @@ export function WalletSwitcher({
               <span>{chipText(t, chip)}</span>
             </button>
           )}
-          <button
-            type="button"
-            role="menuitem"
-            className="wallet-menu-item wallet-menu-action"
-            data-testid="toolbar-menu-marketplace"
-            onClick={() => {
-              close({ refocus: false });
-              navigate("marketplace");
-            }}
-          >
-            <span>{t("routes.marketplace")}</span>
-          </button>
+          {/* A phone lists the marketplace under the profile on More. */}
+          {!compact && (
+            <button
+              type="button"
+              role="menuitem"
+              className="wallet-menu-item wallet-menu-action"
+              data-testid="toolbar-menu-marketplace"
+              onClick={() => {
+                close({ refocus: false });
+                navigate("marketplace");
+              }}
+            >
+              <span>{t("routes.marketplace")}</span>
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"
