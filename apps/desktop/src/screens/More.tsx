@@ -6,7 +6,7 @@
 // destination wherever it lives, Advanced or not, and each row opens its page on the stack; Back
 // returns to the list it was opened from.
 
-import { useDeferredValue, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useState, useSyncExternalStore } from "react";
 import type { WalletSummary } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { useLaunch } from "../app/App";
@@ -14,6 +14,7 @@ import { device } from "../app/device";
 import { useSubPage } from "../app/navigation";
 import type { SettingsTab, ToolsTab } from "../app/ui";
 import { navigate, ui, useUi } from "../app/ui";
+import { VectorIcon, type VectorName } from "../components/icons/vector";
 import { badgeText, type ChipState } from "../components/shell";
 import { copyWithToast } from "../components/toast";
 import { walletAvatarLetter } from "../format/walletName";
@@ -43,7 +44,7 @@ interface Row {
   hint?: string;
   value?: string;
   badge?: number;
-  icon: ReactNode;
+  icon: VectorName;
   tone?: "blue" | "green" | "orange" | "deep" | "gray";
   run: () => void;
   /** A list of its own: the row's chevron leads to more rows, not to a page. */
@@ -104,109 +105,59 @@ function writeAdvanced(open: boolean) {
 const SETTINGS_TABS: SettingsTab[] = ["general", "wallets", "backups", "advanced", "about"];
 const TOOLS_TABS: ToolsTab[] = ["information", "console", "peers", "repair", "addressBook", "signVerify", "psbt", "coinSelection"];
 
+/** The rows' glyphs, from the phone's vector set (components/icons/vector.tsx). */
 const ICONS = {
-  buySell: <path d="M5 8.5h13m-3.5-3.5L18 8.5 14.5 12M19 15.5H6m3.5 3.5L6 15.5 9.5 12" />,
-  coinJoin: (
-    <>
-      <circle cx="9.5" cy="12" r="5" />
-      <circle cx="14.5" cy="12" r="5" />
-    </>
-  ),
-  explore: <path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm3.4 4.6-2.2 4.6-4.6 2.2 2.2-4.6 4.6-2.2Z" />,
-  masternodes: (
-    <>
-      <rect x="4.5" y="4.5" width="15" height="6" rx="1.4" />
-      <rect x="4.5" y="13.5" width="15" height="6" rx="1.4" />
-      <path d="M8 7.5h.01M8 16.5h.01" />
-    </>
-  ),
-  walletConnect: <path d="M6.5 9a7.8 7.8 0 0 1 11 0M4 12.4l2.8 2.8 2.8-2.8 2.4 2.4 2.4-2.4 2.8 2.8 2.8-2.8" />,
-  profile: (
-    <>
-      <circle cx="12" cy="8.5" r="3.6" />
-      <path d="M5 19.5c.8-3.6 3.6-5.4 7-5.4s6.2 1.8 7 5.4" />
-    </>
-  ),
-  notifications: (
-    <>
-      <path d="M6.5 16.5v-5.5a5.5 5.5 0 0 1 11 0v5.5l1.6 1.6H4.9l1.6-1.6Z" />
-      <path d="M10.2 20.5h3.6" />
-    </>
-  ),
-  marketplace: <path d="M4.5 9.5 6 5h12l1.5 4.5M4.5 9.5h15M4.5 9.5v9a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-9M9.5 19.5v-5h5v5" />,
-  settings: (
-    <>
-      <circle cx="12" cy="12" r="2.8" />
-      <path d="M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.8 1.8M16.2 16.2 18 18M6 18l1.8-1.8M16.2 7.8 18 6" />
-    </>
-  ),
-  security: <path d="M12 3.5 5 6.3v5.2c0 4.3 2.9 7.6 7 9 4.1-1.4 7-4.7 7-9V6.3l-7-2.8Zm-3 8.6 2.2 2.2 4-4.2" />,
-  help: <path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm-2.3-10.3a2.4 2.4 0 1 1 3.4 2.2c-.7.3-1.1.9-1.1 1.6v.6m0 2.7v.2" />,
-  tools: <path d="M14.5 5.5a3.5 3.5 0 0 0-4.6 4.4L4.5 15.3a1.6 1.6 0 0 0 2.2 2.2l5.4-5.4a3.5 3.5 0 0 0 4.4-4.6l-2.2 2.2-2-.4-.4-2 2.6-1.8Z" />,
-  lock: (
-    <>
-      <rect x="5.5" y="10.5" width="13" height="9.5" rx="1.8" />
-      <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
-    </>
-  ),
-  sync: <path d="M19 12a7 7 0 0 1-12.2 4.7M5 12a7 7 0 0 1 12.2-4.7M17.5 4v3.5H14M6.5 20v-3.5H10" />,
-  eye: (
-    <>
-      <path d="M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6Z" />
-      <circle cx="12" cy="12" r="2.8" />
-    </>
-  ),
-  chat: <path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V16h0A2 2 0 0 1 5 14V6.5Z" />,
-  flag: <path d="M6 20.5V4.5m0 1h10.5l-2 3.5 2 3.5H6" />,
-  globe: <path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm-8-8h16M12 4c2.2 2.2 3.2 5 3.2 8s-1 5.8-3.2 8c-2.2-2.2-3.2-5-3.2-8s1-5.8 3.2-8Z" />,
-  code: <path d="m8.5 8-4 4 4 4m7-8 4 4-4 4M13.5 5.5l-3 13" />,
-  info: <path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm0-9v5m0-8.2v.2" />,
-};
+  buySell: "swap",
+  coinJoin: "coinJoin",
+  explore: "explore",
+  masternodes: "masternodes",
+  walletConnect: "walletConnect",
+  profile: "person",
+  notifications: "bell",
+  marketplace: "marketplace",
+  settings: "settings",
+  security: "security",
+  help: "help",
+  tools: "tools",
+  lock: "lock",
+  sync: "sync",
+  eye: "eye",
+  chat: "chat",
+  flag: "flag",
+  globe: "globe",
+  code: "code",
+  info: "info",
+} satisfies Record<string, VectorName>;
 
-const SETTINGS_ICONS: Record<SettingsTab, { icon: ReactNode; tone: Row["tone"] }> = {
+const SETTINGS_ICONS: Record<SettingsTab, { icon: VectorName; tone: Row["tone"] }> = {
   general: { icon: ICONS.settings, tone: "gray" },
   security: { icon: ICONS.security, tone: "blue" },
-  wallets: { icon: <path d="M4.5 7.5a2 2 0 0 1 2-2h11v3M4.5 7.5v10a2 2 0 0 0 2 2h13v-11h-13a2 2 0 0 1-2-1Zm11.5 6.5h.01" />, tone: "green" },
+  wallets: { icon: "wallet", tone: "green" },
   coinjoin: { icon: ICONS.coinJoin, tone: "deep" },
-  backups: { icon: <path d="M12 20a8 8 0 1 0-8-8m0 0-2.5-2.5M4 12l2.5-2.5M12 8v4l2.8 1.8" />, tone: "blue" },
-  advanced: { icon: <path d="M5 7h8m3 0h3M5 17h3m3 0h8M13 5v4M8 15v4" />, tone: "gray" },
+  backups: { icon: "backup", tone: "blue" },
+  advanced: { icon: "sliders", tone: "gray" },
   about: { icon: ICONS.info, tone: "gray" },
 };
 
-const TOOLS_ICONS: Record<ToolsTab, ReactNode> = {
+const TOOLS_ICONS: Record<ToolsTab, VectorName> = {
   information: ICONS.info,
-  console: <path d="M4.5 5.5h15v13h-15zM8 10l2.5 2L8 14m4.5 0H16" />,
-  peers: <path d="M12 6.5v4M7.5 17l3-4.5m6 4.5-3-4.5M12 6.5a2 2 0 1 0 0-.01ZM6 19a2 2 0 1 0 0-.01ZM18 19a2 2 0 1 0 0-.01Z" />,
+  console: "console",
+  peers: "peers",
   repair: ICONS.tools,
-  addressBook: <path d="M6.5 4.5h11v15h-11a1.5 1.5 0 0 1-1.5-1.5V6a1.5 1.5 0 0 1 1.5-1.5Zm2.5 0v15m3.5-10h3" />,
-  signVerify: <path d="M5 19l1-4L15.5 5.5l3 3L9 18l-4 1Zm8.5-11.5 3 3M12 19h7" />,
-  psbt: <path d="M7 4.5h7l4 4v11H7zM14 4.5v4h4M9.5 13h6m-6 3h4" />,
-  coinSelection: (
-    <>
-      <ellipse cx="12" cy="7" rx="6.5" ry="2.5" />
-      <path d="M5.5 7v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5V7M5.5 12v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-5" />
-    </>
-  ),
+  addressBook: "addressBook",
+  signVerify: "signVerify",
+  psbt: "document",
+  coinSelection: "coins",
 };
 
-const Chevron = () => (
-  <svg viewBox="0 0 20 20" aria-hidden="true" className="more-row-chevron">
-    <path d="m7.5 4.5 5.5 5.5-5.5 5.5" />
-  </svg>
-);
+const Chevron = () => <VectorIcon name="chevronRight" size={18} className="more-row-chevron" />;
 
-const External = () => (
-  <svg viewBox="0 0 20 20" aria-hidden="true" className="more-row-chevron more-row-external">
-    <path d="M7 13 13.5 6.5M8 6.5h5.5V12" />
-  </svg>
-);
+const External = () => <VectorIcon name="external" size={18} className="more-row-chevron more-row-external" />;
 
 function RowIcon({ row }: { row: Pick<Row, "icon" | "tone"> }) {
   return (
     <span className={`more-row-icon is-${row.tone ?? "blue"}`}>
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        {row.icon}
-      </svg>
+      <VectorIcon name={row.icon} size={20} />
     </span>
   );
 }
@@ -268,7 +219,7 @@ function ProfileCard({ wallet, chip, joined }: { wallet: WalletSummary | undefin
         <Avatar letters={walletAvatarLetter(named ?? wallet?.name ?? "?")} size="pane" identity={chip.identity} own walletId={wallet?.walletId} />
       ) : (
         <span className="more-profile-join" aria-hidden="true">
-          <svg viewBox="0 0 24 24">{ICONS.profile}</svg>
+          <VectorIcon name={ICONS.profile} size={28} />
         </span>
       )}
       <span className="more-row-text">
@@ -420,10 +371,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
               <h1 className="top-intro-title">{t("shell.mobile.more.title")}</h1>
             </header>
             <div className="more-search">
-              <svg viewBox="0 0 20 20" aria-hidden="true" className="more-search-icon">
-                <circle cx="8.8" cy="8.8" r="5.3" />
-                <path d="m12.8 12.8 3.7 3.7" />
-              </svg>
+              <VectorIcon name="search" size={18} className="more-search-icon" />
               <input
                 type="search"
                 className="more-search-field"
@@ -482,9 +430,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
                       {!advanced && <span className="more-row-hint">{t("shell.mobile.more.advancedHint")}</span>}
                     </span>
                     {!!advancedBadge && <span className="toolbar-badge more-row-badge">{badgeText(advancedBadge)}</span>}
-                    <svg viewBox="0 0 20 20" aria-hidden="true" className="more-advanced-chevron">
-                      <path d="m5 7.5 5 5 5-5" />
-                    </svg>
+                    <VectorIcon name="chevronDown" size={18} className="more-advanced-chevron" />
                   </button>
                   {advanced && (
                     <ul className="more-group" role="list" id={advancedId}>
