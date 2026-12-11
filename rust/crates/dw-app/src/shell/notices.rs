@@ -16,8 +16,9 @@ use tauri::{AppHandle, Manager, Runtime};
 use crate::bridge::AppEvent;
 use crate::state::AppState;
 
-/// Discreet mode, as the renderer last reported it (`shell_sync`).
-static DISCREET: AtomicBool = AtomicBool::new(false);
+/// Discreet mode, as the renderer last reported it (`shell_sync`); on
+/// until it has, so a payment before the first report shows no amount.
+static DISCREET: AtomicBool = AtomicBool::new(true);
 
 /// Follows `shell_sync`'s discreet flag.
 pub(crate) fn follow_discreet(shell: &super::Shell) {
@@ -71,7 +72,7 @@ pub(crate) fn observe<R: Runtime>(app: &AppHandle<R>, event: &AppEvent, backgrou
         wallet_id,
         txids,
         live,
-        catch_up: false,
+        catch_up,
         ..
     } = event
     else {
@@ -83,7 +84,9 @@ pub(crate) fn observe<R: Runtime>(app: &AppHandle<R>, event: &AppEvent, backgrou
     let txids: Vec<_> = txids
         .iter()
         .zip(live)
-        .filter(|(_, live)| **live)
+        // The renderer's `toAnnounce`: all of a live batch; of a catch-up
+        // batch, only what the engine learned of live.
+        .filter(|(_, live)| !*catch_up || **live)
         .filter_map(|(t, _)| crate::dto::parse_txid(t).ok())
         .collect();
     let Ok(wallet) = crate::state::parse_wallet_id(wallet_id) else {
@@ -100,6 +103,10 @@ pub(crate) fn observe<R: Runtime>(app: &AppHandle<R>, event: &AppEvent, backgrou
         let Some(session) = state.session_for_event().await else {
             return;
         };
+        let Ok(notices) = session.tx_notices(wallet, txids).await else {
+            return;
+        };
+        // After the read: a lock that came meanwhile hides the amount too.
         let locked = !matches!(
             session.vault().status().state,
             dw_vault::LockState::Unlocked
@@ -107,15 +114,16 @@ pub(crate) fn observe<R: Runtime>(app: &AppHandle<R>, event: &AppEvent, backgrou
                 | dw_vault::LockState::Unencrypted
                 | dw_vault::LockState::NoKeys
         );
-        let Ok(notices) = session.tx_notices(wallet, txids).await else {
-            return;
-        };
         let discreet = locked || DISCREET.load(Ordering::Relaxed);
         let Some(title) = text(&notices, &network, discreet) else {
             return;
         };
         let device = state.shell.device();
         let _ = tauri::async_runtime::spawn_blocking(move || {
+            // Back in front without a `Resumed` (iOS after Control Center): the toast says it.
+            if device.foreground() {
+                return;
+            }
             // The amount is the title: a collapsed notification shows only that, under the app's name.
             if let Err(e) = device.notify(&title, "") {
                 eprintln!("dw-notices: not shown: {e:?}");

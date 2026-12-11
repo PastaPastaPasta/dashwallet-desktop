@@ -259,7 +259,23 @@ Outside dw-app:
   same rule platform-wallet-storage applies. Other platforms are unchanged.
 
 `crate-type = ["staticlib", "cdylib", "rlib"]`: a desktop `cargo build`
-of dw-app now also links those two libraries.
+of dw-app now also links those two libraries. Measured on strixbox
+(2026-12-11), `cargo build --release -p dw-app` after touching
+`dw-app/src/lib.rs`, dependencies warm, `CARGO_BUILD_JOBS=8`:
+
+| crate-type | instructions:u | `target/release` | extra artifacts |
+| --- | --- | --- | --- |
+| staticlib, cdylib, rlib | 10.81 T | 9.04 GB | `libdw_app.a` 1.75 GB, `libdw_app.so` 1.5 MB, a larger rlib (699 vs 459 MB) |
+| rlib | 5.72 T | 6.97 GB | — |
+
+So the mobile crate types nearly double (+89 %) the work of a desktop
+rebuild of dw-app and add 2 GB to the target directory (wall time on the
+shared box was noise: 592 s vs 672 s). Proposed fix (not done): keep dw-app
+an `rlib` and give the mobile build a two-line wrapper crate
+(`crates/dw-app-mobile`, `crate-type = ["staticlib", "cdylib"]`, whose
+`#[tauri::mobile_entry_point]` calls `dw_app::shell::mobile::run`) that the
+Android Gradle project and the iOS Xcode project link instead; the Tauri
+config, capabilities and `gen/` stay with dw-app.
 
 ## Native shell
 
@@ -283,7 +299,7 @@ in `ios/`, the same methods on both).
 | `copied()` | `device_haptic("light")` | Android 13+ also shows its clipboard notice | |
 | `share({title,text,url,file})` | `device_share` | `DevicePlugin.share`: `ACTION_SEND` chooser, a file through the `${applicationId}.dwshare` FileProvider (cache `share/` only) | `UIActivityViewController` |
 | `scan()` | `plugin:barcode-scanner\|scan` (its Rust handle is private; `capabilities/mobile.json`, Android and iOS only); off by default (`nativeScan: false`, see Scanning) | ML Kit, full screen | AVFoundation |
-| `setStatusBarStyle(style)` | `device_set_status_bar` | `WindowInsetsControllerCompat` light/dark bar icons | the window's interface style |
+| `statusBar(style)` (`app/statusBar.ts`) | `device_set_status_bar` | `WindowInsetsControllerCompat` light/dark bar icons | `setStatusBarStyle` (`UIViewControllerBasedStatusBarAppearance` = false) |
 | `openMaps(query)` | `device_open_maps` | `geo:0,0?q=` through the opener | `maps.apple.com/?q=` |
 | `notifications(ask)` / `notify(title, body)` | `device_notifications` / `device_notify` | `tauri-plugin-notification` | `tauri-plugin-notification` |
 | (secret shown) | `shell_sync` → `protect_secrets` | `DevicePlugin.setSecure`: `FLAG_SECURE` | `DevicePlugin.setSecure`: an opaque cover in the launch colour while inactive, in the background or captured, so the app switcher's snapshot shows no secret (iOS cannot block a screenshot) |
@@ -307,8 +323,13 @@ send reads `false`.
   content view by the IME inset, so the web view ends at the keyboard and the
   renderer's `visualViewport` logic works as with a resize. The bottom safe
   area is 0 while the keyboard is up.
-- Bar icons follow the page: `installStatusBarFollow` samples the background
-  under the status bar (light icons on the blue lock screen and dark themes).
+- Bar icons follow the page: `app/statusBar.ts` asks for dark icons on a light
+  theme and light ones on a dark theme, and light ones while a screen with a
+  blue band (Home, the lock screen) shows.
+- The saved appearance reaches the native window at setup and on change
+  (`shell::mobile::apply_theme`; Tauri's window theme does nothing on a
+  phone): Android's application night mode (window background now, launch
+  screen from the next start), iOS's interface style.
 - Launch: the theme's window background and Android 12+ splash are the
   renderer's canvas colour (light and night), and the web view is transparent
   until it paints: no white flash.
@@ -361,6 +382,13 @@ Launcher shortcuts (Android `res/xml/shortcuts.xml`, iOS
 `ShellCommand::Navigate` (kept until the renderer's first `take_links` on a cold
 start); Scan is `dashwallet://scanqr`.
 
+### Text size
+
+`device_info` reports `textScale` (Android's font scale, iOS's Dynamic Type
+against 17 pt) when it is not 1; the renderer scales its type by it
+(`--compact-text-scale`). Android's web view does not apply the system font
+size by itself. It is read at start.
+
 ### Lifecycle
 
 - `WindowEvent::Suspended` (Android `onPause`, iOS `willResignActive`): the
@@ -391,7 +419,17 @@ English for now. The desktop has no OS notification in 1.0
 
 ### Background sync (not built)
 
-Notifications need the process alive. To sync after the OS kills it:
+Measured on the API 36 emulator: within a second of going to the background
+the app's sockets fail (`dumpsys netpolicy`: `blocked=APP_BACKGROUND`, Android
+15+'s background network block) and the cached-app freezer freezes the
+process soon after. So on current Android a background payment is seen only
+while the user has set the app's battery use to Unrestricted (the power-save
+allowlist lifts the block; proved with `cmd deviceidle whitelist`), or once a
+foreground service runs. iOS suspends the process within seconds as well. The
+lifecycle code copes with both: the Auto-Lock timer is checked again on
+resume, and nothing waits for `RunEvent::Exit`.
+
+To sync in the background, and after the OS kills the process:
 
 - Android: a `WorkManager` periodic job (15 min minimum, network
   constraint) that starts the engine headless (no web view) with the vault
@@ -413,3 +451,27 @@ apps/desktop/scripts/android-check.sh check x86_64
 
 It type-checks and lints dw-app and tauri-plugin-dw-device for an Android
 target with the NDK's clang for C dependencies, without Gradle or an APK.
+
+### What the iOS lane has to do
+
+Everything below is written but was never built or run (no Mac here):
+
+- `tauri-plugin-dw-device/ios` (Swift package, tools 5.5, iOS 15): `ping`,
+  `info`, `foreground`, `setStatusBar` (needs
+  `UIViewControllerBasedStatusBarAppearance` = false, set in
+  `Info.ios.plist`), `setTheme`, `setSecure` (blur cover on resign/background
+  and while `UIScreen.isCaptured`; screenshots cannot be blocked, so
+  `shell::mobile::protect` reports "unsupported" for `on`), `share`
+  (`UIActivityViewController` over the top presented controller), quick
+  actions (a `performActionFor` handler added to the app delegate that opens
+  the item's `dashwallet://shortcut/…` link).
+- `Info.ios.plist`: `NSCameraUsageDescription`, `NSFaceIDUsageDescription`,
+  `UIApplicationShortcutItems`, the status-bar key. The URL schemes come from
+  the deep-link plugin's config in `tauri.ios.conf.json`. The notification
+  plugin needs no entitlement for local notifications.
+- Check: the quick action on a cold launch (scene-based apps route it to the
+  scene delegate), the cover in the app switcher, the web camera sheet in
+  WKWebView (`getUserMedia` needs the usage description), and whether the
+  official scanner's iOS full-screen mode can be closed (then `nativeScan`
+  could be true on iOS only).
+

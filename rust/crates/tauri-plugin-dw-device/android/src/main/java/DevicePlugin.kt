@@ -13,6 +13,8 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Vibrator
 import android.view.View
 import android.view.WindowManager
@@ -110,7 +112,12 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       "s.setProperty('--native-safe-${names[it]}','${insets[it]}px');"
     }
     webView?.post {
-      webView?.evaluateJavascript("(function(){var s=document.documentElement&&document.documentElement.style;if(s){$js}})()", null)
+      // Run at a page's start the root element may not exist yet: set them again once it does.
+      webView?.evaluateJavascript(
+        "(function(){var a=function(){var s=document.documentElement&&document.documentElement.style;if(s){$js}};" +
+          "a();if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',a,{once:true});})()",
+        null,
+      )
     }
   }
 
@@ -137,6 +144,8 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     val ret = JSObject()
     ret.put("haptics", vibrator?.hasVibrator() == true)
     ret.put("camera", activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY))
+    // The web view does not follow the system font size by itself: the renderer scales its type.
+    ret.put("textScale", activity.resources.configuration.fontScale.toDouble())
     invoke.resolve(ret)
   }
 
@@ -161,8 +170,9 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       val night = when (args.theme) {
         "dark" -> true
         "light" -> false
-        else -> (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-          Configuration.UI_MODE_NIGHT_YES
+        // The system's own setting, not this app's configuration (which a forced mode overrides).
+        else -> (android.content.res.Resources.getSystem().configuration.uiMode and
+          Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
       }
       if (Build.VERSION.SDK_INT >= 31) {
         val mode = when (args.theme) {
@@ -221,6 +231,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     ContextCompat.registerReceiver(activity, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
     chosenReceiver?.let { runCatching { activity.unregisterReceiver(it) } }
     chosenReceiver = receiver
+    pendingShare = invoke
     val flags = PendingIntent.FLAG_UPDATE_CURRENT or
       (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
     val callback = PendingIntent.getBroadcast(
@@ -232,18 +243,24 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
 
   private var chosenReceiver: BroadcastReceiver? = null
 
+  private var pendingShare: Invoke? = null
+
   @ActivityCallback
   fun shareClosed(invoke: Invoke, result: ActivityResult) {
     // The chosen-target broadcast can land just after the chooser closes: give it a moment.
-    webView?.postDelayed({
-      chosenReceiver?.let { runCatching { activity.unregisterReceiver(it) } }
-      chosenReceiver = null
-      invoke.resolve(JSObject().put("outcome", if (shareChosen) "shared" else "cancelled"))
-    }, 300) ?: invoke.resolve(JSObject().put("outcome", if (shareChosen) "shared" else "cancelled"))
+    Handler(Looper.getMainLooper()).postDelayed({ finishShare() }, 300)
   }
 
-  override fun onDestroy() {
+  private fun finishShare() {
     chosenReceiver?.let { runCatching { activity.unregisterReceiver(it) } }
     chosenReceiver = null
+    pendingShare?.resolve(JSObject().put("outcome", if (shareChosen) "shared" else "cancelled"))
+    pendingShare = null
+  }
+
+  /** The activity goes with the chooser still open: the call answers "cancelled" rather than never. */
+  override fun onDestroy() {
+    shareChosen = false
+    finishShare()
   }
 }

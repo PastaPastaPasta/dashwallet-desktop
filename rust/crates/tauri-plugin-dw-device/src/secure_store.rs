@@ -390,8 +390,12 @@ mod ffi {
     pub(super) fn keep() {
         #[cfg(target_os = "android")]
         {
-            std::hint::black_box(Java_org_dash_wallet_device_SecureStoreNative_take as usize);
-            std::hint::black_box(Java_org_dash_wallet_device_SecureStoreNative_deliver as usize);
+            std::hint::black_box(
+                Java_org_dash_wallet_device_SecureStoreNative_take as *const () as usize,
+            );
+            std::hint::black_box(
+                Java_org_dash_wallet_device_SecureStoreNative_deliver as *const () as usize,
+            );
         }
         #[cfg(target_os = "ios")]
         {
@@ -418,7 +422,7 @@ mod ffi {
     #[cfg(target_os = "android")]
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_org_dash_wallet_device_SecureStoreNative_take<'l>(
-        mut env: JNIEnv<'l>,
+        env: JNIEnv<'l>,
         _class: JClass<'l>,
         request: jlong,
     ) -> jbyteArray {
@@ -494,7 +498,11 @@ mod ffi {
     /// `ptr` must be valid for `len` bytes of reads.
     #[cfg(target_os = "ios")]
     #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn dw_secure_store_deliver(request: u64, ptr: *const u8, len: usize) -> bool {
+    pub unsafe extern "C" fn dw_secure_store_deliver(
+        request: u64,
+        ptr: *const u8,
+        len: usize,
+    ) -> bool {
         if ptr.is_null() || len == 0 || len > super::MAX_SECRET {
             return false;
         }
@@ -530,7 +538,10 @@ mod tests {
     #[test]
     fn a_delivery_fills_only_its_open_request_once() {
         let id = transfer::expect();
-        assert!(transfer::take(id).is_none(), "an incoming request is not takeable");
+        assert!(
+            transfer::take(id).is_none(),
+            "an incoming request is not takeable"
+        );
         assert!(!transfer::deliver(id, &[]));
         assert!(!transfer::deliver(id, &[0; MAX_SECRET + 1]));
         assert!(transfer::deliver(id, b"value"));
