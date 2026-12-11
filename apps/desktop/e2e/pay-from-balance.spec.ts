@@ -5,8 +5,8 @@ import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageError
 
 // Pay ▸ To a contact ▸ From (C-funding D-C5, P13–P16) on the fixture backend
 // (src/fixture/payFromBalance.test.ts): the Dash wallet each time, each source with its balance or
-// its reason, a payment from the Platform balance through its confirm and result, and the locked
-// banner an unknown one leaves.
+// its reason, a payment from the Platform or the Shielded balance through its confirm and result,
+// and the locked banner an unknown one leaves.
 
 const world = <T>(page: Page, fn: (w: NonNullable<Window["__dwFixture"]>["world"]) => T) =>
   page.evaluate(`(${fn.toString()})(window.__dwFixture.world)`) as Promise<T>;
@@ -45,7 +45,8 @@ test("PAY-FROM the form opens on the Dash wallet, every source listed with its b
   // Every source can be picked; one that cannot pay says why beside it.
   await expect(from.getByRole("radio", { name: /Mixed/ })).toBeEnabled();
   await expect(page.getByTestId("pay-from-platform-balance")).toHaveText("0.40000000 tDASH");
-  await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("Not available in this version");
+  await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("1.25000000 tDASH");
+  await expect(page.getByTestId("pay-from-shielded-reason")).toHaveCount(0);
   await expect(from.getByRole("radio", { name: /Shielded balance/ })).toBeEnabled();
   // The Dash wallet's form is the one it always was.
   await expect(page.getByTestId("pay-max")).toBeVisible();
@@ -85,6 +86,62 @@ test("PAY-FROM pays a contact from the Platform balance", async ({ page }) => {
   await expect(row.locator(".tx-row-title")).toHaveText("Paid from Platform");
   await expect(row.locator(".tx-row-party")).toHaveText("Bob Builder");
   await expect(row.locator(".tx-row-party")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("PAY-FROM pays a contact from the Shielded balance", async ({ page }) => {
+  const errors = await openBob(page);
+  await page.getByTestId("pay-from-shielded").locator("input").check();
+  await expect(page.getByTestId("pay-problem")).toHaveCount(0);
+  await page.getByTestId("pay-amount").fill("0.1");
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").click();
+  await expect(page.getByTestId("pay-balance-confirm")).toContainText("Send 0.10000000 tDASH to Bob Builder from your Shielded balance.");
+  await expect(page.getByTestId("pay-balance-total")).toContainText("leaves your Shielded balance: 0.10000000 tDASH to Bob Builder");
+  await page.getByTestId("pay-balance-go").click();
+  await authorize(page);
+  await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
+  await expect(page.getByTestId("pay-balance-outcome-text")).toHaveText("The payment is on its way to Bob Builder’s wallet.");
+  await page.getByTestId("pay-balance-done").click();
+  await expect(page.getByTestId("pay-amount")).toHaveValue("");
+  expect(await world(page, (w) => w.pending.shielded!.activity[0])).toMatchObject({ kind: "withdrawal", status: "confirmed", credits: "10000000000", contact: { username: "bob" } });
+  expect(errors).toEqual([]);
+});
+
+test("PAY-FROM a Shielded payment refused for an unrecorded spend can be sent anyway", async ({ page }) => {
+  const errors = await openBob(page);
+  await world(page, (w) => {
+    w.pending.shielded!.unrecorded = [{ activityId: "sh-9", since: 1_700_000_000 }];
+  });
+  await page.getByTestId("pay-from-shielded").locator("input").check();
+  await page.getByTestId("pay-amount").fill("0.1");
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").click();
+  await page.getByTestId("pay-balance-go").click();
+  await authorize(page);
+  await expect(page.getByTestId("pay-balance-refusal")).toHaveText("A shielded payment from before the restart may still go through. Confirm to send anyway.");
+  await expect(page.getByTestId("pay-balance-unrecorded")).toBeVisible();
+  await page.getByTestId("pay-balance-anyway").click();
+  await authorize(page);
+  await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
+  expect(errors).toEqual([]);
+});
+
+test("PAY-FROM a lost Shielded reply settles from the contact's payments, never from Platform activity", async ({ page }) => {
+  const errors = await openBob(page);
+  await page.getByTestId("pay-from-shielded").locator("input").check();
+  await page.getByTestId("pay-amount").fill("0.1");
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").click();
+  // The payout is sent, but its reply is lost.
+  await world(page, (w) => {
+    w.pending.platform!.loseReply = true;
+  });
+  await page.getByTestId("pay-balance-go").click();
+  await authorize(page);
+  await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment status unknown");
+  await page.getByTestId("pay-balance-done").click();
+  await expect(page.getByTestId("pay-lock-resolve")).toHaveText("The payment was sent. You can pay this contact again.");
   expect(errors).toEqual([]);
 });
 
