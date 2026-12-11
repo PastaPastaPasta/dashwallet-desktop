@@ -402,7 +402,7 @@ mod tests {
         );
     }
 
-    /// "abandon … about"'s shielded address (dw-vault `tests/shielded_keys.rs`),
+    /// "abandon … about"'s shielded address (the dw-vault shielded key tests),
     /// and the same address on testnet.
     const SHIELDED: &str =
         "dash1zrlpvqcgyx2rag5d5rkhq0wy69hz3q37xe54xlrreqgp8htpv3gmm2l52gznxha0fd3kq9s4l67rj";
