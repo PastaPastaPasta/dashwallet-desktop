@@ -11,7 +11,8 @@
 //! nothing until the renderer has sent them. What a payment says follows the
 //! renderer's rules: no amount in discreet mode, nor while the vault is
 //! locked (the amounts are sealed then). A tap opens what the notification
-//! is about ([`super::OpenTarget`], carried in the notification's extra).
+//! is about ([`super::OpenTarget`], kept by notification id in
+//! `shell::mobile`).
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -229,7 +230,7 @@ fn request_text(kind: EventKindName, who: &str, texts: &ShellTexts) -> String {
 /// reorder the words around it.
 fn isolated(name: &str) -> String {
     let control = |c: char| matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
-    let rtl = |c: char| matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}' | '\u{10800}'..='\u{10FFF}' | '\u{1E800}'..='\u{1EFFF}');
+    let rtl = |c: char| matches!(c, '\u{200F}' | '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}' | '\u{10800}'..='\u{10FFF}' | '\u{1E800}'..='\u{1EFFF}');
     if !name.chars().any(|c| control(c) || rtl(c)) {
         return name.to_owned();
     }

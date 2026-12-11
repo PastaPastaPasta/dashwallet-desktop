@@ -302,14 +302,22 @@ const SHARED_STAY: Duration = Duration::from_secs(2);
 /// Deletes a shared file once this app has stayed in front for
 /// [`SHARED_STAY`].
 fn forget_shared_if_staying<R: tauri::Runtime>(app: &AppHandle<R>) {
+    let front = FRONT_GENERATION.load(Ordering::SeqCst);
+    let shared = SHARED_GENERATION.load(Ordering::SeqCst);
+    forget_shared_after_stay(app, front, shared);
+}
+
+/// As [`forget_shared_if_staying`] from `front` and `shared`, read before
+/// anything that waits: a later `Suspended` or another share keeps the file.
+fn forget_shared_after_stay<R: tauri::Runtime>(app: &AppHandle<R>, front: u64, shared: u64) {
     if !SHARED_PENDING.load(Ordering::SeqCst) {
         return;
     }
-    let front = FRONT_GENERATION.load(Ordering::SeqCst);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(SHARED_STAY).await;
         if FRONT_GENERATION.load(Ordering::SeqCst) == front
+            && SHARED_GENERATION.load(Ordering::SeqCst) == shared
             && SHARED_PENDING.swap(false, Ordering::SeqCst)
         {
             forget_shared(&app);
@@ -331,9 +339,10 @@ fn forget_shared<R: tauri::Runtime>(app: &AppHandle<R>) {
 }
 
 /// A tap on one of the app's notifications opens what it is about, through
-/// the renderer once it listens. On iOS the notification plugin's event
-/// carries the notification's extra; on Android a tap carries only the
-/// notification's id, which [`remember_target`] keyed.
+/// the renderer once it listens. A tap reports only the notification's id,
+/// which [`remember_target`] keyed: on iOS through the notification plugin's
+/// event, on Android through `DevicePlugin` (the plugin's event carries no
+/// notification there).
 fn notification_taps(app: &AppHandle<Wry>) {
     use tauri_plugin_notification::NotificationExt as _;
     let handle = app.clone();
@@ -343,12 +352,9 @@ fn notification_taps(app: &AppHandle<Wry>) {
             return;
         };
         let id = notification.id();
-        let extra = notification.extra().get(OPEN_EXTRA).cloned();
         let handle = handle.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let target = take_target(&handle, id)
-                .or_else(|| extra.and_then(|v| serde_json::from_value(v).ok()));
-            if let Some(target) = target {
+            if let Some(target) = take_target(&handle, id) {
                 open_tapped(&handle, target);
             }
         });
@@ -389,9 +395,6 @@ fn open_tapped(app: &AppHandle<Wry>, target: super::OpenTarget) {
         shell.send(super::ShellEvent::Open { target });
     }
 }
-
-/// The notification extra that names what a tap opens.
-const OPEN_EXTRA: &str = "dwOpen";
 
 /// Where the latest notifications lead, by id, in the app's cache: an
 /// Android tap reports only the id, also after the process was killed.
@@ -606,16 +609,15 @@ impl NativeDevice for Phone {
             shared_pending(&self.app);
         }
         // Android reports the outcome as this app resumes, which may be only
-        // for a moment before the app the file went to comes up.
+        // for a moment before the app the file went to comes up; and a
+        // "cancelled" may be a choice it heard of too late. Either way the
+        // file goes once the app stays in front (or at `Resumed`).
         let outcome = self.app.dw_device().share(share, &cache);
         if file {
-            if matches!(outcome, Ok(true)) {
-                if self.app.dw_device().foreground().unwrap_or(false) {
-                    forget_shared_if_staying(&self.app);
-                }
-            } else {
-                SHARED_PENDING.store(false, Ordering::SeqCst);
-                forget_shared(&self.app);
+            let front = FRONT_GENERATION.load(Ordering::SeqCst);
+            let shared = SHARED_GENERATION.load(Ordering::SeqCst);
+            if self.app.dw_device().foreground().unwrap_or(false) {
+                forget_shared_after_stay(&self.app, front, shared);
             }
         }
         match outcome {
@@ -704,9 +706,6 @@ impl NativeDevice for Phone {
             builder = builder.body(body);
         }
         remember_target(&self.app, id, target);
-        if let Some(target) = target {
-            builder = builder.extra(OPEN_EXTRA, target);
-        }
         builder.auto_cancel().show().map_err(failed)
     }
 

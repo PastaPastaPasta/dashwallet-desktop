@@ -391,12 +391,13 @@ guard and the CSP (`default-src 'self'`) make true.
 A file for the share sheet (an export: a CSV, a backup, a plaintext key
 export) is copied into the cache's `share/`, the only directory the
 `dwshare` FileProvider serves. `shell::mobile::forget_shared` deletes that
-directory: at once when the sheet is dismissed without a target; once the app
-is back in front and stays there for two seconds after a share (Android
-resumes it for a moment as the chooser closes, before the app the file went to
-comes up and reads it, and reports the chooser's result only then; iOS's sheet
-ends in front); ten minutes after the share as a backstop while the app stays
-away (a frozen background process runs it on return); and at every start.
+directory once the app is back in front and stays there for two seconds after
+the sheet closes, whatever the outcome (Android resumes it for a moment as the
+chooser closes, before the app the file went to comes up and reads it, reports
+the chooser's result only then, and reports a choice it heard of late as a
+cancel; iOS's sheet ends in front); ten minutes after the share as a backstop
+while the app stays away (a frozen background process runs it on return); and
+at every start.
 
 ### Deep links and shortcuts
 
