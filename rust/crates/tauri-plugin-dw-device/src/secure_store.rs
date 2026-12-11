@@ -90,6 +90,7 @@ struct LabelArgs<'a> {
     label: &'a str,
 }
 
+#[cfg(mobile)]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SecretArgs<'a> {
@@ -394,8 +395,8 @@ mod ffi {
         }
         #[cfg(target_os = "ios")]
         {
-            std::hint::black_box(dw_secure_store_take as usize);
-            std::hint::black_box(dw_secure_store_deliver as usize);
+            std::hint::black_box(dw_secure_store_take as *const () as usize);
+            std::hint::black_box(dw_secure_store_deliver as *const () as usize);
         }
     }
 
@@ -517,6 +518,13 @@ mod tests {
         let untaken = transfer::offer(b"other");
         assert!(transfer::finish(untaken).is_none());
         assert!(transfer::take(untaken).is_none());
+    }
+
+    #[test]
+    fn an_empty_reply_reads_as_done_on_both_platforms() {
+        // iOS's invoke.resolve() with no data is null; an empty object too.
+        assert!(serde_json::from_value::<super::Done>(serde_json::Value::Null).is_ok());
+        assert!(serde_json::from_value::<super::Done>(serde_json::json!({})).is_ok());
     }
 
     #[test]

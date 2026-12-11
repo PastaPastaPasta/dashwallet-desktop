@@ -36,28 +36,46 @@ use tauri::{AppHandle, Manager, WebviewWindow, Wry};
 /// Sends every line written to stdout or stderr to the unified log
 /// (`syslog`, which, unlike `NSLog`, never writes back to stderr), from a
 /// thread that reads them through a pipe. Call first, before anything prints.
+/// Under a debugger (stderr is a terminal) the output stays where it is.
+/// A line printed just before the process ends may not reach the log: see
+/// [`log_now`].
 pub fn forward_stdio() {
+    // SAFETY: isatty only inspects the descriptor.
+    if unsafe { libc::isatty(libc::STDERR_FILENO) } == 1 {
+        return;
+    }
     let Ok((reader, writer)) = std::io::pipe() else {
         return;
     };
-    for fd in [libc::STDOUT_FILENO, libc::STDERR_FILENO] {
-        // SAFETY: `writer` is an open descriptor; dup2 replaces fd 1 and 2 with copies of it.
-        if unsafe { libc::dup2(writer.as_raw_fd(), fd) } < 0 {
-            return;
-        }
-    }
-    drop(writer);
-    let _ = std::thread::Builder::new()
+    // The reader first: with fd 1 and 2 on a pipe nobody reads, a print
+    // would block, or end the app with SIGPIPE.
+    let spawned = std::thread::Builder::new()
         .name("stdio-to-log".into())
         .spawn(move || {
             for line in BufReader::new(reader).split(b'\n').map_while(Result::ok) {
-                let Ok(line) = CString::new(line) else {
-                    continue;
-                };
-                // SAFETY: a "%s" format with one NUL-terminated string argument.
-                unsafe { libc::syslog(libc::LOG_NOTICE, c"%s".as_ptr(), line.as_ptr()) };
+                log_bytes(line);
             }
         });
+    if spawned.is_err() {
+        return;
+    }
+    for fd in [libc::STDOUT_FILENO, libc::STDERR_FILENO] {
+        // SAFETY: `writer` is an open descriptor; dup2 replaces fd 1 or 2 with a copy of it.
+        unsafe { libc::dup2(writer.as_raw_fd(), fd) };
+    }
+}
+
+/// Logs `line` at once, for a message printed just before the process ends.
+pub fn log_now(line: &str) {
+    log_bytes(line.as_bytes().to_vec());
+}
+
+fn log_bytes(line: Vec<u8>) {
+    let Ok(line) = CString::new(line) else {
+        return;
+    };
+    // SAFETY: a "%s" format with one NUL-terminated string argument.
+    unsafe { libc::syslog(libc::LOG_NOTICE, c"%s".as_ptr(), line.as_ptr()) };
 }
 
 /// The window the back swipe goes back in.
@@ -113,6 +131,9 @@ unsafe impl Encode for CGRect {
 const BACK_EDGE: f64 = 24.0;
 const BACK_DISTANCE: f64 = 60.0;
 const BACK_VELOCITY: f64 = 400.0;
+/// How far above the bottom edge (points) a keyboard may end and still be
+/// docked.
+const DOCKED_GAP: f64 = 60.0;
 /// `UIGestureRecognizerStateEnded`.
 const ENDED: isize = 3;
 
@@ -157,7 +178,8 @@ define_class!(
         }
 
         /// UIKeyboardWillChangeFrameNotification: the web view's bottom edge
-        /// follows the keyboard's top edge (the parent's bottom when it hides).
+        /// follows a docked keyboard's top edge (the parent's bottom when it
+        /// hides, floats or is split on an iPad).
         #[unsafe(method(keyboardWillChangeFrame:))]
         fn keyboard_will_change_frame(&self, note: &AnyObject) {
             // SAFETY: the notification's userInfo holds an NSValue of a CGRect in
@@ -173,10 +195,25 @@ define_class!(
                     msg_send![info, objectForKey: ns_string(c"UIKeyboardFrameEndUserInfoKey")];
                 let Some(value) = value.as_ref() else { return };
                 let end: CGRect = msg_send![value, CGRectValue];
-                let end: CGRect = msg_send![host, convertRect: end, fromView: ptr::null_mut::<AnyObject>()];
+                // The frame is in screen coordinates; a window in Split View or Stage
+                // Manager does not start at the screen's origin.
+                let window: *mut AnyObject = msg_send![host, window];
+                let Some(window) = window.as_ref() else { return };
+                let screen: *mut AnyObject = msg_send![window, screen];
+                let Some(screen) = screen.as_ref() else { return };
+                let space: *mut AnyObject = msg_send![screen, coordinateSpace];
+                let end: CGRect = msg_send![host, convertRect: end, fromCoordinateSpace: space];
                 let bounds: CGRect = msg_send![host, bounds];
                 let bottom = bounds.origin.y + bounds.size.height;
-                let covered = (bottom - end.origin.y).clamp(0.0, bounds.size.height);
+                // Only a keyboard at the bottom edge covers the page. iOS floats the
+                // accessory bar of a hardware keyboard a little above it; an iPad's
+                // floating keyboard sits far higher.
+                let docked = end.origin.y + end.size.height >= bottom - DOCKED_GAP;
+                let covered = if docked {
+                    (bottom - end.origin.y).clamp(0.0, bounds.size.height)
+                } else {
+                    0.0
+                };
                 let frame = CGRect {
                     origin: bounds.origin,
                     size: CGSize { width: bounds.size.width, height: bounds.size.height - covered },
@@ -209,6 +246,8 @@ unsafe fn configure(webview: *mut c_void) {
         let () = msg_send![&*recognizer, setDelegate: &*shell];
         let () = msg_send![host, addGestureRecognizer: &*recognizer];
 
+        // Kept for as long as the app runs, like the observer that reads it.
+        let _: *mut AnyObject = msg_send![view, retain];
         WEB_VIEW.store(webview, Ordering::Relaxed);
         let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
         let () = msg_send![

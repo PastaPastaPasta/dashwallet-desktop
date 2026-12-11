@@ -50,6 +50,7 @@
 :where([data-layout="compact"]) :where(input, textarea, [contenteditable]) {
   -webkit-user-select: text;
   user-select: text;
+  -webkit-touch-callout: default;
 }
 
 /* Fields at 16 px or more where nothing sets their size: a smaller font makes iOS zoom the page on

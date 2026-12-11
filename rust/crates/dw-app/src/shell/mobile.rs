@@ -66,6 +66,9 @@ pub fn run() {
     .build(crate::app_context())
     .unwrap_or_else(|e| {
         eprintln!("dashpay: could not start: {e}");
+        // The forwarding thread may not log it before the process ends.
+        #[cfg(target_os = "ios")]
+        super::ios::log_now(&format!("dashpay: could not start: {e}"));
         std::process::exit(1);
     });
     crate::startup_phase(started, "built");

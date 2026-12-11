@@ -195,8 +195,12 @@ exists (`RunEvent::Ready`):
   watches (`cancelsTouchesInView = NO`, recognised with the page's own
   gestures); a `UIScreenEdgePanGestureRecognizer` there never fired. There is
   no interactive slide: the page changes when the finger lifts.
-- **Keyboard.** The web view's bottom edge follows the keyboard's top edge
-  (`UIKeyboardWillChangeFrameNotification`), as Android's `adjustResize` does.
+- **Keyboard.** The web view's bottom edge follows a docked keyboard's top
+  edge (`UIKeyboardWillChangeFrameNotification`, in screen coordinates, so
+  Split View and Stage Manager work; an iPad's floating keyboard leaves it
+  alone), as Android's `adjustResize` does. As on Android, the renderer's
+  `--keyboard-inset` then stays unset, so the rules keyed on it (the tab bar
+  stepping aside, the lock screen hiding its logo) do not apply on a phone.
   Left under the keyboard, WebKit scrolls the whole document to show the
   field: the top bar leaves the screen and a pinned action goes under the
   keyboard. The accessory bar (previous, next, done) stays: a decimal pad has

@@ -77,16 +77,6 @@ export interface DeviceBridge {
   scan?(): Promise<string[] | null>;
   /** Sets the colour of the OS status bar's icons (clock, battery) over the page. */
   statusBar?(style: StatusBarStyle): Promise<void>;
-  /** Shows the OS biometric prompt and, once the user passes it, returns the wallet's passphrase
-   * from the OS keystore; `null` when the user cancelled or nothing is stored for the wallet. */
-  biometricPassphrase?(walletId: string, reason: string): Promise<string | null>;
-  /** Whether a passphrase is kept for the wallet (no prompt). */
-  hasBiometricPassphrase?(walletId: string): Promise<boolean>;
-  /** Keeps the wallet's passphrase in the OS keystore behind the biometric prompt; `false` when the
-   * user cancelled the prompt. */
-  storeBiometricPassphrase?(walletId: string, passphrase: string): Promise<boolean>;
-  /** Deletes the kept passphrase; nothing kept is fine. */
-  removeBiometricPassphrase?(walletId: string): Promise<void>;
   openMaps?(query: string): Promise<void>;
   notifications?(ask: boolean): Promise<NotificationPermission>;
   notify?(title: string, body: string): Promise<void>;
