@@ -131,6 +131,8 @@ tauri-plugin-single-instance = "2.5"
 # Links open in the system browser through the OS (an Android intent,
 # UIApplication on iOS), from Rust only: no capability grants its commands.
 tauri-plugin-opener = "2"
+# Our own OS shims (Kotlin, Swift): system chrome, share, screen protection, …
+tauri-plugin-dw-device = { workspace = true }
 
 [dev-dependencies]
 # Test certificate chains and http to a loopback stub (api/bip70_tests.rs).
