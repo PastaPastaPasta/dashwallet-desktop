@@ -430,6 +430,8 @@ export function WalletSwitcher({
         <WalletName className="toolbar-wallet-name" name={displayName} />
         <ChevronIcon open={open} />
       </button>
+      {/* A phone draws the menu as a bottom sheet over this scrim; a tap on it closes the menu. */}
+      {open && <div className="compact-only wallet-menu-scrim" aria-hidden="true" onClick={() => close({ refocus: false })} />}
       {open && (
         <div
           ref={menuRef}

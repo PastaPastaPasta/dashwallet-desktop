@@ -2,6 +2,7 @@
 // about 1.5 s after the copy worked. The toast stays (copyWithToast).
 
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { device } from "../app/device";
 import { useT } from "../i18n";
 import { DashButton } from "./basics";
 import { iconFiles } from "./icons";
@@ -18,6 +19,7 @@ export function useCopy(ms: number = COPIED_MS): { copied: boolean; copy: (text:
   const copy = useCallback(
     async (text: string) => {
       const ok = await copyWithToast(text);
+      device.haptic(ok ? "success" : "error");
       window.clearTimeout(timer.current);
       setCopied(ok);
       if (ok) timer.current = window.setTimeout(() => setCopied(false), ms);

@@ -67,6 +67,8 @@ describe("the stacking scale", () => {
       ['[data-layout="compact"] .action-bar', ["var(--z-sticky)"]],
       ['[data-layout="compact"] .compact-topbar .wallet-menu', ["var(--z-menu)"]],
       ['[data-layout="compact"] .pushed-pane', ["var(--z-sticky)"]],
+      ['[data-layout="compact"] .wallet-menu-scrim', ["var(--z-menu)"]],
+      ['[data-layout="compact"][style*="--keyboard-inset"] .phrase-suggestions', ["var(--z-popover)"]],
     ]);
   });
 });
