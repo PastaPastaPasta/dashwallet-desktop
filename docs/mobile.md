@@ -183,28 +183,37 @@ xcrun simctl launch $udid org.dash.wallet.mobile
 
 ### The web view on iOS
 
-`shell/ios.rs` sets what Tauri's config does not reach, once the main window
-exists (`RunEvent::Ready`):
+`shell/ios.rs` and tauri-plugin-dw-device's `DevicePlugin.swift` set what
+Tauri's config does not reach:
 
-- **Back swipe.** A pan that starts within 24 pt of the left edge and goes
-  right runs `history.back()`, which `app/navigation.ts`'s guard entry turns
-  into `goBack()` (sheet, page, then Home), as Android's back does. WebKit's
-  own back swipe (`allowsBackForwardNavigationGestures`) stays off: it skips
-  history entries a script pushed outside a tap, which the guard entry often
-  is, so it never starts. The pan sits on the web view's parent and only
-  watches (`cancelsTouchesInView = NO`, recognised with the page's own
-  gestures); a `UIScreenEdgePanGestureRecognizer` there never fired. There is
-  no interactive slide: the page changes when the finger lifts.
-- **Keyboard.** The web view's bottom edge follows a docked keyboard's top
-  edge (`UIKeyboardWillChangeFrameNotification`, in screen coordinates, so
-  Split View and Stage Manager work; an iPad's floating keyboard leaves it
-  alone), as Android's `adjustResize` does. As on Android, the renderer's
-  `--keyboard-inset` then stays unset, so the rules keyed on it (the tab bar
-  stepping aside, the lock screen hiding its logo) do not apply on a phone.
-  Left under the keyboard, WebKit scrolls the whole document to show the
-  field: the top bar leaves the screen and a pinned action goes under the
-  keyboard. The accessory bar (previous, next, done) stays: a decimal pad has
-  no return key, and a tap outside a field does not close the keyboard.
+- **Back swipe** (`DevicePlugin.swift`). A pan from within 24 pt of the left
+  edge moves a snapshot of the page with the finger over the canvas colour;
+  past a third of the width or a flick it runs `history.back()`, which
+  `app/navigation.ts`'s guard entry turns into `goBack()`, and the snapshot
+  slides away; otherwise it slides back. It starts only while the web view
+  can go back, and as on iOS a tab's root has none: the renderer marks what
+  back would do (`data-back` on `<html>`: `sheet`, `page` or `tab`) and the
+  swipe drops a `tab`. WebKit's own swipe (`allowsBackForwardNavigationGestures`)
+  stays off: it skips history entries a script pushed outside a tap, which
+  the guard entry often is. A `UIScreenEdgePanGestureRecognizer` on the web
+  view's parent never fired; the pan only watches (`cancelsTouchesInView =
+  NO`) and recognises with the page's own gestures.
+- **Keyboard.** On iOS 17+ the keyboard layout guide ends the web view at the
+  keyboard's top edge (`DevicePlugin.swift`), including a hardware keyboard's
+  floating bar; earlier systems resize it on
+  `UIKeyboardWillChangeFrameNotification` (`shell/ios.rs`, docked keyboards
+  only). Left under the keyboard, WebKit scrolls the whole document to show
+  the field: the top bar leaves the screen and a pinned action goes under the
+  keyboard. The page's visual viewport then says nothing, so the plugin marks
+  `data-keyboard` on `<html>` while a keyboard is up, and the phone layout's
+  keyboard rules (the tab bar stepping aside, the lock screen hiding its
+  logo) key on it as well as on `--keyboard-inset`. The accessory bar stays:
+  a decimal pad has no return key.
+- **Text size.** `device_info.textScale` is the Dynamic Type scale; the phone
+  layout follows it up to 1.5× (`MAX_TEXT_SCALE` in `app/device.ts`), past
+  which its fixed bars and sheets no longer fit.
+- **Paste.** WKWebView answers `navigator.clipboard.readText()` with the
+  system Paste bubble; `device_info.capabilities.pasteText` says so on iOS.
 - **Launch.** The launch screen, the web view and its parent are
   `LaunchBackground` (`Assets.xcassets`): the renderer's canvas, `#F7F7F7` in
   light and `#141519` in dark. Nothing flashes white or black before the page

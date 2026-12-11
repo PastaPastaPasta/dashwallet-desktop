@@ -21,6 +21,12 @@ describe("the amount field's error", () => {
     expect(amountFieldError(1, "not an amount")).toBeNull();
     expect(amountFieldError(undefined, "not an amount")).toBeNull();
   });
+
+  it("does not refuse a zero still being typed on its way to 0.01", () => {
+    for (const text of ["0", "0.", "0.0", ",0", "00.000"]) expect(amountFieldError(0, "not an amount", text), text).toBeNull();
+    expect(amountFieldError(0, "not an amount", "-0")).toBe("The amount to pay must be larger than 0.");
+    expect(amountFieldError(-100_000_000, "not an amount", "-1")).toBe("The amount to pay must be larger than 0.");
+  });
 });
 
 describe("a payment that outlives its form", () => {

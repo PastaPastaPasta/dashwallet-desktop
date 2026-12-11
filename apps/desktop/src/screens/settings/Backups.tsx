@@ -40,6 +40,7 @@ function useKeptSheet<M>(sheet: NonNullable<BackupsSheet>, make: () => M, holds:
 const KEEP_CHOICES = Array.from({ length: 11 }, (_, i) => i);
 
 export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }) {
+  const t = useT();
   const wallets = useWallets();
   const [sheet, setSheet] = useState<BackupsSheet>(() => keptAcrossLock<Kept<unknown>>(SLOT)?.sheet ?? null);
   const [selection, setSelection] = useState<{ activeWalletId: string | null; walletId: string | null }>({ activeWalletId, walletId: null });
@@ -89,7 +90,7 @@ export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }
       <AutomaticBackupsCard names={new Map((wallets.data ?? []).map((w) => [w.walletId, walletDisplayName(w)]))} own={own} onBackUp={(wallet) => setSheet({ kind: "backup", wallet })} />
       {!restoreOnly && (
         <SettingsCard title="Import" testId="settings-import-card">
-          <Hint>A DashPay Desktop backup, a Dash Core dumpwallet file or wallet.dat, or raw keys.</Hint>
+          <Hint>{t("settings.backups.importHint")}</Hint>
           <div className="card-actions">
             <DashButton variant="tintedBlue" data-testid="settings-import-file" onClick={() => setSheet({ kind: "importFile" })}>
               Import a wallet file…
