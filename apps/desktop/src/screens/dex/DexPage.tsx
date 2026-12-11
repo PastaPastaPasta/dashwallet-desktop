@@ -1264,10 +1264,6 @@ export function SellFlow({
                   </div>
                 )}
 
-              <div className="dex-banner dex-banner-info">
-                {quote.provider === "near" ? t("dex.route.nearDesc") : t("dex.route.mayaDesc")}
-              </div>
-
               {txProblem && <p className="form-problem" role="alert">{txProblem}</p>}
               {!quoteIsLive && (
                 <p className="form-problem" role="alert" data-testid="dex-sell-quote-expired">{t("dex.sell.quoteExpired")}</p>

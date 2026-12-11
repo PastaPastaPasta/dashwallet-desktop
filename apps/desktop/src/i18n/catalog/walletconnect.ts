@@ -7,7 +7,7 @@ export const walletconnect = {
   mainnetUnavailable: "WalletConnect is available on testnet only.",
   notConfigured: "WalletConnect is not configured.",
   notConfiguredHint: "Set DW_WALLETCONNECT_PROJECT_ID before launching DashPay Desktop to connect to the relay.",
-  intro: "Connect your DashPay username to apps on Dash's test network, and sign in to them without a password.",
+  intro: "Sign in to Dash testnet apps with your DashPay username.",
   uriLabel: "App link",
   /** A phone's first way to pair: the app's QR code. */
   scan: "Scan the app's QR code",

@@ -431,7 +431,7 @@ export const masternodes = {
     emptyText:
       "Masternodes registered with this wallet's keys show up here. You can also track any masternode by its IP address or ProTx hash.",
     /** `amount`: the collateral, 1,000 in English. */
-    emptyCoin: "This wallet holds a {amount} Dash output that can be a masternode collateral.",
+    emptyCoin: "You have {amount} Dash that can be a masternode collateral.",
     emptyPoints: {
       own: { title: "Own one", text: "Lock {amount} Dash ({evonode} for an evonode) as collateral. It stays in your wallet." },
       runs: { title: "Someone runs it", text: "A hosting provider, or you, runs the server." },
@@ -451,7 +451,7 @@ export const masternodes = {
     /** After the banned text, only when Change keys or payout is offered. */
     bannedMove: "To move to another operator, use Change keys or payout.",
     bannedTextSeen:
-      "Banned since {date}: the server stopped working. Ask your operator to fix it and send a service update.",
+      "The server stopped working on {date}. Ask your operator to fix it and send a service update.",
     vote: "Vote on proposals",
     voteWatchOnly: "Voting needs the wallet that holds the voting keys",
     voteBanned: "A banned masternode can't vote",
@@ -472,7 +472,7 @@ export const masternodes = {
     sharedPayout: "Matched by payout address: masternodes that share it show the same payments.",
     flaggedHeading: "Payments to this payout address (may include shared-masternode payouts)",
     payoutsHeading: "Payouts, last 30 days",
-    payoutProvenance: "from this wallet's registration records; a change made elsewhere wouldn't show here",
+    payoutProvenance: "from this wallet's records; changes made elsewhere don't show here",
     /** A payout group's line: its total, then how many payments. */
     payoutsIn: { one: "{amount} in {count} payment", other: "{amount} in {count} payments" },
     kind: { masternode: "Masternode", evonode: "Evonode" },
@@ -1007,8 +1007,8 @@ export const masternodes = {
     tryAgain: "Try again",
     /** `changes` is `count` less one: the first vote is not a change. */
     limitNote: {
-      one: "Each masternode has {count} votes per username: its first vote and {changes} changes. This wallet counts the votes it sent, so votes sent from another wallet aren't included.",
-      other: "Each masternode has {count} votes per username: its first vote and {changes} changes. This wallet counts the votes it sent, so votes sent from another wallet aren't included.",
+      one: "Each masternode has {count} votes per username: its first vote and {changes} changes. Votes sent from another wallet aren't counted.",
+      other: "Each masternode has {count} votes per username: its first vote and {changes} changes. Votes sent from another wallet aren't counted.",
     },
     privacy: "Voting with several masternodes at once shows they have one owner.",
     partial: "Only the first 100 contenders can get votes.",
@@ -1735,8 +1735,8 @@ export const masternodes = {
     title: "Masternode keys",
     /** The Masternodes tab's More menu item that opens the sheet. */
     open: "Masternode keys",
-    intro: "Keys this wallet derives for masternodes it registers.",
-    matchedCount: { one: "{count} matched to a known masternode.", other: "{count} matched to known masternodes." },
+    intro: "Masternode keys from this wallet.",
+    matchedCount: { one: "{count} matches a known masternode.", other: "{count} match known masternodes." },
     roles: { owner: "Owner", voting: "Voting", operator: "Operator", platform_node: "Platform node" },
     rolesLabel: "Key role",
     loading: "Loading keys…",

@@ -24,8 +24,6 @@ export const dex = {
     bestRate: "Best rate",
     halted: "Halted",
     sellOnly: "Sell only",
-    nearDesc: "This is an ordinary Dash payment to the swap's deposit address.",
-    mayaDesc: "This Dash payment carries the swap's note, and its change comes back to the same address.",
   },
   picker: {
     unverified: "Unverified",

@@ -78,7 +78,7 @@ export const settings = {
     title: "Privacy",
     contactPictures: "Load contact pictures",
     contactPicturesHint:
-      "Turned off, contacts show initials and no pictures are fetched.",
+      "Off: contacts show initials instead.",
     usernameInRequests: "Include my username in payment requests",
     usernameInRequestsHint:
       "Your Receive code and new requests show your username.",

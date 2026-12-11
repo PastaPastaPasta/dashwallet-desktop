@@ -66,7 +66,7 @@ test.describe("Dropped payments", () => {
         [2, "open Tools and set Wallet birth height to 2103500 or lower."],
         [3, "if the payment that funded them confirms."],
         [4, "open What can I do? under the held amount on Home."],
-        [5, "because it was never valid, so it can never confirm. It no longer counts toward your balance."],
+        [5, "was never valid. It no longer counts toward your balance."],
       ];
       for (const [i, line] of lines) {
         await expect(row(page, i)).toContainText("Dropped");

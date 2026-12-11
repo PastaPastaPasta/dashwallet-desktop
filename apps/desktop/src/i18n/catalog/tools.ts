@@ -211,7 +211,7 @@ export const tools = {
   },
   repair: {
     rescanTitle: "Rescan",
-    rescanHint: "Looks through the blocks again for this wallet's payments. Use it when a payment is missing.",
+    rescanHint: "Use this when a payment is missing.",
     rescanProgress: "Rescan progress",
     rescanning: "Rescanning…",
     fromBirth: "From the wallet's birth",

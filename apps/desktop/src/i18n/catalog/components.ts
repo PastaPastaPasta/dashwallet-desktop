@@ -171,7 +171,7 @@ export const components = {
     historyStopped: { title: "Syncing has stopped", message: "Payments show up here once the wallet is syncing again." },
     historyUnreadable: { title: "Could not tell whether the wallet has caught up", message: "Payments show up here once that can be checked." },
     activityFiltered: { title: "Nothing matches these filters", message: "Try a different search, or show every transaction." },
-    contacts: { title: "No contacts yet", message: "Search for a user by their username to send them a contact request." },
+    contacts: { title: "No contacts yet", message: "Find friends by their username." },
     notifications: { title: "No notifications yet", message: "Contact requests and payments from your contacts show up here." },
     notificationsNoIdentity: { title: "No notifications yet", message: "Create a username to get contact requests and payments from contacts." },
     addressSend: { title: "No sending addresses yet", message: "Save an address you pay often." },
