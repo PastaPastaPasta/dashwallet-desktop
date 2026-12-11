@@ -160,6 +160,7 @@ function Confirm({ state, received, protection, onClose }: { state: ReturnType<t
   const t = useT();
   const { model, understood, setUnderstood, reset } = state;
   const statementId = useId();
+  const noticeId = useId();
   const understand = useRef<HTMLInputElement>(null);
   const working = model.lock.working || model.step === "working";
   const blocked = !understood || !(protection === "on" || protection === "unavailable");
@@ -179,11 +180,11 @@ function Confirm({ state, received, protection, onClose }: { state: ReturnType<t
       <div className="fundraising-stack">
         <div aria-live="polite">
           {received === null ? (
-            <p className="sheet-warning" role="note" data-testid="fundraising-checking">
+            <p id={noticeId} className="sheet-warning" role="note" data-testid="fundraising-checking">
               {t(`${P}.checking`)}
             </p>
           ) : received > 0 ? (
-            <p className="sheet-warning" role="note" data-testid="fundraising-history">
+            <p id={noticeId} className="sheet-warning" role="note" data-testid="fundraising-history">
               {t(`${P}.received`, { count: received })}
             </p>
           ) : (
@@ -223,7 +224,7 @@ function Confirm({ state, received, protection, onClose }: { state: ReturnType<t
           ref={understand}
           type="checkbox"
           data-autofocus
-          aria-describedby={statementId}
+          aria-describedby={received === null || received > 0 ? `${statementId} ${noticeId}` : statementId}
           data-testid="fundraising-understand" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
         {t(`${P}.understand`)}
       </label>

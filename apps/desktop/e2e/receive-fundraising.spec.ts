@@ -65,6 +65,7 @@ test("showing the key takes the statement, the tick and the passphrase; Hide dro
     "This wallet's Shielded balance has been used before: there are 3 past payments and change amounts the key would show too. Create a separate wallet for the fundraiser.",
   );
   await expect(sheet.getByTestId("fundraising-checking")).toHaveCount(0);
+  await expect(sheet.getByTestId("fundraising-understand")).toHaveAccessibleDescription(/has been used before: there are 3 past payments and change amounts the key would show too\.( |$)/);
   await expect(sheet.getByTestId("fundraising-protection-on")).toHaveText("While the key is shown, this window is kept out of screenshots and screen sharing.");
   await expect(sheet.getByTestId("protection-unavailable")).toHaveCount(0);
   const field = sheet.getByTestId("fundraising-passphrase-form").getByLabel("Passphrase");
@@ -261,6 +262,8 @@ test("a wallet with no Shielded payments yet is steered to a separate wallet, an
   await sheet.getByTestId("fundraising-show-key").click();
   await expect(sheet.getByTestId("fundraising-history")).toHaveCount(0);
   await expect(sheet.getByTestId("fundraising-separate")).toHaveText("Best is a wallet made only for the fundraiser, so the key shows nothing else.");
+  await expect(sheet.getByTestId("fundraising-understand")).toHaveAccessibleDescription(/^It shows the amount, time and message/);
+  await expect(sheet.getByTestId("fundraising-understand")).not.toHaveAccessibleDescription(/Best is a wallet|has been used before|Still checking/);
   await sheet.getByTestId("fundraising-create-wallet").click();
   await expect(sheet).toHaveCount(0);
   await expect(page.getByTestId("onboarding")).toBeVisible();
@@ -280,6 +283,7 @@ for (const { name, size } of SIZES) test(`while no scan has completed the sheet 
   expect(await seriousAxeViolations(page)).toEqual([]);
   // The reveal stays available behind the cautious warning, and its controls do not shift when the count arrives.
   const understand = sheet.getByTestId("fundraising-understand");
+  await expect(understand).toHaveAccessibleDescription(/Still checking what this wallet's Shielded balance has received\./);
   await understand.check();
   await expect(sheet.getByTestId("fundraising-passphrase-form").getByLabel("Passphrase")).toBeEnabled();
   const topBefore = (await understand.boundingBox())!.y;
@@ -294,6 +298,8 @@ for (const { name, size } of SIZES) test(`while no scan has completed the sheet 
     { timeout: 15_000 },
   );
   await expect(sheet.getByTestId("fundraising-checking")).toHaveCount(0);
+  await expect(understand).toHaveAccessibleDescription(/there is 1 past payment the key would show too\./);
+  await expect(understand).not.toHaveAccessibleDescription(/Still checking/);
   await expect(understand).toBeChecked();
   expect(Math.abs((await understand.boundingBox())!.y - topBefore)).toBeLessThanOrEqual(0.5);
   expect(await page.content()).not.toContain(FUNDRAISING_KEY);
