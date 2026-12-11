@@ -15,7 +15,6 @@ export interface Choice {
 }
 
 export interface ActiveFilter {
-  id: string;
   label: string;
   onRemove: () => void;
   testId: string;
@@ -62,7 +61,7 @@ export function ActiveFilters({ filters, onClearAll }: { filters: ActiveFilter[]
     <div className="compact-only active-filters" role="group" aria-label={t("activity.list.filter")} data-testid="tx-active-filters">
       {filters.map((f) => (
         <button
-          key={f.id}
+          key={f.testId}
           type="button"
           className="active-filter"
           aria-label={t("activity.list.removeFilter", { name: f.label })}

@@ -3,7 +3,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useBackend } from "../api/queries";
-import { device } from "../app/device";
+import { device, type DeviceOs } from "../app/device";
 import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { DashButton } from "./basics";
@@ -16,7 +16,9 @@ const DENIED_HELP = {
   windows: "components.camera.deniedWindows",
   ios: "components.camera.deniedIos",
   android: "components.camera.deniedAndroid",
-} as const;
+  linux: "components.camera.deniedLinux",
+  web: "components.camera.deniedLinux",
+} as const satisfies Record<DeviceOs, string>;
 
 /** The camera's live preview; `onCodes` gets the first frame's codes, as an image's. */
 export function CameraScanSheet({ testId, onClose, onCodes }: { testId: string; onClose: () => void; onCodes: (texts: string[]) => void }) {
@@ -104,7 +106,7 @@ function CameraMessage({ state, testId }: { state: CameraState; testId: string }
   switch (state.kind) {
     case "denied":
       title = t("components.camera.denied");
-      detail = t(device.info.os in DENIED_HELP ? DENIED_HELP[device.info.os as keyof typeof DENIED_HELP] : "components.camera.deniedLinux");
+      detail = t(DENIED_HELP[device.info.os]);
       break;
     case "noCamera":
       title = t("components.camera.noCamera");

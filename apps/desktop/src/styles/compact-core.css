@@ -71,7 +71,7 @@
   list-style: none;
 }
 
-[data-layout="compact"] .overflow-list > li + li {
+[data-layout="compact"] :is(.overflow-list, .tx-detail-links) > li + li {
   border-top: 1px solid var(--dw-role-separator);
 }
 
@@ -138,6 +138,10 @@
   display: none;
 }
 
+[data-layout="compact"] :is(.active-filters, .page-overview .hero-breakdown, .phrase-suggestions)::-webkit-scrollbar {
+  display: none;
+}
+
 /* The filters that are on, as chips that remove themselves; they scroll sideways on one line. */
 [data-layout="compact"] .active-filters {
   display: flex;
@@ -147,10 +151,9 @@
   scrollbar-width: none;
   margin-inline: calc(-1 * var(--compact-gutter-start)) calc(-1 * var(--compact-gutter-end));
   padding-inline: var(--compact-gutter-start) var(--compact-gutter-end);
-}
-
-[data-layout="compact"] .active-filters::-webkit-scrollbar {
-  display: none;
+  /* Room above and below for the chips' 44 pt press, which the strip's scroll would clip. */
+  margin-block: -5px;
+  padding-block: 5px; /* (44 - 34) / 2 */
 }
 
 [data-layout="compact"] .active-filter,
@@ -191,6 +194,8 @@
 }
 
 [data-layout="compact"] .active-filter-clear {
+  height: var(--compact-tap);
+  margin-block: calc((34px - var(--compact-tap)) / 2);
   padding-inline: var(--dw-space-m);
   background: transparent;
   color: var(--dw-role-accent);
@@ -233,7 +238,7 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  min-height: 40px;
+  min-height: var(--compact-tap);
   padding: 0 var(--dw-space-l);
   border-radius: var(--dw-radius-capsule);
   background: var(--dw-role-neutral-tint);
@@ -537,7 +542,6 @@
 
 [data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field textarea {
   field-sizing: content;
-  min-height: var(--compact-tap);
   max-height: 160px;
   resize: none;
 }
@@ -565,10 +569,6 @@
   padding: 0 var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
   list-style: none;
-}
-
-[data-layout="compact"] .tx-detail-links > li + li {
-  border-top: 1px solid var(--dw-role-separator);
 }
 
 [data-layout="compact"] .tx-detail-link {
@@ -646,45 +646,8 @@
   margin-bottom: var(--dw-space-xs);
 }
 
-/* The wallet the screen unlocks: its letter and name, as the switcher shows it. */
-[data-layout="compact"] .lock-wallet {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--dw-space-s);
-  margin: var(--dw-space-xl) 0 0;
-}
-
-[data-layout="compact"] .lock-wallet-avatar {
-  display: grid;
-  place-items: center;
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--dw-role-text-on-hero) 18%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dw-role-text-on-hero) 30%, transparent);
-  font-size: var(--dw-type-title2-size);
-  font-weight: var(--dw-type-title2-weight);
-}
-
-[data-layout="compact"] .lock-wallet-name {
-  max-width: 100%;
-  overflow: hidden;
-  font-size: var(--dw-type-title3-size);
-  font-weight: var(--dw-type-title3-weight);
-  line-height: var(--dw-type-title3-line);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* With the wallet named, the title is for assistive tech; the prompt says what to do. */
-[data-layout="compact"] .lock-column:has(.lock-wallet) .lock-title {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+[data-layout="compact"] .lock-title {
+  margin-top: var(--dw-space-xxl);
 }
 
 [data-layout="compact"] .lock-prompt {
@@ -778,7 +741,7 @@
   padding-top: calc(var(--safe-top) + var(--dw-space-l));
 }
 
-[data-layout="compact"] .lock-form [data-testid="lock-submit"]:disabled {
+[data-layout="compact"] .lock-form .dash-button[data-testid="lock-submit"]:disabled {
   background: color-mix(in srgb, var(--dw-role-text-on-hero) 16%, transparent);
   color: color-mix(in srgb, var(--dw-role-text-on-hero) 60%, transparent);
 }
@@ -813,18 +776,11 @@
   border-radius: var(--dw-radius-standard);
 }
 
-[data-layout="compact"] .page-overview .hero-breakdown::-webkit-scrollbar {
-  display: none;
-}
-
 /* Each pool takes the width its amount needs, and they share what is left; past the screen's
    width the strip scrolls sideways rather than cutting an amount. */
 [data-layout="compact"] .page-overview .hero-breakdown > :is(.breakdown-cell, .breakdown-slot) {
-  flex: 1 0 auto;
-}
-
-[data-layout="compact"] .page-overview .hero-breakdown > :is(.breakdown-cell, .breakdown-slot) {
   position: relative;
+  flex: 1 0 auto;
 }
 
 [data-layout="compact"] .page-overview .hero-breakdown .breakdown-cell {
@@ -891,12 +847,11 @@
   inset: 0;
   z-index: var(--z-menu);
   background: var(--dw-role-overlay);
-  animation: core-fade-in 200ms ease-out;
+  animation: compact-fade 200ms ease-out;
 }
 
 [data-layout="compact"] .compact-topbar .wallet-menu {
   inset: auto 0 0;
-  top: auto;
   max-height: min(75dvh, calc(100dvh - var(--safe-top) - var(--dw-layout-compact-top-bar-height)));
   padding: calc(var(--dw-space-xl) + var(--dw-space-xs)) max(var(--dw-space-s), var(--safe-right)) calc(var(--dw-space-l) + var(--safe-bottom)) max(var(--dw-space-s), var(--safe-left));
   border: 0;
@@ -926,12 +881,6 @@
 
 [data-layout="compact"] .compact-topbar .wallet-menu-action {
   color: var(--dw-role-accent);
-}
-
-@keyframes core-fade-in {
-  from {
-    opacity: 0;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1020,11 +969,6 @@
 }
 
 [data-layout="compact"] [data-testid="onboarding-welcome"] > .welcome-art + .onboarding-title {
-  margin-top: var(--dw-space-l);
-}
-
-[data-layout="compact"] [data-testid="onboarding-welcome"] > .welcome-art + :first-child,
-[data-layout="compact"] [data-testid="onboarding-welcome"]:has(> .welcome-art) > .onboarding-title {
   margin-top: var(--dw-space-l);
 }
 
@@ -1145,10 +1089,6 @@
   scrollbar-width: none;
 }
 
-[data-layout="compact"] .phrase-suggestions::-webkit-scrollbar {
-  display: none;
-}
-
 [data-layout="compact"] .phrase-input > [aria-live] {
   grid-row: 3;
 }
@@ -1186,4 +1126,31 @@
   align-items: center;
   min-width: 0;
   max-width: 100%;
+}
+
+/* Home's attention cards: one stack of rounded cards with the page's gap; a card's actions go under
+   its text rather than squeezing it into a column beside them. */
+[data-layout="compact"] .page-overview .home-notices > * {
+  border-radius: var(--dw-radius-card);
+}
+
+[data-layout="compact"] .page-overview .home-notices > * + * {
+  margin-block-start: var(--dw-space-m);
+}
+
+[data-layout="compact"] .protocol-advisory-banner {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: var(--dw-space-s);
+  row-gap: var(--dw-space-s);
+  margin-bottom: 0;
+}
+
+[data-layout="compact"] .protocol-advisory-banner > .protocol-advisory-actions {
+  grid-column: 2;
+  justify-content: flex-start;
+}
+
+[data-layout="compact"] .protocol-advisory-banner .dash-button {
+  min-height: 36px;
 }

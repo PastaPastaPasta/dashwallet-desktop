@@ -108,7 +108,7 @@ export function Onboarding({
             <NetworkCapsule network={network} />
           </span>
           <span className="onboarding-header-side" />
-          {ready && <StepProgress flow={model.flow} step={step} />}
+          {ready && <StepProgress flow={model.flow} step={step} newVault={model.vaultState === "noVault"} />}
         </header>
         <main className="onboarding-body" ref={body} data-testid={ready ? `onboarding-${step}` : "onboarding-preparing"}>
           {ready ? (
@@ -125,23 +125,26 @@ export function Onboarding({
   );
 }
 
-/** Where each flow's steps fall, for a phone's step indicator; Welcome and the end show none. */
-const FLOW_STEPS: Record<string, Partial<Record<OnboardingStep, number>> & { count: number }> = {
-  create: { choosePassphrase: 1, unlockVault: 1, showPhrase: 2, verifyPhrase: 3, working: 4, done: 4, count: 4 },
-  restore: { restorePhrase: 1, restoreOptions: 2, choosePassphrase: 3, unlockVault: 3, working: 4, done: 4, count: 4 },
-  file: { restoreFile: 1, choosePassphrase: 2, unlockVault: 2, working: 3, done: 3, count: 3 },
-};
+/** A flow's own steps, for a phone's step indicator: choosing a passphrase only when there is no
+ * vault yet. Welcome, unlocking an existing vault and the end show none. */
+function flowSteps(flow: string | null, newVault: boolean): OnboardingStep[] {
+  const passphrase: OnboardingStep[] = newVault ? ["choosePassphrase"] : [];
+  if (flow === "create") return [...passphrase, "showPhrase", "verifyPhrase"];
+  if (flow === "restore") return ["restorePhrase", "restoreOptions", ...passphrase];
+  if (flow === "file") return ["restoreFile", ...passphrase];
+  return [];
+}
 
-function StepProgress({ flow, step }: { flow: string | null; step: OnboardingStep }) {
+function StepProgress({ flow, step, newVault }: { flow: string | null; step: OnboardingStep; newVault: boolean }) {
   const t = useT();
-  const steps = flow ? FLOW_STEPS[flow] : undefined;
-  const at = steps?.[step];
-  if (!steps || at === undefined) return null;
-  const label = t("onboarding.progress", { step: at, count: steps.count });
+  const steps = flowSteps(flow, newVault);
+  const at = steps.indexOf(step) + 1;
+  if (at === 0 || steps.length < 2) return null;
+  const label = t("onboarding.progress", { step: at, count: steps.length });
   return (
-    <div className="compact-only onboarding-progress" role="progressbar" aria-label={label} aria-valuemin={1} aria-valuemax={steps.count} aria-valuenow={at} data-testid="onboarding-progress">
-      {Array.from({ length: steps.count }, (_, i) => (
-        <span key={i} className="onboarding-progress-step" data-done={i < at || undefined} />
+    <div className="compact-only onboarding-progress" role="progressbar" aria-label={label} aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={at} data-testid="onboarding-progress">
+      {steps.map((s, i) => (
+        <span key={s} className="onboarding-progress-step" data-done={i < at || undefined} />
       ))}
     </div>
   );
@@ -313,6 +316,8 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
   const showPicker = onCancel === null && (picker.available || picker.loading);
   // A first run opens no network until the choice (issue 1867): neither action goes on before it.
   const wait = showPicker && (picker.loading || picker.switching !== null || picker.firstRun);
+  // The first run's usual welcome: a phone shows the tagline in place of the generic line.
+  const generic = !onCancel && !restoreOnly;
   return (
     <>
       {!onCancel && (
@@ -321,12 +326,12 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
         </div>
       )}
       <Title>{onCancel ? t("onboarding.welcome.addTitle") : t("onboarding.welcome.title")}</Title>
-      {!onCancel && !restoreOnly && (
+      {generic && (
         <p className="compact-only welcome-tagline" data-testid="onboarding-tagline">
           {t("onboarding.welcome.tagline")}
         </p>
       )}
-      <p className="onboarding-text" data-generic={(!onCancel && !restoreOnly) || undefined} data-testid="onboarding-welcome-text">
+      <p className="onboarding-text" data-generic={generic || undefined} data-testid="onboarding-welcome-text">
         {restoreOnly ? t(onCancel ? "onboarding.welcome.restoreOnlyAdd" : "onboarding.welcome.restoreOnly") : t("onboarding.welcome.text")}
       </p>
       {/* Without the command (a build before it) the first screen shows no picker. */}

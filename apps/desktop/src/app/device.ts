@@ -77,16 +77,17 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
   const forced = params.get("device");
   const os = forced === "ios" || forced === "android" ? forced : osFromAgent(agent, nav?.maxTouchPoints ?? 0);
   const mobile = os === "ios" || os === "android";
+  // The fixture build can offer the biometric unlock (`?biometrics=1`) to show its button.
+  const biometrics = mobile && params.get("biometrics") === "1";
   return {
     os,
     mobile,
-    ...(params.get("biometrics") === "1" && mobile ? { biometricKind: os === "ios" ? ("face" as const) : ("fingerprint" as const) } : {}),
+    ...(biometrics ? { biometricKind: os === "ios" ? ("face" as const) : ("fingerprint" as const) } : {}),
     capabilities: {
       haptics: mobile && typeof nav?.vibrate === "function",
       share: mobile && typeof nav?.share === "function",
       nativeScan: false,
-      // The fixture build can offer the biometric unlock (`?biometrics=1`) to show its button.
-      biometrics: mobile && params.get("biometrics") === "1",
+      biometrics,
       systemBack: mobile,
       fileManager: !mobile,
       launchAtLogin: !mobile,

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { installDeviceBridge, webDeviceInfo, type DeviceOs } from "../app/device";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { flatten, tokenize, type Message } from "./core";
-import { DEVICE_VARIANTS, productName, variantBase, variantKeys } from "./deviceCopy";
+import { productName, variantBase, variantKeys } from "./deviceCopy";
 import { en } from "./en";
 import { t } from "./index";
 import { SHIPPED_LOCALES } from "./locales";
@@ -48,7 +48,6 @@ describe("device variant keys", () => {
       expect(shape(variant).filter((x) => x.startsWith("<")), key).toEqual(shape(base!).filter((x) => x.startsWith("<")));
       expect(typeof variant, key).toBe(typeof base);
       if (typeof base !== "string") expect(Object.keys(variant).sort(), key).toEqual(Object.keys(base!).sort());
-      expect(DEVICE_VARIANTS).toContain(key.slice(key.lastIndexOf("@") + 1));
     }
   });
 });

@@ -10,13 +10,9 @@ import type { Backend } from "../api/backend";
 import type { LockOutcome, NetworkInfo } from "../api/generated/types";
 import { FLOW_NAME, OUTCOME_LINE, reportsAnything, summarizeLockReport } from "../api/lockReport";
 import { keys, useBackend, useLastLockReport, useLockDrain, useLockReconcile, useLockStatus } from "../api/queries";
-import { walletNamesForRecovery } from "../api/lockGate";
 import { device } from "../app/device";
 import { useStatusBarOver } from "../app/statusBar";
-import { walletAvatarLetter } from "../format/walletName";
-import { WalletName } from "../components/walletName";
-import { EyeIcon } from "../components/basics";
-import { DashButton, DashLogo, NetworkCapsule } from "../components/basics";
+import { DashButton, DashLogo, EyeIcon, NetworkCapsule } from "../components/basics";
 import { QrCode, QrPlaceholder } from "../components/qr";
 import { CopyValue, DetailRow } from "../components/detail";
 import { PassphrasePrompt } from "../components/passphrase";
@@ -122,20 +118,18 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const t = useT();
   // Auto lock while mixing (dw-engine `auto_lock_vault`): locked, and mixing goes on.
   const mixingContinues = useLockStatus().data?.mixingContinues === true;
-  const backend = useBackend();
-  const model = useLockModel(backend);
+  const model = useLockModel(useBackend());
   // System back leaves the app from the lock screen; the pages it hides never take it.
   useBackSuspended(true);
   useStatusBarOver("light");
   const [passphrase, setPassphrase] = useState("");
   const [shown, setShown] = useState(false);
   const [mixingOnly, setMixingOnly] = useState(false);
-  // The wallet's name, the one read Forgot passphrase also makes while locked.
-  const names = useQuery({ queryKey: ["lockWalletNames"], queryFn: () => walletNamesForRecovery(backend), enabled: walletId !== null });
-  const walletName = names.data?.find((w) => w.walletId === walletId)?.name ?? null;
   // Face ID or the fingerprint, where the device has one: it reads the passphrase from the OS
   // keystore and unlocks with it as if typed, so the lockout and every other rule still apply.
   const biometric = walletId !== null && device.info.capabilities.biometrics;
+  // A phone with a biometric unlock keeps its keyboard down until the field is tapped.
+  const keyboardWaits = biometric && device.info.mobile;
   // No attempt is taken during a wait, nor after eight failures; then Forgot passphrase is
   // the way on.
   const { blocked, disabled } = model;
@@ -143,10 +137,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (covered) return;
-    // A phone with a biometric unlock keeps its keyboard down until the field is tapped.
-    if (!blocked && !(biometric && device.info.mobile)) field.current?.focus();
+    if (!blocked && !keyboardWaits) field.current?.focus();
     else if (disabled) root.current?.querySelector<HTMLElement>('[data-testid="lock-forgot"]')?.focus();
-  }, [blocked, covered, disabled, biometric]);
+  }, [blocked, covered, disabled, keyboardWaits]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -154,16 +147,17 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     // The DOM copy of the passphrase is cleared after every attempt (H-01 note in the G-01 report).
     const typed = passphrase;
     setPassphrase("");
-    const ok = await model.unlock(typed, mixingOnly);
-    device.haptic(ok ? "success" : "error");
+    setShown(false);
+    await unlockWith(typed);
   };
+
+  const unlockWith = async (secret: string) => device.haptic((await model.unlock(secret, mixingOnly)) ? "success" : "error");
 
   const unlockWithBiometrics = async () => {
     if (!walletId || model.working || blocked) return;
+    setShown(false);
     const secret = await device.biometricPassphrase(walletId, t("lock.biometric.reason"));
-    if (secret === null) return;
-    const ok = await model.unlock(secret, mixingOnly);
-    device.haptic(ok ? "success" : "error");
+    if (secret !== null) await unlockWith(secret);
   };
 
   return (
@@ -171,14 +165,6 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
       <div className="lock-column" data-testid="lock-column">
         <DashLogo className="lock-logo" />
         <NetworkCapsule network={network} />
-        {walletName && (
-          <p className="compact-only lock-wallet" data-testid="lock-wallet">
-            <span className="lock-wallet-avatar" aria-hidden="true">
-              {walletAvatarLetter(walletName)}
-            </span>
-            <WalletName className="lock-wallet-name" name={walletName} />
-          </p>
-        )}
         <h1 id="lock-title" className="lock-title">
           {t("lock.title")}
         </h1>
@@ -198,7 +184,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             placeholder={t("lock.passphrase")}
             autoComplete="current-password"
             enterKeyHint="go"
-            autoFocus={!(biometric && device.info.mobile)}
+            autoFocus={!keyboardWaits}
             value={passphrase}
             disabled={blocked}
             aria-invalid={model.message !== null}

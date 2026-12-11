@@ -16,7 +16,7 @@ export interface OverflowItem {
   hint?: string | null;
 }
 
-export function MoreIcon() {
+function MoreIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className="overflow-icon">
       <circle cx="5.5" cy="12" r="1.7" />

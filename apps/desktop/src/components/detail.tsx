@@ -25,7 +25,6 @@ export function middleTruncate(value: string, head = 8): string {
 export function Identifier({ value, mono = false, suffix }: { value: string; mono?: boolean; suffix?: string }) {
   const compact = useCompact();
   const [whole, setWhole] = useState(false);
-  // A phone's narrower column keeps a shorter form: a tap shows the whole value.
   const shown = middleTruncate(value, compact ? 7 : 8);
   const full = suffix ? `${value}${suffix}` : value;
   const visible = suffix ? `${shown}${suffix}` : shown;

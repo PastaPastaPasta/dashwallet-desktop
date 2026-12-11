@@ -1,15 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { trackPageErrors } from "../helpers";
-import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
+import { fromMore, horizontalOverflow, openActivity, openPhone, settle, tab } from "./phone";
 
 // First run and the daily screens as a phone draws them: Activity's filter sheet and chips, the
 // transaction details, the lock screen (with and without a biometric unlock), onboarding, Home's
 // header and the wallet switcher, and the phone's wording of the catalog (i18n/deviceCopy.ts).
-
-async function openActivity(page: Page) {
-  await tab(page, "activity");
-  await page.getByTestId("tx-list").waitFor();
-}
 
 async function noOverflow(page: Page) {
   await settle(page);
@@ -109,11 +104,33 @@ test("transaction details: facts as two columns, a tap shows a shortened value w
   await noOverflow(page);
 });
 
-test("lock screen: the wallet named, show/hide, Unlock at the foot; no biometric button without the capability", async ({ page }) => {
+test("transaction details: a note typed and left with back or Escape, no blur, is still saved", async ({ page }) => {
+  await openPhone(page);
+  await openActivity(page);
+  const row = page.locator("[data-txid]").first();
+  await row.tap();
+  await page.getByTestId("tx-note-input").fill("Paid the plumber");
+  await page.getByTestId("tx-note-input").press("Escape");
+  await expect(page.getByTestId("tx-detail")).toHaveCount(0);
+  await row.tap();
+  await expect(page.getByTestId("tx-note-input")).toHaveValue("Paid the plumber");
+});
+
+test("Activity: every filter choice in the sheet takes a 44 pt press", async ({ page }) => {
+  await openPhone(page);
+  await openActivity(page);
+  await page.getByTestId("tx-filter-open").tap();
+  await settle(page);
+  const options = page.getByTestId("tx-filter-sheet").locator(".filter-sheet-option");
+  for (let i = 0; i < (await options.count()); i++) expect((await options.nth(i).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
+
+
+test("lock screen: show/hide, Unlock at the foot, no wallet content; no biometric button without the capability", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "lock");
   await expect(page.getByTestId("lock-screen")).toBeVisible();
-  await expect(page.getByTestId("lock-wallet")).toContainText("Main");
+  await expect(page.getByTestId("lock-screen")).not.toContainText("Main");
   await expect(page.getByTestId("lock-biometric")).toHaveCount(0);
   await expect(page.locator("html")).toHaveAttribute("data-status-bar", "light");
   const field = page.getByTestId("lock-field");
@@ -190,7 +207,7 @@ test("welcome: the value in a line, the phone's name, Create and Restore at the 
   await noOverflow(page);
   await page.getByTestId("onboarding-create").tap();
   await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-valuenow", "1");
-  await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-label", "Step 1 of 4");
+  await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-label", "Step 1 of 3");
   await expect(page.getByTestId("onboarding-choosePassphrase")).toContainText("encrypts the wallet on this device");
   await expect(page.getByTestId("onboarding-choosePassphrase")).not.toContainText("computer");
 });
@@ -219,7 +236,7 @@ test("restore: Paste takes a whole phrase; suggestions keep one reserved row and
   await expect(page.getByTestId("restore-continue")).toBeEnabled();
 });
 
-test("the catalog speaks to a phone: no 'this computer' on the screens this lane owns", async ({ page }) => {
+test("the catalog speaks to a phone: no 'this computer' on Home, Activity or Security", async ({ page }) => {
   await openPhone(page);
   for (const go of [
     async () => page.getByTestId("hero").waitFor(),

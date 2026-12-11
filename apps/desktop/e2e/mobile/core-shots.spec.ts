@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test, type Page } from "@playwright/test";
 import { THEMES, type Theme } from "../helpers";
-import { fromMore, openPhone, settle, tab } from "./phone";
+import { fromMore, openActivity, openPhone, settle } from "./phone";
 
 // First run and the daily screens on a phone (onboarding, lock, Home, Activity, transaction
 // details), light and dark: DW_CORE_SHOTS=<dir> writes <dir>/<theme>/NN-name.png from the project
@@ -22,12 +22,12 @@ const toPhrase = async (p: Page) => {
   await p.getByTestId("onboarding-showPhrase").waitFor();
 };
 
-const openActivity = async (p: Page) => {
-  await tab(p, "activity");
-  await p.getByTestId("tx-list").waitFor();
+const toLock = async (p: Page) => {
+  await fromMore(p, "lock");
+  await p.getByTestId("lock-screen").waitFor();
 };
 
-export const CORE_SHOTS: Shot[] = [
+const CORE_SHOTS: Shot[] = [
   { name: "01-welcome", scenario: "no-wallet", go: async (p) => void (await p.getByTestId("onboarding-welcome").waitFor()) },
   {
     name: "02-create-passphrase",
@@ -40,9 +40,7 @@ export const CORE_SHOTS: Shot[] = [
   {
     name: "03-phrase",
     scenario: "no-wallet",
-    go: async (p) => {
-      await toPhrase(p);
-    },
+    go: toPhrase,
   },
   {
     name: "04-verify",
@@ -74,20 +72,16 @@ export const CORE_SHOTS: Shot[] = [
   },
   {
     name: "08-lock",
-    go: async (p) => {
-      await fromMore(p, "lock");
-      await p.getByTestId("lock-screen").waitFor();
-    },
+    go: toLock,
   },
   {
     name: "09-lock-biometrics",
     extra: "&biometrics=1",
-    go: async (p) => {
-      await fromMore(p, "lock");
-      await p.getByTestId("lock-screen").waitFor();
-    },
+    go: toLock,
   },
   { name: "11-home", go: async (p) => void (await p.getByTestId("hero").waitFor()) },
+  { name: "11b-home-attention", scenario: "dropped-several", go: async (p) => void (await p.getByTestId("hero").waitFor()) },
+  { name: "11c-home-unfinished", scenario: "two-step-ready", go: async (p) => void (await p.getByTestId("hero").waitFor()) },
   {
     name: "12-home-hidden",
     go: async (p) => {

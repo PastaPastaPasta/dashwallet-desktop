@@ -168,6 +168,10 @@ function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const changed = text.trim() !== (label ?? "");
+  // A phone's sheet can close (back, Escape) with no blur: what was typed is saved then.
+  const pending = useRef<(() => void) | null>(null);
+  pending.current = inPlace && changed && !busy ? () => void save() : null;
+  useEffect(() => () => pending.current?.(), []);
   const save = async () => {
     setBusy(true);
     setProblem(null);
@@ -225,6 +229,14 @@ function NoteEditor({ walletId, txid }: { walletId: string; txid: string }) {
     setText(readTxNote(walletId, txid));
     setSaved(true);
   };
+  const unsaved = useRef<string | null>(null);
+  unsaved.current = inPlace && text !== readTxNote(walletId, txid) ? text : null;
+  useEffect(
+    () => () => {
+      if (unsaved.current !== null) writeTxNote(walletId, txid, unsaved.current);
+    },
+    [walletId, txid],
+  );
   return (
     <form
       className="tx-notes-field"
