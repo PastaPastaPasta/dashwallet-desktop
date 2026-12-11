@@ -43,6 +43,7 @@ import {
   listedPools,
   mainnetOff,
   noRouteText,
+  offeredAsSource,
   platformChip,
   platformToCoreOff,
   ROUTES,
@@ -172,8 +173,6 @@ function RunningLines({ t, here }: { t: TransferModel; here: RouteId | null }) {
 /** An end's balance as Home shows it. */
 const endBalance = (pool: Pool, pools: Pools) => (pool === "core" ? pools.core : balanceOf(pool, pools));
 
-/** Whether a pool can be the source: an empty one is not offered. */
-const fundsIn = (pool: Pool, pools: Pools) => endBalance(pool, pools) !== 0 || (pool === "mixed" && (pools.mixed?.movable ?? 0) > 0);
 
 function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; receive?: number | null }) {
   const tr = useT();
@@ -193,7 +192,7 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
       value: p,
       text: T.pools[p],
       testId: `transfer-picker-${p}`,
-      disabled: end === "from" && !fundsIn(p, pools),
+      disabled: end === "from" && !offeredAsSource(p, pools),
       content: (
         <>
           <span className="transfer-end-pool">{T.pools[p]}</span>
@@ -269,7 +268,7 @@ export function TransferEndpoints({ t, pools, fmt, receive }: { t: TransferModel
   return (
     <div className="transfer-ends">
       <End t={t} end="from" pools={pools} fmt={fmt} />
-      <button type="button" className="transfer-swap" data-testid="transfer-swap" aria-label={T.swap} title={T.swap} disabled={!canSwap(t.from, t.to, t.mainnet) || !fundsIn(t.to, pools)} onClick={() => t.swap()}>
+      <button type="button" className="transfer-swap" data-testid="transfer-swap" aria-label={T.swap} title={T.swap} disabled={!canSwap(t.from, t.to, t.mainnet) || !offeredAsSource(t.to, pools)} onClick={() => t.swap()}>
         <Icon id="transfer" size={20} />
       </button>
       <End t={t} end="to" pools={pools} fmt={fmt} receive={receive} />

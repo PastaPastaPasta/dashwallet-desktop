@@ -744,7 +744,9 @@ export const TRANSFER_STATES: TransferState[] = [
     id: "platformToCore-insufficient",
     scenario: "platform-dust",
     go: async (page) => {
-      await transferSourceNotOffered(page, "platform");
+      await openTransfer(page, "platformToCore");
+      await expect(page.getByTestId("transfer-unavailable")).toContainText("cannot be moved to your Dash wallet right now");
+      await expect(page.getByTestId("transfer-continue")).toBeDisabled();
       await noMoveQuote(page);
     },
   },

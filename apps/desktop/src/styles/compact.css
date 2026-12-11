@@ -1442,7 +1442,8 @@
 [data-layout="compact"] .dropdown-option {
   gap: var(--dw-space-s);
   min-height: var(--compact-tap);
-  padding: var(--dw-space-s) var(--dw-space-m) var(--dw-space-s) var(--dw-space-s);
+  padding-block: var(--dw-space-s);
+  padding-inline: var(--dw-space-s) var(--dw-space-m);
   border-radius: 0;
   font-size: var(--ph-body-size);
   line-height: var(--ph-body-line);

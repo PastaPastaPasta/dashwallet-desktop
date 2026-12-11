@@ -99,11 +99,13 @@ export function Dropdown<T>({
   const list = useRef<HTMLUListElement>(null);
   const typed = useRef({ text: "", at: 0 });
   const [place, setPlace] = useState<ReturnType<typeof placement>>({ above: false });
-  const start = useRef<"chosen" | "first" | "last" | "none">("chosen");
+  const start = useRef<"chosen" | "last" | "none">("chosen");
   const pressed = useRef(false);
 
+  const changeOpen = useRef(onOpenChange);
+  changeOpen.current = onOpenChange;
+
   const items = () => [...(list.current?.querySelectorAll<HTMLLIElement>('[role="option"]') ?? [])];
-  const enabled = () => items().filter((el) => el.getAttribute("aria-disabled") !== "true");
   const focus = (el: HTMLElement | null | undefined) => el?.focus({ preventScroll: true });
 
   const close = () => {
@@ -111,12 +113,19 @@ export function Dropdown<T>({
     if (!(holdFocus && pressed.current)) focus(button.current);
   };
 
+  /** Closes; focus that was in the list goes back to the trigger rather than to the page. */
+  const dismiss = () => {
+    const inMenu = !!list.current?.contains(document.activeElement);
+    changeOpen.current(false);
+    if (inMenu) focus(button.current);
+  };
+
   useLayoutEffect(() => {
     if (!open || !list.current || !button.current) return;
     typed.current = { text: "", at: 0 };
     setPlace(placement(button.current.getBoundingClientRect(), clipOf(root.current!), list.current.scrollHeight));
-    const all = enabled();
-    if (start.current !== "none") focus(start.current === "first" ? all[0] : start.current === "last" ? all.at(-1) : (all.find((el) => el.getAttribute("aria-selected") === "true") ?? all[0]));
+    const all = items();
+    if (start.current !== "none") focus(start.current === "last" ? all.at(-1) : (all.find((el) => el.getAttribute("aria-selected") === "true") ?? all[0]));
     start.current = "chosen";
   }, [open]);
 
@@ -124,24 +133,22 @@ export function Dropdown<T>({
 
   useEffect(() => {
     if (!open) return;
-    const dismiss = () => {
-      const inMenu = list.current?.contains(document.activeElement);
-      onOpenChange(false);
-      if (inMenu) focus(button.current);
-    };
     const escape = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      const at = root.current;
+      if (e.isComposing || e.key !== "Escape" || !at || at.closest("[inert]")) return;
+      const dialog = e.target instanceof Element ? e.target.closest('[aria-modal="true"]') : null;
+      if (dialog && !dialog.contains(at)) return;
       e.preventDefault();
       e.stopPropagation();
       dismiss();
     };
     const outside = (e: Event) => {
-      if (!root.current?.contains(e.target as Node)) onOpenChange(false);
+      if (!root.current?.contains(e.target as Node)) dismiss();
     };
     const scrolled = (e: Event) => {
       if (!list.current?.contains(e.target as Node)) dismiss();
     };
-    const resized = () => onOpenChange(false);
+    const resized = dismiss;
     document.addEventListener("keydown", escape, true);
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("scroll", scrolled, true);
@@ -152,7 +159,7 @@ export function Dropdown<T>({
       document.removeEventListener("scroll", scrolled, true);
       window.removeEventListener("resize", resized);
     };
-  }, [open, onOpenChange]);
+  }, [open]);
 
   const pick = (option: DropdownOption<T>) => {
     if (option.disabled) return;
@@ -170,7 +177,7 @@ export function Dropdown<T>({
   };
 
   const onListKey = (e: KeyboardEvent<HTMLUListElement>) => {
-    const all = enabled();
+    const all = items();
     const at = all.indexOf(document.activeElement as HTMLLIElement);
     const move = (to: HTMLElement | undefined) => {
       e.preventDefault();
@@ -221,12 +228,11 @@ export function Dropdown<T>({
         {...pressProps}
         onKeyDown={onTriggerKey}
         onClick={(e) => {
-          if (!open) {
-            device.haptic("selection");
-            pressed.current = e.detail > 0;
-            start.current = holdFocus && pressed.current ? "none" : "chosen";
-          }
-          onOpenChange(!open);
+          if (open) return dismiss();
+          device.haptic("selection");
+          pressed.current = e.detail > 0;
+          start.current = holdFocus && pressed.current ? "none" : "chosen";
+          onOpenChange(true);
         }}
       >
         {trigger}
