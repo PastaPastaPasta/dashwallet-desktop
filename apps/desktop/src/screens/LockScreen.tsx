@@ -20,7 +20,7 @@ import { Sheet } from "../components/sheet";
 import { useT, type Translate } from "../i18n";
 import { LockModel } from "../onboarding/lock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
-import { unlockMethod, useDeviceUnlock, useDeviceUnlockPending, useUnlockMethodName, type UnlockMethod } from "../app/useDeviceUnlock";
+import { biometricMethod, unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, useUnlockMethodName, type UnlockMethod } from "../app/useDeviceUnlock";
 import { ui } from "../app/ui";
 import { useModel } from "../onboarding/model";
 
@@ -146,6 +146,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   // prompt's own button); a passphrase wallet always does.
   const [typing, setTyping] = useState(false);
   const fieldShown = !biometric || typing;
+  // The phone's prompt leads: its emblem, a greeting and the method's name, no field yet.
+  const welcome = promptCredential !== null && !typing;
   // Scan to Pay waits for the unlock: the code is read, and paid, by the unlocked wallet.
   const [scanWaits, setScanWaits] = useState(false);
   // A phone with a biometric unlock keeps its keyboard down until the field is tapped, and so
@@ -162,10 +164,16 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     else if (disabled) root.current?.querySelector<HTMLElement>('[data-testid="lock-forgot"]')?.focus();
   }, [blocked, covered, disabled, keyboardWaits]);
 
-  const unlockWith = async (secret: string): Promise<boolean> => {
-    if (scanWaits) ui.set({ scanAfterUnlock: true });
+  /** One attempt. `scan`: Scan to Pay asked for it, so the scanner opens once it unlocks. A
+   * prompt that did not unlock drops that wish (the next Unlock only unlocks); a wrong typed
+   * passphrase keeps it, as the field asks again. */
+  const unlockWith = async (secret: string, { scan = scanWaits, typed = false } = {}): Promise<boolean> => {
+    if (scan) ui.set({ scanAfterUnlock: true });
     const ok = await model.unlock(secret, mixingOnly);
-    if (!ok && scanWaits) ui.set({ scanAfterUnlock: false });
+    if (!ok && scan) {
+      ui.set({ scanAfterUnlock: false });
+      if (!typed) setScanWaits(false);
+    }
     // A cancelled prompt is the user's choice, not a failure.
     if (ok || model.code !== CANCELLED) device.haptic(ok ? "success" : "error");
     if (!ok && secret === BIOMETRIC_CREDENTIAL) {
@@ -176,21 +184,27 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     }
     return ok;
   };
+  // The listener below runs after later renders: it calls the latest `unlockWith`.
+  const latestUnlock = useRef(unlockWith);
+  latestUnlock.current = unlockWith;
 
   // The phone's prompt, once per appearance of the screen and only while the app is on screen;
-  // never again by itself after it was cancelled or failed (the button asks again).
+  // never again by itself after it was cancelled or failed (the button asks again), nor when a
+  // wait the screen opened with runs out.
   useEffect(() => {
-    if (!promptCredential || covered || blocked || offered.current) return;
+    if (!promptCredential || covered || offered.current) return;
+    if (blocked) {
+      offered.current = true;
+      return;
+    }
     const offer = () => {
       if (offered.current || document.visibilityState !== "visible") return;
       offered.current = true;
-      void unlockWith(promptCredential);
+      void latestUnlock.current(promptCredential);
     };
     offer();
     document.addEventListener("visibilitychange", offer);
     return () => document.removeEventListener("visibilitychange", offer);
-    // `unlockWith` reads the latest state when it runs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [promptCredential, covered, blocked]);
 
   const submit = async (e: FormEvent) => {
@@ -200,7 +214,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     const typed = passphrase;
     setPassphrase("");
     setShown(false);
-    await unlockWith(typed);
+    await unlockWith(typed, { typed: true });
   };
 
   const promptUnlock = async () => {
@@ -212,16 +226,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const scanToPay = () => {
     if (model.working || blocked) return;
     setScanWaits(true);
-    if (promptCredential) {
-      ui.set({ scanAfterUnlock: true });
-      void model.unlock(promptCredential, false).then((ok) => {
-        if (ok) return device.haptic("success");
-        // Not unlocked: the next Unlock only unlocks.
-        ui.set({ scanAfterUnlock: false });
-        setScanWaits(false);
-        if (promptCredential === BIOMETRIC_CREDENTIAL) setTyping(true);
-      });
-    } else field.current?.focus();
+    if (promptCredential) void unlockWith(promptCredential, { scan: true });
+    else field.current?.focus();
   };
 
   const message = model.code === CANCELLED ? (biometric ? null : t("lock.device.stillLocked")) : model.message;
@@ -240,16 +246,16 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
       <div className="lock-column" data-testid="lock-column">
         <DashLogo className="lock-logo" />
         <NetworkCapsule network={network} />
-        {promptCredential && !typing && (
+        {welcome && (
           <span className="compact-only lock-hero" aria-hidden="true">
             <MethodGlyph method={unlockMethod(deviceUnlock)} />
           </span>
         )}
         <h1 id="lock-title" className="lock-title">
-          {promptCredential && !typing ? t("lock.device.welcome") : t("lock.title")}
+          {welcome ? t("lock.device.welcome") : t("lock.title")}
         </h1>
         <p className="lock-prompt">
-          {scanWaits ? t("lock.scanAfterUnlock") : promptCredential && !typing ? t("lock.device.screenWith", { method }) : deviceLock ? t("lock.device.screen") : t("lock.prompt")}
+          {scanWaits ? t("lock.scanAfterUnlock") : welcome ? t("lock.device.screenWith", { method }) : deviceLock ? t("lock.device.screen") : t("lock.prompt")}
         </p>
         {mixingContinues && (
           <p className="lock-prompt" role="status" data-testid="lock-mixing-continues">
@@ -275,36 +281,36 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
         ) : (
         <form className="lock-form" onSubmit={submit} data-testid="lock-form" data-typing={fieldShown || undefined}>
           {fieldShown && (
-            <input
-              ref={field}
-              className="lock-field"
-              data-testid="lock-field"
-              type="password"
-              aria-label={t("lock.passphrase")}
-              placeholder={t("lock.passphrase")}
-              autoComplete="current-password"
-              enterKeyHint="go"
-              autoFocus={!keyboardWaits}
-              value={passphrase}
-              disabled={blocked}
-              aria-invalid={model.message !== null}
-              aria-describedby={model.message ? "lock-error" : undefined}
-              onChange={(e) => setPassphrase(e.target.value)}
-              {...(shown ? { type: "text", autoCapitalize: "none", autoCorrect: "off", spellCheck: false } : {})}
-            />
-          )}
-          {fieldShown && (
-            <button
-              type="button"
-              className="compact-only lock-reveal"
-              data-testid="lock-reveal"
-              aria-pressed={shown}
-              aria-label={shown ? t("lock.hidePassphrase") : t("lock.showPassphrase")}
-              disabled={blocked}
-              onClick={() => setShown((v) => !v)}
-            >
-              <EyeIcon hidden={shown} />
-            </button>
+            <>
+              <input
+                ref={field}
+                className="lock-field"
+                data-testid="lock-field"
+                type="password"
+                aria-label={t("lock.passphrase")}
+                placeholder={t("lock.passphrase")}
+                autoComplete="current-password"
+                enterKeyHint="go"
+                autoFocus={!keyboardWaits}
+                value={passphrase}
+                disabled={blocked}
+                aria-invalid={model.message !== null}
+                aria-describedby={model.message ? "lock-error" : undefined}
+                onChange={(e) => setPassphrase(e.target.value)}
+                {...(shown ? { type: "text", autoCapitalize: "none", autoCorrect: "off", spellCheck: false } : {})}
+              />
+              <button
+                type="button"
+                className="compact-only lock-reveal"
+                data-testid="lock-reveal"
+                aria-pressed={shown}
+                aria-label={shown ? t("lock.hidePassphrase") : t("lock.showPassphrase")}
+                disabled={blocked}
+                onClick={() => setShown((v) => !v)}
+              >
+                <EyeIcon hidden={shown} />
+              </button>
+            </>
           )}
           <label className="check-row lock-check">
             <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked} onChange={(e) => setMixingOnly(e.target.checked)} />
@@ -423,9 +429,7 @@ function ScanGlyph() {
 
 /** The biometric's own name inside a sentence ("Face ID", "fingerprint"). */
 export function biometricName(t: Translate): string {
-  const { os, biometricKind } = device.info;
-  if (os === "ios") return t(biometricKind === "fingerprint" ? "lock.method.touchId" : "lock.method.faceId");
-  return t(biometricKind === "face" ? "lock.method.face" : biometricKind === "fingerprint" ? "lock.method.fingerprint" : "lock.method.biometrics");
+  return t(`lock.method.${biometricMethod()}`);
 }
 
 /** The biometric button's name: the OS's own name for the feature it uses. */
@@ -503,7 +507,7 @@ function QuickReceiveSheet({ walletId, onClose }: { walletId: string; onClose: (
 export function UnlockSheet({ onClose }: { onClose: () => void }) {
   const t = useT();
   const model = useLockModel(useBackend());
-  const deviceLock = useDeviceUnlock()?.protected === true;
+  const deviceLock = useDeviceProtected();
   const method = useUnlockMethodName();
   return (
     <Sheet title={t("lock.title")} width="small" testId="unlock-sheet" onClose={onClose}>

@@ -228,6 +228,8 @@ const KEY_TTL_SECS = 240;
 const grantInvalid = () => fail("platform.grant_invalid", "grant invalid");
 const grantExceeded = (needed: bigint, remaining: bigint) =>
   fail("platform.grant_exceeded", "grant exceeded", { kind: "budget", purpose: "credits", needed: String(needed), remaining: String(remaining) });
+const notDeviceProtected = () => fail("app.device_unlock_not_protected", "fixture: this vault is not protected by the phone's lock");
+const noScreenLock = () => fail("app.device_unlock_unavailable", "fixture: no secure screen lock");
 
 /** Not ended or revoked: a lock revokes it, an epoch change makes it need a grant. */
 const live = (l: Lease) => l.state.kind !== "ended" && l.state.kind !== "revoked";
@@ -339,7 +341,7 @@ function checkCredential(w: World, credential: CredentialSpec, purposes: GrantPu
       return;
     case "device":
       // The phone's prompt passed (fixture/index.ts shows it first): its secret is the vault's.
-      if (!w.phone?.protected || w.phone.keyLost) throw fail("app.device_unlock_not_protected", "fixture: this vault is not protected by the phone's lock");
+      if (!w.phone?.protected || w.phone.keyLost) throw notDeviceProtected();
       w.lock = { ...w.lock, failedAttempts: 0 };
       return;
     case "unencrypted":
@@ -930,14 +932,14 @@ export const HANDLERS: Handlers = {
   device_unlock_status: (_, { world }) => deviceUnlockStatus(world),
   unlock_with_device: ({ mixingOnly }, ctx) => {
     const phone = ctx.world.phone;
-    if (!phone?.protected) throw fail("app.device_unlock_not_protected", "fixture: this vault is not protected by the phone's lock");
+    if (!phone?.protected) throw notDeviceProtected();
     if (phone.keyLost) throw fail("app.device_unlock_key_lost", "fixture: the phone lost the key");
     return unlock(ctx, DEVICE_SECRET, mixingOnly ? "unlockedMixingOnly" : "unlocked");
   },
   create_vault_with_device: (_, ctx) => {
     const { world } = ctx;
     if (world.lock.state !== "noVault") throw fail("vault.already_exists", "vault already exists");
-    if (!world.phone || world.phone.lock === "none") throw fail("app.device_unlock_unavailable", "fixture: no secure screen lock");
+    if (!world.phone || world.phone.lock === "none") throw noScreenLock();
     world.phone.protected = true;
     world.phone.keyLost = false;
     world.passphrase = DEVICE_SECRET;
@@ -947,7 +949,7 @@ export const HANDLERS: Handlers = {
   },
   add_passphrase: ({ newPassphrase }, ctx) => {
     const { world } = ctx;
-    if (!world.phone?.protected) throw fail("app.device_unlock_not_protected", "fixture: this vault is not protected by the phone's lock");
+    if (!world.phone?.protected) throw notDeviceProtected();
     if (newPassphrase === "") throw fail("vault.passphrase_rejected", "the passphrase is empty");
     world.passphrase = newPassphrase;
     world.phone.protected = false;
@@ -955,7 +957,7 @@ export const HANDLERS: Handlers = {
     return world.lock;
   },
   recover_with_device: ({ walletId, mnemonic, bip39Passphrase }, ctx) => {
-    if (!ctx.world.phone || ctx.world.phone.lock === "none") throw fail("app.device_unlock_unavailable", "fixture: no secure screen lock");
+    if (!ctx.world.phone || ctx.world.phone.lock === "none") throw noScreenLock();
     const recovered = HANDLERS.recover_with_mnemonic!({ walletId, mnemonic, bip39Passphrase, newPassphrase: DEVICE_SECRET }, ctx);
     ctx.world.phone.protected = true;
     ctx.world.phone.keyLost = false;

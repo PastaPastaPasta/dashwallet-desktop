@@ -1142,10 +1142,7 @@
   color: var(--dw-role-text-on-hero);
 }
 
-[data-layout="compact"] .onboarding[data-hero] .welcome-tagline {
-  color: color-mix(in srgb, var(--dw-role-text-on-hero) calc(var(--dw-opacity-hero-secondary-text) * 100%), transparent);
-}
-
+[data-layout="compact"] .onboarding[data-hero] .welcome-tagline,
 [data-layout="compact"] .onboarding[data-hero] .onboarding-advanced > summary,
 [data-layout="compact"] .onboarding[data-hero] .onboarding-advanced :is(.form-hint, .settings-hint, p) {
   color: color-mix(in srgb, var(--dw-role-text-on-hero) calc(var(--dw-opacity-hero-secondary-text) * 100%), transparent);
@@ -1165,21 +1162,17 @@
 }
 
 /* The phrase's guidance is one calm voice on a phone: the keep-it-secret line is muted text under
-   the instruction, never a coloured box. */
-[data-layout="compact"] [data-testid="onboarding-showPhrase"] > .onboarding-warning {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--dw-role-text-secondary);
-  text-align: center;
-}
-
-/* Why a phone without a screen lock gets a passphrase: one plain sentence, not a coloured box. */
+   the instruction, never a coloured box; so is why a phone without a screen lock gets a passphrase. */
+[data-layout="compact"] [data-testid="onboarding-showPhrase"] > .onboarding-warning,
 [data-layout="compact"] [data-testid="onboarding-device-no-lock"] {
   padding: 0;
   border: 0;
   background: none;
   color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] [data-testid="onboarding-showPhrase"] > .onboarding-warning {
+  text-align: center;
 }
 
 /* Wallet ready (shown on a phone only when it has more to say): a check on a green disc. */

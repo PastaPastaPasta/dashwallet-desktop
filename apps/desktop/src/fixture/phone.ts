@@ -120,11 +120,12 @@ export function promptFor(world: World, cmd: string, payload: Record<string, unk
   return credential?.kind === "device" && credential.prompt && isProtected ? { prompt: credential.prompt, biometricOnly: false } : null;
 }
 
-let release: ((answer: PromptAnswer) => void) | null = null;
+/** Held prompts (`prompt=hold`), oldest first. */
+const held: ((answer: PromptAnswer) => void)[] = [];
 
-/** Answers a held prompt (`prompt=hold`). */
+/** Answers the oldest held prompt. */
 export function answerPrompt(answer: Exclude<PromptAnswer, "hold">) {
-  release?.(answer);
+  held.shift()?.(answer);
 }
 
 /** Shows the system prompt for a moment and ends it as the next answer says: resolves on success,
@@ -135,10 +136,9 @@ export async function systemPrompt(phone: PhoneWorld, prompt: DevicePrompt, biom
   const sheet = showPrompt(phone, prompt, biometricOnly);
   let answer: PromptAnswer = planned;
   try {
-    if (planned === "hold") answer = await new Promise<PromptAnswer>((r) => (release = r));
+    if (planned === "hold") answer = await new Promise<PromptAnswer>((r) => held.push(r));
     else await new Promise((r) => setTimeout(r, phone.promptMs));
   } finally {
-    release = null;
     sheet?.remove();
   }
   if (answer !== "ok" && answer !== "hold") throw ANSWER_ERRORS[answer];

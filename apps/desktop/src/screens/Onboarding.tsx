@@ -3,7 +3,7 @@
 // this renders them. The restore text is the only secret held here, in the textarea's state,
 // until the flow ends.
 
-import { unlockMethod, useDeviceUnlock, useUnlockMethodName } from "../app/useDeviceUnlock";
+import { unlockMethod, useDeviceProtected, useDeviceUnlock, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useCompact } from "../app/layout";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -182,7 +182,7 @@ function Step({
 }) {
   const t = useT();
   const compact = useCompact();
-  const deviceLock = useDeviceUnlock()?.protected === true;
+  const deviceLock = useDeviceProtected();
   const method = useUnlockMethodName();
   switch (model.step) {
     case "welcome":
@@ -234,7 +234,7 @@ function Step({
             variant="filledBlue"
             size="large"
             fill
-            disabled={!model.canContinueRestore || model.birthDateError !== null || model.busy}
+            disabled={!model.canContinueRestore || (compact && (model.birthDateError !== null || model.busy))}
             data-testid="restore-continue"
             onClick={() => (compact ? void model.continueRestoreWithOptions() : model.continueRestore())}
           >
@@ -381,11 +381,12 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
     }
     void (intent === "create" ? model.startCreate() : model.startRestore());
   };
+  const busy = model.busy;
   useEffect(() => {
-    if (!compact || wait || picker.firstRun || model.busy) return;
+    if (!compact || onCancel !== null || wait || picker.firstRun || busy) return;
     const intent = takeIntent();
     if (intent) void (intent === "create" ? model.startCreate() : model.startRestore());
-  }, [compact, wait, picker.firstRun, model]);
+  }, [compact, onCancel, wait, picker.firstRun, busy, model]);
   // The first run's usual welcome: a phone shows the tagline in place of the generic line.
   const generic = !onCancel && !restoreOnly;
   const picked = showPicker && <NetworkPicker state={picker} testId="onboarding-network" />;
@@ -658,10 +659,11 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   // typing; a passphrase stays the stronger choice, and is the only one without a secure screen lock.
   const device = useDeviceUnlock();
   const phone = device !== null && device.reason !== "notSupported";
+  const deviceOffered = phone && device.available;
   const method = unlockMethod(device);
   const methodName = useUnlockMethodName();
   const [passphrase, setPassphrase] = useState(false);
-  if (phone && device.available && !passphrase)
+  if (deviceOffered && !passphrase)
     return (
       <>
         <span className="onboarding-protect-art" aria-hidden="true">
@@ -703,7 +705,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
         onSubmit={(text, confirmation) => model.submitPassphrase(text, confirmation)}
       >
         <p className="onboarding-note">{PassphraseText.warning}</p>
-        {phone && device.available && (
+        {deviceOffered && (
           <DashButton variant="tintedBlue" data-testid="onboarding-use-device" onClick={() => setPassphrase(false)}>
             {t("onboarding.device.useWith", { method: methodName })}
           </DashButton>

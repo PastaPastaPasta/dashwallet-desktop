@@ -40,6 +40,11 @@ export type UnlockMethod = "faceId" | "touchId" | "face" | "fingerprint" | "biom
 export function unlockMethod(status: DeviceUnlockStatus | null, info: DeviceInfo = device.info): UnlockMethod {
   const biometric = status ? status.biometrics : info.capabilities.biometrics;
   if (!biometric) return info.os === "ios" ? "passcode" : "screenLock";
+  return biometricMethod(info);
+}
+
+/** The phone's biometric, as the OS names it, whether or not one is enrolled. */
+export function biometricMethod(info: DeviceInfo = device.info): Exclude<UnlockMethod, "passcode" | "screenLock"> {
   if (info.os === "ios") return info.biometricKind === "fingerprint" ? "touchId" : "faceId";
   return info.biometricKind === "face" ? "face" : info.biometricKind === "fingerprint" ? "fingerprint" : "biometrics";
 }

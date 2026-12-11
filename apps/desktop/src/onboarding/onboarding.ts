@@ -356,11 +356,8 @@ export class OnboardingModel extends Model {
    * Continue goes on as Restore on the options step would, and Back skips that step. */
   async continueRestoreWithOptions() {
     if (this.step !== "restorePhrase" || !this.canContinueRestore) return;
-    this.#go("restoreOptions");
     this.#optionsInline = true;
     await this.finishRestore();
-    // Refused there (a birth date in the future): back on the phrase's screen, which shows why.
-    if ((this.step as OnboardingStep) === "restoreOptions") this.#go("restorePhrase");
   }
 
   /** The restore options were shown on the phrase's screen. */
@@ -433,7 +430,8 @@ export class OnboardingModel extends Model {
   }
 
   async finishRestore() {
-    if (this.step !== "restoreOptions" || this.birthDateError !== null || !this.canContinueRestore) return;
+    const atOptions = this.step === "restoreOptions" || (this.step === "restorePhrase" && this.#optionsInline);
+    if (!atOptions || this.birthDateError !== null || !this.canContinueRestore) return;
     if (this.vaultState === "noVault") this.#go("choosePassphrase");
     else await this.#exclusive(() => this.#finish());
   }
@@ -700,6 +698,7 @@ export class OnboardingModel extends Model {
 
   #clear() {
     this.#fileInputs = null;
+    this.#optionsInline = false;
     this.restoredCount = 0;
     this.restoredSkipped = null;
     this.file?.reset();

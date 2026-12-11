@@ -68,7 +68,7 @@ export function RatesConsentCard({ network }: { network: NetworkInfo }) {
     saved.current = true;
     void save(true);
   }, [needed, silent, save]);
-  if (!consent.needed || consent.silent || network.kind !== "mainnet") return null;
+  if (!needed || silent || network.kind !== "mainnet") return null;
   const answer = (on: boolean) => {
     setBusy(true);
     void consent.answer(on).finally(() => setBusy(false));

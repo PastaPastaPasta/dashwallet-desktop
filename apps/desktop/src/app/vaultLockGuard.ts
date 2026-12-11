@@ -52,6 +52,8 @@ export interface VaultLockGuardOptions {
   target?: EventTarget | null;
   /** Whether to bind the browser `Ctrl/Cmd+L` shortcut (defaults to `!inTauri()`). */
   bindBrowserShortcut?: boolean;
+  /** The page whose hiding locks a phone set to Immediately (defaults to `document`; `null`: none). */
+  page?: Pick<Document, "addEventListener" | "removeEventListener" | "visibilityState"> | null;
 }
 
 const DEFAULT_CLOCK: AutoLockClock = {
@@ -70,6 +72,7 @@ export function startVaultLockGuard(
   const timer = new AutoLockTimer(clock);
   const target = options.target === undefined ? (typeof window !== "undefined" ? window : null) : options.target;
   const bindBrowserShortcut = options.bindBrowserShortcut ?? !inTauri();
+  const pageEvents = options.page === undefined ? (typeof document !== "undefined" ? document : null) : options.page;
 
   // Keep `keys.lockStatus` alive indefinitely even when App/Shell unmount on a root crash so
   // TanStack Query's 5-minute default `gcTime` cannot evict it and disarm longer Auto-Lock timers.
@@ -212,7 +215,7 @@ export function startVaultLockGuard(
 
   // A phone's "Immediately": the app left the screen, so the wallet locks now.
   const onHidden = () => {
-    if (disposed || !device.info.mobile || armedSecs !== LOCK_ON_LEAVE_SECS || document.visibilityState !== "hidden" || !canAutoLock()) return;
+    if (disposed || !device.info.mobile || armedSecs !== LOCK_ON_LEAVE_SECS || pageEvents?.visibilityState !== "hidden" || !canAutoLock()) return;
     armedSecs = null;
     lockExpired = true;
     void executeLock("auto");
@@ -253,7 +256,6 @@ export function startVaultLockGuard(
     }
   });
 
-  const pageEvents = target && typeof document !== "undefined" ? document : null;
   pageEvents?.addEventListener("visibilitychange", onHidden);
   if (target) {
     for (const ev of ACTIVITY_EVENTS) target.addEventListener(ev, onActivity, { capture: true, passive: true });

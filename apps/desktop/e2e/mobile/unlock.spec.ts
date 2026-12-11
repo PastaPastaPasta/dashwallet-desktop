@@ -8,6 +8,8 @@ import { fromMore, openPhone, settle } from "./phone";
 
 const prompts = (page: Page) => page.evaluate(() => window.__dwFixture!.world.phone!.prompts);
 const lockState = (page: Page) => page.evaluate(() => window.__dwFixture!.world.lock.state);
+/** The phone's next system prompts pass. */
+const answerOk = (page: Page) => page.evaluate(() => window.__dwFixture!.setPromptAnswers(["ok"]));
 
 /** The page can be sent to the background (`document.visibilityState`), as the OS does. */
 async function controllableVisibility(page: Page) {
@@ -55,7 +57,7 @@ test("a cancelled prompt leaves the wallet locked, says so in one sentence and i
   await expect(page.getByTestId("lock-mixing-only")).toBeHidden();
   const unlock = page.getByTestId("lock-device");
   await expect(unlock).toHaveText("Unlock with Face ID");
-  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["ok"]));
+  await answerOk(page);
   await unlock.tap();
   await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
 });
@@ -114,7 +116,7 @@ test("biometric unlock of a passphrase wallet: asked by itself; its own Use pass
   await expect(page.getByTestId("lock-field")).toBeFocused();
   await expect(page.getByTestId("lock-biometric")).toHaveText(/Unlock with Face ID/);
   expect(await prompts(page)).toBe(1);
-  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["ok"]));
+  await answerOk(page);
   await page.getByTestId("lock-biometric").tap();
   await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
 });
@@ -140,7 +142,7 @@ test("Quick Receive shows the receive QR and the wallet stays locked", async ({ 
 test("Scan to Pay unlocks with the phone's prompt and opens the scanner", async ({ page }) => {
   await openPhone(page, "funded", "light", "&prompt=cancel");
   await lock(page);
-  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["ok"]));
+  await answerOk(page);
   await page.getByTestId("lock-scan").tap();
   await expect(page.getByTestId("scan-screen")).toBeVisible({ timeout: 15_000 });
   expect(await lockState(page)).toBe("unlocked");
@@ -151,7 +153,7 @@ test("a cancelled Scan to Pay leaves the scanner closed after a later unlock", a
   await lock(page);
   await page.getByTestId("lock-scan").tap();
   await expect(page.getByTestId("lock-error")).toHaveText("Your wallet is still locked.");
-  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["ok"]));
+  await answerOk(page);
   await page.getByTestId("lock-device").tap();
   await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
   await settle(page);
@@ -172,7 +174,7 @@ test("Send on a device-protected wallet: no passphrase field; a cancelled prompt
   await send.tap();
   await expect(page.getByTestId("pay-confirm-error")).toHaveText("Cancelled. Nothing changed.", { timeout: 15_000 });
   await expect(page.getByTestId("pay-confirm")).toBeVisible();
-  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["ok"]));
+  await answerOk(page);
   await send.tap();
   await expect(page.getByTestId("pay-result-sent")).toBeVisible({ timeout: 15_000 });
 });

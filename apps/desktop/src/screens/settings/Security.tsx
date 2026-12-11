@@ -287,6 +287,7 @@ function PaymentAuthCard({ encrypted, known, deviceLock }: { encrypted: boolean;
   const t = useT();
   // A device-protected wallet confirms with the phone's prompt: the words name it, not a passphrase.
   const method = useUnlockMethodName();
+  const requireLabel = deviceLock ? t("settings.security.requireDevice", { method }) : SecurityText.requireAuthentication;
   const backend = useBackend();
   const id = useId();
   const [model] = useState(() => new PaymentAuthModel(backend));
@@ -314,7 +315,7 @@ function PaymentAuthCard({ encrypted, known, deviceLock }: { encrypted: boolean;
           disabled={!known || !encrypted || model.on === null}
           onChange={(e) => model.ask(e.target.checked)}
         />
-        {deviceLock ? t("settings.security.requireDevice", { method }) : SecurityText.requireAuthentication}
+        {requireLabel}
       </label>
       <Hint>
         {!encrypted
@@ -365,7 +366,7 @@ function PaymentAuthCard({ encrypted, known, deviceLock }: { encrypted: boolean;
       {model.pending === null && limit.pending === null && <Problem text={model.error ?? limit.error} testId="settings-payment-auth-error" />}
       {model.pending !== null && (
         <Sheet
-          title={deviceLock ? t("settings.security.requireDevice", { method }) : SecurityText.requireAuthentication}
+          title={requireLabel}
           width="small"
           testId="settings-payment-auth-sheet"
           closable={!model.busy}

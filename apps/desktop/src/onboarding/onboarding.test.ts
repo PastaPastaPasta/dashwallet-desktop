@@ -829,3 +829,37 @@ describe("failureText: Close Wallet and the network close (DEC-1046)", () => {
     );
   });
 });
+
+describe("a phone's one-screen restore", () => {
+  it("goes from the phrase to the vault choice without the options step; Back returns to the phrase", async () => {
+    const model = make(new FakeWorld());
+    await model.startRestore();
+    await model.updateRestoreText(PHRASE);
+    await model.continueRestoreWithOptions();
+    expect(model.optionsInline).toBe(true);
+    expect(model.step).toBe("choosePassphrase");
+    model.back();
+    expect(model.step).toBe("restorePhrase");
+  });
+
+  it("with a vault already open, adds the wallet straight from the phrase's screen", async () => {
+    const world = unlockedWorld();
+    const model = make(world);
+    await model.startRestore();
+    await model.updateRestoreText(PHRASE);
+    const steps: string[] = [];
+    model.subscribe(() => steps.push(model.step));
+    await model.continueRestoreWithOptions();
+    expect(steps).not.toContain("restoreOptions");
+    expect(model.step).toBe("done");
+  });
+
+  it("a desktop's Continue still opens the options step", async () => {
+    const model = make(unlockedWorld());
+    await model.startRestore();
+    await model.updateRestoreText(PHRASE);
+    model.continueRestore();
+    expect(model.optionsInline).toBe(false);
+    expect(model.step).toBe("restoreOptions");
+  });
+});
