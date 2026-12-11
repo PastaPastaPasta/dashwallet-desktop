@@ -91,7 +91,7 @@ test("IOS-066: the checklist as typed, availability once valid, the contested ex
   await page.keyboard.press("Escape");
 
   await field.fill("carol");
-  await expect(page.getByTestId("registration-availability")).toContainText("the network votes");
+  await expect(page.getByTestId("registration-availability")).toContainText("The network votes");
   await expect(next).toBeEnabled();
 
   await field.fill(LABEL);

@@ -176,7 +176,7 @@ test("keyboard only: register a username", async ({ page }) => {
   const title = screen.getByRole("heading", { level: 2 });
   await expect(title).toHaveText("Welcome to DashPay, @alice-77");
   await expect(title).toBeFocused();
-  await expectSaid(announced, "polite", /Welcome to DashPay, @alice-77\./);
+  await expectSaid(announced, "polite", /Welcome to DashPay, @alice-77$/);
   await expect(page.getByTestId("toolbar-wallet-picker")).toBeVisible();
   await expectAxeClean(page);
   expect(errors).toEqual([]);

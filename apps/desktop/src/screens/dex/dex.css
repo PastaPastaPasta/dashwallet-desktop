@@ -358,6 +358,11 @@
   transition: opacity 0.15s ease;
 }
 
+/* The line under the figure keeps its height while empty, so the quote arriving moves nothing. */
+.dex-quote-box > .field-hint {
+  min-block-size: 1lh;
+}
+
 .dex-quote-box.is-loading {
   opacity: 0.7;
 }

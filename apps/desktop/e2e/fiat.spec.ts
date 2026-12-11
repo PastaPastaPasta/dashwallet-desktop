@@ -90,7 +90,7 @@ test("a volatile price says so", async ({ page }) => {
 test("unavailable prices show no number anywhere, only why", async ({ page }) => {
   await open(page, "fiat-unavailable");
   await expect(page.getByTestId("hero-rates-note")).toHaveText("Prices unavailable");
-  await expect(page.getByTestId("hero-rates-note")).toHaveAttribute("title", /could not be fetched/);
+  await expect(page.getByTestId("hero-rates-note")).toHaveAttribute("title", /Couldn't get prices/);
   await expect(page.locator(".fiat-line")).toHaveCount(0);
   await expect(page.getByTestId("hero")).not.toContainText("$");
 });
