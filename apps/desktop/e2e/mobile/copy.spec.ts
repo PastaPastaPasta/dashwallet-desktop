@@ -17,14 +17,15 @@ test("Settings: the price lookups' privacy is one tap away, and the switch keeps
   expect(await on.isChecked()).toBe(before);
 });
 
-test("Explore: the directory's privacy note opens from its ⓘ before the download", async ({ page }) => {
+test("Explore: the directory downloads unasked, and its privacy note opens from the footer's ⓘ", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet");
   await fromMore(page, "explore");
-  const setup = page.getByTestId("explore-setup");
-  await expect(setup).toBeVisible();
-  await expect(setup).not.toContainText("Firebase");
-  await page.getByTestId("explore-setup-privacy").tap();
-  await expect(page.getByTestId("explore-setup-privacy-sheet")).toContainText("Firebase");
+  const footer = page.getByTestId("explore-footer");
+  await expect(footer).toBeVisible();
+  await expect(page.getByTestId("explore-agree")).toHaveCount(0);
+  await expect(footer).not.toContainText("Firebase");
+  await page.getByTestId("explore-privacy").tap();
+  await expect(page.getByTestId("explore-privacy-sheet")).toContainText("Firebase");
 });
 
 for (const row of ["settings-about", "tools-psbt"])

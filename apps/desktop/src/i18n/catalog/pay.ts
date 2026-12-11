@@ -113,6 +113,10 @@ export const pay = {
     offer: "With Subtract fee it would send {amount}.",
     turnOnSubtractFee: "Turn on Subtract fee",
     networkFee: "Network fee {amount}",
+    /** A phone's fee too small to say in eight decimals, with no price to say it in money. */
+    feeUnder: "under {amount} {unit}",
+    /** A phone's fee, shortened, with no price to say it in money. */
+    feeAbout: "about {amount} {unit}",
     /** `amount`: what leaves the wallet, the fee included, with its unit. */
     total: "Total {amount}",
     review: "Review",
@@ -150,6 +154,13 @@ export const pay = {
   },
   recipient: {
     form: "Payment",
+    /** Under a picked recipient on a phone: what kind of address it is. */
+    kind: {
+      core: "Dash address",
+      shielded: "Shielded address",
+      platform: "Platform address",
+      external: "{chain} address",
+    },
     placeholder: "Username or address",
     contacts: "Contacts",
     /** Opens Transfer: a move between the wallet's own balances. */
@@ -251,6 +262,10 @@ export const pay = {
     usingLabel: "Using",
     changeTo: "Change to",
     total: "Total",
+    /** A phone's total, shortened as its balances are; the exact one is under Details. */
+    about: "About {amount}",
+    exactFee: "Network fee, exact",
+    exactTotal: "Total, exact",
     subtractNote: "The fee is subtracted from the amount: the payee receives the amount above.",
     /** A payment to several recipients: one of them may pay the fee from its amount. */
     /** `amount`: what was taken from that recipient's entered amount. */

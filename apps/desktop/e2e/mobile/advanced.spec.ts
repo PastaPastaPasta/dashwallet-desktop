@@ -214,3 +214,12 @@ test("WalletConnect's request says what the app may do in words, not method IDs"
   for (const id of await sheet.getByTestId("wc-proposal-methods").locator(".mono").all()) await expect(id).toBeHidden();
   await expect(sheet.getByTestId("wc-proposal-icon")).toBeHidden();
 });
+
+test("CoinJoin is off on a phone until its user turns it on", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-coinjoin");
+  await expect(page.getByTestId("settings-coinjoin-enabled")).not.toBeChecked();
+  await openPhone(page, "funded", "light", "&coinjoin=on");
+  await fromMore(page, "settings-coinjoin");
+  await expect(page.getByTestId("settings-coinjoin-enabled")).toBeChecked();
+});

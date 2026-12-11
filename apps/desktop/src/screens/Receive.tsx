@@ -14,9 +14,10 @@ import { withoutUsername } from "../api/username";
 import { useDebounced } from "../app/useDebounced";
 import { device } from "../app/device";
 import { FoldOnPhone, CompactOnly, RegularOnly } from "../components/adaptive";
+import { InsetGroup } from "../components/InsetGroup";
 import { useCompact } from "../app/layout";
 import { AmountInput } from "../components/AmountInput";
-import { AmountText, DashButton } from "../components/basics";
+import { AmountText, DashButton, Glyph } from "../components/basics";
 import { CopyValue, DetailRow } from "../components/detail";
 import { MarkedQrCode, QrCode, QrPlaceholder } from "../components/qr";
 import { Sheet } from "../components/sheet";
@@ -244,7 +245,6 @@ function ReceivedMoment({ duffs, network }: { duffs: number; network: NetworkInf
       <span className="received-moment-title">{t("receive.moment.title")}</span>
       {discreet ? null : <AmountText className="received-moment-amount" text={`+${display.compact(duffs)}`} unitName={display.name} glyphFactor={0.8} />}
       <FiatLine fiat={fiat} duffs={duffs} hidden={discreet} className="received-moment-fiat" testId="receive-moment-fiat" />
-      <span className="received-moment-next">{t("receive.moment.next")}</span>
     </div>
   );
 }
@@ -464,6 +464,7 @@ function RequestForm({ walletId, network, onCreated, inactive }: { walletId: str
           <AmountInput
             id={`${id}-amount`}
             data-testid="request-amount"
+            unit={fiat.active ? fiat.currency : <Glyph factor={0.78} />}
             value={fiat.value}
             placeholder={t("receive.request.amountPlaceholder")}
             autoComplete="off"
@@ -514,7 +515,7 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
   const request = (read.includeUsername ?? allowed) === true ? read : withoutUsername(read);
   const fiat = useFiat();
   const discreet = useUi((s) => s.discreet);
-  const title = t("receive.sheet.title", { to: request.label || shortAddress(request.address) });
+  const title = t("receive.sheet.title");
   return (
     <Sheet title={title} width="medium" testId="request-sheet" onClose={onClose}>
       <div className="request-qr">
@@ -527,6 +528,7 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
             <FiatLine fiat={fiat} duffs={request.amount} hidden={discreet} className="request-ask-fiat" testId="request-ask-fiat" />
           </p>
         )}
+        <AddressCopy address={request.address} testId="request-copy-address" addressTestId="request-address-text" />
         <div className="request-share receive-primary">
           <ShareButton
             testId="request-share"
@@ -761,12 +763,33 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
   const platformOff = addressSendsOff(platform.data);
   const platformContent = usePlatformReceiveContent(walletId, pool === "platform", platformOff);
   const shieldedContent = useShieldedReceiveContent(walletId, network, pool === "shielded");
+  const compact = useCompact();
+  const shieldedAddress = shieldedContent.address;
   const content = pool === "dash" ? dashContent : pool === "platform" ? platformContent : {
     before: <>
       <h2 id="receive-address-title" className="card-title">{t("receive.shielded.title")}</h2>
       {shieldedContent.before}
     </>,
-    after: shieldedContent.after,
+    after: compact && shieldedAddress ? (
+      // A phone draws the Shielded address as Dash's: whole, a tap copies it, Share under it.
+      <>
+        <AddressCopy address={shieldedAddress} testId="shielded-receive-copy" addressTestId="shielded-receive-address-text" />
+        <div className="receive-primary">
+          <ShareButton
+            testId="shielded-receive-share"
+            title={t("receive.shielded.title")}
+            text={shieldedAddress}
+            primary
+            fallback={
+              <CopyDashButton variant="filledBlue" data-testid="shielded-receive-copy-primary" text={shieldedAddress}>
+                {t("receive.copyAddress")}
+              </CopyDashButton>
+            }
+          />
+        </div>
+        <div className="receive-shielded-rest">{shieldedContent.after}</div>
+      </>
+    ) : shieldedContent.after,
   };
   return (
     <Page route="receive">
@@ -777,6 +800,7 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
           {content.after}
         </section>
         <div className="receive-request" data-testid="receive-request-column">
+          <InsetGroup className="receive-rows" testId="receive-rows">
           <FoldOnPhone title={t("receive.request.phoneTitle")} testId="request-fold" disabled={pool !== "dash"}>
             {(close) => (
               <RequestForm
@@ -791,6 +815,7 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
             )}
           </FoldOnPhone>
           {pool === "dash" && <CompactOnly>{dashContent.rows}</CompactOnly>}
+          </InsetGroup>
           {pool !== "dash" && !(pool === "platform" && platformOff) && <RequestUnavailable pool={pool} />}
         </div>
       </div>
