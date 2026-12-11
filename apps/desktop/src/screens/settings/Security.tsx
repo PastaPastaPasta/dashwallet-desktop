@@ -6,7 +6,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ChangeEvent, type FormEvent } from "react";
 import type { LockStatus } from "../../api/generated/types";
-import { keys, useBackend, useBackupDirectory, useLockStatus } from "../../api/queries";
+import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockPolicy } from "../../api/queries";
 import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
@@ -14,45 +14,75 @@ import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
 import { useT } from "../../i18n";
-import { useModel } from "../../onboarding/model";
+import { failureText, useModel } from "../../onboarding/model";
 import { PassphraseText } from "../../onboarding/passphrase";
 import { AUTO_LOCK_CHOICES, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SPEND_LIMITS, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel } from "../../settings/security";
 import { useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./General";
 import { Done, Hint, NotYetRow, Problem, SettingsCard } from "./parts";
 
-/** A phone's Face ID or fingerprint unlock: a switch the native side carries out (`device.setBiometricUnlock`). */
+/** A phone's Face ID or fingerprint unlock: the engine's quick-unlock slot, its wrap key kept in the
+ * device's biometric store. Turning it on asks for the passphrase (a `changeCredential` grant); a
+ * cancelled OS prompt removes the slot again. */
 function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
   const t = useT();
+  const b = useBackend();
+  const client = useQueryClient();
   const id = useId();
+  const policy = useQuickUnlockPolicy();
+  const store = device.biometricStore;
   const method = t(device.info.os === "ios" ? "settings.security.biometric.faceId" : "settings.security.biometric.fingerprint");
-  const available = device.info.capabilities.biometrics;
-  const [on, setOn] = useState<boolean | null>(null);
+  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let live = true;
-    void device.biometricUnlock().then((v) => live && setOn(v));
-    return () => void (live = false);
-  }, []);
-  const change = async (next: boolean) => {
+  const [problem, setProblem] = useState<string | null>(null);
+  const on = policy.data?.enrolled === true;
+  const reread = () => client.invalidateQueries({ queryKey: keys.paymentAuth });
+  const turnOn = async (passphrase: string) => {
+    if (!store) return;
     setBusy(true);
-    setFailed(false);
-    const after = await device.setBiometricUnlock(next);
-    setBusy(false);
-    if (after === null) {
-      setFailed(true);
+    setProblem(null);
+    let grant: string | null = null;
+    try {
+      grant = (await b.authorize({ kind: "changeCredential" }, null, { kind: "passphrase", passphrase })).id;
+      const key = await b.enrollQuickUnlock(grant);
+      grant = null;
+      if (await store.store(key)) {
+        device.haptic("success");
+        setAsking(false);
+      } else {
+        await b.removeQuickUnlock();
+        setAsking(false);
+      }
+    } catch (e) {
+      if (grant) b.revokeGrant(grant).catch(() => undefined);
+      setProblem(failureText(e));
       device.haptic("error");
-      return;
+    } finally {
+      setBusy(false);
+      await reread();
     }
-    setOn(after);
-    if (after === next) device.haptic("success");
   };
-  const hint = !available
-    ? t("settings.security.biometric.unavailable", { method })
+  const turnOff = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await b.removeQuickUnlock();
+      await store?.remove();
+    } catch (e) {
+      setProblem(failureText(e));
+    } finally {
+      setBusy(false);
+      await reread();
+    }
+  };
+  const limit = policy.data ? spendLimitLabel(policy.data.spendLimitDuffs) : null;
+  const hint = !store
+    ? t("settings.security.biometric.comingSoon", { method })
     : !encrypted
       ? t("settings.security.biometric.needsEncryption")
-      : t("settings.security.biometric.hint", { method });
+      : limit
+        ? t("settings.security.biometric.hint", { method, limit })
+        : null;
   return (
     <>
       <label className="checkbox-row" data-testid="settings-biometric-row">
@@ -60,15 +90,21 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
           type="checkbox"
           role="switch"
           data-testid="settings-biometric-unlock"
-          checked={on === true}
-          disabled={!available || !encrypted || busy || on === null}
+          checked={on}
+          disabled={!store || !encrypted || busy || !policy.data}
           aria-describedby={`${id}-hint`}
-          onChange={(e) => void change(e.target.checked)}
+          onChange={(e) => (e.target.checked ? setAsking(true) : void turnOff())}
         />
         {t("settings.security.biometric.title", { method })}
       </label>
       <Hint id={`${id}-hint`}>{hint}</Hint>
-      <Problem text={failed ? t("settings.security.biometric.failed", { method }) : null} testId="settings-biometric-failed" />
+      <Problem text={asking ? null : problem} testId="settings-biometric-failed" />
+      {asking && (
+        <Sheet title={t("settings.security.biometric.title", { method })} width="small" testId="settings-biometric-sheet" closable={!busy} onClose={() => setAsking(false)}>
+          <p className="sheet-text">{t("settings.security.biometric.confirm", { method })}</p>
+          <PassphrasePrompt testId="settings-biometric-passphrase" error={problem} busy={busy} submitLabel={t("settings.security.biometric.turnOn")} onSubmit={turnOn} />
+        </Sheet>
+      )}
     </>
   );
 }

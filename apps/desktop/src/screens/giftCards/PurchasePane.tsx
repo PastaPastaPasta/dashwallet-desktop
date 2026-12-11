@@ -115,7 +115,7 @@ export function PurchasePane({
   const b = useBackend();
   const client = useQueryClient();
   // On a phone the merchant covers the list as a page of its own: back returns to the merchants.
-  useBackHandler(true, onClose);
+  useBackHandler(true, onClose, { page: true });
   const networkDir = network.dirName;
   const spendable = usePlainSpendable(wallet.walletId);
   const ratesOn = useRates().data?.settings.enabled === true;

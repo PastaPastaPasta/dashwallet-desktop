@@ -1005,6 +1005,18 @@ export const HANDLERS: Handlers = {
       spendLimitUnreadable: unreadable,
     };
   },
+  enroll_quick_unlock: ({ grantId }, { world }) => {
+    if (world.lock.state === "noVault") throw fail("vault.no_vault", "no vault");
+    if (!world.lock.encrypted) throw fail("vault.not_encrypted", "vault not encrypted");
+    if (!credentialGrant(world, grantId)) throw fail("vault.grant_invalid", "grant invalid");
+    useGrant(world, grantId);
+    world.lock = { ...world.lock, quickUnlockEnrolled: true };
+    return "fixture-wrap-key-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+  },
+  remove_quick_unlock: (_, { world }) => {
+    world.lock = { ...world.lock, quickUnlockEnrolled: false };
+    return world.lock;
+  },
   set_quick_unlock_spend_limit: ({ grantId, spendLimitDuffs }, { world }) => {
     if (world.lock.state === "noVault") throw fail("vault.no_vault", "no vault");
     if (!world.lock.encrypted) throw fail("vault.not_encrypted", "vault not encrypted");

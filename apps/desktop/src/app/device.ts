@@ -43,6 +43,13 @@ export interface ShareContent {
   url?: string;
 }
 
+export interface BiometricStore {
+  /** Keeps the key behind the OS prompt; `false` when the user cancelled it. */
+  store(wrapKey: string): Promise<boolean>;
+  /** Deletes the kept key (nothing kept is fine). */
+  remove(): Promise<void>;
+}
+
 /** What the native shell supplies. Every call may reject; callers treat that as "not done". */
 export interface DeviceBridge {
   info: DeviceInfo;
@@ -50,10 +57,10 @@ export interface DeviceBridge {
   share?(content: ShareContent): Promise<"shared" | "cancelled">;
   /** Opens the OS scanner; the codes read, or `null` when the user closed it. */
   scan?(): Promise<string[] | null>;
-  /** Unlocking with Face ID, Touch ID or a fingerprint: whether it is on, and turning it on or off.
-   * The native side runs the OS prompt and keeps the unlock secret; `set` resolves to the state after
-   * (unchanged when the user cancelled the prompt). */
-  biometricUnlock?: { get(): Promise<boolean>; set(on: boolean): Promise<boolean> };
+  /** Where the vault's quick-unlock wrap key lives behind Face ID, Touch ID or a fingerprint (the
+   * Keychain with biometric access control, the Android Keystore with BiometricPrompt). The engine
+   * enrols the slot and hands over the key (`enrollQuickUnlock`); the shell keeps it. */
+  biometricStore?: BiometricStore;
 }
 
 function osFromAgent(agent: string, touchPoints: number): DeviceOs {
@@ -93,14 +100,13 @@ const nav = typeof navigator === "undefined" ? undefined : navigator;
 const search = typeof location === "undefined" || import.meta.env.MODE !== "fixture" ? "" : location.search;
 let bridge: DeviceBridge = fixtureBridge(webDeviceInfo(nav?.userAgent ?? "", search, nav), search);
 
-/** The fixture build's phone can also pretend to have Face ID or a fingerprint (`&biometrics=1`),
- * kept in memory, so the screens that offer it can be seen and tested without the native side. */
+/** The fixture build's phone can also pretend to have Face ID or a fingerprint (`&biometrics=1`), a
+ * store that keeps nothing, so the screens that offer it can be seen and tested without the native side. */
 function fixtureBridge(info: DeviceInfo, query: string): DeviceBridge {
   if (!info.mobile || new URLSearchParams(query).get("biometrics") !== "1") return { info };
-  let on = false;
   return {
     info: { ...info, capabilities: { ...info.capabilities, biometrics: true } },
-    biometricUnlock: { get: async () => on, set: async (next) => (on = next) },
+    biometricStore: { store: async () => true, remove: async () => undefined },
   };
 }
 
@@ -136,15 +142,9 @@ export const device = {
       return false;
     }
   },
-  /** Whether biometric unlock is on; `null` where the device has none or it could not be read. */
-  async biometricUnlock(): Promise<boolean | null> {
-    if (!bridge.info.capabilities.biometrics || !bridge.biometricUnlock) return null;
-    return bridge.biometricUnlock.get().catch(() => null);
-  },
-  /** Turns biometric unlock on or off; the state after, `null` when the shell refused. */
-  async setBiometricUnlock(on: boolean): Promise<boolean | null> {
-    if (!bridge.info.capabilities.biometrics || !bridge.biometricUnlock) return null;
-    return bridge.biometricUnlock.set(on).catch(() => null);
+  /** The biometric key store, where the device has one and the shell supplies it; else `null`. */
+  get biometricStore(): BiometricStore | null {
+    return (bridge.info.capabilities.biometrics && bridge.biometricStore) || null;
   },
   /** The OS scanner's codes, `null` when closed; only where `capabilities.nativeScan`. */
   async scan(): Promise<string[] | null> {

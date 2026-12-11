@@ -50,8 +50,15 @@ function useCameraPresent(ask: boolean): boolean {
 
 export function QrSources({ testIds, primary = false, size = "small", fill = false, compact = false, disabled = false, autoOpen = false, onCodes, onCameraOpen, onImage, screen }: QrSourcesProps) {
   const t = useT();
-  const supported = cameraSupported();
-  const [camera, setCamera] = useState(() => autoOpen && supported);
+  const native = device.info.capabilities.nativeScan;
+  const supported = native || cameraSupported();
+  const [camera, setCamera] = useState(() => autoOpen && supported && !native);
+  const nativeScan = () => void device.scan().then((codes) => codes && onCodes(codes));
+  // The compact layout's Scan action opens the phone's own scanner at once, where there is one.
+  useEffect(() => {
+    if (autoOpen && native) nativeScan();
+    // Once, as the scan action led here.
+  }, []);
   const present = useCameraPresent(primary && supported);
   const source = (testId: string, icon: ReactNode, label: string, onClick: () => void, filled = false, enabled = !disabled) => (
     <DashButton type="button" variant={filled ? "filledBlue" : compact ? "tintedGray" : "tintedBlue"} size={size} data-testid={testId} disabled={!enabled} title={compact ? label : undefined} onClick={onClick}>
@@ -65,7 +72,7 @@ export function QrSources({ testIds, primary = false, size = "small", fill = fal
         source(testIds.camera, <CameraIcon />, t("components.qrSources.camera"), () => {
           onCameraOpen?.();
           // A phone's own scanner where the shell has one; the web camera sheet otherwise.
-          if (device.info.capabilities.nativeScan) void device.scan().then((codes) => codes && onCodes(codes));
+          if (native) nativeScan();
           else setCamera(true);
         }, primary && present)}
       {screen &&

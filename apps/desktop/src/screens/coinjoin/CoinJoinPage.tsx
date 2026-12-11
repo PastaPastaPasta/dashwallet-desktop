@@ -346,7 +346,7 @@ function SessionDetails({ status, network }: { status: CoinJoinStatus; network: 
           <DataList
             testId="coinjoin-sessions-table"
             caption={CoinJoinText.sessions}
-            rows={status.sessions.map((s, i) => ({ s, key: s.proTxHash ?? String(i) }))}
+            rows={status.sessions.map((s, i) => ({ s, key: s.proTxHash ?? `${s.service ?? ""}#${i}` }))}
             rowKey={(r) => r.key}
             columns={[
               { id: "masternode", header: t("coinjoin.sessionColumns.masternode"), className: "mono", cell: ({ s }) => (s.service ? <bdi>{s.service}</bdi> : "—"), phone: "title" },

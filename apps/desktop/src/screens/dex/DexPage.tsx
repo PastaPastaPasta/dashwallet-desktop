@@ -975,7 +975,7 @@ export function SellFlow({
       resetMax();
       onBackToPortal();
     }
-  });
+  }, { page: true });
   const maxProblem = max.isError
     ? sellMaxError(max.error, shown.withUnit)
     : max.isSuccess && max.data === null ? noMax : null;
@@ -1376,7 +1376,7 @@ export function BuyFlow({
     if (creating) return;
     if (step === "refund") setStep("amount");
     else onBackToPortal();
-  });
+  }, { page: true });
   const [createError, setCreateError] = useState<string | null>(null);
   const [refreshFailure, setRefreshFailure] = useState<{ text: string; refreshOk: number } | null>(null);
   const [createdQuote, setCreatedQuote] = useState<DexQuote | null>(null);
@@ -1933,7 +1933,7 @@ function OrderDetailView({
   const [refreshing, setRefreshing] = useState(false);
   const [refreshFailure, setRefreshFailure] = useState<{ text: string; refreshOk: number } | null>(null);
   const error = refreshFailure?.refreshOk === refreshOk ? refreshFailure.text : null;
-  useBackHandler(true, onBack);
+  useBackHandler(true, onBack, { page: true });
 
   if (!order) {
     return (

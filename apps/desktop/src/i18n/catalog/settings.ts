@@ -390,15 +390,16 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     quickUnlock: "Touch ID or Windows Hello, and its spending limit",
     quickUnlockUnavailable: "Not available on this computer",
     quickUnlockWhy: "Touch ID and Windows Hello are coming soon.",
-    /** A phone's biometric unlock row; `method` is "Face ID" or "fingerprint". */
+    /** A phone's biometric unlock row; `method` is "Face ID" or "fingerprint", `limit` the spending limit. */
     biometric: {
       title: "Unlock with {method}",
       faceId: "Face ID",
       fingerprint: "fingerprint",
-      hint: "Open the wallet with {method} instead of typing your passphrase. The passphrase always works too.",
-      unavailable: "Set up {method} in your phone's settings to use it here.",
+      hint: "Open the wallet with {method} instead of typing your passphrase. {method} also approves each payment up to your spending limit ({limit}); larger ones ask for the passphrase.",
+      comingSoon: "Unlocking with {method} is coming soon. Until then, use your passphrase.",
       needsEncryption: "Encrypt the wallet with a passphrase first.",
-      failed: "{method} unlock didn't change. Try again.",
+      confirm: "Enter your passphrase to turn on {method}. Your phone then asks for {method} once to keep the key.",
+      turnOn: "Turn on",
     },
     autoLock: "Lock automatically after",
     autoLockHint: "Counts from the last key press, click or scroll in this window.",
