@@ -84,7 +84,7 @@ export interface DataListProps<R> {
   groups?: readonly DataListGroup<R>[];
 }
 
-const textOf = (c: DataColumn<unknown>) => c.label ?? (typeof c.header === "string" ? c.header : c.id);
+const textOf = (c: Pick<DataColumn<unknown>, "id" | "header" | "label">) => c.label ?? (typeof c.header === "string" ? c.header : c.id);
 
 export function DataList<R>(props: DataListProps<R>) {
   return useCompact() ? <PhoneList {...props} /> : <DataTable {...props} />;
@@ -140,6 +140,11 @@ function PhoneList<R>({ rows, columns, rowKey, caption, testId, className, rowTe
   const all = groups ? groups.flatMap((g) => g.rows) : rows;
   const openRow = open === null ? undefined : all.find((r) => rowKey(r) === open);
   const slot = (s: PhoneSlot) => columns.filter((c) => (c.phone ?? "detail") === s);
+  const lead = slot("lead");
+  const titles = slot("title");
+  const subtitles = slot("subtitle");
+  const trailing = slot("trailing");
+  const trailingSub = slot("trailingSub");
   const show = (c: DataColumn<R>, r: R) => (c.phoneCell ?? c.cell)(r);
   // The title columns head the sheet unless it has a title of its own.
   const inSheet = columns.filter((c) => c.phone !== "lead" && c.phone !== "none" && !c.headerHidden && (detailTitle !== undefined || c.phone !== "title"));
@@ -157,35 +162,35 @@ function PhoneList<R>({ rows, columns, rowKey, caption, testId, className, rowTe
           {x.node}
         </span>
       ));
-  const title = (r: R) => detailTitle?.(r) ?? slot("title").map((c) => <span key={c.id}>{show(c, r)}</span>);
+  const title = (r: R) => detailTitle?.(r) ?? titles.map((c) => <span key={c.id}>{show(c, r)}</span>);
 
   const item = (r: R) => {
     const key = rowKey(r);
     const body = (
       <>
         <span className="data-list-text">
-          {slot("title").map((c) => (
+          {titles.map((c) => (
             <span key={c.id} className="data-list-title">
               {show(c, r)}
             </span>
           ))}
-          {slot("subtitle").length > 0 && <span className="data-list-subtitle">{joined(slot("subtitle"), r)}</span>}
+          {subtitles.length > 0 && <span className="data-list-subtitle">{joined(subtitles, r)}</span>}
         </span>
-        {(slot("trailing").length > 0 || slot("trailingSub").length > 0) && (
+        {(trailing.length > 0 || trailingSub.length > 0) && (
           <span className="data-list-trailing">
-            {slot("trailing").map((c) => (
+            {trailing.map((c) => (
               <span key={c.id} className={c.numeric ? "data-list-value num" : "data-list-value"}>
                 {show(c, r)}
               </span>
             ))}
-            {slot("trailingSub").length > 0 && <span className="data-list-subtitle">{joined(slot("trailingSub"), r)}</span>}
+            {trailingSub.length > 0 && <span className="data-list-subtitle">{joined(trailingSub, r)}</span>}
           </span>
         )}
       </>
     );
     return (
       <li key={key} className="data-list-row" data-testid={rowTestId?.(r)}>
-        {slot("lead").map((c) => (
+        {lead.map((c) => (
           <span key={c.id} className="data-list-lead">
             {show(c, r)}
           </span>
@@ -211,7 +216,7 @@ function PhoneList<R>({ rows, columns, rowKey, caption, testId, className, rowTe
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <path d="M6 4v12m0 0-3-3m3 3 3-3M14 16V4m0 0-3 3m3-3 3 3" />
           </svg>
-          {t("components.dataList.sortedBy", { column: textOf(current as DataColumn<unknown>) })}
+          {t("components.dataList.sortedBy", { column: textOf(current) })}
           <span aria-hidden="true">{sort.ascending ? "↑" : "↓"}</span>
         </button>
       )}
@@ -231,7 +236,7 @@ function PhoneList<R>({ rows, columns, rowKey, caption, testId, className, rowTe
         <Sheet title={title(openRow)} width="medium" testId={`${testId}-detail`} onClose={() => setOpen(null)}>
           <dl className="detail-list data-list-detail">
             {inSheet.map((c) => (
-              <DetailRow key={c.id} label={textOf(c as DataColumn<unknown>)}>
+              <DetailRow key={c.id} label={textOf(c)}>
                 {c.cell(openRow)}
               </DetailRow>
             ))}
@@ -254,7 +259,7 @@ function PhoneList<R>({ rows, columns, rowKey, caption, testId, className, rowTe
                   data-testid={sort.testIdPrefix && `${sort.testIdPrefix}${c.id}`}
                   onClick={() => sort.onSort(c.id)}
                 >
-                  <span>{textOf(c as DataColumn<unknown>)}</span>
+                  <span>{textOf(c)}</span>
                   {on && <span className="data-list-sort-dir">{sort.ascending ? t("components.dataList.ascending") : t("components.dataList.descending")}</span>}
                 </button>
               );

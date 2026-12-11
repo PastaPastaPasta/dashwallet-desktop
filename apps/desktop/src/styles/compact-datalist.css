@@ -18,8 +18,8 @@
   list-style: none;
 }
 
-/* A list inside a card already has the card's surface: it runs edge to edge in it. */
-[data-layout="compact"] :is(.card-l1, .tool-card) .data-list-group {
+/* A list inside a card, or a group inside its section, already has a surface: it runs edge to edge in it. */
+[data-layout="compact"] :is(.card-l1, .tool-card, .data-list-section) .data-list-group {
   border-radius: 0;
   background: transparent;
 }
@@ -169,11 +169,6 @@
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);
   color: var(--dw-role-text-secondary);
-}
-
-[data-layout="compact"] .data-list-section .data-list-group {
-  border-radius: 0;
-  background: transparent;
 }
 
 /* The sort control: one quiet line above the list; the choices open in a sheet. */

@@ -1,6 +1,16 @@
 /* Phone rules for everything behind More: Settings, Tools, CoinJoin, Shielded, Swap, Explore,
    WalletConnect, Masternodes and Governance. A window never matches one. */
 
+/* Cards lie flat on the page: no border or shadow. */
+[data-layout="compact"] .page-coinJoin :is(.coinjoin-mix-amount, .coinjoin-move, .coinjoin-more),
+[data-layout="compact"] .page-walletConnect .wc-panel,
+[data-layout="compact"] .page-masternodes :is(.mg-summary, .tx-group, .mg-group),
+[data-layout="compact"] .page-tools :is(.tool-card, .card-l1) {
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  box-shadow: none;
+}
+
 /* ------------------------------------------------------------------ Tools ▸ Coin Selection */
 
 [data-layout="compact"] .coin-group-header {
@@ -330,12 +340,6 @@
   background: transparent;
 }
 
-[data-layout="compact"] .page-coinJoin :is(.coinjoin-mix-amount, .coinjoin-move, .coinjoin-more) {
-  border: 0;
-  border-radius: var(--dw-radius-standard);
-  box-shadow: none;
-}
-
 [data-layout="compact"] .page-coinJoin .coinjoin-move-actions {
   display: flex;
   flex-direction: column;
@@ -460,12 +464,6 @@
   min-height: var(--compact-tap);
 }
 
-[data-layout="compact"] .page-walletConnect .wc-panel {
-  border: 0;
-  border-radius: var(--dw-radius-standard);
-  box-shadow: none;
-}
-
 [data-layout="compact"] .page-walletConnect .wc-pair-row .form-field {
   flex: none;
 }
@@ -537,12 +535,6 @@
 
 [data-layout="compact"] .page-masternodes .mg-row {
   min-height: 64px;
-}
-
-[data-layout="compact"] .page-masternodes :is(.mg-summary, .tx-group, .mg-group) {
-  border: 0;
-  border-radius: var(--dw-radius-standard);
-  box-shadow: none;
 }
 
 /* A pane in its sheet: the sheet's title names it, the sheet is its surface. */
@@ -699,12 +691,6 @@
 }
 
 /* ------------------------------------------------------------------ Tools */
-
-[data-layout="compact"] .page-tools :is(.tool-card, .card-l1) {
-  border: 0;
-  border-radius: var(--dw-radius-standard);
-  box-shadow: none;
-}
 
 /* Long values (hashes, keys, signatures) wrap anywhere instead of running off the card. */
 [data-layout="compact"] .page-tools :is(.tool-value, .mono, .console-text, .console-json) {

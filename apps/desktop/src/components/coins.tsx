@@ -81,7 +81,7 @@ function GroupCheck({ g, selected, detail }: { g: CoinGroup; selected: ReadonlyS
 function GroupRow({ g, shown, selected, detail }: { g: CoinGroup; shown: Display; selected: ReadonlySet<string>; detail: CoinTableDetail }) {
   const t = useT();
   return (
-    <tr key={g.address} className="coin-group" data-testid={`coin-group-${g.address}`}>
+    <tr className="coin-group" data-testid={`coin-group-${g.address}`}>
       <td>
         <GroupCheck g={g} selected={selected} detail={detail} />
       </td>
