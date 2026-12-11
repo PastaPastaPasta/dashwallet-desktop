@@ -17,7 +17,10 @@ Forgot passphrase. Each prompt is a fresh authentication.
 - in onboarding, as the second choice;
 - later, in Settings ▸ Security.
 
-A passphrase wallet on a phone behaves exactly like one on the desktop.
+A passphrase wallet on a phone behaves exactly like one on the desktop, and
+can also turn on **biometric unlock** (Settings ▸ Security): Face ID or a
+fingerprint opens it, and the phone's PIN does not. The passphrase itself is
+never stored; see "Biometric unlock of a passphrase wallet" below.
 
 If the phone has no secure screen lock, onboarding offers only a passphrase
 and says why. There is no "no passphrase" choice on a phone: the desktop's
@@ -84,6 +87,11 @@ OS-keyring option (Slot O) has no backend there.
 
 ### Why not Slot O
 
+The brief (and the orchestrator's ruling, point 1) names Slot O. This design
+keeps what that asks for: a hardware-backed, non-exportable key, a prompt on
+every use, no user passphrase stored, no silent fallback. It does not wire the
+store into Slot O, for these reasons.
+
 In dw-vault, Slot O (`OsSecretStore`) means "the OS keeps the key, without a
 prompt". `full_dek()` loads it on demand for background signers such as
 `prompt_free_signer`, `unattended_signer` and `Credential::None`, and
@@ -102,6 +110,66 @@ The cost is the calibrated Argon2id KDF (at least 256 MiB and about 500 ms) on
 every device unlock, on top of the prompt. That is accepted. A later vault slot
 type keyed directly by the device secret could remove it, but that is a
 `dw-vault` change and is out of scope here.
+
+## Biometric unlock of a passphrase wallet
+
+Per the orchestrator's ruling, a passphrase wallet's Face ID or fingerprint
+unlock reuses the vault's existing quick-unlock mechanism. That mechanism is
+slot B (IOS-011), the one the macOS Touch ID path enrols: a random 256-bit
+wrap key that seals the data key. The passphrase is never stored anywhere.
+
+- **Turning it on.** The renderer checks the passphrase and gets a
+  `changeCredential` grant. `enroll_biometric_unlock(grant, prompt)` then:
+  - has the vault enrol slot B (`Vault::enroll_quick_unlock`);
+  - stores the wrap key in the secure store under a `dw-biounlock-` label,
+    behind one system prompt;
+  - records the slot in `biometric-unlock.json`.
+
+  The key goes from Rust to the native store and back. It never reaches the
+  renderer, unlike the desktop's `enroll_quick_unlock` command, which returns
+  it for a native host and stays macOS-only.
+- **The key's policy is stricter than a device-protected wallet's.** The
+  label prefix sets it:
+  - Android: `AUTH_BIOMETRIC_STRONG` only, with
+    `setInvalidatedByBiometricEnrollment(true)`;
+  - iOS: `.biometryCurrentSet`.
+
+  The phone's PIN never stands in for the passphrase, and a new finger or face
+  ends biometric unlock. The prompt's button is "Use passphrase".
+- **Unlocking.** `unlock_with_biometrics(mixing_only, prompt)` reads the key
+  behind the prompt and calls `Vault::unlock_quick`.
+- **A refused key turns it off.** If the key was invalidated (a new
+  enrollment), or no longer opens slot B, dw-app removes slot B and the stored
+  key and answers `vault.quick_unlock_unavailable`. The lock screen then asks
+  for the passphrase, and the switch reads off.
+- **Turning it off.** `remove_biometric_unlock` removes slot B and the key, with
+  no prompt. Replacing or deleting the vault (create, recover, wipe) forgets
+  the key too.
+
+### Why `dw-vault` changed
+
+Slot B was a payment credential only. It issued payment grants within the
+spending limit while the passphrase was fresh, and it never unlocked the
+vault. To unlock with it, `dw-vault` gains `Vault::unlock_quick`. It applies
+slot B's existing rules, plus the throttle of a typed unlock:
+
+- `PassphraseStale` once the passphrase is more than 7 days old
+  (`PASSPHRASE_MAX_AGE_SECS`, as for slot B grants);
+- `Throttled` while a typed attempt would be;
+- `QuickUnlockUnavailable` for a key that opens no slot B, which is not
+  counted as an attempt.
+
+Unlocked this way, the vault holds the data key as after a typed unlock. Three
+things still need the passphrase:
+
+- revealing the recovery phrase, Wipe, and changing a credential, because
+  `requires_credential` asks for it whenever slot P exists;
+- backup files, because no backup key is derived without the passphrase;
+- automatic backups, which wait until the next typed unlock and record no
+  failure (`AutomaticRun::Locked`).
+
+The slot-B open code that `authorize_quick_unlock` already had moved into a
+shared `open_slot_b`, so there is one implementation.
 
 ### Index file
 
@@ -128,6 +196,9 @@ type keyed directly by the device secret could remove it, but that is a
 | `unlock_with_device(mixing_only, prompt)` | Prompts, then unlocks |
 | `add_passphrase(new, prompt)` | Prompts, changes the vault's passphrase from the device secret to `new`, then forgets the device slot |
 | `recover_with_device(wallet, mnemonic, bip39, prompt)` | Forgot-passphrase recovery onto a new device-protected vault |
+| `enroll_biometric_unlock(grant, prompt)` | Turns on biometric unlock of a passphrase vault: enrols slot B and stores its key (one prompt) |
+| `unlock_with_biometrics(mixing_only, prompt)` | Prompts for a strong biometric, then `Vault::unlock_quick` |
+| `remove_biometric_unlock()` | Removes slot B and its stored key, with no prompt |
 | `authorize` / `authorize_set` / `authorize_platform_send` / `destroy_vault` | Accept `CredentialSpec::Device` |
 
 `create_vault`, `recover_with_mnemonic` and `destroy_vault` forget any device
@@ -184,12 +255,12 @@ it:
   (`WhenUnlockedThisDeviceOnly`) and checks an app PIN in-app, with lockout
   delays.
 
-| Attacker | Device-protected wallet | Passphrase wallet on a phone | Official apps (PIN) |
+| Attacker | Device-protected wallet | Passphrase wallet on a phone (biometric unlock on or off) | Official apps (PIN) |
 | --- | --- | --- | --- |
 | (a) Stolen phone, locked | Safe while the screen lock holds. Without the screen lock, the Keystore key can't be used (`setUnlockedDeviceRequired`), and the vault needs the 256-bit secret. Brute force is rate-limited by the secure lock screen's hardware throttle | Safe. The thief needs the passphrase, then Argon2id plus the vault's throttle | Android: an extracted data file faces scrypt over a PIN of about 10^4–10^6 values, which falls to offline brute force once the file is extracted (that needs root or an exploit). iOS: the data is protected by the Keychain while the phone is locked |
-| (b) Stolen phone, unlocked, app locked | The thief needs a strong biometric or the screen-lock credential at a fresh prompt. A thief who watched the owner type the PIN can open the wallet. This is the main reason to "Add a passphrase" | The thief needs the passphrase. The phone's PIN does not help | The thief needs the app PIN. Watching the phone's PIN does not help, but a 4-digit PIN is guessable within the app's lockout schedule |
+| (b) Stolen phone, unlocked, app locked | The thief needs a strong biometric or the screen-lock credential at a fresh prompt. A thief who watched the owner type the PIN can open the wallet. This is the main reason to "Add a passphrase" | The thief needs the passphrase, or, with biometric unlock on, the owner's enrolled finger or face. The phone's PIN does not help, and enrolling a new finger with it ends biometric unlock. Revealing the recovery phrase, Wipe, and changing a credential still need the passphrase | The thief needs the app PIN. Watching the phone's PIN does not help, but a 4-digit PIN is guessable within the app's lockout schedule |
 | (c) App-data backup (adb backup, cloud, iTunes) | Nothing leaves Android: `allowBackup=false`, the ciphertext sits in `noBackupFilesDir`, and keys are hardware-bound. On iOS, a backup can carry the vault file, but the item is `ThisDeviceOnly` and does not move. Either way the vault opens only with the 256-bit secret | Android: nothing leaves. iOS: the vault file can, and it is as strong as the passphrase under Argon2id | Depends on each app's backup settings. A PIN-protected file falls to offline brute force |
-| (d) Root on a running, unlocked phone | Root cannot export the Keystore key, but it can drive the app or read process memory while the wallet is unlocked. While the wallet is locked, root still needs a user authentication to use the key. A root attacker with the PIN can use it | Root can read the passphrase from memory while it is typed, or the key while unlocked | Root reads the PIN as it is typed, or brute-forces it offline |
+| (d) Root on a running, unlocked phone | Root cannot export the Keystore key, but it can drive the app or read process memory while the wallet is unlocked. While the wallet is locked, root still needs a user authentication to use the key. A root attacker with the PIN can use it | Root can read the passphrase from memory while it is typed, or the key while unlocked. The slot B key is usable only after a biometric match, which root cannot fake on the secure sensor path | Root reads the PIN as it is typed, or brute-forces it offline |
 
 Two limits are disclosed:
 
@@ -220,6 +291,18 @@ Two limits are disclosed:
   secrets.
 
 ## iOS: to verify (the iOS lane)
+
+The biometric-unlock items are listed first:
+
+- A `dw-biounlock-` item is added with `.biometryCurrentSet`. The read
+  evaluates `.deviceOwnerAuthenticationWithBiometrics` with
+  `localizedFallbackTitle = ""`, so no passcode button appears.
+- After a new face or finger is enrolled, the read fails. Map that failure
+  (`errSecItemNotFound` or `errSecAuthFailed`) to `keyLost`, never to
+  `lockedOut`. dw-app then turns biometric unlock off.
+- Biometry lockout returns `lockedOut`, and the passcode is never offered for
+  that item.
+
 
 `rust/crates/tauri-plugin-dw-device/ios/Sources/SecureStore.swift` is written
 to the same API and the same fail-closed rules. It has not been compiled or

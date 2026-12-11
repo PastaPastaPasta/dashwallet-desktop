@@ -42,9 +42,12 @@ private struct Refused: Error {
 /// - `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly`: readable only while a passcode is set (iOS
 ///   deletes it when the passcode is removed), never in a backup or on another device, never in
 ///   iCloud Keychain (`kSecAttrSynchronizable` false);
-/// - access control `.userPresence`: Face ID / Touch ID, or the passcode, for every read. Not
-///   `.biometryCurrentSet`: the passcode opens it anyway, so binding to the enrolled set would only
-///   lock users out after a new face or finger;
+/// - access control by the label's prefix:
+///   - `dw-unlock-` (a device-protected wallet): `.userPresence`, Face ID / Touch ID or the passcode,
+///     for every read. Not `.biometryCurrentSet`: the passcode opens it anyway, so binding to the
+///     enrolled set would only lock users out after a new face or finger;
+///   - `dw-biounlock-` (a passphrase wallet's biometric unlock): `.biometryCurrentSet`, so the
+///     passcode never stands in for the passphrase and a new face or finger invalidates it;
 /// - in the data-protection keychain.
 ///
 /// Every refusal leaves the store as it was. Nothing falls back to a weaker item.
@@ -82,7 +85,8 @@ class SecureStorePlugin: Plugin {
   @objc public func put(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(SecretArgs.self)
     try Self.check(args.label)
-    authenticate(invoke, args.prompt) { context in
+    let biometricOnly = Self.biometricOnly(args.label)
+    authenticate(invoke, args.prompt, biometricOnly) { context in
       var buf = [UInt8](repeating: 0, count: Self.maxSecret)
       defer { buf.withUnsafeMutableBytes { memset_s($0.baseAddress, $0.count, 0, $0.count) } }
       let len = buf.withUnsafeMutableBufferPointer { dwSecureStoreTake(args.request, $0.baseAddress, $0.count) }
@@ -90,7 +94,8 @@ class SecureStorePlugin: Plugin {
       var access: Unmanaged<CFError>?
       guard
         let control = SecAccessControlCreateWithFlags(
-          nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, .userPresence, &access)
+          nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+          biometricOnly ? .biometryCurrentSet : .userPresence, &access)
       else { throw Refused(code: "unavailable", message: "noSecureLockScreen") }
       SecItemDelete(Self.query(args.label) as CFDictionary)
       var item = Self.query(args.label)
@@ -108,12 +113,17 @@ class SecureStorePlugin: Plugin {
   @objc public func get(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(SecretArgs.self)
     try Self.check(args.label)
-    authenticate(invoke, args.prompt) { context in
+    let biometricOnly = Self.biometricOnly(args.label)
+    authenticate(invoke, args.prompt, biometricOnly) { context in
       var query = Self.query(args.label)
       query[kSecReturnData as String] = true
       query[kSecUseAuthenticationContext as String] = context
       var out: CFTypeRef?
       let status = SecItemCopyMatching(query as CFDictionary, &out)
+      // A `.biometryCurrentSet` item no longer opens after a new face or finger: it is gone for good.
+      if biometricOnly && status == errSecAuthFailed {
+        throw Refused(code: "keyLost", message: "the enrolled biometrics changed")
+      }
       if status != errSecSuccess { throw Self.refusal(status) }
       guard var secret = out as? Data else { throw Refused(code: "keyLost", message: "no data") }
       defer { secret.withUnsafeMutableBytes { memset_s($0.baseAddress, $0.count, 0, $0.count) } }
@@ -144,9 +154,13 @@ class SecureStorePlugin: Plugin {
     }
   }
 
-  /// Evaluates the device-owner policy (biometrics, then the passcode), then runs `then` with the
-  /// evaluated context on the store's queue, so the Keychain call asks nothing more.
-  private func authenticate(_ invoke: Invoke, _ text: PromptText, then: @escaping (LAContext) throws -> Void) {
+  /// Evaluates the device-owner policy (biometrics, then the passcode), or biometrics only, then
+  /// runs `then` with the evaluated context on the store's queue, so the Keychain call asks nothing
+  /// more.
+  private func authenticate(
+    _ invoke: Invoke, _ text: PromptText, _ biometricOnly: Bool,
+    then: @escaping (LAContext) throws -> Void
+  ) {
     queue.async {
       if self.active != nil {
         invoke.reject("a prompt is already open", code: "failed")
@@ -156,7 +170,10 @@ class SecureStorePlugin: Plugin {
       context.localizedCancelTitle = text.cancel
       self.active = context
       let reason = [text.title, text.subtitle].compactMap { $0 }.joined(separator: "\n")
-      context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, error in
+      let policy: LAPolicy =
+        biometricOnly ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
+      if biometricOnly { context.localizedFallbackTitle = "" }
+      context.evaluatePolicy(policy, localizedReason: reason) { ok, error in
         self.queue.async {
           self.active = nil
           do {
@@ -181,12 +198,16 @@ class SecureStorePlugin: Plugin {
       return Refused(code: "lockedOut", message: "biometry locked out")
     case .passcodeNotSet?:
       return Refused(code: "unavailable", message: "noSecureLockScreen")
-    case .biometryNotAvailable?, .biometryNotEnrolled?:
+    case .biometryNotEnrolled?:
+      return Refused(code: "unavailable", message: "noBiometrics")
+    case .biometryNotAvailable?:
       return Refused(code: "unavailable", message: "noHardware")
     default:
       return Refused(code: "failed", message: error.map { "\($0)" } ?? "authentication failed")
     }
   }
+
+  private static func biometricOnly(_ label: String) -> Bool { label.hasPrefix("dw-biounlock-") }
 
   private static func refusal(_ status: OSStatus) -> Refused {
     switch status {

@@ -20,7 +20,7 @@ export const FilesText = {
   /** QT-078. */
   psbtFile: "This is a partially signed transaction. Open it in Tools ▸ PSBT.",
   unknownFile: "DashPay Desktop does not recognise this file. It reads DashPay Desktop backups, dumpwallet files and wallet.dat files.",
-  otherNetwork: (name: string) => `This file is for ${name}, not for the network this window uses.`,
+  otherNetwork: (name: string) => t("onboarding.file.otherNetwork", { network: name }),
   emptyBackup: "This backup holds no wallet.",
   restored: (n: number) => (n === 1 ? "The wallet was restored." : `${n} wallets were restored.`),
   /** QT-107. */

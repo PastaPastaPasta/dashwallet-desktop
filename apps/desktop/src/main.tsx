@@ -7,6 +7,9 @@ import "@fontsource/inter/700.css";
 import "./styles/tokens.generated.css";
 import "./styles/app.css";
 import "./styles/compact.css";
+import "./styles/compact-core.css";
+import "./styles/compact-datalist.css";
+import "./styles/compact-more.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useRef, useSyncExternalStore } from "react";
@@ -25,6 +28,7 @@ import { resetRootQueries } from "./app/retryQueries";
 import { exposeSelftest, runTauriSelftest } from "./app/selftest";
 import { milestones } from "./app/startup";
 import { startVaultLockGuard, VaultLockContext, type VaultLockGuard } from "./app/vaultLockGuard";
+import { device } from "./app/device";
 import { ErrorBoundary, handleCaughtError, handleRecoverableError, reportRenderError, RootErrorFallback } from "./components/ErrorBoundary";
 import { bootAgain } from "./network/switch";
 import { loadPrefs } from "./settings/prefs";
@@ -113,6 +117,16 @@ async function boot() {
   const lockGuard = startVaultLockGuard(backend, client);
   readPlatformOffFrom(() => cachedPlatformOff(client));
   if (fixturePassphrase !== null) exposeSelftest(backend, client, fixturePassphrase);
+  // The fixture's phone has its biometric unlock on (`?biometrics=1`), through the vault's own
+  // commands as on a phone; a scenario without an encrypted vault has none.
+  if (fixturePassphrase !== null && device.info.capabilities.biometrics && backend.enrollBiometricUnlock) {
+    try {
+      const grant = await backend.authorize({ kind: "changeCredential" }, null, { kind: "passphrase", passphrase: fixturePassphrase });
+      await backend.enrollBiometricUnlock(grant.id);
+    } catch {
+      // Nothing to enrol in this scenario.
+    }
+  }
 
   installDropGuard();
   // The compact (phone) layout and its system back (app/layout.ts, app/navigation.ts).

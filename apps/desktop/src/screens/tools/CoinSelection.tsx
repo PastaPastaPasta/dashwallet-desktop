@@ -9,6 +9,7 @@ import type { NetworkInfo, Utxo } from "../../api/generated/types";
 import { keys, useUtxos, useWalletCatchUp } from "../../api/queries";
 import { useRestoredGate } from "../../api/restoreGate";
 import { navigate, openPayForm } from "../../app/ui";
+import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { CoinSummary, CoinTable } from "../../components/coins";
 import { coinsEmptyCopy, EMPTY, listDisplay } from "../../components/emptyStates";
@@ -184,11 +185,11 @@ export function CoinSelectionTab({ model, walletId, network }: { model: CoinSele
           {CoinText.unavailable}
         </p>
       )}
-      <div className="tool-actions">
+      <ActionBar className="tool-actions">
         <DashButton variant="filledBlue" size="small" data-testid="coins-pay" disabled={!payWithCoinsOffered(walletRestored) || model.selected.length === 0} onClick={() => openPayForm({ payCoins: model.selected })}>
           {t("tools.coins.payWithCoins")}
         </DashButton>
-      </div>
+      </ActionBar>
       {walletRestored === true && (
         <p className="placeholder-note" role="status" data-testid="coins-restored-gate">
           {t("storeUpgrade.restore.banner")}

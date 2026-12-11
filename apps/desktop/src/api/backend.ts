@@ -277,6 +277,11 @@ export interface Backend {
   /** Whether this phone can protect a wallet with its lock, and whether the open wallet is so
    * protected (docs/design/MOBILE-UNLOCK.md); `null` where the engine has no such command. */
   deviceUnlockStatus?(): Promise<DeviceUnlockStatus | null>;
+  /** Turns on the biometric unlock of the open passphrase vault with a `changeCredential` grant
+   * (one system prompt; the key stays in the phone's secure store). Phones only. */
+  enrollBiometricUnlock?(grantId: string): Promise<DeviceUnlockStatus>;
+  /** Turns the biometric unlock off (no prompt). Phones only. */
+  removeBiometricUnlock?(): Promise<DeviceUnlockStatus>;
   /** "Ask for my passphrase for every payment". Off is the post-unlock signing window. */
   paymentAuthentication(): Promise<boolean>;
   /** The spend limit and whether the post-unlock signing window is open. */

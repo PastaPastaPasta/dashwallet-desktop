@@ -5,6 +5,10 @@
 // `DEVICE_CREDENTIAL`, which the API layer (`api/tauri.ts`) turns into the engine's device
 // commands. The marker is never sent to the engine as a passphrase, and it carries no secret: the
 // engine shows the system prompt and reads the secret itself.
+//
+// A passphrase wallet can turn on biometric unlock instead (Settings ▸ Security): the vault's slot B
+// key, kept behind a strong biometric only. The lock screen passes `BIOMETRIC_CREDENTIAL` for it, and
+// the engine unlocks with the key it reads; the passphrase is never stored.
 
 import type { CredentialSpec, DevicePrompt } from "../api/generated/types";
 import { t } from "../i18n";
@@ -14,7 +18,12 @@ export const DEVICE_CREDENTIAL = "\u0000dw:device-lock";
 
 export const isDeviceCredential = (passphrase: string | null | undefined): boolean => passphrase === DEVICE_CREDENTIAL;
 
-export type DevicePromptKind = "unlock" | "confirm" | "create" | "addPassphrase";
+/** Stands for "the biometric unlock" where the lock screen passes the vault passphrase. */
+export const BIOMETRIC_CREDENTIAL = "\u0000dw:biometric";
+
+export const isBiometricCredential = (passphrase: string | null | undefined): boolean => passphrase === BIOMETRIC_CREDENTIAL;
+
+export type DevicePromptKind = "unlock" | "confirm" | "create" | "addPassphrase" | "biometricUnlock" | "biometricEnroll";
 
 /** The system prompt's text for `kind`, in the language in use. */
 export function devicePrompt(kind: DevicePromptKind): DevicePrompt {
@@ -23,8 +32,12 @@ export function devicePrompt(kind: DevicePromptKind): DevicePrompt {
     confirm: [t("lock.device.system.confirmTitle"), t("lock.device.system.confirmText")],
     create: [t("lock.device.system.createTitle"), t("lock.device.system.createText")],
     addPassphrase: [t("lock.device.system.confirmTitle"), t("lock.device.system.addPassphraseText")],
+    biometricUnlock: [t("lock.device.system.unlockTitle"), t("lock.device.system.biometricText")],
+    biometricEnroll: [t("lock.device.system.enrollTitle"), t("lock.device.system.enrollText")],
   }[kind];
-  return { title: text[0], subtitle: text[1], cancel: t("common.cancel") };
+  // A biometric-only prompt's button is the way back to the passphrase.
+  const cancel = kind === "biometricUnlock" ? t("lock.device.system.usePassphrase") : t("common.cancel");
+  return { title: text[0], subtitle: text[1], cancel };
 }
 
 /** A credential as the engine takes it: the device marker becomes the device credential. */

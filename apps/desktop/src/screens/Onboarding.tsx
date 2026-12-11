@@ -11,7 +11,7 @@ import type { NetworkInfo } from "../api/generated/types";
 import { useBackend, useRestored, useWallets } from "../api/queries";
 import { walletReadyToOpen } from "../components/emptyStates";
 import { useSecretScreen } from "../app/ui";
-import { DashButton, DashLogo, NetworkCapsule } from "../components/basics";
+import { DashButton, DashLogo, Glyph, NetworkCapsule } from "../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../components/networkPicker";
 import { OnboardingRatesChoice, useRatesConsent } from "../fiat/consent";
 import { NewPassphraseForm, PassphrasePrompt } from "../components/passphrase";
@@ -109,6 +109,7 @@ export function Onboarding({
             <NetworkCapsule network={network} />
           </span>
           <span className="onboarding-header-side" />
+          {ready && <StepProgress flow={model.flow} step={step} newVault={model.vaultState === "noVault"} />}
         </header>
         <main className="onboarding-body" ref={body} data-testid={ready ? `onboarding-${step}` : "onboarding-preparing"}>
           {ready ? (
@@ -121,6 +122,31 @@ export function Onboarding({
           )}
         </main>
       </div>
+    </div>
+  );
+}
+
+/** A flow's own steps, for a phone's step indicator: choosing a passphrase only when there is no
+ * vault yet. Welcome, unlocking an existing vault and the end show none. */
+function flowSteps(flow: string | null, newVault: boolean): OnboardingStep[] {
+  const passphrase: OnboardingStep[] = newVault ? ["choosePassphrase"] : [];
+  if (flow === "create") return [...passphrase, "showPhrase", "verifyPhrase"];
+  if (flow === "restore") return ["restorePhrase", "restoreOptions", ...passphrase];
+  if (flow === "file") return ["restoreFile", ...passphrase];
+  return [];
+}
+
+function StepProgress({ flow, step, newVault }: { flow: string | null; step: OnboardingStep; newVault: boolean }) {
+  const t = useT();
+  const steps = flowSteps(flow, newVault);
+  const at = steps.indexOf(step) + 1;
+  if (at === 0 || steps.length < 2) return null;
+  const label = t("onboarding.progress", { step: at, count: steps.length });
+  return (
+    <div className="compact-only onboarding-progress" role="progressbar" aria-label={label} aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={at} data-testid="onboarding-progress">
+      {steps.map((s, i) => (
+        <span key={s} className="onboarding-progress-step" data-done={i < at || undefined} />
+      ))}
     </div>
   );
 }
@@ -291,10 +317,22 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
   const showPicker = onCancel === null && (picker.available || picker.loading);
   // A first run opens no network until the choice (issue 1867): neither action goes on before it.
   const wait = showPicker && (picker.loading || picker.switching !== null || picker.firstRun);
+  // The first run's usual welcome: a phone shows the tagline in place of the generic line.
+  const generic = !onCancel && !restoreOnly;
   return (
     <>
+      {!onCancel && (
+        <div className="compact-only welcome-art" aria-hidden="true">
+          <Glyph factor={2.4} />
+        </div>
+      )}
       <Title>{onCancel ? t("onboarding.welcome.addTitle") : t("onboarding.welcome.title")}</Title>
-      <p className="onboarding-text" data-testid="onboarding-welcome-text">
+      {generic && (
+        <p className="compact-only welcome-tagline" data-testid="onboarding-tagline">
+          {t("onboarding.welcome.tagline")}
+        </p>
+      )}
+      <p className="onboarding-text" data-generic={generic || undefined} data-testid="onboarding-welcome-text">
         {restoreOnly ? t(onCancel ? "onboarding.welcome.restoreOnlyAdd" : "onboarding.welcome.restoreOnly") : t("onboarding.welcome.text")}
       </p>
       {/* Without the command (a build before it) the first screen shows no picker. */}

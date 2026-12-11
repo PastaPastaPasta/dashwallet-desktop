@@ -13,8 +13,14 @@
 //! a device without a secure lock screen, a cancelled prompt, a lockout or a
 //! lost key refuses, and the recovery phrase is the way back.
 //!
-//! `device-unlock.json` in the network's data directory names the store
-//! entry ("slot") of the network's vault. It holds no secret.
+//! The same store keeps the biometric unlock of a passphrase vault
+//! ([`SlotKind::Biometric`]): the vault's slot B key, released only by a
+//! strong biometric and invalidated by a new enrollment, so the phone's PIN
+//! never stands in for the passphrase.
+//!
+//! `device-unlock.json` and `biometric-unlock.json` in the network's data
+//! directory name the store entry ("slot") of the network's vault. They hold
+//! no secret.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -31,10 +37,42 @@ use crate::error::{AppCode, AppError};
 pub const SECRET_LEN: usize = 32;
 /// How long a store call may wait on the user before it is closed.
 pub const PROMPT_TIMEOUT: Duration = Duration::from_secs(120);
-const INDEX_FILE: &str = "device-unlock.json";
 const INDEX_VERSION: u8 = 1;
-const LABEL_PREFIX: &str = "dw-unlock-";
 const LABEL_HEX: usize = 32;
+
+/// What a store entry holds, which sets how the OS releases it. The native
+/// stores read the kind from the label's prefix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlotKind {
+    /// A device-protected vault's passphrase: a strong biometric or the
+    /// screen lock releases it, and it survives a new enrollment.
+    Device,
+    /// A passphrase vault's slot B key: only a strong biometric releases it,
+    /// and a new enrollment invalidates it.
+    Biometric,
+}
+
+impl SlotKind {
+    fn index_file(self) -> &'static str {
+        match self {
+            Self::Device => "device-unlock.json",
+            Self::Biometric => "biometric-unlock.json",
+        }
+    }
+
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Device => "dw-unlock-",
+            Self::Biometric => "dw-biounlock-",
+        }
+    }
+
+    fn owns(self, label: &str) -> bool {
+        label.strip_prefix(self.prefix()).is_some_and(|hex| {
+            hex.len() == LABEL_HEX && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
+    }
+}
 
 /// Why a device can't protect a wallet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -48,6 +86,9 @@ pub enum DeviceUnavailableReason {
     NoHardware,
     /// The OS is older than the store needs (Android 11, iOS 15).
     OsTooOld,
+    /// No strong biometric is enrolled (biometric unlock of a passphrase
+    /// wallet).
+    NoBiometrics,
 }
 
 /// What the device offers right now.
@@ -147,7 +188,8 @@ impl DevicePrompt {
 /// system prompt and return when it closes, within [`PROMPT_TIMEOUT`]; the
 /// others never prompt.
 ///
-/// Labels are `dw-unlock-` and 32 lower-case hex digits.
+/// Labels are a [`SlotKind`] prefix and 32 lower-case hex digits; the prefix
+/// sets who may release the entry.
 pub trait DeviceSecretStore: Send + Sync {
     fn availability(&self) -> DeviceAvailability;
     fn key_state(&self, label: &str) -> Result<DeviceKeyState, DeviceStoreError>;
@@ -196,28 +238,38 @@ impl DeviceSecretStore for NoDeviceStore {
 
 /// Whether `label` is one this module makes.
 pub fn valid_label(label: &str) -> bool {
-    label.strip_prefix(LABEL_PREFIX).is_some_and(|hex| {
-        hex.len() == LABEL_HEX && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-    })
+    SlotKind::Device.owns(label) || SlotKind::Biometric.owns(label)
 }
 
-fn new_label() -> Result<String, AppError> {
+fn new_label(kind: SlotKind) -> Result<String, AppError> {
     let mut id = [0u8; LABEL_HEX / 2];
     getrandom::getrandom(&mut id)
         .map_err(|e| AppError::app(AppCode::DeviceUnlockFailed, format!("no randomness: {e}")))?;
-    Ok(format!("{LABEL_PREFIX}{}", hex::encode(id)))
+    Ok(format!("{}{}", kind.prefix(), hex::encode(id)))
 }
 
 /// A device secret, zeroed on drop.
 pub struct DeviceSecret(Zeroizing<Vec<u8>>);
 
 impl DeviceSecret {
-    fn generate() -> Result<Self, AppError> {
+    pub(crate) fn generate() -> Result<Self, AppError> {
         let mut s = Zeroizing::new(vec![0u8; SECRET_LEN]);
         getrandom::getrandom(&mut s).map_err(|e| {
             AppError::app(AppCode::DeviceUnlockFailed, format!("no randomness: {e}"))
         })?;
         Ok(Self(s))
+    }
+
+    /// A key made elsewhere (the vault's slot B key).
+    pub(crate) fn from_key(key: Zeroizing<Vec<u8>>) -> Result<Self, AppError> {
+        if key.len() != SECRET_LEN {
+            return Err(AppError::app(AppCode::DeviceUnlockFailed, "the key is not 32 bytes"));
+        }
+        Ok(Self(key))
+    }
+
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.0
     }
 
     /// What the store returned, which must be a whole secret.
@@ -243,7 +295,7 @@ impl DeviceSecret {
     }
 }
 
-/// `device-unlock.json`: the slot of the network's vault.
+/// An index file ([`SlotKind::index_file`]): the slot of the network's vault.
 ///
 /// `vaultId` is `null` between writing a new slot and the vault that uses it
 /// (create, recover); `previous` keeps the replaced vault's slot until a
@@ -283,32 +335,33 @@ impl Index {
     }
 }
 
-fn index_path(dir: &Path) -> PathBuf {
-    dir.join(INDEX_FILE)
+fn index_path(dir: &Path, kind: SlotKind) -> PathBuf {
+    dir.join(kind.index_file())
 }
 
 /// The index, `None` when there is none. One that can't be read or names
 /// a label this module doesn't make is `KeyLost`: the device can't open
 /// the wallet, and nothing falls back.
-fn read_index(dir: &Path) -> Result<Option<Index>, DeviceStoreError> {
-    let bytes = match std::fs::read(index_path(dir)) {
+fn read_index(dir: &Path, kind: SlotKind) -> Result<Option<Index>, DeviceStoreError> {
+    let file = kind.index_file();
+    let bytes = match std::fs::read(index_path(dir, kind)) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(DeviceStoreError::Failed(format!("{INDEX_FILE}: {e}"))),
+        Err(e) => return Err(DeviceStoreError::Failed(format!("{file}: {e}"))),
     };
     let index: Index = serde_json::from_slice(&bytes)
-        .map_err(|e| DeviceStoreError::KeyLost(format!("{INDEX_FILE} is unreadable: {e}")))?;
-    if index.version != INDEX_VERSION || !index.labels().all(valid_label) {
+        .map_err(|e| DeviceStoreError::KeyLost(format!("{file} is unreadable: {e}")))?;
+    if index.version != INDEX_VERSION || !index.labels().all(|l| kind.owns(l)) {
         return Err(DeviceStoreError::KeyLost(format!(
-            "{INDEX_FILE} has an unknown version or slot"
+            "{file} has an unknown version or slot"
         )));
     }
     Ok(Some(index))
 }
 
 /// Replaces the index atomically (owner-only, written through).
-fn write_index(dir: &Path, index: &Index) -> std::io::Result<()> {
-    let tmp = dir.join(format!("{INDEX_FILE}.tmp"));
+fn write_index(dir: &Path, kind: SlotKind, index: &Index) -> std::io::Result<()> {
+    let tmp = dir.join(format!("{}.tmp", kind.index_file()));
     match std::fs::remove_file(&tmp) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -319,17 +372,18 @@ fn write_index(dir: &Path, index: &Index) -> std::io::Result<()> {
     file.sync_all()?;
     drop(file);
     #[cfg(windows)]
-    let renamed = dw_fs::rename_write_through(&tmp, &index_path(dir), true);
+    let renamed = dw_fs::rename_write_through(&tmp, &index_path(dir, kind), true);
     #[cfg(not(windows))]
-    let renamed = std::fs::rename(&tmp, index_path(dir)).and_then(|()| std::fs::File::open(dir)?.sync_all());
+    let renamed = std::fs::rename(&tmp, index_path(dir, kind))
+        .and_then(|()| std::fs::File::open(dir)?.sync_all());
     if renamed.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
     renamed
 }
 
-fn remove_index(dir: &Path) -> std::io::Result<()> {
-    match std::fs::remove_file(index_path(dir)) {
+fn remove_index(dir: &Path, kind: SlotKind) -> std::io::Result<()> {
+    match std::fs::remove_file(index_path(dir, kind)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }
@@ -369,9 +423,12 @@ pub struct DeviceUnlockStatus {
     /// or the app's store was cleared): only the recovery phrase opens the
     /// wallet again.
     pub key_lost: bool,
+    /// The network's passphrase vault unlocks with a strong biometric (its
+    /// slot B key is in the store and readable).
+    pub biometric_unlock: bool,
 }
 
-/// The store entry of a device-protected vault and the vault it was read for.
+/// The store entry of a vault and the vault it was read for.
 pub(crate) struct Slot {
     pub label: String,
     pub vault_id: Vec<u8>,
@@ -402,10 +459,11 @@ impl DeviceUnlock {
         Arc::clone(&self.store.read().unwrap_or_else(|p| p.into_inner()))
     }
 
-    /// The slot of the vault `vault_id` in `dir`, if it is device-protected.
+    /// The `kind` slot of the vault `vault_id` in `dir`, if it has one.
     pub(crate) async fn slot(
         &self,
         dir: &Path,
+        kind: SlotKind,
         vault_id: Option<Vec<u8>>,
     ) -> Result<Option<Slot>, AppError> {
         let Some(vault_id) = vault_id else {
@@ -413,7 +471,7 @@ impl DeviceUnlock {
         };
         let dir = dir.to_owned();
         let id = hex::encode(&vault_id);
-        let index = blocking(move || read_index(&dir)).await?;
+        let index = blocking(move || read_index(&dir, kind)).await?;
         Ok(index
             .as_ref()
             .and_then(|i| i.slot_of(&id))
@@ -423,11 +481,13 @@ impl DeviceUnlock {
             }))
     }
 
+    /// `encrypted` and `quick_unlock_enrolled` are the vault's status.
     pub(crate) async fn status(
         &self,
         dir: &Path,
         vault_id: Option<Vec<u8>>,
         encrypted: bool,
+        quick_unlock_enrolled: bool,
     ) -> Result<DeviceUnlockStatus, AppError> {
         let store = self.store();
         let availability = blocking({
@@ -435,24 +495,46 @@ impl DeviceUnlock {
             move || Ok(store.availability())
         })
         .await?;
-        let slot = if encrypted {
-            self.slot(dir, vault_id).await?
+        let present = |slot: Option<&Slot>| {
+            let store = Arc::clone(&store);
+            let label = slot.map(|s| s.label.clone());
+            async move {
+                match label {
+                    Some(label) => Ok::<_, AppError>(
+                        blocking(move || store.key_state(&label)).await? == DeviceKeyState::Present,
+                    ),
+                    None => Ok(false),
+                }
+            }
+        };
+        // An index that can't be read is a device-protected vault whose key is lost, never a
+        // passphrase vault.
+        let (protected, key_lost) = if encrypted {
+            match self.slot(dir, SlotKind::Device, vault_id.clone()).await {
+                Ok(Some(slot)) => (true, !present(Some(&slot)).await?),
+                Ok(None) => (false, false),
+                Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => (true, true),
+                Err(e) => return Err(e),
+            }
+        } else {
+            (false, false)
+        };
+        let biometric = if !protected && encrypted && quick_unlock_enrolled {
+            self.slot(dir, SlotKind::Biometric, vault_id)
+                .await
+                .ok()
+                .flatten()
         } else {
             None
         };
-        let key_lost = match &slot {
-            Some(slot) => {
-                let label = slot.label.clone();
-                blocking(move || store.key_state(&label)).await? != DeviceKeyState::Present
-            }
-            None => false,
-        };
+        let biometric_unlock = present(biometric.as_ref()).await?;
         Ok(DeviceUnlockStatus {
             available: availability.available(),
             reason: availability.reason,
             biometrics: availability.biometrics,
-            protected: slot.is_some(),
+            protected,
             key_lost,
+            biometric_unlock,
         })
     }
 
@@ -470,24 +552,33 @@ impl DeviceUnlock {
         blocking(move || DeviceSecret::from_store(store.get(&label, &prompt)?)).await
     }
 
-    /// A new secret in a new slot, after the prompt. The index is set to
-    /// name it as pending (with `previous`, the slot it replaces) before the
-    /// store is written, so a crash leaves a record of what to clean up.
+    /// `secret` in a new `kind` slot, after the prompt; returns its label.
+    /// The index is set to name it as pending (with `previous`, the slot it
+    /// replaces) before the store is written, so a crash leaves a record of
+    /// what to clean up.
     pub(crate) async fn create(
         &self,
         dir: &Path,
+        kind: SlotKind,
         previous: Option<Slot>,
+        secret: &DeviceSecret,
         prompt: DevicePrompt,
-    ) -> Result<(String, DeviceSecret), AppError> {
+    ) -> Result<String, AppError> {
         let prompt = prompt.checked()?;
         let _one = self.prompt.lock().await;
         let store = self.store();
-        let availability = store.availability();
+        let availability = blocking({
+            let store = Arc::clone(&store);
+            move || Ok(store.availability())
+        })
+        .await?;
         if let Some(reason) = availability.reason {
             return Err(DeviceStoreError::Unavailable(reason).into());
         }
-        let label = new_label()?;
-        let secret = DeviceSecret::generate()?;
+        if kind == SlotKind::Biometric && !availability.biometrics {
+            return Err(DeviceStoreError::Unavailable(DeviceUnavailableReason::NoBiometrics).into());
+        }
+        let label = new_label(kind)?;
         let index = Index {
             version: INDEX_VERSION,
             slot: label.clone(),
@@ -502,13 +593,14 @@ impl DeviceUnlock {
             let label = label.clone();
             let value = Zeroizing::new(secret.0.to_vec());
             move || {
-                write_index(&dir, &index)
-                    .map_err(|e| DeviceStoreError::Failed(format!("{INDEX_FILE}: {e}")))?;
+                write_index(&dir, kind, &index)
+                    .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", kind.index_file())))?;
                 if let Err(e) = store.put(&label, &value, &prompt) {
                     // Nothing uses the slot: back to the index before it.
                     let restored = match index.previous {
                         Some(p) => write_index(
                             &dir,
+                            kind,
                             &Index {
                                 version: INDEX_VERSION,
                                 slot: p.slot,
@@ -516,7 +608,7 @@ impl DeviceUnlock {
                                 previous: None,
                             },
                         ),
-                        None => remove_index(&dir),
+                        None => remove_index(&dir, kind),
                     };
                     if let Err(r) = restored {
                         tracing::warn!(error = %r, "the device-unlock index was not restored");
@@ -528,19 +620,20 @@ impl DeviceUnlock {
             }
         })
         .await;
-        stored.map(|()| (label, secret))
+        stored.map(|()| label)
     }
 
     /// The vault the new slot was made for exists: record its id and delete
     /// the slot it replaced. A failure here leaves the slot pending, which
     /// still resolves to it.
-    pub(crate) async fn commit(&self, dir: &Path, label: String, vault_id: Vec<u8>) {
+    pub(crate) async fn commit(&self, dir: &Path, kind: SlotKind, label: String, vault_id: Vec<u8>) {
         let store = self.store();
         let dir = dir.to_owned();
         let done = blocking(move || {
-            let old = read_index(&dir)?;
+            let old = read_index(&dir, kind)?;
             write_index(
                 &dir,
+                kind,
                 &Index {
                     version: INDEX_VERSION,
                     slot: label.clone(),
@@ -548,7 +641,7 @@ impl DeviceUnlock {
                     previous: None,
                 },
             )
-            .map_err(|e| DeviceStoreError::Failed(format!("{INDEX_FILE}: {e}")))?;
+            .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", kind.index_file())))?;
             for stale in old.iter().flat_map(Index::labels).filter(|l| *l != label) {
                 if let Err(e) = store.delete(stale) {
                     tracing::warn!(error = %e, "a replaced device-unlock slot was not deleted");
@@ -564,17 +657,18 @@ impl DeviceUnlock {
 
     /// The new slot's vault was not made: delete the slot and restore the
     /// index it replaced.
-    pub(crate) async fn abandon(&self, dir: &Path, label: String) {
+    pub(crate) async fn abandon(&self, dir: &Path, kind: SlotKind, label: String) {
         let store = self.store();
         let dir = dir.to_owned();
         let done = blocking(move || {
-            if let Some(index) = read_index(&dir)?
+            if let Some(index) = read_index(&dir, kind)?
                 && index.slot == label
                 && index.vault_id.is_none()
             {
                 let restored = match index.previous {
                     Some(p) => write_index(
                         &dir,
+                        kind,
                         &Index {
                             version: INDEX_VERSION,
                             slot: p.slot,
@@ -582,9 +676,10 @@ impl DeviceUnlock {
                             previous: None,
                         },
                     ),
-                    None => remove_index(&dir),
+                    None => remove_index(&dir, kind),
                 };
-                restored.map_err(|e| DeviceStoreError::Failed(format!("{INDEX_FILE}: {e}")))?;
+                restored
+                    .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", kind.index_file())))?;
             }
             store.delete(&label).map(|_| ())
         })
@@ -594,22 +689,22 @@ impl DeviceUnlock {
         }
     }
 
-    /// The network's vault is no longer device-protected (it got a
-    /// passphrase, was replaced by a passphrase vault, or was deleted):
-    /// removes the index, then every slot it named. The index goes first,
-    /// so a failed delete leaves an unreferenced entry, never an index
-    /// naming a slot that no longer opens the vault.
-    pub(crate) async fn forget(&self, dir: &Path) -> Result<(), AppError> {
+    /// The network's vault no longer uses its `kind` slot (it got a
+    /// passphrase, was replaced, was deleted, or biometric unlock was turned
+    /// off): removes the index, then every slot it named. The index goes
+    /// first, so a failed delete leaves an unreferenced entry, never an
+    /// index naming a slot that no longer opens the vault.
+    pub(crate) async fn forget(&self, dir: &Path, kind: SlotKind) -> Result<(), AppError> {
         let store = self.store();
         let dir = dir.to_owned();
         blocking(move || {
-            let index = match read_index(&dir) {
+            let index = match read_index(&dir, kind) {
                 Ok(index) => index,
                 Err(DeviceStoreError::KeyLost(_)) => None,
                 Err(e) => return Err(e),
             };
-            remove_index(&dir)
-                .map_err(|e| DeviceStoreError::Failed(format!("{INDEX_FILE}: {e}")))?;
+            remove_index(&dir, kind)
+                .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", kind.index_file())))?;
             for label in index.iter().flat_map(Index::labels) {
                 if let Err(e) = store.delete(label) {
                     tracing::warn!(error = %e, "a device-unlock slot was not deleted");
@@ -639,6 +734,7 @@ pub mod native {
             "notSupported" => DeviceUnavailableReason::NotSupported,
             "noSecureLockScreen" => DeviceUnavailableReason::NoSecureLockScreen,
             "osTooOld" => DeviceUnavailableReason::OsTooOld,
+            "noBiometrics" => DeviceUnavailableReason::NoBiometrics,
             _ => DeviceUnavailableReason::NoHardware,
         }
     }
@@ -746,6 +842,7 @@ pub(crate) mod fake {
         pub script: Mutex<VecDeque<Outcome>>,
         pub prompts: Mutex<Vec<String>>,
         pub reason: Mutex<Option<DeviceUnavailableReason>>,
+        pub no_biometrics: Mutex<bool>,
     }
 
     impl FakeStore {
@@ -763,6 +860,20 @@ pub(crate) mod fake {
 
         pub fn set_unavailable(&self, reason: Option<DeviceUnavailableReason>) {
             *self.reason.lock().unwrap() = reason;
+        }
+
+        /// A new fingerprint or face was enrolled: biometric-only keys are
+        /// invalidated, the phone-lock ones are not.
+        pub fn enroll_new_biometric(&self) {
+            let labels: Vec<String> = self
+                .entries
+                .lock()
+                .unwrap()
+                .keys()
+                .filter(|l| SlotKind::Biometric.owns(l))
+                .cloned()
+                .collect();
+            self.invalidated.lock().unwrap().extend(labels);
         }
 
         /// The screen lock was removed: every key is invalidated.
@@ -794,7 +905,7 @@ pub(crate) mod fake {
         fn availability(&self) -> DeviceAvailability {
             DeviceAvailability {
                 reason: *self.reason.lock().unwrap(),
-                biometrics: true,
+                biometrics: !*self.no_biometrics.lock().unwrap(),
             }
         }
 
@@ -861,14 +972,18 @@ mod tests {
     use super::*;
 
     fn label(n: u8) -> String {
-        format!("{LABEL_PREFIX}{}", hex::encode([n; 16]))
+        format!("dw-unlock-{}", hex::encode([n; 16]))
     }
 
     #[test]
     fn labels_are_checked() {
         assert!(valid_label(&label(1)));
         assert!(!valid_label("dw-unlock-"));
-        assert!(!valid_label(&format!("{LABEL_PREFIX}{}", "A".repeat(32))));
+        assert!(!valid_label(&format!("dw-unlock-{}", "A".repeat(32))));
+        let bio = format!("dw-biounlock-{}", hex::encode([1; 16]));
+        assert!(valid_label(&bio));
+        assert!(SlotKind::Biometric.owns(&bio) && !SlotKind::Device.owns(&bio));
+        assert!(SlotKind::Device.owns(&label(1)) && !SlotKind::Biometric.owns(&label(1)));
         assert!(!valid_label(&format!("x{}", label(1))));
         assert!(!valid_label(&format!("{}0", label(1))));
     }
@@ -915,33 +1030,48 @@ mod tests {
     #[test]
     fn the_index_round_trips_and_refuses_foreign_labels() {
         let dir = dw_testutil::private_tempdir();
-        assert_eq!(read_index(dir.path()).unwrap(), None);
+        assert_eq!(read_index(dir.path(), SlotKind::Device).unwrap(), None);
         let index = Index {
             version: 1,
             slot: label(3),
             vault_id: Some("aa".into()),
             previous: None,
         };
-        write_index(dir.path(), &index).unwrap();
-        assert_eq!(read_index(dir.path()).unwrap(), Some(index));
+        write_index(dir.path(), SlotKind::Device, &index).unwrap();
+        assert_eq!(read_index(dir.path(), SlotKind::Device).unwrap(), Some(index));
 
         std::fs::write(
-            index_path(dir.path()),
+            index_path(dir.path(), SlotKind::Device),
             br#"{"version":1,"slot":"../../etc/passwd","vaultId":null}"#,
         )
         .unwrap();
         assert!(matches!(
-            read_index(dir.path()),
+            read_index(dir.path(), SlotKind::Device),
             Err(DeviceStoreError::KeyLost(_))
         ));
-        std::fs::write(index_path(dir.path()), b"{").unwrap();
+        std::fs::write(index_path(dir.path(), SlotKind::Device), b"{").unwrap();
         assert!(matches!(
-            read_index(dir.path()),
+            read_index(dir.path(), SlotKind::Device),
             Err(DeviceStoreError::KeyLost(_))
         ));
-        remove_index(dir.path()).unwrap();
-        remove_index(dir.path()).unwrap();
-        assert_eq!(read_index(dir.path()).unwrap(), None);
+        remove_index(dir.path(), SlotKind::Device).unwrap();
+        remove_index(dir.path(), SlotKind::Device).unwrap();
+        assert_eq!(read_index(dir.path(), SlotKind::Device).unwrap(), None);
+
+        // Each kind's index names only its own kind's labels.
+        let bio = Index {
+            version: 1,
+            slot: format!("dw-biounlock-{}", hex::encode([3; 16])),
+            vault_id: Some("aa".into()),
+            previous: None,
+        };
+        write_index(dir.path(), SlotKind::Biometric, &bio).unwrap();
+        assert_eq!(read_index(dir.path(), SlotKind::Biometric).unwrap(), Some(bio.clone()));
+        write_index(dir.path(), SlotKind::Device, &bio).unwrap();
+        assert!(matches!(
+            read_index(dir.path(), SlotKind::Device),
+            Err(DeviceStoreError::KeyLost(_))
+        ));
     }
 
     #[cfg(unix)]
@@ -955,8 +1085,8 @@ mod tests {
             vault_id: None,
             previous: None,
         };
-        write_index(dir.path(), &index).unwrap();
-        let mode = std::fs::metadata(index_path(dir.path())).unwrap().permissions().mode();
+        write_index(dir.path(), SlotKind::Device, &index).unwrap();
+        let mode = std::fs::metadata(index_path(dir.path(), SlotKind::Device)).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }
 

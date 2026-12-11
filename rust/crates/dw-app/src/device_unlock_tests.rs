@@ -266,7 +266,7 @@ fn an_overlong_prompt_is_refused_before_any_prompt() {
     demo.err(
         "create_vault_with_device",
         json!({ "prompt": { "title": "x".repeat(121), "subtitle": null, "cancel": "Cancel" } }),
-        "engine.invalid_argument",
+        "invalid_argument",
     );
     assert_eq!(store.prompt_count(), 0);
 }
@@ -356,8 +356,8 @@ fn a_passphrase_recovery_or_wipe_forgets_the_device_secret() {
     assert!(store.entries.lock().unwrap().is_empty());
 
     let store = FakeStore::new();
-    let (demo, _, _) = protected(&store);
-    unlock_device(&demo).unwrap();
+    let demo = phone(&store);
+    demo.ok("create_vault_with_device", json!({ "prompt": prompt() }));
     store.then(Outcome::Cancel);
     demo.err(
         "destroy_vault",
@@ -401,4 +401,205 @@ fn a_passphrase_wallet_ignores_the_device_credential() {
     assert_eq!(store.prompt_count(), 0);
     demo.ok("lock", json!({}));
     demo.ok("unlock", json!({ "passphrase": "typed" }));
+}
+
+/// A passphrase phone wallet whose biometric unlock is on, left locked.
+fn biometric(store: &Arc<FakeStore>) -> (Demo, String, String) {
+    let demo = phone(store);
+    demo.ok("create_vault", json!({ "passphrase": "typed" }));
+    let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    let status = enroll(&demo).expect("enrolled");
+    assert_eq!(status["biometricUnlock"], true, "{status}");
+    assert_eq!(status["protected"], false, "{status}");
+    demo.ok("lock", json!({}));
+    (
+        demo,
+        created["walletId"].as_str().unwrap().to_owned(),
+        created["mnemonic"].as_str().unwrap().to_owned(),
+    )
+}
+
+fn enroll(demo: &Demo) -> Result<Value, Value> {
+    let grant = demo.ok(
+        "authorize",
+        json!({
+            "purpose": { "kind": "changeCredential" },
+            "walletId": null,
+            "credential": { "kind": "passphrase", "passphrase": "typed" },
+        }),
+    );
+    demo.call(
+        "enroll_biometric_unlock",
+        json!({ "grantId": grant["id"], "prompt": prompt() }),
+    )
+}
+
+fn unlock_biometric(demo: &Demo) -> Result<Value, Value> {
+    demo.call(
+        "unlock_with_biometrics",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+    )
+}
+
+fn biometric_index(demo: &Demo) -> Option<Value> {
+    let text = std::fs::read(data_dir(demo).join("biometric-unlock.json")).ok()?;
+    Some(serde_json::from_slice(&text).expect("index JSON"))
+}
+
+fn assert_biometric_off(demo: &Demo, store: &FakeStore) {
+    assert!(biometric_index(demo).is_none());
+    assert!(store.entries.lock().unwrap().is_empty());
+    assert_eq!(lock_state(demo)["quickUnlockEnrolled"], false);
+    assert_eq!(
+        demo.ok("device_unlock_status", json!({}))["biometricUnlock"],
+        false
+    );
+}
+
+#[test]
+fn a_passphrase_wallet_unlocks_with_its_biometric_key() {
+    let store = FakeStore::new();
+    let (demo, _, _) = biometric(&store);
+    assert_eq!(store.prompt_count(), 1);
+    let recorded = biometric_index(&demo).expect("biometric index");
+    let label = recorded["slot"].as_str().unwrap().to_owned();
+    assert!(label.starts_with("dw-biounlock-"), "{label}");
+    assert!(index(&demo).is_none(), "no device-lock index");
+    assert_eq!(lock_state(&demo)["quickUnlockEnrolled"], true);
+
+    assert_eq!(unlock_biometric(&demo).unwrap()["state"], "unlocked");
+    assert_eq!(store.prompt_count(), 2);
+    demo.ok("lock", json!({}));
+    let status = demo.ok(
+        "unlock_with_biometrics",
+        json!({ "mixingOnly": true, "prompt": prompt() }),
+    );
+    assert_eq!(status["state"], "unlockedMixingOnly", "{status}");
+    demo.ok("lock", json!({}));
+
+    for (outcome, code) in [
+        (Outcome::Cancel, "app.device_unlock_cancelled"),
+        (Outcome::LockOut, "app.device_unlock_locked_out"),
+        (Outcome::Timeout, "app.device_unlock_timeout"),
+    ] {
+        store.then(outcome);
+        let e = unlock_biometric(&demo).expect_err(code);
+        assert_eq!(e["code"], code, "{e}");
+        let status = lock_state(&demo);
+        assert_eq!(status["state"], "locked", "{status}");
+        assert_eq!(status["failedAttempts"], 0, "{status}");
+        assert_eq!(status["quickUnlockEnrolled"], true, "{status}");
+    }
+    // The passphrase works as always, and a device credential is not one.
+    demo.err(
+        "unlock_with_device",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+        "app.device_unlock_not_protected",
+    );
+    demo.ok("unlock", json!({ "passphrase": "typed" }));
+}
+
+#[test]
+fn a_new_fingerprint_turns_biometric_unlock_off() {
+    let store = FakeStore::new();
+    let (demo, _, _) = biometric(&store);
+    store.enroll_new_biometric();
+    assert_eq!(
+        demo.ok("device_unlock_status", json!({}))["biometricUnlock"],
+        false
+    );
+    demo.err(
+        "unlock_with_biometrics",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+        "vault.quick_unlock_unavailable",
+    );
+    assert_eq!(lock_state(&demo)["state"], "locked");
+    assert_biometric_off(&demo, &store);
+    demo.ok("unlock", json!({ "passphrase": "typed" }));
+    let status = enroll(&demo).unwrap();
+    assert_eq!(status["biometricUnlock"], true, "{status}");
+}
+
+#[test]
+fn a_key_that_opens_no_slot_b_turns_biometric_unlock_off() {
+    let store = FakeStore::new();
+    let (demo, _, _) = biometric(&store);
+    store.then(Outcome::Return(vec![9; 32]));
+    demo.err(
+        "unlock_with_biometrics",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+        "vault.quick_unlock_unavailable",
+    );
+    assert_eq!(lock_state(&demo)["failedAttempts"], 0);
+    assert_biometric_off(&demo, &store);
+}
+
+#[test]
+fn turning_biometric_unlock_off_removes_slot_b_and_its_key() {
+    let store = FakeStore::new();
+    let (demo, _, _) = biometric(&store);
+    let status = demo.ok("remove_biometric_unlock", json!({}));
+    assert_eq!(status["biometricUnlock"], false, "{status}");
+    assert_biometric_off(&demo, &store);
+    demo.err(
+        "unlock_with_biometrics",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+        "app.device_unlock_not_protected",
+    );
+    assert_eq!(store.prompt_count(), 1);
+}
+
+#[test]
+fn a_refused_enrollment_leaves_biometric_unlock_off() {
+    let store = FakeStore::new();
+    let demo = phone(&store);
+    demo.ok("create_vault", json!({ "passphrase": "typed" }));
+    store.then(Outcome::Cancel);
+    let e = enroll(&demo).expect_err("cancelled");
+    assert_eq!(e["code"], "app.device_unlock_cancelled", "{e}");
+    assert_biometric_off(&demo, &store);
+
+    *store.no_biometrics.lock().unwrap() = true;
+    let e = enroll(&demo).expect_err("no biometrics");
+    assert_eq!(e["code"], "app.device_unlock_unavailable", "{e}");
+    assert_biometric_off(&demo, &store);
+}
+
+#[test]
+fn a_device_protected_wallet_takes_no_biometric_slot() {
+    let store = FakeStore::new();
+    let demo = phone(&store);
+    demo.ok("create_vault_with_device", json!({ "prompt": prompt() }));
+    let grant = demo.ok(
+        "authorize",
+        json!({
+            "purpose": { "kind": "changeCredential" },
+            "walletId": null,
+            "credential": device_credential(),
+        }),
+    );
+    demo.err(
+        "enroll_biometric_unlock",
+        json!({ "grantId": grant["id"], "prompt": prompt() }),
+        "invalid_argument",
+    );
+    assert_eq!(lock_state(&demo)["quickUnlockEnrolled"], false);
+    assert!(biometric_index(&demo).is_none());
+}
+
+#[test]
+fn a_recovery_forgets_the_biometric_key() {
+    let store = FakeStore::new();
+    let (demo, wallet, phrase) = biometric(&store);
+    demo.ok(
+        "recover_with_mnemonic",
+        json!({
+            "walletId": wallet,
+            "mnemonic": phrase,
+            "bip39Passphrase": "",
+            "newPassphrase": "next",
+        }),
+    );
+    assert!(biometric_index(&demo).is_none());
+    assert!(store.entries.lock().unwrap().is_empty());
 }

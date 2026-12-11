@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useBackHandler } from "../../app/navigation";
 import { useCallback, useEffect, useId, useState } from "react";
 import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CtxOrder, GiftOrder, NetworkInfo } from "../../api/generated/types";
@@ -155,6 +156,8 @@ function OrderHeader({
   onClose: () => void;
 }) {
   const t = useT();
+  // On a phone the order covers the list as a page of its own: back returns to it.
+  useBackHandler(true, onClose, { page: true });
   return (
     <div className="gift-voucher-hero">
       <div className="gift-detail-head">

@@ -27,7 +27,7 @@ use zeroize::Zeroizing;
 
 use crate::dto::platform::LockOutcome;
 use crate::dto::{LockStatus, mirror_enum};
-use crate::device_unlock::{DevicePrompt, DeviceUnlockStatus};
+use crate::device_unlock::{DevicePrompt, DeviceSecret, DeviceUnlockStatus, SlotKind};
 use crate::error::{AppCode, AppError, EngineCode, VaultCode};
 use crate::ipc::commands;
 use crate::state::{AppState, parse_wallet_id};
@@ -617,7 +617,10 @@ async fn device_slot(
     if !vault.status().encrypted {
         return Ok(None);
     }
-    state.device.slot(session.data_dir(), vault.vault_id()).await
+    state
+        .device
+        .slot(session.data_dir(), SlotKind::Device, vault.vault_id())
+        .await
 }
 
 /// Whether the session's vault is device-protected. An index that can't be
@@ -645,14 +648,51 @@ async fn device_passphrase(
     Ok((secret.passphrase(), slot.vault_id))
 }
 
-/// The network's vault is no longer device-protected (a passphrase vault
-/// replaced it, it got a passphrase, or it was deleted): its device secret
-/// goes. A failure only leaves an entry nothing reads. The caller holds
-/// `state.device.changes()`.
-async fn forget_device(state: &AppState, session: &NetworkSession) {
-    if let Err(e) = state.device.forget(session.data_dir()).await {
-        tracing::warn!(error = %e, "the device-unlock slot was not removed");
+/// The network's vault no longer uses these slots (a vault replaced it, it
+/// got a passphrase, it was deleted, or biometric unlock went off): their
+/// secrets go. A failure only leaves an entry nothing reads. The caller
+/// holds `state.device.changes()`.
+async fn forget_device(state: &AppState, session: &NetworkSession, kinds: &[SlotKind]) {
+    for &kind in kinds {
+        if let Err(e) = state.device.forget(session.data_dir(), kind).await {
+            tracing::warn!(error = %e, ?kind, "a device-unlock slot was not removed");
+        }
     }
+}
+
+const ALL_SLOTS: &[SlotKind] = &[SlotKind::Device, SlotKind::Biometric];
+
+/// Biometric unlock is off: slot B goes from the vault and its key from the
+/// store. The caller holds `state.device.changes()`.
+async fn biometric_off(state: &AppState, session: &Arc<NetworkSession>) {
+    if let Err(e) = session.vault_op(|v| v.remove_quick_unlock()).await {
+        tracing::warn!(error = %e, "slot B was not removed");
+    }
+    forget_device(state, session, &[SlotKind::Biometric]).await;
+}
+
+fn no_biometric_unlock() -> AppError {
+    AppError::app(
+        AppCode::DeviceUnlockNotProtected,
+        "biometric unlock is not on for this wallet",
+    )
+}
+
+async fn device_unlock_status_of(
+    state: &AppState,
+    session: &NetworkSession,
+) -> Result<DeviceUnlockStatus, AppError> {
+    let vault = session.vault();
+    let status = vault.status();
+    state
+        .device
+        .status(
+            session.data_dir(),
+            vault.vault_id(),
+            status.encrypted,
+            status.quick_unlock_enrolled,
+        )
+        .await
 }
 
 /// A device secret the vault refuses no longer opens it: report the lost
@@ -1126,7 +1166,7 @@ commands! {
         let status = session
             .vault_op(move |v| v.create(passphrase.as_ref().map(|p| &p[..])))
             .await?;
-        forget_device(&state, &session).await;
+        forget_device(&state, &session, ALL_SLOTS).await;
         if let Err(e) = session.adopt_signing_window_default().await {
             tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
         }
@@ -1399,7 +1439,7 @@ commands! {
         let lost = session
             .recover_vault(id.0, mnemonic, bip39_passphrase, new_passphrase)
             .await?;
-        forget_device(&state, &session).await;
+        forget_device(&state, &session, ALL_SLOTS).await;
         Ok(VaultRecovery {
             status: session.vault().status().into(),
             wallets_without_secrets: lost.iter().map(hex::encode).collect(),
@@ -1423,21 +1463,17 @@ commands! {
             })
             .await
             .map_err(|e| device_refusal(device, e.into()))?;
-        forget_device(&state, &session).await;
+        forget_device(&state, &session, ALL_SLOTS).await;
         Ok(status.into())
     }
 
     /// Whether this phone can protect a wallet with its lock, and whether
     /// the network's vault is so protected (docs/design/MOBILE-UNLOCK.md).
     /// No prompt. On the desktop: unavailable, `notSupported`.
-    #[facade("NetworkSession::vault", "Vault::status", "Vault::vault_id")]
+    #[facade("NetworkSession::vault", "Vault::status")]
     fn device_unlock_status(state) -> DeviceUnlockStatus {
         let session = state.session().await?;
-        let vault = session.vault();
-        state
-            .device
-            .status(session.data_dir(), vault.vault_id(), vault.status().encrypted)
-            .await
+        device_unlock_status_of(&state, &session).await
     }
 
     /// Creates a device-protected vault and leaves it unlocked: a random
@@ -1453,7 +1489,11 @@ commands! {
             return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
         }
         let dir = session.data_dir().to_owned();
-        let (label, secret) = state.device.create(&dir, None, prompt).await?;
+        let secret = DeviceSecret::generate()?;
+        let label = state
+            .device
+            .create(&dir, SlotKind::Device, None, &secret, prompt)
+            .await?;
         let passphrase = secret.passphrase();
         drop(secret);
         let created = session
@@ -1461,11 +1501,11 @@ commands! {
             .await;
         let status = match (created, session.vault().vault_id()) {
             (Ok(status), Some(vault_id)) => {
-                state.device.commit(&dir, label, vault_id).await;
+                state.device.commit(&dir, SlotKind::Device, label, vault_id).await;
                 status
             }
             (result, _) => {
-                state.device.abandon(&dir, label).await;
+                state.device.abandon(&dir, SlotKind::Device, label).await;
                 result?;
                 return Err(AppError::new(EngineCode::Internal, "the new vault has no id"));
             }
@@ -1518,7 +1558,7 @@ commands! {
             .change_passphrase(old, new)
             .await
             .map_err(|e| device_refusal(true, e.into()))?;
-        forget_device(&state, &session).await;
+        forget_device(&state, &session, &[SlotKind::Device]).await;
         Ok(status.into())
     }
 
@@ -1542,18 +1582,23 @@ commands! {
         let _changes = state.device.changes().await;
         let dir = session.data_dir().to_owned();
         let previous = device_slot(&state, &session).await.ok().flatten();
-        let (label, secret) = state.device.create(&dir, previous, prompt).await?;
+        let secret = DeviceSecret::generate()?;
+        let label = state
+            .device
+            .create(&dir, SlotKind::Device, previous, &secret, prompt)
+            .await?;
         let recovered = session
             .recover_vault(id.0, mnemonic, bip39_passphrase, secret.passphrase())
             .await;
         drop(secret);
         let lost = match (recovered, session.vault().vault_id()) {
             (Ok(lost), Some(vault_id)) => {
-                state.device.commit(&dir, label, vault_id).await;
+                state.device.commit(&dir, SlotKind::Device, label, vault_id).await;
+                forget_device(&state, &session, &[SlotKind::Biometric]).await;
                 lost
             }
             (result, _) => {
-                state.device.abandon(&dir, label).await;
+                state.device.abandon(&dir, SlotKind::Device, label).await;
                 result?;
                 return Err(AppError::new(EngineCode::Internal, "the recovered vault has no id"));
             }
@@ -1562,6 +1607,125 @@ commands! {
             status: session.vault().status().into(),
             wallets_without_secrets: lost.iter().map(hex::encode).collect(),
         })
+    }
+
+    /// Turns on biometric unlock of a passphrase vault on a phone
+    /// (docs/design/MOBILE-UNLOCK.md): enrols slot B with a
+    /// `changeCredential` grant (the passphrase issues it) and keeps the
+    /// slot B key in the secure store, released only by a strong biometric
+    /// and invalidated by a new enrollment (one system prompt). The key never
+    /// reaches the renderer. Re-enrolling replaces it; a refused prompt
+    /// leaves biometric unlock off.
+    #[facade(
+        "NetworkSession::vault_op",
+        "Vault::enroll_quick_unlock",
+        "Vault::remove_quick_unlock"
+    )]
+    fn enroll_biometric_unlock(state, grant_id: String, prompt: DevicePrompt) -> DeviceUnlockStatus {
+        let session = state.session().await?;
+        let _changes = state.device.changes().await;
+        if device_protected(&state, &session).await {
+            return Err(AppError::invalid_argument(
+                "a device-protected wallet already unlocks with the device",
+            ));
+        }
+        let dir = session.data_dir().to_owned();
+        let vault_id = session
+            .vault()
+            .vault_id()
+            .ok_or_else(|| AppError::from(EngineError::from(dw_vault::VaultError::NoVault)))?;
+        let previous = state
+            .device
+            .slot(&dir, SlotKind::Biometric, Some(vault_id.clone()))
+            .await
+            .ok()
+            .flatten();
+        let key = session
+            .vault_op(move |v| v.enroll_quick_unlock(&grant_id))
+            .await?;
+        let secret = DeviceSecret::from_key(key)?;
+        let created = state
+            .device
+            .create(&dir, SlotKind::Biometric, previous, &secret, prompt)
+            .await;
+        drop(secret);
+        match created {
+            Ok(label) => {
+                state
+                    .device
+                    .commit(&dir, SlotKind::Biometric, label, vault_id)
+                    .await;
+            }
+            Err(e) => {
+                biometric_off(&state, &session).await;
+                return Err(e);
+            }
+        }
+        device_unlock_status_of(&state, &session).await
+    }
+
+    /// Unlocks a passphrase vault with a strong biometric: the system
+    /// prompt releases the slot B key, which unlocks under slot B's rules
+    /// (`vault.passphrase_stale` once the passphrase is a week old;
+    /// `vault.throttled` while a typed attempt would be). A key the OS
+    /// invalidated (a new fingerprint or face) or one that no longer opens
+    /// slot B turns biometric unlock off.
+    #[facade("NetworkSession::vault_op", "Vault::unlock_quick", "Vault::remove_quick_unlock")]
+    fn unlock_with_biometrics(state, mixing_only: bool, prompt: DevicePrompt) -> LockStatus {
+        let session = state.session().await?;
+        let vault = session.vault();
+        let slot = state
+            .device
+            .slot(session.data_dir(), SlotKind::Biometric, vault.vault_id())
+            .await?
+            .filter(|_| vault.status().quick_unlock_enrolled)
+            .ok_or_else(no_biometric_unlock)?;
+        let secret = match state.device.read(&slot, prompt).await {
+            Ok(secret) => secret,
+            Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => {
+                let _changes = state.device.changes().await;
+                biometric_off(&state, &session).await;
+                return Err(EngineError::from(dw_vault::VaultError::QuickUnlockUnavailable).into());
+            }
+            Err(e) => return Err(e),
+        };
+        let key = Zeroizing::new(secret.bytes().to_vec());
+        drop(secret);
+        let vault_id = slot.vault_id;
+        let scope = if mixing_only {
+            UnlockScope::MixingOnly
+        } else {
+            UnlockScope::Full
+        };
+        let result = session
+            .vault_op(move |v| {
+                if v.vault_id().as_ref() != Some(&vault_id) {
+                    return Err(dw_vault::VaultError::CredentialRequired);
+                }
+                v.unlock_quick(&key, scope)
+            })
+            .await
+            .map_err(AppError::from);
+        match result {
+            Ok(status) => Ok(status.into()),
+            Err(e) => {
+                if e.code_str() == VaultCode::QuickUnlockUnavailable.as_str() {
+                    let _changes = state.device.changes().await;
+                    biometric_off(&state, &session).await;
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// Turns biometric unlock off: slot B goes from the vault and its key
+    /// from the store. No prompt: it only removes a way in.
+    #[facade("NetworkSession::vault_op", "Vault::remove_quick_unlock")]
+    fn remove_biometric_unlock(state) -> DeviceUnlockStatus {
+        let session = state.session().await?;
+        let _changes = state.device.changes().await;
+        biometric_off(&state, &session).await;
+        device_unlock_status_of(&state, &session).await
     }
 
     /// A fresh BIP39 phrase of 12, 15, 18, 21 or 24 words. Nothing is

@@ -26,6 +26,7 @@ import { Done, Hint, NotYetRow, pendingText, Problem, SettingsCard } from "./par
 import { LocalCurrencyCard } from "./LocalCurrency";
 import { PrivacyCard } from "./Privacy";
 import { walletConnectPlatformSupported } from "../../walletconnect/model";
+import { device } from "../../app/device";
 
 const THEMES: { theme: ThemeName | null; label: "themeSystem" | "themeLight" | "themeDark"; id: string }[] = [
   { theme: null, label: "themeSystem", id: "system" },
@@ -224,7 +225,7 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
       <SettingsDashPayCard />
       <SettingsCard title={t("settings.general.comingSoon")} testId="settings-not-yet">
         <NotYetRow testId="settings-notifications" title={t("settings.general.notifications")} why={t("settings.general.notificationsWhy")} />
-        <NotYetRow testId="settings-start-on-login" title={t("settings.general.startOnLogin")} why={t("settings.general.startOnLoginWhy")} />
+        {device.info.capabilities.launchAtLogin && <NotYetRow testId="settings-start-on-login" title={t("settings.general.startOnLogin")} why={t("settings.general.startOnLoginWhy")} />}
         <NotYetRow testId="settings-proxy" title={t("settings.general.proxy")} why={t("settings.general.proxyWhy")} />
       </SettingsCard>
       <SettingsCard title={t("settings.general.resetCard")} testId="settings-reset-card">
@@ -389,9 +390,11 @@ function NetworkCard() {
         <DetailRow label={t("settings.general.network")} testId="settings-network-name">
           {network.kind === "devnet" ? network.dirName : networkName(network.kind)}
         </DetailRow>
-        <DetailRow label={t("settings.general.dataDirectory")} testId="settings-data-dir">
-          {node.data ? <CopyValue value={node.data.dataDir} action={t("settings.general.dataDirectoryCopy")} mono ltr /> : pendingText(node)}
-        </DetailRow>
+        {device.info.capabilities.fileManager && (
+          <DetailRow label={t("settings.general.dataDirectory")} testId="settings-data-dir">
+            {node.data ? <CopyValue value={node.data.dataDir} action={t("settings.general.dataDirectoryCopy")} mono ltr /> : pendingText(node)}
+          </DetailRow>
+        )}
       </dl>
       <NetworkPicker state={picker} testId="settings-network-choice" />
     </SettingsCard>

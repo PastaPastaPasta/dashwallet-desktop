@@ -112,7 +112,7 @@ export type AmountStyle = { "kind": "plain", plusSign: boolean, separators: Sepa
 /**
  * The binding's own refusals (`app.*`).
  */
-export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported";
+export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported" | "app.device_unlock_unavailable" | "app.device_unlock_cancelled" | "app.device_unlock_locked_out" | "app.device_unlock_key_lost" | "app.device_unlock_timeout" | "app.device_unlock_failed" | "app.device_unlock_not_protected" | "app.device_protected_backup";
 
 /**
  * Error returned by every command.
@@ -1078,7 +1078,7 @@ mnemonic: string, };
 /**
  * The credential presented to `authorize`.
  */
-export type CredentialSpec = { "kind": "passphrase", passphrase: string, } | { "kind": "quickUnlock", wrapKey: string, } | { "kind": "unencrypted" };
+export type CredentialSpec = { "kind": "passphrase", passphrase: string, } | { "kind": "quickUnlock", wrapKey: string, } | { "kind": "unencrypted" } | { "kind": "device", prompt: DevicePrompt, };
 
 /**
  * Where an identity's credit balance stands against the cost table.
@@ -1216,6 +1216,54 @@ platformEnabled: boolean,
 addresses: AddressSync, };
 
 export type DeadReasonName = "inputs_spent" | "delisted" | "abandoned";
+
+/**
+ * The text of the system prompt, in the user's language (the renderer's
+ * catalog).
+ */
+export type DevicePrompt = { title: string, subtitle?: string,
+/**
+ * The cancel button (Android; iOS names it itself).
+ */
+cancel: string, };
+
+/**
+ * Why a device can't protect a wallet.
+ */
+export type DeviceUnavailableReason = "notSupported" | "noSecureLockScreen" | "noHardware" | "osTooOld" | "noBiometrics";
+
+/**
+ * `deviceUnlockStatus`.
+ */
+export type DeviceUnlockStatus = {
+/**
+ * This device can protect a wallet with its lock now.
+ */
+available: boolean,
+/**
+ * Why not, when it can't.
+ */
+reason: DeviceUnavailableReason | null,
+/**
+ * A fingerprint or face is enrolled.
+ */
+biometrics: boolean,
+/**
+ * The network's vault is device-protected: every place that asks for
+ * the passphrase asks for the device lock instead.
+ */
+protected: boolean,
+/**
+ * A device-protected vault's key is gone (the screen lock was removed,
+ * or the app's store was cleared): only the recovery phrase opens the
+ * wallet again.
+ */
+keyLost: boolean,
+/**
+ * The network's passphrase vault unlocks with a strong biometric (its
+ * slot B key is in the store and readable).
+ */
+biometricUnlock: boolean, };
 
 export type DexAsset = {
 /**

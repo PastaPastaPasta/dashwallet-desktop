@@ -8,6 +8,18 @@ export const lock = {
   mixingContinues: "Locked, mixing continues. The wallet locks fully when mixing finishes or stops.",
   unlock: "Unlock",
   unlocking: "Unlocking…",
+  showPassphrase: "Show passphrase",
+  hidePassphrase: "Hide passphrase",
+  /** The lock screen's biometric unlock, named as the OS names it. */
+  biometric: {
+    faceId: "Unlock with Face ID",
+    touchId: "Unlock with Touch ID",
+    face: "Unlock with face",
+    fingerprint: "Unlock with fingerprint",
+    generic: "Unlock with biometrics",
+    /** What the OS prompt says it is for. */
+    reason: "Unlock your Dash wallet",
+  },
   forgot: "Forgot passphrase?",
   quickReceive: {
     button: "Quick Receive",
@@ -44,6 +56,10 @@ export const lock = {
       createTitle: "Protect your wallet",
       createText: "Use your fingerprint, face or screen lock to protect this wallet on this phone",
       addPassphraseText: "Confirm it's you to set a passphrase",
+      biometricText: "Use your fingerprint or face to unlock the wallet.",
+      enrollTitle: "Turn on biometric unlock",
+      enrollText: "Confirm with your fingerprint or face. Your passphrase is not stored.",
+      usePassphrase: "Use passphrase",
     },
   },
   minutes: { one: "{count} minute", other: "{count} minutes" },

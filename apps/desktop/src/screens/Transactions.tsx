@@ -11,6 +11,10 @@ import { fileErrorText } from "../app/files";
 import { useLocalDay } from "../app/localDay";
 import { navigate, ui, useUi, type ActivityFilter } from "../app/ui";
 import { useDebounced } from "../app/useDebounced";
+import { useCompact } from "../app/layout";
+import { useT } from "../i18n";
+import { OverflowMenu } from "../components/overflowMenu";
+import { ActiveFilters, FilterButton, FilterSheet, type ActiveFilter } from "./ActivityFilters";
 import { DashButton, Icon } from "../components/basics";
 import { activityFiltersApplied, EMPTY, historyEmptyCopy, listDisplay, listShowsCount, optionalHistorySource, sourceGap, type ListSource } from "../components/emptyStates";
 import { EmptyState, focusWhenIdle, LoadingState, TxGroups, TxTable, useRowContext, type RowDecor } from "../components/history";
@@ -45,7 +49,11 @@ function keepRow(f: ActivityFilter): (r: TxRow) => boolean {
 
 export function Transactions({ walletId, network, onOpen }: { walletId: string; network: NetworkInfo; onOpen: (row: TxRow) => void }) {
   const backend = useBackend();
-  const [mode, setMode] = useState<Mode>("list");
+  const t = useT();
+  const [chosenMode, setMode] = useState<Mode>("list");
+  // A phone shows the list: the table is the desktop's Core view, and its toggle is not drawn there.
+  const mode: Mode = useCompact() ? "list" : chosenMode;
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [search, setSearch] = useState("");
   const [date, setDate] = useState<DateChoice>("all");
@@ -102,14 +110,26 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const filtered = activityFiltersApplied({ categoryId: category.id, text, date, minAmount }) || routeFilter !== null;
   const routeLoading = routeFilter !== null && rows.length === 0 && !!history.hasNextPage && !history.isFetchNextPageError;
   const searchRef = useRef<HTMLInputElement>(null);
-  const clearFilters = () => {
+  // The sheet's filters; the empty state's Clear filters also clears the search.
+  const resetFilters = () => {
     setCategory(CATEGORIES[0]);
-    setSearch("");
     setDate("all");
     setMinText("");
     ui.set({ activityFilter: null });
+  };
+  const clearFilters = () => {
+    resetFilters();
+    setSearch("");
     focusWhenIdle(searchRef);
   };
+  const active: ActiveFilter[] = [
+    ...(category.id !== "all" ? [{ label: category.title, onRemove: () => setCategory(CATEGORIES[0]), testId: "tx-active-type" }] : []),
+    ...(date !== "all" ? [{ label: DATE_CHOICES.find((c) => c.id === date)?.title ?? date, onRemove: () => setDate("all"), testId: "tx-active-date" }] : []),
+    ...(minAmount ? [{ label: t("activity.list.minAmountChip", { amount: `${min} ${UNIT_LABEL[shown.unit]}` }), onRemove: () => setMinText(""), testId: "tx-active-min" }] : []),
+    ...(routeFilter
+      ? [{ label: routeFilterTitle(routeFilter), onRemove: () => ui.set({ activityFilter: null }), testId: "tx-active-route", data: { "data-txids": routeFilter.kind === "txids" ? routeFilter.txids.join(",") : undefined } }]
+      : []),
+  ];
   // The engine's own reading, not the display's hold, plus this wallet's filter checkpoint.
   const { arrival, recheck } = useWalletCatchUp(walletId);
   const platformCount = extraShown.filter((r) => rowSource(r) === "platform").length;
@@ -187,11 +207,16 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
           </DashButton>
           <div className="segmented" role="group" aria-label="View" data-testid="tx-mode">
             {(["list", "table"] as const).map((m) => (
-              <button key={m} type="button" className="segment" aria-pressed={mode === m} data-testid={`tx-mode-${m}`} onClick={() => setMode(m)}>
+              <button key={m} type="button" className="segment" aria-pressed={chosenMode === m} data-testid={`tx-mode-${m}`} onClick={() => setMode(m)}>
                 {m === "list" ? "List" : "Table"}
               </button>
             ))}
           </div>
+          <OverflowMenu
+            title={t("activity.list.actions")}
+            testId="tx-more"
+            items={[{ label: t("activity.list.exportCsv"), onSelect: () => void exportCsv(), disabled: exporting || !coreTotal || routeFilter !== null, hint: exportWhy, testId: "tx-more-export" }]}
+          />
         </>
       }
     >
@@ -204,11 +229,12 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
               className="verbatim"
               type="search"
               value={search}
-              placeholder="Search address, transaction id or label"
+              placeholder={t("activity.list.search")}
               aria-label="Search address, transaction id or label"
               onChange={(e) => setSearch(e.target.value)}
             />
           </label>
+          <FilterButton count={active.length} onOpen={() => setFiltersOpen(true)} />
           <label className="filter-select">
             <span>Date</span>
             <select data-testid="tx-date" value={date} onChange={(e) => setDate(e.target.value as DateChoice)}>
@@ -241,6 +267,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
             </span>
           )}
         </div>
+        <ActiveFilters filters={active} onClearAll={resetFilters} />
         <div className="filter-chips" role="group" aria-label="Transaction type" data-testid="tx-categories">
           {CATEGORIES.map((c) => (
             <button
@@ -268,6 +295,45 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
           )}
         </div>
       </div>
+      {filtersOpen && (
+        <FilterSheet
+          types={CATEGORIES}
+          type={category.id}
+          onType={(id) => setCategory(CATEGORIES.find((c) => c.id === id) ?? CATEGORIES[0])}
+          dates={DATE_CHOICES}
+          date={date}
+          onDate={(id) => setDate(id as DateChoice)}
+          minAmount={
+            <>
+              <span className="filter-sheet-amount-field">
+                <input
+                  data-testid="tx-filter-min"
+                  className="filter-amount filter-sheet-amount"
+                  value={minText}
+                  inputMode="decimal"
+                  enterKeyHint="done"
+                  autoComplete="off"
+                  placeholder={shown.placeholder}
+                  aria-label={t("activity.list.minAmount")}
+                  aria-invalid={minError}
+                  aria-describedby="tx-filter-min-note"
+                  onChange={(e) => setMinText(e.target.value)}
+                />
+                <span className="filter-sheet-unit" aria-hidden="true">
+                  {UNIT_LABEL[shown.unit]}
+                </span>
+              </span>
+              <span id="tx-filter-min-note" className="field-error filter-sheet-note" data-testid="tx-filter-min-note">
+                {minError ? `Not an amount in ${UNIT_LABEL[shown.unit]}: ignored` : ""}
+              </span>
+            </>
+          }
+          count={historyList.kind === "rows" || historyList.kind === "empty" ? total : null}
+          canClear={active.length > 0}
+          onClear={resetFilters}
+          onClose={() => setFiltersOpen(false)}
+        />
+      )}
       {gaps.length > 0 && (
         <EmptyState
           testId="tx-error"

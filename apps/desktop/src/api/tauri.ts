@@ -6,7 +6,7 @@ import { formatLocale, systemRegionLocale } from "../i18n";
 import * as cmd from "./generated/commands";
 import type { AppEvent, ShellEvent } from "./generated/commands";
 import type { AddressPurposeName, ChosenNetwork, CredentialSpec, DisplayUnit, FeeMode, GrantPurposeSpec, OutPoint, JsonValue } from "./generated/types";
-import { devicePrompt, engineCredential, isDeviceCredential } from "../app/deviceUnlock";
+import { devicePrompt, engineCredential, isBiometricCredential, isDeviceCredential } from "../app/deviceUnlock";
 
 // Read once, when the module loads: the fixture backend's mock IPC installs its own
 // `__TAURI_INTERNALS__` later, and must not make Tauri-only tools look reachable.
@@ -70,14 +70,26 @@ export class IpcBackend implements Backend {
   recentNotices = () => cmd.recentNotices();
   // The device marker (app/deviceUnlock.ts) becomes the device commands: the engine shows the
   // system prompt. It is never sent as a passphrase.
-  unlock = (passphrase: string) => (isDeviceCredential(passphrase) ? cmd.unlockWithDevice(false, devicePrompt("unlock")) : cmd.unlock(passphrase));
-  unlockMixingOnly = (passphrase: string) => (isDeviceCredential(passphrase) ? cmd.unlockWithDevice(true, devicePrompt("unlock")) : cmd.unlockMixingOnly(passphrase));
+  unlock = (passphrase: string) =>
+    isDeviceCredential(passphrase)
+      ? cmd.unlockWithDevice(false, devicePrompt("unlock"))
+      : isBiometricCredential(passphrase)
+        ? cmd.unlockWithBiometrics(false, devicePrompt("biometricUnlock"))
+        : cmd.unlock(passphrase);
+  unlockMixingOnly = (passphrase: string) =>
+    isDeviceCredential(passphrase)
+      ? cmd.unlockWithDevice(true, devicePrompt("unlock"))
+      : isBiometricCredential(passphrase)
+        ? cmd.unlockWithBiometrics(true, devicePrompt("biometricUnlock"))
+        : cmd.unlockMixingOnly(passphrase);
   lock = () => cmd.lock();
   autoLock = () => cmd.autoLock();
   lastLockReport = () => cmd.lastLockReport();
   leases = () => cmd.leases();
   createVault = (passphrase: string | null) => (isDeviceCredential(passphrase) ? cmd.createVaultWithDevice(devicePrompt("create")) : cmd.createVault(passphrase));
   deviceUnlockStatus = () => orAbsent(cmd.deviceUnlockStatus());
+  enrollBiometricUnlock = (grantId: string) => cmd.enrollBiometricUnlock(grantId, devicePrompt("biometricEnroll"));
+  removeBiometricUnlock = () => cmd.removeBiometricUnlock();
   generateMnemonic = (wordCount: number) => cmd.generateMnemonic(wordCount, "english");
   checkMnemonic = cmd.checkMnemonic;
   importWallet = cmd.importWallet;

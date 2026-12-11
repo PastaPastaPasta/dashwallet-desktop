@@ -75,11 +75,16 @@ private class Refused(val code: String, message: String) : Exception(message)
  * `noBackupFilesDir`. The key:
  * - never leaves secure hardware (StrongBox when present, else the TEE; a software key is deleted
  *   and refused);
- * - is usable for one operation per authentication (timeout 0), by a strong biometric or the
- *   screen lock, and only while the device is unlocked;
- * - survives a new fingerprint (the screen lock opens it anyway, so invalidating it on enrolment
- *   would lock users out and protect nothing), and is invalidated by Android when the screen lock
- *   is removed.
+ * - is usable for one operation per authentication (timeout 0), and only while the device is
+ *   unlocked;
+ * - is invalidated by Android when the screen lock is removed.
+ *
+ * The label's prefix sets who releases it:
+ * - `dw-unlock-` (a device-protected wallet): a strong biometric or the screen lock. It survives a
+ *   new fingerprint: the screen lock opens it anyway, so invalidating it would lock users out and
+ *   protect nothing.
+ * - `dw-biounlock-` (a passphrase wallet's biometric unlock): a strong biometric only, so the
+ *   phone's PIN never stands in for the passphrase; a new fingerprint or face invalidates it.
  *
  * Every refusal leaves the store as it was. Nothing falls back to a weaker key or to plaintext.
  */
@@ -96,7 +101,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun availability(invoke: Invoke) {
     val result = JSObject()
-    result.put("reason", unavailableReason())
+    result.put("reason", unavailableReason(false))
     result.put("biometrics", biometricsEnrolled())
     invoke.resolve(result)
   }
@@ -121,12 +126,13 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
       val alias = aliasOf(args.label)
       try {
         checkLabel(args.label)
-        unavailableReason()?.let { throw Refused("unavailable", it) }
+        val biometricOnly = biometricOnly(args.label)
+        unavailableReason(biometricOnly)?.let { throw Refused("unavailable", it) }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw Refused("unavailable", "osTooOld")
-        val key = newKey(alias)
+        val key = newKey(alias, biometricOnly)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key)
-        authenticate(invoke, args.prompt, cipher, onError = { deleteKey(alias) }) { authorized ->
+        authenticate(invoke, args.prompt, cipher, biometricOnly, onError = { deleteKey(alias) }) { authorized ->
           val secret = SecureStoreNative.take(args.request) ?: throw Refused("failed", "no secret was offered")
           try {
             val sealed = authorized.doFinal(secret)
@@ -158,8 +164,9 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
         } catch (e: KeyPermanentlyInvalidatedException) {
           throw Refused("keyLost", "invalidated")
         }
-        unavailableReason()?.let { throw Refused("unavailable", it) }
-        authenticate(invoke, args.prompt, cipher, onError = {}) { authorized ->
+        val biometricOnly = biometricOnly(args.label)
+        unavailableReason(biometricOnly)?.let { throw Refused("unavailable", it) }
+        authenticate(invoke, args.prompt, cipher, biometricOnly, onError = {}) { authorized ->
           val secret = try {
             authorized.doFinal(sealed)
           } catch (e: AEADBadTagException) {
@@ -209,12 +216,13 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
 
   /**
    * Shows the system prompt for `cipher`; `then` runs on the worker with the authorized cipher.
-   * One prompt at a time.
+   * One prompt at a time. A biometric-only prompt offers no screen lock: its button cancels.
    */
   private fun authenticate(
     invoke: Invoke,
     text: PromptText,
     cipher: Cipher,
+    biometricOnly: Boolean,
     onError: () -> Unit,
     then: (Cipher) -> Unit,
   ) {
@@ -228,7 +236,14 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
       val info = BiometricPrompt.PromptInfo.Builder()
         .setTitle(text.title)
         .apply { text.subtitle?.let { setSubtitle(it) } }
-        .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+        .apply {
+          if (biometricOnly) {
+            setAllowedAuthenticators(BIOMETRIC_STRONG)
+            setNegativeButtonText(text.cancel)
+          } else {
+            setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+          }
+        }
         .build()
       val callback = object : BiometricPrompt.AuthenticationCallback() {
         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
@@ -275,7 +290,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     BiometricPrompt.ERROR_LOCKOUT -> "lockedOut" to null
     BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> "lockedOutPermanent" to null
     BiometricPrompt.ERROR_TIMEOUT -> "timeout" to null
-    BiometricPrompt.ERROR_NO_BIOMETRICS,
+    BiometricPrompt.ERROR_NO_BIOMETRICS -> "unavailable" to "noBiometrics"
     BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL -> "unavailable" to "noSecureLockScreen"
     BiometricPrompt.ERROR_HW_NOT_PRESENT,
     BiometricPrompt.ERROR_HW_UNAVAILABLE,
@@ -294,16 +309,19 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  private fun unavailableReason(): String? {
+  private fun unavailableReason(biometricOnly: Boolean): String? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return "osTooOld"
     val keyguard = activity.getSystemService(KeyguardManager::class.java)
     if (keyguard == null || !keyguard.isDeviceSecure) return "noSecureLockScreen"
-    return when (BiometricManager.from(activity).canAuthenticate(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)) {
+    val allowed = if (biometricOnly) BIOMETRIC_STRONG else BIOMETRIC_STRONG or DEVICE_CREDENTIAL
+    return when (BiometricManager.from(activity).canAuthenticate(allowed)) {
       BiometricManager.BIOMETRIC_SUCCESS -> null
-      BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> "noSecureLockScreen"
+      BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> if (biometricOnly) "noBiometrics" else "noSecureLockScreen"
       else -> "noHardware"
     }
   }
+
+  private fun biometricOnly(label: String) = label.startsWith(BIOMETRIC_PREFIX)
 
   private fun biometricsEnrolled(): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
@@ -322,7 +340,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
 
   /** A new key for `alias`, replacing any. Refuses one outside secure hardware. */
   @RequiresApi(Build.VERSION_CODES.R)
-  private fun newKey(alias: String): SecretKey {
+  private fun newKey(alias: String, biometricOnly: Boolean): SecretKey {
     deleteKey(alias)
     fun generate(strongBox: Boolean): SecretKey {
       val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -330,8 +348,15 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
         .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
         .setKeySize(256)
         .setUserAuthenticationRequired(true)
-        .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
-        .setInvalidatedByBiometricEnrollment(false)
+        .setUserAuthenticationParameters(
+          0,
+          if (biometricOnly) {
+            KeyProperties.AUTH_BIOMETRIC_STRONG
+          } else {
+            KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL
+          },
+        )
+        .setInvalidatedByBiometricEnrollment(biometricOnly)
         .setUnlockedDeviceRequired(true)
         .setIsStrongBoxBacked(strongBox)
         .build()
@@ -415,5 +440,6 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     const val TAG_BITS = 128
     const val FORMAT: Byte = 1
     val LABEL = Regex("^[A-Za-z0-9._-]{1,64}$")
+    const val BIOMETRIC_PREFIX = "dw-biounlock-"
   }
 }
