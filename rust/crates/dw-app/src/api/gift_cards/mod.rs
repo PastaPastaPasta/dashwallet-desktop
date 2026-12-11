@@ -1333,7 +1333,7 @@ commands! {
     fn gift_card_open_terms(state) -> () {
         active(&state).await?;
         let open_failed = || fail("Could not open the PiggyCards terms and conditions.");
-        tauri::async_runtime::spawn_blocking(|| open::that_detached(TERMS_URL))
+        tauri::async_runtime::spawn_blocking(|| crate::shell::open_detached(TERMS_URL))
             .await.map_err(|_| open_failed())?.map_err(|_| open_failed())
     }
 
@@ -1506,7 +1506,7 @@ commands! {
             .ok_or_else(|| fail("The redemption link changed or is unavailable. Refresh the order."))?;
         check_active(&state, &ctx.session)?;
         let open_failed = || fail("Could not open the gift card redemption link.");
-        tauri::async_runtime::spawn_blocking(move || open::that_detached(url.as_str()))
+        tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(url.as_str()))
             .await.map_err(|_| open_failed())?.map_err(|_| open_failed())
     }
 

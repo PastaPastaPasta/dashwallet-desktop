@@ -13,6 +13,12 @@ export async function tab(page: Page, name: "home" | "activity" | "contacts" | "
   await page.getByTestId(`tab-${name}`).tap();
 }
 
+/** Opens Activity and waits for its list. */
+export async function openActivity(page: Page) {
+  await tab(page, "activity");
+  await page.getByTestId("tx-list").waitFor();
+}
+
 /** Opens a More row by its test id suffix (`settings-general`, `swap`, …). */
 export async function fromMore(page: Page, row: string) {
   await tab(page, "more");

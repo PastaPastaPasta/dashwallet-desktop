@@ -23,6 +23,7 @@ import { failureText, useModel } from "../../onboarding/model";
 import { BackupModel, deletedByKeep, ExportModel, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, keepAsks, KEY_KINDS, type ImportDone, type KeyKind } from "../../settings/files";
 import { useLockTimer } from "../LockScreen";
 import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
+import { device } from "../../app/device";
 
 type BackupsSheet = { kind: "backup" | "export"; wallet: WalletSummary } | { kind: "importFile" | "importKeys" } | null;
 
@@ -190,11 +191,13 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
           {directory.data ? <CopyValue value={directory.data} label="backup folder" mono /> : pendingText(directory)}
         </span>
       </div>
-      <div className="card-actions">
-        <DashButton variant="tintedBlue" data-testid="settings-show-folder" onClick={() => void showFolder()}>
-          {t("settings.backups.showFolder")}
-        </DashButton>
-      </div>
+      {device.info.capabilities.fileManager && (
+        <div className="card-actions">
+          <DashButton variant="tintedBlue" data-testid="settings-show-folder" onClick={() => void showFolder()}>
+            {t("settings.backups.showFolder")}
+          </DashButton>
+        </div>
+      )}
       <Problem text={folderProblem} testId="settings-show-folder-error" />
       {backups.data && backups.data.length === 0 && <Hint>No automatic backup yet.</Hint>}
       {backups.data && backups.data.length > 0 && (

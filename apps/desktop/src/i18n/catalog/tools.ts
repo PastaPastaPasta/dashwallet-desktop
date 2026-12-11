@@ -65,6 +65,7 @@ export const tools = {
       uncleanShutdown: "The wallet was not shut down cleanly last time. It is checking its data.",
       syncStalled: "Sync has not made progress for a while. Try changing peers.",
       clockSkew: "Please check that your computer's date and time are correct! If your clock is wrong, DashPay Desktop will not work properly.",
+      "clockSkew@mobile": "Please check that your device's date and time are correct! If your clock is wrong, DashPay Desktop will not work properly.",
       platformContextUnavailable: "Dash Platform data cannot be verified right now.",
     },
   },
@@ -174,6 +175,8 @@ export const tools = {
     run: "Run",
     welcome:
       "Welcome to the DashPay Desktop RPC console.\nUse up and down arrows to navigate history, and {clear} to clear screen.\nUse {bigger} and {smaller} to increase or decrease the font size.\nType {help} for an overview of available commands.\nFor more information on using this console, type {helpConsole}.",
+    /** A phone has no arrow keys or shortcuts to list. */
+    "welcome@mobile": "Welcome to the DashPay Desktop RPC console.\nType {help} for an overview of available commands.\nFor more information on using this console, type {helpConsole}.",
     scamWarning:
       "WARNING: Scammers have been active, telling users to type commands here, stealing their wallet contents. Do not use this console without fully understanding the ramifications of a command.",
     executingWith: 'Executing command using "{wallet}" wallet',
@@ -459,6 +462,7 @@ export const tools = {
     broadcastEarlier: "This transaction was broadcast already. Transaction ID: {txid}",
     copied: "PSBT copied to clipboard.",
     saved: "PSBT saved to disk.",
+    "saved@mobile": "PSBT saved.",
     saveFailed: "There was an error trying to save the data to this location.",
     loadFailed: "Failed to load transaction: {why}",
     pasteInvalid: "Unable to decode PSBT (invalid base64)",

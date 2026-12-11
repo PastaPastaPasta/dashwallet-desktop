@@ -66,6 +66,7 @@ import { useVaultLockGuard } from "./vaultLockGuard";
 import { openFailure, type OpenFailure } from "./openFailure";
 import { mark } from "./startup";
 import { useThemeAttribute } from "./theme";
+import { useStatusBarAppearance } from "./statusBar";
 import { t, useLanguageAttributes, useT } from "../i18n";
 import { savePrefs } from "../settings/prefs";
 import { updatesModel, useAutomaticUpdateCheck } from "../settings/updates";
@@ -665,6 +666,7 @@ function FirstRun() {
 
 export function App() {
   useThemeAttribute();
+  useStatusBarAppearance();
   // The whole tree renders again in a new language: the screens' text and the formats that read
   // the locale (`Backend.locale`).
   useLanguageAttributes();

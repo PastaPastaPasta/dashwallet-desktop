@@ -11,6 +11,7 @@ import { navigate, openPayForm, openScanner, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
+import { useStatusBarOver } from "../app/statusBar";
 import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, Icon, NetworkCapsule, VisuallyHidden } from "../components/basics";
@@ -445,6 +446,8 @@ export function wheelDeltaPixels(
 
 export function Overview({ walletId, network, onOpen }: { walletId: string; network: NetworkInfo; onOpen: (row: TxRow) => void }) {
   const tr = useT();
+  // The blue band runs under a phone's status bar: its icons go light while Home shows.
+  useStatusBarOver("light");
   const balance = useBalance(walletId);
   const pools = usePoolBalances(walletId);
   const coinjoin = useCoinJoinStatus(walletId).data;
@@ -565,9 +568,12 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             <h2 className="history-title">{tr("home.history.title")}</h2>
             <span className="history-actions">
               {syncing && percent !== null && <span className="history-syncing">{tr("home.history.syncing", { percent: oneDecimal(percent) })}</span>}
-              <DashButton variant="tintedBlue" size="small" onClick={() => navigate("activity")}>
+              <DashButton variant="tintedBlue" size="small" className="regular-only" onClick={() => navigate("activity")}>
                 {tr("home.history.filter")}
               </DashButton>
+              <button type="button" className="compact-only history-see-all" data-testid="history-see-all" aria-label={tr("home.history.seeAll")} onClick={() => navigate("activity")}>
+                {tr("home.history.seeAllShort")}
+              </button>
             </span>
           </div>
           {discreet ? (

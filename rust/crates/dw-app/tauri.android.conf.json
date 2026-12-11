@@ -1,0 +1,13 @@
+{
+  "productName": "DashPay",
+  "identifier": "org.dash.wallet.mobile",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "DashPay",
+        "dragDropEnabled": false
+      }
+    ]
+  }
+}

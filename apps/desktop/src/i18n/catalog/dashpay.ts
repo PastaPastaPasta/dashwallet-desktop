@@ -595,6 +595,7 @@ export const dashpay = {
       isRemoved: "Picture removed",
       drop: "Drop or paste a picture here",
       noUpload: "Pictures from this computer need an upload service this version does not have yet. Use a public URL or Gravatar.",
+      "noUpload@mobile": "Pictures from this device need an upload service this version does not have yet. Use a public URL or Gravatar.",
       off: "Profile pictures are off. Turn on “Load contact pictures” in Settings to choose a new picture.",
       openSettings: "Open Settings",
     },
@@ -620,6 +621,7 @@ export const dashpay = {
       use: "Use Photo",
       preparing: "Preparing your picture…",
       frame: "Picture crop. Drag, or use the arrow keys to move it and + or − to zoom.",
+      "frame@mobile": "Picture crop. Drag to move it.",
     },
     back: "Back",
     discard: {
@@ -905,6 +907,7 @@ export const dashpay = {
         descriptionImage: "Scan the invitation's QR code from an image.",
         back: "Back",
         screenShortcut: "Use your system screenshot shortcut, then paste the QR image here.",
+        "screenShortcut@mobile": "Take a screenshot, then paste the QR image here.",
         invalid: "The QR code does not contain a valid DashPay invitation.",
         unreadable: "The QR code could not be read. Try another image.",
       },

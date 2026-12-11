@@ -14,6 +14,10 @@ export const components = {
   toast: {
     dismiss: "Dismiss",
   },
+  /** A page's secondary actions on a phone, behind one button in its header. */
+  overflow: {
+    more: "More actions",
+  },
   /** The ways to read a QR code, one group of equal buttons wherever a screen takes one. */
   qrSources: {
     group: "Scan a QR code",
@@ -36,9 +40,9 @@ export const components = {
     denied: "DashPay Desktop is not allowed to use the camera.",
     deniedMac: "Turn on DashPay Desktop in System Settings ▸ Privacy & Security ▸ Camera, then try again.",
     deniedWindows: "Turn on camera access for desktop apps in Settings ▸ Privacy & security ▸ Camera, then try again.",
-    deniedIos: "Allow camera access in Settings ▸ DashPay ▸ Camera, then try again.",
-    deniedAndroid: "Allow camera access in Settings ▸ Apps ▸ DashPay ▸ Permissions, then try again.",
     deniedLinux: "If DashPay Desktop runs in a sandbox such as Flatpak or Snap, allow it to use the camera in your system's settings, then try again.",
+    deniedIos: "Turn on Camera for DashPay in Settings ▸ DashPay, then try again.",
+    deniedAndroid: "Allow the camera for DashPay in Settings ▸ Apps ▸ DashPay ▸ Permissions, then try again.",
     noCamera: "No camera was found.",
     noCameraDetail: "Connect a camera and try again, or open or paste an image of the QR code instead.",
     unavailable: "The camera could not be started.",
@@ -78,11 +82,16 @@ export const components = {
   phrase: {
     preparing: "Preparing…",
     failed: "DashPay Desktop could not keep this window out of screenshots and screen sharing, so it will not show or take a recovery phrase.",
+    "failed@mobile": "DashPay Desktop could not keep its screen out of screenshots and screen recordings, so it will not show or take a recovery phrase.",
     failedKeys: "DashPay Desktop could not keep this window out of screenshots and screen sharing, so it will not take a seed or private key.",
+    "failedKeys@mobile": "DashPay Desktop could not keep its screen out of screenshots and screen recordings, so it will not take a seed or private key.",
     unavailable: "Screenshot and screen-recording protection is not available on this platform. Write down what you need in a safe place and avoid taking screenshots.",
     tryAgain: "Try again",
     label: "Recovery phrase",
     suggestions: "Suggestions",
+    /** A phone's button that puts the whole phrase from the clipboard into the field. */
+    paste: "Paste",
+    pasteEmpty: "The clipboard has no text to paste.",
     valid: "The recovery phrase is valid.",
     bip39: "BIP39 passphrase (optional)",
     showBip39: "Show BIP39 passphrase",

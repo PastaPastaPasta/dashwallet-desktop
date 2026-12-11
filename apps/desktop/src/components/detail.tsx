@@ -1,6 +1,7 @@
 // Detail lists (UX-SPEC C11 DetailList): a label and its value, and a value with a copy button.
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { useCompact } from "../app/layout";
 import { useT } from "../i18n";
 import { CopyIconButton } from "./copy";
 
@@ -13,12 +14,18 @@ export function DetailRow({ label, children, testId }: { label: string; children
   );
 }
 
-export function middleTruncate(value: string): string {
-  return value.length > 16 ? `${value.slice(0, 8)}…${value.slice(-7)}` : value;
+/** `value` as its first `head` and last `head - 1` characters around an ellipsis, when longer than
+ * twice `head`. */
+export function middleTruncate(value: string, head = 8): string {
+  return value.length > 2 * head ? `${value.slice(0, head)}…${value.slice(1 - head)}` : value;
 }
 
+/** A long value shortened in its middle. On a phone, where no tooltip shows the rest, a tap
+ * shows the whole value (wrapped) and another shortens it again. */
 export function Identifier({ value, mono = false, suffix }: { value: string; mono?: boolean; suffix?: string }) {
-  const shown = middleTruncate(value);
+  const compact = useCompact();
+  const [whole, setWhole] = useState(false);
+  const shown = middleTruncate(value, compact ? 7 : 8);
   const full = suffix ? `${value}${suffix}` : value;
   const visible = suffix ? `${shown}${suffix}` : shown;
   if (shown === value) {
@@ -26,6 +33,16 @@ export function Identifier({ value, mono = false, suffix }: { value: string; mon
       <bdi className={mono ? "identifier mono" : "identifier"} title={full}>
         {full}
       </bdi>
+    );
+  }
+  if (compact) {
+    return (
+      <button type="button" className={mono ? "identifier identifier-reveal mono" : "identifier identifier-reveal"} aria-expanded={whole} onClick={() => setWhole((w) => !w)}>
+        <bdi dir="ltr" aria-hidden={!whole || undefined}>
+          {whole ? full : visible}
+        </bdi>
+        {!whole && <span className="sr-only">{full}</span>}
+      </button>
     );
   }
   return (

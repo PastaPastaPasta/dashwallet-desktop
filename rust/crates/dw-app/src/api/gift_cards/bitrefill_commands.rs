@@ -843,7 +843,7 @@ pub(super) async fn bitrefill_sign_in(
             return Err(fail("Bitrefill sign-in was cancelled."));
         }
         let open_url = auth_url.as_str().to_owned();
-        let open_ok = tauri::async_runtime::spawn_blocking(move || open::that_detached(open_url))
+        let open_ok = tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(open_url))
             .await
             .is_ok_and(|res| res.is_ok());
         if !open_ok {
@@ -1477,7 +1477,7 @@ pub(super) async fn bitrefill_open_claim(
         })?;
     check_bitrefill_enabled(state, &context.session)?;
     let open_failed = || fail("Could not open the Bitrefill redemption link.");
-    tauri::async_runtime::spawn_blocking(move || open::that_detached(url.as_str()))
+    tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(url.as_str()))
         .await
         .map_err(|_| open_failed())?
         .map_err(|_| open_failed())

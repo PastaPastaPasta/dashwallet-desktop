@@ -46,7 +46,7 @@ pub(crate) async fn open_official(url: String) -> Result<(), AppError> {
             format!("not a release page: {url}"),
         ));
     }
-    tauri::async_runtime::spawn_blocking(move || open::that_detached(url))
+    tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(url))
         .await
         .map_err(|e| AppError::app(AppCode::BrowserOpen, e.to_string()))?
         .map_err(|e| AppError::app(AppCode::BrowserOpen, e.to_string()))
@@ -130,7 +130,7 @@ commands! {
         let _ = state;
         let url = link.url();
         let failed = |e: String| AppError::app(AppCode::BrowserOpen, e).with(ErrorData::Link { url: url.into() });
-        tauri::async_runtime::spawn_blocking(move || open::that_detached(url))
+        tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(url))
             .await
             .map_err(|e| failed(e.to_string()))?
             .map_err(|e| failed(e.to_string()))

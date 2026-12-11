@@ -15,8 +15,13 @@ pub mod appimage;
 pub mod camera;
 pub mod files;
 pub mod links;
+#[cfg(desktop)]
 pub mod menu;
+#[cfg(mobile)]
+pub mod mobile;
+#[cfg(desktop)]
 pub mod native;
+#[cfg(desktop)]
 pub mod quit;
 pub mod sleep;
 #[cfg(desktop)]
@@ -322,9 +327,13 @@ pub fn protect_secrets<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     shell.on_protect(Box::new(move |on| {
         let (tx, rx) = tokio::sync::oneshot::channel();
-        if cfg!(target_os = "linux") {
+        // Tauri's content protection does nothing on Linux, Android or iOS.
+        if cfg!(any(target_os = "linux", mobile)) {
+            let platform = if cfg!(mobile) { "this device" } else { "Linux" };
             let _ = tx.send(if on {
-                Err("unsupported: screen-capture protection is not available on Linux".to_owned())
+                Err(format!(
+                    "unsupported: screen-capture protection is not available on {platform}"
+                ))
             } else {
                 Ok(())
             });
@@ -348,9 +357,19 @@ pub fn protect_secrets<R: Runtime>(app: &AppHandle<R>) {
 pub fn reveal<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
+        #[cfg(desktop)]
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+}
+
+/// Opens `target` with the OS's handler and does not wait for it: a web
+/// link in the browser, or on the desktop a folder in the file manager.
+pub fn open_detached(target: impl AsRef<std::ffi::OsStr>) -> std::io::Result<()> {
+    #[cfg(desktop)]
+    return open::that_detached(target);
+    #[cfg(mobile)]
+    return mobile::open_url(target.as_ref());
 }
 
 /// Queues the links among `args`; when there are any, brings the window
