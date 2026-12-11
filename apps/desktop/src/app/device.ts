@@ -65,6 +65,20 @@ export interface DeviceInfo {
   capabilities: DeviceCapabilities;
 }
 
+/** A point on the map, in degrees. */
+export interface GeoPoint {
+  lat: number;
+  lon: number;
+}
+
+/** Where to give directions to: a point, and the name the maps app shows for it. */
+export interface MapTarget extends GeoPoint {
+  label: string;
+}
+
+/** A location fix, or why there is none. */
+export type Located = { kind: "found"; at: GeoPoint } | { kind: "denied" } | { kind: "unavailable" };
+
 export interface ShareContent {
   title?: string;
   text?: string;
@@ -82,10 +96,13 @@ export interface DeviceBridge {
   share?(content: ShareContent): Promise<"shared" | "cancelled">;
   /** Opens the OS scanner; the codes read, or `null` when the user closed it. */
   scan?(): Promise<string[] | null>;
+  /** The OS's location fix (it asks the user for permission itself). */
+  locate?(): Promise<Located>;
   /** The clipboard's text (a native clipboard plugin). */
   pasteText?(): Promise<string>;
   /** Sets the colour of the OS status bar's icons (clock, battery) over the page. */
   statusBar?(style: StatusBarStyle): Promise<void>;
+  /** Opens the OS's maps app at an address or `lat,lon`. */
   openMaps?(query: string): Promise<void>;
   notifications?(ask: boolean): Promise<NotificationPermission>;
   notify?(title: string, body: string): Promise<void>;
@@ -229,6 +246,43 @@ export const device = {
       return false;
     }
   },
+  /** Where the device is: the shell's location service, else the web view's geolocation where it
+   * is permitted. Never throws; `denied` and `unavailable` lead to the manual place entry. */
+  async locate(): Promise<Located> {
+    if (bridge.locate) return bridge.locate().catch((): Located => ({ kind: "unavailable" }));
+    const geo = nav?.geolocation;
+    if (!geo) return { kind: "unavailable" };
+    // The timeout below does not count the wait for a permission answer, which a web view may
+    // never give: the app's own limit keeps the sheet from waiting forever.
+    return new Promise<Located>((done) => {
+      const giveUp = setTimeout(() => done({ kind: "unavailable" }), 20_000);
+      const finish = (l: Located) => {
+        clearTimeout(giveUp);
+        done(l);
+      };
+      try {
+        geo.getCurrentPosition(
+          (p) => finish({ kind: "found", at: { lat: p.coords.latitude, lon: p.coords.longitude } }),
+          (e) => finish({ kind: e.code === 1 ? "denied" : "unavailable" }),
+          { enableHighAccuracy: false, timeout: 10_000, maximumAge: 10 * 60_000 },
+        );
+      } catch {
+        finish({ kind: "unavailable" });
+      }
+    });
+  },
+  /** Directions to `target` in the OS's maps app; where the shell has none, `fallback` (the app's
+   * own command, which opens a maps website or the desktop's maps app). */
+  async openMaps(target: MapTarget, fallback: () => Promise<unknown>): Promise<void> {
+    if (bridge.info.capabilities.maps && bridge.openMaps) {
+      const opened = await bridge.openMaps(`${target.lat},${target.lon}`).then(
+        () => true,
+        () => false,
+      );
+      if (opened) return;
+    }
+    await fallback();
+  },
   /** The clipboard's text, `null` when there is none or it may not be read. */
   async pasteText(): Promise<string | null> {
     if (!bridge.info.capabilities.pasteText) return null;
@@ -252,14 +306,6 @@ export const device = {
   async scan(): Promise<string[] | null> {
     if (!bridge.info.capabilities.nativeScan || !bridge.scan) return null;
     return bridge.scan().catch(() => null);
-  },
-  /** Opens the OS maps app at an address or `lat,lon`; `false` where there is none. */
-  async openMaps(query: string): Promise<boolean> {
-    if (!bridge.info.capabilities.maps || !bridge.openMaps) return false;
-    return bridge.openMaps(query).then(
-      () => true,
-      () => false,
-    );
   },
   /** Whether the OS shows notifications; with `ask`, asks the user once. "denied" where there are none. */
   async notifications(ask = false): Promise<NotificationPermission> {

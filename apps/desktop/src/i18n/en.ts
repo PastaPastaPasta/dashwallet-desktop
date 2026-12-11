@@ -12,6 +12,7 @@ import { components } from "./catalog/components";
 import { contacts } from "./catalog/contacts";
 import { dashpay } from "./catalog/dashpay";
 import { dex } from "./catalog/dex";
+import { explore } from "./catalog/explore";
 import { giftCards } from "./catalog/giftCards";
 import { home } from "./catalog/home";
 import { lock } from "./catalog/lock";
@@ -47,6 +48,7 @@ export const en = {
   onboarding,
   dex,
   giftCards,
+  explore,
   walletconnect,
   home,
   activity,

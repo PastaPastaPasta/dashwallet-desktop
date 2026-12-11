@@ -944,7 +944,7 @@ export function piggyPlaceholder(order: GiftOrder): GiftOrderDetails {
 
 /** A listed CTX order shown until its first read returns; Pay and Delete wait for that read. */
 export function ctxPlaceholder(order: CtxOrder): CtxOrderDetails {
-  return { order, invoiceVerifiable: false, finished: false, cardNumber: null, cardPin: null, redeemUrl: null };
+  return { order, invoiceVerifiable: false, finished: false, cardNumber: null, cardPin: null, redeemUrl: null, barcode: null };
 }
 
 /** A listed Bitrefill order shown until its first read returns; Pay and Delete wait for that read. */

@@ -64,6 +64,8 @@ dw-console = { workspace = true }
 # QR codes in images and the screen-region picker (api/scan.rs, DP2-08).
 dw-desktop = { workspace = true }
 dw-engine = { workspace = true }
+# Explore: the merchant and ATM directory (api/explore.rs).
+dw-explore = { workspace = true }
 # create_private_dir: the data root, made before its instance lock (src/instance.rs);
 # open_owner_only: the self-test's passphrase file must be the user's alone.
 dw-fs = { workspace = true }

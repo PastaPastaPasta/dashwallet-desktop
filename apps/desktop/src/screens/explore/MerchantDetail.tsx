@@ -1,0 +1,119 @@
+// One merchant: how it takes Dash, its gift card sellers and discounts, and its locations nearest
+// first, each with directions and a call. The primary action pays in Dash or buys a gift card.
+
+import type { Coord, MerchantDetail } from "../../api/generated/types";
+import { navigate } from "../../app/ui";
+import { ActionBar } from "../../components/ActionBar";
+import { DashButton } from "../../components/basics";
+import { discountText, providerName } from "../../explore/model";
+import { useMerchant } from "../../explore/queries";
+import { useT } from "../../i18n";
+import type { OpenGiftCards } from "./ExplorePage";
+import { ExploreLogo, MerchantBadges, RowActions, useDistance } from "./parts";
+
+export function MerchantDetailView({ net, id, at, onGiftCards, inSheet = false }: { net: string; id: string; at: Coord | null; onGiftCards: OpenGiftCards; inSheet?: boolean }) {
+  const t = useT();
+  const detail = useMerchant(net, id, at);
+  if (detail.isPending)
+    return (
+      <div className="explore-detail is-loading" aria-busy="true" data-testid="explore-detail-loading">
+        <span className="explore-logo is-large skeleton-block" />
+        <span className="skeleton-line" style={{ width: "50%" }} />
+        <span className="skeleton-line is-short" />
+      </div>
+    );
+  if (detail.isError || !detail.data)
+    return (
+      <div className="explore-detail" role="alert" data-testid="explore-detail-missing">
+        <p className="explore-muted">{detail.isError ? t("explore.list.failed") : t("explore.merchant.notFound")}</p>
+      </div>
+    );
+  return <Detail net={net} d={detail.data} onGiftCards={onGiftCards} inSheet={inSheet} />;
+}
+
+function Detail({ net, d, onGiftCards, inSheet }: { net: string; d: MerchantDetail; onGiftCards: OpenGiftCards; inSheet: boolean }) {
+  const t = useT();
+  const distance = useDistance();
+  const m = d.summary;
+  const nearest = d.locations[0] ?? null;
+  const dash = m.payment === "dash";
+  const kindLine =
+    m.kind === "online" ? t("explore.merchant.online") : m.kind === "both" ? t("explore.merchant.onlineAndStores") : t("explore.merchant.locations", { count: m.locations });
+  return (
+    <div className="explore-detail" data-testid="explore-detail">
+      <header className="explore-detail-head">
+        <ExploreLogo net={net} id={m.merchantId} name={m.name} hasLogo={m.hasLogo} size="large" />
+        <div className="explore-detail-title">
+          {!inSheet && <h2 data-testid="explore-detail-name">{m.name}</h2>}
+          <p className="explore-muted">
+            {kindLine}
+            {nearest?.distanceKm != null && ` · ${t("explore.merchant.away", { distance: distance(nearest.distanceKm) ?? "" })}`}
+          </p>
+          <MerchantBadges m={m} />
+        </div>
+      </header>
+
+      <RowActions
+        kind="merchant"
+        id={nearest?.id ?? m.rowId}
+        coord={nearest?.coord ?? null}
+        label={m.name}
+        website={d.website !== null}
+        phone={(nearest ? nearest.phone : d.phone) !== null}
+        testId="explore-detail-actions"
+      />
+
+      <p className="explore-detail-hint">{dash ? t("explore.merchant.payHint") : t("explore.merchant.buyHint", { name: m.name })}</p>
+
+      {d.providers.length > 0 && (
+        <section className="explore-detail-section">
+          <h3>{t("explore.merchant.sellers")}</h3>
+          <ul className="explore-sellers" role="list">
+            {d.providers.map((p) => (
+              <li key={p.provider} className="explore-seller">
+                <span className="explore-seller-name">
+                  {p.discountBps > 0
+                    ? t("explore.merchant.seller", { provider: providerName(p.provider), percent: discountText(p.discountBps) })
+                    : t("explore.merchant.sellerNoDiscount", { provider: providerName(p.provider) })}
+                </span>
+                <span className="explore-muted">{p.denominations === "fixed" ? t("explore.merchant.fixed") : t("explore.merchant.range")}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="explore-detail-section">
+        <h3>{nearest?.distanceKm != null ? t("explore.merchant.nearest") : t("explore.merchant.allLocations")}</h3>
+        {d.locations.length === 0 ? (
+          <p className="explore-muted">{t("explore.merchant.noLocations")}</p>
+        ) : (
+          <ul className="explore-locations" role="list" data-testid="explore-locations">
+            {d.locations.map((l) => (
+              <li key={l.id} className="explore-location-row">
+                <span className="explore-location-address">
+                  <span>{l.address[0] ?? l.city}</span>
+                  <span className="explore-muted">{[l.address[0] ? l.city : null, l.territory].filter(Boolean).join(", ")}</span>
+                </span>
+                {l.distanceKm != null && <span className="explore-row-distance">{distance(l.distanceKm)}</span>}
+                <RowActions kind="merchant" id={l.id} coord={l.coord} label={m.name} website={false} phone={l.phone !== null} testId={`explore-location-${l.id}`} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <ActionBar className="explore-detail-cta">
+        {dash ? (
+          <DashButton variant="filledBlue" size="large" fill data-testid="explore-pay" onClick={() => navigate("pay")}>
+            {t("explore.merchant.payNow")}
+          </DashButton>
+        ) : (
+          <DashButton variant="filledBlue" size="large" fill data-testid="explore-buy-gift-card" onClick={() => onGiftCards(m.name)}>
+            {t("explore.merchant.buyGiftCard")}
+          </DashButton>
+        )}
+      </ActionBar>
+    </div>
+  );
+}

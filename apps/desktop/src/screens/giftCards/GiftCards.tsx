@@ -8,7 +8,6 @@ import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
-import { Page } from "../Routes";
 import { BitrefillAccountPanel, CtxAccountPanel, PiggyAccountPanel } from "./AccountForms";
 import { MerchantLogo } from "./MerchantLogo";
 import { MerchantProviders, ProviderIdentity } from "./ProviderIdentity";
@@ -71,7 +70,9 @@ function AccountReadError({ name, message, fetching, retry }: {
   );
 }
 
-export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
+/** The gift card shop and orders without a page around them (Explore ▸ Gift cards). `search`
+ * starts the merchant search with a name, and opens that merchant when it is the only match. */
+export function GiftCardsPanel({ wallet, network, search }: { wallet: WalletSummary; network: NetworkInfo; search?: string }) {
   const t = useT();
   const piggyEnabled = useUi((s) => s.prefs.giftCardsNetworks.includes(network.dirName));
   const ctxEnabled = useUi((s) => s.prefs.ctxGiftCardsNetworks.includes(network.dirName));
@@ -81,28 +82,25 @@ export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; netw
 
   if (!piggySupported && !ctxEnabled && !bitrefillSupported) {
     return (
-      <Page route="explore">
-        <div className="gift-banner" data-testid="gift-unavailable">
-          <p>{t("giftCards.unavailable")}</p>
-          <DashButton variant="tintedBlue" size="small" onClick={openGiftCardSettings}>
-            {t("giftCards.openSettings")}
-          </DashButton>
-        </div>
-      </Page>
+      <div className="gift-banner" data-testid="gift-unavailable">
+        <p>{t("giftCards.unavailable")}</p>
+        <DashButton variant="tintedBlue" size="small" onClick={openGiftCardSettings}>
+          {t("giftCards.openSettings")}
+        </DashButton>
+      </div>
     );
   }
 
   return (
-    <Page route="explore">
-      <UnifiedGiftCards
-        key={`${network.dirName}:${wallet.walletId}`}
-        wallet={wallet}
-        network={network}
-        piggySupported={piggySupported}
-        ctxEnabled={ctxEnabled}
-        bitrefillSupported={bitrefillSupported}
-      />
-    </Page>
+    <UnifiedGiftCards
+      key={`${network.dirName}:${wallet.walletId}`}
+      wallet={wallet}
+      network={network}
+      piggySupported={piggySupported}
+      ctxEnabled={ctxEnabled}
+      bitrefillSupported={bitrefillSupported}
+      initialSearch={search}
+    />
   );
 }
 
@@ -112,12 +110,14 @@ function UnifiedGiftCards({
   piggySupported,
   ctxEnabled,
   bitrefillSupported,
+  initialSearch,
 }: {
   wallet: WalletSummary;
   network: NetworkInfo;
   piggySupported: boolean;
   ctxEnabled: boolean;
   bitrefillSupported: boolean;
+  initialSearch?: string;
 }) {
   const t = useT();
   const b = useBackend();
@@ -246,7 +246,7 @@ function UnifiedGiftCards({
   });
 
   const [tab, setTab] = useState<Tab>("shop");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch ?? "");
   const [sortBy, setSortBy] = useState<SortBy>("discount");
   const [showAccounts, setShowAccounts] = useState(false);
   const accountsButton = useRef<HTMLButtonElement>(null);
@@ -314,6 +314,14 @@ function UnifiedGiftCards({
     });
     return filtered;
   }, [allMerchants, searchKeys, search, sortBy]);
+
+  // A merchant opened from Explore: chosen once the catalogs list exactly one match.
+  const opened = useRef(!initialSearch);
+  useEffect(() => {
+    if (opened.current || visibleMerchants.length === 0) return;
+    opened.current = true;
+    if (visibleMerchants.length === 1) setSelectedKey(visibleMerchants[0].key);
+  }, [visibleMerchants]);
 
   const selectedMerchant: UnifiedMerchant | null = useMemo(
     () => (selectedKey ? allMerchants.find((m) => m.key === selectedKey) ?? null : null),
