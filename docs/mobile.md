@@ -527,42 +527,44 @@ apps/desktop/scripts/android-check.sh check x86_64
 It type-checks and lints dw-app and tauri-plugin-dw-device for an Android
 target with the NDK's clang for C dependencies, without Gradle or an APK.
 
-### What the iOS lane has to do
+### iOS: what was checked on a simulator
 
-Everything below is written but was never built or run (no Mac here):
+Built and run on an iOS 27 simulator (Mac Studio, 2026-12-11), release build:
 
-- `tauri-plugin-dw-device/ios` (Swift package, tools 5.5, iOS 15): `ping`,
-  `info`, `foreground`, `setStatusBar` (needs
-  `UIViewControllerBasedStatusBarAppearance` = false, set in
-  `Info.ios.plist`), `setTheme`, `setSecure` (blur cover on resign/background
-  and while `UIScreen.isCaptured`; screenshots cannot be blocked, so
-  `shell::mobile::protect` reports "unsupported" for `on`), `share`
-  (`UIActivityViewController` over the top presented controller),
-  `setShortcuts` (dynamic quick actions with SF Symbols, from the renderer's
-  texts; a `performActionFor` handler added to the app delegate opens the
-  item's `dashwallet://shortcut/…` link), `launchNotification` (returns
-  nothing; see the tap check below).
-- `Info.ios.plist`: `NSCameraUsageDescription`, `NSFaceIDUsageDescription`,
-  the status-bar key (no static `UIApplicationShortcutItems`: the quick
-  actions are dynamic). The URL schemes come from
-  the deep-link plugin's config in `tauri.ios.conf.json`. The notification
-  plugin needs no entitlement for local notifications.
-- The phone library: `ios-build.sh` and the Xcode phase (`ios-tauri.sh`, which
-  puts `scripts/mobile-cargo` on `PATH`) must reach its `cargo`, which runs
-  `cargo rustc --lib --crate-type staticlib` for `aarch64-apple-ios` and
-  `aarch64-apple-ios-sim`; check that `libdw_app.a` lands where the CLI
-  copies it (`gen/apple/Externals/<arch>/<configuration>/libapp.a`) and that
-  `cargo check --target aarch64-apple-ios -p dw-app` is clean.
-- Check: a notification tap opens the transaction or the contact, warm and
-  cold. iOS relies on the notification plugin's tap event carrying the
-  notification's id; if it does not, or a cold tap comes before
-  `shell::mobile::notification_taps` listens, report the notification id from
-  `launchNotification` and a `notificationTap` event as Android does. The
-  plugin's iOS side force-unwraps an in-memory map when it describes a
-  tapped notification: a tap on one left by an earlier process may crash. Also the
-  quick actions' labels after a change of language, the quick action on a cold
-  launch (scene-based apps route it to the scene delegate), the cover in the app switcher, the web camera sheet in
-  WKWebView (`getUserMedia` needs the usage description), and whether the
-  official scanner's iOS full-screen mode can be closed (then `nativeScan`
-  could be true on iOS only).
+- The phone library: `ios-build.sh`, and Xcode alone (`xcodebuild` with an
+  empty environment and no CLI running; `ios-tauri.sh` builds the library
+  itself then), both reach `scripts/mobile-cargo` and land `libdw_app.a` as
+  `gen/apple/Externals/arm64/release/libapp.a`. `cargo check -p dw-app` is
+  clean for `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
+- The app built from Xcode alone starts at the lock screen; Face ID unlocks
+  it to Home.
+- Quick actions: `setShortcuts` gives SpringBoard exactly Receive, Send and
+  Scan with their SF Symbols (the committed `dw-app_iOS/Info.plist` kept the
+  old static items, which the CLI's merge never removes: they are gone). On
+  iOS 27 the app runs on tao's scene delegate, so a quick action goes there
+  and the one that launches the app comes in the scene's connection options;
+  `DevicePlugin` adds both handlers (and the app delegate's, without scenes)
+  before UIApplicationMain. Send from a running app and Receive from a cold
+  start (after the unlock) both open.
+- Notification taps: tauri-plugin-notification's iOS delegate force-unwraps
+  its in-memory map for a tapped notification, so a tap on one an earlier
+  process posted (any cold tap) would crash. `DevicePlugin`'s
+  `NotificationTaps` takes the notification center's delegate when
+  `launchNotification` runs (before the run loop) and reports taps by id as
+  `notificationTap`, as Android does. Checked: it stays the delegate after
+  launch; a notification posted through `notify` is listed with its target
+  kept; a tap delivered warm and one at a cold launch both open the
+  transaction (the cold one after the unlock). The tap itself was handed to
+  the delegate's callback by a test hook: XCTest cannot tap SpringBoard's
+  notification list on this runtime.
+- Share clean-up: an exported CSV in `Caches/…/share/` goes about 2 s after
+  the share sheet returns, after Copy and after a cancel, and at the next
+  start when the app was killed with the sheet up. The 10-minute backstop
+  was not waited out.
+
+Still to check on a device: a real notification tap (warm and cold), the
+quick actions' labels after a change of language, the cover in the app
+switcher, the web camera sheet in WKWebView (`getUserMedia` needs the usage
+description), and whether the official scanner's iOS full-screen mode can be
+closed (then `nativeScan` could be true on iOS only).
 

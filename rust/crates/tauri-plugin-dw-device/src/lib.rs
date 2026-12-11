@@ -160,7 +160,9 @@ impl<R: Runtime> DwDevice<R> {
     }
 
     /// The ids of the notifications tapped before [`Self::on_notification_tap`]
-    /// listened (the one that launched the app), once (Android; none on iOS).
+    /// listened (the one that launched the app), once (Android). On iOS none:
+    /// the call puts the plugin's tap handling in place, and every tap from
+    /// then on reaches the listener.
     pub fn launch_notifications(&self) -> Result<Vec<i32>> {
         #[derive(Deserialize)]
         struct Reply {
@@ -170,8 +172,10 @@ impl<R: Runtime> DwDevice<R> {
     }
 
     /// Calls `tapped` with the id of each of the app's notifications tapped
-    /// while it runs (Android). tauri-plugin-notification's own event does
-    /// not carry the notification there. `tapped` runs on Android's main
+    /// while it runs. tauri-plugin-notification's own event does not carry
+    /// the notification on Android, and its iOS side crashes on one an
+    /// earlier process posted (`NotificationTaps` in DevicePlugin.swift).
+    /// `tapped` runs on the platform's main
     /// thread: it must not wait for anything that needs that thread (a
     /// plugin call, a path lookup).
     #[cfg(mobile)]

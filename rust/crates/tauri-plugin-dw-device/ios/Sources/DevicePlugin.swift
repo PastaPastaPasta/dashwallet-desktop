@@ -2,6 +2,7 @@ import SwiftRs
 import Tauri
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
+import UserNotifications
 import WebKit
 
 struct PingArgs: Decodable {
@@ -68,7 +69,6 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
       self, selector: #selector(updateCover), name: UIScreen.capturedDidChangeNotification,
       object: nil)
     coverLaunch()
-    installQuickActions()
     followKeyboard(webview)
     installBackSwipe(webview)
   }
@@ -365,23 +365,60 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
     webview.evaluateJavaScript(js, completionHandler: nil)
   }
 
-  /// Home-screen quick actions (Info.ios.plist `UIApplicationShortcutItems`): each item's type is a
-  /// `dashwallet://shortcut/…` link, opened as the app's own link so it reaches the deep-link
-  /// intake (RunEvent::Opened) like any other. Tauri's app delegate has no handler: one is added.
+  /// Home-screen quick actions (`setShortcuts`): each item's type is a `dashwallet://shortcut/…`
+  /// link, handed to the app delegate as an opened link so it reaches the deep-link intake
+  /// (RunEvent::Opened) like any other; `UIApplication.open` with the app's own scheme does not
+  /// come back to a running app. Tao has no quick-action handlers, so they are added here, as the
+  /// plugin is made, before UIApplicationMain makes the delegates (UIKit reads which methods a
+  /// delegate has when it is set). On the scene lifecycle (tao always offers its scene delegate) a
+  /// quick action goes to the scene delegate, and the one that launches the app comes in the scene's
+  /// connection options, after which tao's own connection runs as before; without scenes it goes to
+  /// the app delegate.
+  override init() {
+    super.init()
+    installQuickActions()
+  }
+
+  static func openShortcut(_ item: UIApplicationShortcutItem) -> Bool {
+    let app = UIApplication.shared
+    guard let url = URL(string: item.type), let delegate = app.delegate else { return false }
+    return delegate.application?(app, open: url, options: [:]) ?? false
+  }
+
   private func installQuickActions() {
-    guard let delegate = UIApplication.shared.delegate,
-      let delegateClass = object_getClass(delegate)
-    else { return }
-    let selector = #selector(
-      UIApplicationDelegate.application(_:performActionFor:completionHandler:))
-    let handler: @convention(block)
-      (AnyObject, UIApplication, UIApplicationShortcutItem, @escaping (Bool) -> Void) -> Void = {
-        _, app, item, done in
-        guard let url = URL(string: item.type) else { return done(false) }
-        app.open(url, options: [:], completionHandler: done)
-      }
     let types = "v@:@@@?"
-    class_addMethod(delegateClass, selector, imp_implementationWithBlock(handler), types)
+    if let appDelegate: AnyClass = NSClassFromString("AppDelegate") {
+      let handler: @convention(block)
+        (AnyObject, UIApplication, UIApplicationShortcutItem, @escaping (Bool) -> Void) -> Void = {
+          _, _, item, done in done(DevicePlugin.openShortcut(item))
+        }
+      class_addMethod(
+        appDelegate,
+        #selector(UIApplicationDelegate.application(_:performActionFor:completionHandler:)),
+        imp_implementationWithBlock(handler), types)
+    }
+    guard let sceneDelegate: AnyClass = NSClassFromString("TaoSceneDelegate") else { return }
+    let action: @convention(block)
+      (AnyObject, UIWindowScene, UIApplicationShortcutItem, @escaping (Bool) -> Void) -> Void = {
+        _, _, item, done in done(DevicePlugin.openShortcut(item))
+      }
+    class_addMethod(
+      sceneDelegate,
+      #selector(UIWindowSceneDelegate.windowScene(_:performActionFor:completionHandler:)),
+      imp_implementationWithBlock(action), types)
+    let connect = #selector(UISceneDelegate.scene(_:willConnectTo:options:))
+    guard let method = class_getInstanceMethod(sceneDelegate, connect) else { return }
+    typealias Connect = @convention(c) (
+      AnyObject, Selector, UIScene, UISceneSession, UIScene.ConnectionOptions
+    ) -> Void
+    let original = unsafeBitCast(method_getImplementation(method), to: Connect.self)
+    let connected: @convention(block)
+      (AnyObject, UIScene, UISceneSession, UIScene.ConnectionOptions) -> Void = {
+        delegate, scene, session, options in
+        original(delegate, connect, scene, session, options)
+        if let item = options.shortcutItem { _ = DevicePlugin.openShortcut(item) }
+      }
+    method_setImplementation(method, imp_implementationWithBlock(connected))
   }
 
   @objc public func ping(_ invoke: Invoke) throws {
@@ -418,12 +455,24 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
     }
   }
 
-  /// Android hands the taps from before shell::mobile listened over here; on iOS the notification
-  /// plugin's delegate reports a tap with the notification's id (a cold tap is still to be checked
-  /// on a device, docs/mobile.md).
+  /// Android hands the taps from before shell::mobile listened over here. On iOS, shell::mobile
+  /// calls this once its `notificationTap` listener is in place, before the app's run loop starts:
+  /// from here on a tap reaches that listener ([`NotificationTaps`]), also the tap that launches the
+  /// app, which iOS hands over only once the app has launched. It answers at once: Rust waits for it
+  /// before the app's run loop starts.
   @objc public func launchNotification(_ invoke: Invoke) {
+    if notificationTaps == nil {
+      let center = UNUserNotificationCenter.current()
+      let taps = NotificationTaps(inner: center.delegate) { [weak self] id in
+        try? self?.trigger("notificationTap", data: NotificationTap(id: id))
+      }
+      center.delegate = taps
+      notificationTaps = taps
+    }
     invoke.resolve(["ids": []])
   }
+  /// The notification center's delegate (it holds it weakly).
+  private var notificationTaps: NotificationTaps?
 
   /// The home-screen quick actions, titled in the user's language. Each item's type is its link,
   /// which the quick-action handler opens.
@@ -548,3 +597,49 @@ final class TouchWatcher: UIGestureRecognizer {
   }
 }
 
+struct NotificationTap: Encodable {
+  let id: Int
+}
+
+/// The notification center's delegate in front of tauri-plugin-notification's. That plugin looks a
+/// tapped or arriving notification up in a map it keeps in memory, force-unwrapped
+/// (`NotificationHandler.toActiveNotification`): a notification an earlier process posted (the tap
+/// that launches the app) is not in it, and the app would crash. The app's notifications are its
+/// own (shell::notices) and say where they lead by id: a tap goes to `tapped` with that id. The app
+/// posts only once it is leaving the front; iOS may still count it as active then, and the
+/// notification shows as it would in the background.
+final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
+  private weak var inner: UNUserNotificationCenterDelegate?
+  private let tapped: (Int) -> Void
+
+  init(inner: UNUserNotificationCenterDelegate?, tapped: @escaping (Int) -> Void) {
+    self.inner = inner
+    self.tapped = tapped
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    done([.banner, .list, .sound, .badge])
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+    withCompletionHandler done: @escaping () -> Void
+  ) {
+    let request = response.notification.request
+    if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+      !(request.trigger is UNPushNotificationTrigger), let id = Int(request.identifier)
+    {
+      tapped(id)
+    }
+    done()
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, openSettingsFor notification: UNNotification?
+  ) {
+    inner?.userNotificationCenter?(center, openSettingsFor: notification)
+  }
+}

@@ -340,28 +340,11 @@ fn forget_shared<R: tauri::Runtime>(app: &AppHandle<R>) {
 
 /// A tap on one of the app's notifications opens what it is about, through
 /// the renderer once it listens. A tap reports only the notification's id,
-/// which [`remember_target`] keyed: on iOS through the notification plugin's
-/// event, on Android through `DevicePlugin` (the plugin's event carries no
-/// notification there).
+/// which [`remember_target`] keyed, through `DevicePlugin`: the notification
+/// plugin's event carries no notification on Android, and on iOS the plugin
+/// would crash on one an earlier process posted, so `DevicePlugin` takes the
+/// taps there before it (`launch_notifications` sets that up).
 fn notification_taps(app: &AppHandle<Wry>) {
-    use tauri_plugin_notification::NotificationExt as _;
-    let handle = app.clone();
-    let registered = app.notification().on_action(move |action| {
-        // iOS: the notification and its id; Android leaves it out (below).
-        let Some(notification) = action.notification() else {
-            return;
-        };
-        let id = notification.id();
-        let handle = handle.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            if let Some(target) = take_target(&handle, id) {
-                open_tapped(&handle, target);
-            }
-        });
-    });
-    if let Err(e) = registered {
-        eprintln!("dw-notices: taps not followed: {e}");
-    }
     // Taps arrive on the platform's main thread: the work moves off it.
     let handle = app.clone();
     let registered = app.dw_device().on_notification_tap(move |id| {
