@@ -111,41 +111,55 @@ const subChanged = () => {
   for (const w of subWatchers) w();
 };
 
+/** Opens a sub-page on top of those open; returns its entry. */
+export function openSubPage(title: string): SubPage {
+  const e = { title };
+  subPages = [...subPages, e];
+  subChanged();
+  return e;
+}
+
+export function closeSubPage(e: SubPage) {
+  subPages = subPages.filter((x) => x !== e);
+  subChanged();
+}
+
+/** Renames an open sub-page where it stands in the stack. */
+export function renameSubPage(e: SubPage, title: string) {
+  if (e.title === title) return;
+  e.title = title;
+  subChanged();
+}
+
+/** The title of the sub-page on top, or `null` when none is open. */
+export const subPageTitle = (): string | null => subPages.at(-1)?.title ?? null;
+
 /** While `open`, the page shows a sub-page titled `title`, which back (`onBack`) closes. */
 export function useSubPage(open: boolean, title: string, onBack: () => void) {
   useBackHandler(open, onBack);
   const entry = useRef<SubPage | null>(null);
-  const named = useRef(title);
-  named.current = title;
   useEffect(() => {
     if (!open) return;
-    const e: SubPage = { title: named.current };
+    const e = openSubPage(title);
     entry.current = e;
-    subPages = [...subPages, e];
-    subChanged();
     return () => {
       entry.current = null;
-      subPages = subPages.filter((x) => x !== e);
-      subChanged();
+      closeSubPage(e);
     };
   }, [open]);
   useEffect(() => {
-    const e = entry.current;
-    if (!e || e.title === title) return;
-    e.title = title;
-    subPages = [...subPages];
-    subChanged();
+    if (entry.current) renameSubPage(entry.current, title);
   }, [title]);
 }
 
-/** The title of the sub-page on top, or `null` when none is open. */
+/** `subPageTitle`, rendering again as it changes. */
 export function useSubPageTitle(): string | null {
   return useSyncExternalStore(
     (w) => {
       subWatchers.add(w);
       return () => void subWatchers.delete(w);
     },
-    () => subPages.at(-1)?.title ?? null,
+    subPageTitle,
     () => null,
   );
 }

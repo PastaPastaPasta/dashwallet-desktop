@@ -39,13 +39,13 @@ import { FROM_PLATFORM_COPY } from "../../dashpay/topupSource";
 import { INSTANT_COPY, VOTE_COPY } from "../../dashpay/instantOffer";
 import { MyQrTab } from "../contacts/AddContact";
 import { ShareSheet } from "./ShareSheet";
+import { ConnectAppSheet } from "./ConnectAppSheet";
+import { RecentWithdrawals, WithdrawButton, WithdrawSheet } from "./WithdrawSheet";
+import { TokensCard } from "./TokensCard";
 
 /** The "add me" code on a phone's identity card: scannable across a table, small enough to leave
  * the balance in view. */
 const PROFILE_QR_SIZE = 176;
-import { ConnectAppSheet } from "./ConnectAppSheet";
-import { RecentWithdrawals, WithdrawButton, WithdrawSheet } from "./WithdrawSheet";
-import { TokensCard } from "./TokensCard";
 
 /** Opens DP1-09's credits path for `identity` on the Join page; `instant` refuses a contested
  * label (D13). `label` prefills the field (Try again with a temporary name that failed). */

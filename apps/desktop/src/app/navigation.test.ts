@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { canGoBack, goBack, nextStack, pageStack } from "./navigation";
+import { canGoBack, closeSubPage, goBack, nextStack, openSubPage, pageStack, renameSubPage, subPageTitle } from "./navigation";
 import { navigate, setLeaveGuard, ui } from "./ui";
 
 afterEach(() => navigate("home"));
@@ -56,5 +56,20 @@ describe("goBack", () => {
     } finally {
       remove();
     }
+  });
+});
+
+describe("sub-pages", () => {
+  it("show the title of the last one open, keep their place when renamed, and leave none behind", () => {
+    expect(subPageTitle()).toBeNull();
+    const contact = openSubPage("Bob");
+    const add = openSubPage("Add a New Contact");
+    expect(subPageTitle()).toBe("Add a New Contact");
+    renameSubPage(contact, "Carol");
+    expect(subPageTitle()).toBe("Add a New Contact");
+    closeSubPage(add);
+    expect(subPageTitle()).toBe("Carol");
+    closeSubPage(contact);
+    expect(subPageTitle()).toBeNull();
   });
 });

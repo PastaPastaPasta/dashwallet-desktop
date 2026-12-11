@@ -1,21 +1,53 @@
 // A detail that a window shows beside its list (a contact's pane) and a phone pushes as a page of
-// its own: in a regular window the children render as they are, nothing added; in the compact
-// layout they cover the page between the top bar and the tab bar while `open`, the top bar shows
-// back and `title`, and back (the button, Android's back, iOS's swipe) runs `onBack`. Closed, a
-// phone shows nothing of it: the list is the page.
+// its own. In a regular window nothing changes. In the compact layout, while `open`, the pane takes
+// the `pushed-pane` class (it covers the page between the top bar and the tab bar), the top bar
+// shows back and `title`, back (the button, Android's back, iOS's swipe) runs `onBack`, the page
+// under it is inert, and focus moves into it and back to where it was; closed, a phone shows
+// nothing of it. The pane keeps its element across a layout change, so a rotation loses no input.
 
-import type { ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import { useCompact } from "../app/layout";
 import { useSubPage } from "../app/navigation";
 
-export function PushedPane({ open, title, onBack, children }: { open: boolean; title: string; onBack: () => void; children: ReactNode }) {
+/** Makes the page around `pane` inert, up to the page's <main>; returns the undo. */
+export function holdPageUnder(pane: HTMLElement): () => void {
+  const held: HTMLElement[] = [];
+  for (let at = pane; at.parentElement && !at.matches(".app-body > main"); at = at.parentElement)
+    for (const sibling of at.parentElement.children)
+      if (sibling !== at && sibling instanceof HTMLElement && !sibling.inert) {
+        sibling.inert = true;
+        held.push(sibling);
+      }
+  return () => {
+    for (const h of held) h.inert = false;
+  };
+}
+
+export function usePushedPane<T extends HTMLElement>(open: boolean, title: string, onBack: () => void) {
   const compact = useCompact();
-  useSubPage(compact && open, title, onBack);
-  if (!compact) return children;
-  if (!open) return null;
-  return (
-    <div className="pushed-pane" data-testid="pushed-pane">
-      {children}
-    </div>
-  );
+  const pushed = compact && open;
+  useSubPage(pushed, title, onBack);
+  const ref = useRef<T>(null);
+  const stillOpen = useRef(open);
+  stillOpen.current = open;
+  // What opened the pane, kept across layout changes while it stays open.
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (open) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }, [open]);
+  useEffect(() => {
+    const pane = ref.current;
+    if (!pushed || !pane) return;
+    const release = holdPageUnder(pane);
+    pane.tabIndex = -1;
+    if (!pane.contains(document.activeElement)) pane.focus({ preventScroll: true });
+    return () => {
+      release();
+      pane.removeAttribute("tabindex");
+      // Closed, not just laid out as a window now: focus goes back to what opened it.
+      const back = opener.current;
+      if (!stillOpen.current && back?.isConnected && !pane.contains(back) && !document.activeElement?.closest('[role="dialog"]')) back.focus({ preventScroll: true });
+    };
+  }, [pushed]);
+  return { shown: !compact || open, className: pushed ? " pushed-pane" : "", ref };
 }

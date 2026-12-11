@@ -22,7 +22,7 @@ import { RowChips } from "./ContactList";
 import { focusInView, takeDetailFocus, useActionToast, useRefocus } from "./afterAction";
 import { profileAvatarKey } from "../../dashpay/profileQueries";
 import { Avatar } from "./Avatar";
-import { PushedPane } from "../../components/PushedPane";
+import { usePushedPane } from "../../components/PushedPane";
 
 /** What the selected contact's pane acts with (DP2-09 D16): the identity's actions, and whether
  * it has its DashPay keys (`undefined` while unknown). */
@@ -43,12 +43,12 @@ export function ContactPane({ adding, selected, pane }: { adding: ReactNode; sel
     slot = <EmptyState testId="contact-pane-empty" art="contacts" title={t("contacts.pane.empty")} message={t("contacts.pane.emptyMessage")} />;
   // On a phone the pane is a page of its own, over the list; back closes it.
   const title = adding ? t("contacts.addContact.title") : selected ? shownName(selected) : "";
+  const pushed = usePushedPane<HTMLElement>(!!adding || (selected !== null && pane !== null), title, closePane);
+  if (!pushed.shown) return null;
   return (
-    <PushedPane open={!!adding || (selected !== null && pane !== null)} title={title} onBack={closePane}>
-      <aside className="contacts-pane" aria-label={t("contacts.pane.label")} data-testid="contacts-pane">
-        {slot}
-      </aside>
-    </PushedPane>
+    <aside ref={pushed.ref} className={`contacts-pane${pushed.className}`} aria-label={t("contacts.pane.label")} data-testid="contacts-pane">
+      {slot}
+    </aside>
   );
 }
 

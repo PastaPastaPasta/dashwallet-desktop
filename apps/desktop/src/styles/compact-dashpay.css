@@ -23,8 +23,7 @@
   padding-bottom: calc(50px + 2 * var(--dw-space-m) + var(--dw-layout-section-gap));
 }
 
-[data-layout="compact"] .pushed-pane .contacts-pane,
-[data-layout="compact"] .pushed-pane .contacts-pane > * {
+[data-layout="compact"] .pushed-pane > * {
   position: static;
 }
 
@@ -41,8 +40,7 @@
 /* ------------------------------------------------------------------ Contacts */
 
 /* One column: the list is the page; a contact or Add contact is pushed over it. */
-[data-layout="compact"] .contacts-split,
-[data-layout="compact"] .contacts-split.is-solo {
+[data-layout="compact"] .contacts-split {
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -79,8 +77,8 @@
   height: 22px;
   background: var(--dw-role-text-link);
   pointer-events: none;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 4v16m-3.5-3.5L7 20l3.5-3.5M17 20V4m-3.5 3.5L17 4l3.5 3.5'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 4v16m-3.5-3.5L7 20l3.5-3.5M17 20V4m-3.5 3.5L17 4l3.5 3.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  -webkit-mask: var(--rc-glyph-sort) center / contain no-repeat;
+  mask: var(--rc-glyph-sort) center / contain no-repeat;
 }
 
 [data-layout="compact"] .page-contacts .tx-filter-bar .filter-select > span {
@@ -224,6 +222,12 @@
   grid-row: 1;
 }
 
+/* A request with no chip to show keeps its name centred on the row. */
+[data-layout="compact"] .contacts-list [data-testid="contacts-group-requests"] .contact-row:not(:has(.chip)) > .contact-row-text.tx-row-text {
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
 /* A request's Accept and Ignore on the row's own line, at its end: one row per request. */
 [data-layout="compact"] .page-contacts .contact-row-item.has-actions {
   display: grid;
@@ -236,8 +240,6 @@
 }
 
 [data-layout="compact"] .page-contacts .contact-row-item.has-actions > .contact-row-actions {
-  display: flex;
-  gap: var(--dw-space-xs);
   margin: 0;
   padding-inline-end: var(--dw-space-l);
 }
@@ -262,11 +264,11 @@
 }
 
 [data-layout="compact"] :is(.contacts-list, .page-notifications) .contact-row-actions .dash-button:first-child {
-  --rc-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+  --rc-glyph: var(--rc-glyph-check);
 }
 
 [data-layout="compact"] :is(.contacts-list, .page-notifications) .contact-row-actions .dash-button:last-child {
-  --rc-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M6.5 6.5l11 11m0-11-11 11'/%3E%3C/svg%3E");
+  --rc-glyph: var(--rc-glyph-cross);
 }
 
 /* Others on DashPay: its Add stays a labelled button. */
@@ -388,7 +390,7 @@
 
 [data-layout="compact"] .contact-detail [data-testid="contact-activity-filter"] > .segment {
   flex: 1 1 0;
-  min-height: 36px;
+  min-height: var(--compact-tap);
 }
 
 [data-layout="compact"] .contact-activity-rows .tx-row {
@@ -414,8 +416,18 @@
 
 [data-layout="compact"] .pushed-pane .add-contact-slot .tab {
   flex: 1 1 0;
-  min-height: 40px;
+  min-height: var(--compact-tap);
   white-space: nowrap;
+}
+
+/* My QR in Add contact: the code centred under its hint. */
+[data-layout="compact"] .pushed-pane .add-contact-my-qr {
+  align-items: center;
+  text-align: center;
+}
+
+[data-layout="compact"] .pushed-pane .add-contact-qr-footer {
+  justify-items: center;
 }
 
 /* ------------------------------------------------------------------ glyphs */
@@ -431,6 +443,7 @@
   --rc-glyph-alert: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 7.5v5.5M12 16.4v.1'/%3E%3C/svg%3E");
   --rc-glyph-shield: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3.5 5 6v5.5c0 4.3 2.9 7.6 7 9 4.1-1.4 7-4.7 7-9V6l-7-2.5Z'/%3E%3Cpath d='m9 12 2.2 2.2L15.5 10'/%3E%3C/svg%3E");
   --rc-glyph-vote: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 13.5h16V20H4zM7.5 13.5 13 4l4.5 2.6-4 6.9'/%3E%3C/svg%3E");
+  --rc-glyph-sort: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 4v16m-3.5-3.5L7 20l3.5-3.5M17 20V4m-3.5 3.5L17 4l3.5 3.5'/%3E%3C/svg%3E");
   --rc-glyph-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9.5 6 6 6-6 6'/%3E%3C/svg%3E");
   --rc-glyph-user: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cdefs%3E%3Cmask id='m'%3E%3Crect width='48' height='48' fill='white'/%3E%3Ccircle cx='24' cy='19' r='6.5' fill='black'/%3E%3Cpath d='M12.5 36c1.5-6.2 6-9.3 11.5-9.3S34 29.8 35.5 36Z' fill='black'/%3E%3C/mask%3E%3C/defs%3E%3Ccircle cx='24' cy='24' r='24' fill='black' mask='url(%23m)'/%3E%3C/svg%3E");
 }
@@ -715,7 +728,8 @@
   border-top: 1px solid var(--dw-role-separator);
 }
 
-[data-layout="compact"] .join-links > .dash-button::after {
+[data-layout="compact"] .join-links > .dash-button::after,
+[data-layout="compact"] .notifications button.bell-row-open > .bell-row-text::after {
   content: "";
   position: absolute;
   inset-inline-start: auto;
@@ -763,9 +777,11 @@
   font-size: var(--dw-type-footnote-medium-size);
 }
 
+/* A username is Latin and reads left to right, "@" first, in every language. */
 [data-layout="compact"] .page-joinDashPay .registration-form > .form-field > input {
+  direction: ltr;
   height: 56px;
-  padding-inline-start: calc(var(--dw-space-l) + 1ch);
+  padding-left: calc(var(--dw-space-l) + 1ch);
   border-radius: var(--dw-radius-text-field);
   font-size: var(--dw-type-title3-size);
 }
@@ -773,7 +789,7 @@
 [data-layout="compact"] .page-joinDashPay .registration-form > .form-field::after {
   content: "@";
   position: absolute;
-  inset-inline-start: var(--dw-space-m);
+  left: var(--dw-space-m);
   bottom: 0;
   height: 56px;
   color: var(--dw-role-text-tertiary);
@@ -810,7 +826,6 @@
 [data-layout="compact"] .registration-rules li[data-passed]::before {
   -webkit-mask: var(--rc-glyph-check) center / 14px no-repeat;
   mask: var(--rc-glyph-check) center / 14px no-repeat;
-  content: "";
 }
 
 [data-layout="compact"] .registration-rules li[data-passed="true"]::before {
@@ -912,7 +927,6 @@
   margin-top: var(--dw-space-l);
   border-radius: 50%;
   background: var(--rc-state, var(--dw-role-accent)) var(--rc-state-glyph, var(--rc-glyph-clock)) center / 34px no-repeat;
-  background-blend-mode: normal;
   -webkit-mask: radial-gradient(circle, black 99%, transparent 100%), var(--rc-state-glyph, var(--rc-glyph-clock)) center / 34px no-repeat;
   -webkit-mask-composite: xor;
   mask: radial-gradient(circle, black 99%, transparent 100%), var(--rc-state-glyph, var(--rc-glyph-clock)) center / 34px no-repeat;
@@ -941,8 +955,14 @@
   justify-content: center;
 }
 
-[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"] :is(.dashpay-card-step, .registration-spinner) {
-  display: none;
+/* The stepper shows the step; the live line that announces it stays for screen readers. */
+[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"]:has(.registration-stepper) :is(.dashpay-card-step, .registration-spinner) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* Its actions one over the other: the first the primary, the others under it. */
@@ -958,8 +978,8 @@
   padding-bottom: calc(50px + var(--compact-tap) + 3 * var(--dw-space-m) + var(--dw-layout-section-gap));
 }
 
-[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"] .registration-stepper {
-  order: 0;
+[data-layout="compact"] .app-body > main.page-joinDashPay:has([data-testid="registration-screen"] .action-bar > .dash-button + .dash-button + .dash-button) > .page-column {
+  padding-bottom: calc(50px + 2 * var(--compact-tap) + 4 * var(--dw-space-m) + var(--dw-layout-section-gap));
 }
 
 [data-layout="compact"] .registration-stepper {
@@ -994,8 +1014,7 @@
   background: var(--dw-role-separator);
 }
 
-[data-layout="compact"] .registration-stepper > li[data-state="done"] + li::after,
-[data-layout="compact"] .registration-stepper > li[data-state="done"] + li[data-state]::after {
+[data-layout="compact"] .registration-stepper > li[data-state="done"] + li::after {
   background: var(--dw-role-success);
 }
 
@@ -1113,16 +1132,13 @@
 }
 
 [data-layout="compact"] .profile-qr .add-contact-qr-footer {
+  display: flex;
   justify-content: center;
+  block-size: auto;
 }
 
 [data-layout="compact"] .profile-qr .add-contact-link-text {
   display: none;
-}
-
-[data-layout="compact"] .profile-qr .add-contact-qr-footer {
-  display: flex;
-  block-size: auto;
 }
 
 /* Edit, Share and Connect: three equal buttons, each a glyph over its label. */
@@ -1306,18 +1322,6 @@
   padding-inline-end: calc(var(--dw-space-l) + 20px);
 }
 
-[data-layout="compact"] .notifications button.bell-row-open > .bell-row-text::after {
-  content: "";
-  position: absolute;
-  inset-inline-end: var(--dw-space-l);
-  inset-block: calc(50% - 8px) auto;
-  width: 16px;
-  height: 16px;
-  background: var(--dw-role-text-tertiary);
-  -webkit-mask: var(--rc-glyph-chevron) center / contain no-repeat;
-  mask: var(--rc-glyph-chevron) center / contain no-repeat;
-}
-
 [data-layout="compact"] .notifications .bell-row.has-actions > .bell-row-open {
   padding-inline-end: var(--dw-space-xs);
 }
@@ -1327,8 +1331,6 @@
 }
 
 [data-layout="compact"] .notifications .bell-row.has-actions > .contact-row-actions {
-  display: flex;
-  gap: var(--dw-space-xs);
   padding-inline-end: var(--dw-space-l);
 }
 
@@ -1354,18 +1356,7 @@
   background: color-mix(in srgb, var(--dw-role-accent) 8%, var(--dw-role-card));
 }
 
-/* A request with no chip to show keeps its name centred on the row. */
-[data-layout="compact"] [data-testid="contacts-group-requests"] .contact-row:not(:has(.chip)) > .contact-row-text {
-  grid-row: 1 / span 2;
-  align-self: center;
-}
-
-/* My QR in Add contact: the code centred under its hint. */
-[data-layout="compact"] .pushed-pane .add-contact-my-qr {
-  align-items: center;
-  text-align: center;
-}
-
-[data-layout="compact"] .pushed-pane .add-contact-qr-footer {
-  justify-items: center;
+/* Chevrons point the way the page goes: leftwards in a right-to-left language. */
+[data-layout="compact"][dir="rtl"] :is(.join-links > .dash-button, .notifications button.bell-row-open > .bell-row-text)::after {
+  transform: scaleX(-1);
 }

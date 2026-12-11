@@ -26,18 +26,18 @@ test("a contact opens as a page over the list; back, and the system's back, retu
   await expect(page.getByTestId("contacts-pane")).toHaveCount(0);
   await noOverflow(page);
   await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
-  await expect(page.getByTestId("pushed-pane")).toBeVisible();
+  await expect(page.locator(".pushed-pane")).toBeVisible();
   await expect(page.getByTestId("compact-title")).toHaveText("Bob Builder");
   await expect(page.getByTestId("contact-pay")).toBeVisible();
   await expect(page.getByTestId("contact-activity-row").first()).toBeVisible();
   await noOverflow(page);
   await page.getByTestId("compact-back").tap();
-  await expect(page.getByTestId("pushed-pane")).toHaveCount(0);
+  await expect(page.locator(".pushed-pane")).toHaveCount(0);
   await expect(page.getByTestId("compact-bell")).toBeVisible();
   await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
-  await expect(page.getByTestId("pushed-pane")).toBeVisible();
+  await expect(page.locator(".pushed-pane")).toBeVisible();
   await page.goBack();
-  await expect(page.getByTestId("pushed-pane")).toHaveCount(0);
+  await expect(page.locator(".pushed-pane")).toHaveCount(0);
   await expect(page.getByTestId("page-contacts")).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -48,7 +48,7 @@ test("Pay on a contact's page opens Send to that contact", async ({ page }) => {
   await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
   await page.getByTestId("contact-pay").tap();
   await expect(page.getByTestId("page-pay")).toBeVisible();
-  await expect(page.getByTestId("pushed-pane")).toHaveCount(0);
+  await expect(page.locator(".pushed-pane")).toHaveCount(0);
 });
 
 test("Add contact is a page with Search, Scan and My QR; back closes it", async ({ page }) => {
@@ -159,4 +159,25 @@ test("Notifications: requests answered in place, an event opens its contact's pa
   await page.getByTestId("notifications-earlier").getByTestId("bell-event").filter({ hasText: "Carol" }).first().locator("button").tap();
   await expect(page.getByTestId("page-contacts")).toBeVisible();
   await expect(page.getByTestId("compact-title")).toHaveText("Carol");
+});
+
+test("a contact's page holds the list under it inert, keeps its edits across a rotation, and gives focus back", async ({ page }) => {
+  await openPhone(page, "dashpay-registered");
+  await tab(page, "contacts");
+  const row = page.getByTestId("contacts-group-contacts").getByTestId("contact-row").first();
+  await row.tap();
+  await expect(page.getByTestId("contacts-list")).toHaveJSProperty("inert", true);
+  const alias = page.getByTestId("contact-alias");
+  await alias.fill("Bobby");
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 1000, height: size.height });
+  await expect(page.locator("html")).not.toHaveAttribute("data-layout", "compact");
+  await expect(alias).toHaveValue("Bobby");
+  await expect(page.getByTestId("contacts-list")).toHaveJSProperty("inert", false);
+  await page.setViewportSize(size);
+  await expect(page.locator(".pushed-pane")).toBeVisible();
+  await expect(alias).toHaveValue("Bobby");
+  await page.getByTestId("compact-back").tap();
+  await expect(page.getByTestId("contacts-list")).toHaveJSProperty("inert", false);
+  await expect(row).toBeFocused();
 });
