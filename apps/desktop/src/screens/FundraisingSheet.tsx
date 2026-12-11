@@ -4,13 +4,13 @@
 // hidden until the user has read what publishing it does, and then comes behind a single-use
 // `revealSecret` grant, as the recovery phrase does. It hides on blur, on lock and on close.
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { isAppError } from "../api/backend";
 import type { NetworkInfo, ShieldedViewingKey } from "../api/generated/types";
 import { platformHoldText } from "../api/platformHold";
 import { keys, SHIELDED_SCAN_POLL_MS, useBackend, useLockStatus } from "../api/queries";
-import { type Protection, ui, useSecretScreen, useUi } from "../app/ui";
+import { type Protection, retryProtection, ui, useSecretScreen, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { CopyValue } from "../components/detail";
 import { PassphrasePrompt } from "../components/passphrase";
@@ -160,8 +160,9 @@ function Confirm({ state, received, protection, onClose }: { state: ReturnType<t
   const t = useT();
   const { model, understood, setUnderstood, reset } = state;
   const statementId = useId();
+  const understand = useRef<HTMLInputElement>(null);
   const working = model.lock.working || model.step === "working";
-  const blocked = !understood || !(protection === "on" || protection === "unavailable" || protection === "failed");
+  const blocked = !understood || !(protection === "on" || protection === "unavailable");
   return (
     <div className="fundraising-confirm" data-testid="fundraising-confirm">
       <p className="sheet-text">
@@ -218,10 +219,21 @@ function Confirm({ state, received, protection, onClose }: { state: ReturnType<t
         </DashButton>
       </div>
       <label className="check-row">
-        <input type="checkbox" data-autofocus aria-describedby={statementId} data-testid="fundraising-understand" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
+        <input
+          ref={understand}
+          type="checkbox"
+          data-autofocus
+          aria-describedby={statementId}
+          data-testid="fundraising-understand" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
         {t(`${P}.understand`)}
       </label>
-      <ProtectionSlot protection={protection} />
+      <ProtectionSlot
+        protection={protection}
+        onRetry={() => {
+          understand.current?.focus();
+          retryProtection();
+        }}
+      />
       {model.encrypted ? (
         <>
           <p className="field-hint">{t(`${P}.needsPassphrase`)}</p>
@@ -252,7 +264,7 @@ function Confirm({ state, received, protection, onClose }: { state: ReturnType<t
 
 /** Whether the window is kept out of screen captures, said before the key can be shown, in a space
  * sized for every answer so the form below does not move when the answer arrives. */
-function ProtectionSlot({ protection }: { protection: Protection }) {
+function ProtectionSlot({ protection, onRetry }: { protection: Protection; onRetry: () => void }) {
   const t = useT();
   return (
     <div className="fundraising-stack" data-testid="fundraising-protection">
@@ -260,9 +272,16 @@ function ProtectionSlot({ protection }: { protection: Protection }) {
         {protection === "unavailable" ? (
           <CaptureUnavailableNotice />
         ) : protection === "failed" ? (
-          <p className="form-problem" role="note" data-testid="fundraising-protection-failed">
-            {t(`${P}.protection.failed`)}
-          </p>
+          <div className="fundraising-confirm">
+            <p className="form-problem" role="note" data-testid="fundraising-protection-failed">
+              {t(`${P}.protection.failed`)}
+            </p>
+            <div>
+              <DashButton variant="tintedBlue" size="small" data-testid="fundraising-protection-retry" onClick={onRetry}>
+                {t("components.phrase.tryAgain")}
+              </DashButton>
+            </div>
+          </div>
         ) : (
           <p className="field-hint" data-testid={protection === "on" ? "fundraising-protection-on" : "fundraising-protection-checking"}>
             {t(protection === "on" ? `${P}.protection.on` : `${P}.protection.checking`)}
@@ -272,9 +291,14 @@ function ProtectionSlot({ protection }: { protection: Protection }) {
       <p className="form-problem fundraising-sizer" aria-hidden="true">
         {t("components.phrase.unavailable")}
       </p>
-      <p className="form-problem fundraising-sizer" aria-hidden="true">
-        {t(`${P}.protection.failed`)}
-      </p>
+      <div className="fundraising-confirm fundraising-sizer" aria-hidden="true">
+        <p className="form-problem">{t(`${P}.protection.failed`)}</p>
+        <div>
+          <DashButton variant="tintedBlue" size="small" tabIndex={-1} disabled>
+            {t("components.phrase.tryAgain")}
+          </DashButton>
+        </div>
+      </div>
       <p className="field-hint fundraising-sizer" aria-hidden="true">
         {t(`${P}.protection.on`)}
       </p>
@@ -288,7 +312,7 @@ function ProtectionSlot({ protection }: { protection: Protection }) {
 /** The key, once the window is kept out of screen captures. */
 function ShownKey({ value, protection, onHide }: { value: string; protection: Protection; onHide: () => void }) {
   const t = useT();
-  if (protection !== "on" && protection !== "unavailable") return <ProtectionPending protection={protection} />;
+  if (protection !== "on" && protection !== "unavailable") return <ProtectionPending protection={protection} onCancel={onHide} failedText={t(`${P}.protection.failed`)} />;
   return (
     <div className="fundraising-confirm" data-testid="fundraising-key-shown">
       {protection === "unavailable" && <CaptureUnavailableNotice />}

@@ -32,6 +32,9 @@ const SIZES = [
 ] as const;
 
 const reveals = (page: Page) => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "reveal_shielded_viewing_key").length);
+const authorizes = (page: Page) => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize").length);
+const shellSyncs = (page: Page) => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shell_sync").length);
+const FAILED = "DashPay Desktop could not keep this window out of screenshots and screen sharing, so it will not show the key until it can.";
 
 test("the fundraising address is not the Shielded receive address, and the key is not on the page until asked", async ({ page }) => {
   const { errors, sheet } = await openSheet(page);
@@ -109,6 +112,121 @@ for (const { name, size } of SIZES) test(`where the window cannot be kept out of
   await expect(sheet.getByTestId("fundraising-key-value")).toContainText(FUNDRAISING_KEY);
   await expect(sheet.getByTestId("fundraising-key-shown").getByTestId("protection-unavailable")).toBeVisible();
   await expect(sheet.getByTestId("fundraising-hide-key")).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+for (const { name, size } of SIZES) test(`where the window cannot be kept out of screen captures at all, the key is not offered until Try again succeeds, and the form does not move${name}`, async ({ page }) => {
+  if (size) await page.setViewportSize(size);
+  const { errors, sheet } = await openSheet(page);
+  await page.evaluate(() => window.__dwFixture!.fail("shell_sync", "none"));
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("shell_sync"));
+  await sheet.getByTestId("fundraising-show-key").click();
+  await expect(sheet.getByTestId("fundraising-protection-checking")).toBeVisible();
+  const understand = sheet.getByTestId("fundraising-understand");
+  await understand.check();
+  const field = sheet.getByTestId("fundraising-passphrase-form").getByLabel("Passphrase");
+  const submit = sheet.getByTestId("fundraising-passphrase-submit");
+  const before = (await field.boundingBox())!.y;
+  await release.evaluate((r) => r());
+
+  await expect(sheet.getByTestId("fundraising-protection-failed")).toHaveText(FAILED);
+  await expect(field).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  await expect(sheet.getByTestId("fundraising-cancel")).toBeEnabled();
+  expect(Math.abs((await field.boundingBox())!.y - before)).toBeLessThanOrEqual(0.5);
+  await expect(sheet).not.toContainText(/recovery phrase/i);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+
+  // Refused again: still nothing to submit.
+  const asked = await shellSyncs(page);
+  await sheet.getByTestId("fundraising-protection-retry").click();
+  await expect.poll(() => shellSyncs(page)).toBeGreaterThan(asked);
+  await expect(sheet.getByTestId("fundraising-protection-failed")).toBeVisible();
+  await expect(understand).toBeFocused();
+  await expect(field).toBeDisabled();
+  expect(await authorizes(page)).toBe(0);
+  expect(await reveals(page)).toBe(0);
+
+  await page.evaluate(() => window.__dwFixture!.fail("shell_sync", null));
+  await sheet.getByTestId("fundraising-protection-retry").click();
+  await expect(sheet.getByTestId("fundraising-protection-on")).toBeVisible();
+  await expect(sheet.getByTestId("fundraising-protection-failed")).toHaveCount(0);
+  await expect(field).toBeEnabled();
+  expect(Math.abs((await field.boundingBox())!.y - before)).toBeLessThanOrEqual(0.5);
+  expect(await authorizes(page)).toBe(0);
+  await field.fill(FIXTURE_PASSPHRASE);
+  await field.press("Enter");
+  await expect(sheet.getByTestId("fundraising-key-value")).toContainText(FUNDRAISING_KEY);
+  expect(await reveals(page)).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test("with the protection refused, Cancel and closing the sheet give it back", async ({ page }) => {
+  const { errors, sheet } = await openSheet(page);
+  const secretShown = () => page.evaluate(() => window.__dwFixture!.world.shellSync?.secretShown ?? null);
+  const refuse = () => page.evaluate(() => window.__dwFixture!.fail("shell_sync", "none"));
+  // The shell answers again, so the next call is the one that drops the protection.
+  const answer = () =>
+    page.evaluate(() => {
+      const f = window.__dwFixture!;
+      f.fail("shell_sync", null);
+      f.world.shellSync = null;
+    });
+
+  await refuse();
+  await sheet.getByTestId("fundraising-show-key").click();
+  await expect(sheet.getByTestId("fundraising-protection-failed")).toBeVisible();
+  await answer();
+  await sheet.getByTestId("fundraising-cancel").click();
+  await expect(sheet.getByTestId("fundraising-key-hidden")).toBeVisible();
+  await expect.poll(secretShown).toBe(false);
+
+  await refuse();
+  await sheet.getByTestId("fundraising-show-key").click();
+  await expect(sheet.getByTestId("fundraising-protection-failed")).toBeVisible();
+  await answer();
+  await sheet.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(secretShown).toBe(false);
+  expect(await authorizes(page)).toBe(0);
+  expect(await reveals(page)).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test("a shown key goes when the protection is lost, with Cancel and Try again and no recovery phrase wording", async ({ page }) => {
+  const { errors, sheet } = await openSheet(page);
+  await sheet.getByTestId("fundraising-show-key").click();
+  await sheet.getByTestId("fundraising-understand").check();
+  const field = sheet.getByTestId("fundraising-passphrase-form").getByLabel("Passphrase");
+  await field.fill(FIXTURE_PASSPHRASE);
+  await field.press("Enter");
+  const value = sheet.getByTestId("fundraising-key-value");
+  await expect(value).toContainText(FUNDRAISING_KEY);
+
+  // A later request for the protection, here from Discreet Mode, is refused.
+  const lose = () =>
+    page.evaluate(() => {
+      const f = window.__dwFixture!;
+      f.fail("shell_sync", "none");
+      f.shellCommand({ kind: "toggleDiscreet" });
+    });
+  await lose();
+  await expect(sheet.getByTestId("protection-failed")).toContainText(FAILED);
+  await expect(value).toHaveCount(0);
+  expect(await page.content()).not.toContain(FUNDRAISING_KEY);
+  await expect(sheet).not.toContainText(/recovery phrase/i);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+
+  await page.evaluate(() => window.__dwFixture!.fail("shell_sync", null));
+  await sheet.getByTestId("protection-retry").click();
+  await expect(value).toContainText(FUNDRAISING_KEY);
+  expect(await reveals(page)).toBe(1);
+
+  await lose();
+  await expect(sheet.getByTestId("protection-failed")).toBeVisible();
+  await sheet.getByTestId("protection-cancel").click();
+  await expect(sheet.getByTestId("fundraising-key-hidden")).toBeVisible();
+  expect(await page.content()).not.toContain(FUNDRAISING_KEY);
   expect(errors).toEqual([]);
 });
 
