@@ -85,6 +85,42 @@
   display: none;
 }
 
+/* While the keypad is up the amount block tightens, so From stays in view over the keypad on a
+   360 × 740 screen: the field's label and the resting hint give way, the amount stays large. */
+[data-layout="compact"]:has(.amount-keypad) .pay-amount-main {
+  padding-block: var(--dw-space-s) 0;
+}
+
+[data-layout="compact"]:has(.amount-keypad) .pay-amount-main .amount-entry input {
+  min-height: 52px;
+  line-height: 52px;
+}
+
+[data-layout="compact"]:has(.amount-keypad) .pay-amount-main > .form-field > :is(.form-field-foot, .field-hint, .field-error) {
+  min-height: 0;
+}
+
+[data-layout="compact"]:has(.amount-keypad) .pay-form {
+  gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"]:has(.amount-keypad) .pay-form .pay-recipient-feedback {
+  height: auto;
+}
+
+[data-layout="compact"]:has(.amount-keypad) .pay-form .pay-recipient-feedback .is-resting {
+  display: none;
+}
+
+[data-layout="compact"]:has(.amount-keypad) .pay-form .pay-recipient-head {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* ------------------------------------------------------------------ the review sheet */
 
 /* A phone's confirmation: the amount and its value large, then one grouped card of facts in the
@@ -168,79 +204,35 @@
   font-weight: var(--dw-type-body-weight);
 }
 
-/* Send waits out its countdown: the button fills as it does, and its text still counts. */
-[data-layout="compact"] .confirm [data-testid="pay-confirm-send"] {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-}
-
-[data-layout="compact"] .confirm [data-testid="pay-confirm-send"][data-countdown]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--dw-role-accent-tint-strong);
-  transform-origin: left center;
+/* Send waits out its countdown: the button fills from its start as it does, and its text still
+   counts. */
+[data-layout="compact"] .confirm [data-testid="pay-confirm-send"][data-countdown] {
+  background-image: linear-gradient(var(--dw-role-accent-tint-strong), var(--dw-role-accent-tint-strong));
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 0% 100%;
   animation: polish-countdown 3s linear both;
 }
 
-[data-layout="compact"][dir="rtl"] .confirm [data-testid="pay-confirm-send"][data-countdown]::after {
-  transform-origin: right center;
+[data-layout="compact"][dir="rtl"] .confirm [data-testid="pay-confirm-send"][data-countdown] {
+  background-position: right center;
 }
 
 @keyframes polish-countdown {
   from {
-    transform: scaleX(0);
+    background-size: 0% 100%;
   }
 
   to {
-    transform: scaleX(1);
+    background-size: 100% 100%;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-layout="compact"] .confirm [data-testid="pay-confirm-send"][data-countdown]::after {
+  [data-layout="compact"] .confirm [data-testid="pay-confirm-send"][data-countdown] {
     animation: none;
-    transform: none;
-    background: transparent;
+    background-image: none;
   }
-}
-
-/* While the keypad is up the amount block tightens, so From stays in view over the keypad on a
-   360 × 740 screen: the label and the gaps give way, the amount stays large. */
-[data-layout="compact"] .pay-amount-main:has(.amount-entry input:focus) {
-  padding-block: var(--dw-space-s) 0;
-}
-
-[data-layout="compact"] .pay-amount-main:has(.amount-entry input:focus) .amount-entry input {
-  min-height: 52px;
-  line-height: 52px;
-}
-
-[data-layout="compact"] .pay-amount-main:has(.amount-entry input:focus) > .form-field > :is(.form-field-foot, .field-hint, .field-error) {
-  min-height: 0;
-}
-
-[data-layout="compact"] .pay-form:has(.pay-amount-main .amount-entry input:focus) {
-  gap: var(--dw-space-xs);
-}
-
-[data-layout="compact"] .pay-form:has(.pay-amount-main .amount-entry input:focus) .pay-recipient-feedback {
-  height: auto;
-}
-
-[data-layout="compact"] .pay-form:has(.pay-amount-main .amount-entry input:focus) .pay-recipient-feedback .is-resting {
-  display: none;
-}
-
-[data-layout="compact"] .pay-form:has(.pay-amount-main .amount-entry input:focus) .pay-recipient-head {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 /* ------------------------------------------------------------------ Transfer */
@@ -267,7 +259,8 @@
   gap: 0;
   min-height: 64px;
   justify-content: center;
-  padding: var(--dw-space-s) calc(16px + var(--dw-space-s)) var(--dw-space-s) 6.5em;
+  padding-block: var(--dw-space-s);
+  padding-inline: 6.5em calc(16px + var(--dw-space-s));
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -296,6 +289,10 @@
 
 [data-layout="compact"] .transfer-end[aria-expanded="true"]::after {
   transform: translateY(-75%) rotate(135deg);
+}
+
+[data-layout="compact"][dir="rtl"] .transfer-end[aria-expanded="true"]::after {
+  transform: translateY(-75%) rotate(-135deg);
 }
 
 [data-layout="compact"] .transfer-end-label {
@@ -332,7 +329,7 @@
   position: absolute;
   inset-inline-start: calc(6.5em - 36px - var(--dw-space-s));
   top: 50%;
-  z-index: 1;
+  z-index: var(--z-raised);
   width: 36px;
   height: 36px;
   border: 1px solid var(--dw-role-separator);
@@ -377,7 +374,7 @@
    buttons wait for the choice, keeps it above them. */
 [data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-pressed="true"]) {
   order: 1;
-  margin-top: var(--dw-space-m);
+  margin-top: var(--dw-space-xs);
   text-align: center;
 }
 
@@ -764,6 +761,8 @@
 
 /* Backing up and restoring lead with their subject: a document mark over calm, centred copy, the
    one action at the foot. */
+/* The mark's stroke is the brand blue (--dw-c-app-dash-blue-color, the same in both themes): a
+   colour inside a data URI cannot read a token. */
 [data-layout="compact"] .sheet[data-testid="settings-backup-sheet"] .sheet-body::before {
   content: "";
   flex: none;
@@ -772,9 +771,8 @@
   height: 64px;
   border-radius: 50%;
   background:
-    var(--polish-doc) center / 30px 30px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23008DE4' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'/%3E%3Cpath d='M14 3v5h5'/%3E%3Cpath d='M12 17v-6m-3 3 3 3 3-3'/%3E%3C/svg%3E") center / 30px 30px no-repeat,
     var(--dw-role-accent-tint);
-  --polish-doc: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23008DE4' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'/%3E%3Cpath d='M14 3v5h5'/%3E%3Cpath d='M12 17v-6m-3 3 3 3 3-3'/%3E%3C/svg%3E");
 }
 
 [data-layout="compact"] .sheet[data-testid="settings-backup-sheet"] .sheet-body > :is(.sheet-text, .settings-done) {
@@ -864,4 +862,34 @@
   width: 100%;
   max-width: calc(600px - var(--compact-gutter-start) - var(--compact-gutter-end));
   margin-inline: auto;
+}
+
+/* ------------------------------------------------------------------ one card scale */
+
+/* Two surfaces, one radius each. A grouped list (rows with hairlines between them: Settings,
+   More, Activity, a transaction's facts, contacts, notifications, the review's facts) is flat,
+   on the canvas, at the standard radius, as most of the app's lists already were. A content card
+   (a QR code, a notice, a hero panel) keeps the card radius. */
+[data-layout="compact"] :is(
+    [data-testid="tx-detail"] .card-l1,
+    [data-testid="source-detail"] .card-l1,
+    .tx-detail-links,
+    .contact-detail-facts,
+    .contact-detail > .contact-pane-section,
+    .notifications .bell-section,
+    .page-contacts .tx-group,
+    .join-features,
+    .confirm .detail-list,
+    .review-summary .detail-list,
+    .transfer-ends,
+    .marketplace-grid,
+    [data-testid="tx-detail"] .tx-actions > .sheet-actions
+  ) {
+  border-radius: var(--dw-radius-standard);
+  box-shadow: none;
+}
+
+/* A transfer's or a Shielded payment's review reads as Send's: its card of facts on the canvas. */
+[data-layout="compact"] .sheet:has(.review-summary) {
+  background: var(--dw-role-canvas);
 }

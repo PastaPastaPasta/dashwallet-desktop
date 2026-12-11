@@ -359,3 +359,28 @@ for (const size of [
     }
   });
 }
+
+test("focus: a sheet takes the focus and gives it back to what opened it", async ({ page }) => {
+  await openPhone(page, "funded");
+  await openActivity(page);
+  const row = page.locator("[data-txid]").first();
+  await row.focus();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("tx-detail-facts").waitFor();
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-testid="tx-detail"]'))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("tx-detail")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest("[data-txid]") !== null)).toBe(true);
+});
+
+test("reduced motion: sheets and the countdown do not animate", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openSend(page, "fiat", "light");
+  await page.getByTestId("pay-address").fill(MAINNET_ADDRESS);
+  await page.getByTestId("pay-amount").fill("0.25");
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").tap();
+  await expect(page.getByTestId("pay-confirm-send")).toHaveAttribute("data-countdown", /[123]/);
+  const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").map((a) => (a as CSSAnimation).animationName ?? ""));
+  expect(moving.filter((n) => n.startsWith("compact-sheet") || n.startsWith("polish-"))).toEqual([]);
+});

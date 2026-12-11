@@ -80,6 +80,10 @@ export function RecipientField({
   const phone = useCompact();
   const [scanning, setScanning] = useState(false);
   const [focused, setFocused] = useState(false);
+  // A picked user replaces the input, which may unmount focused without a blur.
+  useEffect(() => {
+    if (selectedUser) setFocused(false);
+  }, [selectedUser]);
   const scan = scanner.state;
   const imageOf = (data: DataTransfer | null) => [...(data?.files ?? [])].find((f) => f.type.startsWith("image/"));
   const dropImage = (e: DragEvent<HTMLElement>) => {
