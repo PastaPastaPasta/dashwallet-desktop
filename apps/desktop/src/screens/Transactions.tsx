@@ -18,7 +18,7 @@ import { clearAlert, showAlert, showToast } from "../components/toast";
 import { UNIT_LABEL, useDisplay } from "../format/display";
 import { exportHistory } from "../history/exportCsv";
 import { dexOrdersByTxid } from "../dex/link";
-import { decorateActivityRow, heldActivities, mergeActivity, pairedExtra, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
+import { activityList, decorateActivityRow, heldActivities, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
 import { DATE_CHOICES, dateRange, type DateChoice } from "../format/tx";
 import { Page } from "./Routes";
 
@@ -94,11 +94,10 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
     return [...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...(shielded.data ?? []).map((a) => shieldedRow(a, held))];
   }, [platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError]);
   const withExtra = mode === "list" && category.id === "all" && !text && !routeFilter;
-  const extraShown = useMemo(
-    () => (withExtra ? pairedExtra(coreRows, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }) : []),
-    [withExtra, coreRows, extra, range.dateFrom, range.dateTo, minAmount],
+  const { rows, extraShown } = useMemo(
+    () => activityList(coreRows, !!history.hasNextPage, withExtra ? extra : [], { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }),
+    [withExtra, coreRows, history.hasNextPage, extra, range.dateFrom, range.dateTo, minAmount],
   );
-  const rows = useMemo(() => mergeActivity(coreRows, !!history.hasNextPage, extraShown, false), [coreRows, history.hasNextPage, extraShown]);
   const filtered = activityFiltersApplied({ categoryId: category.id, text, date, minAmount }) || routeFilter !== null;
   const routeLoading = routeFilter !== null && rows.length === 0 && !!history.hasNextPage && !history.isFetchNextPageError;
   const searchRef = useRef<HTMLInputElement>(null);
