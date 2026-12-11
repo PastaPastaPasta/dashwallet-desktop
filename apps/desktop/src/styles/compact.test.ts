@@ -43,6 +43,7 @@ describe("the compact stylesheets", () => {
     expect(FILES).toContain("compact-dashpay.css");
     expect(FILES).toContain("compact-money.css");
     expect(FILES).toContain("compact-polish.css");
+    expect(FILES).toContain("compact-explore.css");
   });
 
   it("are each imported after compact.css", () => {

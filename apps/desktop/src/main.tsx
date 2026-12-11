@@ -12,6 +12,7 @@ import "./styles/compact-datalist.css";
 import "./styles/compact-more.css";
 import "./styles/compact-dashpay.css";
 import "./styles/compact-money.css";
+import "./styles/compact-explore.css";
 import "./styles/compact-polish.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -102,7 +103,8 @@ async function connect(): Promise<{ backend: IpcBackend; fixturePassphrase: stri
     window.__dwFixture = fixture;
     const backend = new IpcBackend("fixture", () => fixture.now, fixture.locale);
     // The fixture's phone has its biometric unlock on (`?biometrics=1`), through the vault's own
-    // commands as on a phone, before the lock gate closes; a scenario without an encrypted vault has none.
+    // commands as on a phone, before the lock gate (closed at start) wraps the backend; a scenario
+    // without an encrypted vault has none.
     if (device.info.capabilities.biometrics) {
       try {
         const grant = await backend.authorize({ kind: "changeCredential" }, null, { kind: "passphrase", passphrase: fixture.world.passphrase });

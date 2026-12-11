@@ -28,6 +28,7 @@ import { coinjoinHandlers, haltAll, mixerBusy } from "./coinjoin";
 import { governanceHandlers } from "./governance";
 import { dexHandlers } from "./dex";
 import { paymentRequestHandlers } from "./paymentRequests";
+import { exploreHandlers } from "./explore";
 import { giftCardsHandlers } from "./giftCards";
 import { marketplaceHandlers } from "./marketplace";
 import { tokenHandlers } from "./tokens";
@@ -870,6 +871,7 @@ export const HANDLERS: Handlers = {
   // Pay and Receive (U-03): send.ts.
   ...send,
   ...giftCardsHandlers(send),
+  ...exploreHandlers(),
   ...marketplaceHandlers({
     fail,
     wallet,

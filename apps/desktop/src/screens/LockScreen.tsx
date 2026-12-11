@@ -141,8 +141,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   // A passphrase wallet with biometric unlock on (Settings ▸ Security): Face ID or the fingerprint
   // releases the vault's own biometric key, under the same lockout and rules as a typed passphrase.
   const biometric = !deviceLock && deviceUnlock?.biometricUnlock === true && (device.info.capabilities.biometrics || deviceUnlock.biometrics);
-  // A phone with a biometric unlock keeps its keyboard down until the field is tapped.
-  const keyboardWaits = biometric && device.info.mobile;
+  // A phone with a biometric unlock keeps its keyboard down until the field is tapped, and so
+  // does a phone that has not yet heard whether it has one.
+  const keyboardWaits = device.info.mobile && (biometric || deviceUnknown);
   // No attempt is taken during a wait, nor after eight failures; then Forgot passphrase is
   // the way on.
   const { blocked, disabled } = model;
@@ -152,7 +153,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     if (covered) return;
     if (!blocked && !keyboardWaits) field.current?.focus();
     else if (disabled) root.current?.querySelector<HTMLElement>('[data-testid="lock-forgot"]')?.focus();
-  }, [blocked, covered, disabled, keyboardWaits, deviceUnknown]);
+  }, [blocked, covered, disabled, keyboardWaits]);
   useEffect(() => {
     if (!deviceLock || keyLost || covered || blocked || offered.current || document.visibilityState !== "visible") return;
     offered.current = true;
