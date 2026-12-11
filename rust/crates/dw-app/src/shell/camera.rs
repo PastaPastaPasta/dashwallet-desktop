@@ -31,10 +31,7 @@ pub fn on_permission_request<R: Runtime>(
     // app's there because the navigation guard lets the web view show
     // nothing else.
     #[cfg(mobile)]
-    let app_page = {
-        let _ = &webview;
-        true
-    };
+    let app_page = webview.label() == "main";
     #[cfg(desktop)]
     let app_page = webview.url().is_ok_and(|url| crate::is_app_url(&url));
     permission(kind, app_page)
