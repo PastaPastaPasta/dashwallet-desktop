@@ -279,6 +279,11 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   const [mode, setMode] = useState<Mode>(() => (dexOrderId ? { kind: "order", orderId: dexOrderId } : { kind: "portal" }));
   const unsettled = useSyncExternalStore(subscribeSellDeposits, () => unsettledSell(walletId));
   const depositPending = useSyncExternalStore(subscribeSellDeposits, () => sellDepositPending(walletId));
+  // Swap left while a deposit is being sent opens on the swap list when shown again, never on the
+  // Review that sent it (App.tsx keeps the page while it is hidden).
+  useLayoutEffect(() => () => {
+    if (sellDepositPending(walletId)) setMode({ kind: "portal" });
+  }, [walletId]);
   // A deposit's page may have gone before its order was saved: the list re-reads when it settles.
   useEffect(() => {
     void client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });

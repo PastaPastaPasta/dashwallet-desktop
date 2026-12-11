@@ -69,7 +69,7 @@ export type ActivityFilter = { kind: "txids"; title: string; txids: string[] } |
 
 export interface UiState {
   route: Route;
-  /** Cleared by every navigation that doesn't set it. */
+  /** Kept until cleared on Activity, replaced by a navigation that sets one. */
   activityFilter: ActivityFilter | null;
   payPrefill: PayPrefill | null;
   /** A payment request link (BIP70) Pay shows in place of its form; fetched once it shows. */
@@ -245,15 +245,14 @@ export function setLeaveGuard(guard: LeaveGuard): () => void {
   };
 }
 
-/** The toolbar's wallet switch: a route filter (a node's payouts) belongs to the wallet it came from. */
-export const switchWallet = (walletId: string) => ui.set({ walletId, detail: null, activityFilter: null, dexOrderId: null });
+/** The toolbar's wallet switch: a route filter (a node's payouts) and the coins Coin Selection put in
+ * Pay belong to the wallet they came from; a payment link stays (PAY-6). */
+export const switchWallet = (walletId: string) => ui.set({ walletId, detail: null, activityFilter: null, dexOrderId: null, payCoins: null });
 
-/** Opens `route`, closing the detail sheet. */
+/** Opens `route`, closing the detail sheet. Pages keep what they held (App.tsx): Pay keeps its
+ * payee and form unless the caller names a contact or fills the form (openPayForm). */
 export function navigate(route: Route, patch: Partial<UiState> = {}) {
-  // Coming to Pay from elsewhere chooses its tab afresh and starts an empty form with no payee,
-  // unless the caller names a contact or fills the form (openPayForm).
-  const fresh = (): Partial<UiState> => (route === "pay" && ui.get().route !== "pay" ? { payPrefill: null, payRequest: null, payCoins: null, payContact: null } : {});
-  const go = () => ui.set({ route, detail: null, activityFilter: null, dexOrderId: null, ...fresh(), ...patch });
+  const go = () => ui.set({ route, detail: null, dexOrderId: null, ...patch });
   if (!leaveGuard?.(route, go)) go();
 }
 
@@ -261,6 +260,16 @@ export function navigate(route: Route, patch: Partial<UiState> = {}) {
  * tool put in it. */
 export function openPayForm(patch: Pick<Partial<UiState>, "payPrefill" | "payCoins"> = {}) {
   navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact: null, payLinks: ui.get().payLinks + 1, ...patch });
+}
+
+/** Opens a fresh Pay form to a contact the user picked elsewhere. */
+export function openPayContact(payContact: NonNullable<UiState["payContact"]>) {
+  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact, payLinks: ui.get().payLinks + 1 });
+}
+
+/** Opens Activity on the whole history: an entry that points at a transaction drops a route filter. */
+export function openActivity(patch: Pick<Partial<UiState>, "detail"> = {}) {
+  navigate("activity", { activityFilter: null, ...patch });
 }
 
 /** Opens Pay on a payment request (BIP70): the user opened its link, or chose to pay it. */

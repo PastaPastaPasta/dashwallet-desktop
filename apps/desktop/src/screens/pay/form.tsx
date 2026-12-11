@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import { keys, useBackend, useBalance } from "../../api/queries";
-import { navigate, ui } from "../../app/ui";
+import { openActivity, ui } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { AmountText, DashButton } from "../../components/basics";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../../fiat/entry";
@@ -241,7 +241,7 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
         void draft.close();
         void client.invalidateQueries({ queryKey: keys.coinsAll(walletId) });
       }
-      if (show && o.kind === "sent") navigate("activity", { detail: o.txid });
+      if (show && o.kind === "sent") openActivity({ detail: o.txid });
     },
   };
 }

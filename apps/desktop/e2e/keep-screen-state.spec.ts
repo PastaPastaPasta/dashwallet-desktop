@@ -1,0 +1,60 @@
+import { expect, test, type Page } from "@playwright/test";
+import { fixtureUrl, selectWallet, trackPageErrors } from "./helpers";
+import { PAYEE } from "./wallet";
+
+// Switching screens keeps each one as the user left it (#2165): only the shown page is in the
+// document, the others wait out of it with what they held.
+
+async function open(page: Page, scenario = "funded") {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl(scenario, "light"));
+  await page.getByTestId("toolbar").waitFor();
+  return errors;
+}
+
+const shownPage = (page: Page) => page.locator("main");
+
+test("Send keeps its recipient and amount after Receive and back", async ({ page }) => {
+  const errors = await open(page);
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill(PAYEE);
+  await page.getByTestId("pay-amount").fill("0.25");
+  await page.getByTestId("sidebar-receive").click();
+  await page.getByTestId("receive-address").waitFor();
+  await expect(shownPage(page)).toHaveCount(1);
+  await expect(page.getByTestId("pay-address")).toHaveCount(0);
+  await page.getByTestId("sidebar-pay").click();
+  await expect(page.getByTestId("pay-address")).toHaveValue(PAYEE);
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.25");
+  await page.getByTestId("sidebar-receive").click();
+  await page.getByTestId("sidebar-pay").click();
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.25");
+  expect(errors).toEqual([]);
+});
+
+test("Activity keeps its search and where it was scrolled", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await open(page);
+  await page.getByTestId("sidebar-activity").click();
+  const search = page.getByTestId("tx-search").locator("input");
+  await page.getByTestId("tx-list").waitFor();
+  await shownPage(page).evaluate((main) => (main.scrollTop = 300));
+  await expect.poll(() => shownPage(page).evaluate((main) => main.scrollTop)).toBe(300);
+  await page.getByTestId("sidebar-home").click();
+  await expect(page.getByTestId("page-activity")).toHaveCount(0);
+  await page.getByTestId("sidebar-activity").click();
+  await expect.poll(() => shownPage(page).evaluate((main) => main.scrollTop)).toBe(300);
+  await search.fill("zzz-no-such-payment");
+  await page.getByTestId("sidebar-settings").click();
+  await page.getByTestId("sidebar-activity").click();
+  await expect(search).toHaveValue("zzz-no-such-payment");
+});
+
+test("another wallet starts Send over", async ({ page }) => {
+  await open(page, "two-wallets");
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-amount").fill("0.25");
+  await selectWallet(page, { index: 1 });
+  await selectWallet(page, { index: 0 });
+  await expect(page.getByTestId("pay-amount")).toHaveValue("");
+});

@@ -14,6 +14,7 @@ import { NetworkText } from "../network/choice";
 import { setLinkDrop } from "./dropGuard";
 import { noteLiveLink, SavedLinksText } from "./savedLinks";
 import { navigate, openPayForm, openPaymentRequest, ui } from "./ui";
+import { currentPage } from "./currentPage";
 
 const PAYMENT_REJECTED: Readonly<Record<UriRejected["kind"], string>> = messageTable("app.link.payment", ["doubleSlash", "notDashUri", "unparsable", "invalidAddress", "invalidAmount"] as const);
 
@@ -104,7 +105,7 @@ export function focusPage() {
     stop();
     const active = document.activeElement;
     if (atInput !== undefined && active && active !== atInput && active !== document.body) return;
-    const page = document.querySelector<HTMLElement>(".app-body > main");
+    const page = currentPage();
     const target = page?.querySelector<HTMLElement>("h1") ?? page;
     if (!target) return;
     if (!target.hasAttribute("tabindex")) target.tabIndex = -1;

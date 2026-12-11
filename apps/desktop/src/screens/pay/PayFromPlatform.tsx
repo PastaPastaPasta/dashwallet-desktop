@@ -7,7 +7,7 @@ import { hasCode } from "../../api/backend";
 import type { NetworkInfo, PlatformActivity, PlatformSendQuote, WithdrawAmount } from "../../api/generated/types";
 import { creditsToDuffs } from "../../api/pending";
 import { useBackend, usePlatformActivity, usePlatformAddresses, usePlatformSendQuote } from "../../api/queries";
-import { navigate, useUi } from "../../app/ui";
+import { openActivity, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { useDisplay } from "../../format/display";
@@ -147,7 +147,7 @@ function SendSheet({
             )}
             <div className="sheet-actions">
               {!sendWent(outcome, settled) && !notSent && (
-                <DashButton variant="tintedGray" size="large" data-testid="platform-send-view" onClick={() => { close(); navigate("activity"); }}>
+                <DashButton variant="tintedGray" size="large" data-testid="platform-send-view" onClick={() => { close(); openActivity(); }}>
                   {C.view}
                 </DashButton>
               )}
@@ -388,7 +388,7 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
               {waiting && (
                 <>
                   {" "}
-                  <DashButton variant="tintedBlue" size="small" data-testid="platform-send-waiting-view" onClick={() => navigate("activity")}>
+                  <DashButton variant="tintedBlue" size="small" data-testid="platform-send-waiting-view" onClick={() => openActivity()}>
                     {C.view}
                   </DashButton>
                 </>
