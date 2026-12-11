@@ -6482,6 +6482,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "app.shared_send_off",
   "app.shared_send_unsupported",
   "app.device_unlock_unavailable",
+  "app.device_unlock_unsupported",
   "app.device_unlock_cancelled",
   "app.device_unlock_locked_out",
   "app.device_unlock_key_lost",
