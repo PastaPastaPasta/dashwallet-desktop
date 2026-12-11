@@ -406,12 +406,9 @@ element comes from iOS; new strings only where neither has one (mark them in L10
 
 ### 4.1 Shell: main window, sidebar, toolbar, status bar, title, menus
 
-Desktop: the 56 px toolbar groups the wordmark and wallet selector at the start, Find a page
-in the middle, and notifications, discreet mode and lock at the end. The finder (`⌘K` / `Ctrl+K`)
-shows the sidebar destinations for the current wallet, Settings and Tools tabs, notifications,
-the username marketplace and My Profile when available. It only navigates. It never executes a payment or searches user data.
-Arrow keys change the selection, Enter follows it and Escape dismisses the sheet. Other sheets
-block the shortcut. The sidebar separates money movement from contacts and activity; selection
+Desktop: the 56 px toolbar groups the wordmark and wallet selector at the start and
+notifications, discreet mode and lock at the end. The sidebar separates money movement
+from contacts and activity. `⌘B` / `Ctrl+B` toggles the compact icon rail. Selection
 uses a leading accent and tinted fill. The sync dot supplements, never replaces, the status text.
 
 ```

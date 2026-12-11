@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as 
 import type { DashPayStatus, IdentitySummary, LockStatus, RegistrationStatus, SyncStatus, WalletSummary } from "../api/generated/types";
 import { useBackend, type WalletDashPayInfo } from "../api/queries";
 import { navigate, switchWallet, ui, useUi, type Route } from "../app/ui";
-import { IS_MAC, isNavigationShortcut, sidebarShortcutLive, toggleSidebar } from "../app/sidebar";
+import { IS_MAC, isSidebarShortcut, sidebarShortcutLive, toggleSidebar } from "../app/sidebar";
 import { useShownMainName } from "../dashpay/queries";
 import { namesState, type NamesState } from "../dashpay/status";
 import { walletAvatarLetter, walletDisplayName } from "../format/walletName";
@@ -102,7 +102,7 @@ export function sidebarItems(joined: boolean, explore: boolean, masternodesShown
  * waiting), Activity, CoinJoin and Explore when enabled (DASHPAY §4). */
 const badgeText = (n: number) => (n > 99 ? "99+" : String(n));
 
-export function Sidebar({ items, requests, masternodes }: { items: SidebarItem[]; requests: number; masternodes: { badge: number } }) {
+export function Sidebar({ joined, requests, masternodes, explore, walletConnect }: { joined: boolean; requests: number; masternodes: { shown: boolean; badge: number }; explore: boolean; walletConnect?: boolean }) {
   const t = useT();
   const route = useUi((s) => s.route);
   const collapsed = useUi((s) => s.sidebarCollapsed);
@@ -112,7 +112,7 @@ export function Sidebar({ items, requests, masternodes }: { items: SidebarItem[]
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setTooltipDismissed(true);
-      if (e.defaultPrevented || !isNavigationShortcut(e, IS_MAC, "b")) return;
+      if (e.defaultPrevented || !isSidebarShortcut(e, IS_MAC)) return;
       e.preventDefault();
       if (sidebarShortcutLive(e, document)) toggleSidebar();
     };
@@ -121,6 +121,7 @@ export function Sidebar({ items, requests, masternodes }: { items: SidebarItem[]
   }, []);
   const shortcut = IS_MAC ? "⌘B" : "Ctrl+B";
   const toggleLabel = t(collapsed ? "shell.sidebar.expand" : "shell.sidebar.collapse", { shortcut });
+  const items = sidebarItems(joined, explore, masternodes.shown, walletConnect);
   const badges: Partial<Record<Route, number>> = { contacts: requests, masternodes: masternodes.badge };
   const item = (item: SidebarItem) => {
     const title = t(`routes.${item.route}`);
@@ -240,10 +241,6 @@ export type ChipState =
   | { kind: "contest"; label: string }
   | { kind: "identity"; identity: string; username: string | null; names: NamesState }
   | null;
-
-export function hasProfile(chip: ChipState) {
-  return chip?.kind === "identity" || chip?.kind === "contest";
-}
 
 export function chipState(
   status: DashPayStatus | undefined,
@@ -485,7 +482,7 @@ function WalletSwitcher({
             );
           })}
           <div role="separator" className="wallet-menu-sep" />
-          {hasProfile(chip) && (
+          {(chip?.kind === "identity" || chip?.kind === "contest") && (
             <button
               type="button"
               role="menuitem"
@@ -544,7 +541,6 @@ function WalletSwitcher({
 }
 
 export function Toolbar({
-  finder,
   wallets,
   wallet,
   chip,
@@ -555,7 +551,6 @@ export function Toolbar({
   bellPanel,
   bellOwner,
 }: {
-  finder?: ReactNode;
   wallets: WalletSummary[];
   wallet: WalletSummary | undefined;
   chip: ChipState;
@@ -591,7 +586,6 @@ export function Toolbar({
         <DashLogo className="toolbar-brand" />
         <WalletSwitcher wallets={wallets} current={wallet} chip={chip} walletDashPay={walletDashPay} />
       </span>
-      {finder}
       <span className="toolbar-actions">
         <span className="toolbar-bell" data-bell>
           <button

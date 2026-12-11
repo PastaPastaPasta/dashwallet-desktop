@@ -2,7 +2,7 @@
 // shell cannot do yet is listed with the task that brings it (D7).
 
 import type { NetworkInfo } from "../../api/generated/types";
-import { SETTINGS_TABS, ui, useUi, type SettingsTab } from "../../app/ui";
+import { ui, useUi, type SettingsTab } from "../../app/ui";
 import { useT } from "../../i18n";
 import { Page, Tabs, type Tab } from "../Routes";
 import { AboutTab } from "./About";
@@ -12,6 +12,8 @@ import { GeneralTab } from "./General";
 import { AdvancedTab } from "./Identities";
 import { SecurityTab } from "./Security";
 import { WalletsTab } from "./Wallets";
+
+const SETTINGS_TABS: SettingsTab[] = ["general", "security", "wallets", "coinjoin", "backups", "advanced", "about"];
 
 export function SettingsPage({ network, activeWalletId }: { network: NetworkInfo; activeWalletId: string | null }) {
   const t = useT();

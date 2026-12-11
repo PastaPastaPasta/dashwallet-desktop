@@ -17,9 +17,8 @@ export const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.
 
 /** ⌘B on macOS (where Ctrl+B moves the caret in a text field), Ctrl+B elsewhere: no menu item and
  * no other shortcut uses it. The key's position counts on layouts whose B is another letter. */
-export const isNavigationShortcut = (event: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "shiftKey" | "altKey" | "key" | "code">, mac: boolean, letter: "b" | "k"): boolean =>
-  (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) && !event.shiftKey && !event.altKey &&
-  (event.key.toLowerCase() === letter || (!/^[\x20-\x7e]$/.test(event.key) && event.code === `Key${letter.toUpperCase()}`));
+export const isSidebarShortcut = (e: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "shiftKey" | "altKey" | "key" | "code">, mac: boolean): boolean =>
+  (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === "b" || (!/^[\x20-\x7e]$/.test(e.key) && e.code === "KeyB"));
 
 /** Whether the shortcut may toggle now: not on a repeat, nor while a sheet, dialog or onboarding
  * covers the sidebar. */

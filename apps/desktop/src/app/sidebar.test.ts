@@ -1,14 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { isNavigationShortcut, sidebarShortcutLive } from "./sidebar";
+import { isSidebarShortcut, sidebarShortcutLive } from "./sidebar";
 
 const key = (over: Partial<KeyboardEvent>) => ({ ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, key: "b", code: "KeyB", ...over });
 
-describe("isNavigationShortcut", () => {
-  it("uses the platform shortcut for Find a page, including non-Latin layouts", () => {
-    expect(isNavigationShortcut(key({ ctrlKey: true, key: "л", code: "KeyK" }), false, "k")).toBe(true);
-    expect(isNavigationShortcut(key({ ctrlKey: true, key: "k" }), true, "k")).toBe(false);
-    expect(isNavigationShortcut(key({ metaKey: true, key: "k" }), true, "k")).toBe(true);
-  });
+describe("isSidebarShortcut", () => {
   it.each([
     ["Ctrl+B elsewhere", key({ ctrlKey: true }), false, true],
     ["Ctrl+Shift+B elsewhere", key({ ctrlKey: true, shiftKey: true, key: "B" }), false, false],
@@ -22,7 +17,7 @@ describe("isNavigationShortcut", () => {
     ["Ctrl+N on a layout whose B key types n", key({ ctrlKey: true, key: "n" }), false, false],
     ["B alone", key({}), false, false],
   ])("%s", (_name, e, mac, expected) => {
-    expect(isNavigationShortcut(e, mac, "b")).toBe(expected);
+    expect(isSidebarShortcut(e, mac)).toBe(expected);
   });
 });
 

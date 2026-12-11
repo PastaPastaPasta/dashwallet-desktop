@@ -2,7 +2,6 @@ import type { Message } from "../core";
 
 export const tr: Record<string, Message> = {
   "shell.sidebar.updateAvailable": "Güncelleme mevcut", "shell.sidebar.restartToUpdate": "Güncellemek için yeniden başlat",
-  "shell.finder.title": "Sayfa bul", "shell.finder.placeholder": "Sayfalarda, ayarlarda ve araçlarda ara", "shell.finder.empty": "Eşleşen sayfa yok",
   "common.cancel": "İptal", "common.save": "Kaydet", "common.listSeparator": ", ",
   "routes.home": "Ana sayfa", "routes.pay": "Gönder", "routes.receive": "Al", "routes.contacts": "Kişiler", "routes.activity": "Etkinlik", "routes.settings": "Ayarlar", "routes.tools": "Araçlar",
   "settings.tabs.general": "Genel", "settings.tabs.security": "Güvenlik", "settings.tabs.wallets": "Cüzdanlar", "settings.general.display": "Ekran", "settings.general.appearance": "Görünüm", "settings.general.language": "Dil", "settings.general.languageSystem": "Sistem varsayılanı ({language})", "settings.general.languageHint": "DashPay Desktop ekranlarının dili.",

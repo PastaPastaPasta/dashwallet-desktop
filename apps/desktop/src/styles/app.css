@@ -239,87 +239,7 @@ select.verbatim,
   background-color: var(--dw-role-text-link);
 }
 
-.finder-trigger {
-  display: flex;
-  align-items: center;
-  gap: var(--dw-space-s);
-  width: min(30vw, 340px);
-  min-width: 0;
-  margin-inline: var(--dw-space-l);
-  padding: var(--dw-space-xs) var(--dw-space-sm);
-  border: 1px solid var(--dw-role-separator);
-  border-radius: var(--dw-radius-text-field);
-  background: var(--dw-role-canvas);
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-}
-
-.finder-trigger:hover { border-color: var(--dw-role-accent); }
-.finder-trigger > svg { flex: none; }
-.finder-trigger > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-
-.finder-trigger kbd {
-  margin-inline-start: auto;
-  padding-inline: var(--dw-space-xs);
-  border: 1px solid var(--dw-role-separator);
-  border-radius: var(--dw-radius-small);
-  background: var(--dw-role-card);
-  font: inherit;
-  white-space: nowrap;
-}
-
-.finder {
-  display: grid;
-  grid-template-rows: auto min(320px, 50vh);
-  gap: var(--dw-space-m);
-}
-
-.finder input {
-  width: 100%;
-  padding: var(--dw-space-sm) var(--dw-space-m);
-  border: 1px solid var(--dw-role-field-stroke);
-  border-radius: var(--dw-radius-search-field);
-  background: var(--dw-role-field-fill);
-  color: var(--dw-role-text-primary);
-  font: inherit;
-}
-
-.finder-list,
-.finder [role="status"] {
-  grid-area: 2 / 1;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-}
-
-.finder [role="status"] {
-  padding: var(--dw-space-xl);
-  color: var(--dw-role-text-secondary);
-  text-align: center;
-}
-
-.finder [role="option"] {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--dw-space-m);
-  padding: var(--dw-space-sm) var(--dw-space-m);
-  border-radius: var(--dw-radius-switcher);
-  overflow-wrap: anywhere;
-}
-
-.finder [role="option"] > span + span {
-  font-size: var(--dw-type-footnote-size);
-  color: var(--dw-role-text-secondary);
-}
-
-.finder [role="option"]:hover { background: var(--dw-role-canvas); }
-.finder [aria-selected="true"] {
-  background: var(--dw-role-accent-tint);
-  color: var(--dw-role-text-link);
-}
-
 @media (max-width: 760px) {
-  .finder-trigger kbd { display: none; }
   .toolbar-brand { display: none; }
   .toolbar-start .toolbar-wallet-switcher { padding-inline-start: 0; border: 0; }
 }
@@ -333,12 +253,9 @@ select.verbatim,
 .toolbar-start,
 .toolbar-actions {
   display: flex;
-  flex: 1;
   align-items: center;
   gap: var(--dw-space-xs);
 }
-
-.toolbar-actions { justify-content: flex-end; }
 
 .toolbar-start {
   gap: var(--dw-space-xl);

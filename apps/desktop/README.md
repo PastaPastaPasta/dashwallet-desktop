@@ -83,7 +83,7 @@ stricter, its final component not a symlink); dw-app refuses any other (E0-13 D1
 `--window-size` sets the window's inner size; the gate's self-tests use 1000x620 on every OS.
 
 **Shell (U-01, [`docs/design/U-01-shell.md`](../../docs/design/U-01-shell.md)).** The routes of DASHPAY §4,
-the toolbar (wallet picker, page finder, bell, discreet, lock), native menus with shortcuts, a tray, one
+the toolbar (identity chip, bell, wallet picker, discreet, lock), native menus with shortcuts, a tray, one
 instance per data root and the saved window geometry (not with `--window-size` or `--selftest`). A
 `dash:`, `pay:`, `dashwallet:` or `dashpay:` argument is a link: dw-app queues it, routes it for the
 window's network and the window opens its page. A second launch hands its links to the running app and
@@ -91,11 +91,6 @@ exits. The packages register the four schemes (`tauri.conf.json`); nothing is re
 `--selftest-link-trace FILE` (the `selftest` feature) appends `received <source> <scheme>` for each link
 and `routed <route>` for each route the renderer opens, never the link itself; `ci/github/deep-links.sh`
 reads it.
-
-**Find a page** (`⌘K` on macOS, `Ctrl+K` elsewhere) searches enabled pages and the tabs in
-Settings and Tools. Type part of a name, use ↑/↓ to highlight a result, then Enter to navigate.
-Escape returns to the previous control. The finder searches local navigation labels only, not
-contacts, transactions or wallet data. `⌘B` / `Ctrl+B` switches between the sidebar and icon rail.
 
 On Linux the app sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` before GTK starts in three cases. Without a GPU
 (no `/dev/dri/renderD*`), WebKitGTK's DMA-BUF renderer falls back to slow software rendering (about 1 s of

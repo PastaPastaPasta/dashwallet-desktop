@@ -2,7 +2,6 @@ import type { Message } from "../core";
 
 export const ar: Record<string, Message> = {
   "shell.sidebar.updateAvailable": "يتوفر تحديث", "shell.sidebar.restartToUpdate": "أعد التشغيل للتحديث",
-  "shell.finder.title": "العثور على صفحة", "shell.finder.placeholder": "ابحث في الصفحات والإعدادات والأدوات", "shell.finder.empty": "لا توجد صفحات مطابقة",
   "common.cancel": "إلغاء", "common.save": "حفظ", "common.listSeparator": "، ",
   "routes.home": "الرئيسية", "routes.pay": "إرسال", "routes.receive": "استلام", "routes.contacts": "جهات الاتصال", "routes.activity": "النشاط", "routes.settings": "الإعدادات", "routes.tools": "الأدوات",
   "settings.tabs.general": "عام", "settings.tabs.security": "الأمان", "settings.tabs.wallets": "المحافظ", "settings.general.display": "العرض", "settings.general.appearance": "المظهر", "settings.general.language": "اللغة", "settings.general.languageSystem": "إعداد النظام الافتراضي ({language})", "settings.general.languageHint": "لغة شاشات DashPay Desktop الخاصة.",

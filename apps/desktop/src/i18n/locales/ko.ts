@@ -2,7 +2,6 @@ import type { Message } from "../core";
 
 export const ko: Record<string, Message> = {
   "shell.sidebar.updateAvailable": "업데이트 가능", "shell.sidebar.restartToUpdate": "다시 시작하여 업데이트",
-  "shell.finder.title": "페이지 찾기", "shell.finder.placeholder": "페이지, 설정 및 도구 검색", "shell.finder.empty": "일치하는 페이지가 없습니다",
   "common.cancel": "취소", "common.save": "저장", "common.listSeparator": ", ",
   "routes.home": "홈", "routes.pay": "보내기", "routes.receive": "받기", "routes.contacts": "연락처", "routes.activity": "활동", "routes.settings": "설정", "routes.tools": "도구",
   "settings.tabs.general": "일반", "settings.tabs.security": "보안", "settings.tabs.wallets": "지갑", "settings.general.display": "화면", "settings.general.appearance": "모양", "settings.general.language": "언어", "settings.general.languageSystem": "시스템 기본값({language})", "settings.general.languageHint": "DashPay Desktop 자체 화면의 언어입니다.",

@@ -2,7 +2,6 @@ import type { Message } from "../core";
 
 export const ru: Record<string, Message> = {
   "shell.sidebar.updateAvailable": "Доступно обновление", "shell.sidebar.restartToUpdate": "Перезапустить для обновления",
-  "shell.finder.title": "Найти страницу", "shell.finder.placeholder": "Поиск по страницам, настройкам и инструментам", "shell.finder.empty": "Подходящих страниц нет",
   "common.cancel": "Отмена", "common.save": "Сохранить", "common.listSeparator": ", ",
   "routes.home": "Главная", "routes.pay": "Отправить", "routes.receive": "Получить", "routes.contacts": "Контакты", "routes.activity": "Активность", "routes.settings": "Настройки", "routes.tools": "Инструменты",
   "settings.tabs.general": "Общие", "settings.tabs.security": "Безопасность", "settings.tabs.wallets": "Кошельки", "settings.general.display": "Экран", "settings.general.appearance": "Внешний вид", "settings.general.language": "Язык", "settings.general.languageSystem": "Системный ({language})", "settings.general.languageHint": "Язык собственных экранов DashPay Desktop.",

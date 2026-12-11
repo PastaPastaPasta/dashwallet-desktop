@@ -2,7 +2,6 @@ import type { Message } from "../core";
 
 export const zh: Record<string, Message> = {
   "shell.sidebar.updateAvailable": "有可用更新", "shell.sidebar.restartToUpdate": "重启以更新",
-  "shell.finder.title": "查找页面", "shell.finder.placeholder": "搜索页面、设置和工具", "shell.finder.empty": "没有匹配的页面",
   "common.cancel": "取消", "common.save": "保存", "common.listSeparator": "、",
   "routes.home": "主页", "routes.pay": "发送", "routes.receive": "接收", "routes.contacts": "联系人", "routes.activity": "活动", "routes.settings": "设置", "routes.tools": "工具",
   "settings.tabs.general": "常规", "settings.tabs.security": "安全", "settings.tabs.wallets": "钱包", "settings.general.display": "显示", "settings.general.appearance": "外观", "settings.general.language": "语言", "settings.general.languageSystem": "系统默认（{language}）", "settings.general.languageHint": "DashPay Desktop 自有界面的语言。",
