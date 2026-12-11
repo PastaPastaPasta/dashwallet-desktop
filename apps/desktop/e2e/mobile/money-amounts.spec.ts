@@ -77,7 +77,9 @@ test("Receive: no Platform tab while Platform holds nothing and there is no iden
   await page.getByTestId("shortcut-receive").tap();
   await page.getByTestId("receive-qr").waitFor();
   await expect(page.getByTestId("platform-receive-toggle")).toHaveCount(0);
-  await expect(page.getByTestId("receive-select-dash")).toHaveText("Dash");
+  // Shielded unused too: Dash is the page, with no switch of one.
+  await expect(page.getByTestId("shielded-receive-open")).toHaveCount(0);
+  await expect(page.getByTestId("receive-select-dash")).toHaveCount(0);
   await expect(page.getByTestId("requests-empty")).toHaveText("Ask for an amount with a code or a link, and see here when it's paid.");
   await expect(page.locator(".requests > .empty-state-art")).toBeVisible();
 });
