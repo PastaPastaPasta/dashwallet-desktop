@@ -13,7 +13,7 @@ import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./h
 // vault/links_tests.rs); here the fixture stands in for them.
 
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
-const PAY: LinkRoute = { kind: "pay", uri: { address: ADDRESS, amount: 25_000_000, label: "Coffee", message: null }, username: null };
+const PAY: LinkRoute = { kind: "pay", uri: { address: ADDRESS, amount: 25_000_000, label: "Coffee", message: null, memo: null }, username: null };
 const INVITATION: LinkRoute = { kind: "invitation", linkId: "" };
 
 async function open(page: Page, scenario: string, theme: Theme = "light") {

@@ -5,7 +5,7 @@ import { bareSolanaAllowed, editRecipient, parseRecipientInput, recipientSuggest
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const hit: UserHit = { identity: "bob", username: "bob", displayName: "Bob Builder", relation: "contact", unverified: true, avatarUrl: null };
 const summary: ContactSummaryInfo = { ...hit, contact: hit.identity, alias: "Bobby", hidden: false, since: null, lastActivityAt: null, channel: "ready" };
-const uri = { address: ADDRESS, amount: 25_000_001, label: "Rent", message: "June" };
+const uri = { address: ADDRESS, amount: 25_000_001, label: "Rent", message: "June", memo: null };
 const api = (): RecipientApi => ({
   routeLink: vi.fn(async () => ({ kind: "pay" as const, uri, username: "bob" })),
   classifyAddress: vi.fn(async () => ({ kind: "core" as const, scriptHash: false })),

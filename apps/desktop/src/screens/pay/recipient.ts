@@ -67,7 +67,7 @@ export async function resolveRecipient(api: RecipientApi, walletId: string, netw
     const hit = await api.dashpayVerifyScanned(walletId, text);
     return { kind: "user", hit };
   }
-  let uri: PaymentUri = { address: text, amount: null, label: null, message: null };
+  let uri: PaymentUri = { address: text, amount: null, label: null, message: null, memo: null };
   let username: string | null = null;
   if (kind === "paymentLink") {
     const link = await api.routeLink(network, text);

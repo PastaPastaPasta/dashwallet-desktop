@@ -166,7 +166,7 @@ test("a payment that arrives between the lock event and the status read is looke
 /** Pay ▸ To an address, filled by a payment link and confirmed with the passphrase, its broadcast
  * held: returns its txid and the release. */
 async function payHeld(page: Page) {
-  await page.evaluate((address) => window.__dwFixture!.deliverLinks([{ kind: "pay", uri: { address, amount: 50_000_000, label: null, message: null }, username: null }]), PAYEE);
+  await page.evaluate((address) => window.__dwFixture!.deliverLinks([{ kind: "pay", uri: { address, amount: 50_000_000, label: null, message: null, memo: null }, username: null }]), PAYEE);
   await expect(page.getByTestId("pay-address")).toHaveValue(PAYEE);
   await expect(page.getByTestId("pay-amount")).toHaveValue("0.50000000");
   await expect(page.getByTestId("pay-continue")).toBeEnabled();

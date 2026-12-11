@@ -2741,17 +2741,25 @@ host: string | null, };
 export type PaymentSourceName = "core" | "shielded" | "platform";
 
 /**
- * A `dash:` URI as dash-qt reads it (`GUIUtil::parseBitcoinURI`).
+ * A `dash:` URI as dash-qt reads it (`GUIUtil::parseBitcoinURI`), or one
+ * that pays a shielded address on the network, which dash-qt has no type
+ * for: read the same way, plus its `memo`.
  */
 export type PaymentUri = {
 /**
- * A valid L1 address on the network.
+ * A valid L1 address on the network, or a shielded one (lower-cased).
  */
 address: string,
 /**
  * Duffs; `null` when absent or zero.
  */
-amount: number | null, label: string | null, message: string | null, };
+amount: number | null, label: string | null, message: string | null,
+/**
+ * The shielded memo, as the user would type it: `memo=` fully
+ * percent-decoded as UTF-8 (`+` stays `+`), not cut to the memo's
+ * size. Only for a shielded address; `null` otherwise or when empty.
+ */
+memo: string | null, };
 
 /**
  * Where a masternode's rewards go: always named (MG-04 D10).
