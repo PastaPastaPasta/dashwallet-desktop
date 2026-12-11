@@ -259,10 +259,32 @@
   outline-offset: 2px;
 }
 
+[data-layout="compact"] .filter-sheet-amount-field {
+  position: relative;
+  display: block;
+}
+
 [data-layout="compact"] .filter-sheet-amount {
   width: 100%;
   height: var(--compact-tap);
   box-sizing: border-box;
+  padding-inline-end: calc(var(--dw-space-l) + 5ch);
+}
+
+/* The unit inside the field's end, as the amount's own suffix. */
+[data-layout="compact"] .filter-sheet-unit {
+  position: absolute;
+  top: 50%;
+  inset-inline-end: var(--dw-space-m);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+/* The error's line is kept, empty, so a mistake moves nothing. */
+[data-layout="compact"] .filter-sheet-note {
+  min-height: var(--dw-type-footnote-line);
 }
 
 [data-layout="compact"] .filter-sheet-actions {
@@ -386,7 +408,7 @@
 }
 
 [data-layout="compact"] [data-testid="tx-detail"] .detail-row {
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
   align-items: center;
   gap: var(--dw-space-m);
   min-height: var(--compact-tap);
@@ -399,6 +421,8 @@
 }
 
 [data-layout="compact"] [data-testid="tx-detail"] .detail-value {
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -426,9 +450,14 @@
   justify-content: flex-end;
 }
 
-/* A shortened value is a button that shows the whole of it. */
+/* A shortened value is a button that shows the whole of it; on the narrowest screens even the
+   shortened form gives way at its end rather than push past the edge. */
 [data-layout="compact"] .identifier-reveal {
+  flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   max-width: 100%;
   min-height: var(--compact-tap);
   margin: 0;
@@ -439,6 +468,14 @@
   font: inherit;
   text-align: inherit;
   overflow-wrap: anywhere;
+}
+
+[data-layout="compact"] .identifier-reveal[aria-expanded="true"],
+[data-layout="compact"] .identifier-reveal[aria-expanded="true"] bdi {
+  flex: 1 1 auto;
+  overflow: visible;
+  white-space: normal;
+  word-break: break-all;
 }
 
 [data-layout="compact"] .identifier-reveal[aria-expanded="true"] {
@@ -998,6 +1035,14 @@
   text-align: center;
 }
 
+/* The narrowest phones keep the greeting on one line. */
+@media (max-width: 379px) {
+  [data-layout="compact"] [data-testid="onboarding-welcome"] .onboarding-title {
+    font-size: var(--dw-type-title1-size);
+    line-height: var(--dw-type-title1-line);
+  }
+}
+
 [data-layout="compact"] .welcome-tagline {
   max-width: 30ch;
   margin: 0 auto;
@@ -1030,7 +1075,8 @@
 [data-layout="compact"] .phrase-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--dw-space-xs);
-  padding: var(--dw-space-s);
+  padding: 0;
+  background: none;
 }
 
 [data-layout="compact"] .phrase-cell {
@@ -1038,7 +1084,7 @@
   padding: 0 var(--dw-space-s);
   align-items: center;
   border-radius: var(--dw-radius-small);
-  background: var(--dw-role-card);
+  background: var(--dw-role-neutral-tint);
   font-size: var(--dw-type-body-size);
 }
 
@@ -1122,4 +1168,22 @@
   padding: var(--dw-space-xxs) var(--compact-gutter-end) var(--dw-space-xxs) var(--compact-gutter-start);
   border-top: 1px solid var(--dw-role-separator);
   background: var(--dw-role-card-raised);
+}
+
+/* Inputs and outputs: the reference on its own line, then the address and the amount. */
+[data-layout="compact"] [data-testid="tx-detail"] .io-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: var(--dw-space-xxxs);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .io-row > .io-ref {
+  grid-column: 1 / -1;
+  color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .io-row .copy-value {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
 }

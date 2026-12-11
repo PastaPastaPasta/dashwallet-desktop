@@ -198,7 +198,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             placeholder={t("lock.passphrase")}
             autoComplete="current-password"
             enterKeyHint="go"
-            autoFocus
+            autoFocus={!(biometric && device.info.mobile)}
             value={passphrase}
             disabled={blocked}
             aria-invalid={model.message !== null}

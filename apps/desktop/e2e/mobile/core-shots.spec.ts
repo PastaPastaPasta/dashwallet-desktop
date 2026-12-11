@@ -14,6 +14,14 @@ const ONLY = process.env.DW_CORE_ONLY;
 
 type Shot = { name: string; scenario?: string; extra?: string; go: (page: Page) => Promise<void> };
 
+const toPhrase = async (p: Page) => {
+  await p.getByTestId("onboarding-create").tap();
+  await p.getByTestId("onboarding-passphrase-new").fill("Fixture pass 42!");
+  await p.getByTestId("onboarding-passphrase-repeat").fill("Fixture pass 42!");
+  await p.getByTestId("onboarding-passphrase-submit").tap();
+  await p.getByTestId("onboarding-showPhrase").waitFor();
+};
+
 const openActivity = async (p: Page) => {
   await tab(p, "activity");
   await p.getByTestId("tx-list").waitFor();
@@ -27,6 +35,24 @@ export const CORE_SHOTS: Shot[] = [
     go: async (p) => {
       await p.getByTestId("onboarding-create").tap();
       await p.getByTestId("onboarding-choosePassphrase").waitFor();
+    },
+  },
+  {
+    name: "03-phrase",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await toPhrase(p);
+    },
+  },
+  {
+    name: "04-verify",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await toPhrase(p);
+      await p.getByTestId("onboarding-written-down").check();
+      await p.getByTestId("onboarding-phrase-continue").tap();
+      await p.getByTestId("onboarding-verifyPhrase").waitFor();
+      await p.getByTestId("verify-chip").first().tap();
     },
   },
   {

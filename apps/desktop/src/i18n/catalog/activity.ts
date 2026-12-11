@@ -5,6 +5,9 @@ export const activity = {
   list: {
     /** The sheet behind the header's More button. */
     actions: "Activity",
+    search: "Search address, transaction id or label",
+    /** A phone's narrower field. */
+    "search@mobile": "Search address, ID or label",
     exportCsv: "Export CSV",
     filter: "Filters",
     /** The Filter button's name while filters are on. */

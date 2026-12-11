@@ -14,8 +14,10 @@ export function DetailRow({ label, children, testId }: { label: string; children
   );
 }
 
-export function middleTruncate(value: string): string {
-  return value.length > 16 ? `${value.slice(0, 8)}…${value.slice(-7)}` : value;
+/** `value` as its first `head` and last `head - 1` characters around an ellipsis, when longer than
+ * twice `head`. */
+export function middleTruncate(value: string, head = 8): string {
+  return value.length > 2 * head ? `${value.slice(0, head)}…${value.slice(1 - head)}` : value;
 }
 
 /** A long value shortened in its middle. On a phone, where no tooltip shows the rest, a tap
@@ -23,7 +25,8 @@ export function middleTruncate(value: string): string {
 export function Identifier({ value, mono = false, suffix }: { value: string; mono?: boolean; suffix?: string }) {
   const compact = useCompact();
   const [whole, setWhole] = useState(false);
-  const shown = middleTruncate(value);
+  // A phone's narrower column keeps a shorter form: a tap shows the whole value.
+  const shown = middleTruncate(value, compact ? 7 : 8);
   const full = suffix ? `${value}${suffix}` : value;
   const visible = suffix ? `${shown}${suffix}` : shown;
   if (shown === value) {

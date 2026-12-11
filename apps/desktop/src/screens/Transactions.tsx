@@ -229,7 +229,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
               className="verbatim"
               type="search"
               value={search}
-              placeholder="Search address, transaction id or label"
+              placeholder={t("activity.list.search")}
               aria-label="Search address, transaction id or label"
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -305,20 +305,26 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
           onDate={(id) => setDate(id as DateChoice)}
           minAmount={
             <>
-              <input
-                data-testid="tx-filter-min"
-                className="filter-amount filter-sheet-amount"
-                value={minText}
-                inputMode="decimal"
-                enterKeyHint="done"
-                autoComplete="off"
-                placeholder={shown.placeholder}
-                aria-label={t("activity.list.minAmount")}
-                aria-invalid={minError}
-                onChange={(e) => setMinText(e.target.value)}
-              />
-              <span className={minError ? "field-error" : "field-hint"} data-testid="tx-filter-min-note">
-                {minError ? `Not an amount in ${UNIT_LABEL[shown.unit]}: ignored` : UNIT_LABEL[shown.unit]}
+              <span className="filter-sheet-amount-field">
+                <input
+                  data-testid="tx-filter-min"
+                  className="filter-amount filter-sheet-amount"
+                  value={minText}
+                  inputMode="decimal"
+                  enterKeyHint="done"
+                  autoComplete="off"
+                  placeholder={shown.placeholder}
+                  aria-label={t("activity.list.minAmount")}
+                  aria-invalid={minError}
+                  aria-describedby="tx-filter-min-note"
+                  onChange={(e) => setMinText(e.target.value)}
+                />
+                <span className="filter-sheet-unit" aria-hidden="true">
+                  {UNIT_LABEL[shown.unit]}
+                </span>
+              </span>
+              <span id="tx-filter-min-note" className="field-error filter-sheet-note" data-testid="tx-filter-min-note">
+                {minError ? `Not an amount in ${UNIT_LABEL[shown.unit]}: ignored` : ""}
               </span>
             </>
           }
