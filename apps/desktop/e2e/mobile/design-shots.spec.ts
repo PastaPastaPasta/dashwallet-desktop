@@ -185,9 +185,8 @@ async function statusBar(page: Page, theme: Theme, frame: "ios" | "android") {
     }
     const indicator = document.createElement("div");
     indicator.setAttribute("aria-hidden", "true");
-    const sheet = !!document.querySelector(".sheet, .wallet-menu");
-    const inkBottom = dark || (sheet && dark) ? "#fff" : "#000";
-    indicator.style.cssText = `position:fixed;left:50%;bottom:${os === "ios" ? 8 : 8}px;width:${os === "ios" ? 140 : 108}px;height:${os === "ios" ? 5 : 4}px;border-radius:3px;transform:translateX(-50%);z-index:99999;pointer-events:none;background:${inkBottom};opacity:.85`;
+    const inkBottom = dark ? "#fff" : "#000";
+    indicator.style.cssText = `position:fixed;left:50%;bottom:8px;width:${os === "ios" ? 140 : 108}px;height:${os === "ios" ? 5 : 4}px;border-radius:3px;transform:translateX(-50%);z-index:99999;pointer-events:none;background:${inkBottom};opacity:.85`;
     document.body.append(indicator);
     bar.innerHTML = `<span>${os === "ios" ? "9:41" : "8:21"}</span><svg width="78" height="13" viewBox="0 0 78 13" fill="${ink}"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="6" width="3" height="6" rx="1"/><rect x="10" y="3.5" width="3" height="8.5" rx="1"/><rect x="15" y="1" width="3" height="11" rx="1"/><path d="M30 3.2a8.6 8.6 0 0 1 11.6 0l-1.3 1.4a6.7 6.7 0 0 0-9 0ZM32.6 6a4.9 4.9 0 0 1 6.4 0l-1.3 1.4a3 3 0 0 0-3.8 0ZM35.8 11.6l-1.7-1.8a2.4 2.4 0 0 1 3.4 0Z"/><rect x="50" y="0.5" width="24" height="12" rx="3.5" fill="none" stroke="${ink}" stroke-opacity=".4"/><rect x="52" y="2.5" width="18" height="8" rx="2"/><rect x="75" y="4.5" width="1.6" height="4" rx=".8" fill-opacity=".4"/></svg>`;
     document.body.append(bar);

@@ -49,7 +49,7 @@ const SHOTS: Shot[] = [
     go: async (p, theme) => {
       if (BEFORE) test.skip();
       await openPhone(p, "fiat-testnet", theme);
-      await p.getByTestId("hero-amount").tap();
+      await p.getByTestId("breakdown-core").tap();
     },
   },
   { name: "03-home-dash-only", go: async (p, theme) => { await openPhone(p, "fiat-testnet-dash-only", theme); await p.getByTestId("hero").waitFor(); } },

@@ -193,8 +193,13 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const home = balances && homeBalance(balances, shielded, platform, coinjoin);
   const held = balances ? heldLine(balances, fmt) : "";
   // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
-  // shortened balance's every decimal is in its pool's sheet.
+  // shortened balance's every decimal is in its pool's sheet: a balance row's, or a long press on
+  // the balance where Dash is the only one.
   const digits = home ? heroDigits(fmt(home.total)) : null;
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
+  const endPress = () => {
+    if (press.current) clearTimeout(press.current.timer);
+  };
   const quiet = useQuietPools(walletId);
   const rows = home ? breakdownRows(home.pools).filter((row) => !(row.pool === "platform" && quiet.platform) && !(row.pool === "shielded" && quiet.shielded)) : [];
   // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
@@ -218,7 +223,24 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
           className="hero-amount"
           data-testid="hero-amount"
           title={discreet ? tr("home.hero.show") : tr("home.hero.hide")}
+          onPointerDown={(e) => {
+            if (!shown.shortens || e.pointerType === "mouse") return;
+            const state = { fired: false, timer: setTimeout(() => {
+              state.fired = true;
+              device.haptic("light");
+              setInfoPool("core");
+            }, 500) };
+            press.current = state;
+          }}
+          onPointerUp={endPress}
+          onPointerLeave={endPress}
+          onPointerCancel={endPress}
+          onContextMenu={(e) => shown.shortens && e.preventDefault()}
           onClick={() => {
+            if (press.current?.fired) {
+              press.current = null;
+              return;
+            }
             device.haptic("selection");
             ui.set({ discreet: !discreet });
           }}

@@ -833,11 +833,10 @@
 
 /* ------------------------------------------------------------------ Home's band */
 
-/* Depth in the brand's blue: a brighter blue at the top easing into the band's own, and a soft
-   light behind the balance. White text stays AA over every step. */
+/* Depth in the brand's blue: a brighter blue at the top easing into the band's own. White text
+   stays AA over every step (5.1:1 at the top, 6:1 at the foot). */
 [data-layout="compact"] {
-  --ph-hero-top: color-mix(in srgb, var(--dw-role-switch-on) 40%, var(--dw-role-hero));
-  --ph-hero-glow: color-mix(in srgb, var(--dw-role-hero-card) 12%, transparent);
+  --ph-hero-top: color-mix(in srgb, var(--dw-role-switch-on) 30%, var(--dw-role-hero));
 }
 
 [data-layout="compact"] .compact-topbar[data-hero] {
@@ -845,9 +844,7 @@
 }
 
 [data-layout="compact"] .page-overview .hero-band {
-  background:
-    radial-gradient(70% 55% at 50% 22%, var(--ph-hero-glow), transparent 72%),
-    linear-gradient(180deg, var(--ph-hero-top), var(--dw-role-hero) 72%);
+  background: linear-gradient(180deg, var(--ph-hero-top), var(--dw-role-hero) 72%);
 }
 
 /* The bar's buttons on the band sit in tinted circles, as the phone wallets draw them. */
@@ -889,7 +886,7 @@
   color: var(--dw-role-text-on-hero);
   font-size: var(--ph-footnote-size);
   line-height: var(--ph-footnote-line);
-  opacity: 0.7;
+  opacity: 0.9;
 }
 
 [data-layout="compact"] .hero-sync {
@@ -910,7 +907,7 @@
   overflow: visible;
   margin-top: var(--dw-space-m);
   border-radius: var(--ph-radius-card);
-  background: color-mix(in srgb, var(--dw-role-hero-card) 13%, transparent);
+  background: color-mix(in srgb, var(--dw-role-hero-card) 6%, transparent);
 }
 
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot) {
@@ -956,7 +953,7 @@
   grid-column: 2;
   font-size: var(--ph-caption-size);
   line-height: var(--ph-caption-line);
-  opacity: 0.8;
+  opacity: 0.9;
 }
 
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-amounts,
@@ -976,6 +973,7 @@
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-fiat {
   font-size: var(--ph-caption-size);
   line-height: var(--ph-caption-line);
+  opacity: 0.9;
 }
 
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:active {
@@ -990,8 +988,9 @@
 
 /* ------------------------------------------------------------------ the shortcut card */
 
+/* Receive's green, a step deeper so the white glyph holds 3:1. */
 [data-layout="compact"] .vbadge.is-disc.is-success {
-  background: var(--dw-role-success);
+  background: color-mix(in srgb, var(--dw-role-success) 60%, var(--dw-role-success-text));
 }
 
 /* Four shortcuts and no fifth column: Edit is a small pencil on the card's corner (a long press
@@ -1002,32 +1001,35 @@
 
 [data-layout="compact"] .shortcut-card .shortcut-edit {
   position: absolute;
-  top: calc(-1 * var(--dw-space-s));
-  inset-inline-end: calc(-1 * var(--dw-space-xxs));
-  width: 28px;
-  height: 28px;
+  top: calc(-1 * var(--dw-space-l));
+  inset-inline-end: calc(-1 * var(--dw-space-m));
+  width: var(--compact-tap);
+  height: var(--compact-tap);
   margin: 0;
   border-radius: 50%;
-  background: var(--dw-role-card);
-  box-shadow: 0 1px 4px color-mix(in srgb, var(--dw-role-text-primary) 18%, transparent), inset 0 0 0 var(--ph-hairline) var(--ph-bar-border);
+  background: transparent;
   color: var(--dw-role-text-secondary);
 }
 
+/* The visible pencil is a 28 pt circle in the middle of the 44 pt button. */
 [data-layout="compact"] .shortcut-card .shortcut-edit::before {
   content: "";
   position: absolute;
-  inset: -8px;
+  inset: 8px;
   border: 0;
-  background: none;
+  border-radius: 50%;
+  background: var(--dw-role-card);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--dw-role-text-primary) 18%, transparent), inset 0 0 0 var(--ph-hairline) var(--ph-bar-border);
 }
 
 [data-layout="compact"] .shortcut-card .shortcut-edit:active {
-  background: var(--dw-role-card);
+  background: transparent;
   color: var(--dw-role-accent);
   transform: scale(0.92);
 }
 
 [data-layout="compact"] .shortcut-edit-pencil {
+  position: relative;
   width: 14px;
   height: 14px;
 }
@@ -1046,8 +1048,8 @@
 
 [data-layout="compact"] .tx-row-direction {
   position: absolute;
-  top: calc(50% + 4px);
-  inset-inline-start: calc(var(--dw-space-transaction-row-horizontal) + var(--dw-layout-row-icon-size) - 10px);
+  top: calc(50% + 7px); /* on the 44 pt avatar's lower corner */
+  inset-inline-start: calc(var(--dw-space-transaction-row-horizontal) + 44px - 13px);
   display: grid;
   place-items: center;
   width: 16px;
@@ -1062,7 +1064,7 @@
 }
 
 [data-layout="compact"] .tx-row-direction.is-received {
-  background: var(--dw-role-success);
+  background: color-mix(in srgb, var(--dw-role-success) 60%, var(--dw-role-success-text));
 }
 
 [data-layout="compact"] .tx-row-title {
@@ -1082,12 +1084,12 @@
 
 /* The page nearly black, cards and sheets a clear step up, as the OS dark themes are. */
 [data-layout="compact"][data-theme="dark"] {
-  --dw-role-canvas: color-mix(in srgb, var(--dw-role-card) 42%, black);
+  --dw-role-canvas: color-mix(in srgb, var(--dw-role-card) 42%, var(--dw-c-primary-background));
 }
 
 @media (prefers-color-scheme: dark) {
   [data-layout="compact"]:not([data-theme="light"]) {
-    --dw-role-canvas: color-mix(in srgb, var(--dw-role-card) 42%, black);
+    --dw-role-canvas: color-mix(in srgb, var(--dw-role-card) 42%, var(--dw-c-primary-background));
   }
 }
 
@@ -1104,7 +1106,9 @@
   --ph-tab-icon: 24px;
   --ph-tab-indicator-width: 32px;
   --ph-tab-indicator-height: 26px;
-  --ph-glass: color-mix(in srgb, var(--dw-role-card) 90%, transparent);
+  --ph-glass: color-mix(in srgb, var(--dw-role-card) 92%, transparent);
+  --ph-tab-idle: var(--dw-role-text-secondary); /* AA on the glass over any page */
+  --ph-tab-active: var(--ph-tint-button-text); /* AA on the selected pill, light and dark */
   --ph-glass-border: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
   --ph-glass-shadow: 0 10px 30px color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent), 0 1px 3px color-mix(in srgb, var(--dw-role-text-primary) 8%, transparent);
   --ph-tab-selected: color-mix(in srgb, var(--dw-role-text-primary) 8%, transparent);
@@ -1112,9 +1116,9 @@
 }
 
 [data-layout="compact"][data-os="ios"][data-theme="dark"] {
-  --ph-glass: color-mix(in srgb, var(--dw-role-card) 88%, transparent);
+  --ph-glass: color-mix(in srgb, var(--dw-role-card) 90%, transparent);
   --ph-glass-border: color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent);
-  --ph-glass-shadow: 0 10px 30px color-mix(in srgb, black 50%, transparent);
+  --ph-glass-shadow: 0 10px 30px color-mix(in srgb, var(--dw-c-primary-background) 50%, transparent);
   --ph-tab-selected: color-mix(in srgb, var(--dw-role-text-primary) 12%, transparent);
 }
 
@@ -1140,6 +1144,26 @@
   box-shadow: var(--ph-glass-shadow);
   -webkit-backdrop-filter: blur(22px) saturate(180%);
   backdrop-filter: blur(22px) saturate(180%);
+}
+
+/* A pinned action bar or a pushed pane runs to the screen's foot behind the capsule, its content
+   ending clear of it, so nothing of the page under them shows round the floating bar. */
+[data-layout="compact"][data-os="ios"]:has(.tab-bar):not([style*="--keyboard-inset"], [data-keyboard]) .action-bar {
+  bottom: 0;
+  padding-bottom: calc(var(--compact-chrome-bottom) + var(--dw-space-xxs));
+}
+
+[data-layout="compact"][data-os="ios"]:has(.tab-bar):not([style*="--keyboard-inset"], [data-keyboard]) .pushed-pane {
+  bottom: 0;
+  padding-bottom: calc(var(--compact-chrome-bottom) + var(--dw-layout-section-gap));
+}
+
+[data-layout="compact"][data-os="ios"]:has(.tab-bar):not([style*="--keyboard-inset"], [data-keyboard]) .pushed-pane:has(.action-bar) {
+  padding-bottom: calc(var(--compact-chrome-bottom) + 50px + 2 * var(--dw-space-m) + var(--dw-layout-section-gap));
+}
+
+[data-layout="compact"][data-os="ios"] .app-body:has(> .tab-bar) > main {
+  scroll-padding-bottom: var(--compact-chrome-bottom);
 }
 
 /* The page runs under the capsule, ending clear of it. */

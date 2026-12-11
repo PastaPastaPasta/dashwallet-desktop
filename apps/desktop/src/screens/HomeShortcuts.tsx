@@ -7,7 +7,7 @@ import type { NetworkInfo } from "../api/generated/types";
 import { useBackend, useDashPayShell, useLockStatus, useWallets } from "../api/queries";
 import { useLaunch } from "../app/App";
 import { device } from "../app/device";
-import { useCompact } from "../app/layout";
+import { layoutClass, useCompact } from "../app/layout";
 import { navigate, openPayForm, openScanner, ui, useUi } from "../app/ui";
 import { available, moveShortcut, moveShortcutTo, placeShortcut, shownShortcuts, withShortcuts, type ShortcutContext, type ShortcutId } from "../app/shortcuts";
 import { useVaultLockGuard } from "../app/vaultLockGuard";
@@ -232,33 +232,51 @@ export function ShortcutCard({ walletId, network, shieldedActive, actions }: { w
 }
 
 /** A touch drags a slot along the row and drops it where it is let go (the Move buttons do the same
- * for a keyboard or a screen reader). A mouse keeps its click. */
+ * for a keyboard or a screen reader). A phone's layout only; a mouse keeps its click. Slots run
+ * right to left in a right-to-left language. */
 function useSlotDrag(count: number, onDrop: (from: number, to: number) => void) {
   const [dragging, setDragging] = useState<{ from: number; dx: number; over: number } | null>(null);
-  const start = useRef<{ x: number; from: number; left: number; width: number } | null>(null);
+  const live = useRef<{ pointer: number; x: number; from: number; left: number; width: number; rtl: boolean; over: number | null } | null>(null);
   const end = () => {
-    start.current = null;
+    live.current = null;
     setDragging(null);
   };
   const props = (i: number) => ({
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-      if (e.pointerType === "mouse") return;
+      if (e.pointerType === "mouse" || layoutClass() !== "compact" || live.current) return;
       const row = e.currentTarget.parentElement!.getBoundingClientRect();
-      start.current = { x: e.clientX, from: i, left: row.left, width: row.width / count };
+      const rtl = getComputedStyle(e.currentTarget).direction === "rtl";
+      live.current = { pointer: e.pointerId, x: e.clientX, from: i, left: row.left, width: row.width / count, rtl, over: null };
     },
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
-      const s = start.current;
-      if (!s) return;
+      const s = live.current;
+      if (!s || e.pointerId !== s.pointer) return;
       const dx = e.clientX - s.x;
-      if (!dragging && Math.abs(dx) < 8) return;
-      if (!dragging) e.currentTarget.setPointerCapture?.(e.pointerId);
-      const over = Math.max(0, Math.min(count - 1, Math.floor((e.clientX - s.left) / s.width)));
-      setDragging({ from: s.from, dx, over });
+      if (s.over === null && Math.abs(dx) < 8) return;
+      if (s.over === null) {
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // A pointer the element cannot capture: the row's slots all follow the drag anyway.
+        }
+      }
+      const at = Math.max(0, Math.min(count - 1, Math.floor((e.clientX - s.left) / s.width)));
+      s.over = s.rtl ? count - 1 - at : at;
+      setDragging({ from: s.from, dx, over: s.over });
     },
-    onPointerUp: () => {
-      const d = dragging;
+    onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
+      const s = live.current;
+      if (!s || e.pointerId !== s.pointer) return;
       end();
-      if (d && d.over !== d.from) onDrop(d.from, d.over);
+      if (s.over === null) return;
+      // The click that ends a drag would select the slot it began on: it is swallowed.
+      const stop = (ev: Event) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+      };
+      document.addEventListener("click", stop, { capture: true, once: true });
+      setTimeout(() => document.removeEventListener("click", stop, { capture: true }), 400);
+      if (s.over !== s.from) onDrop(s.from, s.over);
     },
     onPointerCancel: end,
   });

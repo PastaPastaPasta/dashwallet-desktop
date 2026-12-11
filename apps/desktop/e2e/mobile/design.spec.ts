@@ -13,19 +13,70 @@ async function open(page: Page, scenario: string, extra: string) {
 
 const box = async (page: Page, testId: string) => (await page.getByTestId(testId).boundingBox())!;
 
-test("an iPhone's tab bar takes the home indicator's area less 12 pt; Android's keeps its whole inset", async ({ page }) => {
+test("an iPhone's tab bar floats as a capsule over the home indicator; Android's bar keeps its whole inset", async ({ page }) => {
   await open(page, "fiat", "&device=ios&safeTop=62&safeBottom=34");
   const vh = page.viewportSize()!.height;
   let bar = await box(page, "tab-bar");
-  expect(Math.round(vh - (bar.y + bar.height))).toBe(0);
-  // 52 pt of bar, 22 pt of the 34 pt inset under it, and its hairline.
-  expect(Math.round(bar.height)).toBeGreaterThanOrEqual(74);
-  expect(Math.round(bar.height)).toBeLessThanOrEqual(75);
+  // 62 pt tall, 22 pt above the screen's foot (34 pt less 12), inset from both sides.
+  expect(Math.round(vh - (bar.y + bar.height))).toBe(22);
+  expect(Math.round(bar.height)).toBe(62);
+  expect(bar.x).toBeGreaterThanOrEqual(16);
   await open(page, "fiat", "&device=android&safeBottom=48");
   bar = await box(page, "tab-bar");
   // Material's 64 dp bar over the whole 48 dp of three-button navigation.
   expect(Math.round(bar.height)).toBeGreaterThanOrEqual(112);
   expect(Math.round(bar.height)).toBeLessThanOrEqual(113);
+});
+
+test("an iPhone's pages end clear of the floating bar, and pinned bars reach the screen's foot", async ({ page }) => {
+  await open(page, "fiat", "&device=ios&safeTop=62&safeBottom=34");
+  await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  const bar = await box(page, "tab-bar");
+  const last = (await page.getByTestId("page-home").locator(".page-column > :last-child").boundingBox())!;
+  expect(last.y + last.height).toBeLessThanOrEqual(bar.y);
+  await page.getByTestId("tab-contacts").tap();
+  const action = page.locator(".action-bar").first();
+  if (await action.count()) {
+    const r = (await action.boundingBox())!;
+    expect(Math.round(r.y + r.height)).toBe(page.viewportSize()!.height);
+  }
+});
+
+test("the shortcut editor reorders by dragging a slot", async ({ page }) => {
+  await open(page, "fiat", "&device=ios");
+  await page.getByTestId("shortcut-edit").tap();
+  const slots = page.getByTestId("shortcut-slots");
+  await slots.waitFor();
+  const from = (await box(page, "shortcut-slot-0"));
+  const to = (await box(page, "shortcut-slot-2"));
+  await page.getByTestId("shortcut-slot-0").evaluate(async (el, p) => {
+    const at = (x: number) => ({ bubbles: true, cancelable: true, pointerType: "touch", isPrimary: true, pointerId: 9, clientX: x, clientY: p.y });
+    el.dispatchEvent(new PointerEvent("pointerdown", at(p.x0)));
+    for (const x of [p.x0 + 12, (p.x0 + p.x1) / 2, p.x1]) {
+      el.dispatchEvent(new PointerEvent("pointermove", at(x)));
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    el.dispatchEvent(new PointerEvent("pointerup", at(p.x1)));
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: p.x1, clientY: p.y }));
+  }, { x0: from.x + from.width / 2, x1: to.x + to.width / 2, y: from.y + from.height / 2 });
+  await expect(page.getByTestId("shortcut-slot-2")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("shortcut-editor-done").tap();
+  const ids = page.getByTestId("shortcut-card").locator(".shortcut-item");
+  await expect(ids.nth(2)).toHaveAttribute("data-testid", "shortcut-receive");
+  await expect(ids.nth(0)).toHaveAttribute("data-testid", "shortcut-send");
+});
+
+test("a long press on a Dash-only balance shows every decimal", async ({ page }) => {
+  await open(page, "fiat-testnet-dash-only", "&device=ios");
+  await page.getByTestId("hero-amount").evaluate(async (el) => {
+    const init = { bubbles: true, cancelable: true, pointerType: "touch", isPrimary: true, pointerId: 5 };
+    el.dispatchEvent(new PointerEvent("pointerdown", init));
+    await new Promise((r) => setTimeout(r, 700));
+    el.dispatchEvent(new PointerEvent("pointerup", init));
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  await expect(page.getByTestId("balance-info-exact")).toBeVisible();
+  await expect(page.getByTestId("hero-amount")).not.toContainText("••••");
 });
 
 test("the money button sits inside the tab bar, not above it", async ({ page }) => {
