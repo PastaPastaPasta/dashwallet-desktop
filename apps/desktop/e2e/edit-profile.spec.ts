@@ -322,7 +322,7 @@ test("D16 a file that is not a picture is refused in the form, before any crop",
 test("D5 without an upload host a file cannot be chosen", async ({ page }) => {
   await openEditor(page, "dashpay-registered");
   await expect(page.getByTestId("edit-profile-file")).toBeDisabled();
-  await expect(page.getByTestId("edit-profile-file-hint")).toContainText("need an upload service");
+  await expect(page.getByTestId("edit-profile-file-hint")).toContainText("Upload isn't available yet");
 });
 
 test("D13 E9: with pictures off no source is offered and nothing is fetched; Open Settings goes there", async ({ page }) => {

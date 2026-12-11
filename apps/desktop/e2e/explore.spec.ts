@@ -80,7 +80,7 @@ test("a failed download says why and keeps a way to try again", async ({ page, c
   await openExplore(page);
   await context.setOffline(true);
   await page.getByTestId("explore-agree").click();
-  await expect(page.getByTestId("explore-sync-failed")).toContainText("No connection to the directory server");
+  await expect(page.getByTestId("explore-sync-failed")).toContainText("Can't reach the directory");
   await context.setOffline(false);
   await page.getByTestId("explore-retry").click();
   await expect(page.getByTestId("explore-footer")).toBeVisible();

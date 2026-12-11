@@ -72,7 +72,7 @@ test.describe("React error boundaries", () => {
     const screenError = page.getByTestId("screen-error");
     await expect(screenError).toBeVisible();
     await expect(screenError).toContainText("Something went wrong on this screen");
-    await expect(screenError).toContainText("Any action already started continues in the background");
+    await expect(screenError).toContainText("Anything already started keeps running");
     await expect(screenError).not.toContainText("Your wallet and funds are not affected");
 
     // Technical details show allowlisted scope/kind/component stack only, without writable Error.stack basenames/positions, raw messages or URLs.
@@ -432,13 +432,13 @@ test.describe("React error boundaries", () => {
 
     await releaseOwner();
 
-    // While approving, the fallback cannot be closed and omits "or close this panel".
+    // While approving, the fallback cannot be closed and omits "or close it".
     const sheetError = page.getByTestId("sheet-error");
     await expect(sheetError).toBeVisible();
     await expect(page.getByTestId("sheet-error-close")).toHaveCount(0);
     await expect(sheetError.locator(".sheet-close")).toBeDisabled();
-    await expect(sheetError).toContainText("Try again to restore it.");
-    await expect(sheetError).not.toContainText("or close this panel");
+    await expect(sheetError).toContainText("Anything already started keeps running. Try again.");
+    await expect(sheetError).not.toContainText("or close it");
 
     // Pressing Escape must not dismiss the fallback while the approval is in flight.
     await page.keyboard.press("Escape");
@@ -905,8 +905,8 @@ test.describe("React error boundaries", () => {
     await expect(sheetError).toBeVisible();
     await expect(page.getByTestId("sheet-error-close")).toHaveCount(0);
     await expect(sheetError.locator(".sheet-close")).toBeDisabled();
-    await expect(sheetError).toContainText("Try again to restore it.");
-    await expect(sheetError).not.toContainText("or close this panel");
+    await expect(sheetError).toContainText("Anything already started keeps running. Try again.");
+    await expect(sheetError).not.toContainText("or close it");
     expect(await seriousAxeViolations(page)).toEqual([]);
 
     // Opening About over onboarding must make the onboarding error fallback inert.

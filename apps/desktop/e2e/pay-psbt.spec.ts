@@ -79,7 +79,7 @@ for (const theme of THEMES) {
     await create.click();
     const sheet = page.getByTestId("pay-confirm");
     await expect(sheet.getByRole("heading", { name: "Unsigned transaction" })).toBeVisible();
-    await expect(sheet).toContainText("Nothing is signed or sent: this creates an unsigned transaction (PSBT)");
+    await expect(sheet).toContainText("Nothing is signed or sent: this creates a PSBT");
     await expect(page.getByTestId("pay-confirm-send")).toHaveCount(0);
     await expect(page.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
     await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.50000000");
@@ -96,7 +96,7 @@ for (const theme of THEMES) {
     const errors = await open(page, "watch-only", theme);
     const advanced = page.getByTestId("pay-advanced-psbt");
     await expect(advanced).toHaveAttribute("open", "");
-    await expect(page.getByTestId("pay-psbt-note")).toContainText("This wallet is watch-only, so it cannot sign.");
+    await expect(page.getByTestId("pay-psbt-note")).toContainText("This wallet can't sign.");
     await expect(page.getByTestId("pay-create-psbt")).toHaveClass(/dash-button-filledBlue/);
     await expect(page.getByTestId("pay-continue")).toHaveText("Review PSBT");
     await enter(page);

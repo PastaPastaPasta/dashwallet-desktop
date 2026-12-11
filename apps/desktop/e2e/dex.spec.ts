@@ -223,7 +223,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-buy-deposit")).toHaveCount(0);
     await expect(page.getByTestId("dex-buy-qr")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Copy address" })).toHaveCount(0);
-    await expect(page.getByTestId("dex-order-detail")).toContainText("This deposit window expired.");
+    await expect(page.getByTestId("dex-order-detail")).toContainText("This deposit address expired.");
     await expect(page.getByTestId("dex-order-detail").getByText("Deposit address", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Refresh status" })).toBeVisible();
     await shot(page, `dex-buy-deposit-expired-${theme}`);
@@ -499,7 +499,7 @@ for (const theme of THEMES) {
     await page.getByTestId("pay-amount").fill("0.5");
     await page.getByTestId("pay-continue-dex").click();
 
-    await expect(page.getByTestId("toast")).toContainText("A swap may have been sent and is not settled yet.");
+    await expect(page.getByTestId("toast")).toContainText("A swap may already be sent.");
     await expect(page.getByTestId("dex-sell-sent-unknown")).toBeVisible();
     await expect(page.getByTestId("dex-sell-review")).toHaveCount(0);
     await shot(page, `dex-handoff-dropped-${theme}`);

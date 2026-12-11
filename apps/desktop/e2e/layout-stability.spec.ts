@@ -130,7 +130,7 @@ test.describe("Layout stability across results and loading states", () => {
     const before = await boxesOf(controls);
 
     await page.getByTestId("information-dashpay-sync-now").click();
-    await expect(page.getByTestId("information-dashpay-outcome")).toContainText("A DashPay pass was asked for.");
+    await expect(page.getByTestId("information-dashpay-outcome")).toContainText("Started in the background.");
     expect(await boxesOf(controls)).toEqual(before);
 
     expect(errors).toEqual([]);

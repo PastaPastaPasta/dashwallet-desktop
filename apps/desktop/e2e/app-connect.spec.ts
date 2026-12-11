@@ -29,7 +29,7 @@ test("the sheet shows the App ID, the app's unverified name and where it returns
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText("A key for “post” documents");
   await expect(rows.nth(1)).toContainText("A key that can edit your DashPay profile");
-  await expect(rows.nth(2)).toContainText("The app's owner and admins can add contracts to this group later");
+  await expect(rows.nth(2)).toContainText("It also works for contracts the app or its admins add later");
   await expect(rows.nth(2).getByTestId("connect-group-owner")).toBeVisible();
   await expect(rows.nth(2).getByTestId("connect-group-tokens")).toContainText("None");
   await expect(rows.nth(0).getByTestId("connect-critical")).toHaveCount(0);

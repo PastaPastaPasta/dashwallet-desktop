@@ -514,7 +514,7 @@ test.describe("Backups", () => {
     await expect(row).toContainText("The latest automatic backup failed");
     const year = new Date(failedAt * 1000).getUTCFullYear();
     await expect(row).toContainText(new RegExp(`Couldn't back up Main on [^.]*${year}`));
-    await expect(row).toContainText("and that DashPay Desktop can write to it.");
+    await expect(row).toContainText("and check the backup folder has free space.");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await row.getByTestId("settings-backup-failed-back-up").click();
     await expect(page.getByTestId("settings-backup-sheet")).toContainText("Back up Main");
@@ -599,7 +599,7 @@ test.describe("Backups", () => {
     await expect(page.getByTestId("settings-show-folder-error")).toContainText("The backup folder couldn't be opened.");
     await page.evaluate(() => (window.__dwFixture!.world.settings.backupFolderMissing = true));
     await page.getByTestId("settings-show-folder").click();
-    await expect(page.getByTestId("settings-show-folder-error")).toContainText("There's no backup folder yet.");
+    await expect(page.getByTestId("settings-show-folder-error")).toContainText("No backups yet.");
     // Once it opens again, the message goes.
     await page.evaluate(() => {
       const s = window.__dwFixture!.world.settings;

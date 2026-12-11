@@ -75,7 +75,7 @@ for (const theme of THEMES) {
     if (info.project.name === "chromium") await shot(page, "sh-setup-exit", theme);
     await page.getByTestId("sh-setup-continue").click();
     await expect(page.getByTestId("sh-setup-estimate")).toBeVisible();
-    await expect(page.getByTestId("sh-reservation-note")).toContainText("every coin chosen for it stays unavailable for other payments");
+    await expect(page.getByTestId("sh-reservation-note")).toContainText("Every coin chosen for your share stays reserved");
     if (info.project.name === "chromium") await shot(page, "sh-setup-coins", theme);
     await page.getByTestId("sh-setup-continue").click();
     await expect(page.getByTestId("sh-setup-step-invite")).toBeVisible();
@@ -191,7 +191,7 @@ for (const theme of THEMES) {
     await page.getByTestId("sh-read").click();
     await expect(page.getByTestId("sh-session")).toBeVisible();
     await expect(page.getByTestId("sh-join-button")).toBeVisible();
-    await expect(page.getByTestId("sh-reservation-note")).toContainText("every coin chosen for it stays unavailable for other payments");
+    await expect(page.getByTestId("sh-reservation-note")).toContainText("Every coin chosen for your share stays reserved");
     if (info.project.name === "chromium") await shot(page, "sh-join", theme);
     await page.getByTestId("sh-join-button").click();
     await expect(page.getByTestId("sh-copy")).toBeVisible();

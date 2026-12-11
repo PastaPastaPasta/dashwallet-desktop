@@ -823,7 +823,7 @@ test.describe("Receive", () => {
     await page.getByTestId("sidebar-receive").click();
     await page.getByTestId("request-message").fill("x".repeat(240));
     await page.getByTestId("request-create").click();
-    await expect(page.getByTestId("request-sheet")).toContainText("Resulting URI too long");
+    await expect(page.getByTestId("request-sheet")).toContainText("Too much text for a QR code");
   });
 
   test("an invalid amount holds the request", async ({ page }) => {
@@ -834,7 +834,7 @@ test.describe("Receive", () => {
     await expect(page.getByTestId("request-create")).toBeDisabled();
     // Zero is not "no amount": it is refused, not dropped.
     await page.getByTestId("request-amount").fill("0");
-    await expect(page.getByText("The amount must be larger than 0, or empty.")).toBeVisible();
+    await expect(page.getByText("Enter an amount above 0, or leave it empty.")).toBeVisible();
     await expect(page.getByTestId("request-create")).toBeDisabled();
   });
 });

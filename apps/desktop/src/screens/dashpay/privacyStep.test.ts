@@ -87,7 +87,7 @@ describe("PrivacyStep heading and body", () => {
       expect(html).toContain("Pay for your username");
       expect(html).not.toContain("Make your username private");
       expect(html).not.toContain('data-testid="privacy-body"');
-      expect(html).not.toContain("we recommend paying for the username from your Shielded balance");
+      expect(html).not.toContain("Paying from your Shielded balance keeps your payment activity private");
       expect(html).toContain('data-testid="pay-with-core"');
       expect(html).toContain("Funds will be traceable to your username");
       expect(html).not.toContain('data-testid="pay-with-shielded"');

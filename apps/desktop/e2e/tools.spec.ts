@@ -144,7 +144,7 @@ test.describe("Peers", () => {
     await expect(page.getByTestId("peer-detail")).toContainText("/Dash Core:23.1.2/");
     await page.getByTestId("peers-rotate").click();
     await expect(page.getByTestId("peers-notice")).toBeVisible();
-    await expect(page.getByTestId("peers-administration")).toContainText("node administration");
+    await expect(page.getByTestId("peers-administration")).toContainText("Use a Dash Core node to disconnect or ban peers");
   });
 });
 

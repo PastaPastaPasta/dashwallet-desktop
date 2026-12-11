@@ -41,7 +41,7 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
       // everything moves.
       await expect(page.getByTestId("platform-move-quote-total")).toHaveText("0.30000000 tDASH");
       await expect(page.getByTestId("platform-move-quote-duffs")).toHaveText("0.29998000 tDASH");
-      await expect(page.getByText("Everything on your Platform addresses moves to your Dash wallet.", { exact: false })).toHaveCount(0);
+      await expect(page.getByText("Everything on Platform moves to your Dash wallet", { exact: false })).toHaveCount(0);
       expect(await seriousAxeViolations(page)).toEqual([]);
       expect(errors).toEqual([]);
     });
@@ -66,7 +66,7 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
       await fontsReady(page);
       await page.screenshot({ path: artifactPath(info, `exit-confirm-checking-${theme}.png`) });
       await expect.soft(page.getByTestId("platform-move-exit-checking")).toHaveText("Checking for an unfinished move…", { timeout: 1500 });
-      await expect.soft(page.getByText("Everything on your Platform addresses moves", { exact: false })).toHaveCount(0, { timeout: 1500 });
+      await expect.soft(page.getByText("Everything on Platform moves", { exact: false })).toHaveCount(0, { timeout: 1500 });
       await page.evaluate((rows) => {
         const f = window.__dwFixture!;
         f.world.pending.platform!.activity = rows;
@@ -285,7 +285,7 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
     await page.getByTestId("source-detail-cancel").click();
     await page.getByTestId("platform-cancel-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-cancel-refused")).toContainText("Dash Platform's rules have changed");
+    await expect(page.getByTestId("platform-cancel-refused")).toContainText("Dash Platform's rules changed");
     await moveFromDetails(page);
     await expect(page.getByTestId("platform-move-exit-send")).toHaveAttribute("data-exit", "cancel");
     await page.getByTestId("platform-move-go").click();

@@ -105,7 +105,7 @@ test("D3: with the loops stopped, the card says Stopped and Sync now is held wit
   const button = c.getByTestId("information-dashpay-sync-now");
   await expect(button).toBeDisabled();
   const note = page.getByTestId("information-dashpay-sync-note");
-  await expect(note).toContainText("DashPay's sync loops are not running.");
+  await expect(note).toContainText("DashPay's sync isn't running.");
   await expect(button).toHaveAttribute("aria-describedby", (await note.getAttribute("id"))!);
   await expect(page.getByTestId("information-dashpay-rows")).toContainText("Stopped · last run");
 });

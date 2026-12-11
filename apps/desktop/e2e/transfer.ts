@@ -726,7 +726,7 @@ export const TRANSFER_STATES: TransferState[] = [
     go: async (page) => {
       await openTransfer(page, "platformToCore");
       // No address shows here: Confirm names it.
-      await expect(page.getByTestId("transfer-body")).toContainText("Dash Platform pays it to an address in your Dash wallet.");
+      await expect(page.getByTestId("transfer-body")).toContainText("Your Platform balance moves to your Dash wallet.");
       await expect(page.getByTestId("transfer-body")).not.toContainText("address below");
       await expect(page.getByTestId("transfer-whole")).toHaveText("This moves the spendable balance on your Platform addresses.");
       await expect(page.getByTestId("transfer-amount")).toHaveAttribute("readonly", "");
@@ -906,7 +906,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "pools-absent",
     go: async (page) => {
       await page.getByTestId("shortcut-transfer").click();
-      await expect(page.getByTestId("transfer-unavailable")).toHaveText(/neither Shielded nor Platform addresses/);
+      await expect(page.getByTestId("transfer-unavailable")).toHaveText(/Shielded and Platform aren't available in this version/);
       await expect(page.getByTestId("transfer-from")).toHaveCount(0);
     },
   },

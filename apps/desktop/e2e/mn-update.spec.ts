@@ -71,7 +71,7 @@ for (const theme of THEMES) {
     await page.getByTestId(`mn-row-${HOME}`).click();
     await page.getByTestId("mn-more").click();
     await page.getByTestId("mn-more-operator").click();
-    await expect(page.getByTestId("mn-operator-intro")).toContainText("This wallet derives your operator key");
+    await expect(page.getByTestId("mn-operator-intro")).toContainText("Send these from your node");
     await expect(page.getByTestId("mn-operator-replace")).toBeVisible();
     await expect(page.getByTestId("mn-operator-end")).toBeVisible();
     await shot(page, "operator-self-run", theme);
@@ -79,9 +79,9 @@ for (const theme of THEMES) {
     await page.getByTestId(`mn-row-${CLUB}`).click();
     await page.getByTestId("mn-more").click();
     await page.getByTestId("mn-more-operator").click();
-    await expect(page.getByTestId("mn-operator-intro")).toContainText("Your operator signs these with the operator key");
+    await expect(page.getByTestId("mn-operator-intro")).toContainText("Your operator sends these from the server");
     // Its owner key is added but the wallet lacks the registration: the sheet says why it can't replace the operator.
-    await expect(page.getByTestId("mn-operator-reason")).toContainText("Changing keys needs this masternode's registration");
+    await expect(page.getByTestId("mn-operator-reason")).toContainText("This wallet doesn't hold this masternode's registration");
     await expect(page.getByTestId("mn-operator-change-keys")).toHaveCount(0);
     await shot(page, "operator-hosted", theme);
   });
@@ -187,7 +187,7 @@ for (const theme of THEMES)
     await page.getByTestId(`mn-row-${HOME}`).click();
     await page.getByTestId("mn-change-keys").click();
     const error = page.getByTestId("mn-change-preview-error");
-    await expect(error).toContainText("was sent but hasn't reached the masternode list yet");
+    await expect(error).toContainText("was sent but hasn't confirmed");
     await expect(error).toContainText("abandon it in Activity");
     await expect(page.getByTestId("mn-change-unsent")).toHaveCount(0);
     await fontsReady(page);
@@ -220,7 +220,7 @@ for (const theme of THEMES)
 
 test("Send again of a change saved behind a sent one: the sent line, in the sheet and in In progress (#438)", async ({ page }) => {
   const errors = await open(page, "mn-update-saved-behind-sent");
-  const SENT = "was sent but hasn't reached the masternode list yet";
+  const SENT = "was sent but hasn't confirmed";
   await page.getByTestId(`mn-row-${HOME}`).click();
   await page.getByTestId("mn-change-keys").click();
   await page.getByTestId("mn-change-unsent-passphrase").fill(FIXTURE_PASSPHRASE);
@@ -249,7 +249,7 @@ test("Send again words the refusal from the operations read after it, not the ca
   });
   await page.getByTestId("mn-change-unsent-passphrase").fill(FIXTURE_PASSPHRASE);
   await page.getByTestId("mn-change-unsent-resend").click();
-  await expect(page.getByTestId("mn-change-unsent-error")).toContainText("was sent but hasn't reached the masternode list yet");
+  await expect(page.getByTestId("mn-change-unsent-error")).toContainText("was sent but hasn't confirmed");
   expect(errors.filter((e) => !e.includes("not in the list yet"))).toEqual([]);
 });
 

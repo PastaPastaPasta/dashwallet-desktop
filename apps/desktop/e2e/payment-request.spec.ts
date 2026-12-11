@@ -84,7 +84,7 @@ test("IOS-049 a merchant that does not acknowledge: sent, and said so", async ({
   await confirmAndSend(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
   await openResultDetails(page);
-  await expect(page.getByTestId("pay-result-note")).toContainText("the merchant may not have been notified");
+  await expect(page.getByTestId("pay-result-note")).toContainText("the merchant may not have been told");
 });
 
 test("IOS-049 an already paid request, and each failure, offer no payment", async ({ page }) => {

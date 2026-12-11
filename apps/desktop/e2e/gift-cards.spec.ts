@@ -276,10 +276,10 @@ test("without a price, a quote the Dash wallet can't pay with its fee is not kep
   const short = page.getByTestId("gift-insufficient");
   // The fixture quote, 0.12345678 DASH, and its 226-duff network fee.
   await expect(short).toContainText("This costs 0.12345904 DASH with the network fee, but you have 0.05000000 DASH");
-  await expect(short).toContainText("nothing was paid");
+  await expect(short).toContainText("Nothing was paid");
   await expect(short).toContainText("Add 0.07345904 DASH");
   await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
-  await expect(page.getByText("Waiting for PiggyCards to confirm the payment quote", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("Waiting for PiggyCards to confirm the price", { exact: false })).toHaveCount(0);
   const calls = await page.evaluate(() => window.__dwFixture!.calls);
   expect(calls).toContain("gift_card_create_order");
   expect(calls).not.toContain("gift_card_delete_order");
@@ -300,7 +300,7 @@ for (const theme of THEMES) {
     await pickGroceries(page, 2500);
     await page.getByTestId("gift-quote-submit").click();
     const order = page.getByTestId("gift-order-pane");
-    await expect(order.getByTestId("gift-invoice-unverifiable")).toContainText("Waiting for PiggyCards to confirm the payment quote");
+    await expect(order.getByTestId("gift-invoice-unverifiable")).toContainText("Waiting for PiggyCards to confirm the price");
     await expect(order.getByRole("button", { name: "Refresh order" })).toHaveCount(1);
     await expect(order.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
     await page.evaluate(() => (window.__dwFixture!.world.giftCardQuoteUnconfirmed = false));
@@ -373,7 +373,7 @@ for (const network of ["testnet", "regtest"]) {
     await expect(piggyToggle(page)).not.toBeChecked();
     await piggyToggle(page).check();
     await page.getByTestId("sidebar-explore").click();
-    await expect(page.getByTestId("gift-unavailable")).toContainText("On this network, turn on CTX gift cards in Settings.");
+    await expect(page.getByTestId("gift-unavailable")).toContainText("On this network only CTX gift cards work. Turn them on in Settings.");
     expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("gift_card_account");
     await page.getByTestId("gift-unavailable").getByRole("button", { name: "Open Settings" }).click();
     await expect(ctxToggle(page)).toBeInViewport();

@@ -228,7 +228,7 @@ for (const theme of THEMES)
       await page.getByTestId("request-label").fill("Rent");
       await expect(page.getByTestId("request-include-username")).toBeDisabled();
       await expect(page.getByTestId("request-create")).toBeDisabled();
-      await expect(page.getByTestId("request-create")).toHaveAccessibleDescription("Loading username preference.");
+      await expect(page.getByTestId("request-create")).toHaveAccessibleDescription("Loading…");
       await page.getByTestId("request-form").evaluate((form) => (form as HTMLFormElement).requestSubmit());
       expect(await page.evaluate(() => window.__dwFixture!.calls.includes("create_receive_request"))).toBe(false);
       await release.evaluate((r) => r());

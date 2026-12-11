@@ -84,13 +84,13 @@ test("IOS-066: the checklist as typed, availability once valid, the contested ex
 
   await field.fill("alice");
   await expect(page.getByTestId("registration-availability")).toHaveText("Username available");
-  await expect(page.getByTestId("registration-contested")).toContainText("The Dash network must vote to approve this username");
+  await expect(page.getByTestId("registration-contested")).toContainText("The network votes on this username first");
   await page.getByTestId("registration-voting-info").click();
   await expect(page.getByTestId("voting-info")).toBeVisible();
   await page.keyboard.press("Escape");
 
   await field.fill("carol");
-  await expect(page.getByTestId("registration-availability")).toContainText("let the network vote");
+  await expect(page.getByTestId("registration-availability")).toContainText("the network votes");
   await expect(next).toBeEnabled();
 
   await field.fill(LABEL);

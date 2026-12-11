@@ -34,7 +34,7 @@ test("lists connected apps with unverified name, App ID, return host, scopes, li
   await expect(yappr.getByTestId("connected-app-approved")).not.toBeEmpty();
   await expect(yappr.getByTestId("connected-app-key")).toHaveCount(2);
   await expect(yappr.getByTestId("connected-app-key").nth(0)).toContainText("Key 6");
-  await expect(yappr.getByTestId("connected-app-key").nth(0)).toContainText("owner and admins can add contracts");
+  await expect(yappr.getByTestId("connected-app-key").nth(0)).toContainText("the app or its admins add later");
   await expect(yappr.getByTestId("connected-app-key").nth(1)).toContainText("Key 7");
   await expect(yappr.getByTestId("connected-app-key").nth(1)).toContainText("DashPay profile");
 
@@ -122,7 +122,7 @@ test("Disconnect refuses unverified key ownership with a plain error", async ({ 
   });
   await page.getByTestId("connected-app-row").nth(0).getByTestId("connected-app-disconnect").click();
   await expect(page.getByTestId("disconnect-error")).toContainText(
-    "DashPay Desktop couldn't confirm which keys on Dash Platform belong to this app, so it didn't disable any.",
+    "Couldn't tell which keys belong to this app, so it didn't disable any.",
   );
   await expect(page.getByTestId("disconnect-confirm")).toBeDisabled();
   expect(errors).toEqual([]);

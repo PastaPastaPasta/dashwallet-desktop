@@ -637,7 +637,7 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
         const d = window.__dwFixture!.world.dashpay.registrations.at(-1)!.draft;
         while (window.__dwFixture!.advanceRegistration(d));
       });
-      await expect(page.getByTestId("registration-lines")).toContainText("In the meantime you are reachable");
+      await expect(page.getByTestId("registration-lines")).toContainText("Until then, friends can find you as");
     },
   },
   "voting-instant-failed": {

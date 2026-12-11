@@ -134,7 +134,7 @@ test("MIX-SHIELD Tools ▸ Repair lists the possibly sent move, sends its coins 
   await page.getByTestId("repair-resolve-shield/0/funding").click();
   await page.getByTestId("repair-confirm-ok").click();
   await authorize(page);
-  await expect(page.getByTestId("repair-outcome")).toContainText("You can move Dash into Shielded again once it is confirmed.");
+  await expect(page.getByTestId("repair-outcome")).toContainText("You can move Dash into Shielded again once it confirms.");
   await expect(row).toHaveCount(0);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
   await page.getByTestId("coinjoin-move-shield").click();
@@ -175,7 +175,7 @@ test("IOS-057 a partial move says what moved and offers Try again", async ({ pag
   await page.getByTestId("move-mixed-confirm").click();
   await authorize(page);
   await expect(body(page)).toHaveAttribute("data-outcome", "partial");
-  await expect(page.getByTestId("move-mixed-outcome-text")).toContainText("stayed in your CoinJoin balance");
+  await expect(page.getByTestId("move-mixed-outcome-text")).toContainText("didn't move");
   await page.getByTestId("move-mixed-again").click();
   await expect(body(page)).toHaveAttribute("data-step", "confirm");
   await expect(page.getByTestId("move-mixed-transactions")).toHaveText("This takes one transaction.");
@@ -187,7 +187,7 @@ test("IOS-057 a chunk of unknown outcome keeps its coins held", async ({ page })
   await page.getByTestId("move-mixed-confirm").click();
   await authorize(page);
   await expect(body(page)).toHaveAttribute("data-outcome", "unknown");
-  await expect(page.getByTestId("move-mixed-outcome-text")).toContainText("may have reached the network");
+  await expect(page.getByTestId("move-mixed-outcome-text")).toContainText("may have gone through");
   expect(errors).toEqual([]);
 });
 

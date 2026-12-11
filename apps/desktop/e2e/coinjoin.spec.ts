@@ -470,7 +470,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("coinjoin-mix-amount")).toBeVisible();
     await page.getByTestId("mix-amount-amount").fill("2.5");
     await expect(page.getByTestId("mix-amount-line")).toContainText("Mixes until 3.00000000 tDASH is fully mixed.");
-    await expect(page.getByTestId("mix-amount-line")).toContainText("may move from your Dash wallet to Mixing");
+    await expect(page.getByTestId("mix-amount-line")).toContainText("Mixing may use up to");
     await page.getByTestId("mix-amount-start").click();
     await expect(page.getByTestId("mix-amount-line")).toContainText("Mixing started");
     expect(await page.evaluate(() => window.__dwFixture!.world.coinjoin.settings.targetAmountDash)).toBe(3);

@@ -99,7 +99,7 @@ for (const theme of THEMES) {
     await page.getByTestId("pay-route-start").click();
     const note = page.getByTestId("pay-route-finish-note");
     await expect(note).toHaveAttribute("data-auto", "true");
-    await expect(note).toContainText("Step 2 runs on its own");
+    await expect(note).toContainText("When the funds arrive, they're sent automatically");
     await fontsReady(page);
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-confirm-auto.png`), fullPage: true });
     await page.getByTestId("pay-route-go").click();
@@ -128,7 +128,7 @@ for (const theme of THEMES) {
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-confirm-checking.png`), fullPage: true });
     await page.evaluate(() => window.__dwFixture!.release("quick_unlock_policy"));
     await expect(note).toHaveAttribute("data-note", "auto");
-    await expect(note).toContainText("Step 2 runs on its own");
+    await expect(note).toContainText("When the funds arrive, they're sent automatically");
     await expect(go).toBeEnabled();
     expect(await go.boundingBox()).toEqual(before);
     expect(errors).toEqual([]);

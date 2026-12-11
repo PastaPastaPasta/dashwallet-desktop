@@ -149,7 +149,7 @@ test.describe("Pay from Platform", () => {
     await expect(page.getByTestId("platform-send-confirm-recipient")).toHaveText("0.39993500 tDASH");
     await expect(page.getByTestId("platform-send-confirm-total")).toHaveText("0.40000000 tDASH");
     await expect(page.getByText("Recipient gets, about")).toBeVisible();
-    await expect(page.getByTestId("platform-send-fee-from-amount")).toContainText("which may be more than the estimate");
+    await expect(page.getByTestId("platform-send-fee-from-amount")).toContainText("so the recipient gets a little less");
     await page.getByTestId("platform-send-go").click();
     await authorize(page);
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Sent");
@@ -166,7 +166,7 @@ test.describe("Pay from Platform", () => {
     await page.getByTestId("platform-send-go").click();
     await authorize(page);
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Waiting for Platform");
-    await expect(page.getByTestId("platform-send-outcome-text")).toContainText("Do not pay again");
+    await expect(page.getByTestId("platform-send-outcome-text")).toContainText("Don't pay again");
     await page.getByTestId("platform-send-done").click();
     await page.getByTestId("pay-address").fill(PAYEE);
     await expect(page.getByTestId("pay-problem")).toContainText("not confirmed yet");
@@ -231,7 +231,7 @@ test.describe("Pay from Platform", () => {
     await page.getByTestId("platform-send-done").click();
     await page.getByTestId("pay-address").fill("tdash1sq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h");
     await page.getByTestId("platform-send-intro").waitFor();
-    await expect(page.getByTestId("pay-problem")).toContainText("Wait for it to finish, or press Retry that payment");
+    await expect(page.getByTestId("pay-problem")).toContainText("Wait for it, or retry that same payment");
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
   });
 
@@ -556,7 +556,7 @@ test.describe("Home", () => {
     await open(page, "paddr-fund-checking");
     const row = page.getByTestId("platform-fund-checking");
     await expect(row).toContainText("Checking.");
-    await expect(row).toContainText("This may already be on Platform. Choose Check again to confirm it. If not, Check again tries to add it. If not, Check again tries to add it.");
+    await expect(row).toContainText("This may already be on Platform. Choose Check again to confirm it. If not, Check again tries to add it.");
     await expect(page.getByTestId("platform-fund-finish")).toHaveText("Check again");
     await page.getByTestId("platform-fund-finish").click();
     await authorize(page);

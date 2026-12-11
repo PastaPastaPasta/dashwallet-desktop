@@ -11,7 +11,7 @@ export const receive = {
     shielded: "Shielded",
   },
   qr: {
-    tooLong: "Resulting URI too long, try to reduce the text for label / message.",
+    tooLong: "Too much text for a QR code. Shorten the label or message.",
     failed: "Could not draw the QR code: {error}",
     ofAddress: "QR code of {address}",
   },
@@ -42,20 +42,20 @@ export const receive = {
   },
   request: {
     title: "Request payment",
-    intro: "Use this form to request payments. All fields are optional.",
+    intro: "All fields are optional.",
     label: "Label",
     amount: "Amount ({unit})",
     amountPlaceholder: "Any amount",
-    amountZero: "The amount must be larger than 0, or empty.",
+    amountZero: "Enter an amount above 0, or leave it empty.",
     message: "Message",
     includeUsername: "Include my username in this request",
     clear: "Clear",
-    loadingUsername: "Loading username preference.",
+    loadingUsername: "Loading…",
     enterAmount: "Enter an amount first.",
     create: "Create request",
     /** The phone's row that opens this form in a sheet. */
     phoneTitle: "Request an amount",
-    phoneNote: "A QR code with the amount, on a new address",
+    phoneNote: "A QR code with the amount",
   },
   sheet: {
     title: "Request payment to {to}",

@@ -97,7 +97,7 @@ test("coins still held from an earlier round: the sheet sends to the CoinJoin pa
   const errors = await open(page, "coinjoin-resume-held");
   await expect(page.getByTestId("breakdown-mixing-resume-why")).toHaveText("Coins still held");
   await tile(page).click();
-  await expect(sheet(page).getByTestId("balance-info-resume-why")).toContainText("is still held from an earlier mixing round");
+  await expect(sheet(page).getByTestId("balance-info-resume-why")).toContainText("is held from an earlier round");
   await sheet(page).getByTestId("balance-info-resume").click();
   await expect(page.getByTestId("page-coinJoin")).toBeVisible();
   await expect(page.getByTestId("coinjoin-held-note")).toBeVisible();

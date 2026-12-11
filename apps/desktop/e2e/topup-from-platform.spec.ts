@@ -158,7 +158,7 @@ for (const theme of THEMES) {
     // Until it settles the Platform source says why it can't pay.
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
     await page.getByTestId("profile-top-up").click();
-    await expect(page.getByTestId("topup-source-platform")).toContainText("This top-up hasn't gone through yet");
+    await expect(page.getByTestId("topup-source-platform")).toContainText("This top-up may still go through");
     await expect(page.getByTestId("topup-source-platform").locator("input")).toBeDisabled();
     await expect(page.getByTestId("topup-source-move-to-core")).toBeVisible();
     await shot(page, theme, "pay-with-platform-held");
