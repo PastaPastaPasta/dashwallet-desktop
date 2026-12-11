@@ -22,8 +22,6 @@ afterEach(() => {
 
 const COIN = 100_000_000;
 
-// Core alone has no strip (UX-SPEC C5): the hero is the Core amount there.
-
 /** Home with `confirmed` duffs, `mixed` of them in the CoinJoin pool, while the engine's
  * `max_spendable(Any)` reports only `spendable` of the plain coins. */
 async function home(confirmed: number, mixed: number, spendable: number) {
