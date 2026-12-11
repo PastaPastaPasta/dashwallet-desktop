@@ -10,7 +10,7 @@
 
 import type { NetworkInfo } from "../api/generated/types";
 
-const SAFETY_MARGIN_SECS = 7 * 24 * 3600;
+export const SAFETY_MARGIN_SECS = 7 * 24 * 3600;
 
 /** `[height, block time (Unix seconds)]`, both ascending. */
 const ANCHORS: Partial<Record<NetworkInfo["kind"], readonly (readonly [number, number])[]>> = {

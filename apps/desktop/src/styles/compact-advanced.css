@@ -234,7 +234,6 @@
 [data-layout="compact"] .page-tools .coin-group-header {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  flex-wrap: nowrap;
   align-items: center;
   column-gap: var(--dw-space-s);
 }

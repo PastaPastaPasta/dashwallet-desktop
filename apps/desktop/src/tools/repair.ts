@@ -9,7 +9,7 @@ import { hasCode, isAppError, type Backend } from "../api/backend";
 import { startSpvPastLock } from "../api/lockGate";
 import type { NetworkInfo, RegistrationStatus, RescanStart, RescanStatus, ShieldRepairBlocked, StuckFundingRefusalName, StuckShieldFunding, StuckTopUpFunding } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
-import { birthHeightFor, checkpointTime } from "../onboarding/birthHeight";
+import { birthHeightFor, checkpointTime, SAFETY_MARGIN_SECS } from "../onboarding/birthHeight";
 import { failureText, Model } from "../onboarding/model";
 import { REG_COPY } from "../dashpay/registration";
 import { forgetTopUp } from "../dashpay/topup";
@@ -184,7 +184,6 @@ export function parseHeight(text: string): number | null {
 
 /** Seconds per block on Dash's networks, for reading a date off the tip. */
 const BLOCK_SECS = 150;
-const WEEK_SECS = 7 * 24 * 3600;
 
 /** The tip as the sync reports it: its height and its block's time (Unix seconds). */
 export type TipClock = { height: number | null; time: number | null };
@@ -195,7 +194,7 @@ export type TipClock = { height: number | null; time: number | null };
 export function heightForDate(date: Date, network: NetworkInfo["kind"], tip: TipClock): number {
   const checkpoint = birthHeightFor(date, network);
   if (tip.height === null || tip.time === null) return checkpoint;
-  const back = Math.ceil((tip.time - (date.getTime() / 1000 - WEEK_SECS)) / BLOCK_SECS);
+  const back = Math.ceil((tip.time - (date.getTime() / 1000 - SAFETY_MARGIN_SECS)) / BLOCK_SECS);
   return Math.max(0, Math.min(checkpoint, tip.height - Math.max(0, back)));
 }
 

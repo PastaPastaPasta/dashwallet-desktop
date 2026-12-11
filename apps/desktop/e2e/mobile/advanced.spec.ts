@@ -37,7 +37,10 @@ test("Governance keeps its top bar, its tabs on one line, and its rows whole", a
   const sub = row.locator(".mg-row-sub");
   await expect(sub).toContainText("seen voting");
   expect(await sub.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-  const bars = await page.getByTestId("proposal-list").locator(".mg-votebar").evaluateAll((els) => els.map((el) => [Math.round(el.getBoundingClientRect().left), Math.round(el.getBoundingClientRect().right)].join()));
+  const bars = await page.getByTestId("proposal-list").locator(".mg-votebar").evaluateAll((els) => els.map((el) => {
+    const r = el.getBoundingClientRect();
+    return [Math.round(r.left), Math.round(r.right)].join();
+  }));
   expect(new Set(bars).size).toBe(1);
   await noSideways(page);
   expect(errors).toEqual([]);
@@ -153,7 +156,10 @@ test("Coin Selection's pills fit the screen in phone words", async ({ page }) =>
   await expect(page.getByTestId("coins-mode-tree")).toHaveText("By address");
   await expect(page.getByTestId("coins-toggle-locks")).toBeHidden();
   const width = page.viewportSize()!.width;
-  for (const id of ["coins-coinjoin", "coins-select-all"]) expect((await page.getByTestId(id).boundingBox())!.x + (await page.getByTestId(id).boundingBox())!.width).toBeLessThanOrEqual(width);
+  for (const id of ["coins-coinjoin", "coins-select-all"]) {
+    const box = (await page.getByTestId(id).boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+  }
   await page.getByTestId("coins-mode-tree").tap();
   await noSideways(page);
 });

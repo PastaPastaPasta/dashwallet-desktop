@@ -290,6 +290,12 @@ function localDate(text: string): Date | null {
   return date.getMonth() === Number(ymd[2]) - 1 && date.getDate() === Number(ymd[3]) ? date : null;
 }
 
+function rescanDate(from: RescanFrom, day: string): Date | null {
+  if (from === "month") return new Date(Date.now() - 30 * DAY_MS);
+  if (from === "year") return new Date(Date.now() - 365 * DAY_MS);
+  return from === "date" ? localDate(day) : null;
+}
+
 const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -315,22 +321,10 @@ function RescanChoices({ model, network, tip, birth }: { model: RepairModel; net
   const [day, setDay] = useState("");
   const [height, setHeight] = useState("");
   const blockLine = useBlockLine(network, tip);
-  const now = Date.now();
-  const start: number | null =
-    from === "month"
-      ? heightForDate(new Date(now - 30 * DAY_MS), network.kind, tip)
-      : from === "year"
-        ? heightForDate(new Date(now - 365 * DAY_MS), network.kind, tip)
-        : from === "date"
-          ? (() => {
-              const d = localDate(day);
-              return d ? heightForDate(d, network.kind, tip) : null;
-            })()
-          : from === "height"
-            ? parseHeight(height)
-            : from === "genesis"
-              ? 0
-              : null;
+  const date = rescanDate(from, day);
+  const start = from === "height" ? parseHeight(height) : date ? heightForDate(date, network.kind, tip) : null;
+  const startBlock = from === "birth" ? birth : start;
+  const fromGenesis = from === "genesis" || (from === "birth" && birth === null);
   const ready = from === "birth" || from === "genesis" || start !== null;
   const run = () => {
     device.haptic("light");
@@ -373,15 +367,11 @@ function RescanChoices({ model, network, tip, birth }: { model: RepairModel; net
         </label>
       )}
       <p className="placeholder-note" data-testid="repair-rescan-start">
-        {from === "birth"
-          ? birth !== null
-            ? t("tools.repair.phone.startsAt", { block: blockLine(birth) })
-            : t("tools.repair.phone.startsAtGenesis")
-          : from === "genesis"
-            ? t("tools.repair.phone.startsAtGenesis")
-            : start !== null
-              ? t("tools.repair.phone.startsAt", { block: blockLine(start) })
-              : "\u00a0"}
+        {fromGenesis
+          ? t("tools.repair.phone.startsAtGenesis")
+          : startBlock !== null
+            ? t("tools.repair.phone.startsAt", { block: blockLine(startBlock) })
+            : "\u00a0"}
       </p>
       <DashButton variant="filledBlue" size="large" data-testid="repair-rescan-start-button" disabled={model.busy || !ready} onClick={run}>
         {t("tools.repair.rescanButton")}
