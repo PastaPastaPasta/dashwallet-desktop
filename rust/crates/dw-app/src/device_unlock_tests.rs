@@ -624,6 +624,29 @@ fn a_marked_slot_whose_key_is_gone_takes_the_typed_passphrase() {
         "app.device_unlock_required",
     );
 
+    // Marked but naming a `previous` slot, which no "Add a passphrase" writes: a typed unlock
+    // leaves the index and the slot it names alone.
+    let other = format!("dw-unlock-{}", "b".repeat(32));
+    store
+        .entries
+        .lock()
+        .unwrap()
+        .insert(other.clone(), zeroize::Zeroizing::new(vec![7; 32]));
+    let mut crafted = committed.clone();
+    crafted["superseding"] = json!(true);
+    crafted["previous"] = json!({ "slot": other, "vaultId": "0b" });
+    std::fs::write(
+        data_dir(&demo).join("device-unlock.json"),
+        crafted.to_string(),
+    )
+    .expect("write index");
+    demo.ok("close_network", json!({}));
+    demo.open();
+    demo.ok("unlock", json!({ "passphrase": "stronger" }));
+    assert_eq!(index(&demo), Some(crafted));
+    assert!(store.entries.lock().unwrap().contains_key(&other));
+    store.entries.lock().unwrap().remove(&other);
+
     // Marked, it is the index removal of an "Add a passphrase" that a crash undid.
     put_back(true);
     let status = demo.ok("device_unlock_status", json!({}));

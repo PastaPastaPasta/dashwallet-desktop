@@ -149,6 +149,7 @@ let wipeAcrossLock: WipeModel | null = null;
 
 export function SecurityTab(_props: { walletId?: string | null }) {
   const t = useT();
+  const queryClient = useQueryClient();
   const lock = useLockStatus();
   const { prefs, save, problem } = useSavePrefs();
   const [sheet, setSheet] = useState<SecuritySheet>(() => (wipeAcrossLock ? "wipe" : null));
@@ -270,7 +271,10 @@ export function SecurityTab(_props: { walletId?: string | null }) {
           device={deviceLock}
           onClose={(done) => {
             setSheet(null);
-            if (done) setNotice(deviceLock ? t("settings.security.passphraseAdded") : SecurityText.passphraseChanged);
+            if (!done) return;
+            setNotice(deviceLock ? t("settings.security.passphraseAdded") : SecurityText.passphraseChanged);
+            // The wallet now asks for its passphrase: nothing in the lock status says so.
+            if (deviceLock) void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
           }}
         />
       )}

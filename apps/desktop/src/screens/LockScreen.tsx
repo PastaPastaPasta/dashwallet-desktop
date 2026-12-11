@@ -139,6 +139,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const deviceUnlock = useDeviceUnlock();
   const unlockPending = useDeviceUnlockPending();
   const deviceLock = deviceUnlock?.protected === true;
+  // A phone draws no form until it knows which one: a field for a device-protected wallet would
+  // only be refused.
+  const statusUnknown = device.info.mobile && unlockPending;
   const keyLost = deviceLock && deviceUnlock?.keyLost === true;
   const offered = useRef(false);
   // A passphrase wallet with biometric unlock on (Settings ▸ Security): Face ID or the fingerprint
@@ -178,8 +181,10 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
       // A refused key turns biometric unlock off: the button goes with it.
       void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
     }
-    // A refused device key may be a lost one: the screen then offers the recovery phrase.
-    if (!ok && secret === DEVICE_CREDENTIAL && model.code !== CANCELLED) void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+    // A refused device key may be a lost one (the screen then offers the recovery phrase), and a
+    // refused typed passphrase means the wallet is device-protected after all.
+    if (!ok && ((secret === DEVICE_CREDENTIAL && model.code !== CANCELLED) || model.code === "app.device_unlock_required"))
+      void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
     return ok;
   };
   // The listener below runs after later renders: it calls the latest `unlockWith`.
@@ -258,7 +263,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             {t("lock.mixingContinues")}
           </p>
         )}
-        {deviceLock ? (
+        {statusUnknown ? null : deviceLock ? (
           <div className="lock-form" data-testid="lock-form" data-device-lock>
             <label className="check-row lock-check">
               <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked || keyLost} onChange={(e) => setMixingOnly(e.target.checked)} />

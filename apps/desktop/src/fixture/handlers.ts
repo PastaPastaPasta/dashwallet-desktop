@@ -323,6 +323,7 @@ function checkCredential(w: World, credential: CredentialSpec, purposes: GrantPu
     throw fail("vault.credential_required", "every payment needs authentication");
   switch (credential.kind) {
     case "passphrase": {
+      refuseTyped(w);
       if (credential.passphrase !== w.passphrase) {
         // As `unlock` counts a wrong passphrase.
         const failedAttempts = w.lock.failedAttempts + 1;
@@ -1052,6 +1053,7 @@ export const HANDLERS: Handlers = {
     const { world } = ctx;
     if (world.lock.state === "noVault") throw fail("vault.no_vault", "no vault");
     if (!world.lock.encrypted) throw fail("vault.not_encrypted", "vault not encrypted");
+    refuseTyped(world);
     // DEC-134: a wrong old passphrase counts like a wrong unlock and revokes nothing.
     checkCredential(world, { kind: "passphrase", passphrase: oldPassphrase }, []);
     if (newPassphrase === "") throw fail("vault.passphrase_rejected", "the passphrase is empty");

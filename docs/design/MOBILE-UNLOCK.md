@@ -249,11 +249,17 @@ shared `open_slot_b`, so there is one implementation.
   deleted. The removal is written through (the directory is synced) before
   the keys are deleted, so this needs the file system to lose a synced
   removal, or the screen lock to be removed while marked. Once a typed
-  passphrase opens the vault, that index and its slots are removed (in a
-  settled session), so a later key-state error can't make the slot answer
-  for the vault again. Disclosed limit: a recovery onto the device lock that
-  is refused at its prompt restores the previous slot unmarked; a marked slot
-  whose "Add a passphrase" had landed then reads as key lost until the
+  passphrase opens the vault through `unlock` or `unlock_mixing_only`, that
+  index and its slot are removed (in a settled session), so a later
+  key-state error can't make the slot answer for the vault again. Other typed
+  credentials (`unlock_for`, a grant, the console) leave it for the next
+  unlock. A marked index that also names a `previous` slot is never one "Add
+  a passphrase" wrote, and is left alone with the slots it names. Disclosed
+  limit: a recovery onto the device lock that is refused at its prompt, or
+  whose phrase does not match, restores the previous slot unmarked. That
+  matters only for a marked slot whose key is still present (a marked
+  keyless slot resolves to no slot, so it is never a recovery's previous):
+  its "Add a passphrase" had landed, so it then reads as key lost until the
   recovery phrase restores it.
 - A label the index no longer names (a corrupt index, a create killed during
   its prompt) stays in the store as an orphan that opens nothing.

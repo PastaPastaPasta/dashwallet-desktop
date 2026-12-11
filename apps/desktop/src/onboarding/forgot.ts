@@ -148,7 +148,7 @@ export class ForgotPassphraseModel extends Model {
     } catch (e) {
       this.#dropSecrets();
       // A mismatch, or a phone prompt that was closed or refused: back to the phrase, which went.
-      if (hasCode(e, "vault.recovery_mismatch") || (isAppError(e) && e.code.startsWith("app.device_unlock_"))) {
+      if (hasCode(e, "vault.recovery_mismatch") || (isAppError(e) && e.code.startsWith("app.device_unlock_") && e.code !== "app.device_unlock_restart")) {
         this.error = failureText(e);
         this.#go("phrase");
       } else this.#fail(failureText(e));

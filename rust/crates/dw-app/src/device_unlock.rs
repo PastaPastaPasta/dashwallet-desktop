@@ -930,7 +930,11 @@ impl DeviceUnlock {
             let dir = dir.to_owned();
             move || read_index(&dir, SlotKind::Device)
         };
-        let marked = |i: &Index, id: &str| i.superseding && i.slot_of(id) == Some(&*i.slot);
+        // "Add a passphrase" marks an index with no `previous`; any other is left alone, with the
+        // slots it names.
+        let marked = |i: &Index, id: &str| {
+            i.superseding && i.previous.is_none() && i.slot_of(id) == Some(&*i.slot)
+        };
         let Some(label) = blocking(read)
             .await?
             .filter(|i| marked(i, &id))
