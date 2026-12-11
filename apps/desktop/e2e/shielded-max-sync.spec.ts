@@ -114,14 +114,17 @@ test.describe("Pay from Shielded: Max", () => {
     await expect(page.getByTestId("transfer-continue")).toBeEnabled();
   });
 
-  test("Max to a Dash address quotes an unshield to it", async ({ page }) => {
+  test("Max to a Dash address includes the withdrawal and payment fees", async ({ page }) => {
     await openPay(page, "funded");
     await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
     await page.getByTestId("pay-max").click();
-    await expect(page.getByTestId("pay-amount")).not.toHaveValue("");
+    await expect(page.getByTestId("pay-amount")).toHaveValue("1.24723808");
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     expect(await callsOf(page, "shielded_send_quote")).toBe(0);
-    expect(await callsOf(page, "unshield_quote")).toBeGreaterThanOrEqual(2);
+    expect(await callsOf(page, "unshield_quote")).toBe(0);
+    expect(await callsOf(page, "send_route_quote")).toBeGreaterThanOrEqual(2);
+    await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId("pay-route-total")).toContainText("1.25000000");
   });
 
   test("says why when the balance does not cover the fee, and fills nothing", async ({ page }) => {
