@@ -1,24 +1,29 @@
 // The one-time price disclosure (MP-01, rates-engine §1): no request is made before it was seen. A
 // new wallet sees it on onboarding's last step; a 0.1 install that opens Mainnet sees it once as a
-// Home card. Either way the answer is saved with `disclosed`, so neither shows again. Test networks
-// never fetch, so neither shows there.
+// Home card. Either way the answer is saved with `disclosed`, so neither shows again. Testnet shows
+// Mainnet's price (display only), so a phone's onboarding asks there too; a desktop on Testnet and
+// the local test networks never ask.
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { NetworkInfo, RatesSettings } from "../api/generated/types";
 import { keys, useBackend } from "../api/queries";
+import { device } from "../app/device";
 import { DashButton } from "../components/basics";
 import { currencyName, firstCurrency } from "../format/fiat";
 import { useT } from "../i18n";
 import { useRates } from "./rates";
 
-/** The disclosure is still owed: Mainnet, prices on, and never seen. */
+/** Onboarding asks on Mainnet, and on Testnet on a phone, where reviewers try the wallet. */
+const asksOn = (network: NetworkInfo) => network.kind === "mainnet" || (network.kind === "testnet" && device.info.mobile);
+
+/** The disclosure is still owed: a network that asks, prices on, and never seen. */
 export function useRatesConsent(network: NetworkInfo) {
   const b = useBackend();
   const client = useQueryClient();
   const view = useRates().data;
   const settings = view?.settings;
-  const needed = network.kind === "mainnet" && !!settings && settings.enabled && !settings.disclosed;
+  const needed = asksOn(network) && !!settings && settings.enabled && !settings.disclosed;
   const currency = firstCurrency(settings?.currency, b.regionLocale);
   /** Saves the answer; a failed save leaves prices off (nothing was disclosed), so it is not shown. */
   const answer = async (on: boolean) => {
@@ -51,7 +56,7 @@ export function RatesConsentCard({ network }: { network: NetworkInfo }) {
   const t = useT();
   const consent = useRatesConsent(network);
   const [busy, setBusy] = useState(false);
-  if (!consent.needed) return null;
+  if (!consent.needed || network.kind !== "mainnet") return null;
   const answer = (on: boolean) => {
     setBusy(true);
     void consent.answer(on).finally(() => setBusy(false));

@@ -13,7 +13,7 @@ import type { TxRow } from "../src/api/generated/types";
 // stale, volatile and unavailable lines, discreet mode, the one-time disclosure (Home card,
 // onboarding's last step), Settings ▸ General ▸ Local currency, and Activity with the transaction
 // detail (the value now, and the price stamp a payment was first seen with). Prices are Mainnet's;
-// the testnet scenarios show none.
+// Testnet shows them too (`fiat-testnet`), unstamped; the other testnet scenarios never disclosed.
 
 async function open(page: Page, scenario: string, theme: Theme = "light") {
   const errors = trackPageErrors(page);
@@ -193,13 +193,19 @@ test.describe("Settings ▸ General ▸ Local currency", () => {
     expect(await world(page, (w) => w.rates.requests)).toBe(1);
   });
 
-  test("on testnet the switch says test coins have no price", async ({ page }) => {
+  test("on testnet the switch asks for Mainnet's price, and the hero shows it", async ({ page }) => {
     await openSettings(page, "funded");
     await page.getByTestId("settings-currency-on").check();
     await expect.poll(() => world(page, (w) => w.rates.settings)).toEqual({ enabled: true, currency: "USD", disclosed: true });
-    await expect(page.getByTestId("settings-currency-status")).toContainText("Test coins have no price");
-    await expect(page.getByTestId("settings-currency-refresh")).toHaveCount(0);
-    expect(await world(page, (w) => w.rates.requests)).toBe(0);
+    await expect(page.getByTestId("settings-currency-status")).not.toContainText("no price");
+    await expect(page.getByTestId("settings-currency-refresh")).toBeVisible();
+  });
+
+  test("testnet with a price: the hero shows fiat, and no row carries a price stamp", async ({ page }) => {
+    await open(page, "fiat-testnet");
+    const home = await totals(page);
+    await expect(page.getByTestId("hero-fiat")).toHaveText(fiatText(home.total, "49.0967", "USD", "en-US")!);
+    expect(await world(page, (w) => w.wallets[0].rows.filter((r) => r.fiatThen).length)).toBe(0);
   });
 
   for (const theme of THEMES) {

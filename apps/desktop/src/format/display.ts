@@ -2,12 +2,20 @@
 // is never cut short: Home shows the exact amount, trailing zeros trimmed to the Decimal places
 // setting, two by default (`compact`). The engine's `NetworkInfo.unitName` names DASH
 // only; the other units' names come from `unitName` here, as dash-qt's `BitcoinUnits::name`.
+//
+// A phone shortens (W4), decided here and nowhere else: `brief` balances (Home, list rows, what is
+// available) to 2 decimals from one coin and 4 below, never to zero, with the whole amount one tap
+// away; `exact` payment amounts (confirm, sent) keep every duff, with only trailing zeros trimmed, so
+// amount + fee always reads as the total. A Decimal places setting above 2 is a chosen precision
+// and `brief` keeps it. A window shows every amount exactly, as before: `brief` is `compact` and
+// `exact` is `full` there.
 
 import { useMemo } from "react";
 import type { DisplayUnit, NetworkInfo, UiSettings } from "../api/generated/types";
 import { useUi } from "../app/ui";
 import { t } from "../i18n";
-import { compact, formatWithUnit, full, masked, unitName, type Chain, type Unit } from "./amount";
+import { device } from "../app/device";
+import { brief, compact, formatWithUnit, full, masked, unitName, type Chain, type Unit } from "./amount";
 
 export const UNIT_OF: Record<DisplayUnit, Unit> = { dash: "DASH", milliDash: "mDASH", microDash: "uDASH", duffs: "duffs" };
 
@@ -28,6 +36,14 @@ export interface Display {
   name: string;
   full(duffs: number, signed?: boolean): string;
   compact(duffs: number, signed?: boolean): string;
+  /** A balance as a list or a hero shows it: shortened on a phone, `compact` in a window. */
+  brief(duffs: number, signed?: boolean): string;
+  /** A payment's amount (confirm, sent): every duff, trailing zeros trimmed on a phone; `full` in a window. */
+  exact(duffs: number, signed?: boolean): string;
+  /** `brief` may drop digits here: the whole amount is one tap away. */
+  shortens: boolean;
+  /** A phone's amount policy is in force (shortened balances, masked where Home's eye hides them). */
+  phone: boolean;
   masked(): string;
   withUnit(duffs: number): string;
   /** An amount field's placeholder and its refusal of text that is not an amount. */
@@ -43,17 +59,24 @@ export function decimalPlaces(n: number): number {
   return Math.min(8, Math.max(2, Math.trunc(n) || 2));
 }
 
-export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, network: NetworkInfo): Display {
+export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, network: NetworkInfo, phone: boolean = device.info.mobile): Display {
   const unit = UNIT_OF[prefs.unit];
   const chain = chainOf(network);
   const duffs = prefs.unit === "duffs";
+  const places = decimalPlaces(prefs.decimalDigits);
+  const shorten = (amount: number, signed = false) => brief(amount, signed, unit, places > 2 ? places : null);
+  const short = (amount: number, signed = false) => compact(amount, signed, unit, places);
   return {
+    brief: phone ? shorten : short,
+    exact: phone ? (amount, signed = false) => compact(amount, signed, unit, 2) : (amount, signed = false) => full(amount, signed, unit),
+    shortens: phone && places < 8,
+    phone,
     unit: prefs.unit,
     amountUnit: unit,
     chain,
     name: unitName(unit, chain),
     full: (amount, signed = false) => full(amount, signed, unit),
-    compact: (amount, signed = false) => compact(amount, signed, unit, decimalPlaces(prefs.decimalDigits)),
+    compact: short,
     masked: () => masked(undefined, unit),
     withUnit: (amount) => formatWithUnit(unit, amount, false, "standard", chain),
     placeholder: duffs ? "0" : "0.00",

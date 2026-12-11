@@ -23,6 +23,8 @@ import { useUi } from "../app/ui";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../fiat/entry";
 import { FiatLine, useFiat } from "../fiat/rates";
 import { useDisplay } from "../format/display";
+import { useQuietPools } from "../format/quietPools";
+import { EmptyArt } from "../components/emptyArt";
 import { useT } from "../i18n";
 import { useHeldAddress } from "../payments/hold";
 import { addressSendsOff, MAINNET_OFF_COPY } from "../platform/mainnetOff";
@@ -445,9 +447,16 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
       {requests.isError ? (
         <p className="form-problem">{t("receive.list.loadFailed", { error: errorMessage(requests.error) })}</p>
       ) : rows.length === 0 ? (
-        <p className="placeholder-note" data-testid="requests-empty">
-          {requests.isPending ? t("receive.list.loading") : t("receive.list.empty")}
-        </p>
+        <>
+          {!requests.isPending && (
+            <CompactOnly>
+              <EmptyArt id="requests" size={48} />
+            </CompactOnly>
+          )}
+          <p className="placeholder-note" data-testid="requests-empty">
+            {requests.isPending ? t("receive.list.loading") : t("receive.list.empty")}
+          </p>
+        </>
       ) : (
         <div className="card-l1 table-card">
           <table className="data-table" data-testid="requests-table">
@@ -475,7 +484,7 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
                       <span className="text-secondary">{t("receive.list.noAmount")}</span>
                     ) : (
                       <>
-                        <bdi dir="ltr">{shown.full(r.amount)}</bdi>
+                        <bdi dir="ltr">{shown.exact(r.amount)}</bdi>
                         <FiatLine fiat={fiat} duffs={r.amount} hidden={discreet} className="request-fiat" testId={`request-fiat-${r.id}`} />
                       </>
                     )}
@@ -509,9 +518,11 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
   const [pool, setPool] = useState<"dash" | "platform" | "shielded">("dash");
   const platform = usePlatformAddresses(walletId);
   const shielded = useShieldedSyncInfo(walletId);
+  // A phone leaves out Platform while it holds nothing and the wallet has no identity (quietPools.ts).
+  const quiet = useQuietPools(walletId);
   const selector = (
     <div className="segmented receive-selector" role="group" aria-label={t("receive.selector.label")}>
-      {(["dash", "platform", "shielded"] as const).map((p) => (
+      {(["dash", "platform", "shielded"] as const).filter((p) => !(p === "platform" && quiet.platform && pool !== "platform")).map((p) => (
         <button
           type="button"
           key={p}

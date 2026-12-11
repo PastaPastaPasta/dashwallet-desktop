@@ -16,7 +16,9 @@ import { SheetErrorBoundary } from "../components/ErrorBoundary";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
 import { pendingCoreDuffs, pendingShortfall } from "../format/spendable";
-import { useT } from "../i18n";
+import { t, useT } from "../i18n";
+import { CompactOnly } from "../components/adaptive";
+import { InfoTip } from "../components/InfoTip";
 import { corePools, known } from "../format/homeBalance";
 import { isSyncing } from "../format/sync";
 import { useModel } from "../onboarding/model";
@@ -122,6 +124,13 @@ function useAmount(network: NetworkInfo) {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   return (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
+}
+
+/** The ends' balances: shortened on a phone, as Home shows them; exact in a window. */
+function useBalanceAmount(network: NetworkInfo) {
+  const shown = useDisplay(network);
+  const discreet = useUi((s) => s.discreet);
+  return (duffs: number) => (discreet ? shown.masked() : `${shown.phone ? shown.brief(duffs) : shown.full(duffs)} ${shown.name}`);
 }
 
 function balanceOf(pool: Pool, pools: Pools): number | null {
@@ -320,6 +329,12 @@ const INTRO: Record<RouteId, { readonly text: string; testId?: string }> = {
   },
 };
 
+/** How a route's move works, behind a phone's ⓘ: the intro there says only what it is for. */
+const HOW: Partial<Record<RouteId, () => string>> = {
+  coreToShielded: () => t("transfer.how.coreToShielded"),
+  coreToPlatform: () => t("transfer.how.coreToPlatform"),
+};
+
 /** The form of a route funded by an amount (every route but Platform → Dash wallet and Mixing). */
 function AmountForm({ t, route, pools, why, network, walletId, status }: { t: TransferModel; route: AmountRouteId; pools: Pools; why: string | null; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
   const tr = useT();
@@ -394,6 +409,14 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
     >
       <p className="sheet-text" data-testid={INTRO[route].testId}>
         {INTRO[route].text}
+        {HOW[route] && (
+          <CompactOnly>
+            {" "}
+            <InfoTip label={tr("transfer.how.label")} title={tr("transfer.how.title")} testId="transfer-how">
+              <p className="sheet-text" data-testid="transfer-how-text">{HOW[route]!()}</p>
+            </InfoTip>
+          </CompactOnly>
+        )}
       </p>
       {why && (
         <p className="field-hint" role="status" id={`${id}-why`} data-testid="transfer-unavailable">
@@ -570,7 +593,7 @@ function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | n
 }
 
 function TransferForm({ t, pools, network, walletId, status }: { t: TransferModel; pools: Pools; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
-  const fmt = useAmount(network);
+  const balanceFmt = useBalanceAmount(network);
   const routeNow = t.route;
   const receive = useTransferReceive(t, routeNow, walletId, network);
   if (t.awaitingDefault)
@@ -604,7 +627,7 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
   const off = route === "platformToCore" && !routeActive(route, t.flows) ? platformToCoreOff(pools) : null;
   return (
     <>
-      <TransferEndpoints t={t} pools={pools} fmt={fmt} receive={receive} />
+      <TransferEndpoints t={t} pools={pools} fmt={balanceFmt} receive={receive} />
       {t.from === "mixed" ? (
         <MixedTransfer t={t} pools={pools} walletId={walletId} status={status} />
       ) : route === "unsupported" ? (

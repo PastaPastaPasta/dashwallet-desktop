@@ -3202,6 +3202,21 @@ select.verbatim,
   font-variant-numeric: tabular-nums;
 }
 
+/* The confirm sheet's credential area is one block a phone sets apart; a window lays it out as before. */
+.confirm-credential {
+  display: contents;
+}
+
+/* The sent state's check mark is the phone's (compact-money.css). */
+.success-mark {
+  display: none;
+}
+
+/* The other currency at zero, before an amount is typed: a phone shows it (compact-money.css). */
+.amount-secondary.is-zero {
+  display: none;
+}
+
 .field-hint > .field-hint {
   display: block;
 }

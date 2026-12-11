@@ -94,9 +94,14 @@ export const activity = {
   invalidSource: {
     notice:
       "A payment of {amount} to {recipient} didn't go through. The Dash it used came from an incoming transaction that was never valid, so DashPay Desktop dropped the payment.",
+    /** A phone says it short (W4); Details says why. */
+    "notice@mobile": "A payment of {amount} to {recipient} didn't go through. Your Dash is back.",
     /** Two or more. */
     noticeSeveral: {
       other: "{count} payments didn't go through. The Dash they used came from an incoming transaction that was never valid, so DashPay Desktop dropped them.",
+    },
+    "noticeSeveral@mobile": {
+      other: "{count} payments didn't go through. Your Dash is back.",
     },
     details: "Details",
     dismiss: "Dismiss",

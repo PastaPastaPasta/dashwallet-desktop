@@ -12,7 +12,7 @@ export const rates = {
     turnOff: "Turn off",
     ok: "OK",
   },
-  testOnly: "Test coins have no price: prices are fetched only while Mainnet is open.",
+  testOnly: "Coins on a local test network have no price: prices are fetched only while Mainnet or Testnet is open.",
   lastFailed: "Last update failed at {time}.",
   updated: "Updated {time} from {source}.",
   overHalfHour: "Prices are over 30 minutes old.",

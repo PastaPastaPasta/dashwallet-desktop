@@ -50,7 +50,7 @@ function offReason(world: World): Extract<RatesView["state"], { kind: "off" }>["
   const s = world.rates.settings;
   if (!s.enabled) return "disabled";
   if (!s.disclosed) return "notDisclosed";
-  if (world.launch.network.kind !== "mainnet") return "notMainnet";
+  if (world.launch.network.kind !== "mainnet" && world.launch.network.kind !== "testnet") return "notMainnet";
   return null;
 }
 
@@ -123,7 +123,8 @@ export function ratesHandlers(): Handlers {
   };
 }
 
-// Scenarios (MP-01): on mainnet, since test coins have no price; the testnet scenarios stay fiat-free.
+// Scenarios (MP-01): on mainnet. Testnet shows Mainnet's price too (display only, no stamps); the
+// testnet scenarios stay fiat-free because their disclosure was never seen, except `fiat-testnet`.
 
 const at = (agoSecs: number) => now() - agoSecs;
 
@@ -180,10 +181,20 @@ function stamped(w: World): World {
 /** `w` on Mainnet with a fresh USD price, as the `fiat` scenario. */
 export const withPrices = (w: World): World => priced(w, {});
 
+/** `w` on its own network (Testnet) with Mainnet's fresh USD price, disclosed: what a phone shows
+ * there (display only; only Mainnet stamps rows). */
+export function withTestnetPrices(w: World): World {
+  const prices = ctxPrices(120);
+  w.rates = { ...newRatesWorld(), settings: { enabled: true, currency: "USD", disclosed: true }, cached: prices, serves: prices, lastAttemptAt: at(120), lastSuccessAt: at(120) };
+  return w;
+}
+
 export function ratesScenarios<T>(base: (t: T) => World) {
   return {
     /** Mainnet with a fresh USD price: the hero, the breakdown and the rows show fiat. */
     fiat: (t: T) => priced(base(t), {}),
+    /** Testnet with Mainnet's fresh USD price: fiat everywhere, rows unstamped (only Mainnet stamps). */
+    "fiat-testnet": (t: T) => withTestnetPrices(base(t)),
     /** Two hours since the last price: shown with the stale warning. */
     "fiat-stale": (t: T) => priced(base(t), { cached: ctxPrices(7200), lastAttemptAt: at(60), lastAttemptFailed: true, lastSuccessAt: at(7200), serves: null }),
     /** The price moved more than half since the one before. */

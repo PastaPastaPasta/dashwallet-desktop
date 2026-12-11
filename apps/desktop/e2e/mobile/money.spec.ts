@@ -64,7 +64,7 @@ for (const theme of ["light", "dark"] as Theme[]) {
       await expect(page.getByTestId("pay-paste")).toBeVisible();
       await expect(page.getByTestId("pay-scan-open")).toBeVisible();
       for (const id of ["pay-contacts", "pay-address-book", "pay-myself", "pay-scan-screen", "pay-scan-image", "pay-subtract-fee"]) await expect(page.getByTestId(id)).toBeHidden();
-      await expect(page.getByTestId("pay-from-fold")).toContainText("Dash wallet");
+      await expect(page.getByTestId("pay-from-fold")).toContainText("Dash");
       await expect(page.getByTestId("pay-options-fold")).toBeVisible();
       const scan = (await page.getByTestId("pay-scan-open").boundingBox())!;
       expect(Math.min(scan.width, scan.height)).toBeGreaterThanOrEqual(44);
@@ -143,7 +143,7 @@ for (const theme of ["light", "dark"] as Theme[]) {
       await page.getByTestId("pay-confirm-passphrase").fill("demo");
       await page.getByTestId("pay-confirm-send").tap();
       await expect(page.getByTestId("pay-result-sent")).toBeVisible();
-      await expect(page.getByTestId("pay-result-to")).toContainText(ADDRESS);
+      await expect(page.getByTestId("pay-result-to")).toHaveText(`To ${ADDRESS.slice(0, 8)}…${ADDRESS.slice(-7)}`);
       await shot(page, info, theme, "08-sent");
       await page.getByTestId("pay-result-view").tap();
       await expect(page.getByTestId("page-activity")).toBeVisible();

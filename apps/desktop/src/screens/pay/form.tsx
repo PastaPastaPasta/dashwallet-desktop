@@ -6,10 +6,12 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import { keys, useBackend, useBalance } from "../../api/queries";
+import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { AmountText, DashButton } from "../../components/basics";
+import { InfoTip } from "../../components/InfoTip";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../../fiat/entry";
 import type { useDisplay } from "../../format/display";
 import { pendingCoreDuffs, pendingShortfall } from "../../format/spendable";
@@ -161,6 +163,7 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
   clearRef.current = clear;
   const scope = useRef(0);
   const mounted = useRef(true);
+  const clearOnDone = useRef(false);
   const lastKey = useRef(key);
   if (lastKey.current !== key) {
     lastKey.current = key;
@@ -181,7 +184,11 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
     // `null`: a notice, which leaves the form as it was.
     const settled = (o: Outcome | null) => {
       if (!live()) return;
-      if (o && o.kind !== "failed") clearRef.current();
+      // A phone keeps the form as it was behind the sent sheet until that sheet is dismissed.
+      if (o && o.kind !== "failed") {
+        if (o.kind === "sent" && device.info.mobile) clearOnDone.current = true;
+        else clearRef.current();
+      }
       setConfirm(null);
     };
     return { live, settled };
@@ -238,6 +245,10 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
       if (stored?.kind !== "result") return;
       const o = acknowledge(key, stored.attempt);
       if (!o) return;
+      if (clearOnDone.current) {
+        clearOnDone.current = false;
+        clearRef.current();
+      }
       if (o.kind !== "failed") {
         void draft.close();
         void client.invalidateQueries({ queryKey: keys.coinsAll(walletId) });
@@ -476,6 +487,7 @@ export function AmountFields({
   subtractFee,
   onSubtractFee,
   inputRef,
+  dock = false,
 }: {
   shown: Shown;
   amount: ReturnType<typeof usePayAmount>;
@@ -488,6 +500,8 @@ export function AmountFields({
   subtractFee: boolean;
   onSubtractFee: (on: boolean) => void;
   inputRef?: Ref<HTMLInputElement>;
+  /** A recipient is set: a phone's keypad comes up. */
+  dock?: boolean;
 }) {
   const t = useT();
   const { fiat } = amount;
@@ -500,13 +514,20 @@ export function AmountFields({
         (available !== undefined || fiat.toggle.shown) && (
           <>
             <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" />
-            {available !== undefined && <span className="pay-available">{t("pay.form.availableLine", { label: availableLabel(coins), amount: shown.full(available), unit: shown.name })}</span>}
+            {available !== undefined && (
+              <span className="pay-available" data-testid="pay-available">
+                {shown.phone && coins === "any"
+                  ? t("pay.form.availableShort", { amount: fiat.discreet ? shown.masked() : shown.brief(available), unit: shown.name })
+                  : t("pay.form.availableLine", { label: availableLabel(coins), amount: shown.phone ? (fiat.discreet ? shown.masked() : shown.brief(available)) : shown.full(available), unit: shown.name })}
+              </span>
+            )}
             {available !== undefined && pending > 0 && (
               <span className="pay-available-pending">
                 <span className="pay-available-dot"> · </span>
                 {t("common.pendingAmount", { amount: shown.withUnit(pending) })}
               </span>
             )}
+            {available !== undefined && shown.phone && !fiat.discreet && <AvailableInfo shown={shown} available={available} pending={pending} />}
           </>
         )
       }
@@ -522,6 +543,7 @@ export function AmountFields({
           <AmountInput
             {...p}
             inputRef={inputRef}
+            dock={dock}
             data-testid="pay-amount"
             value={fiat.value}
             autoComplete="off"
@@ -541,6 +563,23 @@ export function AmountFields({
   );
 }
 
+
+/** A phone's ⓘ after the available line: the exact amount, and what is still arriving. */
+function AvailableInfo({ shown, available, pending }: { shown: Shown; available: number; pending: number }) {
+  const t = useT();
+  return (
+    <InfoTip label={t("pay.form.availableInfo.open")} title={t("pay.form.availableInfo.title")} testId="pay-available-info">
+      <p className="sheet-text" data-testid="pay-available-exact">
+        {t("pay.form.availableInfo.available", { amount: shown.withUnit(available) })}
+      </p>
+      {pending > 0 && (
+        <p className="sheet-text" data-testid="pay-available-pending">
+          {t("pay.form.availableInfo.pending", { amount: shown.withUnit(pending) })}
+        </p>
+      )}
+    </InfoTip>
+  );
+}
 
 /** The fee line, or what holds the payment back; then Review. */
 export function PayFooter({

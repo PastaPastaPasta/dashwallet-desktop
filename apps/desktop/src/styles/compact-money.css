@@ -229,6 +229,12 @@
   stroke-linejoin: round;
 }
 
+/* At rest and empty, the line under the field says what it takes (a username, an address, on
+   Mainnet another crypto's too); focus opens the suggestions in its place. */
+[data-layout="compact"] .pay-recipient:not(:focus-within):not(:has(.is-picked)) .pay-scan-hint.is-resting {
+  opacity: 1;
+}
+
 /* ------------------------------------------------------------------ Send: the amount */
 
 /* The amount is the page's centre: large and centred, the other unit live under it, then Max and
@@ -328,6 +334,44 @@
 
 [data-layout="compact"] .pay-amount-main .amount-entry .dash-button-tintedBlue:not(:disabled) {
   background: var(--dw-c-button-tinted-blue-background);
+}
+
+/* The other currency always shows under the amount, at zero before one is typed (W4). */
+[data-layout="compact"] .amount-secondary.is-zero {
+  display: block;
+  color: var(--dw-role-text-tertiary);
+}
+
+/* What can be sent, on one line; what is pending, and the exact amount, behind the ⓘ. */
+[data-layout="compact"] .pay-amount-main .field-hint .pay-available-pending {
+  display: none;
+}
+
+[data-layout="compact"] .pay-amount-main .field-hint .pay-available {
+  display: inline;
+}
+
+[data-layout="compact"] .info-tip {
+  display: inline-grid;
+  place-items: center;
+  width: var(--compact-tap);
+  height: var(--compact-tap);
+  margin-block: calc((var(--compact-tap) - 1lh) / -2);
+  margin-inline-start: calc(var(--dw-space-xxs) - (var(--compact-tap) - 20px) / 2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-text-link);
+  vertical-align: middle;
+}
+
+[data-layout="compact"] .info-tip svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
 }
 
 /* ------------------------------------------------------------------ Send: From and Options */
@@ -795,6 +839,60 @@
   letter-spacing: 0.01em;
 }
 
+/* The facts are the amount, To, the fee and the total; the question the title already asks gives way. */
+[data-layout="compact"] .confirm-question:not(.is-accept) {
+  display: none;
+}
+
+/* The address in groups of four: a group never breaks, and no group is left alone at the end. */
+[data-layout="compact"] .address-chunks {
+  display: inline;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+[data-layout="compact"] .address-chunk {
+  margin-inline-end: 0.4em;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .address-tail {
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .address-tail > .address-chunk:last-child {
+  margin-inline-end: 0;
+}
+
+[data-layout="compact"] .confirm .phone-disclosure-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  margin-top: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .confirm .phone-disclosure-body[hidden] {
+  display: none;
+}
+
+/* How the payment is authorised: one block apart from the facts, for the device prompt to replace. */
+[data-layout="compact"] .confirm-credential {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+  padding-top: var(--dw-space-m);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .confirm-credential:not(:has(input, .loading-state)) {
+  padding-top: 0;
+  border-top: 0;
+}
+
+[data-layout="compact"] .confirm-credential > .form-problem:empty {
+  display: none;
+}
+
 [data-layout="compact"] .confirm .sheet-actions {
   position: sticky;
   bottom: calc(-1 * (var(--dw-space-l) + var(--safe-bottom)));
@@ -817,8 +915,52 @@
   height: 72px;
 }
 
-[data-layout="compact"] .result-sent > svg {
-  animation: compact-result-in 360ms var(--compact-ease) both;
+/* Sent: a check in a ring, drawn in (W4), in place of the history's up arrow. */
+[data-layout="compact"] .result-sent > img {
+  display: none;
+}
+
+[data-layout="compact"] .result-sent > .success-mark {
+  display: block;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-layout="compact"] .success-mark-ring {
+  fill: var(--dw-role-success-tint);
+  stroke: var(--dw-role-success);
+  stroke-width: 2.5;
+  transform-origin: 50% 50%;
+  animation: compact-success-ring 200ms var(--compact-ease) both;
+}
+
+[data-layout="compact"] .success-mark-check {
+  stroke: var(--dw-role-success);
+  stroke-width: 4;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: compact-success-check 220ms 120ms var(--compact-ease) both;
+}
+
+@keyframes compact-success-ring {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+
+@keyframes compact-success-check {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+[data-layout="compact"] .result-fiat {
+  margin-top: calc(-1 * var(--dw-space-xxs));
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
 }
 
 [data-layout="compact"] .result-to {
@@ -835,19 +977,15 @@
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
-@keyframes compact-result-in {
-  from {
-    opacity: 0;
-    transform: scale(0.6);
-  }
-  60% {
-    opacity: 1;
-    transform: scale(1.08);
-  }
+/* One primary (Done) and one link (View details): the fee and txid are in the transaction. */
+[data-layout="compact"] [data-testid="pay-result-view"] {
+  min-height: var(--compact-tap);
+  background: transparent;
+  color: var(--dw-role-text-link);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-layout="compact"] .result-sent > svg {
+  [data-layout="compact"] :is(.success-mark-ring, .success-mark-check) {
     animation: none;
   }
 }
@@ -1052,6 +1190,19 @@
   grid-column: 1 / -1;
   display: flex;
   gap: var(--dw-space-xs);
+}
+
+/* No requests yet: a drawing and one line saying what they are for. */
+[data-layout="compact"] .requests > .empty-state-art {
+  display: block;
+  margin: var(--dw-space-m) auto var(--dw-space-xs);
+  color: var(--dw-role-text-tertiary);
+}
+
+[data-layout="compact"] .requests > .empty-state-art + [data-testid="requests-empty"] {
+  max-width: 28ch;
+  margin-inline: auto;
+  text-align: center;
 }
 
 /* ------------------------------------------------------------------ Transfer */
