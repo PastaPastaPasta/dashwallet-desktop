@@ -161,12 +161,12 @@ function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: stri
           <bdi dir="ltr">{balanceText(row, show.discreet, show.masked)}</bdi>
         </DetailRow>
         <DetailRow label={t("tokens.detail.tokenId")} testId="token-id">
-          <CopyValue value={row.tokenId} label={t("tokens.detail.tokenId")} mono truncate />
+          <CopyValue value={row.tokenId} label={t("tokens.detail.tokenId")} mono truncate line />
         </DetailRow>
         {token && (
           <>
             <DetailRow label={t("tokens.detail.contract")} testId="token-contract">
-              <CopyValue value={token.contractId} label={t("tokens.detail.contract")} mono truncate />
+              <CopyValue value={token.contractId} label={t("tokens.detail.contract")} mono truncate line />
             </DetailRow>
             <DetailRow label={t("tokens.detail.position")}>{String(token.position)}</DetailRow>
             <DetailRow label={t("tokens.detail.decimals")} testId="token-decimals">

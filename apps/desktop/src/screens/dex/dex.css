@@ -735,3 +735,11 @@
 .dex-detail-rows {
   display: grid;
 }
+
+/* A deposit address and its copy icon on one line. */
+.dex-copyable {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  min-width: 0;
+}

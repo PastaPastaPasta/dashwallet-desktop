@@ -12,7 +12,8 @@ import { fileErrorText, saveText } from "../../app/files";
 import { navigate } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { DataList } from "../../components/DataList";
-import { CopyValue, middleTruncate } from "../../components/detail";
+import { AddressLine } from "../../components/AddressLine";
+import { CopyValue } from "../../components/detail";
 import { addressBookEmpty, type AddressBookStep } from "../../components/emptyStates";
 import { EmptyState, focusWhenIdle, LoadingState } from "../../components/history";
 import { QrCode, QrPlaceholder } from "../../components/qr";
@@ -110,7 +111,7 @@ function AddressList({
                 header: t("tools.addressBook.columns.address"),
                 className: "mono address-cell",
                 cell: (e) => <bdi>{e.address}</bdi>,
-                phoneCell: (e) => <bdi className="mono">{middleTruncate(e.address)}</bdi>,
+                phoneCell: (e) => <AddressLine address={e.address} />,
                 phone: "subtitle",
               },
               { id: "actions", header: t("tools.addressBook.columns.actions"), headerHidden: true, className: "row-actions", cell: actions, phone: "none" },

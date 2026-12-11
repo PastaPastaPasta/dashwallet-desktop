@@ -379,3 +379,22 @@
   line-height: var(--dw-type-footnote-line);
   text-overflow: ellipsis;
 }
+
+/* Swap: a destination, deposit or refund address, or a transaction id, takes one line (AddressLine)
+   beside its label. */
+[data-layout="compact"] .page-swap .detail-value:has(> .address-line) {
+  min-width: 0;
+}
+
+[data-layout="compact"] .page-swap .detail-value > .address-line {
+  justify-content: flex-start;
+}
+
+/* Tools ▸ Address book: each address on one line under its label. */
+[data-layout="compact"] .page-tools :has(> .address-line) {
+  min-width: 0;
+}
+
+[data-layout="compact"] .page-tools .address-line {
+  justify-content: flex-start;
+}

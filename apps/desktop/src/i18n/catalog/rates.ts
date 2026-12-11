@@ -11,7 +11,7 @@ export const rates = {
   unavailable: "Prices unavailable",
   staleTitle: "Price from {time}, may be out of date",
   reason: {
-    neverFetched: "Prices have not been fetched yet.",
+    neverFetched: "No prices yet.",
     failed: "Couldn't get prices. Trying again in a few minutes.",
     expired: "Prices are over a day old, so none are shown.",
     noCurrency: "Choose a local currency in Settings ▸ General.",

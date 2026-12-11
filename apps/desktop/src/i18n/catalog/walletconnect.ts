@@ -2,7 +2,7 @@ import type { Tree } from "../core";
 
 export const walletconnect = {
   title: "WalletConnect",
-  enable: "Enable experimental WalletConnect",
+  enable: "WalletConnect (experimental)",
   mainnetUnavailable: "WalletConnect is available on testnet only.",
   notConfigured: "WalletConnect is not configured.",
   notConfiguredHint: "Set DW_WALLETCONNECT_PROJECT_ID before launching DashPay Desktop to connect to the relay.",

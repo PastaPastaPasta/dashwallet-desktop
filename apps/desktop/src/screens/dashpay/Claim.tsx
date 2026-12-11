@@ -187,7 +187,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
               </p>
               <p className="registration-line claim-recipient-id">
                 <span className="claim-label">{CLAIM_COPY.confirm.recipientId}</span>{" "}
-                <CopyValue value={recipient.identity} action={tr("dashpay.claim.confirm.copyIdentityId")} mono truncate />
+                <CopyValue value={recipient.identity} action={tr("dashpay.claim.confirm.copyIdentityId")} mono truncate line />
               </p>
             </>
           )}

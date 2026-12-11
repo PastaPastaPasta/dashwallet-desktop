@@ -949,7 +949,7 @@
   pointer-events: none;
 }
 
-/* The rules: a tick or a cross in a dot as each is met or missed. */
+/* The rules a typed name breaks: a cross in a red dot each. */
 [data-layout="compact"] .registration-rules {
   gap: var(--dw-space-xs);
   padding: var(--dw-space-m) var(--dw-space-l);
@@ -977,10 +977,6 @@
 [data-layout="compact"] .registration-rules li[data-passed]::before {
   -webkit-mask: var(--rc-glyph-check) center / 14px no-repeat;
   mask: var(--rc-glyph-check) center / 14px no-repeat;
-}
-
-[data-layout="compact"] .registration-rules li[data-passed="true"]::before {
-  background: var(--dw-role-success);
 }
 
 [data-layout="compact"] .registration-rules li[data-passed="false"]::before {
@@ -1661,4 +1657,35 @@
 [data-layout="compact"] .edit-profile-picture[data-upload="off"] [data-testid="edit-profile-file"],
 [data-layout="compact"] .edit-profile-picture[data-upload="off"] [data-testid="edit-profile-file-hint"] {
   display: none;
+}
+
+/* An identity id, token id or key beside its copy icon (CopyValue `line`): one line that takes the
+   room the icon leaves, whole when it fits, its middle elided when not. */
+[data-layout="compact"] .copy-value-line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+[data-layout="compact"] .copy-value-line > .address-line {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  font-size: inherit;
+}
+
+/* My QR's link: one line under the code, beside its copy icon. */
+[data-layout="compact"] .add-contact-qr-footer:has(.address-line) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  block-size: auto;
+}
+
+[data-layout="compact"] .add-contact-qr-footer .add-contact-link-text:has(> .address-line) {
+  display: block;
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
 }

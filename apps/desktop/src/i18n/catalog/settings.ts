@@ -21,7 +21,7 @@ export const settings = {
       light: "Light until the next start.",
       dark: "Dark until the next start.",
     },
-    unit: "Unit to show amounts in",
+    unit: "Unit",
     decimals: "Decimal places",
     subtractFee: "Subtract fee from amount",
     language: "Language",
@@ -46,7 +46,7 @@ export const settings = {
     wallet: "Wallet",
     spendUnconfirmedChange: "Spend unconfirmed change",
     dust: "Dust attack protection",
-    dustOn: "Hide received coins at or under a threshold",
+    dustOn: "Hide small received coins",
     dustThreshold: "Threshold (duffs)",
     /** A phone's dust threshold choice. */
     dustDuffs: "{amount} duffs",
@@ -58,7 +58,7 @@ export const settings = {
   },
   currency: {
     title: "Local currency",
-    switchLabel: "Show values in local currency",
+    switchLabel: "Show values",
     emptyList: "The list of currencies fills after the first update.",
     noMatch: "No currency matches the search.",
     throttled: "Prices were just updated. Try again in a moment.",
@@ -73,7 +73,7 @@ export const settings = {
   privacy: {
     title: "Privacy",
     contactPictures: "Load contact pictures",
-    usernameInRequests: "Include my username in payment requests",
+    usernameInRequests: "Username in payment requests",
   },
   updates: {
     title: "Updates",
@@ -335,7 +335,7 @@ export const settings = {
       title: "Help and source",
       issues: "Report a problem",
       /** About's and More's link to the same public issues page, beside Report a problem, which composes the report. */
-      issueTracker: "Open the issue tracker",
+      issueTracker: "Issue tracker",
       issuesHint: "Reports are public. Never include your recovery phrase, passphrase or private keys, and never send them to anyone who asks.",
         "issuesHint@mobile": "Reports are public: never include your recovery phrase or keys.",
       sourceCode: "Source code",
@@ -419,7 +419,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     lockedAutomatically: "Locked automatically.",
     lockedMixingContinues: "Locked automatically. Mixing continues.",
     privacy: "Privacy",
-    autohideBalance: "Hide balances when the app starts",
+    autohideBalance: "Hide balances at start",
     payments: "Payments",
     requireAuthentication: "Ask for my passphrase for every payment",
     /** A device-protected wallet's: `method` is "Face ID", "fingerprint", "passcode". */

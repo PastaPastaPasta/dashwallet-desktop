@@ -4935,18 +4935,6 @@ select.verbatim,
   align-items: center;
 }
 
-.settings-not-yet {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--dw-space-xxxs);
-  max-width: none;
-}
-
-.settings-not-yet + .settings-not-yet {
-  padding-top: var(--dw-space-s);
-  border-top: 1px solid var(--dw-role-separator);
-}
-
 .settings-select {
   padding: var(--dw-space-xs) var(--dw-space-sm);
   border: 1px solid var(--dw-role-field-stroke);
@@ -6296,12 +6284,8 @@ button.bell-row-open:focus-visible {
   content: "•";
 }
 
-.registration-rules li[data-passed="true"] {
-  color: var(--dw-role-text-primary);
-}
-
-.registration-rules li[data-passed="true"]::before {
-  content: "✓";
+.registration-rules:empty {
+  display: none;
 }
 
 .registration-rules li[data-passed="false"] {
@@ -8870,11 +8854,6 @@ details[open]:not(.row-menu) > summary::before,
 /* A selected row's tint under its "Ends in" chip keeps the text at AA, as a contact row's (axe). */
 .mg-row .chip-warning {
   background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card);
-}
-
-.mg-names-intro {
-  max-width: var(--dw-layout-form-max-width);
-  margin: 0 0 var(--dw-space-m);
 }
 
 .mg-tally {
