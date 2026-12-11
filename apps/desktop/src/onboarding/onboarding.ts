@@ -65,8 +65,8 @@ export const OnboardingText = {
   },
 };
 
-type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "createVault" | "generateMnemonic" | "checkMnemonic" | "importWallet" | "authorize" | "revokeGrant"> &
-  Partial<Pick<Backend, "enrollBiometricUnlock">>;
+type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "createVault" | "generateMnemonic" | "checkMnemonic" | "importWallet"> &
+  Partial<Pick<Backend, "setPinBiometric">>;
 
 /** A number in [0, 1) from the system's CSPRNG. */
 const systemRandom = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
@@ -593,14 +593,10 @@ export class OnboardingModel extends Model {
   /** Turns on the new PIN wallet's biometric (the phone's prompt shows now). A refusal leaves it
    * off: the wallet opens with the PIN, and Security turns it on later. */
   async #enroll(credential: string) {
-    if (!this.api.enrollBiometricUnlock) return;
-    let grant: string | null = null;
     try {
-      grant = (await this.api.authorize({ kind: "changeCredential" }, null, { kind: "passphrase", passphrase: credential })).id;
-      await this.api.enrollBiometricUnlock(grant);
-      grant = null;
+      await this.api.setPinBiometric?.(credential, true);
     } catch {
-      if (grant) this.api.revokeGrant(grant).catch(() => undefined);
+      // Cancelled or refused: the PIN alone.
     }
   }
 

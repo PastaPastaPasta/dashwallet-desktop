@@ -34,9 +34,14 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
   const id = useId();
   const queryClient = useQueryClient();
   const status = useDeviceUnlock();
-  const available = (device.info.capabilities.biometrics || status?.biometrics === true) && !!b.enrollBiometricUnlock && !!b.removeBiometricUnlock;
+  // A PIN wallet's biometric item goes on and off with the PIN itself (`setPinBiometric`).
+  const pin = isPinWallet(status);
+  const hasBiometric = device.info.capabilities.biometrics || status?.biometrics === true;
+  const available = hasBiometric && (pin ? !!b.setPinBiometric : !!b.enrollBiometricUnlock && !!b.removeBiometricUnlock);
   const on = status === null ? null : status.biometricUnlock;
   const [asking, setAsking] = useState(false);
+  /** What the PIN sheet sets the biometric to. */
+  const [target, setTarget] = useState(true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // The passphrase check counts as an attempt, as every vault passphrase prompt does (D12).
@@ -49,7 +54,23 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
     queryClient.setQueriesData({ queryKey: ["deviceUnlock"] }, next);
     void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
   };
+  const setWithPin = async (credential: string) => {
+    if (!available || !b.setPinBiometric) return false;
+    setProblem(null);
+    let next: DeviceUnlockStatus | null = null;
+    const ok = await lock.attempt(credential, async (c) => {
+      next = await b.setPinBiometric!(c, target);
+    });
+    if (next) settled(next);
+    else void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+    if (ok && mounted.current) {
+      device.haptic("success");
+      setAsking(false);
+    }
+    return ok;
+  };
   const turnOn = async (passphrase: string) => {
+    if (pin) return void (await setWithPin(passphrase));
     if (!available) return;
     setProblem(null);
     let grant: string | null = null;
@@ -86,7 +107,6 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
     }
   };
   // A PIN wallet's switch is the biometric's own name ("Face ID"), as the phone's settings name it.
-  const pin = isPinWallet(status);
   const title = pin ? biometricName(t) : biometricLabel(t);
   // A phone without a biometric, or a wallet without a passphrase, has nothing to turn on: no row.
   if (!available || !encrypted) return null;
@@ -102,8 +122,9 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
           disabled={busy || on === null}
           aria-describedby={hint ? `${id}-hint` : undefined}
           onChange={(e) => {
-            if (!e.target.checked) return void turnOff();
+            if (!e.target.checked && !pin) return void turnOff();
             setProblem(null);
+            setTarget(e.target.checked);
             setAsking(true);
             void lock.load();
           }}
@@ -155,6 +176,7 @@ let wipeAcrossLock: WipeModel | null = null;
 
 export function SecurityTab(_props: { walletId?: string | null }) {
   const t = useT();
+  const queryClient = useQueryClient();
   const lock = useLockStatus();
   const { prefs, save, problem } = useSavePrefs();
   const [sheet, setSheet] = useState<SecuritySheet>(() => (wipeAcrossLock ? "wipe" : null));
@@ -296,7 +318,10 @@ export function SecurityTab(_props: { walletId?: string | null }) {
           device={deviceLock}
           onClose={(done) => {
             setSheet(null);
-            if (done) setNotice(deviceLock ? t("settings.security.passphraseAdded") : SecurityText.passphraseChanged);
+            if (!done) return;
+            setNotice(deviceLock ? t("settings.security.passphraseAdded") : SecurityText.passphraseChanged);
+            // The wallet asks for its new passphrase now: the device status changed with it.
+            void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
           }}
         />
       )}

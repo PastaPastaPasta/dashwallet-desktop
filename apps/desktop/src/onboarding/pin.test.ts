@@ -2,7 +2,7 @@
 // sheet's refusal for a PIN, and onboarding's Set PIN and "Use Face ID?".
 
 import { describe, expect, it } from "vitest";
-import { isPinCredential, isPinWallet, PIN_LENGTH, pinCredential } from "../app/pin";
+import { isPinCredential, isPinWallet, isWellFormedPin, PIN_LENGTH, pinCredential } from "../app/pin";
 import { authRefusal } from "../screens/pay/model";
 import { LockModel } from "./lock";
 import { OnboardingModel } from "./onboarding";
@@ -12,94 +12,117 @@ const PIN = "123456";
 const WORDS = PHRASE.split(" ");
 
 describe("the PIN's credential marker", () => {
-  it("is six digits, and only a marker made from six digits reads as one", () => {
+  it("is six digits, and only the marker reads as one", () => {
     expect(PIN_LENGTH).toBe(6);
     const marker = pinCredential(PIN);
     expect(isPinCredential(marker)).toBe(true);
     expect(isPinCredential(PIN)).toBe(false);
     expect(isPinCredential(null)).toBe(false);
-    expect(isPinCredential(`${marker}7`)).toBe(false);
-    for (const bad of ["12345", "1234567", "12a456", ""]) expect(() => pinCredential(bad)).toThrow();
+    expect(isWellFormedPin(PIN)).toBe(true);
+    for (const bad of ["12345", "1234567", "12a456", ""]) expect(isWellFormedPin(bad)).toBe(false);
   });
 
   it("a PIN wallet is the status's `pin`", () => {
+    const status = { available: true, reason: null, biometrics: true, protected: true, keyLost: false, biometricUnlock: true, pin: true, pinWaitSecs: null };
     expect(isPinWallet(null)).toBe(false);
-    expect(isPinWallet({ available: true, reason: null, biometrics: true, protected: true, keyLost: false, biometricUnlock: true, pin: true } as never)).toBe(true);
-    expect(isPinWallet({ available: true, reason: null, biometrics: true, protected: true, keyLost: false, biometricUnlock: false })).toBe(false);
+    expect(isPinWallet(status)).toBe(true);
+    expect(isPinWallet({ ...status, pin: false })).toBe(false);
   });
 });
 
-function lockedWorld(failedAttempts = 0): FakeWorld {
+function lockedWorld(): FakeWorld {
   const world = new FakeWorld();
   world.passphrase = pinCredential(PIN);
-  world.status = status({ state: "locked", failedAttempts, walletsWithSecrets: [WALLET_A] });
-  if (failedAttempts > 0) world.lastFailureAt = world.clock;
+  world.status = status({ state: "locked", walletsWithSecrets: [WALLET_A] });
   return world;
 }
 
-describe("the lock model with a PIN", () => {
-  it("a wrong PIN says nothing while attempts are many, and counts only the last three", async () => {
+async function lockModel(world: FakeWorld) {
+  const model = new LockModel(world, world.now);
+  await model.load();
+  return model;
+}
+
+describe("the lock model with a PIN (docs/design/MOBILE-UNLOCK.md, App PIN error codes)", () => {
+  it("a wrong PIN says nothing while attempts are many", async () => {
     const world = lockedWorld();
-    const model = new LockModel(world, world.now);
-    await model.load();
+    const model = await lockModel(world);
+    world.unlockErrors = [appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: null })];
     expect(await model.unlock(pinCredential("000000"), false)).toBe(false);
     expect(model.pin).toBe(true);
     expect(model.message).toBeNull();
-    expect(model.failedAttempts).toBe(1);
   });
 
-  it("a wait after a wrong PIN is no sentence: the screen counts it down", async () => {
-    const world = lockedWorld(2);
-    const model = new LockModel(world, world.now);
-    await model.load();
+  it("counts the last three attempts", async () => {
+    const world = lockedWorld();
+    const model = await lockModel(world);
+    world.unlockErrors = [appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 2 })];
     expect(await model.unlock(pinCredential("000000"), false)).toBe(false);
+    expect(model.message).toBe("2 attempts left");
+  });
+
+  it("a wait is no sentence: the screen counts it down", async () => {
+    const world = lockedWorld();
+    const model = await lockModel(world);
+    world.unlockErrors = [appError("app.pin_wait", { kind: "retryAfter", secs: 60 })];
+    expect(await model.unlock(pinCredential(PIN), false)).toBe(false);
     expect(model.retryAt).not.toBeNull();
+    expect(model.blocked).toBe(true);
+    expect(model.message).toBeNull();
+  });
+
+  it("a destroyed PIN leaves only the recovery phrase", async () => {
+    const world = lockedWorld();
+    const model = await lockModel(world);
+    world.unlockErrors = [appError("app.pin_destroyed")];
+    expect(await model.unlock(pinCredential("000000"), false)).toBe(false);
+    expect(model.disabled).toBe(true);
     expect(model.message).toBeNull();
   });
 
   it("the right PIN opens the vault", async () => {
     const world = lockedWorld();
-    const model = new LockModel(world, world.now);
-    await model.load();
+    const model = await lockModel(world);
     expect(await model.unlock(pinCredential(PIN), false)).toBe(true);
   });
 
   it("a typed passphrase still reads as before", async () => {
     const world = lockedWorld();
-    const model = new LockModel(world, world.now);
-    await model.load();
+    const model = await lockModel(world);
     expect(await model.unlock("wrong", false)).toBe(false);
     expect(model.pin).toBe(false);
     expect(model.message).toMatch(/^Wrong passphrase\./);
   });
 });
 
-describe("the confirm sheet's refusal of a PIN", () => {
-  const wrong = (failedAttempts: number, retryAfterSecs = 0) => appError("vault.wrong_passphrase", { kind: "wrongPassphrase", failedAttempts, retryAfterSecs });
-
+describe("a sheet's refusal of a PIN", () => {
   it("is silent while many attempts are left, then counts the last three", () => {
-    expect(authRefusal(wrong(1), true)).toEqual({ kind: "wrongPassphrase", text: "", waitSecs: 0 });
-    expect(authRefusal(wrong(6), true)).toEqual({ kind: "wrongPassphrase", text: "2 attempts left", waitSecs: 0 });
-    expect(authRefusal(wrong(7), true)).toMatchObject({ text: "1 attempt left" });
+    expect(authRefusal(appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: null }))).toEqual({ kind: "wrongPassphrase", text: "", waitSecs: 0 });
+    expect(authRefusal(appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 1 }))).toEqual({ kind: "wrongPassphrase", text: "1 attempt left", waitSecs: 0 });
   });
 
   it("a wait is its seconds, not a sentence", () => {
-    expect(authRefusal(wrong(3, 60), true)).toEqual({ kind: "wrongPassphrase", text: "", waitSecs: 60 });
+    expect(authRefusal(appError("app.pin_wait", { kind: "retryAfter", secs: 360 }))).toEqual({ kind: "wrongPassphrase", text: "", waitSecs: 360 });
+  });
+
+  it("a biometric the operation cannot take leaves the pad, silent", () => {
+    for (const code of ["app.pin_required", "app.pin_biometric_changed", "app.pin_biometric_unavailable"] as const)
+      expect(authRefusal(appError(code))).toEqual({ kind: "wrongPassphrase", text: "", waitSecs: 0 });
   });
 
   it("a passphrase's refusal reads as before", () => {
-    expect(authRefusal(wrong(1), false)).toMatchObject({ text: expect.stringMatching(/passphrase/i) });
+    expect(authRefusal(appError("vault.wrong_passphrase", { kind: "wrongPassphrase", failedAttempts: 1, retryAfterSecs: null }))).toMatchObject({ text: expect.stringMatching(/passphrase/i) });
   });
 });
 
-/** A phone with no vault yet, whose backend can turn on the biometric unlock. */
+/** A phone with no vault yet, whose backend turns a PIN wallet's biometric on (`setPinBiometric`). */
 function phoneWorld() {
   const world = new FakeWorld();
   const enrolled: string[] = [];
   const api = Object.assign(world, {
-    enrollBiometricUnlock: async (grantId: string) => {
-      enrolled.push(grantId);
-      return { available: true, reason: null, biometrics: true, protected: true, keyLost: false, biometricUnlock: true };
+    setPinBiometric: async (pin: string, on: boolean) => {
+      if (on) enrolled.push(pin);
+      return { available: true, reason: null, biometrics: true, protected: true, keyLost: false, biometricUnlock: on, pin: true, pinWaitSecs: null };
     },
   });
   return { world, api, enrolled };
@@ -128,7 +151,7 @@ describe("onboarding with a PIN", () => {
     await solve(model);
     expect(model.step).toBe("done");
     expect(world.creates).toEqual([pinCredential(PIN)]);
-    expect(enrolled).toHaveLength(1);
+    expect(enrolled).toEqual([pinCredential(PIN)]);
     expect(model.keepsVaultChoice).toBe(false);
   });
 
@@ -152,9 +175,9 @@ describe("onboarding with a PIN", () => {
     expect(model.step).toBe("showPhrase");
   });
 
-  it("a biometric that fails to turn on leaves the PIN wallet made, and revokes its grant", async () => {
+  it("a biometric that fails to turn on leaves the PIN wallet made", async () => {
     const { world, api } = phoneWorld();
-    api.enrollBiometricUnlock = async () => {
+    api.setPinBiometric = async () => {
       throw appError("app.device_unlock_cancelled");
     };
     world.passphrase = pinCredential(PIN);
@@ -165,7 +188,6 @@ describe("onboarding with a PIN", () => {
     model.confirmWrittenDown();
     await solve(model);
     expect(model.step).toBe("done");
-    expect(world.revoked).toHaveLength(1);
   });
 
   it("Back from Use Face ID? drops the PIN and asks for it again", async () => {

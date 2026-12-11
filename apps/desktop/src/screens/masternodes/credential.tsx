@@ -112,7 +112,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     try {
       return await b.authorize(purpose, walletId, credential);
     } catch (e) {
-      const refusal = isAppError(e) ? authRefusal(e, isPinCredential(secret)) : { kind: "other" as const };
+      const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
       if (pin && refusal.kind !== "other") {
         // A cancelled or failed biometric, or a wrong PIN: the pad takes it from here.
         setAskAnyway(true);

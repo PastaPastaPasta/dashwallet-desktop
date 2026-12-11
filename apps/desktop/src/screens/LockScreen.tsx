@@ -5,7 +5,8 @@
 
 import { useBackSuspended } from "../app/navigation";
 import { useCompact } from "../app/layout";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
 import type { LockOutcome, NetworkInfo } from "../api/generated/types";
@@ -20,7 +21,7 @@ import { CopyValue, DetailRow } from "../components/detail";
 import { PassphrasePrompt } from "../components/passphrase";
 import { Sheet } from "../components/sheet";
 import { useT, type Translate } from "../i18n";
-import { LockModel, LockoutPolicy } from "../onboarding/lock";
+import { LockModel } from "../onboarding/lock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import { isPinWallet, pinCredential } from "../app/pin";
 import { PinDots, PinKeys, useCountdown, usePinEntry } from "../components/PinPad";
@@ -158,10 +159,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const fieldShown = !biometric || typing;
   // The phone's prompt leads: its emblem, a greeting and the method's name, no field yet.
   const welcome = promptCredential !== null && !typing;
-  // A phone with a biometric unlock keeps its keyboard down until the field is tapped, and so
-  // does a phone that has not yet heard whether it has one.
-  // A phone never focuses a secret field by itself: it waits for the user's tap (a field focused
-  // at mount may never raise WKWebView's keyboard).
+  // A phone never focuses a secret field by itself: it waits for the user's tap. On iOS WKWebView
+  // takes no keys into a field a script focused (no input session, no keyboard), while the field
+  // still reads as focused; Android follows the same rule, so neither raises a keyboard unasked.
   const keyboardWaits = device.info.mobile;
   // No attempt is taken during a wait, nor after eight failures; then Forgot passphrase is
   // the way on.
@@ -173,6 +173,12 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     if (!blocked && !keyboardWaits) field.current?.focus();
     else if (disabled) root.current?.querySelector<HTMLElement>('[data-testid="lock-forgot"]')?.focus();
   }, [blocked, covered, disabled, keyboardWaits]);
+
+  /** "Use passphrase instead": the field, focused within the tap, the one focus iOS types into. */
+  const typePassphrase = () => {
+    flushSync(() => setTyping(true));
+    field.current?.focus();
+  };
 
   /** One attempt. */
   const unlockWith = async (secret: string): Promise<boolean> => {
@@ -226,12 +232,19 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     await unlockWith(promptCredential);
   };
 
+  const statusWaitSecs = pinWallet ? (deviceUnlock?.pinWaitSecs ?? null) : null;
+  const statusWaitAt = useMemo(() => (statusWaitSecs ? Date.now() + statusWaitSecs * 1000 : null), [statusWaitSecs]);
+  const pinWait = useCountdown(pinWallet ? (model.retryAt ?? statusWaitAt) : null);
   const pinEntry = usePinEntry({
-    onComplete: (pin) => unlockWith(pinCredential(pin)),
-    disabled: !pinWallet || covered || model.working || blocked,
+    onComplete: async (pin) => {
+      const ok = await unlockWith(pinCredential(pin));
+      // The PIN's own wait and whether it is gone are the phone's (`pinWaitSecs`, `keyLost`).
+      if (!ok) void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+      return ok;
+    },
+    disabled: !pinWallet || covered || model.working || blocked || pinWait !== null,
     active: pinWallet && !covered,
   });
-  const pinWait = useCountdown(pinWallet ? model.retryAt : null);
   const biometricKey = useBiometricKey(() => void promptUnlock());
 
   // One Scan to pay (it keeps the page it opened Pay over): a tile in a phone's thumb zone, a button
@@ -252,11 +265,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     );
   if (pinWallet) {
     // After the last attempt the PIN and biometric are gone: only the recovery phrase opens it.
-    const gone = model.disabled;
-    // A wait is a countdown; once it is over, the last few attempts are counted.
-    const left = LockoutPolicy.attemptsRemaining(model.failedAttempts);
-    const lastFew = model.failedAttempts > 0 && left <= 3 ? t("lock.pin.attemptsLeft", { count: left }) : null;
-    const lineError = pinWait ?? (model.code === CANCELLED ? null : (model.message ?? lastFew));
+    const gone = model.disabled || deviceUnlock?.keyLost === true;
+    // A wait is a countdown; a wrong PIN says only how many attempts are left, and only the last few.
+    const lineError = pinWait ?? (model.code === CANCELLED ? null : model.message);
     return (
       <div ref={root} className="lock-screen" role="dialog" aria-modal="true" aria-labelledby="lock-title" data-testid="lock-screen" data-unlock="pin" inert={covered}>
         <div className="pin-lock">
@@ -306,7 +317,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
           </div>
           {!gone && (
             <div className="pin-lock-pad">
-              <PinKeys entry={pinEntry} disabled={model.working || blocked} biometric={biometric ? biometricKey : null} testId="lock-pin" />
+              <PinKeys entry={pinEntry} disabled={model.working || blocked || pinWait !== null} biometric={biometric ? biometricKey : null} testId="lock-pin" />
             </div>
           )}
         </div>
@@ -426,7 +437,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             </DashButton>
           )}
           {biometric && !typing && (
-            <DashButton variant="tintedWhite" data-testid="lock-use-passphrase" onClick={() => setTyping(true)}>
+            <DashButton variant="tintedWhite" data-testid="lock-use-passphrase" onClick={typePassphrase}>
               {t("lock.device.usePassphrase")}
             </DashButton>
           )}

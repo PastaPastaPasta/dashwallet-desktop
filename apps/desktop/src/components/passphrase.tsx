@@ -3,7 +3,7 @@
 // onboarding unlock step. Each keeps the typed text only in its fields and clears them after
 // every submit.
 
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { passphraseStrength, STRENGTH_NAME, STRENGTHS, type Strength } from "../onboarding/passphrase";
 import { useT } from "../i18n";
@@ -11,7 +11,6 @@ import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import { biometricMethod, useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { isPinWallet, pinCredential } from "../app/pin";
 import { device as host } from "../app/device";
-import { keys, useLockStatus } from "../api/queries";
 import { DashButton } from "./basics";
 import { PinPadView, useCountdown, usePinEntry, type PinBiometricKey } from "./PinPad";
 
@@ -144,7 +143,6 @@ export function PinPrompt({
   const t = useT();
   const queryClient = useQueryClient();
   const status = useDeviceUnlock();
-  const lock = useLockStatus();
   const bio = !pinOnly && status?.biometricUnlock === true && (host.info.capabilities.biometrics || status.biometrics);
   const [padShown, setPadShown] = useState(!bio);
   const mounted = useRef(true);
@@ -152,7 +150,8 @@ export function PinPrompt({
     mounted.current = true;
     return () => void (mounted.current = false);
   }, []);
-  const settle = () => void queryClient.invalidateQueries({ queryKey: keys.lockStatus });
+  // The PIN's wait, and whether it is gone, are the phone's (`pinWaitSecs`, `keyLost`).
+  const settle = () => void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
   /** `true` when the prompt is gone (the credential was taken), checked once React has drawn. */
   const taken = async (result: unknown) => {
     if (typeof result === "boolean") return result;
@@ -170,8 +169,8 @@ export function PinPrompt({
     if (!(await taken(result)) && mounted.current) setPadShown(true);
   };
   const key = useBiometricKey(() => void submitBiometric());
-  const data = lock.data;
-  const retryAt = data?.retryAfterSecs ? lock.dataUpdatedAt + data.retryAfterSecs * 1000 : null;
+  const waitSecs = status?.pinWaitSecs ?? null;
+  const retryAt = useMemo(() => (waitSecs ? Date.now() + waitSecs * 1000 : null), [waitSecs]);
   const countdown = useCountdown(retryAt);
   const entry = usePinEntry({ onComplete: submitPin, disabled: disabled || busy || countdown !== null, active: padShown });
   if (!padShown)

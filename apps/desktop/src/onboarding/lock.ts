@@ -6,7 +6,8 @@
 // Show Recovery Phrase) goes through `LockModel.attempt`, as every one counts a failure (D12).
 
 import type { Backend } from "../api/backend";
-import { hasCode, isAppError, retryAfterSecs } from "../api/backend";
+import { hasCode, isAppError, pinAttemptsLeft, retryAfterSecs } from "../api/backend";
+import { isBiometricCredential } from "../app/deviceUnlock";
 import type { LockStateName, LockStatus } from "../api/generated/types";
 import { t } from "../i18n";
 import { isPinCredential } from "../app/pin";
@@ -163,6 +164,23 @@ export class LockModel extends Model {
       } else if (hasCode(e, "vault.throttled")) {
         this.#wait(retryAfterSecs(e));
         this.message = this.pin ? null : tryAgainIn(retryAfterSecs(e));
+      } else if (hasCode(e, "app.pin_wrong")) {
+        // The dots shake; words only for the last few attempts (docs/design/MOBILE-UNLOCK.md "App PIN").
+        const left = pinAttemptsLeft(e);
+        this.message = left === null ? null : t("lock.pin.attemptsLeft", { count: left });
+      } else if (hasCode(e, "app.pin_wait")) {
+        this.#wait(retryAfterSecs(e));
+        this.message = null;
+      } else if (hasCode(e, "app.pin_destroyed")) {
+        // The PIN and its biometric are gone: only the recovery phrase opens the wallet now.
+        this.disabled = true;
+        this.retryAt = null;
+        this.message = null;
+      } else if (hasCode(e, "app.pin_biometric_changed") || hasCode(e, "app.pin_biometric_unavailable")) {
+        this.message = null;
+      } else if (hasCode(e, "app.device_unlock_cancelled") || (isBiometricCredential(passphrase) && hasCode(e, "app.device_unlock_timeout"))) {
+        // The user chose not to answer the phone's prompt ("Use passphrase", Cancel): nothing to say.
+        this.message = null;
       } else {
         this.message = failureText(e);
       }
@@ -197,12 +215,6 @@ export class LockModel extends Model {
     }
     const wait = Math.max(verdict.kind === "wait" ? verdict.secs : 0, vaultWait);
     this.#wait(wait);
-    // A wrong PIN: the dots shake; words only for the last few attempts, and a wait is a countdown.
-    if (this.pin) {
-      const left = LockoutPolicy.attemptsRemaining(failures);
-      this.message = wait === 0 && left <= 3 ? t("lock.pin.attemptsLeft", { count: left }) : null;
-      return;
-    }
     this.message =
       wait > 0
         ? `${t("lock.wrongPassphrase")} ${tryAgainIn(wait)}`

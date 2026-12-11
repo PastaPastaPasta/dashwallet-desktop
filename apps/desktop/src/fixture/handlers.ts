@@ -15,9 +15,8 @@
 // spending limit and passphrase age, held identity keys (`identity.keys_missing`), and the lock report, which is the scenario's
 // (`World.cut`), not derived from the leases.
 
-import { DEVICE_SECRET, deviceUnlockStatus } from "./phone";
-import { BIOMETRIC_CREDENTIAL } from "../app/deviceUnlock";
-import { isPinCredential } from "../app/pin";
+import { checkPin, DEVICE_SECRET, deviceUnlockStatus } from "./phone";
+import { isPinCredential, isWellFormedPin, pinOf } from "../app/deviceUnlock";
 import type { AppError, AppEvent, CommandArgs, CommandName, CommandResults } from "../api/generated/commands";
 import type { NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome } from "../api/generated/types";
 import { isCheckable } from "../api/lockReport";
@@ -320,10 +319,19 @@ function checkCredential(w: World, credential: CredentialSpec, purposes: GrantPu
   if (credential.kind === "unencrypted" && w.lock.encrypted && w.lock.state === "unlocked" && pays && (w.paymentAuth || !windowCovers(w, purposes)))
     throw fail("vault.credential_required", "every payment needs authentication");
   switch (credential.kind) {
+    case "pin":
+      checkPin(w, credential.pin);
+      w.lock = { ...w.lock, failedAttempts: 0 };
+      return;
+    case "biometric":
+      // A PIN wallet's biometric item: the prompt passed (fixture/index.ts shows it first). Secrets
+      // and credential changes take the PIN itself.
+      if (!w.phone?.pin) throw fail("app.pin_not_protected", "fixture: this wallet has no PIN");
+      if (purposes.some((p) => p.kind === "revealSecret" || p.kind === "wipe" || p.kind === "changeCredential")) throw fail("app.pin_required", "fixture: the PIN itself is required");
+      if (!w.lock.quickUnlockEnrolled || w.phone.pinDestroyed) throw fail("app.pin_biometric_unavailable", "fixture: no biometric item");
+      return;
     case "passphrase": {
-      // A PIN wallet's Face ID: the prompt passed (fixture/index.ts shows it first), and the
-      // biometric item holds the vault's secret.
-      if (credential.passphrase === BIOMETRIC_CREDENTIAL && w.phone?.pin && w.lock.quickUnlockEnrolled) return;
+      if (w.phone?.pin) throw fail("app.pin_required", "fixture: this wallet takes its PIN");
       if (credential.passphrase !== w.passphrase) {
         // As `unlock` counts a wrong passphrase.
         const failedAttempts = w.lock.failedAttempts + 1;
@@ -632,10 +640,17 @@ function markRead(ctx: Ctx, walletId: string, dp: DashPayWorld, identity: string
  * enforced: the screens enforce their own (U-02 D8). Installing the data key ends the epoch
  * (dw-vault `install_key`): every grant goes, and every live lease needs a grant again, its key
  * dropped (the lease table's `epoch_changed`). */
-function unlock(ctx: Ctx, passphrase: string, state: "unlocked" | "unlockedMixingOnly") {
+/** `biometric`: the PIN wallet's biometric item (or slot B) released the secret: no PIN counted. */
+function unlock(ctx: Ctx, passphrase: string, state: "unlocked" | "unlockedMixingOnly", biometric = false) {
   const { world } = ctx;
   if (world.lock.state === "noVault") throw fail("vault.no_vault", "no vault");
   if (!world.lock.encrypted) throw fail("vault.not_encrypted", "vault not encrypted");
+  // A PIN wallet takes its PIN (its own counter) or its biometric item, never a typed passphrase.
+  if (world.phone?.pin && !biometric) {
+    if (!isPinCredential(passphrase)) throw fail("app.pin_required", "fixture: this wallet opens with its PIN");
+    checkPin(world, pinOf(passphrase));
+  }
+  if (isPinCredential(passphrase) && !world.phone?.pin) throw fail("app.pin_not_protected", "fixture: this wallet has no PIN");
   if (passphrase !== world.passphrase) {
     const failedAttempts = world.lock.failedAttempts + 1;
     const retryAfterSecs = throttleWaitSecs(failedAttempts) || null;
@@ -980,8 +995,9 @@ export const HANDLERS: Handlers = {
     return deviceUnlockStatus(world);
   },
   unlock_with_biometrics: ({ mixingOnly }, ctx) => {
+    if (ctx.world.phone?.pin && (!ctx.world.lock.quickUnlockEnrolled || ctx.world.phone.pinDestroyed)) throw fail("app.pin_biometric_unavailable", "fixture: no biometric item");
     if (!ctx.world.lock.encrypted || !ctx.world.lock.quickUnlockEnrolled) throw fail("app.device_unlock_not_protected", "biometric unlock is not on");
-    return unlock(ctx, ctx.world.passphrase, mixingOnly ? "unlockedMixingOnly" : "unlocked");
+    return unlock(ctx, ctx.world.passphrase, mixingOnly ? "unlockedMixingOnly" : "unlocked", true);
   },
   remove_biometric_unlock: (_, { world }) => {
     world.lock = { ...world.lock, quickUnlockEnrolled: false };
@@ -1055,12 +1071,18 @@ export const HANDLERS: Handlers = {
     const { world } = ctx;
     if (world.lock.state === "noVault") throw fail("vault.no_vault", "no vault");
     if (!world.lock.encrypted) throw fail("vault.not_encrypted", "vault not encrypted");
-    // DEC-134: a wrong old passphrase counts like a wrong unlock and revokes nothing.
-    checkCredential(world, { kind: "passphrase", passphrase: oldPassphrase }, []);
+    // DEC-134: a wrong old passphrase counts like a wrong unlock and revokes nothing. Old and new may
+    // each be a PIN (change PIN, PIN ⇄ passphrase).
+    checkCredential(world, isPinCredential(oldPassphrase) ? { kind: "pin", pin: pinOf(oldPassphrase) } : { kind: "passphrase", passphrase: oldPassphrase }, []);
     if (newPassphrase === "") throw fail("vault.passphrase_rejected", "the passphrase is empty");
+    if (isPinCredential(newPassphrase) && !isWellFormedPin(pinOf(newPassphrase))) throw fail("app.pin_rejected", "fixture: a PIN is six digits");
     world.passphrase = newPassphrase;
-    // PIN ⇄ passphrase (Security ▸ Advanced): the new credential says which the wallet is now.
-    if (world.phone) world.phone.pin = isPinCredential(newPassphrase);
+    // PIN ⇄ passphrase (Security ▸ Advanced): the new credential says which the wallet is now; a
+    // passphrase drops the PIN's biometric item.
+    if (world.phone) {
+      world.phone.pin = isPinCredential(newPassphrase);
+      if (!world.phone.pin && isPinCredential(oldPassphrase)) world.lock = { ...world.lock, quickUnlockEnrolled: false };
+    }
     endVaultEpoch(ctx, "passphraseChange");
     return world.lock;
   },
@@ -1109,7 +1131,8 @@ export const HANDLERS: Handlers = {
     const { world } = ctx;
     if (world.lock.state === "noVault") return world.lock;
     if (world.lock.walletsWithSecrets.length > 0) throw fail("vault.not_empty", "the vault still holds wallet secrets");
-    if (world.lock.encrypted && credential.kind !== "passphrase" && credential.kind !== "device") throw fail("vault.credential_required", "the passphrase is required");
+    if (world.lock.encrypted && credential.kind !== "passphrase" && credential.kind !== "device" && credential.kind !== "pin" && credential.kind !== "biometric") throw fail("vault.credential_required", "the passphrase is required");
+    if (world.phone?.pin && credential.kind === "biometric") throw fail("app.pin_required", "fixture: Wipe takes the PIN itself");
     checkCredential(world, credential, []);
     endVaultEpoch(ctx, "passphraseChange");
     world.passphrase = "";

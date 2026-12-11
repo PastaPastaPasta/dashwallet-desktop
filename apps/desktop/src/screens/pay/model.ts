@@ -3,7 +3,7 @@
 // whether the signed transaction keeps that promise, and how a broadcast ended. A payment to a
 // DashPay contact (DP3-06) shares all of it; its own parts are in contact.ts.
 
-import { errorMessage, hasCode, isAppError, retryAfterSecs } from "../../api/backend";
+import { errorMessage, hasCode, isAppError, pinAttemptsLeft, retryAfterSecs } from "../../api/backend";
 import { CREDITS_PER_DUFF } from "../../api/pending";
 import { RESCAN_TEXT } from "../../app/rescan";
 import { isRescanFirst, RESCAN_HOLD_TEXT } from "../../app/rescanHold";
@@ -14,7 +14,6 @@ import { t } from "../../i18n";
 import { en } from "../../i18n/en";
 import { requestErrorText } from "./paymentRequest";
 import { failureText as vaultFailureText } from "../../onboarding/model";
-import { LockoutPolicy } from "../../onboarding/lock";
 
 /** The coins a payment may use (coin control, U-03 D7). */
 export type CoinChoice = "any" | "mixed" | "selected";
@@ -455,9 +454,16 @@ export type AuthRefusal =
 
 const DEVICE_FINAL: ReadonlySet<string> = new Set(["app.device_unlock_key_lost", "app.device_unlock_not_protected"]);
 
-/** `pin`: the credential was an app PIN, whose refusals read as the pad's: words only for the last
- * few attempts, and a wait shown as a countdown (briefs/pin-unlock.md). */
-export function authRefusal(e: AppError, pin = false): AuthRefusal {
+/** A PIN wallet's refusals (docs/design/MOBILE-UNLOCK.md "App PIN (contract)") read as the pad's:
+ * words only for the last few attempts, a wait as its seconds (the pad counts it down), and a
+ * biometric that cannot answer leaves the pad. */
+export function authRefusal(e: AppError): AuthRefusal {
+  if (e.code === "app.pin_wrong") {
+    const left = pinAttemptsLeft(e);
+    return { kind: "wrongPassphrase", text: left === null ? "" : t("lock.pin.attemptsLeft", { count: left }), waitSecs: 0 };
+  }
+  if (e.code === "app.pin_wait") return { kind: "wrongPassphrase", text: "", waitSecs: retryAfterSecs(e) };
+  if (e.code === "app.pin_required" || e.code === "app.pin_biometric_changed" || e.code === "app.pin_biometric_unavailable") return { kind: "wrongPassphrase", text: "", waitSecs: 0 };
   if (e.code === "vault.credential_required") return { kind: "needsPassphrase" };
   // The phone's prompt was cancelled or failed (docs/design/MOBILE-UNLOCK.md): nothing was
   // authorized, and the same button asks again; no attempt is counted. A lost key, or a wallet the
@@ -467,10 +473,6 @@ export function authRefusal(e: AppError, pin = false): AuthRefusal {
   if (e.code === "vault.wrong_passphrase" || e.code === "vault.throttled") {
     const wait = retryAfterSecs(e);
     const attempts = e.data?.kind === "wrongPassphrase" ? e.data.failedAttempts : null;
-    if (pin) {
-      const left = attempts === null ? null : LockoutPolicy.attemptsRemaining(attempts);
-      return { kind: "wrongPassphrase", text: wait === 0 && left !== null && left <= 3 ? t("lock.pin.attemptsLeft", { count: left }) : "", waitSecs: wait };
-    }
     const base = e.code === "vault.throttled" ? t("pay.auth.throttled") : t("pay.auth.wrongPassphrase");
     const count = attempts !== null && attempts > 1 ? ` ${t("pay.auth.failedAttempts", { count: attempts })}` : "";
     return { kind: "wrongPassphrase", text: `${base}${count}`, waitSecs: wait };

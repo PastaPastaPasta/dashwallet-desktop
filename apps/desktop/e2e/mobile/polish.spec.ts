@@ -143,16 +143,24 @@ for (const theme of THEMES) {
       expect(await horizontalOverflow(page)).toEqual([]);
     });
 
-    test("tx detail: Abandon sits in a quiet group after the details", async ({ page }, info) => {
+    test("tx detail: Abandon only for a payment that spent this wallet's coins, under Details", async ({ page }, info) => {
+      // Money in that is still pending: nothing to abandon on a phone.
       await openPhone(page, "funded", theme);
       await openActivity(page);
       await page.locator("[data-txid]").first().tap();
+      await page.getByTestId("tx-detail-technical").locator("summary").tap();
+      await expect(page.getByTestId("tx-detail-status")).toHaveText(/Waiting/);
+      await expect(page.getByTestId("tx-abandon")).toHaveCount(0);
+      // An unconfirmed payment out: Abandon, inside Details.
+      await openPhone(page, "abandon-settled-child", theme);
+      await openActivity(page);
+      await page.locator(`button.tx-row[data-txid="${"5c".repeat(32)}"]`).tap();
       const abandon = page.getByTestId("tx-abandon");
+      await expect(abandon).toBeHidden();
+      await page.getByTestId("tx-detail-technical").locator("summary").tap();
       await expect(abandon).toBeVisible();
+      await expect(page.getByTestId("tx-detail-technical").getByTestId("tx-abandon")).toBeVisible();
       await settle(page);
-      const details = (await page.getByTestId("tx-detail-technical").boundingBox())!;
-      const button = (await abandon.boundingBox())!;
-      expect(button.y).toBeGreaterThan(details.y + details.height);
       await page.getByTestId("tx-detail").locator(".sheet-body").evaluate((el) => el.scrollTo(0, el.scrollHeight));
       await shot(page, info, theme, "08-tx-detail-actions");
       await abandon.tap();
