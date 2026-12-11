@@ -1270,7 +1270,13 @@ launchAtLogin: boolean,
 /**
  * The app updates itself (otherwise an app store does).
  */
-selfUpdate: boolean, };
+selfUpdate: boolean, 
+/**
+ * The web view reads clipboard text on request (Paste beside a field):
+ * WKWebView shows the system Paste bubble. Absent where the shell does not
+ * know, so the renderer asks the web view itself.
+ */
+pasteText?: boolean, };
 
 /**
  * What `device_info` answers.
@@ -1279,7 +1285,12 @@ export type DeviceInfo = { os: DeviceOs,
 /**
  * A phone or tablet build.
  */
-mobile: boolean, capabilities: DeviceCapabilities, };
+mobile: boolean, capabilities: DeviceCapabilities, 
+/**
+ * The OS text size as a factor of the default (iOS Dynamic Type), read
+ * when the app starts; absent where the shell does not know it.
+ */
+textScale?: number, };
 
 /**
  * The OS the app runs on.

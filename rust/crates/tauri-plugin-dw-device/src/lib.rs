@@ -57,6 +57,9 @@ pub struct NativeInfo {
     /// A vibrator (Android) or a phone's Taptic Engine (iOS).
     pub haptics: bool,
     pub camera: bool,
+    /// The OS text size as a factor of the default (iOS Dynamic Type).
+    #[serde(default, rename = "textScale")]
+    pub text_scale: Option<f64>,
 }
 
 /// An appearance the user chose ([`DwDevice::set_theme`]).

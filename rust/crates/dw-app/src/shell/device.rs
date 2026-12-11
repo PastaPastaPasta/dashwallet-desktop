@@ -68,16 +68,27 @@ pub struct DeviceCapabilities {
     pub launch_at_login: bool,
     /// The app updates itself (otherwise an app store does).
     pub self_update: bool,
+    /// The web view reads clipboard text on request (Paste beside a field):
+    /// WKWebView shows the system Paste bubble. Absent where the shell does not
+    /// know, so the renderer asks the web view itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub paste_text: Option<bool>,
 }
 
 /// What `device_info` answers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceInfo {
     pub os: DeviceOs,
     /// A phone or tablet build.
     pub mobile: bool,
     pub capabilities: DeviceCapabilities,
+    /// The OS text size as a factor of the default (iOS Dynamic Type), read
+    /// when the app starts; absent where the shell does not know it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text_scale: Option<f64>,
 }
 
 impl DeviceInfo {
@@ -94,6 +105,7 @@ impl DeviceInfo {
                 self_update: cfg!(desktop),
                 ..DeviceCapabilities::default()
             },
+            text_scale: None,
         }
     }
 }
@@ -243,8 +255,10 @@ mod tests {
                 native_scan: true,
                 ..Default::default()
             },
+            text_scale: Some(1.5),
         })
         .unwrap();
+        assert_eq!(json["textScale"], 1.5);
         assert_eq!(json["os"], "android");
         assert_eq!(json["capabilities"]["nativeScan"], true);
         assert_eq!(json["capabilities"]["fileManager"], false);

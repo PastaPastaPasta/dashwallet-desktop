@@ -139,7 +139,12 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
 export function fromNative(info: NativeInfo, nav?: Partial<Pick<Navigator, "clipboard">>): DeviceInfo {
   // The shell does not report these two: the web view's own facts stand.
   const web = { screenCapture: !info.mobile, pasteText: typeof nav?.clipboard?.readText === "function" };
-  return { os: info.os, mobile: info.mobile, capabilities: { biometrics: false, ...web, ...info.capabilities } };
+  return {
+    os: info.os,
+    mobile: info.mobile,
+    capabilities: { biometrics: false, ...web, ...info.capabilities },
+    ...(info.textScale ? { textScale: info.textScale } : {}),
+  };
 }
 
 /** The calls dw-app's `device_*` commands make. */
@@ -178,11 +183,19 @@ export function installDeviceBridge(next: DeviceBridge) {
   markDocument(next.info);
 }
 
+/** The page's title, which VoiceOver and TalkBack read for the app's web view: the phone app is
+ * DashPay; a desktop keeps index.html's. */
+export function documentTitle(info: DeviceInfo): string | null {
+  return info.mobile ? "DashPay" : null;
+}
+
 /** The device's facts the stylesheets read: its OS, and the text size the phone layout scales by. */
 function markDocument(info: DeviceInfo) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   root.dataset.os = info.os;
+  const title = documentTitle(info);
+  if (title) document.title = title;
   if (info.textScale && info.textScale !== 1) root.style.setProperty("--compact-text-scale", String(info.textScale));
   else root.style.removeProperty("--compact-text-scale");
 }
