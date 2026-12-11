@@ -315,9 +315,9 @@ describe("platform activity rows", () => {
 
 describe("a group that settled with no named winner", () => {
   const unknown = (id: string, over: Partial<PlatformActivity>) => platformRow(act(id, { address: null, winnerKnown: false, ...over }));
-  const MOVE = "This move and another payment or move from the same Platform addresses couldn't both go through, and only one did. DashPay Desktop can't tell which. Check your Platform balance and Dash wallet before moving again.";
-  const PAY = "This payment and another payment or move from the same Platform addresses couldn't both go through, and only one did. DashPay Desktop can't tell which. Before paying again, check whether the recipient was paid.";
-  const TOP_UP = "This top-up and another payment or move from the same Platform addresses couldn't both go through, and only one did. DashPay Desktop can't tell which. Check your identity balance before topping up again.";
+  const MOVE = "Only one of this move and another one from the same Platform addresses went through. Check your Platform balance and Dash wallet before moving again.";
+  const PAY = "Only one of this payment and another one from the same Platform addresses went through. Check whether the recipient was paid before paying again.";
+  const TOP_UP = "This top-up may not have gone through. Check your DashPay balance before topping up again.";
 
   it("titles every row of each kind as settled with another, with the kind's text", () => {
     const rows = [

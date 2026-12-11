@@ -338,7 +338,7 @@ test.describe("the voting card's instant username", () => {
 
   test("credits short: the short line, and Top up opens the top-up sheet", async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-contest-instant-short", "light"));
-    await expect(card(page)).toContainText("Your identity balance cannot cover an instant username.");
+    await expect(card(page)).toContainText("Your DashPay balance cannot cover an instant username.");
     await expect(action(page)).toHaveText("Top up");
     await action(page).click();
     await expect(page.getByTestId("page-profile")).toBeVisible();

@@ -7,15 +7,15 @@ export const app = {
   walletsFailed: "Could not load the wallets",
   /** The splash when the network cannot be opened. `error` is the engine's message. */
   openFailure: {
-    tooNew: "This wallet file was written by a newer version of DashPay Desktop. Open it with that version; nothing was changed. ({error})",
+    tooNew: "A newer version of DashPay Desktop wrote this wallet. Open it with that version; nothing was changed. ({error})",
     failed: "DashPay Desktop could not open the wallet: {error}",
   },
   /** Instead of the wallet when the session before (a close, a network switch) still holds its data. */
   storageInUse: {
     title: "DashPay Desktop is still closing your wallet data",
-    text: "DashPay Desktop hasn't finished closing the wallet data it had open before, so it can't open it again yet. Your wallets and funds aren't affected. Try again in a moment, or restart DashPay Desktop to finish.",
+    text: "DashPay Desktop is still closing your wallet data. Your funds are safe. Try again in a moment, or restart DashPay Desktop to finish.",
     /** When trying again can't help until a restart. */
-    textRestartOnly: "DashPay Desktop hasn't finished closing the wallet data it had open before, so it can't open it again yet. Your wallets and funds aren't affected. Restart DashPay Desktop to finish.",
+    textRestartOnly: "DashPay Desktop is still closing your wallet data. Your funds are safe. Restart DashPay Desktop to finish.",
     tryAgain: "Try again",
     restart: "Restart DashPay Desktop",
   },
@@ -49,7 +49,7 @@ export const app = {
     integration: "Exchange links are not supported",
     notALink: "This is not a link DashPay Desktop can open",
     tooLong: "This link is too long to open",
-    notSaved: "This invitation could not be saved. Open the link again once DashPay Desktop has started",
+    notSaved: "This invitation couldn't be saved. Open the link again once DashPay Desktop has started.",
     payment: {
       doubleSlash: "This payment link starts with dash:// — Dash links start with dash: alone",
       notDashUri: "This is not a Dash payment link",
@@ -92,18 +92,18 @@ export const app = {
   },
   /** A spend refused while the wallet's filter scan is replayed. */
   rescan: {
-    running: "The wallet is catching up with the network. You can send once it has finished.",
-    interrupted: "The last rescan was interrupted. Finish it in Repair ▸ Rescan before sending.",
+    running: "The wallet is catching up. You can send once it's done.",
+    interrupted: "The last check was interrupted. Finish it in Repair ▸ Rescan before sending.",
   },
   /** Every coin of the Dash wallet is held until a rescan checks what a chain reorganization gave back. */
   rescanHold: {
-    text: "Your Dash is held until a rescan finishes. Run Rescan from the wallet's birth to check the coins a chain reorganization gave back.",
+    text: "Your Dash is held until a check finishes. Run Rescan from the wallet's birth in Repair.",
     action: "Rescan",
   },
   /** Home and Pay, while the first start after an update replays this wallet from its birth. */
   upgradeReplay: {
     label: "Checking history after the update",
-    text: "Checking this wallet's history after the update. This version rescans it once from its birth to find CoinJoin payments that earlier versions may have missed. You can send when it finishes, usually within a few minutes. A long history takes longer.",
+    text: "Checking this wallet's history after the update. You can send when it's done, usually in a few minutes.",
   },
   /** The confirm sheets when the fees are a tenth of the amount or more. */
   feeWarning: {
@@ -116,7 +116,7 @@ export const app = {
     notFresh: "Prices are over 30 minutes old: enter the amount in DASH.",
     unavailable: "Prices unavailable: enter the amount in DASH.",
     backToDash: "Prices are no longer current, so the amount is in DASH again.",
-    notKept: "The amount in {currency} could not be converted, so no amount is set. Enter it in DASH.",
+    notKept: "The {currency} amount couldn't be converted. Enter it in DASH.",
     tooLarge: "That amount is too large to convert to DASH.",
     /** `example` is a number as typed: "12.50", or "1250" for a currency with no minor unit. */
     invalid: "Enter an amount in {currency}, for example {example}.",

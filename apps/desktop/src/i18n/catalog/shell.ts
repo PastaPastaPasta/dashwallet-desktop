@@ -174,6 +174,6 @@ export const shell = {
     latestBlockValue: "{height} · {time}",
     chainlock: "Latest ChainLocked block",
     peers: "Connected peers",
-    stalled: { one: "No progress for {count} minute. Check your network connection, or choose Change peers in Tools ▸ Peers.", other: "No progress for {count} minutes. Check your network connection, or choose Change peers in Tools ▸ Peers." },
+    stalled: { one: "No progress for {count} minute. Check your internet connection.", other: "No progress for {count} minutes. Check your internet connection." },
   },
 } as const satisfies Tree;

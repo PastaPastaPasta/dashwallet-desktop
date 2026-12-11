@@ -25,8 +25,8 @@ export const CARDS: Record<string, { scenario: string; extra?: string; title: st
   votingNoEnd: { scenario: "dashpay-contest-pending-no-end", title: "Voting – @alice", chip: "@alice · Pending" },
   noUsername: { scenario: "dashpay-no-username", title: "Finish username registration", chip: "No username" },
   // DP1-10 S19, S20.
-  lowCredits: { scenario: "dashpay-credits-low", title: "Your identity balance is low", chip: "@alice" },
-  emptyCredits: { scenario: "dashpay-low-credits", title: "Your identity balance is fully depleted", chip: "@alice" },
+  lowCredits: { scenario: "dashpay-credits-low", title: "Your DashPay balance is low", chip: "@alice" },
+  emptyCredits: { scenario: "dashpay-low-credits", title: "Your DashPay balance is fully depleted", chip: "@alice" },
 };
 
 /** Each identity chip (DASHPAY §4, DP1-08 S9–S18) and a scenario that shows it. */

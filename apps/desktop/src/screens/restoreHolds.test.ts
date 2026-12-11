@@ -27,7 +27,7 @@ import { abandonHint, actionOffer, actionProblem, Actions } from "./TxDetailShee
 import { payWithCoinsOffered } from "./tools/CoinSelection";
 
 const PENDING_UNPROVEN =
-  "DashPay Desktop can't yet tell whether the payment that sent this coin will confirm, so the coin isn't counted in your spendable balance or offered for spending until it does.";
+  "This coin isn't spendable until the payment that sent it confirms.";
 const RESTORED_HINT =
   "This payment was pending before the upgrade and hasn't confirmed since.";
 const ALL_COINS = { includeLocked: true, fullyMixedOnly: false, minConfirmations: null };

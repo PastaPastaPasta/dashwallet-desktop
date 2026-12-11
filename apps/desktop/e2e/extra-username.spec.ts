@@ -68,7 +68,7 @@ test("extra username registration and primary-name chooser: availability, credit
   await next.click();
   await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2 · Confirm");
   await expect(page.getByTestId("registration-confirm").getByRole("heading", { level: 2 })).toHaveText("Confirm your new username");
-  await expect(page.getByTestId("registration-cost")).toHaveText("Paid from your identity balance: up to 0.02 tDASH");
+  await expect(page.getByTestId("registration-cost")).toHaveText("Paid from your DashPay balance: up to 0.02 tDASH");
   await expect(page.getByTestId("registration-accept")).toHaveCount(0);
 
   // Authorize grant and submit preorder + domain for the current identity.
@@ -227,7 +227,7 @@ test("the extra-name pair cannot start when the identity can only fund the conte
   await page.getByTestId("registration-next").click();
   await page.getByTestId("instant-offer-create").click();
   await page.getByTestId("registration-next").click();
-  await expect(page.getByTestId("registration-quote-failed")).toHaveText("The identity balance does not cover this username.");
+  await expect(page.getByTestId("registration-quote-failed")).toHaveText("The DashPay balance does not cover this username.");
   await page.getByTestId("registration-accept").check();
   await expect(page.getByTestId("registration-pay")).toBeDisabled();
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations)).toEqual([]);

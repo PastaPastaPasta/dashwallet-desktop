@@ -141,8 +141,8 @@ export const masternodes = {
       yes: "Yes about {votes}",
       no: "No about {votes}",
       abstain: "Abstain about {votes}",
-      exact: "From the votes peers sent. Unseen votes can change it.",
-      range: "From the votes peers sent: {low} to {high} net yes. Unseen votes can change it.",
+      exact: "So far. More votes may arrive.",
+      range: "About {low} to {high} net yes so far. More votes may arrive.",
     },
     /** A masternode without a label: `hash` is the start of its ProTx hash. */
     masternodeNamed: "Masternode {hash}",
@@ -434,8 +434,8 @@ export const masternodes = {
     emptyCoin: "This wallet holds a {amount} Dash output that can be a masternode collateral.",
     emptyPoints: {
       own: { title: "Own one", text: "Lock {amount} Dash ({evonode} for an evonode) as collateral. It stays in your wallet." },
-      runs: { title: "Someone runs it", text: "A hosting provider, or you, runs the server. The wallet never needs the server's key." },
-      earn: { title: "Earn and vote", text: "Payouts arrive in this wallet, and the node votes on how the network spends its budget." },
+      runs: { title: "Someone runs it", text: "A hosting provider, or you, runs the server." },
+      earn: { title: "Earn and vote", text: "Earn payouts and vote on how the network spends its budget." },
     },
     watchOnly: "Watch-only wallet.",
     watchOnlyText:

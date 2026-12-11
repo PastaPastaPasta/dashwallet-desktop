@@ -157,7 +157,7 @@ test("a purchase the identity's credits can't cover stays in its sheet and says 
   await page.getByTestId("marketplace-buy").click();
   await page.getByTestId("marketplace-buy-confirm").click();
   await authorize(page);
-  await expect(page.getByTestId("marketplace-trade-problem")).toHaveText("Your identity balance is too low. Top it up and try again.");
+  await expect(page.getByTestId("marketplace-trade-problem")).toHaveText("Your DashPay balance is too low. Top it up and try again.");
   await expect(page.getByTestId("marketplace-buy-sheet")).toBeVisible();
   await expect(page.getByTestId("marketplace-outcome")).toHaveText("");
 });

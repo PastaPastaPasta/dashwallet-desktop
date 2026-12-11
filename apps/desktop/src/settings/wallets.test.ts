@@ -281,9 +281,9 @@ describe("remove wallet", () => {
   });
 
   const HELD = {
-    inFlight: "A Shielded payment from this wallet may still be going through, so nothing was removed. Try again once it has confirmed.",
+    inFlight: "A Shielded payment from this wallet is still going through, so nothing was removed. Try again once it's confirmed.",
     carriedOver:
-      "DashPay Desktop can't tell whether an earlier Shielded payment from this wallet went through, so nothing was removed. You can keep using this wallet, but this version may not be able to remove it.",
+      "An earlier Shielded payment from this wallet hasn't settled, so nothing was removed. You can keep using this wallet.",
   } as const;
 
   for (const reason of ["inFlight", "carriedOver"] as const) {

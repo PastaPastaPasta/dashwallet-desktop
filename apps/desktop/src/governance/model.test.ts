@@ -220,8 +220,8 @@ describe("the list", () => {
     expect(askSpan({ paymentsRequested: 1, startEpoch: NOW, endEpoch: NOW + 86_400 }, L)).toBe("once, Oct 6 to Oct 7");
     const v = votesView(row("dash-incubator-nov").tally, 357);
     expect(v.head).toBe("about 771 net yes · needs 357");
-    expect(v.range).toBe("From the votes peers sent: 759 to 783 net yes. Unseen votes can change it.");
-    expect(votesView(row("dashcon-2027-venue").tally, 357).range).toBe("From the votes peers sent. Unseen votes can change it.");
+    expect(v.range).toBe("About 759 to 783 net yes so far. More votes may arrive.");
+    expect(votesView(row("dashcon-2027-venue").tally, 357).range).toBe("So far. More votes may arrive.");
     expect(shortAddress("yQ1111Gov8vK2pMxRt5nW9cJ3hL6dF4sA1")).toBe("yQ11…4sA1");
     expect(linkText("https://www.dashcentral.org/p/x")).toBe("dashcentral.org/p/x");
   });

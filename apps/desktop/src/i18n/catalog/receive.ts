@@ -22,16 +22,16 @@ export const receive = {
     linkNotReady: "The payment link is not ready yet.",
     copyLink: "Copy link",
     newAddress: "New address",
-    gapLimit: "Every address inside the gap limit is in use already. Wait for a payment to one of them.",
+    gapLimit: "All your new addresses are waiting for payments. Use one of them.",
   },
   platform: {
     title: "Your Platform address",
-    about: "This address holds Dash on Dash Platform. Anyone with a Platform address can pay it.",
+    about: "Anyone with a Platform address can pay this one.",
     warning: "Most Dash wallets and exchanges cannot pay this address.",
     loading: "Loading Platform address",
     loadFailed: "Could not load the Platform address: {error}",
     /** Where a build keeps the Platform addresses off, in place of the address, its QR code and Copy. */
-    mainnetOff: "This version can't receive to a Platform address on this network. To receive Dash, use your Dash wallet address.",
+    mainnetOff: "Platform addresses don't work on this network yet. Use your Dash address.",
   },
   shielded: {
     title: "Your Shielded address",

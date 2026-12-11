@@ -112,7 +112,7 @@ describe("Repair (QT-117, QT-148, IOS-034, IOS-113)", () => {
     await model.confirm();
     expect(model.state).toEqual({
       kind: "failed",
-      text: "The wallet is catching up with the network. You can remove unconfirmed transactions once it has finished.",
+      text: "The wallet is catching up. Try again once it's done.",
     });
   });
 
@@ -160,7 +160,7 @@ describe("Repair (QT-117, QT-148, IOS-034, IOS-113)", () => {
     await model.confirm();
     expect(model.state).toEqual({
       kind: "failed",
-      text: "A CoinJoin round that just finished is still settling, so chain data can't be reset yet. This takes up to an hour. Try again then.",
+      text: "A mixing round is still settling. Try again in up to an hour.",
     });
     expect(calls).toEqual(["stop", "start"]);
   });
@@ -201,7 +201,7 @@ describe("Repair (QT-117, QT-148, IOS-034, IOS-113)", () => {
     expect(api.dropUnconfirmed).toHaveBeenCalledExactlyOnceWith(WALLET_A);
     expect(RepairText.dropped(1)).toBe("1 transaction was removed; a rescan was scheduled.");
     expect(RepairText.dropUnconfirmedQuestion).toBe(
-      "Abandon unconfirmed transactions that aren't locked yet, and rescan? Locked transactions are kept, because they will confirm, and so is any transaction a locked or confirmed one depends on. So is a payment that an unfinished Platform transfer, identity balance top-up or username registration depends on. A masternode registration or key change it abandons ends, and its coins are released. Coins used to move or consolidate mixed coins stay reserved until the move or a competing spend is locked or confirmed. To retry an abandoned move, choose Resend in Activity. DashPay Desktop may still resend abandoned transactions while retries stop. The original payments may still confirm. Check that a payment can no longer confirm before paying again, even with different coins.",
+      "Abandon unconfirmed transactions that aren't locked yet, and rescan? Locked transactions, and those they or a pending Platform transfer depend on, are kept. An abandoned payment may still confirm: before paying again, make sure it can't, or you could pay twice.",
     );
   });
 
@@ -276,7 +276,7 @@ describe("Stuck funding (E0-04 C9, U-05 D12)", () => {
     expect(stuckFundingText({ kind: "spendUnsettled", txid: "ab" }, true)).toBe(
       "Transaction ab, which this transfer depends on, isn't final on the network yet. Try again once it is.",
     );
-    expect(stuckFundingText({ kind: "lockInputsSpent", txid: "cd" }, false)).toBe("The coins for this transfer have already been spent, so there's nothing to send back. If its payment (transaction cd) went through, finish the transfer from Tools ▸ Repair ▸ Finish transfers.");
+    expect(stuckFundingText({ kind: "lockInputsSpent", txid: "cd" }, false)).toBe("These coins were already spent. If the payment (cd) went through, use Finish transfers.");
     expect(stuckFundingText({ kind: "lockAbandoned", txid: "cd" }, true)).toBe(
       "DashPay Desktop abandoned the payment for this transfer, so it no longer counts it or sends it again. Its coins come back once DashPay Desktop has checked that they haven't been spent elsewhere. Then try again. If the payment had already reached the network, it can still confirm. If it does, nothing is sent back, and you can finish the transfer from Tools ▸ Repair ▸ Finish transfers.",
     );
@@ -300,7 +300,7 @@ describe("Stuck funding (E0-04 C9, U-05 D12)", () => {
     const step = "topup/0-1/funding";
     api.creditsStuckTopUpFundings.mockResolvedValue([{ step, identityIndex: 0, identity: "alice-id", state: "maybeSent" }]);
     await model.refresh();
-    expect(model.stuckTopUps.map((t) => [t.funding.step, RepairText.topUp(t.name)])).toEqual([[step, "A top-up of @alice's identity balance"]]);
+    expect(model.stuckTopUps.map((t) => [t.funding.step, RepairText.topUp(t.name)])).toEqual([[step, "A top-up of @alice's DashPay balance"]]);
     ui.set({ prefs: { ...DEFAULT_PREFS, language: "ar-XB" } });
     try {
       expect(RepairText.topUp("alice")).toContain("\u2068@alice\u2069");
@@ -377,10 +377,10 @@ describe("Stuck funding (E0-04 C9, U-05 D12)", () => {
     expect(shieldBlockedText(retry, true)).toBe(shieldBlockedText(retry));
     expect(RepairText.resolvedShield("ab".repeat(32), true)).toBe(`The coins were sent back to your wallet (transaction ${"ab".repeat(32)}).`);
     expect(RepairText.stuckShieldsHint(true)).toBe(
-      "Whether these moves' payment reached the network is unknown. Repair settles each with a payment back to your own wallet; you confirm its coins and its fee first.",
+      "These moves' payments may not have reached the network. Repair settles each by paying yourself; you confirm the coins and fee first.",
     );
     expect(RepairText.stuckShieldsHint()).toBe(
-      "Whether these moves' payment reached the network is unknown, so no new move into Shielded can start. Repair settles each with a payment back to your own wallet; you confirm its coins and its fee first.",
+      "These moves' payments may not have reached the network, so no new move into Shielded can start. Repair settles each by paying yourself; you confirm the coins and fee first.",
     );
     expect(RepairText.shieldRepair(true, 2, "1.1 DASH", "0.0000034 DASH", true)).toBe(
       "Repair sends the move's 2 mixed coins (1.1 DASH) back to your wallet's main balance, at a network fee of 0.0000034 DASH.",

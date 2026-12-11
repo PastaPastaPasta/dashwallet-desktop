@@ -55,7 +55,7 @@ describe("Tokens card", () => {
     const html = render(ok([]));
     expect(html).toContain('data-testid="tokens-empty"');
     expect(html).toContain("No tokens on the list yet");
-    expect(html).toContain("can&#x27;t list every token an identity holds");
+    expect(html).toContain("Add a token by its ID");
     expect(html).not.toMatch(/data-testid="tokens-add"[^>]*disabled/);
   });
 

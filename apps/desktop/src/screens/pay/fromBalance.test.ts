@@ -42,9 +42,9 @@ describe("the From step (C-funding P16)", () => {
   it("says why a Mixed balance none of which can be sent cannot pay, never that there are no mixed funds (#2085)", () => {
     const mixed = (i: Partial<FromInputs>) => fromRows({ ...base, mixedDuffs: 4_200_042_000, ...i })[1];
     expect(mixed({ mixedAvailable: 0, mixedHeld: 4_200_042_000 })).toMatchObject({
-      balance: "42.00042 tDASH", reason: "None of your mixed coins can be sent right now. Some of your CoinJoin coins are held after a mixing session: Return to Core in Settings ▸ CoinJoin moves them to your Dash wallet.",
+      balance: "42.00042 tDASH", reason: "None of your mixed coins can be sent right now. Some are held after mixing: Return to wallet in Settings ▸ CoinJoin frees them.",
     });
-    expect(mixed({ mixedAvailable: 0, mixedHeld: 0 }).reason).toBe("None of your mixed coins can be sent right now: they are still confirming, locked in Coin Control, or held by mixing or a payment in progress.");
+    expect(mixed({ mixedAvailable: 0, mixedHeld: 0 }).reason).toBe("None of your mixed coins can be sent right now. They're confirming, locked, or in use.");
     expect(mixed({ mixedAvailable: undefined })).toMatchObject({ reason: null, detail: undefined });
     expect(mixed({ mixedAvailable: undefined, mixedFailed: true }).reason).toBe("Could not read what Mixed can send.");
     expect(mixed({ mixedAvailable: 1e8, mixedHeld: 4_100_042_000 })).toMatchObject({ reason: null, detail: "1 tDASH available to send" });
@@ -75,7 +75,7 @@ describe("the From step (C-funding P16)", () => {
     ]);
     expect(rows("platform")).toEqual([
       ["core", "Dash wallet can't send to a Platform address directly. Move funds to your Platform balance, then send from there.", "coreToPlatform"],
-      ["mixed", "Mixed funds can't go to Platform directly. Move them to your Shielded balance first, then from there to your Platform balance.", "mixedToShielded"],
+      ["mixed", "Mixed funds can't go to Platform directly. Move them to Shielded first, then to Platform.", "mixedToShielded"],
       ["shielded", "Shielded balance can't send to a Platform address directly. Move funds to your Platform balance, then send from there.", "shieldedToPlatform"],
       ["platform", null, null],
     ]);
@@ -136,7 +136,7 @@ describe("the From step (C-funding P16)", () => {
 });
 
 describe("a Shielded payment waiting on a hold", () => {
-  const HELD = "An earlier shielded payment may still go through, so part of your Shielded balance is held and can't be used yet. You can send from Shielded once that payment goes through, or once the network shows it can no longer go through. DashPay Desktop keeps checking while it's open.";
+  const HELD = "Part of your Shielded balance is held by an earlier payment that may still go through. You can send from Shielded once it settles.";
   const live = new Set(["core", "shielded", "platform"] as const);
   const hold = { count: 1, credits: "300000000000", duffs: 3e8 };
   const short = (needed: string, available: string) => appError("shielded.insufficient_funds", { kind: "credits", needed, available });
@@ -152,7 +152,7 @@ describe("a Shielded payment waiting on a hold", () => {
 
   it("more notes than one move carries says how much fits", () => {
     const many = appError("shielded.too_many_notes", { kind: "spendNotes", notes: 7, max: 6, most: "59940000000" });
-    expect(fromErrorText(many, "70000000000", credits)).toBe(`That takes too many separate Shielded amounts for one move. Up to ${credits("59940000000")} fits in one move: move that first, then the rest.`);
+    expect(fromErrorText(many, "70000000000", credits)).toBe(`That's too many Shielded amounts for one move. Move up to ${credits("59940000000")} first, then the rest.`);
   });
 
   it("a shortfall the held amount would cover is the hold's, with no Try again", () => {
@@ -170,7 +170,7 @@ describe("a payment from a balance's copy (D-C5 Copy)", () => {
     const sent = outcomeText("sent", "@bob");
     expect(plain(sent.text)).toBe("The payment is on its way to @bob’s wallet.");
     expect(namesItself(sent.text)).toBe(true);
-    expect(outcomeText("pending", "@bob")).toEqual({ title: "Payment status unknown", text: "We could not confirm this payment. It may still go through. Do not pay again until this is settled." });
+    expect(outcomeText("pending", "@bob")).toEqual({ title: "Payment status unknown", text: "We couldn't confirm this payment. It may still go through. Don't pay again until it's settled." });
     expect(outcomeText("notSent", "@bob").title).toBe("Payment not sent");
   });
 

@@ -31,10 +31,10 @@ describe("paneActions", () => {
     expect(paneActions(row({ channel: "setupPending" }), true)).toEqual({
       kind: "contact",
       payBlocked: null,
-      payNote: "Payments with this contact are still being set up. The payment finishes the setup.",
+      payNote: "Payments with this contact are still being set up. Your payment finishes the setup.",
     });
     expect(paneActions(row({ channel: "broken" }), true)).toEqual({ kind: "contact", payBlocked: "Payments to this contact cannot be sent right now.", payNote: null });
-    expect(paneActions(row({ channel: "notEstablished" }), true)).toMatchObject({ kind: "contact", payBlocked: null, payNote: expect.stringContaining("not set up yet") });
+    expect(paneActions(row({ channel: "notEstablished" }), true)).toMatchObject({ kind: "contact", payBlocked: null, payNote: expect.stringContaining("aren't set up yet") });
   });
 
   it("names a sent request and an ignored sender", () => {

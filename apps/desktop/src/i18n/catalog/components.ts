@@ -49,11 +49,11 @@ export const components = {
     deniedIos: "Turn on Camera for DashPay in Settings ▸ DashPay, then try again.",
     deniedAndroid: "Allow the camera for DashPay in Settings ▸ Apps ▸ DashPay ▸ Permissions, then try again.",
     noCamera: "No camera was found.",
-    noCameraDetail: "Connect a camera and try again, or open or paste an image of the QR code instead.",
+    noCameraDetail: "Connect a camera, or open or paste an image of the QR code.",
     unavailable: "The camera could not be started.",
-    unavailableDetail: "Another app may be using it. Close that app and try again, or open or paste an image of the QR code instead.",
+    unavailableDetail: "Another app may be using it. Close that app, or open or paste an image of the QR code.",
     unsupported: "Camera scanning is not available on this system.",
-    unsupportedDetail: "This system's web view has no camera support. Open or paste an image of the QR code instead.",
+    unsupportedDetail: "The camera isn't supported here. Open or paste an image of the QR code instead.",
     paused: "The camera is off.",
     pausedDetail: "It turned off when DashPay Desktop went into the background.",
   },
@@ -133,7 +133,7 @@ export const components = {
      * Status cell's word, and the sentence it shows as its tooltip and description. */
     pendingUnproven: {
       short: "Pending",
-      text: "DashPay Desktop can't yet tell whether the payment that sent this coin will confirm, so the coin isn't counted in your spendable balance or offered for spending until it does.",
+      text: "This coin isn't spendable until the payment that sent it confirms.",
     },
   },
   date: {

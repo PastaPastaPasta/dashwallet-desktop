@@ -2,7 +2,7 @@ import type { Tree } from "../core";
 
 export const tokens = {
   title: "Tokens",
-  why: "Dash Platform can't list every token an identity holds, so the wallet checks the tokens on its list. Add a token by its ID to check it too.",
+  why: "The wallet checks the tokens on its list. Add a token by its ID to check it too.",
   loading: "Checking token balances…",
   error: "Couldn't read token balances from Dash Platform. Try again in a moment.",
   retry: "Try again",
@@ -18,7 +18,7 @@ export const tokens = {
   addSheet: {
     title: "Add a token",
     label: "Token ID",
-    hint: "Paste the token's ID. The wallet checks it on Dash Platform before adding it.",
+    hint: "Paste the token's ID.",
     submit: "Add token",
     adding: "Checking…",
     cancel: "Cancel",
@@ -42,7 +42,7 @@ export const tokens = {
     historyLoading: "Loading transfers…",
     historyError: "Couldn't read this token's transfers from Dash Platform.",
     historyNone: "No transfers yet",
-    unreadable: "The wallet couldn't read this token on Dash Platform, so it shows no balance. There may be no token with this ID on this network. If you added it by mistake, remove it.",
+    unreadable: "This token couldn't be read, so no balance is shown. If you added it by mistake, remove it.",
     unverified: "Couldn't verify this token's balance. Try again later.",
     historyNotKept: "This token doesn't keep a history of transfers on Dash Platform.",
     historyLimit: { one: "Showing the latest {count} transfer.", other: "Showing the latest {count} transfers." },
