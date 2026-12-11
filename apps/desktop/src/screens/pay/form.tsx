@@ -321,7 +321,7 @@ export function useAmountField(shown: Shown, initial: string) {
 
 /** Zeros and at most one separator ("0", "0.", "0.0"): an amount still being typed on its way to
  * "0.01", not a zero amount to refuse. Review stays off until the amount is above 0. */
-const UNFINISHED_ZERO = /^0*[.,]?0*$/;
+const UNFINISHED_ZERO = /^(0+[.,]?0*|[.,]0+)$/;
 
 /** The engine parses a sign as dash-qt does, so "-1" is a negative amount: refused as zero is. */
 export function amountFieldError(duffs: number | null | undefined, invalid: string, text = ""): string | null {
