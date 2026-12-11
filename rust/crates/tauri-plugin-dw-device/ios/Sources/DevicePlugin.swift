@@ -71,9 +71,12 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
   ///
   /// The previous page does not exist until the renderer shows it, so while the finger moves a
   /// snapshot of the current page slides over the canvas colour; on release the renderer goes back
-  /// under the snapshot, which slides away. A cancelled swipe slides back.
+  /// under the snapshot, which slides away. A cancelled swipe slides back. As on iOS, a tab's root
+  /// has no back swipe: the renderer marks what back would do (`data-back` on <html>), and a swipe
+  /// that would only switch to the Home tab does nothing.
   private weak var swipedWebView: WKWebView?
   private var swipePage: UIView?
+  private var swipeRefused = false
   private var swipeBackdrop: UIView?
   private static let swipeEdge: CGFloat = 24
 
@@ -105,8 +108,25 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate {
     guard let webview = swipedWebView, let host = webview.superview else { return }
     let width = max(webview.bounds.width, 1)
     let moved = max(0, pan.translation(in: host).x)
+    if pan.state == .began { swipeRefused = false }
+    if swipeRefused { return }
     switch pan.state {
     case .began:
+      webview.evaluateJavaScript("document.documentElement.dataset.back ?? ''") { [weak self] value, _ in
+        guard let self, (value as? String) == "tab" else { return }
+        // Only a tab switch: drop the slide without going back.
+        self.swipeRefused = true
+        let page = self.swipePage
+        let backdrop = self.swipeBackdrop
+        self.swipePage = nil
+        self.swipeBackdrop = nil
+        UIView.animate(
+          withDuration: 0.15, animations: { page?.transform = .identity },
+          completion: { _ in
+            page?.removeFromSuperview()
+            backdrop?.removeFromSuperview()
+          })
+      }
       guard let page = webview.snapshotView(afterScreenUpdates: false) else { return }
       let backdrop = UIView(frame: webview.frame)
       backdrop.backgroundColor = UIColor(named: "LaunchBackground") ?? .systemBackground
