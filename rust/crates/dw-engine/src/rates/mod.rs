@@ -4,8 +4,9 @@
 //!
 //! No request is made while prices are off, before the disclosure was
 //! shown, or without an open Mainnet or Testnet network. Testnet shows
-//! Mainnet's price for display only: its transactions are never stamped. A request carries nothing of
-//! the wallet: fixed URLs, no cookie, a User-Agent with no app or version.
+//! Mainnet's price for display only: its transactions are never stamped.
+//! A request carries nothing of the wallet: fixed URLs, no cookie, a
+//! User-Agent with no app or version.
 //! The engine converts no amount; the renderer does, from the decimal
 //! price this facade gives.
 
