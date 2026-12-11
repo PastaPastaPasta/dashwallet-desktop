@@ -159,10 +159,10 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
 
 /** dw-app's `device_info`, in the renderer's shape. The biometric facts are lane N1b's (off here). */
 export function fromNative(info: NativeInfo, nav?: Partial<Pick<Navigator, "clipboard">>): DeviceInfo {
-  // The shell does not report these two: the web view's own facts stand.
-  const web = { screenCapture: !info.mobile, pasteText: typeof nav?.clipboard?.readText === "function" };
+  // Paste is the shell's where it reports it (iOS), else the web view's.
+  const pasteText = info.capabilities.pasteText ?? typeof nav?.clipboard?.readText === "function";
   const textScale = info.textScale ? { textScale: info.textScale } : {};
-  return { os: info.os, mobile: info.mobile, ...textScale, capabilities: { biometrics: false, ...web, ...info.capabilities } };
+  return { os: info.os, mobile: info.mobile, ...textScale, capabilities: { biometrics: false, ...info.capabilities, pasteText } };
 }
 
 /** The calls dw-app's `device_*` commands make. */
@@ -221,14 +221,32 @@ export function installDeviceBridge(next: DeviceBridge) {
   markDocument(next.info);
 }
 
+/** The page's title, which VoiceOver and TalkBack read for the app's web view: the phone app is
+ * DashPay; a desktop keeps index.html's. */
+export function documentTitle(info: DeviceInfo): string | null {
+  return info.mobile ? "DashPay" : null;
+}
+
+/** The largest OS text size the phone layout follows. iOS's accessibility sizes reach about 3× the
+ * default; past 1.5× the fixed-height bars, sheets and keypads no longer fit a phone, so larger
+ * settings get 1.5× (as native apps cap their chrome). */
+export const MAX_TEXT_SCALE = 1.5;
+
+/** The text scale the phone layout uses: the OS setting, capped at {@link MAX_TEXT_SCALE}. */
+export function layoutTextScale(info: Pick<DeviceInfo, "textScale">): number {
+  const scale = info.textScale ?? 1;
+  return scale > 0 ? Math.min(scale, MAX_TEXT_SCALE) : 1;
+}
+
 /** The device's facts the stylesheets read: its OS, and the text size the phone layout scales by. */
 function markDocument(info: DeviceInfo) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   root.dataset.os = info.os;
-  // A phone's app switcher and accessibility tools read the page title: the phone app's name.
-  if (info.mobile) document.title = "DashPay";
-  if (info.textScale && info.textScale !== 1) root.style.setProperty("--compact-text-scale", String(info.textScale));
+  const title = documentTitle(info);
+  if (title) document.title = title;
+  const scale = layoutTextScale(info);
+  if (scale !== 1) root.style.setProperty("--compact-text-scale", String(scale));
   else root.style.removeProperty("--compact-text-scale");
 }
 

@@ -153,6 +153,8 @@ export const settings = {
   },
   backups: {
     backUp: "Back up wallet…",
+    /** What Settings ▸ Backups ▸ Import reads. */
+    importHint: "A DashPay Desktop backup, a Dash Core dumpwallet file or wallet.dat, or raw keys.",
     /** Shows the automatic-backup folder in the system file manager. */
     showFolder: "Show Folder",
     /** A backup was written; `path` is its file. */

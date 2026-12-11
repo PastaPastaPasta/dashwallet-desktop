@@ -225,8 +225,9 @@ for (const theme of THEMES) {
       await openPhone(page, "funded", theme);
       await fromMore(page, "tools-coinSelection");
       await page.getByTestId("coin-table").first().waitFor();
-      const ys = await page.locator(".tool-chips > .dash-button").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
-      expect(new Set(ys).size).toBe(1);
+      const boxes = await page.locator(".tool-chips > .dash-button:visible").evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ top: Math.round(r.top), right: r.right })));
+      expect(new Set(boxes.map((b) => b.top)).size).toBe(1);
+      for (const b of boxes) expect(b.right).toBeLessThanOrEqual(page.viewportSize()!.width);
       expect(await horizontalOverflow(page)).toEqual([]);
       await shot(page, info, theme, "15-coin-selection");
     });

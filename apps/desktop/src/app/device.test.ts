@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fromNative, webDeviceInfo } from "./device";
+import { documentTitle, fromNative, layoutTextScale, MAX_TEXT_SCALE, webDeviceInfo } from "./device";
 
 const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
@@ -97,5 +97,48 @@ describe("device.locate", () => {
     await expect(device.locate()).resolves.toEqual({ kind: "found", at: { lat: 40.75, lon: -73.98 } });
     device = await withGeolocation((_ok, fail) => fail?.({ code: 1 } as GeolocationPositionError));
     await expect(device.locate()).resolves.toEqual({ kind: "denied" });
+  });
+});
+
+describe("fromNative text size", () => {
+  const capabilities = {
+    screenCapture: false,
+    haptics: true,
+    share: true,
+    nativeScan: false,
+    systemBack: true,
+    screenProtection: false,
+    notifications: true,
+    maps: true,
+    fileManager: false,
+    launchAtLogin: false,
+    selfUpdate: false,
+  };
+  it("carries the OS text size (iOS Dynamic Type) to the phone layout", () => {
+    expect(fromNative({ os: "ios", mobile: true, capabilities, textScale: 1.65 }).textScale).toBe(1.65);
+  });
+  it("takes Paste from the shell where it reports it, else from the web view", () => {
+    expect(fromNative({ os: "ios", mobile: true, capabilities: { ...capabilities, pasteText: true } }, {}).capabilities.pasteText).toBe(true);
+    expect(fromNative({ os: "android", mobile: true, capabilities }, {}).capabilities.pasteText).toBe(false);
+  });
+  it("leaves it out where the shell does not know it", () => {
+    expect(fromNative({ os: "android", mobile: true, capabilities }).textScale).toBeUndefined();
+  });
+});
+
+describe("documentTitle", () => {
+  it("names the phone app DashPay and leaves a desktop's title alone", () => {
+    expect(documentTitle(webDeviceInfo(IPHONE, ""))).toBe("DashPay");
+    expect(documentTitle(webDeviceInfo(ANDROID, ""))).toBe("DashPay");
+    expect(documentTitle(webDeviceInfo(MAC, ""))).toBeNull();
+  });
+});
+
+describe("layoutTextScale", () => {
+  it("follows the OS text size up to the cap, which the accessibility sizes pass", () => {
+    expect(layoutTextScale({})).toBe(1);
+    expect(layoutTextScale({ textScale: 1.3 })).toBe(1.3);
+    expect(layoutTextScale({ textScale: 2.82 })).toBe(MAX_TEXT_SCALE);
+    expect(layoutTextScale({ textScale: 0.82 })).toBe(0.82);
   });
 });
