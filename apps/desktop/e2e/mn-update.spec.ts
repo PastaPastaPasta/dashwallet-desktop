@@ -61,7 +61,7 @@ for (const theme of THEMES) {
     await page.getByTestId("mn-change-keys-done").click();
     // The next change waits for this one to reach the list (MG-04 D49).
     await page.getByTestId("mn-change-keys").click();
-    await expect(page.getByTestId("mn-change-preview-error")).toContainText("hasn't reached the masternode list yet");
+    await expect(page.getByTestId("mn-change-preview-error")).toContainText("was sent but hasn't confirmed");
     await shot(page, "change-keys-pending", theme);
     expect(errors).toEqual([]);
   });

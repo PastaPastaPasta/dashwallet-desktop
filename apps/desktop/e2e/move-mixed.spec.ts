@@ -148,7 +148,7 @@ test("MIX-SHIELD Tools ▸ Repair lists the possibly sent move, sends its coins 
 test("MIX-SHIELD above 50 coins, combine first, then wait for them to confirm", async ({ page }) => {
   const errors = await openSheet(page, "coinjoin-move-many", "light", "coinjoin-move-shield");
   await expect(body(page)).toHaveAttribute("data-step", "combine");
-  await expect(page.getByTestId("move-mixed-combine-text")).toContainText("holds 60 coins");
+  await expect(page.getByTestId("move-mixed-combine-text")).toContainText("has 60 coins");
   await expect(page.getByTestId("move-mixed-coins-after")).toHaveText("1");
   expect(await seriousAxeViolations(page)).toEqual([]);
   await page.getByTestId("move-mixed-combine").click();

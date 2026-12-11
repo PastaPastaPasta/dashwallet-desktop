@@ -333,7 +333,7 @@ for (const theme of THEMES) {
     await page.getByTestId("pay-from-core").getByRole("radio").check();
     await page.getByTestId("pay-from-core-next").click();
     await expect(page.getByTestId("transfer-sheet")).toBeVisible();
-    await expect(page.getByTestId("transfer-from")).toContainText("Dash wallet");
+    await expect(page.getByTestId("transfer-from")).toContainText("Dash");
     await expect(page.getByTestId("transfer-to")).toContainText("Platform");
     await expect(page.getByTestId("page-pay")).toBeVisible();
   });

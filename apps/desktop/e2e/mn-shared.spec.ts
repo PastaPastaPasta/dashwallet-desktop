@@ -274,7 +274,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("sh-abandon-button")).toHaveText("Abandon");
     await page.getByTestId("sh-abandon-button").click();
     await expect(page.getByTestId("sh-abandon")).toBeVisible();
-    await expect(page.getByTestId("sh-abandon-text")).toContainText(`paying a ${(CHARGE / 1e8).toFixed(8)} tDASH network fee`);
+    await expect(page.getByTestId("sh-abandon-text")).toContainText(`for a ${(CHARGE / 1e8).toFixed(8)} tDASH network fee`);
     await page.getByTestId("sh-abandon-passphrase").fill(FIXTURE_PASSPHRASE);
     await expect(page.getByTestId("sh-abandon-abandon"), "not until ticked").toBeDisabled();
     await page.getByTestId("sh-abandon-understand").check();
@@ -356,7 +356,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("sh-row-signedOut")).toContainText("To cancel it, choose Abandon");
     if (info.project.name === "chromium") await shot(page, "sh-signed-out-abandon", theme);
     await page.getByTestId("sh-abandon-button").click();
-    await expect(page.getByTestId("sh-abandon-text")).toContainText(`paying a ${(CHARGE / 1e8).toFixed(8)} DASH network fee`);
+    await expect(page.getByTestId("sh-abandon-text")).toContainText(`for a ${(CHARGE / 1e8).toFixed(8)} DASH network fee`);
     await page.getByTestId("sh-abandon-passphrase").fill(FIXTURE_PASSPHRASE);
     await page.getByTestId("sh-abandon-understand").check();
     if (info.project.name === "chromium") await shot(page, "sh-abandon-confirm-mainnet", theme);
