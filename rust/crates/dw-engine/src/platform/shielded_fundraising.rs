@@ -19,7 +19,7 @@
 use dashcore::Network;
 use dpp::address_funds::OrchardAddress;
 use dw_vault::{SHIELDED_ACCOUNT, Vault, WalletId};
-use grovedb_commitment_tree::{FullViewingKey, PaymentAddress, Scope};
+use grovedb_commitment_tree::{PaymentAddress, Scope};
 use std::collections::HashSet;
 
 use platform_wallet::wallet::shielded::AccountViewingKeys;
@@ -33,7 +33,11 @@ use super::shielded_pool::{self as pool, PwShielded, ShieldedLib};
 pub(crate) const FUNDRAISING_INDEX: u32 = 1;
 
 /// The fundraising address of the account whose full viewing key is `fvk`.
-pub(crate) fn fundraising_address(network: Network, fvk: &FullViewingKey) -> String {
+#[cfg(test)]
+pub(crate) fn fundraising_address(
+    network: Network,
+    fvk: &grovedb_commitment_tree::FullViewingKey,
+) -> String {
     encode_address(network, &fvk.address_at(FUNDRAISING_INDEX, Scope::External))
 }
 
