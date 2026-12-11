@@ -44,7 +44,7 @@ use dw_engine::platform::{
     GrantAction, GrantRequest, IdentityError, InitialProfile, InvitationError, LockKindId,
     MoveToCoreQuote, NameError, PlatformError, PrivateDetails, ProfileBaseline, ProfileEdit,
     ProfileError, RegistrationError, RegistrationFunding, RegistrationRequest, RegistrationWait,
-    ScannedCode, ShieldedError, WithdrawAmount, check_username,
+    ScannedCode, ShieldedError, ShieldedStatus, WithdrawAmount, check_username,
 };
 use dw_engine::{
     ContactRecipient, Engine, EngineError, NetworkSession, PreparedSummary, PreparedTx,
@@ -172,6 +172,18 @@ pub enum ShieldedCmd {
     Sync,
     /// The shielded receive address.
     Address,
+    /// The fundraising address (diversifier index 1) and how many notes
+    /// the Shielded balance has received, spent ones and change included.
+    /// A fresh process has scanned nothing, so it runs a sync pass first
+    /// when the count is not known yet (`null` if that pass did not
+    /// complete; a failed sync fails the command, `shielded.sync_failed`
+    /// when the pass reports a failure). The incoming viewing key, which
+    /// shows every payment the balance receives, only with
+    /// `--reveal-viewing-key` (a `revealSecret` grant).
+    Fundraising {
+        #[arg(long)]
+        reveal_viewing_key: bool,
+    },
     /// Core -> Shielded: an asset lock of `--duffs` from the Core balance
     /// into the pool.
     Shield {
@@ -1795,12 +1807,39 @@ fn platform_addr_cmd(ctx: &Ctx, cmd: PlatformAddrCmd) -> Result<Value, CliError>
     }
 }
 
+/// A sync pass that reports a failure, as the command's error.
+fn synced(status: &ShieldedStatus) -> Result<(), CliError> {
+    if !status.last_pass_failed {
+        return Ok(());
+    }
+    Err(CliError::new(
+        "shielded.sync_failed",
+        "the Shielded sync pass failed",
+        json!({ "reason": status.last_pass_failure_reason }),
+    ))
+}
+
 fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
     let dp = ctx.dashpay()?;
     match cmd {
         ShieldedCmd::Status => out(ctx.block_on(dp.shielded_status())?),
         ShieldedCmd::Sync => out(ctx.block_on(dp.shielded_sync())?),
         ShieldedCmd::Address => out(ctx.block_on(dp.shielded_receive_address())?),
+        ShieldedCmd::Fundraising { reveal_viewing_key } => {
+            let mut fundraising = ctx.block_on(dp.shielded_fundraising())?;
+            if fundraising.received_notes.is_none() {
+                synced(&ctx.block_on(dp.shielded_sync())?)?;
+                fundraising = ctx.block_on(dp.shielded_fundraising())?;
+            }
+            if !reveal_viewing_key {
+                return out(fundraising);
+            }
+            let grant = ctx.grant(&dp, GrantPurpose::RevealSecret)?;
+            let key = ctx.block_on(dp.reveal_shielded_viewing_key(grant))?;
+            let mut shown = out(fundraising)?;
+            shown["viewing_key"] = Value::from(key.key.as_str());
+            Ok(shown)
+        }
         ShieldedCmd::Shield { duffs, quote_only } => {
             let amount = dw_engine::platform::FundAmount::Duffs { duffs };
             let quote = ctx.block_on(dp.shield_quote(amount))?;
@@ -2970,6 +3009,7 @@ mod tests {
         // This build cannot spend from Shielded: no receive address is
         // issued and no way into or out of the pool is quoted.
         ("shielded address", NO_PLATFORM),
+        ("shielded fundraising", NO_PLATFORM),
         ("shielded shield --duffs 100000", NO_PLATFORM),
         (
             "shielded shield-resume ab12",
@@ -3217,6 +3257,7 @@ mod tests {
         ("shielded status", "DashPay.shielded_status"),
         ("shielded sync", "DashPay.shielded_sync"),
         ("shielded address", "DashPay.shielded_receive_address"),
+        ("shielded fundraising", "DashPay.shielded_fundraising"),
         ("shielded shield --duffs 100000", "DashPay.shield_quote"),
         ("shielded shield-resume ab12", "DashPay.resume_shield"),
         (
@@ -3267,6 +3308,29 @@ mod tests {
             wallet: None,
         };
         exec(&base, cmd, &mut &SECRET[..], &mut std::io::sink())
+    }
+
+    /// `shielded fundraising` fails when its sync pass reports a failure,
+    /// rather than answering `received_notes: null` with `ok: true`.
+    #[test]
+    fn a_failed_fundraising_sync_fails_the_command() {
+        let status = |failed: bool, reason: Option<&str>| -> ShieldedStatus {
+            serde_json::from_value(json!({
+                "active": true, "protocol_version": 14, "activation_version": 12, "ready": false,
+                "balance": 0, "pending": 0, "pending_shields": [], "unresolved_spends": [],
+                "held_spends": [], "held": 0, "unrecorded_spends": [], "synced_index": null,
+                "last_sync_at": null, "syncing": false, "prover_ready": false,
+                "spends_available": false, "account": "bound", "scan": null,
+                "last_pass_failed": failed, "last_pass_failure_reason": reason,
+            }))
+            .unwrap()
+        };
+        assert!(super::synced(&status(false, None)).is_ok());
+        let failed = super::synced(&status(true, None)).unwrap_err();
+        assert_eq!(failed.code, "shielded.sync_failed");
+        assert_eq!(failed.params, json!({ "reason": null }));
+        let held = super::synced(&status(true, Some("history_import"))).unwrap_err();
+        assert_eq!(held.params, json!({ "reason": "history_import" }));
     }
 
     #[test]

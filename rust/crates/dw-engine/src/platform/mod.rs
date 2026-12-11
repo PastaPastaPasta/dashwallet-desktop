@@ -112,6 +112,7 @@ mod shielded;
 mod shielded_bound;
 #[cfg(test)]
 mod shielded_close_tests;
+mod shielded_fundraising;
 #[cfg(test)]
 mod shielded_import_tests;
 pub(crate) mod shielded_kept;
@@ -222,10 +223,10 @@ pub use shielded::{
     HeldSpend, MixedShieldQuote, PendingShield, SHIELDED_ACTIVATION_VERSION, ShieldOutcome,
     ShieldQuote, ShieldRepairCost, ShieldState, ShieldedAccount, ShieldedActivity,
     ShieldedActivityKind, ShieldedActivityStatus, ShieldedAddress, ShieldedDirection,
-    ShieldedPendingReason, ShieldedRefusal, ShieldedScanProgress, ShieldedSpendOutcome,
-    ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, ShieldedStoreClosed, ShieldedSyncInfo,
-    ShieldedSyncWait, StuckShieldFunding, UnrecordedSpend, UnresolvedSpend,
-    UnshieldToPlatformOutcome,
+    ShieldedFundraising, ShieldedPendingReason, ShieldedRefusal, ShieldedScanProgress,
+    ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus,
+    ShieldedStoreClosed, ShieldedSyncInfo, ShieldedSyncWait, ShieldedViewingKey,
+    StuckShieldFunding, UnrecordedSpend, UnresolvedSpend, UnshieldToPlatformOutcome,
 };
 pub use signers::{
     CountingFundingSigner, VaultContactCrypto, VaultIdentitySigner, VaultPlatformAddressSigner,

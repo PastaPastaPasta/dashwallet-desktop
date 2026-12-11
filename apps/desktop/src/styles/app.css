@@ -3970,6 +3970,65 @@ select.verbatim,
   margin: 0;
 }
 
+.request-unavailable .fundraising-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+  padding-top: var(--dw-space-m);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+/* Fundraising (Receive ▸ Shielded): the address with its QR, then the viewing key behind what
+ * publishing it does. */
+.fundraising-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  margin-top: var(--dw-space-l);
+}
+
+.fundraising-part > :is(h3, p),
+.fundraising-confirm > p,
+.fundraising-stack p {
+  margin: 0;
+}
+
+.fundraising-stack {
+  display: grid;
+  align-items: start;
+}
+
+.fundraising-stack > * {
+  grid-area: 1 / 1;
+}
+
+.fundraising-sizer {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.fundraising-part :is(.qr, .qr-placeholder, .qr-problem) {
+  align-self: center;
+}
+
+.fundraising-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+.fundraising-statement {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+  margin: 0;
+  padding-inline-start: var(--dw-space-l);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
 .receive-card .qr,
 .receive-card .qr-placeholder,
 .receive-card .qr-problem {

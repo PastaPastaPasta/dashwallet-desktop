@@ -1132,6 +1132,7 @@ export const HANDLERS: Handlers = {
   },
   shell_sync: ({ sync }, { world }) => {
     world.shellSync = sync;
+    if (sync.secretShown && world.captureUnavailable) throw fail("app.screen_capture_unavailable", "unsupported: not available");
     return null;
   },
 

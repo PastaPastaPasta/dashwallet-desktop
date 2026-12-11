@@ -4384,6 +4384,20 @@ export type ShieldedCode = "shielded.not_active" | "shielded.not_synced" | "shie
 export type ShieldedDirection = "in" | "out" | "selfTransfer";
 
 /**
+ * The Shielded balance's fundraising address: the account's external
+ * address at diversifier index 1, never its default address.
+ */
+export type ShieldedFundraising = { address: string, account: number, diversifierIndex: number,
+/**
+ * The notes the Shielded balance has received so far, spent ones
+ * included: payments into it and the change of its own spends, which
+ * the wallet cannot tell apart. What the viewing key would show today.
+ * `null` while the wallet is still checking (no scan completed since
+ * launch).
+ */
+receivedNotes: number | null, };
+
+/**
  * Why a wallet's removal is refused ([`ErrorData::ShieldedHold`]).
  */
 export type ShieldedHoldReason = "inFlight" | "carriedOver";
@@ -4599,6 +4613,12 @@ lastPassFailureReason?: string,
  * too.
  */
 spendsAvailable: boolean, };
+
+/**
+ * The Shielded balance's incoming viewing key (`dashivk1…` /
+ * `tdashivk1…`). Secret: it shows every payment the balance receives.
+ */
+export type ShieldedViewingKey = { key: string, };
 
 export type SignRequest = { address: string, message: string, };
 
