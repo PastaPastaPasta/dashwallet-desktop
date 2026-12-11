@@ -51,7 +51,10 @@ test("Address Book rows open their actions in a sheet", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "tools-addressBook");
   const row = page.getByTestId("address-book-table").locator("li").first();
-  await expect(row).toContainText("…");
+  // The address is one line, its middle elided when it doesn't fit.
+  const address = row.locator(".address-line");
+  await expect(address).toHaveCount(1);
+  expect((await address.boundingBox())!.height).toBeLessThan(32);
   await noSideways(page);
   await row.locator("button").tap();
   const sheet = page.getByTestId("address-book-table-detail");
@@ -256,9 +259,9 @@ test("the console's command line stays pinned at the bottom", async ({ page }) =
   await expect(page.getByTestId("tools-information")).toHaveCount(0);
 });
 
-test("Backups' import card names the phone app DashPay", async ({ page }) => {
+test("Backups' import card is its two actions, and never names the desktop app", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "settings-backups");
-  await expect(page.getByTestId("settings-import-card")).toContainText("A DashPay backup");
+  await expect(page.getByTestId("settings-import-card")).toContainText("Import a wallet file…");
   await expect(page.getByTestId("settings-import-card")).not.toContainText("Desktop");
 });

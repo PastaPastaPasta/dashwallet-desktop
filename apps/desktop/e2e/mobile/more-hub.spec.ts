@@ -155,7 +155,7 @@ test("General: each choice is a row with its value that opens a sheet, and the p
   const language = page.getByTestId("settings-language-row");
   await expect(language).toContainText("System (English)");
   await page.getByTestId("settings-show-masternodes-row").tap();
-  await expect(page.getByTestId("settings-show-masternodes-row-sheet")).toContainText("Auto shows it");
+  await expect(page.getByTestId("settings-show-masternodes-row-sheet").getByRole("radio", { name: "Auto" })).toBeVisible();
   await page.goBack();
   await noSideways(page);
 });
