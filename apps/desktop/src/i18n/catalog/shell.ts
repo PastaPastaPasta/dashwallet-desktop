@@ -14,15 +14,11 @@ export const shell = {
     money: {
       title: "Move money",
       send: "Send",
-      sendHint: "To a contact, an address or a payment link",
       receive: "Receive",
-      receiveHint: "Show your QR code and address",
       scan: "Scan QR code",
-      scanHint: "Pay a code or add a contact with your camera",
       transfer: "Transfer",
       transferHint: "Between your Dash, Shielded and Platform balances",
       swap: "Swap",
-      swapHint: "Trade Dash for other coins",
     },
     more: {
       title: "More",
@@ -44,8 +40,7 @@ export const shell = {
       coinJoinSettings: "CoinJoin settings",
       /** The hub's folded group of power-user features. */
       advanced: "Advanced",
-      advancedHint: "CoinJoin, masternodes, tools and more",
-      /** One line under a More row whose name alone does not say what it is for. */
+      /** What a More row is for: the words search finds it by, and the line under it where its name alone would mislead. */
       hints: {
         swap: "Trade Dash for other coins",
         coinJoin: "Mix your coins for privacy",

@@ -3,7 +3,8 @@
 //
 // The one place raster or vector is chosen: a regular window draws these PNGs (its pixels stay the
 // desktop's); the compact layout (a phone) draws each id from the vector set in icons/vector.tsx,
-// as VECTOR_ICONS maps it, sharp at 3x. The two masks (the Dash glyph and wordmark) have an SVG each.
+// as VECTOR_ICONS maps it, sharp at 3x. The Dash glyph's mask is its SVG, the wordmark's the
+// official PNG at 3x.
 
 import type { IconId } from "../styles/tokens.generated";
 import dashCurrency from "@icons/glyph-dash-currency@2x.png";
@@ -43,7 +44,7 @@ import coinjoinProtected from "@icons/coinjoin-protected@2x.png";
 import transfer from "@icons/action-transfer@2x.png";
 import transferDark from "@icons/action-transfer-dark@2x.png";
 import dashGlyphVector from "./icons/vector/dash-glyph.svg";
-import dashLogoVector from "./icons/vector/dash-logo.svg";
+import dashLogo3x from "@icons/brand-dash-logo@3x.png";
 import type { VectorName, VectorTone } from "./icons/vector";
 
 export interface IconFiles {
@@ -80,8 +81,9 @@ export const iconFiles = {
 
 export type UsedIcon = keyof typeof iconFiles;
 
-/** The masks' vector forms, which the compact layout's stylesheet uses in place of the PNGs. */
-export const vectorMasks = { dashCurrency: dashGlyphVector, dashLogo: dashLogoVector };
+/** The masks' sharp forms, which the compact layout's stylesheet uses in place of the @2x PNGs: the
+ * Dash mark's vector, and the official wordmark at 3x (a brand asset is never traced or redrawn). */
+export const vectorMasks = { dashCurrency: dashGlyphVector, dashLogo: dashLogo3x };
 
 /** How the phone draws each id: a glyph alone in the text colour (`plain`), or on a circle (`disc`
  * filled in its tone, `tint` washed in it); `badgeFrom`: tinted at that size and up. The two masks

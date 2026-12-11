@@ -41,7 +41,10 @@ export interface MoreProps {
 interface Row {
   id: string;
   title: string;
+  /** A line under the title, only where the title alone would mislead. */
   hint?: string;
+  /** Words search finds the row by, beyond its title. */
+  about?: string;
   value?: string;
   badge?: number;
   icon: VectorName;
@@ -212,7 +215,7 @@ function ProfileCard({ wallet, chip, joined }: { wallet: WalletSummary | undefin
   const named = chip === null ? null : chip.kind === "identity" ? chip.username : chip.label;
   const profile = hasProfile(chip, joined);
   const title = named ? `@${named}` : profile ? t("routes.profile") : t("routes.joinDashPay");
-  const hint = profile ? t("shell.mobile.more.profileOpen") : chip?.kind === "registering" ? t("shell.mobile.more.profilePending") : t("shell.mobile.more.profileJoin");
+  const pending = !profile && chip?.kind === "registering";
   return (
     <button type="button" className="more-profile" data-testid={profile ? "more-profile" : "more-joinDashPay"} onClick={() => navigate(profile ? "profile" : "joinDashPay")}>
       {chip?.kind === "identity" ? (
@@ -226,7 +229,7 @@ function ProfileCard({ wallet, chip, joined }: { wallet: WalletSummary | undefin
         <span className="more-profile-title">
           <bdi>{title}</bdi>
         </span>
-        <span className="more-row-hint">{hint}</span>
+        {pending && <span className="more-row-hint">{t("shell.mobile.more.profilePending")}</span>}
       </span>
       <Chevron />
     </button>
@@ -263,20 +266,20 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const settingsRows: Row[] = SETTINGS_TABS.map((tab) => ({
     id: `settings-${tab}`,
     title: t(`settings.tabs.${tab}`),
-    hint: t(`shell.mobile.more.hints.${tab}`),
+    about: t(`shell.mobile.more.hints.${tab}`),
     ...SETTINGS_ICONS[tab],
     run: () => navigate("settings", { settingsTab: tab }),
   }));
   const toolsRows: Row[] = TOOLS_TABS.map((tab) => ({
     id: `tools-${tab}`,
     title: t(`tools.tabs.${tab}`),
-    hint: t(`shell.mobile.more.hints.${tab}`),
+    about: t(`shell.mobile.more.hints.${tab}`),
     icon: TOOLS_ICONS[tab],
     tone: "gray",
     run: () => navigate("tools", { toolsTab: tab }),
   }));
   const helpRows: Row[] = [
-    { id: "help-contact", title: t("settings.about.support.open"), hint: t("shell.mobile.more.hints.contact"), icon: ICONS.chat, tone: "blue", kind: "action", run: () => setSupport(true) },
+    { id: "help-contact", title: t("settings.about.support.open"), about: t("shell.mobile.more.hints.contact"), icon: ICONS.chat, tone: "blue", kind: "action", run: () => setSupport(true) },
     { id: "help-issues", title: t("settings.about.links.issueTracker"), hint: t("shell.mobile.more.hints.issues"), icon: ICONS.flag, tone: "orange", kind: "external", run: () => void opener.open("issues") },
     // The support-bundle export (logs for a report) takes its row here, after Report a problem.
     { id: "help-website", title: t("settings.about.links.website"), icon: ICONS.globe, tone: "blue", kind: "external", run: () => void opener.open("website") },
@@ -295,11 +298,11 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const everyday: Row[] = [
     { id: "swap", title: t("shell.mobile.more.buySell"), hint: t("shell.mobile.more.hints.swap"), icon: ICONS.buySell, tone: "blue", run: () => navigate("swap") },
     ...(explore ? [{ id: "explore", title: t("routes.explore"), hint: t("shell.mobile.more.hints.explore"), icon: ICONS.explore, tone: "orange" as const, run: () => navigate("explore") }] : []),
-    { id: "settings-security", title: t("settings.tabs.security"), hint: t("shell.mobile.more.hints.security"), ...SETTINGS_ICONS.security, run: () => navigate("settings", { settingsTab: "security" }) },
-    { id: "settings", title: t("routes.settings"), hint: t("shell.mobile.more.hints.settings"), icon: ICONS.settings, tone: "gray", section: true, run: open("settings") },
-    { id: "help", title: t("shell.mobile.more.help"), hint: t("shell.mobile.more.hints.help"), icon: ICONS.help, tone: "green", section: true, run: open("help") },
+    { id: "settings-security", title: t("settings.tabs.security"), about: t("shell.mobile.more.hints.security"), ...SETTINGS_ICONS.security, run: () => navigate("settings", { settingsTab: "security" }) },
+    { id: "settings", title: t("routes.settings"), about: t("shell.mobile.more.hints.settings"), icon: ICONS.settings, tone: "gray", section: true, run: open("settings") },
+    { id: "help", title: t("shell.mobile.more.help"), about: t("shell.mobile.more.hints.help"), icon: ICONS.help, tone: "green", section: true, run: open("help") },
   ];
-  const usernames: Row[] = [{ id: "marketplace", title: t("routes.marketplace"), hint: t("shell.mobile.more.hints.marketplace"), icon: ICONS.marketplace, tone: "green", run: () => navigate("marketplace") }];
+  const usernames: Row[] = [{ id: "marketplace", title: t("routes.marketplace"), about: t("shell.mobile.more.hints.marketplace"), icon: ICONS.marketplace, tone: "green", run: () => navigate("marketplace") }];
   const status: Row[] = [
     ...(mixingOnly
       ? [{ id: "unlock", title: t("shell.status.unlockFully"), hint: t("shell.status.lock.unlockedMixingOnly"), icon: ICONS.lock, tone: "orange" as const, kind: "action" as const, run: () => ui.set({ dialog: "unlock" }) }]
@@ -308,12 +311,12 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
     ...(canLock ? [{ id: "lock", title: t("shell.mobile.more.lock"), icon: ICONS.lock, tone: "gray" as const, kind: "action" as const, run: onLock }] : []),
   ];
   const expert: Row[] = [
-    { id: "coinJoin", title: t("routes.coinJoin"), hint: t("shell.mobile.more.hints.coinJoin"), icon: ICONS.coinJoin, tone: "deep", run: () => navigate("coinJoin") },
+    { id: "coinJoin", title: t("routes.coinJoin"), about: t("shell.mobile.more.hints.coinJoin"), icon: ICONS.coinJoin, tone: "deep", run: () => navigate("coinJoin") },
     ...(masternodes.shown
-      ? [{ id: "masternodes", title: t("shell.mobile.more.masternodes"), hint: t("shell.mobile.more.hints.masternodes"), icon: ICONS.masternodes, tone: "gray" as const, badge: masternodes.badge, run: () => navigate("masternodes") }]
+      ? [{ id: "masternodes", title: t("shell.mobile.more.masternodes"), about: t("shell.mobile.more.hints.masternodes"), icon: ICONS.masternodes, tone: "gray" as const, badge: masternodes.badge, run: () => navigate("masternodes") }]
       : []),
-    { id: "tools", title: t("routes.tools"), hint: t("shell.mobile.more.hints.tools"), icon: ICONS.tools, tone: "gray", section: true, run: open("tools") },
-    ...(walletConnect ? [{ id: "walletConnect", title: t("routes.walletConnect"), hint: t("shell.mobile.more.hints.walletConnect"), icon: ICONS.walletConnect, run: () => navigate("walletConnect") }] : []),
+    { id: "tools", title: t("routes.tools"), about: t("shell.mobile.more.hints.tools"), icon: ICONS.tools, tone: "gray", section: true, run: open("tools") },
+    ...(walletConnect ? [{ id: "walletConnect", title: t("routes.walletConnect"), about: t("shell.mobile.more.hints.walletConnect"), icon: ICONS.walletConnect, run: () => navigate("walletConnect") }] : []),
   ];
 
   // Search reaches every destination, those in a list or under Advanced too, and a few the hub
@@ -322,8 +325,8 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
     {
       rows: [
         hasProfile(chip, joined)
-          ? { id: "profile", title: t("routes.profile"), hint: t("shell.mobile.more.profileOpen"), icon: ICONS.profile, run: () => navigate("profile") }
-          : { id: "joinDashPay", title: t("routes.joinDashPay"), hint: t("shell.mobile.more.profileJoin"), icon: ICONS.profile, run: () => navigate("joinDashPay") },
+          ? { id: "profile", title: t("routes.profile"), about: t("shell.mobile.more.profileOpen"), icon: ICONS.profile, run: () => navigate("profile") }
+          : { id: "joinDashPay", title: t("routes.joinDashPay"), about: t("shell.mobile.more.profileJoin"), icon: ICONS.profile, run: () => navigate("joinDashPay") },
         ...usernames,
         ...everyday.filter((r) => !r.section),
         ...status,
@@ -336,7 +339,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
       within: t("routes.settings"),
       rows: [
         ...settingsRows,
-        { id: "settings-coinjoin", title: t("shell.mobile.more.coinJoinSettings"), hint: t("shell.mobile.more.hints.coinjoin"), ...SETTINGS_ICONS.coinjoin, run: () => navigate("settings", { settingsTab: "coinjoin" }) },
+        { id: "settings-coinjoin", title: t("shell.mobile.more.coinJoinSettings"), about: t("shell.mobile.more.hints.coinjoin"), ...SETTINGS_ICONS.coinjoin, run: () => navigate("settings", { settingsTab: "coinjoin" }) },
       ],
     },
     { within: t("routes.tools"), rows: toolsRows },
@@ -345,7 +348,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const matches = q
     ? searchable.flatMap(({ rows, within }) =>
         rows
-          .filter((r) => `${r.title} ${r.hint ?? ""} ${within ?? ""}`.toLocaleLowerCase().includes(q))
+          .filter((r) => `${r.title} ${r.hint ?? ""} ${r.about ?? ""} ${within ?? ""}`.toLocaleLowerCase().includes(q))
           .map((r) => (within ? { ...r, hint: r.hint ? `${within} · ${r.hint}` : within } : r)),
       )
     : [];
@@ -427,7 +430,6 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
                   >
                     <span className="more-advanced-text">
                       <span className="more-advanced-title">{t("shell.mobile.more.advanced")}</span>
-                      {!advanced && <span className="more-row-hint">{t("shell.mobile.more.advancedHint")}</span>}
                     </span>
                     {!!advancedBadge && <span className="toolbar-badge more-row-badge">{badgeText(advancedBadge)}</span>}
                     <VectorIcon name="chevronDown" size={18} className="more-advanced-chevron" />

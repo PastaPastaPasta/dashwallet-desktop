@@ -32,6 +32,8 @@ describe("forgetWalletLocalState", () => {
     noteBip39Restore("w-2");
     localStorage.setItem("dashpay.coinjoin.explainer.seen:w-1", "1");
     localStorage.setItem("dashpay.coinjoin.explainer.seen:w-2", "1");
+    localStorage.setItem("dashpay.home.joinRow.dismissed:w-1", "1");
+    localStorage.setItem("dashpay.home.joinRow.dismissed:w-2", "1");
     localStorage.setItem("dashpay.last-wallet:mainnet", "w-1");
     localStorage.setItem("dashpay.last-wallet:testnet", "w-2");
     localStorage.setItem("dashpay.sidebar.collapsed", "1");
@@ -46,6 +48,8 @@ describe("forgetWalletLocalState", () => {
     expect(restoredWithBip39("w-2")).toBe(true);
     expect(store.get("dashpay.coinjoin.explainer.seen:w-1")).toBeUndefined();
     expect(store.get("dashpay.coinjoin.explainer.seen:w-2")).toBe("1");
+    expect(store.get("dashpay.home.joinRow.dismissed:w-1")).toBeUndefined();
+    expect(store.get("dashpay.home.joinRow.dismissed:w-2")).toBe("1");
     expect(store.get("dashpay.last-wallet:mainnet")).toBeUndefined();
     expect(store.get("dashpay.last-wallet:testnet")).toBe("w-2");
     expect(store.get("dashpay.sidebar.collapsed")).toBe("1");
