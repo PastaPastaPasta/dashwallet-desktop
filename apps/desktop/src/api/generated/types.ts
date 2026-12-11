@@ -4604,11 +4604,7 @@ requestAccepted: string,
 /**
  * `{who}` for a contact the wallet has no name for.
  */
-someone: string,
-/**
- * The amount's decimal separator.
- */
-decimalSeparator: string, shortcutReceive: string, shortcutSend: string, shortcutScan: string, };
+someone: string, shortcutReceive: string, shortcutSend: string, shortcutScan: string, };
 
 export type ShieldOutcome = {
 /**

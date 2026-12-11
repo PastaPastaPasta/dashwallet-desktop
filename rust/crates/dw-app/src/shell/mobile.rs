@@ -203,6 +203,7 @@ fn now_ms() -> u64 {
 /// shell locks the vault itself once the deadline passes while the app is
 /// still not active, or at the latest on return.
 fn suspended(app: &AppHandle<Wry>) {
+    FRONT_GENERATION.fetch_add(1, Ordering::SeqCst);
     let since = now_ms();
     BACKGROUND_SINCE.store(since, Ordering::SeqCst);
     eprintln!("dw-lifecycle: suspended");
@@ -241,11 +242,10 @@ fn suspended(app: &AppHandle<Wry>) {
 fn resumed(app: &AppHandle<Wry>) {
     let since = BACKGROUND_SINCE.swap(0, Ordering::SeqCst);
     eprintln!("dw-lifecycle: resumed");
+    FRONT_GENERATION.fetch_add(1, Ordering::SeqCst);
     // Back from the share sheet or the app a file was shared to: it has had
     // the file.
-    if SHARED_PENDING.swap(false, Ordering::SeqCst) {
-        forget_shared(app);
-    }
+    forget_shared_if_staying(app);
     if since != 0
         && let Some(secs) = auto_lock_secs(app)
         && now_ms().saturating_sub(since) >= secs * 1000
@@ -285,6 +285,31 @@ fn shared_pending<R: tauri::Runtime>(app: &AppHandle<R>) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(SHARED_BACKSTOP).await;
         if SHARED_GENERATION.load(Ordering::SeqCst) == generation
+            && SHARED_PENDING.swap(false, Ordering::SeqCst)
+        {
+            forget_shared(&app);
+        }
+    });
+}
+
+/// Counts `Resumed` and `Suspended`: unchanged over [`SHARED_STAY`], the app
+/// stayed in front.
+static FRONT_GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Android resumes this app for a moment as the chooser closes, before the
+/// app the file went to comes up: only a return that lasts this long is one.
+const SHARED_STAY: Duration = Duration::from_secs(2);
+
+/// Deletes a shared file once this app has stayed in front for
+/// [`SHARED_STAY`].
+fn forget_shared_if_staying<R: tauri::Runtime>(app: &AppHandle<R>) {
+    if !SHARED_PENDING.load(Ordering::SeqCst) {
+        return;
+    }
+    let front = FRONT_GENERATION.load(Ordering::SeqCst);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(SHARED_STAY).await;
+        if FRONT_GENERATION.load(Ordering::SeqCst) == front
             && SHARED_PENDING.swap(false, Ordering::SeqCst)
         {
             forget_shared(&app);
@@ -580,13 +605,18 @@ impl NativeDevice for Phone {
         if file {
             shared_pending(&self.app);
         }
-        // Android reports the outcome only once this app is back in front.
+        // Android reports the outcome as this app resumes, which may be only
+        // for a moment before the app the file went to comes up.
         let outcome = self.app.dw_device().share(share, &cache);
-        let away =
-            matches!(outcome, Ok(true)) && !self.app.dw_device().foreground().unwrap_or(true);
-        if file && !away {
-            SHARED_PENDING.store(false, Ordering::SeqCst);
-            forget_shared(&self.app);
+        if file {
+            if matches!(outcome, Ok(true)) {
+                if self.app.dw_device().foreground().unwrap_or(false) {
+                    forget_shared_if_staying(&self.app);
+                }
+            } else {
+                SHARED_PENDING.store(false, Ordering::SeqCst);
+                forget_shared(&self.app);
+            }
         }
         match outcome {
             Ok(true) => Ok(ShareOutcome::Shared),

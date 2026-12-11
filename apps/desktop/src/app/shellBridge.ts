@@ -6,6 +6,7 @@
 import { useEffect, useEffectEvent } from "react";
 import type { Backend } from "../api/backend";
 import { errorMessage } from "../api/backend";
+import { walletIdsPastLock } from "../api/lockGate";
 import type { ConnectRejected, LinkRoute, OpenTarget, ShellCommand, UriRejected } from "../api/generated/types";
 import { inTauri, tauriTools } from "../api/tauri";
 import { messageTable, t } from "../i18n";
@@ -381,8 +382,8 @@ export function useShellBridge(backend: Backend, network: string, trace: boolean
       else if (event.kind === "command" && (handlesLock || event.command.kind !== "lock")) runCommand(event.command, lockNow);
       else if (event.kind === "open") {
         const { target } = event;
-        backend.listWallets().then(
-          (wallets) => openTarget(target, wallets.map((w) => w.walletId)),
+        walletIdsPastLock(backend).then(
+          (ids) => openTarget(target, ids),
           () => {},
         );
       }
