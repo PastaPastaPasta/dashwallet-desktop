@@ -1,6 +1,7 @@
 //! The rates service: one per [`crate::Engine`], beside its sessions,
 //! since prices belong to no network. A task fetches every 5 minutes while
-//! prices are on, the disclosure was shown and a mainnet network is open;
+//! prices are on, the disclosure was shown and a priced network is open
+//! (Mainnet, or Testnet shown at Mainnet's price);
 //! otherwise it makes no request. A minute's tick re-reads the state, so a
 //! price turns stale or expires with no fetch. Every change of the view is
 //! announced with [`EngineEvent::Rates`].
@@ -74,8 +75,8 @@ fn unix_now() -> u64 {
 
 struct Inner {
     stored: Stored,
-    /// Open mainnet sessions (0 or 1 per engine).
-    mainnet: usize,
+    /// Open priced sessions: Mainnet and Testnet, 0 to 2 per engine.
+    priced: usize,
     /// Failed attempts in a row.
     failures: usize,
     /// When the next fetch is due (UNIX seconds); `None`: as soon as
@@ -137,7 +138,7 @@ impl RatesHub {
             sink,
             inner: Mutex::new(Inner {
                 stored,
-                mainnet: 0,
+                priced: 0,
                 failures: 0,
                 next_due: None,
                 announced: None,
@@ -158,22 +159,22 @@ impl RatesHub {
         (self.cfg.clock)()
     }
 
-    pub(crate) fn mainnet_opened(&self) {
-        self.lock().mainnet += 1;
+    pub(crate) fn priced_opened(&self) {
+        self.lock().priced += 1;
         self.changed();
     }
 
-    pub(crate) fn mainnet_closed(&self) {
+    pub(crate) fn priced_closed(&self) {
         {
             let mut inner = self.lock();
-            inner.mainnet = inner.mainnet.saturating_sub(1);
+            inner.priced = inner.priced.saturating_sub(1);
         }
         self.changed();
     }
 
     pub(crate) fn view(&self) -> RatesView {
         let inner = self.lock();
-        inner.stored.view(self.now(), inner.mainnet > 0)
+        inner.stored.view(self.now(), inner.priced > 0)
     }
 
     /// The price a transaction first seen now is stamped with: the chosen
@@ -198,14 +199,14 @@ impl RatesHub {
         let inner = self.lock();
         inner.off_epoch == epoch
             && !matches!(
-                inner.stored.view(self.now(), inner.mainnet > 0).state,
+                inner.stored.view(self.now(), inner.priced > 0).state,
                 RateState::Off(_)
             )
     }
 
     pub(crate) fn currencies(&self) -> Vec<CurrencyRate> {
         let inner = self.lock();
-        let view = inner.stored.view(self.now(), inner.mainnet > 0);
+        let view = inner.stored.view(self.now(), inner.priced > 0);
         if matches!(view.state, RateState::Off(_)) {
             return Vec::new();
         }
@@ -327,7 +328,7 @@ impl RatesHub {
             () = &mut off => return,
             got = fetch => got,
         };
-        // Not allowed any more (not disclosed, no mainnet): nothing it brought is kept.
+        // Not allowed any more (not disclosed, no priced network): nothing it brought is kept.
         if !self.may_fetch() {
             return;
         }

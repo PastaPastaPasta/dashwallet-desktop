@@ -9,6 +9,10 @@ import { fromMore, openPhone, settle, tab } from "./phone";
 // DW_MOBILE_SHOTS=<dir> writes <dir>/<theme>/NN-name.png; without it the spec only walks them.
 
 const OUT = process.env.DW_MOBILE_SHOTS;
+/** Appended to each shot's fixture URL (`&mainnetLook=1` shoots Mainnet with prices). */
+const EXTRA = process.env.DW_SHOT_EXTRA ?? "";
+/** A name nobody contests (it has a digit other than 0 and 1): the ordinary price. */
+const ORDINARY = "satoshi42";
 
 type Shot = { name: string; scenario?: string; go: (page: Page) => Promise<void> };
 
@@ -67,7 +71,7 @@ const SHOTS: Shot[] = [
     scenario: "dashpay-no-identity",
     go: async (p) => {
       await toNameStep(p);
-      await p.getByTestId("registration-name-field").fill("satoshi-fan");
+      await p.getByTestId("registration-name-field").fill(ORDINARY);
       await expect(p.getByTestId("registration-next")).toBeEnabled();
     },
   },
@@ -90,13 +94,13 @@ const SHOTS: Shot[] = [
       await p.waitForTimeout(800);
     },
   },
-  { name: "08-join-fee", scenario: "dashpay-no-identity", go: (p) => toFeeStep(p, "satoshi-fan") },
+  { name: "08-join-fee", scenario: "dashpay-no-identity", go: (p) => toFeeStep(p, ORDINARY) },
+  { name: "08b-join-fee-contested", scenario: "dashpay-no-identity", go: (p) => toFeeStep(p, "satoshi-fan") },
   {
     name: "09-join-progress",
     scenario: "dashpay-no-identity",
     go: async (p) => {
-      await toFeeStep(p, "satoshi-fan");
-      await p.getByTestId("registration-accept").check();
+      await toFeeStep(p, ORDINARY);
       await p.getByTestId("registration-pay").tap();
       await authorize(p);
       await p.getByTestId("registration-screen").waitFor();
@@ -106,8 +110,7 @@ const SHOTS: Shot[] = [
     name: "10-join-done",
     scenario: "dashpay-no-identity",
     go: async (p) => {
-      await toFeeStep(p, "satoshi-fan");
-      await p.getByTestId("registration-accept").check();
+      await toFeeStep(p, ORDINARY);
       await p.getByTestId("registration-pay").tap();
       await authorize(p);
       await p.getByTestId("registration-screen").waitFor();
@@ -150,7 +153,7 @@ const SHOTS: Shot[] = [
     go: async (p) => {
       await tab(p, "contacts");
       await p.getByTestId("contact-row").first().tap();
-      await p.getByTestId("contact-detail-relation").waitFor();
+      await p.locator("#contact-detail-name").waitFor();
     },
   },
   {
@@ -159,7 +162,7 @@ const SHOTS: Shot[] = [
     go: async (p) => {
       await tab(p, "contacts");
       await p.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
-      await p.getByTestId("contact-detail-relation").waitFor();
+      await p.locator("#contact-detail-name").waitFor();
       await p.waitForTimeout(600);
     },
   },
@@ -227,7 +230,7 @@ for (const theme of THEMES as Theme[]) {
   test.describe(theme, () => {
     for (const shot of SHOTS) {
       test(shot.name, async ({ page }, info) => {
-        await openPhone(page, shot.scenario ?? "funded", theme);
+        await openPhone(page, shot.scenario ?? "funded", theme, EXTRA);
         await shot.go(page);
         await settle(page);
         if (OUT && info.project.name === (process.env.DW_SHOT_PROJECT ?? "iphone-webkit")) {

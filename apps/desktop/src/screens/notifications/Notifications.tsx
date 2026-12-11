@@ -19,7 +19,7 @@ import { dayTitle, detailDate, groupByDay, timeOfDay } from "../../format/tx";
 import { dayKey } from "../../app/localDay";
 import { useCompact } from "../../app/layout";
 import { useT } from "../../i18n";
-import { eventLink, eventText, feedOf, namesFrom, popoverCut, type NameOf } from "../../notifications/model";
+import { eventLink, eventText, feedOf, namesFrom, popoverCut, withoutWaitingRequests, type NameOf } from "../../notifications/model";
 import { useEventFeed, useReadOnOpen } from "../../notifications/queries";
 import { useReceived } from "../../payments/received";
 import { useModel } from "../../onboarding/model";
@@ -177,12 +177,14 @@ export function NotificationsPage({ walletId, network }: { walletId: string; net
 
 function NotificationsView({ walletId, identity, network }: { walletId: string; identity: string; network: NetworkInfo }) {
   const t = useT();
-  const { feed, shown, nameOf, actions, hasKeys } = useBell(walletId, identity);
+  const { feed, shown: all, nameOf, actions, hasKeys } = useBell(walletId, identity);
   useModel(actions);
   const root = useRef<HTMLDivElement>(null);
+  const compact = useCompact();
+  // A phone names a waiting request once: in Contact requests, not again under New or a day.
+  const shown = compact ? withoutWaitingRequests(all) : all;
   const onDone = useRequestDone(walletId, shown.pending, root, () => root.current?.closest("main")?.querySelector("h1"));
   const hasPayments = useReceived(walletId).length > 0;
-  const compact = useCompact();
   if (feed.isPending) return <LoadingState testId="notifications-loading" text={t("notifications.loadingPage")} />;
   if (feed.isError && !feed.data)
     return (

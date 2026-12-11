@@ -1,0 +1,47 @@
+// Which balances a phone leaves out while they say nothing (W4), decided here for every screen that
+// lists them (Home's breakdown, Receive's tabs). Platform stays out while it is zero and the wallet
+// has no identity; Shielded while it is zero and was never used. A window lists every pool, as
+// before. A balance that is not read yet, or failed, is never left out: it may not be zero.
+
+import { useQuery } from "@tanstack/react-query";
+import { keys, useBackend, usePoolBalances } from "../api/queries";
+import { device } from "../app/device";
+import type { PoolReading } from "./homeBalance";
+
+export interface QuietInputs {
+  platform: PoolReading;
+  shielded: PoolReading;
+  /** The wallet has an identity; `undefined` while unknown. */
+  identity: boolean | undefined;
+  /** Shielded has history, pending credits or a hold; `undefined` while unknown. */
+  shieldedUsed: boolean | undefined;
+}
+
+export interface QuietPools {
+  platform: boolean;
+  shielded: boolean;
+}
+
+/** The pools left out. Unknown identity or history counts as none: a zero balance hides either way
+ * until they say otherwise. */
+export function quietPools(i: QuietInputs, phone: boolean = device.info.mobile): QuietPools {
+  if (!phone) return { platform: false, shielded: false };
+  return { platform: i.platform === 0 && i.identity !== true, shielded: i.shielded === 0 && i.shieldedUsed !== true };
+}
+
+export function useQuietPools(walletId: string): QuietPools {
+  const pools = usePoolBalances(walletId);
+  const b = useBackend();
+  const phone = device.info.mobile;
+  // The identities page's read; a window never asks.
+  const identities = useQuery({ queryKey: keys.identities(walletId), queryFn: () => b.identities(walletId), enabled: phone });
+  // Shielded history, the read Home and Activity make; a window never asks here.
+  const history = useQuery({ queryKey: keys.shieldedHistory(walletId), queryFn: () => b.shieldedHistory(walletId, 0, 200), retry: false, enabled: phone });
+  const shieldedUsed = (history.data?.length ?? 0) > 0 || BigInt(pools.shieldedPendingCredits) > 0n || pools.shieldedHold !== null ? true : history.isSuccess ? false : undefined;
+  return quietPools({
+    platform: pools.platform,
+    shielded: pools.shieldedDisplay ?? pools.shielded,
+    identity: identities.data ? identities.data.length > 0 : undefined,
+    shieldedUsed,
+  }, phone);
+}
