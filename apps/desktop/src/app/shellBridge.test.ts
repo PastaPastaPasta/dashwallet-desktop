@@ -1,7 +1,7 @@
 // The wipe sheet holds the shell while it is open (U-04 D38).
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyLink, linkProblem, runCommand, shortcutFor, traceName } from "./shellBridge";
+import { applyLink, linkProblem, openTarget, runCommand, shortcutFor, traceName } from "./shellBridge";
 import { ui } from "./ui";
 
 const initial = ui.get();
@@ -277,5 +277,24 @@ describe("section shortcuts", () => {
     expect(shortcutFor(key("7"))).toEqual({ kind: "navigate", route: "swap" });
     expect(shortcutFor(key("6"))).toEqual({ kind: "navigate", route: "coinJoin" });
     expect(shortcutFor({ ...key("7"), ctrlKey: false })).toBeNull();
+  });
+});
+
+describe("a tapped notification", () => {
+  it("opens the payment's details or the contact in its wallet, and nothing for a wallet not held", () => {
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    vi.stubGlobal("document", { activeElement: null, addEventListener: () => undefined, removeEventListener: () => undefined });
+    const held = ["a", "b"];
+    ui.set({ route: "home", walletId: "a", detail: null });
+    openTarget({ kind: "transaction", walletId: "b", txid: "t1" }, held);
+    expect(ui.get()).toMatchObject({ walletId: "b", detail: "t1" });
+    openTarget({ kind: "contact", walletId: "b", contact: "c1" }, held);
+    expect(ui.get()).toMatchObject({ walletId: "b", route: "contacts", contact: "c1" });
+    openTarget({ kind: "transaction", walletId: "gone", txid: "t3" }, held);
+    expect(ui.get()).toMatchObject({ walletId: "b", route: "contacts" });
+    ui.set({ route: "settings", wiping: true });
+    openTarget({ kind: "transaction", walletId: "a", txid: "t2" }, held);
+    expect(ui.get()).toMatchObject({ walletId: "b", route: "settings" });
   });
 });

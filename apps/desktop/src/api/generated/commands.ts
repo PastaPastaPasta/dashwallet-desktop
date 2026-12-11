@@ -258,6 +258,7 @@ import type {
   SharedShares,
   ShellEvent,
   ShellSync,
+  ShellTexts,
   ShieldOutcome,
   ShieldQuote,
   ShieldedActivity,
@@ -3434,6 +3435,15 @@ export function deviceNotify(title: string, body: string): Promise<null> {
 }
 
 /**
+ * The renderer's words, in the user's language, for what the shell
+ * shows outside the web view: the background notifications and the
+ * launcher shortcuts. Sent at start and when the language changes.
+ */
+export function deviceSetTexts(texts: ShellTexts): Promise<null> {
+  return invoke<null>("device_set_texts", { texts });
+}
+
+/**
  * Whether governance sync is on (off by default).
  */
 export function governanceSyncEnabled(): Promise<boolean> {
@@ -5188,6 +5198,7 @@ export type CommandArgs = {
   device_open_maps: { query: string };
   device_notifications: { ask: boolean };
   device_notify: { title: string; body: string };
+  device_set_texts: { texts: ShellTexts };
   governance_sync_enabled: {  };
   governance_set_sync_enabled: { enabled: boolean };
   governance_sync_state: {  };
@@ -5729,6 +5740,7 @@ export type CommandResults = {
   device_open_maps: null;
   device_notifications: NotificationPermission;
   device_notify: null;
+  device_set_texts: null;
   governance_sync_enabled: boolean;
   governance_set_sync_enabled: null;
   governance_sync_state: GovernanceSyncState;
@@ -6272,6 +6284,7 @@ export const COMMANDS: Record<CommandName, string> = {
   device_open_maps: "device",
   device_notifications: "device",
   device_notify: "device",
+  device_set_texts: "device",
   governance_sync_enabled: "governance",
   governance_set_sync_enabled: "governance",
   governance_sync_state: "governance",

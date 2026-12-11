@@ -13,7 +13,7 @@
 
 use std::ffi::OsStr;
 use std::io;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -84,11 +84,10 @@ pub fn run() {
         super::notices::follow_discreet(&shell);
     }
     links(&handle);
+    notification_taps(&handle);
     // What an earlier run handed the share sheet (an export) goes now that
     // no receiving app can still be reading it.
-    if let Ok(cache) = handle.path().app_cache_dir() {
-        let _ = std::fs::remove_dir_all(cache.join("share"));
-    }
+    forget_shared(&handle);
     app.run(|handle, event| match event {
         RunEvent::Ready => {
             // Device-protected wallets (docs/design/MOBILE-UNLOCK.md). Only now: the
@@ -204,6 +203,7 @@ fn now_ms() -> u64 {
 /// shell locks the vault itself once the deadline passes while the app is
 /// still not active, or at the latest on return.
 fn suspended(app: &AppHandle<Wry>) {
+    FRONT_GENERATION.fetch_add(1, Ordering::SeqCst);
     let since = now_ms();
     BACKGROUND_SINCE.store(since, Ordering::SeqCst);
     eprintln!("dw-lifecycle: suspended");
@@ -242,6 +242,10 @@ fn suspended(app: &AppHandle<Wry>) {
 fn resumed(app: &AppHandle<Wry>) {
     let since = BACKGROUND_SINCE.swap(0, Ordering::SeqCst);
     eprintln!("dw-lifecycle: resumed");
+    FRONT_GENERATION.fetch_add(1, Ordering::SeqCst);
+    // Back from the share sheet or the app a file was shared to: it has had
+    // the file.
+    forget_shared_if_staying(app);
     if since != 0
         && let Some(secs) = auto_lock_secs(app)
         && now_ms().saturating_sub(since) >= secs * 1000
@@ -251,6 +255,200 @@ fn resumed(app: &AppHandle<Wry>) {
             lock(&app, "auto-lock deadline passed in the background").await;
         });
     }
+}
+
+/// A file handed to the share sheet waits for the receiving app
+/// ([`shared_pending`]).
+static SHARED_PENDING: AtomicBool = AtomicBool::new(false);
+static SHARED_GENERATION: AtomicU64 = AtomicU64::new(0);
+const SHARED_BACKSTOP: Duration = Duration::from_secs(600);
+
+/// The app's cache directory, looked up once at start: the lookup is a
+/// plugin call to the platform's main thread, where the lifecycle events and
+/// notification taps arrive, so it would wait forever there.
+static CACHE_DIR: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
+
+fn cache_dir<R: tauri::Runtime>(app: &AppHandle<R>) -> Option<std::path::PathBuf> {
+    CACHE_DIR
+        .get_or_init(|| app.path().app_cache_dir().ok())
+        .clone()
+}
+
+/// Arms the clean-up of a file about to go to the share sheet: the next
+/// return to this app deletes it (the receiving app has had it then), and so
+/// does [`SHARED_BACKSTOP`] if the app does not come back (Android may freeze
+/// a process in the background; the timer then runs on return).
+fn shared_pending<R: tauri::Runtime>(app: &AppHandle<R>) {
+    SHARED_PENDING.store(true, Ordering::SeqCst);
+    let generation = SHARED_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(SHARED_BACKSTOP).await;
+        if SHARED_GENERATION.load(Ordering::SeqCst) == generation
+            && SHARED_PENDING.swap(false, Ordering::SeqCst)
+        {
+            forget_shared(&app);
+        }
+    });
+}
+
+/// Counts `Resumed` and `Suspended`: unchanged over [`SHARED_STAY`], the app
+/// stayed in front.
+static FRONT_GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Android resumes this app for a moment as the chooser closes, before the
+/// app the file went to comes up: only a return that lasts this long is one.
+const SHARED_STAY: Duration = Duration::from_secs(2);
+
+/// Deletes a shared file once this app has stayed in front for
+/// [`SHARED_STAY`].
+fn forget_shared_if_staying<R: tauri::Runtime>(app: &AppHandle<R>) {
+    let front = FRONT_GENERATION.load(Ordering::SeqCst);
+    let shared = SHARED_GENERATION.load(Ordering::SeqCst);
+    forget_shared_after_stay(app, front, shared);
+}
+
+/// As [`forget_shared_if_staying`] from `front` and `shared`, read before
+/// anything that waits: a later `Suspended` or another share keeps the file.
+fn forget_shared_after_stay<R: tauri::Runtime>(app: &AppHandle<R>, front: u64, shared: u64) {
+    if !SHARED_PENDING.load(Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(SHARED_STAY).await;
+        if FRONT_GENERATION.load(Ordering::SeqCst) == front
+            && SHARED_GENERATION.load(Ordering::SeqCst) == shared
+            && SHARED_PENDING.swap(false, Ordering::SeqCst)
+        {
+            forget_shared(&app);
+        }
+    });
+}
+
+/// Deletes the share sheet's copies (`cache/share/`, the plugin's only
+/// served directory): an export may hold private keys or the history.
+fn forget_shared<R: tauri::Runtime>(app: &AppHandle<R>) {
+    if let Some(cache) = cache_dir(app) {
+        let dir = cache.join("share");
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => eprintln!("dw-device: shared files removed"),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => eprintln!("dw-device: shared files not removed: {e}"),
+        }
+    }
+}
+
+/// A tap on one of the app's notifications opens what it is about, through
+/// the renderer once it listens. A tap reports only the notification's id,
+/// which [`remember_target`] keyed: on iOS through the notification plugin's
+/// event, on Android through `DevicePlugin` (the plugin's event carries no
+/// notification there).
+fn notification_taps(app: &AppHandle<Wry>) {
+    use tauri_plugin_notification::NotificationExt as _;
+    let handle = app.clone();
+    let registered = app.notification().on_action(move |action| {
+        // iOS: the notification and its id; Android leaves it out (below).
+        let Some(notification) = action.notification() else {
+            return;
+        };
+        let id = notification.id();
+        let handle = handle.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Some(target) = take_target(&handle, id) {
+                open_tapped(&handle, target);
+            }
+        });
+    });
+    if let Err(e) = registered {
+        eprintln!("dw-notices: taps not followed: {e}");
+    }
+    // Taps arrive on the platform's main thread: the work moves off it.
+    let handle = app.clone();
+    let registered = app.dw_device().on_notification_tap(move |id| {
+        let handle = handle.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Some(target) = take_target(&handle, id) {
+                open_tapped(&handle, target);
+            }
+        });
+    });
+    if let Err(e) = registered {
+        eprintln!("dw-notices: taps by id not followed: {e}");
+    }
+    // A tap that started the app came before the listeners above.
+    for id in app.dw_device().launch_notifications().unwrap_or_default() {
+        if let Some(target) = take_target(app, id) {
+            open_tapped(app, target);
+        }
+    }
+}
+
+fn open_tapped(app: &AppHandle<Wry>, target: super::OpenTarget) {
+    eprintln!(
+        "dw-notices: tapped ({})",
+        match &target {
+            super::OpenTarget::Transaction { .. } => "transaction",
+            super::OpenTarget::Contact { .. } => "contact",
+        }
+    );
+    if let Some(shell) = super::shell(app) {
+        shell.send(super::ShellEvent::Open { target });
+    }
+}
+
+/// Where the latest notifications lead, by id, in the app's cache: an
+/// Android tap reports only the id, also after the process was killed.
+const TARGETS_FILE: &str = "notice-targets.json";
+const TARGETS_KEPT: usize = 32;
+static TARGETS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+fn targets_file(app: &AppHandle<Wry>) -> Option<std::path::PathBuf> {
+    cache_dir(app).map(|dir| dir.join(TARGETS_FILE))
+}
+
+fn read_targets(file: &std::path::Path) -> Vec<(i32, super::OpenTarget)> {
+    std::fs::read(file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn write_targets(file: &std::path::Path, targets: &[(i32, super::OpenTarget)]) {
+    let written = serde_json::to_vec(targets)
+        .map_err(io::Error::other)
+        .and_then(|bytes| {
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(file, bytes)
+        });
+    if let Err(e) = written {
+        eprintln!("dw-notices: tap targets not saved: {e}");
+    }
+}
+
+/// Keys `id`'s tap to `target`, or to nothing (an id the last process used
+/// may still be in the file).
+fn remember_target(app: &AppHandle<Wry>, id: i32, target: Option<&super::OpenTarget>) {
+    let Some(file) = targets_file(app) else {
+        return;
+    };
+    let _held = TARGETS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut targets = read_targets(&file);
+    targets.retain(|(kept, _)| *kept != id);
+    targets.extend(target.map(|t| (id, t.clone())));
+    let excess = targets.len().saturating_sub(TARGETS_KEPT);
+    targets.drain(..excess);
+    write_targets(&file, &targets);
+}
+
+fn take_target(app: &AppHandle<Wry>, id: i32) -> Option<super::OpenTarget> {
+    let file = targets_file(app)?;
+    let _held = TARGETS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut targets = read_targets(&file);
+    let at = targets.iter().position(|(kept, _)| *kept == id)?;
+    let (_, target) = targets.remove(at);
+    write_targets(&file, &targets);
+    Some(target)
 }
 
 /// The Auto-Lock the user set (Settings ▸ Security), if any.
@@ -386,7 +584,7 @@ impl NativeDevice for Phone {
     }
 
     fn share(&self, content: ShareContent) -> DeviceResult<ShareOutcome> {
-        let cache = self.app.path().app_cache_dir().map_err(failed)?;
+        let cache = cache_dir(&self.app).ok_or_else(|| failed("no cache directory"))?;
         let share = tauri_plugin_dw_device::Share {
             title: content.title,
             text: content.text,
@@ -406,7 +604,23 @@ impl NativeDevice for Phone {
                 })
                 .transpose()?,
         };
-        match self.app.dw_device().share(share, &cache) {
+        let file = share.file.is_some();
+        if file {
+            shared_pending(&self.app);
+        }
+        // Android reports the outcome as this app resumes, which may be only
+        // for a moment before the app the file went to comes up; and a
+        // "cancelled" may be a choice it heard of too late. Either way the
+        // file goes once the app stays in front (or at `Resumed`).
+        let outcome = self.app.dw_device().share(share, &cache);
+        if file {
+            let front = FRONT_GENERATION.load(Ordering::SeqCst);
+            let shared = SHARED_GENERATION.load(Ordering::SeqCst);
+            if self.app.dw_device().foreground().unwrap_or(false) {
+                forget_shared_after_stay(&self.app, front, shared);
+            }
+        }
+        match outcome {
             Ok(true) => Ok(ShareOutcome::Shared),
             Ok(false) => Ok(ShareOutcome::Cancelled),
             Err(e) => Err(failed(e)),
@@ -479,13 +693,46 @@ impl NativeDevice for Phone {
         self.app.dw_device().foreground().unwrap_or(false)
     }
 
-    fn notify(&self, title: &str, body: &str) -> DeviceResult<()> {
+    fn notify(
+        &self,
+        title: &str,
+        body: &str,
+        target: Option<&super::OpenTarget>,
+    ) -> DeviceResult<()> {
         use tauri_plugin_notification::NotificationExt as _;
-        let mut builder = self.app.notification().builder().title(title);
+        // Seeded from the clock, so a new process does not reuse the ids of
+        // the notifications the last one left (their tap targets are kept).
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+        let seed = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(1, |d| d.as_secs());
+        let _ = NEXT_ID.compare_exchange(0, seed, Ordering::Relaxed, Ordering::Relaxed);
+        let id = (NEXT_ID.fetch_add(1, Ordering::Relaxed) % i32::MAX as u64) as i32;
+        let mut builder = self.app.notification().builder().id(id).title(title);
         if !body.is_empty() {
             builder = builder.body(body);
         }
+        remember_target(&self.app, id, target);
         builder.auto_cancel().show().map_err(failed)
+    }
+
+    fn set_texts(&self, texts: super::notices::ShellTexts) -> DeviceResult<()> {
+        use tauri_plugin_dw_device::LauncherShortcut;
+        let shortcut = |id: &str, title: &str| LauncherShortcut {
+            id: id.to_owned(),
+            title: title.to_owned(),
+            url: format!("dashwallet://shortcut/{id}"),
+        };
+        let shortcuts = vec![
+            shortcut("receive", &texts.shortcut_receive),
+            shortcut("send", &texts.shortcut_send),
+            shortcut("scan", &texts.shortcut_scan),
+        ];
+        super::notices::set_texts(texts);
+        self.app
+            .dw_device()
+            .set_shortcuts(&shortcuts)
+            .map_err(failed)
     }
 }
 

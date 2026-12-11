@@ -13,6 +13,16 @@ struct BarArgs: Decodable {
   var style: String
 }
 
+struct ShortcutArg: Decodable {
+  let id: String
+  let title: String
+  let url: String
+}
+
+struct ShortcutsArgs: Decodable {
+  let shortcuts: [ShortcutArg]
+}
+
 struct ThemeArgs: Decodable {
   /// "light", "dark" or "system".
   var theme: String
@@ -404,6 +414,29 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
     DispatchQueue.main.async {
       let style: UIStatusBarStyle = args.style == "light" ? .lightContent : .darkContent
       UIApplication.shared.setStatusBarStyle(style, animated: true)
+      invoke.resolve()
+    }
+  }
+
+  /// Android hands the taps from before shell::mobile listened over here; on iOS the notification
+  /// plugin's delegate reports a tap with the notification's id (a cold tap is still to be checked
+  /// on a device, docs/mobile.md).
+  @objc public func launchNotification(_ invoke: Invoke) {
+    invoke.resolve(["ids": []])
+  }
+
+  /// The home-screen quick actions, titled in the user's language. Each item's type is its link,
+  /// which the quick-action handler opens.
+  @objc public func setShortcuts(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(ShortcutsArgs.self)
+    let symbols = ["receive": "arrow.down", "send": "arrow.up", "scan": "qrcode.viewfinder"]
+    DispatchQueue.main.async {
+      UIApplication.shared.shortcutItems = args.shortcuts.map { s in
+        UIApplicationShortcutItem(
+          type: s.url, localizedTitle: s.title, localizedSubtitle: nil,
+          icon: symbols[s.id].map { UIApplicationShortcutIcon(systemImageName: $0) },
+          userInfo: nil)
+      }
       invoke.resolve()
     }
   }
