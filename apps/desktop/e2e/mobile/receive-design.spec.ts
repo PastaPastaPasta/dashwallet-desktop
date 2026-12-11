@@ -1,0 +1,149 @@
+import jsQR from "jsqr";
+import { expect, test, type Page } from "@playwright/test";
+import { trackPageErrors } from "../helpers";
+import { horizontalOverflow, openPhone, settle } from "./phone";
+
+// Receive on a phone: a code another phone reads (decoded here from a screenshot), a payment said once
+// on the code and then a fresh address, the address that copies on a tap, kinds shown only when the
+// wallet uses them, and requests as rows that open a sheet with Share and Remove.
+
+async function phoneApis(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __clip: string; __shared: unknown[] };
+    w.__clip = "";
+    w.__shared = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { readText: async () => w.__clip, writeText: async (t: string) => void (w.__clip = t) },
+    });
+    navigator.share = async (data) => void w.__shared.push(data);
+  });
+}
+
+async function openReceive(page: Page, scenario = "fiat-testnet-dash-only") {
+  await phoneApis(page);
+  await openPhone(page, scenario);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-receive").tap();
+  await page.getByTestId("receive-qr").waitFor();
+}
+
+const address = async (page: Page) => (await page.getByTestId("receive-address").textContent())!.replace(/\s/g, "");
+
+/** What a camera reads from the code as drawn: the element's screenshot, decoded. */
+async function decodeQr(page: Page, testId: string): Promise<string | null> {
+  const png = await page.getByTestId(testId).screenshot();
+  const { data, width, height } = await page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(img, 0, 0);
+    return { data: [...ctx.getImageData(0, 0, canvas.width, canvas.height).data], width: canvas.width, height: canvas.height };
+  }, png.toString("base64"));
+  return jsQR(Uint8ClampedArray.from(data), width, height)?.data ?? null;
+}
+
+for (const theme of ["light", "dark"] as const)
+  test(`the code reads back as the address's payment link, Dash mark and all (${theme})`, async ({ page }) => {
+    await phoneApis(page);
+    await openPhone(page, "fiat-testnet-dash-only", theme);
+    await page.getByTestId("tab-money").tap();
+    await page.getByTestId("money-receive").tap();
+    await expect(page.locator('[data-testid="receive-qr"] .qr-mark')).toHaveCount(1);
+    expect(await decodeQr(page, "receive-qr")).toBe(`dash:${await address(page)}`);
+  });
+
+test("a payment is said once, on the code, then a fresh address takes its place", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await openReceive(page);
+  const before = await address(page);
+  await page.evaluate(`window.__dwFixture.receivePayment(150000000, undefined, ${JSON.stringify(before)}, "live")`);
+  const moment = page.getByTestId("receive-moment");
+  await expect(moment).toBeVisible();
+  await expect(moment).toContainText("Payment received");
+  await expect(moment).toContainText("1.50");
+  await expect(page.getByTestId("receive-moment-fiat")).toBeVisible();
+  // The shell's toast does not say it again over the page.
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await expect(page.getByTestId("receive-watching")).toHaveCount(0);
+  await expect(moment).toHaveCount(0, { timeout: 15_000 });
+  expect(await address(page)).not.toBe(before);
+  await expect(page.getByTestId("receive-watching")).toBeVisible();
+  expect(await decodeQr(page, "receive-qr")).toBe(`dash:${await address(page)}`);
+  expect(errors).toEqual([]);
+});
+
+test("a payment while another screen shows still comes as a toast", async ({ page }) => {
+  await openReceive(page);
+  const to = await address(page);
+  await page.getByTestId("compact-back").tap();
+  await page.evaluate(`window.__dwFixture.receivePayment(150000000, undefined, ${JSON.stringify(to)}, "live")`);
+  await expect(page.locator(".toast")).toContainText("Received 1.50");
+});
+
+test("the address copies on a tap and says so in place", async ({ page }) => {
+  await openReceive(page);
+  const shown = await address(page);
+  const button = page.getByTestId("receive-copy-address");
+  const share = page.getByTestId("receive-share");
+  await settle(page);
+  const gap = async () => (await share.boundingBox())!.y - (await button.boundingBox())!.y;
+  const before = { height: (await button.boundingBox())!.height, gap: await gap() };
+  await button.tap();
+  await expect(button).toContainText("Copied");
+  expect(await page.evaluate(() => (window as unknown as { __clip: string }).__clip)).toBe(shown);
+  // The answer replaces the hint: nothing under it moves.
+  expect({ height: (await button.boundingBox())!.height, gap: await gap() }).toEqual(before);
+});
+
+test("Share is the one primary and sends the payment link", async ({ page }) => {
+  await openReceive(page);
+  await expect(page.getByTestId("receive-copy-uri")).toHaveCount(0);
+  await page.getByTestId("receive-share").tap();
+  const shared = await page.evaluate(() => (window as unknown as { __shared: { text: string }[] }).__shared);
+  expect(shared.map((s) => s.text)).toEqual([`dash:${await address(page)}`]);
+  expect(await horizontalOverflow(page)).toEqual([]);
+});
+
+test("Dash alone needs no kind switch; a wallet that uses Shielded gets one", async ({ page }) => {
+  await openReceive(page);
+  await expect(page.locator(".receive-selector")).toHaveCount(0);
+  await page.goto("about:blank");
+  await openReceive(page, "fiat-testnet-dashpay");
+  await expect(page.getByTestId("shielded-receive-open")).toBeVisible();
+  await page.getByTestId("shielded-receive-open").tap();
+  await expect(page.getByTestId("shielded-receive-qr")).toBeVisible();
+  // No request on a Shielded address: its row is not offered.
+  await expect(page.getByTestId("request-fold")).toBeHidden();
+});
+
+test("New address shows another address at once", async ({ page }) => {
+  await openReceive(page);
+  const before = await address(page);
+  await page.getByTestId("receive-new-address").tap();
+  await expect.poll(() => address(page)).not.toBe(before);
+});
+
+test("a request is a row that opens its code, Share and Remove", async ({ page }) => {
+  await openReceive(page);
+  await page.getByTestId("request-fold").tap();
+  await page.getByTestId("request-amount").tap();
+  for (const k of "1.5") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await page.getByTestId("request-create").tap();
+  await expect(page.getByTestId("request-ask")).toContainText("1.50");
+  await expect(page.getByTestId("request-share")).toBeVisible();
+  await page.goBack();
+  const row = page.locator('[data-testid^="request-show-"]');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("1.50");
+  await row.tap();
+  const remove = page.locator('[data-testid^="request-remove-"]');
+  await remove.tap();
+  await expect(page.getByTestId("request-sheet")).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  await expect(page.getByTestId("requests-empty")).toBeVisible();
+});

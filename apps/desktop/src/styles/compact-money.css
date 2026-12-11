@@ -1211,7 +1211,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--dw-space-xxs);
-  min-height: 20px;
+  height: var(--dw-type-footnote-line);
   color: var(--dw-role-text-link);
   font-size: var(--dw-type-footnote-size);
   font-weight: var(--dw-type-subhead-medium-weight);
@@ -1220,6 +1220,13 @@
 
 [data-layout="compact"] .receive-address-copy[data-copied] .receive-address-hint {
   color: var(--dw-role-success-text);
+}
+
+[data-layout="compact"] .receive-address-hint .copied-label {
+  gap: var(--dw-space-xxs);
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
 }
 
 [data-layout="compact"] .receive-copy-glyph,
@@ -1641,4 +1648,91 @@
 
 [data-layout="compact"] .page-pay .pay-form.pay-panel {
   gap: var(--dw-space-l);
+}
+
+/* ------------------------------------------------------------------ Send: From and Options, one group */
+
+/* The line under From is kept for a reason to show; empty on a phone, it goes, so From and Options
+   read as one inset group (a choice made in a sheet moves nothing on screen). */
+[data-layout="compact"] .page-pay .pay-from-said:empty {
+  display: none;
+}
+
+[data-layout="compact"] .page-pay .pay-section:has(> .pay-from > .pay-from-said:empty) + .pay-options {
+  position: relative;
+  margin-top: calc(-1 * var(--dw-space-l));
+}
+
+[data-layout="compact"] .page-pay .pay-section:has(> .pay-from > .pay-from-said:empty) + .pay-options > .fold-row {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+[data-layout="compact"] .page-pay .pay-section:has(> .pay-from > .pay-from-said:empty) + .pay-options::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto var(--dw-space-m);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .page-pay .pay-section:has(> .pay-from > .pay-from-said:empty) [data-testid="pay-from-fold"] {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+/* ------------------------------------------------------------------ transaction details */
+
+/* The hero: the amount with its smaller decimals, today's value under it, then the status pill and date. */
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-summary {
+  gap: var(--dw-space-xxs);
+  padding-bottom: var(--dw-space-m);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-summary > :is(.icon, img):first-child {
+  width: 56px;
+  height: 56px;
+  margin-bottom: var(--dw-space-xs);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-title {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: var(--dw-type-subhead-line);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-amount {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-amount .amount-minor {
+  font-size: 0.55em;
+  opacity: var(--dw-opacity-hero-secondary-text);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-fiat {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-callout-size);
+  line-height: var(--dw-type-body-line);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-status {
+  justify-content: center;
+  margin-top: var(--dw-space-s);
+}
+
+/* Today's value is under the amount: the facts' row would say it twice. */
+[data-layout="compact"] [data-testid="tx-detail"] [data-testid="tx-detail-value-now"] {
+  display: none;
+}
+
+/* Explorer and Share are rows of the sheet, in the text colour; the chevron says they open. */
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-link {
+  color: var(--dw-role-text-primary);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .detail-note {
+  display: block;
+  color: var(--dw-role-text-tertiary);
+  font-size: var(--dw-type-footnote-size);
 }
