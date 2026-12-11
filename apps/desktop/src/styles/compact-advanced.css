@@ -368,9 +368,12 @@
 /* A sheet's actions stay under the thumb while its body scrolls (and the sheet does not open
    scrolled down to reach its focused Done). */
 [data-layout="compact"] .sheet .mg-sheet-footer {
+  --sheet-pad-bottom: calc(var(--dw-space-l) + var(--safe-bottom));
   position: sticky;
-  bottom: 0;
+  bottom: calc(-1 * var(--sheet-pad-bottom));
   z-index: var(--z-raised);
+  margin-bottom: calc(-1 * var(--sheet-pad-bottom));
+  padding-bottom: calc(var(--dw-layout-page-padding-h) + var(--sheet-pad-bottom));
   background: var(--dw-role-card);
 }
 
