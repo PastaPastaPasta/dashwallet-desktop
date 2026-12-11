@@ -1600,6 +1600,8 @@ commands! {
     #[facade("NetworkSession::vault_op", "Vault::unlock")]
     fn unlock_with_device(state, mixing_only: bool, prompt: DevicePrompt) -> LockStatus {
         let session = state.session().await?;
+        // Held from the read to the unlock, so no "Add a passphrase" lands in between.
+        let _changes = state.device.changes().await;
         let (passphrase, slot) = device_passphrase(&state, &session, prompt).await?;
         let vault_id = slot.vault_id.clone();
         let scope = if mixing_only {
@@ -1616,8 +1618,19 @@ commands! {
             })
             .await;
         match status {
-            Ok(status) => Ok(status.into()),
-            Err(e) => Err(device_refused(&state, &session, &slot, e.into()).await),
+            Ok(status) => {
+                // The secret still opens the vault: an "Add a passphrase" that kept its mark
+                // did not change it.
+                if let Err(e) = state
+                    .device
+                    .mark_superseding(session.data_dir(), SlotKind::Device, &slot, false)
+                    .await
+                {
+                    tracing::warn!(error = %e, "the device-unlock slot stays marked");
+                }
+                Ok(status.into())
+            }
+            Err(e) => Err(stale_device_slot(&state, &session, &slot, e.into()).await),
         }
     }
 
@@ -1677,13 +1690,30 @@ commands! {
         let _changes = state.device.changes().await;
         state.device.settled(&session)?;
         let dir = session.data_dir().to_owned();
-        let previous = device_slot(&state, &session).await.ok().flatten();
+        // An index that can't be read is put back as it was if the recovery doesn't happen, so
+        // the wallet still reads as device-protected and takes no typed guesses.
+        let (previous, unread) = match device_slot(&state, &session).await {
+            Ok(previous) => (previous, None),
+            Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => {
+                (None, state.device.index_bytes(&dir, SlotKind::Device).await?)
+            }
+            Err(e) => return Err(e),
+        };
         let before = session.vault().vault_id();
         let secret = DeviceSecret::generate()?;
-        let label = state
+        let label = match state
             .device
             .create(&dir, SlotKind::Device, previous, before.as_deref(), &secret, prompt)
-            .await?;
+            .await
+        {
+            Ok(label) => label,
+            Err(e) => {
+                if let Some(bytes) = unread {
+                    state.device.restore_index(&dir, SlotKind::Device, bytes).await;
+                }
+                return Err(e);
+            }
+        };
         let recovered = session
             .recover_vault(id.0, mnemonic, bip39_passphrase, secret.passphrase())
             .await
@@ -1702,6 +1732,9 @@ commands! {
             }
             (result, _) => {
                 state.device.abandon(&dir, SlotKind::Device, label).await;
+                if let Some(bytes) = unread {
+                    state.device.restore_index(&dir, SlotKind::Device, bytes).await;
+                }
                 result?;
                 return Err(AppError::new(EngineCode::Internal, "the recovered vault has no id"));
             }

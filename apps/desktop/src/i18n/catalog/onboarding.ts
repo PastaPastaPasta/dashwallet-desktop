@@ -256,6 +256,7 @@ export const onboarding = {
       device_unlock_failed: "The phone's secure storage did not respond. Try again.",
       device_unlock_not_protected: "This wallet is not protected by the phone's lock. Enter its passphrase.",
       device_unlock_required: "This wallet unlocks with the phone's lock, not a typed passphrase.",
+      device_unlock_restart: "The wallet may have been saved before the error. Close and reopen the app to finish.",
       device_protected_backup: "This wallet is protected by this phone's lock, so a backup file of it could be opened only on this phone. Your recovery phrase is its backup. Add a passphrase in Security to make backup files.",
     },
     compat: {

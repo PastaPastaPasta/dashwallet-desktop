@@ -248,6 +248,9 @@ codes! {
         /// refused without counting an attempt (its passphrase is a secret
         /// nobody types).
         DeviceUnlockRequired = "app.device_unlock_required",
+        /// A vault write may have finished after it failed: only a new
+        /// session, which reads the vault from disk, can tell. Restart the app.
+        DeviceUnlockRestart = "app.device_unlock_restart",
         /// A device-protected wallet's backup file would open only on this
         /// phone: the recovery phrase is its backup. Nothing was written.
         DeviceProtectedBackup = "app.device_protected_backup",

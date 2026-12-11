@@ -221,7 +221,9 @@ impl DeviceSecretStore for NoDeviceStore {
         DeviceAvailability::unavailable(DeviceUnavailableReason::NotSupported)
     }
     fn key_state(&self, _: &str) -> Result<DeviceKeyState, DeviceStoreError> {
-        Ok(DeviceKeyState::Missing)
+        Err(DeviceStoreError::Unavailable(
+            DeviceUnavailableReason::NotSupported,
+        ))
     }
     fn put(&self, _: &str, _: &[u8], _: &DevicePrompt) -> Result<(), DeviceStoreError> {
         Err(DeviceStoreError::Unavailable(
@@ -375,6 +377,14 @@ fn read_index(dir: &Path, kind: SlotKind) -> Result<Option<Index>, DeviceStoreEr
 
 /// Replaces the index atomically (owner-only, written through).
 fn write_index(dir: &Path, kind: SlotKind, index: &Index) -> std::io::Result<()> {
+    write_index_bytes(
+        dir,
+        kind,
+        &serde_json::to_vec_pretty(index).map_err(std::io::Error::other)?,
+    )
+}
+
+fn write_index_bytes(dir: &Path, kind: SlotKind, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = dir.join(format!("{}.tmp", kind.index_file()));
     match std::fs::remove_file(&tmp) {
         Ok(()) => {}
@@ -382,7 +392,7 @@ fn write_index(dir: &Path, kind: SlotKind, index: &Index) -> std::io::Result<()>
         Err(e) => return Err(e),
     }
     let mut file = dw_fs::create_new_owner_only(&tmp)?;
-    file.write_all(&serde_json::to_vec_pretty(index).map_err(std::io::Error::other)?)?;
+    file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
     #[cfg(windows)]
@@ -488,7 +498,7 @@ impl DeviceUnlock {
             .upgrade();
         if held.is_some_and(|h| Arc::ptr_eq(&h, session)) {
             return Err(AppError::app(
-                AppCode::DeviceUnlockFailed,
+                AppCode::DeviceUnlockRestart,
                 "an earlier vault write may have finished: restart the app",
             ));
         }
@@ -766,7 +776,9 @@ impl DeviceUnlock {
 
     /// Marks (`on`) or unmarks `slot` as about to stop opening its vault (an
     /// "Add a passphrase" is changing the vault's passphrase). Only the
-    /// index's own slot is marked. Whether it was marked before.
+    /// index's own slot is marked: marking another one (a recovery's
+    /// previous slot) is refused. Whether it was marked before. The caller
+    /// holds [`Self::changes`].
     pub(crate) async fn mark_superseding(
         &self,
         dir: &Path,
@@ -781,7 +793,16 @@ impl DeviceUnlock {
                 return Ok(false);
             };
             let was = index.superseding;
-            if index.slot != label || was == on {
+            if index.slot != label {
+                return if on {
+                    Err(DeviceStoreError::Failed(
+                        "the device slot is still being replaced".into(),
+                    ))
+                } else {
+                    Ok(was)
+                };
+            }
+            if was == on {
                 return Ok(was);
             }
             index.superseding = on;
@@ -790,6 +811,37 @@ impl DeviceUnlock {
             Ok(was)
         })
         .await
+    }
+
+    /// The index file as it is, to put back with [`Self::restore_index`]
+    /// (one that can't be read is kept as it is, never dropped).
+    pub(crate) async fn index_bytes(
+        &self,
+        dir: &Path,
+        kind: SlotKind,
+    ) -> Result<Option<Vec<u8>>, AppError> {
+        let path = index_path(dir, kind);
+        blocking(move || match std::fs::read(&path) {
+            Ok(b) => Ok(Some(b)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(DeviceStoreError::Failed(format!(
+                "{}: {e}",
+                kind.index_file()
+            ))),
+        })
+        .await
+    }
+
+    pub(crate) async fn restore_index(&self, dir: &Path, kind: SlotKind, bytes: Vec<u8>) {
+        let dir = dir.to_owned();
+        let done = blocking(move || {
+            write_index_bytes(&dir, kind, &bytes)
+                .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", kind.index_file())))
+        })
+        .await;
+        if let Err(e) = done {
+            tracing::warn!(error = %e, "the device-unlock index was not put back");
+        }
     }
 
     /// [`Self::forget`], only while the index still gives `slot` as its

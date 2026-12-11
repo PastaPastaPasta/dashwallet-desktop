@@ -409,7 +409,10 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
 
   /** version ‖ iv length ‖ iv ‖ ciphertext and tag, written to a temporary file and renamed. */
   private fun write(label: String, iv: ByteArray, sealed: ByteArray) {
-    if (!dir.isDirectory && !dir.mkdirs()) throw Refused("failed", "no store directory")
+    if (!dir.isDirectory) {
+      if (!dir.mkdirs()) throw Refused("failed", "no store directory")
+      dir.parentFile?.let { syncDir(it) }
+    }
     val tmp = File(dir, "$label.tmp")
     FileOutputStream(tmp).use { out ->
       out.write(byteArrayOf(FORMAT, iv.size.toByte()))
@@ -421,12 +424,12 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
       tmp.delete()
       throw Refused("failed", "the entry was not written")
     }
-    syncDir()
+    syncDir(dir)
   }
 
-  /** The rename survives a power loss before the caller relies on the entry. */
-  private fun syncDir() {
-    val fd = Os.open(dir.path, OsConstants.O_RDONLY, 0)
+  /** The new name survives a power loss before the caller relies on the entry. */
+  private fun syncDir(of: File) {
+    val fd = Os.open(of.path, OsConstants.O_RDONLY, 0)
     try {
       Os.fsync(fd)
     } finally {

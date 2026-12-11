@@ -198,14 +198,18 @@ shared `open_slot_b`, so there is one implementation.
   new vault into place before failing (the directory sync), so its slot stays
   pending and the vault opens with it at the next launch. Until the network
   is opened again, which reads the vault from disk, another create or
-  recovery with the device lock is refused (`app.device_unlock_failed`), as
-  its new pending entry would replace the one the vault may now use. An
+  recovery with the device lock is refused (`app.device_unlock_restart`, "close
+  and reopen the app"), as its new pending entry would replace the one the
+  vault may now use. An
   orphan secret costs nothing; a deleted one would brick the vault.
 - The store authenticates what it returns (AES-GCM), so a secret the vault
   refuses is the one stored, and either the vault's passphrase changed since
   or the vault file is damaged. "Add a passphrase" marks the slot
   `superseding` before it changes the passphrase, and unmarks it when the
-  change is refused without a write. A refused secret whose slot is marked
+  change is refused without a write. Only the index's own slot can be marked
+  (a recovery's previous slot is refused), and a device unlock, which holds
+  the change lock from its read to its unlock, clears a mark the vault has
+  just disproved. A refused secret whose slot is marked
   is stale (an "Add a passphrase" that stopped before it removed the slot):
   dw-app removes the slot, under the change lock and only if the index still
   names it, and answers `app.device_unlock_not_protected`, so the wallet
@@ -218,7 +222,8 @@ shared `open_slot_b`, so there is one implementation.
   is missing, invalidated or lost. A state it can't read leaves the prompt
   offered, and the read reports what went wrong.
 - A corrupt index, or one naming a label that is not ours, is reported as
-  `key lost`. It is never ignored, so the wallet does not silently become a
+  `key lost`. A recovery onto the device lock over such an index puts its
+  bytes back if the recovery doesn't happen. It is never ignored, so the wallet does not silently become a
   passphrase wallet.
 - The file is written owner-only (`dw_fs::create_new_owner_only`), synced,
   and renamed into place; the directory is synced after the rename.
@@ -239,8 +244,10 @@ shared `open_slot_b`, so there is one implementation.
 
 A typed passphrase is refused on a device-protected vault before the vault
 sees it (`unlock`, `unlock_mixing_only`, `unlock_for`, `change_passphrase`, a
-passphrase credential to `authorize*` and `destroy_vault`, and any console
-line naming `walletpassphrase`):
+passphrase credential to `authorize*` and `destroy_vault`, and the console's
+`walletpassphrase`, checked on the parsed method name, so quoting or escaping
+the name does not get past it; the console answers Core's
+`RPC_WALLET_WRONG_ENC_STATE`):
 `app.device_unlock_required`, with no failed attempt counted. Nobody knows that
 vault's passphrase, so a typed guess could only run up the throttle that the
 device unlock shares, locking the owner out for days. An index that can't be

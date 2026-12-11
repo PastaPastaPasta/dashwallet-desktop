@@ -424,6 +424,102 @@ fn a_device_secret_the_vault_refuses_unmarked_is_kept() {
 }
 
 #[test]
+fn add_passphrase_marks_its_slot_before_the_vault_changes() {
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    unlock_device(&demo).unwrap();
+    dw_vault::fault::arm(
+        &data_dir(&demo).join(dw_vault::VAULT_DIR),
+        dw_vault::fault::Fault::DirSync,
+    );
+    demo.err(
+        "add_passphrase",
+        json!({ "newPassphrase": "stronger", "prompt": prompt() }),
+        "storage",
+    );
+    assert_eq!(index(&demo).unwrap()["superseding"], true);
+
+    demo.ok("close_network", json!({}));
+    demo.open();
+    let e = unlock_device(&demo).expect_err("the passphrase changed");
+    assert_eq!(e["code"], "app.device_unlock_not_protected", "{e}");
+    assert!(index(&demo).is_none());
+    assert_eq!(
+        demo.ok("unlock", json!({ "passphrase": "stronger" }))["state"],
+        "unlocked"
+    );
+}
+
+#[test]
+fn a_device_unlock_clears_a_mark_the_vault_disproves() {
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    let path = data_dir(&demo).join("device-unlock.json");
+    let mut marked = index(&demo).unwrap();
+    marked["superseding"] = json!(true);
+    std::fs::write(&path, serde_json::to_vec(&marked).unwrap()).unwrap();
+    assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
+    assert!(index(&demo).unwrap().get("superseding").is_none());
+}
+
+#[test]
+fn a_recovery_over_an_unreadable_index_that_fails_puts_it_back() {
+    let store = FakeStore::new();
+    let (demo, wallet, _) = protected(&store);
+    let path = data_dir(&demo).join("device-unlock.json");
+    std::fs::write(&path, b"{ not json").unwrap();
+    let e = demo
+        .call(
+            "recover_with_device",
+            json!({
+                "walletId": wallet,
+                "mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+                "bip39Passphrase": "",
+                "prompt": prompt(),
+            }),
+        )
+        .expect_err("another wallet's phrase");
+    assert_eq!(e["code"], "vault.recovery_mismatch", "{e}");
+    assert_eq!(std::fs::read(&path).unwrap(), b"{ not json");
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(status["protected"], true, "{status}");
+    assert_eq!(status["keyLost"], true, "{status}");
+    demo.err(
+        "unlock",
+        json!({ "passphrase": "guess" }),
+        "app.device_unlock_key_lost",
+    );
+}
+
+#[test]
+fn a_recovery_write_that_may_have_landed_holds_the_next_one() {
+    let store = FakeStore::new();
+    let (demo, wallet, phrase) = protected(&store);
+    let args = json!({
+        "walletId": wallet,
+        "mnemonic": phrase,
+        "bip39Passphrase": "",
+        "prompt": prompt(),
+    });
+    dw_vault::fault::arm(
+        &data_dir(&demo).join(dw_vault::VAULT_DIR),
+        dw_vault::fault::Fault::DirSync,
+    );
+    demo.err("recover_with_device", args.clone(), "storage");
+    let kept = index(&demo);
+    demo.err(
+        "recover_with_device",
+        args.clone(),
+        "app.device_unlock_restart",
+    );
+    assert_eq!(index(&demo), kept);
+
+    demo.ok("close_network", json!({}));
+    demo.open();
+    demo.ok("recover_with_device", args);
+}
+
+#[test]
 fn a_key_state_that_cannot_be_read_still_offers_the_prompt() {
     let store = FakeStore::new();
     let (demo, _, _) = protected(&store);
@@ -443,19 +539,27 @@ fn the_console_takes_no_typed_passphrase_for_a_device_protected_wallet() {
     let store = FakeStore::new();
     let (demo, wallet, _) = protected(&store);
     for line in [
-        "walletpassphrase guess 60",
-        "WalletPassphrase(\"guess\", 60)",
+        r#"walletpassphrase guess 60"#,
+        r#"walletpassphrase("guess", 60)"#,
+        r#"wallet\passphrase guess 60"#,
+        r#"wallet"pass"phrase guess 60"#,
+        r#"wallet''passphrase guess 60"#,
     ] {
         for _ in 0..4 {
-            demo.err(
+            let e = demo.err(
                 "console_execute",
                 json!({ "walletId": wallet, "line": line, "grantId": null }),
-                "app.device_unlock_required",
+                "console.rpc_error",
             );
+            assert_eq!(e["data"]["rpcCode"], -15, "{line}: {e}");
         }
     }
     let status = lock_state(&demo);
     assert_eq!(status["failedAttempts"], 0, "{status}");
+    demo.ok(
+        "console_execute",
+        json!({ "walletId": wallet, "line": "help walletpassphrase", "grantId": null }),
+    );
     assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
 }
 
@@ -479,7 +583,7 @@ fn a_vault_write_that_failed_after_its_rename_keeps_its_device_secret() {
     demo.err(
         "create_vault_with_device",
         json!({ "prompt": prompt() }),
-        "app.device_unlock_failed",
+        "app.device_unlock_restart",
     );
     assert_eq!(index(&demo), kept);
     assert_eq!(store.entries.lock().unwrap().len(), 1);
