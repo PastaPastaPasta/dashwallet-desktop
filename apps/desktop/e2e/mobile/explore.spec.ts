@@ -40,9 +40,7 @@ for (const theme of THEMES) {
   test(`Where to Spend on a phone (${theme})`, async ({ page }, info) => {
     const p = info.project.name;
     await openExplore(page, theme);
-    await expect(page.getByTestId("explore-setup")).toBeVisible();
-    await shot(page, theme, "01-consent", p);
-    await page.getByTestId("explore-agree").tap();
+    await expect(page.getByTestId("explore-agree")).toHaveCount(0);
     await page.getByTestId("explore-need-place").waitFor();
     await shot(page, theme, "02-need-place", p);
     await page.getByTestId("explore-set-place").tap();
@@ -76,7 +74,6 @@ for (const theme of THEMES) {
     const p = info.project.name;
     await openExplore(page, theme);
     await tabTo(page, "ATMs");
-    await page.getByTestId("explore-agree").tap();
     await page.getByTestId("explore-footer").waitFor();
     await chooseNewYork(page, "explore-atm-location");
     await expect(page.getByTestId("explore-atm-row").first()).toBeVisible();
