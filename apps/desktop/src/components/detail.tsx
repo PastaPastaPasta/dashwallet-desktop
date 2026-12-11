@@ -1,6 +1,7 @@
 // Detail lists (UX-SPEC C11 DetailList): a label and its value, and a value with a copy button.
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { useCompact } from "../app/layout";
 import { useT } from "../i18n";
 import { CopyIconButton } from "./copy";
 
@@ -17,7 +18,11 @@ export function middleTruncate(value: string): string {
   return value.length > 16 ? `${value.slice(0, 8)}…${value.slice(-7)}` : value;
 }
 
+/** A long value shortened in its middle. On a phone, where no tooltip shows the rest, a tap
+ * shows the whole value (wrapped) and another shortens it again. */
 export function Identifier({ value, mono = false, suffix }: { value: string; mono?: boolean; suffix?: string }) {
+  const compact = useCompact();
+  const [whole, setWhole] = useState(false);
   const shown = middleTruncate(value);
   const full = suffix ? `${value}${suffix}` : value;
   const visible = suffix ? `${shown}${suffix}` : shown;
@@ -26,6 +31,16 @@ export function Identifier({ value, mono = false, suffix }: { value: string; mon
       <bdi className={mono ? "identifier mono" : "identifier"} title={full}>
         {full}
       </bdi>
+    );
+  }
+  if (compact) {
+    return (
+      <button type="button" className={mono ? "identifier identifier-reveal mono" : "identifier identifier-reveal"} aria-expanded={whole} onClick={() => setWhole((w) => !w)}>
+        <bdi dir="ltr" aria-hidden={!whole || undefined}>
+          {whole ? full : visible}
+        </bdi>
+        {!whole && <span className="sr-only">{full}</span>}
+      </button>
     );
   }
   return (

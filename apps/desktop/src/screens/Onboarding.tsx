@@ -10,7 +10,7 @@ import type { NetworkInfo } from "../api/generated/types";
 import { useBackend, useRestored, useWallets } from "../api/queries";
 import { walletReadyToOpen } from "../components/emptyStates";
 import { useSecretScreen } from "../app/ui";
-import { DashButton, DashLogo, NetworkCapsule } from "../components/basics";
+import { DashButton, DashLogo, Glyph, NetworkCapsule } from "../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../components/networkPicker";
 import { OnboardingRatesChoice, useRatesConsent } from "../fiat/consent";
 import { NewPassphraseForm, PassphrasePrompt } from "../components/passphrase";
@@ -108,6 +108,7 @@ export function Onboarding({
             <NetworkCapsule network={network} />
           </span>
           <span className="onboarding-header-side" />
+          {ready && <StepProgress flow={model.flow} step={step} />}
         </header>
         <main className="onboarding-body" ref={body} data-testid={ready ? `onboarding-${step}` : "onboarding-preparing"}>
           {ready ? (
@@ -120,6 +121,28 @@ export function Onboarding({
           )}
         </main>
       </div>
+    </div>
+  );
+}
+
+/** Where each flow's steps fall, for a phone's step indicator; Welcome and the end show none. */
+const FLOW_STEPS: Record<string, Partial<Record<OnboardingStep, number>> & { count: number }> = {
+  create: { choosePassphrase: 1, unlockVault: 1, showPhrase: 2, verifyPhrase: 3, working: 4, done: 4, count: 4 },
+  restore: { restorePhrase: 1, restoreOptions: 2, choosePassphrase: 3, unlockVault: 3, working: 4, done: 4, count: 4 },
+  file: { restoreFile: 1, choosePassphrase: 2, unlockVault: 2, working: 3, done: 3, count: 3 },
+};
+
+function StepProgress({ flow, step }: { flow: string | null; step: OnboardingStep }) {
+  const t = useT();
+  const steps = flow ? FLOW_STEPS[flow] : undefined;
+  const at = steps?.[step];
+  if (!steps || at === undefined) return null;
+  const label = t("onboarding.progress", { step: at, count: steps.count });
+  return (
+    <div className="compact-only onboarding-progress" role="progressbar" aria-label={label} aria-valuemin={1} aria-valuemax={steps.count} aria-valuenow={at} data-testid="onboarding-progress">
+      {Array.from({ length: steps.count }, (_, i) => (
+        <span key={i} className="onboarding-progress-step" data-done={i < at || undefined} />
+      ))}
     </div>
   );
 }
@@ -292,8 +315,18 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
   const wait = showPicker && (picker.loading || picker.switching !== null || picker.firstRun);
   return (
     <>
+      {!onCancel && (
+        <div className="compact-only welcome-art" aria-hidden="true">
+          <Glyph factor={2.4} />
+        </div>
+      )}
       <Title>{onCancel ? t("onboarding.welcome.addTitle") : t("onboarding.welcome.title")}</Title>
-      <p className="onboarding-text" data-testid="onboarding-welcome-text">
+      {!onCancel && !restoreOnly && (
+        <p className="compact-only welcome-tagline" data-testid="onboarding-tagline">
+          {t("onboarding.welcome.tagline")}
+        </p>
+      )}
+      <p className="onboarding-text" data-generic={(!onCancel && !restoreOnly) || undefined} data-testid="onboarding-welcome-text">
         {restoreOnly ? t(onCancel ? "onboarding.welcome.restoreOnlyAdd" : "onboarding.welcome.restoreOnly") : t("onboarding.welcome.text")}
       </p>
       {/* Without the command (a build before it) the first screen shows no picker. */}

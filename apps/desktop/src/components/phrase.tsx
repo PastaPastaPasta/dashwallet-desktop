@@ -4,6 +4,7 @@
 
 import { useId, useState } from "react";
 import { retryProtection, type Protection } from "../app/ui";
+import { device } from "../app/device";
 import type { WalletChoice } from "../onboarding/model";
 import type { PhraseEntry } from "../onboarding/phraseEntry";
 import { PhraseText } from "../onboarding/phraseEntry";
@@ -120,10 +121,25 @@ export function PhraseInput({
   const typing = partialWord(text) !== "" && !blurred;
   const problem = entry.shownProblem(typing);
   const complete = (word: string) => onChange(completeWord(text, word));
+  const [pasteNote, setPasteNote] = useState(false);
+  // The whole phrase at once, from the clipboard: one word per space, as the engine reads it.
+  const paste = async () => {
+    const clip = await navigator.clipboard?.readText().catch(() => "");
+    const words = (clip ?? "").trim().split(/\s+/).filter(Boolean);
+    setPasteNote(words.length === 0);
+    if (words.length === 0) return device.haptic("warning");
+    setBlurred(true);
+    onChange(words.join(" ").toLowerCase());
+  };
   return (
     <div className="phrase-input">
       <div className="form-field">
-        <label htmlFor={id}>{t("components.phrase.label")}</label>
+        <span className="phrase-input-head">
+          <label htmlFor={id}>{t("components.phrase.label")}</label>
+          <button type="button" className="compact-only phrase-paste" data-testid={`${testId}-paste`} onClick={() => void paste()}>
+            {t("components.phrase.paste")}
+          </button>
+        </span>
         <textarea
           id={id}
           className="phrase-textarea"
@@ -161,7 +177,11 @@ export function PhraseInput({
         </div>
       )}
       <div id={`${id}-state`} aria-live="polite">
-        {problem ? (
+        {pasteNote && !text ? (
+          <p className="form-hint" data-testid={`${testId}-paste-empty`}>
+            {t("components.phrase.pasteEmpty")}
+          </p>
+        ) : problem ? (
           <p className="form-problem" data-testid={`${testId}-problem`}>
             {problem}
           </p>

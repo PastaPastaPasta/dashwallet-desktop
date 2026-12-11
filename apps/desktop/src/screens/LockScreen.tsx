@@ -10,6 +10,12 @@ import type { Backend } from "../api/backend";
 import type { LockOutcome, NetworkInfo } from "../api/generated/types";
 import { FLOW_NAME, OUTCOME_LINE, reportsAnything, summarizeLockReport } from "../api/lockReport";
 import { keys, useBackend, useLastLockReport, useLockDrain, useLockReconcile, useLockStatus } from "../api/queries";
+import { walletNamesForRecovery } from "../api/lockGate";
+import { device } from "../app/device";
+import { useStatusBarOver } from "../app/statusBar";
+import { walletAvatarLetter } from "../format/walletName";
+import { WalletName } from "../components/walletName";
+import { EyeIcon } from "../components/basics";
 import { DashButton, DashLogo, NetworkCapsule } from "../components/basics";
 import { QrCode, QrPlaceholder } from "../components/qr";
 import { CopyValue, DetailRow } from "../components/detail";
@@ -116,11 +122,20 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const t = useT();
   // Auto lock while mixing (dw-engine `auto_lock_vault`): locked, and mixing goes on.
   const mixingContinues = useLockStatus().data?.mixingContinues === true;
-  const model = useLockModel(useBackend());
+  const backend = useBackend();
+  const model = useLockModel(backend);
   // System back leaves the app from the lock screen; the pages it hides never take it.
   useBackSuspended(true);
+  useStatusBarOver("light");
   const [passphrase, setPassphrase] = useState("");
+  const [shown, setShown] = useState(false);
   const [mixingOnly, setMixingOnly] = useState(false);
+  // The wallet's name, the one read Forgot passphrase also makes while locked.
+  const names = useQuery({ queryKey: ["lockWalletNames"], queryFn: () => walletNamesForRecovery(backend), enabled: walletId !== null });
+  const walletName = names.data?.find((w) => w.walletId === walletId)?.name ?? null;
+  // Face ID or the fingerprint, where the device has one: it reads the passphrase from the OS
+  // keystore and unlocks with it as if typed, so the lockout and every other rule still apply.
+  const biometric = walletId !== null && device.info.capabilities.biometrics;
   // No attempt is taken during a wait, nor after eight failures; then Forgot passphrase is
   // the way on.
   const { blocked, disabled } = model;
@@ -128,9 +143,10 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (covered) return;
-    if (!blocked) field.current?.focus();
+    // A phone with a biometric unlock keeps its keyboard down until the field is tapped.
+    if (!blocked && !(biometric && device.info.mobile)) field.current?.focus();
     else if (disabled) root.current?.querySelector<HTMLElement>('[data-testid="lock-forgot"]')?.focus();
-  }, [blocked, covered, disabled]);
+  }, [blocked, covered, disabled, biometric]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -138,7 +154,16 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     // The DOM copy of the passphrase is cleared after every attempt (H-01 note in the G-01 report).
     const typed = passphrase;
     setPassphrase("");
-    await model.unlock(typed, mixingOnly);
+    const ok = await model.unlock(typed, mixingOnly);
+    device.haptic(ok ? "success" : "error");
+  };
+
+  const unlockWithBiometrics = async () => {
+    if (!walletId || model.working || blocked) return;
+    const secret = await device.biometricPassphrase(walletId, t("lock.biometric.reason"));
+    if (secret === null) return;
+    const ok = await model.unlock(secret, mixingOnly);
+    device.haptic(ok ? "success" : "error");
   };
 
   return (
@@ -146,6 +171,14 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
       <div className="lock-column" data-testid="lock-column">
         <DashLogo className="lock-logo" />
         <NetworkCapsule network={network} />
+        {walletName && (
+          <p className="compact-only lock-wallet" data-testid="lock-wallet">
+            <span className="lock-wallet-avatar" aria-hidden="true">
+              {walletAvatarLetter(walletName)}
+            </span>
+            <WalletName className="lock-wallet-name" name={walletName} />
+          </p>
+        )}
         <h1 id="lock-title" className="lock-title">
           {t("lock.title")}
         </h1>
@@ -171,7 +204,19 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             aria-invalid={model.message !== null}
             aria-describedby={model.message ? "lock-error" : undefined}
             onChange={(e) => setPassphrase(e.target.value)}
+            {...(shown ? { type: "text", autoCapitalize: "none", autoCorrect: "off", spellCheck: false } : {})}
           />
+          <button
+            type="button"
+            className="compact-only lock-reveal"
+            data-testid="lock-reveal"
+            aria-pressed={shown}
+            aria-label={shown ? t("lock.hidePassphrase") : t("lock.showPassphrase")}
+            disabled={blocked}
+            onClick={() => setShown((v) => !v)}
+          >
+            <EyeIcon hidden={shown} />
+          </button>
           <label className="check-row lock-check">
             <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked} onChange={(e) => setMixingOnly(e.target.checked)} />
             {t("lock.mixingOnly")}
@@ -189,16 +234,40 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
           >
             {model.working ? t("lock.unlocking") : t("lock.unlock")}
           </DashButton>
+          {biometric && (
+            <DashButton variant="tintedWhite" size="large" fill disabled={model.working || blocked} data-testid="lock-biometric" onClick={() => void unlockWithBiometrics()}>
+              <BiometricGlyph />
+              {biometricLabel(t)}
+            </DashButton>
+          )}
         </form>
-        {model.canRecover && (
-          <DashButton variant="tintedWhite" data-testid="lock-forgot" onClick={onForgot}>
-            {t("lock.forgot")}
-          </DashButton>
-        )}
-        {walletId && <QuickReceiveButton walletId={walletId} />}
+        <div className="lock-links">
+          {model.canRecover && (
+            <DashButton variant="tintedWhite" data-testid="lock-forgot" onClick={onForgot}>
+              {t("lock.forgot")}
+            </DashButton>
+          )}
+          {walletId && <QuickReceiveButton walletId={walletId} />}
+        </div>
         <LockReportNotice />
       </div>
     </div>
+  );
+}
+
+/** The biometric button's name: the OS's own name for the feature it uses. */
+function biometricLabel(t: Translate): string {
+  const { os, biometricKind } = device.info;
+  if (os === "ios") return biometricKind === "fingerprint" ? t("lock.biometric.touchId") : t("lock.biometric.faceId");
+  return biometricKind === "face" ? t("lock.biometric.face") : biometricKind === "fingerprint" ? t("lock.biometric.fingerprint") : t("lock.biometric.generic");
+}
+
+function BiometricGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="lock-biometric-glyph">
+      <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+      <path d="M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 16c1.4 1 3.6 1 5 0" />
+    </svg>
   );
 }
 
