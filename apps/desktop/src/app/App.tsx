@@ -40,6 +40,7 @@ import { focusPage, useShellBridge } from "./shellBridge";
 import { useVaultLockGuard } from "./vaultLockGuard";
 import { openFailure, type OpenFailure } from "./openFailure";
 import { launchReady, mark } from "./startup";
+import { useDeviceUnlock } from "./useDeviceUnlock";
 import {
   preloadScreens,
   AppConnectSheet,
@@ -413,6 +414,10 @@ function Shell() {
   // Closed until a status says the vault is not locked, and from the lock's event until a status
   // read says so again (api/lockGate.ts). Before the first status there is nothing to show.
   const locked = useWalletGateClosed();
+  // Whether the open wallet is device-protected, read as the vault's state changes, so a passphrase
+  // prompt knows it as it opens: it shows the passphrase field or the device's button, never the
+  // one and then the other (components/passphrase.tsx).
+  useDeviceUnlock();
   // Unlocked at launch on a page other than Home (a link): its frame is ready once it has drawn.
   // Home says so itself (Overview).
   const atHome = useUi((s) => s.route === "home");
