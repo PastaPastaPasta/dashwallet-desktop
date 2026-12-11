@@ -85,7 +85,7 @@ test("Masternode keys lists each role, pages, and reveals one secret behind the 
   await op.fill("demo");
   await op.press("Enter");
   await expect(sheet.getByTestId("mn-key-secret-hex").getByRole("button")).toHaveCount(1);
-  await expect(sheet.getByTestId("mn-key-copy-warning")).toContainText("Paste this only into your masternode's configuration.");
+  await expect(sheet.getByTestId("mn-key-copy-warning")).toContainText("Paste this only into your masternode's configuration, and clear your clipboard after.");
   await expect(sheet.getByTestId("mn-key-no-copy")).toHaveCount(0);
   expect(errors).toEqual([]);
 });

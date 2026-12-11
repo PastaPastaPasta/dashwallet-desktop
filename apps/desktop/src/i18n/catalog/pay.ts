@@ -520,7 +520,7 @@ export const pay = {
       recipientGets: "Recipient gets, about",
     },
     feeValue: "usually about {fee}",
-    feeSource: 'The fee is taken from the "Fee taken from" address. It\'s usually about {fee}, but can be up to what that address holds ({keeps} after this payment).',
+    feeSource: 'The fee is taken from the "Fee taken from" address. It\'s usually about {fee}, but can be up to what that address holds ({keeps} after this payment, plus anything sent to it later).',
     feeFromAmountNote: "The fee comes out of the amount, so the recipient gets a little less.",
     confirmText: "Dash Platform pays the address below. This cannot be undone.",
     go: "Confirm & send",

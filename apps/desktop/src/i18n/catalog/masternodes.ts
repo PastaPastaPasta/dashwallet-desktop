@@ -722,7 +722,7 @@ export const masternodes = {
       update_pending:
         "An earlier change hasn't reached the masternode list yet. Wait, or discard it in In progress if it was never sent.",
       update_pending_sent:
-        "An earlier change was sent but hasn't confirmed. Wait for it. If it never will, abandon it in Activity, then try again.",
+        "An earlier change was sent but hasn't confirmed. Wait for it. If it never will, abandon it in Activity, then try again. Don't abandon one that may still confirm.",
       update_superseded: "A newer change to this masternode replaced this one.",
       update_abandoned_pending:
         "An abandoned change may still confirm and undo this one. Send one of its coins to yourself, then try again once that's in a block.",
@@ -1631,7 +1631,7 @@ export const masternodes = {
       },
       dissolveAction: "Dissolve",
       changeKeysAction: "Change keys together",
-      backups: "Shared-masternode sessions aren't in wallet backups. Save a copy of the standby.",
+      backups: "Shared-masternode sessions and standbys aren't in wallet backups. Save a copy of the standby to keep a way out.",
       eligibility: {
         upgrade_unknown: "Available once the masternode list has synced.",
         list_unavailable: "The masternode list is still loading. Available once it has synced.",
@@ -1772,20 +1772,20 @@ export const masternodes = {
     tenderdash: "Tenderdash key",
     hideSecret: "Hide private key",
     /** Under the copy button of a revealed operator or platform node secret. */
-    copyWarning: "Paste this only into your masternode's configuration. Anyone with it can run the masternode as you.",
+    copyWarning: "Paste this only into your masternode's configuration, and clear your clipboard after. Anyone with it can run the masternode as you.",
     /** Under a revealed owner or voting secret, where a copy button would be (it has none). */
     noCopy: "This key can't be copied. Keep it in this wallet unless you're moving the masternode.",
     watchOnly: "This wallet is watch-only, so it can't show masternode keys.",
     /** A wallet without its secret (Forgot Passphrase left it watch-only) still lists its public keys.
      * Restoring a backup, which carries the seed, or the phrase with its recovery passphrase brings
      * Reveal back (dw-engine tests/m3_keychain_offline.rs, test_ios_083_*). */
-    noSeed: "This wallet has only the public keys. To reveal a private key, restore the wallet from a backup or its recovery phrase.",
+    noSeed: "This wallet has only the public keys. To reveal a private key, restore the wallet from a backup or its recovery phrase (with its passphrase, if it has one).",
     /** A key's match line while the known masternodes are still being read, and after a read failed. */
     checking: "Checking…",
     checkFailed: "Couldn't check",
     checkFailedLine: "Couldn't check which known masternodes these keys belong to.",
     /** Above Reveal: the app can't keep every desktop's screen sharing out (Linux). */
-    screenWarning: "Make sure no one can see your screen.",
+    screenWarning: "Stop any screen sharing or recording, and make sure no one can see your screen.",
   },
   withdraw: {
     /** An evonode credit withdrawal whose identity data the wallet could not verify (H-09). */
@@ -1794,14 +1794,14 @@ export const masternodes = {
     checking: "Checking…",
     /** Under "Checking…" while a payout change only the wallet's history holds is unconfirmed. */
     payoutUnconfirmed:
-      "A payout change hasn't confirmed yet. Withdraw once it does, so rewards go to the new address.",
+      "A payout change hasn't confirmed yet. You can withdraw once it does, so rewards go to the new address.",
     /** Under "Checking…" while this wallet's own payout change, abandoned in Activity, may still
      * confirm (MG-13 P16): its barrier holds until one of its coins is spent in a block. */
     heldAbandonedChange:
       "An abandoned payout change may still confirm, so withdrawals wait. Send one of its coins to yourself to end the wait.",
     /** The withdrawal refused over that change: first, wait for it. */
     payoutUnconfirmedWait:
-      "A payout change hasn't confirmed yet. Withdraw once it does, so rewards go to the new address.",
+      "This evonode's payout is changing. Withdraw once the change confirms, so rewards go to the new address.",
     /** The owner key's destination while the evonode's payout is a P2SH address. */
     ownerPayoutP2sh:
       "The owner key can't withdraw to this P2SH payout address: the rewards would be lost. Change the payout to a regular address first.",

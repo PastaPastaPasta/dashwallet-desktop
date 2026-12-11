@@ -1,7 +1,6 @@
 import type { Message } from "../core";
 
 export const tr: Record<string, Message> = {
-  "dashpay.withdraw.done.timing": "Dash Platform, çekim işlemi bir bloğa eklendiğinde parayı gönderir. Günlük çekim sınırı işlemi saatlerce geciktirebilir.",
   "common.cancel": "İptal", "common.save": "Kaydet", "common.listSeparator": ", ",
   "routes.home": "Ana sayfa", "routes.pay": "Gönder", "routes.receive": "Al", "routes.contacts": "Kişiler", "routes.activity": "Etkinlik", "routes.settings": "Ayarlar", "routes.tools": "Araçlar",
   "settings.tabs.general": "Genel", "settings.tabs.security": "Güvenlik", "settings.tabs.wallets": "Cüzdanlar", "settings.general.display": "Ekran", "settings.general.appearance": "Görünüm", "settings.general.language": "Dil", "settings.general.languageSystem": "Sistem varsayılanı ({language})", "settings.general.languageHint": "DashPay Desktop ekranlarının dili.",
@@ -64,6 +63,7 @@ export const tr: Record<string, Message> = {
   "transfer.shielded.done.out.text": "Dash cüzdanınıza yaklaşık {amount} ulaşacak.",
   "dashpay.withdraw.done.title": "Çekim sıraya alındı",
   "dashpay.withdraw.done.text": "Yaklaşık {amount}, {to} adresine gönderiliyor.",
+  "dashpay.withdraw.done.timing": "Dash Platform, çekim işlemi bir bloğa eklendiğinde parayı gönderir. Günlük çekim sınırı işlemi saatlerce geciktirebilir.",
   "dashpay.withdraw.done.balance": "Kimlik bakiyeniz: {balance}.",
   "dashpay.withdraw.done.landed": "Kimlik bakiyeniz kısa süre içinde güncellenecek.",
   "pay.contact.from.sent": "Ödeme {name} adlı kişinin cüzdanına gönderiliyor.",

@@ -201,7 +201,7 @@ describe("Repair (QT-117, QT-148, IOS-034, IOS-113)", () => {
     expect(api.dropUnconfirmed).toHaveBeenCalledExactlyOnceWith(WALLET_A);
     expect(RepairText.dropped(1)).toBe("1 transaction was removed; a rescan was scheduled.");
     expect(RepairText.dropUnconfirmedQuestion).toBe(
-      "Abandon unconfirmed transactions that aren't locked yet, and rescan? Locked transactions, and those they or a pending Platform transfer depend on, are kept. An abandoned payment may still confirm: before paying again, make sure it can't, or you could pay twice.",
+      "Abandon unconfirmed transactions that aren't locked yet, and rescan? Locked transactions, and those they or a pending Platform transfer depend on, are kept. A masternode registration or key change it abandons ends. An abandoned payment may still confirm: before paying again, make sure it can't, or you could pay twice.",
     );
   });
 

@@ -1,7 +1,6 @@
 import type { Message } from "../core";
 
 export const ru: Record<string, Message> = {
-  "dashpay.withdraw.done.timing": "Dash Platform отправит средства, когда вывод будет включён в блок. Суточный лимит может задержать вывод на несколько часов.",
   "common.cancel": "Отмена", "common.save": "Сохранить", "common.listSeparator": ", ",
   "routes.home": "Главная", "routes.pay": "Отправить", "routes.receive": "Получить", "routes.contacts": "Контакты", "routes.activity": "Активность", "routes.settings": "Настройки", "routes.tools": "Инструменты",
   "settings.tabs.general": "Общие", "settings.tabs.security": "Безопасность", "settings.tabs.wallets": "Кошельки", "settings.general.display": "Экран", "settings.general.appearance": "Внешний вид", "settings.general.language": "Язык", "settings.general.languageSystem": "Системный ({language})", "settings.general.languageHint": "Язык собственных экранов DashPay Desktop.",
@@ -64,6 +63,7 @@ export const ru: Record<string, Message> = {
   "transfer.shielded.done.out.text": "В ваш кошелёк Dash поступит около {amount}.",
   "dashpay.withdraw.done.title": "Вывод в очереди",
   "dashpay.withdraw.done.text": "Около {amount} уже в пути на адрес {to}.",
+  "dashpay.withdraw.done.timing": "Dash Platform отправит средства, когда вывод будет включён в блок. Суточный лимит может задержать вывод на несколько часов.",
   "dashpay.withdraw.done.balance": "Баланс вашей учётной записи: {balance}.",
   "dashpay.withdraw.done.landed": "Баланс вашей учётной записи скоро обновится.",
   "pay.contact.from.sent": "Платёж уже в пути в кошелёк {name}.",

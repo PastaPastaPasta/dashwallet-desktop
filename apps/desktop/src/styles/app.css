@@ -6104,7 +6104,6 @@ button.bell-row-open:focus-visible {
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
-.join-intro-pitch,
 .about-dashpay-intro {
   margin: 0;
   color: var(--dw-role-text-secondary);

@@ -64,7 +64,7 @@ test.describe("Pay from Platform", () => {
     await expect(page.getByTestId("platform-send-confirm-fee-source")).not.toBeEmpty();
     await expect(page.getByTestId("platform-send-confirm-total")).toHaveText("0.01006500 tDASH");
     await expect(page.getByTestId("platform-send-retry-note")).toHaveCount(0);
-    await expect(page.getByTestId("platform-send-fee-source")).toContainText("but can be up to what that address holds (0.29000000 tDASH after this payment)");
+    await expect(page.getByTestId("platform-send-fee-source")).toContainText("but can be up to what that address holds (0.29000000 tDASH after this payment, plus anything sent to it later)");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("platform-send-go").click();
     await authorize(page);

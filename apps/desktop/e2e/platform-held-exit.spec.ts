@@ -238,7 +238,7 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
       expect(await seriousAxeViolations(page)).toEqual([]);
       await moveFromDetails(page);
       await expect(page.getByTestId("platform-move-exit-send")).toHaveText(
-        "This move of 0.00015000 tDASH may still go through. Moving again uses the same funds, so only one goes through, and either way the amount reaches your Dash wallet.",
+        "This move of 0.00015000 tDASH may still go through. Moving again uses the same funds, so only one goes through, and either way the amount, less fees, reaches your Dash wallet.",
       );
       expect(await calls(page, "platform_cancel")).toBe(0);
       expect(errors).toEqual([]);

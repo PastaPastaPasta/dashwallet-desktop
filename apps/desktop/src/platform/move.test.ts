@@ -164,7 +164,7 @@ describe("Move to Dash wallet", () => {
     expect(moveErrorText(held, credits, [heldMove])).toBe("An earlier payment or move from Platform may still go through. Wait for it, then move again.");
     // A held payment's way out is this move, from its row in Activity.
     expect(moveErrorText(held, credits, [heldSend])).toBe(
-      "An earlier payment from Platform may still go through. Wait for it, or open it in Activity and move the funds to your Dash wallet instead.",
+      "An earlier payment from Platform may still go through. Wait for it, or open it in Activity and move the funds to your Dash wallet instead; then that payment isn't made.",
     );
     // A cancel is no payment to move instead of.
     expect(moveErrorText(held, credits, [{ ...heldSend, cancels: "pm-1" }])).toBe("An earlier payment or move from Platform may still go through. Wait for it, then move again.");

@@ -300,7 +300,7 @@ describe("D4 steps and D5 failure copy", () => {
     // A run stopped by a changed Platform plan has its own line, not the code or Confirm's.
     const changed = failureText(failure("registration.quote_changed", { retryable: false }), amount, false, true);
     expect(changed).toBe(
-      "Nothing was paid. Review the cost and confirm to try again.",
+      "Nothing was paid for the username. If you moved Dash to your Dash wallet for it, it's there now, less the move's fee. Review the cost and confirm to try again.",
     );
     expect(changed).not.toBe(t("dashpay.registration.startError.quoteChanged"));
     expect(changed).not.toContain("registration.quote_changed");

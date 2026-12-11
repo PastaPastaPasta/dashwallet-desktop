@@ -1,7 +1,6 @@
 import type { Message } from "../core";
 
 export const it: Record<string, Message> = {
-  "dashpay.withdraw.done.timing": "Dash Platform versa i fondi quando il prelievo viene incluso in un blocco. Il limite giornaliero può ritardare il prelievo di ore.",
   "common.cancel": "Annulla", "common.save": "Salva", "common.listSeparator": ", ",
   "routes.home": "Home", "routes.pay": "Invia", "routes.receive": "Ricevi", "routes.contacts": "Contatti", "routes.activity": "Attività", "routes.settings": "Impostazioni", "routes.tools": "Strumenti",
   "settings.tabs.general": "Generali", "settings.tabs.security": "Sicurezza", "settings.tabs.wallets": "Portafogli", "settings.general.display": "Schermo", "settings.general.appearance": "Aspetto", "settings.general.language": "Lingua", "settings.general.languageSystem": "Predefinita del sistema ({language})", "settings.general.languageHint": "La lingua delle schermate di DashPay Desktop.",
@@ -64,6 +63,7 @@ export const it: Record<string, Message> = {
   "transfer.shielded.done.out.text": "Il tuo portafoglio Dash riceverà circa {amount}.",
   "dashpay.withdraw.done.title": "Prelievo in coda",
   "dashpay.withdraw.done.text": "Circa {amount} sono in arrivo a {to}.",
+  "dashpay.withdraw.done.timing": "Dash Platform versa i fondi quando il prelievo viene incluso in un blocco. Il limite giornaliero può ritardare il prelievo di ore.",
   "dashpay.withdraw.done.balance": "Il saldo della tua identità è {balance}.",
   "dashpay.withdraw.done.landed": "Il saldo della tua identità si aggiornerà a breve.",
   "pay.contact.from.sent": "Il pagamento è in arrivo al portafoglio di {name}.",

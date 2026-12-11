@@ -1,7 +1,6 @@
 import type { Message } from "../core";
 
 export const de: Record<string, Message> = {
-  "dashpay.withdraw.done.timing": "Dash Platform zahlt aus, sobald die Auszahlung in einen Block aufgenommen wurde. Das Tageslimit kann die Auszahlung um Stunden verzögern.",
   "common.cancel": "Abbrechen", "common.save": "Speichern", "common.listSeparator": ", ",
   "routes.home": "Startseite", "routes.pay": "Senden", "routes.receive": "Empfangen", "routes.contacts": "Kontakte", "routes.activity": "Aktivität", "routes.settings": "Einstellungen", "routes.tools": "Werkzeuge",
   "settings.tabs.general": "Allgemein", "settings.tabs.security": "Sicherheit", "settings.tabs.wallets": "Wallets", "settings.general.display": "Anzeige", "settings.general.appearance": "Darstellung", "settings.general.language": "Sprache", "settings.general.languageSystem": "Systemstandard ({language})", "settings.general.languageHint": "Die Sprache der eigenen Bildschirme von DashPay Desktop.",
@@ -64,6 +63,7 @@ export const de: Record<string, Message> = {
   "transfer.shielded.done.out.text": "Dein Dash-Wallet erhält etwa {amount}.",
   "dashpay.withdraw.done.title": "Auszahlung in Warteschlange",
   "dashpay.withdraw.done.text": "Etwa {amount} sind unterwegs an {to}.",
+  "dashpay.withdraw.done.timing": "Dash Platform zahlt aus, sobald die Auszahlung in einen Block aufgenommen wurde. Das Tageslimit kann die Auszahlung um Stunden verzögern.",
   "dashpay.withdraw.done.balance": "Dein Identitätsguthaben beträgt {balance}.",
   "dashpay.withdraw.done.landed": "Dein Identitätsguthaben wird in Kürze aktualisiert.",
   "pay.contact.from.sent": "Die Zahlung ist auf dem Weg zum Wallet von {name}.",

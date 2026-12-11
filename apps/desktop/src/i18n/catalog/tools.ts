@@ -226,7 +226,7 @@ export const tools = {
     walletTitle: "Repair the wallet",
     dropUnconfirmed: "Remove unconfirmed transactions",
     dropUnconfirmedButton: "Remove unconfirmed transactions",
-    dropUnconfirmedQuestion: "Abandon unconfirmed transactions that aren't locked yet, and rescan? Locked transactions, and those they or a pending Platform transfer depend on, are kept. An abandoned payment may still confirm: before paying again, make sure it can't, or you could pay twice.",
+    dropUnconfirmedQuestion: "Abandon unconfirmed transactions that aren't locked yet, and rescan? Locked transactions, and those they or a pending Platform transfer depend on, are kept. A masternode registration or key change it abandons ends. An abandoned payment may still confirm: before paying again, make sure it can't, or you could pay twice.",
     dropAction: "Remove",
     removeUnconfirmed: {
       /** Remove unconfirmed refused with `rescan_in_progress`: after a chain fork the wallet catches up for about a block. */

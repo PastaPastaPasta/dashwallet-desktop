@@ -136,7 +136,7 @@ export const dashpay = {
     /** A run that stopped when its Platform plan changed (`registration.quote_changed` on the
      * row), whether or not its credits moved first; Confirm's start refusal has its own line. */
     quoteChanged:
-      "Nothing was paid. Review the cost and confirm to try again.",
+      "Nothing was paid for the username. If you moved Dash to your Dash wallet for it, it's there now, less the move's fee. Review the cost and confirm to try again.",
     stoppedWith: "It stopped with {code}.",
   },
   /** An invitation claim's refusals. */
@@ -409,7 +409,7 @@ export const dashpay = {
       finish: "Finish transfers",
     },
     recovery:
-      "Your funds are safe. DashPay Desktop finishes the registration once the network confirms the payment.",
+      "Your funds are safe. DashPay Desktop finishes the registration once the network confirms the payment. If it doesn't, Tools ▸ Repair can finish it.",
     failed: { title: "Registration failed", another: "Choose another username", startNew: "Start a new registration", reviewCost: "Review the cost" },
     stopped: { title: "Registration stopped" },
     done: {
@@ -823,7 +823,7 @@ export const dashpay = {
       noCosts: "Waiting for the network's prices. Try Max, or wait a moment.",
       invalidTo: "Enter a Dash address.",
       platformTo: "This is a Dash Platform address. Withdraw to a Dash address.",
-      unconfirmed: "Your last withdrawal may still go through. If you withdraw again, only one of the two goes through.",
+      unconfirmed: "Your last withdrawal may still go through. If you withdraw again, at most one of the two goes through.",
       next: "Continue",
       cancel: "Cancel",
     },

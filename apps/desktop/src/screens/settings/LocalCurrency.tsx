@@ -62,6 +62,7 @@ export function LocalCurrencyCard() {
         <input
           type="checkbox"
           data-testid="settings-currency-on"
+          aria-label={t("settings.currency.switchLabel")}
           checked={on}
           disabled={busy}
           // On: the disclosure beside it was seen, and a first currency comes from the system region.

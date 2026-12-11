@@ -176,7 +176,7 @@ test("IOS-070 D7, D23: an unanswered withdrawal is not retried from the sheet an
   expect(await seriousAxeViolations(page)).toEqual([]);
   await page.getByTestId("profile-withdraw").click();
   await expect(page.getByTestId("withdraw-unconfirmed")).toHaveText(
-    "Your last withdrawal may still go through. If you withdraw again, only one of the two goes through.",
+    "Your last withdrawal may still go through. If you withdraw again, at most one of the two goes through.",
   );
   expect(await seriousAxeViolations(page)).toEqual([]);
   expect(errors).toEqual([]);

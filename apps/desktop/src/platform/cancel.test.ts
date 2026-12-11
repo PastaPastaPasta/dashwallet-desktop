@@ -125,7 +125,7 @@ describe("the move out of a held cancel, or of an item too small to cancel", () 
     );
     expect(moveExitLine(moveExit([cancelOfPayout, payout], "pc-2")!, credits)).toContain("and the payment to Alice it cancels, may still go through");
     expect(moveExitLine(moveExit([move], "pm-1")!, credits)).toBe(
-      "This move of 0.00015 tDASH may still go through. Moving again uses the same funds, so only one goes through, and either way the amount reaches your Dash wallet.",
+      "This move of 0.00015 tDASH may still go through. Moving again uses the same funds, so only one goes through, and either way the amount, less fees, reaches your Dash wallet.",
     );
     expect(moveExitLine(moveExit([payout], "cp-1")!, credits)).toContain("This payment of 0.00015 tDASH to Alice may still go through.");
   });

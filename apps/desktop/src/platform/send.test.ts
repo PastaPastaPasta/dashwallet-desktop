@@ -396,7 +396,7 @@ describe("Pay from Platform", () => {
     expect(SEND_COPY.fee("a", false)).toBe("Platform fee usually about a");
     expect(SEND_COPY.fee("a", true)).toBe("Platform fee usually about a, from the amount");
     expect(SEND_COPY.feeValue("a")).toBe("usually about a");
-    expect(SEND_COPY.feeSource("a", "b")).toMatch(/usually about a, but can be up to what that address holds \(b after this payment\)/);
+    expect(SEND_COPY.feeSource("a", "b")).toMatch(/usually about a, but can be up to what that address holds \(b after this payment, plus anything sent to it later\)/);
     expect(JSON.stringify(SEND_COPY).toLowerCase()).not.toMatch(/at most|expected/);
   });
 });

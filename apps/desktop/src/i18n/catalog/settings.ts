@@ -33,7 +33,7 @@ export const settings = {
     languageUnavailable: "{tag} (not available, using System default)",
     languageHint: "The language of DashPay Desktop's own screens. Messages that come from the network stay in English.",
     showMasternodes: "Show Masternodes",
-    showMasternodesHint: "Auto shows it when this wallet has a masternode or its keys, or a coin of exactly 1,000 or 4,000 Dash.",
+    showMasternodesHint: "Auto shows it when this wallet has a masternode or its keys, tracks one, holds a coin of exactly 1,000 or 4,000 Dash, or has a registration or proposal in progress.",
     masternodesAuto: "Auto",
     masternodesOn: "On",
     masternodesOff: "Off",
@@ -81,7 +81,7 @@ export const settings = {
       "Off: contacts show initials instead.",
     usernameInRequests: "Include my username in payment requests",
     usernameInRequestsHint:
-      "Your Receive code and new requests show your username.",
+      "Shows your username on your Receive code and new requests.",
   },
   updates: {
     title: "Updates",

@@ -137,7 +137,7 @@ export const transfer = {
     /** In place of `mainnetOff` while the Platform addresses hold a balance. */
     mainnetHeld: "{amount} is on Platform. It's still yours, but this version can only move it on test networks.",
     /** In place of both while a payment or move made earlier holds the addresses: its exit is offered. */
-    mainnetHeldExit: "An earlier payment or move from Platform hasn't finished. You can move these funds to your Dash wallet instead. Only one of the two can go through.",
+    mainnetHeldExit: "An earlier payment or move from Platform hasn't finished. You can move these funds to your Dash wallet instead. Only one of the two can go through: if the move does, the earlier one doesn't.",
     /** `mainnetHeldExit` for a hold of `count` (2 or more) records. */
     mainnetHeldExitSeveral: "{count} payments or moves you made earlier from your Platform balance haven't finished, and DashPay Desktop can't tell yet whether they will go through. You can move what's on those Platform addresses to your Dash wallet instead. If one of them goes through first, its recipient is paid and this move fails. If this move goes through, none of them do, so whatever they paid for stays unpaid.",
     /** After `mainnetHeldExit` while the addresses outside the hold hold credits. */
@@ -230,7 +230,7 @@ export const transfer = {
     },
     /** The move is the way out of a move to the Dash wallet too small to cancel: only one of the two goes through. */
     exitMove: {
-      line: "This move of {amount} may still go through. Moving again uses the same funds, so only one goes through, and either way the amount reaches your Dash wallet.",
+      line: "This move of {amount} may still go through. Moving again uses the same funds, so only one goes through, and either way the amount, less fees, reaches your Dash wallet.",
       lost: "The earlier move went through first, so the amount is in your Dash wallet. This move wasn't charged.",
     },
     failed: { title: "The move did not go through", text: "Another payment or move from Platform went first, maybe from another device with the same recovery phrase. Anything still on Platform can be moved again." },
@@ -239,7 +239,7 @@ export const transfer = {
       text: "This transfer is already in progress.",
       held: "An earlier payment or move from Platform may still go through. Wait for it, then move again.",
       sendHeld: "A payment from Platform may still go through. Moving waits until it settles.",
-      heldSend: "An earlier payment from Platform may still go through. Wait for it, or open it in Activity and move the funds to your Dash wallet instead.",
+      heldSend: "An earlier payment from Platform may still go through. Wait for it, or open it in Activity and move the funds to your Dash wallet instead; then that payment isn't made.",
       action: "View in Activity",
     },
     check: { loading: "Checking for an unfinished move…", failed: "Could not check for an unfinished move.", again: "Check again" },

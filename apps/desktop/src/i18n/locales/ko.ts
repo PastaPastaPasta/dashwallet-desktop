@@ -1,7 +1,6 @@
 import type { Message } from "../core";
 
 export const ko: Record<string, Message> = {
-  "dashpay.withdraw.done.timing": "출금 거래가 블록에 포함되면 Dash Platform에서 자금을 지급합니다. 일일 출금 한도 때문에 몇 시간 지연될 수 있습니다.",
   "common.cancel": "취소", "common.save": "저장", "common.listSeparator": ", ",
   "routes.home": "홈", "routes.pay": "보내기", "routes.receive": "받기", "routes.contacts": "연락처", "routes.activity": "활동", "routes.settings": "설정", "routes.tools": "도구",
   "settings.tabs.general": "일반", "settings.tabs.security": "보안", "settings.tabs.wallets": "지갑", "settings.general.display": "화면", "settings.general.appearance": "모양", "settings.general.language": "언어", "settings.general.languageSystem": "시스템 기본값({language})", "settings.general.languageHint": "DashPay Desktop 자체 화면의 언어입니다.",
@@ -64,6 +63,7 @@ export const ko: Record<string, Message> = {
   "transfer.shielded.done.out.text": "내 Dash 지갑에 약 {amount}이 입금됩니다.",
   "dashpay.withdraw.done.title": "출금 대기 중",
   "dashpay.withdraw.done.text": "약 {amount}을 {to} 주소로 보내고 있습니다.",
+  "dashpay.withdraw.done.timing": "출금 거래가 블록에 포함되면 Dash Platform에서 자금을 지급합니다. 일일 출금 한도 때문에 몇 시간 지연될 수 있습니다.",
   "dashpay.withdraw.done.balance": "내 ID 잔액은 {balance}입니다.",
   "dashpay.withdraw.done.landed": "내 ID 잔액이 곧 업데이트됩니다.",
   "pay.contact.from.sent": "{name}님의 지갑으로 송금 중입니다.",

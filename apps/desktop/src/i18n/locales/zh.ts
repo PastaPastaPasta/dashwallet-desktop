@@ -1,7 +1,6 @@
 import type { Message } from "../core";
 
 export const zh: Record<string, Message> = {
-  "dashpay.withdraw.done.timing": "提现交易打包后，Dash Platform 将支付款项。每日提现限额可能导致数小时的延迟。",
   "common.cancel": "取消", "common.save": "保存", "common.listSeparator": "、",
   "routes.home": "主页", "routes.pay": "发送", "routes.receive": "接收", "routes.contacts": "联系人", "routes.activity": "活动", "routes.settings": "设置", "routes.tools": "工具",
   "settings.tabs.general": "常规", "settings.tabs.security": "安全", "settings.tabs.wallets": "钱包", "settings.general.display": "显示", "settings.general.appearance": "外观", "settings.general.language": "语言", "settings.general.languageSystem": "系统默认（{language}）", "settings.general.languageHint": "DashPay Desktop 自有界面的语言。",
@@ -64,6 +63,7 @@ export const zh: Record<string, Message> = {
   "transfer.shielded.done.out.text": "您的 Dash 钱包将收到约 {amount}。",
   "dashpay.withdraw.done.title": "提现已排队",
   "dashpay.withdraw.done.text": "约 {amount} 正在转往 {to}。",
+  "dashpay.withdraw.done.timing": "提现交易打包后，Dash Platform 将支付款项。每日提现限额可能导致数小时的延迟。",
   "dashpay.withdraw.done.balance": "您的身份余额为 {balance}。",
   "dashpay.withdraw.done.landed": "您的身份余额即将更新。",
   "pay.contact.from.sent": "付款正在转往 {name} 的钱包。",

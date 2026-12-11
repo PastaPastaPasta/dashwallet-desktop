@@ -230,7 +230,7 @@ test("states: empty, collateral coin, syncing, failed, watch-only", async ({ pag
   await expect(page.getByTestId("mn-empty")).toContainText("No masternodes yet");
   await expect(page.getByTestId("mn-empty-coin")).toHaveCount(0);
   await open(page, "mn-empty-coin");
-  await expect(page.getByTestId("mn-empty-coin")).toHaveText("You have {amount} Dash that can be a masternode collateral.");
+  await expect(page.getByTestId("mn-empty-coin")).toHaveText("You have 1,000 Dash that can be a masternode collateral.");
   await open(page, "mn-syncing");
   await expect(page.getByTestId("mn-syncing")).toContainText("Loading the masternode list…");
   await expect(page.getByTestId("mn-list-height")).toHaveCount(0);

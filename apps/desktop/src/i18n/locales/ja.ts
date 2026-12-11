@@ -1,7 +1,6 @@
 import type { Message } from "../core";
 
 export const ja: Record<string, Message> = {
-  "dashpay.withdraw.done.timing": "出金取引がブロックに含まれると、Dash Platform が資金を送金します。1 日の出金上限に達すると、数時間遅れることがあります。",
   "common.cancel": "キャンセル", "common.save": "保存", "common.listSeparator": "、",
   "routes.home": "ホーム", "routes.pay": "送金", "routes.receive": "受取", "routes.contacts": "連絡先", "routes.activity": "アクティビティ", "routes.settings": "設定", "routes.tools": "ツール",
   "settings.tabs.general": "一般", "settings.tabs.security": "セキュリティ", "settings.tabs.wallets": "ウォレット", "settings.general.display": "表示", "settings.general.appearance": "外観", "settings.general.language": "言語", "settings.general.languageSystem": "システムの既定（{language}）", "settings.general.languageHint": "DashPay Desktop の画面で使用する言語です。",
@@ -64,6 +63,7 @@ export const ja: Record<string, Message> = {
   "transfer.shielded.done.out.text": "Dash ウォレットに約 {amount} が入金されます。",
   "dashpay.withdraw.done.title": "出金待ち",
   "dashpay.withdraw.done.text": "約 {amount} を {to} に送金中です。",
+  "dashpay.withdraw.done.timing": "出金取引がブロックに含まれると、Dash Platform が資金を送金します。1 日の出金上限に達すると、数時間遅れることがあります。",
   "dashpay.withdraw.done.balance": "ID の残高は {balance} です。",
   "dashpay.withdraw.done.landed": "ID の残高はまもなく更新されます。",
   "pay.contact.from.sent": "{name} さんのウォレットに送金中です。",

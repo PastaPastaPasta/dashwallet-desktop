@@ -187,10 +187,10 @@ export const activity = {
     /** A Shielded payment Platform refused when it was sent. */
     refusal: {
       /** Its funds ({amount}) stay held until DashPay Desktop proves it can no longer go through. */
-      held: "Dash Platform hasn't accepted this payment, but still may. Don't send it again: both could go through. The Shielded funds it uses ({amount}) stay held until it goes through or no longer can, which can take hours.",
+      held: "Dash Platform hasn't accepted this payment, but still may. Don't send it again: both could go through. The Shielded funds it uses ({amount}) stay held until it goes through or no longer can, which can take hours, or days when Shielded is quiet.",
       /** As `held`, with no amount known. */
       heldNoAmount:
-        "Dash Platform hasn't accepted this payment, but still may. Don't send it again: both could go through. The Shielded funds it uses stay held until it goes through or no longer can, which can take hours.",
+        "Dash Platform hasn't accepted this payment, but still may. Don't send it again: both could go through. The Shielded funds it uses stay held until it goes through or no longer can, which can take hours, or days when Shielded is quiet.",
       /** After DashPay Desktop proved it can no longer go through. */
       released: "This payment can no longer go through. Its Shielded funds are spendable again.",
     },
