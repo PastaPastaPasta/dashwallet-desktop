@@ -12,6 +12,7 @@ import type { IdentitySummary, PendingTopUp, NetworkInfo } from "../../api/gener
 import { mainIdentityOf, useBackend, useDashPayShell, useWallets } from "../../api/queries";
 import { navigate, setLeaveGuard, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { device } from "../../app/device";
 import { CompactOnly } from "../../components/adaptive";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { canAddUsername, creditsModel, headerModel, holdsTopUp, outcomeRows, pageModel, primaryErrorText, PROFILE_COPY, requestModel, type ContestRef, type CreditsModel } from "../../dashpay/profile";
@@ -148,7 +149,14 @@ export function ProfileHeader({
           {PROFILE_COPY.editProfile}
         </DashButton>
         {canShare && (
-          <DashButton variant="tintedBlue" size="small" data-testid="profile-share" ref={share} onClick={() => setSharing(true)}>
+          <DashButton
+            variant="tintedBlue"
+            size="small"
+            data-testid="profile-share"
+            ref={share}
+            // Where the device has a share sheet (a phone), the link goes to it: the QR is on the card.
+            onClick={() => (device.info.capabilities.share && link.data ? void device.share({ title: PROFILE_COPY.share, text: link.data }) : setSharing(true))}
+          >
             {PROFILE_COPY.share}
           </DashButton>
         )}

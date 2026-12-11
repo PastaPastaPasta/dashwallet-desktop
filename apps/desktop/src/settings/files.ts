@@ -14,7 +14,7 @@ import { vaultCredential } from "./security";
 import { nameRuleBroken, optionalName } from "./wallets";
 
 export const FilesText = {
-  backedUp: (path: string) => `The backup was written to ${path}.`,
+  backedUp: (path: string) => t("settings.backups.backedUp", { path }),
   backupPassphraseHint: "This wallet has no passphrase: choose one to protect the backup. You need it to restore the backup.",
   backupUnlocked: "The backup is protected with your wallet passphrase.",
   /** QT-078. */

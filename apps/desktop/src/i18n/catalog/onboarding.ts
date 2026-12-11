@@ -226,6 +226,7 @@ export const onboarding = {
       already_exists: "A wallet in this backup is already in DashPay Desktop.",
       corrupt: "This file is not a DashPay Desktop backup, or it is damaged.",
       destination_unwritable: "The backup could not be written there: a file with that name exists, or the folder is read-only.",
+      "destination_unwritable@mobile": "The backup could not be saved there. Choose another place to save it.",
       network_mismatch: "This backup is of another network.",
       passphrase_required: "Enter the passphrase that protects the backup.",
       unsupported_version: "This backup was made by a newer DashPay Desktop.",
@@ -235,6 +236,7 @@ export const onboarding = {
     compat: {
       corrupt: "The file is damaged.",
       destination_unwritable: "The file could not be written there: a file with that name exists, or the folder is read-only.",
+      "destination_unwritable@mobile": "The file could not be saved there. Choose another place to save it.",
       file_unreadable: "The file could not be read. Check the path.",
       invalid_key_material: "The key material is not valid.",
       network_mismatch: "The keys in this file are of another network.",

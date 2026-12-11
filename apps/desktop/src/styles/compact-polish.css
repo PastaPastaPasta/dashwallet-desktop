@@ -111,11 +111,12 @@
   margin-top: var(--dw-space-xs);
 }
 
-[data-layout="compact"] .confirm .detail-list {
+[data-layout="compact"] :is(.confirm, .review-summary) .detail-list {
   padding: 0 var(--dw-space-m);
   border-radius: var(--dw-radius-card);
 }
 
+[data-layout="compact"] :is(.confirm, .review-summary) .review-summary-rows > .detail-row,
 [data-layout="compact"] .confirm .detail-row {
   grid-template-columns: fit-content(45%) minmax(0, 1fr);
   align-items: baseline;
@@ -124,12 +125,12 @@
   padding: var(--dw-space-s) 0;
 }
 
-[data-layout="compact"] .confirm .detail-label {
+[data-layout="compact"] :is(.confirm, .review-summary) .detail-label {
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
 }
 
-[data-layout="compact"] .confirm .detail-value {
+[data-layout="compact"] :is(.confirm, .review-summary) .detail-value {
   min-width: 0;
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
@@ -157,7 +158,8 @@
   word-break: break-all;
 }
 
-[data-layout="compact"] .confirm .detail-row[data-testid="pay-confirm-total"] > :is(.detail-label, .detail-value) {
+[data-layout="compact"] .confirm .detail-row[data-testid="pay-confirm-total"] > :is(.detail-label, .detail-value),
+[data-layout="compact"] .review-summary .review-summary-total > :is(.detail-label, .detail-value) {
   color: var(--dw-role-text-primary);
   font-weight: var(--dw-type-headline-weight);
 }
@@ -309,7 +311,7 @@
 }
 
 [data-layout="compact"] .transfer-end[aria-expanded="true"] > .transfer-end-label {
-  color: var(--dw-role-accent);
+  color: var(--dw-role-text-link);
 }
 
 [data-layout="compact"] .transfer-end > .transfer-end-balance {
@@ -335,7 +337,7 @@
   height: 36px;
   border: 1px solid var(--dw-role-separator);
   background: var(--dw-role-card);
-  color: var(--dw-role-accent);
+  color: var(--dw-role-text-link);
   transform: translateY(-50%);
 }
 
@@ -472,4 +474,394 @@
   [data-layout="compact"]:not([data-theme="light"]) .segment[aria-pressed="true"] {
     background: color-mix(in srgb, var(--dw-role-text-primary) 24%, var(--dw-role-card));
   }
+}
+
+/* ------------------------------------------------------------------ masternodes */
+
+/* The header is one row: the tab's main action filling it, More at its end. Shared masternode
+   folds into More on a phone (its menu lists it there). */
+[data-layout="compact"] .page-masternodes .top-intro-actions {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .page-masternodes .top-intro-actions > [data-testid="mn-shared"] {
+  display: none;
+}
+
+[data-layout="compact"] .page-masternodes .top-intro-actions > .mg-menu-anchor {
+  order: 1;
+}
+
+[data-layout="compact"] .page-masternodes .top-intro-actions > .dash-button-filledBlue {
+  flex: 1 1 auto;
+  min-height: var(--compact-tap);
+}
+
+/* A split list without its pane (the pane is a sheet on a phone) runs the full width, as the
+   summary card above it does. */
+[data-layout="compact"] .contacts-split > .contacts-list {
+  flex: 1 1 auto;
+}
+
+[data-layout="compact"] .page-masternodes .top-intro-actions > .mg-menu-anchor > .dash-button {
+  min-height: var(--compact-tap);
+}
+
+/* ------------------------------------------------------------------ tools */
+
+/* A tool's secondary actions run as one strip of pills under its purpose switch, scrolling
+   sideways inside the strip when they do not fit, never wrapping into rows of buttons. */
+[data-layout="compact"] .page-tools .tool-chips {
+  display: flex;
+  flex: 1 0 100%;
+  gap: var(--dw-space-xs);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+[data-layout="compact"] .page-tools .tool-chips::-webkit-scrollbar {
+  display: none;
+}
+
+[data-layout="compact"] .page-tools .tool-chips > :is(.dash-button, .tool-note) {
+  flex: none;
+  min-height: var(--compact-tap);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .page-tools .tool-chips > .dash-button {
+  border-radius: var(--dw-radius-capsule);
+}
+
+/* Address Book's New and Export share the row equally. */
+[data-layout="compact"] [data-testid="tools-addressBook"] > .tool-actions > .dash-button {
+  flex: 1 1 0;
+  min-height: var(--compact-tap);
+}
+
+/* ------------------------------------------------------------------ sheets */
+
+/* A list row's details (a proposal, a masternode, a name) are a destination, not a short task:
+   their sheet opens at its full height at once, whatever its content, so it never jumps taller
+   as the details load. */
+[data-layout="compact"] .sheet:has(.detail-pane-sheet) {
+  height: 100%;
+}
+
+/* ------------------------------------------------------------------ username marketplace */
+
+/* Names are one grouped list in the contacts' row pattern: the avatar, the name (and Yours), the
+   price at the row's end, a separator inset past the avatar. */
+[data-layout="compact"] .marketplace-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+  list-style: none;
+}
+
+[data-layout="compact"] .marketplace-grid > li {
+  position: relative;
+}
+
+[data-layout="compact"] .marketplace-grid > li + li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: calc(var(--dw-layout-card-padding) + 44px + var(--dw-space-s)) 0;
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .marketplace-grid.is-compact > li + li::before {
+  inset-inline-start: var(--dw-layout-card-padding);
+}
+
+[data-layout="compact"] .marketplace-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--dw-space-s);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--dw-space-s) var(--dw-layout-card-padding);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .marketplace-card:active {
+  background: var(--dw-role-neutral-tint);
+}
+
+[data-layout="compact"] .marketplace-card-head {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+[data-layout="compact"] .marketplace-card-price {
+  flex: none;
+  font-size: var(--dw-type-body-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: var(--dw-type-body-line);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-layout="compact"] .marketplace-card-note {
+  flex: none;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+}
+
+/* ------------------------------------------------------------------ Settings ▸ Identities */
+
+/* The page's and each identity's actions are strips of pills, as a tool's are: one line that
+   scrolls sideways inside itself, never rows of wrapped buttons. */
+[data-layout="compact"] :is(.identities-actions, .identity-row-actions) {
+  flex-wrap: nowrap;
+  gap: var(--dw-space-xs);
+  padding: var(--dw-space-xxs) 0 var(--dw-space-s);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+[data-layout="compact"] :is(.identities-actions, .identity-row-actions)::-webkit-scrollbar {
+  display: none;
+}
+
+[data-layout="compact"] :is(.identities-actions, .identity-row-actions) > .dash-button {
+  flex: none;
+  min-height: var(--compact-tap);
+  border-radius: var(--dw-radius-capsule);
+  white-space: nowrap;
+}
+
+/* An identity: the avatar, then its name, index and id, and balance; its actions under the text. */
+[data-layout="compact"] .identity-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  column-gap: var(--dw-space-s);
+  row-gap: var(--dw-space-xs);
+  align-items: start;
+  padding: var(--dw-space-m) 0 0;
+}
+
+[data-layout="compact"] .identity-row > .contact-avatar {
+  width: 44px;
+  height: 44px;
+}
+
+[data-layout="compact"] .identity-row > .identity-row-actions {
+  grid-column: 2;
+}
+
+[data-layout="compact"] .identity-row-title {
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+}
+
+[data-layout="compact"] .identity-row-text > .field-hint {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--dw-space-xxs);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .identity-row-text > .field-hint .copy-value {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+[data-layout="compact"] .identity-row-balance {
+  margin-top: var(--dw-space-xxs);
+  color: var(--dw-role-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ notifications */
+
+/* What was seen, a grouped list per day, spaced as the page's other lists. */
+[data-layout="compact"] .notifications .bell-days {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-l);
+}
+
+/* ------------------------------------------------------------------ the recovery phrase */
+
+/* Revealing the phrase is a screen of its own: the sheet opens to its full height. The warning
+   before it leads with a crossed-out eye, centred; the words sit on one card of their own under a
+   line that says who may see them, the same eye leading it. */
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"]:has(:is([data-testid="recovery-words"], .sheet-warning[role="note"])) {
+  height: 100%;
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] {
+  --polish-eye-off: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3l18 18'/%3E%3Cpath d='M10.6 5.1A10.4 10.4 0 0 1 12 5c5 0 9 4.5 10 7-.4 1-1.3 2.4-2.6 3.7M6.6 6.6C4.4 8 2.8 10.2 2 12c1 2.5 5 7 10 7 1.9 0 3.6-.6 5.1-1.5'/%3E%3Cpath d='M9.9 9.9a3 3 0 0 0 4.2 4.2'/%3E%3C/svg%3E");
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-warning[role="note"] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-s);
+  padding: var(--dw-space-l) var(--dw-space-m);
+  border-radius: var(--dw-radius-card);
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+  text-align: center;
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-warning[role="note"]::before,
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-body:has([data-testid="recovery-words"]) > .sheet-text::before {
+  content: "";
+  flex: none;
+  width: 32px;
+  height: 32px;
+  background: var(--dw-role-danger);
+  -webkit-mask: var(--polish-eye-off) center / contain no-repeat;
+  mask: var(--polish-eye-off) center / contain no-repeat;
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-body:has([data-testid="recovery-words"]) > .sheet-text {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+  color: var(--dw-role-text-primary);
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-body:has([data-testid="recovery-words"]) > .sheet-text::before {
+  width: 24px;
+  height: 24px;
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] [data-testid="recovery-words"] {
+  padding: var(--dw-space-s);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+}
+
+/* Done (or the reveal) waits at the foot of the full-height sheet. */
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] :is([data-testid="recovery-done"], [data-testid="recovery-reveal"], [data-testid="recovery-passphrase-submit"]) {
+  margin-top: auto;
+}
+
+[data-layout="compact"] .review-summary .review-summary-rows {
+  background: var(--dw-role-card);
+}
+
+/* ------------------------------------------------------------------ backup and restore */
+
+/* Backing up and restoring lead with their subject: a document mark over calm, centred copy, the
+   one action at the foot. */
+[data-layout="compact"] .sheet[data-testid="settings-backup-sheet"] .sheet-body::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background:
+    var(--polish-doc) center / 30px 30px no-repeat,
+    var(--dw-role-accent-tint);
+  --polish-doc: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23008DE4' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'/%3E%3Cpath d='M14 3v5h5'/%3E%3Cpath d='M12 17v-6m-3 3 3 3 3-3'/%3E%3C/svg%3E");
+}
+
+[data-layout="compact"] .sheet[data-testid="settings-backup-sheet"] .sheet-body > :is(.sheet-text, .settings-done) {
+  text-align: center;
+}
+
+/* Settings ▸ Backups: the automatic backups' list ends inside its card. */
+[data-layout="compact"] .page-settings .settings-backup-list {
+  padding-bottom: var(--dw-space-xs);
+}
+
+/* ------------------------------------------------------------------ the recovery phrase (layout) */
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] > .sheet-body {
+  flex: 1 1 auto;
+  padding-top: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"]:has([data-testid="recovery-words"]) {
+  background: var(--dw-role-canvas);
+}
+
+/* ------------------------------------------------------------------ text size */
+
+/* The phone layout's type follows the OS text size: every size and line height of the scale is in
+   rem, and the root's size is the browser's default times the device's text scale (device.ts sets
+   --compact-text-scale from the shell, or the fixture's ?textScale=). A larger root font size
+   scales it the same way. At the default sizes every value is the token's own pixel value. */
+[data-layout="compact"] {
+  font-size: calc(100% * var(--compact-text-scale, 1));
+  --dw-type-large-title-size: calc(34rem / 16);
+  --dw-type-large-title-line: calc(41rem / 16);
+  --dw-type-title1-size: calc(28rem / 16);
+  --dw-type-title1-line: calc(34rem / 16);
+  --dw-type-title2-size: calc(22rem / 16);
+  --dw-type-title2-line: calc(28rem / 16);
+  --dw-type-title3-size: calc(20rem / 16);
+  --dw-type-title3-line: calc(25rem / 16);
+  --dw-type-title3-medium-size: calc(20rem / 16);
+  --dw-type-title3-medium-line: calc(25rem / 16);
+  --dw-type-headline-size: calc(17rem / 16);
+  --dw-type-headline-line: calc(22rem / 16);
+  --dw-type-body-size: calc(17rem / 16);
+  --dw-type-body-line: calc(22rem / 16);
+  --dw-type-callout-size: calc(16rem / 16);
+  --dw-type-callout-line: calc(21rem / 16);
+  --dw-type-callout-medium-size: calc(16rem / 16);
+  --dw-type-callout-medium-line: calc(21rem / 16);
+  --dw-type-subhead-size: calc(15rem / 16);
+  --dw-type-subhead-line: calc(20rem / 16);
+  --dw-type-subhead-medium-size: calc(15rem / 16);
+  --dw-type-subhead-medium-line: calc(20rem / 16);
+  --dw-type-footnote-size: calc(13rem / 16);
+  --dw-type-footnote-line: calc(18rem / 16);
+  --dw-type-footnote-medium-size: calc(13rem / 16);
+  --dw-type-footnote-medium-line: calc(18rem / 16);
+  --dw-type-caption1-size: calc(12rem / 16);
+  --dw-type-caption1-line: calc(16rem / 16);
+  --dw-type-caption1-medium-size: calc(12rem / 16);
+  --dw-type-caption1-medium-line: calc(16rem / 16);
+  --dw-type-caption2-size: calc(11rem / 16);
+  --dw-type-caption2-line: calc(13rem / 16);
+}
+
+/* A status pill's small text on its tint: the link colour a step toward the text colour, so it
+   meets AA on the tint in light and in dark. */
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-state:not(.is-problem):not(:is([data-state="confirmed"], [data-state="confirming"])) {
+  color: color-mix(in srgb, var(--dw-role-text-link) 82%, var(--dw-role-text-primary));
+}
+
+/* ------------------------------------------------------------------ wide phones */
+
+/* A large phone in landscape or a small tablet window stays in the compact layout up to 700 px:
+   its pages keep a phone's reading width, centred, instead of stretching rows and buttons. */
+[data-layout="compact"] .app-body > main > .page-column,
+[data-layout="compact"] .app-body > main > .home-scroll > .page-column {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 600px;
+  margin-inline: auto;
+}
+
+/* Home's hero keeps the colour band full width; its balance, breakdown and shortcuts line up with
+   the column under them. */
+[data-layout="compact"] .hero-band > .hero {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(600px - var(--compact-gutter-start) - var(--compact-gutter-end));
+  margin-inline: auto;
 }

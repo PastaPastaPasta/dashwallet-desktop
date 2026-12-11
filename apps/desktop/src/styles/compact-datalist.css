@@ -182,7 +182,7 @@
   border: 0;
   border-radius: var(--dw-radius-small);
   background: transparent;
-  color: var(--dw-role-accent);
+  color: var(--dw-role-text-link);
   font: inherit;
   font-size: var(--dw-type-subhead-size);
 }
@@ -224,7 +224,7 @@
 }
 
 [data-layout="compact"] .data-list-sort-option[aria-checked="true"] {
-  color: var(--dw-role-accent);
+  color: var(--dw-role-text-link);
   font-weight: var(--dw-type-callout-medium-weight);
 }
 

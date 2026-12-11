@@ -15,7 +15,9 @@ import { EmptyState, LoadingState } from "../../components/history";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
 import { avatarLetters, initials, shownName, subtitle } from "../../contacts/model";
 import { useContactActions, useContactList, useContactsOwner, useHasKeys } from "../../contacts/queries";
-import { detailDate } from "../../format/tx";
+import { dayTitle, detailDate, groupByDay, timeOfDay } from "../../format/tx";
+import { dayKey } from "../../app/localDay";
+import { useCompact } from "../../app/layout";
 import { useT } from "../../i18n";
 import { eventLink, eventText, feedOf, namesFrom, popoverCut, type NameOf } from "../../notifications/model";
 import { useEventFeed, useReadOnOpen } from "../../notifications/queries";
@@ -180,6 +182,7 @@ function NotificationsView({ walletId, identity, network }: { walletId: string; 
   const root = useRef<HTMLDivElement>(null);
   const onDone = useRequestDone(walletId, shown.pending, root, () => root.current?.closest("main")?.querySelector("h1"));
   const hasPayments = useReceived(walletId).length > 0;
+  const compact = useCompact();
   if (feed.isPending) return <LoadingState testId="notifications-loading" text={t("notifications.loadingPage")} />;
   if (feed.isError && !feed.data)
     return (
@@ -215,7 +218,13 @@ function NotificationsView({ walletId, identity, network }: { walletId: string; 
       )}
       {shown.pending.length > 0 && <Requests contacts={shown.pending} more={0} actions={actions} hasKeys={hasKeys} onOpen={openContact} onDone={onDone} testId="notifications-requests" />}
       {shown.fresh.length > 0 && <Events title={t("notifications.section.new")} events={shown.fresh} fresh more={0} nameOf={nameOf} onOpen={openEvent} testId="notifications-new" />}
-      {shown.earlier.length > 0 && <Events title={t("notifications.section.earlier")} events={shown.earlier} fresh={false} more={0} nameOf={nameOf} onOpen={openEvent} testId="notifications-earlier" />}
+      {shown.earlier.length > 0 &&
+        // A phone lists what was seen by day, as Activity does; a window keeps one Earlier list.
+        (compact ? (
+          <EarlierByDay events={shown.earlier} nameOf={nameOf} onOpen={openEvent} />
+        ) : (
+          <Events title={t("notifications.section.earlier")} events={shown.earlier} fresh={false} more={0} nameOf={nameOf} onOpen={openEvent} testId="notifications-earlier" />
+        ))}
       {feed.hasNextPage && (
         <DashButton variant="tintedBlue" size="small" data-testid="notifications-more" disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
           {feed.isFetchingNextPage ? t("notifications.loading") : t("notifications.showMore")}
@@ -286,7 +295,31 @@ function Requests({
   );
 }
 
-/** A list of events (D13); a row with somewhere to go is a button (D12). */
+/** Seen events, one list per day ("Today", "Yesterday", "October 4, 2026"), each row with its time. */
+function EarlierByDay({ events, nameOf, onOpen }: { events: DashPayEventInfo[]; nameOf: NameOf; onOpen: (e: DashPayEventInfo) => void }) {
+  const backend = useBackend();
+  const now = backend.now();
+  return (
+    <div className="bell-days" data-testid="notifications-earlier">
+      {groupByDay(events, (e) => new Date(e.at * 1000)).map((d) => (
+        <Events
+          key={d.day ? dayKey(d.day) : "undated"}
+          title={d.day ? dayTitle(d.day, now, backend.locale) : ""}
+          events={d.items}
+          fresh={false}
+          more={0}
+          nameOf={nameOf}
+          onOpen={onOpen}
+          timeOnly
+          testId={d.day ? `notifications-day-${dayKey(d.day)}` : "notifications-day-undated"}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** A list of events (D13); a row with somewhere to go is a button (D12). `timeOnly`: the list is
+ * one day's, so a row says only its time. */
 function Events({
   title,
   events,
@@ -294,6 +327,7 @@ function Events({
   more,
   nameOf,
   onOpen,
+  timeOnly = false,
   testId,
 }: {
   title: string;
@@ -302,6 +336,7 @@ function Events({
   more: number;
   nameOf: NameOf;
   onOpen: (e: DashPayEventInfo) => void;
+  timeOnly?: boolean;
   testId: string;
 }) {
   const t = useT();
@@ -320,7 +355,7 @@ function Events({
               {e.contact && <Avatar letters={initials(nameOf(e.contact))} identity={e.contact} />}
               <span className="bell-row-text">
                 <span className="bell-row-title">{eventText(e, nameOf)}</span>
-                <span className="bell-row-sub">{detailDate(new Date(e.at * 1000), locale)}</span>
+                <span className="bell-row-sub">{timeOnly ? timeOfDay(new Date(e.at * 1000), locale) : detailDate(new Date(e.at * 1000), locale)}</span>
               </span>
             </>
           );

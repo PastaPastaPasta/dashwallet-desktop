@@ -42,7 +42,7 @@
 
 [data-layout="compact"] .filter-button[data-active] {
   background: var(--dw-role-accent-tint);
-  color: var(--dw-role-accent);
+  color: var(--dw-role-text-link);
 }
 
 [data-layout="compact"] .filter-button-count {
@@ -86,7 +86,7 @@
   padding: var(--dw-space-s) var(--dw-space-l);
   border: 0;
   background: transparent;
-  color: var(--dw-role-accent);
+  color: var(--dw-role-text-link);
   font-size: var(--dw-type-body-size);
   line-height: var(--dw-type-body-line);
   text-align: start;
@@ -198,7 +198,7 @@
   margin-block: calc((34px - var(--compact-tap)) / 2);
   padding-inline: var(--dw-space-m);
   background: transparent;
-  color: var(--dw-role-accent);
+  color: var(--dw-role-text-link);
 }
 
 /* The filter sheet: each group a card of radio rows, the amount a full-width field. */
@@ -379,7 +379,7 @@
   padding: var(--dw-space-xxxs) var(--dw-space-s);
   border-radius: var(--dw-radius-capsule);
   background: var(--dw-role-accent-tint);
-  color: var(--dw-role-accent);
+  color: var(--dw-role-text-link);
   font-size: var(--dw-type-caption1-medium-size);
   font-weight: var(--dw-type-caption1-medium-weight);
   line-height: var(--dw-type-caption1-medium-line);
@@ -580,7 +580,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--dw-role-accent);
+  color: var(--dw-role-text-link);
   font-size: var(--dw-type-body-size);
   line-height: var(--dw-type-body-line);
   text-align: start;
@@ -829,7 +829,7 @@
   padding: 0 var(--dw-space-xxs);
   border: 0;
   background: none;
-  color: var(--dw-role-accent);
+  color: var(--dw-role-text-link);
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
 }
@@ -880,7 +880,7 @@
 }
 
 [data-layout="compact"] .compact-topbar .wallet-menu-action {
-  color: var(--dw-role-accent);
+  color: var(--dw-role-text-link);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1071,7 +1071,7 @@
   padding: 0 var(--dw-space-xs);
   border: 0;
   background: none;
-  color: var(--dw-role-accent);
+  color: var(--dw-role-text-link);
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
 }

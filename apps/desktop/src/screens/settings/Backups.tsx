@@ -269,11 +269,13 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
       {model.done ? (
         <>
           <Done text={FilesText.backedUp(model.done.path)} testId="settings-backup-done" />
-          <dl className="detail-list card-l1">
-            <DetailRow label="File" testId="settings-backup-path">
-              <CopyValue value={model.done.path} label="backup path" mono />
-            </DetailRow>
-          </dl>
+          {device.info.capabilities.fileManager && (
+            <dl className="detail-list card-l1">
+              <DetailRow label="File" testId="settings-backup-path">
+                <CopyValue value={model.done.path} label="backup path" mono />
+              </DetailRow>
+            </dl>
+          )}
           <DashButton variant="filledBlue" size="large" fill data-autofocus onClick={onClose}>
             Done
           </DashButton>

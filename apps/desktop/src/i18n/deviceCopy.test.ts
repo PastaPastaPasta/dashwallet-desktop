@@ -101,6 +101,11 @@ describe("the catalogs", () => {
     "shell.sidebar.expand": "the sidebar is the regular layout's",
     "settings.general.startOnLogin": "shown only with capabilities.launchAtLogin",
     "settings.backups.showFolderFailed": "Show Folder needs capabilities.fileManager",
+    "settings.backups.showFolder": "Show Folder needs capabilities.fileManager",
+    "settings.backups.noFolderYet": "Show Folder needs capabilities.fileManager",
+    "settings.about.backups": "About lists the folders only with capabilities.fileManager",
+    "settings.about.copyBackups": "About lists the folders only with capabilities.fileManager",
+    "lock.biometric.touchId": "named only on an iPhone whose biometrics are Touch ID (LockScreen picks by os and kind)",
     "settings.updates.unavailable.moveToApplications": "macOS disk images only",
     "components.camera.deniedMac": "macOS only (CameraScanSheet picks by device.info.os)",
     "components.camera.deniedWindows": "Windows only (CameraScanSheet picks by device.info.os)",
@@ -110,7 +115,7 @@ describe("the catalogs", () => {
     "masternodes.governance.numbersSheet.cycleValue": "a payout window is a block window",
   };
   it("give a phone its own words for a computer, a window, a click or a keyboard shortcut", () => {
-    const desktopish = /\bthis computer\b|\byour computer\b|\bcomputer's\b|\bthis window\b|\bthe window\b|\bclick\b|\bkeyboard shortcut|\bscreenshot shortcut|\bdata folder\b|\bfile manager\b|Windows Hello|System Settings|\bsystem login\b/i;
+    const desktopish = /\bthis computer\b|\byour computer\b|\bcomputer's\b|\bthis window\b|\bthe window\b|\bclick\b|\bkeyboard shortcut|\bscreenshot shortcut|\bdata folder\b|\bfile manager\b|Windows Hello|System Settings|\bsystem login\b|Touch ID|\bfolder\b|\bfile path\b|\bdisk\b/i;
     const missing = [...english.entries()]
       // The store-upgrade refusals are MG's copy, word for word with copy.rs: their phone wording
       // waits on that decision (their "data folder" is the app's sandbox on a phone).
