@@ -116,6 +116,21 @@ export async function announceReceived(
   }
 }
 
+const showing = new Set<{ walletId: string; address: string; el: () => Element | null }>();
+
+/** A screen says payments to `address` itself while `el` is on screen (a phone's Receive): the shell's
+ * toast leaves those out. Returns the undo. */
+export function showingPaymentsTo(walletId: string, address: string, el: () => Element | null): () => void {
+  const entry = { walletId, address, el };
+  showing.add(entry);
+  return () => void showing.delete(entry);
+}
+
+/** Whether every payment in `batch` is said by a screen on show now. */
+export function saidOnScreen(batch: readonly ReceivedPayment[]): boolean {
+  return batch.length > 0 && batch.every((p) => [...showing].some((s) => s.walletId === p.walletId && s.address === p.address && exposedNow(s.el())));
+}
+
 /** Calls `f` with each batch of payments as it is recorded. Returns the unsubscribe. */
 export function onReceived(f: (batch: ReceivedPayment[]) => void): () => void {
   announced.add(f);

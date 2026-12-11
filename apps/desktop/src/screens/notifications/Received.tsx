@@ -12,7 +12,7 @@ import { useDisplay, type Display } from "../../format/display";
 import { detailDate } from "../../format/tx";
 import { walletDisplayName } from "../../format/walletName";
 import { t, useT } from "../../i18n";
-import { exposedNow, markReceivedRead, onReceived, useReceived, type ReceivedPayment } from "../../payments/received";
+import { exposedNow, markReceivedRead, onReceived, saidOnScreen, useReceived, type ReceivedPayment } from "../../payments/received";
 
 /** "Received 0.01 DASH"; discreet mode does not say how much. */
 export function receivedText(duffs: number, shown: Display, discreet: boolean): string {
@@ -40,7 +40,7 @@ export function ReceivedToaster({ network, walletId, wallets }: { network: Netwo
     if (locked) return;
     return onReceived((batch) => {
       const toast = receivedToast(batch, walletId, names, shown);
-      showToast(toast.text, undefined, toast.discreet);
+      if (!saidOnScreen(batch)) showToast(toast.text, undefined, toast.discreet);
       // A payment in the background is announced by the shell (dw-app shell::notices); the OS
       // asks for that permission here, at the first payment seen in the app, not at launch.
       void device.notifications(true);
