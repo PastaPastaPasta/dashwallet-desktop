@@ -156,8 +156,8 @@
 
 /* A short phone (an SE, 360 × 640): the keys step down as the money keypad's do. */
 @media (max-height: 700px) {
-  .pin-key,
-  .pin-key-blank {
+  :not(.sheet *) > .pin-key,
+  :not(.sheet *) > .pin-key-blank {
     height: 46px;
   }
 }
@@ -296,7 +296,20 @@ html .lock-screen[data-unlock="pin"] {
 
 .sheet .pin-key,
 .sheet .pin-key-blank {
-  height: min(52px, 6.6svh);
+  height: min(52px, 5.8svh);
+}
+
+.sheet .pin-pad {
+  gap: var(--dw-space-xs);
+}
+
+.sheet .pin-keys[data-os="android"] {
+  gap: var(--dw-space-xxs) var(--dw-space-s);
+}
+
+.sheet .pin-title {
+  font-size: var(--dw-type-headline-size);
+  line-height: var(--dw-type-headline-line);
 }
 
 /* Onboarding's Set PIN: the title and dots up top, the keys down in the thumb zone. */

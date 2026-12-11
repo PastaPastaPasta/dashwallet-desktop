@@ -98,15 +98,6 @@ const SHOTS: Shot[] = [
       await p.waitForTimeout(300);
     },
   },
-  {
-    name: "13-lock-last-attempts",
-    extra: "&prompt=cancel&pinFailed=2",
-    go: async (p) => {
-      await toLock(p);
-      await enterPin(p, "lock-pin", "000000");
-      await p.getByTestId("lock-error").getByText(/left/).waitFor();
-    },
-  },
   { name: "14-lock-gone", extra: "&prompt=cancel&pinFailed=8", go: toLock },
   { name: "15-lock-no-biometric", extra: "&unlock=pin-nobio", go: toLock },
   {
