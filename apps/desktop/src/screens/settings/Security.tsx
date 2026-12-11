@@ -325,6 +325,9 @@ function PaymentAuthCard({ encrypted, known, deviceLock }: { encrypted: boolean;
               : SecurityText.requireAuthenticationHint
             : SecurityText.signingWindowHint}
       </Hint>
+      {/* The limit applies only while payments do not all ask: a phone shows it only then (screen-level phone branch). */}
+      {!(device.info.mobile && askEveryTime) && (
+        <>
       <div className="settings-row">
         <label className="settings-row-title" htmlFor={`${id}-spend-limit`}>
           {SecurityText.spendLimit}
@@ -356,6 +359,8 @@ function PaymentAuthCard({ encrypted, known, deviceLock }: { encrypted: boolean;
         </div>
       ) : (
         <Hint>{SecurityText.spendLimitHint}</Hint>
+      )}
+        </>
       )}
       {model.pending === null && limit.pending === null && <Problem text={model.error ?? limit.error} testId="settings-payment-auth-error" />}
       {model.pending !== null && (
@@ -432,6 +437,7 @@ function EncryptSheet({ onClose }: { onClose: (done: boolean) => void }) {
 /** On a device-protected wallet this adds a passphrase: the phone's prompt stands for the current one. */
 function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: (done: boolean) => void }) {
   const t = useT();
+  const method = useUnlockMethodName();
   const backend = useBackend();
   const [model] = useState(() => new ChangePassphraseModel(backend));
   useModel(model);
@@ -460,8 +466,8 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
   return (
     <Sheet title={device ? t("settings.security.addPassphraseTitle") : t("settings.security.changeTitle")} width="medium" testId="settings-change-sheet" closable={!model.lock.working} onClose={() => onClose(false)}>
       {device && (
-        <p className="sheet-warning" role="note">
-          {t("settings.security.addPassphraseText")} {PassphraseText.warning}
+        <p className="sheet-text" role="note">
+          {t("settings.security.addPassphraseText", { method })} {PassphraseText.warning}
         </p>
       )}
       <form className="secret-form" onSubmit={submit} data-testid="settings-change-form">

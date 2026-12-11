@@ -100,7 +100,7 @@ export const onboarding = {
     use: "Use this phone's lock",
     orPassphrase: "Or choose a passphrase instead. You will type it every time you unlock.",
     recoveryNote: "If this phone's screen lock is removed or the app is deleted, only your recovery phrase restores the wallet.",
-    noLock: "This phone has no screen lock, so the wallet needs a passphrase. To use the phone's lock instead, set one in the phone's settings first.",
+    noLock: "This phone has no screen lock, so protect the wallet with a passphrase.",
     /** The phone's own lock, named as the OS names it ("Face ID", "passcode"). */
     textWith: "Unlock and confirm payments with {method}. Nobody else can open your wallet, and there is nothing to remember.",
     useWith: "Protect with {method}",
@@ -199,8 +199,9 @@ export const onboarding = {
   recovery: {
     title: "Recovery phrase",
     warning: "Anyone with your recovery phrase can take your Dash. Never share it, and make sure no one can see your screen.",
+    "warning@mobile": "Anyone with these words can take your Dash. Never share them.",
     writeDown: "Write down these words in order and keep them somewhere safe. Anyone with them can spend your funds.",
-    "writeDown@mobile": "Write these words on paper, in order, and keep it somewhere safe. They are the only way back into your wallet.",
+    "writeDown@mobile": "Write these words down on paper, in order. Don't screenshot them.",
     noPhrase: "No wallet on this network has a recovery phrase in DashPay Desktop.",
     checking: "Checking…",
     whichWallet: "Which wallet's recovery phrase do you want to see?",

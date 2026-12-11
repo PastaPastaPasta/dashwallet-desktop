@@ -246,13 +246,15 @@ for (const theme of THEMES) {
   });
 }
 
-test("testnet coins have no price: no fiat on Home, Activity or Send", async ({ page }) => {
+// The owner's call (wave 4): a phone shows prices by default and never asks; Testnet shows
+// Mainnet's price for display (fiat/consent.tsx `pricesWithoutAsking`, rates `pricedNetwork`).
+test("a phone turns prices on without asking: Testnet's Send offers the fiat switch", async ({ page }) => {
   await openPhone(page, "funded");
   await page.getByTestId("hero").waitFor();
-  await expect(page.getByTestId("hero-fiat")).toHaveCount(0);
-  await expect(page.locator(".tx-row-fiat")).toHaveCount(0);
+  await expect(page.getByTestId("rates-consent-card")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.rates.settings)).toMatchObject({ enabled: true, disclosed: true });
   await openSend(page, "funded", "light");
-  await expect(page.getByTestId("pay-amount-toggle")).toHaveCount(0);
+  await expect(page.getByTestId("pay-amount-toggle")).toBeVisible();
 });
 
 test("profile: Share hands the link to the OS share sheet", async ({ page }) => {

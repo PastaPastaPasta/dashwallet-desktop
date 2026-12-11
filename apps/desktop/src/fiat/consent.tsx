@@ -5,7 +5,7 @@
 // the local test networks never ask.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { NetworkInfo, RatesSettings } from "../api/generated/types";
 import { keys, useBackend } from "../api/queries";
 import { device } from "../app/device";
@@ -13,6 +13,10 @@ import { DashButton } from "../components/basics";
 import { currencyName, firstCurrency } from "../format/fiat";
 import { useT } from "../i18n";
 import { pricedNetwork, useRates } from "./rates";
+
+/** A phone shows prices from the start and never asks (the owner's call): the switch stays in
+ * Settings ▸ General. A computer asks once, on onboarding's last step or as a Home card. */
+export const pricesWithoutAsking = (): boolean => device.info.mobile;
 
 /** Onboarding asks on Mainnet, and on Testnet on a phone, where reviewers try the wallet. */
 const asksOn = (network: NetworkInfo) => network.kind === "mainnet" || (pricedNetwork(network.kind) && device.info.mobile);
@@ -32,7 +36,7 @@ export function useRatesConsent(network: NetworkInfo) {
     await b.setRatesSettings(next).catch(() => undefined);
     await client.invalidateQueries({ queryKey: keys.ratesAll });
   };
-  return { needed, currency, name: currencyName(currency, b.locale), answer };
+  return { needed, silent: pricesWithoutAsking(), currency, name: currencyName(currency, b.locale), answer };
 }
 
 export type RatesConsent = ReturnType<typeof useRatesConsent>;
@@ -56,7 +60,15 @@ export function RatesConsentCard({ network }: { network: NetworkInfo }) {
   const t = useT();
   const consent = useRatesConsent(network);
   const [busy, setBusy] = useState(false);
-  if (!consent.needed || network.kind !== "mainnet") return null;
+  // A phone turns prices on without the card.
+  const saved = useRef(false);
+  const { needed, silent, answer: save } = consent;
+  useEffect(() => {
+    if (!needed || !silent || saved.current) return;
+    saved.current = true;
+    void save(true);
+  }, [needed, silent, save]);
+  if (!consent.needed || consent.silent || network.kind !== "mainnet") return null;
   const answer = (on: boolean) => {
     setBusy(true);
     void consent.answer(on).finally(() => setBusy(false));

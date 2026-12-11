@@ -636,7 +636,7 @@
   max-width: 440px;
   min-height: 100%;
   margin-inline: auto;
-  padding: calc(var(--safe-top) + var(--dw-space-xxl)) var(--compact-gutter-end) calc(var(--safe-bottom) + var(--dw-space-m)) var(--compact-gutter-start);
+  padding: calc(var(--safe-top) + var(--dw-space-xxl)) var(--compact-gutter-end) max(var(--dw-space-l), calc(var(--safe-bottom) + var(--dw-space-xs))) var(--compact-gutter-start);
 }
 
 [data-layout="compact"] .lock-column > :is(.lock-logo, .network-capsule) {
@@ -1056,8 +1056,9 @@
   font-size: 22px;
 }
 
-[data-layout="compact"] .welcome-art .glyph {
-  margin: 0;
+[data-layout="compact"] .welcome-mark {
+  width: 58%;
+  fill: currentColor;
 }
 
 [data-layout="compact"] [data-testid="onboarding-welcome"] > .welcome-art + .onboarding-title {
@@ -1161,6 +1162,56 @@
   background: var(--dw-c-white-alpha10);
   box-shadow: inset 0 0 0 1px var(--dw-c-white-alpha20);
   color: var(--dw-c-button-plain-white-content);
+}
+
+/* The phrase's guidance is one calm voice on a phone: the keep-it-secret line is muted text under
+   the instruction, never a coloured box. */
+[data-layout="compact"] [data-testid="onboarding-showPhrase"] > .onboarding-warning {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dw-role-text-secondary);
+  text-align: center;
+}
+
+/* Why a phone without a screen lock gets a passphrase: one plain sentence, not a coloured box. */
+[data-layout="compact"] [data-testid="onboarding-device-no-lock"] {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dw-role-text-secondary);
+}
+
+/* Wallet ready (shown on a phone only when it has more to say): a check on a green disc. */
+[data-layout="compact"] .onboarding-success-art {
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 96px;
+  height: 96px;
+  margin-top: auto;
+  border-radius: 50%;
+  background: var(--dw-role-success-tint);
+}
+
+[data-layout="compact"] .onboarding-success-glyph {
+  width: 52px;
+  height: 52px;
+  fill: none;
+  stroke: var(--dw-role-success);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-layout="compact"] .onboarding-success-art ~ :is(.onboarding-title, .onboarding-text) {
+  text-align: center;
+}
+
+/* The foot: a pinned action sits a short step above the home indicator, not a band of empty space
+   (compact.css adds the inset on top of a 20 px margin); the lock screen's column does the same. */
+[data-layout="compact"] .onboarding-panel {
+  padding-bottom: max(var(--dw-space-l), calc(var(--safe-bottom) + var(--dw-space-xs)));
 }
 
 /* Protect your wallet: the phone's unlock method as the step's emblem, the two choices at the foot. */

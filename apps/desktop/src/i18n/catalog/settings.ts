@@ -421,7 +421,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     addPassphrase: "Add a passphrase…",
     "addPassphrase@mobile": "Add a passphrase",
     addPassphraseTitle: "Add a passphrase",
-    addPassphraseText: "From now on, the wallet asks for this passphrase instead of your fingerprint or screen lock.",
+    addPassphraseText: "From now on, the wallet asks for this passphrase instead of {method}.",
     passphraseAdded: "The wallet is now protected by your passphrase.",
     deviceUnlock: "Fingerprint or screen lock",
     deviceUnlockOn: "On: this phone's lock unlocks the wallet",
@@ -447,6 +447,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     passphraseChanged: "Wallet passphrase was successfully changed.",
     sameAsOld: "The new passphrase is the same as the current one.",
     unlocking: "Unlocking",
+    "unlocking@mobile": "Unlock and auto-lock",
     quickUnlock: "Touch ID or Windows Hello, and its spending limit",
     "quickUnlock@android": "Fingerprint or face unlock, and its spending limit",
     "quickUnlock@ios": "Face ID or Touch ID, and its spending limit",
@@ -495,7 +496,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     spendLimit: "Spending limit",
     spendLimitHint:
       "The total payments can add up to during those 5 minutes. Touch ID, when available, checks each payment against this limit on its own, not a running total.",
-    "spendLimitHint@mobile": "How much payments can add up to in those 5 minutes.",
+    "spendLimitHint@mobile": "How much payments can add up to in the 5 minutes after you unlock.",
     /** A spending limit: `amount` is a number of DASH. */
     dash: "{amount} DASH",
     duffs: "{amount} duffs",

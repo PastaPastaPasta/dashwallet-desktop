@@ -71,6 +71,8 @@ export function ProtectionPending({
  * captures (Linux). The phrase is still displayed so the user can write it down. */
 export function CaptureUnavailableNotice() {
   const t = useT();
+  // A phone says it in the phrase's own guidance ("Don't screenshot them"), never as a warning.
+  if (device.info.mobile) return null;
   return (
     <p className="form-problem" role="note" data-testid="protection-unavailable">
       {t("components.phrase.unavailable")}

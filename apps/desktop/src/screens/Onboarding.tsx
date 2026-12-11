@@ -7,12 +7,14 @@ import { unlockMethod, useDeviceUnlock, useUnlockMethodName } from "../app/useDe
 import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useCompact } from "../app/layout";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { device } from "../app/device";
+import { showToast } from "../components/toast";
 import { errorMessage } from "../api/backend";
 import type { NetworkInfo } from "../api/generated/types";
 import { useBackend, useRestored, useWallets } from "../api/queries";
 import { walletReadyToOpen } from "../components/emptyStates";
 import { useSecretScreen } from "../app/ui";
-import { DashButton, DashLogo, Glyph, NetworkCapsule } from "../components/basics";
+import { DashButton, DashLogo, NetworkCapsule } from "../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../components/networkPicker";
 import { OnboardingRatesChoice, useRatesConsent } from "../fiat/consent";
 import { NewPassphraseForm, PassphrasePrompt } from "../components/passphrase";
@@ -272,24 +274,43 @@ function Step({
 
 /** The last step; on Mainnet it carries the price disclosure (MP-01), saved by "Open wallet".
  * A list read that fails after the wallet is saved stays here: it says so and tries the read again,
- * and Open wallet does not stay disabled. */
+ * and Open wallet does not stay disabled. A phone has nothing to ask here (prices are on without
+ * asking), so it goes straight to the wallet with a success toast, unless the step has more to say
+ * (keys a file left out, a failed read). */
 function Done({ model, network, onDone }: { model: OnboardingModel; network: NetworkInfo; onDone: (walletId: string | null) => void | Promise<void> }) {
   const t = useT();
   const consent = useRatesConsent(network);
   const wallets = useWallets();
   const [ratesOn, setRatesOn] = useState(true);
   const [opening, setOpening] = useState(false);
-  const listFailed = !walletReadyToOpen(model.walletId, wallets.data) && wallets.isError;
+  const ready = walletReadyToOpen(model.walletId, wallets.data);
+  const listFailed = !ready && wallets.isError;
   const open = () => {
     setOpening(true);
     const finish = () => {
       void Promise.resolve(onDone(model.walletId)).finally(() => setOpening(false));
     };
     if (!consent.needed) return finish();
-    void consent.answer(ratesOn).finally(finish);
+    void consent.answer(consent.silent || ratesOn).finally(finish);
   };
+  const goesStraightOn = device.info.mobile && !model.restoredSkipped;
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!goesStraightOn || !ready || opened.current) return;
+    opened.current = true;
+    device.haptic("success");
+    showToast(t("onboarding.ready.title"));
+    open();
+    // `open` reads the latest consent when it runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goesStraightOn, ready]);
   return (
     <>
+      <span className="compact-only onboarding-success-art" aria-hidden="true">
+        <svg viewBox="0 0 48 48" className="onboarding-success-glyph">
+          <path d="M14 25l7 7 13-15" />
+        </svg>
+      </span>
       <Title>{t("onboarding.ready.title")}</Title>
       <p className="onboarding-text">
         {model.flow === "file" && model.restoredCount > 1
@@ -305,7 +326,7 @@ function Done({ model, network, onDone }: { model: OnboardingModel; network: Net
           {model.restoredSkipped.scripts > 0 && t("onboarding.file.scriptsSkipped", { count: model.restoredSkipped.scripts })}
         </p>
       )}
-      {consent.needed && <OnboardingRatesChoice consent={consent} on={ratesOn} setOn={setRatesOn} />}
+      {consent.needed && !consent.silent && <OnboardingRatesChoice consent={consent} on={ratesOn} setOn={setRatesOn} />}
       {listFailed && (
         <p className="form-problem" role="alert" data-testid="onboarding-list-error">
           {t("onboarding.ready.listFailed")}
@@ -377,7 +398,11 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
     <>
       {!onCancel && (
         <div className="compact-only welcome-art" aria-hidden="true">
-          <Glyph factor={2.4} />
+          {/* The Dash mark as a vector (src/dex/icons/dash.svg's D), sharp at any size. */}
+          <svg viewBox="5.5 8.5 20 15" className="welcome-mark">
+            <path d="M12.6 9.5h7.6c3.2 0 5 1.8 4.4 5l-.6 3c-.6 3.2-3.2 5-6.4 5h-7.6l.8-3.4h6.4c1.6 0 2.7-.8 3-2.3l.3-1.6c.3-1.5-.4-2.3-2-2.3h-6.7l.8-3.4z" />
+            <path d="M7.4 14.5h6.2l-.7 3H6.7l.7-3z" />
+          </svg>
         </div>
       )}
       <Title>{onCancel ? t("onboarding.welcome.addTitle") : t("onboarding.welcome.title")}</Title>
