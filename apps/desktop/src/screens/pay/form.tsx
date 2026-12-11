@@ -506,6 +506,7 @@ export function AmountFields({
   const t = useT();
   const { fiat } = amount;
   const keepsKeypad = useKeepsKeypad();
+  const availableAmount = available === undefined ? "" : !shown.phone ? shown.full(available) : fiat.discreet ? shown.masked() : shown.brief(available);
   return (
     <FormField
       label={t("pay.form.amount", { unit: fiat.unitName })}
@@ -517,8 +518,8 @@ export function AmountFields({
             {available !== undefined && (
               <span className="pay-available" data-testid="pay-available">
                 {shown.phone && coins === "any"
-                  ? t("pay.form.availableShort", { amount: fiat.discreet ? shown.masked() : shown.brief(available), unit: shown.name })
-                  : t("pay.form.availableLine", { label: availableLabel(coins), amount: shown.phone ? (fiat.discreet ? shown.masked() : shown.brief(available)) : shown.full(available), unit: shown.name })}
+                  ? t("pay.form.availableShort", { amount: availableAmount, unit: shown.name })
+                  : t("pay.form.availableLine", { label: availableLabel(coins), amount: availableAmount, unit: shown.name })}
               </span>
             )}
             {available !== undefined && pending > 0 && (

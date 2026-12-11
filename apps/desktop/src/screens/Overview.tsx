@@ -28,7 +28,7 @@ import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, coreSubtitle, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { firstShownRows } from "../format/tx";
@@ -175,7 +175,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const rows = home ? breakdownRows(home.pools).filter((row) => !(row.pool === "platform" && quiet.platform) && !(row.pool === "shielded" && quiet.shielded)) : [];
   // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
   const single = shown.phone && rows.length === 1 && rows[0].pool === "core";
-  const singlePending = single && balances && !discreet ? corePending(balances, fmt) : "";
+  const singlePending = single && balances && !discreet ? coreSubtitle(balances, fmt, "") : "";
   const fiat = useFiat();
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
@@ -274,8 +274,8 @@ function detailForPool(pool: "core" | "mixing" | "mixed" | "shielded" | "platfor
   return platformSubtitle(platformHold.activity.data, platformHold.block);
 }
 
-/** The hero's fiat line and what is said about prices (MP-01): nothing on test networks or with
- * prices off, so the band keeps its height there. Discreet mode hides the number, not the note. */
+/** The hero's fiat line and what is said about prices (MP-01): nothing on a local test network or
+ * with prices off, so the band keeps its height there. Discreet mode hides the number, not the note. */
 function HeroFiat({ fiat, duffs, hidden }: { fiat: Fiat; duffs: number; hidden: boolean }) {
   const note = ratesNote(fiat.view);
   const text = hidden ? null : fiat.text(duffs);

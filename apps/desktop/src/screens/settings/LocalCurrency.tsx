@@ -9,7 +9,7 @@ import { hasCode } from "../../api/backend";
 import { keys, useBackend } from "../../api/queries";
 import { useLaunch } from "../../app/App";
 import { DashButton } from "../../components/basics";
-import { ratesStatusText, useRateCurrencies, useRates } from "../../fiat/rates";
+import { pricedNetwork, ratesStatusText, useRateCurrencies, useRates } from "../../fiat/rates";
 import { currencyName, fiatText, firstCurrency, isLocalCurrency } from "../../format/fiat";
 import { useT } from "../../i18n";
 import { failureText } from "../../onboarding/model";
@@ -54,7 +54,7 @@ export function LocalCurrencyCard() {
     }
   };
   const status = ratesStatusText(view, b.locale);
-  const mayRefresh = on && network.kind === "mainnet";
+  const mayRefresh = on && pricedNetwork(network.kind);
   return (
     <SettingsCard title={t("settings.currency.title")} testId="settings-currency">
       <label className="checkbox-row">

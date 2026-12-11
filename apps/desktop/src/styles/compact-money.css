@@ -343,7 +343,7 @@
 }
 
 /* What can be sent, on one line; what is pending, and the exact amount, behind the ⓘ. */
-[data-layout="compact"] .pay-amount-main .field-hint .pay-available-pending {
+[data-layout="compact"] .pay-amount-main .field-hint:has(.info-sheet-tip) .pay-available-pending {
   display: none;
 }
 
@@ -351,27 +351,16 @@
   display: inline;
 }
 
-[data-layout="compact"] .info-tip {
-  display: inline-grid;
-  place-items: center;
+[data-layout="compact"] .info-sheet-tip {
   width: var(--compact-tap);
   height: var(--compact-tap);
   margin-block: calc((var(--compact-tap) - 1lh) / -2);
   margin-inline-start: calc(var(--dw-space-xxs) - (var(--compact-tap) - 20px) / 2);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--dw-role-text-link);
-  vertical-align: middle;
 }
 
-[data-layout="compact"] .info-tip svg {
+[data-layout="compact"] .info-sheet-tip svg {
   width: 20px;
   height: 20px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
 }
 
 /* ------------------------------------------------------------------ Send: From and Options */

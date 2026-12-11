@@ -10,8 +10,8 @@ export function InfoTip({ label, title, testId, children }: { label: string; tit
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button {...keepsKeypad} type="button" className="info-tip" data-testid={testId} aria-label={label} aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        <svg viewBox="0 0 20 20" aria-hidden="true">
+      <button {...keepsKeypad} type="button" className="info-sheet-tip" data-testid={testId} aria-label={label} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
           <circle cx="10" cy="10" r="7.5" />
           <path d="M10 9v5M10 6.5v.5" />
         </svg>

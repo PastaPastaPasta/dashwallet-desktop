@@ -142,7 +142,9 @@ export function ResultSheet({
       </div>
       {/* A phone's sent state is the mark, the amount and who: the fee and txid are under View details. */}
       {outcome.kind === "sent" ? (
-        compact ? null : <DetailsPanel testId="pay-result-details" summary={t("transfer.outcome.details")}>
+        compact ? (
+          outcome.note && <p className="result-text" data-testid="pay-result-note">{outcome.note}</p>
+        ) : <DetailsPanel testId="pay-result-details" summary={t("transfer.outcome.details")}>
           {facts}
           <div className="transfer-outcome-details">
             {outcome.note && <p data-testid="pay-result-note">{outcome.note}</p>}

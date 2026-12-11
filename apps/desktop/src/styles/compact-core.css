@@ -771,11 +771,7 @@
 [data-layout="compact"] .page-overview .hero-pending {
   min-height: var(--compact-tap);
   padding: 0 var(--dw-space-s);
-  border: 0;
   border-radius: var(--dw-radius-capsule);
-  background: transparent;
-  color: inherit;
-  font: inherit;
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
   opacity: 0.85;

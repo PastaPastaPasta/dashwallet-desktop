@@ -15,7 +15,7 @@ import type { DisplayUnit, NetworkInfo, UiSettings } from "../api/generated/type
 import { useUi } from "../app/ui";
 import { t } from "../i18n";
 import { device } from "../app/device";
-import { brief, compact, formatWithUnit, full, masked, unitName, type Chain, type Unit } from "./amount";
+import { brief, compact, formatWithUnit, full, masked, unitDecimals, unitName, type Chain, type Unit } from "./amount";
 
 export const UNIT_OF: Record<DisplayUnit, Unit> = { dash: "DASH", milliDash: "mDASH", microDash: "uDASH", duffs: "duffs" };
 
@@ -66,16 +66,17 @@ export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, netwo
   const places = decimalPlaces(prefs.decimalDigits);
   const shorten = (amount: number, signed = false) => brief(amount, signed, unit, places > 2 ? places : null);
   const short = (amount: number, signed = false) => compact(amount, signed, unit, places);
+  const whole = (amount: number, signed = false) => full(amount, signed, unit);
   return {
     brief: phone ? shorten : short,
-    exact: phone ? (amount, signed = false) => compact(amount, signed, unit, 2) : (amount, signed = false) => full(amount, signed, unit),
-    shortens: phone && places < 8,
+    exact: phone ? (amount, signed = false) => compact(amount, signed, unit, 2) : whole,
+    shortens: phone && places < 8 && unitDecimals(unit) > 2,
     phone,
     unit: prefs.unit,
     amountUnit: unit,
     chain,
     name: unitName(unit, chain),
-    full: (amount, signed = false) => full(amount, signed, unit),
+    full: whole,
     compact: short,
     masked: () => masked(undefined, unit),
     withUnit: (amount) => formatWithUnit(unit, amount, false, "standard", chain),

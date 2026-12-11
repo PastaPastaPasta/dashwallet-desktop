@@ -12,10 +12,10 @@ import { device } from "../app/device";
 import { DashButton } from "../components/basics";
 import { currencyName, firstCurrency } from "../format/fiat";
 import { useT } from "../i18n";
-import { useRates } from "./rates";
+import { pricedNetwork, useRates } from "./rates";
 
 /** Onboarding asks on Mainnet, and on Testnet on a phone, where reviewers try the wallet. */
-const asksOn = (network: NetworkInfo) => network.kind === "mainnet" || (network.kind === "testnet" && device.info.mobile);
+const asksOn = (network: NetworkInfo) => network.kind === "mainnet" || (pricedNetwork(network.kind) && device.info.mobile);
 
 /** The disclosure is still owed: a network that asks, prices on, and never seen. */
 export function useRatesConsent(network: NetworkInfo) {

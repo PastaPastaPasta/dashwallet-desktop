@@ -67,7 +67,7 @@ test("Home: a wallet with Dash alone shows one balance, its pending line opening
 
 test("Home: the dropped-payments notice is one short line with Details", async ({ page }) => {
   await openPhone(page, "dropped-several");
-  await expect(page.getByTestId("dropped-notice-text")).toHaveText("2 payments didn't go through. Your Dash is back.");
+  await expect(page.getByTestId("dropped-notice-text")).toHaveText("2 payments didn't go through. Any of your own Dash they used is back.");
   await expect(page.getByTestId("dropped-notice-details")).toBeVisible();
 });
 
