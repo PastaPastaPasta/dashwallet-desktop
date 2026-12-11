@@ -3,13 +3,13 @@
 // Settings ▸ General holds (PiggyCards and Bitrefill on mainnet only), so turning one off there
 // still means what it did.
 
-import { InfoTip } from "../../components/InfoTip";
 import { useState } from "react";
 import type { NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { useLaunch } from "../../app/App";
 import { useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { InfoTip } from "../../components/InfoTip";
 import { savePrefs } from "../../settings/prefs";
 import { useT } from "../../i18n";
 import { GiftCardsPanel } from "../giftCards/GiftCards";

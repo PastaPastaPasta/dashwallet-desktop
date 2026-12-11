@@ -2,10 +2,10 @@
 // Buy Dash, one page that adapts to the window. The merchant and ATM tabs read the directory Dash
 // Core Group publishes, downloaded only after the user agrees (ExploreGate).
 
-import { InfoTip } from "../../components/InfoTip";
 import { useEffect, useState, type ReactNode } from "react";
 import type { NetworkInfo, SyncError, WalletSummary } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
+import { InfoTip } from "../../components/InfoTip";
 import { QuestionSheet } from "../../components/sheet";
 import { useUi } from "../../app/ui";
 import { useExploreConsent, useExploreStatus, useExploreSync } from "../../explore/queries";
