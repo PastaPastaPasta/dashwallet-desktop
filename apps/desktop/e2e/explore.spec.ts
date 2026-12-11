@@ -80,6 +80,8 @@ test("search, scope and filters narrow the list, and a gift card brand opens Gif
 
 test("a failed download says why and keeps a way to try again", async ({ page, context }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  // Offline once the app's own chunks are in (app/lazyScreens.ts): only the directory is off.
+  await page.waitForLoadState("networkidle");
   await context.setOffline(true);
   await page.getByTestId("sidebar-explore").click();
   await expect(page.getByTestId("explore-sync-failed")).toContainText("Can't reach the directory");
