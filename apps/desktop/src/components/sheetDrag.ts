@@ -29,6 +29,15 @@ export function dismissed(offset: number, velocity: number, height: number): boo
   return offset > height * DISMISS_FRACTION || (velocity > FLICK_VELOCITY && offset > FLICK_MIN_PX);
 }
 
+/** Whether `target` is, or sits in, something that takes a drag itself: a field (its caret and
+ * selection) or an element that handles its own touches (`touch-action: none`, a crop frame). */
+function ownsDrag(target: Element, sheet: Element): boolean {
+  for (let el: Element | null = target; el && el !== sheet; el = el.parentElement) {
+    if (el.matches("input, textarea, select, [contenteditable]") || getComputedStyle(el).touchAction === "none") return true;
+  }
+  return false;
+}
+
 /** Whether `target` sits in something scrolled down between it and the sheet: the drag is its scroll. */
 function inScrolledContent(target: Element, sheet: Element): boolean {
   for (let el: Element | null = target; el && el !== sheet; el = el.parentElement) if (el.scrollTop > 0) return true;
@@ -51,6 +60,7 @@ export function useSheetDrag(panel: RefObject<HTMLElement | null>, enabled: bool
     let velocity = 0;
 
     const place = (y: number, ms = 0, ease = EASE_OUT) => {
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) ms = 0;
       sheet.style.transition = ms ? `transform ${ms}ms ${ease}` : "none";
       sheet.style.transform = y ? `translateY(${y}px)` : "";
       if (scrim) {
@@ -62,9 +72,16 @@ export function useSheetDrag(panel: RefObject<HTMLElement | null>, enabled: bool
     };
 
     const onStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return void (start = null);
+      if (e.touches.length !== 1) {
+        // A second finger ends the drag where it is: the sheet goes back.
+        if (dragging) place(0, BACK_MS);
+        dragging = false;
+        offset = 0;
+        return void (start = null);
+      }
       const target = e.target as Element;
-      const header = target.closest(".sheet-header") !== null && target.closest("button, a, input, textarea, select") === null;
+      if (ownsDrag(target, sheet)) return void (start = null);
+      const header = target.closest(".sheet-header") !== null && target.closest("button, a") === null;
       if (!header && inScrolledContent(target, sheet)) return void (start = null);
       const touch = e.touches[0];
       start = { x: touch.clientX, y: touch.clientY, header };
@@ -102,7 +119,11 @@ export function useSheetDrag(panel: RefObject<HTMLElement | null>, enabled: bool
       if (!was) return;
       if (canClose.current && dismissed(offset, velocity, sheet.offsetHeight)) {
         place(sheet.offsetHeight, OUT_MS, "ease-in");
-        setTimeout(() => close.current(), OUT_MS);
+        setTimeout(() => {
+          close.current();
+          // A sheet may refuse (a busy step, a question first): still there a frame later, it comes back.
+          requestAnimationFrame(() => requestAnimationFrame(() => sheet.isConnected && place(0, BACK_MS)));
+        }, OUT_MS);
       } else {
         place(0, BACK_MS);
       }

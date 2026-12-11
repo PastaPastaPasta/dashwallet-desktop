@@ -233,8 +233,8 @@ test("search fields take addresses as typed: no capitals, corrections or spell-c
   await expect(search).toHaveAttribute("spellcheck", "false");
 });
 
-/** A one-finger drag from (x, y) down by `dy` px in `steps` moves of `stepMs`, as touch events. */
-/** A one-finger drag of `dy` px from (x, y); without `release` the finger stays down until `touchRelease`. */
+/** A one-finger drag from (x, y) down by `dy` px in `steps` moves of `stepMs`, as touch events; without
+ * `release` the finger stays down until `touchRelease`. */
 async function touchDrag(page: Page, x: number, y: number, dy: number, steps: number, stepMs: number, release = true) {
   await page.evaluate(
     async ({ x, y, dy, steps, stepMs, release }) => {
@@ -289,4 +289,22 @@ test("a bottom sheet follows a drag from its grabber: a long pull closes it, a s
   await touchDrag(page, x, y, 420, 10, 16);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByTestId("page-activity")).toBeVisible();
+});
+
+test("a sheet that asks before it closes comes back when the drag away is not confirmed", async ({ page }) => {
+  test.skip(test.info().project.name === "iphone-webkit", "no Touch constructor in desktop WebKit");
+  await openPhone(page, "dashpay-registered");
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-edit").tap();
+  const sheet = page.getByTestId("edit-profile-sheet");
+  await expect(sheet).toBeVisible();
+  await page.getByTestId("edit-profile-name").fill("Someone else");
+  await settle(page);
+  const header = (await page.getByTestId("edit-profile-sheet-header").boundingBox())!;
+  await touchDrag(page, header.x + header.width / 2, header.y + 10, 420, 10, 16);
+  await expect(page.getByTestId("edit-profile-discard")).toBeVisible();
+  await page.getByTestId("edit-profile-keep").tap();
+  await expect(page.getByTestId("edit-profile-discard")).toHaveCount(0);
+  await expect.poll(() => sheet.evaluate((el) => (el as HTMLElement).style.transform)).toBe("");
+  await expect(page.getByTestId("edit-profile-name")).toHaveValue("Someone else");
 });
