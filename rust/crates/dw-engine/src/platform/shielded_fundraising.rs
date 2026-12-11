@@ -19,13 +19,13 @@
 use dashcore::Network;
 use dpp::address_funds::OrchardAddress;
 use dw_vault::{SHIELDED_ACCOUNT, Vault, WalletId};
-use grovedb_commitment_tree::{FullViewingKey, Scope};
+use grovedb_commitment_tree::{FullViewingKey, PaymentAddress, Scope};
 use std::collections::HashSet;
 
 use platform_wallet::wallet::shielded::AccountViewingKeys;
 use zeroize::Zeroizing;
 
-use super::errors::{PlatformError, ShieldedError};
+use super::errors::{PlatformError, ShieldedError, ShieldedSyncWait};
 use super::shielded::ShieldedFundraising;
 use super::shielded_pool::{self as pool, PwShielded, ShieldedLib};
 
@@ -34,7 +34,10 @@ pub(crate) const FUNDRAISING_INDEX: u32 = 1;
 
 /// The fundraising address of the account whose full viewing key is `fvk`.
 pub(crate) fn fundraising_address(network: Network, fvk: &FullViewingKey) -> String {
-    let address = fvk.address_at(FUNDRAISING_INDEX, Scope::External);
+    encode_address(network, &fvk.address_at(FUNDRAISING_INDEX, Scope::External))
+}
+
+fn encode_address(network: Network, address: &PaymentAddress) -> String {
     OrchardAddress::from_raw_bytes(&address.to_raw_address_bytes())
         .expect("an Orchard address reads back")
         .to_bech32m_string(network)
@@ -66,13 +69,28 @@ pub(super) async fn received_notes(lib: &impl ShieldedLib) -> Result<Option<u32>
 }
 
 /// The fundraising address, once the account's viewing key is bound: the
-/// refusals of the receive address until then.
+/// refusals of the receive address until then. The address comes from the
+/// stored key and is given only once the live account owns it, so it can
+/// never be one the wallet would not find.
 pub(super) async fn fundraising(lib: &PwShielded) -> Result<ShieldedFundraising, ShieldedError> {
     pool::receive_address(lib).await?;
     let fvk = lib.bound_viewing_key().await?;
     let fvk = AccountViewingKeys::from_fvk_bytes(&fvk).map_err(PlatformError::from)?;
+    let address = fvk
+        .full_viewing_key
+        .address_at(FUNDRAISING_INDEX, Scope::External);
+    match lib.owns_address(&address.to_raw_address_bytes()).await {
+        Some(true) => {}
+        Some(false) => {
+            return Err(PlatformError::Internal {
+                detail: "the stored shielded viewing key is not the bound account's".into(),
+            }
+            .into());
+        }
+        None => return Err(ShieldedError::not_synced(ShieldedSyncWait::Account)),
+    }
     Ok(ShieldedFundraising {
-        address: fundraising_address(lib.network(), &fvk.full_viewing_key),
+        address: encode_address(lib.network(), &address),
         account: SHIELDED_ACCOUNT,
         diversifier_index: FUNDRAISING_INDEX,
         received_notes: received_notes(lib).await?,

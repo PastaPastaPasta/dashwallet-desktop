@@ -2897,6 +2897,14 @@ impl PwShielded {
             .ok_or(ShieldedError::not_synced(Wait::Account))
     }
 
+    /// Whether the raw Orchard address `raw` is account 0's under the key
+    /// the live wallet bound, at any diversifier index; `None` while unbound.
+    pub(super) async fn owns_address(&self, raw: &[u8; 43]) -> Option<bool> {
+        (self.pw.wallet)
+            .is_own_shielded_address(SHIELDED_ACCOUNT, raw)
+            .await
+    }
+
     /// Persists the vault's viewing keys of `accounts` through the session's
     /// store, before a bind reads them (the library's own seed bind's order),
     /// so a restart binds them without the vault. `Some` with what the

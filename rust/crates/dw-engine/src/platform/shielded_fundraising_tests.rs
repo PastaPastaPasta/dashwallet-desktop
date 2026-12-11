@@ -329,7 +329,40 @@ fn the_revealed_key_owns_the_fundraising_address() {
     );
 }
 
-/// Where the first launch of the restart test keeps its data root.
+/// The address reads from the store's viewing key, and is given only once
+/// the live account owns it: a stored key that is not the bound account's
+/// gives no fundraising address, never one the wallet would not find, and
+/// leaves the receive address as it was.
+#[test]
+fn a_stored_key_that_is_not_the_bound_accounts_gives_no_fundraising_address() {
+    use platform_wallet::changeset::{
+        PlatformWalletChangeSet, PlatformWalletPersistence, ShieldedChangeSet,
+    };
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine_at(dir.path());
+    let (session, wallet) = unbound_launch_with(&engine, options());
+    assert!(bind(&engine, &session, wallet));
+    let dashpay = session.dashpay(wallet);
+    engine.block_on(dashpay.shielded_fundraising()).unwrap();
+
+    let other = OrchardKeySet::from_seed(&[7; 64], dashcore::Network::Regtest, 0).unwrap();
+    let mut shielded = ShieldedChangeSet::default();
+    shielded.record_viewing_key(subwallet(wallet), other.full_viewing_key.to_bytes());
+    let store = Arc::clone(&session.live().unwrap().store);
+    let changeset = PlatformWalletChangeSet {
+        shielded: Some(shielded),
+        ..Default::default()
+    };
+    store.store(wallet.0, changeset).unwrap();
+    store.flush(wallet.0).unwrap();
+
+    let refused = engine.block_on(dashpay.shielded_fundraising());
+    assert_eq!(refused.map(drop).unwrap_err().code(), "internal");
+    let receive = engine.block_on(dashpay.shielded_receive_address()).unwrap();
+    assert_eq!(receive.address, text(wallet_keys().default_address));
+}
+
+/// Where the first launch of the restart test keeps its data root./// Where the first launch of the restart test keeps its data root.
 const RESTART_ROOT: &str = "DW_FUNDRAISING_RESTART_ROOT";
 
 /// Two payments from others, one to the fundraising address and one to the
