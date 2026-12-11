@@ -1,0 +1,93 @@
+/* Explore on a phone (the compact layout): touch-sized controls, full-width cards, and the merchant
+   sheet's action pinned to the sheet's foot. Every rule is scoped to the compact layout. */
+
+[data-layout="compact"] .explore-subtitle {
+  margin-bottom: var(--dw-space-m);
+}
+
+/* Explore's four tabs share the width at 360 pt instead of scrolling out of sight. */
+[data-layout="compact"] .page-explore .page-column > .tabs {
+  width: 100%;
+}
+
+[data-layout="compact"] .page-explore .page-column > .tabs > .tab {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline: var(--dw-space-xs);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .search-field.explore-search,
+[data-layout="compact"] .explore-filter-button {
+  height: var(--dw-layout-touch-target-min);
+}
+
+[data-layout="compact"] .explore-filter-button > span:not(.explore-filter-count) {
+  display: none;
+}
+
+[data-layout="compact"] .explore-filter-button {
+  justify-content: center;
+  min-width: var(--dw-layout-touch-target-min);
+  padding: 0 var(--dw-space-sm);
+}
+
+[data-layout="compact"] .explore-scope .segment,
+[data-layout="compact"] .explore-segmented-fill .segment {
+  min-height: 36px;
+}
+
+[data-layout="compact"] .explore-location {
+  min-height: var(--dw-layout-touch-target-min);
+}
+
+[data-layout="compact"] .explore-row {
+  padding-inline: var(--dw-space-m);
+}
+
+[data-layout="compact"] .explore-list > li + li > .explore-row {
+  background-position: 68px 0;
+  background-size: calc(100% - 68px) 1px;
+}
+
+[data-layout="compact"] .explore-setup,
+[data-layout="compact"] .explore-empty {
+  padding: var(--dw-space-xxl) var(--dw-space-l);
+}
+
+[data-layout="compact"] .explore-buy-hero {
+  padding: var(--dw-space-xl) var(--dw-space-l);
+}
+
+[data-layout="compact"] .explore-buy-card {
+  padding: var(--dw-space-l);
+}
+
+[data-layout="compact"] :is(.explore-buy-hero, .explore-buy-card) > .dash-button {
+  flex: 1 1 100%;
+}
+
+[data-layout="compact"] .explore-footer {
+  justify-content: flex-start;
+}
+
+/* The merchant and ATM sheets: the primary action stays at the sheet's foot, not the page's. */
+[data-layout="compact"] .sheet .explore-detail-cta {
+  position: sticky;
+  inset-inline: auto;
+  bottom: 0;
+  margin: 0 calc(-1 * var(--dw-space-l));
+  padding: var(--dw-space-m) var(--dw-space-l) calc(var(--dw-space-m) + var(--safe-bottom));
+}
+
+[data-layout="compact"] .explore-row-actions {
+  justify-content: space-around;
+}
+
+[data-layout="compact"] .explore-location-row .explore-row-actions {
+  justify-content: flex-end;
+}
+
+[data-layout="compact"] .gift-cashier-line code {
+  font-size: var(--dw-type-title3-size);
+}

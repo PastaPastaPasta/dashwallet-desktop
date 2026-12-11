@@ -207,6 +207,10 @@ pub(in crate::api) struct GiftCardResponse {
     pub card_pin: Option<String>,
     #[serde(default)]
     pub redeem_url: Option<String>,
+    #[serde(default, deserialize_with = "super::lenient_barcode_field")]
+    pub barcode_type: Option<String>,
+    #[serde(default, deserialize_with = "super::lenient_barcode_field")]
+    pub barcode_content: Option<String>,
     #[serde(default, deserialize_with = "opt_f64_or_string")]
     pub payment_fiat_amount: Option<f64>,
 }
@@ -512,6 +516,8 @@ mod tests {
             merchant_name: Some("Test".into()),
             card_number: None,
             card_pin: None,
+            barcode_type: None,
+            barcode_content: None,
             redeem_url: None,
             payment_fiat_amount: Some(25.0),
         };
@@ -591,6 +597,28 @@ mod tests {
         assert_eq!(resp.card_number.as_deref(), Some("CARD-999"));
         assert_eq!(resp.card_pin.as_deref(), Some("4321"));
         assert_eq!(resp.payment_fiat_amount, Some(25.0));
+    }
+
+    #[test]
+    fn gift_card_response_reads_the_barcode() {
+        let live = r#"{"id": "ord-2", "status": "fulfilled", "number": "6006", "barcodeType": "code128",
+            "barcodeContent": "60064912", "barcodeUrl": "https://example.invalid/b.png"}"#;
+        let resp: GiftCardResponse = serde_json::from_str(live).unwrap();
+        assert_eq!(resp.barcode_type.as_deref(), Some("code128"));
+        assert_eq!(resp.barcode_content.as_deref(), Some("60064912"));
+
+        let odd = r#"{"id": "ord-3", "status": "fulfilled", "number": "6006", "barcodeType": {"kind": 1},
+            "barcodeContent": 6006491234, "paymentUrls": {"DASH.DASH": "dash:Xabc?amount=0.1"}}"#;
+        let resp: GiftCardResponse = serde_json::from_str(odd).unwrap();
+        assert_eq!(resp.barcode_type, None);
+        assert_eq!(resp.barcode_content.as_deref(), Some("6006491234"));
+        assert_eq!(resp.dash_payment_uri(), Some("dash:Xabc?amount=0.1"));
+
+        for inexact in ["60064912345678901234", "1000.0"] {
+            let json = format!(r#"{{"id": "ord-4", "status": "fulfilled", "barcodeContent": {inexact}}}"#);
+            let resp: GiftCardResponse = serde_json::from_str(&json).unwrap();
+            assert_eq!(resp.barcode_content, None, "{inexact} is not drawn as a rounded number");
+        }
     }
 
     #[test]

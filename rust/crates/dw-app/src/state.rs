@@ -136,6 +136,9 @@ pub struct AppState {
     /// Orders "require authentication for every payment" against the
     /// grants issued under it (`api::vault`, D11).
     pub payment_policy: Arc<PaymentPolicy>,
+    /// The OS secure store of device-protected wallets (phones; none on the
+    /// desktop) and the lock that keeps its prompts one at a time.
+    pub device: crate::device_unlock::DeviceUnlock,
     /// Deep links and the native menus' state (U-01). The same `Arc` is
     /// Tauri-managed, for the callbacks that run before this state exists.
     pub shell: Arc<Shell>,
@@ -657,6 +660,13 @@ impl AppState {
                 Arc::clone(&sink_memory),
                 Some(Arc::new(move |event| {
                     wc.observe_engine_event(event);
+                    // A payment while a phone app is in the background: an OS notification.
+                    #[cfg(mobile)]
+                    crate::shell::notices::observe(
+                        &route_app,
+                        event,
+                        crate::shell::mobile::in_background,
+                    );
                     // A two-step payment's step 2 runs on its own once its
                     // funds are ready (dw-engine `send::route`).
                     if crate::api::identity::send_route::wakes_auto_finish(event) {
@@ -696,6 +706,9 @@ impl AppState {
             bip70: Default::default(),
             walletconnect,
             apply_theme: Box::new(move |theme| {
+                // Tauri's window theme does nothing on a phone: the shell's own.
+                #[cfg(mobile)]
+                crate::shell::mobile::apply_theme(&window, theme);
                 if let Some(w) = window.get_webview_window("main") {
                     let _ = w.set_theme(theme.map(Into::into));
                     // Tao turns GTK's dark preference off for "System"
@@ -725,6 +738,7 @@ impl AppState {
             sends: SendHandles::default(),
             memory,
             payment_policy: Arc::default(),
+            device: Default::default(),
             shell,
             updates: updates_for(app),
             _instance: instance,

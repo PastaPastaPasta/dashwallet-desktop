@@ -1,0 +1,1358 @@
+/* DashPay on a phone: Contacts and a contact's page, Join DashPay and its wizard, My Profile and
+   Notifications. Every rule starts with `[data-layout="compact"]` (checked by compact.test.ts), so
+   a regular window draws exactly app.css's layout. Values come from tokens. */
+
+/* ------------------------------------------------------------------ a pushed pane (components/PushedPane.tsx) */
+
+/* The page's detail as a page of its own: between the top bar and the tab bar (or the keyboard),
+   over the list, sliding in as a pushed page does. */
+[data-layout="compact"] .pushed-pane {
+  position: fixed;
+  z-index: var(--z-sticky);
+  inset-inline: 0;
+  top: calc(var(--safe-top) + var(--dw-layout-compact-top-bar-height));
+  bottom: calc(var(--compact-chrome-bottom) + var(--keyboard-inset, 0px));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: var(--dw-space-s) var(--compact-gutter-end) var(--dw-layout-section-gap) var(--compact-gutter-start);
+  background: var(--dw-role-canvas);
+  animation: compact-push 220ms var(--compact-ease);
+}
+
+[data-layout="compact"] .pushed-pane:has(.action-bar) {
+  padding-bottom: calc(50px + 2 * var(--dw-space-m) + var(--dw-layout-section-gap));
+}
+
+[data-layout="compact"] .pushed-pane > * {
+  position: static;
+}
+
+[data-layout="compact"][dir="rtl"] .pushed-pane {
+  animation-name: compact-fade;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] .pushed-pane {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ Contacts */
+
+/* One column: the list is the page; a contact or Add contact is pushed over it. */
+[data-layout="compact"] .contacts-split {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* Search and sort share a line: the field takes the room, the sort a compact menu at its end. */
+[data-layout="compact"] .page-contacts .tx-filter-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--dw-space-s);
+  margin-bottom: var(--dw-space-m);
+}
+
+[data-layout="compact"] .page-contacts .tx-filter-bar .search-field {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+}
+
+/* The sort is a 44 pt button with the sort glyph; tapping it opens the system's picker. */
+[data-layout="compact"] .page-contacts .tx-filter-bar .filter-select {
+  position: relative;
+  flex: none;
+  gap: 0;
+}
+
+[data-layout="compact"] .page-contacts .tx-filter-bar .filter-select::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 22px;
+  height: 22px;
+  background: var(--dw-role-text-link);
+  pointer-events: none;
+  -webkit-mask: var(--rc-glyph-sort) center / contain no-repeat;
+  mask: var(--rc-glyph-sort) center / contain no-repeat;
+}
+
+[data-layout="compact"] .page-contacts .tx-filter-bar .filter-select > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .page-contacts .tx-filter-bar .filter-select select {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dw-radius-search-field);
+  background: var(--dw-role-accent-tint);
+  color: transparent;
+  appearance: none;
+}
+
+/* The setup and Enable lines take only the room they need, as slim status rows. */
+[data-layout="compact"] .contacts-feedback {
+  flex-direction: column;
+  block-size: auto;
+  margin-bottom: var(--dw-space-m);
+}
+
+[data-layout="compact"] .contacts-hint {
+  min-height: var(--compact-tap);
+  padding: var(--dw-space-xs) var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  box-shadow: none;
+  color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] .contacts-hint.contacts-enable {
+  flex-wrap: wrap;
+  padding-block: var(--dw-space-s);
+  color: var(--dw-role-text-primary);
+}
+
+/* Groups: a list per section, its title above it in small caps as a phone's grouped list does. */
+[data-layout="compact"] .page-contacts .tx-groups {
+  gap: var(--dw-space-l);
+}
+
+[data-layout="compact"] .page-contacts .tx-group {
+  padding: 0;
+  overflow: hidden;
+}
+
+[data-layout="compact"] .page-contacts .contacts-group-title {
+  padding: var(--dw-space-m) var(--dw-space-l) var(--dw-space-xxs);
+  font-size: var(--dw-type-footnote-medium-size);
+}
+
+[data-layout="compact"] .contacts-disclosure {
+  min-height: var(--compact-tap);
+  text-transform: inherit;
+}
+
+[data-layout="compact"] .page-contacts .contact-row {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  min-height: 64px;
+  padding: var(--dw-space-s) var(--dw-space-l);
+  gap: var(--dw-space-m);
+  border-radius: 0;
+}
+
+[data-layout="compact"] .page-contacts .contact-row[aria-current="true"] {
+  background: transparent;
+}
+
+[data-layout="compact"] .page-contacts .contact-row:active {
+  background: var(--dw-role-accent-tint);
+}
+
+/* Rows after the first sit under a hairline from the text's start, as a phone's list does. */
+[data-layout="compact"] .contacts-list .tx-group-rows > li + li {
+  position: relative;
+}
+
+[data-layout="compact"] .contacts-list .tx-group-rows > li + li::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: calc(var(--dw-space-l) + 44px + var(--dw-space-m)) 0;
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .contact-avatar-row {
+  width: 44px;
+  height: 44px;
+  font-size: var(--dw-type-subhead-medium-size);
+}
+
+[data-layout="compact"] .page-contacts .contact-row-name {
+  font-size: var(--dw-type-body-size);
+  font-weight: var(--dw-type-headline-weight);
+}
+
+/* What trails a row (its chips, a note) goes under the name: the name keeps the line's width. */
+[data-layout="compact"] .contacts-list .contact-row {
+  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  row-gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .contacts-list .contact-row > .contact-avatar {
+  grid-row: 1 / span 2;
+}
+
+[data-layout="compact"] .contacts-list .contact-row > .contact-row-trailing {
+  grid-column: 2;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  justify-self: start;
+}
+
+/* Under Requests, "Request received" says what the section already says. */
+[data-layout="compact"] [data-testid="contacts-group-requests"] .contact-row-note {
+  display: none;
+}
+
+[data-layout="compact"] .contacts-list .contact-row > .contact-row-trailing:empty,
+[data-layout="compact"] [data-testid="contacts-group-requests"] .contact-row-trailing:not(:has(.chip)) {
+  display: none;
+}
+
+[data-layout="compact"] .contacts-list .contact-row > .contact-row-text {
+  grid-row: 1 / span 2;
+}
+
+[data-layout="compact"] .contacts-list .contact-row:has(> .contact-row-trailing:not(:empty)) > .contact-row-text {
+  grid-row: 1;
+}
+
+/* A request with no chip to show keeps its name centred on the row. */
+[data-layout="compact"] .contacts-list [data-testid="contacts-group-requests"] .contact-row:not(:has(.chip)) > .contact-row-text.tx-row-text {
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
+/* A request's Accept and Ignore on the row's own line, at its end: one row per request. */
+[data-layout="compact"] .page-contacts .contact-row-item.has-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+[data-layout="compact"] .page-contacts .contact-row-item.has-actions > .contact-row {
+  padding-inline-end: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .page-contacts .contact-row-item.has-actions > .contact-row-actions {
+  margin: 0;
+  padding-inline-end: var(--dw-space-l);
+}
+
+/* Accept and Ignore as round buttons, a tick and a cross, named for the person by their labels. */
+[data-layout="compact"] :is(.contacts-list, .page-notifications) .contact-row-actions .dash-button {
+  width: 44px;
+  min-width: 0;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 0;
+}
+
+[data-layout="compact"] :is(.contacts-list, .page-notifications) .contact-row-actions .dash-button::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  -webkit-mask: var(--rc-glyph) center / contain no-repeat;
+  mask: var(--rc-glyph) center / contain no-repeat;
+}
+
+[data-layout="compact"] :is(.contacts-list, .page-notifications) .contact-row-actions .dash-button:first-child {
+  --rc-glyph: var(--rc-glyph-check);
+}
+
+[data-layout="compact"] :is(.contacts-list, .page-notifications) .contact-row-actions .dash-button:last-child {
+  --rc-glyph: var(--rc-glyph-cross);
+}
+
+/* Others on DashPay: its Add stays a labelled button. */
+[data-layout="compact"] .contacts-list .contacts-network .contact-row-actions .dash-button {
+  width: auto;
+  height: 36px;
+  padding-inline: var(--dw-space-m);
+  border-radius: var(--dw-radius-capsule);
+  font-size: var(--dw-type-footnote-medium-size);
+}
+
+[data-layout="compact"] .contacts-list .contacts-network .contact-row-actions .dash-button::before {
+  content: none;
+}
+
+/* A contact's page: who they are, large and centred; Pay under the name; then the details. */
+[data-layout="compact"] .contact-detail {
+  gap: var(--dw-space-l);
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .contact-detail-header {
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  padding-top: var(--dw-space-m);
+  text-align: center;
+}
+
+[data-layout="compact"] .contact-detail-header > .contact-avatar-pane {
+  width: 96px;
+  height: 96px;
+  font-size: var(--dw-type-title1-size);
+}
+
+[data-layout="compact"] .contact-detail-names {
+  align-items: center;
+}
+
+[data-layout="compact"] .contact-detail .add-contact-title {
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-title2-weight);
+  line-height: var(--dw-type-title2-line);
+}
+
+[data-layout="compact"] .contact-detail .contact-row-username {
+  font-size: var(--dw-type-body-size);
+}
+
+[data-layout="compact"] .contact-detail .contact-detail-chips {
+  justify-content: center;
+}
+
+[data-layout="compact"] .contact-detail > .contact-pane-actions {
+  order: -1;
+}
+
+[data-layout="compact"] .contact-detail > .contact-detail-header {
+  order: -2;
+}
+
+[data-layout="compact"] .contact-pane-message {
+  block-size: auto;
+  text-align: center;
+}
+
+[data-layout="compact"] .contact-pane-message:empty {
+  display: none;
+}
+
+[data-layout="compact"] .contact-pane-action-slot {
+  flex-wrap: wrap;
+  block-size: auto;
+}
+
+[data-layout="compact"] .contact-pane-action-slot:empty {
+  display: none;
+}
+
+[data-layout="compact"] .contact-pane-action-slot .dash-button {
+  flex: 1 1 40%;
+  min-height: 50px;
+}
+
+[data-layout="compact"] .contact-pane-action-slot [data-testid="contact-pay"] {
+  flex-basis: 100%;
+}
+
+/* The facts, the private details and the payments: each a card of its own. */
+[data-layout="compact"] .contact-detail-facts,
+[data-layout="compact"] .contact-detail > .contact-pane-section {
+  padding: var(--dw-space-m) var(--dw-space-l);
+  border: 0;
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .contact-detail-facts {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dw-space-xxxs);
+}
+
+[data-layout="compact"] .contact-detail-facts dd + dt {
+  margin-top: var(--dw-space-s);
+}
+
+[data-layout="compact"] .contact-detail-facts dt {
+  font-size: var(--dw-type-footnote-size);
+}
+
+[data-layout="compact"] .contact-detail > [data-testid="contact-activity"] {
+  order: -1;
+}
+
+[data-layout="compact"] .contact-detail [data-testid="contact-activity-filter"] {
+  display: flex;
+}
+
+[data-layout="compact"] .contact-detail [data-testid="contact-activity-filter"] > .segment {
+  flex: 1 1 0;
+  min-height: var(--compact-tap);
+}
+
+[data-layout="compact"] .contact-activity-rows .tx-row {
+  min-height: 56px;
+  padding-inline: 0;
+}
+
+/* Add contact as a page: the back button closes it, so the card's Close goes. */
+[data-layout="compact"] .pushed-pane .add-contact-slot {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .pushed-pane .add-contact-header {
+  display: none;
+}
+
+[data-layout="compact"] .pushed-pane .add-contact-slot .tabs {
+  flex-wrap: nowrap;
+  width: auto;
+}
+
+[data-layout="compact"] .pushed-pane .add-contact-slot .tab {
+  flex: 1 1 0;
+  min-height: var(--compact-tap);
+  white-space: nowrap;
+}
+
+/* My QR in Add contact: the code centred under its hint. */
+[data-layout="compact"] .pushed-pane .add-contact-my-qr {
+  align-items: center;
+  text-align: center;
+}
+
+[data-layout="compact"] .pushed-pane .add-contact-qr-footer {
+  justify-items: center;
+}
+
+/* ------------------------------------------------------------------ glyphs */
+
+/* Line glyphs drawn in the current colour through a mask (`--rc-glyph`), so they follow the theme. */
+[data-layout="compact"] {
+  --rc-glyph-at: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3.6'/%3E%3Cpath d='M15.6 8.4v4.8a2.4 2.4 0 0 0 4.8 0V12a8.4 8.4 0 1 0-3.3 6.7'/%3E%3C/svg%3E");
+  --rc-glyph-people: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='8' r='3.3'/%3E%3Cpath d='M2.8 19.5c.6-3.3 3-5 6.2-5s5.6 1.7 6.2 5M15.5 4.9a3.3 3.3 0 0 1 0 6.3M18 14.7c1.9.6 3 2.2 3.3 4.8'/%3E%3C/svg%3E");
+  --rc-glyph-pencil: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4ZM13.5 6.5l4 4'/%3E%3C/svg%3E");
+  --rc-glyph-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+  --rc-glyph-cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M6.5 6.5l11 11m0-11-11 11'/%3E%3C/svg%3E");
+  --rc-glyph-clock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 7.5V12l3 2'/%3E%3C/svg%3E");
+  --rc-glyph-alert: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 7.5v5.5M12 16.4v.1'/%3E%3C/svg%3E");
+  --rc-glyph-shield: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3.5 5 6v5.5c0 4.3 2.9 7.6 7 9 4.1-1.4 7-4.7 7-9V6l-7-2.5Z'/%3E%3Cpath d='m9 12 2.2 2.2L15.5 10'/%3E%3C/svg%3E");
+  --rc-glyph-vote: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 13.5h16V20H4zM7.5 13.5 13 4l4.5 2.6-4 6.9'/%3E%3C/svg%3E");
+  --rc-glyph-sort: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 4v16m-3.5-3.5L7 20l3.5-3.5M17 20V4m-3.5 3.5L17 4l3.5 3.5'/%3E%3C/svg%3E");
+  --rc-glyph-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9.5 6 6 6-6 6'/%3E%3C/svg%3E");
+  --rc-glyph-user: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cdefs%3E%3Cmask id='m'%3E%3Crect width='48' height='48' fill='white'/%3E%3Ccircle cx='24' cy='19' r='6.5' fill='black'/%3E%3Cpath d='M12.5 36c1.5-6.2 6-9.3 11.5-9.3S34 29.8 35.5 36Z' fill='black'/%3E%3C/mask%3E%3C/defs%3E%3Ccircle cx='24' cy='24' r='24' fill='black' mask='url(%23m)'/%3E%3C/svg%3E");
+}
+
+/* ------------------------------------------------------------------ Join DashPay */
+
+/* The pitch: an icon, the headline and one line, then what a username gets you as icon rows. */
+[data-layout="compact"] .page-joinDashPay .join-intro {
+  align-items: center;
+  gap: var(--dw-space-s);
+  margin-bottom: var(--dw-space-l);
+  padding: var(--dw-space-m) 0 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: center;
+}
+
+[data-layout="compact"] .page-joinDashPay .join-intro::before {
+  content: "";
+  width: 76px;
+  height: 76px;
+  margin-bottom: var(--dw-space-xs);
+  background: var(--dw-role-accent);
+  -webkit-mask: var(--rc-glyph-user) center / contain no-repeat;
+  mask: var(--rc-glyph-user) center / contain no-repeat;
+}
+
+[data-layout="compact"] .join-intro-headline {
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-title2-weight);
+  line-height: var(--dw-type-title2-line);
+}
+
+[data-layout="compact"] .join-intro-pitch {
+  max-width: 34ch;
+  font-size: var(--dw-type-subhead-size);
+}
+
+[data-layout="compact"] .join-features {
+  align-self: stretch;
+  gap: 0;
+  margin-top: var(--dw-space-m);
+  padding: var(--dw-space-xs) var(--dw-space-l);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+  text-align: start;
+}
+
+[data-layout="compact"] .join-feature {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: var(--dw-space-m);
+  row-gap: var(--dw-space-xxxs);
+  align-items: center;
+  padding-block: var(--dw-space-s);
+}
+
+[data-layout="compact"] .join-feature + .join-feature {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .join-feature::before,
+[data-layout="compact"] .join-feature::after {
+  content: "";
+  grid-area: 1 / 1 / 3 / 2;
+  place-self: center;
+}
+
+[data-layout="compact"] .join-feature::before {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--dw-role-accent-tint);
+}
+
+[data-layout="compact"] .join-feature::after {
+  width: 22px;
+  height: 22px;
+  background: var(--dw-role-text-link);
+  -webkit-mask: var(--rc-glyph) center / contain no-repeat;
+  mask: var(--rc-glyph) center / contain no-repeat;
+}
+
+[data-layout="compact"] .join-feature:nth-child(3n + 1) {
+  --rc-glyph: var(--rc-glyph-at);
+}
+
+[data-layout="compact"] .join-feature:nth-child(3n + 2) {
+  --rc-glyph: var(--rc-glyph-people);
+}
+
+[data-layout="compact"] .join-feature:nth-child(3n) {
+  --rc-glyph: var(--rc-glyph-pencil);
+}
+
+[data-layout="compact"] .join-feature-title {
+  grid-column: 2;
+  font-size: var(--dw-type-callout-medium-size);
+}
+
+[data-layout="compact"] .join-feature-text {
+  grid-column: 2;
+}
+
+/* Private funding: one status row (ready, or what it waits for); the checks fold under it. */
+[data-layout="compact"] .join-shielded-readiness {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  column-gap: var(--dw-space-m);
+  row-gap: var(--dw-space-xxs);
+  align-items: center;
+  margin-bottom: var(--dw-space-m);
+  padding: var(--dw-space-m) var(--dw-space-l);
+  box-shadow: none;
+}
+
+[data-layout="compact"] .join-shielded-readiness::before {
+  content: "";
+  grid-area: 1 / 1 / 3 / 2;
+  align-self: start;
+  width: 26px;
+  height: 26px;
+  background: var(--dw-role-success);
+  -webkit-mask: var(--rc-glyph-shield) center / contain no-repeat;
+  mask: var(--rc-glyph-shield) center / contain no-repeat;
+}
+
+[data-layout="compact"] .join-shielded-readiness[data-ready="false"]::before {
+  background: var(--dw-role-warning);
+  -webkit-mask-image: var(--rc-glyph-clock);
+  mask-image: var(--rc-glyph-clock);
+}
+
+[data-layout="compact"] .join-shielded-readiness > * {
+  grid-column: 2;
+}
+
+[data-layout="compact"] .join-shielded-readiness-title {
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: var(--dw-type-subhead-medium-line);
+}
+
+[data-layout="compact"] .join-shielded-readiness .join-line {
+  color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] .join-shielded-checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+  margin-top: var(--dw-space-xs);
+  padding: 0;
+  list-style: none;
+}
+
+[data-layout="compact"] .join-shielded-check {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+}
+
+[data-layout="compact"] .join-shielded-check + .join-shielded-check {
+  margin: 0;
+}
+
+[data-layout="compact"] .join-shielded-check-state {
+  margin: 0;
+  color: var(--dw-role-success-text);
+  text-align: end;
+}
+
+[data-layout="compact"] .join-shielded-check[data-ready="false"] .join-shielded-check-state {
+  color: var(--dw-role-warning);
+}
+
+/* A phone's fold (components/PhoneDisclosure.tsx): a link-coloured row with a turning chevron. */
+[data-layout="compact"] .phone-disclosure {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: var(--dw-space-xxs);
+  min-height: var(--compact-tap);
+  margin-block: calc(-1 * var(--dw-space-xs));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-text-link);
+  font: inherit;
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+}
+
+[data-layout="compact"] .phone-disclosure::after {
+  content: "";
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  transform: rotate(90deg);
+  transition: transform 160ms ease-out;
+  -webkit-mask: var(--rc-glyph-chevron) center / contain no-repeat;
+  mask: var(--rc-glyph-chevron) center / contain no-repeat;
+}
+
+[data-layout="compact"] .phone-disclosure[aria-expanded="true"]::after {
+  transform: rotate(-90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] .phone-disclosure::after {
+    transition: none;
+  }
+}
+
+/* The cost, from the quote, in a card of its own; a shortfall under it in the danger colour. */
+[data-layout="compact"] .page-joinDashPay .join-readiness {
+  gap: var(--dw-space-s);
+  margin-bottom: var(--dw-space-l);
+}
+
+[data-layout="compact"] .page-joinDashPay .join-line[data-testid="join-cost"],
+[data-layout="compact"] .page-joinDashPay .join-shortfall {
+  padding: var(--dw-space-m) var(--dw-space-l);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+[data-layout="compact"] .page-joinDashPay .join-shortfall {
+  background: var(--dw-role-danger-tint);
+}
+
+/* Create username is the one action, full width; an invitation is the quiet line under it. */
+[data-layout="compact"] .join-actions.action-bar {
+  row-gap: var(--dw-space-xxs);
+  padding-bottom: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .join-actions.action-bar > [data-testid="join-create"] {
+  flex-basis: 100%;
+}
+
+[data-layout="compact"] .join-actions.action-bar > [data-testid="join-invitation"] {
+  flex-basis: 100%;
+  order: 2;
+  min-height: var(--compact-tap);
+  background: transparent;
+}
+
+[data-layout="compact"] .join-actions.action-bar > .dashpay-card-note {
+  order: 1;
+  justify-self: center;
+  text-align: center;
+}
+
+[data-layout="compact"] .app-body > main.page-joinDashPay:has(.join-actions.action-bar) > .page-column {
+  padding-bottom: calc(50px + var(--compact-tap) + 2 * var(--dw-space-m) + var(--dw-layout-section-gap));
+}
+
+/* Voting and About: rows of a list, each leading to its sheet. */
+[data-layout="compact"] .join-links {
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .join-links > .dash-button {
+  position: relative;
+  justify-content: flex-start;
+  min-height: 52px;
+  padding-inline: var(--dw-space-l);
+  border-radius: 0;
+  background: transparent;
+  font-size: var(--dw-type-callout-size);
+}
+
+[data-layout="compact"] .join-links > .dash-button + .dash-button {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .join-links > .dash-button::after,
+[data-layout="compact"] .notifications button.bell-row-open > .bell-row-text::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: auto;
+  inset-inline-end: var(--dw-space-l);
+  inset-block: calc(50% - 8px) auto;
+  width: 16px;
+  height: 16px;
+  background: var(--dw-role-text-tertiary);
+  -webkit-mask: var(--rc-glyph-chevron) center / contain no-repeat;
+  mask: var(--rc-glyph-chevron) center / contain no-repeat;
+}
+
+/* ------------------------------------------------------------------ the registration wizard */
+
+/* Each step is the page: no card; its step line, a large title, then its one question. */
+[data-layout="compact"] .page-joinDashPay .registration {
+  gap: var(--dw-space-l);
+  max-width: none;
+  padding: var(--dw-space-xs) 0 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .page-joinDashPay .registration-step {
+  color: var(--dw-role-text-link);
+  font-size: var(--dw-type-footnote-medium-size);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+[data-layout="compact"] .page-joinDashPay .registration-title {
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-title2-weight);
+  line-height: var(--dw-type-title2-line);
+}
+
+[data-layout="compact"] .page-joinDashPay .registration-line {
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+/* The name field: large, "@" before it as the name will read. */
+[data-layout="compact"] .page-joinDashPay .registration-form > .form-field {
+  position: relative;
+  font-size: var(--dw-type-footnote-medium-size);
+}
+
+/* A username is Latin and reads left to right, "@" first, in every language. */
+[data-layout="compact"] .page-joinDashPay .registration-form > .form-field > input {
+  direction: ltr;
+  height: 56px;
+  padding-left: calc(var(--dw-space-l) + 1ch);
+  border-radius: var(--dw-radius-text-field);
+  font-size: var(--dw-type-title3-size);
+}
+
+[data-layout="compact"] .page-joinDashPay .registration-form > .form-field::after {
+  content: "@";
+  position: absolute;
+  left: var(--dw-space-m);
+  bottom: 0;
+  height: 56px;
+  color: var(--dw-role-text-tertiary);
+  font-size: var(--dw-type-title3-size);
+  line-height: 56px;
+  pointer-events: none;
+}
+
+/* The rules: a tick or a cross in a dot as each is met or missed. */
+[data-layout="compact"] .registration-rules {
+  gap: var(--dw-space-xs);
+  padding: var(--dw-space-m) var(--dw-space-l);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+[data-layout="compact"] .registration-rules li {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+}
+
+[data-layout="compact"] .registration-rules li::before {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--dw-role-neutral-tint);
+  content: "";
+}
+
+[data-layout="compact"] .registration-rules li[data-passed]::before {
+  -webkit-mask: var(--rc-glyph-check) center / 14px no-repeat;
+  mask: var(--rc-glyph-check) center / 14px no-repeat;
+}
+
+[data-layout="compact"] .registration-rules li[data-passed="true"]::before {
+  background: var(--dw-role-success);
+}
+
+[data-layout="compact"] .registration-rules li[data-passed="false"]::before {
+  background: var(--dw-role-danger);
+  -webkit-mask-image: var(--rc-glyph-cross);
+  mask-image: var(--rc-glyph-cross);
+}
+
+/* The network's answer as a pill under the field: green when free, red when taken. */
+[data-layout="compact"] .registration-availability {
+  align-self: start;
+  min-height: 32px;
+  padding: var(--dw-space-xs) var(--dw-space-m);
+  border-radius: var(--dw-radius-capsule);
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: var(--dw-type-subhead-medium-line);
+}
+
+[data-layout="compact"] .registration-availability:empty {
+  visibility: hidden;
+}
+
+[data-layout="compact"] .registration-availability[data-tone="ok"] {
+  background: var(--dw-role-success-tint);
+  color: var(--dw-role-success-text);
+}
+
+[data-layout="compact"] .registration-availability[data-tone="problem"] {
+  background: var(--dw-role-danger-tint);
+}
+
+[data-layout="compact"] .registration-contested {
+  padding: var(--dw-space-m) var(--dw-space-l);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-accent-tint);
+}
+
+/* The cost: the amount large, its notes under it. */
+[data-layout="compact"] .page-joinDashPay .registration-cost {
+  gap: var(--dw-space-s);
+  padding: var(--dw-space-l);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .registration-fee {
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: var(--dw-space-xxs);
+  padding-bottom: var(--dw-space-s);
+  border-bottom: 1px solid var(--dw-role-separator);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-medium-size);
+  text-align: center;
+}
+
+[data-layout="compact"] .registration-fee-amount {
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-title1-size);
+  font-weight: var(--dw-type-title1-weight);
+  line-height: var(--dw-type-title1-line);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-layout="compact"] .registration-accept {
+  min-height: 52px;
+  padding-inline: var(--dw-space-l);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+  font-size: var(--dw-type-callout-size);
+}
+
+[data-layout="compact"] .registration-accept input {
+  width: 22px;
+  height: 22px;
+}
+
+/* The source choice: each a tappable card. */
+[data-layout="compact"] .page-joinDashPay .pay-with-source {
+  min-height: 64px;
+}
+
+/* The progress screen: an icon for where it stands, the title, the three steps, the lines. */
+[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"] {
+  align-items: stretch;
+  text-align: center;
+}
+
+[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"]::before {
+  content: "";
+  align-self: center;
+  width: 64px;
+  height: 64px;
+  margin-top: var(--dw-space-l);
+  border-radius: 50%;
+  background: var(--rc-state, var(--dw-role-accent)) var(--rc-state-glyph, var(--rc-glyph-clock)) center / 34px no-repeat;
+  -webkit-mask: radial-gradient(circle, black 99%, transparent 100%), var(--rc-state-glyph, var(--rc-glyph-clock)) center / 34px no-repeat;
+  -webkit-mask-composite: xor;
+  mask: radial-gradient(circle, black 99%, transparent 100%), var(--rc-state-glyph, var(--rc-glyph-clock)) center / 34px no-repeat;
+  mask-composite: exclude;
+}
+
+[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"]:is([data-kind="done"], [data-kind="extraDone"]) {
+  --rc-state: var(--dw-role-success);
+  --rc-state-glyph: var(--rc-glyph-check);
+}
+
+[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"][data-kind="voting"] {
+  --rc-state-glyph: var(--rc-glyph-vote);
+}
+
+[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"]:is([data-kind="retry"], [data-kind="failed"], [data-kind="stopped"], [data-kind="nameFailed"]) {
+  --rc-state: var(--dw-role-danger);
+  --rc-state-glyph: var(--rc-glyph-alert);
+}
+
+[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"]:is([data-kind="paused"], [data-kind="unlock"], [data-kind="repair"], [data-kind="held"]) {
+  --rc-state: var(--dw-role-warning);
+}
+
+[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"] .registration-title {
+  justify-content: center;
+}
+
+/* The stepper shows the step; the live line that announces it stays for screen readers. */
+[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"]:has(.registration-stepper) :is(.dashpay-card-step, .registration-spinner) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Its actions one over the other: the first the primary, the others under it. */
+[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"] .action-bar > .dash-button {
+  flex-basis: 100%;
+}
+
+[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"] .action-bar > .dash-button + .dash-button {
+  min-height: var(--compact-tap);
+}
+
+[data-layout="compact"] .app-body > main.page-joinDashPay:has([data-testid="registration-screen"] .action-bar > .dash-button + .dash-button) > .page-column {
+  padding-bottom: calc(50px + var(--compact-tap) + 3 * var(--dw-space-m) + var(--dw-layout-section-gap));
+}
+
+[data-layout="compact"] .app-body > main.page-joinDashPay:has([data-testid="registration-screen"] .action-bar > .dash-button + .dash-button + .dash-button) > .page-column {
+  padding-bottom: calc(50px + 2 * var(--compact-tap) + 4 * var(--dw-space-m) + var(--dw-layout-section-gap));
+}
+
+[data-layout="compact"] .registration-stepper {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: var(--dw-space-xs) var(--dw-space-l);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+  list-style: none;
+  text-align: start;
+}
+
+[data-layout="compact"] .registration-stepper > li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-m);
+  min-height: 48px;
+  color: var(--dw-role-text-tertiary);
+  font-size: var(--dw-type-callout-size);
+}
+
+/* The line that joins each step's dot to the next. */
+[data-layout="compact"] .registration-stepper > li + li::after {
+  content: "";
+  position: absolute;
+  top: calc(-50% + 13px);
+  inset-inline-start: 12px;
+  width: 2px;
+  height: calc(100% - 26px);
+  background: var(--dw-role-separator);
+}
+
+[data-layout="compact"] .registration-stepper > li[data-state="done"] + li::after {
+  background: var(--dw-role-success);
+}
+
+[data-layout="compact"] .registration-stepper > li::before {
+  content: "";
+  flex: none;
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--dw-role-separator);
+  border-radius: 50%;
+}
+
+[data-layout="compact"] .registration-stepper > li[data-state="done"] {
+  color: var(--dw-role-text-primary);
+}
+
+[data-layout="compact"] .registration-stepper > li[data-state="done"]::before {
+  border: 0;
+  background: var(--dw-role-success) var(--rc-glyph-check) center / 16px no-repeat;
+  -webkit-mask: radial-gradient(circle, black 99%, transparent 100%), var(--rc-glyph-check) center / 16px no-repeat;
+  -webkit-mask-composite: xor;
+  mask: radial-gradient(circle, black 99%, transparent 100%), var(--rc-glyph-check) center / 16px no-repeat;
+  mask-composite: exclude;
+}
+
+[data-layout="compact"] .registration-stepper > li:is([data-state="current"], [data-state="waiting"], [data-state="failed"]) {
+  color: var(--dw-role-text-primary);
+  font-weight: var(--dw-type-callout-medium-weight);
+}
+
+[data-layout="compact"] .registration-stepper > li[data-state="current"]::before {
+  border-color: var(--dw-role-accent);
+  border-top-color: transparent;
+  animation: rc-spin 900ms linear infinite;
+}
+
+[data-layout="compact"] .registration-stepper > li[data-state="waiting"]::before {
+  border-color: var(--dw-role-warning);
+}
+
+[data-layout="compact"] .registration-stepper > li[data-state="failed"]::before {
+  border-color: var(--dw-role-danger);
+  background: var(--dw-role-danger-tint);
+}
+
+@keyframes rc-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] .registration-stepper > li[data-state="current"]::before {
+    animation: none;
+    border-top-color: var(--dw-role-accent);
+  }
+}
+
+/* The welcome's next steps: rows as tappable cards. */
+[data-layout="compact"] .page-joinDashPay .welcome-step {
+  min-height: 64px;
+  text-align: start;
+}
+
+/* ------------------------------------------------------------------ My Profile */
+
+/* The identity card: who you are, centred and large, the code that adds you, then three actions. */
+[data-layout="compact"] .profile-header {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: var(--dw-space-m);
+  padding-top: var(--dw-space-xl);
+  text-align: center;
+}
+
+[data-layout="compact"] .profile-header > .contact-avatar-pane {
+  width: 96px;
+  height: 96px;
+  font-size: var(--dw-type-title1-size);
+}
+
+[data-layout="compact"] .profile-header-text {
+  align-items: center;
+  width: 100%;
+}
+
+[data-layout="compact"] .profile-name {
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-title2-weight);
+  line-height: var(--dw-type-title2-line);
+}
+
+[data-layout="compact"] .profile-username {
+  font-size: var(--dw-type-callout-size);
+  line-height: var(--dw-type-callout-line);
+}
+
+[data-layout="compact"] .profile-message {
+  max-width: 32ch;
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+[data-layout="compact"] .profile-qr {
+  width: 100%;
+  margin-top: var(--dw-space-m);
+  padding-top: var(--dw-space-m);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .profile-qr .add-contact-my-qr {
+  align-items: center;
+  gap: var(--dw-space-s);
+}
+
+[data-layout="compact"] .profile-qr .add-contact-qr-footer {
+  display: flex;
+  justify-content: center;
+  block-size: auto;
+}
+
+[data-layout="compact"] .profile-qr .add-contact-link-text {
+  display: none;
+}
+
+/* Edit, Share and Connect: three equal buttons, each a glyph over its label. */
+[data-layout="compact"] .profile-header > .profile-edit {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  grid-auto-flow: column;
+  justify-self: stretch;
+  gap: var(--dw-space-s);
+  width: 100%;
+  max-width: none;
+  text-align: center;
+}
+
+[data-layout="compact"] .profile-header > .profile-edit > .dash-button {
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+  min-width: 0;
+  min-height: 68px;
+  padding: var(--dw-space-s) var(--dw-space-xs);
+  border-radius: var(--dw-radius-standard);
+  white-space: normal;
+  line-height: var(--dw-type-caption1-size);
+  font-size: var(--dw-type-caption1-medium-size);
+}
+
+[data-layout="compact"] .profile-header > .profile-edit > .dash-button::before {
+  content: "";
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  -webkit-mask: var(--rc-glyph) center / contain no-repeat;
+  mask: var(--rc-glyph) center / contain no-repeat;
+}
+
+[data-layout="compact"] [data-testid="profile-edit"] {
+  --rc-glyph: var(--rc-glyph-pencil);
+}
+
+[data-layout="compact"] [data-testid="profile-share"] {
+  --rc-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15V3.5M7.5 8 12 3.5 16.5 8M7 11H5.5v9.5h13V11H17'/%3E%3C/svg%3E");
+}
+
+[data-layout="compact"] [data-testid="profile-connect-app"] {
+  --rc-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1'/%3E%3C/svg%3E");
+}
+
+/* Usernames and the identity: a grouped list. */
+[data-layout="compact"] .profile-details .detail-row {
+  padding-block: var(--dw-space-xs);
+}
+
+/* The identity balance: a secondary card, its figure on the title's line, Top up and Withdraw
+   side by side under it. */
+[data-layout="compact"] .profile-credits {
+  gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .profile-credits .card-title {
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: var(--dw-type-subhead-medium-line);
+  color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] .profile-credits-figure {
+  font-size: var(--dw-type-title3-medium-size);
+  font-weight: var(--dw-type-title3-medium-weight);
+  line-height: var(--dw-type-title3-medium-line);
+}
+
+[data-layout="compact"] .profile-credits-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .profile-credits-actions > .field-hint {
+  grid-column: 1 / -1;
+}
+
+[data-layout="compact"] .profile-credits-actions .dash-button {
+  min-height: var(--compact-tap);
+}
+
+[data-layout="compact"] .profile-row {
+  flex-wrap: wrap;
+}
+
+/* A grouped card's own title stays small: the page's large title is the only large one. */
+[data-layout="compact"] .page-profile .card-title {
+  font-size: var(--dw-type-headline-size);
+}
+
+/* ------------------------------------------------------------------ Notifications */
+
+/* Grouped lists: requests first with their tick and cross, then New (tinted, a dot) and Earlier.
+   Each row reads as who, what, when; a row that leads somewhere ends in a chevron. */
+[data-layout="compact"] .notifications .bell-section {
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+[data-layout="compact"] .notifications .bell-section-title {
+  padding: var(--dw-space-m) var(--dw-space-l) var(--dw-space-xs);
+  font-size: var(--dw-type-footnote-medium-size);
+}
+
+[data-layout="compact"] .notifications .bell-row + .bell-row {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .notifications .bell-row-open {
+  gap: var(--dw-space-m);
+  min-height: 64px;
+  padding: var(--dw-space-s) var(--dw-space-l);
+  border-radius: 0;
+}
+
+[data-layout="compact"] .notifications button.bell-row-open:active {
+  background: var(--dw-role-accent-tint);
+}
+
+[data-layout="compact"] .notifications .bell-row.is-new {
+  background: color-mix(in srgb, var(--dw-role-accent) 6%, var(--dw-role-card));
+}
+
+[data-layout="compact"] .notifications .bell-row.is-new .bell-row-title {
+  font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+[data-layout="compact"] .notifications .bell-dot {
+  inset-inline-start: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .notifications .contact-avatar-row {
+  flex: none;
+}
+
+[data-layout="compact"] .notifications .bell-row-title {
+  font-size: var(--dw-type-callout-size);
+  line-height: var(--dw-type-callout-line);
+}
+
+/* An event about no one (a name, a vote) takes a glyph in the avatar's place. */
+[data-layout="compact"] .notifications .bell-row-open:not(:has(.contact-avatar))::before {
+  content: "";
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--dw-role-accent-tint) var(--rc-row-glyph, var(--rc-glyph-at)) center / 22px no-repeat;
+  -webkit-mask: radial-gradient(circle, black 99%, transparent 100%);
+  mask: radial-gradient(circle, black 99%, transparent 100%);
+}
+
+[data-layout="compact"] .notifications .bell-row-open:not(:has(.contact-avatar))::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(var(--dw-space-l) + 11px);
+  inset-block: calc(50% - 11px) auto;
+  width: 22px;
+  height: 22px;
+  background: var(--dw-role-text-link);
+  -webkit-mask: var(--rc-row-glyph, var(--rc-glyph-at)) center / contain no-repeat;
+  mask: var(--rc-row-glyph, var(--rc-glyph-at)) center / contain no-repeat;
+}
+
+[data-layout="compact"] .notifications [data-testid="bell-payment"] {
+  --rc-row-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14m-6-6 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+[data-layout="compact"] .notifications [data-kind^="contest"] {
+  --rc-row-glyph: var(--rc-glyph-vote);
+}
+
+[data-layout="compact"] .notifications button.bell-row-open {
+  padding-inline-end: calc(var(--dw-space-l) + 20px);
+}
+
+[data-layout="compact"] .notifications .bell-row.has-actions > .bell-row-open {
+  padding-inline-end: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .notifications .bell-row.has-actions > .bell-row-open > .bell-row-text::after {
+  content: none;
+}
+
+[data-layout="compact"] .notifications .bell-row.has-actions > .contact-row-actions {
+  padding-inline-end: var(--dw-space-l);
+}
+
+[data-layout="compact"] .notifications [data-testid="notifications-more"] {
+  align-self: center;
+  min-height: var(--compact-tap);
+}
+
+/* ------------------------------------------------------------------ Home's DashPay card */
+
+/* Its actions take the card's width under the text: thumb-sized, never a small pill in a corner. */
+[data-layout="compact"] .dashpay-card .dashpay-card-actions {
+  grid-column: 1 / -1;
+}
+
+[data-layout="compact"] .dashpay-card .dashpay-card-actions > .dash-button {
+  flex: 1 1 0;
+  min-height: var(--compact-tap);
+}
+
+/* The invitation to join: the accent's tint, so it reads as an offer rather than a status. */
+[data-layout="compact"] .dashpay-card[data-state="join"] {
+  background: color-mix(in srgb, var(--dw-role-accent) 8%, var(--dw-role-card));
+}
+
+/* Chevrons point the way the page goes: leftwards in a right-to-left language. */
+[data-layout="compact"][dir="rtl"] :is(.join-links > .dash-button, .notifications button.bell-row-open > .bell-row-text)::after {
+  transform: scaleX(-1);
+}

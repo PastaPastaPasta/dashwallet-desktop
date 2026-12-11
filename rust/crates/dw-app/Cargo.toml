@@ -64,6 +64,8 @@ dw-console = { workspace = true }
 # QR codes in images and the screen-region picker (api/scan.rs, DP2-08).
 dw-desktop = { workspace = true }
 dw-engine = { workspace = true }
+# Explore: the merchant and ATM directory (api/explore.rs).
+dw-explore = { workspace = true }
 # create_private_dir: the data root, made before its instance lock (src/instance.rs);
 # open_owner_only: the self-test's passphrase file must be the user's alone.
 dw-fs = { workspace = true }
@@ -131,6 +133,21 @@ tauri-plugin-single-instance = "2.5"
 # Links open in the system browser through the OS (an Android intent,
 # UIApplication on iOS), from Rust only: no capability grants its commands.
 tauri-plugin-opener = "2"
+# Our own OS shims (Kotlin, Swift): system chrome, share, screen protection, …
+tauri-plugin-dw-device = { workspace = true }
+# Official plugins with Kotlin and Swift halves (docs/mobile.md, "Native shell").
+tauri-plugin-haptics = "2.4"
+# The OS camera scanner: the renderer calls it through app/device.ts
+# (capabilities/mobile.json), the plugin keeps its handle private.
+tauri-plugin-barcode-scanner = "2.5"
+tauri-plugin-deep-link = "2.6"
+tauri-plugin-notification = "2.3"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+# The main web view's settings Tauri's config lacks, and stdout/stderr to the
+# unified log (src/shell/ios.rs); wry's own versions.
+objc2 = "0.6"
+libc = "0.2"
 
 [dev-dependencies]
 # Test certificate chains and http to a loopback stub (api/bip70_tests.rs).

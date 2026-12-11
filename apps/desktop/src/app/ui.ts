@@ -78,8 +78,10 @@ export interface UiState {
   dexPrefill: DexPrefill | null;
   /** Specific DEX swap order id to open directly when navigating to Swap from Activity/TxDetail. */
   dexOrderId: string | null;
-  /** Pay opens with its camera scanner (the compact layout's Scan action); Pay clears it once open. */
-  payScan: boolean;
+  /** The phone's full-screen scanner is open over the page (components/ScanScreen.tsx). */
+  scanner: boolean;
+  /** Pay opens its review once the payment a scan filled in is ready; Pay clears it once taken. */
+  payReview: boolean;
   /** Counts the links that opened Pay: each one starts a fresh form, the same link again too. */
   payLinks: number;
   contactPrefill: ContactPrefill | null;
@@ -189,7 +191,8 @@ let state: UiState = {
   payRequest: null,
   dexPrefill: null,
   dexOrderId: null,
-  payScan: false,
+  scanner: false,
+  payReview: false,
   payLinks: 0,
   contactPrefill: null,
   payCoins: null,
@@ -257,7 +260,7 @@ export function navigate(route: Route, patch: Partial<UiState> = {}) {
   // Coming to Pay from elsewhere chooses its tab afresh and starts an empty form with no payee,
   // unless the caller names a contact or fills the form (openPayForm).
   const fresh = (): Partial<UiState> => (route === "pay" && ui.get().route !== "pay" ? { payPrefill: null, payRequest: null, payCoins: null, payContact: null } : {});
-  const go = () => ui.set({ route, more: false, payScan: false, detail: null, activityFilter: null, dexOrderId: null, ...fresh(), ...patch });
+  const go = () => ui.set({ route, more: false, scanner: false, payReview: false, detail: null, activityFilter: null, dexOrderId: null, ...fresh(), ...patch });
   if (!leaveGuard?.(route, go)) go();
 }
 
@@ -270,8 +273,13 @@ export function openMore() {
 
 /** Opens a fresh Pay ▸ To an address form (each call starts a new one), with what a link or a
  * tool put in it. */
-export function openPayForm(patch: Pick<Partial<UiState>, "payPrefill" | "payCoins" | "payScan"> = {}) {
-  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact: null, payScan: false, payLinks: ui.get().payLinks + 1, ...patch });
+export function openPayForm(patch: Pick<Partial<UiState>, "payPrefill" | "payCoins" | "payReview"> = {}) {
+  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact: null, payReview: false, payLinks: ui.get().payLinks + 1, ...patch });
+}
+
+/** Opens the phone's scanner over the page; what it reads opens where it belongs (app/scanRoute.ts). */
+export function openScanner() {
+  ui.set({ scanner: true });
 }
 
 /** Opens Pay on a payment request (BIP70): the user opened its link, or chose to pay it. */

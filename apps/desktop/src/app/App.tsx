@@ -11,6 +11,8 @@ import { EMPTY, walletListGate, walletReadyToOpen } from "../components/emptySta
 import { EmptyState, LoadingState } from "../components/history";
 import { SwitchingCard } from "../components/networkPicker";
 import { SheetLayer, useLayeredSheet } from "../components/sheet";
+import { ScanScreen } from "../components/ScanScreen";
+import { routeScanned } from "./scanRoute";
 import { chipState, Sidebar, sidebarJoins, StatusBar, Toolbar } from "../components/shell";
 import { CompactTopBar, MoneySheet, TabBar } from "../components/compactShell";
 import { MorePage } from "../screens/More";
@@ -35,7 +37,7 @@ import { GovernanceStatusItem } from "../screens/masternodes/StatusItem";
 import { PayPage } from "../screens/Routes";
 import { ContactsPage } from "../screens/contacts/ContactsPage";
 import { DexPage } from "../screens/dex/DexPage";
-import { GiftCardsPage } from "../screens/giftCards/GiftCards";
+import { ExplorePage } from "../screens/explore/ExplorePage";
 import { WalletConnectPage } from "../walletconnect/WalletConnectPage";
 import { walletConnectPlatformSupported } from "../walletconnect/model";
 import { AppConnectSheet } from "../screens/dashpay/AppConnectSheet";
@@ -151,11 +153,8 @@ function WalletChrome({
   const { network } = launch;
   const unitName = useDisplay(network).name;
   const route = useUi((s) => s.route);
-  const explore = useUi((s) =>
-    s.prefs.giftCardsNetworks.includes(network.dirName)
-    || s.prefs.ctxGiftCardsNetworks.includes(network.dirName)
-    || s.prefs.bitrefillGiftCardsNetworks.includes(network.dirName),
-  );
+  // Explore (Where to Spend, Gift cards, ATMs, Buy Dash) is always offered; each part asks first.
+  const explore = true;
   const walletConnect = useUi((s) => walletConnectPlatformSupported() && network.kind === "testnet" && s.prefs.walletConnectNetworks.includes("testnet"));
   const detail = useUi((s) => s.detail);
   const lock = useLockStatus();
@@ -171,9 +170,6 @@ function WalletChrome({
   useEffect(() => {
     if (route === "masternodes" && masternodesItem.settled && !masternodesItem.shown) navigate("home");
   }, [route, masternodesItem.settled, masternodesItem.shown]);
-  useEffect(() => {
-    if (route === "explore" && !explore) navigate("home");
-  }, [route, explore]);
   useEffect(() => {
     if (route === "walletConnect" && !walletConnect) navigate("home");
   }, [route, walletConnect]);
@@ -206,7 +202,7 @@ function WalletChrome({
     else if (route === "notifications") content = <NotificationsPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
     else if (route === "joinDashPay") content = <JoinDashPayPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
     else if (route === "profile") content = <MyProfilePage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
-    else if (route === "explore") content = explore ? <GiftCardsPage key={`${network.dirName}:${wallet.walletId}`} wallet={wallet} network={network} /> : null;
+    else if (route === "explore") content = <ExplorePage key={`${network.dirName}:${wallet.walletId}`} wallet={wallet} network={network} />;
     else if (route === "marketplace") content = <MarketplacePage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
     else if (route === "walletConnect") content = walletConnect ? <WalletConnectPage key={`${network.dirName}:${wallet.walletId}`} wallet={wallet} network={network} /> : null;
     else if (route === "coinJoin") content = <CoinJoinPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
@@ -258,9 +254,16 @@ function WalletChrome({
   const more = useUi((s) => s.more) && compact;
   const stackDepth = usePageStack().length;
   const [money, setMoney] = useState(false);
+  const scanning = useUi((s) => s.scanner);
+  const backend = useBackend();
   useEffect(() => {
-    if (!compact) setMoney(false);
+    if (!compact) {
+      setMoney(false);
+      if (ui.get().scanner) ui.set({ scanner: false });
+    }
   }, [compact]);
+  // A lock takes the page down: the camera does not come back on its own after the unlock.
+  useEffect(() => () => ui.set({ scanner: false }), []);
   const chip = chipState(dashpay.status, dashpay.main, registration);
   if (more)
     content = (
@@ -344,7 +347,8 @@ function WalletChrome({
             />
             )}
           </div>
-          {money && compact && <MoneySheet swap onClose={() => setMoney(false)} />}
+          {money && compact && wallet && <MoneySheet walletId={wallet.walletId} swap onClose={() => setMoney(false)} />}
+          {scanning && compact && wallet && <ScanScreen onCodes={(texts) => routeScanned(backend, network.dirName, texts)} onClose={() => ui.set({ scanner: false })} />}
         </SheetLayer.Provider>
       </div>
       {/* Sheets opened inside the shell (Pay, Receive): above it, below onboarding, which covers it (U-02 D31). */}

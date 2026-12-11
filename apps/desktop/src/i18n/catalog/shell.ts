@@ -8,7 +8,7 @@ export const shell = {
       label: "Main",
       dashpay: "DashPay",
       more: "More",
-      /** The tab bar's centre button: opens Send, Receive and Scan. */
+      /** The tab bar's centre button: opens Send, Receive, Scan and Transfer. */
       money: "Send or receive",
     },
     money: {
@@ -19,6 +19,8 @@ export const shell = {
       receiveHint: "Show your QR code and address",
       scan: "Scan QR code",
       scanHint: "Pay a code or add a contact with your camera",
+      transfer: "Transfer",
+      transferHint: "Between your Dash, Shielded and Platform balances",
       swap: "Swap",
       swapHint: "Trade Dash for other coins",
     },
@@ -35,6 +37,30 @@ export const shell = {
       discreetOff: "Hide balances",
       profileJoin: "Get a username to pay friends by name",
       profileOpen: "View and edit your profile",
+      /** One line under a More row whose name alone does not say what it is for. */
+      hints: {
+        swap: "Trade Dash for other coins",
+        coinJoin: "Mix your coins for privacy",
+        explore: "Buy gift cards with Dash",
+        masternodes: "Your masternodes and budget votes",
+        marketplace: "Buy and sell usernames",
+        walletConnect: "Connect testnet apps",
+        general: "Display, currency and network",
+        security: "Passphrase, locking and recovery phrase",
+        wallets: "Add, rename and remove wallets",
+        coinjoin: "Mixing rounds and amount",
+        backups: "Back up, export and import",
+        advanced: "Identities and connected apps",
+        about: "Version, license and support",
+        information: "Network, version and sync details",
+        console: "Run wallet commands",
+        peers: "Who this wallet is connected to",
+        repair: "Rescan or rebuild wallet data",
+        addressBook: "Saved and receiving addresses",
+        signVerify: "Prove you own an address",
+        psbt: "Sign transactions made elsewhere",
+        coinSelection: "Choose which coins to spend",
+      },
     },
   },
   sidebar: {

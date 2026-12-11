@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { webDeviceInfo } from "./device";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fromNative, webDeviceInfo } from "./device";
 
 const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
@@ -25,5 +25,69 @@ describe("webDeviceInfo", () => {
     const nav = { vibrate: () => true, share: async () => undefined } as unknown as Navigator;
     expect(webDeviceInfo(ANDROID, "", nav).capabilities).toMatchObject({ haptics: true, share: true });
     expect(webDeviceInfo(ANDROID, "").capabilities).toMatchObject({ haptics: false, share: false });
+  });
+
+  it("keeps paths, start at login and self-update for a computer; a phone has none of them", () => {
+    const desktop = { fileManager: true, launchAtLogin: true, selfUpdate: true };
+    expect(webDeviceInfo(MAC, "").capabilities).toMatchObject(desktop);
+    expect(webDeviceInfo(IPHONE, "").capabilities).toMatchObject({ fileManager: false, launchAtLogin: false, selfUpdate: false });
+    expect(webDeviceInfo(ANDROID, "").capabilities).toMatchObject({ fileManager: false, launchAtLogin: false, selfUpdate: false });
+  });
+
+  it("offers the screen-capture QR source on a desktop only", () => {
+    expect(webDeviceInfo(MAC, "").capabilities.screenCapture).toBe(true);
+    expect(webDeviceInfo(IPHONE, "").capabilities.screenCapture).toBe(false);
+    expect(webDeviceInfo(MAC, "?device=android").capabilities.screenCapture).toBe(false);
+  });
+});
+
+describe("fromNative", () => {
+  it("takes the shell's facts; biometrics stay off until the shell reports them", () => {
+    const info = fromNative({
+      os: "android",
+      mobile: true,
+      capabilities: {
+        haptics: true,
+        share: true,
+        nativeScan: true,
+        systemBack: true,
+        screenProtection: true,
+        notifications: true,
+        maps: true,
+        fileManager: false,
+        launchAtLogin: false,
+        selfUpdate: false,
+      },
+    });
+    expect(info).toMatchObject({ os: "android", mobile: true, capabilities: { haptics: true, screenProtection: true, fileManager: false, biometrics: false } });
+  });
+});
+
+describe("device.locate", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  async function withGeolocation(getCurrentPosition: Geolocation["getCurrentPosition"]) {
+    vi.stubGlobal("navigator", { userAgent: MAC, geolocation: { getCurrentPosition } });
+    vi.resetModules();
+    return (await import("./device")).device;
+  }
+
+  it("gives up when the permission prompt never answers", async () => {
+    vi.useFakeTimers();
+    const device = await withGeolocation(() => undefined);
+    const found = device.locate();
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(found).resolves.toEqual({ kind: "unavailable" });
+  });
+
+  it("reports a fix, and a refusal as denied", async () => {
+    let device = await withGeolocation((ok) => ok({ coords: { latitude: 40.75, longitude: -73.98 } } as GeolocationPosition));
+    await expect(device.locate()).resolves.toEqual({ kind: "found", at: { lat: 40.75, lon: -73.98 } });
+    device = await withGeolocation((_ok, fail) => fail?.({ code: 1 } as GeolocationPositionError));
+    await expect(device.locate()).resolves.toEqual({ kind: "denied" });
   });
 });

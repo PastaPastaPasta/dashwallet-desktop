@@ -2,9 +2,12 @@
 // Cancel, the passphrase field and its busy label, copy names, empty states, the detail date's
 // joiner, the refused network switch's whole sentences, and Coin Selection's Tree mode rows.
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
+import type { Backend } from "../api/backend";
+import { BackendContext } from "../api/queries";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { flatten } from "../i18n/core";
 import { en } from "../i18n/en";
@@ -30,7 +33,17 @@ const unescape = (s: string) => s.replace(/&amp;/g, "&").replace(/&quot;/g, '"')
 const question = () =>
   renderToStaticMarkup(createElement(QuestionSheet, { title: "T", text: "X", confirm: "OK", testId: "q", confirmTestId: "q-ok", onConfirm: () => {}, onClose: () => {} }));
 const prompt = (busy: boolean) =>
-  renderToStaticMarkup(createElement(PassphrasePrompt, { testId: "p", error: null, busy, submitLabel: "Unlock", onSubmit: () => {} }));
+  renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(
+        BackendContext.Provider,
+        { value: { kind: "fixture" } as unknown as Backend },
+        createElement(PassphrasePrompt, { testId: "p", error: null, busy, submitLabel: "Unlock", onSubmit: () => {} }),
+      ),
+    ),
+  );
 
 describe("shared controls", () => {
   it("name the sheet's Close and the question's Cancel, the passphrase field and its busy label in English", () => {

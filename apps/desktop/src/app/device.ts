@@ -3,9 +3,18 @@
 // primitives ask here and never sniff the platform themselves; every call is a no-op where the
 // device lacks it, so a desktop window needs no branch.
 //
-// The native shell supplies the facts and the calls through `installDeviceBridge` (a Tauri command
-// and plugins on Android and iOS). Until it does, the facts come from the web view itself, and the
-// fixture build can pretend to be a phone with `?device=ios` or `?device=android`.
+// Inside the app the native shell answers: `installNativeDevice` (at boot) reads dw-app's
+// `device_info` and routes each call to its `device_*` command (rust/crates/dw-app/src/api/device.rs,
+// backed on a phone by the official Tauri plugins and tauri-plugin-dw-device). Before that, and in a
+// browser, the facts come from the web view itself, and the fixture build can pretend to be a phone
+// with `?device=ios` or `?device=android`.
+//
+// Adding a call: a `device_*` command in dw-app, an optional method on `DeviceBridge`, its native
+// wiring in `nativeBridge`, and a no-op-safe wrapper on `device`.
+
+import { invoke } from "@tauri-apps/api/core";
+import * as cmd from "../api/generated/commands";
+import type { DeviceInfo as NativeInfo } from "../api/generated/types";
 
 export type DeviceOs = "macos" | "windows" | "linux" | "ios" | "android" | "web";
 export type HapticKind = "selection" | "light" | "success" | "warning" | "error";
@@ -19,14 +28,27 @@ export interface DeviceCapabilities {
   share: boolean;
   /** A live camera QR scanner the OS provides (otherwise the web camera sheet is used). */
   nativeScan: boolean;
-  /** Face ID, Touch ID, or the Android biometric prompt can unlock the wallet. */
+  /** Face ID, Touch ID, or the Android biometric prompt can unlock the wallet (the vault's
+   * biometric unlock, docs/design/MOBILE-UNLOCK.md; the key never reaches the renderer). */
   biometrics: boolean;
   /** A system back gesture or button (Android back, iOS edge swipe): the shell routes it to history. */
   systemBack: boolean;
+  /** A desktop's screen to read a QR code from (the OS region picker); a phone has none. */
+  screenCapture: boolean;
+  /** Clipboard text can be read on request (Paste beside a field). */
+  pasteText: boolean;
   /** A file manager the app can show a folder in, and folders the user browses (a computer). */
   fileManager: boolean;
   /** The app can start with the user's session (a computer's login items). */
   launchAtLogin: boolean;
+  /** The app downloads and installs its own updates (an app store updates a phone's). */
+  selfUpdate: boolean;
+  /** A shown secret is really kept out of screenshots, recordings and the app switcher. */
+  screenProtection: boolean;
+  /** The OS can show the app's notifications (`notifications`, `notify`). */
+  notifications: boolean;
+  /** `openMaps` opens the OS maps app. */
+  maps: boolean;
 }
 
 export type BiometricKind = "face" | "fingerprint";
@@ -37,14 +59,35 @@ export interface DeviceInfo {
   biometricKind?: BiometricKind;
   /** A phone or tablet build: touch first, the OS keyboard, no hover. */
   mobile: boolean;
+  /** The OS's text size as a factor of its default (1.3 at 130 %), where the shell reads one. The
+   * phone layout's type scales by it. */
+  textScale?: number;
   capabilities: DeviceCapabilities;
 }
+
+/** A point on the map, in degrees. */
+export interface GeoPoint {
+  lat: number;
+  lon: number;
+}
+
+/** Where to give directions to: a point, and the name the maps app shows for it. */
+export interface MapTarget extends GeoPoint {
+  label: string;
+}
+
+/** A location fix, or why there is none. */
+export type Located = { kind: "found"; at: GeoPoint } | { kind: "denied" } | { kind: "unavailable" };
 
 export interface ShareContent {
   title?: string;
   text?: string;
   url?: string;
+  /** A file (a CSV, a QR image); the native share sheet only. */
+  file?: { name: string; mimeType: string; dataBase64: string };
 }
+
+export type NotificationPermission = "granted" | "denied" | "prompt";
 
 /** What the native shell supplies. Every call may reject; callers treat that as "not done". */
 export interface DeviceBridge {
@@ -53,11 +96,16 @@ export interface DeviceBridge {
   share?(content: ShareContent): Promise<"shared" | "cancelled">;
   /** Opens the OS scanner; the codes read, or `null` when the user closed it. */
   scan?(): Promise<string[] | null>;
+  /** The OS's location fix (it asks the user for permission itself). */
+  locate?(): Promise<Located>;
+  /** The clipboard's text (a native clipboard plugin). */
+  pasteText?(): Promise<string>;
   /** Sets the colour of the OS status bar's icons (clock, battery) over the page. */
   statusBar?(style: StatusBarStyle): Promise<void>;
-  /** Shows the OS biometric prompt and, once the user passes it, returns the wallet's passphrase
-   * from the OS keystore; `null` when the user cancelled or nothing is stored for the wallet. */
-  biometricPassphrase?(walletId: string, reason: string): Promise<string | null>;
+  /** Opens the OS's maps app at an address or `lat,lon`. */
+  openMaps?(query: string): Promise<void>;
+  notifications?(ask: boolean): Promise<NotificationPermission>;
+  notify?(title: string, body: string): Promise<void>;
 }
 
 function osFromAgent(agent: string, touchPoints: number): DeviceOs {
@@ -72,16 +120,19 @@ function osFromAgent(agent: string, touchPoints: number): DeviceOs {
 }
 
 /** The facts the web view itself can tell, before (or without) a native bridge. */
-export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<Navigator, "share" | "vibrate" | "maxTouchPoints">>): DeviceInfo {
+export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<Navigator, "share" | "vibrate" | "maxTouchPoints" | "clipboard">>): DeviceInfo {
   const params = new URLSearchParams(search);
   const forced = params.get("device");
   const os = forced === "ios" || forced === "android" ? forced : osFromAgent(agent, nav?.maxTouchPoints ?? 0);
   const mobile = os === "ios" || os === "android";
   // The fixture build can offer the biometric unlock (`?biometrics=1`) to show its button.
   const biometrics = mobile && params.get("biometrics") === "1";
+  // The fixture build can set the OS text size (`?textScale=1.3`).
+  const textScale = Number(params.get("textScale"));
   return {
     os,
     mobile,
+    ...(mobile && textScale > 0 ? { textScale } : {}),
     ...(biometrics ? { biometricKind: os === "ios" ? ("face" as const) : ("fingerprint" as const) } : {}),
     capabilities: {
       haptics: mobile && typeof nav?.vibrate === "function",
@@ -89,9 +140,47 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
       nativeScan: false,
       biometrics,
       systemBack: mobile,
+      screenCapture: !mobile,
+      pasteText: typeof nav?.clipboard?.readText === "function",
       fileManager: !mobile,
       launchAtLogin: !mobile,
+      selfUpdate: !mobile,
+      screenProtection: false,
+      notifications: false,
+      maps: false,
     },
+  };
+}
+
+/** dw-app's `device_info`, in the renderer's shape. The biometric facts are lane N1b's (off here). */
+export function fromNative(info: NativeInfo, nav?: Partial<Pick<Navigator, "clipboard">>): DeviceInfo {
+  // The shell does not report these two: the web view's own facts stand.
+  const web = { screenCapture: !info.mobile, pasteText: typeof nav?.clipboard?.readText === "function" };
+  return { os: info.os, mobile: info.mobile, capabilities: { biometrics: false, ...web, ...info.capabilities } };
+}
+
+/** The calls dw-app's `device_*` commands make. */
+export function nativeBridge(info: DeviceInfo): DeviceBridge {
+  return {
+    info,
+    haptic: (kind) => cmd.deviceHaptic(kind).then(() => undefined),
+    share: (content) => cmd.deviceShare(content),
+    // The official plugin keeps its Rust handle private: its own commands (capabilities/mobile.json).
+    scan: async () => {
+      const granted = await invoke<{ camera: string }>("plugin:barcode-scanner|request_permissions");
+      if (granted.camera !== "granted") return null;
+      try {
+        const read = await invoke<{ content: string }>("plugin:barcode-scanner|scan", { formats: ["QR_CODE"], windowed: false });
+        return [read.content];
+      } catch (e) {
+        if (String(e).toLowerCase().includes("cancel")) return null;
+        throw e;
+      }
+    },
+    statusBar: (style) => cmd.deviceSetStatusBar(style).then(() => undefined),
+    openMaps: (query) => cmd.deviceOpenMaps(query).then(() => undefined),
+    notifications: (ask) => cmd.deviceNotifications(ask),
+    notify: (title, body) => cmd.deviceNotify(title, body).then(() => undefined),
   };
 }
 
@@ -103,7 +192,27 @@ let bridge: DeviceBridge = { info: webDeviceInfo(nav?.userAgent ?? "", search, n
 /** The native shell hands over its facts and calls (once, at start). */
 export function installDeviceBridge(next: DeviceBridge) {
   bridge = next;
-  if (typeof document !== "undefined") document.documentElement.dataset.os = next.info.os;
+  markDocument(next.info);
+}
+
+/** The device's facts the stylesheets read: its OS, and the text size the phone layout scales by. */
+function markDocument(info: DeviceInfo) {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  root.dataset.os = info.os;
+  if (info.textScale && info.textScale !== 1) root.style.setProperty("--compact-text-scale", String(info.textScale));
+  else root.style.removeProperty("--compact-text-scale");
+}
+
+/** Inside the app: asks dw-app what this device is and routes `device.*` to it. Outside (the
+ * fixture build, a browser) the web view's facts stay. A shell that cannot answer leaves them too. */
+export async function installNativeDevice(inApp: boolean): Promise<void> {
+  if (!inApp) return;
+  try {
+    installDeviceBridge(nativeBridge(fromNative(await cmd.deviceInfo(), nav)));
+  } catch (e) {
+    console.warn("device_info failed; using the web view's facts", e);
+  }
 }
 
 export const device = {
@@ -121,6 +230,10 @@ export const device = {
       // A web view may refuse vibration: the feel is optional.
     }
   },
+  /** Feedback after a copy to the clipboard: a light tap (Android 13+ also shows its own notice). */
+  copied() {
+    device.haptic("light");
+  },
   /** The OS share sheet; `false` when there is none, so the caller falls back to Copy. */
   async share(content: ShareContent): Promise<boolean> {
     if (!bridge.info.capabilities.share) return false;
@@ -132,6 +245,53 @@ export const device = {
       return false;
     }
   },
+  /** Where the device is: the shell's location service, else the web view's geolocation where it
+   * is permitted. Never throws; `denied` and `unavailable` lead to the manual place entry. */
+  async locate(): Promise<Located> {
+    if (bridge.locate) return bridge.locate().catch((): Located => ({ kind: "unavailable" }));
+    const geo = nav?.geolocation;
+    if (!geo) return { kind: "unavailable" };
+    // The timeout below does not count the wait for a permission answer, which a web view may
+    // never give: the app's own limit keeps the sheet from waiting forever.
+    return new Promise<Located>((done) => {
+      const giveUp = setTimeout(() => done({ kind: "unavailable" }), 20_000);
+      const finish = (l: Located) => {
+        clearTimeout(giveUp);
+        done(l);
+      };
+      try {
+        geo.getCurrentPosition(
+          (p) => finish({ kind: "found", at: { lat: p.coords.latitude, lon: p.coords.longitude } }),
+          (e) => finish({ kind: e.code === 1 ? "denied" : "unavailable" }),
+          { enableHighAccuracy: false, timeout: 10_000, maximumAge: 10 * 60_000 },
+        );
+      } catch {
+        finish({ kind: "unavailable" });
+      }
+    });
+  },
+  /** Directions to `target` in the OS's maps app; where the shell has none, `fallback` (the app's
+   * own command, which opens a maps website or the desktop's maps app). */
+  async openMaps(target: MapTarget, fallback: () => Promise<unknown>): Promise<void> {
+    if (bridge.info.capabilities.maps && bridge.openMaps) {
+      const opened = await bridge.openMaps(`${target.lat},${target.lon}`).then(
+        () => true,
+        () => false,
+      );
+      if (opened) return;
+    }
+    await fallback();
+  },
+  /** The clipboard's text, `null` when there is none or it may not be read. */
+  async pasteText(): Promise<string | null> {
+    if (!bridge.info.capabilities.pasteText) return null;
+    try {
+      const text = bridge.pasteText ? await bridge.pasteText() : await nav!.clipboard!.readText();
+      return text.trim() || null;
+    } catch {
+      return null;
+    }
+  },
   /** The status bar's icon colour for the page under it; remembered in `<html data-status-bar>`. */
   statusBar(style: StatusBarStyle) {
     if (!bridge.info.mobile) return;
@@ -141,17 +301,24 @@ export const device = {
     }
     void bridge.statusBar?.(style).catch(() => undefined);
   },
-  /** The wallet's passphrase from the OS keystore behind the biometric prompt; `null` where there
-   * is none, or the user cancelled. */
-  async biometricPassphrase(walletId: string, reason: string): Promise<string | null> {
-    if (!bridge.info.capabilities.biometrics || !bridge.biometricPassphrase) return null;
-    return bridge.biometricPassphrase(walletId, reason).catch(() => null);
-  },
   /** The OS scanner's codes, `null` when closed; only where `capabilities.nativeScan`. */
   async scan(): Promise<string[] | null> {
     if (!bridge.info.capabilities.nativeScan || !bridge.scan) return null;
     return bridge.scan().catch(() => null);
   },
+  /** Whether the OS shows notifications; with `ask`, asks the user once. "denied" where there are none. */
+  async notifications(ask = false): Promise<NotificationPermission> {
+    if (!bridge.info.capabilities.notifications || !bridge.notifications) return "denied";
+    return bridge.notifications(ask).catch(() => "denied" as const);
+  },
+  /** Shows an OS notification; nothing where there are none or they are not allowed. */
+  async notify(title: string, body: string): Promise<boolean> {
+    if (!bridge.info.capabilities.notifications || !bridge.notify) return false;
+    return bridge.notify(title, body).then(
+      () => true,
+      () => false,
+    );
+  },
 };
 
-if (typeof document !== "undefined") document.documentElement.dataset.os = bridge.info.os;
+markDocument(bridge.info);

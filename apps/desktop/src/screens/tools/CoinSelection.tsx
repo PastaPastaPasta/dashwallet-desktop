@@ -9,6 +9,7 @@ import type { NetworkInfo, Utxo } from "../../api/generated/types";
 import { keys, useUtxos, useWalletCatchUp } from "../../api/queries";
 import { useRestoredGate } from "../../api/restoreGate";
 import { navigate, openPayForm } from "../../app/ui";
+import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { CoinSummary, CoinTable } from "../../components/coins";
 import { coinsEmptyCopy, EMPTY, listDisplay } from "../../components/emptyStates";
@@ -100,15 +101,17 @@ export function CoinSelectionTab({ model, walletId, network }: { model: CoinSele
             </button>
           ))}
         </div>
-        <DashButton variant="tintedGray" size="small" data-testid="coins-coinjoin" onClick={() => model.setShowCoinJoin(!model.showCoinJoin)}>
-          {model.coinJoinToggleTitle}
-        </DashButton>
-        <DashButton variant="tintedGray" size="small" data-testid="coins-select-all" onClick={() => model.toggleAll()}>
-          {t("tools.coins.selectAll")}
-        </DashButton>
-        <DashButton variant="tintedGray" size="small" data-testid="coins-toggle-locks" onClick={() => void model.toggleLocks()}>
-          {t("tools.coins.toggleLocks")}
-        </DashButton>
+        <div className="tool-chips">
+          <DashButton variant="tintedGray" size="small" data-testid="coins-coinjoin" onClick={() => model.setShowCoinJoin(!model.showCoinJoin)}>
+            {model.coinJoinToggleTitle}
+          </DashButton>
+          <DashButton variant="tintedGray" size="small" data-testid="coins-select-all" onClick={() => model.toggleAll()}>
+            {t("tools.coins.selectAll")}
+          </DashButton>
+          <DashButton variant="tintedGray" size="small" data-testid="coins-toggle-locks" onClick={() => void model.toggleLocks()}>
+            {t("tools.coins.toggleLocks")}
+          </DashButton>
+        </div>
         {model.lockedText && (
           <span className="tool-note" data-testid="coins-locked">
             {model.lockedText}
@@ -184,11 +187,11 @@ export function CoinSelectionTab({ model, walletId, network }: { model: CoinSele
           {CoinText.unavailable}
         </p>
       )}
-      <div className="tool-actions">
+      <ActionBar className="tool-actions">
         <DashButton variant="filledBlue" size="small" data-testid="coins-pay" disabled={!payWithCoinsOffered(walletRestored) || model.selected.length === 0} onClick={() => openPayForm({ payCoins: model.selected })}>
           {t("tools.coins.payWithCoins")}
         </DashButton>
-      </div>
+      </ActionBar>
       {walletRestored === true && (
         <p className="placeholder-note" role="status" data-testid="coins-restored-gate">
           {t("storeUpgrade.restore.banner")}

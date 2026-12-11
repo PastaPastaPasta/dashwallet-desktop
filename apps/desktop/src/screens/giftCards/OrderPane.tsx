@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useBackHandler } from "../../app/navigation";
 import { useCallback, useEffect, useId, useState } from "react";
 import { isAppError } from "../../api/backend";
-import type { BitrefillOrder, CtxOrder, GiftOrder, NetworkInfo } from "../../api/generated/types";
+import type { BitrefillOrder, CtxOrder, GiftBarcode, GiftOrder, NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { CopyDashButton } from "../../components/copy";
@@ -9,6 +10,7 @@ import { CopyValue } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { useT } from "../../i18n";
 import { ProviderIdentity } from "./ProviderIdentity";
+import { CardBarcode } from "./Barcode";
 import { BitrefillCheckout } from "./BitrefillCheckout";
 import { Checkout } from "./Checkout";
 import { CtxCheckout } from "./CtxCheckout";
@@ -155,6 +157,8 @@ function OrderHeader({
   onClose: () => void;
 }) {
   const t = useT();
+  // On a phone the order covers the list as a page of its own: back returns to it.
+  useBackHandler(true, onClose, { page: true });
   return (
     <div className="gift-voucher-hero">
       <div className="gift-detail-head">
@@ -212,6 +216,7 @@ function VoucherCard({
   pinLabel,
   claimHost,
   onOpenClaim,
+  barcode,
 }: {
   code: string | null;
   codeLabel: string;
@@ -219,12 +224,14 @@ function VoucherCard({
   pinLabel: string;
   claimHost: string | null;
   onOpenClaim?: () => void;
+  barcode?: GiftBarcode | null;
 }) {
   const t = useT();
   return (
     <div className="gift-voucher-ticket">
       <div className="gift-voucher-divider" aria-hidden="true" />
       <div className="gift-voucher-body">
+        <CardBarcode barcode={barcode} code={code} pin={pin} />
         {code && (
           <div className="gift-code-block">
             <span className="gift-code-label">{codeLabel}</span>
@@ -615,6 +622,7 @@ function PiggyOrderPane({
                   pinLabel={t("giftCards.pin")}
                   claimHost={card.claimHost}
                   onOpenClaim={card.claimHost ? () => openClaim(i, card.claimHost!) : undefined}
+                  barcode={card.barcode}
                 />
               ))
             ) : (
@@ -841,6 +849,7 @@ function CtxOrderPane({
                 pinLabel={t("giftCards.ctx.cardPin")}
                 claimHost={details.redeemUrl}
                 onOpenClaim={details.redeemUrl ? () => openClaim(details.redeemUrl!) : undefined}
+                barcode={details.barcode}
               />
             ) : (
               <div className="gift-state-card">

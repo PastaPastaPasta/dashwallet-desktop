@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The renderer's dw-role-canvas token (dark). -->
+    <color name="dw_canvas">#FF141519</color>
+</resources>

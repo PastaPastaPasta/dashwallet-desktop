@@ -9,5 +9,21 @@
         "dragDropEnabled": false
       }
     ]
+  },
+  "plugins": {
+    "deep-link": {
+      "mobile": [
+        {
+          "scheme": [
+            "dash",
+            "pay",
+            "dashwallet",
+            "dashpay",
+            "dash-key"
+          ],
+          "appLink": false
+        }
+      ]
+    }
   }
 }

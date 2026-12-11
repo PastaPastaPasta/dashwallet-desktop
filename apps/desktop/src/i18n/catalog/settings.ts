@@ -142,6 +142,9 @@ export const settings = {
     backUp: "Back up wallet…",
     /** Shows the automatic-backup folder in the system file manager. */
     showFolder: "Show Folder",
+    /** A backup was written; `path` is its file. */
+    backedUp: "The backup was written to {path}.",
+    "backedUp@mobile": "The backup was saved. Keep it with your recovery phrase: you need its passphrase to restore it.",
     /** Show Folder before any automatic backup made the folder. */
     noFolderYet: "There's no backup folder yet. DashPay Desktop creates it with the first automatic backup.",
     /** The folder exists but no file manager opened it; its path is on the same card with a copy button. */
@@ -379,6 +382,14 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     status: "Status",
     encrypted: "Encrypted",
     notEncrypted: "Not encrypted",
+    deviceProtected: "Protected by this phone's lock",
+    deviceHint: "Your fingerprint, face or screen lock unlocks this wallet. A passphrase protects it even from someone who knows this phone's PIN.",
+    addPassphrase: "Add a passphrase…",
+    addPassphraseTitle: "Add a passphrase",
+    addPassphraseText: "From now on, the wallet asks for this passphrase instead of your fingerprint or screen lock.",
+    passphraseAdded: "The wallet is now protected by your passphrase.",
+    deviceUnlock: "Fingerprint or screen lock",
+    deviceUnlockOn: "On: this phone's lock unlocks the wallet",
     encryptHint: "Anyone who can use this computer can spend from this wallet. Encrypt it with a passphrase.",
     "encryptHint@mobile": "Anyone who can use this device can spend from this wallet. Encrypt it with a passphrase.",
     encrypt: "Encrypt wallet…",
@@ -406,6 +417,14 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     quickUnlockWhy: "Touch ID and Windows Hello are coming soon.",
     "quickUnlockWhy@android": "Fingerprint and face unlock are coming soon.",
     "quickUnlockWhy@ios": "Face ID and Touch ID are coming soon.",
+    /** A phone's biometric unlock switch (its name is the lock screen's, lock.biometric). */
+    biometric: {
+      hint: "Open the wallet without typing your passphrase. It still asks for your passphrase at least once a week and before showing your recovery phrase. Your passphrase always works too.",
+      needsEncryption: "Encrypt the wallet with a passphrase first.",
+      confirm: "Enter your passphrase, then confirm with your fingerprint or face. Your passphrase is not stored on this phone.",
+      turnOn: "Turn on",
+      failed: "Biometric unlock didn't change. Try again.",
+    },
     autoLock: "Lock automatically after",
     autoLockHint: "Counts from the last key press, click or scroll in this window.",
     "autoLockHint@mobile": "Counts from the last tap, key press or scroll in the app.",
@@ -430,6 +449,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     spendLimit: "Spending limit",
     spendLimitHint:
       "The total payments can add up to during those 5 minutes. Touch ID, when available, checks each payment against this limit on its own, not a running total.",
+    "spendLimitHint@mobile":
+      "The total payments can add up to during those 5 minutes. Biometric unlock, when available, checks each payment against this limit on its own, not a running total.",
     /** A spending limit: `amount` is a number of DASH. */
     dash: "{amount} DASH",
     duffs: "{amount} duffs",
@@ -471,6 +492,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       "Backups and exports in {dir} are not deleted. An export for Dash Core holds private keys in plain text: delete it yourself if you no longer need it.",
     /** The folder, while its path is not known yet. */
     backupFolder: "the backup folder",
+    "backupFolder@mobile": "the app's backups",
     wipeNoList: "The list of every wallet could not be read: {reason} Nothing was deleted.",
     /** The wallets are gone but not all of the vault (D33, D45). */
     vaultKept:

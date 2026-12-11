@@ -52,6 +52,24 @@ export const components = {
     paused: "The camera is off.",
     pausedDetail: "It turned off when DashPay Desktop went into the background.",
   },
+  /** The phone's full-screen scanner (ScanScreen). */
+  scanner: {
+    title: "Scan QR code",
+    hint: "Point the camera at a QR code",
+    paste: "Paste",
+    image: "Choose image",
+    torchOn: "Turn on the flashlight",
+    torchOff: "Turn off the flashlight",
+    nothingToPaste: "There is no text on the clipboard.",
+    noCode: "No QR code was found in this image.",
+    unknown: "This code is not a Dash payment, a contact or an app link.",
+  },
+  /** The amount keypad on a phone (AmountInput). */
+  keypad: {
+    label: "Amount keypad",
+    delete: "Delete",
+    point: "Decimal point",
+  },
   copy: {
     copied: "Copied",
     failed: "Could not copy",
@@ -80,6 +98,14 @@ export const components = {
     hideBip39: "Hide BIP39 passphrase",
     wallets: "Wallets",
     index: "{count}",
+  },
+  /** DataList on a phone: a table's rows as a list, its sort in a sheet. */
+  dataList: {
+    sortedBy: "Sorted by {column}",
+    sortTitle: "Sort by",
+    ascending: "Ascending",
+    descending: "Descending",
+    sortHint: "Choose the selected column again to reverse the order.",
   },
   coins: {
     caption: "Coins of this wallet",

@@ -112,7 +112,7 @@ export type AmountStyle = { "kind": "plain", plusSign: boolean, separators: Sepa
 /**
  * The binding's own refusals (`app.*`).
  */
-export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported";
+export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.device_unsupported" | "app.device" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported" | "app.device_unlock_unavailable" | "app.device_unlock_cancelled" | "app.device_unlock_locked_out" | "app.device_unlock_key_lost" | "app.device_unlock_timeout" | "app.device_unlock_failed" | "app.device_unlock_not_protected" | "app.device_protected_backup";
 
 /**
  * Error returned by every command.
@@ -144,6 +144,27 @@ live: Array<boolean>,
 count: number, catchUp: boolean, } | { "kind": "walletLoadChanged", network: string, walletId: string, loaded: boolean, } | { "kind": "coinJoin", network: string, walletId: string, } | { "kind": "platform", network: string, walletId: string, change: PlatformChangeName, } | { "kind": "masternodes", network: string, } | { "kind": "leaseChanged", network: string, lease: Lease, } | { "kind": "lockProgress", network: string, progress: LockProgress, } | { "kind": "moveProgress", network: string, walletId: string, progressId: number, stage: MoveStage, status: MoveProgressStatus, } | { "kind": "appConnectProgress", network: string, walletId: string, request: string, step: ConnectStep, status: ConnectStepStatus, } | { "kind": "dispatchResolved", network: string, settled: DispatchSettled, } | { "kind": "dashPayNews", network: string, walletId: string, identity: string, events: Array<DashPayEventInfo>, more: number, } | { "kind": "governance", network: string, } | { "kind": "rates" } | { "kind": "backups", network: string, };
 
 export type ArtifactOutcome = { artifact: string, outcome: FlowOutcomeName, };
+
+export type AtmFilter = "any" | "buy" | "sell";
+
+export type AtmKind = "buy" | "sell" | "buyAndSell";
+
+/**
+ * A page of ATMs.
+ */
+export type AtmPage = { items: Array<AtmSummary>,
+/**
+ * Every match, of which `items` is the page at `offset`.
+ */
+total: number, offset: number, };
+
+export type AtmQuery = { text: string, filter: AtmFilter, at: Coord | null,
+/**
+ * Only within this distance of `at` (kilometres, 1 to 500); `None` for anywhere.
+ */
+radiusKm: number | null, sort: ExploreSort, offset: number, limit: number, };
+
+export type AtmSummary = { id: number, name: string, manufacturer: string | null, kind: AtmKind, address: Array<string>, city: string | null, territory: string | null, postcode: string | null, coord: Coord, distanceKm: number | null, phone: string | null, hasWebsite: boolean, };
 
 export type AttachedKey = { role: AttachedKeyRoleName, keyId: string | null, check: KeyCheckName, };
 
@@ -305,6 +326,16 @@ heldUnvalued: number,
 heldAwaiting: boolean, };
 
 /**
+ * The system bars' icons: `light` icons for a dark app, `dark` for a light one.
+ */
+export type BarStyle = "light" | "dark";
+
+/**
+ * A barcode symbology a provider names for a card.
+ */
+export type BarcodeFormat = "code128" | "code39" | "code93" | "qr" | "pdf417" | "aztec";
+
+/**
  * Whether the merchant acknowledged the payment.
  */
 export type Bip70Ack = { "kind": "acknowledged", memo: string | null, } | { "kind": "notAcknowledged" } | { "kind": "noPaymentUrl" };
@@ -418,6 +449,12 @@ export type Budget = { purpose: BudgetPurposeName, ceiling: string, spent: strin
  * credits; `crypto` and `voting` hand nothing off.
  */
 export type BudgetPurposeName = "funding" | "credits" | "spend" | "crypto" | "masternode" | "voting";
+
+/**
+ * Where Buy Dash sends the user: each provider's own site, opened in the
+ * system browser. No partner credentials; the user pastes their address.
+ */
+export type BuyProvider = "topper" | "uphold" | "coinbase" | "kraken" | "faucet";
 
 export type ChainLock = { height: number, blockHash: string, blockTime: number | null, };
 
@@ -1008,6 +1045,8 @@ own: boolean, contenders: Array<NameContender>, lockVotes: number | null, abstai
  */
 export type ContestedNames = { contests: Array<ContestedName>, voters: Array<NameVoter>, votesAllowed: number, };
 
+export type Coord = { lat: number, lon: number, };
+
 export type CoreExportFormatName = "dumpWallet" | "importDescriptorsJson" | "walletDat";
 
 /**
@@ -1078,7 +1117,7 @@ mnemonic: string, };
 /**
  * The credential presented to `authorize`.
  */
-export type CredentialSpec = { "kind": "passphrase", passphrase: string, } | { "kind": "quickUnlock", wrapKey: string, } | { "kind": "unencrypted" };
+export type CredentialSpec = { "kind": "passphrase", passphrase: string, } | { "kind": "quickUnlock", wrapKey: string, } | { "kind": "unencrypted" } | { "kind": "device", prompt: DevicePrompt, };
 
 /**
  * Where an identity's credit balance stands against the cost table.
@@ -1108,7 +1147,11 @@ export type CtxOrderDetails = { order: CtxOrder, invoiceVerifiable: boolean,
  * CTX fulfilled or rejected the order; an expired one may still
  * receive a late payment.
  */
-finished: boolean, cardNumber: string | null, cardPin: string | null, redeemUrl: string | null, };
+finished: boolean, cardNumber: string | null, cardPin: string | null, redeemUrl: string | null,
+/**
+ * What a cashier scans, once fulfilled and when CTX gives it.
+ */
+barcode: GiftBarcode | null, };
 
 export type CtxOrderStatus = "unpaid" | "paid" | "fulfilled" | "rejected" | "unknown";
 
@@ -1216,6 +1259,118 @@ platformEnabled: boolean,
 addresses: AddressSync, };
 
 export type DeadReasonName = "inputs_spent" | "delisted" | "abandoned";
+
+/**
+ * What this build, on this device, can do. Each flag is true only when
+ * the call behind it works here.
+ */
+export type DeviceCapabilities = {
+/**
+ * `device_haptic` gives a feel.
+ */
+haptics: boolean,
+/**
+ * `device_share` opens the OS share sheet.
+ */
+share: boolean,
+/**
+ * The official barcode scanner plugin is there and the device has a
+ * camera (`plugin:barcode-scanner|scan`, from `app/device.ts` only).
+ */
+nativeScan: boolean,
+/**
+ * The OS has a back gesture or button that reaches the renderer's history.
+ */
+systemBack: boolean,
+/**
+ * `shell_sync`'s `secretShown` really keeps the screen out of
+ * screenshots, recordings and the app switcher.
+ */
+screenProtection: boolean,
+/**
+ * The OS can show the app's notifications (`device_notifications`,
+ * `device_notify`).
+ */
+notifications: boolean,
+/**
+ * `device_open_maps` opens the OS's maps app.
+ */
+maps: boolean,
+/**
+ * A file manager the app can show a folder in, and paths the user
+ * browses (a computer).
+ */
+fileManager: boolean,
+/**
+ * The app can start with the user's session.
+ */
+launchAtLogin: boolean,
+/**
+ * The app updates itself (otherwise an app store does).
+ */
+selfUpdate: boolean, };
+
+/**
+ * What `device_info` answers.
+ */
+export type DeviceInfo = { os: DeviceOs,
+/**
+ * A phone or tablet build.
+ */
+mobile: boolean, capabilities: DeviceCapabilities, };
+
+/**
+ * The OS the app runs on.
+ */
+export type DeviceOs = "macos" | "windows" | "linux" | "android" | "ios";
+
+/**
+ * The text of the system prompt, in the user's language (the renderer's
+ * catalog).
+ */
+export type DevicePrompt = { title: string, subtitle?: string,
+/**
+ * The cancel button (Android; iOS names it itself).
+ */
+cancel: string, };
+
+/**
+ * Why a device can't protect a wallet.
+ */
+export type DeviceUnavailableReason = "notSupported" | "noSecureLockScreen" | "noHardware" | "osTooOld" | "noBiometrics";
+
+/**
+ * `deviceUnlockStatus`.
+ */
+export type DeviceUnlockStatus = {
+/**
+ * This device can protect a wallet with its lock now.
+ */
+available: boolean,
+/**
+ * Why not, when it can't.
+ */
+reason: DeviceUnavailableReason | null,
+/**
+ * A fingerprint or face is enrolled.
+ */
+biometrics: boolean,
+/**
+ * The network's vault is device-protected: every place that asks for
+ * the passphrase asks for the device lock instead.
+ */
+protected: boolean,
+/**
+ * A device-protected vault's key is gone (the screen lock was removed,
+ * or the app's store was cleared): only the recovery phrase opens the
+ * wallet again.
+ */
+keyLost: boolean,
+/**
+ * The network's passphrase vault unlocks with a strong biometric (its
+ * slot B key is in the store and readable).
+ */
+biometricUnlock: boolean, };
 
 export type DexAsset = {
 /**
@@ -1431,6 +1586,52 @@ export type EvonodeCredits = { proTxHash: string, credits: string, duffs: number
 export type EvonodeTerms = { node: PlatformNodeChoice, p2pPort: number | null, httpPort: number | null, };
 
 /**
+ * What `explore_open` hands to the OS.
+ */
+export type ExploreAction = "website" | "call" | "directions";
+
+export type ExploreLocation = {
+/**
+ * The location's row: `explore_open` takes it.
+ */
+id: number, address: Array<string>, city: string | null, territory: string | null, coord: Coord,
+/**
+ * From the query's point, when one was given.
+ */
+distanceKm: number | null, phone: string | null, };
+
+export type ExploreSort = "distance" | "name" | "discount";
+
+/**
+ * Where Explore stands on this device for the window's network.
+ */
+export type ExploreStatus = {
+/**
+ * The user agreed to download the directory.
+ */
+consented: boolean,
+/**
+ * The database in use, if one was downloaded.
+ */
+installed: Installed | null,
+/**
+ * `mainnet` or `testnet`: which published directory this network reads.
+ */
+directory: string,
+/**
+ * The host the directory is downloaded from.
+ */
+sourceHost: string,
+/**
+ * When the published directory was last checked (UNIX seconds).
+ */
+checkedAt: number | null,
+/**
+ * Why the last check or download did not install a database.
+ */
+lastError: SyncError | null, };
+
+/**
  * An asset-lock key the engine derived for the faucet's
  * `POST /api/asset-lock-proof`.
  */
@@ -1582,13 +1783,22 @@ export type FundAmount = { "kind": "duffs", duffs: number, } | { "kind": "all" }
 
 export type GiftAccount = { "kind": "signedOut" } | { "kind": "codeSent", email: string, } | { "kind": "canSignIn", email: string, autoResume: boolean, } | { "kind": "signedIn", email: string, };
 
+/**
+ * A card's barcode: the renderer draws it from the content.
+ */
+export type GiftBarcode = { format: BarcodeFormat, content: string, };
+
 export type GiftBrand = { id: string, name: string, };
 
 export type GiftBrandSummary = { brandId: string, discountBps: number, hasFixed: boolean, hasRange: boolean, minCents: number | null, maxCents: number | null, };
 
 export type GiftCardProduct = { id: number, name: string, values: Array<number>, min: number | null, max: number | null, discountBps: number, instantDelivery: boolean, };
 
-export type GiftCardSecret = { name: string, code: string | null, pin: string | null, claimHost: string | null, };
+export type GiftCardSecret = { name: string, code: string | null, pin: string | null, claimHost: string | null,
+/**
+ * What a cashier scans, when the provider gives it.
+ */
+barcode: GiftBarcode | null, };
 
 export type GiftInvoice = { address: string, duffs: number, };
 
@@ -1667,6 +1877,11 @@ maxDuffs: number,
  * Identity credits the state transitions may spend.
  */
 maxCredits: string, };
+
+/**
+ * A feel for `device_haptic`.
+ */
+export type HapticKind = "selection" | "light" | "success" | "warning" | "error";
 
 export type HeldShares = { held: number, of: number, };
 
@@ -1867,6 +2082,27 @@ lookahead: number | null, };
  * whose URL is set.
  */
 export type InitialProfile = { displayName: string | null, publicMessage: string | null, avatarCandidate: string | null, };
+
+/**
+ * The installed database, as its sidecar file records it.
+ */
+export type Installed = {
+/**
+ * `Data-Timestamp` of the installed database (UNIX milliseconds).
+ */
+timestamp: number,
+/**
+ * When this device installed it (UNIX seconds).
+ */
+syncedAt: number,
+/**
+ * Active merchant locations.
+ */
+merchants: number, atms: number,
+/**
+ * The database's size on disk.
+ */
+bytes: number, };
 
 export type InvitationCode = "invitation.invalid" | "invitation.claimed" | "invitation.expired" | "invitation.already_has_identity";
 
@@ -2184,6 +2420,67 @@ export type MasternodesItem = "auto" | "on" | "off";
  * A tab of the Masternodes page (MG-00 D3 order).
  */
 export type MasternodesTab = "myMasternodes" | "governance" | "names";
+
+export type MerchantDetail = { summary: MerchantSummary, website: string | null, phone: string | null, providers: Array<ProviderOffer>,
+/**
+ * Nearest first when a point was given; at most [`MAX_LOCATIONS`].
+ */
+locations: Array<ExploreLocation>, };
+
+export type MerchantKind = "online" | "physical" | "both";
+
+/**
+ * A page of merchants.
+ */
+export type MerchantPage = { items: Array<MerchantSummary>,
+/**
+ * Every match, of which `items` is the page at `offset`.
+ */
+total: number, offset: number, };
+
+export type MerchantQuery = {
+/**
+ * Words the name must start; empty for every merchant.
+ */
+text: string, scope: MerchantScope, payment: PaymentFilter,
+/**
+ * Where distances are measured from. `nearby` needs it.
+ */
+at: Coord | null,
+/**
+ * `nearby`: how far to look (kilometres, 1 to 500).
+ */
+radiusKm: number | null,
+/**
+ * Only this state, province or region (`all` and `online`).
+ */
+territory: string | null, sort: ExploreSort, offset: number, limit: number, };
+
+/**
+ * Which merchants: those that sell online, those with a shop near a point, or every one.
+ */
+export type MerchantScope = "online" | "nearby" | "all";
+
+/**
+ * One merchant (brand) in a list, with the location nearest the query's point.
+ */
+export type MerchantSummary = { merchantId: string,
+/**
+ * One of the merchant's rows (the nearest location's when it has one): `explore_open` takes it.
+ */
+rowId: number, name: string, kind: MerchantKind, payment: PaymentMethod,
+/**
+ * The best gift card discount, in hundredths of a percent (280 = 2.8 %).
+ */
+discountBps: number,
+/**
+ * Physical locations in the database.
+ */
+locations: number,
+/**
+ * The nearest location, when the merchant has a shop.
+ */
+nearest: ExploreLocation | null, hasLogo: boolean, };
 
 /**
  * One sweep transaction of the plan (at most 500 inputs each).
@@ -2594,6 +2891,11 @@ export type NotPrivateReason = "groupWritable" | "otherWritable" | "otherOwner";
 export type NoticeCodeName = "platformContextUnavailable" | "spvError" | "uncleanShutdown" | "syncStalled" | "backupFailed" | "walletSecretNotDeleted" | "dashPayStartupIncomplete" | "dispatchRecordMissing" | "unscopedDispatch" | "dispatchJournalUnavailable" | "platformTrustMismatch" | "exportStagingDeleted" | "exportStagingNotDeleted";
 
 /**
+ * The OS's answer about notifications.
+ */
+export type NotificationPermission = "granted" | "denied" | "prompt";
+
+/**
  * A file the user opened.
  */
 export type OpenedFile = {
@@ -2645,6 +2947,11 @@ txid: string, vout: number, };
 export type OwnerKeySource = { "kind": "keychain", index: number, } | { "kind": "attached" };
 
 /**
+ * How a merchant takes Dash.
+ */
+export type PaymentFilter = "any" | "dash" | "giftCard";
+
+/**
  * A per-contact send lock: a Core payment after an ambiguous broadcast, or
  * a payout from another balance that may have been sent.
  */
@@ -2657,6 +2964,8 @@ txid: string,
  * UNIX time the lock was set.
  */
 since: number, source: PaymentSourceName, reference: string, };
+
+export type PaymentMethod = "dash" | "giftCard";
 
 /**
  * A `dash:`/`pay:` URI that names a payment request (`r=`), before the
@@ -2775,6 +3084,11 @@ proved: boolean,
  * `resumeTopUp` applies it with proof or `resolveTopUp`.
  */
 consumptionUnknown: boolean, };
+
+/**
+ * A city (or the area of a ZIP code) to measure distances from.
+ */
+export type Place = { label: string, coord: Coord, };
 
 /**
  * One Platform-address activity row, for Activity.
@@ -3349,6 +3663,19 @@ networkVersion: number | null,
 supportedVersion: number, };
 
 /**
+ * A gift card seller for a merchant.
+ */
+export type ProviderOffer = {
+/**
+ * As the database names it: `CTX` or `PiggyCards`.
+ */
+provider: string, discountBps: number,
+/**
+ * `fixed` (set amounts) or `min-max` (any amount in a range).
+ */
+denominations: string, };
+
+/**
  * The PSBT Operations dialog content (QT-079).
  */
 export type PsbtAnalysis = { outputs: Array<PsbtOutput>,
@@ -3822,6 +4149,11 @@ export type RewardUpdate = { operation: string, address: string, confirmedHeight
 export type Route = "home" | "pay" | "receive" | "contacts" | "activity" | "coinJoin" | "swap" | "explore" | "marketplace" | "walletConnect" | "masternodes" | "notifications" | "profile" | "settings" | "tools" | "joinDashPay";
 
 /**
+ * A row `explore_open` acts on.
+ */
+export type RowKind = "merchant" | "atm";
+
+/**
  * The kind of a scanned code (m4 §2.4).
  */
 export type ScannedCodeInfo = { "kind": "userLink" } | { "kind": "autoAcceptClaim", scan: string, expiresAt: number, };
@@ -3954,6 +4286,12 @@ noPlatform: boolean, };
 export type SettledByName = "abandon_tx" | "other_spend";
 
 /**
+ * What `device_share` hands the share sheet: text, a link, a file, or
+ * several of them.
+ */
+export type ShareContent = { title?: string, text?: string, url?: string, file?: ShareFile, };
+
+/**
  * One share of a registration, from the wallet's history.
  */
 export type ShareFact = { index: number,
@@ -3961,6 +4299,24 @@ export type ShareFact = { index: number,
  * Duffs.
  */
 amount: number, refundAddress: string, mine: boolean, reward: RewardDestination, };
+
+/**
+ * A file for the share sheet (a CSV, a QR image).
+ */
+export type ShareFile = {
+/**
+ * The name the receiving app sees.
+ */
+name: string, mimeType: string,
+/**
+ * The bytes, base64.
+ */
+dataBase64: string, };
+
+/**
+ * How the share sheet closed, as far as the OS tells.
+ */
+export type ShareOutcome = "shared" | "cancelled";
 
 export type ShareReturn = { shareIndex: number, amount: number, refundAddress: string | null, mine: boolean, };
 
@@ -4691,6 +5047,11 @@ votingCutoffHeight: number, votingCutoffEstimate: number,
  * offers the next superblock first (UX-SPEC §4.25.3).
  */
 cutoffSoon: boolean, };
+
+/**
+ * Why a sync did not install a database. The one in use, if any, stays.
+ */
+export type SyncError = "offline" | "refused" | "badMetadata" | "tooLarge" | "truncated" | "corrupt" | "checksum" | "schema" | "storage";
 
 export type SyncLoop = "identitySync" | "dashPaySync" | "dpnsSync" | "platformAddressSync";
 

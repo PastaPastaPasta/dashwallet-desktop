@@ -8,7 +8,7 @@ import { useBackend, useDashPayShell, useLockStatus, useWallets } from "../api/q
 import { useLaunch } from "../app/App";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
-import { navigate, openPayForm, ui, useUi } from "../app/ui";
+import { navigate, openPayForm, openScanner, ui, useUi } from "../app/ui";
 import { available, moveShortcut, placeShortcut, shownShortcuts, withShortcuts, type ShortcutContext, type ShortcutId } from "../app/shortcuts";
 import { useVaultLockGuard } from "../app/vaultLockGuard";
 import { DashButton, Icon } from "../components/basics";
@@ -97,7 +97,7 @@ function useRun(actions: ShortcutActions) {
       case "send":
         return openPayForm();
       case "scan":
-        return openPayForm({ payScan: true });
+        return openScanner();
       case "transfer":
         return actions.transfer();
       case "shielded":

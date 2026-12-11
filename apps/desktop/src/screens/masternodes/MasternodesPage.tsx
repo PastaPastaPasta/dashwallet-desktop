@@ -13,6 +13,7 @@ import { useLaunch } from "../../app/App";
 import { ui, useUi } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { AmountText, DashButton, Icon } from "../../components/basics";
+import { DetailPane } from "../../components/DetailPane";
 import { EmptyState, LoadingState } from "../../components/history";
 import { showToast } from "../../components/toast";
 import { useDisplay, type Display } from "../../format/display";
@@ -166,6 +167,7 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
           items={[
             { id: "track", title: t("masternodes.myMasternodes.track.menu"), onSelect: () => setTracking(true) },
             { id: "keys", title: t("masternodes.keys.open"), onSelect: () => ui.set({ dialog: "mnKeys", mnKeysRole: null }) },
+            ...(wallet.watchOnly ? [] : [{ id: "shared", title: t("masternodes.shared.headerButton"), onSelect: () => setShared("start"), compactOnly: true }]),
           ]}
         />
         <DashButton
@@ -396,17 +398,19 @@ function ProposalsView({
           </section>
         </div>
         {current && (
-          <ProposalPane
-            row={current}
-            nodes={voting.get(current.hash)}
-            info={info}
-            wallet={wallet}
-            network={network}
-            onVote={() => {
-              setSelected(current.hash);
-              onVote(current);
-            }}
-          />
+          <DetailPane chosen={selected === current.hash} title={current.name} testId="proposal-detail-sheet" onClose={() => setSelected(null)}>
+            <ProposalPane
+              row={current}
+              nodes={voting.get(current.hash)}
+              info={info}
+              wallet={wallet}
+              network={network}
+              onVote={() => {
+                setSelected(current.hash);
+                onVote(current);
+              }}
+            />
+          </DetailPane>
         )}
       </div>
     );

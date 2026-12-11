@@ -64,6 +64,7 @@ dw-compat = { path = "crates/dw-compat" }
 dw-console = { path = "crates/dw-console" }
 dw-desktop = { path = "crates/dw-desktop" }
 dw-engine = { path = "crates/dw-engine" }
+dw-explore = { path = "crates/dw-explore" }
 dw-fs = { path = "crates/dw-fs" }
 dw-governance = { path = "crates/dw-governance" }
 dw-message = { path = "crates/dw-message" }
@@ -78,6 +79,7 @@ dw-update-manifest = { path = "crates/dw-update-manifest" }
 dw-uri = { path = "crates/dw-uri" }
 dw-vault = { path = "crates/dw-vault" }
 dw-walletconnect = { path = "crates/dw-walletconnect" }
+tauri-plugin-dw-device = { path = "crates/tauri-plugin-dw-device" }
 
 # ---- third party ----
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }

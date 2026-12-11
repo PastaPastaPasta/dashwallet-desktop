@@ -3,12 +3,17 @@
 // screen's primary action where scanning is its task. It shows only where the web view can use a camera,
 // and Screen only where the OS offers a region picker. `compact` draws each as its icon alone, named
 // for a screen reader and in its tooltip: Send to's row, where they sit beside the named sources.
+// On a phone the three are one Scan button: the full-screen scanner (ScanScreen) has the camera,
+// Paste and Choose image in one place, and a phone has no screen to pick a region of.
 
 import { useEffect, useState, type ReactNode } from "react";
+import { device } from "../app/device";
+import { useCompact } from "../app/layout";
 import { useT } from "../i18n";
 import { DashButton, type ButtonSize } from "./basics";
 import { CameraScanSheet } from "./CameraScanSheet";
 import { cameraSupported } from "./cameraScan";
+import { ScanScreen } from "./ScanScreen";
 
 export type QrSourcesProps = {
   testIds: { camera: string; screen: string; screenCancel: string; image: string };
@@ -20,8 +25,6 @@ export type QrSourcesProps = {
   /** Icons alone, each named by its tooltip and accessible name. */
   compact?: boolean;
   disabled?: boolean;
-  /** Opens the camera at once (the compact layout's Scan action led here). */
-  autoOpen?: boolean;
   onCodes: (texts: string[]) => void;
   /** Runs as the camera sheet opens: the screen drops a popup under way. */
   onCameraOpen?: () => void;
@@ -47,11 +50,45 @@ function useCameraPresent(ask: boolean): boolean {
   return present;
 }
 
-export function QrSources({ testIds, primary = false, size = "small", fill = false, compact = false, disabled = false, autoOpen = false, onCodes, onCameraOpen, onImage, screen }: QrSourcesProps) {
+export function QrSources(props: QrSourcesProps) {
+  return useCompact() ? <PhoneScan {...props} /> : <WindowSources {...props} />;
+}
+
+/** The phone's one Scan button and the scanner it opens. */
+function PhoneScan({ testIds, primary = false, disabled = false, onCodes, onCameraOpen }: QrSourcesProps) {
   const t = useT();
-  const supported = cameraSupported();
-  const [camera, setCamera] = useState(() => autoOpen && supported);
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="qr-sources is-phone" role="group" aria-label={t("components.qrSources.group")}>
+      <DashButton type="button" variant={primary ? "filledBlue" : "tintedBlue"} size="medium" data-testid={testIds.camera} disabled={disabled} onClick={() => {
+        onCameraOpen?.();
+        setOpen(true);
+      }}>
+        <CameraIcon />
+        <span className="qr-source-label">{t("components.scanner.title")}</span>
+      </DashButton>
+      {open && (
+        <ScanScreen
+          testId={`${testIds.camera}-screen`}
+          onClose={() => setOpen(false)}
+          onCodes={(texts) => {
+            onCodes(texts);
+            return null;
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function WindowSources({ testIds, primary = false, size = "small", fill = false, compact = false, disabled = false, onCodes, onCameraOpen, onImage, screen: offered }: QrSourcesProps) {
+  const t = useT();
+  const native = device.info.capabilities.nativeScan;
+  const supported = native || cameraSupported();
+  const [camera, setCamera] = useState(false);
+  const nativeScan = () => void device.scan().then((codes) => codes && onCodes(codes));
   const present = useCameraPresent(primary && supported);
+  const screen = device.info.capabilities.screenCapture ? offered : null;
   const source = (testId: string, icon: ReactNode, label: string, onClick: () => void, filled = false, enabled = !disabled) => (
     <DashButton type="button" variant={filled ? "filledBlue" : compact ? "tintedGray" : "tintedBlue"} size={size} data-testid={testId} disabled={!enabled} title={compact ? label : undefined} onClick={onClick}>
       {icon}
@@ -63,7 +100,9 @@ export function QrSources({ testIds, primary = false, size = "small", fill = fal
       {supported &&
         source(testIds.camera, <CameraIcon />, t("components.qrSources.camera"), () => {
           onCameraOpen?.();
-          setCamera(true);
+          // A phone's own scanner where the shell has one; the web camera sheet otherwise.
+          if (native) nativeScan();
+          else setCamera(true);
         }, primary && present)}
       {screen &&
         (screen.capturing
@@ -81,7 +120,7 @@ const icon = (paths: ReactNode) => (
   </svg>
 );
 
-function CameraIcon() {
+export function CameraIcon() {
   return icon(
     <>
       <path d="M3.5 6.5h2.5l1.25-1.75h5.5L14 6.5h2.5a1 1 0 0 1 1 1v7.75a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1V7.5a1 1 0 0 1 1-1Z" />

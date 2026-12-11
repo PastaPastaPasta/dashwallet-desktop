@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "device",
+  "description": "The device the app runs on and its native calls (app/device.ts): haptics, the share sheet, the system bars, maps and notifications. Granted to the main window only.",
+  "windows": [
+    "main"
+  ],
+  "local": true,
+  "permissions": [
+    "allow-device-info",
+    "allow-device-haptic",
+    "allow-device-share",
+    "allow-device-set-status-bar",
+    "allow-device-open-maps",
+    "allow-device-notifications",
+    "allow-device-notify"
+  ]
+}

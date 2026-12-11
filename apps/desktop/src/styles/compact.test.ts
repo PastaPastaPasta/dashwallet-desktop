@@ -41,6 +41,15 @@ describe("the compact stylesheets", () => {
     expect(FILES).toContain("compact.css");
     expect(FILES).toContain("compact-core.css");
     expect(FILES).toContain("compact-history.css");
+    expect(FILES).toContain("compact-dashpay.css");
+    expect(FILES).toContain("compact-money.css");
+    expect(FILES).toContain("compact-polish.css");
+    expect(FILES).toContain("compact-explore.css");
+  });
+
+  it("are each imported after compact.css", () => {
+    const main = readFileSync(resolve(import.meta.dirname, "../main.tsx"), "utf8");
+    for (const f of FILES) expect(main.indexOf(`./styles/${f}`), f).toBeGreaterThanOrEqual(main.indexOf("./styles/compact.css"));
   });
 
   it("scopes every selector to the compact layout, so a regular window never matches one", () => {
@@ -57,5 +66,13 @@ describe("the compact stylesheets", () => {
 
   it("takes its colours from tokens", () => {
     expect(CSS).not.toMatch(/#[0-9a-fA-F]{3,6}\b|\brgba?\(|\bhsla?\(/);
+  });
+});
+
+describe("the compact stylesheets' order", () => {
+  it("loads every area's compact-*.css after compact.css", () => {
+    const main = readFileSync(resolve(import.meta.dirname, "../main.tsx"), "utf8");
+    const at = (f: string) => main.indexOf(`import "./styles/${f}";`);
+    for (const f of FILES.filter((x) => x !== "compact.css")) expect(at(f), f).toBeGreaterThan(at("compact.css"));
   });
 });

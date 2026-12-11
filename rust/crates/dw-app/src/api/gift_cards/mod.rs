@@ -641,6 +641,80 @@ pub struct GiftCardSecret {
     pin: Option<String>,
     #[serde(rename = "claimHost")]
     claim_host: Option<String>,
+    /// What a cashier scans, when the provider gives it.
+    barcode: Option<GiftBarcode>,
+}
+
+/// A barcode symbology a provider names for a card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum BarcodeFormat {
+    Code128,
+    Code39,
+    Code93,
+    Qr,
+    Pdf417,
+    Aztec,
+}
+
+/// A card's barcode: the renderer draws it from the content.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GiftBarcode {
+    format: BarcodeFormat,
+    content: String,
+}
+
+/// A barcode field a provider may send as a string, a number or something
+/// else: anything but a string or number reads as absent, so an unexpected
+/// shape never fails the order response it rides on.
+pub(super) fn lenient_barcode_field<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val: Option<serde_json::Value> = serde::Deserialize::deserialize(deserializer)?;
+    Ok(val.and_then(|v| match v {
+        serde_json::Value::String(s) => Some(s),
+        serde_json::Value::Number(n) if n.is_u64() || n.is_i64() => Some(n.to_string()),
+        _ => None,
+    }))
+}
+
+impl GiftBarcode {
+    /// A provider's barcode type (`code128`, `code-128`, `qr`…) and content.
+    pub(crate) fn new(kind: &str, content: &str) -> Option<Self> {
+        let kind: String = kind.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+        let format = match kind.as_str() {
+            "code128" => BarcodeFormat::Code128,
+            "code39" => BarcodeFormat::Code39,
+            "code93" => BarcodeFormat::Code93,
+            "qr" | "qrcode" => BarcodeFormat::Qr,
+            "pdf417" => BarcodeFormat::Pdf417,
+            "aztec" => BarcodeFormat::Aztec,
+            _ => return None,
+        };
+        let content = content.trim();
+        if content.is_empty() || content.chars().count() > 512 || content.chars().any(char::is_control) {
+            return None;
+        }
+        Some(Self { format, content: content.to_owned() })
+    }
+
+    /// PiggyCards' barcode link names its type and the card number:
+    /// `https://piggy.cards/index.php?route=tool/barcode&type=code-128&text=…`.
+    /// Read, never fetched.
+    pub(crate) fn from_piggy_link(link: &str) -> Option<Self> {
+        let url = reqwest::Url::parse(link.trim()).ok()?;
+        if url.scheme() != "https" || url.host_str() != Some("piggy.cards") {
+            return None;
+        }
+        let query: HashMap<_, _> = url.query_pairs().collect();
+        if query.get("route").map(|r| r.as_ref()) != Some("tool/barcode") {
+            return None;
+        }
+        let text: String = query.get("text")?.chars().filter(|c| *c != ' ' && *c != '-').collect();
+        Self::new(query.get("type")?, &text)
+    }
 }
 
 #[derive(Serialize, TS)]
@@ -713,6 +787,8 @@ pub struct CtxOrderDetails {
     card_number: Option<String>,
     card_pin: Option<String>,
     redeem_url: Option<String>,
+    /// What a cashier scans, once fulfilled and when CTX gives it.
+    barcode: Option<GiftBarcode>,
 }
 
 // --- Bitrefill types ---
@@ -1078,6 +1154,7 @@ impl<'a> Context<'a> {
                     claim_host: (c.claim_link.as_deref())
                         .and_then(claim_url)
                         .and_then(|url| url.domain().map(str::to_owned)),
+                    barcode: c.barcode_link.as_deref().and_then(GiftBarcode::from_piggy_link),
                 })
                 .collect()
         } else {
