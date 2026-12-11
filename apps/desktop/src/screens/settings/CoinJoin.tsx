@@ -35,9 +35,9 @@ const PRESETS: Partial<Record<FormField, number[]>> = {
   denomsHardCap: [100, 300, 500, 1_000, 5_000],
 };
 
-function presets(field: FormField, shown: number, [min, max]: [number, number]): number[] {
+function presets(field: FormField, kept: number[], [min, max]: [number, number]): number[] {
   const steps = (PRESETS[field] ?? []).filter((n) => n >= min && n <= max);
-  return Number.isSafeInteger(shown) && !steps.includes(shown) ? [...steps, shown].sort((a, b) => a - b) : steps;
+  return [...new Set([...steps, ...kept.filter(Number.isSafeInteger)])].sort((a, b) => a - b);
 }
 
 const range = (field: FormField, l: CoinJoinLimits): [number, number] =>
@@ -220,7 +220,7 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
                   data-testid={`settings-coinjoin-${field}`}
                   inputMode="numeric"
                   autoComplete="off"
-                  value={off ? saved.maxSessions : form[field]}
+                  value={text}
                   disabled={off}
                   aria-invalid={wrong === field ? true : undefined}
                   aria-describedby={hint ? `${id}-${field}-hint` : undefined}
@@ -235,7 +235,7 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
               <ChoiceOnPhone
                 key={field}
                 title={label}
-                choices={presets(field, Number(text), [min, max]).map((n) => ({ value: n, label: n.toLocaleString(), testId: `settings-coinjoin-${field}-${n}` }))}
+                choices={presets(field, [Number(text), Number(saved[field])], [min, max]).map((n) => ({ value: n, label: n.toLocaleString(), testId: `settings-coinjoin-${field}-${n}` }))}
                 current={Number(text)}
                 onPick={(n) => typed(String(n))}
                 note={hint ?? (field === "denomsGoal" ? CoinJoinText.inputsPerDenominationTip : undefined)}

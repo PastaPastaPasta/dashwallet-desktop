@@ -25,8 +25,8 @@ export function RegularOnly({ children }: { children: ReactNode }) {
   return useCompact() ? null : children;
 }
 
-const Chevron = () => (
-  <svg className="choice-row-chevron" viewBox="0 0 20 20" aria-hidden="true">
+const Chevron = ({ className }: { className: string }) => (
+  <svg className={className} viewBox="0 0 20 20" aria-hidden="true">
     <path d="m7.5 4 6 6-6 6" />
   </svg>
 );
@@ -91,7 +91,7 @@ export function ChoiceOnPhone<T>({
       >
         <span className="choice-row-title">{title}</span>
         <span className="choice-row-value">{value ?? chosen?.label}</span>
-        <Chevron />
+        <Chevron className="choice-row-chevron" />
       </button>
       {open && (
         <Sheet title={title} width="small" testId={`${testId}-sheet`} onClose={() => setOpen(false)}>
@@ -140,7 +140,6 @@ export function StepperOnPhone({
   value,
   min,
   max,
-  step = 1,
   onChange,
   testId,
   disabled = false,
@@ -151,7 +150,6 @@ export function StepperOnPhone({
   value: number;
   min: number;
   max: number;
-  step?: number;
   onChange: (value: number) => void;
   testId: string;
   disabled?: boolean;
@@ -172,7 +170,7 @@ export function StepperOnPhone({
         {note && <span className="stepper-row-note">{note}</span>}
       </span>
       <span className="stepper">
-        <button type="button" className="stepper-button" data-testid={`${testId}-less`} aria-label={t("components.stepper.less", { name: title })} disabled={disabled || shown <= min} onClick={() => move(-step)}>
+        <button type="button" className="stepper-button" data-testid={`${testId}-less`} aria-label={t("components.stepper.less", { name: title })} disabled={disabled || shown <= min} onClick={() => move(-1)}>
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <path d="M5 10h10" />
           </svg>
@@ -180,7 +178,7 @@ export function StepperOnPhone({
         <output className="stepper-value" data-testid={`${testId}-value`} aria-live="polite">
           {shown.toLocaleString()}
         </output>
-        <button type="button" className="stepper-button" data-testid={`${testId}-more`} aria-label={t("components.stepper.more", { name: title })} disabled={disabled || shown >= max} onClick={() => move(step)}>
+        <button type="button" className="stepper-button" data-testid={`${testId}-more`} aria-label={t("components.stepper.more", { name: title })} disabled={disabled || shown >= max} onClick={() => move(1)}>
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <path d="M5 10h10M10 5v10" />
           </svg>
@@ -231,9 +229,7 @@ export function FoldOnPhone({
           {note && <span className="fold-row-note">{note}</span>}
         </span>
         {value && <span className="fold-row-value">{value}</span>}
-        <svg className="fold-row-chevron" viewBox="0 0 20 20" aria-hidden="true">
-          <path d="m7.5 4 6 6-6 6" />
-        </svg>
+        <Chevron className="fold-row-chevron" />
       </button>
       {open && (
         <Sheet title={title} width="small" testId={`${testId}-sheet`} onClose={close}>

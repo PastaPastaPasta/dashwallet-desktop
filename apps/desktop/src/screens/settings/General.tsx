@@ -251,13 +251,11 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
       {/* A phone has the profile at the top of More. */}
       <RegularOnly>
         <SettingsDashPayCard />
-      </RegularOnly>
-      <RegularOnly>
-      <SettingsCard title={t("settings.general.comingSoon")} testId="settings-not-yet">
-        <NotYetRow testId="settings-notifications" title={t("settings.general.notifications")} why={t("settings.general.notificationsWhy")} />
-        {device.info.capabilities.launchAtLogin && <NotYetRow testId="settings-start-on-login" title={t("settings.general.startOnLogin")} why={t("settings.general.startOnLoginWhy")} />}
-        <NotYetRow testId="settings-proxy" title={t("settings.general.proxy")} why={t("settings.general.proxyWhy")} />
-      </SettingsCard>
+        <SettingsCard title={t("settings.general.comingSoon")} testId="settings-not-yet">
+          <NotYetRow testId="settings-notifications" title={t("settings.general.notifications")} why={t("settings.general.notificationsWhy")} />
+          {device.info.capabilities.launchAtLogin && <NotYetRow testId="settings-start-on-login" title={t("settings.general.startOnLogin")} why={t("settings.general.startOnLoginWhy")} />}
+          <NotYetRow testId="settings-proxy" title={t("settings.general.proxy")} why={t("settings.general.proxyWhy")} />
+        </SettingsCard>
       </RegularOnly>
       <SettingsCard title={t("settings.general.resetCard")} testId="settings-reset-card">
         <Done text={resetDone ? OptionsText.resetDone : null} testId="settings-reset-done" />
@@ -382,7 +380,10 @@ function DustCard() {
         title={t("settings.general.dustThreshold")}
         choices={dustChoices(current ?? DEFAULT_DUST).map((n) => ({ value: n, label: t("settings.general.dustDuffs", { amount: n.toLocaleString() }), testId: `settings-dust-${n}` }))}
         current={current ?? DEFAULT_DUST}
-        onPick={(n) => void apply(n)}
+        onPick={(n) => {
+          setTurning(true);
+          void apply(n).finally(() => setTurning(null));
+        }}
         disabled={!on || turning !== null}
         testId="settings-dust-row"
       >

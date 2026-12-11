@@ -84,6 +84,13 @@ export class LinkOpener extends Model {
       this.changed();
     }
   }
+
+  /** Forgets a failure shown (a phone's list it was tapped in has closed). */
+  clear() {
+    if (this.failed === null) return;
+    this.failed = null;
+    this.changed();
+  }
 }
 
 /** Support and the project's pages, opened in the browser by Rust (the renderer has no opener). */
@@ -217,7 +224,11 @@ export function AboutTab() {
           </CompactOnly>
         </div>
       </SettingsCard>
-      {licenses && <Licenses onBack={() => setLicenses(false)} />}
+      {licenses && (
+        <CompactOnly>
+          <Licenses onBack={() => setLicenses(false)} />
+        </CompactOnly>
+      )}
       <ProjectLinksCard />
       {support && <SupportSheet onClose={() => setSupport(false)} />}
     </>

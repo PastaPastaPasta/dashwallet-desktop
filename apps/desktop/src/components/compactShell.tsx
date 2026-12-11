@@ -49,7 +49,7 @@ function ProfileButton({ wallet, chip, walletDashPay }: { wallet: WalletSummary 
       type="button"
       className="compact-icon-button compact-profile"
       data-testid="compact-profile"
-      aria-label={name ? t("shell.toolbar.myProfileNamed", { name: `@${name}` }) : t("shell.toolbar.myProfile")}
+      aria-label={chip.kind === "registering" ? t("shell.toolbar.registering") : name ? t("shell.toolbar.myProfileNamed", { name: `@${name}` }) : t("shell.toolbar.myProfile")}
       onClick={() => {
         device.haptic("selection");
         navigate(chip.kind === "registering" ? "joinDashPay" : "profile");

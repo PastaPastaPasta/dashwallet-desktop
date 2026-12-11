@@ -20,7 +20,7 @@ import { walletAvatarLetter } from "../format/walletName";
 import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { Avatar } from "./contacts/Avatar";
-import { LinkOpener, SupportSheet } from "./settings/About";
+import { FailedLink, LinkOpener, SupportSheet } from "./settings/About";
 
 export interface MoreProps {
   wallet: WalletSummary | undefined;
@@ -220,7 +220,11 @@ function MoreRow({ row }: { row: Row }) {
           <span className="more-row-title">{row.title}</span>
           {row.hint && <span className="more-row-hint">{row.hint}</span>}
         </span>
-        {row.value && <span className="more-row-value">{row.value}</span>}
+        {row.value && (
+          <span className="more-row-value">
+            <bdi>{row.value}</bdi>
+          </span>
+        )}
         {!!row.badge && <span className="toolbar-badge more-row-badge">{badgeText(row.badge)}</span>}
         {row.kind === "external" ? <External /> : row.kind !== "action" && <Chevron />}
       </button>
@@ -246,16 +250,21 @@ function Group({ id, title, rows }: { id: string; title?: string; rows: Row[] })
   );
 }
 
-/** The hub's first card: the DashPay profile once there is one, else the way to join, once. */
-function ProfileCard({ wallet, chip }: { wallet: WalletSummary | undefined; chip: ChipState }) {
+/** The hub's first card: the DashPay profile once there is one (or the status that would say so is
+ * still loading), else the way to join, once. */
+/** Whether More's profile row leads to the profile, not to Join: a username (or one in contest), or a
+ * status that proves nothing yet about one (startup, loading). */
+const hasProfile = (chip: ChipState, joined: boolean) => (joined && chip?.kind !== "registering") || chip?.kind === "identity" || chip?.kind === "contest";
+
+function ProfileCard({ wallet, chip, joined }: { wallet: WalletSummary | undefined; chip: ChipState; joined: boolean }) {
   const t = useT();
-  const named = chip?.kind === "identity" ? chip.username : chip?.kind === "contest" || chip?.kind === "registering" ? chip.label : null;
-  const joined = chip?.kind === "identity";
-  const title = named ? `@${named}` : joined ? t("routes.profile") : t("routes.joinDashPay");
-  const hint = joined ? t("shell.mobile.more.profileOpen") : chip ? t("shell.mobile.more.profilePending") : t("shell.mobile.more.profileJoin");
+  const named = chip === null ? null : chip.kind === "identity" ? chip.username : chip.label;
+  const profile = hasProfile(chip, joined);
+  const title = named ? `@${named}` : profile ? t("routes.profile") : t("routes.joinDashPay");
+  const hint = profile ? t("shell.mobile.more.profileOpen") : chip?.kind === "registering" ? t("shell.mobile.more.profilePending") : t("shell.mobile.more.profileJoin");
   return (
-    <button type="button" className="more-profile" data-testid={joined ? "more-profile" : "more-joinDashPay"} onClick={() => navigate(joined ? "profile" : "joinDashPay")}>
-      {joined ? (
+    <button type="button" className="more-profile" data-testid={profile ? "more-profile" : "more-joinDashPay"} onClick={() => navigate(profile ? "profile" : "joinDashPay")}>
+      {chip?.kind === "identity" ? (
         <Avatar letters={walletAvatarLetter(named ?? wallet?.name ?? "?")} size="pane" identity={chip.identity} own walletId={wallet?.walletId} />
       ) : (
         <span className="more-profile-join" aria-hidden="true">
@@ -291,6 +300,8 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   }, [masternodes.shown]);
   const sectionTitle = section === "settings" ? t("routes.settings") : section === "tools" ? t("routes.tools") : t("shell.mobile.more.help");
   useSubPage(section !== null, sectionTitle, () => setOpenSection(null));
+  // A link that failed to open is about the list it was tapped in.
+  useEffect(() => opener.clear(), [opener, section]);
   // A list's pages come back to the list: a page opened from it leaves it open under the page.
   const open = (s: Section) => () => {
     device.haptic("selection");
@@ -359,7 +370,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const searchable: { rows: Row[]; within?: string }[] = [
     {
       rows: [
-        joined
+        hasProfile(chip, joined)
           ? { id: "profile", title: t("routes.profile"), hint: t("shell.mobile.more.profileOpen"), icon: ICONS.profile, run: () => navigate("profile") }
           : { id: "joinDashPay", title: t("routes.joinDashPay"), hint: t("shell.mobile.more.profileJoin"), icon: ICONS.profile, run: () => navigate("joinDashPay") },
         ...usernames,
@@ -388,20 +399,20 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
       )
     : [];
 
-  const advancedBadge = advanced ? 0 : masternodes.shown ? masternodes.badge : 0;
+  const advancedBadge = !advanced && masternodes.shown ? masternodes.badge : 0;
   const advancedId = "more-advanced-rows";
 
   return (
     <main className="page page-more" data-testid="page-more" data-section={section ?? undefined}>
       <div className="page-column">
+        {opener.failed && (
+          <p className="form-problem" role="alert" data-testid="more-link-failed">
+            {opener.failed.url === null ? t("onboarding.error.generic") : <FailedLink url={opener.failed.url} />}
+          </p>
+        )}
         {section !== null ? (
           <div className="more-list" data-testid={`more-list-${section}`}>
             <Group id={section} rows={section === "settings" ? settingsRows : section === "tools" ? toolsRows : helpRows} />
-            {section === "help" && opener.failed && (
-              <p className="form-problem" role="alert" data-testid="more-help-link-failed">
-                {opener.failed.url ?? t("onboarding.error.generic")}
-              </p>
-            )}
           </div>
         ) : (
           <>
@@ -443,7 +454,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
               <>
                 <section className="more-section" data-testid="more-group-profile" aria-label={t("shell.mobile.more.dashpay")}>
                   <div className="more-group more-profile-group">
-                    <ProfileCard wallet={wallet} chip={chip} />
+                    <ProfileCard wallet={wallet} chip={chip} joined={joined} />
                     <ul className="more-group-rows" role="list">
                       {usernames.map((r) => (
                         <MoreRow key={r.id} row={r} />
@@ -459,7 +470,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
                     className="more-advanced-toggle"
                     data-testid="more-advanced-toggle"
                     aria-expanded={advanced}
-                    aria-controls={advancedId}
+                    aria-controls={advanced ? advancedId : undefined}
                     onClick={() => {
                       device.haptic("selection");
                       setAdvanced(!advanced);

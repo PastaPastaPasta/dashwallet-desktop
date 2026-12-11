@@ -36,6 +36,16 @@ test("the hub: Join first, the everyday group, the wallet, Advanced folded; noth
   expect(errors).toEqual([]);
 });
 
+test("the profile card never offers Join while DashPay is still starting, nor for a username in contest", async ({ page }) => {
+  for (const scenario of ["dashpay-starting", "dashpay-contest-pending"]) {
+    await openPhone(page, scenario);
+    await tab(page, "more");
+    await expect(page.getByTestId("more-joinDashPay"), scenario).toHaveCount(0);
+    await page.getByTestId("more-profile").tap();
+    await expect(page.getByTestId("page-profile"), scenario).toBeVisible();
+  }
+});
+
 test("Advanced opens in one tap, and stays open after a reload", async ({ page }) => {
   await openPhone(page);
   await tab(page, "more");
@@ -145,7 +155,7 @@ test("General: each choice is a row with its value that opens a sheet, and the p
   const language = page.getByTestId("settings-language-row");
   await expect(language).toContainText("System (English)");
   await page.getByTestId("settings-show-masternodes-row").tap();
-  await expect(page.getByTestId("settings-show-masternodes-row-sheet")).toContainText("More ▸ Advanced");
+  await expect(page.getByTestId("settings-show-masternodes-row-sheet")).toContainText("Auto shows it");
   await page.goBack();
   await noSideways(page);
 });
