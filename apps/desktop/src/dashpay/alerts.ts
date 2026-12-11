@@ -31,7 +31,7 @@ export function progressOffer(newIdentity: boolean, info: Pick<DeviceInfo, "mobi
 }
 
 /** Reads whether notifications are allowed, without asking, so a refusal shows OK. */
-export async function readPermission(): Promise<void> {
+async function readPermission(): Promise<void> {
   if (device.info.capabilities.notifications) permission = await device.notifications(false);
 }
 

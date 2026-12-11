@@ -548,12 +548,6 @@
   white-space: nowrap;
 }
 
-[data-layout="compact"] .contact-activity-rows .tx-row-trailing {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-}
-
 /* Tabular figures give the minus a digit's width, which parts it from the number; each amount here
  * stands alone at the row's end, so its figures are proportional. */
 [data-layout="compact"] .contact-activity-rows .tx-row-amount {
@@ -711,13 +705,13 @@
   grid-column: 2;
 }
 
-/* Private funding: one status row (ready, or what it waits for); the checks fold under it. */
 /* Shielded funds that are ready are good news the privacy step already gives: a phone's pitch keeps
  * only a readiness that is not there yet. */
 [data-layout="compact"] .join-shielded-readiness[data-ready="true"] {
   display: none;
 }
 
+/* Private funding: one status row (ready, or what it waits for); the checks fold under it. */
 [data-layout="compact"] .join-shielded-readiness {
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr);
@@ -1509,10 +1503,7 @@
   row-gap: var(--dw-space-xxs);
 }
 
-[data-layout="compact"] .profile-tokens[data-state="empty"] > .card-title {
-  grid-column: 1;
-}
-
+[data-layout="compact"] .profile-tokens[data-state="empty"] > .card-title,
 [data-layout="compact"] .profile-tokens[data-state="empty"] > .tokens-empty {
   grid-column: 1;
 }

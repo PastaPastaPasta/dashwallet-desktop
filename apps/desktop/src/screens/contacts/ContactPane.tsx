@@ -353,7 +353,7 @@ function Activity({ contact, pane }: { contact: string; pane: PaneContext }) {
         ) : (
           <ul className="tx-group-rows contact-activity-rows">
             {items.map((item) => (
-              <ActivityRow key={`${item.txid}:${item.direction}`} item={item} ctx={ctx} when={(d) => detailDate(d, ctx.locale)} />
+              <ActivityRow key={`${item.txid}:${item.direction}`} item={item} ctx={ctx} />
             ))}
           </ul>
         ))}
@@ -372,23 +372,25 @@ function Activity({ contact, pane }: { contact: string; pane: PaneContext }) {
   );
 }
 
-/** A payment with the contact; a tap opens its transaction. `when` writes its time; `fiat` adds
- * its value under the amount. */
-function ActivityRow({ item, ctx, when, fiat = false }: { item: ContactActivityItem; ctx: RowContext; when: (d: Date) => string; fiat?: boolean }) {
+const activityDate = (item: ContactActivityItem) => (item.timestamp === null ? null : new Date(item.timestamp * 1000));
+
+/** A payment with the contact; a tap opens its transaction. `byDay`: the row sits under its day,
+ * so it says only its time, and its value under the amount. */
+function ActivityRow({ item, ctx, byDay = false }: { item: ContactActivityItem; ctx: RowContext; byDay?: boolean }) {
   const t = useT();
   const row = activityRow(item);
-  const at = item.timestamp === null ? null : new Date(item.timestamp * 1000);
+  const at = activityDate(item);
   return (
     <li className="tx-row-item">
       <button type="button" className="tx-row" data-testid="contact-activity-row" data-txid={item.txid} onClick={() => (item.source === "core" ? ui.set({ detail: item.txid }) : item.coreTxid ? ui.set({ detail: item.coreTxid }) : navigate("activity"))}>
         <Icon id={item.direction === "sent" ? "txSent" : "txReceived"} size={30} className="tx-row-icon" />
         <span className="tx-row-text">
           <span className="tx-row-title">{row.title}</span>
-          <span className="tx-row-subtitle">{row.pending ? t("contacts.activity.pending") : at ? when(at) : ""}</span>
+          <span className="tx-row-subtitle">{row.pending ? t("contacts.activity.pending") : at ? (byDay ? timeOfDay(at, ctx.locale) : detailDate(at, ctx.locale)) : ""}</span>
         </span>
         <span className="tx-row-trailing">
           <AmountText className="tx-row-amount" text={ctx.display.compact(row.signed, true)} unitName={ctx.display.name} />
-          {fiat && <FiatLine fiat={ctx.fiat} duffs={row.signed} hidden={ctx.discreet} className="tx-row-fiat" testId="contact-activity-fiat" />}
+          {byDay && <FiatLine fiat={ctx.fiat} duffs={row.signed} hidden={ctx.discreet} className="tx-row-fiat" testId="contact-activity-fiat" />}
         </span>
       </button>
     </li>
@@ -401,7 +403,7 @@ function ActivityByDay({ items, ctx }: { items: ContactActivityItem[]; ctx: RowC
   const id = useId();
   return (
     <div className="contact-activity-days">
-      {groupByDay(items, (i) => (i.timestamp === null ? null : new Date(i.timestamp * 1000))).map((d) => {
+      {groupByDay(items, activityDate).map((d) => {
         const key = d.day ? dayKey(d.day) : "undated";
         return (
           <div key={key} className="contact-activity-day" role="group" aria-labelledby={`${id}-${key}`} data-testid={`contact-activity-day-${key}`}>
@@ -410,7 +412,7 @@ function ActivityByDay({ items, ctx }: { items: ContactActivityItem[]; ctx: RowC
             </h4>
             <ul className="tx-group-rows contact-activity-rows">
               {d.items.map((item) => (
-                <ActivityRow key={`${item.txid}:${item.direction}`} item={item} ctx={ctx} when={(at) => timeOfDay(at, ctx.locale)} fiat />
+                <ActivityRow key={`${item.txid}:${item.direction}`} item={item} ctx={ctx} byDay />
               ))}
             </ul>
           </div>

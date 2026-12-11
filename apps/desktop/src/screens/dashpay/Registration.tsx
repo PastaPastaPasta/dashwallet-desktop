@@ -442,36 +442,26 @@ function CostLines({
   }
   if (!quote.data || !wiz.quoteStands(quote.dataUpdatedAt)) return <p className="registration-line">{REG_COPY.confirm.quoting}</p>;
   const model = confirmModel(quote.data, inputs.amount, voteFor, wiz.fromShielded && known(pools.shielded) ? pools.shielded : null, inputs.discreet);
-  // A phone leads with what the name gets and its price, with the network fee after it.
-  if (compact && phoneOffer(quote.data, undefined))
-    return (
-      <>
-        <OfferLines walletId={walletId} quote={quote.data} voteFor={voteFor} inputs={inputs} />
-        {model.shortfall && (
-          <p className="registration-line registration-problem" data-testid="registration-shortfall">
-            {model.shortfall}
-          </p>
-        )}
-        {block !== null && (
-          <p className="registration-line registration-problem" data-testid="registration-shielded-block">
-            {block}
-          </p>
-        )}
-      </>
-    );
   return (
     <>
-      <p className="registration-fee">
-        <span>{REG_COPY.confirm.fee}</span>
-        <span className="registration-fee-amount" data-testid="registration-fee">
-          {model.cost}
-        </span>
-      </p>
-      {model.lines.map((line) => (
-        <p key={line} className="registration-line">
-          {line}
-        </p>
-      ))}
+      {/* A phone leads with what the name gets and its price, with the network fee after it. */}
+      {compact && phoneOffer(quote.data, undefined) ? (
+        <OfferLines walletId={walletId} quote={quote.data} voteFor={voteFor} inputs={inputs} />
+      ) : (
+        <>
+          <p className="registration-fee">
+            <span>{REG_COPY.confirm.fee}</span>
+            <span className="registration-fee-amount" data-testid="registration-fee">
+              {model.cost}
+            </span>
+          </p>
+          {model.lines.map((line) => (
+            <p key={line} className="registration-line">
+              {line}
+            </p>
+          ))}
+        </>
+      )}
       {model.shortfall && (
         <p className="registration-line registration-problem" data-testid="registration-shortfall">
           {model.shortfall}
@@ -496,6 +486,15 @@ function OfferLines({ walletId, quote, voteFor, inputs }: { walletId: string; qu
   if (!offer) return null;
   const O = REG_COPY.confirm.offer;
   const value = (duffs: number, testId: string) => <FiatLine fiat={fiat} duffs={duffs} hidden={inputs.discreet} className="registration-offer-fiat" testId={testId} />;
+  const row = (label: string, duffs: number, testId: string, total = false) => (
+    <div className={total ? "registration-offer-row is-total" : "registration-offer-row"}>
+      <dt>{label}</dt>
+      <dd data-testid={testId}>
+        {inputs.amount(duffs)}
+        {value(duffs, `${testId}-fiat`)}
+      </dd>
+    </div>
+  );
   return (
     <div className="registration-offer" data-testid="registration-offer">
       <p className="registration-offer-gets">{O.gets}</p>
@@ -511,20 +510,8 @@ function OfferLines({ walletId, quote, voteFor, inputs }: { walletId: string; qu
         </p>
       )}
       <dl className="registration-offer-rows">
-        <div className="registration-offer-row">
-          <dt>{O.networkFee}</dt>
-          <dd data-testid="registration-network-fee">
-            {inputs.amount(offer.feeDuffs)}
-            {value(offer.feeDuffs, "registration-network-fee-fiat")}
-          </dd>
-        </div>
-        <div className="registration-offer-row is-total">
-          <dt>{O.total}</dt>
-          <dd data-testid="registration-total">
-            {inputs.amount(offer.totalDuffs)}
-            {value(offer.totalDuffs, "registration-total-fiat")}
-          </dd>
-        </div>
+        {row(O.networkFee, offer.feeDuffs, "registration-network-fee")}
+        {row(O.total, offer.totalDuffs, "registration-total", true)}
       </dl>
       {quote.contested && (
         <p className="registration-offer-contested" data-testid="registration-confirm-contested">

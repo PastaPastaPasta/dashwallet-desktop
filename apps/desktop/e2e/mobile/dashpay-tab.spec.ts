@@ -11,6 +11,8 @@ import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
 /** Mainnet with a USD price: the screens show fiat. */
 const PRICED = "&mainnetLook=1";
 
+const notified = (page: Page) => page.evaluate(() => (window as { __dwNotified?: unknown[] }).__dwNotified);
+
 async function noOverflow(page: Page) {
   await settle(page);
   expect(await horizontalOverflow(page)).toEqual([]);
@@ -73,8 +75,8 @@ test.describe("a contact's page", () => {
     const days = page.locator('[data-testid^="contact-activity-day-"]');
     expect(await days.count()).toBeGreaterThan(1);
     const row = page.getByTestId("contact-activity-row").first();
-    await expect(row.locator(".tx-row-subtitle")).toHaveText(/^\d{1,2}:\d\d\s?(AM|PM)$/);
     const sub = row.locator(".tx-row-subtitle");
+    await expect(sub).toHaveText(/^\d{1,2}:\d\d\s?(AM|PM)$/);
     expect(await sub.evaluate((el) => el.getClientRects().length)).toBe(1);
     await expect(row.getByTestId("contact-activity-fiat")).toHaveText(/^(< )?\$\d/);
     await noOverflow(page);
@@ -177,12 +179,12 @@ test.describe("Let me know when it's done", () => {
     await register(page);
     await page.getByTestId("registration-screen").getByRole("button", { name: "Let me know when it's done" }).tap();
     await expect(page.getByTestId("hero")).toBeVisible();
-    expect(await page.evaluate(() => (window as { __dwNotified?: unknown[] }).__dwNotified)).toEqual([]);
+    expect(await notified(page)).toEqual([]);
     await page.evaluate(() => {
       const d = window.__dwFixture!.world.dashpay.registrations.at(-1)!.draft;
       while (window.__dwFixture!.advanceRegistration(d));
     });
-    await expect.poll(() => page.evaluate(() => (window as { __dwNotified?: unknown[] }).__dwNotified)).toEqual([
+    await expect.poll(() => notified(page)).toEqual([
       { title: "Your username is ready", body: "@satoshi42 is yours. Friends can now find you and pay you by name." },
     ]);
   });
@@ -207,7 +209,7 @@ test("a contact request that arrives is an OS notification naming the person", a
     },
     { ivan: IDENTITY.ivan, alice: IDENTITY.alice },
   );
-  await expect.poll(() => page.evaluate(() => (window as { __dwNotified?: unknown[] }).__dwNotified)).toEqual([
+  await expect.poll(() => notified(page)).toEqual([
     { title: "New contact request", body: "Ivan wants to add you as a contact." },
   ]);
 });
