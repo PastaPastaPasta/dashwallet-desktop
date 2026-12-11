@@ -3,6 +3,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useBackend } from "../api/queries";
+import { device } from "../app/device";
 import { IS_MAC } from "../app/sidebar";
 import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
@@ -11,6 +12,14 @@ import { CameraScanModel, grabFrame, type CameraState } from "./cameraScan";
 import { Sheet } from "./sheet";
 
 const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
+
+/** Where this OS lets the app use the camera again. */
+function deniedKey() {
+  const os = device.info.os;
+  if (os === "ios") return "components.camera.deniedIos";
+  if (os === "android") return "components.camera.deniedAndroid";
+  return IS_MAC ? "components.camera.deniedMac" : IS_WINDOWS ? "components.camera.deniedWindows" : "components.camera.deniedLinux";
+}
 
 /** The camera's live preview; `onCodes` gets the first frame's codes, as an image's. */
 export function CameraScanSheet({ testId, onClose, onCodes }: { testId: string; onClose: () => void; onCodes: (texts: string[]) => void }) {
@@ -91,14 +100,14 @@ export function CameraScanSheet({ testId, onClose, onCodes }: { testId: string; 
   );
 }
 
-function CameraMessage({ state, testId }: { state: CameraState; testId: string }) {
+export function CameraMessage({ state, testId }: { state: CameraState; testId: string }) {
   const t = useT();
   let title: string;
   let detail: string | null = null;
   switch (state.kind) {
     case "denied":
       title = t("components.camera.denied");
-      detail = t(IS_MAC ? "components.camera.deniedMac" : IS_WINDOWS ? "components.camera.deniedWindows" : "components.camera.deniedLinux");
+      detail = t(deniedKey());
       break;
     case "noCamera":
       title = t("components.camera.noCamera");

@@ -7,7 +7,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, 
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
 import { useCompact } from "../app/layout";
 import { mark } from "../app/startup";
-import { navigate, openPayForm, ui, useUi } from "../app/ui";
+import { navigate, openPayForm, openScanner, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
@@ -279,7 +279,7 @@ function HeroFiat({ fiat, duffs, hidden }: { fiat: Fiat; duffs: number; hidden: 
 const SHORTCUTS: { id: string; icon: UsedIcon; title: () => string; run: ((transfer: () => void) => void) | null; why?: () => string; layout?: "compact" | "regular" }[] = [
   { id: "receive", icon: "shortcutReceive", title: () => t("home.shortcuts.receive"), run: () => navigate("receive") },
   { id: "send", icon: "shortcutSend", title: () => t("home.shortcuts.send"), run: () => openPayForm() },
-  { id: "scan", icon: "shortcutScanQR", title: () => t("home.shortcuts.scan"), run: () => openPayForm({ payScan: true }), layout: "compact" },
+  { id: "scan", icon: "shortcutScanQR", title: () => t("home.shortcuts.scan"), run: openScanner, layout: "compact" },
   { id: "transfer", icon: "transfer", title: () => t("transfer.shortcut"), run: (transfer) => transfer() },
   { id: "backup", icon: "shortcutBackup", title: () => t("home.shortcuts.backup"), run: () => navigate("settings", { settingsTab: "backups" }), layout: "regular" },
 ];

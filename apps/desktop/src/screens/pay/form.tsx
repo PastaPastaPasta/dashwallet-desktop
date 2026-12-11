@@ -8,6 +8,7 @@ import { errorMessage } from "../../api/backend";
 import { keys, useBackend, useBalance } from "../../api/queries";
 import { navigate, ui } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
+import { AmountInput } from "../../components/AmountInput";
 import { AmountText, DashButton } from "../../components/basics";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../../fiat/entry";
 import type { useDisplay } from "../../format/display";
@@ -512,17 +513,16 @@ export function AmountFields({
     >
       {(p) => (
         <span className="amount-entry">
-          <input
+          <AmountInput
             {...p}
-            ref={inputRef}
+            inputRef={inputRef}
             data-testid="pay-amount"
             value={fiat.value}
-            inputMode="decimal"
             autoComplete="off"
             placeholder={fiat.placeholder}
-            onChange={(e) => {
+            onValue={(text) => {
               max.clearError();
-              fiat.onChange(e.target.value);
+              fiat.onChange(text);
             }}
           />
           <FiatToggle entry={fiat} shown={shown} testId="pay-amount-toggle" />

@@ -11,6 +11,8 @@ import { EMPTY, walletListGate, walletReadyToOpen } from "../components/emptySta
 import { EmptyState, LoadingState } from "../components/history";
 import { SwitchingCard } from "../components/networkPicker";
 import { SheetLayer, useLayeredSheet } from "../components/sheet";
+import { ScanScreen } from "../components/ScanScreen";
+import { routeScanned } from "./scanRoute";
 import { chipState, Sidebar, sidebarJoins, StatusBar, Toolbar } from "../components/shell";
 import { CompactTopBar, MoneySheet, TabBar } from "../components/compactShell";
 import { MorePage } from "../screens/More";
@@ -257,6 +259,8 @@ function WalletChrome({
   const more = useUi((s) => s.more) && compact;
   const stackDepth = usePageStack().length;
   const [money, setMoney] = useState(false);
+  const scanning = useUi((s) => s.scanner);
+  const backend = useBackend();
   useEffect(() => {
     if (!compact) setMoney(false);
   }, [compact]);
@@ -343,7 +347,8 @@ function WalletChrome({
             />
             )}
           </div>
-          {money && compact && <MoneySheet swap onClose={() => setMoney(false)} />}
+          {money && compact && wallet && <MoneySheet walletId={wallet.walletId} swap onClose={() => setMoney(false)} />}
+          {scanning && wallet && <ScanScreen onCodes={(texts) => routeScanned(backend, network.dirName, texts)} onClose={() => ui.set({ scanner: false })} />}
         </SheetLayer.Provider>
       </div>
       {/* Sheets opened inside the shell (Pay, Receive): above it, below onboarding, which covers it (U-02 D31). */}

@@ -36,6 +36,8 @@ export const components = {
     denied: "DashPay Desktop is not allowed to use the camera.",
     deniedMac: "Turn on DashPay Desktop in System Settings ▸ Privacy & Security ▸ Camera, then try again.",
     deniedWindows: "Turn on camera access for desktop apps in Settings ▸ Privacy & security ▸ Camera, then try again.",
+    deniedIos: "Allow camera access in Settings ▸ DashPay ▸ Camera, then try again.",
+    deniedAndroid: "Allow camera access in Settings ▸ Apps ▸ DashPay ▸ Permissions, then try again.",
     deniedLinux: "If DashPay Desktop runs in a sandbox such as Flatpak or Snap, allow it to use the camera in your system's settings, then try again.",
     noCamera: "No camera was found.",
     noCameraDetail: "Connect a camera and try again, or open or paste an image of the QR code instead.",
@@ -45,6 +47,24 @@ export const components = {
     unsupportedDetail: "This system's web view has no camera support. Open or paste an image of the QR code instead.",
     paused: "The camera is off.",
     pausedDetail: "It turned off when DashPay Desktop went into the background.",
+  },
+  /** The phone's full-screen scanner (ScanScreen). */
+  scanner: {
+    title: "Scan QR code",
+    hint: "Point the camera at a QR code",
+    paste: "Paste",
+    image: "Choose image",
+    torchOn: "Turn on the flashlight",
+    torchOff: "Turn off the flashlight",
+    nothingToPaste: "There is no text on the clipboard.",
+    noCode: "No QR code was found in this image.",
+    unknown: "This code is not a Dash payment, a contact or an app link.",
+  },
+  /** The amount keypad on a phone (AmountInput). */
+  keypad: {
+    label: "Amount keypad",
+    delete: "Delete",
+    point: "Decimal point",
   },
   copy: {
     copied: "Copied",

@@ -21,6 +21,10 @@ export interface DeviceCapabilities {
   biometrics: boolean;
   /** A system back gesture or button (Android back, iOS edge swipe): the shell routes it to history. */
   systemBack: boolean;
+  /** A desktop's screen to read a QR code from (the OS region picker); a phone has none. */
+  screenCapture: boolean;
+  /** Clipboard text can be read on request (Paste beside a field). */
+  pasteText: boolean;
 }
 
 export interface DeviceInfo {
@@ -43,6 +47,8 @@ export interface DeviceBridge {
   share?(content: ShareContent): Promise<"shared" | "cancelled">;
   /** Opens the OS scanner; the codes read, or `null` when the user closed it. */
   scan?(): Promise<string[] | null>;
+  /** The clipboard's text (a native clipboard plugin). */
+  pasteText?(): Promise<string>;
 }
 
 function osFromAgent(agent: string, touchPoints: number): DeviceOs {
@@ -57,7 +63,7 @@ function osFromAgent(agent: string, touchPoints: number): DeviceOs {
 }
 
 /** The facts the web view itself can tell, before (or without) a native bridge. */
-export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<Navigator, "share" | "vibrate" | "maxTouchPoints">>): DeviceInfo {
+export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<Navigator, "share" | "vibrate" | "maxTouchPoints" | "clipboard">>): DeviceInfo {
   const forced = new URLSearchParams(search).get("device");
   const os = forced === "ios" || forced === "android" ? forced : osFromAgent(agent, nav?.maxTouchPoints ?? 0);
   const mobile = os === "ios" || os === "android";
@@ -70,6 +76,8 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
       nativeScan: false,
       biometrics: false,
       systemBack: mobile,
+      screenCapture: !mobile,
+      pasteText: typeof nav?.clipboard?.readText === "function",
     },
   };
 }
@@ -109,6 +117,16 @@ export const device = {
       return true;
     } catch {
       return false;
+    }
+  },
+  /** The clipboard's text, `null` when there is none or it may not be read. */
+  async pasteText(): Promise<string | null> {
+    if (!bridge.info.capabilities.pasteText) return null;
+    try {
+      const text = bridge.pasteText ? await bridge.pasteText() : await nav!.clipboard!.readText();
+      return text.trim() || null;
+    } catch {
+      return null;
     }
   },
   /** The OS scanner's codes, `null` when closed; only where `capabilities.nativeScan`. */

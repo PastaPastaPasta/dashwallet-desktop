@@ -46,22 +46,37 @@ export function useCompact(): boolean {
 /** The on-screen keyboard's height as `--keyboard-inset` on <html> (0 when closed), from the visual
  * viewport: the compact shell shrinks by it, so a pinned action and the focused field stay above the
  * keyboard on iOS too, whose web view lays out under it. A field that gains focus scrolls into view
- * once the keyboard has opened. */
+ * once the keyboard has opened. The app's own amount keypad (components/AmountInput.tsx) is a
+ * keyboard too: its height adds in through `setKeypadInset`, so the shell makes room for it the
+ * same way. */
+let systemInset = 0;
+let keypadInset = 0;
+let applyInset: (() => void) | null = null;
+
+export function setKeypadInset(px: number) {
+  keypadInset = Math.max(0, Math.round(px));
+  applyInset?.();
+}
+
 export function installKeyboardInset(win: Window = window) {
   const viewport = win.visualViewport;
-  if (!viewport) return;
   const root = win.document.documentElement;
   let inset = 0;
-  const update = () => {
-    // Under 80 px is a browser bar or rounding, not a keyboard.
-    const next = Math.max(0, Math.round(win.innerHeight - viewport.height - viewport.offsetTop));
-    // A pinch zoom shrinks the visual viewport too: only an unzoomed one has a keyboard under it.
-    const value = next > 80 && Math.abs(viewport.scale - 1) < 0.01 && layoutClass() === "compact" ? next : 0;
+  applyInset = () => {
+    const value = systemInset + keypadInset;
     if (value === inset) return;
     inset = value;
     if (value) root.style.setProperty("--keyboard-inset", `${value}px`);
     else root.style.removeProperty("--keyboard-inset");
     if (value) revealFocus(win.document);
+  };
+  if (!viewport) return;
+  const update = () => {
+    // Under 80 px is a browser bar or rounding, not a keyboard.
+    const next = Math.max(0, Math.round(win.innerHeight - viewport.height - viewport.offsetTop));
+    // A pinch zoom shrinks the visual viewport too: only an unzoomed one has a keyboard under it.
+    systemInset = next > 80 && Math.abs(viewport.scale - 1) < 0.01 && layoutClass() === "compact" ? next : 0;
+    applyInset?.();
   };
   viewport.addEventListener("resize", update);
   viewport.addEventListener("scroll", update);

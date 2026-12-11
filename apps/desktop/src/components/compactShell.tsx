@@ -8,7 +8,9 @@ import type { WalletSummary } from "../api/generated/types";
 import type { WalletDashPayInfo } from "../api/queries";
 import { device } from "../app/device";
 import { goBack, openKey, usePageStack, type StackKey } from "../app/navigation";
-import { navigate, openPayForm, ui, useUi, type SettingsTab, type ToolsTab } from "../app/ui";
+import { useBackend } from "../api/queries";
+import { navigate, openPayForm, openScanner, ui, useUi, type SettingsTab, type ToolsTab } from "../app/ui";
+import { transferFor } from "../transfer/model";
 import { useT, type Translate } from "../i18n";
 import { EyeIcon } from "./basics";
 import { badgeText, BellIcon, WalletSwitcher, type ChipState } from "./shell";
@@ -204,10 +206,11 @@ export function TabBar({ joined, requests, moreBadge, onMoney }: { joined: boole
 
 // ------------------------------------------------------------------ money actions
 
-type MoneyAction = { id: string; icon: ReactNode; tone: "receive" | "send" | "scan" | "swap"; title: string; hint: string; run: () => void };
+type MoneyAction = { id: string; icon: ReactNode; tone: "receive" | "send" | "scan" | "swap" | "transfer"; title: string; hint: string; run: () => void };
 
-export function MoneySheet({ swap, onClose }: { swap: boolean; onClose: () => void }) {
+export function MoneySheet({ walletId, swap, onClose }: { walletId: string; swap: boolean; onClose: () => void }) {
   const t = useT();
+  const b = useBackend();
   const actions: MoneyAction[] = [
     { id: "send", tone: "send", icon: <path d="M12 19V5m-6 6 6-6 6 6" />, title: t("shell.mobile.money.send"), hint: t("shell.mobile.money.sendHint"), run: () => openPayForm() },
     { id: "receive", tone: "receive", icon: <path d="M12 5v14m-6-6 6 6 6-6" />, title: t("shell.mobile.money.receive"), hint: t("shell.mobile.money.receiveHint"), run: () => navigate("receive") },
@@ -217,7 +220,19 @@ export function MoneySheet({ swap, onClose }: { swap: boolean; onClose: () => vo
       icon: <path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5M4 12h16" />,
       title: t("shell.mobile.money.scan"),
       hint: t("shell.mobile.money.scanHint"),
-      run: () => openPayForm({ payScan: true }),
+      run: openScanner,
+    },
+    {
+      id: "transfer",
+      tone: "transfer",
+      icon: <path d="M7 4.5v15m0 0-3.5-3.5M7 19.5l3.5-3.5M17 19.5v-15m0 0-3.5 3.5M17 4.5l3.5 3.5" />,
+      title: t("shell.mobile.money.transfer"),
+      hint: t("shell.mobile.money.transferHint"),
+      run: () => {
+        // Home holds the Transfer sheet: it opens there, over the balances it moves.
+        navigate("home");
+        transferFor(b, walletId).start(undefined);
+      },
     },
     ...(swap
       ? [{ id: "swap", tone: "swap" as const, icon: <path d="M5 8.5h13m-3.5-3.5L18 8.5 14.5 12M19 15.5H6m3.5 3.5L6 15.5 9.5 12" />, title: t("shell.mobile.money.swap"), hint: t("shell.mobile.money.swapHint"), run: () => navigate("swap") }]
