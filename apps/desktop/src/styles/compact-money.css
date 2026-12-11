@@ -2075,3 +2075,30 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* ------------------------------------------------------------------ dark surface levels */
+
+/* In dark, a transaction's sheet and Transfer's are the sheet surface and their groups one step up
+   (the shell's three levels); in light they stay the canvas with white groups. */
+[data-layout="compact"][data-theme="dark"] .sheet:is([data-testid="tx-detail"], [data-testid="transfer-sheet"]) {
+  background: var(--ph-surface-sheet);
+}
+
+[data-layout="compact"][data-theme="dark"] :is([data-testid="tx-detail"] :is(.card-l1, .tx-detail-links, .tx-actions > .sheet-actions), [data-testid="transfer-sheet"] .transfer-ends) {
+  background: var(--ph-surface-raised);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-layout="compact"]:not([data-theme="light"]) .sheet:is([data-testid="tx-detail"], [data-testid="transfer-sheet"]) {
+    background: var(--ph-surface-sheet);
+  }
+
+  [data-layout="compact"]:not([data-theme="light"]) :is([data-testid="tx-detail"] :is(.card-l1, .tx-detail-links, .tx-actions > .sheet-actions), [data-testid="transfer-sheet"] .transfer-ends) {
+    background: var(--ph-surface-raised);
+  }
+}
+
+/* Scan: with the camera off, the way back to it is the one line; the crossed-out camera says the rest. */
+[data-layout="compact"] .scan-middle [data-testid$="-denied"] .camera-scan-message-title {
+  display: none;
+}
