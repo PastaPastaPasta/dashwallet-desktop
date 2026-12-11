@@ -334,13 +334,15 @@ test.describe("disabled reasons are visible and described", () => {
     return (await text.textContent())!.trim();
   }
 
-  test("Shielded's actions, Finish included, are described by the syncing text", async ({ page }) => {
+  test("Shielded's actions are described by the syncing text, and a proved lock waits for it", async ({ page }) => {
     const syncing = "Shielded is still syncing. Try again when it finishes.";
     await page.goto(fixtureUrl("shielded-syncing-pending", "light"));
     await page.getByTestId("hero-amount").waitFor();
+    // A proved lock waits for the sync by itself: pending, with no Finish to describe.
     await page.getByTestId("breakdown-shielded").click();
-    expect(await reasonOf(page, "pending-finish")).toContain(syncing);
-    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("pending-row")).toHaveAttribute("data-state", "pending");
+    await expect(page.getByTestId("pending-finish")).toHaveCount(0);
+    await page.getByTestId("balance-info-sheet").locator(".sheet-close").click();
     for (const route of ["coreToShielded", "shieldedToCore"] as const) {
       await openTransfer(page, route);
       for (const id of ["transfer-max", "transfer-continue"]) expect(await reasonOf(page, id)).toContain(syncing);

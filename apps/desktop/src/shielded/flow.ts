@@ -711,13 +711,34 @@ export class ShieldedFlow extends Model {
     await this.run({ maxDuffs: 1, maxCredits: "0" });
   }
 
+  /** A quiet finish running (`finishQuietly`): the user's own calls wait for it, nothing else shows it. */
+  private quiet: Promise<unknown> | null = null;
+
+  get quietRunning(): boolean {
+    return this.quiet !== null;
+  }
+
+  /** The flow is the user's now (a call, its sheet, a result not seen yet): no quiet finish starts. */
+  get quietBlocked(): boolean {
+    return this.running || this.quiet !== null || this.open || this.unseen;
+  }
+
   /** The wallet's own finish of the lock `txid`, with no sheet and no prompt: `resume`'s call under
    * a grant the vault issues with no credential. `needsUser` where it would ask (the pending line's
-   * Finish then asks), `busy` while another call runs. Only a call that ran settles. */
-  async finishQuietly(txid: string): Promise<QuietFinish<ShieldOutcome>> {
-    if (this.running) return { kind: "busy" };
-    this.running = true;
+   * Finish then asks), `busy` while the flow is the user's. Leaves the flow's step, result and
+   * `running` alone; the user's own calls wait for it. Only a call that ran settles. */
+  finishQuietly(txid: string): Promise<QuietFinish<ShieldOutcome>> {
+    if (this.quietBlocked) return Promise.resolve({ kind: "busy" });
+    const call = this.quietCall(txid);
+    this.quiet = call;
     this.changed();
+    return call.finally(() => {
+      this.quiet = null;
+      this.changed();
+    });
+  }
+
+  private async quietCall(txid: string): Promise<QuietFinish<ShieldOutcome>> {
     let ran = false;
     try {
       const grant = await this.grants.obtainQuietly(platformOp({ maxDuffs: 1, maxCredits: "0" }), this.walletId);
@@ -725,22 +746,22 @@ export class ShieldedFlow extends Model {
       ran = true;
       try {
         return { kind: "ran", outcome: await this.api.resumeShield(this.walletId, txid, grant.id) };
-      } catch (e) {
+      } finally {
+        // Single use: spent by the call, or dropped if the call never redeemed it.
         this.grants.revoke(grant);
-        throw e;
       }
     } catch (error) {
       return { kind: "refused", error, ran };
     } finally {
-      this.running = false;
       if (ran) shieldedSettled();
-      this.changed();
     }
   }
 
   /** Confirm: the quote's grant, then the call (one at a time). `confirmUnrecorded`: the user
    * confirmed going on while the wallet holds a spend whose record was lost (DEC-1057). */
   async run(grant: GrantRequest, confirmUnrecorded = false, coinSet?: string, optimistic?: OptimisticShieldedMove | null): Promise<void> {
+    // A quiet finish of the wallet's own runs first: the call waits for it, never beside it.
+    while (this.quiet) await this.quiet.catch(() => undefined);
     const request = this.request;
     if (this.running || request === null) return;
     let ran = false;

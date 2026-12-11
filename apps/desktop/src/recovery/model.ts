@@ -173,7 +173,8 @@ export type RecoveryState =
   | { kind: "idle" }
   | { kind: "running" }
   | { kind: "failed"; error: unknown; retry: Action }
-  | { kind: "done"; text: string };
+  /** `recover`: a recover's note, which Home's Recover line says in place of its own. */
+  | { kind: "done"; text: string; recover?: boolean };
 
 /** What happened to one lock in this session. */
 export type RowResult = LockFinish;
@@ -243,7 +244,7 @@ export function pendingView(
   const details: CardAction[] = all.length > 1 ? ["details"] : [];
   if (locks.length === 0 && line === null && details.length === 0) return null;
   const actions: CardAction[] =
-    state.kind === "running" ? [] : state.kind === "failed" && line ? ["retry"] : ready.length === 1 ? ["finish", ...details] : ready.length > 1 ? ["finishAll", "details"] : unanswered.length > 0 ? ["checkAgain", ...details] : details;
+    state.kind === "running" ? [] : state.kind === "failed" && line ? ["retry", "dismiss"] : ready.length === 1 ? ["finish", ...details] : ready.length > 1 ? ["finishAll", "details"] : unanswered.length > 0 ? ["checkAgain", ...details] : details;
   if (state.kind === "done") actions.push("dismiss");
   return { locks, unanswered, line, actions, lock: ready.length === 1 ? ready[0] : null };
 }
@@ -274,7 +275,7 @@ export function attentionView(
   if (recoverable.length === 0) return null;
   const total = recoverable.reduce((n, l) => n + BigInt(l.remainingCredits), 0n);
   // A recover that moved nothing says why in place of the line, its Recover kept.
-  const text = state.kind === "done" ? state.text : recoverable.length === 1 ? RECOVERY_COPY.leftOne(duffs(creditsToDuffs(String(total)))) : RECOVERY_COPY.leftSeveral(recoverable.length, duffs(creditsToDuffs(String(total))));
+  const text = state.kind === "done" && state.recover ? state.text : recoverable.length === 1 ? RECOVERY_COPY.leftOne(duffs(creditsToDuffs(String(total)))) : RECOVERY_COPY.leftSeveral(recoverable.length, duffs(creditsToDuffs(String(total))));
   // Off on mainnet in this version: no Recover anywhere.
   const one = recoverable.length === 1 && !mainnet;
   return { kind: "recoverable", text, action: one ? "recover" : "details", lock: one ? recoverable[0] : null };
@@ -349,8 +350,6 @@ export class RecoveryModel extends Model {
   /** The recover waiting for the user's confirmation. */
   asking: RecoverAsk | null = null;
   readonly grants: GrantModel;
-  /** How the card formats an amount, for a finish's done line; set by the card. */
-  duffs: ((d: number) => string) | null = null;
   /** A Finish's call has been pending for a second. */
   readonly preparing = new Preparing(() => this.changed());
 
@@ -406,13 +405,13 @@ export class RecoveryModel extends Model {
     }
     if (quote?.kind === "finished") {
       notifySettled();
-      return this.#set({ kind: "done", text: RECOVERY_COPY.sheet.recoverFinished });
+      return this.#set({ kind: "done", text: RECOVERY_COPY.sheet.recoverFinished, recover: true });
     }
     const note: RecoverNote = quote?.kind === "tooSmall" ? { kind: "tooSmall", credits: quote.credits } : quote?.kind === "notApplied" ? refusalNote(quote.error) : { kind: "failed" };
     this.notes.set(key, note);
     // The quote may have changed what is listed (a fresh too-small value).
     if (note.kind === "tooSmall") notifySettled();
-    this.#set({ kind: "done", text: recoverNoteText(note, duffs) });
+    this.#set({ kind: "done", text: recoverNoteText(note, duffs), recover: true });
   }
 
   /** The user confirmed: the recover runs under a grant of exactly the quoted credits. */
@@ -504,11 +503,11 @@ export class RecoveryModel extends Model {
       // Checking may have gone through; a refusal before the signature did not.
       const note: RecoverNote = got.value.kind === "notApplied" ? refusalNote(got.value.error) : { kind: "checking" };
       this.notes.set(key, note);
-      return { kind: "done", text: recoverNoteText(note, String) };
+      return { kind: "done", text: recoverNoteText(note, String), recover: true };
     } catch (error) {
       const note: RecoverNote = isAppError(error) ? refusalNote(error.code) : { kind: "failed" };
       this.notes.set(key, note);
-      return { kind: "done", text: recoverNoteText(note, String) };
+      return { kind: "done", text: recoverNoteText(note, String), recover: true };
     }
   }
 

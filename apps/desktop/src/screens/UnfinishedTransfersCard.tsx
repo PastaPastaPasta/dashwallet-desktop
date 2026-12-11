@@ -39,7 +39,7 @@ import {
 } from "../recovery/model";
 import { SHIELDED_COPY as S, shieldedErrorText, shieldedFor, type ShieldedFlow } from "../shielded/flow";
 import { shieldedSyncing, shieldedWait, shieldedWaitText } from "../shielded/syncing";
-import { finishableFunds, pendingFinisherFor, type PendingKind, type PendingTransfer, type UserFinish } from "../transfer/pendingFinish";
+import { LATE_MS, pendingFinisherFor, type PendingKind, type PendingTransfer, type UserFinish } from "../transfer/pendingFinish";
 import { shieldedRoute, transferFor } from "../transfer/model";
 import { preparingText } from "../transfer/preparing";
 import { usePlatformHold } from "./PlatformMoveSheet";
@@ -73,6 +73,7 @@ function useFlows(walletId: string) {
 export function PendingTransfersDriver({ walletId }: { walletId: string }) {
   const client = useQueryClient();
   const { finisher } = useFlows(walletId);
+  useModel(finisher);
   const status = useShieldedStatus(walletId);
   const fundsRead = usePendingPlatformFunds(walletId);
   const s = status.isError ? null : (status.data ?? null);
@@ -80,7 +81,9 @@ export function PendingTransfersDriver({ walletId }: { walletId: string }) {
   const funds = fundsRead.isError ? null : (fundsRead.data ?? null);
   const shieldReady = s !== null && s.active && s.ready && !shieldedSyncing(s);
   useEffect(() => finisher.update({ shields, funds, shieldReady }), [finisher, shields, funds, shieldReady]);
-  const waiting = (shields?.length ?? 0) + finishableFunds(funds).length > 0;
+  // Only a transfer still on its way changes by itself: one that failed, waits for the user or is
+  // Checking waits for an action, and the events of that action read the lists again.
+  const waiting = finisher.transfers.some((p) => p.state === "pending");
   useEffect(() => {
     if (!waiting) return;
     const id = setInterval(() => {
@@ -105,20 +108,28 @@ function usePending(walletId: string) {
 }
 
 /** What is on its way to each balance, in duffs, for its row's caption: what goes on by itself or waits
- * for the user's Finish. What failed, may already have landed, or is late says so on Home instead. */
-export function usePendingAmounts(walletId: string): Record<Pool, number> {
+ * for the user's Finish. What failed, may already have landed, or is late says so on Home instead.
+ * `present`: any transfer to that balance at all, so a quiet row shows for as long as one is listed. */
+export function usePendingAmounts(walletId: string): { amounts: Record<Pool, number>; present: Record<Pool, boolean> } {
   const { transfers, restored } = usePending(walletId);
-  const out: Record<Pool, number> = { shielded: 0, platform: 0 };
-  for (const p of transfers) if (p.state === "pending" || p.state === "needsUser") out[p.kind] += p.duffs;
-  for (const l of restoredPending(restored)) out[lockPool(l.kind)] += l.duffs;
-  return out;
+  const amounts: Record<Pool, number> = { shielded: 0, platform: 0 };
+  const present: Record<Pool, boolean> = { shielded: false, platform: false };
+  for (const p of transfers) {
+    present[p.kind] = true;
+    if (p.state === "pending" || p.state === "needsUser") amounts[p.kind] += p.duffs;
+  }
+  for (const l of restoredPending(restored)) {
+    present[lockPool(l.kind)] = true;
+    amounts[lockPool(l.kind)] += l.duffs;
+  }
+  return { amounts, present };
 }
 
 /** Why a Finish the user taps can't run now: the flow runs another call, holds a result not seen yet
  * (a finish would replace it), or Shielded is still syncing. `null` when it can. */
 function finishWhy(kind: PendingKind, shielded: ShieldedFlow, fund: PlatformFundFlow, syncing: string | null): string | null {
   const flow = kind === "shielded" ? shielded : fund;
-  if (flow.running) return kind === "shielded" ? S.card.why.busy : F.card.busy;
+  if (flow.running || flow.quietRunning) return kind === "shielded" ? S.card.why.busy : F.card.busy;
   if (flow.unseen) return kind === "shielded" ? S.unseen : F.unseen;
   return kind === "shielded" ? syncing : null;
 }
@@ -126,10 +137,7 @@ function finishWhy(kind: PendingKind, shielded: ShieldedFlow, fund: PlatformFund
 /** The visible flow's run of a finish, as the finisher records it: `null` when the user cancelled. */
 async function visibleFinish(kind: PendingKind, txid: string, shielded: ShieldedFlow, fund: PlatformFundFlow): Promise<UserFinish | null> {
   const flow = kind === "shielded" ? shielded : fund;
-  if (flow.running) {
-    void flow.resume(txid);
-    return null;
-  }
+  if (flow.running) return null;
   await flow.resume(txid);
   if (flow.step === "refused") return { kind: "refused", error: flow.error, ran: true };
   if (flow.step !== "done") return null;
@@ -216,12 +224,25 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
 }
 
 interface AttentionLine {
+  /** React's key: unique per line. */
+  key: string;
   id: string;
   text: string;
   action: string;
   disabled?: boolean;
   why?: string | null;
   run: () => void;
+}
+
+/** Draws again when the first of `times` (ms) passes. */
+function useLateTick(times: number[]) {
+  const [, tick] = useState(0);
+  const next = Math.min(...times.filter((t) => t > Date.now()));
+  useEffect(() => {
+    if (!Number.isFinite(next)) return;
+    const id = setTimeout(() => tick((n) => n + 1), next - Date.now());
+    return () => clearTimeout(id);
+  }, [next]);
 }
 
 /** Home's lines for what needs the user, and the sheets their actions open. */
@@ -232,9 +253,6 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
   const model = recoveryFor(backend, walletId);
   useModel(model);
   const fmt = useFormats(network, "compact");
-  useEffect(() => {
-    model.duffs = fmt.duffs;
-  }, [model, fmt.duffs]);
   const [details, setDetails] = useState(false);
   const status = useShieldedStatus(walletId);
   const errorText = (e: unknown) => shieldedErrorText(e, fmt.credits, fmt.duffs, undefined, shieldedWait(status.data));
@@ -260,6 +278,7 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
     const why = finishWhy(p.kind, shielded, fund, shieldedWaitText(s));
     const amount = fmt.duffs(p.duffs);
     lines.push({
+      key: `${p.kind}:${p.txid}`,
       id: `pending-${p.state}`,
       text: ATTENTION[p.state](p.kind, amount),
       action: p.state === "failed" ? t("transfer.pending.tryAgain") : p.state === "checking" ? S.card.checkAgain : S.card.finish,
@@ -277,12 +296,27 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
       recover: () => restoredLine.lock && void model.askRecover(restoredLine.lock, fmt.duffs),
       details: () => setDetails(true),
     };
-    lines.push({ id: `restored-${restoredLine.kind}`, text: restoredLine.text, action: actionLabel(restoredLine.action), disabled: model.running, run: run[restoredLine.action] ?? (() => undefined) });
+    lines.push({ key: `restored-${restoredLine.kind}`, id: `restored-${restoredLine.kind}`, text: restoredLine.text, action: actionLabel(restoredLine.action), disabled: model.running, run: run[restoredLine.action] ?? (() => undefined) });
   }
-  if (shielded.unseen) lines.push({ id: "shielded-unseen", text: S.unseen, action: S.show, run: () => (showRoute === "send" ? shielded.begin("send") : transfer.start(showRoute)) });
-  if (fund.unseen) lines.push({ id: "platform-fund-unseen", text: F.unseen, action: F.show, run: () => transfer.start("coreToPlatform") });
-  if (move.unseen) lines.push({ id: "platform-move-unseen", text: M.unseen, action: M.show, run: () => transfer.start("platformToCore") });
-  if (checkFailed) lines.push({ id: "platform-move-why", text: M.check.failed, action: M.check.again, run: () => void activity.refetch() });
+  // A restore's transfer the user left unfinished past its time: Home asks once, with Finish (Details for several).
+  const late = restoredPending(restored).filter((l) => l.state === "ready" && Date.now() - finisher.seenAt(`restored:${lockKey(l)}`) >= LATE_MS);
+  useLateTick(restoredPending(restored).filter((l) => l.state === "ready").map((l) => finisher.seenAt(`restored:${lockKey(l)}`) + LATE_MS));
+  if (late.length > 0 && !restoredLine) {
+    const total = late.reduce((n, l) => n + l.duffs, 0);
+    const kind: PendingKind = late.every((l) => lockPool(l.kind) === "platform") ? "platform" : "shielded";
+    lines.push({
+      key: "restored-late",
+      id: "restored-late",
+      text: ATTENTION.late(kind, fmt.duffs(total)),
+      action: late.length === 1 ? actionLabel("finish") : actionLabel("details"),
+      disabled: model.running,
+      run: () => (late.length === 1 ? void model.finish(late[0]) : setDetails(true)),
+    });
+  }
+  if (shielded.unseen) lines.push({ key: "shielded-unseen", id: "shielded-unseen", text: S.unseen, action: S.show, run: () => (showRoute === "send" ? shielded.begin("send") : transfer.start(showRoute)) });
+  if (fund.unseen) lines.push({ key: "platform-fund-unseen", id: "platform-fund-unseen", text: F.unseen, action: F.show, run: () => transfer.start("coreToPlatform") });
+  if (move.unseen) lines.push({ key: "platform-move-unseen", id: "platform-move-unseen", text: M.unseen, action: M.show, run: () => transfer.start("platformToCore") });
+  if (checkFailed) lines.push({ key: "platform-move-why", id: "platform-move-why", text: M.check.failed, action: M.check.again, run: () => void activity.refetch() });
 
   return (
     <>
@@ -291,7 +325,7 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
       {lines.length > 0 && (
         <section className="platform-card card-l1 transfer-attention" data-testid="transfer-attention">
           {lines.map((l) => (
-            <p key={l.id} className="platform-card-text transfer-attention-line" data-testid={l.id} role="status">
+            <p key={l.key} className="platform-card-text transfer-attention-line" data-testid={l.id} role="status">
               <span className="transfer-attention-text">{l.text}</span>
               <DashButton variant="tintedBlue" size="small" data-testid={`${l.id}-action`} disabled={l.disabled} why={l.why ?? null} onClick={l.run}>
                 {l.action}

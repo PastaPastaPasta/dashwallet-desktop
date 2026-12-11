@@ -1,13 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PendingPlatformFund, PendingShield, PlatformFundOutcome, ShieldOutcome } from "../api/generated/types";
 import type { QuietFinish } from "../shielded/flow";
-import { LATE_MS, MAX_TRIES, PendingFinisher, RETRY_MS, type PendingInputs, type QuietFinisher } from "./pendingFinish";
+import { LATE_MS, MAX_TRIES, NEEDS_USER_RECHECK_MS, PendingFinisher, RETRY_MS, type PendingInputs, type QuietFinisher, type SeenStore } from "./pendingFinish";
 
 const appError = (code: string) => Object.assign(new Error(code), { code, data: null, __appError: true });
 
 function fakeFlow<T>(answer: (txid: string) => QuietFinish<T>) {
   const flow = {
-    running: false,
+    quietBlocked: false,
     calls: [] as string[],
     finishQuietly: vi.fn(async (txid: string) => {
       flow.calls.push(txid);
@@ -22,11 +22,22 @@ const fundApplied: QuietFinish<PlatformFundOutcome> = { kind: "ran", outcome: { 
 const shield = (o: Partial<PendingShield> = {}): PendingShield => ({ txid: "a", duffs: 100_000_000, proved: true, consumptionUnknown: false, ...o });
 const fund = (o: Partial<PendingPlatformFund> = {}): PendingPlatformFund => ({ txid: "f", duffs: 50_000_000, proved: true, consumptionUnknown: false, state: "ready", ...o });
 
-function setup(shieldAnswer: (txid: string) => QuietFinish<ShieldOutcome> = () => applied, fundAnswer: (txid: string) => QuietFinish<PlatformFundOutcome> = () => fundApplied) {
+const made: PendingFinisher[] = [];
+afterEach(() => {
+  for (const f of made.splice(0)) f.dispose();
+  vi.useRealTimers();
+});
+
+function memoryStore(seen: Record<string, number> = {}): SeenStore & { seen: Record<string, number> } {
+  return { seen, load: () => ({ ...seen }), save: (s) => Object.assign(seen, s) };
+}
+
+function setup(shieldAnswer: (txid: string) => QuietFinish<ShieldOutcome> = () => applied, fundAnswer: (txid: string) => QuietFinish<PlatformFundOutcome> = () => fundApplied, store: SeenStore = memoryStore()) {
   let now = 1_000_000;
   const shielded = fakeFlow(shieldAnswer);
   const platform = fakeFlow(fundAnswer);
-  const finisher = new PendingFinisher({ shielded, platform }, () => now);
+  const finisher = new PendingFinisher({ shielded, platform }, () => now, store);
+  made.push(finisher);
   const update = async (i: Partial<PendingInputs>) => {
     finisher.update({ shields: [], funds: [], shieldReady: true, ...i });
     await vi.waitFor(() => undefined);
@@ -95,10 +106,25 @@ describe("safety", () => {
   it("never asks for a credential: where the vault would ask, the transfer waits for the user", async () => {
     const { shielded, update, advance, finisher } = setup(() => ({ kind: "needsUser" }));
     await update({ shields: [shield()] });
-    advance(RETRY_MS * 10);
+    advance(RETRY_MS);
     await update({ shields: [shield()] });
     expect(shielded.calls).toEqual(["a"]);
     expect(finisher.transfers[0].state).toBe("needsUser");
+  });
+
+  it("checks again now and then whether the vault would now issue a grant (a signing window opened), spending no try", async () => {
+    let answer: QuietFinish<ShieldOutcome> = { kind: "needsUser" };
+    const { shielded, update, advance } = setup(() => answer);
+    await update({ shields: [shield()] });
+    for (let i = 0; i < MAX_TRIES + 1; i++) {
+      advance(NEEDS_USER_RECHECK_MS);
+      await update({ shields: [shield()] });
+    }
+    expect(shielded.calls).toHaveLength(MAX_TRIES + 2);
+    answer = applied;
+    advance(NEEDS_USER_RECHECK_MS);
+    await update({ shields: [shield()] });
+    expect(shielded.calls).toHaveLength(MAX_TRIES + 3);
   });
 
   it("shows a refusal as failed and never retries it by itself", async () => {
@@ -133,7 +159,7 @@ describe("safety", () => {
 
   it("never runs while the flow runs another call (one lock is never applied twice at once)", async () => {
     const { shielded, update } = setup();
-    shielded.running = true;
+    shielded.quietBlocked = true;
     await update({ shields: [shield()] });
     expect(shielded.calls).toEqual([]);
   });
@@ -158,6 +184,60 @@ describe("safety", () => {
     expect(finisher.transfers[0].state).toBe("late");
   });
 
+  it("counts its time from when this device first saw it, across a restart", async () => {
+    const store = memoryStore();
+    const first = setup(undefined, undefined, store);
+    await first.update({ shields: [shield({ proved: false })] });
+    const relaunched = new PendingFinisher({ shielded: fakeFlow(() => applied), platform: fakeFlow(() => fundApplied) }, () => 1_000_000 + LATE_MS, store);
+    made.push(relaunched);
+    relaunched.update({ shields: [shield({ proved: false })], funds: [], shieldReady: true });
+    expect(relaunched.transfers[0].state).toBe("late");
+  });
+
+  it("keeps what it knew when a list reads empty for a while (the engine loading its journal)", async () => {
+    const { shielded, update, advance, finisher } = setup(() => ({ kind: "ran", outcome: { txid: "a", state: { kind: "notApplied", error: "x" } } }));
+    await update({ shields: [shield()] });
+    await update({ shields: [] });
+    advance(RETRY_MS * 10);
+    await update({ shields: [shield()] });
+    expect(shielded.calls).toEqual(["a"]);
+    expect(finisher.transfers[0].state).toBe("failed");
+  });
+
+  it("tries again when its time comes, with no new read (a refetch can hand back the same list)", async () => {
+    vi.useFakeTimers();
+    const shielded = fakeFlow<ShieldOutcome>(() => ({ kind: "ran", outcome: { txid: "a", state: { kind: "proofWaiting" } } }));
+    const finisher = new PendingFinisher({ shielded, platform: fakeFlow(() => fundApplied) }, () => Date.now());
+    made.push(finisher);
+    const same = { shields: [shield()], funds: [], shieldReady: true };
+    finisher.update(same);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shielded.calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    expect(shielded.calls).toHaveLength(2);
+  });
+
+  it("turns late when its time passes, with no new read", async () => {
+    vi.useFakeTimers();
+    const finisher = new PendingFinisher({ shielded: fakeFlow(() => applied), platform: fakeFlow(() => fundApplied) }, () => Date.now());
+    made.push(finisher);
+    const seen = vi.fn();
+    finisher.subscribe(seen);
+    finisher.update({ shields: [shield({ proved: false })], funds: [], shieldReady: true });
+    seen.mockClear();
+    await vi.advanceTimersByTimeAsync(LATE_MS);
+    expect(seen).toHaveBeenCalled();
+    expect(finisher.transfers[0].state).toBe("late");
+  });
+
+  it("a flow the user holds never starves the other flow's finish", async () => {
+    const { shielded, platform, update } = setup();
+    shielded.quietBlocked = true;
+    await update({ shields: [shield()], funds: [fund()] });
+    expect(shielded.calls).toEqual([]);
+    expect(platform.calls).toEqual(["f"]);
+  });
+
   it("keeps a failed manual try as failed, and never tries again by itself", async () => {
     const { shielded, update, advance, finisher } = setup(() => ({ kind: "needsUser" }));
     await update({ shields: [shield()] });
@@ -166,6 +246,15 @@ describe("safety", () => {
     advance(RETRY_MS * 10);
     await update({ shields: [shield()] });
     expect(shielded.calls).toEqual(["a"]);
+  });
+
+  it("never takes a refusal after the call ran for one that can pass later", async () => {
+    const { shielded, update, advance, finisher } = setup(() => ({ kind: "refused", error: appError("platform.unavailable"), ran: true }));
+    await update({ shields: [shield()] });
+    advance(RETRY_MS * 10);
+    await update({ shields: [shield()] });
+    expect(shielded.calls).toEqual(["a"]);
+    expect(finisher.transfers[0].state).toBe("failed");
   });
 
   it("keeps the tries when a list read fails (no reset into a retry loop)", async () => {
@@ -177,9 +266,9 @@ describe("safety", () => {
     expect(shielded.calls).toEqual(["a"]);
   });
 
-  it("shows no add this version can't finish as pending", async () => {
+  it("shows no add this version can't finish, or Platform refused, as pending", async () => {
     const { update, finisher, platform } = setup();
-    await update({ funds: [fund({ state: "tooSmall" }), fund({ txid: "u", state: "unsupported" })] });
+    await update({ funds: [fund({ state: "tooSmall" }), fund({ txid: "u", state: "unsupported" }), fund({ txid: "r", state: "recoverable" }), fund({ txid: "n", state: "notActive" })] });
     expect(finisher.transfers).toEqual([]);
     expect(platform.calls).toEqual([]);
   });

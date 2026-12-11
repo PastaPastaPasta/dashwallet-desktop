@@ -65,7 +65,7 @@ describe("a restore's transfers on their way are pending, on their balance", () 
   it("a finish running says Finishing… with no action; a failure says its error with Retry; a result its line", () => {
     expect(pending(list([lock(1, "ready")]), { kind: "running" })).toMatchObject({ line: { text: "Finishing…", problem: false }, actions: [] });
     const failed: RecoveryState = { kind: "failed", error: appError("platform.unavailable"), retry: { kind: "finish", lock: lock(1, "ready") } };
-    expect(pending(list([lock(1, "ready")]), failed)).toMatchObject({ line: { text: "error platform.unavailable", problem: true }, actions: ["retry"] });
+    expect(pending(list([lock(1, "ready")]), failed)).toMatchObject({ line: { text: "error platform.unavailable", problem: true }, actions: ["retry", "dismiss"] });
     expect(pending(list([]), { kind: "done", text: "fixture: done" })).toMatchObject({ locks: [], line: { text: "fixture: done", problem: false }, actions: ["dismiss"] });
   });
 
@@ -113,6 +113,12 @@ describe("Home asks for attention only for a restore's transfers that need the u
 });
 
 describe("refused transfers to Shielded (#402)", () => {
+  it("a recover's note takes the line's place, its Recover kept; any other result does not", () => {
+    const one = partly(1, "recoverable", "300000000000");
+    expect(attention(list([one]), { kind: "done", text: "fixture: may have gone", recover: true })).toMatchObject({ text: "fixture: may have gone", action: "recover" });
+    expect(attention(list([one]), { kind: "done", text: "fixture: 2 resumed" })).toMatchObject({ text: "300000000 duffs left on a refused transfer" });
+  });
+
   it("one recoverable transfer, this device's or restored: what is left and Recover", () => {
     const one = partly(1, "recoverable", "300000000000");
     expect(attention(list([one]))).toEqual({ kind: "recoverable", text: "300000000 duffs left on a refused transfer", action: "recover", lock: one });
@@ -327,14 +333,12 @@ describe("RecoveryModel", () => {
   it("a Finish Platform proved says nothing: the lock leaves the list and the balance shows it", async () => {
     for (const l of [lock(1, "ready"), fundLock(2, "ready")]) {
       const { model } = setup();
-      model.duffs = duffs;
       await model.finish(l);
       expect(model.state).toEqual({ kind: "idle" });
       expect(model.results.get(lockKey(l))?.result).toEqual({ kind: "applied" });
       expect(pending(list([]), model.state, lockPool(l.kind))).toBeNull();
     }
     const { model } = setup(() => ({ kind: "checking" }));
-    model.duffs = duffs;
     await model.finish(lock(1, "ready"));
     expect(model.state).toEqual({ kind: "idle" });
   });
@@ -429,7 +433,7 @@ describe("RecoveryModel recover (#402)", () => {
     await model.askRecover(one, duffs);
     expect(model.asking).toBeNull();
     expect(model.notes.get(lockKey(one))).toEqual({ kind: "tooSmall", credits: "40000000" });
-    expect(model.state).toEqual({ kind: "done", text: C.sheet.recoverTooSmall("40000 duffs") });
+    expect(model.state).toEqual({ kind: "done", text: C.sheet.recoverTooSmall("40000 duffs"), recover: true });
     expect(api.recoverTransfer).not.toHaveBeenCalled();
   });
 
@@ -449,7 +453,7 @@ describe("RecoveryModel recover (#402)", () => {
       if (model.asking) await model.confirmRecover();
       expect(model.notes.get(lockKey(one))).toEqual({ kind: note });
       expect(model.results.has(lockKey(one))).toBe(false);
-      expect(model.state).toEqual({ kind: "done", text });
+      expect(model.state).toEqual({ kind: "done", text, recover: true });
     }
     expect(C.sheet.recoverChecking).toBe("DashPay Desktop can't tell yet whether the recovery went through. Trying again is safe: the same amount can't be recovered twice.");
     expect(C.sheet.recoverOff).toBe("This version can recover what's left of a refused transfer on test networks only.");
@@ -462,7 +466,7 @@ describe("RecoveryModel recover (#402)", () => {
     const { model } = recoverSetup(READY, reply);
     await model.askRecover(one, duffs);
     await model.confirmRecover();
-    expect(model.state).toEqual({ kind: "done", text: "The value left on this transfer is too small to recover." });
+    expect(model.state).toEqual({ kind: "done", text: "The value left on this transfer is too small to recover.", recover: true });
   });
 
   it("a lock already recovered or used up elsewhere reads the list again, and claims no result", async () => {
@@ -473,7 +477,7 @@ describe("RecoveryModel recover (#402)", () => {
     stop();
     await Promise.resolve();
     expect(settled).toHaveBeenCalledTimes(1);
-    expect(model.state).toEqual({ kind: "done", text: "This transfer was already recovered or used up." });
+    expect(model.state).toEqual({ kind: "done", text: "This transfer was already recovered or used up.", recover: true });
     expect(model.results.has(lockKey(one))).toBe(false);
     expect(model.asking).toBeNull();
     expect(api.recoverTransfer).not.toHaveBeenCalled();

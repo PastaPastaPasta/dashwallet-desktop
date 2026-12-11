@@ -203,8 +203,8 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   };
   const quiet = useQuietPools(walletId);
   // What is on its way to Shielded or Platform: its row's caption, and a quiet row shows for it.
-  const pendingTo = usePendingAmounts(walletId);
-  const rows = home ? breakdownRows(home.pools).filter((row) => !(row.pool === "platform" && quiet.platform && pendingTo.platform === 0) && !(row.pool === "shielded" && quiet.shielded && pendingTo.shielded === 0)) : [];
+  const { amounts: pendingTo, present: transferTo } = usePendingAmounts(walletId);
+  const rows = home ? breakdownRows(home.pools).filter((row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded)) : [];
   // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
   const single = shown.phone && rows.length === 1 && rows[0].pool === "core";
   const singlePending = single && balances && !discreet ? coreSubtitle(balances, fmt, "") : "";

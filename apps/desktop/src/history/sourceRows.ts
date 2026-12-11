@@ -6,7 +6,7 @@
 // transaction), and CSV export stays the Core history.
 
 import { createElement } from "react";
-import type { DexOrder, TxRow, PendingDispatch, PlatformActivity, ShieldedActivity, ShieldedStatus } from "../api/generated/types";
+import type { DexOrder, TxRow, PendingDispatch, PendingPlatformFund, PlatformActivity, ShieldedActivity, ShieldedStatus } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
 import type { RowDecor } from "../components/history";
 import { AssetIcon } from "../dex/AssetIcon";
@@ -14,6 +14,7 @@ import { dexOrderRowTitle, normalizeDexTxid } from "../dex/link";
 import { contactName, isProblem, TxTitle } from "../format/tx";
 import { t } from "../i18n";
 import { pendingDispatchLabel } from "../transfer/dispatch";
+import { finishableFunds } from "../transfer/pendingFinish";
 
 export type RowSource = "platform" | "shielded";
 export type ActivityRow = TxRow & {
@@ -427,9 +428,9 @@ export function pendingShieldDispatches(status: ShieldedStatus | null | undefine
   return new Map(status.pendingShields.map((lock) => [lock.txid, lock.pendingDispatch ?? "queued"]));
 }
 
-/** The adds to Platform not applied yet, by lock txid. */
-export function pendingFundTxids(funds: readonly { txid: string }[] | null | undefined, isError: boolean): ReadonlySet<string> {
-  return new Set(isError ? [] : (funds ?? []).map((f) => f.txid));
+/** The adds to Platform still on their way, by lock txid: none this version can't finish or Platform refused. */
+export function pendingFundTxids(funds: readonly PendingPlatformFund[] | null | undefined, isError: boolean): ReadonlySet<string> {
+  return new Set(isError ? [] : finishableFunds(funds).map((f) => f.txid));
 }
 
 export function decorateActivityRow(

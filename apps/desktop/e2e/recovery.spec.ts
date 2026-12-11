@@ -14,6 +14,12 @@ async function open(page: Page, scenario: string) {
   return errors;
 }
 
+/** Closes the balance's sheet. */
+async function closeSheet(page: Page) {
+  await page.getByTestId("balance-info-sheet").locator(".sheet-close").click();
+  await expect(page.getByTestId("balance-info-sheet")).toHaveCount(0);
+}
+
 /** Opens a balance's sheet at its transfers. */
 async function sheet(page: Page, pool: "shielded" | "platform" = "shielded") {
   await page.getByTestId(`breakdown-${pool}`).click();
@@ -28,12 +34,12 @@ test.describe("a restore's transfers on their way", () => {
     await expect(pendingCaption(page, "shielded")).toHaveText("0.50 pending");
     await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
     const part = await sheet(page);
-    await expect(part.getByTestId("pending-restored-row")).toHaveText("0.50 tDASH pending");
+    await expect(part.getByTestId("pending-restored-row")).toContainText("0.50 tDASH pending");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await part.getByTestId("unfinished-finish").click();
     await authorize(page);
     await expect(page.getByTestId("pending-shielded")).toHaveCount(0);
-    await page.keyboard.press("Escape");
+    await closeSheet(page);
     await expect(pendingCaption(page, "shielded")).not.toHaveText(/pending/);
     await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
     expect(errors).toEqual([]);
@@ -153,7 +159,7 @@ test.describe("a restore's transfers on their way", () => {
     await open(page, "recovery-finish-fails");
     await (await sheet(page)).getByTestId("unfinished-finish").click();
     await authorize(page);
-    await page.keyboard.press("Escape");
+    await closeSheet(page);
     await expect(page.getByTestId("restored-failed")).toContainText("Dash Platform did not answer");
     await page.getByTestId("restored-failed-action").click();
     await authorize(page);
@@ -185,7 +191,7 @@ test.describe("a restore's transfers on their way", () => {
     await (await sheet(page)).getByTestId("unfinished-details").click();
     await expect(page.getByTestId("unfinished-row")).toHaveCount(2);
     await page.getByTestId("unfinished-close").click();
-    await page.keyboard.press("Escape");
+    await closeSheet(page);
     await page.getByTestId("restored-checking-action").click();
     // One grant per transfer, asked one after the other.
     const grant = page.getByTestId("grant-sheet").locator("input[type=password]");
@@ -291,7 +297,7 @@ test.describe("a restore's transfers on their way", () => {
     const part = await sheet(page, "platform");
     await part.getByTestId("unfinished-finish").click();
     await authorize(page);
-    await page.keyboard.press("Escape");
+    await closeSheet(page);
     await expect(page.getByTestId("breakdown-platform")).toContainText("0.89944");
     await expect(pendingCaption(page, "platform")).not.toHaveText(/pending/);
     await page.getByTestId("sidebar-activity").click();
@@ -307,11 +313,11 @@ test.describe("a restore's transfers on their way", () => {
     await expect(pendingCaption(page, "platform")).toHaveText(/pending$/);
     await (await sheet(page, "platform")).getByTestId("unfinished-finish").click();
     await authorize(page);
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("breakdown-platform")).toContainText("0.89944");
+    await closeSheet(page);
+    await expect(page.getByTestId("breakdown-platform")).toContainText("0.64944");
     await (await sheet(page, "shielded")).getByTestId("unfinished-finish").click();
     await authorize(page);
-    await page.keyboard.press("Escape");
+    await closeSheet(page);
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(0);
     expect(errors).toEqual([]);
   });

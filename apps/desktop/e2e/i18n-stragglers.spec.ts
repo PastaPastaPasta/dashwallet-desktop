@@ -40,7 +40,7 @@ export const STATES: Record<string, State> = {
     roots: ["balance-info-sheet"],
     go: async (p) => {
       await p.getByTestId("breakdown-shielded").click();
-      await expect(p.getByTestId("pending-finish")).toBeDisabled();
+      await expect(p.getByTestId("pending-row")).toHaveAttribute("data-state", "pending");
     },
   },
   "receive-syncing": {

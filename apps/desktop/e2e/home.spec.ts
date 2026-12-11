@@ -262,7 +262,7 @@ test("a pending incoming Platform transfer leaves the reported balance intact", 
   await page.goto(fixtureUrl("paddr-fund-proof-waiting", "light"));
   const platform = page.getByTestId("breakdown-platform");
   await expect(platform.locator(".amount-number")).toHaveText("0.40");
-  await expect(platform.locator(".breakdown-subtitle")).toHaveText("Incoming pending · cached balance");
+  await expect(platform.locator(".breakdown-subtitle")).toHaveText("0.50 pending");
   await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
 });
 
@@ -382,5 +382,32 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("breakdown-core").locator(".breakdown-amount")).toHaveText("30.09697987 tDASH");
     await expect(page.getByTestId("breakdown-mixed").locator(".breakdown-amount")).toHaveText("0.200002 tDASH");
     await expect(page.getByTestId("breakdown-mixing").locator(".breakdown-amount")).toHaveText("0.100001 tDASH");
+  });
+}
+
+for (const [pool, scenario, route, go, resume] of [
+  ["shielded", "transfer-shield-auto", "coreToShielded", "shielded-go", "resume_shield"],
+  ["platform", "transfer-fund-auto", "coreToPlatform", "platform-fund-go", "resume_platform_fund"],
+] as const) {
+  test(`an add to ${pool} that waits for its proof is pending, then the wallet finishes it by itself`, async ({ page }) => {
+    await page.clock.install();
+    await page.goto(fixtureUrl(scenario, "light"));
+    await page.getByTestId("hero").waitFor();
+    await openTransfer(page, route);
+    await page.getByTestId("transfer-amount").fill("0.001");
+    await page.getByTestId("transfer-continue").click();
+    await page.getByTestId(go).click();
+    // Within the signing window the add itself asks for nothing; where it does, the user answers once.
+    if (await page.getByTestId("grant-sheet").isVisible()) await authorize(page);
+    await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+    const caption = page.getByTestId(`breakdown-${pool}`).locator(".breakdown-subtitle");
+    await expect(caption).toHaveText(/pending$/);
+    await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
+    // The lock's proof lands at 2 s: the wallet finishes it within its next read, with no prompt.
+    await page.clock.runFor(20_000);
+    await expect(caption).not.toHaveText(/pending/);
+    await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
+    expect(await page.evaluate((c) => window.__dwFixture!.calls.filter((x) => x === c).length, resume)).toBe(1);
   });
 }

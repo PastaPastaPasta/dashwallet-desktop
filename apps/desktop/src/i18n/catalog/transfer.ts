@@ -450,8 +450,8 @@ export const transfer = {
     done: {
       add: { title: "Added to Shielded", text: "Your Shielded balance on Home updates after sync." },
       backgroundRefresh: "Your Shielded balance is refreshing.",
-      /** A move to Shielded on its way: it finishes by itself. */
-      waiting: { title: "Pending", text: "It finishes by itself." },
+      /** A move to Shielded on its way. */
+      waiting: { title: "Pending", text: "It shows as pending on Home until it lands." },
       /** `text`: the Shielded and CoinJoin move results, which have no Check again button: Home's line has it. */
       checking: {
         title: "Checking",

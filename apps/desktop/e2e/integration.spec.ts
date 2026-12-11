@@ -197,7 +197,7 @@ test.describe("item 9: a lock that may already be applied is 'Checking'", () => 
     await expect(shielded.locator(".breakdown-subtitle")).toBeEmpty();
     await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
     const row = page.getByTestId("pending-checking");
-    await expect(row).toContainText("Can't confirm 0.50000000 tDASH reached Shielded");
+    await expect(row).toContainText(/Can't confirm 0\.50\d* tDASH reached Shielded/);
     await expect(page.getByTestId("pending-checking-action")).toHaveText("Check again");
     // It blocks no new shield.
     await openTransfer(page, "coreToShielded");

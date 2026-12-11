@@ -232,7 +232,7 @@ test("the wheel over notices that cannot scroll scrolls the history", async ({ p
 test("Home's document never scrolls, whatever the history and notices hold", async ({ page }) => {
   const errors = trackPageErrors(page);
   await seedExplainerDismissed(page);
-  for (const scenario of ["recovery-unsupported", "dropped-one", "coinjoin-mixing"]) {
+  for (const scenario of ["recovery-checking", "dropped-one", "coinjoin-mixing"]) {
     await page.goto(fixtureUrl(scenario, "light"));
     await expect(page.getByTestId("home-notices").locator("> *").first()).toBeVisible();
     await expect(page.getByTestId("overview-group-0")).toBeVisible();

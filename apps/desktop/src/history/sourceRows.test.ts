@@ -102,8 +102,8 @@ describe("pending transfer labels", () => {
     const okMap = pendingShieldDispatches(status, false);
     expect(decorateActivityRow(assetLock(lockTxid), okMap)).toEqual({ title: "To Shielded", note: "Pending" });
     expect(decorateActivityRow(assetLock(queuedTxid), okMap)).toEqual({ title: "To Shielded", note: "Pending" });
-    expect(decorateActivityRow(assetLock("fundlock"), okMap, undefined, pendingFundTxids([{ txid: "fundlock" }], false))).toEqual({ title: "To Platform", note: "Pending" });
-    expect(decorateActivityRow(assetLock("fundlock"), okMap, undefined, pendingFundTxids([{ txid: "fundlock" }], true))).toEqual({});
+    expect(decorateActivityRow(assetLock("fundlock"), okMap, undefined, pendingFundTxids([{ txid: "fundlock", duffs: 1, proved: false, consumptionUnknown: false, state: "confirming" }], false))).toEqual({ title: "To Platform", note: "Pending" });
+    expect(decorateActivityRow(assetLock("fundlock"), okMap, undefined, pendingFundTxids([{ txid: "fundlock", duffs: 1, proved: false, consumptionUnknown: false, state: "confirming" }], true))).toEqual({});
     // A problem status never reads as Sent.
     expect(decorateActivityRow(assetLock(lockTxid, "notAccepted"), okMap)).toEqual({});
     // An errored status read drops stale cached pendingShields so it cannot keep showing Sent.

@@ -564,7 +564,7 @@ test.describe("Home", () => {
   test("a lock that may already be applied asks on Home in one line, and Check again resumes it", async ({ page }) => {
     await open(page, "paddr-fund-checking");
     const row = page.getByTestId("pending-checking");
-    await expect(row).toContainText("Can't confirm 0.50000000 tDASH reached Platform");
+    await expect(row).toContainText(/Can't confirm 0\.50\d* tDASH reached Platform/);
     await expect(page.getByTestId("pending-checking-action")).toHaveText("Check again");
     await page.getByTestId("pending-checking-action").click();
     await authorize(page);

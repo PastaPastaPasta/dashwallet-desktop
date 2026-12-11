@@ -3,8 +3,8 @@
 // this install signed, only with a grant the vault issues without a credential, never one whose
 // apply may already have run (Checking), and at most `MAX_TRIES` times a session. What it can't
 // finish says why: `needsUser` (the vault asks for a credential: the pending line's Finish asks),
-// `failed` (a refusal or an unknown outcome), `checking` (Check again), `late` (still pending past
-// `LATE_MS`).
+// `failed` (a refusal or an unknown outcome), `checking` (Check again), `late` (still pending
+// `LATE_MS` after this device first saw it, across restarts).
 
 import { isAppError } from "../api/backend";
 import type { PendingPlatformFund, PendingShield, PlatformFundOutcome, ShieldOutcome } from "../api/generated/types";
@@ -27,25 +27,31 @@ export interface PendingTransfer {
 
 /** The two flows' quiet finish, as the finisher calls it. */
 export interface QuietFinisher<T> {
-  readonly running: boolean;
+  /** The flow is the user's now (a call, its sheet, a result not seen yet): no quiet finish starts. */
+  readonly quietBlocked: boolean;
   finishQuietly(txid: string): Promise<QuietFinish<T>>;
+  subscribe?: (listener: () => void) => () => void;
 }
 
 /** Between two automatic tries of one lock. */
 export const RETRY_MS = 30_000;
 /** Automatic tries of one lock in a session. */
 export const MAX_TRIES = 3;
-/** A transfer still pending this long after it was first seen asks for attention. */
+/** Between two checks of whether the vault would now issue a grant with no credential. */
+export const NEEDS_USER_RECHECK_MS = 120_000;
+/** A transfer still pending this long after this device first saw it asks for attention. */
 export const LATE_MS = 20 * 60_000;
+/** How long a first-seen time is kept for a lock no longer listed. */
+const SEEN_KEEP_MS = 30 * 86_400_000;
 
-/** Refusals before anything was signed that a later try may pass: Shielded still syncing, the engine
- * not ready to read its journal. */
-const TRANSIENT = new Set<string>([SHIELDED_CODES.notSynced, "platform.unavailable", "platform.context_unavailable"]);
+/** Refusals a later try may pass: Shielded still syncing (refused before the grant is redeemed), and,
+ * for a call that never ran under a grant, the engine not ready yet. */
+const TRANSIENT_ALWAYS = new Set<string>([SHIELDED_CODES.notSynced]);
+const TRANSIENT_BEFORE_CALL = new Set<string>(["platform.unavailable", "platform.context_unavailable"]);
 
 type Stop = { kind: "needsUser" } | { kind: "failed"; error: unknown } | { kind: "done" };
 
 interface Entry {
-  firstSeen: number;
   tries: number;
   lastTry: number;
   stop: Stop | null;
@@ -59,6 +65,34 @@ export interface PendingInputs {
   shieldReady: boolean;
 }
 
+/** When this device first saw each transfer (ms), kept across restarts. */
+export interface SeenStore {
+  load(): Record<string, number>;
+  save(seen: Record<string, number>): void;
+}
+
+/** The browser's storage for one wallet; a store that can't be read or written keeps the session's only. */
+export function localSeenStore(walletId: string): SeenStore {
+  const key = `dw.pendingSeen.${walletId}`;
+  return {
+    load: () => {
+      try {
+        const v = JSON.parse(globalThis.localStorage?.getItem(key) ?? "{}");
+        return v && typeof v === "object" ? (v as Record<string, number>) : {};
+      } catch {
+        return {};
+      }
+    },
+    save: (seen) => {
+      try {
+        globalThis.localStorage?.setItem(key, JSON.stringify(seen));
+      } catch {
+        // A private window or blocked storage: the session's times still hold.
+      }
+    },
+  };
+}
+
 const key = (kind: PendingKind, txid: string) => `${kind}:${txid}`;
 
 type Outcome = ShieldOutcome | PlatformFundOutcome;
@@ -67,15 +101,23 @@ type Outcome = ShieldOutcome | PlatformFundOutcome;
 export type UserFinish = Exclude<QuietFinish<Outcome>, { kind: "busy" | "needsUser" }>;
 
 export class PendingFinisher extends Model {
+  /** Per lock, for the whole session: a lock that leaves a list and comes back (an empty read while
+   * the engine loads its journal) keeps its tries and what stopped them. */
   readonly #entries = new Map<string, Entry>();
+  readonly #seen: Record<string, number>;
   #inputs: PendingInputs = { shields: null, funds: null, shieldReady: false };
   #busy = false;
+  #timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly flows: { shielded: QuietFinisher<ShieldOutcome>; platform: QuietFinisher<PlatformFundOutcome> },
     private readonly now: () => number = Date.now,
+    private readonly store: SeenStore = { load: () => ({}), save: () => undefined },
   ) {
     super();
+    this.#seen = store.load();
+    // A flow the user was using is free again: a finish waiting on it may run.
+    for (const flow of [flows.shielded, flows.platform]) flow.subscribe?.(() => !flow.quietBlocked && void this.#next());
   }
 
   /** Every pending transfer of this install, finishable or not, in the lists' order. */
@@ -87,19 +129,21 @@ export class PendingFinisher extends Model {
     return out;
   }
 
-  /** The lists as read now: forgets what left them, and starts the next automatic finish. */
+  /** When this device first saw `id` (ms): now, the first time it is asked. Kept across restarts. */
+  seenAt(id: string): number {
+    const at = this.#seen[id];
+    if (at !== undefined) return at;
+    const now = this.now();
+    this.#seen[id] = now;
+    this.#saveSeen(now);
+    return now;
+  }
+
+  /** The lists as read now; starts the next automatic finish. */
   update(inputs: PendingInputs) {
     this.#inputs = inputs;
-    const now = this.now();
-    const live = new Set<string>();
-    for (const s of inputs.shields ?? []) live.add(key("shielded", s.txid));
-    for (const f of finishableFunds(inputs.funds)) live.add(key("platform", f.txid));
-    for (const k of live) if (!this.#entries.has(k)) this.#entries.set(k, { firstSeen: now, tries: 0, lastTry: 0, stop: null });
-    // A list not read yet keeps its entries: an error or a refetch must not reset the tries.
-    for (const k of this.#entries.keys()) {
-      const kind = k.startsWith("shielded:") ? "shielded" : "platform";
-      if ((kind === "shielded" ? inputs.shields : inputs.funds) !== null && !live.has(k)) this.#entries.delete(k);
-    }
+    for (const s of inputs.shields ?? []) this.#entry("shielded", s.txid);
+    for (const f of finishableFunds(inputs.funds)) this.#entry("platform", f.txid);
     this.changed();
     void this.#next();
   }
@@ -108,40 +152,63 @@ export class PendingFinisher extends Model {
    * its prompt), `null` when the user cancelled. The finisher never tries this lock again by itself
    * this session, and keeps what the user's try came to. */
   async byUser(kind: PendingKind, txid: string, run: () => Promise<UserFinish | null>): Promise<void> {
-    const e = this.#entries.get(key(kind, txid));
-    if (e) e.tries = MAX_TRIES;
+    const e = this.#entry(kind, txid);
+    e.tries = MAX_TRIES;
     const got = await run();
-    if (e && got) e.stop = stopFor(got);
+    if (got) e.stop = stopFor(got);
     this.changed();
   }
 
-  /** The next lock whose automatic finish may run now, if any. */
-  #due(): { kind: PendingKind; txid: string } | null {
-    const now = this.now();
-    const ready = (kind: PendingKind, txid: string) => {
-      const e = this.#entries.get(key(kind, txid));
-      return !!e && e.stop === null && e.tries < MAX_TRIES && (e.tries === 0 || now - e.lastTry >= RETRY_MS);
-    };
-    if (this.#inputs.shieldReady) {
-      for (const s of this.#inputs.shields ?? []) if (s.proved && !s.consumptionUnknown && ready("shielded", s.txid)) return { kind: "shielded", txid: s.txid };
-    }
-    for (const f of this.#inputs.funds ?? []) if (f.state === "ready" && f.proved && !f.consumptionUnknown && ready("platform", f.txid)) return { kind: "platform", txid: f.txid };
-    return null;
+  /** Tests: stop the wake-up timer. */
+  dispose() {
+    if (this.#timer) clearTimeout(this.#timer);
+    this.#timer = null;
+  }
+
+  #entry(kind: PendingKind, txid: string): Entry {
+    const k = key(kind, txid);
+    let e = this.#entries.get(k);
+    if (!e) this.#entries.set(k, (e = { tries: 0, lastTry: 0, stop: null }));
+    this.seenAt(k);
+    return e;
+  }
+
+  #saveSeen(now: number) {
+    for (const [k, at] of Object.entries(this.#seen)) if (now - at > SEEN_KEEP_MS) delete this.#seen[k];
+    this.store.save(this.#seen);
+  }
+
+  /** When `e`'s lock may be tried next (ms), or `null` for never by itself. */
+  #nextTry(e: Entry): number | null {
+    if (e.stop?.kind === "needsUser") return e.lastTry + NEEDS_USER_RECHECK_MS;
+    if (e.stop !== null || e.tries >= MAX_TRIES) return null;
+    return e.tries === 0 ? 0 : e.lastTry + RETRY_MS;
+  }
+
+  /** The locks whose automatic finish may run, in the lists' order. */
+  #candidates(): { kind: PendingKind; txid: string }[] {
+    const out: { kind: PendingKind; txid: string }[] = [];
+    if (this.#inputs.shieldReady) for (const s of this.#inputs.shields ?? []) if (s.proved && !s.consumptionUnknown) out.push({ kind: "shielded", txid: s.txid });
+    for (const f of this.#inputs.funds ?? []) if (f.state === "ready" && f.proved && !f.consumptionUnknown) out.push({ kind: "platform", txid: f.txid });
+    return out;
   }
 
   async #next(): Promise<void> {
     if (this.#busy) return;
-    const due = this.#due();
-    if (!due) return;
-    const flow = this.flows[due.kind];
-    if (flow.running) return;
+    const now = this.now();
+    const due = this.#candidates().find(({ kind, txid }) => {
+      const at = this.#nextTry(this.#entries.get(key(kind, txid))!);
+      return at !== null && at <= now && !this.flows[kind].quietBlocked;
+    });
+    if (!due) return this.#schedule();
     const e = this.#entries.get(key(due.kind, due.txid))!;
     this.#busy = true;
     try {
-      const got = await (flow as QuietFinisher<Outcome>).finishQuietly(due.txid);
+      const got = await (this.flows[due.kind] as QuietFinisher<Outcome>).finishQuietly(due.txid);
       if (got.kind === "busy") return;
-      e.tries += 1;
       e.lastTry = this.now();
+      // A check that no grant can be had without a credential signs nothing: no try is spent on it.
+      if (got.kind !== "needsUser") e.tries += 1;
       e.stop = stopFor(got);
     } finally {
       this.#busy = false;
@@ -150,31 +217,53 @@ export class PendingFinisher extends Model {
     void this.#next();
   }
 
+  /** Wakes at the next moment something changes by time alone: a retry falls due, a transfer turns late. */
+  #schedule() {
+    if (this.#timer) clearTimeout(this.#timer);
+    this.#timer = null;
+    const now = this.now();
+    const times: number[] = [];
+    for (const { kind, txid } of this.#candidates()) {
+      const at = this.#nextTry(this.#entries.get(key(kind, txid))!);
+      if (at !== null && at > now) times.push(at);
+    }
+    for (const p of this.transfers) if (p.state === "pending" || p.state === "needsUser") times.push(this.seenAt(key(p.kind, p.txid)) + LATE_MS);
+    const at = Math.min(...times.filter((t) => t > now));
+    if (!Number.isFinite(at)) return;
+    this.#timer = setTimeout(() => {
+      this.#timer = null;
+      this.changed();
+      void this.#next();
+    }, at - now);
+  }
+
   #view(kind: PendingKind, txid: string, duffs: number, consumptionUnknown: boolean, now: number): PendingTransfer {
     const e = this.#entries.get(key(kind, txid));
     const base = { kind, txid, duffs, error: null };
     if (consumptionUnknown) return { ...base, state: "checking" };
     if (e?.stop?.kind === "failed") return { ...base, state: "failed", error: e.stop.error };
-    if (e && now - e.firstSeen >= LATE_MS) return { ...base, state: "late" };
+    if (now - this.seenAt(key(kind, txid)) >= LATE_MS) return { ...base, state: "late" };
     if (e?.stop?.kind === "needsUser") return { ...base, state: "needsUser" };
     return { ...base, state: "pending" };
   }
 }
 
-/** The adds to Platform a finish applies to: one this version can't finish (`tooSmall`,
- * `unsupported`) is named by Transfer's Add to Platform, never shown as pending. */
-export function finishableFunds(funds: readonly PendingPlatformFund[] | null): PendingPlatformFund[] {
-  return (funds ?? []).filter((f) => f.state !== "tooSmall" && f.state !== "unsupported");
+/** The adds to Platform still on their way: waiting for the network, ready to finish, or Checking.
+ * One this version can't finish (`tooSmall`, `unsupported`) is named by Transfer's Add to Platform; a
+ * refused one with value left (`recoverable`) is Home's Recover line; neither is pending. */
+export function finishableFunds(funds: readonly PendingPlatformFund[] | null | undefined): PendingPlatformFund[] {
+  return (funds ?? []).filter((f) => f.state === "confirming" || f.state === "ready" || f.state === "checking");
 }
 
 /** What a quiet finish leaves for the user: nothing while the lock may still pend (a proof not in,
- * a refusal before signing a later try may pass), Finish where the vault asks, else the refusal.
+ * a refusal before any signing a later try may pass), Finish where the vault asks, else the refusal.
  * A Checking outcome is no stop: the list marks the lock `consumptionUnknown`, never tried again. */
 export function stopFor(got: Exclude<QuietFinish<Outcome>, { kind: "busy" }>): Stop | null {
   if (got.kind === "needsUser") return { kind: "needsUser" };
   if (got.kind === "refused") {
     const code = isAppError(got.error) ? got.error.code : null;
-    return code !== null && TRANSIENT.has(code) ? null : { kind: "failed", error: got.error };
+    const transient = code !== null && (TRANSIENT_ALWAYS.has(code) || (!got.ran && TRANSIENT_BEFORE_CALL.has(code)));
+    return transient ? null : { kind: "failed", error: got.error };
   }
   const state = got.outcome.state;
   if (state.kind === "proofWaiting") return null;
@@ -188,7 +277,7 @@ const finishers = new Map<string, PendingFinisher>();
 export function pendingFinisherFor(walletId: string, flows: ConstructorParameters<typeof PendingFinisher>[0]): PendingFinisher {
   let f = finishers.get(walletId);
   if (!f) {
-    f = new PendingFinisher(flows);
+    f = new PendingFinisher(flows, Date.now, localSeenStore(walletId));
     finishers.set(walletId, f);
   }
   return f;
@@ -196,5 +285,6 @@ export function pendingFinisherFor(walletId: string, flows: ConstructorParameter
 
 /** Tests: forget every finisher (a fresh app). */
 export function resetPendingFinishers() {
+  for (const f of finishers.values()) f.dispose();
   finishers.clear();
 }
