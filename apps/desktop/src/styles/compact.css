@@ -83,7 +83,11 @@
   grid-template-rows: minmax(0, 1fr) auto;
 }
 
+/* The page is the containing block of what it positions: an absolute element with no positioned
+   ancestor (a screen reader's label in an amount) is clipped by the page's own scroll instead of
+   making the document taller than the screen, which let the top bar scroll out of sight. */
 [data-layout="compact"] .app-body > main {
+  position: relative;
   grid-area: 1 / 1;
 }
 
