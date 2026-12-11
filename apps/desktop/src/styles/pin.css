@@ -312,6 +312,13 @@ html .lock-screen[data-unlock="pin"] {
   line-height: var(--dw-type-headline-line);
 }
 
+/* A short phone (360 × 640): a sheet's pad drops its heading; the dots and keys say what it is. */
+@media (max-height: 680px) {
+  .sheet .pin-title {
+    display: none;
+  }
+}
+
 /* Onboarding's Set PIN: the title and dots up top, the keys down in the thumb zone. */
 .pin-step {
   flex: 1;
