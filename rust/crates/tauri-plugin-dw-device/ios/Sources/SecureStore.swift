@@ -120,10 +120,6 @@ class SecureStorePlugin: Plugin {
       query[kSecUseAuthenticationContext as String] = context
       var out: CFTypeRef?
       let status = SecItemCopyMatching(query as CFDictionary, &out)
-      // A `.biometryCurrentSet` item no longer opens after a new face or finger: it is gone for good.
-      if biometricOnly && status == errSecAuthFailed {
-        throw Refused(code: "keyLost", message: "the enrolled biometrics changed")
-      }
       if status != errSecSuccess { throw Self.refusal(status) }
       guard var secret = out as? Data else { throw Refused(code: "keyLost", message: "no data") }
       defer { secret.withUnsafeMutableBytes { memset_s($0.baseAddress, $0.count, 0, $0.count) } }

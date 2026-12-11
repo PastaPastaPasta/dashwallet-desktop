@@ -99,6 +99,7 @@ export const onboarding = {
     textWith: "Unlock and confirm payments with {method}.",
     useWith: "Protect with {method}",
     usePassphrase: "Use a passphrase instead",
+    unsupported: "This phone can't protect the wallet with its lock. Choose a passphrase.",
   },
   passphrase: {
     title: "Choose a passphrase",
@@ -262,6 +263,9 @@ export const onboarding = {
       device_unlock_failed: "Couldn't unlock. Try again.",
       device_unlock_not_protected: "Enter your passphrase instead.",
       device_protected_backup: "Your recovery phrase is this wallet's backup. To make backup files, add a passphrase in Security.",
+      device_unlock_unsupported: "This phone can't protect the wallet with its lock. Choose a passphrase.",
+      device_unlock_required: "This wallet unlocks with the phone's lock.",
+      device_unlock_restart: "Close and reopen the app to finish.",
     },
     compat: {
       corrupt: "The file is damaged.",

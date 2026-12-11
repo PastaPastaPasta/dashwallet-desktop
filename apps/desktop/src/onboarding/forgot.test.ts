@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ForgotPassphraseModel, ForgotText } from "./forgot";
 import { PassphraseText } from "./passphrase";
 import { appError, FakeWorld, PHRASE, status, summary, WALLET_A, WALLET_B } from "./testWorld";
+import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 
 function world(walletsWithSecrets = [WALLET_A, WALLET_B]): FakeWorld {
   const w = new FakeWorld();
@@ -52,6 +53,24 @@ describe("forgot passphrase view model", () => {
   it("isolates each name of the list, so a bidi override in one cannot reorder the next", () => {
     expect(ForgotText.consequences(["\u202Eelbat", "Savings"])).toMatch(/\u2068\u202Eelbat\u2069 \S+ Savings/);
     expect(ForgotText.walletsWithoutSecrets(["Main", "Savings"])).toMatch(/: Main \S+ Savings\./);
+  });
+
+  it("a phone-lock recovery sends the device marker, and a closed prompt goes back to the phrase", async () => {
+    const w = world([WALLET_A]);
+    const model = await loaded(w);
+    await model.updatePhrase(PHRASE);
+    model.continuePhrase();
+    expect(model.step).toBe("newPassphrase");
+    w.recoverErrors.push(appError("app.device_unlock_cancelled"));
+    await model.useDeviceLock();
+    expect(model.step).toBe("phrase");
+    expect(model.error).not.toBeNull();
+    expect(model.entry.phrase).toBeFalsy();
+    await model.updatePhrase(PHRASE);
+    model.continuePhrase();
+    await model.useDeviceLock();
+    expect(model.step).toBe("done");
+    expect(w.recoveries.map((r) => r.newPassphrase)).toEqual([DEVICE_CREDENTIAL, DEVICE_CREDENTIAL]);
   });
 
   it("IOS014_aPhraseOfAnotherWalletIsAMismatch", async () => {

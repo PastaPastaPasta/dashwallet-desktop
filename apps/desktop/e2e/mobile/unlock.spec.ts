@@ -94,6 +94,10 @@ test("a passphrase wallet: the field with Unlock right under it, and a wrong pas
   await openPhone(page, "funded", "light", "&unlock=passphrase");
   await lock(page);
   const field = page.getByTestId("lock-field");
+  // iOS types only into a field the person tapped (WKWebView starts no input session for a script's
+  // focus): the field waits for the tap rather than read as focused while it takes no keys.
+  await expect(field).not.toBeFocused();
+  await field.tap();
   await expect(field).toBeFocused();
   const fieldBox = (await field.boundingBox())!;
   const submitBox = (await page.getByTestId("lock-submit").boundingBox())!;
@@ -112,12 +116,19 @@ test("biometric unlock of a passphrase wallet: asked by itself; its own Use pass
   await openPhone(page, "funded", "light", "&unlock=biometric&prompt=cancel");
   await lock(page);
   await expect(page.getByTestId("lock-field")).toBeVisible();
-  await expect(page.getByTestId("lock-field")).toBeFocused();
+  // Shown after the prompt, not in a tap: on iOS it waits for one.
+  await expect(page.getByTestId("lock-field")).not.toBeFocused();
   await expect(page.getByTestId("lock-biometric")).toHaveText(/Unlock with Face ID/);
   expect(await prompts(page)).toBe(1);
   await answerOk(page);
   await page.getByTestId("lock-biometric").tap();
   await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
+});
+
+test("Android focuses a passphrase wallet's field at once", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase", "android");
+  await lock(page);
+  await expect(page.getByTestId("lock-field")).toBeFocused();
 });
 
 test("Quick Receive shows the receive QR and the wallet stays locked", async ({ page }) => {
