@@ -427,14 +427,21 @@ export function pendingShieldDispatches(status: ShieldedStatus | null | undefine
   return new Map(status.pendingShields.map((lock) => [lock.txid, lock.pendingDispatch ?? "queued"]));
 }
 
+/** The adds to Platform not applied yet, by lock txid. */
+export function pendingFundTxids(funds: readonly { txid: string }[] | null | undefined, isError: boolean): ReadonlySet<string> {
+  return new Set(isError ? [] : (funds ?? []).map((f) => f.txid));
+}
+
 export function decorateActivityRow(
   row: ActivityRow,
   pendingShields: ReadonlyMap<string, PendingDispatch>,
   dexOrders?: ReadonlyMap<string, DexOrder>,
+  pendingFunds: ReadonlySet<string> = new Set(),
 ): RowDecor {
-  const dispatch = pendingShields.get(row.txid);
-  if (row.txType === "assetLock" && dispatch !== undefined && !isProblem(row.status)) {
-    return { title: pendingDispatchLabel(dispatch), note: TxTitle.chipPending };
+  // A transfer on its way is a transfer, pending: where it goes, never "Sent".
+  if (row.txType === "assetLock" && !isProblem(row.status)) {
+    if (pendingShields.has(row.txid)) return { title: t("transfer.status.toShielded"), note: TxTitle.chipPending };
+    if (pendingFunds.has(row.txid)) return { title: t("transfer.status.toPlatform"), note: TxTitle.chipPending };
   }
   if (row.txType === "assetLock" && row.purpose?.kind === "shield") {
     return { tag: SOURCE_TAG.shielded };

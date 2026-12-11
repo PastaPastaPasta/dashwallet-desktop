@@ -212,3 +212,12 @@ export async function openPaySection(page: Page, section: "pay-add-note" | "pay-
 
 /** The page shell's checks: a narrow (the smallest window), the default and a wide window. */
 export const SHELL_WIDTHS = { narrow: { width: 920, height: 600 }, default: { width: 1280, height: 820 }, wide: { width: 1920, height: 1080 } } as const;
+
+/** A balance row's pending caption (a transfer on its way to it). */
+export const pendingCaption = (page: Page, pool: "shielded" | "platform") => page.getByTestId(`breakdown-${pool}`).locator(".breakdown-subtitle");
+
+/** Opens a balance's sheet and taps the Finish of the transfer on its way that only the user can finish. */
+export async function finishFromBalance(page: Page, pool: "shielded" | "platform") {
+  await page.getByTestId(`breakdown-${pool}`).click();
+  await page.getByTestId("balance-info-sheet").getByTestId("pending-finish").click();
+}

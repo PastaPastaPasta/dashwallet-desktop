@@ -428,7 +428,7 @@ test.describe("network choice", () => {
     await toSettings(page);
     await page.getByTestId("settings-network-choice-mainnet").click();
     await expect(page.getByTestId("network-switch-pending")).toHaveText(
-      "Unfinished transfers and locks stay on Testnet. You can finish them after switching back.",
+      "Pending transfers stay on Testnet and finish after you switch back.",
     );
     await shot(page, "light-settings-network-confirm-pending");
   });
@@ -567,7 +567,7 @@ test.describe("network choice", () => {
     const releaseRead = await page.evaluateHandle(() => window.__dwFixture!.hold("unfinished_transfers"));
     await page.evaluate(() => window.__dwFixture!.fail("credits_pending_top_ups", "none"));
     await page.getByTestId("settings-network-choice-mainnet").click();
-    await expect(checking).toHaveText("Checking for unfinished transfers…");
+    await expect(checking).toHaveText("Checking for pending transfers…");
     await expect(confirm).toBeDisabled();
     await releaseRead.evaluate((r) => r());
     await expect(page.getByTestId("network-switch-pending")).toBeVisible();
@@ -583,7 +583,7 @@ test.describe("network choice", () => {
     const confirm = page.getByTestId("network-switch-confirm");
     const checking = page.getByTestId("network-switch-checking");
     const switched = () => page.evaluate(() => window.__dwFixture!.calls.includes("switch_network"));
-    await expect(checking).toHaveText("Checking for unfinished transfers…");
+    await expect(checking).toHaveText("Checking for pending transfers…");
     await expect(confirm).toBeDisabled();
     await confirm.click({ force: true });
     // The list arrives; one transfer read is still out.
@@ -608,7 +608,7 @@ test.describe("network choice", () => {
     await toSettings(page);
     await page.getByTestId("settings-network-choice-mainnet").click();
     await expect(page.getByTestId("network-switch-pending")).toHaveText(
-      "Unfinished transfers and locks stay on Testnet. You can finish them after switching back.",
+      "Pending transfers stay on Testnet and finish after you switch back.",
     );
     await expect(page.getByTestId("network-switch-confirm")).toBeEnabled();
   });
@@ -1139,12 +1139,18 @@ test.describe("Shielded", () => {
     await authorize(page);
     await expect(page.locator(".toast")).toHaveText("Sending…");
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
-    await expect(page.getByTestId("shielded-unfinished")).toContainText("not applied yet");
-    await page.getByTestId("shielded-finish").click();
+    // Pending on Shielded's row, no card; once its proof is in, the sheet's Finish asks (every payment asks here).
+    const caption = page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle");
+    await expect(caption).toHaveText(/pending$/);
+    await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
+    await shielded(page, `(s) => (s.pendingShields = s.pendingShields.map((p) => ({ ...p, proved: true })))`);
+    await page.evaluate(() => window.__dwFixture!.emit({ kind: "eventsOverflowed" }));
+    await page.getByTestId("breakdown-shielded").click();
+    await page.getByTestId("pending-finish").click();
     await authorize(page);
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
-    await expect(page.getByTestId("shielded-unfinished")).toHaveCount(0);
+    await expect(caption).not.toHaveText(/pending/);
   });
 
   test("Pay from Shielded tells the proof takes a while, refuses a bad address and sends", async ({ page }) => {

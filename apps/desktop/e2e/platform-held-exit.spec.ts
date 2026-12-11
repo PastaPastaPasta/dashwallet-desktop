@@ -65,7 +65,7 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
       await expect(page.getByTestId("platform-move-go")).toBeDisabled();
       await fontsReady(page);
       await page.screenshot({ path: artifactPath(info, `exit-confirm-checking-${theme}.png`) });
-      await expect.soft(page.getByTestId("platform-move-exit-checking")).toHaveText("Checking for an unfinished move…", { timeout: 1500 });
+      await expect.soft(page.getByTestId("platform-move-exit-checking")).toHaveText("Checking for a pending move…", { timeout: 1500 });
       await expect.soft(page.getByText("Everything on Platform moves", { exact: false })).toHaveCount(0, { timeout: 1500 });
       await page.evaluate((rows) => {
         const f = window.__dwFixture!;

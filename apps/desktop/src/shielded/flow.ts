@@ -46,6 +46,9 @@ export type ShieldedStep = "form" | "confirm" | "running" | "done" | "refused";
 
 export type ShieldedResult = { kind: "shield"; outcome: ShieldOutcome } | { kind: "spend"; outcome: ShieldedSpendOutcome };
 
+/** What a quiet finish (`finishQuietly`) came to. `refused.ran`: the call was made under a grant. */
+export type QuietFinish<T> = { kind: "ran"; outcome: T } | { kind: "needsUser" } | { kind: "busy" } | { kind: "refused"; error: unknown; ran: boolean };
+
 // A move ends on Platform's confirmation: the Shielded balance refreshes after it, in the background (Home's Shielded row says so).
 const SPEND_STAGES: readonly MoveStage[] = ["checkTransfer", "shieldedProof", "platformSubmission"];
 const SHIELD_STAGES: readonly MoveStage[] = ["checkTransfer", "coreAssetLock", "shieldedProof", "platformSubmission"];
@@ -79,7 +82,6 @@ export const SHIELDED_COPY = {
         return t("transfer.shielded.card.why.refreshing");
       },
     },
-    unfinished: (amount: string) => t("transfer.shielded.card.unfinished", { amount }),
   },
   /** What payments that may still go through hold of the balance. */
   held: (amount: string, count: number) => t("transfer.shielded.held", { amount, count }),
@@ -184,9 +186,6 @@ export const SHIELDED_COPY = {
       },
       get text() {
         return t("transfer.shielded.done.checking.text");
-      },
-      get row() {
-        return t("transfer.shielded.done.checking.row");
       },
     },
     notApplied: {
@@ -710,6 +709,33 @@ export class ShieldedFlow extends Model {
     this.request = { kind: "resume", txid };
     this.changed();
     await this.run({ maxDuffs: 1, maxCredits: "0" });
+  }
+
+  /** The wallet's own finish of the lock `txid`, with no sheet and no prompt: `resume`'s call under
+   * a grant the vault issues with no credential. `needsUser` where it would ask (the pending line's
+   * Finish then asks), `busy` while another call runs. Only a call that ran settles. */
+  async finishQuietly(txid: string): Promise<QuietFinish<ShieldOutcome>> {
+    if (this.running) return { kind: "busy" };
+    this.running = true;
+    this.changed();
+    let ran = false;
+    try {
+      const grant = await this.grants.obtainQuietly(platformOp({ maxDuffs: 1, maxCredits: "0" }), this.walletId);
+      if (!grant) return { kind: "needsUser" };
+      ran = true;
+      try {
+        return { kind: "ran", outcome: await this.api.resumeShield(this.walletId, txid, grant.id) };
+      } catch (e) {
+        this.grants.revoke(grant);
+        throw e;
+      }
+    } catch (error) {
+      return { kind: "refused", error, ran };
+    } finally {
+      this.running = false;
+      if (ran) shieldedSettled();
+      this.changed();
+    }
   }
 
   /** Confirm: the quote's grant, then the call (one at a time). `confirmUnrecorded`: the user

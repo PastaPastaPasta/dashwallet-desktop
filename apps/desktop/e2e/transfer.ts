@@ -374,7 +374,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "transfer-shield-pending",
     go: async (page) => {
       await openTransfer(page, "coreToShielded");
-      await maxRefused(page, "An earlier move into Shielded isn't finished. Finish it from Unfinished transfers on Home first.");
+      await maxRefused(page, "An earlier move into Shielded is still pending.");
       expect(await callsOf(page, "shield_quote")).toBe(1);
     },
   },
@@ -455,7 +455,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await typed(page, "coreToPlatform", "0.5");
       await expect(page.getByTestId("transfer-fee")).toHaveText(FEE_ON_NEXT_STEP);
       await page.getByTestId("transfer-continue").click();
-      await expect(page.getByTestId("platform-fund-quote-error")).toHaveText("An earlier move to Platform isn't finished. Finish it from Unfinished transfers on Home first.");
+      await expect(page.getByTestId("platform-fund-quote-error")).toHaveText("An earlier move to Platform is still pending.");
       await expect(page.getByTestId("platform-fund-go")).toBeDisabled();
     },
   },
@@ -477,7 +477,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "paddr-fund-proof-waiting",
     go: async (page) => {
       await openTransfer(page, "coreToPlatform");
-      await maxRefused(page, "An earlier move to Platform isn't finished. Finish it from Unfinished transfers on Home first.");
+      await maxRefused(page, "An earlier move to Platform is still pending.");
       expect(await callsOf(page, "platform_fund_quote")).toBe(1);
     },
   },
@@ -524,7 +524,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "transfer-fund-not-applied",
     go: async (page) => {
       await run(page, "coreToPlatform");
-      await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Locked, not applied");
+      await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Not added yet");
     },
   },
   {

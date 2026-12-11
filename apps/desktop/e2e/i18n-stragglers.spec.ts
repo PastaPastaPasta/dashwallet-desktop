@@ -35,7 +35,14 @@ export const STATES: Record<string, State> = {
     roots: ["page-explore"],
     go: openExplore,
   },
-  "home-syncing": { scenario: "shielded-syncing-pending", roots: ["unfinished-card"], go: (p) => expect(p.getByTestId("shielded-finish")).toBeDisabled() },
+  "home-syncing": {
+    scenario: "shielded-syncing-pending",
+    roots: ["balance-info-sheet"],
+    go: async (p) => {
+      await p.getByTestId("breakdown-shielded").click();
+      await expect(p.getByTestId("pending-finish")).toBeDisabled();
+    },
+  },
   "receive-syncing": {
     scenario: "shielded-syncing-pending",
     roots: ["page-receive"],

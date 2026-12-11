@@ -338,7 +338,9 @@ test.describe("disabled reasons are visible and described", () => {
     const syncing = "Shielded is still syncing. Try again when it finishes.";
     await page.goto(fixtureUrl("shielded-syncing-pending", "light"));
     await page.getByTestId("hero-amount").waitFor();
-    expect(await reasonOf(page, "shielded-finish")).toContain(syncing);
+    await page.getByTestId("breakdown-shielded").click();
+    expect(await reasonOf(page, "pending-finish")).toContain(syncing);
+    await page.keyboard.press("Escape");
     for (const route of ["coreToShielded", "shieldedToCore"] as const) {
       await openTransfer(page, route);
       for (const id of ["transfer-max", "transfer-continue"]) expect(await reasonOf(page, id)).toContain(syncing);

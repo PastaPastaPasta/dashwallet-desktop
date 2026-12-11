@@ -124,11 +124,22 @@ export const transfer = {
   status: {
     sent: "Sent",
     sending: "Sending…",
+    /** A transfer on its way, in history: where it goes (with its Pending chip). */
+    toShielded: "To Shielded",
+    toPlatform: "To Platform",
     failed: "Transfer failed",
     settledUnknown: {
       title: "Settled with another payment or move",
       text: "Only one of this move and another one from the same Platform addresses went through. Check your Platform balance and Dash wallet before moving again.",
     },
+  },
+  /** Home's line for a transfer on its way to Shielded or Platform that needs the user: it failed, its
+   * outcome is unknown (`checking`), or it is taking longer than it should (`late`). */
+  pending: {
+    failed: { shielded: "Couldn't add {amount} to Shielded", platform: "Couldn't add {amount} to Platform" },
+    checking: { shielded: "Can't confirm {amount} reached Shielded", platform: "Can't confirm {amount} reached Platform" },
+    late: { shielded: "{amount} to Shielded is taking longer than usual", platform: "{amount} to Platform is taking longer than usual" },
+    tryAgain: "Try again",
   },
   /** What a build keeps off on mainnet, each in place of its controls; `mainnetOffChip` beside the pool it can't reach. */
   platform: {
@@ -242,7 +253,7 @@ export const transfer = {
       heldSend: "An earlier payment from Platform may still go through. Wait for it, or open it in Activity and move the funds to your Dash wallet instead; then that payment isn't made.",
       action: "View in Activity",
     },
-    check: { loading: "Checking for an unfinished move…", failed: "Could not check for an unfinished move.", again: "Check again" },
+    check: { loading: "Checking for a pending move…", failed: "Couldn't check for a pending move.", again: "Check again" },
     show: "Show",
     close: "Close",
     /** An `invalid_argument` refusal without a detail. */
@@ -268,7 +279,6 @@ export const transfer = {
   /** Dash wallet → Platform (platform/fund.ts). */
   fund: {
     card: {
-      unfinished: "{amount} was locked to add to Platform and is not applied yet.",
       stuck: {
         tooSmall: "{amount} is worth less than the Platform fee, so it can't be added.",
         unsupported: "{amount} was locked to add to Platform, and this version can't finish it.",
@@ -305,21 +315,18 @@ export const transfer = {
     },
     done: {
       applied: { title: "Added to Platform", text: "About {amount} was added to your Platform balance." },
-      /** `text`: the Add to Platform address result, which has no Check again button: it names Home's Unfinished transfers
-       * card and its button. `row`: Home's row, beside its `card.checkAgain` button. Keep "Check again" and the card's
-       * title the same as theirs. */
+      /** `text`: the Add to Platform address result, which has no Check again button: Home's line has it. */
       checking: {
         title: "Checking",
-        text: "This may already be on Platform. To confirm it, choose Check again on the Unfinished transfers card on Home. If not, Check again tries to add it.",
-        row: "This may already be on Platform. Choose Check again to confirm it. If not, Check again tries to add it.",
+        text: "This may already be on Platform. Home offers Check again.",
       },
       /** `why` is the engine's error code. */
-      notApplied: { title: "Locked, not applied", text: "Not added yet ({why}). Finish it from Unfinished transfers on Home: nothing is lost." },
+      notApplied: { title: "Not added yet", text: "Not added yet ({why}). Nothing is lost." },
     },
     approvalEnded: {
       pending: "{amount} isn't added yet. Choose Finish: it adds the same Dash, not more.",
       checking: "Choose Check again: it adds no more Dash.",
-      unknown: "This didn't finish. If Unfinished transfers on Home shows it, choose Finish there: it adds the same Dash, not more. Otherwise, try again.",
+      unknown: "This didn't finish. If Home shows it pending, finish it there. Otherwise, try again.",
       finish: "Finish",
       checkAgain: "Check again",
     },
@@ -338,7 +345,7 @@ export const transfer = {
       insufficientShort: "Not enough Dash in your wallet.",
       coinsLocked: "Your Dash is in use. Pause mixing or wait for pending payments, then try again.",
       tooManyInputs: "That uses too many coins at once. Try a smaller amount.",
-      pending: "An earlier move to Platform isn't finished. Finish it from Unfinished transfers on Home first.",
+      pending: "An earlier move to Platform is still pending.",
       featureOff: "Platform addresses are not active on this network yet.",
       broadcastUnknown: "The lock may have been sent. Check Activity before trying again.",
       willBeSent: "The payment is still being sent. Try again in a minute.",
@@ -378,7 +385,6 @@ export const transfer = {
       checkAgain: "Check again",
       /** `refreshing`: the last move's change is not spendable until the Shielded balance refreshes. */
       why: { empty: "Nothing in Shielded to send yet.", busy: "Another Shielded move is running.", refreshing: "Waiting for the Shielded balance to refresh after your last move." },
-      unfinished: "{amount} was locked to add to Shielded and is not applied yet.",
     },
     /** What payments that may still go through hold of the Shielded balance (not in it). `amount`
      * is the held total with its unit; `count` the payments holding it. */
@@ -438,24 +444,21 @@ export const transfer = {
         failed: "Failed",
       },
       errorCode: "It stopped with {code}.",
-      finishLock: "Your Dash is still locked. Finish this move from Unfinished transfers on Home.",
       balanceUnavailable: "The transfer was confirmed. Your updated Shielded balance is unavailable.",
       checkActivity: "Check Activity for the result of your transfer.",
     },
     done: {
       add: { title: "Added to Shielded", text: "Your Shielded balance on Home updates after sync." },
       backgroundRefresh: "Your Shielded balance is refreshing.",
-      waiting: { title: "Locked, not applied yet", text: "Waiting for the network. Finish it from Unfinished transfers on Home: nothing is lost." },
-      /** `text`: the Shielded and CoinJoin move results, which have no Check again button: it names Home's Unfinished
-       * transfers card and its button. `row`: Home's row, beside its `card.checkAgain` button. Keep "Check again" and the
-       * card's title the same as theirs. */
+      /** A move to Shielded on its way: it finishes by itself. */
+      waiting: { title: "Pending", text: "It finishes by itself." },
+      /** `text`: the Shielded and CoinJoin move results, which have no Check again button: Home's line has it. */
       checking: {
         title: "Checking",
-        text: "This may already be in Shielded. To confirm it, choose Check again on the Unfinished transfers card on Home. If not, Check again tries to add it.",
-        row: "This may already be in Shielded. Choose Check again to confirm it. If not, Check again tries to add it.",
+        text: "This may already be in Shielded. Home offers Check again.",
       },
       /** `why` is the engine's error code. */
-      notApplied: { title: "Locked, not applied", text: "Not added yet ({why}). Finish it from Unfinished transfers on Home: nothing is lost." },
+      notApplied: { title: "Not added yet", text: "Not added yet ({why}). Nothing is lost." },
       send: { title: "Sent", text: "{amount} was sent privately." },
       /** Generic pending Shielded spend toast: neither renderer nor engine blocks a repeat spend while a recorded one is unresolved. */
       pendingToast: {
@@ -520,7 +523,7 @@ export const transfer = {
       tooManyInputs: "That uses too many coins at once. Try a smaller amount.",
       tooManyNotes: "That's too many Shielded amounts for one move. Move up to {amount} first, then the rest.",
       tooManyNotesShort: "That takes too many separate Shielded amounts for one move. Try a smaller amount.",
-      pending: "An earlier move into Shielded isn't finished. Finish it from Unfinished transfers on Home first.",
+      pending: "An earlier move into Shielded is still pending.",
       contextUnavailable: "Waiting for the network to sync before Shielded can be used. Try again shortly.",
       trustMismatch: "Your Shielded account could not be verified against the network. Nothing was moved.",
       featureOff: "Shielded is turned off.",

@@ -11,7 +11,7 @@ import type { Backend } from "../api/backend";
 import type { NetworkInfo, TxRow, PlatformActivity, ShieldedActivity, ShieldedStatus } from "../api/generated/types";
 import { BackendContext, keys } from "../api/queries";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
-import { activityRowTitle, decorateActivityRow, dedupeCoreWithdrawals, filterExtra, pairedExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
+import { activityRowTitle, decorateActivityRow, dedupeCoreWithdrawals, filterExtra, pairedExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { t } from "../i18n";
 import { TxTitle, txTitle } from "../format/tx";
@@ -100,8 +100,10 @@ describe("pending transfer labels", () => {
     } as unknown as ShieldedStatus;
 
     const okMap = pendingShieldDispatches(status, false);
-    expect(decorateActivityRow(assetLock(lockTxid), okMap)).toEqual({ title: "Sent", note: "Pending" });
-    expect(decorateActivityRow(assetLock(queuedTxid), okMap)).toEqual({ title: "Sending…", note: "Pending" });
+    expect(decorateActivityRow(assetLock(lockTxid), okMap)).toEqual({ title: "To Shielded", note: "Pending" });
+    expect(decorateActivityRow(assetLock(queuedTxid), okMap)).toEqual({ title: "To Shielded", note: "Pending" });
+    expect(decorateActivityRow(assetLock("fundlock"), okMap, undefined, pendingFundTxids([{ txid: "fundlock" }], false))).toEqual({ title: "To Platform", note: "Pending" });
+    expect(decorateActivityRow(assetLock("fundlock"), okMap, undefined, pendingFundTxids([{ txid: "fundlock" }], true))).toEqual({});
     // A problem status never reads as Sent.
     expect(decorateActivityRow(assetLock(lockTxid, "notAccepted"), okMap)).toEqual({});
     // An errored status read drops stale cached pendingShields so it cannot keep showing Sent.

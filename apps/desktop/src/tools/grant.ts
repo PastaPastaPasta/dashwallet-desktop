@@ -91,6 +91,30 @@ export class GrantModel extends Model {
     }
   }
 
+  /** A grant for `purpose` only where the vault's policy issues one with no credential (the same
+   * grant `obtain` would issue without a prompt); `null` where it would ask, or while another
+   * request is being asked for. Never prompts. Other refusals throw. */
+  async obtainQuietly(purpose: GrantAsk, walletId: string | null): Promise<AuthGrant | null> {
+    if (this.#asking) return null;
+    this.#asking = true;
+    const epoch = this.#epoch;
+    try {
+      const [lock, paymentAuth] = await Promise.all([this.api.lockStatus(), this.api.paymentAuthentication().catch(() => true)]);
+      if (epoch !== this.#epoch || needsPassphrase(purpose, lock, paymentAuth)) return null;
+      try {
+        const grant = await this.#issue(purpose, walletId, { kind: "unencrypted" });
+        if (epoch === this.#epoch) return grant;
+        this.revoke(grant);
+        return null;
+      } catch (e) {
+        if (hasCode(e, "vault.credential_required") || hasCode(e, "vault.locked") || hasCode(e, "vault.mixing_only")) return null;
+        throw e;
+      }
+    } finally {
+      this.#asking = false;
+    }
+  }
+
   /** One passphrase attempt for the pending request; `true` once it was granted. */
   async submit(passphrase: string): Promise<boolean> {
     const request = this.pending;

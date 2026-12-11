@@ -22,30 +22,30 @@ for (const theme of THEMES) {
     expect(await platformMoveWhy(page)).toBe("0.00400500 tDASH on your Platform addresses cannot be moved to your Dash wallet right now.");
   });
 
-  test(`Unfinished transfers keeps both Finish paths, with no pool card (${theme})`, async ({ page }) => {
+  test(`Transfers on their way are pending on their rows, with no card; the sheet's Finish asks (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("paddr-fund-proof-waiting", theme));
-    const card = page.getByTestId("unfinished-card");
-    await expect(card.getByTestId("platform-fund-unfinished")).toBeVisible();
+    const caption = (pool: string) => page.getByTestId(`breakdown-${pool}`).locator(".breakdown-subtitle");
+    await expect(caption("platform")).toHaveText(/pending$/);
     await page.evaluate(() => {
       const f = window.__dwFixture!;
-      f.world.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: false, consumptionUnknown: false }];
+      f.world.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: true, consumptionUnknown: false }];
       f.emit({ kind: "eventsOverflowed" });
     });
-    await expect(card.getByTestId("shielded-unfinished")).toBeVisible();
-    await expect(card.getByRole("heading")).toHaveText("Unfinished transfers");
+    await expect(caption("shielded")).toHaveText(/pending$/);
+    await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
+    await expect(page.getByTestId("page-home")).not.toContainText(/unfinished|not applied/i);
     for (const id of POOL_CARDS) await expect(page.getByTestId(id)).toHaveCount(0);
-    await page.getByTestId("shielded-finish").click();
+    // Every payment asks for the passphrase here: the wallet can't finish it alone, the sheet's Finish asks.
+    await page.getByTestId("breakdown-shielded").click();
+    await page.getByTestId("balance-info-sheet").getByTestId("pending-finish").click();
     await authorize(page);
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
-    await expect(page.getByTestId("shielded-unfinished")).toHaveCount(0);
-    await expect(card.getByTestId("platform-fund-unfinished")).toBeVisible();
-    await page.getByTestId("platform-fund-finish").click();
-    await authorize(page);
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
-    await page.getByTestId("platform-fund-done").click();
-    await expect(page.getByTestId("platform-fund-unfinished")).toHaveCount(0);
-    await expect(card).toHaveCount(0);
+    await expect(caption("shielded")).not.toHaveText(/pending/);
+    // An add whose lock has no proof yet finishes by itself once it has: no Finish.
+    await page.getByTestId("breakdown-platform").click();
+    await expect(page.getByTestId("balance-info-sheet").getByTestId("pending-row")).toHaveAttribute("data-state", "pending");
+    await expect(page.getByTestId("balance-info-sheet").getByTestId("pending-finish")).toHaveCount(0);
   });
 
   for (const pool of ["shielded", "platform"] as const) {
@@ -62,18 +62,19 @@ for (const theme of THEMES) {
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
       await page.evaluate((command) => window.__dwFixture!.release(command as "shield_from_core" | "platform_fund"), command);
-      await expect(page.getByTestId("unfinished-card").getByTestId(`${prefix}-unseen`)).toBeVisible();
+      await expect(page.getByTestId("transfer-attention").getByTestId(`${prefix}-unseen`)).toBeVisible();
       for (const id of POOL_CARDS) await expect(page.getByTestId(id)).toHaveCount(0);
-      await page.getByTestId(`${prefix}-show`).click();
+      await page.getByTestId(`${prefix}-unseen-action`).click();
       await expect(page.getByTestId(`${prefix}-outcome-title`)).toHaveText(pool === "shielded" ? /added to Shielded/i : /added to Platform/i);
     });
   }
 }
 
-test("An open Shielded passphrase prompt survives the Home section appearing and going", async ({ page }) => {
+test("An open Shielded passphrase prompt survives a pending amount appearing and going", async ({ page }) => {
   await page.goto(fixtureUrl("funded", THEMES[0]));
   await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
-  await expect(page.getByTestId("unfinished-card")).toHaveCount(0);
+  const caption = page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle");
+  await expect(caption).not.toHaveText(/pending/);
   await openTransfer(page, "coreToShielded");
   await page.getByTestId("transfer-amount").fill("0.001");
   await page.getByTestId("transfer-continue").click();
@@ -89,12 +90,12 @@ test("An open Shielded passphrase prompt survives the Home section appearing and
       f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "startup" } });
     }, n);
   await setShields(1);
-  await expect(page.getByTestId("unfinished-card").getByTestId("shielded-unfinished")).toHaveCount(1);
+  await expect(caption).toHaveText(/pending$/);
   await expect(input).toHaveAttribute("data-kept", "1");
   await expect(input).toHaveValue("de");
   await expect(input).toBeFocused();
   await setShields(0);
-  await expect(page.getByTestId("unfinished-card")).toHaveCount(0);
+  await expect(caption).not.toHaveText(/pending/);
   await expect(input).toHaveAttribute("data-kept", "1");
   await expect(input).toHaveValue("de");
   await expect(input).toBeFocused();

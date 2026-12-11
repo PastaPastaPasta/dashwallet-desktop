@@ -199,7 +199,6 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
 }
 
 function Outcome({ flow, fmt, steps }: { flow: ShieldedFlow; fmt: ReturnType<typeof useFormats>; steps: ShieldedFlow["moveSteps"] }) {
-  const tr = useT();
   const outcomeId = useId();
   const r = flow.result;
   if (!r) return null;
@@ -212,7 +211,7 @@ function Outcome({ flow, fmt, steps }: { flow: ShieldedFlow; fmt: ReturnType<typ
     else if (s.kind === "consumptionUnknown") ({ title, text } = C.done.checking);
     else {
       title = C.done.notApplied.title;
-      text = steps.some((step) => step.state === "failed") ? tr("transfer.shielded.progress.finishLock") : C.done.notApplied.text(s.error);
+      text = C.done.notApplied.text(s.error);
     }
   } else if (r.outcome.state === "pending") {
     const copy = pendingSpendOutcome(r.outcome.pendingReason);
