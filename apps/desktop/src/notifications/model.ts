@@ -82,6 +82,14 @@ export function feedOf(pages: DashPayEventPage[], unreadAtOpen: ReadonlySet<numb
   };
 }
 
+/** The feed without the "sent you a contact request" events of requests still waiting: a phone
+ * lists each such person once, under Contact requests with its Accept and Ignore. */
+export function withoutWaitingRequests(feed: Feed): Feed {
+  const waiting = new Set(feed.pending.map((c) => c.contact));
+  const listed = (e: DashPayEventInfo) => e.kind === "requestReceived" && e.contact !== null && waiting.has(e.contact);
+  return { pending: feed.pending, fresh: feed.fresh.filter((e) => !listed(e)), earlier: feed.earlier.filter((e) => !listed(e)) };
+}
+
 /** The popover's cut (D11): at most POPOVER_ROWS requests and new events, and how many more. */
 export function popoverCut(feed: Feed): { pending: ContactSummaryInfo[]; morePending: number; fresh: DashPayEventInfo[]; moreFresh: number } {
   return {

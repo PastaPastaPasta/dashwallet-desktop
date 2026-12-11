@@ -26,7 +26,8 @@ import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, coreSubtitle, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
+import { useQuietPools } from "../format/quietPools";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { firstShownRows } from "../format/tx";
 import { CoinJoinCard } from "./coinjoin/CoinJoinCard";
@@ -160,13 +161,20 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const tr = useT();
   const discreet = useUi((s) => s.discreet);
   const shown = useDisplay(network);
-  const fmt = (duffs: number) => (discreet ? shown.masked() : shown.compact(duffs));
+  const fmt = (duffs: number) => (discreet ? shown.masked() : shown.brief(duffs));
   // dash-qt's `.withUnit` tooltip on amounts (UX-SPEC §5.1); none while masked.
   const full = (duffs: number) => (discreet ? undefined : shown.withUnit(duffs));
   const unit = shown.name;
   const home = balances && homeBalance(balances, shielded, platform, coinjoin);
   const held = balances ? heldLine(balances, fmt) : "";
-  const digits = home ? heroDigits(fmt(home.total)) : null;
+  // Where amounts are shortened (a phone), a tap on the hero shows every decimal and the eye hides it.
+  const [whole, setWhole] = useState(false);
+  const digits = home ? heroDigits(whole && !discreet ? shown.compact(home.total) : fmt(home.total)) : null;
+  const quiet = useQuietPools(walletId);
+  const rows = home ? breakdownRows(home.pools).filter((row) => !(row.pool === "platform" && quiet.platform) && !(row.pool === "shielded" && quiet.shielded)) : [];
+  // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
+  const single = shown.phone && rows.length === 1 && rows[0].pool === "core";
+  const singlePending = single && balances && !discreet ? coreSubtitle(balances, fmt, "") : "";
   const fiat = useFiat();
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
@@ -182,8 +190,9 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
           type="button"
           className="hero-amount"
           data-testid="hero-amount"
-          title={discreet ? tr("home.hero.show") : tr("home.hero.hide")}
-          onClick={() => ui.set({ discreet: !discreet })}
+          title={discreet ? tr("home.hero.show") : shown.shortens ? tr(whole ? "home.hero.shorter" : "home.hero.whole") : tr("home.hero.hide")}
+          aria-pressed={shown.shortens && !discreet ? whole : undefined}
+          onClick={() => (shown.shortens && !discreet ? setWhole(!whole) : ui.set({ discreet: !discreet }))}
         >
           <AmountText text={digits.major} minor={digits.minor} unitName={unit} title={full(home.total)} />
         </button>
@@ -194,9 +203,14 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
         </div>
       )}
       {home && <HeroFiat fiat={fiat} duffs={home.total} hidden={discreet} />}
-      {home && balances && (
+      {singlePending && (
+        <button type="button" className="hero-pending" data-testid="hero-pending" onClick={() => setInfoPool("core")}>
+          {singlePending}
+        </button>
+      )}
+      {home && balances && !single && (
         <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
-          {breakdownRows(home.pools).map((row, i) => {
+          {rows.map((row, i) => {
             const reading = home.pools[row.pool];
             let subtitle = "";
             let detail = "";
@@ -235,6 +249,11 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
       {infoPool && info && (
         <Sheet title={info.title} width="small" testId="balance-info-sheet" onClose={() => setInfoPool(null)}>
           <p className="sheet-text" data-testid="balance-info-text">{info.text}</p>
+          {shown.shortens && !discreet && home && known(home.pools[infoPool]) && (
+            <p className="field-hint" data-testid="balance-info-exact">
+              {tr("home.poolInfo.exact", { amount: shown.withUnit(home.pools[infoPool] as number) })}
+            </p>
+          )}
           {infoPool === "mixing" && <ResumeSheetPart r={resume} />}
           {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit) && (
             <p className="field-hint" data-testid="balance-info-status">
@@ -254,8 +273,8 @@ function detailForPool(pool: "core" | "mixing" | "mixed" | "shielded" | "platfor
   return platformSubtitle(platformHold.activity.data, platformHold.block);
 }
 
-/** The hero's fiat line and what is said about prices (MP-01): nothing on test networks or with
- * prices off, so the band keeps its height there. Discreet mode hides the number, not the note. */
+/** The hero's fiat line and what is said about prices (MP-01): nothing on a local test network or
+ * with prices off, so the band keeps its height there. Discreet mode hides the number, not the note. */
 function HeroFiat({ fiat, duffs, hidden }: { fiat: Fiat; duffs: number; hidden: boolean }) {
   const note = ratesNote(fiat.view);
   const text = hidden ? null : fiat.text(duffs);

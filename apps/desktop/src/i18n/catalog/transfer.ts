@@ -8,13 +8,20 @@ export const transfer = {
   routeTo: "to",
   pick: { from: "Transfer from", to: "Transfer to" },
   swap: "Swap From and To",
-  pools: { core: "Dash wallet", mixing: "Mixing", mixed: "Mixed", shielded: "Shielded", platform: "Platform" },
+  pools: { core: "Dash wallet", "core@mobile": "Dash", mixing: "Mixing", mixed: "Mixed", shielded: "Shielded", platform: "Platform" },
   destinationDescription: {
     mixing: "Mix Dash with CoinJoin.",
     shielded: "Hold Dash for private payments.",
     platform: "Hold Dash on Platform to top up your DashPay identity.",
   },
   unknownBalance: "—",
+  /** A phone's ⓘ beside a route's one-line intro: how the move works. */
+  how: {
+    label: "How this works",
+    title: "How this works",
+    coreToShielded: "Your Dash is locked on the Dash network first. Then Dash Platform adds it to your private Shielded balance. Until then it shows as pending.",
+    coreToPlatform: "Your Dash is locked on the Dash network first. Then Dash Platform adds it to your Platform balance. Until then it shows as pending.",
+  },
   /** An end's button: which end, its pool, its balance (or what it receives), and what the button does. */
   endLabel: "{end}: {pool}, {balance}. {pick}",
   endLabelWithoutAmount: "{end}: {pool}. {pick}",
@@ -273,6 +280,7 @@ export const transfer = {
     },
     form: {
       intro: "Move Dash from your wallet to your Platform addresses. It is locked first, then Dash Platform adds it to your Platform balance.",
+      "intro@mobile": "Move Dash to Platform to top up your DashPay username.",
       invalidAmount: "Enter an amount.",
       why: { amount: "Enter an amount first." },
       next: "Continue",
@@ -384,6 +392,7 @@ export const transfer = {
     /** Transfer's route lines. */
     form: {
       add: "Move Dash from your wallet into Shielded. It is locked first, then Dash Platform adds it to your private balance.",
+      "add@mobile": "Move Dash into Shielded to pay privately.",
       out: "Move Shielded funds to your Dash wallet's next receive address.",
       toPlatform: "Move Shielded funds to your Platform address.",
     },

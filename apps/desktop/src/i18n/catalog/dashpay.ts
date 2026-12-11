@@ -160,6 +160,7 @@ export const dashpay = {
       profile: { title: "Personalize profile", text: "Upload your picture, personalize your identity" },
     },
     cost: "A username costs about {amount}. Usernames the network votes on cost more; the exact cost is shown before you pay.",
+    "cost@mobile": "A username costs about {amount}; names the network votes on cost more.",
     costUnknown: "Usernames the network votes on cost more than others. The exact cost is shown before you pay.",
     shortfall: "You need at least {amount} to create a username.",
     /** Neither the Dash wallet nor the Shielded balance can pay. Every placeholder is an amount
@@ -289,8 +290,11 @@ export const dashpay = {
       link: "Pay another way",
       title: "Pay with",
       core: "Dash wallet",
+      "core@mobile": "Dash",
       platform: "Platform balance",
+      "platform@mobile": "Platform",
       shielded: "Shielded balance",
+      "shielded@mobile": "Shielded",
       /** `amount` is the least the source must hold, with its unit. */
       short: "Not enough here. You need at least {amount}.",
       notOffered: "Not available on this network yet.",
@@ -355,6 +359,17 @@ export const dashpay = {
       title: "Confirm your username",
       addTitle: "Confirm your new username",
       message: "You have chosen {username} as your username. Please note that the username can NOT be changed once it is registered.",
+      "message@mobile": "{username} can't be changed once it's registered.",
+      /** The phone's cost card (Dash wallet quotes): what the user gets, then what it costs. */
+      offer: {
+        gets: "Friends find you and pay you by this name.",
+        /** `count` contact requests the new identity balance pays for. */
+        includes: { one: "What's left becomes your identity balance: about {count} contact request.", other: "What's left becomes your identity balance: about {count} contact requests." },
+        networkFee: "Network fee",
+        total: "Total",
+        /** `duration` as in `contested`; shown only for a contested name. */
+        contested: "The network votes on this name for {duration}; if someone else gets it, the voting fee isn't returned but your identity keeps its balance.",
+      },
       fee: "Upgrade fee",
       credits: "Part of it becomes an identity balance that pays for contacts and profile changes.",
       /** `duration` is how long the vote runs, e.g. "2 weeks" or "1 hour 30 minutes". */
@@ -391,8 +406,12 @@ export const dashpay = {
     progress: {
       title: "Creating your username",
       message: "Your username {username} is being created on the Dash network. It may take some time.",
+      "message@mobile": "Creating {username} on the Dash network.",
       close: "You can close this page or the app: the registration goes on, and Home shows its progress.",
+      "close@mobile": "You can leave this screen; the registration goes on and Home shows it.",
       home: "Let me know when it's done",
+      /** The same button on a phone that shows no notifications: Home shows the progress. */
+      ok: "OK",
       readFailed: "Could not read the registration's progress. It goes on; Home shows it.",
       authorize: "Paused. Confirm to finish creating {username}.",
       unlock: "Unlock the wallet to finish creating {username}.",
@@ -589,13 +608,17 @@ export const dashpay = {
     picture: {
       change: "Change picture",
       chooseFile: "Choose File…",
+      "chooseFile@mobile": "Choose photo",
       url: "Public URL",
+      "url@mobile": "Paste image link",
       gravatar: "Gravatar",
+      "gravatar@mobile": "Use Gravatar",
       remove: "Remove picture",
       undo: "Undo",
       isNew: "New picture",
       isRemoved: "Picture removed",
       drop: "Drop or paste a picture here",
+      "drop@mobile": "A photo from this device, a link to a picture, or your Gravatar.",
       noUpload: "Pictures from this computer need an upload service this version does not have yet. Use a public URL or Gravatar.",
       "noUpload@mobile": "Pictures from this device need an upload service this version does not have yet. Use a public URL or Gravatar.",
       off: "Profile pictures are off. Turn on “Load contact pictures” in Settings to choose a new picture.",
@@ -603,8 +626,11 @@ export const dashpay = {
     },
     url: {
       title: "Public URL",
+      "title@mobile": "Image link",
       text: "You can specify any URL which is publicly available on the internet so users can see it on the Dash network.",
+      "text@mobile": "Paste a link to a picture anyone can open on the internet.",
       field: "Paste your image URL",
+      "field@mobile": "Image link",
       fetch: "Fetch Image",
       fetching: "Fetching Image",
     },
@@ -722,6 +748,7 @@ export const dashpay = {
     payWith: {
       title: "Pay with",
       core: "Dash wallet",
+      "core@mobile": "Dash",
       platform: "Platform",
       shielded: "Shielded",
       nothing: "Your Platform addresses don't hold enough for a top-up and its fee.",
@@ -1121,6 +1148,20 @@ export const dashpay = {
       clipboardEmpty: "Your clipboard is empty. Copy the sign-in link from the app first.",
       clipboardFailed: "DashPay Desktop couldn't read the clipboard. Paste the link into the field instead.",
     },
+  },
+  /** OS notifications while the app runs (dashpay/alerts.ts); `username` is "@name". */
+  alerts: {
+    readyTitle: "Your username is ready",
+    readyBody: "{username} is yours. Friends can now find you and pay you by name.",
+    votingTitle: "Your username request is in",
+    votingBody: "The network is now voting on {username}.",
+    failedTitle: "Your username wasn't created",
+    failedBody: "{username} couldn't be registered. Open DashPay to see why and try again.",
+    requestTitle: "New contact request",
+    requestBody: "{who} wants to add you as a contact.",
+    requestBodySomeone: "Someone wants to add you as a contact.",
+    requestsTitle: "New contact requests",
+    requestsBody: { one: "{count} person wants to add you as a contact.", other: "{count} people want to add you as a contact." },
   },
   /** Phone-only labels for controls a phone adds around DashPay's screens. */
   mobile: {

@@ -4073,6 +4073,78 @@ fn an_off_while_the_first_seen_write_is_held_stamps_nothing() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
+/// Testnet shows Mainnet's price for display, and stamps nothing: a
+/// first-seen Testnet transaction gets no fiat stamp although the price is
+/// fresh. A local test network shows no price at all, and closing Testnet
+/// turns prices off again.
+#[test]
+fn testnet_shows_the_price_but_stamps_nothing() {
+    use key_wallet::transaction_checking::TransactionContext;
+
+    use crate::rates::{RateState, RatesOff};
+
+    let dir = dw_testutil::private_tempdir();
+    let now = crate::coins::now_secs();
+    crate::rates::fresh_rates_file_for_tests(&dir.path().join("data"), "USD", "49.0967", now);
+    let engine = engine(dir.path());
+    let opts = || SessionOptions {
+        dapi_addresses: vec!["http://127.0.0.1:1".into()],
+        quorum_url: Some("http://127.0.0.1:1".into()),
+        spv_peers: vec!["127.0.0.1:1".into()],
+        ..Default::default()
+    };
+    let r = engine
+        .block_on(engine.open_network(DashNetwork::Regtest, opts()))
+        .unwrap();
+    assert_eq!(
+        engine.rates().status().state,
+        RateState::Off(RatesOff::NotMainnet),
+        "a local test network shows no price"
+    );
+    let s = engine
+        .block_on(engine.open_network(DashNetwork::Testnet, opts()))
+        .unwrap();
+    let view = engine.rates().status();
+    assert_eq!(view.state, RateState::Fresh, "Testnet shows the price");
+    assert_eq!(view.rate.unwrap().price, "49.0967");
+    assert!(s.hub.stamp_rate().is_none(), "Testnet has no stamping rate");
+    assert!(r.hub.stamp_rate().is_none(), "nor has Regtest");
+
+    engine.block_on(s.vault_op(|v| v.create(None))).unwrap();
+    let id = restore(&engine, &s);
+    let db = s.live().unwrap().appdb;
+    let txid = crate::rates::tests::stamps::add_seen_to(
+        &s.hub,
+        id,
+        5,
+        TransactionContext::Mempool,
+        Some(now),
+    );
+    s.hub.pump.mark_history(id, Some(&[txid]));
+    wait_until("the first-seen write", || {
+        db.tx_seen_times(&id.to_string())
+            .unwrap()
+            .iter()
+            .any(|(t, _)| *t == txid.to_string())
+    });
+    assert!(
+        db.tx_fiat(&id.to_string()).unwrap().is_empty(),
+        "a Testnet transaction is never stamped"
+    );
+
+    assert!(
+        engine
+            .block_on(engine.close_network(DashNetwork::Testnet))
+            .unwrap()
+    );
+    assert_eq!(
+        engine.rates().status().state,
+        RateState::Off(RatesOff::NotMainnet),
+        "closing Testnet turns the price off again"
+    );
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
 /// The same wallet imported again after its removal, in the same run, is
 /// written as any wallet: the import readmits it before its first write.
 #[test]

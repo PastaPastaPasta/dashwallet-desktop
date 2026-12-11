@@ -24,6 +24,10 @@ export function timeText(secs: number, locale: string | undefined): string {
   return new Date(secs * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
 }
 
+/** The networks whose wallets show prices: Mainnet, and Testnet at Mainnet's price (display only,
+ * the engine's `shows_prices`). */
+export const pricedNetwork = (kind: string) => kind === "mainnet" || kind === "testnet";
+
 /** The price a fiat value may be computed with now, or `null`. */
 export function shownRate(view: RatesView | undefined) {
   if (!view?.rate) return null;

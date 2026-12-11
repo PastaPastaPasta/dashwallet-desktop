@@ -61,6 +61,123 @@
   height: 44px;
 }
 
+/* The field's own clear (x) replaces the engine's cancel glyph, which some web views draw as a
+ * backspace key; it is a full 44 pt target at the field's end. */
+[data-layout="compact"] .page-contacts .tx-filter-bar .search-field input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+[data-layout="compact"] .page-contacts .search-clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-inline-end: calc(-1 * var(--dw-space-s));
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+[data-layout="compact"] .page-contacts .search-clear::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--dw-role-text-tertiary);
+  -webkit-mask: radial-gradient(circle, black 99%, transparent 100%), var(--rc-glyph-cross) center / 12px no-repeat;
+  -webkit-mask-composite: xor;
+  mask: radial-gradient(circle, black 99%, transparent 100%), var(--rc-glyph-cross) center / 12px no-repeat;
+  mask-composite: exclude;
+}
+
+@media (forced-colors: active) {
+  [data-layout="compact"] .page-contacts .search-clear::before {
+    background: ButtonText;
+    forced-color-adjust: none;
+  }
+}
+
+/* The user's own profile over the contacts (iOS's): avatar, name, username and a chevron. */
+[data-layout="compact"] .contacts-own {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-m);
+  width: 100%;
+  min-height: 64px;
+  margin-bottom: var(--dw-space-m);
+  padding: var(--dw-space-m) var(--dw-space-l);
+  border: 0;
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+  color: var(--dw-role-text-primary);
+  text-align: start;
+}
+
+[data-layout="compact"] .contacts-own::after {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: var(--dw-role-text-tertiary);
+  -webkit-mask: var(--rc-glyph-chevron) center / contain no-repeat;
+  mask: var(--rc-glyph-chevron) center / contain no-repeat;
+}
+
+[data-layout="compact"][dir="rtl"] .contacts-own::after {
+  transform: scaleX(-1);
+}
+
+[data-layout="compact"] .contacts-own > .contact-avatar {
+  flex: none;
+}
+
+[data-layout="compact"] .contacts-own-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+[data-layout="compact"] .contacts-own-name {
+  overflow: hidden;
+  font-size: var(--dw-type-headline-size);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .contacts-own-sub {
+  display: flex;
+  gap: var(--dw-space-xs);
+  overflow: hidden;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .contacts-own-sub > bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-layout="compact"] .contacts-own-sub > bdi + .contacts-own-view::before {
+  content: "·";
+  margin-inline-end: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .contacts-own-view {
+  flex: none;
+  color: var(--dw-role-text-link);
+}
+
+/* Others on DashPay is as tall as what it holds: its empty line does not reach the tab bar. */
+[data-layout="compact"] .page-contacts .contacts-list > .contacts-network {
+  flex: 0 0 auto;
+}
+
 /* The sort is a 44 pt button with the sort glyph; tapping it opens the system's picker. */
 [data-layout="compact"] .page-contacts .tx-filter-bar .filter-select {
   position: relative;
@@ -356,6 +473,23 @@
   flex-basis: 100%;
 }
 
+/* A request: Accept and Ignore side by side, Accept and pay under them. */
+[data-layout="compact"] .contact-pane-action-slot [data-testid="contact-accept-pay"] {
+  order: 1;
+  flex-basis: 100%;
+}
+
+/* The relation and the payment channel are what the buttons and the chips already say. */
+[data-layout="compact"] .contact-detail-facts .contact-fact-relation,
+[data-layout="compact"] .contact-detail-facts .contact-fact-channel {
+  display: none;
+}
+
+/* The copy button sits on the identity's line, centred on its text. */
+[data-layout="compact"] :is(.contact-detail-facts, .profile-details) .copy-value {
+  align-items: center;
+}
+
 /* The facts, the private details and the payments: each a card of its own. */
 [data-layout="compact"] .contact-detail-facts,
 [data-layout="compact"] .contact-detail > .contact-pane-section {
@@ -394,6 +528,30 @@
 [data-layout="compact"] .contact-activity-rows .tx-row {
   min-height: 56px;
   padding-inline: 0;
+}
+
+/* The payments by day: the day as a small heading over its rows, as Activity's cards have. */
+[data-layout="compact"] .contact-activity-days {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+}
+
+[data-layout="compact"] .contact-activity-day-title {
+  margin: var(--dw-space-s) 0 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+}
+
+[data-layout="compact"] .contact-activity-rows .tx-row-subtitle {
+  white-space: nowrap;
+}
+
+/* Tabular figures give the minus a digit's width, which parts it from the number; each amount here
+ * stands alone at the row's end, so its figures are proportional. */
+[data-layout="compact"] .contact-activity-rows .tx-row-amount {
+  font-variant-numeric: proportional-nums;
 }
 
 /* Add contact as a page: the back button closes it, so the card's Close goes. */
@@ -545,6 +703,12 @@
 
 [data-layout="compact"] .join-feature-text {
   grid-column: 2;
+}
+
+/* Shielded funds that are ready are good news the privacy step already gives: a phone's pitch keeps
+ * only a readiness that is not there yet. */
+[data-layout="compact"] .join-shielded-readiness[data-ready="true"] {
+  display: none;
 }
 
 /* Private funding: one status row (ready, or what it waits for); the checks fold under it. */
@@ -893,6 +1057,94 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The phone's cost card: what the name gets, the price with its value, the fee rows. */
+[data-layout="compact"] .registration-offer {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: center;
+}
+
+[data-layout="compact"] .registration-offer-gets {
+  margin: 0;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-callout-size);
+  font-weight: var(--dw-type-callout-medium-weight);
+}
+
+[data-layout="compact"] .registration-offer-price {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-xxxs);
+  margin: var(--dw-space-l) 0 0;
+  padding-top: var(--dw-space-l);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .registration-offer-price .registration-offer-fiat {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-headline-size);
+}
+
+[data-layout="compact"] .registration-offer-includes {
+  margin: var(--dw-space-s) 0 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+}
+
+[data-layout="compact"] .registration-offer-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  margin: var(--dw-space-l) 0 0;
+  padding-top: var(--dw-space-m);
+  border-top: 1px solid var(--dw-role-separator);
+  text-align: start;
+}
+
+[data-layout="compact"] .registration-offer-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  font-size: var(--dw-type-subhead-size);
+}
+
+[data-layout="compact"] .registration-offer-row dt {
+  color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] .registration-offer-row dd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin: 0;
+  color: var(--dw-role-text-primary);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+[data-layout="compact"] .registration-offer-row.is-total dd {
+  font-weight: 600;
+}
+
+[data-layout="compact"] .registration-offer-row .registration-offer-fiat {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  font-weight: 400;
+}
+
+[data-layout="compact"] .registration-offer-contested {
+  margin: var(--dw-space-l) 0 0;
+  padding: var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-warning-tint);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-footnote-size);
+  text-align: start;
+}
+
 [data-layout="compact"] .registration-accept {
   min-height: 52px;
   padding-inline: var(--dw-space-l);
@@ -1189,6 +1441,11 @@
   padding-block: var(--dw-space-xs);
 }
 
+/* The card and its list both pad: on a phone the card's own vertical padding goes. */
+[data-layout="compact"] .profile-details {
+  padding-block: var(--dw-space-xs);
+}
+
 /* The identity balance: a secondary card, its figure on the title's line, Top up and Withdraw
    side by side under it. */
 [data-layout="compact"] .profile-credits {
@@ -1231,6 +1488,39 @@
   font-size: var(--dw-type-headline-size);
 }
 
+/* Tokens: no paragraph about what Platform cannot list. An empty list is one row: the title and
+ * "No tokens on the list yet" beside Add token. */
+[data-layout="compact"] .profile-tokens [data-testid="tokens-why"],
+[data-layout="compact"] .profile-tokens[data-state="empty"] .tokens-empty > .profile-credits-line {
+  display: none;
+}
+
+[data-layout="compact"] .profile-tokens[data-state="empty"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--dw-space-m);
+  row-gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .profile-tokens[data-state="empty"] > .card-title,
+[data-layout="compact"] .profile-tokens[data-state="empty"] > .tokens-empty {
+  grid-column: 1;
+}
+
+[data-layout="compact"] .profile-tokens[data-state="empty"] .tokens-empty > .profile-row-title {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  font-weight: 400;
+}
+
+[data-layout="compact"] .profile-tokens[data-state="empty"] > .profile-credits-actions {
+  display: block;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  margin: 0;
+}
+
 /* ------------------------------------------------------------------ Notifications */
 
 /* Grouped lists: requests first with their tick and cross, then New (tinted, a dot) and Earlier.
@@ -1244,6 +1534,24 @@
 [data-layout="compact"] .notifications .bell-section-title {
   padding: var(--dw-space-m) var(--dw-space-l) var(--dw-space-xs);
   font-size: var(--dw-type-footnote-medium-size);
+}
+
+/* What was seen is one card, its days as headings inside it, not a card per day. */
+[data-layout="compact"] .page-notifications .notifications .bell-days {
+  gap: 0;
+  overflow: hidden;
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .page-notifications .notifications .bell-days > .bell-section {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .page-notifications .notifications .bell-days > .bell-section + .bell-section {
+  border-top: 1px solid var(--dw-role-separator);
 }
 
 [data-layout="compact"] .notifications .bell-row + .bell-row {
@@ -1355,4 +1663,34 @@
 /* Chevrons point the way the page goes: leftwards in a right-to-left language. */
 [data-layout="compact"][dir="rtl"] :is(.join-links > .dash-button, .notifications button.bell-row-open > .bell-row-text)::after {
   transform: scaleX(-1);
+}
+
+/* ------------------------------------------------------------------ Edit Profile */
+
+/* The picture leads, centred, with its sources under it. A build with no upload service offers
+ * no picture from the device: no disabled button and no apology, only a link and Gravatar. */
+[data-layout="compact"] .edit-profile-picture {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  margin-bottom: var(--dw-space-s);
+  text-align: center;
+}
+
+[data-layout="compact"] .edit-profile-picture-side {
+  align-items: center;
+  width: 100%;
+}
+
+[data-layout="compact"] .edit-profile-sources {
+  justify-content: center;
+  gap: var(--dw-space-s);
+}
+
+[data-layout="compact"] .edit-profile-sources .dash-button {
+  min-height: var(--compact-tap);
+}
+
+[data-layout="compact"] .edit-profile-picture[data-upload="off"] [data-testid="edit-profile-file"],
+[data-layout="compact"] .edit-profile-picture[data-upload="off"] [data-testid="edit-profile-file-hint"] {
+  display: none;
 }

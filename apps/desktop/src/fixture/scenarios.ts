@@ -23,7 +23,7 @@ import { newPendingWorld, PLATFORM_PAYEE, sendTerms, type PendingWorld } from ".
 import { scanWorld, type ScanWorld } from "./scan";
 import { holdShielded } from "./shielded";
 import { coinjoinScenarios, newCoinJoinWorld, type CoinJoinWorld } from "./coinjoin";
-import { newRatesWorld, onMainnet, ratesScenarios, withPrices, type RatesWorld } from "./rates";
+import { newRatesWorld, onMainnet, ratesScenarios, withPrices, withTestnetPrices, type RatesWorld } from "./rates";
 import { newUpdatesWorld, type UpdatesWorld } from "./updates";
 import { governanceScenarios, newGovernanceWorld, type GovernanceWorld } from "./governance";
 import { masternodesScenarios, noMasternodesWorld, type MasternodesWorld } from "./masternodes";
@@ -2564,6 +2564,11 @@ const SCENARIOS = {
   "fiat-first-run": (t): World => onMainnet(buildWorld("no-wallet", t)),
   /** `dashpay-registered` with prices: paying a contact with the fiat toggle. */
   "fiat-contacts": (t): World => withPrices(buildWorld("dashpay-registered", t)),
+  /** `dashpay-registered` on Testnet with Mainnet's price: the phone's money flows with fiat. */
+  "fiat-testnet-dashpay": (t): World => withTestnetPrices(buildWorld("dashpay-registered", t)),
+  /** A funded wallet whose Shielded and Platform hold nothing and were never used, with prices: a
+   * phone's Home shows one balance. */
+  "fiat-testnet-dash-only": (t): World => withTestnetPrices(withEmptyPools(base(t))),
   /** Platform protocol version not learned yet (`null`). */
   "protocol-unknown": (t): World => ({ ...base(t, "default", true), protocolCompatibility: { networkVersion: null, supportedVersion: 15 } }),
   /** Platform protocol version equal to this build's supported version (`15`). */
