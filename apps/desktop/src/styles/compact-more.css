@@ -581,3 +581,119 @@
 [data-layout="compact"] .page-masternodes .top-intro-actions {
   flex-wrap: wrap;
 }
+
+/* The registration wizard: one column; its steps a row of dots with the current one named. */
+[data-layout="compact"] .mg-wizard {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dw-space-m);
+}
+
+[data-layout="compact"] .mg-steps {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--dw-space-xxs);
+  overflow: hidden;
+}
+
+[data-layout="compact"] .mg-steps li:not([aria-current="step"]) {
+  flex: none;
+  padding: 0;
+  font-size: 0;
+  line-height: 0;
+}
+
+[data-layout="compact"] .mg-steps li:not([aria-current="step"])::before {
+  font-size: var(--dw-type-caption2-size);
+  line-height: 1;
+}
+
+[data-layout="compact"] .mg-steps li[aria-current="step"] {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .mg-field-row:has(> .form-field + .form-field),
+[data-layout="compact"] .mg-step .form-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+[data-layout="compact"] .mg-sheet-footer {
+  flex-wrap: wrap;
+  padding-inline: var(--dw-space-l);
+}
+
+[data-layout="compact"] .mg-sheet-footer .mg-actions {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+[data-layout="compact"] .mg-sheet-footer .mg-actions > .dash-button {
+  flex: 1 1 0;
+  min-height: var(--compact-tap);
+}
+
+/* Voting: Yes, No and Abstain as three wide buttons; each masternode a row, its weight and last vote
+   on the right. */
+[data-layout="compact"] .mg-outcomes {
+  width: 100%;
+}
+
+[data-layout="compact"] .mg-outcomes > .segment {
+  flex: 1 1 0;
+  min-height: var(--compact-tap);
+  font-size: var(--dw-type-callout-size);
+}
+
+[data-layout="compact"] .mg-node {
+  grid-template-columns: var(--compact-tap) minmax(0, 1fr) auto;
+  gap: 0 var(--dw-space-s);
+  padding-inline: var(--dw-space-xs) var(--dw-space-l);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+[data-layout="compact"] .mg-node-head {
+  display: none;
+}
+
+/* Each node's weight adds up in the footer's selection line. */
+[data-layout="compact"] .mg-node > .mg-node-weight {
+  display: none;
+}
+
+[data-layout="compact"] .mg-node > .mg-node-result {
+  text-align: end;
+  font-size: var(--dw-type-footnote-size);
+}
+
+[data-layout="compact"] .mg-node > input[type="checkbox"] {
+  justify-self: center;
+  width: 22px;
+  height: 22px;
+}
+
+[data-layout="compact"] .mg-node > label {
+  padding-block: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .mg-vote-bottom {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+[data-layout="compact"] .mg-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-layout="compact"] .mg-vote-bottom > *,
+[data-layout="compact"] .mg-vote-credential input {
+  width: 100%;
+  max-width: none;
+}
+
+[data-layout="compact"] .mg-nodes > .mg-node-head + .mg-node {
+  border-top: 0;
+}

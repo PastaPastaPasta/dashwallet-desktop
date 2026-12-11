@@ -198,6 +198,40 @@ const SHOTS: Shot[] = [
     },
   },
   {
+    name: "56-vote-sheet",
+    scenario: "governance",
+    go: async (p) => {
+      await fromMore(p, "masternodes");
+      await p.getByTestId("masternodes-tabs-governance").tap();
+      await p.getByTestId("proposal-row-dash-incubator-nov").tap();
+      await p.getByTestId("proposal-vote").tap();
+      await p.getByTestId("vote-sheet").waitFor();
+    },
+  },
+  {
+    name: "57-register-type",
+    scenario: "reg",
+    go: async (p) => {
+      await fromMore(p, "masternodes");
+      await p.getByTestId("mn-set-up").tap();
+      await p.getByTestId("reg-step-type").waitFor();
+    },
+  },
+  {
+    name: "58-register-operator",
+    scenario: "reg",
+    go: async (p) => {
+      await fromMore(p, "masternodes");
+      await p.getByTestId("mn-set-up").tap();
+      await p.getByTestId("reg-continue").tap();
+      await p.getByTestId("reg-step-collateral").waitFor();
+      await p.getByTestId("reg-continue").tap();
+      await p.getByTestId("reg-step-operator").waitFor();
+      await p.getByTestId("reg-operator-key").fill("ab".repeat(48));
+      await p.getByTestId("reg-service").fill("1.2.3.20:19999");
+    },
+  },
+  {
     name: "53-names",
     scenario: "governance",
     go: async (p) => {
