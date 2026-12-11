@@ -525,7 +525,7 @@ commands! {
             Err(e) => Err(AppError::app(AppCode::FolderOpen, e.to_string())),
             Ok(m) if !m.is_dir() => Err(AppError::app(AppCode::FolderOpen, "the backup path is not a folder".to_string())),
             // Detached: the file manager can outlive this command.
-            Ok(_) => open::that_detached(&dir).map_err(|e| AppError::app(AppCode::FolderOpen, e.to_string())),
+            Ok(_) => crate::shell::open_detached(&dir).map_err(|e| AppError::app(AppCode::FolderOpen, e.to_string())),
         })
         .await
         .map_err(|e| AppError::app(AppCode::FolderOpen, e.to_string()))?

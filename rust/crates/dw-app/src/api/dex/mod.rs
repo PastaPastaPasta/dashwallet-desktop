@@ -1893,7 +1893,7 @@ commands! {
         let parsed = allowed_explorer_url(&url)?;
         let open_failed = || fail("Could not open the swap explorer link.");
         let target = parsed.to_string();
-        tauri::async_runtime::spawn_blocking(move || open::that_detached(&target))
+        tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(&target))
             .await
             .map_err(|_| open_failed())?
             .map_err(|_| open_failed())

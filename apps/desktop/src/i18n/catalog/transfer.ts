@@ -113,6 +113,7 @@ export const transfer = {
   maxEmpty: "There's nothing in your Dash wallet to move.",
   continue: "Continue",
   unsupported: "This move isn't available on desktop yet. Move the funds to your Dash wallet first.",
+  "unsupported@mobile": "This move isn't available in the app yet. Move the funds to your Dash wallet first.",
   /** An Activity row whose group settled with no evidence of which payment or move went through. */
   status: {
     sent: "Sent",

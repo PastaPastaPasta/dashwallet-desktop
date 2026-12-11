@@ -238,8 +238,6 @@ export class IpcBackend implements Backend {
   paymentAuthentication = () => cmd.paymentAuthentication();
   quickUnlockPolicy = () => cmd.quickUnlockPolicy();
   setQuickUnlockSpendLimit = cmd.setQuickUnlockSpendLimit;
-  enrollQuickUnlock = cmd.enrollQuickUnlock;
-  removeQuickUnlock = () => cmd.removeQuickUnlock();
   uiSettings = () => cmd.uiSettings();
   setUiSettings = cmd.setUiSettings;
   updateStatus = () => cmd.updateStatus();

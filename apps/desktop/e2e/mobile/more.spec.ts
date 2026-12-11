@@ -90,16 +90,20 @@ test("Settings is a grouped list: a checkbox is a switch, and it still saves", a
   await noSideways(page);
 });
 
-test("Security turns on Face ID unlock with the passphrase where the phone has it, and says it is coming where not", async ({ page }) => {
+test("Security keeps the passphrase behind Face ID once it is checked, and says it is coming where the phone can't", async ({ page }) => {
   await openPhone(page, "funded", "light", "&biometrics=1");
   await fromMore(page, "settings-security");
   const toggle = page.getByTestId("settings-biometric-unlock");
   await expect(page.getByTestId("settings-biometric-row")).toContainText("Unlock with Face ID");
-  await expect(page.getByTestId("page-settings")).toContainText("up to your spending limit");
+  await expect(page.getByTestId("page-settings")).toContainText("without typing your passphrase");
   await expect(toggle).toBeEnabled();
   await toggle.click();
   const sheet = page.getByTestId("settings-biometric-sheet");
   await expect(sheet).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+  await page.getByTestId("settings-biometric-passphrase-field").fill("not it");
+  await page.getByTestId("settings-biometric-passphrase-field").press("Enter");
+  await expect(sheet.getByRole("alert")).toBeVisible();
   await expect(toggle).not.toBeChecked();
   await page.getByTestId("settings-biometric-passphrase-field").fill("demo");
   await page.getByTestId("settings-biometric-passphrase-field").press("Enter");
@@ -112,7 +116,7 @@ test("Security turns on Face ID unlock with the passphrase where the phone has i
   await openPhone(page);
   await fromMore(page, "settings-security");
   await expect(page.getByTestId("settings-biometric-unlock")).toBeDisabled();
-  await expect(page.getByTestId("page-settings")).toContainText("Unlocking with Face ID is coming soon");
+  await expect(page.getByTestId("page-settings")).toContainText("coming soon");
 });
 
 test("Backups shows no folder or path on a phone", async ({ page }) => {

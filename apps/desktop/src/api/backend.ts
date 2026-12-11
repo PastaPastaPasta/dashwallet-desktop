@@ -280,11 +280,6 @@ export interface Backend {
   quickUnlockPolicy(): Promise<QuickUnlockPolicy>;
   /** Sets the spend limit the signing window and quick unlock share. Needs a `changeCredential` grant. */
   setQuickUnlockSpendLimit(grantId: string, spendLimitDuffs: number): Promise<QuickUnlockPolicy>;
-  /** Enrols the biometric slot with a `changeCredential` grant: the wrap key (base64) the device keeps
-   * behind its biometric prompt. `vault.quick_unlock_unavailable` where the platform has no such store. */
-  enrollQuickUnlock(grantId: string): Promise<string>;
-  /** Deletes the biometric slot (idempotent); the device deletes its stored key. */
-  removeQuickUnlock(): Promise<LockStatus>;
   // Settings (U-04). Passphrases and key material are secret, as in onboarding.
   /** The display settings in the data root (U-04 D2); the defaults when there is no file. */
   uiSettings(): Promise<UiSettings>;

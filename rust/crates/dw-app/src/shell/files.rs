@@ -193,6 +193,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) {
                 dialog = dialog.set_directory(dir);
             }
         }
+        #[cfg(desktop)]
         if let Some(window) = app.get_webview_window("main") {
             dialog = dialog.set_parent(&window);
         }

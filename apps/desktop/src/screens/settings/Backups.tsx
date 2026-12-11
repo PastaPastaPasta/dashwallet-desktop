@@ -2,7 +2,6 @@
 // wallet file (D21) or keys, and export for Dash Core. No file chooser (D19): files are written
 // into the backup folder and read from a typed path.
 
-import { device } from "../../app/device";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import type { CoreExportFormatName, WalletSummary } from "../../api/generated/types";
@@ -24,6 +23,7 @@ import { failureText, useModel } from "../../onboarding/model";
 import { BackupModel, deletedByKeep, ExportModel, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, keepAsks, KEY_KINDS, type ImportDone, type KeyKind } from "../../settings/files";
 import { useLockTimer } from "../LockScreen";
 import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
+import { device } from "../../app/device";
 
 type BackupsSheet = { kind: "backup" | "export"; wallet: WalletSummary } | { kind: "importFile" | "importKeys" } | null;
 
@@ -118,7 +118,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
   const t = useT();
   const [folderProblem, setFolderProblem] = useState<string | null>(null);
   // A phone's backups stay in the app's own storage: no folder or path to show.
-  const paths = device.info.capabilities.fileSystemPaths;
+  const paths = device.info.capabilities.fileManager;
   const showFolder = async () => {
     setFolderProblem(null);
     try {

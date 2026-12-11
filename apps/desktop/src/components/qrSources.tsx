@@ -4,7 +4,7 @@
 // and Screen only where the OS offers a region picker. `compact` draws each as its icon alone, named
 // for a screen reader and in its tooltip: Send to's row, where they sit beside the named sources.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { device } from "../app/device";
 import { useT } from "../i18n";
 import { DashButton, type ButtonSize } from "./basics";
@@ -55,9 +55,12 @@ export function QrSources({ testIds, primary = false, size = "small", fill = fal
   const [camera, setCamera] = useState(() => autoOpen && supported && !native);
   const nativeScan = () => void device.scan().then((codes) => codes && onCodes(codes));
   // The compact layout's Scan action opens the phone's own scanner at once, where there is one.
+  // Once, as the scan action led here (a ref, so a strict-mode remount does not ask twice).
+  const opened = useRef(false);
   useEffect(() => {
-    if (autoOpen && native) nativeScan();
-    // Once, as the scan action led here.
+    if (!autoOpen || !native || opened.current) return;
+    opened.current = true;
+    nativeScan();
   }, []);
   const present = useCameraPresent(primary && supported);
   const source = (testId: string, icon: ReactNode, label: string, onClick: () => void, filled = false, enabled = !disabled) => (

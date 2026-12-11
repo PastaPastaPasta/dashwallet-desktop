@@ -28,9 +28,9 @@ describe("webDeviceInfo", () => {
   });
 
   it("keeps paths, start at login and self-update for a computer; a phone has none of them", () => {
-    const desktop = { fileSystemPaths: true, autostart: true, selfUpdate: true };
+    const desktop = { fileManager: true, launchAtLogin: true, selfUpdate: true };
     expect(webDeviceInfo(MAC, "").capabilities).toMatchObject(desktop);
-    expect(webDeviceInfo(IPHONE, "").capabilities).toMatchObject({ fileSystemPaths: false, autostart: false, selfUpdate: false });
-    expect(webDeviceInfo(ANDROID, "").capabilities).toMatchObject({ fileSystemPaths: false, autostart: false, selfUpdate: false });
+    expect(webDeviceInfo(IPHONE, "").capabilities).toMatchObject({ fileManager: false, launchAtLogin: false, selfUpdate: false });
+    expect(webDeviceInfo(ANDROID, "").capabilities).toMatchObject({ fileManager: false, launchAtLogin: false, selfUpdate: false });
   });
 });

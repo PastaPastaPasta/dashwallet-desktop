@@ -33,7 +33,7 @@ export function InformationTab() {
       {informationSections(launch, model.info).map((section) => (
         <ToolCard key={section.id} title={section.title} testId={`information-${section.id}`}>
           <dl className="detail-list">
-            {section.rows.filter((r) => !r.path || device.info.capabilities.fileSystemPaths).map((r) => (
+            {section.rows.filter((r) => !r.path || device.info.capabilities.fileManager).map((r) => (
               <DetailRow key={r.title} label={r.title}>
                 <span className="tool-value">{r.ltr ? <bdi dir="ltr">{r.value}</bdi> : r.value}</span>
                 {r.note && <span className="field-hint tool-note">{r.note}</span>}

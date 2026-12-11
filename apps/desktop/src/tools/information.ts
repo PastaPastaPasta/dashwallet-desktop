@@ -15,7 +15,7 @@ export interface InfoRow {
   note?: string;
   /** A version, path or user agent: shown left to right in every language. */
   ltr?: true;
-  /** A file system path: shown only where the device shows paths (`capabilities.fileSystemPaths`). */
+  /** A file system path: shown only where the device shows paths (`capabilities.fileManager`). */
   path?: true;
 }
 

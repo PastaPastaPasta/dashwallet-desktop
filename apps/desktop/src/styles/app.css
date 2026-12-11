@@ -4356,6 +4356,11 @@ select.verbatim,
   color: var(--dw-c-gray400);
 }
 
+/* Forgot passphrase and Quick Receive: items of the column in a window (a phone puts them in a row). */
+.lock-links {
+  display: contents;
+}
+
 .lock-error {
   min-height: var(--dw-type-footnote-line);
   font-size: var(--dw-type-footnote-size);
@@ -10229,4 +10234,15 @@ a[href]:hover {
 /* Join's invitation scan: Back is the sheet's footer, apart from the scan sources. */
 .claim-qr-footer {
   margin-top: var(--dw-space-m);
+}
+
+/* A control only the compact (phone) layout draws (a More menu, a Filters button): a regular window
+   never shows it, and compact-*.css lays it out. */
+html:not([data-layout="compact"]) .compact-only {
+  display: none !important;
+}
+
+/* The recovery-phrase field's label row: the label alone in a window (a phone adds Paste beside it). */
+.phrase-input-head {
+  display: contents;
 }
