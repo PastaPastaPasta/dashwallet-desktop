@@ -3,6 +3,7 @@
 // `LockModel.attempt` (U-02 D12), as each counts a failure in the vault. Passphrases stay in the
 // call that uses them; a model keeps none past its step.
 
+import { LOCK_ON_LEAVE_SECS } from "./autoLock";
 import { hasCode, type Backend } from "../api/backend";
 import { forgetWalletLocalState } from "../app/walletLocalState";
 import type { CredentialSpec, LockStatus } from "../api/generated/types";
@@ -28,7 +29,6 @@ export const SecurityText = withTable(
     "quickUnlockUnavailable",
     "quickUnlockWhy",
     "requireAuthentication",
-    "requireAuthenticationHint",
     "signingWindowHint",
     "spendLimit",
     "spendLimitHint",
@@ -81,7 +81,8 @@ export const SPEND_LIMITS: { duffs: number; label: string }[] = [
   dash(500_000_000),
 ];
 
-/** The auto-lock choices (IOS-015 without "Immediately", D12): seconds, `null` = Never. */
+/** The auto-lock choices (IOS-015 without "Immediately", D12): seconds, `null` = Never. A phone
+ * also offers "Immediately" (`LOCK_ON_LEAVE_SECS`), first: `autoLockChoices`. */
 export const AUTO_LOCK_CHOICES: { secs: number | null; label: string }[] = [
   {
     secs: null,
@@ -102,6 +103,17 @@ export const AUTO_LOCK_CHOICES: { secs: number | null; label: string }[] = [
     },
   })),
 ];
+
+const IMMEDIATELY = {
+  secs: LOCK_ON_LEAVE_SECS,
+  get label() {
+    return t("settings.security.immediately");
+  },
+};
+
+/** The choices the device offers: a phone's start with "Immediately" and end with "Never". */
+export const autoLockChoices = (mobile: boolean): { secs: number | null; label: string }[] =>
+  mobile ? [IMMEDIATELY, ...AUTO_LOCK_CHOICES.slice(1), AUTO_LOCK_CHOICES[0]] : AUTO_LOCK_CHOICES;
 
 /** The ends of a typed sentence are trimmed and it is NFC-normalized; case and inner spacing must
  * match. The sentence in the app's language is read at check time, and English always works. */

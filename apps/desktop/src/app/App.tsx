@@ -1,3 +1,4 @@
+import { useRatesDefault } from "../fiat/consent";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage, hasCode, type Backend } from "../api/backend";
@@ -266,6 +267,8 @@ function WalletChrome({
   }, [compact]);
   // A lock takes the page down: the camera does not come back on its own after the unlock.
   useEffect(() => () => ui.set({ scanner: false }), []);
+  // Prices in local currency are on by default (fiat/consent.tsx): saved once, nothing asks.
+  useRatesDefault(network, !!wallet);
   const chip = chipState(dashpay.status, dashpay.main, registration);
   if (more)
     content = (

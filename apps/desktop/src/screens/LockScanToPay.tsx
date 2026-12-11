@@ -8,9 +8,10 @@ import { useBackend } from "../api/queries";
 import { device } from "../app/device";
 import { paymentOf } from "../app/lockScan";
 import { navigate, openPayForm, openPaymentRequest, ui, type Route } from "../app/ui";
-import { DashButton } from "../components/basics";
 import { CameraScanSheet } from "../components/CameraScanSheet";
 import { cameraSupported } from "../components/cameraScan";
+import { DashButton } from "../components/basics";
+import { VectorIcon } from "../components/icons/vector";
 import { useT } from "../i18n";
 import "./everyday.css";
 
@@ -24,7 +25,7 @@ export function scanPrompt(state: ScanToPayState): { key: "lock.scanPay.ready" |
   return null;
 }
 
-export function ScanToPay({ network, state, setState }: { network: NetworkInfo; state: ScanToPayState; setState: (s: ScanToPayState) => void }) {
+export function ScanToPay({ network, state, setState, tile }: { network: NetworkInfo; state: ScanToPayState; setState: (s: ScanToPayState) => void; tile: boolean }) {
   const t = useT();
   const b = useBackend();
   const native = device.info.capabilities.nativeScan;
@@ -55,21 +56,29 @@ export function ScanToPay({ network, state, setState }: { network: NetworkInfo; 
     else setCamera(true);
   };
   const discard = () => {
-    navigate(before.current ?? "home");
+    navigate(before.current ?? "home", { payPrefill: null, payRequest: null });
     before.current = null;
     setState("idle");
   };
 
   // In place of each other, so the lock screen never moves: Scan to pay, and Discard once a payment waits.
+  const ready = state === "ready";
+  const action = {
+    "data-testid": ready ? "lock-scan-discard" : "lock-scan-pay",
+    disabled: state === "reading",
+    onClick: ready ? discard : scan,
+  };
+  const label = t(ready ? "lock.scanPay.discard" : "lock.scanPay.button");
   return (
     <>
-      {state === "ready" ? (
-        <DashButton variant="tintedWhite" data-testid="lock-scan-discard" onClick={discard}>
-          {t("lock.scanPay.discard")}
-        </DashButton>
+      {tile ? (
+        <button type="button" className="lock-tile" {...action}>
+          <VectorIcon name={ready ? "close" : "scan"} size={28} />
+          <span>{label}</span>
+        </button>
       ) : (
-        <DashButton variant="tintedWhite" data-testid="lock-scan-pay" disabled={state === "reading"} onClick={scan}>
-          {t("lock.scanPay.button")}
+        <DashButton variant="tintedWhite" {...action}>
+          {label}
         </DashButton>
       )}
       {camera && <CameraScanSheet testId="lock-scan-camera-sheet" onClose={() => setCamera(false)} onCodes={(texts) => void read(texts)} />}

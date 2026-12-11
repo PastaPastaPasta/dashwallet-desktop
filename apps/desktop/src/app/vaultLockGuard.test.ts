@@ -10,6 +10,8 @@ import { closeWalletGate, confirmLockState, disposeConfirm, followLockStatus, lo
 import { keys } from "../api/queries";
 import type { AutoLockClock } from "../settings/autoLock";
 import { DEFAULT_PREFS, ui } from "./ui";
+import { installDeviceBridge, webDeviceInfo, device } from "./device";
+import { LOCK_ON_LEAVE_SECS } from "../settings/autoLock";
 import { startVaultLockGuard } from "./vaultLockGuard";
 import { showShellToast } from "../components/toast";
 import { SecurityText } from "../settings/security";
@@ -75,6 +77,23 @@ function fakeTarget() {
   };
 }
 
+/** A page the test hides and shows (`document.visibilityState`). */
+function fakePage() {
+  const target = fakeTarget();
+  let state: DocumentVisibilityState = "visible";
+  return {
+    addEventListener: target.addEventListener.bind(target),
+    removeEventListener: target.removeEventListener.bind(target),
+    get visibilityState() {
+      return state;
+    },
+    set(next: DocumentVisibilityState) {
+      state = next;
+      target.emit("visibilitychange");
+    },
+  };
+}
+
 function unlockedStatus(): LockStatus {
   return { state: "unlocked", encrypted: true, quickUnlockEnrolled: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
 }
@@ -106,6 +125,7 @@ function setup(
     gateClosed?: boolean;
     followGate?: boolean;
     gcTime?: number;
+    page?: ReturnType<typeof fakePage>;
   } = {},
 ) {
   const client = new QueryClient(options.gcTime !== undefined ? { defaultOptions: { queries: { gcTime: options.gcTime } } } : undefined);
@@ -137,7 +157,7 @@ function setup(
   };
   const clock = fakeClock(options.clockStart ?? 0);
   const target = fakeTarget();
-  const guard = startVaultLockGuard(backend, client, { clock, target, bindBrowserShortcut: true });
+  const guard = startVaultLockGuard(backend, client, { clock, target, bindBrowserShortcut: true, page: options.page ?? null });
   const dispose = guard.dispose;
   guard.dispose = () => {
     dispose();
@@ -501,5 +521,35 @@ describe("VaultLockGuard", () => {
     overdue.guard.onRootCrash();
     expect(overdue.guard.lockError).toBe("Could not lock the wallet. Try locking again before continuing.");
     overdue.guard.dispose();
+  });
+});
+
+describe("a phone's Immediately", () => {
+  const desktop = device.info;
+  afterEach(() => installDeviceBridge({ info: desktop }));
+
+  it("locks when the page is hidden, never after an idle second in front", async () => {
+    installDeviceBridge({ info: webDeviceInfo("", "?device=ios") });
+    const page = fakePage();
+    const { clock, backend, guard } = setup({ autoLockSecs: LOCK_ON_LEAVE_SECS, page });
+    clock.advance(10_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    page.set("hidden");
+    await flushMicrotasks();
+    expect(backend.autoLock).toHaveBeenCalledTimes(1);
+    guard.dispose();
+  });
+
+  it("a computer with one second saved keeps its idle timer and ignores hiding", async () => {
+    const page = fakePage();
+    const { clock, backend, guard } = setup({ autoLockSecs: LOCK_ON_LEAVE_SECS, page });
+    page.set("hidden");
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    clock.advance(1_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).toHaveBeenCalledTimes(1);
+    guard.dispose();
   });
 });

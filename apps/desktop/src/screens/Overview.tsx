@@ -23,7 +23,6 @@ import { useContactsOwner } from "../contacts/queries";
 import { dashpayKeys, useStatusInputs } from "../dashpay/queries";
 import { homeCard, type CardActionKind } from "../dashpay/status";
 import { useDisplay } from "../format/display";
-import { RatesConsentCard } from "../fiat/consent";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
@@ -671,7 +670,6 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <UnfinishedTransfersCard walletId={walletId} network={network} />
         <SendRoutesCard walletId={walletId} network={network} />
         <ExportStagingBanner />
-        <RatesConsentCard network={network} />
         <BackupReminder walletId={walletId} />
         <CoinJoinCard walletId={walletId} network={network} />
       </div>

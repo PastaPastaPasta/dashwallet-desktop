@@ -67,17 +67,6 @@ export function ProtectionPending({
   );
 }
 
-/** A warning shown alongside the phrase on platforms that cannot exclude the window from screen
- * captures (Linux). The phrase is still displayed so the user can write it down. */
-export function CaptureUnavailableNotice() {
-  const t = useT();
-  return (
-    <p className="form-problem" role="note" data-testid="protection-unavailable">
-      {t("components.phrase.unavailable")}
-    </p>
-  );
-}
-
 /** Copying a phrase puts it where clipboard managers keep it: the phrase's elements refuse it
  * (D18), and their text cannot be selected (`.phrase-grid`, `.verify-*` in app.css). */
 export const noCopy = (e: React.ClipboardEvent) => e.preventDefault();

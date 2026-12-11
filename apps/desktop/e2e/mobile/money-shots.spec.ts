@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { openPhone, settle } from "./phone";
+import { confirmSend, openPhone, settle } from "./phone";
 
 // The money flows' review shots (W4), with fiat on Testnet at Mainnet's price: DW_W4_SHOTS=<dir>
 // writes <dir>/{light,dark}/NN-name.png from iphone-webkit (390 × 844) and <dir>/360/NN-name.png
@@ -116,8 +116,7 @@ const SHOTS: Shot[] = [
       await openSend(p, theme);
       await filled(p);
       await p.getByTestId("pay-continue").tap();
-      await p.getByTestId("pay-confirm-passphrase").fill("demo");
-      await p.getByTestId("pay-confirm-send").tap();
+      await confirmSend(p);
       await p.getByTestId("pay-result-sent").waitFor();
     },
   },

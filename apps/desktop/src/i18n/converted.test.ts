@@ -91,8 +91,6 @@ const ALLOWED: Record<string, string[]> = {
 
 /** Messages that take another message as a value on purpose: `file: [the value's key, …]`. Say why. */
 const ALLOWED_FRAGMENTS: Record<string, string[]> = {
-  // The rates disclosure is a whole sentence, set before or after another whole sentence.
-  "fiat/consent.tsx": ["rates.disclosure"],
   // A choice's note and its vote count, set side by side with "·": no sentence around them.
   "screens/masternodes/NameVoteSheet.tsx": ["masternodes.names.sheet.choiceNote.…"],
 };
