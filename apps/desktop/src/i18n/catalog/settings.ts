@@ -356,6 +356,8 @@ export const settings = {
     links: {
       title: "Help and source",
       issues: "Report a problem",
+      /** About's link to the same public issues page; About's Report a problem composes the report. */
+      issueTracker: "Open the issue tracker",
       issuesHint: "Reports are public. Never include your recovery phrase, passphrase or private keys, and never send them to anyone who asks.",
       sourceCode: "Source code",
       website: "Dash website",

@@ -31,7 +31,7 @@ export function FailedLink({ url }: { url: string }) {
 /** The URL a failed `open_project_link` names; null for a failure without one. */
 export const failedLinkUrl = (e: unknown) => (isAppError(e) && e.data?.kind === "link" ? e.data.url : null);
 
-/** The links, the warning under Report a problem, and a failed open's link to copy. */
+/** The links, the warning under the issue tracker, and a failed open's link to copy. */
 export function ProjectLinksView({ failed, onOpen }: { failed: { url: string | null } | null; onOpen: (link: ProjectLinkName) => void }) {
   const t = useT();
   const hintId = useId();
@@ -39,7 +39,7 @@ export function ProjectLinksView({ failed, onOpen }: { failed: { url: string | n
     <SettingsCard title={t("settings.about.links.title")} testId="settings-about-links">
       <div className="settings-row">
         <DashButton variant="plainBlue" data-testid="settings-link-issues" aria-describedby={`${hintId}-issues`} onClick={() => onOpen("issues")}>
-          {t("settings.about.links.issues")}
+          {t("settings.about.links.issueTracker")}
         </DashButton>
         <p id={`${hintId}-issues`} className="field-hint settings-hint" data-testid="settings-link-issues-hint">
           {t("settings.about.links.issuesHint")}
