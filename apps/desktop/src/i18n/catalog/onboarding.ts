@@ -84,6 +84,15 @@ export const onboarding = {
     retry: "Try again",
     open: "Open wallet",
   },
+  /** Creating or restoring on a phone (docs/design/MOBILE-UNLOCK.md). */
+  device: {
+    title: "Protect your wallet",
+    text: "Unlock this wallet with your fingerprint, face or this phone's screen lock. Nobody can open it without them.",
+    use: "Use this phone's lock",
+    orPassphrase: "Or choose a passphrase instead. You will type it every time you unlock.",
+    recoveryNote: "If this phone's screen lock is removed or the app is deleted, only your recovery phrase restores the wallet.",
+    noLock: "This phone has no screen lock. Set a PIN, pattern or password in the phone's settings to protect the wallet with it, or choose a passphrase below.",
+  },
   passphrase: {
     title: "Choose a passphrase",
     text: "The passphrase encrypts the wallet on this computer. You need it to unlock the wallet and to send Dash.",
@@ -221,6 +230,17 @@ export const onboarding = {
       unsupported_version: "This backup was made by a newer DashPay Desktop.",
       vault_locked: "Unlock the wallet and try again.",
       wrong_passphrase: "The passphrase does not open this backup.",
+    },
+    /** The phone's lock (docs/design/MOBILE-UNLOCK.md). */
+    app: {
+      device_unlock_unavailable: "This phone can't protect the wallet with its lock. Set a screen lock (a PIN, pattern or password) in the phone's settings, or choose a passphrase.",
+      device_unlock_cancelled: "Cancelled. Nothing changed.",
+      device_unlock_locked_out: "Too many attempts. Wait, then try again, or use your phone's PIN, pattern or password.",
+      device_unlock_key_lost: "This phone no longer has the key that protects this wallet. Restore the wallet with its recovery phrase.",
+      device_unlock_timeout: "The phone's prompt closed before it was answered. Try again.",
+      device_unlock_failed: "The phone's secure storage did not respond. Try again.",
+      device_unlock_not_protected: "This wallet is not protected by the phone's lock. Enter its passphrase.",
+      device_protected_backup: "This wallet is protected by this phone's lock, so a backup file of it could be opened only on this phone. Your recovery phrase is its backup. Add a passphrase in Security to make backup files.",
     },
     compat: {
       corrupt: "The file is damaged.",

@@ -3,6 +3,7 @@
 // before the phrase and adds the wallet at the last correct chip; restore asks for it last.
 // Nothing is stored before the wallet is added, and the phrase is dropped once it is.
 
+import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
 import { noteBip39Restore } from "../app/bip39Restore";
@@ -244,6 +245,15 @@ export class OnboardingModel extends Model {
     this.#skipEncryption = false;
     await this.#exclusive(() => this.#afterPassphrase());
     return true;
+  }
+
+  /** This phone's lock instead of a passphrase (docs/design/MOBILE-UNLOCK.md): the vault's
+   * passphrase is a random secret the phone's secure store keeps behind its own prompt. */
+  async chooseDeviceLock() {
+    if (this.step !== "choosePassphrase" || this.busy) return;
+    this.#vaultPassphrase = DEVICE_CREDENTIAL;
+    this.#skipEncryption = false;
+    await this.#exclusive(() => this.#afterPassphrase());
   }
 
   /** No passphrase: the vault's key goes to the OS secret store (D17). */

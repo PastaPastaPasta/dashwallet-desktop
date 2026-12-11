@@ -37,7 +37,8 @@ pub fn run() {
     let base = tauri::Builder::<Wry>::new()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_dw_device::init());
+        .plugin(tauri_plugin_dw_device::init())
+        .plugin(tauri_plugin_dw_device::secure_store::init());
     let app = crate::app_builder(
         base,
         LaunchOptions::default(),
@@ -57,6 +58,14 @@ pub fn run() {
             Ok(v) => eprintln!("dw-device: native shims up ({v})"),
             Err(e) => eprintln!("dw-device: native shims unavailable: {e}"),
         }
+    }
+    // Device-protected wallets (docs/design/MOBILE-UNLOCK.md).
+    if let Some(state) = app.try_state::<AppState>() {
+        state
+            .device
+            .install(std::sync::Arc::new(crate::device_unlock::native::MobileStore(
+                app.handle().clone(),
+            )));
     }
     super::sleep::install(app.handle());
     super::protect_secrets(app.handle());

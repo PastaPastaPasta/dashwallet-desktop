@@ -136,6 +136,9 @@ pub struct AppState {
     /// Orders "require authentication for every payment" against the
     /// grants issued under it (`api::vault`, D11).
     pub payment_policy: Arc<PaymentPolicy>,
+    /// The OS secure store of device-protected wallets (phones; none on the
+    /// desktop) and the lock that keeps its prompts one at a time.
+    pub device: crate::device_unlock::DeviceUnlock,
     /// Deep links and the native menus' state (U-01). The same `Arc` is
     /// Tauri-managed, for the callbacks that run before this state exists.
     pub shell: Arc<Shell>,
@@ -725,6 +728,7 @@ impl AppState {
             sends: SendHandles::default(),
             memory,
             payment_policy: Arc::default(),
+            device: Default::default(),
             shell,
             updates: updates_for(app),
             _instance: instance,

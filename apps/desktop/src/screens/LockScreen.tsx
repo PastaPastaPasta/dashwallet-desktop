@@ -17,6 +17,8 @@ import { PassphrasePrompt } from "../components/passphrase";
 import { Sheet } from "../components/sheet";
 import { useT, type Translate } from "../i18n";
 import { LockModel } from "../onboarding/lock";
+import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
+import { useDeviceUnlock } from "../app/useDeviceUnlock";
 import { useModel } from "../onboarding/model";
 
 /** Re-renders with `model` and clears its wait when it runs out. */
@@ -121,6 +123,12 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   useBackSuspended(true);
   const [passphrase, setPassphrase] = useState("");
   const [mixingOnly, setMixingOnly] = useState(false);
+  // A device-protected wallet (docs/design/MOBILE-UNLOCK.md): the phone's prompt, offered once
+  // when the screen appears and again on the button; a lost key leaves only the recovery phrase.
+  const deviceUnlock = useDeviceUnlock();
+  const device = deviceUnlock?.protected === true;
+  const keyLost = device && deviceUnlock?.keyLost === true;
+  const offered = useRef(false);
   // No attempt is taken during a wait, nor after eight failures; then Forgot passphrase is
   // the way on.
   const { blocked, disabled } = model;
@@ -131,6 +139,11 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     if (!blocked) field.current?.focus();
     else if (disabled) root.current?.querySelector<HTMLElement>('[data-testid="lock-forgot"]')?.focus();
   }, [blocked, covered, disabled]);
+  useEffect(() => {
+    if (!device || keyLost || covered || blocked || offered.current || document.visibilityState !== "visible") return;
+    offered.current = true;
+    void model.unlock(DEVICE_CREDENTIAL, false);
+  }, [device, keyLost, covered, blocked, model]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -149,12 +162,35 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
         <h1 id="lock-title" className="lock-title">
           {t("lock.title")}
         </h1>
-        <p className="lock-prompt">{t("lock.prompt")}</p>
+        <p className="lock-prompt">{device ? t("lock.device.screen") : t("lock.prompt")}</p>
         {mixingContinues && (
           <p className="lock-prompt" role="status" data-testid="lock-mixing-continues">
             {t("lock.mixingContinues")}
           </p>
         )}
+        {device ? (
+          <div className="lock-form" data-testid="lock-form" data-device-lock>
+            <label className="check-row lock-check">
+              <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked || keyLost} onChange={(e) => setMixingOnly(e.target.checked)} />
+              {t("lock.mixingOnly")}
+            </label>
+            <p id="lock-error" className="lock-error" role="alert" data-testid="lock-error">
+              {keyLost ? t("lock.device.keyLost") : model.message}
+            </p>
+            {!keyLost && (
+              <DashButton
+                variant="filledWhiteBlue"
+                size="large"
+                fill
+                disabled={model.working || blocked}
+                data-testid="lock-device"
+                onClick={() => void model.unlock(DEVICE_CREDENTIAL, mixingOnly)}
+              >
+                {model.working ? t("lock.unlocking") : t("lock.device.unlock")}
+              </DashButton>
+            )}
+          </div>
+        ) : (
         <form className="lock-form" onSubmit={submit} data-testid="lock-form">
           <input
             ref={field}
@@ -190,9 +226,10 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             {model.working ? t("lock.unlocking") : t("lock.unlock")}
           </DashButton>
         </form>
-        {model.canRecover && (
+        )}
+        {(model.canRecover || keyLost) && (
           <DashButton variant="tintedWhite" data-testid="lock-forgot" onClick={onForgot}>
-            {t("lock.forgot")}
+            {device ? t("lock.device.restore") : t("lock.forgot")}
           </DashButton>
         )}
         {walletId && <QuickReceiveButton walletId={walletId} />}

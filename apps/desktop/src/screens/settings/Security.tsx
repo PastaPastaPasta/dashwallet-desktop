@@ -8,6 +8,8 @@ import { useEffect, useId, useState, type ChangeEvent, type FormEvent } from "re
 import type { LockStatus } from "../../api/generated/types";
 import { keys, useBackend, useBackupDirectory, useLockStatus } from "../../api/queries";
 import { navigate, ui } from "../../app/ui";
+import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
+import { useDeviceProtected } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
 import { Sheet } from "../../components/sheet";
@@ -37,13 +39,15 @@ export function SecurityTab() {
   const status = lock.data;
   const encrypted = status?.encrypted === true;
   const canForget = encrypted && (status?.walletsWithSecrets.length ?? 0) > 0;
+  const device = useDeviceProtected();
   return (
     <>
       <SettingsCard title={t("settings.security.encryption")} testId="settings-encryption">
         <p className="settings-row" data-testid="settings-encryption-state">
           <span className="settings-row-title">{t("settings.security.status")}</span>
-          <span>{encrypted ? SecurityText.encrypted : SecurityText.notEncrypted}</span>
+          <span>{device ? t("settings.security.deviceProtected") : encrypted ? SecurityText.encrypted : SecurityText.notEncrypted}</span>
         </p>
+        {device && <Hint>{t("settings.security.deviceHint")}</Hint>}
         <Problem text={encrypted && status?.osKeyRetirementPending ? SecurityText.oldKeyNotRemoved : null} testId="settings-old-key-not-removed" />
         <Done text={notice} testId="settings-security-notice" />
         {status && !encrypted && status.state !== "noVault" && <Hint>{SecurityText.encryptHint}</Hint>}
@@ -55,7 +59,7 @@ export function SecurityTab() {
           )}
           {encrypted && (
             <DashButton variant="tintedBlue" data-testid="settings-change-passphrase" onClick={() => setSheet("change")}>
-              {t("settings.security.change")}
+              {device ? t("settings.security.addPassphrase") : t("settings.security.change")}
             </DashButton>
           )}
           <DashButton variant="tintedBlue" data-testid="settings-security-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null })}>
@@ -69,12 +73,19 @@ export function SecurityTab() {
         </div>
       </SettingsCard>
       <SettingsCard title={t("settings.security.unlocking")} testId="settings-unlocking">
-        <NotYetRow
-          testId="settings-quick-unlock"
-          title={t("settings.security.quickUnlock")}
-          label={SecurityText.quickUnlockUnavailable}
-          why={SecurityText.quickUnlockWhy}
-        />
+        {device ? (
+          <p className="settings-row" data-testid="settings-device-unlock">
+            <span className="settings-row-title">{t("settings.security.deviceUnlock")}</span>
+            <span>{t("settings.security.deviceUnlockOn")}</span>
+          </p>
+        ) : (
+          <NotYetRow
+            testId="settings-quick-unlock"
+            title={t("settings.security.quickUnlock")}
+            label={SecurityText.quickUnlockUnavailable}
+            why={SecurityText.quickUnlockWhy}
+          />
+        )}
         <div className="settings-row">
           <label className="settings-row-title" htmlFor={`${id}-auto-lock`}>
             {t("settings.security.autoLock")}
@@ -129,9 +140,10 @@ export function SecurityTab() {
       )}
       {sheet === "change" && (
         <ChangePassphraseSheet
+          device={device}
           onClose={(done) => {
             setSheet(null);
-            if (done) setNotice(SecurityText.passphraseChanged);
+            if (done) setNotice(device ? t("settings.security.passphraseAdded") : SecurityText.passphraseChanged);
           }}
         />
       )}
@@ -276,7 +288,8 @@ function EncryptSheet({ onClose }: { onClose: (done: boolean) => void }) {
   );
 }
 
-function ChangePassphraseSheet({ onClose }: { onClose: (done: boolean) => void }) {
+/** On a device-protected wallet this adds a passphrase: the phone's prompt stands for the current one. */
+function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: (done: boolean) => void }) {
   const t = useT();
   const backend = useBackend();
   const [model] = useState(() => new ChangePassphraseModel(backend));
@@ -292,7 +305,7 @@ function ChangePassphraseSheet({ onClose }: { onClose: (done: boolean) => void }
   const [confirmation, setConfirmation] = useState("");
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const [c, t, r] = [current, text, confirmation];
+    const [c, t, r] = [device ? DEVICE_CREDENTIAL : current, text, confirmation];
     setCurrent("");
     setText("");
     setConfirmation("");
@@ -304,8 +317,14 @@ function ChangePassphraseSheet({ onClose }: { onClose: (done: boolean) => void }
   };
   const error = model.message;
   return (
-    <Sheet title={t("settings.security.changeTitle")} width="medium" testId="settings-change-sheet" closable={!model.lock.working} onClose={() => onClose(false)}>
+    <Sheet title={device ? t("settings.security.addPassphraseTitle") : t("settings.security.changeTitle")} width="medium" testId="settings-change-sheet" closable={!model.lock.working} onClose={() => onClose(false)}>
+      {device && (
+        <p className="sheet-warning" role="note">
+          {t("settings.security.addPassphraseText")} {PassphraseText.warning}
+        </p>
+      )}
       <form className="secret-form" onSubmit={submit} data-testid="settings-change-form">
+        {!device && (
         <div className="form-field">
           <label htmlFor={`${id}-current`}>{t("settings.security.current")}</label>
           <input
@@ -319,9 +338,10 @@ function ChangePassphraseSheet({ onClose }: { onClose: (done: boolean) => void }
             onChange={edit(setCurrent)}
           />
         </div>
+        )}
         <div className="form-field">
           <label htmlFor={`${id}-new`}>{t("settings.security.new")}</label>
-          <input id={`${id}-new`} type="password" autoComplete="new-password" data-testid="settings-change-new" value={text} onChange={edit(setText)} />
+          <input id={`${id}-new`} type="password" autoComplete="new-password" data-testid="settings-change-new" data-autofocus={device || undefined} value={text} onChange={edit(setText)} />
         </div>
         <div className="form-field">
           <label htmlFor={`${id}-repeat`}>{t("settings.security.repeat")}</label>
@@ -336,7 +356,7 @@ function ChangePassphraseSheet({ onClose }: { onClose: (done: boolean) => void }
         </div>
         <Problem text={error} testId="settings-change-error" />
         <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-change-submit" disabled={model.lock.working || model.lock.blocked}>
-          {t("settings.security.changeSubmit")}
+          {device ? t("settings.security.addPassphraseTitle") : t("settings.security.changeSubmit")}
         </DashButton>
       </form>
     </Sheet>

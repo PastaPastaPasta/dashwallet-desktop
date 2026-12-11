@@ -26,6 +26,26 @@ export const lock = {
   wrongPassphrase: "The passphrase entered for the wallet decryption was incorrect.",
   passphraseRequired: "Enter your wallet passphrase.",
   tryAgainIn: "Wallet disabled, please try again in {wait}",
+  /** A device-protected wallet (docs/design/MOBILE-UNLOCK.md): the phone's lock opens it. */
+  device: {
+    screen: "Use your fingerprint, face or screen lock to unlock your wallet.",
+    unlock: "Unlock with fingerprint or screen lock",
+    confirm: "Confirm with fingerprint or screen lock",
+    confirmHint: "This wallet is protected by this phone's lock.",
+    keyLost:
+      "This phone no longer has the key that protects this wallet, because its screen lock was removed or its app data was cleared. Restore the wallet with its recovery phrase.",
+    restore: "Restore with recovery phrase",
+    /** The system prompt's own text (Android BiometricPrompt, iOS LocalAuthentication). */
+    system: {
+      unlockTitle: "Unlock DashPay",
+      unlockText: "Use your fingerprint, face or screen lock",
+      confirmTitle: "Confirm it's you",
+      confirmText: "Use your fingerprint, face or screen lock to continue",
+      createTitle: "Protect your wallet",
+      createText: "Use your fingerprint, face or screen lock to protect this wallet on this phone",
+      addPassphraseText: "Confirm it's you to set a passphrase",
+    },
+  },
   minutes: { one: "{count} minute", other: "{count} minutes" },
   hours: { one: "{count} hour", other: "{count} hours" },
   report: {

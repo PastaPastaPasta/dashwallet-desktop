@@ -1,0 +1,419 @@
+package org.dash.wallet.device
+
+import android.app.Activity
+import android.app.KeyguardManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyInfo
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import android.security.keystore.KeyProperties
+import android.security.keystore.StrongBoxUnavailableException
+import android.util.Log
+import androidx.annotation.RequiresApi
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
+import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
+import app.tauri.plugin.Plugin
+import java.io.File
+import java.io.FileOutputStream
+import java.security.KeyStore
+import java.util.concurrent.Executors
+import javax.crypto.AEADBadTagException
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * The Rust side of the secret hand-off (src/secure_store.rs `ffi`): secrets cross as byte arrays,
+ * never as strings or JSON, and each array is zeroed here as soon as it has been handed over.
+ */
+object SecureStoreNative {
+  /** The secret Rust offered for `request` (once), or null. */
+  @JvmStatic external fun take(request: Long): ByteArray?
+
+  /** Hands `secret` to Rust's open `request`; false when nothing waits for it any more. */
+  @JvmStatic external fun deliver(request: Long, secret: ByteArray): Boolean
+}
+
+@InvokeArg
+class PromptText {
+  var title: String = ""
+  var subtitle: String? = null
+  var cancel: String = ""
+}
+
+@InvokeArg
+class LabelArgs {
+  var label: String = ""
+}
+
+@InvokeArg
+class SecretArgs {
+  var label: String = ""
+  var request: Long = 0
+  var prompt: PromptText = PromptText()
+}
+
+private class Refused(val code: String, message: String) : Exception(message)
+
+/**
+ * The secure store (docs/design/MOBILE-UNLOCK.md, src/secure_store.rs).
+ *
+ * Each entry is a 256-bit AES-GCM key in the Android Keystore and the ciphertext of one secret in
+ * `noBackupFilesDir`. The key:
+ * - never leaves secure hardware (StrongBox when present, else the TEE; a software key is deleted
+ *   and refused);
+ * - is usable for one operation per authentication (timeout 0), by a strong biometric or the
+ *   screen lock, and only while the device is unlocked;
+ * - survives a new fingerprint (the screen lock opens it anyway, so invalidating it on enrolment
+ *   would lock users out and protect nothing), and is invalidated by Android when the screen lock
+ *   is removed.
+ *
+ * Every refusal leaves the store as it was. Nothing falls back to a weaker key or to plaintext.
+ */
+@TauriPlugin
+class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
+  private val main = Handler(Looper.getMainLooper())
+  private val worker = Executors.newSingleThreadExecutor()
+
+  /** The prompt on screen, touched on the main thread only. */
+  private var active: BiometricPrompt? = null
+
+  private val dir: File by lazy { File(activity.noBackupFilesDir, "dw-secure-store") }
+
+  @Command
+  fun availability(invoke: Invoke) {
+    val result = JSObject()
+    result.put("reason", unavailableReason())
+    result.put("biometrics", biometricsEnrolled())
+    invoke.resolve(result)
+  }
+
+  @Command
+  fun keyState(invoke: Invoke) {
+    val args = invoke.parseArgs(LabelArgs::class.java)
+    worker.execute {
+      try {
+        checkLabel(args.label)
+        invoke.resolve(JSObject().put("state", stateOf(args.label)))
+      } catch (e: Exception) {
+        reject(invoke, e)
+      }
+    }
+  }
+
+  @Command
+  fun put(invoke: Invoke) {
+    val args = invoke.parseArgs(SecretArgs::class.java)
+    worker.execute {
+      val alias = aliasOf(args.label)
+      try {
+        checkLabel(args.label)
+        unavailableReason()?.let { throw Refused("unavailable", it) }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw Refused("unavailable", "osTooOld")
+        val key = newKey(alias)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        authenticate(invoke, args.prompt, cipher, onError = { deleteKey(alias) }) { authorized ->
+          val secret = SecureStoreNative.take(args.request) ?: throw Refused("failed", "no secret was offered")
+          try {
+            val sealed = authorized.doFinal(secret)
+            write(args.label, authorized.iv, sealed)
+          } finally {
+            secret.fill(0)
+          }
+          Log.i(TAG, "stored ${args.label}")
+          invoke.resolve(JSObject())
+        }
+      } catch (e: Exception) {
+        deleteKey(alias)
+        reject(invoke, e)
+      }
+    }
+  }
+
+  @Command
+  fun get(invoke: Invoke) {
+    val args = invoke.parseArgs(SecretArgs::class.java)
+    worker.execute {
+      try {
+        checkLabel(args.label)
+        val (iv, sealed) = read(args.label) ?: throw Refused("keyLost", "no entry")
+        val key = loadKey(aliasOf(args.label)) ?: throw Refused("keyLost", "no key")
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        try {
+          cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+        } catch (e: KeyPermanentlyInvalidatedException) {
+          throw Refused("keyLost", "invalidated")
+        }
+        unavailableReason()?.let { throw Refused("unavailable", it) }
+        authenticate(invoke, args.prompt, cipher, onError = {}) { authorized ->
+          val secret = try {
+            authorized.doFinal(sealed)
+          } catch (e: AEADBadTagException) {
+            throw Refused("keyLost", "the entry does not authenticate")
+          }
+          val delivered = try {
+            SecureStoreNative.deliver(args.request, secret)
+          } finally {
+            secret.fill(0)
+          }
+          if (!delivered) throw Refused("failed", "nothing waits for the secret any more")
+          Log.i(TAG, "released ${args.label}")
+          invoke.resolve(JSObject())
+        }
+      } catch (e: Exception) {
+        reject(invoke, e)
+      }
+    }
+  }
+
+  @Command
+  fun delete(invoke: Invoke) {
+    val args = invoke.parseArgs(LabelArgs::class.java)
+    worker.execute {
+      try {
+        checkLabel(args.label)
+        val file = fileOf(args.label)
+        val hadFile = file.exists()
+        if (hadFile && !file.delete()) throw Refused("failed", "the entry was not deleted")
+        val hadKey = deleteKey(aliasOf(args.label))
+        Log.i(TAG, "deleted ${args.label}")
+        invoke.resolve(JSObject().put("deleted", hadFile || hadKey))
+      } catch (e: Exception) {
+        reject(invoke, e)
+      }
+    }
+  }
+
+  /** Closes the prompt on screen (Rust's timeout); its call is rejected `cancelled`. */
+  @Command
+  fun cancel(invoke: Invoke) {
+    main.post {
+      active?.cancelAuthentication()
+      invoke.resolve(JSObject())
+    }
+  }
+
+  /**
+   * Shows the system prompt for `cipher`; `then` runs on the worker with the authorized cipher.
+   * One prompt at a time.
+   */
+  private fun authenticate(
+    invoke: Invoke,
+    text: PromptText,
+    cipher: Cipher,
+    onError: () -> Unit,
+    then: (Cipher) -> Unit,
+  ) {
+    main.post {
+      val host = activity as? FragmentActivity
+      if (host == null || active != null) {
+        onError()
+        invoke.reject(if (host == null) "the activity cannot host a prompt" else "a prompt is already open", "failed")
+        return@post
+      }
+      val info = BiometricPrompt.PromptInfo.Builder()
+        .setTitle(text.title)
+        .apply { text.subtitle?.let { setSubtitle(it) } }
+        .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+        .build()
+      val callback = object : BiometricPrompt.AuthenticationCallback() {
+        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+          active = null
+          val authorized = result.cryptoObject?.cipher
+          worker.execute {
+            try {
+              if (authorized == null) throw Refused("failed", "the prompt returned no cipher")
+              then(authorized)
+            } catch (e: Exception) {
+              onError()
+              reject(invoke, e)
+            }
+          }
+        }
+
+        override fun onAuthenticationError(code: Int, message: CharSequence) {
+          active = null
+          Log.i(TAG, "prompt closed: $code $message")
+          worker.execute {
+            onError()
+            val (refusal, detail) = refusalOf(code)
+            invoke.reject(detail ?: message.toString(), refusal)
+          }
+        }
+
+        override fun onAuthenticationFailed() {
+          // Not recognized: the prompt stays open, and Android locks the biometric out after
+          // too many (onAuthenticationError, ERROR_LOCKOUT), offering the screen lock.
+          Log.i(TAG, "biometric not recognized")
+        }
+      }
+      val prompt = BiometricPrompt(host, ContextCompat.getMainExecutor(activity), callback)
+      active = prompt
+      prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+    }
+  }
+
+  /** The code Rust maps (src/secure_store.rs `rejection`) and, for `unavailable`, the reason. */
+  private fun refusalOf(code: Int): Pair<String, String?> = when (code) {
+    BiometricPrompt.ERROR_USER_CANCELED,
+    BiometricPrompt.ERROR_NEGATIVE_BUTTON,
+    BiometricPrompt.ERROR_CANCELED -> "cancelled" to null
+    BiometricPrompt.ERROR_LOCKOUT -> "lockedOut" to null
+    BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> "lockedOutPermanent" to null
+    BiometricPrompt.ERROR_TIMEOUT -> "timeout" to null
+    BiometricPrompt.ERROR_NO_BIOMETRICS,
+    BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL -> "unavailable" to "noSecureLockScreen"
+    BiometricPrompt.ERROR_HW_NOT_PRESENT,
+    BiometricPrompt.ERROR_HW_UNAVAILABLE,
+    BiometricPrompt.ERROR_SECURITY_UPDATE_REQUIRED -> "unavailable" to "noHardware"
+    else -> "failed" to null
+  }
+
+  private fun reject(invoke: Invoke, e: Exception) {
+    when (e) {
+      is Refused -> invoke.reject(e.message, e.code)
+      is KeyPermanentlyInvalidatedException -> invoke.reject("invalidated", "keyLost")
+      else -> {
+        Log.w(TAG, "secure store failed", e)
+        invoke.reject(e.toString(), "failed")
+      }
+    }
+  }
+
+  private fun unavailableReason(): String? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return "osTooOld"
+    val keyguard = activity.getSystemService(KeyguardManager::class.java)
+    if (keyguard == null || !keyguard.isDeviceSecure) return "noSecureLockScreen"
+    return when (BiometricManager.from(activity).canAuthenticate(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)) {
+      BiometricManager.BIOMETRIC_SUCCESS -> null
+      BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> "noSecureLockScreen"
+      else -> "noHardware"
+    }
+  }
+
+  private fun biometricsEnrolled(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+      BiometricManager.from(activity).canAuthenticate(BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+
+  private fun stateOf(label: String): String {
+    val stored = read(label) ?: return "missing"
+    val key = loadKey(aliasOf(label)) ?: return "missing"
+    return try {
+      Cipher.getInstance(TRANSFORMATION).init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, stored.first))
+      "present"
+    } catch (e: KeyPermanentlyInvalidatedException) {
+      "invalidated"
+    }
+  }
+
+  /** A new key for `alias`, replacing any. Refuses one outside secure hardware. */
+  @RequiresApi(Build.VERSION_CODES.R)
+  private fun newKey(alias: String): SecretKey {
+    deleteKey(alias)
+    fun generate(strongBox: Boolean): SecretKey {
+      val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+        .setKeySize(256)
+        .setUserAuthenticationRequired(true)
+        .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
+        .setInvalidatedByBiometricEnrollment(false)
+        .setUnlockedDeviceRequired(true)
+        .setIsStrongBoxBacked(strongBox)
+        .build()
+      val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
+      generator.init(spec)
+      return generator.generateKey()
+    }
+    val key = try {
+      generate(strongBox = true)
+    } catch (e: StrongBoxUnavailableException) {
+      generate(strongBox = false)
+    }
+    val info = SecretKeyFactory.getInstance(key.algorithm, KEYSTORE).getKeySpec(key, KeyInfo::class.java) as KeyInfo
+    val level = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      when (info.securityLevel) {
+        KeyProperties.SECURITY_LEVEL_STRONGBOX -> "strongbox"
+        KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT -> "tee"
+        else -> null
+      }
+    } else {
+      @Suppress("DEPRECATION")
+      if (info.isInsideSecureHardware) "tee" else null
+    }
+    if (level == null || !info.isUserAuthenticationRequirementEnforcedBySecureHardware) {
+      deleteKey(alias)
+      throw Refused("unavailable", "noHardware")
+    }
+    Log.i(TAG, "new key in $level")
+    return key
+  }
+
+  private fun keyStore(): KeyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+
+  private fun loadKey(alias: String): SecretKey? = keyStore().getKey(alias, null) as? SecretKey
+
+  private fun deleteKey(alias: String): Boolean {
+    val store = keyStore()
+    if (!store.containsAlias(alias)) return false
+    store.deleteEntry(alias)
+    return true
+  }
+
+  private fun fileOf(label: String) = File(dir, "$label.bin")
+
+  /** version ‖ iv length ‖ iv ‖ ciphertext and tag, written to a temporary file and renamed. */
+  private fun write(label: String, iv: ByteArray, sealed: ByteArray) {
+    if (!dir.isDirectory && !dir.mkdirs()) throw Refused("failed", "no store directory")
+    val tmp = File(dir, "$label.tmp")
+    FileOutputStream(tmp).use { out ->
+      out.write(byteArrayOf(FORMAT, iv.size.toByte()))
+      out.write(iv)
+      out.write(sealed)
+      out.fd.sync()
+    }
+    if (!tmp.renameTo(fileOf(label))) {
+      tmp.delete()
+      throw Refused("failed", "the entry was not written")
+    }
+  }
+
+  private fun read(label: String): Pair<ByteArray, ByteArray>? {
+    val file = fileOf(label)
+    if (!file.isFile) return null
+    val bytes = file.readBytes()
+    if (bytes.size < 2 || bytes[0] != FORMAT) throw Refused("keyLost", "unknown entry format")
+    val ivLen = bytes[1].toInt()
+    if (ivLen < 12 || bytes.size < 2 + ivLen + TAG_BITS / 8) throw Refused("keyLost", "truncated entry")
+    return bytes.copyOfRange(2, 2 + ivLen) to bytes.copyOfRange(2 + ivLen, bytes.size)
+  }
+
+  private fun checkLabel(label: String) {
+    if (!LABEL.matches(label)) throw Refused("failed", "bad label")
+  }
+
+  private fun aliasOf(label: String) = "dw-secure-store:$label"
+
+  private companion object {
+    const val TAG = "DwSecureStore"
+    const val KEYSTORE = "AndroidKeyStore"
+    const val TRANSFORMATION = "AES/GCM/NoPadding"
+    const val TAG_BITS = 128
+    const val FORMAT: Byte = 1
+    val LABEL = Regex("^[A-Za-z0-9._-]{1,64}$")
+  }
+}
