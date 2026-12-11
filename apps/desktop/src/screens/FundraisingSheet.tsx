@@ -84,6 +84,7 @@ function useViewingKey(walletId: string) {
   const [model] = useState(() => new GrantRevealModel<ShieldedViewingKey>(backend, walletId, (grant) => backend.revealShieldedViewingKey(walletId, grant), viewingKeyErrorText));
   const [asking, setAsking] = useState(false);
   const [understood, setUnderstood] = useState(false);
+  const [returned, setReturned] = useState(false);
   useModel(model);
   useLockTimer(model.lock);
   useEffect(() => {
@@ -94,8 +95,9 @@ function useViewingKey(walletId: string) {
     model.hide();
     setAsking(false);
     setUnderstood(false);
+    setReturned(true);
   }, [model]);
-  // Vault lock resets the section in every state; window blur hides a shown key without wiping the confirmation form.
+  // A vault lock resets the section in every state. A window blur hides a shown key and drops a reveal in flight, the passphrase check included, and leaves the confirmation form as it is.
   const lock = useLockStatus();
   const locked = lock.data?.state === "locked" || lock.data?.state === "unlockedMixingOnly";
   useEffect(() => {
@@ -104,7 +106,7 @@ function useViewingKey(walletId: string) {
   useEffect(() => {
     const onBlur = () => {
       if (model.step === "shown") reset();
-      else if (model.step === "working") model.hide();
+      else model.hide();
     };
     window.addEventListener("blur", onBlur);
     return () => window.removeEventListener("blur", onBlur);
@@ -112,13 +114,14 @@ function useViewingKey(walletId: string) {
   const protection = useUi((s) => (s.secrets > 0 ? s.protection : "pending"));
   const shown = model.step === "shown" && model.secret !== null;
   const focusKey = shown ? `shown ${protection}` : asking ? "asking" : "hidden";
-  return { model, asking, setAsking, understood, setUnderstood, reset, focusKey };
+  return { model, asking, setAsking, understood, setUnderstood, returned, reset, focusKey };
 }
 
 /** `received`: the notes the key would show today, change included; `null` while the wallet is still checking. */
 function ViewingKey({ state, received, labelId, onClose }: { state: ReturnType<typeof useViewingKey>; received: number | null; labelId: string; onClose: () => void }) {
   const t = useT();
-  const { model, asking, setAsking, understood, setUnderstood, reset } = state;
+  const { model, asking, setAsking, understood, setUnderstood, returned, reset } = state;
+  const statementId = useId();
   const working = model.lock.working || model.step === "working";
   return (
     <section className="fundraising-part" aria-labelledby={labelId} data-testid="fundraising-key">
@@ -137,7 +140,7 @@ function ViewingKey({ state, received, labelId, onClose }: { state: ReturnType<t
               {model.error}
             </p>
           )}
-          <DashButton variant="tintedBlue" size="small" data-testid="fundraising-show-key" disabled={model.step === "loading" || model.step === "failed"} onClick={() => setAsking(true)}>
+          <DashButton variant="tintedBlue" size="small" data-autofocus={returned || undefined} data-testid="fundraising-show-key" disabled={model.step === "loading" || model.step === "failed"} onClick={() => setAsking(true)}>
             {t(`${P}.show`)}
           </DashButton>
         </>
@@ -146,7 +149,7 @@ function ViewingKey({ state, received, labelId, onClose }: { state: ReturnType<t
           <p className="sheet-text">
             <strong>{t(`${P}.statementTitle`)}</strong>
           </p>
-          <ul className="fundraising-statement" data-testid="fundraising-statement">
+          <ul id={statementId} className="fundraising-statement" data-testid="fundraising-statement">
             <li>{t(`${P}.statement.sees`)}</li>
             <li>{t(`${P}.statement.final`)}</li>
             <li>{t(`${P}.statement.limits`)}</li>
@@ -195,7 +198,7 @@ function ViewingKey({ state, received, labelId, onClose }: { state: ReturnType<t
             </DashButton>
           </div>
           <label className="check-row">
-            <input type="checkbox" data-testid="fundraising-understand" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
+            <input type="checkbox" data-autofocus aria-describedby={statementId} data-testid="fundraising-understand" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
             {t(`${P}.understand`)}
           </label>
           {model.encrypted ? (
@@ -241,7 +244,7 @@ function ShownKey({ value, onHide }: { value: string; onHide: () => void }) {
       </p>
       <p className="field-hint">{t(`${P}.screenWarning`)}</p>
       <div>
-        <DashButton variant="tintedGray" size="small" data-testid="fundraising-hide-key" onClick={onHide}>
+        <DashButton variant="tintedGray" size="small" data-autofocus data-testid="fundraising-hide-key" onClick={onHide}>
           {t(`${P}.hide`)}
         </DashButton>
       </div>

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
@@ -158,37 +158,56 @@ test("without the Shielded address there is no fundraising entry", async ({ page
   await expect(page.getByTestId("fundraising-open")).toHaveCount(0);
 });
 
-const activeInSheet = (sheet: Locator) =>
-  sheet.evaluate((el) => document.activeElement !== null && document.activeElement !== document.body && el.contains(document.activeElement));
-
-test("focus stays inside the sheet across every key step change", async ({ page }) => {
+test("each key step puts focus on that step's first action", async ({ page }) => {
   const { errors, sheet } = await openSheet(page);
-  await sheet.getByTestId("fundraising-show-key").focus();
+  const show = sheet.getByTestId("fundraising-show-key");
+  const understand = sheet.getByTestId("fundraising-understand");
+  await show.focus();
   await page.keyboard.press("Enter");
-  await expect(sheet.getByTestId("fundraising-confirm")).toBeVisible();
-  expect(await activeInSheet(sheet)).toBe(true);
+  await expect(understand).toBeFocused();
 
   await sheet.getByTestId("fundraising-cancel").focus();
   await page.keyboard.press("Enter");
-  await expect(sheet.getByTestId("fundraising-key-hidden")).toBeVisible();
-  expect(await activeInSheet(sheet)).toBe(true);
+  await expect(show).toBeFocused();
 
-  await sheet.getByTestId("fundraising-show-key").focus();
   await page.keyboard.press("Enter");
-  await expect(sheet.getByTestId("fundraising-confirm")).toBeVisible();
-  expect(await activeInSheet(sheet)).toBe(true);
-
-  await sheet.getByTestId("fundraising-understand").check();
+  await expect(understand).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(understand).toBeChecked();
   const field = sheet.getByTestId("fundraising-passphrase-form").getByLabel("Passphrase");
   await field.fill(FIXTURE_PASSPHRASE);
   await field.press("Enter");
   await expect(sheet.getByTestId("fundraising-key-value")).toBeVisible();
-  expect(await activeInSheet(sheet)).toBe(true);
+  const hide = sheet.getByTestId("fundraising-hide-key");
+  await expect(hide).toBeFocused();
 
-  await sheet.getByTestId("fundraising-hide-key").focus();
   await page.keyboard.press("Enter");
-  await expect(sheet.getByTestId("fundraising-key-hidden")).toBeVisible();
-  expect(await activeInSheet(sheet)).toBe(true);
+  await expect(show).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test("a window blur while the passphrase is checked drops the reveal and keeps the form", async ({ page }) => {
+  const { errors, sheet } = await openSheet(page);
+  await sheet.getByTestId("fundraising-show-key").click();
+  await sheet.getByTestId("fundraising-understand").check();
+  const field = sheet.getByTestId("fundraising-passphrase-form").getByLabel("Passphrase");
+  await field.fill(FIXTURE_PASSPHRASE);
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
+  await field.press("Enter");
+  await expect(sheet.getByTestId("fundraising-passphrase-submit")).toHaveText("Checking…");
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await release.evaluate((r) => r());
+
+  await expect(sheet.getByTestId("fundraising-passphrase-submit")).toHaveText("Show key");
+  await expect(sheet.getByTestId("fundraising-key-value")).toHaveCount(0);
+  expect(await page.content()).not.toContain(FUNDRAISING_KEY);
+  expect(await reveals(page)).toBe(0);
+  await expect(sheet.getByTestId("fundraising-understand")).toBeChecked();
+
+  await field.fill(FIXTURE_PASSPHRASE);
+  await field.press("Enter");
+  await expect(sheet.getByTestId("fundraising-key-value")).toContainText(FUNDRAISING_KEY);
+  expect(await reveals(page)).toBe(1);
   expect(errors).toEqual([]);
 });
 
