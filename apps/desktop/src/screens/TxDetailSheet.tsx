@@ -5,7 +5,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
-import type { NetworkKind, NetworkInfo, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxStatusInfo, WalletSummary, TxFiat } from "../api/generated/types";
+import type { NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, WalletSummary, TxFiat } from "../api/generated/types";
 import { keys, useBackend, useDexOrders, useTxDetail, useTxDetailExtras } from "../api/queries";
 import { useRestoredGate } from "../api/restoreGate";
 import { navigate, ui, useUi } from "../app/ui";
@@ -23,7 +23,8 @@ import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } 
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { contactListQuery, useContactsOwner } from "../contacts/queries";
-import { readTxNote, writeTxNote } from "../history/notes";
+import { importLegacyNotes, legacyNote, noteFits, forgetLegacyNote, MAX_NOTE_CHARS } from "../history/notes";
+import { defaultTaxClass, TAX_CATEGORIES, taxClassTitle, txNotesKey, useTxNotes } from "../history/taxCategory";
 import { FiatLine, timeText, useFiat } from "../fiat/rates";
 import { useDisplay } from "../format/display";
 import { heroDigits } from "../format/homeBalance";
@@ -221,55 +222,156 @@ function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string
   );
 }
 
+/** The private note, kept in the wallet's store and its backups. A note the web view still holds
+ * from an earlier version moves in as the sheet opens (history/notes.ts), never over a stored one. */
 function NoteEditor({ walletId, txid }: { walletId: string; txid: string }) {
+  const t = useT();
+  const b = useBackend();
+  const client = useQueryClient();
   const id = useId();
   const inPlace = useCompact();
-  const [text, setText] = useState(() => readTxNote(walletId, txid));
-  const [saved, setSaved] = useState(false);
-  const save = () => {
-    writeTxNote(walletId, txid, text);
-    setText(readTxNote(walletId, txid));
-    setSaved(true);
+  const notes = useTxNotes(walletId);
+  const stored = notes.data?.get(txid)?.note ?? "";
+  const [legacy, setLegacy] = useState(() => legacyNote(walletId, txid));
+  const [draft, setDraft] = useState<string | null>(null);
+  const [state, setState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
+  const loaded = notes.data !== undefined;
+  const legacyMoves = legacy !== null && !stored && noteFits(legacy);
+  // A note the wallet will not take stays on this device: shown as it is, never written over.
+  const earlier = loaded && legacy?.trim() && legacy !== stored && !legacyMoves ? legacy : null;
+  const text = draft ?? (loaded ? stored || (legacyMoves ? legacy : "") : "");
+  useEffect(() => {
+    if (!loaded || !legacyMoves) return;
+    void importLegacyNotes(b, walletId, () => Promise.resolve(true), txid)
+      .then(() => client.invalidateQueries({ queryKey: txNotesKey(walletId) }))
+      .catch(() => undefined);
+  }, [b, client, walletId, txid, loaded, legacyMoves]);
+  const changed = loaded && text.trim() !== stored;
+  const canSave = changed && state !== "saving";
+  const persist = (value: string) =>
+    b.setTxNote(walletId, txid, value.trim() || null).then(() => client.invalidateQueries({ queryKey: txNotesKey(walletId) }));
+  const save = async (value: string) => {
+    setState("saving");
+    try {
+      await persist(value);
+      setDraft((d) => (d === value ? null : d));
+      setState("saved");
+      device.haptic("success");
+    } catch {
+      setState("failed");
+      device.haptic("error");
+    }
   };
-  const unsaved = useRef<string | null>(null);
-  unsaved.current = inPlace && text !== readTxNote(walletId, txid) ? text : null;
-  useEffect(
-    () => () => {
-      if (unsaved.current !== null) writeTxNote(walletId, txid, unsaved.current);
-    },
-    [walletId, txid],
-  );
+  // A phone's sheet can close (back, Escape) with no blur: what was typed is saved then.
+  const pending = useRef<(() => void) | null>(null);
+  pending.current = inPlace && canSave ? () => void persist(text).catch(() => undefined) : null;
+  useEffect(() => () => pending.current?.(), []);
   return (
     <form
       className="tx-notes-field"
       data-testid="tx-detail-note"
       onSubmit={(e) => {
         e.preventDefault();
-        save();
+        if (canSave) void save(text);
       }}
     >
       <span className="tx-notes-head">
-        <label htmlFor={id}>Private note</label>
-        {saved && <span className="placeholder-note" role="status">Saved on this device.</span>}
+        <label htmlFor={id}>{t("activity.note.title")}</label>
+        {state === "saved" && !changed && (
+          <span className="placeholder-note" role="status" data-testid="tx-note-saved">
+            {t("activity.note.saved")}
+          </span>
+        )}
       </span>
       <textarea
         id={id}
         data-testid="tx-note-input"
         value={text}
-        placeholder="Add a private note"
+        disabled={!loaded}
+        maxLength={MAX_NOTE_CHARS}
+        placeholder={t("activity.note.placeholder")}
         rows={3}
-        onChange={(e) => { setText(e.target.value); setSaved(false); }}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setState("idle");
+        }}
         onBlur={() => {
-          if (inPlace && text !== readTxNote(walletId, txid)) {
-            save();
-            device.haptic("success");
-          }
+          if (inPlace && canSave) void save(text);
         }}
       />
-      <DashButton type="submit" variant="tintedBlue" size="small" data-testid="tx-note-save">
-        Save note
+      <DashButton type="submit" variant="tintedBlue" size="small" data-testid="tx-note-save" disabled={!canSave}>
+        {t("activity.note.save")}
       </DashButton>
+      {(state === "failed" || notes.isError) && (
+        <span className="field-error" role="alert" data-testid="tx-note-error">
+          {t("activity.note.failed")}
+        </span>
+      )}
+      {earlier !== null && (
+        <div className="tx-note-earlier" data-testid="tx-note-earlier">
+          <span className="tx-notes-head">{t("activity.note.earlier")}</span>
+          <p className="tx-note-earlier-text">{earlier}</p>
+          <DashButton
+            type="button"
+            variant="tintedGray"
+            size="small"
+            data-testid="tx-note-earlier-remove"
+            onClick={() => {
+              forgetLegacyNote(walletId, txid);
+              setLegacy(null);
+            }}
+          >
+            {t("activity.note.removeEarlier")}
+          </DashButton>
+        </div>
+      )}
     </form>
+  );
+}
+
+/** The tax category: Automatic follows what the transaction did (history/taxCategory.ts); a choice is
+ * kept with the private note. */
+function TaxCategoryField({ walletId, txid, row }: { walletId: string; txid: string; row: Pick<TxRow, "txType" | "amount"> }) {
+  const t = useT();
+  const b = useBackend();
+  const client = useQueryClient();
+  const id = useId();
+  const notes = useTxNotes(walletId);
+  const chosen = notes.data?.get(txid)?.category ?? null;
+  const [problem, setProblem] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const pick = async (value: string) => {
+    const category = value === "" ? null : (value as TaxCategoryName);
+    setBusy(true);
+    setProblem(false);
+    try {
+      await b.setTxTaxCategory(walletId, txid, category);
+      await client.invalidateQueries({ queryKey: txNotesKey(walletId) });
+      device.haptic("selection");
+    } catch {
+      setProblem(true);
+      device.haptic("error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="tx-notes-field tx-tax-field" data-testid="tx-detail-tax">
+      <label htmlFor={id}>{t("activity.tax.title")}</label>
+      <select id={id} className="tx-tax-select" data-testid="tx-tax-select" value={chosen ?? ""} disabled={busy || notes.data === undefined} onChange={(e) => void pick(e.target.value)}>
+        <option value="">{t("activity.tax.automatic", { category: taxClassTitle(defaultTaxClass(row)) })}</option>
+        {TAX_CATEGORIES.map((c) => (
+          <option key={c} value={c}>
+            {taxClassTitle(c)}
+          </option>
+        ))}
+      </select>
+      {problem && (
+        <span className="field-error" role="alert">
+          {t("activity.tax.failed")}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -663,6 +765,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
       </dl>
       <div className="tx-notes card-l1">
         <LabelEditor key={`label-${d.txid}`} walletId={walletId} txid={d.txid} label={d.label} />
+        {row && <TaxCategoryField key={`tax-${d.txid}`} walletId={walletId} txid={d.txid} row={{ txType: row.txType, amount }} />}
         <NoteEditor key={`note-${d.txid}`} walletId={walletId} txid={d.txid} />
       </div>
       <DetailLinks txid={d.txid} kind={network.kind} />

@@ -13,6 +13,7 @@ import "./styles/compact-more.css";
 import "./styles/compact-dashpay.css";
 import "./styles/compact-money.css";
 import "./styles/compact-explore.css";
+import "./styles/compact-history.css";
 import "./styles/compact-polish.css";
 import "./styles/compact-advanced.css";
 

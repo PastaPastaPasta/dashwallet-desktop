@@ -111,7 +111,7 @@ pub use compat::{
     CompatFailure, CoreExportFormat, CoreMnemonicCompatibility, ExportReport, ExportWarning,
     ImportReport, KeyMaterial, WalletFileKind, inspect_wallet_file,
 };
-pub use dw_appdb::BookPurpose;
+pub use dw_appdb::{BookPurpose, NoteImport, TaxCategory, TxNoteRow};
 pub use engine::{CloseRefused, Engine, EngineConfig};
 pub use error::{EngineError, ShieldedHold, TASK_PANICKED, engine_poisoned};
 pub use events::{
@@ -128,7 +128,7 @@ pub use history::{
     TxType, WatchOnlyFilter,
 };
 pub use keys::{CORE_COMPAT_LOOKAHEAD, ImportOptions, MAX_LOOKAHEAD, PaymentAuthentication};
-pub use labels::{BookEntryInfo, LabelsFailure};
+pub use labels::{BookEntryInfo, LabelsFailure, MAX_TX_NOTE_CHARS};
 pub use masternode_keys::{
     MasternodeFailure, MasternodeKeyInfo, MasternodeKeyRole, RevealedMasternodeKey,
 };

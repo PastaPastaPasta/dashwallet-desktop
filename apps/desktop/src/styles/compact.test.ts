@@ -40,6 +40,7 @@ describe("the compact stylesheets", () => {
   it("include every area's compact-<area>.css", () => {
     expect(FILES).toContain("compact.css");
     expect(FILES).toContain("compact-core.css");
+    expect(FILES).toContain("compact-history.css");
     expect(FILES).toContain("compact-dashpay.css");
     expect(FILES).toContain("compact-money.css");
     expect(FILES).toContain("compact-polish.css");

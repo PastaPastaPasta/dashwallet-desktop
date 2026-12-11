@@ -221,7 +221,9 @@ export function followLockStatus(client: QueryClient): () => void {
  * lock status is read): Quit, Restart, Report a problem and the restore's calls, which run before the
  * stores open and touch no keys or funds. A first run reads the network choice and makes it
  * before any network is open, so no lock status is read and the gate stays closed: the switch
- * itself opens the chosen network and closes the vault of the one it leaves (issue 1867). */
+ * itself opens the chosen network and closes the vault of the one it leaves (issue 1867).
+ * Scan to pay reads a QR code on the lock screen: the image's decoder and an address's class read
+ * nothing of a wallet, and a link's routing is the intake an OS link gets while locked. */
 export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "launchInfo",
   "openNetwork",
@@ -259,6 +261,9 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "buildPaymentUri",
   "qrMatrix",
   "recoverInFreshFolder",
+  "scanQrImage",
+  "classifyAddress",
+  "routeLink",
 ]);
 
 /** The backend's own members that ask the engine nothing. */
