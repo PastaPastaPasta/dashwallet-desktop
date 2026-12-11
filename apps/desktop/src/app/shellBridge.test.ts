@@ -1,7 +1,7 @@
 // The wipe sheet holds the shell while it is open (U-04 D38).
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyLink, linkProblem, openTarget, runCommand, shortcutFor, traceName } from "./shellBridge";
+import { applyLink, linkProblem, openTarget, PAGE_WAIT_FRAMES, runCommand, shortcutFor, traceName } from "./shellBridge";
 import { ui } from "./ui";
 
 const initial = ui.get();
@@ -72,9 +72,10 @@ describe("focus after a link or a menu opens a page", () => {
   /** A document whose page has an `h1`, the frames asked for (run by hand; `cancels: false`
    * keeps cancelled ones, as a late frame's timer does), and its key and pointer listeners (fired
    * by hand). */
-  function shell({ cancels = true } = {}) {
+  function shell({ cancels = true, drawsAfter = 0 } = {}) {
     const frames = new Map<number, FrameRequestCallback>();
     let id = 0;
+    let ran = 0;
     vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => (frames.set(++id, f), id));
     vi.stubGlobal("cancelAnimationFrame", (n: number) => void (cancels && frames.delete(n)));
     const listeners = new Map<string, Set<() => void>>();
@@ -82,13 +83,14 @@ describe("focus after a link or a menu opens a page", () => {
     const doc = {
       body,
       activeElement: body as unknown,
-      querySelector: () => ({ querySelector: () => heading }),
+      querySelector: () => (ran >= drawsAfter ? { querySelector: () => heading } : null),
       addEventListener: (type: string, f: () => void) => void (listeners.get(type) ?? listeners.set(type, new Set()).get(type)!).add(f),
       removeEventListener: (type: string, f: () => void) => void listeners.get(type)?.delete(f),
     };
     const heading = { name: "h1", hasAttribute: () => true, focus: () => void (doc.activeElement = heading) };
     vi.stubGlobal("document", doc);
     const nextFrame = () => {
+      ran++;
       const due = [...frames.values()];
       frames.clear();
       due.forEach((f) => f(0));
@@ -97,6 +99,38 @@ describe("focus after a link or a menu opens a page", () => {
     const listening = (type?: string) => [...listeners].reduce((n, [t, l]) => n + (type === undefined || t === type ? l.size : 0), 0);
     return { doc, heading, nextFrame, fire, frames, listening };
   }
+
+  it("waits for a page that draws a few frames later, then goes to its heading", () => {
+    const { doc, heading, nextFrame, frames, listening } = shell({ drawsAfter: 3 });
+    runCommand({ kind: "navigate", route: "notifications" }, () => undefined);
+    nextFrame();
+    nextFrame();
+    expect(doc.activeElement).toBe(doc.body);
+    expect(frames.size).toBe(1);
+    nextFrame();
+    expect(doc.activeElement).toBe(heading);
+    expect(listening()).toBe(0);
+  });
+
+  it("gives up on a page that never draws", () => {
+    const { doc, nextFrame, frames, listening } = shell({ drawsAfter: Infinity });
+    runCommand({ kind: "navigate", route: "notifications" }, () => undefined);
+    for (let i = 0; i < PAGE_WAIT_FRAMES; i++) nextFrame();
+    expect(frames.size).toBe(0);
+    expect(listening()).toBe(0);
+    expect(doc.activeElement).toBe(doc.body);
+  });
+
+  it("stops waiting for a page at the user's first key", () => {
+    const { doc, nextFrame, fire, frames, listening } = shell({ drawsAfter: Infinity });
+    runCommand({ kind: "navigate", route: "notifications" }, () => undefined);
+    nextFrame();
+    fire("keydown");
+    nextFrame();
+    expect(frames.size).toBe(0);
+    expect(listening()).toBe(0);
+    expect(doc.activeElement).toBe(doc.body);
+  });
 
   it("goes to the page's heading when focus is on the body", () => {
     const { doc, heading, nextFrame } = shell();

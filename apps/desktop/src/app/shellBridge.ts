@@ -81,7 +81,7 @@ export function traceName(route: LinkRoute): string {
 let cancelLanding = () => {};
 
 /** How many frames focus waits for a page that has not drawn yet (about 3 s). */
-const PAGE_WAIT_FRAMES = 180;
+export const PAGE_WAIT_FRAMES = 180;
 
 /** Moves focus to the page a link or a menu opened (its title, else the page), so keyboard and
  * screen reader users land on it. Sidebar clicks keep their focus. The move waits a frame for
@@ -103,12 +103,13 @@ export function focusPage() {
   };
   document.addEventListener("keydown", act, true);
   document.addEventListener("pointerdown", act, true);
-  // A page opened before its chunk is in draws a few frames later (app/lazyScreens.ts).
+  // A page opened before its chunk is in draws a few frames later (app/lazyScreens.ts); a key or a
+  // pointer meanwhile ends the wait, so focus never jumps from what the user has gone on with.
   let frames = PAGE_WAIT_FRAMES;
   const land = () => {
     if (!waiting) return; // replaced by a newer call, its frame not cancelled in time
     const page = document.querySelector<HTMLElement>(".app-body > main");
-    if (!page && --frames > 0) return void (frame = requestAnimationFrame(land));
+    if (!page && atInput === undefined && --frames > 0) return void (frame = requestAnimationFrame(land));
     stop();
     const active = document.activeElement;
     if (atInput !== undefined && active && active !== atInput && active !== document.body) return;
