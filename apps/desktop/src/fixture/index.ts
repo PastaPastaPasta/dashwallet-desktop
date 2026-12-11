@@ -39,6 +39,7 @@ import { FIXTURE_NOW } from "./wallet";
 import { ui } from "../app/ui";
 import { isLanguage } from "../i18n";
 import { FIXTURE_DATA_DIR, isLanguageTag } from "./settings";
+import { forgetPricesDefault } from "../fiat/consent";
 import { answerPrompt, applyPhone, PHONE_LOCKS, PHONE_WALLETS, PROMPT_ANSWERS, promptFor, systemPrompt, type PhoneOptions, type PromptAnswer } from "./phone";
 
 /** Present in every fixture build and in no production build (scripts/check-bundle.mjs). */
@@ -267,6 +268,8 @@ function applyMainnetLook(world: World) {
 export function installFixture(opts: FixtureOptions): FixtureHandle {
   const carried = relaunchedWorld() ?? switchedWorld();
   const world = carried ?? buildWorld(opts.scenario, opts.theme ?? null);
+  // A new world is a fresh install: prices' once-per-install default (fiat/consent.tsx) is due again.
+  if (!carried) forgetPricesDefault();
   if (!carried && opts.mainnetLook) applyMainnetLook(world);
   if (!carried && opts.phone) applyPhone(world, opts.phone);
   if (world.phone && opts.phone?.promptMs !== undefined) world.phone.promptMs = opts.phone.promptMs;

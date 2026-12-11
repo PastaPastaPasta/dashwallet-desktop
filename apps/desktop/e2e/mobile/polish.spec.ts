@@ -248,7 +248,7 @@ for (const theme of THEMES) {
 }
 
 // The owner's call (wave 4): a phone shows prices by default and never asks; Testnet shows
-// Mainnet's price for display (fiat/consent.tsx `pricesWithoutAsking`, rates `pricedNetwork`).
+// Mainnet's price for display (fiat/consent.tsx `showsByDefault`, rates `pricedNetwork`).
 test("a phone turns prices on without asking: Testnet's Send offers the fiat switch", async ({ page }) => {
   await openPhone(page, "funded");
   await page.getByTestId("hero").waitFor();

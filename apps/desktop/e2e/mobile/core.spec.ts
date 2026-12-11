@@ -200,7 +200,8 @@ test("restore options do not raise the keyboard for the optional BIP39 passphras
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-restore").tap();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-  await page.getByTestId("restore-continue").tap();
+  // On a phone the options sit on the phrase's own screen, under Advanced.
+  await page.getByTestId("restore-advanced").locator("summary").tap();
   await expect(page.getByTestId("restore-bip39")).toBeVisible();
   await expect(page.getByTestId("restore-bip39")).not.toBeFocused();
 });
@@ -209,6 +210,8 @@ test("onboarding's protect step raises no keyboard, and its passphrase field wai
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-create").tap();
   await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
+  // Focus starts on the step's one action, as each step's first control does.
+  await expect(page.getByTestId("onboarding-device-lock")).toBeFocused();
   await expect(page.getByTestId("onboarding-choosePassphrase").locator("input")).toHaveCount(0);
   await page.getByTestId("onboarding-use-passphrase").tap();
   await expect(page.getByTestId("onboarding-passphrase-new")).not.toBeFocused();

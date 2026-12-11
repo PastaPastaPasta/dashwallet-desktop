@@ -101,7 +101,7 @@ test("a passphrase wallet: the field with Unlock right under it, and a wrong pas
   await expect(page.getByTestId("lock-mixing-only")).toBeHidden();
   await field.fill("not it");
   await field.press("Enter");
-  await expect(page.getByTestId("lock-error")).toContainText("incorrect");
+  await expect(page.getByTestId("lock-error")).toContainText("Wrong passphrase.");
   await field.fill("demo");
   await page.getByTestId("lock-submit").tap();
   await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
