@@ -834,6 +834,10 @@
   --dw-type-caption1-medium-line: calc(16rem / 16);
   --dw-type-caption2-size: calc(11rem / 16);
   --dw-type-caption2-line: calc(13rem / 16);
+  /* Button labels too: a button keeping 16 px under 24 px body text reads as broken. */
+  --dw-button-large-font: calc(16rem / 16);
+  --dw-button-medium-font: calc(14rem / 16);
+  --dw-button-small-font: calc(13rem / 16);
 }
 
 /* ------------------------------------------------------------------ wide phones */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentTitle, fromNative, webDeviceInfo } from "./device";
+import { documentTitle, fromNative, layoutTextScale, MAX_TEXT_SCALE, webDeviceInfo } from "./device";
 
 const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
@@ -93,5 +93,14 @@ describe("documentTitle", () => {
     expect(documentTitle(webDeviceInfo(IPHONE, ""))).toBe("DashPay");
     expect(documentTitle(webDeviceInfo(ANDROID, ""))).toBe("DashPay");
     expect(documentTitle(webDeviceInfo(MAC, ""))).toBeNull();
+  });
+});
+
+describe("layoutTextScale", () => {
+  it("follows the OS text size up to the cap, which the accessibility sizes pass", () => {
+    expect(layoutTextScale({})).toBe(1);
+    expect(layoutTextScale({ textScale: 1.3 })).toBe(1.3);
+    expect(layoutTextScale({ textScale: 2.82 })).toBe(MAX_TEXT_SCALE);
+    expect(layoutTextScale({ textScale: 0.82 })).toBe(0.82);
   });
 });

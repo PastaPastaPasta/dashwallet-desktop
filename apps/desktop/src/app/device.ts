@@ -189,6 +189,17 @@ export function documentTitle(info: DeviceInfo): string | null {
   return info.mobile ? "DashPay" : null;
 }
 
+/** The largest OS text size the phone layout follows. iOS's accessibility sizes reach about 3× the
+ * default; past 1.5× the fixed-height bars, sheets and keypads no longer fit a phone, so larger
+ * settings get 1.5× (as native apps cap their chrome). */
+export const MAX_TEXT_SCALE = 1.5;
+
+/** The text scale the phone layout uses: the OS setting, capped at {@link MAX_TEXT_SCALE}. */
+export function layoutTextScale(info: Pick<DeviceInfo, "textScale">): number {
+  const scale = info.textScale ?? 1;
+  return scale > 0 ? Math.min(scale, MAX_TEXT_SCALE) : 1;
+}
+
 /** The device's facts the stylesheets read: its OS, and the text size the phone layout scales by. */
 function markDocument(info: DeviceInfo) {
   if (typeof document === "undefined") return;
@@ -196,7 +207,8 @@ function markDocument(info: DeviceInfo) {
   root.dataset.os = info.os;
   const title = documentTitle(info);
   if (title) document.title = title;
-  if (info.textScale && info.textScale !== 1) root.style.setProperty("--compact-text-scale", String(info.textScale));
+  const scale = layoutTextScale(info);
+  if (scale !== 1) root.style.setProperty("--compact-text-scale", String(scale));
   else root.style.removeProperty("--compact-text-scale");
 }
 
