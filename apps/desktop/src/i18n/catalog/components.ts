@@ -14,6 +14,10 @@ export const components = {
   toast: {
     dismiss: "Dismiss",
   },
+  /** A page's secondary actions on a phone, behind one button in its header. */
+  overflow: {
+    more: "More actions",
+  },
   /** The ways to read a QR code, one group of equal buttons wherever a screen takes one. */
   qrSources: {
     group: "Scan a QR code",
@@ -37,6 +41,8 @@ export const components = {
     deniedMac: "Turn on DashPay Desktop in System Settings ▸ Privacy & Security ▸ Camera, then try again.",
     deniedWindows: "Turn on camera access for desktop apps in Settings ▸ Privacy & security ▸ Camera, then try again.",
     deniedLinux: "If DashPay Desktop runs in a sandbox such as Flatpak or Snap, allow it to use the camera in your system's settings, then try again.",
+    deniedIos: "Turn on Camera for DashPay in Settings ▸ DashPay, then try again.",
+    deniedAndroid: "Allow the camera for DashPay in Settings ▸ Apps ▸ DashPay ▸ Permissions, then try again.",
     noCamera: "No camera was found.",
     noCameraDetail: "Connect a camera and try again, or open or paste an image of the QR code instead.",
     unavailable: "The camera could not be started.",
@@ -45,6 +51,24 @@ export const components = {
     unsupportedDetail: "This system's web view has no camera support. Open or paste an image of the QR code instead.",
     paused: "The camera is off.",
     pausedDetail: "It turned off when DashPay Desktop went into the background.",
+  },
+  /** The phone's full-screen scanner (ScanScreen). */
+  scanner: {
+    title: "Scan QR code",
+    hint: "Point the camera at a QR code",
+    paste: "Paste",
+    image: "Choose image",
+    torchOn: "Turn on the flashlight",
+    torchOff: "Turn off the flashlight",
+    nothingToPaste: "There is no text on the clipboard.",
+    noCode: "No QR code was found in this image.",
+    unknown: "This code is not a Dash payment, a contact or an app link.",
+  },
+  /** The amount keypad on a phone (AmountInput). */
+  keypad: {
+    label: "Amount keypad",
+    delete: "Delete",
+    point: "Decimal point",
   },
   copy: {
     copied: "Copied",
@@ -58,17 +82,30 @@ export const components = {
   phrase: {
     preparing: "Preparing…",
     failed: "DashPay Desktop could not keep this window out of screenshots and screen sharing, so it will not show or take a recovery phrase.",
+    "failed@mobile": "DashPay Desktop could not keep its screen out of screenshots and screen recordings, so it will not show or take a recovery phrase.",
     failedKeys: "DashPay Desktop could not keep this window out of screenshots and screen sharing, so it will not take a seed or private key.",
+    "failedKeys@mobile": "DashPay Desktop could not keep its screen out of screenshots and screen recordings, so it will not take a seed or private key.",
     unavailable: "Screenshot and screen-recording protection is not available on this platform. Write down what you need in a safe place and avoid taking screenshots.",
     tryAgain: "Try again",
     label: "Recovery phrase",
     suggestions: "Suggestions",
+    /** A phone's button that puts the whole phrase from the clipboard into the field. */
+    paste: "Paste",
+    pasteEmpty: "The clipboard has no text to paste.",
     valid: "The recovery phrase is valid.",
     bip39: "BIP39 passphrase (optional)",
     showBip39: "Show BIP39 passphrase",
     hideBip39: "Hide BIP39 passphrase",
     wallets: "Wallets",
     index: "{count}",
+  },
+  /** DataList on a phone: a table's rows as a list, its sort in a sheet. */
+  dataList: {
+    sortedBy: "Sorted by {column}",
+    sortTitle: "Sort by",
+    ascending: "Ascending",
+    descending: "Descending",
+    sortHint: "Choose the selected column again to reverse the order.",
   },
   coins: {
     caption: "Coins of this wallet",

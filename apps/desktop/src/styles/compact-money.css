@@ -1,0 +1,1122 @@
+/* The money flows on a phone: Send (its recipient field, amount, From and Options rows, footer),
+   the amount keypad, the full-screen scanner, Receive, the review and sent sheets, Transfer's
+   amount and the tab bar's money sheet. Imported after compact.css; every rule is scoped to
+   `[data-layout="compact"]` (compact.test.ts checks this file too), so a window draws app.css alone.
+   Colours come from tokens. */
+
+/* ------------------------------------------------------------------ rows that open a sheet (FoldOnPhone) */
+
+[data-layout="compact"] .fold-row {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  width: 100%;
+  min-height: 60px;
+  padding: var(--dw-space-s) var(--dw-space-m);
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  text-align: start;
+  box-shadow: var(--dw-shadow-card);
+}
+
+[data-layout="compact"] .fold-row:active:not(:disabled) {
+  background: var(--dw-role-card-raised);
+}
+
+[data-layout="compact"] .fold-row:disabled {
+  color: var(--dw-role-text-tertiary);
+}
+
+[data-layout="compact"] .fold-row-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+[data-layout="compact"] .fold-row-title {
+  font-size: var(--dw-type-body-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: var(--dw-type-body-line);
+}
+
+[data-layout="compact"] .fold-row-note {
+  overflow: hidden;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .fold-row-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  text-align: end;
+}
+
+[data-layout="compact"] .fold-row-chevron {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--dw-role-text-tertiary);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-layout="compact"] .fold-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+/* ------------------------------------------------------------------ Send: recipient */
+
+/* The named sources (Contacts, Address Book, Myself) and the desktop's three scan sources give way to
+   the field's own Paste and Scan, and to the suggestions that open on focus. */
+[data-layout="compact"] .pay-recipient-actions {
+  display: none;
+}
+
+[data-layout="compact"] .pay-recipient-head {
+  margin-block-end: var(--dw-space-xs);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+[data-layout="compact"] .pay-recipient-control:not(.is-picked) {
+  min-height: 56px;
+  padding-inline-end: var(--dw-space-xxs);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .pay-recipient-control:not(.is-picked):focus-within {
+  border-color: var(--dw-role-accent);
+  box-shadow: 0 0 0 3px var(--dw-role-accent-tint-strong);
+}
+
+[data-layout="compact"] .pay-recipient-control:not(.is-picked) > input {
+  min-height: 54px;
+  padding-inline-end: var(--dw-space-xxs);
+  text-overflow: ellipsis;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+[data-layout="compact"] .pay-recipient-control.is-picked {
+  min-height: 56px;
+}
+
+/* Clear (or change) the picked recipient: a round ✕ on a phone, its name kept for a screen reader,
+   so the recipient keeps the row's width. */
+[data-layout="compact"] :is([data-testid="pay-recipient-clear"], [data-testid="pay-payee-change"]) {
+  flex: none;
+  width: var(--compact-tap);
+  min-width: var(--compact-tap);
+  height: var(--compact-tap);
+  min-height: var(--compact-tap);
+  padding: 0;
+  border-radius: 50%;
+  font-size: 0;
+}
+
+[data-layout="compact"] :is([data-testid="pay-recipient-clear"], [data-testid="pay-payee-change"])::before {
+  content: "✕";
+  font-size: var(--dw-type-subhead-size);
+  line-height: 1;
+}
+
+[data-layout="compact"] .pay-recipient-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+[data-layout="compact"] .pay-recipient-tool {
+  display: grid;
+  place-items: center;
+  min-width: var(--compact-tap);
+  height: var(--compact-tap);
+  padding: 0 var(--dw-space-xs);
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  background: transparent;
+  color: var(--dw-role-text-link);
+  font: inherit;
+  font-size: var(--dw-type-subhead-size);
+  font-weight: var(--dw-type-headline-weight);
+}
+
+[data-layout="compact"] .pay-recipient-tool:active:not(:disabled) {
+  background: var(--dw-role-accent-tint);
+}
+
+[data-layout="compact"] .pay-recipient-tool.is-scan {
+  width: var(--compact-tap);
+  background: var(--dw-role-accent-tint);
+}
+
+[data-layout="compact"] .pay-recipient-tool .qr-source-icon {
+  width: 22px;
+  height: 22px;
+}
+
+[data-layout="compact"] .pay-recipient-popover {
+  max-height: min(24rem, 52vh);
+  padding: var(--dw-space-xxs);
+  border-radius: var(--dw-radius-standard);
+  box-shadow: var(--dw-shadow-menu-card);
+}
+
+[data-layout="compact"] .pay-recipient-popover [role="option"] {
+  min-height: 52px;
+}
+
+[data-layout="compact"] .pay-recipient-shortcuts {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--dw-space-xxs);
+  border-bottom: 1px solid var(--dw-role-separator);
+  margin-bottom: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .pay-shortcut {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  min-height: 52px;
+  padding: 0 var(--dw-space-s);
+  border: 0;
+  border-radius: var(--dw-radius-small);
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  text-align: start;
+}
+
+[data-layout="compact"] .pay-shortcut:active {
+  background: var(--dw-role-neutral-tint);
+}
+
+[data-layout="compact"] .pay-shortcut-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--dw-role-accent-tint);
+  color: var(--dw-role-text-link);
+}
+
+[data-layout="compact"] .pay-shortcut-icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ------------------------------------------------------------------ Send: the amount */
+
+/* The amount is the page's centre: large and centred, the other unit live under it, then Max and
+   the unit switch as two pills. The field's label stays for a screen reader. */
+[data-layout="compact"] .pay-amount-main {
+  padding-block: var(--dw-space-l) var(--dw-space-s);
+}
+
+[data-layout="compact"] .pay-amount-main > .form-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
+  justify-items: center;
+  column-gap: var(--dw-space-xs);
+  row-gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .pay-amount-main > .form-field > label {
+  grid-column: 1 / -1;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+[data-layout="compact"] .pay-amount-main .amount-entry {
+  display: contents;
+}
+
+[data-layout="compact"] .pay-amount-main .amount-entry input {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 64px;
+  padding: 0 var(--dw-space-xs);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  caret-color: var(--dw-role-accent);
+  font-size: 44px; /* the phone's large amount, as the OS wallets draw it */
+  font-weight: var(--dw-type-large-title-weight);
+  line-height: 56px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+[data-layout="compact"] .pay-amount-main .amount-entry input::placeholder {
+  color: var(--dw-role-text-tertiary);
+}
+
+[data-layout="compact"] .pay-amount-main .amount-entry input:focus-visible {
+  outline: none;
+}
+
+[data-layout="compact"] .pay-amount-main > .form-field > :is(.form-field-foot, .field-hint, .field-error) {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  justify-content: center;
+  width: 100%;
+  min-height: calc(2 * var(--dw-type-footnote-line));
+  text-align: center;
+}
+
+[data-layout="compact"] .pay-amount-main .form-field-said {
+  flex: 1 1 100%;
+}
+
+[data-layout="compact"] .pay-amount-main .amount-secondary {
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+/* Subtract fee lives in Options on a phone. */
+[data-layout="compact"] .pay-amount-main .pay-subtract-fee {
+  display: none;
+}
+
+[data-layout="compact"] .pay-amount-main .amount-entry .dash-button {
+  grid-row: 4;
+  min-height: var(--compact-tap);
+  padding-inline: var(--dw-space-l);
+  border-radius: var(--dw-radius-capsule);
+}
+
+[data-layout="compact"] .pay-amount-main .amount-entry .dash-button:last-child {
+  grid-column: 2;
+}
+
+[data-layout="compact"] .pay-amount-main .amount-entry .amount-toggle {
+  grid-column: 3;
+}
+
+/* Max alone (no unit switch): it takes the middle. */
+[data-layout="compact"] .pay-amount-main .amount-entry .dash-button:only-of-type {
+  grid-column: 2 / 4;
+}
+
+[data-layout="compact"] .pay-amount-main .amount-entry .dash-button-tintedBlue:not(:disabled) {
+  background: var(--dw-c-button-tinted-blue-background);
+}
+
+/* ------------------------------------------------------------------ Send: From and Options */
+
+[data-layout="compact"] .pay-from > legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .pay-from-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+}
+
+[data-layout="compact"] .pay-from-value-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: var(--dw-type-subhead-medium-weight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .pay-from-value-balance {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  font-variant-numeric: tabular-nums;
+}
+
+/* In the From sheet the balances are one list, a row each. */
+[data-layout="compact"] .fold-sheet .pay-from-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .fold-sheet .pay-from-row {
+  min-height: 60px;
+}
+
+[data-layout="compact"] .pay-options {
+  gap: 0;
+}
+
+[data-layout="compact"] .fold-sheet .pay-options-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .fold-sheet .pay-options-bar .dash-button {
+  justify-content: flex-start;
+  min-height: 48px;
+  margin: 0;
+}
+
+[data-layout="compact"] .pay-options-subtract {
+  min-height: var(--compact-tap);
+  padding: 0 var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card-raised);
+}
+
+/* ------------------------------------------------------------------ Send: the footer */
+
+/* The fee and total over a full-width Review, pinned to the foot of the screen (and over the keypad)
+   however far the form scrolls. */
+[data-layout="compact"] .pay-panel > .pay-footer {
+  position: sticky;
+  bottom: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--dw-space-xs);
+  padding-top: var(--dw-space-s);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .pay-panel > .pay-footer .pay-footer-text {
+  flex: none;
+  min-height: var(--dw-type-footnote-line);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  text-align: center;
+}
+
+[data-layout="compact"] .pay-panel > .pay-footer .pay-footer-sum {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 var(--dw-space-m);
+}
+
+[data-layout="compact"] .pay-panel > .pay-footer .pay-total-line {
+  color: var(--dw-role-text-primary);
+  font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+[data-layout="compact"] .pay-panel > .pay-footer > .dash-button {
+  width: 100%;
+}
+
+/* ------------------------------------------------------------------ the amount keypad (AmountInput) */
+
+[data-layout="compact"] .amount-keypad {
+  position: fixed;
+  /* Over a sheet it types into: on the overlay level, and later in the document than the sheets. */
+  z-index: var(--z-overlay);
+  inset-inline: 0;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--dw-space-xs);
+  padding: var(--dw-space-xs) max(var(--dw-space-xs), var(--safe-right)) calc(var(--dw-space-xs) + var(--safe-bottom)) max(var(--dw-space-xs), var(--safe-left));
+  border-top: 1px solid var(--dw-role-separator);
+  background: var(--dw-role-canvas);
+  touch-action: manipulation;
+  user-select: none;
+  animation: compact-keypad-in 180ms var(--compact-ease);
+}
+
+[data-layout="compact"] .amount-key {
+  display: grid;
+  place-items: center;
+  height: 50px;
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-body-weight);
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--dw-shadow-card);
+}
+
+[data-layout="compact"] .amount-key:active {
+  background: var(--dw-role-neutral-tint);
+}
+
+[data-layout="compact"] .amount-key.is-delete {
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .amount-key svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+@keyframes compact-keypad-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] .amount-keypad {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ the scanner (ScanScreen) */
+
+[data-layout="compact"] .scan-screen {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  display: flex;
+  flex-direction: column;
+  background: var(--dw-c-black);
+  color: var(--dw-c-white);
+  animation: compact-fade var(--dw-motion-overlay) ease-out;
+}
+
+[data-layout="compact"] .scan-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The target: a clear square in a dimmed view, its four corners drawn. */
+[data-layout="compact"] .scan-frame {
+  --scan-side: min(68vw, 280px);
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  width: var(--scan-side);
+  height: var(--scan-side);
+  border-radius: var(--dw-radius-card);
+  box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--dw-c-black) 55%, transparent);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+/* No camera running: no target, the message and its way out take the middle. */
+[data-layout="compact"] .scan-screen:not([data-state="live"]) .scan-frame {
+  display: none;
+}
+
+[data-layout="compact"] .scan-frame-corner {
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  border: 0 solid var(--dw-c-white);
+}
+
+[data-layout="compact"] .scan-frame-corner.is-tl {
+  top: 0;
+  left: 0;
+  border-width: 4px 0 0 4px;
+  border-top-left-radius: var(--dw-radius-card);
+}
+
+[data-layout="compact"] .scan-frame-corner.is-tr {
+  top: 0;
+  right: 0;
+  border-width: 4px 4px 0 0;
+  border-top-right-radius: var(--dw-radius-card);
+}
+
+[data-layout="compact"] .scan-frame-corner.is-bl {
+  bottom: 0;
+  left: 0;
+  border-width: 0 0 4px 4px;
+  border-bottom-left-radius: var(--dw-radius-card);
+}
+
+[data-layout="compact"] .scan-frame-corner.is-br {
+  right: 0;
+  bottom: 0;
+  border-width: 0 4px 4px 0;
+  border-bottom-right-radius: var(--dw-radius-card);
+}
+
+[data-layout="compact"] .scan-top {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--compact-tap) minmax(0, 1fr) var(--compact-tap);
+  align-items: center;
+  gap: var(--dw-space-s);
+  padding: calc(var(--safe-top) + var(--dw-space-s)) max(var(--dw-space-m), var(--safe-right)) 0 max(var(--dw-space-m), var(--safe-left));
+}
+
+[data-layout="compact"] .scan-title {
+  margin: 0;
+  font-size: var(--dw-type-headline-size);
+  font-weight: var(--dw-type-headline-weight);
+  line-height: var(--dw-type-headline-line);
+  text-align: center;
+}
+
+[data-layout="compact"] .scan-round {
+  display: grid;
+  place-items: center;
+  width: var(--compact-tap);
+  height: var(--compact-tap);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dw-c-white) 18%, transparent);
+  color: var(--dw-c-white);
+}
+
+[data-layout="compact"] .scan-round.is-empty {
+  background: transparent;
+}
+
+[data-layout="compact"] .scan-round[aria-pressed="true"] {
+  background: var(--dw-c-white);
+  color: var(--dw-c-black);
+}
+
+[data-layout="compact"] .scan-round svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-layout="compact"] .scan-middle {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-m);
+  padding: var(--dw-space-l) var(--dw-space-xl);
+}
+
+[data-layout="compact"] .scan-middle .scan-retry {
+  min-width: 160px;
+  background: var(--dw-c-white);
+  color: var(--dw-c-black);
+}
+
+[data-layout="compact"] .scan-middle .camera-scan-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  max-width: 300px;
+  padding: var(--dw-space-l);
+  border-radius: var(--dw-radius-card);
+  background: color-mix(in srgb, var(--dw-c-black) 72%, transparent);
+  text-align: center;
+}
+
+[data-layout="compact"] .scan-middle .camera-scan-message p {
+  margin: 0;
+}
+
+[data-layout="compact"] .scan-middle .camera-scan-message-title {
+  color: var(--dw-c-white);
+  font-size: var(--dw-type-headline-size);
+  font-weight: var(--dw-type-headline-weight);
+  line-height: var(--dw-type-headline-line);
+}
+
+[data-layout="compact"] .scan-middle .camera-scan-glyph {
+  width: 40px;
+  height: 40px;
+  color: var(--dw-c-white);
+}
+
+[data-layout="compact"] .scan-middle .camera-scan-message-detail {
+  color: color-mix(in srgb, var(--dw-c-white) 78%, transparent);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+[data-layout="compact"] .scan-middle .camera-scan-glyph path,
+[data-layout="compact"] .scan-middle .camera-scan-glyph circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+
+[data-layout="compact"] .scan-bottom {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-m);
+  padding: 0 max(var(--dw-space-l), var(--safe-right)) calc(var(--dw-space-xl) + var(--safe-bottom)) max(var(--dw-space-l), var(--safe-left));
+}
+
+[data-layout="compact"] .scan-status {
+  min-height: calc(2 * var(--dw-type-subhead-line));
+  margin: 0;
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  text-align: center;
+}
+
+[data-layout="compact"] .scan-status.is-problem {
+  padding: var(--dw-space-xs) var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: color-mix(in srgb, var(--dw-c-black) 72%, transparent);
+  color: var(--dw-role-caution);
+}
+
+[data-layout="compact"] .scan-actions {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--dw-space-s);
+  width: min(100%, 360px);
+}
+
+[data-layout="compact"] .scan-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-xs);
+  min-height: 50px;
+  padding: 0 var(--dw-space-m);
+  border: 0;
+  border-radius: var(--dw-radius-capsule);
+  background: color-mix(in srgb, var(--dw-c-white) 18%, transparent);
+  color: var(--dw-c-white);
+  font: inherit;
+  font-weight: var(--dw-type-headline-weight);
+}
+
+[data-layout="compact"] .scan-action:active:not(:disabled) {
+  background: color-mix(in srgb, var(--dw-c-white) 30%, transparent);
+}
+
+[data-layout="compact"] .scan-action svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The one Scan button other screens show in place of the desktop's three sources. */
+[data-layout="compact"] .qr-sources.is-phone {
+  display: flex;
+}
+
+[data-layout="compact"] .qr-sources.is-phone .dash-button {
+  gap: var(--dw-space-xs);
+  min-height: var(--compact-tap);
+}
+
+/* ------------------------------------------------------------------ the review sheet (ConfirmSheet) */
+
+/* One confirm: Cancel is the sheet's close and back; Create Unsigned stays under Send ▸ Options ▸
+   Advanced (it leads a watch-only wallet's review, which keeps it). */
+[data-layout="compact"] .confirm [data-testid="pay-confirm-cancel"],
+[data-layout="compact"] .confirm .dash-button-tintedBlue[data-testid="pay-confirm-unsigned"] {
+  display: none;
+}
+
+[data-layout="compact"] .confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+[data-layout="compact"] .confirm-summary {
+  padding-block: var(--dw-space-xs) var(--dw-space-s);
+}
+
+[data-layout="compact"] .confirm-amount,
+[data-layout="compact"] .result-amount {
+  font-size: 36px; /* the amount the sheet is about */
+  line-height: 44px;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-layout="compact"] .confirm .detail-list {
+  padding-block: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .confirm .detail-row {
+  padding-block: var(--dw-space-s);
+}
+
+[data-layout="compact"] .confirm .address-full {
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  letter-spacing: 0.01em;
+}
+
+[data-layout="compact"] .confirm .sheet-actions {
+  position: sticky;
+  bottom: calc(-1 * (var(--dw-space-l) + var(--safe-bottom)));
+  z-index: var(--z-raised);
+  margin-inline: calc(-1 * var(--compact-gutter-start)) calc(-1 * var(--compact-gutter-end));
+  padding: var(--dw-space-s) var(--compact-gutter-end) calc(var(--dw-space-l) + var(--safe-bottom)) var(--compact-gutter-start);
+  margin-bottom: calc(-1 * (var(--dw-space-l) + var(--safe-bottom)));
+  background: var(--dw-role-card);
+}
+
+/* ------------------------------------------------------------------ the sent sheet (ResultSheet) */
+
+[data-layout="compact"] .result {
+  gap: var(--dw-space-xs);
+  padding-block: var(--dw-space-m) var(--dw-space-l);
+}
+
+[data-layout="compact"] .result > svg {
+  width: 72px;
+  height: 72px;
+}
+
+[data-layout="compact"] .result-sent > svg {
+  animation: compact-result-in 360ms var(--compact-ease) both;
+}
+
+[data-layout="compact"] .result-to {
+  max-width: 100%;
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  overflow-wrap: anywhere;
+}
+
+[data-layout="compact"] .result-to-name {
+  color: var(--dw-role-text-primary);
+  font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+@keyframes compact-result-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] .result-sent > svg {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ Receive */
+
+[data-layout="compact"] .page-receive .receive-selector {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  width: 100%;
+  margin-bottom: var(--dw-space-m);
+}
+
+[data-layout="compact"] .page-receive .receive-columns {
+  gap: var(--dw-space-m);
+  margin-bottom: var(--dw-space-xl);
+}
+
+[data-layout="compact"] .page-receive .receive-card {
+  align-items: center;
+  gap: var(--dw-space-s);
+  padding: var(--dw-space-l) var(--dw-space-m);
+}
+
+[data-layout="compact"] .page-receive .receive-card > .card-title {
+  align-self: stretch;
+  font-size: var(--dw-type-subhead-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  color: var(--dw-role-text-secondary);
+  text-align: center;
+}
+
+/* The code is the page: as large as the screen allows, black on white in both themes so any camera
+   and any screen brightness reads it. */
+[data-layout="compact"] .page-receive .receive-qr,
+[data-layout="compact"] .request-qr {
+  padding: var(--dw-space-s);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-c-white);
+}
+
+[data-layout="compact"] .request-qr {
+  display: flex;
+  justify-content: center;
+  width: fit-content;
+  margin-inline: auto;
+}
+
+[data-layout="compact"] .page-receive .receive-card .qr,
+[data-layout="compact"] .request-qr .qr {
+  width: min(70vw, 272px);
+  height: auto;
+}
+
+[data-layout="compact"] .page-receive .receive-card .qr-placeholder {
+  width: min(70vw, 272px) !important; /* overrides QrPlaceholder's inline desktop size */
+  height: min(70vw, 272px) !important;
+}
+
+[data-layout="compact"] .receive-username {
+  margin: 0;
+  font-size: var(--dw-type-headline-size);
+  font-weight: var(--dw-type-headline-weight);
+  line-height: var(--dw-type-headline-line);
+}
+
+[data-layout="compact"] .page-receive .receive-card > .address-full {
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  text-align: center;
+  text-wrap: balance;
+}
+
+[data-layout="compact"] .page-receive .receive-card > .card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: stretch;
+  gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .page-receive .receive-card > .card-actions .dash-button {
+  flex: 1 1 40%;
+  min-height: var(--compact-tap);
+}
+
+[data-layout="compact"] .page-receive .receive-card > .card-actions [data-testid="receive-new-address"] {
+  flex-basis: 100%;
+  background: transparent;
+}
+
+[data-layout="compact"] .page-receive .receive-request {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+[data-layout="compact"] .fold-sheet .request-form {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* In its sheet the request leads with the amount; the sheet's row already said what it is for. */
+[data-layout="compact"] .fold-sheet .request-form > :is(.card-title, .placeholder-note) {
+  display: none;
+}
+
+[data-layout="compact"] .fold-sheet .request-form > .form-field:has([data-testid="request-amount"]) {
+  order: -1;
+  align-items: center;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  text-align: center;
+}
+
+/* The requested amount as Send's: large and centred, the unit switch under it. The input itself is
+   drawn as Transfer's, below. */
+[data-layout="compact"] .fold-sheet .request-form .amount-entry {
+  flex-direction: column;
+  align-self: stretch;
+}
+
+[data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"]::placeholder {
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-body-weight);
+}
+
+[data-layout="compact"] .fold-sheet .request-form .card-actions {
+  flex-direction: column-reverse;
+}
+
+[data-layout="compact"] .fold-sheet .request-form .card-actions .dash-button {
+  width: 100%;
+  min-height: 50px;
+}
+
+[data-layout="compact"] .request-share {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--dw-space-xs);
+  margin-block: var(--dw-space-s);
+}
+
+[data-layout="compact"] .request-share .dash-button {
+  min-height: var(--compact-tap);
+}
+
+/* The requests list as rows: label and amount on top, date and message under, actions at the end. */
+[data-layout="compact"] [data-testid="requests-table"] thead {
+  display: none;
+}
+
+[data-layout="compact"] [data-testid="requests-table"] tbody {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-layout="compact"] [data-testid="requests-table"] tr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--dw-space-xxxs) var(--dw-space-s);
+  padding: var(--dw-space-s) var(--dw-space-m);
+  border-bottom: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] [data-testid="requests-table"] tr:last-child {
+  border-bottom: 0;
+}
+
+[data-layout="compact"] [data-testid="requests-table"] td {
+  padding: 0;
+  border: 0;
+}
+
+[data-layout="compact"] [data-testid="requests-table"] td:nth-child(1) {
+  grid-row: 2;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+}
+
+[data-layout="compact"] [data-testid="requests-table"] td:nth-child(2) {
+  grid-row: 1;
+  font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+[data-layout="compact"] [data-testid="requests-table"] td:nth-child(3) {
+  grid-row: 3;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+}
+
+[data-layout="compact"] [data-testid="requests-table"] td:nth-child(4) {
+  grid-row: 1 / 3;
+  grid-column: 2;
+}
+
+[data-layout="compact"] [data-testid="requests-table"] td.row-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: var(--dw-space-xs);
+}
+
+/* ------------------------------------------------------------------ Transfer */
+
+/* The amount as on Send: large and centred, Max a pill under it. */
+[data-layout="compact"] .transfer-amount-row {
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .transfer-amount-row > .form-field {
+  align-self: stretch;
+  align-items: center;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  text-align: center;
+}
+
+[data-layout="compact"] .transfer-amount-row input[data-testid="transfer-amount"],
+[data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"] {
+  width: 100%;
+  min-height: 60px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  caret-color: var(--dw-role-accent);
+  color: var(--dw-role-text-primary);
+  font-size: 40px; /* Send's large amount, a step smaller in a sheet */
+  font-weight: var(--dw-type-large-title-weight);
+  line-height: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-layout="compact"] .transfer-amount-row input[data-testid="transfer-amount"]::placeholder,
+[data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"]::placeholder {
+  color: var(--dw-role-text-tertiary);
+}
+
+[data-layout="compact"] .transfer-amount-row input[data-testid="transfer-amount"]:focus-visible,
+[data-layout="compact"] .fold-sheet .request-form [data-testid="request-amount"]:focus-visible {
+  outline: none;
+}
+
+[data-layout="compact"] .transfer-amount-row > .dash-button {
+  min-height: var(--compact-tap);
+  margin: 0;
+  padding-inline: var(--dw-space-xl);
+  border-radius: var(--dw-radius-capsule);
+}
+
+[data-layout="compact"] .topup-form .transfer-fee {
+  text-align: center;
+}
+
+/* ------------------------------------------------------------------ the money sheet */
+
+[data-layout="compact"] .money-action-icon.is-transfer {
+  background: var(--dw-role-text-secondary);
+  color: var(--dw-role-card);
+}
+
+/* ------------------------------------------------------------------ Send: rhythm */
+
+[data-layout="compact"] .page-pay .pay-form.pay-panel {
+  gap: var(--dw-space-l);
+}

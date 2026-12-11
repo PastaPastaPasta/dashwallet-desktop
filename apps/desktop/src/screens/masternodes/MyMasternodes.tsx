@@ -9,6 +9,7 @@ import type { MasternodeDetail, MasternodeRow, NetworkInfo, WalletSummary } from
 import { useBackend } from "../../api/queries";
 import { navigate, ui } from "../../app/ui";
 import { AmountText, DashButton } from "../../components/basics";
+import { DetailPane } from "../../components/DetailPane";
 import { CopyIconButton } from "../../components/copy";
 import { LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
@@ -126,7 +127,7 @@ function MyMasternodesBody({
 }: MyMasternodesProps & {
   actions: InProgressActions;
   selected: string | null;
-  setSelected: (hash: string) => void;
+  setSelected: (hash: string | null) => void;
   onAddKey: (hash: string) => void;
 }) {
   const list = useMasternodes(wallet.walletId);
@@ -284,7 +285,11 @@ function MyMasternodesBody({
           ])}
           {all.every((g) => g.id === "attention") && progress}
         </div>
-        {current && <MasternodePane key={current.proTxHash} row={current} rows={o.masternodes} wallet={wallet} network={network} shown={shown} onVote={onVote} onAddKey={() => onAddKey(current.proTxHash)} onOpenSession={onOpenSession} />}
+        {current && (
+          <DetailPane chosen={selected === current.proTxHash} title={rowName(current)} testId="mn-detail-sheet" onClose={() => setSelected(null)}>
+            <MasternodePane key={current.proTxHash} row={current} rows={o.masternodes} wallet={wallet} network={network} shown={shown} onVote={onVote} onAddKey={() => onAddKey(current.proTxHash)} onOpenSession={onOpenSession} />
+          </DetailPane>
+        )}
       </div>
     </>
   );

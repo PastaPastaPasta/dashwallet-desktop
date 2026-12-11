@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { isAppError, type Backend } from "../../api/backend";
 import type { BitrefillAccount, BitrefillOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend, usePlainSpendable } from "../../api/queries";
+import { useBackHandler } from "../../app/navigation";
+import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
 import { useRateCurrencies, useRates } from "../../fiat/rates";
@@ -112,6 +114,8 @@ export function PurchasePane({
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
+  // On a phone the merchant covers the list as a page of its own: back returns to the merchants.
+  useBackHandler(true, onClose, { page: true });
   const networkDir = network.dirName;
   const spendable = usePlainSpendable(wallet.walletId);
   const ratesOn = useRates().data?.settings.enabled === true;
@@ -747,6 +751,7 @@ export function PurchasePane({
           {short && !busy && <InsufficientNote short={short} network={network} />}
           {error && <p className="form-problem" role="alert">{error}</p>}
 
+          <ActionBar className="action-bar-inline">
           <DashButton
             type="submit"
             variant="filledBlue"
@@ -766,6 +771,7 @@ export function PurchasePane({
           >
             {busy ? t("giftCards.gettingQuote") : blocker === "comparing" ? t("giftCards.comparingRates") : t("giftCards.quote")}
           </DashButton>
+          </ActionBar>
           {chosen && comparingRates && <p className="field-hint" role="status">{t("giftCards.comparingRates")}</p>}
           {altBitrefillOffer && !busy && (
             <DashButton

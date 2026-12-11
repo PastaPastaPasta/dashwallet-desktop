@@ -2,10 +2,14 @@ import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent,
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import { useBackend } from "../../api/queries";
-import { navigate, openPaymentRequest, ui } from "../../app/ui";
+import { navigate, openPaymentRequest } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
-import { QrSources } from "../../components/qrSources";
+import { PhoneOnly } from "../../components/adaptive";
+import { CameraIcon, QrSources } from "../../components/qrSources";
+import { ScanScreen } from "../../components/ScanScreen";
+import { device } from "../../app/device";
+import { useCompact } from "../../app/layout";
 import { initials, NETWORK_DEBOUNCE_MS, networkPrefix, relationTitle, SEARCH_DEBOUNCE_MS } from "../../contacts/model";
 import { useNetworkSearch, useScreenScanMode } from "../../contacts/queries";
 import { shortAddress } from "../../format/tx";
@@ -71,11 +75,9 @@ export function RecipientField({
   };
 
   const scanMode = useScreenScanMode();
-  // The compact layout's Scan action opened Pay: its camera opens once, with the form.
-  const [autoScan] = useState(() => ui.get().payScan);
-  useEffect(() => {
-    if (autoScan) ui.set({ payScan: false });
-  }, [autoScan]);
+  // On a phone the field has its own Paste and Scan, and its suggestions open on focus.
+  const phone = useCompact();
+  const [scanning, setScanning] = useState(false);
   const scan = scanner.state;
   const imageOf = (data: DataTransfer | null) => [...(data?.files ?? [])].find((f) => f.type.startsWith("image/"));
   const dropImage = (e: DragEvent<HTMLElement>) => {
@@ -222,6 +224,18 @@ export function RecipientField({
       if (hasOptions && (activeRow || optionRows.length === 1)) select(activeRow ?? optionRows[0]);
     }
   };
+  const pasteIn = async () => {
+    const pasted = await device.pasteText();
+    if (pasted === null) return;
+    close();
+    scanner.dismiss();
+    if (/^(dash|pay):/i.test(pasted)) void scanner.codes([pasted]);
+    else {
+      onText(pasted);
+      setPopup("search");
+      inputRef.current?.focus();
+    }
+  };
   const title = t("pay.toAddress.payTo");
   const warning = selectedUser?.unverified ? t("pay.contact.unverified") : null;
   const ownerNote = owner.kind !== "identity" && owner.kind !== "starting" ? noOwner(owner) : null;
@@ -259,7 +273,6 @@ export function RecipientField({
           )}
           <QrSources
             compact
-            autoOpen={autoScan}
             testIds={{ camera: "pay-scan-camera", screen: "pay-scan-screen", screenCancel: "pay-scan-screen-cancel", image: "pay-scan-image" }}
             disabled={disabled || scanner.busy}
             onCameraOpen={() => { close(); scanner.dismiss(); }}
@@ -307,6 +320,7 @@ export function RecipientField({
               }}
               onFocus={() => {
                 if ((search || fallbackMatched) && popup === null) setPopup("search");
+                else if (phone && text.trim() === "" && popup === null) setPopup("contacts");
               }}
               onPaste={(e) => {
                 const file = imageOf(e.clipboardData);
@@ -317,6 +331,20 @@ export function RecipientField({
               }}
               onKeyDown={onKey}
             />
+          )}
+          {!selectedUser && !address && !external && (
+            <PhoneOnly>
+              <span className="pay-recipient-tools">
+                {device.info.capabilities.pasteText && (
+                  <button type="button" className="pay-recipient-tool" data-testid="pay-paste" disabled={disabled || scanner.busy} onMouseDown={(e) => e.preventDefault()} onClick={() => void pasteIn()}>
+                    {t("components.scanner.paste")}
+                  </button>
+                )}
+                <button type="button" className="pay-recipient-tool is-scan" data-testid="pay-scan-open" aria-label={t("components.scanner.title")} disabled={disabled || scanner.busy} onClick={() => { close(); scanner.dismiss(); setScanning(true); }}>
+                  <CameraIcon />
+                </button>
+              </span>
+            </PhoneOnly>
           )}
           {(address || external || selectedUser) && (
             <DashButton variant="tintedGray" size="small" data-testid={contact ? "pay-payee-change" : "pay-recipient-clear"} disabled={disabled} onClick={() => {
@@ -330,6 +358,22 @@ export function RecipientField({
         </div>
         {open && (
           <div className="pay-recipient-popover" data-testid="pay-recipient-popover">
+            {browsing && (
+              <PhoneOnly>
+                <div className="pay-recipient-shortcuts">
+                  <button type="button" className="pay-shortcut" data-testid="pay-shortcut-address-book" onMouseDown={(e) => e.preventDefault()} onClick={() => { close(); onAddressBook(); }}>
+                    <ShortcutIcon kind="book" />
+                    {t("pay.recipient.addressBookRow")}
+                  </button>
+                  {onMyself && (
+                    <button type="button" className="pay-shortcut" data-testid="pay-shortcut-myself" onMouseDown={(e) => e.preventDefault()} onClick={() => { close(); scanner.dismiss(); onMyself(); }}>
+                      <ShortcutIcon kind="myself" />
+                      {t("pay.recipient.myselfLong")}
+                    </button>
+                  )}
+                </div>
+              </PhoneOnly>
+            )}
             {hasOptions && <div
               id={`${id}-options`}
               ref={listbox}
@@ -408,6 +452,16 @@ export function RecipientField({
           </div>
         )}
       </div>
+      {scanning && phone && (
+        <ScanScreen
+          testId="pay-scanner"
+          onClose={() => setScanning(false)}
+          onCodes={async (texts) => {
+            await scanner.codes(texts);
+            return scanner.state.kind === "failed" ? scanner.state.text : null;
+          }}
+        />
+      )}
       <VisuallyHidden><span role="status" data-testid="pay-search-announce">{announce}</span></VisuallyHidden>
       <div id={`${id}-feedback`} className="pay-recipient-feedback" aria-live="polite" data-testid="pay-scan">
         {error ? <span className="field-error">{error}</span> : shieldedHint ? <span className="field-hint">{t("pay.address.shieldedRoute")}</span> : (
@@ -428,5 +482,19 @@ export function RecipientField({
         )}
       </div>
     </div>
+  );
+}
+
+function ShortcutIcon({ kind }: { kind: "book" | "myself" }) {
+  return (
+    <span className="pay-shortcut-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24">
+        {kind === "book" ? (
+          <path d="M6 4.5h11a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H6a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1ZM9 4.5v15M11.5 9h4M11.5 12h4" />
+        ) : (
+          <path d="M7 4.5v15m0 0-3.5-3.5M7 19.5l3.5-3.5M17 19.5v-15m0 0-3.5 3.5M17 4.5l3.5 3.5" />
+        )}
+      </svg>
+    </span>
   );
 }

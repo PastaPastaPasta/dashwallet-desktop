@@ -8,6 +8,7 @@ import type { NetworkInfo, PlatformActivity, PlatformSendQuote, WithdrawAmount }
 import { creditsToDuffs } from "../../api/pending";
 import { useBackend, usePlatformActivity, usePlatformAddresses, usePlatformSendQuote } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
+import { AmountInput } from "../../components/AmountInput";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { useDisplay } from "../../format/display";
@@ -350,19 +351,18 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
       <FormField label={t("pay.form.amount", { unit: shown.name })} error={amount.error} hint={max ? C.max : balance.data ? C.from(credits(balance.data.credits)) : null}>
         {(p) => (
           <span className="amount-entry">
-            <input
+            <AmountInput
               {...p}
-              ref={inputRef}
+              inputRef={inputRef}
               data-testid="pay-amount"
               disabled={flow.running}
               value={max ? "" : amount.text}
-              inputMode="decimal"
               autoComplete="off"
               placeholder={max ? t("pay.form.max") : shown.placeholder}
-              onChange={(e) => {
+              onValue={(text) => {
                 setNotice(null);
                 setMax(false);
-                amount.setText(e.target.value);
+                amount.setText(text);
               }}
             />
             <DashButton variant={max ? "filledBlue" : "tintedBlue"} size="small" data-testid="pay-max" aria-pressed={max} disabled={flow.running} onClick={() => {

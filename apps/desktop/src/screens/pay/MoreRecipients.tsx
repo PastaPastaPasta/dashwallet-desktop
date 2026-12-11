@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, Recipient } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { useDebounced } from "../../app/useDebounced";
+import { AmountInput } from "../../components/AmountInput";
 import { DashButton } from "../../components/basics";
 import { FiatSecondary, FiatToggle } from "../../fiat/entry";
 import type { useDisplay } from "../../format/display";
@@ -115,14 +116,13 @@ export function MoreRecipient({
       >
         {(p) => (
           <span className="amount-entry">
-            <input
+            <AmountInput
               {...p}
               data-testid={`pay-more-${number}-amount`}
               value={fiat.value}
-              inputMode="decimal"
               autoComplete="off"
               placeholder={fiat.placeholder}
-              onChange={(e) => fiat.onChange(e.target.value)}
+              onValue={fiat.onChange}
             />
             <FiatToggle entry={fiat} shown={shown} testId={`pay-more-${number}-amount-toggle`} />
           </span>

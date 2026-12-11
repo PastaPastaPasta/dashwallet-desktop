@@ -23,7 +23,7 @@ export function SettingsPage({ network, activeWalletId }: { network: NetworkInfo
     <Page route="settings">
       <Tabs label={t("routes.settings")} tabs={tabs} current={tab} onSelect={(settingsTab) => ui.set({ settingsTab })} testId="settings-tabs">
         {tab === "general" && <GeneralTab network={network} />}
-        {tab === "security" && <SecurityTab />}
+        {tab === "security" && <SecurityTab walletId={activeWalletId} />}
         {tab === "wallets" && <WalletsTab network={network} />}
         {tab === "coinjoin" && <CoinJoinTab network={network} />}
         {tab === "backups" && <BackupsTab activeWalletId={activeWalletId} />}

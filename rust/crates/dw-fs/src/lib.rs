@@ -390,6 +390,39 @@ mod unix {
     /// Symlinks one walk follows before giving up (the kernel's limit).
     const MAX_SYMLINKS: usize = 40;
     const STICKY: u32 = 0o1000;
+    /// Android keeps every app's storage below `/data`, `/data/user` and
+    /// `/data/user/0`, owned `system:system` (AID_SYSTEM, 1000) and `0771`.
+    /// No app can run as `system` or join its group, so that identity is
+    /// trusted like root there (as platform-wallet-storage's
+    /// `parent_permissions` does).
+    #[cfg(target_os = "android")]
+    const PLATFORM_IDS: &[u32] = &[1000];
+    #[cfg(not(target_os = "android"))]
+    const PLATFORM_IDS: &[u32] = &[];
+
+    /// The groups whose write access to a directory is no replacement risk:
+    /// [`PLATFORM_IDS`], and on Android the app's own group, whose gid equals
+    /// its uid and is that app's alone (`<dataDir>/files` is `0771` in it).
+    fn trusted_groups(euid: u32) -> Vec<u32> {
+        let mut groups = PLATFORM_IDS.to_vec();
+        if cfg!(target_os = "android") {
+            groups.push(euid);
+        }
+        groups
+    }
+
+    /// Whether others may replace entries in a directory of `mode` and group
+    /// `gid`, the sticky bit aside: every account may write to it, or a group
+    /// outside `trusted_groups`.
+    fn writable_by_others(mode: u32, gid: u32, trusted_groups: &[u32]) -> bool {
+        mode & 0o002 != 0 || (mode & 0o020 != 0 && !trusted_groups.contains(&gid))
+    }
+
+    /// The current user, root (or the uid root maps to), or one of
+    /// `platform_ids`.
+    fn trusted_owner(owner: u32, euid: u32, root_uid: u32, platform_ids: &[u32]) -> bool {
+        owner == euid || owner == 0 || owner == root_uid || platform_ids.contains(&owner)
+    }
     /// `O_PATH` needs only search permission on the directory; elsewhere a
     /// directory the user may not read cannot be walked.
     #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -435,6 +468,7 @@ mod unix {
     pub(super) struct Walk {
         dirs: Vec<Item>,
         euid: u32,
+        trusted_groups: Vec<u32>,
         /// The owner of `/`: root, or the uid root maps to in a user namespace.
         root_uid: u32,
         links: usize,
@@ -448,6 +482,7 @@ mod unix {
         pub(super) fn new() -> io::Result<Self> {
             let fd = rustix::fs::open("/", DIR_FLAGS, Mode::empty())?;
             let stat = rustix::fs::fstat(&fd)?;
+            let euid = rustix::process::geteuid().as_raw();
             Ok(Self {
                 root_uid: uid(&stat),
                 dirs: vec![Item {
@@ -456,7 +491,8 @@ mod unix {
                     path: PathBuf::from("/"),
                     safe: true,
                 }],
-                euid: rustix::process::geteuid().as_raw(),
+                euid,
+                trusted_groups: trusted_groups(euid),
                 links: 0,
                 unsafe_link: false,
                 owned_link: false,
@@ -650,7 +686,7 @@ mod unix {
         }
 
         fn trusted(&self, uid: u32) -> bool {
-            uid == self.euid || uid == 0 || uid == self.root_uid
+            trusted_owner(uid, self.euid, self.root_uid, PLATFORM_IDS)
         }
 
         /// Whether an untrusted user could replace the entry of `entry_uid`
@@ -658,7 +694,8 @@ mod unix {
         fn replaceable(&self, dir: &Stat, entry_uid: u32) -> bool {
             let mode = mode(dir);
             !self.trusted(uid(dir))
-                || (mode & 0o022 != 0 && (mode & STICKY == 0 || !self.trusted(entry_uid)))
+                || (writable_by_others(mode, gid(dir), &self.trusted_groups)
+                    && (mode & STICKY == 0 || !self.trusted(entry_uid)))
         }
 
         /// The app's own directories and symlinks are never an untrusted
@@ -725,6 +762,7 @@ mod unix {
         use super::{InsecureAncestor, InsecureReason};
         use std::os::unix::fs::MetadataExt;
         let euid = rustix::process::geteuid().as_raw();
+        let trusted_groups = trusted_groups(euid);
         let root_uid = std::fs::metadata("/")
             .map_err(|e| io_at(Path::new("/"), e))?
             .uid();
@@ -753,7 +791,10 @@ mod unix {
                 }))
             };
             let shown = path.display();
-            if !meta.file_type().is_symlink() && mode & 0o022 != 0 && mode & STICKY == 0 {
+            if !meta.file_type().is_symlink()
+                && writable_by_others(mode, meta.gid(), &trusted_groups)
+                && mode & STICKY == 0
+            {
                 let reason = if mode & 0o002 != 0 {
                     InsecureReason::OtherWritable
                 } else {
@@ -767,7 +808,7 @@ mod unix {
                     ),
                 );
             }
-            if owner != euid && owner != 0 && owner != root_uid {
+            if !trusted_owner(owner, euid, root_uid, PLATFORM_IDS) {
                 return named(
                     InsecureReason::OtherOwner,
                     format!(
@@ -833,6 +874,11 @@ mod unix {
         stat.st_uid as u32
     }
 
+    #[allow(clippy::unnecessary_cast)]
+    fn gid(stat: &Stat) -> u32 {
+        stat.st_gid as u32
+    }
+
     #[cfg(test)]
     pub(crate) type Hook = Box<dyn FnMut(&Path)>;
 
@@ -851,6 +897,53 @@ mod unix {
                 hook(_path)
             }
         });
+    }
+
+    #[cfg(test)]
+    mod trust_tests {
+        use super::{PLATFORM_IDS, trusted_groups, trusted_owner, writable_by_others};
+
+        const APP: u32 = 10216;
+        /// Android's trusted sets, whatever the host: `system` and the app's group.
+        const ANDROID_GROUPS: &[u32] = &[1000, APP];
+
+        #[test]
+        fn android_system_and_app_dirs_are_not_writable_by_others() {
+            // `/data`, `/data/user/0`: 0771 system:system.
+            assert!(!writable_by_others(0o771, 1000, ANDROID_GROUPS));
+            // `<dataDir>/files`: 0771 in the app's own group.
+            assert!(!writable_by_others(0o771, APP, ANDROID_GROUPS));
+            // Another app's group, or the app's cache group (20000 + id).
+            assert!(writable_by_others(0o771, APP + 1, ANDROID_GROUPS));
+            assert!(writable_by_others(0o2771, 20216, ANDROID_GROUPS));
+            // Every account may write: no group makes that safe.
+            assert!(writable_by_others(0o777, APP, ANDROID_GROUPS));
+            assert!(writable_by_others(0o777, 1000, ANDROID_GROUPS));
+            assert!(!writable_by_others(0o751, 1234, ANDROID_GROUPS));
+        }
+
+        #[test]
+        fn android_system_owner_is_trusted_and_other_apps_are_not() {
+            assert!(trusted_owner(1000, APP, 0, &[1000]));
+            assert!(trusted_owner(APP, APP, 0, &[1000]));
+            assert!(!trusted_owner(APP + 1, APP, 0, &[1000]));
+        }
+
+        #[test]
+        fn off_android_no_group_or_owner_is_trusted_beyond_root_and_the_user() {
+            if cfg!(target_os = "android") {
+                return;
+            }
+            let euid = 1001;
+            assert!(PLATFORM_IDS.is_empty());
+            assert!(trusted_groups(euid).is_empty());
+            // A group-writable directory, even in the user's own group.
+            assert!(writable_by_others(0o770, euid, &trusted_groups(euid)));
+            assert!(writable_by_others(0o771, 1000, &trusted_groups(euid)));
+            assert!(!trusted_owner(1000, euid, 0, PLATFORM_IDS));
+            assert!(trusted_owner(euid, euid, 0, PLATFORM_IDS));
+            assert!(trusted_owner(0, euid, 0, PLATFORM_IDS));
+        }
     }
 }
 

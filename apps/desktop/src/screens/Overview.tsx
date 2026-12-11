@@ -7,10 +7,11 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, 
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
 import { useCompact } from "../app/layout";
 import { mark } from "../app/startup";
-import { navigate, openPayForm, ui, useUi } from "../app/ui";
+import { navigate, openPayForm, openScanner, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
+import { useStatusBarOver } from "../app/statusBar";
 import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, Icon, NetworkCapsule, VisuallyHidden } from "../components/basics";
@@ -279,7 +280,7 @@ function HeroFiat({ fiat, duffs, hidden }: { fiat: Fiat; duffs: number; hidden: 
 const SHORTCUTS: { id: string; icon: UsedIcon; title: () => string; run: ((transfer: () => void) => void) | null; why?: () => string; layout?: "compact" | "regular" }[] = [
   { id: "receive", icon: "shortcutReceive", title: () => t("home.shortcuts.receive"), run: () => navigate("receive") },
   { id: "send", icon: "shortcutSend", title: () => t("home.shortcuts.send"), run: () => openPayForm() },
-  { id: "scan", icon: "shortcutScanQR", title: () => t("home.shortcuts.scan"), run: () => openPayForm({ payScan: true }), layout: "compact" },
+  { id: "scan", icon: "shortcutScanQR", title: () => t("home.shortcuts.scan"), run: openScanner, layout: "compact" },
   { id: "transfer", icon: "transfer", title: () => t("transfer.shortcut"), run: (transfer) => transfer() },
   { id: "backup", icon: "shortcutBackup", title: () => t("home.shortcuts.backup"), run: () => navigate("settings", { settingsTab: "backups" }), layout: "regular" },
 ];
@@ -445,6 +446,8 @@ export function wheelDeltaPixels(
 
 export function Overview({ walletId, network, onOpen }: { walletId: string; network: NetworkInfo; onOpen: (row: TxRow) => void }) {
   const tr = useT();
+  // The blue band runs under a phone's status bar: its icons go light while Home shows.
+  useStatusBarOver("light");
   const balance = useBalance(walletId);
   const pools = usePoolBalances(walletId);
   const coinjoin = useCoinJoinStatus(walletId).data;
@@ -565,9 +568,12 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             <h2 className="history-title">{tr("home.history.title")}</h2>
             <span className="history-actions">
               {syncing && percent !== null && <span className="history-syncing">{tr("home.history.syncing", { percent: oneDecimal(percent) })}</span>}
-              <DashButton variant="tintedBlue" size="small" onClick={() => navigate("activity")}>
+              <DashButton variant="tintedBlue" size="small" className="regular-only" onClick={() => navigate("activity")}>
                 {tr("home.history.filter")}
               </DashButton>
+              <button type="button" className="compact-only history-see-all" data-testid="history-see-all" aria-label={tr("home.history.seeAll")} onClick={() => navigate("activity")}>
+                {tr("home.history.seeAllShort")}
+              </button>
             </span>
           </div>
           {discreet ? (

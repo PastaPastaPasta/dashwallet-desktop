@@ -2,10 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-/** compact.css and every compact-*.css beside it, comments removed. */
-const SHEETS = readdirSync(import.meta.dirname)
-  .filter((f) => /^compact(-[a-z0-9-]+)?\.css$/.test(f))
-  .map((f) => [f, readFileSync(resolve(import.meta.dirname, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")] as const);
+const read = (file: string) => readFileSync(resolve(import.meta.dirname, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+/** compact.css, the shell's and the primitives', and each area's compact-<area>.css. */
+const FILES = readdirSync(import.meta.dirname).filter((f) => f === "compact.css" || /^compact-[a-z0-9-]+\.css$/.test(f));
+const CSS = FILES.map(read).join("\n");
 
 /** A selector list split at its top-level commas (not those inside `:is()` or `:not()`). */
 function split(list: string): string[] {
@@ -37,27 +37,40 @@ function selectors(css: string): string[] {
 }
 
 describe("the compact stylesheets", () => {
-  it("include compact.css and the per-area sheets", () => {
-    expect(SHEETS.map(([f]) => f)).toContain("compact.css");
-    expect(SHEETS.map(([f]) => f)).toContain("compact-explore.css");
-    expect(selectors(SHEETS.find(([f]) => f === "compact.css")![1]).length).toBeGreaterThan(100);
+  it("include every area's compact-<area>.css", () => {
+    expect(FILES).toContain("compact.css");
+    expect(FILES).toContain("compact-core.css");
+    expect(FILES).toContain("compact-dashpay.css");
+    expect(FILES).toContain("compact-money.css");
+    expect(FILES).toContain("compact-explore.css");
   });
 
-  describe.each(SHEETS)("%s", (_file, CSS) => {
-    it("scopes every selector to the compact layout, so a regular window never matches one", () => {
-      const all = selectors(CSS);
-      expect(all.length).toBeGreaterThan(0);
-      expect(all.filter((s) => !s.startsWith('[data-layout="compact"]') && !s.startsWith(':where([data-layout="compact"])'))).toEqual([]);
-    });
+  it("are each imported after compact.css", () => {
+    const main = readFileSync(resolve(import.meta.dirname, "../main.tsx"), "utf8");
+    for (const f of FILES) expect(main.indexOf(`./styles/${f}`), f).toBeGreaterThanOrEqual(main.indexOf("./styles/compact.css"));
+  });
 
-    it("keeps media queries inside that scope too", () => {
-      for (const m of CSS.matchAll(/@media[^{]*\{([\s\S]*?\})\s*\}/g)) {
-        expect(selectors(m[1]).every((s) => s.startsWith('[data-layout="compact"]'))).toBe(true);
-      }
-    });
+  it("scopes every selector to the compact layout, so a regular window never matches one", () => {
+    const all = selectors(CSS);
+    expect(all.length).toBeGreaterThan(100);
+    expect(all.filter((s) => !s.startsWith('[data-layout="compact"]') && !s.startsWith(':where([data-layout="compact"])'))).toEqual([]);
+  });
 
-    it("takes its colours from tokens", () => {
-      expect(CSS).not.toMatch(/#[0-9a-fA-F]{3,6}\b|\brgba?\(|\bhsla?\(/);
-    });
+  it("keeps media queries inside that scope too", () => {
+    for (const m of CSS.matchAll(/@media[^{]*\{([\s\S]*?\})\s*\}/g)) {
+      expect(selectors(m[1]).every((s) => s.startsWith('[data-layout="compact"]'))).toBe(true);
+    }
+  });
+
+  it("takes its colours from tokens", () => {
+    expect(CSS).not.toMatch(/#[0-9a-fA-F]{3,6}\b|\brgba?\(|\bhsla?\(/);
+  });
+});
+
+describe("the compact stylesheets' order", () => {
+  it("loads every area's compact-*.css after compact.css", () => {
+    const main = readFileSync(resolve(import.meta.dirname, "../main.tsx"), "utf8");
+    const at = (f: string) => main.indexOf(`import "./styles/${f}";`);
+    for (const f of FILES.filter((x) => x !== "compact.css")) expect(at(f), f).toBeGreaterThan(at("compact.css"));
   });
 });

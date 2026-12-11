@@ -108,7 +108,7 @@ const SHOTS: Shot[] = [
     name: "13-scan",
     go: async (p) => {
       await p.getByTestId("shortcut-scan").tap();
-      await p.getByTestId("pay-scan-camera-sheet").waitFor();
+      await p.getByTestId("scan-screen").waitFor();
     },
   },
   {
@@ -148,7 +148,7 @@ const SHOTS: Shot[] = [
     scenario: "dashpay-registered",
     go: async (p) => {
       await p.getByTestId("shortcut-send").tap();
-      await p.getByTestId("pay-contacts").tap();
+      await p.getByTestId("pay-address").tap();
       await p.getByTestId("pay-picker-row").first().waitFor();
     },
   },

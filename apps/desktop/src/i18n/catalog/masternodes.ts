@@ -37,6 +37,7 @@ export const masternodes = {
     /** The proposal fee (funds copy): `fee` is the amount with its unit, "1 DASH". */
     feeWarning: "Creating a proposal pays {fee} to the network. This fee is non-refundable regardless of outcome.",
     feeAfter: "After it confirms, the wallet submits the proposal for you. You can close this window; Mine shows the progress.",
+    "feeAfter@mobile": "After it confirms, the wallet submits the proposal for you. You can leave this screen; Mine shows the progress.",
     firstPaymentHelp: "Payments happen at superblocks, about every 29 days.",
     nameHelp: "Lower case letters, digits, - and _",
     linkHelp: "A page describing the proposal, such as a Dash Central or forum post",
@@ -204,6 +205,7 @@ export const masternodes = {
       same_timestamp: "A vote with the same time is already known. Try again in a second.",
       too_often: "The network accepts one change per masternode per hour.",
       too_far_ahead: "This computer's clock is ahead. Check the date and time.",
+      "too_far_ahead@mobile": "This device's clock is ahead. Check the date and time.",
       key_limit: "This voting key has voted too often on this proposal.",
     },
     refusedVote: "The network refused the vote.",
@@ -462,6 +464,7 @@ export const masternodes = {
     renameName: "Name",
     /** A masternode's name is kept for every wallet on this network (app.sqlite's global settings, or the tracked registry). */
     renameHelp: "Only DashPay Desktop on this computer sees it. Leave it empty for the default name.",
+    "renameHelp@mobile": "Only DashPay Desktop on this device sees it. Leave it empty for the default name.",
     cancel: "Cancel",
     save: "Save",
     copyHash: "Copy ProTx hash",
@@ -651,6 +654,7 @@ export const masternodes = {
       label: "Name (optional)",
       /** A tracked masternode's name is the tracked registry's, which every wallet on this network reads. */
       labelHelp: "Only DashPay Desktop on this computer sees it.",
+      "labelHelp@mobile": "Only DashPay Desktop on this device sees it.",
       submit: "Track",
       invalid: "Enter an IP address and port, or a 64-character ProTx hash.",
       none: "No masternode with this address or ProTx hash is in the masternode list.",
@@ -674,6 +678,7 @@ export const masternodes = {
       locked: "Unlock to add a key.",
       /** A key already attached for the role: Add key never replaces one. `role`: a `roleWord`. */
       exists: "A {role} key is already added for this masternode on this computer. Remove it first.",
+      "exists@mobile": "A {role} key is already added for this masternode on this device. Remove it first.",
       added: "Keys you added",
       addedLocked: "Keys you added: unlock to see",
       /** A key's role, lower case mid-sentence. */
@@ -685,6 +690,7 @@ export const masternodes = {
       removeTitle: "Remove the {role} key?",
       removeText:
         "This deletes it from DashPay Desktop on this computer, for every wallet. It isn't in your backups, so keep your own copy if you'll need it again.",
+      "removeText@mobile": "This deletes it from DashPay Desktop on this device, for every wallet. It isn't in your backups, so keep your own copy if you'll need it again.",
       removeConfirm: "Remove key",
       check: { matched: "matches", unchecked: "not checked", key_mismatch: "doesn't match" },
       line: "{role} · {check}",
@@ -698,9 +704,14 @@ export const masternodes = {
         one: "The key you added for it is deleted from DashPay Desktop on this computer, in every wallet. Keep your own copy if you'll need it again.",
         other: "The {count} keys you added for it are deleted from DashPay Desktop on this computer, in every wallet. Keep your own copy if you'll need them again.",
       },
+      "keys@mobile": {
+        one: "The key you added for it is deleted from DashPay Desktop on this device, in every wallet. Keep your own copy if you'll need it again.",
+        other: "The {count} keys you added for it are deleted from DashPay Desktop on this device, in every wallet. Keep your own copy if you'll need them again.",
+      },
       /** While the vault is locked the added keys aren't read, so their count isn't known. */
       keysUnknown:
         "Any keys you added for it are deleted from DashPay Desktop on this computer, for every wallet. They aren't in your backups, so keep your own copy if you'll need them again.",
+      "keysUnknown@mobile": "Any keys you added for it are deleted from DashPay Desktop on this device, for every wallet. They aren't in your backups, so keep your own copy if you'll need them again.",
       submit: "Stop tracking",
     },
     errors: {
@@ -1568,6 +1579,7 @@ export const masternodes = {
         immediate: "Immediate: valid now, you pay the {penalty} penalty",
         immediateUnknown: "Immediate: valid now, you pay the early-exit penalty",
         saved: "Saved on this computer on {date}",
+        "saved@mobile": "Saved on this device on {date}",
         imported: "Imported",
         /** MG-10 §2.8 prompt. */
         prompt: "Save a standby dissolution. It lets you leave later even if this wallet can't reach the others.",

@@ -116,6 +116,15 @@ export const pay = {
     enterRate: "Enter a custom fee rate.",
     enterChangeAddress: "Enter the custom change address.",
   },
+  /** The phone's one Options row, which opens the note, added recipients and Advanced in a sheet. */
+  options: {
+    title: "Options",
+    hint: "Note, more recipients, fee and coins",
+    feeFromAmount: "Fee from amount",
+    note: "Note",
+    recipients: { one: "{count} more recipient", other: "{count} more recipients" },
+    advanced: "Advanced",
+  },
   /** Added recipients (QT-052): one payment to several addresses. */
   more: {
     add: "Add recipient",
@@ -137,6 +146,9 @@ export const pay = {
     contacts: "Contacts",
     /** Opens Transfer: a move between the wallet's own balances. */
     myself: "Myself",
+    /** The phone's suggestion rows, under the field on focus. */
+    myselfLong: "Myself: move between my balances",
+    addressBookRow: "Address book",
     suggestions: "Recipient suggestions",
     recent: "Recent contacts",
     network: "Dash usernames",
@@ -338,6 +350,10 @@ export const pay = {
     txid: "Transaction ID",
     copyTxid: "Copy transaction ID",
     show: "Show in Activity",
+    /** The phone's sent state: who was paid, under the amount. */
+    to: "To {name}",
+    view: "View transaction",
+    toMany: { one: "{count} recipient", other: "{count} recipients" },
     close: "Close",
     sending: "Sending…",
     retry: "Try again",

@@ -7,6 +7,11 @@ import "@fontsource/inter/700.css";
 import "./styles/tokens.generated.css";
 import "./styles/app.css";
 import "./styles/compact.css";
+import "./styles/compact-core.css";
+import "./styles/compact-datalist.css";
+import "./styles/compact-more.css";
+import "./styles/compact-dashpay.css";
+import "./styles/compact-money.css";
 import "./styles/compact-explore.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -26,6 +31,7 @@ import { resetRootQueries } from "./app/retryQueries";
 import { exposeSelftest, runTauriSelftest } from "./app/selftest";
 import { milestones } from "./app/startup";
 import { startVaultLockGuard, VaultLockContext, type VaultLockGuard } from "./app/vaultLockGuard";
+import { device, installDeviceBridge } from "./app/device";
 import { ErrorBoundary, handleCaughtError, handleRecoverableError, reportRenderError, RootErrorFallback } from "./components/ErrorBoundary";
 import { bootAgain } from "./network/switch";
 import { loadPrefs } from "./settings/prefs";
@@ -114,6 +120,20 @@ async function boot() {
   const lockGuard = startVaultLockGuard(backend, client);
   readPlatformOffFrom(() => cachedPlatformOff(client));
   if (fixturePassphrase !== null) exposeSelftest(backend, client, fixturePassphrase);
+  // The fixture's stand-in for the OS keystore behind Face ID or the fingerprint (`?biometrics=1`).
+  if (fixturePassphrase !== null && device.info.capabilities.biometrics) {
+    const kept = new Set<string>();
+    installDeviceBridge({
+      info: device.info,
+      biometricPassphrase: async () => fixturePassphrase,
+      hasBiometricPassphrase: async (walletId) => kept.has(walletId),
+      storeBiometricPassphrase: async (walletId) => {
+        kept.add(walletId);
+        return true;
+      },
+      removeBiometricPassphrase: async (walletId) => void kept.delete(walletId),
+    });
+  }
 
   installDropGuard();
   // The compact (phone) layout and its system back (app/layout.ts, app/navigation.ts).

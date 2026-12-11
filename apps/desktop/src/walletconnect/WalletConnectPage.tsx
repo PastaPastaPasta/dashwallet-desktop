@@ -2,7 +2,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import type { NetworkInfo, WalletConnectProposal, WalletSummary } from "../api/generated/types";
 import { useBackend } from "../api/queries";
+import { device } from "../app/device";
 import { DashButton } from "../components/basics";
+import { CameraScanSheet } from "../components/CameraScanSheet";
 import { LoadingState } from "../components/history";
 import { useT } from "../i18n";
 import { Page } from "../screens/Routes";
@@ -71,6 +73,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
 
   const [uri, setUri] = useState("");
   const [pairing, setPairing] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [pairError, setPairError] = useState<string | null>(null);
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
@@ -107,7 +110,28 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
 
   async function handlePair(event: FormEvent) {
     event.preventDefault();
-    const trimmed = uri.trim();
+    await pair(uri.trim());
+  }
+
+  /** A scanned code pairs at once when it is a WalletConnect link. */
+  function pairScanned(codes: string[]) {
+    const link = codes.map((c) => c.trim()).find(isPlausiblePairingUri);
+    if (!link) {
+      setPairError(t("walletconnect.scanNoLink"));
+      device.haptic("error");
+      return;
+    }
+    setUri(link);
+    void pair(link);
+  }
+
+  async function scan() {
+    if (!device.info.capabilities.nativeScan) return setScanning(true);
+    const codes = await device.scan();
+    if (codes) pairScanned(codes);
+  }
+
+  async function pair(trimmed: string) {
     if (!isPlausiblePairingUri(trimmed)) {
       setPairError(t("walletconnect.uriInvalid"));
       return;
@@ -331,6 +355,16 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
 
       <section className="card-l1 wc-panel" data-testid="walletconnect-pair-card">
         <p className="field-hint">{t("walletconnect.intro")}</p>
+        {/* A phone pairs by its camera first; pasting the link stays below. */}
+        {device.info.mobile && (
+          <>
+            <DashButton variant="filledBlue" size="large" fill data-testid="walletconnect-scan" disabled={pairing} onClick={() => void scan()}>
+              {t("walletconnect.scan")}
+            </DashButton>
+            <p className="field-hint wc-or-paste">{t("walletconnect.orPaste")}</p>
+            {scanning && <CameraScanSheet testId="walletconnect-scan-sheet" onClose={() => setScanning(false)} onCodes={pairScanned} />}
+          </>
+        )}
         <form className="wc-pair-form" onSubmit={(e) => void handlePair(e)}>
           <div className="wc-pair-row">
             <FormField label={t("walletconnect.uriLabel")}>

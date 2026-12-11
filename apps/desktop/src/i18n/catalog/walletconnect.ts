@@ -9,6 +9,10 @@ export const walletconnect = {
   notConfiguredHint: "Set DW_WALLETCONNECT_PROJECT_ID before launching DashPay Desktop to connect to the relay.",
   intro: "Pair with Dash testnet apps using a WalletConnect v2 URI. Identity sign-ins always open the DashPay App Connect approval sheet.",
   uriLabel: "WalletConnect URI",
+  /** A phone's first way to pair: the app's QR code. */
+  scan: "Scan the app's QR code",
+  orPaste: "Or paste its WalletConnect link:",
+  scanNoLink: "That QR code isn't a WalletConnect link. Scan the code the app shows for WalletConnect.",
   uriPlaceholder: "wc:…",
   uriInvalid: "Enter a valid WalletConnect v2 URI starting with wc:.",
   pair: "Pair",

@@ -10,6 +10,7 @@ import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
 import { assetLockBalance, shieldedDuffs, useBackend, useBalance, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
 import { heldForRescan } from "../app/rescanHold";
 import { navigate, useUi } from "../app/ui";
+import { AmountInput } from "../components/AmountInput";
 import { Chip, DashButton, Icon, VisuallyHidden } from "../components/basics";
 import { SheetErrorBoundary } from "../components/ErrorBoundary";
 import { Sheet } from "../components/sheet";
@@ -402,21 +403,20 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
       <div className="transfer-amount-row">
         <label className="form-field">
           {tr("transfer.amountIn", { unit: shown.name })}
-          <input
+          <AmountInput
             data-testid="transfer-amount"
             data-autofocus
-            inputMode="decimal"
             placeholder={shown.placeholder}
             value={hidden ? mask : text}
             disabled={blocked || !own}
             aria-invalid={amountProblem !== null}
             aria-describedby={why ? `${id}-why ${id}-fee` : `${id}-fee`}
             onFocus={(e) => hidden && e.target.select()}
-            onChange={(e) => {
+            onValue={(next) => {
               if (line.maxing) line.set(null);
               line.clearWholeRefusal();
               t.edited(route);
-              flow.setText(hidden ? e.target.value.split(mask).join("") : e.target.value);
+              flow.setText(hidden ? next.split(mask).join("") : next);
             }}
           />
         </label>

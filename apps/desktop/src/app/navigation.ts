@@ -78,17 +78,19 @@ export function openKey(key: StackKey) {
 
 // ------------------------------------------------------------------ overlays
 
-type Handler = { current: () => void };
+type Handler = { current: () => void; page: boolean };
 const handlers: Handler[] = [];
 
 /** While `active`, system back (and the top bar's back) runs `onBack` instead of leaving the page:
- * a sheet closes, a menu folds. The last one registered is the one on top. */
-export function useBackHandler(active: boolean, onBack: () => void) {
+ * a sheet closes, a menu folds. The last one registered is the one on top. A `page` handler steps
+ * back within a page (a flow's previous step); a screen that covers the pages (useBackSuspended)
+ * keeps back from it. */
+export function useBackHandler(active: boolean, onBack: () => void, { page = false }: { page?: boolean } = {}) {
   const ref = useRef(onBack);
   ref.current = onBack;
   useEffect(() => {
     if (!active) return;
-    const h: Handler = { current: () => ref.current() };
+    const h: Handler = { current: () => ref.current(), page };
     handlers.push(h);
     scheduleGuard();
     return () => {
@@ -96,7 +98,72 @@ export function useBackHandler(active: boolean, onBack: () => void) {
       if (at >= 0) handlers.splice(at, 1);
       scheduleGuard();
     };
-  }, [active]);
+  }, [active, page]);
+}
+
+// ------------------------------------------------------------------ sub-pages
+
+// A page within a tab's page (a contact's profile over the contact list): it takes back like an
+// overlay, and the top bar shows back and its title as for a pushed page. The last one opened is
+// the one on top.
+type SubPage = { title: string };
+let subPages: SubPage[] = [];
+const subWatchers = new Set<() => void>();
+const subChanged = () => {
+  for (const w of subWatchers) w();
+};
+
+/** Opens a sub-page on top of those open; returns its entry. */
+export function openSubPage(title: string): SubPage {
+  const e = { title };
+  subPages = [...subPages, e];
+  subChanged();
+  return e;
+}
+
+export function closeSubPage(e: SubPage) {
+  subPages = subPages.filter((x) => x !== e);
+  subChanged();
+}
+
+/** Renames an open sub-page where it stands in the stack. */
+export function renameSubPage(e: SubPage, title: string) {
+  if (e.title === title) return;
+  e.title = title;
+  subChanged();
+}
+
+/** The title of the sub-page on top, or `null` when none is open. */
+export const subPageTitle = (): string | null => subPages.at(-1)?.title ?? null;
+
+/** While `open`, the page shows a sub-page titled `title`, which back (`onBack`) closes. */
+export function useSubPage(open: boolean, title: string, onBack: () => void) {
+  useBackHandler(open, onBack, { page: true });
+  const entry = useRef<SubPage | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const e = openSubPage(title);
+    entry.current = e;
+    return () => {
+      entry.current = null;
+      closeSubPage(e);
+    };
+  }, [open]);
+  useEffect(() => {
+    if (entry.current) renameSubPage(entry.current, title);
+  }, [title]);
+}
+
+/** `subPageTitle`, rendering again as it changes. */
+export function useSubPageTitle(): string | null {
+  return useSyncExternalStore(
+    (w) => {
+      subWatchers.add(w);
+      return () => void subWatchers.delete(w);
+    },
+    subPageTitle,
+    () => null,
+  );
 }
 
 // A screen that covers the pages (the lock screen, onboarding) keeps back away from the pages under
@@ -116,14 +183,17 @@ export function useBackSuspended(active: boolean) {
   }, [active]);
 }
 
+/** The handlers back may run: a covering screen hides the pages' own. */
+const live = () => (suspended > 0 ? handlers.filter((h) => !h.page) : handlers);
+
 /** Whether `goBack` has anything to do. */
 export function canGoBack(): boolean {
-  return handlers.length > 0 || (suspended === 0 && (stack.length > 1 || stack[0] !== "home"));
+  return live().length > 0 || (suspended === 0 && (stack.length > 1 || stack[0] !== "home"));
 }
 
 /** Closes the topmost overlay, else pops a page, else goes from another tab to Home. */
 export function goBack(): boolean {
-  const top = handlers.at(-1);
+  const top = live().at(-1);
   if (top) {
     top.current();
     return true;

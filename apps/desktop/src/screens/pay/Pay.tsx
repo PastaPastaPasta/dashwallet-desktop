@@ -23,6 +23,7 @@ import { ShieldedSheet } from "../ShieldedSheet";
 import { AddressBookPicker } from "../tools/AddressBook";
 import { Outcome as ActionLine } from "../tools/common";
 import { QuestionSheet } from "../../components/sheet";
+import { FoldOnPhone, PhoneOnly } from "../../components/adaptive";
 import { CoinControl } from "./CoinControl";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { ExternalAmountFields, useExternalPayAmount } from "./ExternalAmountFields";
@@ -531,9 +532,15 @@ export function Pay({
     const addrs = [!isContact(spec.recipient) ? spec.recipient.address : null, ...spec.more.map((r) => r.address)].filter(Boolean);
     return new Set(addrs).size !== addrs.length;
   };
+  // Who the payment under review pays, for the sent state.
+  const paidTo = useRef<string | null>(null);
   const doReview = (from: "review" | "psbt") => {
     if (!ready || !estimate.data || !spec) return;
     openedBy.current = from;
+    // An address payment is named by its address: a label may be a link's own text.
+    paidTo.current = isContact(spec.recipient)
+      ? (payee?.payee.name ?? null)
+      : spec.more.length > 0 ? t("pay.result.toMany", { count: spec.more.length + 1 }) : spec.recipient.address;
     sheets.dismissNotice();
     sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change, spec.more), spec, contact === null && (from === "psbt" || watchOnly === true));
   };
@@ -544,6 +551,24 @@ export function Pay({
     }
     doReview(from);
   };
+  // A payment the phone's scanner read with an amount: its review opens once it is ready. An edit,
+  // a refusal, or a form that pays some other way (a balance, Platform) leaves the form as it is.
+  const [scanReview, setScanReview] = useState(() => ui.get().payReview);
+  useEffect(() => {
+    if (!scanReview) return;
+    const id = setTimeout(() => setScanReview(false), 10_000);
+    return () => clearTimeout(id);
+  }, [scanReview]);
+  useEffect(() => {
+    if (!scanReview) return;
+    if (ui.get().payReview) ui.set({ payReview: false });
+    // A name the link claims for the payee is said only on the form: that form is shown, not skipped.
+    if (amountOrigin.current !== "link" || linkUsername !== null || estimate.isError || general !== null || amount.fiat.error || (amount.settled && amount.error)) setScanReview(false);
+    else if (ready && estimate.data && spec && !hold && phase.kind === "editing" && started !== null && watchOnly !== undefined) {
+      setScanReview(false);
+      review("review");
+    }
+  });
   useEffect(() => {
     if (!reopen) return;
     if (reopen.spec !== specKey || estimate.isError || hold) setReopen(null);
@@ -625,6 +650,14 @@ export function Pay({
     });
   };
 
+  // What the phone's Options row holds, on its second line.
+  const optionsNote = [
+    subtractFee && !balance.active ? t("pay.options.feeFromAmount") : null,
+    (contact ? note.trim() : label.trim() || message.trim()) ? t("pay.options.note") : null,
+    more.length > 0 ? t("pay.options.recipients", { count: more.length }) : null,
+    advanced.coins === "selected" || advanced.fee.kind === "custom" || advanced.changeAddress !== null ? t("pay.options.advanced") : null,
+  ].filter(Boolean).join(" · ") || t("pay.options.hint");
+
   // A Shielded address has its balances first, as a Platform one: its amount and memo show only
   // while Shielded pays, so they open under the tiles and picking a balance moves none of them.
   const amountUnderFrom = address?.route === "shielded";
@@ -655,7 +688,7 @@ export function Pay({
 
   return (
     <div ref={pageKeep}>
-      <form className="pay-form pay-panel card-l1" data-testid={contact === null ? "pay-address-form" : "pay-contact-form"} aria-label={t("pay.recipient.form")} onSubmit={(e) => {
+      <form className="pay-form pay-panel card-l1" data-testid={contact === null ? "pay-address-form" : "pay-contact-form"} aria-label={t("pay.recipient.form")} onPointerDown={() => setScanReview(false)} onSubmit={(e) => {
         e.preventDefault();
         if (sheets.held) return;
         if (external) {
@@ -793,12 +826,25 @@ export function Pay({
             )}
             {coreForm && (
               <div className="pay-options" data-testid="pay-options">
+                <FoldOnPhone title={t("pay.options.title")} note={optionsNote} testId="pay-options-fold">
+                  {(closeOptions) => (<>
+                {!balance.active && (
+                  <PhoneOnly>
+                    <label className="checkbox-row pay-options-subtract">
+                      <input type="checkbox" data-testid="pay-options-subtract-fee" checked={subtractFee} onChange={(e) => setSubtractFee(e.target.checked)} />
+                      {t("pay.form.subtractFee")}
+                    </label>
+                  </PhoneOnly>
+                )}
                 <div className="pay-options-bar">
                   <DashButton variant="tintedGray" size="small" className="pay-option" id={`${instance}-note-toggle`} data-testid="pay-add-note-toggle" aria-expanded={noteShown} aria-controls={`${instance}-note`} onClick={() => setNoteOpen(!noteShown)}>
                     {t("pay.form.addNote")}
                   </DashButton>
                   {multi && (
-                    <DashButton variant="tintedGray" size="small" className="pay-option is-add" data-testid="pay-add-recipient" onClick={() => setMore((rows) => [...rows, { id: nextRow.current++, recipient: null, amount: null, settled: true, subtractFee: false }])}>
+                    <DashButton variant="tintedGray" size="small" className="pay-option is-add" data-testid="pay-add-recipient" onClick={() => {
+                      setMore((rows) => [...rows, { id: nextRow.current++, recipient: null, amount: null, settled: true, subtractFee: false }]);
+                      closeOptions();
+                    }}>
                       {t("pay.more.add")}
                     </DashButton>
                   )}
@@ -808,7 +854,10 @@ export function Pay({
                     </DashButton>
                   )}
                   {multi && more.length > 0 && (
-                    <DashButton variant="tintedGray" size="small" className="pay-clear-all" data-testid="pay-clear-all" onClick={clearAll}>
+                    <DashButton variant="tintedGray" size="small" className="pay-clear-all" data-testid="pay-clear-all" onClick={() => {
+                      closeOptions();
+                      clearAll();
+                    }}>
                       {t("pay.more.clearAll")}
                     </DashButton>
                   )}
@@ -833,10 +882,15 @@ export function Pay({
                   <div className="pay-options-panel" id={`${instance}-advanced`} role="group" aria-labelledby={`${instance}-advanced-toggle`} data-testid="pay-more-options" hidden={!optionsShown}>
                     <CoinControl walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
                     {contact === null && (
-                      <UnsignedPsbt watchOnly={watchOnly === true} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => review("psbt")} buttonRef={psbtButton} summaryRef={psbtSummary} />
+                      <UnsignedPsbt watchOnly={watchOnly === true} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => {
+                        closeOptions();
+                        review("psbt");
+                      }} buttonRef={psbtButton} summaryRef={psbtSummary} />
                     )}
                   </div>
                 )}
+                  </>)}
+                </FoldOnPhone>
               </div>
             )}
             {external ? (
@@ -953,7 +1007,7 @@ export function Pay({
       )}
       {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
       {phase.kind === "result" && !sentInBackground && (
-        <ResultSheet outcome={phase.outcome} network={network} draft={draft} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={sheets.done} />
+        <ResultSheet outcome={phase.outcome} network={network} draft={draft} to={paidTo.current} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={sheets.done} />
       )}
       {duplicateAsk !== null && (
         <QuestionSheet
