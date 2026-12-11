@@ -300,7 +300,7 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
   it("F22: a Platform run stopped by a changed plan says so in its own words and goes back to Confirm", () => {
     const changed = screenModel(row({ phase: "failed", waiting: null, fundsCommitted: false, fromPlatform: true, failure: failure("registration.quote_changed", { retryable: false }) }), I);
     expect([changed.kind, changed.title, ...changed.actions.map((a) => `${a.kind}:${a.label}`)]).toEqual(["failed", "Registration failed", "reconfirm:Review the cost"]);
-    expect(changed.lines).toEqual(["Nothing was paid for the username. If you moved Dash to your Dash wallet for it, it's there now, less the move's fee. Review the cost and confirm to try again."]);
+    expect(changed.lines).toEqual(["The username wasn't paid for. If you moved Dash to your Dash wallet for it, it's there now, less the move's fee. Review the cost and confirm to try again."]);
     expect(changed.lines).not.toContain(t("dashpay.registration.startError.quoteChanged"));
     expect(changed.lines.join(" ")).not.toContain("registration.quote_changed");
   });
