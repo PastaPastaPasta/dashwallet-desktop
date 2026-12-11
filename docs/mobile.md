@@ -162,7 +162,14 @@ xcrun simctl launch $udid org.dash.wallet.mobile
   xcode-script …`. `tauri ios init` writes the absolute path of the node it
   ran under, which breaks on another Mac or after a node upgrade. The
   wrapper finds node as above and keeps Xcode's working directory, so cargo
-  in the phase reads `rust/rust-toolchain.toml`.
+  in the phase reads `rust/rust-toolchain.toml`. The CLI's `xcode-script`
+  takes its options from a `tauri ios build` or `tauri ios dev` that is
+  running; built from Xcode alone (Product > Build, or `xcodebuild`), the
+  wrapper does that work itself: it runs the renderer's `beforeBuildCommand`,
+  builds each architecture's `libdw_app.a` as the CLI would (`cargo rustc
+  --crate-type staticlib`, `tauri/custom-protocol`, the plugins'
+  configuration in `TAURI_<NAME>_PLUGIN_CONFIG`) and copies it to
+  `Externals/<arch>/<configuration>/libapp.a`.
 - `dw-app_iOS/Info.plist` comes from `project.yml`. On each build the CLI
   merges `dw-app/Info.plist` (the desktop's) and then `dw-app/Info.ios.plist`
   into it. `Info.ios.plist` sets the name "DashPay", the camera and Face ID
