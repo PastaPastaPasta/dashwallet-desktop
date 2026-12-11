@@ -3,14 +3,17 @@
 import { useQuery } from "@tanstack/react-query";
 import type { DeviceUnlockStatus } from "../api/generated/types";
 import { useBackend, useLockStatus } from "../api/queries";
+import { useT } from "../i18n";
+import { device, type DeviceInfo } from "./device";
 
-function useDeviceUnlockQuery() {
+function useDeviceUnlockQuery(enabled = true) {
   const backend = useBackend();
-  const lock = useLockStatus().data;
+  const lock = useLockStatus(enabled).data;
   return useQuery({
-    queryKey: ["deviceUnlock", lock?.state ?? null, lock?.encrypted ?? null, lock?.walletsWithSecrets.length ?? 0],
+    queryKey: ["deviceUnlock", lock?.state ?? null, lock?.encrypted ?? null, lock?.walletsWithSecrets?.length ?? 0],
     queryFn: async () => (backend.deviceUnlockStatus ? await backend.deviceUnlockStatus() : null),
     staleTime: 0,
+    enabled,
   });
 }
 
@@ -26,6 +29,23 @@ export function useDeviceUnlockPending(): boolean {
 }
 
 /** The open wallet is device-protected: passphrase prompts become the device prompt. */
-export function useDeviceProtected(): boolean {
-  return useDeviceUnlock()?.protected === true;
+export function useDeviceProtected(enabled = true): boolean {
+  return useDeviceUnlockQuery(enabled).data?.protected === true;
+}
+
+/** How the phone's prompt opens the wallet, as the OS names it: its biometric when one is
+ * enrolled, else its passcode (iOS) or screen lock (Android). */
+export type UnlockMethod = "faceId" | "touchId" | "face" | "fingerprint" | "biometrics" | "passcode" | "screenLock";
+
+export function unlockMethod(status: DeviceUnlockStatus | null, info: DeviceInfo = device.info): UnlockMethod {
+  const biometric = status ? status.biometrics : info.capabilities.biometrics;
+  if (!biometric) return info.os === "ios" ? "passcode" : "screenLock";
+  if (info.os === "ios") return info.biometricKind === "fingerprint" ? "touchId" : "faceId";
+  return info.biometricKind === "face" ? "face" : info.biometricKind === "fingerprint" ? "fingerprint" : "biometrics";
+}
+
+/** The open wallet's unlock method, named for a sentence ("Face ID", "passcode"). */
+export function useUnlockMethodName(): string {
+  const t = useT();
+  return t(`lock.method.${unlockMethod(useDeviceUnlock())}`);
 }

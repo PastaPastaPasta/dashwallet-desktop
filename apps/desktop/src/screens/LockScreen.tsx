@@ -20,7 +20,8 @@ import { Sheet } from "../components/sheet";
 import { useT, type Translate } from "../i18n";
 import { LockModel } from "../onboarding/lock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
-import { useDeviceUnlock, useDeviceUnlockPending } from "../app/useDeviceUnlock";
+import { unlockMethod, useDeviceUnlock, useDeviceUnlockPending, useUnlockMethodName, type UnlockMethod } from "../app/useDeviceUnlock";
+import { ui } from "../app/ui";
 import { useModel } from "../onboarding/model";
 
 /** Re-renders with `model` and clears its wait when it runs out. */
@@ -138,9 +139,18 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   // A passphrase wallet with biometric unlock on (Settings ▸ Security): Face ID or the fingerprint
   // releases the vault's own biometric key, under the same lockout and rules as a typed passphrase.
   const biometric = !deviceLock && deviceUnlock?.biometricUnlock === true && (device.info.capabilities.biometrics || deviceUnlock.biometrics);
+  // The prompt the screen offers by itself: the phone's lock, or the biometric unlock.
+  const promptCredential = deviceLock && !keyLost ? DEVICE_CREDENTIAL : biometric ? BIOMETRIC_CREDENTIAL : null;
+  const method = useUnlockMethodName();
+  // A biometric wallet shows its passphrase field once asked for ("Use passphrase instead", or the
+  // prompt's own button); a passphrase wallet always does.
+  const [typing, setTyping] = useState(false);
+  const fieldShown = !biometric || typing;
+  // Scan to Pay waits for the unlock: the code is read, and paid, by the unlocked wallet.
+  const [scanWaits, setScanWaits] = useState(false);
   // A phone with a biometric unlock keeps its keyboard down until the field is tapped, and so
   // does a phone that has not yet heard whether it has one.
-  const keyboardWaits = device.info.mobile && (biometric || unlockPending);
+  const keyboardWaits = device.info.mobile && ((biometric && !typing) || unlockPending);
   // No attempt is taken during a wait, nor after eight failures; then Forgot passphrase is
   // the way on.
   const { blocked, disabled } = model;
@@ -151,11 +161,37 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     if (!blocked && !keyboardWaits) field.current?.focus();
     else if (disabled) root.current?.querySelector<HTMLElement>('[data-testid="lock-forgot"]')?.focus();
   }, [blocked, covered, disabled, keyboardWaits]);
+
+  const unlockWith = async (secret: string): Promise<boolean> => {
+    if (scanWaits) ui.set({ scanAfterUnlock: true });
+    const ok = await model.unlock(secret, mixingOnly);
+    if (!ok && scanWaits) ui.set({ scanAfterUnlock: false });
+    // A cancelled prompt is the user's choice, not a failure.
+    if (ok || model.code !== CANCELLED) device.haptic(ok ? "success" : "error");
+    if (!ok && secret === BIOMETRIC_CREDENTIAL) {
+      // "Use passphrase" on the prompt, a lockout or a refused key: the passphrase is the way on.
+      setTyping(true);
+      // A refused key turns biometric unlock off: the button goes with it.
+      void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+    }
+    return ok;
+  };
+
+  // The phone's prompt, once per appearance of the screen and only while the app is on screen;
+  // never again by itself after it was cancelled or failed (the button asks again).
   useEffect(() => {
-    if (!deviceLock || keyLost || covered || blocked || offered.current || document.visibilityState !== "visible") return;
-    offered.current = true;
-    void model.unlock(DEVICE_CREDENTIAL, false);
-  }, [deviceLock, keyLost, covered, blocked, model]);
+    if (!promptCredential || covered || blocked || offered.current) return;
+    const offer = () => {
+      if (offered.current || document.visibilityState !== "visible") return;
+      offered.current = true;
+      void unlockWith(promptCredential);
+    };
+    offer();
+    document.addEventListener("visibilitychange", offer);
+    return () => document.removeEventListener("visibilitychange", offer);
+    // `unlockWith` reads the latest state when it runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [promptCredential, covered, blocked]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -167,25 +203,52 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     await unlockWith(typed);
   };
 
-  const unlockWith = async (secret: string) => device.haptic((await model.unlock(secret, mixingOnly)) ? "success" : "error");
-
-  const unlockWithBiometrics = async () => {
-    if (model.working || blocked) return;
+  const promptUnlock = async () => {
+    if (model.working || blocked || !promptCredential) return;
     setShown(false);
-    await unlockWith(BIOMETRIC_CREDENTIAL);
-    // A refused key turns biometric unlock off: the button goes with it.
-    void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
+    await unlockWith(promptCredential);
   };
 
+  const scanToPay = () => {
+    if (model.working || blocked) return;
+    setScanWaits(true);
+    if (promptCredential) {
+      ui.set({ scanAfterUnlock: true });
+      void model.unlock(promptCredential, false).then((ok) => {
+        if (ok) return device.haptic("success");
+        ui.set({ scanAfterUnlock: false });
+        if (promptCredential === BIOMETRIC_CREDENTIAL) setTyping(true);
+      });
+    } else field.current?.focus();
+  };
+
+  const message = model.code === CANCELLED ? (biometric ? null : t("lock.device.stillLocked")) : model.message;
+  const unlockLabel = model.working ? t("lock.unlocking") : t("lock.device.unlockWith", { method });
   return (
-    <div ref={root} className="lock-screen" role="dialog" aria-modal="true" aria-labelledby="lock-title" data-testid="lock-screen" inert={covered}>
+    <div
+      ref={root}
+      className="lock-screen"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="lock-title"
+      data-testid="lock-screen"
+      data-unlock={deviceLock ? "device" : biometric ? "biometric" : "passphrase"}
+      inert={covered}
+    >
       <div className="lock-column" data-testid="lock-column">
         <DashLogo className="lock-logo" />
         <NetworkCapsule network={network} />
+        {promptCredential && !typing && (
+          <span className="compact-only lock-hero" aria-hidden="true">
+            <MethodGlyph method={unlockMethod(deviceUnlock)} />
+          </span>
+        )}
         <h1 id="lock-title" className="lock-title">
-          {t("lock.title")}
+          {promptCredential && !typing ? t("lock.device.welcome") : t("lock.title")}
         </h1>
-        <p className="lock-prompt">{deviceLock ? t("lock.device.screen") : t("lock.prompt")}</p>
+        <p className="lock-prompt">
+          {scanWaits ? t("lock.scanAfterUnlock") : promptCredential && !typing ? t("lock.device.screenWith", { method }) : deviceLock ? t("lock.device.screen") : t("lock.prompt")}
+        </p>
         {mixingContinues && (
           <p className="lock-prompt" role="status" data-testid="lock-mixing-continues">
             {t("lock.mixingContinues")}
@@ -198,72 +261,84 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
               {t("lock.mixingOnly")}
             </label>
             <p id="lock-error" className="lock-error" role="alert" data-testid="lock-error">
-              {keyLost ? t("lock.device.keyLost") : model.message}
+              {keyLost ? t("lock.device.keyLost") : message}
             </p>
             {!keyLost && (
-              <DashButton
-                variant="filledWhiteBlue"
-                size="large"
-                fill
-                disabled={model.working || blocked}
-                data-testid="lock-device"
-                onClick={() => void unlockWith(DEVICE_CREDENTIAL)}
-              >
-                {model.working ? t("lock.unlocking") : t("lock.device.unlock")}
+              <DashButton variant="filledWhiteBlue" size="large" fill disabled={model.working || blocked} data-testid="lock-device" onClick={() => void promptUnlock()}>
+                <UnlockGlyph />
+                {unlockLabel}
               </DashButton>
             )}
           </div>
         ) : (
-        <form className="lock-form" onSubmit={submit} data-testid="lock-form">
-          <input
-            ref={field}
-            className="lock-field"
-            data-testid="lock-field"
-            type="password"
-            aria-label={t("lock.passphrase")}
-            placeholder={t("lock.passphrase")}
-            autoComplete="current-password"
-            enterKeyHint="go"
-            autoFocus={!keyboardWaits}
-            value={passphrase}
-            disabled={blocked}
-            aria-invalid={model.message !== null}
-            aria-describedby={model.message ? "lock-error" : undefined}
-            onChange={(e) => setPassphrase(e.target.value)}
-            {...(shown ? { type: "text", autoCapitalize: "none", autoCorrect: "off", spellCheck: false } : {})}
-          />
-          <button
-            type="button"
-            className="compact-only lock-reveal"
-            data-testid="lock-reveal"
-            aria-pressed={shown}
-            aria-label={shown ? t("lock.hidePassphrase") : t("lock.showPassphrase")}
-            disabled={blocked}
-            onClick={() => setShown((v) => !v)}
-          >
-            <EyeIcon hidden={shown} />
-          </button>
+        <form className="lock-form" onSubmit={submit} data-testid="lock-form" data-typing={fieldShown || undefined}>
+          {fieldShown && (
+            <input
+              ref={field}
+              className="lock-field"
+              data-testid="lock-field"
+              type="password"
+              aria-label={t("lock.passphrase")}
+              placeholder={t("lock.passphrase")}
+              autoComplete="current-password"
+              enterKeyHint="go"
+              autoFocus={!keyboardWaits}
+              value={passphrase}
+              disabled={blocked}
+              aria-invalid={model.message !== null}
+              aria-describedby={model.message ? "lock-error" : undefined}
+              onChange={(e) => setPassphrase(e.target.value)}
+              {...(shown ? { type: "text", autoCapitalize: "none", autoCorrect: "off", spellCheck: false } : {})}
+            />
+          )}
+          {fieldShown && (
+            <button
+              type="button"
+              className="compact-only lock-reveal"
+              data-testid="lock-reveal"
+              aria-pressed={shown}
+              aria-label={shown ? t("lock.hidePassphrase") : t("lock.showPassphrase")}
+              disabled={blocked}
+              onClick={() => setShown((v) => !v)}
+            >
+              <EyeIcon hidden={shown} />
+            </button>
+          )}
           <label className="check-row lock-check">
             <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked} onChange={(e) => setMixingOnly(e.target.checked)} />
             {t("lock.mixingOnly")}
           </label>
           <p id="lock-error" className="lock-error" role="alert" data-testid="lock-error">
-            {model.message}
+            {message}
           </p>
-          <DashButton
-            type="submit"
-            variant="filledWhiteBlue"
-            size="large"
-            fill
-            disabled={model.working || passphrase.length === 0 || blocked}
-            data-testid="lock-submit"
-          >
-            {model.working ? t("lock.unlocking") : t("lock.unlock")}
-          </DashButton>
+          {fieldShown && (
+            <DashButton
+              type="submit"
+              variant={biometric ? "tintedWhite" : "filledWhiteBlue"}
+              size="large"
+              fill
+              disabled={model.working || passphrase.length === 0 || blocked}
+              data-testid="lock-submit"
+            >
+              {model.working ? t("lock.unlocking") : t("lock.unlock")}
+            </DashButton>
+          )}
           {biometric && (
-            <DashButton variant="tintedWhite" size="large" fill disabled={model.working || blocked} data-testid="lock-biometric" onClick={() => void unlockWithBiometrics()}>
+            <DashButton
+              variant={typing ? "tintedWhite" : "filledWhiteBlue"}
+              size="large"
+              fill
+              disabled={model.working || blocked}
+              data-testid="lock-biometric"
+              onClick={() => void promptUnlock()}
+            >
               <BiometricGlyph />
               {biometricLabel(t)}
+            </DashButton>
+          )}
+          {biometric && !typing && (
+            <DashButton variant="tintedWhite" data-testid="lock-use-passphrase" onClick={() => setTyping(true)}>
+              {t("lock.device.usePassphrase")}
             </DashButton>
           )}
         </form>
@@ -277,9 +352,78 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
           {walletId && <QuickReceiveButton walletId={walletId} />}
         </div>
         <LockReportNotice />
+        {/* A phone's thumb zone: receive without unlocking, or unlock straight into the scanner. */}
+        <div className="compact-only lock-quick" data-testid="lock-quick">
+          {walletId && <QuickReceiveButton walletId={walletId} tile />}
+          {!keyLost && (
+            <button type="button" className="lock-tile" data-testid="lock-scan" disabled={model.working || blocked} onClick={scanToPay}>
+              <ScanGlyph />
+              <span>{t("lock.scanToPay")}</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
+}
+
+const CANCELLED = "app.device_unlock_cancelled";
+
+/** The lock screen's emblem for how the phone opens the wallet. */
+export function MethodGlyph({ method }: { method: UnlockMethod }) {
+  if (method === "faceId" || method === "face")
+    return (
+      <svg viewBox="0 0 48 48" className="lock-hero-glyph">
+        <path d="M6 16V10a4 4 0 0 1 4-4h6M32 6h6a4 4 0 0 1 4 4v6M42 32v6a4 4 0 0 1-4 4h-6M16 42h-6a4 4 0 0 1-4-4v-6" />
+        <path d="M17 18v3M31 18v3M24 18v8h-2M18 32c3 2.5 9 2.5 12 0" />
+      </svg>
+    );
+  if (method === "fingerprint" || method === "touchId" || method === "biometrics")
+    return (
+      <svg viewBox="0 0 48 48" className="lock-hero-glyph">
+        <path d="M12 14a16 16 0 0 1 24 0M9 24a15 15 0 0 1 30 0v3M15 38a24 24 0 0 0 2-9v-5a7 7 0 0 1 14 0v4M24 24v5a20 20 0 0 1-4 12M31 33a30 30 0 0 1-2 8M39 32a26 26 0 0 1-1 5" />
+      </svg>
+    );
+  return (
+    <svg viewBox="0 0 48 48" className="lock-hero-glyph">
+      <rect x="11" y="21" width="26" height="19" rx="4" />
+      <path d="M16 21v-5a8 8 0 0 1 16 0v5M24 29v4" />
+    </svg>
+  );
+}
+
+/** The phone's lock: a padlock, as the system prompt's own button would read. */
+function UnlockGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="lock-biometric-glyph">
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </svg>
+  );
+}
+
+function ReceiveGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="lock-tile-glyph">
+      <path d="M12 4v12M6.5 10.5 12 16l5.5-5.5M5 20h14" />
+    </svg>
+  );
+}
+
+function ScanGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="lock-tile-glyph">
+      <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+      <path d="M8 8h3v3H8zM13 13h3v3h-3zM13 8h3M8 13v3" />
+    </svg>
+  );
+}
+
+/** The biometric's own name inside a sentence ("Face ID", "fingerprint"). */
+export function biometricName(t: Translate): string {
+  const { os, biometricKind } = device.info;
+  if (os === "ios") return t(biometricKind === "fingerprint" ? "lock.method.touchId" : "lock.method.faceId");
+  return t(biometricKind === "face" ? "lock.method.face" : biometricKind === "fingerprint" ? "lock.method.fingerprint" : "lock.method.biometrics");
 }
 
 /** The biometric button's name: the OS's own name for the feature it uses. */
@@ -298,14 +442,22 @@ function BiometricGlyph() {
   );
 }
 
-function QuickReceiveButton({ walletId }: { walletId: string }) {
+/** Quick Receive: a text button in a window, a tile in a phone's thumb zone (`tile`). */
+function QuickReceiveButton({ walletId, tile = false }: { walletId: string; tile?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <DashButton variant="tintedWhite" data-testid="lock-quick-receive" onClick={() => setOpen(true)}>
-        {t("lock.quickReceive.button")}
-      </DashButton>
+      {tile ? (
+        <button type="button" className="lock-tile" data-testid="lock-receive" onClick={() => setOpen(true)}>
+          <ReceiveGlyph />
+          <span>{t("lock.quickReceive.button")}</span>
+        </button>
+      ) : (
+        <DashButton variant="tintedWhite" className="regular-only" data-testid="lock-quick-receive" onClick={() => setOpen(true)}>
+          {t("lock.quickReceive.button")}
+        </DashButton>
+      )}
       {open && <QuickReceiveSheet walletId={walletId} onClose={() => setOpen(false)} />}
     </>
   );
@@ -349,9 +501,11 @@ function QuickReceiveSheet({ walletId, onClose }: { walletId: string; onClose: (
 export function UnlockSheet({ onClose }: { onClose: () => void }) {
   const t = useT();
   const model = useLockModel(useBackend());
+  const deviceLock = useDeviceUnlock()?.protected === true;
+  const method = useUnlockMethodName();
   return (
     <Sheet title={t("lock.title")} width="small" testId="unlock-sheet" onClose={onClose}>
-      <p className="sheet-text">{t("lock.prompt")}</p>
+      <p className="sheet-text">{deviceLock ? t("lock.device.screenWith", { method }) : t("lock.prompt")}</p>
       <PassphrasePrompt
         testId="unlock-sheet"
         error={model.message}

@@ -20,7 +20,20 @@ export const lock = {
     /** What the OS prompt says it is for. */
     reason: "Unlock your Dash wallet",
   },
+  /** The phone's unlock method inside a sentence, as the OS names it. */
+  method: {
+    faceId: "Face ID",
+    touchId: "Touch ID",
+    face: "face unlock",
+    fingerprint: "fingerprint",
+    biometrics: "fingerprint or face",
+    passcode: "passcode",
+    screenLock: "screen lock",
+  },
   forgot: "Forgot passphrase?",
+  /** A phone's lock screen: unlock, then the scanner opens to pay the code. */
+  scanToPay: "Scan to Pay",
+  scanAfterUnlock: "Unlock, and the camera opens to scan the code.",
   quickReceive: {
     button: "Quick Receive",
     title: "Quick Receive",
@@ -47,6 +60,17 @@ export const lock = {
     keyLost:
       "This phone no longer has the key that protects this wallet, because its screen lock was removed or its app data was cleared. Restore the wallet with its recovery phrase.",
     restore: "Restore with recovery phrase",
+    /** A phone's lock screen over a wallet its biometric or passcode opens. */
+    welcome: "Welcome back",
+    screenWith: "Use {method} to open your wallet.",
+    unlockWith: "Unlock with {method}",
+    confirmWith: "Confirm with {method}",
+    sendWith: "Send with {method}",
+    /** Where a passphrase wallet shows its field: the phone's prompt confirms instead. */
+    confirmNote: "You'll confirm with {method}.",
+    /** After the phone's prompt was cancelled. */
+    stillLocked: "Your wallet is still locked.",
+    usePassphrase: "Use passphrase instead",
     /** The system prompt's own text (Android BiometricPrompt, iOS LocalAuthentication). */
     system: {
       unlockTitle: "Unlock DashPay",

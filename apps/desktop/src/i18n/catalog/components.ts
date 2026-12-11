@@ -94,8 +94,12 @@ export const components = {
     pasteEmpty: "The clipboard has no text to paste.",
     valid: "The recovery phrase is valid.",
     bip39: "BIP39 passphrase (optional)",
+    /** A phone calls the BIP39 passphrase what it is to a first-time user: a word added to the phrase. */
+    "bip39@mobile": "Extra recovery word (optional)",
     showBip39: "Show BIP39 passphrase",
+    "showBip39@mobile": "Show extra recovery word",
     hideBip39: "Hide BIP39 passphrase",
+    "hideBip39@mobile": "Hide extra recovery word",
     wallets: "Wallets",
     index: "{count}",
   },

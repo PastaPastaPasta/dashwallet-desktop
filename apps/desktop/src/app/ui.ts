@@ -80,6 +80,8 @@ export interface UiState {
   dexOrderId: string | null;
   /** The phone's full-screen scanner is open over the page (components/ScanScreen.tsx). */
   scanner: boolean;
+  /** The phone's lock screen asked for Scan to Pay: the scanner opens once the wallet unlocks. */
+  scanAfterUnlock: boolean;
   /** Pay opens its review once the payment a scan filled in is ready; Pay clears it once taken. */
   payReview: boolean;
   /** Counts the links that opened Pay: each one starts a fresh form, the same link again too. */
@@ -150,7 +152,8 @@ export interface UiState {
   system: ThemeName;
 }
 
-/** dw-app's `UiSettings::default()`: what a missing settings file reads as. */
+/** dw-app's `UiSettings::default()` on a computer: what a missing settings file reads as until the
+ * engine answers (a phone's Auto-Lock default is settings/autoLock.ts `defaultAutoLockSecs`). */
 export const DEFAULT_PREFS: UiSettings = {
   theme: null,
   unit: "dash",
@@ -191,6 +194,7 @@ let state: UiState = {
   dexPrefill: null,
   dexOrderId: null,
   scanner: false,
+  scanAfterUnlock: false,
   payReview: false,
   payLinks: 0,
   contactPrefill: null,

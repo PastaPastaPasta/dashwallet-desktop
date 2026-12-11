@@ -15,8 +15,9 @@
 // spending limit and passphrase age, held identity keys (`identity.keys_missing`), and the lock report, which is the scenario's
 // (`World.cut`), not derived from the leases.
 
+import { DEVICE_SECRET, deviceUnlockStatus } from "./phone";
 import type { AppError, AppEvent, CommandArgs, CommandName, CommandResults } from "../api/generated/commands";
-import type { NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome, DeviceUnlockStatus } from "../api/generated/types";
+import type { NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome } from "../api/generated/types";
 import { isCheckable } from "../api/lockReport";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import type { DashPayEventPage, DashPayProfile, ProfileFieldName, CostTable, GrantAction, PrivateContactDetails, EligibilityName, UserHit, ScannedContactInfo } from "../api/generated/types";
@@ -336,6 +337,11 @@ function checkCredential(w: World, credential: CredentialSpec, purposes: GrantPu
       if (w.spendLimitUnreadable && purposes.some((p) => quickValue(p) !== null && quickValue(p)! > 0n))
         throw fail("vault.credential_required", "the spending limit can't be read: the passphrase is required");
       return;
+    case "device":
+      // The phone's prompt passed (fixture/index.ts shows it first): its secret is the vault's.
+      if (!w.phone?.protected || w.phone.keyLost) throw fail("app.device_unlock_not_protected", "fixture: this vault is not protected by the phone's lock");
+      w.lock = { ...w.lock, failedAttempts: 0 };
+      return;
     case "unencrypted":
       if (w.lock.state === "locked") throw fail("vault.locked", "vault locked");
       if (w.lock.state === "unlockedMixingOnly") throw fail("vault.mixing_only", "vault unlocked for mixing only");
@@ -612,19 +618,6 @@ function markRead(ctx: Ctx, walletId: string, dp: DashPayWorld, identity: string
     }
   if (changed > 0)
     ctx.emit({ kind: "platform", network: ctx.world.launch.network.dirName, walletId, change: { domain: "events", identity } });
-}
-
-/** What the fixture's phone offers: no device-protected wallets, and the biometric unlock where
- * slot B is enrolled. */
-function deviceUnlockStatus(world: World): DeviceUnlockStatus {
-  return {
-    available: false,
-    reason: "notSupported",
-    biometrics: false,
-    protected: false,
-    keyLost: false,
-    biometricUnlock: world.lock.encrypted && world.lock.quickUnlockEnrolled,
-  };
 }
 
 /** `Vault::unlock`: a wrong passphrase counts and reports dw-vault's wait (`retryAfterSecs`, also
@@ -931,9 +924,44 @@ export const HANDLERS: Handlers = {
   },
   unlock: ({ passphrase }, ctx) => unlock(ctx, passphrase, "unlocked"),
   unlock_mixing_only: ({ passphrase }, ctx) => unlock(ctx, passphrase, "unlockedMixingOnly"),
-  // The phone's biometric unlock of a passphrase vault (docs/design/MOBILE-UNLOCK.md): the fixture
-  // keeps slot B as `quickUnlockEnrolled` and stands in for the OS prompt, which always passes.
+  // The phone's device unlock and biometric unlock (docs/design/MOBILE-UNLOCK.md, fixture/phone.ts):
+  // the fixture keeps slot B as `quickUnlockEnrolled`; fixture/index.ts shows the system prompt
+  // before these run and ends the call there when the prompt fails.
   device_unlock_status: (_, { world }) => deviceUnlockStatus(world),
+  unlock_with_device: ({ mixingOnly }, ctx) => {
+    const phone = ctx.world.phone;
+    if (!phone?.protected) throw fail("app.device_unlock_not_protected", "fixture: this vault is not protected by the phone's lock");
+    if (phone.keyLost) throw fail("app.device_unlock_key_lost", "fixture: the phone lost the key");
+    return unlock(ctx, DEVICE_SECRET, mixingOnly ? "unlockedMixingOnly" : "unlocked");
+  },
+  create_vault_with_device: (_, ctx) => {
+    const { world } = ctx;
+    if (world.lock.state !== "noVault") throw fail("vault.already_exists", "vault already exists");
+    if (!world.phone || world.phone.lock === "none") throw fail("app.device_unlock_unavailable", "fixture: no secure screen lock");
+    world.phone.protected = true;
+    world.phone.keyLost = false;
+    world.passphrase = DEVICE_SECRET;
+    world.lock = { ...world.lock, encrypted: true, quickUnlockEnrolled: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
+    setLock(ctx, "unlocked");
+    return world.lock;
+  },
+  add_passphrase: ({ newPassphrase }, ctx) => {
+    const { world } = ctx;
+    if (!world.phone?.protected) throw fail("app.device_unlock_not_protected", "fixture: this vault is not protected by the phone's lock");
+    if (newPassphrase === "") throw fail("vault.passphrase_rejected", "the passphrase is empty");
+    world.passphrase = newPassphrase;
+    world.phone.protected = false;
+    endVaultEpoch(ctx, "passphraseChange");
+    return world.lock;
+  },
+  recover_with_device: ({ walletId, mnemonic, bip39Passphrase }, ctx) => {
+    if (!ctx.world.phone || ctx.world.phone.lock === "none") throw fail("app.device_unlock_unavailable", "fixture: no secure screen lock");
+    const recovered = HANDLERS.recover_with_mnemonic!({ walletId, mnemonic, bip39Passphrase, newPassphrase: DEVICE_SECRET }, ctx);
+    ctx.world.phone.protected = true;
+    ctx.world.phone.keyLost = false;
+    ctx.world.lock = { ...ctx.world.lock, quickUnlockEnrolled: false };
+    return recovered;
+  },
   enroll_biometric_unlock: ({ grantId }, { world }) => {
     if (world.lock.state === "noVault") throw fail("vault.no_vault", "no vault");
     if (!world.lock.encrypted) throw fail("vault.not_encrypted", "vault not encrypted");
@@ -958,6 +986,7 @@ export const HANDLERS: Handlers = {
     const { world } = ctx;
     if (world.lock.state !== "noVault") throw fail("vault.already_exists", "vault already exists");
     if (passphrase !== null) world.passphrase = passphrase;
+    if (world.phone) world.phone.protected = false;
     world.lock = { ...world.lock, encrypted: passphrase !== null, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
     setLock(ctx, passphrase === null ? "noKeys" : "unlocked");
     return world.lock;
@@ -984,6 +1013,7 @@ export const HANDLERS: Handlers = {
       if (walletsWithoutSecrets.includes(w.summary.walletId)) w.summary = { ...w.summary, watchOnly: true, hasMnemonic: false };
     world.phrases = { [walletId]: world.phrases[walletId] };
     world.passphrase = newPassphrase;
+    if (world.phone) world.phone.protected = false;
     // A new vault: no grant or lease of the old one survives (E0-13 D3: `recoverWithMnemonic` revokes every lease).
     revokeGrants(world);
     for (const lease of world.leases.filter(live)) setLease(ctx, { ...lease, state: { kind: "revoked", cause: "passphraseChange" }, keyExpiresInSecs: null });
@@ -1062,10 +1092,11 @@ export const HANDLERS: Handlers = {
     const { world } = ctx;
     if (world.lock.state === "noVault") return world.lock;
     if (world.lock.walletsWithSecrets.length > 0) throw fail("vault.not_empty", "the vault still holds wallet secrets");
-    if (world.lock.encrypted && credential.kind !== "passphrase") throw fail("vault.credential_required", "the passphrase is required");
+    if (world.lock.encrypted && credential.kind !== "passphrase" && credential.kind !== "device") throw fail("vault.credential_required", "the passphrase is required");
     checkCredential(world, credential, []);
     endVaultEpoch(ctx, "passphraseChange");
     world.passphrase = "";
+    if (world.phone) world.phone.protected = false;
     world.paymentAuth = true;
     world.lock = { ...world.lock, encrypted: false, quickUnlockEnrolled: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
     setLock(ctx, "noVault");

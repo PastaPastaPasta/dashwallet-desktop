@@ -264,6 +264,10 @@ function WalletChrome({
   }, [compact]);
   // A lock takes the page down: the camera does not come back on its own after the unlock.
   useEffect(() => () => ui.set({ scanner: false }), []);
+  // Except for the lock screen's Scan to Pay, which unlocked to scan.
+  useEffect(() => {
+    if (compact && wallet && ui.get().scanAfterUnlock) ui.set({ scanAfterUnlock: false, scanner: true });
+  }, [compact, wallet]);
   const chip = chipState(dashpay.status, dashpay.main, registration);
   if (more)
     content = (

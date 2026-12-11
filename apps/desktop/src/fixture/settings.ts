@@ -9,18 +9,19 @@
 
 import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary, CoreExportWarningName, CoreImportReport, ImportOptions, UiSettings, WalletFileInfo } from "../api/generated/types";
 import { hasRefusedNameCharacter } from "../format/walletName";
+import { defaultAutoLockSecs } from "../settings/autoLock";
 import type { Ctx, Handlers } from "./handlers";
 import { emptyWallet, type FixtureGrant, type FixtureWallet, type World } from "./scenarios";
 import { walletIdOf } from "./vault";
 import { BASE58, FIXTURE_NOW, secs } from "./wallet";
 
-/** dw-app's `settings.rs` defaults and bounds. */
+/** dw-app's `settings.rs` defaults and bounds (a computer's; a phone's Auto-Lock is fixture/phone.ts's). */
 export const DEFAULT_UI_SETTINGS: UiSettings = {
   theme: null,
   unit: "dash",
   decimalDigits: 2,
   autohideBalance: false,
-  autoLockSecs: null,
+  autoLockSecs: defaultAutoLockSecs(false),
   subtractFeeByDefault: false,
   masternodesItem: "auto",
   masternodesTab: "myMasternodes",

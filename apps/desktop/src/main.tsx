@@ -33,7 +33,6 @@ import { resetRootQueries } from "./app/retryQueries";
 import { exposeSelftest, runTauriSelftest } from "./app/selftest";
 import { milestones } from "./app/startup";
 import { startVaultLockGuard, VaultLockContext, type VaultLockGuard } from "./app/vaultLockGuard";
-import { device } from "./app/device";
 import { ErrorBoundary, handleCaughtError, handleRecoverableError, reportRenderError, RootErrorFallback } from "./components/ErrorBoundary";
 import { bootAgain } from "./network/switch";
 import { loadPrefs } from "./settings/prefs";
@@ -102,17 +101,8 @@ async function connect(): Promise<{ backend: IpcBackend; fixturePassphrase: stri
     const fixture = installFixture(fixtureOptionsFromUrl(location.search));
     window.__dwFixture = fixture;
     const backend = new IpcBackend("fixture", () => fixture.now, fixture.locale);
-    // The fixture's phone has its biometric unlock on (`?biometrics=1`), through the vault's own
-    // commands as on a phone, before the lock gate (closed at start) wraps the backend; a scenario
-    // without an encrypted vault has none.
-    if (device.info.capabilities.biometrics) {
-      try {
-        const grant = await backend.authorize({ kind: "changeCredential" }, null, { kind: "passphrase", passphrase: fixture.world.passphrase });
-        await backend.enrollBiometricUnlock(grant.id);
-      } catch {
-        // Nothing to enrol in this scenario.
-      }
-    }
+    // The fixture's phone and its wallet kind (device-protected, passphrase, biometric) are the
+    // world's own (fixture/phone.ts).
     return { backend: guardWhileLocked(backend), fixturePassphrase: fixture.world.passphrase };
   }
   throw new Error("this page runs only inside the DashPay Desktop app");

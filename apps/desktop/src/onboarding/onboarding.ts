@@ -107,6 +107,7 @@ export class OnboardingModel extends Model {
   options: RestoreOptions = { birthHeight: null, coreCompat: false };
   /** The user said a phrase that passes only Dash Core's weak checksum came from Dash Core. */
   coreConfirmed = false;
+  #optionsInline = false;
   #coreCompatChosen = false;
 
   walletId: string | null = null;
@@ -347,7 +348,24 @@ export class OnboardingModel extends Model {
 
   continueRestore() {
     if (this.step !== "restorePhrase" || !this.canContinueRestore) return;
+    this.#optionsInline = false;
     this.#go("restoreOptions");
+  }
+
+  /** A phone's one-screen restore: the options were on the phrase's screen (under Advanced), so
+   * Continue goes on as Restore on the options step would, and Back skips that step. */
+  async continueRestoreWithOptions() {
+    if (this.step !== "restorePhrase" || !this.canContinueRestore) return;
+    this.#go("restoreOptions");
+    this.#optionsInline = true;
+    await this.finishRestore();
+    // Refused there (a birth date in the future): back on the phrase's screen, which shows why.
+    if ((this.step as OnboardingStep) === "restoreOptions") this.#go("restorePhrase");
+  }
+
+  /** The restore options were shown on the phrase's screen. */
+  get optionsInline(): boolean {
+    return this.#optionsInline;
   }
 
   /** The BIP39 passphrase ("25th word"); empty means none. */
@@ -440,7 +458,7 @@ export class OnboardingModel extends Model {
         else this.cancel();
         return;
       case "choosePassphrase":
-        if (this.flow === "restore") this.#go("restoreOptions");
+        if (this.flow === "restore") this.#go(this.#optionsStep);
         else if (this.flow === "file") {
           this.#fileInputs = null;
           this.#go("restoreFile");
@@ -451,13 +469,13 @@ export class OnboardingModel extends Model {
           this.#fileInputs = null;
           this.#go("restoreFile");
         }
-        else if (this.#afterUnlock === "finish" && this.flow === "restore") this.#go("restoreOptions");
+        else if (this.#afterUnlock === "finish" && this.flow === "restore") this.#go(this.#optionsStep);
         else if (this.#afterUnlock === "finish") this.#showPhrase();
         else this.cancel();
         return;
       case "failed":
         if (!this.#activePhrase) this.cancel();
-        else if (this.flow === "restore") this.#go("restoreOptions");
+        else if (this.flow === "restore") this.#go(this.#optionsStep);
         else this.#showPhrase();
         return;
       default:
@@ -663,6 +681,11 @@ export class OnboardingModel extends Model {
       [out[i], out[j]] = [out[j], out[i]];
     }
     return out;
+  }
+
+  /** Where Back from after the restore options goes: their own step, or the phrase's screen. */
+  get #optionsStep(): OnboardingStep {
+    return this.#optionsInline ? "restorePhrase" : "restoreOptions";
   }
 
   #go(step: OnboardingStep) {

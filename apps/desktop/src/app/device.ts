@@ -125,8 +125,10 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
   const forced = params.get("device");
   const os = forced === "ios" || forced === "android" ? forced : osFromAgent(agent, nav?.maxTouchPoints ?? 0);
   const mobile = os === "ios" || os === "android";
-  // The fixture build can offer the biometric unlock (`?biometrics=1`) to show its button.
-  const biometrics = mobile && params.get("biometrics") === "1";
+  // The fixture build's phone has Face ID or a fingerprint unless `?phoneLock=passcode|none` says
+  // it has only a passcode or no lock (fixture/phone.ts); `?biometrics=1` keeps them on.
+  const phoneLock = params.get("phoneLock");
+  const biometrics = mobile && forced !== null && (phoneLock === null || phoneLock === "biometric" || params.get("biometrics") === "1");
   // The fixture build can set the OS text size (`?textScale=1.3`).
   const textScale = Number(params.get("textScale"));
   return {
@@ -201,6 +203,8 @@ function markDocument(info: DeviceInfo) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   root.dataset.os = info.os;
+  // A phone's app switcher and accessibility tools read the page title: the phone app's name.
+  if (info.mobile) document.title = "DashPay";
   if (info.textScale && info.textScale !== 1) root.style.setProperty("--compact-text-scale", String(info.textScale));
   else root.style.removeProperty("--compact-text-scale");
 }

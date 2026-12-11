@@ -2,8 +2,8 @@ import { expect, type Page } from "@playwright/test";
 import { fixtureUrl, fontsReady, type Theme } from "../helpers";
 
 /** Opens the fixture app in the phone layout and waits for the shell (or onboarding). */
-export async function openPhone(page: Page, scenario = "funded", theme: Theme = "light", extra = "") {
-  await page.goto(fixtureUrl(scenario, theme, `&device=ios${extra}`));
+export async function openPhone(page: Page, scenario = "funded", theme: Theme = "light", extra = "", os: "ios" | "android" = "ios") {
+  await page.goto(fixtureUrl(scenario, theme, `&device=${os}${extra}`));
   await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
   await page.locator('[data-testid="compact-topbar"], [data-testid="onboarding"], [data-testid="lock-screen"]').first().waitFor();
 }

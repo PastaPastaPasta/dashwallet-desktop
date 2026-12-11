@@ -377,12 +377,25 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
   },
   security: {
     encryption: "Wallet encryption",
+    "encryption@mobile": "Protection",
+    /** A phone's one line on what protects the wallet. `method`: "Face ID", "fingerprint". */
+    protectedBy: {
+      device: "Protected by {method} and your phone's screen lock",
+      "device@ios": "Protected by {method} and your iPhone passcode",
+      screenLock: "Protected by your phone's screen lock",
+      "screenLock@ios": "Protected by your iPhone passcode",
+      passphrase: "Protected by your passphrase",
+      passphraseAnd: "Protected by your passphrase and {method}",
+      nothing: "Not protected: anyone who can use this phone can spend",
+    },
     status: "Status",
     encrypted: "Encrypted",
     notEncrypted: "Not encrypted",
     deviceProtected: "Protected by this phone's lock",
-    deviceHint: "Your fingerprint, face or screen lock unlocks this wallet. A passphrase protects it even from someone who knows this phone's PIN.",
+    deviceHint: "A passphrase also protects it from someone who knows your screen lock.",
+    "deviceHint@ios": "A passphrase also protects it from someone who knows your passcode.",
     addPassphrase: "Add a passphrase…",
+    "addPassphrase@mobile": "Add a passphrase",
     addPassphraseTitle: "Add a passphrase",
     addPassphraseText: "From now on, the wallet asks for this passphrase instead of your fingerprint or screen lock.",
     passphraseAdded: "The wallet is now protected by your passphrase.",
@@ -391,8 +404,11 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     encryptHint: "Anyone who can use this computer can spend from this wallet. Encrypt it with a passphrase.",
     "encryptHint@mobile": "Anyone who can use this device can spend from this wallet. Encrypt it with a passphrase.",
     encrypt: "Encrypt wallet…",
+    "encrypt@mobile": "Encrypt wallet",
     change: "Change passphrase…",
+    "change@mobile": "Change passphrase",
     showPhrase: "Show recovery phrase…",
+    "showPhrase@mobile": "Show recovery phrase",
     forgot: "Forgot passphrase?",
     /** dash-qt `AskPassphraseDialog` after `encryptWallet`, then the lock that follows. */
     encryptedLocked:
@@ -417,7 +433,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     "quickUnlockWhy@ios": "Face ID and Touch ID are coming soon.",
     /** A phone's biometric unlock switch (its name is the lock screen's, lock.biometric). */
     biometric: {
-      hint: "Open the wallet without typing your passphrase. It still asks for your passphrase at least once a week and before showing your recovery phrase. Your passphrase always works too.",
+      hint: "Open the wallet without typing. Your passphrase is still asked once a week and before your recovery phrase is shown.",
       needsEncryption: "Encrypt the wallet with a passphrase first.",
       confirm: "Enter your passphrase, then confirm with your fingerprint or face. Your passphrase is not stored on this phone.",
       turnOn: "Turn on",
@@ -425,8 +441,12 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     },
     autoLock: "Lock automatically after",
     autoLockHint: "Counts from the last key press, click or scroll in this window.",
-    "autoLockHint@mobile": "Counts from the last tap, key press or scroll in the app.",
+    "autoLockHint@mobile": "Counts from the last time you used the app, in front or in the background.",
+    /** "Immediately" (a phone's). */
+    autoLockLeaveHint: "Locks as soon as you leave the app.",
     never: "Never",
+    /** A phone's Auto-Lock choice: as soon as the app leaves the screen. */
+    immediately: "Immediately",
     /** `amount` is `count` as written, ungrouped. */
     seconds: { one: "{amount} second", other: "{amount} seconds" },
     minutes: { one: "{amount} minute", other: "{amount} minutes" },
@@ -438,6 +458,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     payments: "Payments",
     requireAuthentication: "Ask for my passphrase for every payment",
     requireAuthenticationHint: "Every payment asks for the passphrase, even just after you unlock.",
+    /** A device-protected wallet's: `method` is "Face ID", "fingerprint", "passcode". */
+    requireDevice: "Confirm every payment with {method}",
+    requireDeviceHint: "Every payment asks for {method}, even just after you unlock.",
+    turnOnDeviceText: "Turn on: every payment asks for {method}.",
     signingWindowHint:
       "For 5 minutes after you unlock, payments can add up to the spending limit without asking again. A total over the limit still asks. Locking, sleep and quitting end it.",
     turnOnText: "Turn on: every payment asks for the passphrase.",
@@ -447,8 +471,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     spendLimit: "Spending limit",
     spendLimitHint:
       "The total payments can add up to during those 5 minutes. Touch ID, when available, checks each payment against this limit on its own, not a running total.",
-    "spendLimitHint@mobile":
-      "The total payments can add up to during those 5 minutes. Biometric unlock, when available, checks each payment against this limit on its own, not a running total.",
+    "spendLimitHint@mobile": "How much payments can add up to in those 5 minutes.",
     /** A spending limit: `amount` is a number of DASH. */
     dash: "{amount} DASH",
     duffs: "{amount} duffs",
@@ -471,6 +494,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     wipeHint: "Removes every wallet of this network from this computer.",
     "wipeHint@mobile": "Removes every wallet of this network from this device.",
     wipe: "Wipe wallet…",
+    "wipe@mobile": "Wipe wallet",
     /** IOS-009 "Delete All Wallets?". */
     wipeTitle: "Delete all wallet data?",
     wipeMessage:

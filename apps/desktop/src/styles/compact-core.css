@@ -617,9 +617,10 @@
 
 /* ------------------------------------------------------------------ lock screen */
 
-/* The phone's lock screen: brand and wallet at the top, the passphrase in the middle, Unlock (and
-   the biometric unlock) at the foot, above the keyboard while it is up. The entry block is one
-   region a keypad can replace. */
+/* The phone's lock screen: the brand at the top; over a wallet the phone's prompt opens, one
+   Unlock button low in the column; over a passphrase, the field with Unlock right under it, above
+   the keyboard; Quick Receive and Scan to Pay in the thumb zone at the foot. "For mixing only" is
+   a window's (a phone keeps mixing under CoinJoin's own setting). */
 [data-layout="compact"] .lock-screen {
   bottom: var(--keyboard-inset, 0px);
   display: block;
@@ -635,7 +636,7 @@
   max-width: 440px;
   min-height: 100%;
   margin-inline: auto;
-  padding: calc(var(--safe-top) + var(--dw-space-xxl)) var(--compact-gutter-end) calc(var(--safe-bottom) + var(--dw-space-l)) var(--compact-gutter-start);
+  padding: calc(var(--safe-top) + var(--dw-space-xxl)) var(--compact-gutter-end) calc(var(--safe-bottom) + var(--dw-space-m)) var(--compact-gutter-start);
 }
 
 [data-layout="compact"] .lock-column > :is(.lock-logo, .network-capsule) {
@@ -643,6 +644,8 @@
 }
 
 [data-layout="compact"] .lock-logo {
+  width: 148px;
+  height: 40px;
   margin-bottom: var(--dw-space-xs);
 }
 
@@ -650,15 +653,46 @@
   margin-top: var(--dw-space-xxl);
 }
 
+/* Over a wallet the phone's prompt opens: its emblem and the greeting in the middle of the screen. */
+[data-layout="compact"] .lock-hero {
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 104px;
+  height: 104px;
+  margin-top: var(--dw-space-xxl);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dw-role-text-on-hero) 12%, transparent);
+}
+
+[data-layout="compact"] .lock-hero + .lock-title {
+  margin-top: var(--dw-space-l);
+}
+
+[data-layout="compact"] .lock-hero-glyph {
+  width: 56px;
+  height: 56px;
+  fill: none;
+  stroke: var(--dw-role-text-on-hero);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 [data-layout="compact"] .lock-prompt {
-  margin-bottom: var(--dw-space-l);
+  margin-bottom: var(--dw-space-s);
 }
 
 [data-layout="compact"] .lock-form {
   position: relative;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   gap: var(--dw-space-s);
-  margin-top: 0;
+  margin-top: var(--dw-space-s);
+}
+
+/* No field: the button sits low, near the thumb. */
+[data-layout="compact"] .lock-form:not([data-typing]) {
+  margin-top: auto;
 }
 
 [data-layout="compact"] .lock-field {
@@ -689,18 +723,18 @@
 }
 
 [data-layout="compact"] .lock-check {
-  min-height: var(--compact-tap);
+  display: none;
 }
 
-[data-layout="compact"] .lock-form > [data-testid="lock-submit"] {
-  margin-top: auto;
+[data-layout="compact"] .lock-error:empty {
+  min-height: 0;
 }
 
 [data-layout="compact"] .lock-form .dash-button-large {
   min-height: 52px;
 }
 
-[data-layout="compact"] [data-testid="lock-biometric"] {
+[data-layout="compact"] :is([data-testid="lock-biometric"], [data-testid="lock-device"]) {
   gap: var(--dw-space-s);
 }
 
@@ -714,7 +748,7 @@
   stroke-linejoin: round;
 }
 
-/* Forgot passphrase and Quick Receive: two quiet text buttons side by side under the actions. */
+/* Forgot passphrase (and "Use passphrase instead"): quiet text buttons. */
 [data-layout="compact"] .lock-links {
   display: flex;
   flex-wrap: wrap;
@@ -722,7 +756,7 @@
   gap: var(--dw-space-xs) var(--dw-space-l);
 }
 
-[data-layout="compact"] .lock-links > .dash-button-tintedWhite {
+[data-layout="compact"] :is(.lock-links, .lock-form) > .dash-button-tintedWhite:not(.dash-button-large) {
   min-height: var(--compact-tap);
   background: transparent;
   box-shadow: none;
@@ -732,8 +766,56 @@
   text-align: center;
 }
 
-/* While the keyboard is up the brand steps aside, so the field and Unlock keep the room. */
-[data-layout="compact"][style*="--keyboard-inset"] .lock-column > :is(.lock-logo, .network-capsule) {
+/* Quick Receive and Scan to Pay: two tiles in the thumb zone, as the official wallets have them. */
+[data-layout="compact"] .lock-quick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--dw-space-s);
+  margin-top: var(--dw-space-l);
+}
+
+[data-layout="compact"] .lock-column:has(.lock-form[data-typing]) .lock-quick {
+  margin-top: auto;
+}
+
+[data-layout="compact"] .lock-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-xs);
+  min-height: 76px;
+  padding: var(--dw-space-s);
+  border: 0;
+  border-radius: var(--dw-radius-card);
+  background: color-mix(in srgb, var(--dw-role-text-on-hero) 12%, transparent);
+  color: var(--dw-role-text-on-hero);
+  font: inherit;
+  font-size: var(--dw-type-subhead-size);
+  font-weight: 500;
+  line-height: var(--dw-type-subhead-line);
+}
+
+[data-layout="compact"] .lock-tile:active {
+  background: color-mix(in srgb, var(--dw-role-text-on-hero) 20%, transparent);
+}
+
+[data-layout="compact"] .lock-tile:disabled {
+  opacity: 0.5;
+}
+
+[data-layout="compact"] .lock-tile-glyph {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* While the keyboard is up the brand and the tiles step aside, so the field and Unlock keep the room. */
+[data-layout="compact"][style*="--keyboard-inset"] :is(.lock-column > .lock-logo, .lock-column > .network-capsule, .lock-quick) {
   display: none;
 }
 
@@ -1013,6 +1095,85 @@
 [data-layout="compact"] .onboarding-advanced > summary {
   min-height: var(--compact-tap);
   align-content: center;
+}
+
+/* A phone's first welcome is a brand screen: hero blue edge to edge, the Dash mark on a white coin,
+   the promise in one line, Create in white and "I already have a wallet" beside it. The network
+   and the rarer ways in wait under Advanced options. */
+[data-layout="compact"] .onboarding[data-hero] {
+  background: var(--dw-role-hero);
+  color: var(--dw-role-text-on-hero);
+}
+
+[data-layout="compact"] .onboarding[data-hero] .onboarding-panel {
+  background: transparent;
+}
+
+[data-layout="compact"] .onboarding[data-hero] .onboarding-logo {
+  background-color: var(--dw-role-text-on-hero);
+}
+
+[data-layout="compact"] .onboarding[data-hero] .welcome-art {
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  background: var(--dw-role-text-on-hero);
+  box-shadow: 0 0 0 14px color-mix(in srgb, var(--dw-role-text-on-hero) 12%, transparent), 0 0 0 30px color-mix(in srgb, var(--dw-role-text-on-hero) 6%, transparent);
+  color: var(--dw-role-hero);
+  font-size: 30px;
+}
+
+[data-layout="compact"] .onboarding[data-hero] .welcome-art + .onboarding-title {
+  margin-top: var(--dw-space-xxl);
+}
+
+[data-layout="compact"] .onboarding[data-hero] :is(.onboarding-title, .onboarding-advanced, .onboarding-advanced .check-row, .network-picker) {
+  color: var(--dw-role-text-on-hero);
+}
+
+[data-layout="compact"] .onboarding[data-hero] .welcome-tagline {
+  color: color-mix(in srgb, var(--dw-role-text-on-hero) calc(var(--dw-opacity-hero-secondary-text) * 100%), transparent);
+}
+
+[data-layout="compact"] .onboarding[data-hero] .onboarding-advanced > summary,
+[data-layout="compact"] .onboarding[data-hero] .onboarding-advanced :is(.form-hint, .settings-hint, p) {
+  color: color-mix(in srgb, var(--dw-role-text-on-hero) calc(var(--dw-opacity-hero-secondary-text) * 100%), transparent);
+}
+
+[data-layout="compact"] .onboarding[data-hero] [data-testid="onboarding-create"]:not(:disabled) {
+  background: var(--dw-c-button-filled-white-background);
+  color: var(--dw-c-button-filled-white-content);
+}
+
+[data-layout="compact"] .onboarding[data-hero] :is([data-testid="onboarding-restore"], [data-testid="onboarding-restore-file"]):not(:disabled) {
+  background: var(--dw-c-white-alpha10);
+  box-shadow: inset 0 0 0 1px var(--dw-c-white-alpha20);
+  color: var(--dw-c-button-plain-white-content);
+}
+
+/* Protect your wallet: the phone's unlock method as the step's emblem, the two choices at the foot. */
+[data-layout="compact"] .onboarding-protect-art {
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 104px;
+  height: 104px;
+  margin-top: auto;
+  border-radius: 50%;
+  background: var(--dw-role-accent-tint);
+}
+
+[data-layout="compact"] .onboarding-protect-art .lock-hero-glyph {
+  stroke: var(--dw-role-accent);
+}
+
+[data-layout="compact"] .onboarding-protect-art ~ :is(.onboarding-title, .onboarding-text, .onboarding-note, .form-problem) {
+  text-align: center;
+}
+
+[data-layout="compact"] .onboarding-protect-art ~ .onboarding-actions {
+  gap: var(--dw-space-s);
+  margin-top: auto;
 }
 
 /* The phrase: two columns of numbered words on cards that never move, large enough to copy by hand. */
