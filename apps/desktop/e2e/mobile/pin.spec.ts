@@ -123,6 +123,32 @@ test.describe("lock screen", () => {
     await expect(page.getByTestId("lock-forgot")).toHaveText("Restore with recovery phrase");
   });
 
+  test("Forgot PIN: the recovery phrase, then a new PIN twice; the new PIN opens the wallet", async ({ page }) => {
+    await lockToPad(page, "&unlock=pin-nobio");
+    await page.getByTestId("lock-forgot").tap();
+    await page.getByTestId("forgot-passphrase").waitFor();
+    await page.locator('[data-testid="forgot-wallet"], [data-testid="forgot-accept"], [data-testid="forgot-phrase-input"]').first().waitFor();
+    if (await page.getByTestId("forgot-wallet").count()) await page.getByTestId("forgot-wallet").first().tap();
+    if (await page.getByTestId("forgot-accept").count()) await page.getByTestId("forgot-accept").tap();
+    await page.getByTestId("forgot-phrase-input").fill(MAIN_PHRASE);
+    await page.getByTestId("forgot-continue").tap();
+    await expect(page.getByTestId("forgot-pin-keys")).toBeVisible();
+    await expect(page.getByTestId("forgot-new-new")).toHaveCount(0);
+    await enterPin(page, "forgot-pin", "246810");
+    await enterPin(page, "forgot-pin", "246811");
+    await expect(page.getByTestId("forgot-pin-status")).toHaveText("Doesn't match");
+    await enterPin(page, "forgot-pin", "246810");
+    await page.getByTestId("forgot-done").waitFor({ timeout: 15_000 });
+    expect(await world<boolean>(page, "phone.pin")).toBe(true);
+    await page.getByTestId("forgot-close").tap();
+    await expect(page.getByTestId("forgot-passphrase")).toHaveCount(0);
+    await lockedOrLock(page);
+    await enterPin(page, "lock-pin", PIN);
+    await expect(dots(page, "lock-pin")).toHaveClass(/is-shaking/);
+    await enterPin(page, "lock-pin", "246810");
+    await home(page);
+  });
+
   test("Quick Receive and Scan to pay sit above the pad, apart from it, on a small phone", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 640 });
     await lockToPad(page);
@@ -299,6 +325,77 @@ test.describe("credential prompts", () => {
     await enterPin(page, "recovery-passphrase-pin", PIN);
     await expect(page.getByTestId("recovery-words")).toBeVisible();
     expect(await prompts(page)).toBe(before);
+  });
+});
+
+/** An open wallet one wrong PIN from losing it: seven failures and no wait. */
+async function lastAttempt(page: Page, extra = "") {
+  await openPhone(page, "funded", "light", `&unlock=pin-nobio&pinFailed=7${extra}`);
+  await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
+}
+
+test.describe("PIN in sheets", () => {
+  test("the last wrong PIN in a sheet leaves only the recovery phrase", async ({ page }) => {
+    await lastAttempt(page);
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-security-recovery-phrase").tap();
+    await enterPin(page, "recovery-passphrase-pin", "000000");
+    await expect(page.getByTestId("recovery-passphrase-gone")).toBeVisible();
+    await expect(page.getByTestId("recovery-passphrase-pin-keys")).toHaveCount(0);
+    await expect(page.getByTestId("recovery-words")).toHaveCount(0);
+    await page.getByTestId("recovery-passphrase-restore").tap();
+    await expect(page.getByTestId("forgot-passphrase")).toBeVisible();
+  });
+
+  test("Change PIN's last wrong PIN closes onto the recovery phrase", async ({ page }) => {
+    await lastAttempt(page);
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-change-pin").tap();
+    await enterPin(page, "settings-pin", "000000");
+    await expect(page.getByTestId("settings-pin-gone")).toBeVisible();
+    await expect(page.getByTestId("settings-pin-keys")).toHaveCount(0);
+    await page.getByTestId("settings-pin-restore").tap();
+    await expect(page.getByTestId("settings-pin-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("forgot-passphrase")).toBeVisible();
+  });
+
+  test("a refused Change PIN asks for the new PIN again; the old PIN still opens the wallet", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio&fail=change_passphrase:none");
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-change-pin").tap();
+    await enterPin(page, "settings-pin", PIN);
+    await enterPin(page, "settings-pin", "246810");
+    await enterPin(page, "settings-pin", "246810");
+    await expect(page.getByTestId("settings-pin-sheet")).toContainText("New PIN");
+    await expect(page.getByTestId("settings-pin-status")).not.toBeEmpty();
+    await expect(page.getByTestId("settings-pin-key-1")).toBeEnabled();
+    await page.getByTestId("settings-pin-sheet").locator(".sheet-close").tap();
+    await lockedOrLock(page);
+    await enterPin(page, "lock-pin", PIN);
+    await home(page);
+  });
+
+  test("a vote's PIN is held until Send: Delete drops it", async ({ page }) => {
+    await openPhone(page, "governance", "light", "&prompt=cancel");
+    await fromMore(page, "masternodes");
+    await page.getByTestId("masternodes-tabs-governance").tap();
+    await page.getByTestId("proposal-row-dash-incubator-nov").tap();
+    await page.getByTestId("proposal-vote").tap();
+    await page.getByTestId("vote-sheet").waitFor();
+    await page.getByTestId("vote-outcome-yes").tap();
+    await page.getByTestId("vote-send").tap();
+    await expect(page.getByTestId("vote-pin-keys")).toBeVisible();
+    await enterPin(page, "vote-pin", PIN);
+    await expect(dots(page, "vote-pin")).toHaveAttribute("data-count", "6");
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize").length)).toBe(1);
+    await page.getByTestId("vote-pin-delete").tap();
+    // The pad handed the whole PIN on: Delete drops all of it, and it is typed again.
+    await expect(dots(page, "vote-pin")).toHaveAttribute("data-count", "0");
+    await page.getByTestId("vote-send").tap();
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize").length)).toBe(1);
+    await enterPin(page, "vote-pin", PIN);
+    await page.getByTestId("vote-send").tap();
+    await expect(page.getByTestId("vote-result-title")).toBeVisible({ timeout: 15_000 });
   });
 });
 

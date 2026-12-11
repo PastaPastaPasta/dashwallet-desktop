@@ -57,6 +57,11 @@ export class IpcBackend implements Backend {
     private readonly baseLocale: string | undefined = undefined,
   ) {}
 
+  /** Only the fixture build makes PIN wallets until the native lane's PIN commands land. */
+  get pinSupported(): boolean {
+    return this.kind === "fixture";
+  }
+
   /** A PIN flow: `app.pin_unavailable` in the app until the native lane's PIN commands land; the
    * fixture build's phone takes the PIN marker in its passphrase commands (src/fixture/phone.ts). */
   #pin<T>(fixture: () => Promise<T>): Promise<T> {
@@ -107,9 +112,11 @@ export class IpcBackend implements Backend {
   removeBiometricUnlock = () => cmd.removeBiometricUnlock();
   setPinBiometric = (pin: string, on: boolean): Promise<DeviceUnlockStatus> =>
     this.#pin(async () => {
-      if (!on) return cmd.removeBiometricUnlock();
+      // Both ways take the PIN itself, under its counter.
       const grant = await cmd.authorize({ kind: "changeCredential" }, null, engineCredential({ kind: "passphrase", passphrase: pin }));
-      return cmd.enrollBiometricUnlock(grant.id, devicePrompt("biometricEnroll"));
+      if (on) return cmd.enrollBiometricUnlock(grant.id, devicePrompt("biometricEnroll"));
+      await cmd.revokeGrant(grant.id).catch(() => null);
+      return cmd.removeBiometricUnlock();
     });
   generateMnemonic = (wordCount: number) => cmd.generateMnemonic(wordCount, "english");
   checkMnemonic = cmd.checkMnemonic;

@@ -406,6 +406,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       isSet: "PIN set",
       passphraseSet: "Passphrase set",
       confirmEvery: "Confirm every payment",
+      turnOnText: "Turn on: every payment asks for your PIN.",
     },
     status: "Status",
     encrypted: "Encrypted",

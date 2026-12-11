@@ -11,6 +11,7 @@ import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import { biometricMethod, useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { isPinWallet, pinCredential } from "../app/pin";
 import { device as host } from "../app/device";
+import { ui } from "../app/ui";
 import { DashButton } from "./basics";
 import { PinPadView, useCountdown, usePinEntry, type PinBiometricKey } from "./PinPad";
 
@@ -118,6 +119,30 @@ export function useBiometricKey(onPress: () => void): PinBiometricKey {
   return { label: t(`lock.method.${method}`), kind: method === "faceId" || method === "face" ? "face" : "fingerprint", onPress };
 }
 
+/** The last attempt failed: the PIN is gone, and only the recovery phrase opens the wallet now. */
+export function PinGone({ testId, onRestore }: { testId: string; onRestore?: () => void }) {
+  const t = useT();
+  return (
+    <div className="secret-form" data-testid={`${testId}-form`} data-pin>
+      <p className="form-problem" role="alert" data-testid={`${testId}-gone`}>
+        {t("onboarding.failure.app.pin_destroyed")}
+      </p>
+      <DashButton
+        variant="filledBlue"
+        size="large"
+        fill
+        data-testid={`${testId}-restore`}
+        onClick={() => {
+          onRestore?.();
+          ui.set({ forgotPassphrase: true });
+        }}
+      >
+        {t("lock.device.restore")}
+      </DashButton>
+    </div>
+  );
+}
+
 /** A PIN wallet's credential (briefs/pin-unlock.md): its biometric when it is on and `pinOnly` is
  * not set, with the pad once the prompt is cancelled or fails; else the pad. A wait is a countdown
  * and the pad stays put; the digits never leave the pad but as the credential marker. */
@@ -173,6 +198,7 @@ export function PinPrompt({
   const retryAt = useMemo(() => (waitSecs ? Date.now() + waitSecs * 1000 : null), [waitSecs]);
   const countdown = useCountdown(retryAt);
   const entry = usePinEntry({ onComplete: submitPin, disabled: disabled || busy || countdown !== null, active: padShown });
+  if (status?.keyLost) return <PinGone testId={testId} />;
   if (!padShown)
     return (
       <div className="secret-form" data-testid={`${testId}-form`} data-pin>
@@ -192,7 +218,8 @@ export function PinPrompt({
         entry={entry}
         disabled={disabled || busy || countdown !== null}
         biometric={bio ? key : null}
-        status={countdown ?? error}
+        status={error}
+        countdown={countdown}
       />
     </div>
   );
@@ -263,8 +290,9 @@ export function PassphrasePrompt({
           type="password"
           autoComplete="current-password"
           data-testid={`${testId}-field`}
-          // A disabled field cannot take focus: the sheet's first enabled control does.
-          data-autofocus={!disabled || undefined}
+          // A disabled field cannot take focus: the sheet's first enabled control does. A phone's field
+          // waits for a tap (iOS takes no keys into a field a script focused).
+          data-autofocus={(!disabled && !host.info.mobile) || undefined}
           value={text}
           disabled={disabled}
           aria-invalid={error ? true : undefined}

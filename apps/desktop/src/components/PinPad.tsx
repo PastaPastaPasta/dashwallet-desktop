@@ -202,6 +202,7 @@ export function PinPad({
   active = true,
   biometric,
   status,
+  countdown,
 }: {
   title: ReactNode;
   testId: string;
@@ -209,11 +210,13 @@ export function PinPad({
   disabled?: boolean;
   active?: boolean;
   biometric?: PinBiometricKey | null;
-  /** One line under the dots (a wrong PIN, a wait); its height is kept when empty. */
+  /** One line under the dots (a wrong PIN); its height is kept when empty. */
   status?: ReactNode;
+  /** A wait's countdown, shown in that line in place of `status` and never announced each second. */
+  countdown?: string | null;
 }) {
   const entry = usePinEntry({ onComplete, disabled, active });
-  return <PinPadView title={title} testId={testId} entry={entry} disabled={disabled} biometric={biometric} status={status} />;
+  return <PinPadView title={title} testId={testId} entry={entry} disabled={disabled} biometric={biometric} status={status} countdown={countdown} />;
 }
 
 /** `PinPad`'s drawing, for a caller that keeps the entry itself. */
@@ -224,6 +227,7 @@ export function PinPadView({
   disabled = false,
   biometric,
   status,
+  countdown,
 }: {
   /** The pad's own heading; leave it out where the screen's title says it. */
   title?: ReactNode;
@@ -232,16 +236,67 @@ export function PinPadView({
   disabled?: boolean;
   biometric?: PinBiometricKey | null;
   status?: ReactNode;
+  /** A wait's countdown: in the status line, but not a live region (it would be read every second). */
+  countdown?: string | null;
 }) {
   return (
     <div className="pin-pad" data-testid={testId}>
       {title !== undefined && <h2 className="pin-title">{title}</h2>}
       <PinDots entry={entry} testId={testId} />
-      <p className="pin-status" role="alert" data-testid={`${testId}-status`}>
-        {status}
-      </p>
+      <PinStatus testId={`${testId}-status`} status={status} countdown={countdown} />
       <PinKeys entry={entry} disabled={disabled} biometric={biometric} testId={testId} />
     </div>
+  );
+}
+
+/** A new PIN in a sheet: Set a PIN, then Confirm PIN; the first entry waits in a ref, and a
+ * mismatch shakes and asks the confirmation again. `onPin` gets the PIN once both agree. */
+export function NewPin({ testId, error, busy = false, onPin }: { testId: string; error?: string | null; busy?: boolean; onPin: (pin: string) => void | Promise<void> }) {
+  const t = useT();
+  const first = useRef<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [mismatch, setMismatch] = useState(false);
+  useEffect(() => () => void (first.current = null), []);
+  const entry = usePinEntry({
+    disabled: busy,
+    onComplete: async (pin) => {
+      if (first.current === null) {
+        first.current = pin;
+        setMismatch(false);
+        setConfirming(true);
+        return true;
+      }
+      if (pin !== first.current) {
+        setMismatch(true);
+        return false;
+      }
+      first.current = null;
+      await onPin(pin);
+      return true;
+    },
+  });
+  return (
+    <PinPadView
+      title={confirming ? t("lock.pin.confirm") : t("lock.pin.set")}
+      testId={testId}
+      entry={entry}
+      disabled={busy}
+      status={mismatch ? t("lock.pin.mismatch") : error}
+    />
+  );
+}
+
+/** The line under the dots: a refusal, announced once, or a wait's countdown, a timer a screen
+ * reader does not read out each second. Its height is kept when empty. */
+export function PinStatus({ testId, status, countdown }: { testId: string; status?: ReactNode; countdown?: string | null }) {
+  return countdown ? (
+    <p className="pin-status" role="timer" data-testid={testId}>
+      {countdown}
+    </p>
+  ) : (
+    <p className="pin-status" role="alert" data-testid={testId}>
+      {status}
+    </p>
   );
 }
 

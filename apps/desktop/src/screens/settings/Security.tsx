@@ -67,10 +67,11 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
       device.haptic("success");
       setAsking(false);
     }
-    return ok;
+    // A cancelled system prompt after the right PIN is no wrong PIN: the pad does not shake.
+    return ok || lock.code === "app.device_unlock_cancelled";
   };
-  const turnOn = async (passphrase: string) => {
-    if (pin) return void (await setWithPin(passphrase));
+  const turnOn = async (passphrase: string): Promise<boolean | void> => {
+    if (pin) return setWithPin(passphrase);
     if (!available) return;
     setProblem(null);
     let grant: string | null = null;
@@ -187,6 +188,8 @@ export function SecurityTab(_props: { walletId?: string | null }) {
   const canForget = encrypted && (status?.walletsWithSecrets.length ?? 0) > 0;
   // A PIN wallet (briefs/pin-unlock.md) is "protected" too, but by its PIN: not the phone's lock.
   const pinWallet = isPinWallet(useDeviceUnlock());
+  // Moving to a PIN needs a build that makes PIN wallets (the native lane's commands).
+  const pinSupported = useBackend().pinSupported === true;
   const deviceLock = useDeviceProtected() && !pinWallet;
   const mobile = device.info.mobile;
   const protection = useProtectionLine(encrypted);
@@ -236,7 +239,7 @@ export function SecurityTab(_props: { walletId?: string | null }) {
           )}
         </div>
         {/* A phone's other ways to protect the wallet: a PIN is the default, a passphrase advanced. */}
-        {mobile && encrypted && (
+        {mobile && encrypted && (pinWallet || pinSupported) && (
           <details className="settings-advanced" data-testid="settings-protection-advanced">
             <summary>{t("onboarding.advanced")}</summary>
             <DashButton
@@ -423,7 +426,13 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
           onClose={() => model.cancel()}
         >
           <p className="sheet-text">
-            {model.pending ? (deviceLock ? t("settings.security.turnOnDeviceText", { method }) : t("settings.security.turnOnText")) : t("settings.security.turnOffText")}
+            {model.pending
+              ? pinWallet
+                ? t("settings.security.pin.turnOnText")
+                : deviceLock
+                  ? t("settings.security.turnOnDeviceText", { method })
+                  : t("settings.security.turnOnText")
+              : t("settings.security.turnOffText")}
           </p>
           <PassphrasePrompt
             testId="settings-payment-auth-passphrase"

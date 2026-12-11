@@ -168,10 +168,17 @@ function CredentialPin({ c, busy, testId }: { c: Credential; busy: boolean; test
   useEffect(() => {
     if (c.passphrase === "") reset();
   }, [c.passphrase, reset]);
+  // Shake for a refusal made while this pad was up, not again when it mounts after one.
+  const seen = useRef(c.refusals);
   useEffect(() => {
-    if (c.refusals > 0) refuse();
+    if (c.refusals > seen.current) refuse();
+    seen.current = c.refusals;
   }, [c.refusals, refuse]);
-  const key = useBiometricKey(() => c.setPadShown(false));
+  const key = useBiometricKey(() => {
+    // Back to the biometric: a PIN held for the button goes.
+    c.setPassphrase("");
+    c.setPadShown(false);
+  });
   return (
     <PinPadView
       title={t("lock.pin.enter")}
@@ -179,7 +186,8 @@ function CredentialPin({ c, busy, testId }: { c: Credential; busy: boolean; test
       entry={entry}
       disabled={busy || c.waitSecs > 0}
       biometric={c.pinBiometric ? key : null}
-      status={c.waitSecs > 0 ? countdownText(c.waitSecs) : c.error}
+      status={c.error}
+      countdown={c.waitSecs > 0 ? countdownText(c.waitSecs) : null}
     />
   );
 }

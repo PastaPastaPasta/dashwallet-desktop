@@ -203,7 +203,7 @@ const SHOTS: Shot[] = [
   { name: "34-restore", scenario: "no-wallet", go: async (p) => void (await p.getByTestId("onboarding-restore").tap(), await p.getByTestId("restore-input").waitFor()) },
   { name: "35-more-join", scenario: "fiat", go: async (p) => void (await tab(p, "more"), await p.getByTestId("page-more").waitFor()) },
   { name: "36-lock-passphrase", scenario: "fiat", extra: "&unlock=passphrase", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-field").waitFor()) },
-  { name: "37-lock-cancelled", scenario: "funded", extra: "&prompt=cancel", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-error").filter({ hasText: /./ }).waitFor()) },
+  { name: "37-lock-cancelled", scenario: "funded", extra: "&prompt=cancel", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-pin-keys").waitFor()) },
 ];
 
 /** A phone's status bar and home indicator over the framed shots (the shell draws none in a

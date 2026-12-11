@@ -687,7 +687,8 @@ export function ConfirmSheet({
             entry={pinEntry}
             disabled={pinBlocked}
             biometric={pinBiometric ? biometricKey : null}
-            status={retryAt !== null ? countdownText(waitSecs) : error}
+            status={error}
+            countdown={retryAt !== null ? countdownText(waitSecs) : null}
           />
         )}
         {!policyKnown ? (
@@ -706,8 +707,9 @@ export function ConfirmSheet({
                 value={passphrase}
                 aria-invalid={!!error}
                 aria-describedby={[error && `${fieldId}-error`, waitSecs > 0 && `${fieldId}-wait`].filter(Boolean).join(" ") || undefined}
-                // Mounted once the policy is known, or when the engine asks for it: focus it then.
-                autoFocus
+                // Mounted once the policy is known, or when the engine asks for it: focus it then (not on
+                // a phone, whose field waits for a tap: iOS takes no keys into a field a script focused).
+                autoFocus={!host.info.mobile}
                 disabled={busy}
                 onChange={(e) => setPassphrase(e.target.value)}
               />

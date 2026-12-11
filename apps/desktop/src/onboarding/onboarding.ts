@@ -3,6 +3,7 @@
 // before the phrase and adds the wallet at the last correct chip; restore asks for it last.
 // Nothing is stored before the wallet is added, and the phrase is dropped once it is.
 
+import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import { isPinCredential, pinCredential } from "../app/pin";
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
@@ -263,6 +264,15 @@ export class OnboardingModel extends Model {
     this.passphraseError = null;
     if (offerBiometric) this.#go("biometricOffer");
     else await this.#exclusive(() => this.#afterPassphrase());
+  }
+
+  /** This phone's lock instead (docs/design/MOBILE-UNLOCK.md), where the build makes no PIN wallet
+   * yet: the vault's passphrase is a random secret the phone keeps behind its own prompt. */
+  async chooseDeviceLock() {
+    if (this.step !== "choosePassphrase" || this.busy) return;
+    this.#vaultPassphrase = DEVICE_CREDENTIAL;
+    this.#skipEncryption = false;
+    await this.#exclusive(() => this.#afterPassphrase());
   }
 
   /** The answer to "Use Face ID?": the wallet is made with it (or without), then the flow goes on. */

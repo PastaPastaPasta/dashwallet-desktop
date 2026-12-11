@@ -24,7 +24,7 @@ import { useT, type Translate } from "../i18n";
 import { LockModel } from "../onboarding/lock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import { isPinWallet, pinCredential } from "../app/pin";
-import { PinDots, PinKeys, useCountdown, usePinEntry } from "../components/PinPad";
+import { PinDots, PinKeys, PinStatus, useCountdown, usePinEntry } from "../components/PinPad";
 import { useBiometricKey } from "../components/passphrase";
 import { biometricMethod, unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, useUnlockMethodName, type UnlockMethod } from "../app/useDeviceUnlock";
 import { useModel } from "../onboarding/model";
@@ -267,7 +267,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     // After the last attempt the PIN and biometric are gone: only the recovery phrase opens it.
     const gone = model.disabled || deviceUnlock?.keyLost === true;
     // A wait is a countdown; a wrong PIN says only how many attempts are left, and only the last few.
-    const lineError = pinWait ?? (model.code === CANCELLED ? null : model.message);
+    const lineError = pinWait !== null || model.code === CANCELLED ? null : model.message;
     return (
       <div ref={root} className="lock-screen" role="dialog" aria-modal="true" aria-labelledby="lock-title" data-testid="lock-screen" data-unlock="pin" inert={covered}>
         <div className="pin-lock">
@@ -291,14 +291,12 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
                   {t("lock.pin.enter")}
                 </h1>
                 <PinDots entry={pinEntry} testId="lock-pin" />
-                {lineError === null && scanned ? (
+                {pinWait === null && lineError === null && scanned ? (
                   <p className="pin-status" aria-live="polite" data-testid={scanned.testId}>
                     {t(scanned.key)}
                   </p>
                 ) : (
-                  <p className="pin-status" role="alert" data-testid="lock-error">
-                    {lineError}
-                  </p>
+                  <PinStatus testId="lock-error" status={lineError} countdown={pinWait} />
                 )}
                 {model.canRecover && (
                   <button type="button" className="pin-lock-link" data-testid="lock-forgot" onClick={onForgot}>

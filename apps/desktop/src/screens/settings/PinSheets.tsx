@@ -10,7 +10,8 @@ import { useBackend } from "../../api/queries";
 import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { pinCredential } from "../../app/pin";
 import { device } from "../../app/device";
-import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
+import { useDeviceUnlock } from "../../app/useDeviceUnlock";
+import { NewPassphraseForm, PassphrasePrompt, PinGone } from "../../components/passphrase";
 import { PinPadView, useCountdown, usePinEntry } from "../../components/PinPad";
 import { Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
@@ -33,6 +34,7 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
   useModel(lock);
   useLockTimer(lock);
   useEffect(() => void lock.load(), [lock]);
+  const gone = useDeviceUnlock()?.keyLost === true || lock.disabled;
   const [step, setStep] = useState<Step>(FIRST[mode]);
   const [problem, setProblem] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
@@ -73,7 +75,9 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
     }
   };
 
+  const padStep = step === "currentPin" || step === "newPin" || step === "confirmPin";
   const entry = usePinEntry({
+    active: padStep,
     disabled: working || lock.working || lock.blocked,
     onComplete: async (pin) => {
       setProblem(null);
@@ -94,7 +98,10 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
         return false;
       }
       first.current = null;
-      return apply(pinCredential(pin));
+      // A refused change asks for the new PIN again from its first entry.
+      if (await apply(pinCredential(pin))) return true;
+      setStep("newPin");
+      return false;
     },
   });
 
@@ -103,7 +110,9 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
   const wait = useCountdown(lock.retryAt);
   return (
     <Sheet title={title} width="small" testId="settings-pin-sheet" focusKey={step} closable={!working && !lock.working} onClose={() => onClose(false)}>
-      {step === "currentPassphrase" ? (
+      {gone && step === "currentPin" ? (
+        <PinGone testId="settings-pin" onRestore={() => onClose(false)} />
+      ) : step === "currentPassphrase" ? (
         <PassphrasePrompt
           testId="settings-pin-current"
           error={lock.message}
@@ -138,7 +147,8 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (d
           testId="settings-pin"
           entry={entry}
           disabled={working || lock.working || lock.blocked}
-          status={wait ?? problem ?? lock.message}
+          status={problem ?? lock.message}
+          countdown={wait}
         />
       )}
     </Sheet>
