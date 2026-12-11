@@ -52,6 +52,8 @@ pub(super) struct Card {
     pub claim_code: Option<String>,
     pub claim_pin: Option<String>,
     pub claim_link: Option<String>,
+    #[serde(default, rename = "barcodelink", alias = "barcodeLink")]
+    pub barcode_link: Option<String>,
 }
 
 #[derive(Deserialize)]

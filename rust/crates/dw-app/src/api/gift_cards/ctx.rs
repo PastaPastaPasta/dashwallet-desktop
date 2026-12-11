@@ -207,6 +207,10 @@ pub(in crate::api) struct GiftCardResponse {
     pub card_pin: Option<String>,
     #[serde(default)]
     pub redeem_url: Option<String>,
+    #[serde(default)]
+    pub barcode_type: Option<String>,
+    #[serde(default)]
+    pub barcode_content: Option<String>,
     #[serde(default, deserialize_with = "opt_f64_or_string")]
     pub payment_fiat_amount: Option<f64>,
 }
@@ -512,6 +516,8 @@ mod tests {
             merchant_name: Some("Test".into()),
             card_number: None,
             card_pin: None,
+            barcode_type: None,
+            barcode_content: None,
             redeem_url: None,
             payment_fiat_amount: Some(25.0),
         };
@@ -591,6 +597,15 @@ mod tests {
         assert_eq!(resp.card_number.as_deref(), Some("CARD-999"));
         assert_eq!(resp.card_pin.as_deref(), Some("4321"));
         assert_eq!(resp.payment_fiat_amount, Some(25.0));
+    }
+
+    #[test]
+    fn gift_card_response_reads_the_barcode() {
+        let live = r#"{"id": "ord-2", "status": "fulfilled", "number": "6006", "barcodeType": "code128",
+            "barcodeContent": "60064912", "barcodeUrl": "https://example.invalid/b.png"}"#;
+        let resp: GiftCardResponse = serde_json::from_str(live).unwrap();
+        assert_eq!(resp.barcode_type.as_deref(), Some("code128"));
+        assert_eq!(resp.barcode_content.as_deref(), Some("60064912"));
     }
 
     #[test]

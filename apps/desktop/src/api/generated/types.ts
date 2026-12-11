@@ -145,6 +145,27 @@ count: number, catchUp: boolean, } | { "kind": "walletLoadChanged", network: str
 
 export type ArtifactOutcome = { artifact: string, outcome: FlowOutcomeName, };
 
+export type AtmFilter = "any" | "buy" | "sell";
+
+export type AtmKind = "buy" | "sell" | "buyAndSell";
+
+/**
+ * A page of ATMs.
+ */
+export type AtmPage = { items: Array<AtmSummary>,
+/**
+ * Every match, of which `items` is the page at `offset`.
+ */
+total: number, offset: number, };
+
+export type AtmQuery = { text: string, filter: AtmFilter, at: Coord | null,
+/**
+ * Only within this distance of `at` (kilometres, 1 to 500); `None` for anywhere.
+ */
+radiusKm: number | null, sort: ExploreSort, offset: number, limit: number, };
+
+export type AtmSummary = { id: number, name: string, manufacturer: string | null, kind: AtmKind, address: Array<string>, city: string | null, territory: string | null, postcode: string | null, coord: Coord, distanceKm: number | null, phone: string | null, hasWebsite: boolean, };
+
 export type AttachedKey = { role: AttachedKeyRoleName, keyId: string | null, check: KeyCheckName, };
 
 export type AttachedKeyRoleName = "owner" | "voting" | "payout";
@@ -305,6 +326,11 @@ heldUnvalued: number,
 heldAwaiting: boolean, };
 
 /**
+ * A barcode symbology a provider names for a card.
+ */
+export type BarcodeFormat = "code128" | "code39" | "code93" | "qr" | "pdf417" | "aztec";
+
+/**
  * Whether the merchant acknowledged the payment.
  */
 export type Bip70Ack = { "kind": "acknowledged", memo: string | null, } | { "kind": "notAcknowledged" } | { "kind": "noPaymentUrl" };
@@ -418,6 +444,12 @@ export type Budget = { purpose: BudgetPurposeName, ceiling: string, spent: strin
  * credits; `crypto` and `voting` hand nothing off.
  */
 export type BudgetPurposeName = "funding" | "credits" | "spend" | "crypto" | "masternode" | "voting";
+
+/**
+ * Where Buy Dash sends the user: each provider's own site, opened in the
+ * system browser. No partner credentials; the user pastes their address.
+ */
+export type BuyProvider = "topper" | "uphold" | "coinbase" | "kraken" | "faucet";
 
 export type ChainLock = { height: number, blockHash: string, blockTime: number | null, };
 
@@ -1008,6 +1040,8 @@ own: boolean, contenders: Array<NameContender>, lockVotes: number | null, abstai
  */
 export type ContestedNames = { contests: Array<ContestedName>, voters: Array<NameVoter>, votesAllowed: number, };
 
+export type Coord = { lat: number, lon: number, };
+
 export type CoreExportFormatName = "dumpWallet" | "importDescriptorsJson" | "walletDat";
 
 /**
@@ -1108,7 +1142,11 @@ export type CtxOrderDetails = { order: CtxOrder, invoiceVerifiable: boolean,
  * CTX fulfilled or rejected the order; an expired one may still
  * receive a late payment.
  */
-finished: boolean, cardNumber: string | null, cardPin: string | null, redeemUrl: string | null, };
+finished: boolean, cardNumber: string | null, cardPin: string | null, redeemUrl: string | null,
+/**
+ * What a cashier scans, once fulfilled and when CTX gives it.
+ */
+barcode: GiftBarcode | null, };
 
 export type CtxOrderStatus = "unpaid" | "paid" | "fulfilled" | "rejected" | "unknown";
 
@@ -1431,6 +1469,52 @@ export type EvonodeCredits = { proTxHash: string, credits: string, duffs: number
 export type EvonodeTerms = { node: PlatformNodeChoice, p2pPort: number | null, httpPort: number | null, };
 
 /**
+ * What `explore_open` hands to the OS.
+ */
+export type ExploreAction = "website" | "call" | "directions";
+
+export type ExploreLocation = {
+/**
+ * The location's row: `explore_open` takes it.
+ */
+id: number, address: Array<string>, city: string | null, territory: string | null, coord: Coord,
+/**
+ * From the query's point, when one was given.
+ */
+distanceKm: number | null, phone: string | null, };
+
+export type ExploreSort = "distance" | "name" | "discount";
+
+/**
+ * Where Explore stands on this device for the window's network.
+ */
+export type ExploreStatus = {
+/**
+ * The user agreed to download the directory.
+ */
+consented: boolean,
+/**
+ * The database in use, if one was downloaded.
+ */
+installed: Installed | null,
+/**
+ * `mainnet` or `testnet`: which published directory this network reads.
+ */
+directory: string,
+/**
+ * The host the directory is downloaded from.
+ */
+sourceHost: string,
+/**
+ * When the published directory was last checked (UNIX seconds).
+ */
+checkedAt: number | null,
+/**
+ * Why the last check or download did not install a database.
+ */
+lastError: SyncError | null, };
+
+/**
  * An asset-lock key the engine derived for the faucet's
  * `POST /api/asset-lock-proof`.
  */
@@ -1582,13 +1666,22 @@ export type FundAmount = { "kind": "duffs", duffs: number, } | { "kind": "all" }
 
 export type GiftAccount = { "kind": "signedOut" } | { "kind": "codeSent", email: string, } | { "kind": "canSignIn", email: string, autoResume: boolean, } | { "kind": "signedIn", email: string, };
 
+/**
+ * A card's barcode: the renderer draws it from the content.
+ */
+export type GiftBarcode = { format: BarcodeFormat, content: string, };
+
 export type GiftBrand = { id: string, name: string, };
 
 export type GiftBrandSummary = { brandId: string, discountBps: number, hasFixed: boolean, hasRange: boolean, minCents: number | null, maxCents: number | null, };
 
 export type GiftCardProduct = { id: number, name: string, values: Array<number>, min: number | null, max: number | null, discountBps: number, instantDelivery: boolean, };
 
-export type GiftCardSecret = { name: string, code: string | null, pin: string | null, claimHost: string | null, };
+export type GiftCardSecret = { name: string, code: string | null, pin: string | null, claimHost: string | null,
+/**
+ * What a cashier scans, when the provider gives it.
+ */
+barcode: GiftBarcode | null, };
 
 export type GiftInvoice = { address: string, duffs: number, };
 
@@ -1867,6 +1960,27 @@ lookahead: number | null, };
  * whose URL is set.
  */
 export type InitialProfile = { displayName: string | null, publicMessage: string | null, avatarCandidate: string | null, };
+
+/**
+ * The installed database, as its sidecar file records it.
+ */
+export type Installed = {
+/**
+ * `Data-Timestamp` of the installed database (UNIX milliseconds).
+ */
+timestamp: number,
+/**
+ * When this device installed it (UNIX seconds).
+ */
+syncedAt: number,
+/**
+ * Active merchant locations.
+ */
+merchants: number, atms: number,
+/**
+ * The database's size on disk.
+ */
+bytes: number, };
 
 export type InvitationCode = "invitation.invalid" | "invitation.claimed" | "invitation.expired" | "invitation.already_has_identity";
 
@@ -2184,6 +2298,67 @@ export type MasternodesItem = "auto" | "on" | "off";
  * A tab of the Masternodes page (MG-00 D3 order).
  */
 export type MasternodesTab = "myMasternodes" | "governance" | "names";
+
+export type MerchantDetail = { summary: MerchantSummary, website: string | null, phone: string | null, providers: Array<ProviderOffer>,
+/**
+ * Nearest first when a point was given; at most [`MAX_LOCATIONS`].
+ */
+locations: Array<ExploreLocation>, };
+
+export type MerchantKind = "online" | "physical" | "both";
+
+/**
+ * A page of merchants.
+ */
+export type MerchantPage = { items: Array<MerchantSummary>,
+/**
+ * Every match, of which `items` is the page at `offset`.
+ */
+total: number, offset: number, };
+
+export type MerchantQuery = {
+/**
+ * Words the name must start; empty for every merchant.
+ */
+text: string, scope: MerchantScope, payment: PaymentFilter,
+/**
+ * Where distances are measured from. `nearby` needs it.
+ */
+at: Coord | null,
+/**
+ * `nearby`: how far to look (kilometres, 1 to 500).
+ */
+radiusKm: number | null,
+/**
+ * Only this state, province or region (`all` and `online`).
+ */
+territory: string | null, sort: ExploreSort, offset: number, limit: number, };
+
+/**
+ * Which merchants: those that sell online, those with a shop near a point, or every one.
+ */
+export type MerchantScope = "online" | "nearby" | "all";
+
+/**
+ * One merchant (brand) in a list, with the location nearest the query's point.
+ */
+export type MerchantSummary = { merchantId: string,
+/**
+ * One of the merchant's rows (the nearest location's when it has one): `explore_open` takes it.
+ */
+rowId: number, name: string, kind: MerchantKind, payment: PaymentMethod,
+/**
+ * The best gift card discount, in hundredths of a percent (280 = 2.8 %).
+ */
+discountBps: number,
+/**
+ * Physical locations in the database.
+ */
+locations: number,
+/**
+ * The nearest location, when the merchant has a shop.
+ */
+nearest: ExploreLocation | null, hasLogo: boolean, };
 
 /**
  * One sweep transaction of the plan (at most 500 inputs each).
@@ -2645,6 +2820,11 @@ txid: string, vout: number, };
 export type OwnerKeySource = { "kind": "keychain", index: number, } | { "kind": "attached" };
 
 /**
+ * How a merchant takes Dash.
+ */
+export type PaymentFilter = "any" | "dash" | "giftCard";
+
+/**
  * A per-contact send lock: a Core payment after an ambiguous broadcast, or
  * a payout from another balance that may have been sent.
  */
@@ -2657,6 +2837,8 @@ txid: string,
  * UNIX time the lock was set.
  */
 since: number, source: PaymentSourceName, reference: string, };
+
+export type PaymentMethod = "dash" | "giftCard";
 
 /**
  * A `dash:`/`pay:` URI that names a payment request (`r=`), before the
@@ -2775,6 +2957,11 @@ proved: boolean,
  * `resumeTopUp` applies it with proof or `resolveTopUp`.
  */
 consumptionUnknown: boolean, };
+
+/**
+ * A city (or the area of a ZIP code) to measure distances from.
+ */
+export type Place = { label: string, coord: Coord, };
 
 /**
  * One Platform-address activity row, for Activity.
@@ -3349,6 +3536,19 @@ networkVersion: number | null,
 supportedVersion: number, };
 
 /**
+ * A gift card seller for a merchant.
+ */
+export type ProviderOffer = {
+/**
+ * As the database names it: `CTX` or `PiggyCards`.
+ */
+provider: string, discountBps: number,
+/**
+ * `fixed` (set amounts) or `min-max` (any amount in a range).
+ */
+denominations: string, };
+
+/**
  * The PSBT Operations dialog content (QT-079).
  */
 export type PsbtAnalysis = { outputs: Array<PsbtOutput>,
@@ -3820,6 +4020,11 @@ export type RewardUpdate = { operation: string, address: string, confirmedHeight
  * A top-level page of the window (DASHPAY §4 information architecture).
  */
 export type Route = "home" | "pay" | "receive" | "contacts" | "activity" | "coinJoin" | "swap" | "explore" | "marketplace" | "walletConnect" | "masternodes" | "notifications" | "profile" | "settings" | "tools" | "joinDashPay";
+
+/**
+ * A row `explore_open` acts on.
+ */
+export type RowKind = "merchant" | "atm";
 
 /**
  * The kind of a scanned code (m4 §2.4).
@@ -4691,6 +4896,11 @@ votingCutoffHeight: number, votingCutoffEstimate: number,
  * offers the next superblock first (UX-SPEC §4.25.3).
  */
 cutoffSoon: boolean, };
+
+/**
+ * Why a sync did not install a database. The one in use, if any, stays.
+ */
+export type SyncError = "offline" | "refused" | "badMetadata" | "tooLarge" | "truncated" | "corrupt" | "checksum" | "schema" | "storage";
 
 export type SyncLoop = "identitySync" | "dashPaySync" | "dpnsSync" | "platformAddressSync";
 

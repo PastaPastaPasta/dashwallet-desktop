@@ -78,6 +78,7 @@ domains!(
     masternodes,
     rates,
     gift_cards,
+    explore,
     dex,
     bip70,
     walletconnect,

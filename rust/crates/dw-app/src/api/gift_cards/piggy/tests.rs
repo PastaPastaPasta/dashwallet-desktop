@@ -1051,3 +1051,21 @@ fn a_quote_the_wallet_cannot_pay_is_refused_with_what_it_needs() {
     let unreadable = GiftInvoice { address: "not-an-address".into(), duffs: 12_345_678 };
     assert!(tauri::async_runtime::block_on(check_affordable(&session, wallet, &unreadable)).is_ok());
 }
+
+#[test]
+fn barcode_links_are_read_not_fetched() {
+    use crate::api::gift_cards::{BarcodeFormat, GiftBarcode};
+    let link = "https://piggy.cards/index.php?route=tool/barcode&type=code-128&text=9808 1562-0144";
+    let b = GiftBarcode::from_piggy_link(link).unwrap();
+    assert_eq!(b, GiftBarcode::new("code128", "980815620144").unwrap());
+    assert!(matches!(GiftBarcode::new("QR_CODE", "x"), Some(GiftBarcode { format: BarcodeFormat::Qr, .. })));
+    assert!(GiftBarcode::from_piggy_link("https://evil.example/index.php?route=tool/barcode&type=code-128&text=1").is_none());
+    assert!(GiftBarcode::from_piggy_link("https://piggy.cards/index.php?route=other&type=code-128&text=1").is_none());
+    assert!(GiftBarcode::new("ean13", "1").is_none());
+    assert!(GiftBarcode::new("code128", " ").is_none());
+    let order: OrderData = serde_json::from_str(
+        r#"{"orderId":"1","status":"complete","cards":[{"name":"Bean","claimCode":"1","barcodelink":"https://piggy.cards/index.php?route=tool/barcode&type=code-128&text=1"}]}"#,
+    )
+    .unwrap();
+    assert!(order.cards[0].barcode_link.is_some());
+}

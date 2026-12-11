@@ -12,6 +12,8 @@ import type {
   AmountStyle,
   AppError,
   AppEvent,
+  AtmPage,
+  AtmQuery,
   AttachedKeyRoleName,
   AuthGrant,
   AutomaticBackupFailure,
@@ -32,6 +34,7 @@ import type {
   BitrefillOrderDetails,
   BitrefillPurchase,
   BroadcastOutcome,
+  BuyProvider,
   ChangePolicy,
   ChosenNetwork,
   CoinJoinLimits,
@@ -59,6 +62,7 @@ import type {
   ContactSummaryInfo,
   ContestStatus,
   ContestedNames,
+  Coord,
   CoreExportFormatName,
   CoreExportReport,
   CoreImportReport,
@@ -94,6 +98,8 @@ import type {
   EligibilityName,
   ErrorCode,
   EvonodeCredits,
+  ExploreAction,
+  ExploreStatus,
   FaucetLockKey,
   FeeMode,
   FeePolicy,
@@ -149,6 +155,9 @@ import type {
   MasternodeOverview,
   MasternodePayout,
   MasternodeTypeName,
+  MerchantDetail,
+  MerchantPage,
+  MerchantQuery,
   MixedCoinsConsolidationPlan,
   MixedCoinsDestination,
   MixedCoinsResend,
@@ -180,6 +189,7 @@ import type {
   PeerSummary,
   PendingPlatformFund,
   PendingTopUp,
+  Place,
   PlatformActivity,
   PlatformAddressBalance,
   PlatformAddressRow,
@@ -225,6 +235,7 @@ import type {
   RestoreStatus,
   RevealedMasternodeKey,
   RevealedMnemonic,
+  RowKind,
   ScannedContactInfo,
   ScreenScanMode,
   SendRouteQuote,
@@ -4248,6 +4259,93 @@ export function bitrefillGiftCardBroadcast(orderId: string, draft: number, prepa
 }
 
 /**
+ * Whether the user agreed to Explore's download, and the directory this
+ * network reads: downloaded or not, when it was last checked and why
+ * the last check failed.
+ */
+export function exploreStatus(): Promise<ExploreStatus> {
+  return invoke<ExploreStatus>("explore_status");
+}
+
+/**
+ * Records the user's answer to the download disclosure. No deletes the
+ * downloaded directories of every network and their logos.
+ */
+export function exploreConsent(agreed: boolean): Promise<ExploreStatus> {
+  return invoke<ExploreStatus>("explore_consent", { agreed });
+}
+
+/**
+ * Checks the published directory and downloads it when it is newer than
+ * the one here (or none is here). Without `force`, a directory checked
+ * in the last six hours is not asked about again. A failure keeps the
+ * directory in use and is reported in `lastError`, not as an error.
+ * Refused (`invalid_argument`) before the user agreed.
+ */
+export function exploreSync(force: boolean): Promise<ExploreStatus> {
+  return invoke<ExploreStatus>("explore_sync", { force });
+}
+
+/**
+ * Merchants, one row per brand, nearest location first when `at` is given.
+ */
+export function exploreMerchants(query: MerchantQuery): Promise<MerchantPage> {
+  return invoke<MerchantPage>("explore_merchants", { query });
+}
+
+/**
+ * One merchant: links, gift card sellers and up to 30 locations.
+ */
+export function exploreMerchant(merchantId: string, at: Coord | null): Promise<MerchantDetail | null> {
+  return invoke<MerchantDetail | null>("explore_merchant", { merchantId, at });
+}
+
+/**
+ * ATMs that buy or sell Dash.
+ */
+export function exploreAtms(query: AtmQuery): Promise<AtmPage> {
+  return invoke<AtmPage>("explore_atms", { query });
+}
+
+/**
+ * Cities, or the area of a ZIP code, from the directory's own addresses.
+ */
+export function explorePlaces(text: string): Promise<Array<Place>> {
+  return invoke<Array<Place>>("explore_places", { text });
+}
+
+/**
+ * The states, provinces and regions merchants are in.
+ */
+export function exploreTerritories(): Promise<Array<string>> {
+  return invoke<Array<string>>("explore_territories");
+}
+
+/**
+ * A merchant's logo as a PNG `data:` URL; `null` when it has none that loads.
+ */
+export function exploreLogo(merchantId: string): Promise<string | null> {
+  return invoke<string | null>("explore_logo", { merchantId });
+}
+
+/**
+ * Opens a merchant's or ATM's website, phone number or directions in the
+ * OS. The URL is built here from the directory's row; `invalid_argument`
+ * when the row has no such detail.
+ */
+export function exploreOpen(kind: RowKind, id: number, action: ExploreAction): Promise<null> {
+  return invoke<null>("explore_open", { kind, id, action });
+}
+
+/**
+ * Opens a Buy Dash provider's site in the system browser. The faucet is
+ * testnet's only (`invalid_argument` on any other network).
+ */
+export function exploreOpenBuy(provider: BuyProvider): Promise<null> {
+  return invoke<null>("explore_open_buy", { provider });
+}
+
+/**
  * Lists Dash DEX assets supported by NEAR Intents and Maya Protocol with live USD prices.
  */
 export function dexAssets(walletId: string): Promise<DexCatalog> {
@@ -5019,6 +5117,17 @@ export type CommandArgs = {
   bitrefill_gift_card_open_claim: { walletId: string; orderId: string; card: number; host: string };
   bitrefill_gift_card_draft: { walletId: string; orderId: string };
   bitrefill_gift_card_broadcast: { orderId: string; draft: number; prepared: number };
+  explore_status: {  };
+  explore_consent: { agreed: boolean };
+  explore_sync: { force: boolean };
+  explore_merchants: { query: MerchantQuery };
+  explore_merchant: { merchantId: string; at: Coord | null };
+  explore_atms: { query: AtmQuery };
+  explore_places: { text: string };
+  explore_territories: {  };
+  explore_logo: { merchantId: string };
+  explore_open: { kind: RowKind; id: number; action: ExploreAction };
+  explore_open_buy: { provider: BuyProvider };
   dex_assets: { walletId: string };
   dex_quote: { walletId: string; request: DexQuoteRequest };
   dex_sell_max: { walletId: string; assetId: string; address: string | null; limit: number | null };
@@ -5530,6 +5639,17 @@ export type CommandResults = {
   bitrefill_gift_card_open_claim: null;
   bitrefill_gift_card_draft: number;
   bitrefill_gift_card_broadcast: BroadcastOutcome;
+  explore_status: ExploreStatus;
+  explore_consent: ExploreStatus;
+  explore_sync: ExploreStatus;
+  explore_merchants: MerchantPage;
+  explore_merchant: MerchantDetail | null;
+  explore_atms: AtmPage;
+  explore_places: Array<Place>;
+  explore_territories: Array<string>;
+  explore_logo: string | null;
+  explore_open: null;
+  explore_open_buy: null;
   dex_assets: DexCatalog;
   dex_quote: DexQuote;
   dex_sell_max: DexQuote | null;
@@ -6043,6 +6163,17 @@ export const COMMANDS: Record<CommandName, string> = {
   bitrefill_gift_card_open_claim: "gift_cards",
   bitrefill_gift_card_draft: "gift_cards",
   bitrefill_gift_card_broadcast: "gift_cards",
+  explore_status: "explore",
+  explore_consent: "explore",
+  explore_sync: "explore",
+  explore_merchants: "explore",
+  explore_merchant: "explore",
+  explore_atms: "explore",
+  explore_places: "explore",
+  explore_territories: "explore",
+  explore_logo: "explore",
+  explore_open: "explore",
+  explore_open_buy: "explore",
   dex_assets: "dex",
   dex_quote: "dex",
   dex_sell_max: "dex",

@@ -719,6 +719,10 @@ pub(super) async fn ctx_order_details(
     } else {
         None
     };
+    let barcode = match (&status, data.barcode_type.as_deref(), data.barcode_content.as_deref()) {
+        (CtxOrderStatus::Fulfilled, Some(kind), Some(content)) => super::GiftBarcode::new(kind, content),
+        _ => None,
+    };
     Ok(CtxOrderDetails {
         order: view,
         invoice_verifiable,
@@ -726,6 +730,7 @@ pub(super) async fn ctx_order_details(
         card_number,
         card_pin,
         redeem_url,
+        barcode,
     })
 }
 
@@ -920,6 +925,8 @@ mod tests {
             merchant_name: Some("Test".into()),
             card_number: None,
             card_pin: None,
+            barcode_type: None,
+            barcode_content: None,
             redeem_url: None,
             payment_fiat_amount: Some(25.0),
         }
