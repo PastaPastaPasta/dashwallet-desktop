@@ -169,25 +169,26 @@ function RunningLines({ t, here }: { t: TransferModel; here: RouteId | null }) {
   ));
 }
 
+/** An end's balance as Home shows it. */
+const endBalance = (pool: Pool, pools: Pools) => (pool === "core" ? pools.core : balanceOf(pool, pools));
+
 /** Whether a pool can be the source: an empty one is not offered. */
-const fundsIn = (pool: Pool, pools: Pools) => {
-  const balance = pool === "core" ? pools.core : balanceOf(pool, pools);
-  return balance !== 0 || (pool === "mixed" && (pools.mixed?.movable ?? 0) > 0);
-};
+const fundsIn = (pool: Pool, pools: Pools) => endBalance(pool, pools) !== 0 || (pool === "mixed" && (pools.mixed?.movable ?? 0) > 0);
 
 function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; receive?: number | null }) {
   const tr = useT();
   const movesId = useId();
   const pendingId = useId();
   const pool = t[end];
-  const balance = pool === "core" ? pools.core : balanceOf(pool, pools);
+  const fromMixed = end === "from" && pool === "mixed";
+  const balance = endBalance(pool, pools);
   const pending = end === "from" && pool === "core" ? pools.corePending ?? 0 : 0;
   const shown = end === "to" ? (receive === null ? null : `+${fmt(receive)}`) : balance === null ? T.unknownBalance : fmt(balance);
   const label = { end: T[end], pool: T.pools[pool], pick: T.pick[end] };
   const keypad = useKeypad();
   const keepsKeypad = useKeepsKeypad();
   const options = listedPools(pools, end, t.from).map((p): DropdownOption<Pool> => {
-    const amount = p === "mixing" ? undefined : p === "core" ? pools.core : balanceOf(p, pools);
+    const amount = p === "mixing" ? undefined : endBalance(p, pools);
     return {
       value: p,
       text: T.pools[p],
@@ -228,7 +229,7 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
         className: "transfer-end",
         "data-testid": `transfer-${end}`,
         "data-pool": pool,
-        "aria-describedby": pending > 0 ? pendingId : end === "from" && pool === "mixed" && mixedMovesShown(pools) ? movesId : undefined,
+        "aria-describedby": pending > 0 ? pendingId : fromMixed && mixedMovesShown(pools) ? movesId : undefined,
         "aria-label": shown === null ? tr("transfer.endLabelWithoutAmount", label) : tr("transfer.endLabel", { ...label, balance: end === "from" && balance === null ? tr("transfer.balanceNotKnown") : shown }),
       }}
       trigger={
@@ -239,10 +240,10 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
             {shown !== null && <bdi dir="ltr">{shown}</bdi>}
           </span>
           {pending > 0 && <span className="sr-only" id={pendingId}>{tr("common.pendingAmount", { amount: fmt(pending) })}</span>}
-          {end === "from" && pool === "mixed" && pools.mixed?.mixing && (
+          {fromMixed && pools.mixed?.mixing && (
             <span className="field-hint" data-testid="transfer-mixing">{tr("home.mixed.mixing")}</span>
           )}
-          {end === "from" && pool === "mixed" && <MixedMoves pools={pools} fmt={fmt} testId="transfer-from-mixed-moves" id={movesId} />}
+          {fromMixed && <MixedMoves pools={pools} fmt={fmt} testId="transfer-from-mixed-moves" id={movesId} />}
           <DropdownChevron className="transfer-end-chevron" />
         </>
       }

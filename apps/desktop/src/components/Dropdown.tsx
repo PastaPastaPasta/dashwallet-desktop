@@ -98,50 +98,48 @@ export function Dropdown<T>({
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const typed = useRef({ text: "", at: 0 });
-  const [above, setAbove] = useState(false);
-  const [maxHeight, setMaxHeight] = useState<number | undefined>(undefined);
+  const [place, setPlace] = useState<ReturnType<typeof placement>>({ above: false });
   const start = useRef<"chosen" | "first" | "last" | "none">("chosen");
   const pressed = useRef(false);
 
   const items = () => [...(list.current?.querySelectorAll<HTMLLIElement>('[role="option"]') ?? [])];
   const enabled = () => items().filter((el) => el.getAttribute("aria-disabled") !== "true");
-  const focus = (el: HTMLElement | undefined) => el?.focus({ preventScroll: true });
+  const focus = (el: HTMLElement | null | undefined) => el?.focus({ preventScroll: true });
 
-  const close = (refocus: boolean) => {
+  const close = () => {
     onOpenChange(false);
-    if (refocus && !(holdFocus && pressed.current)) focus(button.current ?? undefined);
+    if (!(holdFocus && pressed.current)) focus(button.current);
   };
 
   useLayoutEffect(() => {
     if (!open || !list.current || !button.current) return;
     typed.current = { text: "", at: 0 };
-    const place = placement(button.current.getBoundingClientRect(), clipOf(root.current!), list.current.scrollHeight);
-    setAbove(place.above);
-    setMaxHeight(place.maxHeight);
+    setPlace(placement(button.current.getBoundingClientRect(), clipOf(root.current!), list.current.scrollHeight));
     const all = enabled();
     if (start.current !== "none") focus(start.current === "first" ? all[0] : start.current === "last" ? all.at(-1) : (all.find((el) => el.getAttribute("aria-selected") === "true") ?? all[0]));
     start.current = "chosen";
   }, [open]);
 
-  useBackHandler(open, () => close(true));
+  useBackHandler(open, close);
 
   useEffect(() => {
     if (!open) return;
+    const dismiss = () => {
+      const inMenu = list.current?.contains(document.activeElement);
+      onOpenChange(false);
+      if (inMenu) focus(button.current);
+    };
     const escape = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
-      onOpenChange(false);
-      if (list.current?.contains(document.activeElement)) focus(button.current ?? undefined);
+      dismiss();
     };
     const outside = (e: Event) => {
       if (!root.current?.contains(e.target as Node)) onOpenChange(false);
     };
     const scrolled = (e: Event) => {
-      if (list.current?.contains(e.target as Node)) return;
-      const inMenu = list.current?.contains(document.activeElement);
-      onOpenChange(false);
-      if (inMenu) focus(button.current ?? undefined);
+      if (!list.current?.contains(e.target as Node)) dismiss();
     };
     const resized = () => onOpenChange(false);
     document.addEventListener("keydown", escape, true);
@@ -159,7 +157,7 @@ export function Dropdown<T>({
   const pick = (option: DropdownOption<T>) => {
     if (option.disabled) return;
     device.haptic("selection");
-    close(true);
+    close();
     onPick(option.value);
   };
 
@@ -189,7 +187,7 @@ export function Dropdown<T>({
         return move(all.at(-1));
       case "Tab":
         e.preventDefault();
-        return close(true);
+        return close();
       case "Enter":
       case " ": {
         e.preventDefault();
@@ -242,8 +240,8 @@ export function Dropdown<T>({
           className="dropdown-menu"
           data-testid={testId}
           data-align={align}
-          data-placement={above ? "above" : "below"}
-          style={maxHeight === undefined ? undefined : { maxHeight }}
+          data-placement={place.above ? "above" : "below"}
+          style={place.maxHeight === undefined ? undefined : { maxHeight: place.maxHeight }}
           onKeyDown={onListKey}
         >
           {options.map((o) => {
