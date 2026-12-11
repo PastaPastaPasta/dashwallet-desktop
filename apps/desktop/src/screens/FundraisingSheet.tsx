@@ -172,6 +172,7 @@ function Confirm({ state, received, protection, onClose }: { state: ReturnType<t
       <ul id={statementId} className="fundraising-statement" data-testid="fundraising-statement">
         <li>{t(`${P}.statement.sees`)}</li>
         <li>{t(`${P}.statement.tokens`)}</li>
+        <li>{t(`${P}.statement.addresses`)}</li>
         <li>{t(`${P}.statement.final`)}</li>
         <li>{t(`${P}.statement.limits`)}</li>
         <li>{t(`${P}.statement.change`)}</li>

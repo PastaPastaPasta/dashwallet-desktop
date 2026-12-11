@@ -54,6 +54,7 @@ test("showing the key takes the statement, the tick and the passphrase; Hide dro
   await expect(statement.getByRole("listitem")).toHaveText([
     "It shows the amount, time and message of every payment this wallet's Shielded balance receives, at any of its addresses, past and future.",
     "On networks with shielded tokens, it also shows the tokens this wallet receives.",
+    "Anyone with the key can also tell whether a shielded address is this wallet's, so anyone who has another of its shielded addresses, such as the one Receive shows, can tell the fundraiser is yours.",
     "It cannot be taken back.",
     "It cannot spend. For payments from and to other shielded addresses, it does not show who paid or whom this wallet pays.",
     "It does show the change from this wallet's own shielded payments, so it shows when the wallet spends and how much it keeps, which can be enough to work out how much it sent.",

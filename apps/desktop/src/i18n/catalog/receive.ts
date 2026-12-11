@@ -55,6 +55,7 @@ export const receive = {
     statement: {
       sees: "It shows the amount, time and message of every payment this wallet's Shielded balance receives, at any of its addresses, past and future.",
       tokens: "On networks with shielded tokens, it also shows the tokens this wallet receives.",
+      addresses: "Anyone with the key can also tell whether a shielded address is this wallet's, so anyone who has another of its shielded addresses, such as the one Receive shows, can tell the fundraiser is yours.",
       final: "It cannot be taken back.",
       limits: "It cannot spend. For payments from and to other shielded addresses, it does not show who paid or whom this wallet pays.",
       change: "It does show the change from this wallet's own shielded payments, so it shows when the wallet spends and how much it keeps, which can be enough to work out how much it sent.",
