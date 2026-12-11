@@ -4,6 +4,7 @@
 // until the flow ends.
 
 import { useDeviceUnlock } from "../app/useDeviceUnlock";
+import { useCompact } from "../app/layout";
 import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { errorMessage } from "../api/backend";
@@ -787,6 +788,7 @@ function VerifyPhrase({ model }: { model: OnboardingModel }) {
 function RestoreOptions({ model }: { model: OnboardingModel }) {
   const t = useT();
   const id = useId();
+  const compact = useCompact();
   const scan = model.scanStart;
   const { birthHeight, coreCompat } = model.options;
   const [dateTouched, setDateTouched] = useState(false);
@@ -796,7 +798,8 @@ function RestoreOptions({ model }: { model: OnboardingModel }) {
       <Title>{t("onboarding.options.title")}</Title>
       <Bip39Field
         testId="restore-bip39"
-        autoFocus
+        // On a phone focus would raise the keyboard for a field few wallets use.
+        autoFocus={!compact}
         revealable
         hint={t("onboarding.options.bip39Hint")}
         value={model.bip39Passphrase}

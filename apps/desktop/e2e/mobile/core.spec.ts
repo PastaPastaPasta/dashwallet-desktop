@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { trackPageErrors } from "../helpers";
+import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
 
 // The phone layout's core flows on the fixture backend: the tab bar, the money actions, stacked
@@ -194,4 +195,13 @@ test("Join DashPay's primary action stays pinned above the tab bar", async ({ pa
   expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
   // Pinned in the bar: "Have an invitation?" is the one line under it.
   expect(box.y).toBeGreaterThan(bar.y - 150);
+});
+
+test("restore options do not raise the keyboard for the optional BIP39 passphrase", async ({ page }) => {
+  await openPhone(page, "no-wallet");
+  await page.getByTestId("onboarding-restore").tap();
+  await page.getByTestId("restore-input").fill(MAIN_PHRASE);
+  await page.getByTestId("restore-continue").tap();
+  await expect(page.getByTestId("restore-bip39")).toBeVisible();
+  await expect(page.getByTestId("restore-bip39")).not.toBeFocused();
 });

@@ -316,12 +316,17 @@ export function useAmountField(shown: Shown, initial: string) {
     staleTime: Infinity,
   });
   const duffs = checked !== "" ? parsed.data : undefined;
-  return { text, setText, duffs, error: amountFieldError(duffs, shown.invalidAmount), settled: checked === typed };
+  return { text, setText, duffs, error: amountFieldError(duffs, shown.invalidAmount, checked), settled: checked === typed };
 }
 
+/** Zeros and at most one separator ("0", "0.", "0.0"): an amount still being typed on its way to
+ * "0.01", not a zero amount to refuse. Review stays off until the amount is above 0. */
+const UNFINISHED_ZERO = /^0*[.,]?0*$/;
+
 /** The engine parses a sign as dash-qt does, so "-1" is a negative amount: refused as zero is. */
-export function amountFieldError(duffs: number | null | undefined, invalid: string): string | null {
+export function amountFieldError(duffs: number | null | undefined, invalid: string, text = ""): string | null {
   if (duffs === null) return invalid;
+  if (duffs === 0 && UNFINISHED_ZERO.test(text.trim())) return null;
   return duffs !== undefined && duffs <= 0 ? t("pay.error.invalidAmount") : null;
 }
 

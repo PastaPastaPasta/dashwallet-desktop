@@ -285,3 +285,16 @@ test("Send's controls take at least a 44 pt press", async ({ page }) => {
     expect(box.height, id).toBeGreaterThanOrEqual(44);
   }
 });
+
+test("an amount typed from 0 (0, 0., 0.0) is on its way to 0.01, not refused", async ({ page }) => {
+  await openSend(page);
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  await page.getByTestId("pay-amount").tap();
+  for (const step of ["0", ".", "0"]) {
+    await key(page, step);
+    await page.waitForTimeout(400);
+    await expect(page.getByText("The amount to pay must be larger than 0.")).toHaveCount(0);
+  }
+  await key(page, "1");
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
+});
