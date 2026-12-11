@@ -21,7 +21,7 @@ import { failureText, useModel } from "../../onboarding/model";
 import { PassphraseText } from "../../onboarding/passphrase";
 import { AUTO_LOCK_CHOICES, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SPEND_LIMITS, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel } from "../../settings/security";
 import { biometricLabel, useLockTimer } from "../LockScreen";
-import { useSavePrefs } from "./General";
+import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, NotYetRow, Problem, SettingsCard } from "./parts";
 
 /** A phone's Face ID or fingerprint unlock of a passphrase wallet (docs/design/MOBILE-UNLOCK.md):

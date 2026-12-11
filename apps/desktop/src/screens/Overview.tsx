@@ -6,7 +6,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type WheelEvent } from "react";
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
 import { useCompact } from "../app/layout";
-import { mark } from "../app/startup";
+import { launchReady, mark } from "../app/startup";
 import { navigate, openPayForm, openScanner, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
@@ -552,6 +552,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
     if (room < 1) target.scrollBy(delta);
   };
 
+  useEffect(launchReady, []);
   // Cold start (U5): the first frame that shows the balance and history (`mark` is idempotent).
   useEffect(() => {
     if (!balance.isPending && !recent.isPending) mark("first-paint");

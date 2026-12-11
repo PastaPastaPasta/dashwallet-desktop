@@ -4,6 +4,7 @@
 // unlock from mixing only with the same model and copy.
 
 import { useBackSuspended } from "../app/navigation";
+import { launchReady, mark } from "../app/startup";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
@@ -124,6 +125,11 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   // System back leaves the app from the lock screen; the pages it hides never take it.
   useBackSuspended(true);
   useStatusBarOver("light");
+  // The first frame of the lock screen, the launch's first useful frame (startup.ts).
+  useEffect(() => {
+    mark("lock");
+    launchReady();
+  }, []);
   const [passphrase, setPassphrase] = useState("");
   const [shown, setShown] = useState(false);
   const [mixingOnly, setMixingOnly] = useState(false);

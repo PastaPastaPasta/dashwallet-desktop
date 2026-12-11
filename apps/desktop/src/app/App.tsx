@@ -11,49 +11,22 @@ import { EMPTY, walletListGate, walletReadyToOpen } from "../components/emptySta
 import { EmptyState, LoadingState } from "../components/history";
 import { SwitchingCard } from "../components/networkPicker";
 import { SheetLayer, useLayeredSheet } from "../components/sheet";
-import { ScanScreen } from "../components/ScanScreen";
 import { routeScanned } from "./scanRoute";
 import { chipState, Sidebar, sidebarJoins, StatusBar, Toolbar } from "../components/shell";
 import { CompactTopBar, MoneySheet, TabBar } from "../components/compactShell";
-import { MorePage } from "../screens/More";
 import { barSync } from "../format/syncItems";
 import { useCompact } from "./layout";
 import { usePageStack } from "./navigation";
 import { showShellToast, ToastHost } from "../components/toast";
 import { bootAgain, takeSwitchNote } from "../network/switch";
-import { ForgotPassphraseSheet } from "../screens/ForgotPassphrase";
 import { LockScreen, UnlockSheet } from "../screens/LockScreen";
 import { Onboarding } from "../screens/Onboarding";
-import { Overview } from "../screens/Overview";
 import { PreReleaseNotice } from "../screens/PreReleaseNotice";
 import { StorageInUseScreen, StoreNotPrivateScreen, StoreRefusalScreen, StoreRestoreScreen, StoreRetryScreen } from "../screens/StoreRefusal";
-import { ReceivePage } from "../screens/Receive";
-import { RecoveryPhraseSheet } from "../screens/RecoveryPhrase";
-import { MasternodeKeysSheet } from "../screens/masternodes/KeysSheet";
-import { CoinJoinPage } from "../screens/coinjoin/CoinJoinPage";
-import { MarketplacePage } from "../screens/marketplace/MarketplacePage";
-import { MasternodesPage } from "../screens/masternodes/MasternodesPage";
-import { GovernanceStatusItem } from "../screens/masternodes/StatusItem";
-import { PayPage } from "../screens/Routes";
-import { ContactsPage } from "../screens/contacts/ContactsPage";
-import { DexPage } from "../screens/dex/DexPage";
-import { ExplorePage } from "../screens/explore/ExplorePage";
-import { WalletConnectPage } from "../walletconnect/WalletConnectPage";
 import { walletConnectPlatformSupported } from "../walletconnect/model";
-import { AppConnectSheet } from "../screens/dashpay/AppConnectSheet";
-import { JoinDashPayPage } from "../screens/dashpay/JoinDashPay";
-import { MyProfilePage } from "../screens/dashpay/MyProfile";
-import { NotificationsPage, NotificationsPopover } from "../screens/notifications/Notifications";
 import { ReceivedToaster } from "../screens/notifications/Received";
 import { unreadReceived, useReceived } from "../payments/received";
-import { ToolsPage } from "../screens/tools/ToolsPage";
-import { SettingsPage } from "../screens/settings/SettingsPage";
 import { AboutSheet, OpenUriSheet } from "../screens/ShellDialogs";
-import { SyncSheet } from "../screens/SyncSheet";
-import { SavedLinksSheet } from "../screens/SavedLinks";
-import { Transactions } from "../screens/Transactions";
-import { TxDetailSheet } from "../screens/TxDetailSheet";
-import { SourceDetailSheet } from "../screens/SourceDetailSheet";
 import { rowSource } from "../history/sourceRows";
 import { useDisplay } from "../format/display";
 import { useStatusRegistration } from "../dashpay/queries";
@@ -65,13 +38,44 @@ import { useSavedLinksOffer } from "./savedLinksOffer";
 import { focusPage, useShellBridge } from "./shellBridge";
 import { useVaultLockGuard } from "./vaultLockGuard";
 import { openFailure, type OpenFailure } from "./openFailure";
-import { mark } from "./startup";
+import { launchReady, mark } from "./startup";
+import {
+  preloadScreens,
+  AppConnectSheet,
+  CoinJoinPage,
+  ContactsPage,
+  DexPage,
+  ExplorePage,
+  ForgotPassphraseSheet,
+  GovernanceStatusItem,
+  JoinDashPayPage,
+  MarketplacePage,
+  MasternodeKeysSheet,
+  MasternodesPage,
+  MorePage,
+  MyProfilePage,
+  NotificationsPage,
+  NotificationsPopover,
+  Overview,
+  PayPage,
+  ReceivePage,
+  RecoveryPhraseSheet,
+  SavedLinksSheet,
+  ScanScreen,
+  SettingsPage,
+  SourceDetailSheet,
+  SyncSheet,
+  ToolsPage,
+  Transactions,
+  TxDetailSheet,
+  UpdateRestartNotice,
+  WalletConnectPage,
+} from "./lazyScreens";
 import { useThemeAttribute } from "./theme";
 import { useStatusBarAppearance } from "./statusBar";
 import { t, useLanguageAttributes, useT } from "../i18n";
 import { savePrefs } from "../settings/prefs";
 import { updatesModel, useAutomaticUpdateCheck } from "../settings/updates";
-import { UpdateRestartNotice } from "../screens/settings/Updates";
 import { useModel } from "../onboarding/model";
 import { navigate, ui, useUi } from "./ui";
 
@@ -406,6 +410,12 @@ function Shell() {
   // Closed until a status says the vault is not locked, and from the lock's event until a status
   // read says so again (api/lockGate.ts). Before the first status there is nothing to show.
   const locked = useWalletGateClosed();
+  // Unlocked at launch on a page other than Home (a link): its frame is ready once it has drawn.
+  useEffect(() => {
+    if (locked) return;
+    const t = setTimeout(launchReady, 250);
+    return () => clearTimeout(t);
+  }, [locked]);
   const lockShown = lock.data?.state === "locked";
   // The gate dropped the wallet's queries as it closed; anything a view still mounted then asked
   // for goes too, now that the views are gone.
@@ -672,7 +682,11 @@ export function App() {
   // none until Welcome's Mainnet/Testnet choice (issue 1867).
   const firstRun = isFirstRun(choice);
   const network = useOpenNetwork(networkOpenAllowed(choice));
-  useEffect(() => mark("shell"), []);
+  useEffect(() => {
+    mark("shell");
+    // The screens off the launch path load once the first frame is up (lazyScreens.ts).
+    preloadScreens();
+  }, []);
   const backend = useBackend();
   useAutomaticUpdateCheck(backend);
   const restartRequired = useModel(updatesModel(backend)).view.kind === "restartRequired";
@@ -685,6 +699,12 @@ export function App() {
   // or the switch is refused; what is under its card takes no input (row 74).
   const switching = useUi((s) => s.switching) !== null;
   const switchRefusal = useUi((s) => s.switchRefusal);
+  // Onboarding and the error screens are the first frame worth showing; the lock screen and the
+  // pages say so themselves.
+  const shownAtOnce = firstRun || switchRefusal !== null || network.isError;
+  useEffect(() => {
+    if (shownAtOnce) launchReady();
+  }, [shownAtOnce]);
   return (
     <div className="app" data-testid="app-shell">
       <div className="app-under-switch" inert={switching || restartRequired}>

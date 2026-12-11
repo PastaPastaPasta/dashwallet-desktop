@@ -4,11 +4,11 @@
 // Options (D8).
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useMemo, useState } from "react";
+import { useId, useState } from "react";
 import type { NetworkInfo, MasternodesItem, ThemeName, UiSettings } from "../../api/generated/types";
 import { keys, useBackend, useDustProtection, useNodeInfo, useSpendUnconfirmedChange } from "../../api/queries";
 import { useLaunch } from "../../app/App";
-import { DEFAULT_PREFS, useUi } from "../../app/ui";
+import { DEFAULT_PREFS } from "../../app/ui";
 import { useTurnOnGovernance } from "../../governance/queries";
 import { DashButton } from "../../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../../components/networkPicker";
@@ -20,7 +20,7 @@ import { unitDecimals } from "../../format/amount";
 import { DECIMAL_PLACES, decimalPlaces, UNIT_OF } from "../../format/display";
 import { failureText } from "../../onboarding/model";
 import { DEFAULT_DUST, dustThreshold, OptionsText, UNIT_CHOICES } from "../../settings/options";
-import { savePrefs, settledPending } from "../../settings/prefs";
+import { useSavePrefs } from "./savePrefs";
 import { SettingsDashPayCard } from "../dashpay/MyProfile";
 import { Done, Hint, NotYetRow, pendingText, Problem, SettingsCard } from "./parts";
 import { LocalCurrencyCard } from "./LocalCurrency";
@@ -35,33 +35,6 @@ const THEMES: { theme: ThemeName | null; label: "themeSystem" | "themeLight" | "
   { theme: "dark", label: "themeDark", id: "dark" },
 ];
 
-/** The display settings as the controls show them, and their save; the problem says when dw-app
- * could not write them. A change shows at once, while its save is out (D36). */
-export function useSavePrefs() {
-  const backend = useBackend();
-  const launch = useLaunch();
-  const saved = useUi((s) => s.prefs);
-  const [pending, setPending] = useState<Partial<UiSettings>>({});
-  const [problem, setProblem] = useState<string | null>(null);
-  /** Resolves to whether dw-app wrote the change; a failure shows `problem`. */
-  const save = (patch: Partial<UiSettings>) => {
-    setPending((p) => ({ ...p, ...patch }));
-    return savePrefs(backend, launch, patch)
-      .then(
-        () => {
-          setProblem(null);
-          return true;
-        },
-        () => {
-          setProblem(OptionsText.settingsNotSaved);
-          return false;
-        },
-      )
-      .finally(() => setPending((p) => settledPending(p, patch)));
-  };
-  const prefs = useMemo(() => ({ ...saved, ...pending }), [saved, pending]);
-  return { prefs, save, problem };
-}
 
 export function GeneralTab({ network }: { network: NetworkInfo }) {
   const t = useT();

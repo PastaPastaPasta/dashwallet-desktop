@@ -14,7 +14,7 @@ import { transferFor } from "../transfer/model";
 import { useT, type Translate } from "../i18n";
 import { walletAvatarLetter } from "../format/walletName";
 import { Avatar } from "../screens/contacts/Avatar";
-import { resetMore } from "../screens/More";
+import { resetMore } from "../screens/moreSection";
 import { EyeIcon } from "./basics";
 import { badgeText, BellIcon, WalletSwitcher, type ChipState } from "./shell";
 import { Sheet } from "./sheet";
