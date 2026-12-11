@@ -54,17 +54,46 @@ export function markedMatrix(text: string): QrMatrix {
   return { size, modules };
 }
 
-/** The modules a centred mark covers: an odd square near a fifth of the side, about 4% of the
- * code, well inside what level H restores. */
-export function markSpan(size: number): { from: number; to: number } {
-  const span = Math.max(5, Math.round(size * 0.2) | 1);
-  const from = (size - span) / 2;
-  return { from, to: from + span };
+/** The centres of a code's alignment patterns, by version (ISO/IEC 18004 Annex E); every pair of
+ * them is a pattern, except the three under the finder patterns. */
+const ALIGNMENT: readonly (readonly number[])[] = [
+  [], [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50],
+  [6, 30, 54], [6, 32, 58], [6, 34, 62], [6, 26, 46, 66], [6, 26, 48, 70], [6, 26, 50, 74], [6, 30, 54, 78],
+  [6, 30, 56, 82], [6, 30, 58, 86], [6, 34, 62, 90], [6, 28, 50, 72, 94], [6, 26, 50, 74, 98], [6, 30, 54, 78, 102],
+  [6, 28, 54, 80, 106], [6, 32, 58, 84, 110], [6, 30, 58, 86, 114], [6, 34, 62, 90, 118], [6, 26, 50, 74, 98, 122],
+  [6, 30, 54, 78, 102, 126], [6, 26, 52, 78, 104, 130], [6, 30, 56, 82, 108, 134], [6, 34, 60, 86, 112, 138],
+  [6, 30, 58, 86, 114, 142], [6, 34, 62, 90, 118, 146], [6, 30, 54, 78, 102, 126, 150], [6, 24, 50, 76, 102, 128, 154],
+  [6, 28, 54, 80, 106, 132, 158], [6, 32, 58, 84, 110, 136, 162], [6, 26, 54, 82, 110, 138, 166], [6, 30, 58, 86, 114, 142, 170],
+];
+
+/** The alignment patterns' squares (5 × 5 modules) of a code `size` modules wide, as [from, to) ranges. */
+export function alignmentSquares(size: number): { x: number; y: number }[] {
+  const at = ALIGNMENT[(size - 17) / 4] ?? [];
+  const last = at.length - 1;
+  const out: { x: number; y: number }[] = [];
+  for (const [i, y] of at.entries())
+    for (const [j, x] of at.entries()) if (!((i === 0 && j === 0) || (i === 0 && j === last) || (i === last && j === 0))) out.push({ x: x - 2, y: y - 2 });
+  return out;
+}
+
+/** The modules a centred mark covers: an odd square near a fifth of the side (about 4% of the code,
+ * well inside what level H restores), smaller where an alignment pattern would fall under it, and
+ * none where even a small one would: a camera needs those patterns to read a code held at an angle. */
+export function markSpan(size: number): { from: number; to: number } | null {
+  const squares = alignmentSquares(size);
+  for (let span = Math.max(5, Math.round(size * 0.2) | 1); span >= 5; span -= 2) {
+    const from = (size - span) / 2;
+    const to = from + span;
+    if (squares.every((q) => q.x + 5 <= from || q.x >= to || q.y + 5 <= from || q.y >= to)) return { from, to };
+  }
+  return null;
 }
 
 /** The matrix with the mark's square left light. */
 export function withMarkCleared(m: QrMatrix): QrMatrix {
-  const { from, to } = markSpan(m.size);
+  const span = markSpan(m.size);
+  if (!span) return m;
+  const { from, to } = span;
   return {
     size: m.size,
     modules: m.modules.map((dark, i) => {
@@ -83,7 +112,8 @@ export function MarkedQrCode({ text, label, testId }: { text: string; label: str
     return { matrix: m, path: qrPath(m) };
   }, [text]);
   const side = matrix.size + 2 * QUIET;
-  const { from, to } = markSpan(matrix.size);
+  const span = markSpan(matrix.size) ?? { from: 0, to: 0 };
+  const { from, to } = span;
   const c = QUIET + (from + to) / 2;
   const r = (to - from) / 2 - 0.4;
   // The Dash "D" on a 32-unit square, scaled to the mark.
@@ -92,7 +122,7 @@ export function MarkedQrCode({ text, label, testId }: { text: string; label: str
     <svg className="qr qr-marked" viewBox={`0 0 ${side} ${side}`} role="img" aria-label={label} data-testid={testId}>
       <rect className="qr-light" width={side} height={side} />
       <path className="qr-dark" d={path} shapeRendering="crispEdges" />
-      <g className="qr-mark" aria-hidden="true">
+      <g className="qr-mark" aria-hidden="true" display={to > from ? undefined : "none"}>
         <circle cx={c} cy={c} r={r} className="qr-mark-disc" />
         <path
           transform={`translate(${c - r} ${c - r}) scale(${k})`}
