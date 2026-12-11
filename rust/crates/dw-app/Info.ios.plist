@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>DashPay</string>
+  <key>CFBundleDisplayName</key>
+  <string>DashPay</string>
+  <key>NSCameraUsageDescription</key>
+  <string>DashPay uses the camera only while you scan a QR code, such as a payment request or a contact's code.</string>
+</dict>
+</plist>
