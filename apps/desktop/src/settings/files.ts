@@ -43,7 +43,7 @@ export const FilesText = {
   exported: (keys: number, path: string) =>
     device.info.capabilities.fileManager
       ? `${keys} keys were written to ${path}. Keep this file safe: it holds your private keys.`
-      : `${keys} keys were exported to where you chose. Keep that file safe: it holds your private keys.`,
+      : `${keys} keys were offered to the share sheet; the app keeps no copy. Keep any copy you made safe: it holds your private keys.`,
   exportWarning: "This file holds your private keys. Anyone who gets it can take your Dash.",
   /** D30: a lower count deletes files at once. */
   keepTitle: "Delete automatic backups?",

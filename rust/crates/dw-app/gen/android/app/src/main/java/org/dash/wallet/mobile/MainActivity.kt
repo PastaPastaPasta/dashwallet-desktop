@@ -12,15 +12,16 @@ class MainActivity : TauriActivity() {
     if (resources.configuration.smallestScreenWidthDp < 600) {
       requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
-    super.onCreate(savedInstanceState)
-    // Back with nothing left to go back to (Tauri's AppPlugin handles the renderer's history first:
-    // its callback is added later, so it runs first while enabled) sends the app to the background,
-    // as Android 12+ does for a launcher's root activity, instead of finishing it: the wallet keeps
-    // syncing and the next open is warm. The lock rules still apply (shell::mobile).
+    // Back with nothing left to go back to sends the app to the background, as Android 12+ does
+    // for a launcher's root activity, instead of finishing it (which ends the process): the
+    // wallet keeps syncing and the next open is warm. Added before super.onCreate, where Tauri's
+    // AppPlugin adds its own: the last one added runs first, so the renderer's history (AppPlugin,
+    // enabled while the web view can go back) is asked before this one.
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
         moveTaskToBack(true)
       }
     })
+    super.onCreate(savedInstanceState)
   }
 }

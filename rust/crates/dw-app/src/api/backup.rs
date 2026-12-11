@@ -663,8 +663,13 @@ commands! {
             .export_for_core(id, format.into(), dest, grant_id)
             .await?
             .into();
+        // The file holds private keys and a phone's user cannot see or
+        // delete it inside the app: it goes once the share sheet closed.
         #[cfg(mobile)]
-        share_written(&state, &written.to_string_lossy()).await;
+        {
+            share_written(&state, &written.to_string_lossy()).await;
+            let _ = std::fs::remove_file(&written);
+        }
         Ok(report)
     }
 }
