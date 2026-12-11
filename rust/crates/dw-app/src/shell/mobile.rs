@@ -80,16 +80,21 @@ pub fn run() {
         shell.set_native(Arc::new(phone));
         super::notices::follow_discreet(&shell);
     }
-    // Device-protected wallets (docs/design/MOBILE-UNLOCK.md).
-    if let Some(state) = handle.try_state::<AppState>() {
-        state
-            .device
-            .install(Arc::new(crate::device_unlock::native::MobileStore(handle.clone())));
-    }
     links(&handle);
     app.run(|handle, event| match event {
-        #[cfg(target_os = "ios")]
-        RunEvent::Ready => super::ios::install(handle),
+        RunEvent::Ready => {
+            // Device-protected wallets (docs/design/MOBILE-UNLOCK.md). Only now: the
+            // AppState is managed in setup, which runs at Ready, after `build`.
+            if let Some(state) = handle.try_state::<AppState>() {
+                state
+                    .device
+                    .install(Arc::new(crate::device_unlock::native::MobileStore(
+                        handle.clone(),
+                    )));
+            }
+            #[cfg(target_os = "ios")]
+            super::ios::install(handle);
+        }
         RunEvent::WindowEvent {
             event: WindowEvent::Suspended,
             ..

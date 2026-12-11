@@ -108,8 +108,9 @@ struct DeleteReply {
     deleted: bool,
 }
 
-#[derive(Deserialize)]
-struct Done {}
+/// A reply with nothing in it: iOS's `invoke.resolve()` with no data arrives
+/// as `null`, which a struct refuses.
+type Done = serde::de::IgnoredAny;
 
 /// Maps a native rejection's code to a [`StoreError`].
 pub fn rejection(code: Option<&str>, message: Option<&str>) -> StoreError {
