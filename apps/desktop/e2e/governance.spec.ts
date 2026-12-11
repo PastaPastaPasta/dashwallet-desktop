@@ -421,7 +421,7 @@ test("create: a second Pay for a name in progress is refused and sends the user 
   await toReview(page);
   await page.getByTestId("create-passphrase").fill("demo");
   await page.getByTestId("create-pay").click();
-  await expect(page.getByTestId("create-in-progress")).toContainText("desktop-translations is already in progress in this wallet, so Pay stays off. Nothing was paid just now.");
+  await expect(page.getByTestId("create-in-progress")).toContainText("desktop-translations is already in progress. Nothing was paid.");
   await expect(page.getByTestId("create-already-made")).toHaveCount(0);
   await expect(page.getByTestId("create-pay")).toBeDisabled();
   await expect(page.getByTestId("create-back")).toBeEnabled();

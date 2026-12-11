@@ -66,7 +66,7 @@ for (const theme of THEMES) {
 
   test(`two wallets are counted (${theme})`, async ({ page }) => {
     await open(page, "history-gap-two-wallets", theme);
-    await expect(page.getByTestId("history-gap-text")).toHaveText(/^The history of 2 wallets starts before block 1100000/);
+    await expect(page.getByTestId("history-gap-text")).toHaveText(/^Payments in 2 wallets before block 1100000/);
     await shoot(page, `home-history-gap-two-${theme}`);
   });
 }

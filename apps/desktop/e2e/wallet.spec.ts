@@ -509,7 +509,7 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("pay-offer")).toHaveText(/^\s*With Subtract fee it would send 0\.09999908 tDASH\./);
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
     // Review's description is the reason alone, not the offer (r1 Opus nit 2), and the state passes axe.
-    await expect(page.getByTestId("pay-continue")).toHaveAccessibleDescription(/^Fully mixed coins .* would go to fees\.$/);
+    await expect(page.getByTestId("pay-continue")).toHaveAccessibleDescription(/^Mixed coins are spent whole, so .* goes to fees\.$/);
     expect(await seriousAxeViolations(page)).toEqual([]);
     // While a changed amount is still being read, the old quote is not offered (r1 Sol minor).
     await page.getByTestId("pay-amount").fill("0.05");

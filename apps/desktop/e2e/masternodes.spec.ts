@@ -121,7 +121,7 @@ test("flagged payouts heading → See in Activity, per node and Generated", asyn
 
   await page.getByTestId("sidebar-masternodes").click();
   await expect(page.getByTestId("mn-summary-unattributed")).toBeVisible();
-  await expect(page.getByTestId("mn-summary-payouts")).toContainText("The wallet can't match these payments to a masternode.");
+  await expect(page.getByTestId("mn-summary-payouts")).toContainText("Some payouts can't be matched to a masternode");
   await page.getByTestId("mn-summary-activity").click();
   await expect(page.getByTestId("tx-route-filter")).toContainText("Coinbase income");
   const rows = page.getByTestId("tx-list").locator("[data-txid]");

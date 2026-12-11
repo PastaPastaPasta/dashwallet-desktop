@@ -440,7 +440,7 @@ export const masternodes = {
     watchOnly: "Watch-only wallet.",
     watchOnlyText:
       "Voting, registering and changing keys need the wallet that holds the keys.",
-    unmatched: "The wallet can't match these payments to a masternode.",
+    unmatched: "Some payouts can't be matched to a masternode.",
     incomplete: "This network has shared masternodes, whose payouts it can't tell apart yet.",
     /** `unmatched` and `incomplete` as one note. */
     unmatchedIncomplete: "Some payouts can't be matched to a masternode yet.",

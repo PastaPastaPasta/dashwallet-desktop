@@ -69,10 +69,12 @@ export function LocalCurrencyCard() {
             void save(e.target.checked ? { enabled: true, disclosed: true, currency: firstCurrency(view.settings.currency, b.regionLocale) } : { enabled: false })
           }
         />
-        {t("settings.currency.switchLabel")}{" "}
-        <InfoTip label={t("common.privacy")} title={t("common.privacy")} testId="settings-currency-privacy">
-          <p className="sheet-text">{t("rates.disclosure")}</p>
-        </InfoTip>
+        <span>
+          {t("settings.currency.switchLabel")}{" "}
+          <InfoTip label={t("common.privacy")} title={t("common.privacy")} testId="settings-currency-privacy">
+            <p className="sheet-text">{t("rates.disclosure")}</p>
+          </InfoTip>
+        </span>
       </label>
       {on && (
         <FoldOnPhone title={t("settings.currency.row")} value={view.settings.currency ?? undefined} testId="settings-currency-fold">

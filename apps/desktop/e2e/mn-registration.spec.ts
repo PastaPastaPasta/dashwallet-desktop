@@ -168,7 +168,7 @@ test("Send it from this wallet without the collateral stops on Collateral and sa
   await expect(page.getByTestId("reg-error-fundNew")).toHaveText("This wallet doesn't have 4,000 Dash. Choose an existing output, or one in another wallet.");
   const radio = page.getByTestId("reg-collateral-fund-new").locator("input");
   await expect(radio).toHaveAttribute("aria-invalid", "true");
-  await expect(radio).toHaveAccessibleDescription(/doesn't have 4,000 Dash to send/);
+  await expect(radio).toHaveAccessibleDescription(/doesn't have 4,000 Dash\./);
   // Another choice: the radio no longer points at a line that isn't shown.
   await page.getByTestId("reg-collateral-external").click();
   await expect(radio).not.toHaveAttribute("aria-invalid", "true");
@@ -184,7 +184,7 @@ test("self-run evonode with an entered Platform node ID: the intro names only th
   await next(page);
   await expect(step(page, "operator")).toContainText("(operator keypair 3, Platform node keypair 1)");
   await page.getByTestId("reg-node-enter").click();
-  await expect(step(page, "operator")).toContainText("its operator key comes from this wallet's masternode keys (keypair 3)");
+  await expect(step(page, "operator")).toContainText("The operator key comes from this wallet's masternode keys (keypair 3)");
   await expect(step(page, "operator")).not.toContainText("Platform node keypair");
   expect(errors).toEqual([]);
 });
@@ -199,7 +199,7 @@ test("self-run evonode: the wallet's operator key and Platform node, to Review",
   await next(page);
   await expect(step(page, "operator")).toContainText("Your server's details");
   // The list's masternodes use operator keypairs 1 and 2: the next unused one is the third.
-  await expect(step(page, "operator")).toContainText("come from this wallet's masternode keys (operator keypair 3, Platform node keypair 1)");
+  await expect(step(page, "operator")).toContainText("come from this wallet (operator keypair 3, Platform node keypair 1)");
   await expect(page.getByTestId("reg-operator-wallet-key")).toHaveText(keyInfo("operator", 2).publicKeyHex.slice(0, 8));
   await expect(page.getByTestId("reg-node-wallet")).toHaveText(keyInfo("platform_node", 0).platformNodeId!);
   await expect(page.getByTestId("reg-operator-key")).toHaveCount(0);

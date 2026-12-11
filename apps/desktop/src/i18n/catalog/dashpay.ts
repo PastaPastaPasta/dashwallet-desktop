@@ -152,7 +152,6 @@ export const dashpay = {
   join: {
     headline: "Pay friends by name",
     /** A phone's tab already titles the page "Join DashPay" and its pinned button says "Create username". */
-    pitch: "Pay friends by their username instead of a long address.",
     features: {
       usernames: { title: "Pay to usernames", text: "No more alphanumeric addresses" },
       friends: { title: "Add your friends & family", text: "Find friends by their username" },

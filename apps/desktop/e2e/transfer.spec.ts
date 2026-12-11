@@ -35,7 +35,7 @@ test("only the From picker shows account balances", async ({ page }) => {
 
   await page.getByTestId("transfer-to").click();
   await expect(picker.getByRole("button", { name: /Shielded.*private payments/ })).toBeVisible();
-  await expect(picker.getByRole("button", { name: /Platform.*DashPay identity/ })).toBeVisible();
+  await expect(picker.getByRole("button", { name: /Platform.*DashPay balance/ })).toBeVisible();
   await expect(picker.locator(".transfer-end-balance")).toHaveCount(0);
 
   await page.getByTestId("transfer-from").click();

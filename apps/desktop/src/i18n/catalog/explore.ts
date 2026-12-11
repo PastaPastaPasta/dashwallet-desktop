@@ -156,7 +156,7 @@ export const explore = {
     coinbase: "Bank transfer or card, with a Coinbase account.",
     kraken: "Bank transfer or card, with a Kraken account.",
     addressCopied: "Your Dash address is copied. Paste it in {provider}.",
-    addressNote: "Your Dash address is copied when you open one, ready to paste.",
+    addressNote: "We copy your Dash address when you open one, ready to paste.",
     atmsTitle: "Pay cash at an ATM",
     atmsBody: "Find a Dash ATM near you.",
     atmsAction: "Find ATMs",

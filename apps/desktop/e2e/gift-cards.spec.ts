@@ -390,7 +390,7 @@ test("an open gift card confirmation closes at the wallet quote deadline", async
   await openConfirmation(page);
   await page.clock.fastForward(125_000);
   await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
-  await expect(page.getByText(/This payment quote expired/)).toBeVisible();
+  await expect(page.getByText(/This price expired/)).toBeVisible();
   expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("draft_prepare");
 });
 
@@ -432,7 +432,7 @@ test("expired unpaid orders delete in one click while paid orders ask for confir
   await page.getByTestId("gift-tab-orders").click();
   await expect(page.getByTestId("gift-order-fixture-order-1")).toBeVisible();
   await page.getByTestId("gift-order-fixture-order-1").click();
-  await expect(page.getByText(/This payment quote expired/)).toBeVisible();
+  await expect(page.getByText(/This price expired/)).toBeVisible();
   await page.getByTestId("gift-order-delete").click();
   await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
   await expect(page.getByTestId("gift-order-fixture-order-1")).toHaveCount(0);
@@ -660,7 +660,7 @@ test("gift-card confirmation sheet stays up when a quote expires mid-send and cl
   await page.waitForFunction(() => window.__dwFixture!.calls.includes("draft_prepare"));
   await page.clock.fastForward(125_000);
   await expect(page.getByTestId("pay-confirm")).toBeVisible();
-  await expect(page.getByText(/This payment quote expired/)).toHaveCount(0);
+  await expect(page.getByText(/This price expired/)).toHaveCount(0);
 
   // Releasing the held send settles cleanly without leaving the user stranded.
   await page.evaluate(() => window.__dwFixture!.release("draft_prepare"));
@@ -674,7 +674,7 @@ test("gift-card confirmation sheet stays up when a quote expires mid-send and cl
   await expect(page.getByTestId("pay-confirm")).toBeVisible();
   await page.clock.fastForward(125_000);
   await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
-  await expect(page.getByText(/This payment quote expired/)).toBeVisible();
+  await expect(page.getByText(/This price expired/)).toBeVisible();
 });
 
 test("CTX and Bitrefill confirmation sheets stay up when a quote expires mid-send", async ({ page }) => {
@@ -706,7 +706,7 @@ test("CTX and Bitrefill confirmation sheets stay up when a quote expires mid-sen
   await page.waitForFunction((n) => window.__dwFixture!.calls.filter((c) => c === "draft_prepare").length > n, ctxPrepareCount);
   await page.clock.fastForward(125_000);
   await expect(page.getByTestId("pay-confirm")).toBeVisible();
-  await expect(page.getByText(/This payment quote expired/)).toHaveCount(0);
+  await expect(page.getByText(/This price expired/)).toHaveCount(0);
   await page.evaluate(() => (window as unknown as { __release?: () => void }).__release?.());
   await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
 
@@ -727,7 +727,7 @@ test("CTX and Bitrefill confirmation sheets stay up when a quote expires mid-sen
   await page.waitForFunction((n) => window.__dwFixture!.calls.filter((c) => c === "draft_prepare").length > n, bitrefillPrepareCount);
   await page.clock.fastForward(905_000);
   await expect(page.getByTestId("pay-confirm")).toBeVisible();
-  await expect(page.getByText(/This payment quote expired/)).toHaveCount(0);
+  await expect(page.getByText(/This price expired/)).toHaveCount(0);
   await page.evaluate(() => (window as unknown as { __release?: () => void }).__release?.());
   await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
 });
