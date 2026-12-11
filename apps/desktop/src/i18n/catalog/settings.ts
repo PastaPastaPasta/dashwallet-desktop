@@ -340,7 +340,7 @@ export const settings = {
     support: {
       open: "Report a problem",
       title: "Report a problem",
-      intro: "The report says which version you run, on which network, and how sync is going. It never includes addresses, transaction IDs, names, keys or balances.",
+      intro: "It includes your app version, network and sync status. Never addresses, names, keys or balances.",
       /** Phones hand the report to the share sheet; a computer copies it. */
       share: "Share report",
       type: "Report type",

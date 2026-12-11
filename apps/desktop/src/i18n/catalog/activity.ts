@@ -33,7 +33,7 @@ export const activity = {
     title: "Private note",
     placeholder: "Add a private note",
     save: "Save note",
-    saved: "Saved in this wallet.",
+    saved: "Saved.",
     failed: "The note couldn’t be saved. Try again.",
     /** A note this device kept from before notes moved into the wallet, which the wallet did not take:
      * it holds another note for the transaction, or this one is too long. Shown as it is. */

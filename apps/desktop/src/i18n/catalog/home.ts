@@ -158,13 +158,12 @@ export const home = {
     },
     editor: {
       title: "Edit shortcuts",
-      intro: "Choose the four actions at the top of Home. Pick a slot, then what goes in it.",
-      "intro@mobile": "Choose the four actions at the top of Home. Tap a slot, then what goes in it.",
+      intro: "Choose the four actions at the top of Home.",
       /** The bar's slots, as buttons; {position} counts from 1, {name} is what is in it. */
-      slot: "Slot {position}: {name}",
+      slot: "Shortcut {position}: {name}",
       slots: "Shortcuts on Home",
       /** The list under the slots; {position} is the chosen slot. */
-      choose: "Put in slot {position}",
+      choose: "Put in place {position}",
       onHome: "On Home",
       moveLeft: "Move left",
       moveRight: "Move right",
