@@ -203,7 +203,7 @@ test("IOS-050 the picker searches the contacts and requests, and Change goes bac
 test("IOS-050 Accept and pay accepts the request and pays it under one passphrase", async ({ page }) => {
   const errors = await openPay(page);
   await pickerRow(page, GRACE).click();
-  await expect(page.getByTestId("pay-banner")).toContainText("Accept and pay accepts it and sends the payment in one step.");
+  await expect(page.getByTestId("pay-banner")).toContainText("Accept and pay accepts it and pays in one step.");
   await fillAmount(page, "0.02");
   const sheet = page.getByTestId("pay-confirm");
   await expect(sheet).toContainText(`Accept ${GRACE}'s contact request and send this payment?`);

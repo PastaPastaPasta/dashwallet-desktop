@@ -560,7 +560,7 @@ test("with no amount typed, the page says which target Start mixes toward, and n
   const errors = await openPage(page, "funded");
   const line = page.getByTestId("coinjoin-start-toward");
   // The settings' 1,000 DASH target, capped at what this wallet can mix.
-  await expect(line).toHaveText(/^Mixes up to 30\.19698287 tDASH: the target in Settings ▸ CoinJoin, or what your Dash wallet can mix if that is less\./);
+  await expect(line).toHaveText(/^Mixes up to 30\.19698287 tDASH\. To mix less, type an amount above\./);
   await page.getByTestId("mix-amount-amount").fill("2.5");
   await expect(line).toHaveCount(0);
   expect(errors).toEqual([]);

@@ -122,7 +122,7 @@ test("Disconnect refuses unverified key ownership with a plain error", async ({ 
   });
   await page.getByTestId("connected-app-row").nth(0).getByTestId("connected-app-disconnect").click();
   await expect(page.getByTestId("disconnect-error")).toContainText(
-    "Couldn't tell which keys belong to this app, so it didn't disable any.",
+    "Couldn't tell which keys belong to this app, so nothing was changed.",
   );
   await expect(page.getByTestId("disconnect-confirm")).toBeDisabled();
   expect(errors).toEqual([]);

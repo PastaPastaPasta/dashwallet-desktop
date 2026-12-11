@@ -347,7 +347,7 @@ test.describe("the voting card's instant username", () => {
 
   test("the registration's temporary name: iOS's success line, or its failure with Try again prefilled", async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-instant-ok", "light"));
-    await expect(card(page)).toContainText("Until then, friends can find you as “alice2”, which is yours to keep.");
+    await expect(card(page)).toContainText("Until then, friends can find you as “alice2”.");
     await expect(action(page)).toHaveAttribute("data-kind", "votingInfo");
     await page.goto(fixtureUrl("dashpay-instant-failed", "light"));
     await expect(card(page)).toContainText("“alice2” couldn't be registered, so you have no username to use during the vote.");
