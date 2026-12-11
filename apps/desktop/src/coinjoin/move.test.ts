@@ -153,7 +153,7 @@ describe("Move mixed coins to the wallet", () => {
     expect(moveAgain).not.toHaveBeenCalled();
     expect(authorize).not.toHaveBeenCalled();
     expect(flow).toMatchObject({ step: "done", resent: "unknown" });
-    expect(MOVE_COPY.resent.unknown).toContain("reserved");
+    expect(MOVE_COPY.resent.unknown).toContain("sends it again");
     // A chunk the wallet no longer records resolved earlier.
     await expect(cmd.resendMixedCoins(W, "ab".repeat(32))).resolves.toEqual([{ txid: "ab".repeat(32), state: "resolved" }]);
   });
@@ -343,9 +343,9 @@ describe("Move mixed coins to Shielded", () => {
   // MG: the card waits as Add does, with the same cause lines, and offers the unlock that lets it run.
   it("waits on Shielded's cause before the call, and names it on a refusal", () => {
     const status = (account: ShieldedStatus["account"], ready = false) => ({ active: true, ready, account, syncing: false, lastPassFailed: false }) as ShieldedStatus;
-    expect(moveShieldWait(status("locked"))).toEqual({ why: "Shielded starts syncing when you unlock the wallet. Unlock it, then try again once the sync finishes.", unlock: "unlock" });
+    expect(moveShieldWait(status("locked"))).toEqual({ why: "Unlock the wallet to sync Shielded, then try again.", unlock: "unlock" });
     expect(moveShieldWait(status("mixingOnly"))).toEqual({
-      why: "The wallet is unlocked for mixing only, so Shielded can't sync. Unlock it fully, then try again once the sync finishes.",
+      why: "Unlock the wallet fully to sync Shielded, then try again.",
       unlock: "unlockFully",
     });
     expect(moveShieldWait(status("watchOnly"))).toEqual({ why: "Shielded isn't available in a watch-only wallet.", unlock: null });
@@ -360,7 +360,7 @@ describe("Move mixed coins to Shielded", () => {
   it("sends a drain that may be out to Tools ▸ Repair, in the Shielded screen's words", () => {
     const unknown = appError("platform.broadcast_unknown", { kind: "artifact", artifact: "shield/0/funding" });
     expect([moveErrorText(unknown), canRetry(unknown)]).toEqual([SHIELDED_COPY.fundingUnknown, false]);
-    expect(SHIELDED_COPY.fundingUnknown).toBe("The payment may have been sent. Open Tools ▸ Repair to settle it; you can move Dash into Shielded again once it has.");
+    expect(SHIELDED_COPY.fundingUnknown).toBe("This may have been sent. Open Tools ▸ Repair to settle it before moving into Shielded again.");
   });
 
   it("reads that refusal in the language in use when it is shown, not the one the app started in", () => {
@@ -371,7 +371,7 @@ describe("Move mixed coins to Shielded", () => {
     } finally {
       ui.set({ prefs: { ...DEFAULT_PREFS, language: null } });
     }
-    expect(moveErrorText(unknown)).toBe("The payment may have been sent. Open Tools ▸ Repair to settle it; you can move Dash into Shielded again once it has.");
+    expect(moveErrorText(unknown)).toBe("This may have been sent. Open Tools ▸ Repair to settle it before moving into Shielded again.");
   });
 });
 

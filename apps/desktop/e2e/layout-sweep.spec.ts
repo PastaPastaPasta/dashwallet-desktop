@@ -287,7 +287,7 @@ const STATES: Record<string, State> = {
     go: async (page) => {
       await masternodes("mn-facts")(page);
       await page.getByTestId("mn-page-more").click();
-      await page.getByRole("menuitem", { name: "Masternode keys…" }).click();
+      await page.getByRole("menuitem", { name: "Masternode keys" }).click();
       await page.getByTestId("mn-keys").waitFor();
     },
   },

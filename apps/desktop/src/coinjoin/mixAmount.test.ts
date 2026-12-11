@@ -96,19 +96,19 @@ describe("mix an amount: the bounds said plainly before the move starts", () => 
 
   it("refuses a change of the shared target while another wallet mixes, and allows the same target", () => {
     expect(mixAmountCheck(5 * COIN, 50 * COIN, status(), settings(1000), LIMITS, fmt, true)).toEqual({
-      text: `Another wallet is mixing to the current target of ${fmt(1000 * COIN)}. The target is shared by every wallet, so this amount would change it for that wallet too. Stop mixing in that wallet first.`,
+      text: `Another wallet is mixing toward ${fmt(1000 * COIN)}. Stop mixing there first.`,
     });
     expect(mixAmountCheck(5 * COIN, 50 * COIN, status(), settings(5), LIMITS, fmt, true)).toMatchObject({ ok: { targetDash: 5 } });
   });
 
   it("refuses while mixing is stopping", () => {
-    expect(mixAmountCheck(COIN, 5 * COIN, status({ state: "stopping" }), settings(), LIMITS, fmt)).toEqual({ text: "Mixing is stopping. Try again once it has stopped." });
+    expect(mixAmountCheck(COIN, 5 * COIN, status({ state: "stopping" }), settings(), LIMITS, fmt)).toEqual({ text: "Mixing is stopping. Try again in a moment." });
   });
 
   it("refuses above the spendable Core balance and below the mixer minimum", () => {
-    expect(mixAmountCheck(6 * COIN, 5 * COIN, status(), settings(), LIMITS, fmt)).toEqual({ text: `Not enough in your Dash wallet: ${fmt(5 * COIN)} available to mix.` });
-    expect(mixAmountCheck(100_000, 5 * COIN, status(), settings(), LIMITS, fmt)).toEqual({ text: `CoinJoin requires at least ${fmt(140_001)} to use.` });
-    expect(mixAmountCheck(COIN, 0, status(), settings(), LIMITS, fmt)).toEqual({ text: "Nothing in your Dash wallet to mix yet." });
+    expect(mixAmountCheck(6 * COIN, 5 * COIN, status(), settings(), LIMITS, fmt)).toEqual({ text: `Not enough Dash: ${fmt(5 * COIN)} available to mix.` });
+    expect(mixAmountCheck(100_000, 5 * COIN, status(), settings(), LIMITS, fmt)).toEqual({ text: `You need at least ${fmt(140_001)} to mix.` });
+    expect(mixAmountCheck(COIN, 0, status(), settings(), LIMITS, fmt)).toEqual({ text: "No Dash to mix yet." });
   });
 
   it("has no Core bound until the balance, the status and the plain spendable read are all in", () => {
@@ -121,9 +121,9 @@ describe("mix an amount: the bounds said plainly before the move starts", () => 
 
   it("bounds the amount by the plain funds the mixer can fund from, not the whole Dash wallet", () => {
     const some = status({ plainMixable: 3 * COIN });
-    expect(mixAmountCheck(4 * COIN, 5 * COIN, some, settings(), LIMITS, fmt)).toEqual({ text: `Not enough in your Dash wallet: ${fmt(3 * COIN)} available to mix.` });
+    expect(mixAmountCheck(4 * COIN, 5 * COIN, some, settings(), LIMITS, fmt)).toEqual({ text: `Not enough Dash: ${fmt(3 * COIN)} available to mix.` });
     expect(mixAmountCheck(3 * COIN, 5 * COIN, some, settings(), LIMITS, fmt)).toMatchObject({ ok: { targetDash: 3 } });
-    expect(mixAmountCheck(COIN, 5 * COIN, status({ plainMixable: 0 }), settings(), LIMITS, fmt)).toEqual({ text: "Nothing in your Dash wallet to mix yet." });
+    expect(mixAmountCheck(COIN, 5 * COIN, status({ plainMixable: 0 }), settings(), LIMITS, fmt)).toEqual({ text: "No Dash to mix yet." });
     expect(mixableCore(5 * COIN, some)).toBe(3 * COIN);
   });
 
@@ -132,12 +132,12 @@ describe("mix an amount: the bounds said plainly before the move starts", () => 
     running.balances.poolBalance = 2 * COIN;
     running.balances.mixedBalance = 0;
     expect(mixableCore(12 * COIN, running)).toBe(2 * COIN);
-    expect(mixAmountCheck(3 * COIN, 12 * COIN, running, settings(10), LIMITS, fmt)).toEqual({ text: `Not enough in your Dash wallet: ${fmt(2 * COIN)} available to mix.` });
+    expect(mixAmountCheck(3 * COIN, 12 * COIN, running, settings(10), LIMITS, fmt)).toEqual({ text: `Not enough Dash: ${fmt(2 * COIN)} available to mix.` });
   });
 
   it("refuses past CoinJoin's maximum target, naming how much more it can take", () => {
     const limits = { ...LIMITS, maxAmountDash: 3 };
-    expect(mixAmountCheck(3 * COIN, 10 * COIN, status({ fullyMixed: COIN, mixingBalance: 2 * COIN }), settings(), limits, fmt)).toEqual({ text: `CoinJoin can mix at most ${fmt(2 * COIN)} more. Enter that much or less.` });
+    expect(mixAmountCheck(3 * COIN, 10 * COIN, status({ fullyMixed: COIN, mixingBalance: 2 * COIN }), settings(), limits, fmt)).toEqual({ text: `You can mix at most ${fmt(2 * COIN)} more.` });
   });
 
   it("refuses while CoinJoin is off or the wallet is watch-only", () => {
@@ -193,7 +193,7 @@ describe("mix an amount: the move", () => {
     const a = api();
     const flow = typed(a, "9");
     await expect(flow.start(9 * COIN, 5 * COIN, fmt)).resolves.toBe(false);
-    expect(flow.problem).toBe(`Not enough in your Dash wallet: ${fmt(5 * COIN)} available to mix.`);
+    expect(flow.problem).toBe(`Not enough Dash: ${fmt(5 * COIN)} available to mix.`);
     expect(a.setMixingTarget).not.toHaveBeenCalled();
     expect(a.startMixing).not.toHaveBeenCalled();
   });
@@ -245,7 +245,7 @@ describe("mix an amount: the move", () => {
     });
     const flow = typed(a, "2.5");
     await flow.start(2.5 * COIN, 5 * COIN, fmt);
-    expect(flow.problem).toContain(`The mixing target is now ${fmt(3 * COIN)}.`);
+    expect(flow.problem).toContain(`Mixing target set to ${fmt(3 * COIN)}.`);
   });
 
   it("refuses before anything starts while another wallet mixes and the target would change", async () => {

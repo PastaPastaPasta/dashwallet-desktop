@@ -89,8 +89,8 @@ describe("voteDuration: Platform's vote poll per network (dpp_voting_versions v2
 
   it("goes into the offer's body, the MG copy verbatim", () => {
     expect(INSTANT_COPY.offer(voteDuration("mainnet", 1_209_600_000))).toEqual([
-      "Your requested username will be voted on for 2 weeks. For immediate contacts and payments, you can create a similar instant username.",
-      "If your request is approved, it becomes your main username and the instant one stays yours too, with your contacts and history kept. If not, keep using the instant one without interruption.",
+      "Your username will be voted on for 2 weeks. Get a similar username you can use right away.",
+      "If the vote approves your username, you keep both.",
     ]);
   });
 });
@@ -226,9 +226,9 @@ describe("instantOffer: the card's and the request's offer while the contest is 
 
   it("the copy", () => {
     expect(VOTE_COPY.instantHint("alice")).toBe("While “alice” is out for a vote, you can create an instant username to use now.");
-    expect(INSTANT_COPY.failure("alice2")).toBe("The instant username “alice2” could not be registered, so you have no username to use while the vote runs.");
+    expect(INSTANT_COPY.failure("alice2")).toBe("“alice2” couldn't be registered, so you have no username to use during the vote.");
     expect(INSTANT_COPY.success("alice2", "alice")).toBe(
-      "In the meantime you are reachable at “alice2”, which is yours to keep. If the vote awards you “alice”, you will be reachable at both usernames.",
+      "Until then, friends can find you as “alice2”. If you win “alice”, you keep both.",
     );
     expect(VOTE_COPY.wonMain("alice", "alice2")).toBe("“alice” is now your main username. Your instant username “alice2” stays yours too.");
     expect(INSTANT_COPY.confirm("alice2")).toBe("You chose @alice2 as an instant username. It can't be changed once it's registered.");

@@ -113,7 +113,7 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
     test(`a group that names no winner says so on every row, its debit on the newest only (${theme})`, async ({ page }) => {
       const errors = await activity(page, "platform-settled-unknown", theme);
       const settled = "Settled with another payment or move";
-      const text = "This move and another payment or move from the same Platform addresses couldn't both go through, and only one did. DashPay Desktop can't tell which. Check your Platform balance and Dash wallet before moving again.";
+      const text = "Only one of this move and another one from the same Platform addresses went through. Check your Platform balance and Dash wallet before moving again.";
       await expect(page.locator('button[data-txid$=":unknown"]')).toHaveCount(4);
       for (const id of ["pm-exit2", "pm-exit1", "pm-move", "pm-old"]) {
         const row = page.locator(`button[data-txid="platform:moveToCore:${id}:unknown"]`);
@@ -181,10 +181,10 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
       await expect(page.getByTestId("source-detail-status")).toHaveText("May still go through");
       await expect(page.getByTestId("source-detail-status")).not.toHaveClass(/is-problem/);
       await expect(page.getByTestId("source-detail-amount")).toContainText("-0.1");
-      await expect(page.getByTestId("source-detail-refusal")).toContainText("may still accept it later");
-      await expect(page.getByTestId("source-detail-refusal")).toContainText("Don't send this payment again");
+      await expect(page.getByTestId("source-detail-refusal")).toContainText("but still may");
+      await expect(page.getByTestId("source-detail-refusal")).toContainText("Don't send it again");
       await expect(page.getByTestId("source-detail-refusal")).toContainText("(0.10020000 tDASH)");
-      await expect(page.getByTestId("source-detail-refusal")).toContainText("the hold ends, and any of those funds that another payment hasn't spent become spendable again.");
+      await expect(page.getByTestId("source-detail-refusal")).toContainText("stay held until it goes through or no longer can");
       await expect(page.getByTestId("source-detail-refusal")).not.toContainText("the funds become spendable again");
       await expect(sheet.getByRole("button", { name: /retry|try again|send again|pay again/i })).toHaveCount(0);
       expect(await seriousAxeViolations(page)).toEqual([]);
@@ -193,7 +193,7 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
       await refuse("failed", "released");
       await expect(page.getByTestId("source-detail-status")).toHaveText("Not accepted");
       await expect(page.getByTestId("source-detail-status")).toHaveClass(/is-problem/);
-      await expect(page.getByTestId("source-detail-refusal")).toHaveText("Dash Platform didn't accept this payment, and it can no longer go through, so DashPay Desktop has stopped holding the Shielded funds it used. Any of those funds that another payment hasn't spent are spendable again.");
+      await expect(page.getByTestId("source-detail-refusal")).toHaveText("This payment can no longer go through. Its Shielded funds are spendable again.");
       await page.keyboard.press("Escape");
       await expect(page.locator('button[data-txid="shielded:sent:sh-2"]')).toContainText("Not accepted");
       expect(errors).toEqual([]);

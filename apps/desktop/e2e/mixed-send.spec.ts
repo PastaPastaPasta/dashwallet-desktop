@@ -59,11 +59,11 @@ async function review(page: Page) {
 const sheet = (page: Page) => page.getByTestId("pay-confirm");
 const SUBTRACTED = "The fee is subtracted from the amount";
 const MANY =
-  "Spending 10 or more mixed coins in one payment can link them together and weaken your privacy. Consider paying a smaller amount.";
+  "Spending 10 or more mixed coins at once weakens your privacy. Consider a smaller amount.";
 
-const noChange = (amount: string) => `Mixed payments have no change: the ${amount} tDASH left over after the payment goes to the network fee.`;
+const noChange = (amount: string) => `The ${amount} tDASH left over goes to the network fee.`;
 const largeLeftOver = (amount: string) =>
-  `The ${amount} tDASH left over after this payment goes to the network fee, because mixed payments have no change. To lose less, raise the amount so more of it goes to the recipient.`;
+  `The ${amount} tDASH left over goes to the network fee. Raise the amount to lose less.`;
 
 /** 1.05 from 0.100001 coins: eleven of them, and what they hold beyond it and the fee is fee too. */
 async function expectElevenCoins(page: Page) {

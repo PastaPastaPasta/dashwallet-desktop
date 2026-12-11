@@ -98,7 +98,7 @@ for (const theme of THEMES)
 test("My masternodes follows a language change with no reload", async ({ page }) => {
   const errors = trackPageErrors(page);
   await open(page, "mn-list", "light", "en");
-  await expect(page.getByTestId("masternodes-tabs-myMasternodes")).toHaveText("My masternodes");
+  await expect(page.getByTestId("masternodes-tabs-myMasternodes")).toHaveText("My nodes");
   await expect(page.getByTestId("mn-list-height")).toHaveText("Masternode list at block 1,214,880");
   await expect(page.getByTestId("mn-group-retired")).toContainText("Retired (1)");
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" } as never));

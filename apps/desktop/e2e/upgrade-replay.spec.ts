@@ -27,7 +27,7 @@ for (const theme of THEMES) {
     const errors = await open(page, "upgrade-replay", theme);
     const notice = page.getByTestId("upgrade-replay-notice");
     await expect(notice).toBeVisible();
-    await expect(page.getByTestId("upgrade-replay-text")).toContainText("rescans it once from its birth");
+    await expect(page.getByTestId("upgrade-replay-text")).toContainText("Checking this wallet's history after the update");
     await shoot(page, `home-upgrade-replay-${theme}`);
     await page.getByTestId("sidebar-pay").click();
     await expect(notice).toBeVisible();

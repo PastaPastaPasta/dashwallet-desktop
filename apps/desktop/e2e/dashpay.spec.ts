@@ -212,10 +212,10 @@ test("AND-069–071 / IOS-134 What is username voting? opens the voting info and
 
 test("IOS-065 J1: the intro and the cost; Create username opens the wizard's first step, Cancel comes back", async ({ page }) => {
   const errors = await openJoin(page, "dashpay-no-identity");
-  await expect(page.getByTestId("join-intro").locator("h2")).toHaveText("Create username");
+  await expect(page.getByTestId("join-intro").locator("h2")).toHaveText("Pay friends by name");
   await expect(page.getByTestId("join-readiness")).toHaveAttribute("data-kind", "join");
   await expect(page.getByTestId("join-cost")).toHaveText(
-    "A username costs about 0.031 tDASH. Usernames the network votes on cost more; the exact cost is shown before you pay.",
+    "A username costs about 0.031 tDASH; names the network votes on cost more.",
   );
   await expect(page.getByTestId("join-shortfall")).toHaveCount(0);
   await page.getByTestId("join-create").click();

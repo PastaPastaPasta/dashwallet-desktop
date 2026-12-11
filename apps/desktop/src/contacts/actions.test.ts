@@ -78,7 +78,7 @@ describe("ContactActions", () => {
       [appError("platform.context_unavailable"), "You can send this request once the wallet has synced."],
       [appError("contact.ineligible", { kind: "ineligible", reason: "alreadyContact" }), "Already in your contacts."],
       [appError("contact.ineligible", { kind: "ineligible", reason: "contactCannotReceive" }), "This user cannot receive contact requests yet."],
-      [appError("contact.ineligible", { kind: "ineligible", reason: "privateRequest" }), "They sent you a private contact request. DashPay Desktop can't reply to private requests yet, so it can't be accepted here. You can ignore it."],
+      [appError("contact.ineligible", { kind: "ineligible", reason: "privateRequest" }), "They sent you a private contact request, which this version can't accept. You can ignore it."],
       [appError("contact.ineligible", { kind: "ineligible", reason: "noDashPayKeys" }), "Enable DashPay first."],
     ];
     for (const [e, text] of cases) {
@@ -190,7 +190,7 @@ describe("ContactActions", () => {
   });
 
   it("says a write whose outcome is unknown may already be out, never the engine's bare message", () => {
-    expect(actionError(appError("platform.broadcast_unknown", null, "broadcast outcome unknown"))).toBe("Dash Platform did not confirm this change. It may already have gone through, so check before trying again.");
+    expect(actionError(appError("platform.broadcast_unknown", null, "broadcast outcome unknown"))).toBe("This may already have gone through. Check before trying again.");
     expect(actionError(appError("platform.will_be_sent", null, "will be sent"))).toBe("This change is still being sent to Dash Platform. Check again in a minute.");
   });
 });

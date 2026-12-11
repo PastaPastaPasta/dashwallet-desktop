@@ -175,13 +175,13 @@ describe("the Home card's credits states (S19, S20, D8)", () => {
     const low = homeCard(statusInputs({ main: alice({ creditLevel: "low" }) }));
     expect(low).toMatchObject({
       state: "lowCredits",
-      title: "Your identity balance is low",
-      lines: ["Top up your username's identity balance to keep editing your profile and adding contacts."],
+      title: "Your DashPay balance is low",
+      lines: ["Top up your username's DashPay balance to keep editing your profile and adding contacts."],
       action: { kind: "buyCredits", label: "Top up" },
     });
-    expect(homeCard(statusInputs({ main: alice({ creditLevel: "empty" }) }))).toMatchObject({ state: "emptyCredits", title: "Your identity balance is fully depleted" });
-    expect(PROFILE_COPY.credits.title).toBe("Identity balance");
-    expect(PROFILE_COPY.credits.tooltip).toBe("Your identity balance pays Dash Platform fees for your username, profile and contacts. It's separate from your Platform address funds.");
+    expect(homeCard(statusInputs({ main: alice({ creditLevel: "empty" }) }))).toMatchObject({ state: "emptyCredits", title: "Your DashPay balance is fully depleted" });
+    expect(PROFILE_COPY.credits.title).toBe("DashPay balance");
+    expect(PROFILE_COPY.credits.tooltip).toBe("Your DashPay balance pays for your username, profile and contacts.");
     expect(homeCard(statusInputs({}))).toBeNull();
     // Names not known yet: no card (DP1-08 D23).
     expect(homeCard(statusInputs({ main: alice({ creditLevel: "low", mainName: null, namesUpdating: true }) }))).toBeNull();
@@ -248,13 +248,13 @@ describe("the request card (IOS-068, AND-071)", () => {
     expect(requestModel("al", 5, undefined, false, none, date)).toMatchObject({ instant: false });
     const short = requestModel("al", 5, undefined, false, alice({ mainName: null, names: [], balance: "5" }), date, ON);
     expect(short).toMatchObject({ instant: false, short: true });
-    expect(short.lines.at(-1)).toBe("Your identity balance cannot cover an instant username.");
+    expect(short.lines.at(-1)).toBe("Your DashPay balance cannot cover an instant username.");
     const failed = requestModel("al", 5, undefined, false, none, date, { ...ON, asked: { label: "al2", outcome: "failed" } });
     expect(failed).toMatchObject({ instant: false, failed: "al2" });
     expect(failed.lines.at(-1)).toBe(INSTANT_COPY.failure("al2"));
     const failedShort = requestModel("al", 5, undefined, false, alice({ mainName: null, names: [], balance: "5" }), date, { ...ON, asked: { label: "al2", outcome: "failed" } });
     expect(failedShort).toMatchObject({ instant: false, short: true, failed: null });
-    expect(failedShort.lines.slice(-2)).toEqual([INSTANT_COPY.failure("al2"), "Your identity balance cannot cover an instant username."]);
+    expect(failedShort.lines.slice(-2)).toEqual([INSTANT_COPY.failure("al2"), "Your DashPay balance cannot cover an instant username."]);
     // Registrations not read yet: nothing offered.
     expect(requestModel("al", 5, undefined, false, none, date, { ...ON, asked: undefined })).toMatchObject({ instant: false, short: false, failed: null });
     const owned = requestModel("al", 5, contest({ temporaryName: "al2" }), false, alice({ mainName: "al2", names: ["al2"] }), date, { ...ON, asked: { label: "al2", outcome: "owned" } });

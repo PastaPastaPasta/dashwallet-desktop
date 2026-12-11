@@ -42,8 +42,8 @@ describe("WalletConnect UI model", () => {
   it("formats chain, method, verification status and peer initial", () => {
     expect(chainDisplayName(DASHEVO_TESTNET_CHAIN)).toBe("Dash Platform Testnet");
     expect(chainDisplayName(BIP122_TESTNET_CHAIN)).toBe("Dash Core Testnet (read-only)");
-    expect(methodDisplayName("dashevo_getIdentities")).toContain("identities");
-    expect(methodDisplayName("dashevo_appConnect")).toContain("App Connect");
+    expect(methodDisplayName("dashevo_getIdentities")).toContain("username");
+    expect(methodDisplayName("dashevo_appConnect")).toContain("sign in with DashPay");
     expect(verifyStatusText("verified")).toBe("Verified domain");
     expect(verifyStatusText("unverified")).toBe("Domain not verified");
     expect(verifyStatusText("scam")).toBe("Flagged as suspicious");

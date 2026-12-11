@@ -149,7 +149,7 @@ test("Home keeps a Core-only breakdown and masks pending amounts in discreet mod
   const subtitle = core.locator(".breakdown-subtitle");
   await expect(subtitle).toHaveText("0.20 pending");
   await core.focus();
-  await expect(core.getByRole("tooltip")).toHaveText("Unconfirmed funds are included in your balance");
+  await expect(core.getByRole("tooltip")).toHaveText("Included in your balance while it confirms");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("breakdown-shielded")).toHaveCount(0);
   await expect(page.getByTestId("breakdown-platform")).toHaveCount(0);
@@ -193,7 +193,7 @@ for (const theme of THEMES) {
     await expect(core.locator(".breakdown-subtitle")).toHaveText("0.20 pending · 0.05 held");
     await core.focus();
     await expect(core.getByRole("tooltip")).toHaveText(
-      "Unconfirmed funds are included in your balance · Unproven or restore-held funds are excluded until settled",
+      "Included in your balance while it confirms · Not included until it's confirmed",
     );
     await page.keyboard.press("Escape");
     await expect(shielded.locator(".breakdown-subtitle")).toBeEmpty();
@@ -338,7 +338,7 @@ test.describe("the voting card's instant username", () => {
 
   test("credits short: the short line, and Top up opens the top-up sheet", async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-contest-instant-short", "light"));
-    await expect(card(page)).toContainText("Your identity balance cannot cover an instant username.");
+    await expect(card(page)).toContainText("Your DashPay balance cannot cover an instant username.");
     await expect(action(page)).toHaveText("Top up");
     await action(page).click();
     await expect(page.getByTestId("page-profile")).toBeVisible();
@@ -347,10 +347,10 @@ test.describe("the voting card's instant username", () => {
 
   test("the registration's temporary name: iOS's success line, or its failure with Try again prefilled", async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-instant-ok", "light"));
-    await expect(card(page)).toContainText("In the meantime you are reachable at “alice2”, which is yours to keep.");
+    await expect(card(page)).toContainText("Until then, friends can find you as “alice2”.");
     await expect(action(page)).toHaveAttribute("data-kind", "votingInfo");
     await page.goto(fixtureUrl("dashpay-instant-failed", "light"));
-    await expect(card(page)).toContainText("The instant username “alice2” could not be registered, so you have no username to use while the vote runs.");
+    await expect(card(page)).toContainText("“alice2” couldn't be registered, so you have no username to use during the vote.");
     await expect(action(page)).toHaveText("Try again");
     await action(page).click();
     await expect(page.getByTestId("registration-name-field")).toHaveValue("alice2");

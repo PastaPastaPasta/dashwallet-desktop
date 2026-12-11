@@ -16,7 +16,7 @@ const open = async (page: Page, theme: Theme, scenario = "mn-list", before?: () 
   await page.getByTestId("sidebar-masternodes").click();
   await expect(page.getByTestId("page-masternodes")).toBeVisible();
   await page.getByTestId("mn-page-more").click();
-  await page.getByRole("menuitem", { name: "Masternode keys…" }).click();
+  await page.getByRole("menuitem", { name: "Masternode keys" }).click();
   await expect(page.getByTestId("mn-keys")).toBeVisible();
 };
 
@@ -85,7 +85,7 @@ test("Masternode keys lists each role, pages, and reveals one secret behind the 
   await op.fill("demo");
   await op.press("Enter");
   await expect(sheet.getByTestId("mn-key-secret-hex").getByRole("button")).toHaveCount(1);
-  await expect(sheet.getByTestId("mn-key-copy-warning")).toContainText("Paste this only into your masternode's configuration.");
+  await expect(sheet.getByTestId("mn-key-copy-warning")).toContainText("Paste this only into your masternode's configuration, and clear your clipboard after.");
   await expect(sheet.getByTestId("mn-key-no-copy")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -205,7 +205,7 @@ test("a wallet without its seed lists public keys and offers no Reveal", async (
     page.evaluate((id) => (window.__dwFixture!.world.masternodes.keysWithoutSeed = [id]), FIXTURE_WALLET_ID),
   );
   const sheet = page.getByTestId("mn-keys");
-  await expect(sheet.getByTestId("mn-keys-no-seed")).toContainText("private keys are no longer in DashPay Desktop");
+  await expect(sheet.getByTestId("mn-keys-no-seed")).toContainText("This wallet has only the public keys");
   await sheet.getByTestId("mn-key-0-show").click();
   await expect(sheet.getByTestId("mn-key-0-address")).toBeVisible();
   await expect(sheet.getByTestId("mn-key-0-no-seed")).toBeVisible();

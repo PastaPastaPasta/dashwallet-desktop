@@ -17,7 +17,7 @@ import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
-import { keys, useBackend, useFeePolicy, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
+import { keys, useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
 import { AmountText, Chip, DashButton } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
@@ -196,7 +196,6 @@ export function ConfirmSheet({
   // The fee against what the payee gets (after a subtract-fee share; the change is not in it).
   const feeWarn = payFeeWarning(estimate.fee, estimate.totalSent);
   const mixed = mixedSendNotes(coins.coins, estimate, feeWarn !== null);
-  const feePolicy = useFeePolicy();
   const toast = useActionToast(walletId);
   const normal = coins.coins !== "mixed";
   const mixing = useQuery({ queryKey: keys.coinjoinStatus(walletId), queryFn: () => b.coinjoinStatus(walletId), retry: false, enabled: normal });
@@ -476,11 +475,6 @@ export function ConfirmSheet({
       <DetailRow label={t("pay.confirm.usingLabel")}>{coinsText(coins)}</DetailRow>
     </>
   );
-  const fallbackFee = spec.fee.kind === "recommended" && feePolicy.data?.source === "minimumRelay" && (
-    <p className="placeholder-note" data-testid="pay-confirm-fallback-fee">
-      {t("pay.confirm.fallbackFee")}
-    </p>
-  );
 
   return (
     <Sheet title={actions.unsignedFirst ? t("pay.confirm.titleUnsigned") : t("pay.confirm.title")} width="small" testId="pay-confirm" returnFocus={returnFocus} closable={!busy || inFlight.current} onClose={onCancel}>
@@ -568,17 +562,14 @@ export function ConfirmSheet({
             {feeWarningText(feeWarn)}
           </p>
         )}
-        {compact ? (
-          // A phone keeps the confirm to To, the fee and the total: how the fee was set, which coins
-          // pay and the relay-fee note open under Details.
+        {compact && (
+          // A phone keeps the confirm to To, the fee and the total: how the fee was set and which
+          // coins pay open under Details.
           <PhoneDisclosure label={t("pay.confirm.details")} testId="pay-confirm-details">
             <dl className="detail-list card-l1" data-testid="pay-confirm-more-facts">
               {feeRows}
             </dl>
-            {fallbackFee}
           </PhoneDisclosure>
-        ) : (
-          fallbackFee
         )}
         {many
           ? subtracting && (

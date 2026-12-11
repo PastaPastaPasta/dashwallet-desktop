@@ -16,7 +16,7 @@ export const receive = {
     shielded: "Shielded",
   },
   qr: {
-    tooLong: "Resulting URI too long, try to reduce the text for label / message.",
+    tooLong: "Too much text for a QR code. Shorten the label or message.",
     failed: "Could not draw the QR code: {error}",
     ofAddress: "QR code of {address}",
   },
@@ -31,16 +31,16 @@ export const receive = {
     newAddressNote: "For the next person who pays you",
     /** Under a phone's code while nothing has been paid to it. */
     watching: "Waiting for a payment",
-    gapLimit: "Every address inside the gap limit is in use already. Wait for a payment to one of them.",
+    gapLimit: "All your new addresses are waiting for payments. Use one of them.",
   },
   platform: {
     title: "Your Platform address",
-    about: "This address holds Dash on Dash Platform. Anyone with a Platform address can pay it.",
+    about: "Anyone with a Platform address can pay this one.",
     warning: "Most Dash wallets and exchanges cannot pay this address.",
     loading: "Loading Platform address",
     loadFailed: "Could not load the Platform address: {error}",
     /** Where a build keeps the Platform addresses off, in place of the address, its QR code and Copy. */
-    mainnetOff: "This version can't receive to a Platform address on this network. To receive Dash, use your Dash wallet address.",
+    mainnetOff: "Platform addresses don't work on this network yet. Use your Dash address.",
   },
   shielded: {
     title: "Your Shielded address",
@@ -56,20 +56,20 @@ export const receive = {
   },
   request: {
     title: "Request payment",
-    intro: "Use this form to request payments. All fields are optional.",
+    intro: "All fields are optional.",
     label: "Label",
     amount: "Amount ({unit})",
     amountPlaceholder: "Any amount",
-    amountZero: "The amount must be larger than 0, or empty.",
+    amountZero: "Enter an amount above 0, or leave it empty.",
     message: "Message",
     includeUsername: "Include my username in this request",
     clear: "Clear",
-    loadingUsername: "Loading username preference.",
+    loadingUsername: "Loading…",
     enterAmount: "Enter an amount first.",
     create: "Create request",
     /** The phone's row that opens this form in a sheet. */
     phoneTitle: "Request an amount",
-    phoneNote: "A code that asks for a set amount",
+    phoneNote: "A QR code with the amount",
   },
   sheet: {
     title: "Request payment to {to}",
@@ -90,9 +90,8 @@ export const receive = {
     title: "Requested payments",
     loadFailed: "Could not load the requests: {error}",
     loading: "Loading requests…",
-    empty: "Requests you create show up here.",
+    empty: "Ask for an amount with a code or a link, and see here when it's paid.",
     /** A phone's empty list says what the feature is (W4). */
-    "empty@mobile": "Ask for an amount with a code or a link, and see here when it's paid.",
     date: "Date",
     label: "Label",
     message: "Message",

@@ -99,7 +99,7 @@ for (const theme of THEMES) {
     await page.getByTestId("pay-route-start").click();
     const note = page.getByTestId("pay-route-finish-note");
     await expect(note).toHaveAttribute("data-auto", "true");
-    await expect(note).toContainText("Step 2 runs on its own");
+    await expect(note).toContainText("When the funds arrive, they're sent automatically");
     await fontsReady(page);
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-confirm-auto.png`), fullPage: true });
     await page.getByTestId("pay-route-go").click();
@@ -107,7 +107,7 @@ for (const theme of THEMES) {
     await grantIfAsked(page, row);
     await expect(row).toHaveAttribute("data-state", "moving");
     await expect(row).toHaveAttribute("data-auto", "armed");
-    await expect(page.getByTestId("pay-route-row-text")).toHaveText("Step 1: moving the funds to your Dash wallet. Sends automatically when the funds arrive.");
+    await expect(page.getByTestId("pay-route-row-text")).toHaveText("Moving the funds to your Dash wallet. They're sent when they arrive.");
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-moving-auto.png`), fullPage: true });
     expect(errors).toEqual([]);
   });
@@ -128,7 +128,7 @@ for (const theme of THEMES) {
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-confirm-checking.png`), fullPage: true });
     await page.evaluate(() => window.__dwFixture!.release("quick_unlock_policy"));
     await expect(note).toHaveAttribute("data-note", "auto");
-    await expect(note).toContainText("Step 2 runs on its own");
+    await expect(note).toContainText("When the funds arrive, they're sent automatically");
     await expect(go).toBeEnabled();
     expect(await go.boundingBox()).toEqual(before);
     expect(errors).toEqual([]);
@@ -142,7 +142,7 @@ for (const theme of THEMES) {
     const note = page.getByTestId("pay-route-finish-note");
     await expect(note).toHaveAttribute("data-note", "unknown");
     await expect(note).toHaveText(
-      "Couldn't check whether step 2 can run on its own, so it waits for you: when the funds arrive, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
+      "When the funds arrive, Finish sends them. You can cancel before then and keep the funds in your Dash wallet.",
     );
     await expect(note).toHaveAttribute("data-auto", "false");
     await fontsReady(page);
@@ -199,7 +199,7 @@ for (const theme of THEMES) {
     await page.getByTestId("pay-from-platform").getByRole("radio").check();
     await expect(page.getByTestId("pay-more-2")).toBeVisible();
     await expect(page.getByTestId("pay-route-start")).toBeDisabled();
-    await expect(page.getByTestId("pay-route-warning")).toContainText("Two-step sends go to one recipient at a time. Remove the other recipients to send from your Platform balance.");
+    await expect(page.getByTestId("pay-route-warning")).toContainText("Two-step sends go to one recipient. Remove the others to send from your Platform balance.");
     await page.getByTestId("pay-amount").press("Enter");
     await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
     expect(errors).toEqual([]);
@@ -234,7 +234,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("pay-route-cancel-ask")).toBeVisible();
     await page.getByTestId("pay-route-cancel-yes").click();
     await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-state", "cancelled");
-    await expect(page.getByTestId("pay-route-row-text")).toHaveText("Cancelled. Nothing was sent to the recipient. What step 1 moved goes to your Dash wallet.");
+    await expect(page.getByTestId("pay-route-row-text")).toHaveText("Cancelled. Nothing was sent to the recipient. Moved funds go to your Dash wallet.");
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-cancelled.png`), fullPage: true });
     expect(errors).toEqual([]);
   });
@@ -246,7 +246,7 @@ for (const theme of THEMES) {
     await page.getByTestId("pay-route-finish").click();
     await authorize(page);
     const refused = page.getByTestId("pay-route-row-refused");
-    await expect(refused).toHaveText("Your Dash wallet doesn't have enough to pay the recipient: the moved funds were spent or arrived short. Add funds to your Dash wallet and Finish again, or Cancel.");
+    await expect(refused).toHaveText("Your Dash wallet doesn't have enough to pay the recipient. Add funds and Finish again, or Cancel.");
     await expect(refused).not.toContainText("send.");
     await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-state", "ready");
     await expect(page.getByTestId("pay-route-finish")).toBeEnabled();
@@ -257,8 +257,8 @@ for (const theme of THEMES) {
   });
 
   const KNOWN: [string, string, string][] = [
-    ["two-step-ready-short", "ready", "Step 1's funds reached your Dash wallet, but less is left at their address than this payment needs: they were spent, or arrived short. Finish can still pay exactly"],
-    ["two-step-cancelled-unknown", "cancelled", "Cancelled. Nothing was sent to the recipient. It isn't known yet whether step 1 moved anything; if it did, the funds go to your Dash wallet."],
+    ["two-step-ready-short", "ready", "Less arrived than this payment needs. Finish can still pay"],
+    ["two-step-cancelled-unknown", "cancelled", "Cancelled. Nothing was sent to the recipient. Any funds that moved go to your Dash wallet."],
     ["two-step-not-moved-unknown", "notMoved", "Nothing was sent to the recipient. Your Shielded balance shows no record of step 1, so nothing is known to have moved. Anything from it that does reach your Dash wallet stays there."],
   ];
   for (const [scenario, state, text] of KNOWN) {
@@ -333,7 +333,7 @@ for (const theme of THEMES) {
     await page.getByTestId("pay-from-core").getByRole("radio").check();
     await page.getByTestId("pay-from-core-next").click();
     await expect(page.getByTestId("transfer-sheet")).toBeVisible();
-    await expect(page.getByTestId("transfer-from")).toContainText("Dash wallet");
+    await expect(page.getByTestId("transfer-from")).toContainText("Dash");
     await expect(page.getByTestId("transfer-to")).toContainText("Platform");
     await expect(page.getByTestId("page-pay")).toBeVisible();
   });

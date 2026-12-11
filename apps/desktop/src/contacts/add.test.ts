@@ -64,7 +64,7 @@ describe("eligibility (D4, D13)", () => {
     expect(eligibilityLine("noDashPayKeys")).toEqual({ text: "Enable DashPay to send contact requests.", next: "enable" });
     expect(eligibilityLine("contactCannotReceive")).toEqual({ text: "This user cannot receive contact requests yet.", next: null });
     // #1298: shown with the request, where Ignore dismisses it.
-    expect(eligibilityLine("privateRequest")).toEqual({ text: "They sent you a private contact request. DashPay Desktop can't reply to private requests yet, so it can't be accepted here. You can ignore it.", next: "showRequest" });
+    expect(eligibilityLine("privateRequest")).toEqual({ text: "They sent you a private contact request, which this version can't accept. You can ignore it.", next: "showRequest" });
   });
 
   it("IOS-073 answers no identity, self and ignored before any read", () => {

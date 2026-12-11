@@ -151,7 +151,7 @@ describe("the shielded flow", () => {
   it("a spend of more notes than one move carries says how much fits, and offers another amount", () => {
     const many = (most: string) => appError("shielded.too_many_notes", { kind: "spendNotes", notes: 7, max: 6, most });
     for (const kind of ["send", "out", "toPlatform"] as const) {
-      expect(shieldedErrorText(many("59940000000"), credits, duffs, kind)).toBe("That takes too many separate Shielded amounts for one move. Up to 0.5994 tDASH fits in one move: move that first, then the rest.");
+      expect(shieldedErrorText(many("59940000000"), credits, duffs, kind)).toBe("That's too many Shielded amounts for one move. Move up to 0.5994 tDASH first, then the rest.");
       expect(shieldedErrorText(many("0"), credits, duffs, kind)).toBe("That takes too many separate Shielded amounts for one move. Try a smaller amount.");
     }
     expect(shieldedCanChange(many("59940000000"))).toBe(true);
@@ -172,15 +172,15 @@ describe("the shielded flow", () => {
       appError("shielded.below_minimum", { kind: "maxMinimum", min: 56_001, duffs: 0, leftDuffs: 0, arrivingDuffs, arrivingClears: false, arrivingBlock, otherArrivingDuffs });
     const text = (e: unknown) => shieldedErrorText(e, credits, duffs, "add", false, true);
     expect(text(refusal(200_000, "held"))).toBe("Max can't run: some coins in your Dash wallet are locked. Enter an amount instead.");
-    expect(text(refusal(200_000, "inputCap"))).toBe("Your Dash wallet's coins are still arriving (0.002 tDASH), but Max can't move them as they are, even once they've confirmed.");
-    expect(text(refusal(0, null, 200_000))).toBe("Your Dash wallet's coins are still arriving (0.002 tDASH), but Max can't move them as they are, even once they've confirmed.");
+    expect(text(refusal(200_000, "inputCap"))).toBe("Your Dash is still arriving (0.002 tDASH), and Max can't move it as it is.");
+    expect(text(refusal(0, null, 200_000))).toBe("Your Dash is still arriving (0.002 tDASH), and Max can't move it as it is.");
   });
 
   it("a Core Max of nothing says the coins are arriving (and whether Max can move them once they've confirmed), that CoinJoin funds are kept apart, or that the wallet has nothing to move, never 0.00000000 or the minimum", () => {
     const text = (e: unknown, max: boolean) => shieldedErrorText(e, credits, duffs, "add", false, max);
     const zero = (leftDuffs: number, arrivingDuffs: number, arrivingClears = arrivingDuffs > 0) => appError("shielded.below_minimum", { kind: "maxMinimum", min: 10_001, duffs: 0, leftDuffs, arrivingDuffs, arrivingClears, arrivingBlock: null, otherArrivingDuffs: 0 });
-    expect(text(zero(7_000, 200_000), true)).toBe("Your Dash wallet's coins are still arriving (0.002 tDASH). Max can move them once they've confirmed.");
-    expect(text(zero(7_000, 5_000, false), true)).toBe("Your Dash wallet's coins are still arriving (0.00005 tDASH), but even once they've confirmed, that's less than the smallest amount this transfer can move.");
+    expect(text(zero(7_000, 200_000), true)).toBe("Your Dash is still arriving (0.002 tDASH). Max can move it once it's confirmed.");
+    expect(text(zero(7_000, 5_000, false), true)).toBe("Your Dash is still arriving (0.00005 tDASH), and it's less than the smallest amount you can move.");
     expect(text(zero(200_000, 0), true)).toBe("Max has nothing to move: your CoinJoin funds are kept apart from this transfer.");
     expect(text(zero(0, 0), true)).toBe("There's nothing in your Dash wallet to move.");
     for (const e of [zero(7_000, 200_000), zero(7_000, 5_000, false), zero(200_000, 0), zero(0, 0)]) expect(text(e, true)).not.toMatch(/0\.00000000|Too small/);
@@ -368,10 +368,10 @@ describe("the shielded flow", () => {
 describe("shielded refusal copy", () => {
   const text = (code: string, data: unknown = null) => shieldedErrorText(appError(code as never, data as never), credits, duffs);
   it("gives not_active and pool_too_small their own words", () => {
-    expect(text("rescan_interrupted")).toBe("The last rescan was interrupted. Finish it in Repair ▸ Rescan before sending.");
+    expect(text("rescan_interrupted")).toBe("The last check was interrupted. Finish it in Repair ▸ Rescan before sending.");
     expect(text("shielded.not_active", { kind: "protocol", protocolVersion: 11, activationVersion: 12 })).toBe("Shielded is not active on this network yet.");
     expect(text("shielded.pool_too_small", { kind: "poolNotes", notes: 120, required: 250 })).toBe(
-      "Shielded withdrawals open once the network's shielded pool has enough activity. Try again later.",
+      "Not enough people use Shielded yet for this. Try again later.",
     );
   });
 
@@ -388,11 +388,11 @@ describe("shielded refusal copy", () => {
   });
 
   it("says why Shielded stays closed, by the engine's reason", () => {
-    expect(text("shielded.store_closed", { kind: "reason", reason: "in_use" })).toMatch(/^Another program, possibly another copy of DashPay Desktop, is using your Shielded data/);
-    expect(text("shielded.store_closed", { kind: "reason", reason: "damaged" })).toMatch(/^DashPay Desktop couldn't read your Shielded data from before the upgrade/);
-    expect(text("shielded.store_closed", { kind: "reason", reason: "no_upgrade_copy" })).toMatch(/^DashPay Desktop has no backup of your Shielded data/);
+    expect(text("shielded.store_closed", { kind: "reason", reason: "in_use" })).toMatch(/^Shielded is in use by another copy of DashPay Desktop/);
+    expect(text("shielded.store_closed", { kind: "reason", reason: "damaged" })).toMatch(/^Shielded couldn't be opened\. Choose Report a problem/);
+    expect(text("shielded.store_closed", { kind: "reason", reason: "no_upgrade_copy" })).toMatch(/^Shielded couldn't be opened after the update/);
     const failed = text("shielded.store_closed", { kind: "reason", reason: "failed" });
-    expect(failed).toMatch(/^DashPay Desktop couldn't move your Shielded data to this version, so it didn't open Shielded\. /);
+    expect(failed).toMatch(/^Shielded couldn't be opened\. Restart to try again/);
     expect(text("shielded.store_closed", { kind: "reason", reason: "later" })).toBe(failed);
     expect(text("shielded.store_closed")).toBe(failed);
   });
@@ -412,7 +412,7 @@ describe("shielded refusal copy", () => {
     await flow.run(GRANT);
     expect([flow.step, shieldedCanChange(flow.error)]).toEqual(["refused", false]);
     const words = shieldedErrorText(flow.error, credits, duffs, flow.kind);
-    expect(words).toBe("This move may still go through. Until DashPay Desktop knows, these Shielded funds stay held. Don't move them again until Activity shows this move as done or failed.");
+    expect(words).toBe("This move may still go through. Don't move these Shielded funds again until Activity shows it done or failed.");
     expect(words).not.toMatch(/try(ing)? again/i);
   });
 

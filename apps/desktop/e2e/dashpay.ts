@@ -7,10 +7,10 @@ import { authorize } from "./helpers";
  * its scenario, title and chip. */
 export const CARDS: Record<string, { scenario: string; extra?: string; title: string; chip: string | null }> = {
   error: { scenario: "dashpay-no-identity", extra: "&fail=dashpay_status:none", title: "Could not read DashPay's state", chip: null },
-  looking: { scenario: "dashpay-starting", title: "Looking for your DashPay identity…", chip: null },
+  looking: { scenario: "dashpay-starting", title: "Looking for your DashPay account…", chip: null },
   notStarted: { scenario: "dashpay-not-started", title: "DashPay has not started", chip: null },
-  unlockToLook: { scenario: "dashpay-identity-unsettled", title: "Unlock to look for your DashPay identity", chip: null },
-  lookFailed: { scenario: "dashpay-look-failed", title: "Could not finish looking for your DashPay identity", chip: null },
+  unlockToLook: { scenario: "dashpay-identity-unsettled", title: "Unlock to find your DashPay account", chip: null },
+  lookFailed: { scenario: "dashpay-look-failed", title: "Couldn't find your DashPay account", chip: null },
   // No chip: Home's card and the sidebar are the ways in.
   join: { scenario: "dashpay-no-identity", title: "Get a DashPay username", chip: null },
   joinWaiting: { scenario: "dashpay-waiting-for-sync", title: "Get a DashPay username", chip: null },
@@ -25,8 +25,8 @@ export const CARDS: Record<string, { scenario: string; extra?: string; title: st
   votingNoEnd: { scenario: "dashpay-contest-pending-no-end", title: "Voting – @alice", chip: "@alice · Pending" },
   noUsername: { scenario: "dashpay-no-username", title: "Finish username registration", chip: "No username" },
   // DP1-10 S19, S20.
-  lowCredits: { scenario: "dashpay-credits-low", title: "Your identity balance is low", chip: "@alice" },
-  emptyCredits: { scenario: "dashpay-low-credits", title: "Your identity balance is fully depleted", chip: "@alice" },
+  lowCredits: { scenario: "dashpay-credits-low", title: "Your DashPay balance is low", chip: "@alice" },
+  emptyCredits: { scenario: "dashpay-low-credits", title: "Your DashPay balance is fully depleted", chip: "@alice" },
 };
 
 /** Each identity chip (DASHPAY §4, DP1-08 S9–S18) and a scenario that shows it. */

@@ -43,7 +43,7 @@ export function MixAmountForm({
   /** The spendable Core figure the amount is bounded by; `null` while it is not read. */
   coreDuffs: number | null;
   pending?: number;
-  intro: string;
+  intro?: string;
   onStarted?: () => void;
   onCancel?: () => void;
   /** The mixing level, chosen before Start (the CoinJoin page). */
@@ -145,9 +145,11 @@ export function MixAmountForm({
           }}
         />
       )}
-      <p className="sheet-text" data-testid="mix-amount-intro">
-        {intro}
-      </p>
+      {intro && (
+        <p className="sheet-text" data-testid="mix-amount-intro">
+          {intro}
+        </p>
+      )}
       <div className="transfer-amount-row">
         <label className="form-field">
           {tr("transfer.amountIn", { unit: shown.name })}

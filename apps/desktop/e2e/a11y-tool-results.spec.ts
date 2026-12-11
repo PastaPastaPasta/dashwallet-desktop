@@ -82,7 +82,7 @@ const OUTCOME_SITES: {
     where: "Information ▸ DashPay ▸ Sync now (information-dashpay-outcome)",
     region: '[data-testid="information-dashpay-outcome"]',
     politeness: "polite",
-    said: "A DashPay pass was asked for. It runs in the background. Passes don't report their results yet, so this card may not show when it ends.",
+    said: "Started in the background. This card may not show when it ends.",
     reach: (page) => open(page, "dashpay-info-spv", "information"),
     act: (page) => page.getByTestId("information-dashpay-sync-now").click(),
   },

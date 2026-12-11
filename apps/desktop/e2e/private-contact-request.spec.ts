@@ -6,7 +6,7 @@ import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageError
 // public, which would publish what the sender kept private, so Accept is refused in words that say
 // so and point to Ignore, which still dismisses the request.
 
-const PRIVATE = "They sent you a private contact request. DashPay Desktop can't reply to private requests yet, so it can't be accepted here. You can ignore it.";
+const PRIVATE = "They sent you a private contact request, which this version can't accept. You can ignore it.";
 
 async function openContacts(page: Page, theme: Theme) {
   const errors = trackPageErrors(page);

@@ -46,7 +46,7 @@ async function review(page: Page) {
 }
 
 const NOTE =
-  "This payment uses coins that aren't mixed, so it can be traced back to where they came from. To pay privately, choose Advanced ▸ Fully mixed funds only (CoinJoin).";
+  "These coins aren't mixed, so this payment can be traced. To pay privately, choose Fully mixed funds only.";
 
 for (const theme of THEMES) {
   test(`UNMIXED a normal payment while mixing says it is not private, ${theme}`, async ({ page }, info) => {

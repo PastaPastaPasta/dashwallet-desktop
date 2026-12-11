@@ -6,6 +6,8 @@ export const common = {
   noSpendable: "No spendable Dash is available.",
   cancel: "Cancel",
   save: "Save",
+  /** The ⓘ beside a sentence that opens who sees what (InfoTip): its label and its sheet's title. */
+  privacy: "Privacy",
   /** "a, b and c": the last two items of a list. */
   listLast: "{rest} and {last}",
   listSeparator: ", ",

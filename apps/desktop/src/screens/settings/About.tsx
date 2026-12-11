@@ -18,7 +18,7 @@ import { copyWithToast } from "../../components/toast";
 import { useLaunch } from "../../app/App";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { useT } from "../../i18n";
-import { NotYetRow, pendingText, SettingsCard } from "./parts";
+import { pendingText, SettingsCard } from "./parts";
 import { UpdatesCard } from "./Updates";
 import { Sheet } from "../../components/sheet";
 import { CompactOnly, RegularOnly } from "../../components/adaptive";
@@ -234,9 +234,6 @@ export function AboutTab() {
       </RegularOnly>
       {device.info.capabilities.selfUpdate && <UpdatesCard />}
       <SettingsCard title={t("settings.about.more")} testId="settings-about-more">
-        <RegularOnly>
-          <NotYetRow testId="settings-command-line" title={t("settings.about.commandLine")} why={t("settings.about.commandLineWhy")} />
-        </RegularOnly>
         <div className="card-actions">
           <DashButton variant="tintedBlue" data-testid="settings-contact-support" onClick={() => setSupport(true)}>
             {t("settings.about.support.open")}

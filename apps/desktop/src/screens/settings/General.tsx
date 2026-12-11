@@ -22,7 +22,7 @@ import { failureText } from "../../onboarding/model";
 import { DEFAULT_DUST, dustThreshold, OptionsText, UNIT_CHOICES } from "../../settings/options";
 import { savePrefs, settledPending } from "../../settings/prefs";
 import { SettingsDashPayCard } from "../dashpay/MyProfile";
-import { Done, Hint, NotYetRow, pendingText, Problem, SettingsCard } from "./parts";
+import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
 import { LocalCurrencyCard } from "./LocalCurrency";
 import { PrivacyCard } from "./Privacy";
 import { walletConnectPlatformSupported } from "../../walletconnect/model";
@@ -251,11 +251,6 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
       {/* A phone has the profile at the top of More. */}
       <RegularOnly>
         <SettingsDashPayCard />
-        <SettingsCard title={t("settings.general.comingSoon")} testId="settings-not-yet">
-          <NotYetRow testId="settings-notifications" title={t("settings.general.notifications")} why={t("settings.general.notificationsWhy")} />
-          {device.info.capabilities.launchAtLogin && <NotYetRow testId="settings-start-on-login" title={t("settings.general.startOnLogin")} why={t("settings.general.startOnLoginWhy")} />}
-          <NotYetRow testId="settings-proxy" title={t("settings.general.proxy")} why={t("settings.general.proxyWhy")} />
-        </SettingsCard>
       </RegularOnly>
       <SettingsCard title={t("settings.general.resetCard")} testId="settings-reset-card">
         <Done text={resetDone ? OptionsText.resetDone : null} testId="settings-reset-done" />

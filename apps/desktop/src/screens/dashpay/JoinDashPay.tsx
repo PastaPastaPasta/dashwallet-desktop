@@ -40,7 +40,6 @@ function Intro() {
   return (
     <div className="join-intro card-l1" data-testid="join-intro">
       <h2 className="join-intro-headline">{JOIN_COPY.headline}</h2>
-      <p className="join-intro-pitch">{JOIN_COPY.pitch}</p>
       <ul className="join-features" role="list">
         {JOIN_COPY.features.map((f) => (
           <li key={f.title} className="join-feature">

@@ -99,7 +99,6 @@ describe("the catalogs", () => {
   const DESKTOP_ONLY: Record<string, string> = {
     "shell.sidebar.collapse": "the sidebar is the regular layout's",
     "shell.sidebar.expand": "the sidebar is the regular layout's",
-    "settings.general.startOnLogin": "shown only with capabilities.launchAtLogin",
     "settings.backups.showFolderFailed": "Show Folder needs capabilities.fileManager",
     "settings.backups.showFolder": "Show Folder needs capabilities.fileManager",
     "settings.backups.noFolderYet": "Show Folder needs capabilities.fileManager",

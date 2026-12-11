@@ -148,10 +148,6 @@
 /* ------------------------------------------------------------------ Tools */
 
 /* What this build cannot do yet is not a card on a phone. */
-[data-layout="compact"] .page-tools .tool-not-yet {
-  display: none;
-}
-
 /* Repair: a choice of where to start, the block it maps to, and the action, in one column. */
 [data-layout="compact"] .page-tools .repair-choices {
   display: flex;

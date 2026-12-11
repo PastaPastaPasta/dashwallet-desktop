@@ -84,7 +84,7 @@ test("IOS-049 a merchant that does not acknowledge: sent, and said so", async ({
   await confirmAndSend(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
   await openResultDetails(page);
-  await expect(page.getByTestId("pay-result-note")).toContainText("the merchant may not have been notified");
+  await expect(page.getByTestId("pay-result-note")).toContainText("the merchant may not have been told");
 });
 
 test("IOS-049 an already paid request, and each failure, offer no payment", async ({ page }) => {
@@ -93,11 +93,11 @@ test("IOS-049 an already paid request, and each failure, offer no payment", asyn
   await expect(page.getByTestId("pay-request-paid")).toBeVisible();
   await expect(page.getByTestId("pay-request-review")).toHaveCount(0);
   for (const [host, text] of [
-    ["badsig.example", "signature is not valid"],
-    ["untrusted.example", "certificate is not trusted"],
+    ["badsig.example", "signature isn't valid"],
+    ["untrusted.example", "certificate isn't trusted"],
     ["expired.example", "has expired"],
     ["mainnet.example", "another network (main)"],
-    ["big.example", "larger than a payment request can be"],
+    ["big.example", "is too large"],
   ] as const) {
     await openUri(page, `dash:${ADDRESS}?r=https://${host}/pr`);
     await expect(page.getByTestId("pay-request-failure")).toContainText(text);
