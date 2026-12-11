@@ -1157,3 +1157,22 @@
     position: static;
   }
 }
+
+.gift-barcode {
+  max-width: 100%;
+}
+
+.gift-barcode-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-s);
+}
+
+.gift-barcode-value {
+  font-family: var(--dw-font-mono);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: var(--dw-role-text-secondary);
+  overflow-wrap: anywhere;
+}

@@ -163,6 +163,7 @@ export const DEFAULT_PREFS: UiSettings = {
   giftCardsNetworks: [],
   ctxGiftCardsNetworks: [],
   bitrefillGiftCardsNetworks: [],
+  cardsrelayGiftCardsNetworks: ["testnet"],
   walletConnectNetworks: [],
 };
 

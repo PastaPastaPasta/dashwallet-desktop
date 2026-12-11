@@ -37,6 +37,7 @@ const merchant = (over: Partial<UnifiedMerchant>): UnifiedMerchant => ({
   ctxOffers: CTX,
   piggy: { brand: { id: "45", name: "Fixture Groceries" } as never, summary: null },
   bitrefill: null,
+  cardsrelayOffers: [],
   ...over,
 });
 

@@ -60,6 +60,13 @@ pub(crate) const BITREFILL: LogoHost = LogoHost {
     path: "/primg/",
 };
 
+pub(crate) const CARDSRELAY: LogoHost = LogoHost {
+    scheme: "https",
+    host: "ops.cardsrelay.com",
+    port: None,
+    path: "/files/",
+};
+
 impl LogoHost {
     pub(crate) fn allows(&self, url: &Url) -> bool {
         url.scheme() == self.scheme

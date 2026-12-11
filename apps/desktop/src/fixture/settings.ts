@@ -33,6 +33,9 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
   giftCardsNetworks: [],
   ctxGiftCardsNetworks: [],
   bitrefillGiftCardsNetworks: [],
+  // dw-app turns CardsRelay on for testnet; the fixture, testnet by default, keeps it off so every
+  // scenario's sidebar stays as it was, and e2e/cardsrelay.spec.ts turns it on.
+  cardsrelayGiftCardsNetworks: [],
   walletConnectNetworks: [],
 };
 const MAX_AUTO_LOCK_SECS = 86_400;

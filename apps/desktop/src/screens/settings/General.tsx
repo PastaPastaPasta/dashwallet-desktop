@@ -26,6 +26,7 @@ import { Done, Hint, NotYetRow, pendingText, Problem, SettingsCard } from "./par
 import { LocalCurrencyCard } from "./LocalCurrency";
 import { PrivacyCard } from "./Privacy";
 import { walletConnectPlatformSupported } from "../../walletconnect/model";
+import { CARDSRELAY_NETWORKS } from "../giftCards/model";
 
 const THEMES: { theme: ThemeName | null; label: "themeSystem" | "themeLight" | "themeDark"; id: string }[] = [
   { theme: null, label: "themeSystem", id: "system" },
@@ -197,6 +198,24 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
           {t("giftCards.bitrefillEnable")}
         </label>
         <Hint>{t("giftCards.bitrefillSettingHint")}</Hint>
+        {CARDSRELAY_NETWORKS.includes(network.kind) && (
+          <>
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                data-testid="settings-gift-cards-cardsrelay"
+                checked={prefs.cardsrelayGiftCardsNetworks.includes(network.dirName)}
+                onChange={(e) => void save({
+                  cardsrelayGiftCardsNetworks: e.target.checked
+                    ? [...prefs.cardsrelayGiftCardsNetworks, network.dirName]
+                    : prefs.cardsrelayGiftCardsNetworks.filter((name) => name !== network.dirName),
+                })}
+              />
+              {t("giftCards.cardsrelayEnable")}
+            </label>
+            <Hint>{t("giftCards.cardsrelaySettingHint")}</Hint>
+          </>
+        )}
       </SettingsCard>
       <WalletCard />
       {walletConnectPlatformSupported() && network.kind === "testnet" && (
