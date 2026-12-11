@@ -1,5 +1,9 @@
 // The exported icons the screens use (Resources/Icons, listed in Resources/Tokens/tokens.json).
 // Imported one by one so the bundle carries only these. Ids match tokens.generated.ts.
+//
+// The one place raster or vector is chosen: a regular window draws these PNGs (its pixels stay the
+// desktop's); the compact layout (a phone) draws each id from the vector set in icons/vector.tsx,
+// as VECTOR_ICONS maps it, sharp at 3x. The two masks (the Dash glyph and wordmark) have an SVG each.
 
 import type { IconId } from "../styles/tokens.generated";
 import dashCurrency from "@icons/glyph-dash-currency@2x.png";
@@ -38,6 +42,9 @@ import coinjoinShuffle from "@icons/coinjoin-shuffle@2x.png";
 import coinjoinProtected from "@icons/coinjoin-protected@2x.png";
 import transfer from "@icons/action-transfer@2x.png";
 import transferDark from "@icons/action-transfer-dark@2x.png";
+import dashGlyphVector from "./icons/vector/dash-glyph.svg";
+import dashLogoVector from "./icons/vector/dash-logo.svg";
+import type { VectorName, VectorTone } from "./icons/vector";
 
 export interface IconFiles {
   light: string;
@@ -72,3 +79,37 @@ export const iconFiles = {
 } satisfies Partial<Record<IconId, IconFiles>>;
 
 export type UsedIcon = keyof typeof iconFiles;
+
+/** The masks' vector forms, which the compact layout's stylesheet uses in place of the PNGs. */
+export const vectorMasks = { dashCurrency: dashGlyphVector, dashLogo: dashLogoVector };
+
+/** How the phone draws each id: a glyph alone in the text colour (`plain`), or on a circle (`disc`
+ * filled in its tone, `tint` washed in it); `discFrom`: a disc at that size and up. The two masks
+ * are drawn by `vectorMasks`. */
+export type VectorIconSpec = { glyph: VectorName; look: "plain" | "disc" | "tint"; tone?: VectorTone; discFrom?: number };
+
+export const VECTOR_ICONS: Record<Exclude<UsedIcon, "dashCurrency" | "dashLogo">, VectorIconSpec> = {
+  txReceived: { glyph: "receive", look: "tint", tone: "success" },
+  txSent: { glyph: "send", look: "tint", tone: "accent" },
+  txInternalTransfer: { glyph: "transfer", look: "tint", tone: "neutral" },
+  txMixing: { glyph: "shuffle", look: "tint", tone: "mixing" },
+  txError: { glyph: "cross", look: "tint", tone: "danger" },
+  txMining: { glyph: "star", look: "tint", tone: "reward" },
+  txAll: { glyph: "list", look: "tint", tone: "accent" },
+  txDetailReceived: { glyph: "receive", look: "tint", tone: "success" },
+  txDetailSent: { glyph: "send", look: "tint", tone: "accent" },
+  txDetailError: { glyph: "cross", look: "tint", tone: "danger" },
+  shortcutReceive: { glyph: "receive", look: "disc", tone: "accent" },
+  shortcutSend: { glyph: "send", look: "disc", tone: "accent" },
+  shortcutScanQR: { glyph: "scan", look: "disc", tone: "accent" },
+  shortcutBackup: { glyph: "backup", look: "disc", tone: "accent" },
+  copy: { glyph: "copy", look: "plain" },
+  messageWarning: { glyph: "warning", look: "tint", tone: "reward" },
+  searchMagnifyingGlass: { glyph: "search", look: "plain" },
+  coinjoin: { glyph: "coinJoin", look: "tint", tone: "mixing" },
+  coinjoinMixing: { glyph: "shuffle", look: "tint", tone: "mixing" },
+  coinjoinShuffle: { glyph: "shuffle", look: "tint", tone: "mixing" },
+  coinjoinProtected: { glyph: "security", look: "tint", tone: "success" },
+  // Plain in a row or a button; Home's shortcut draws it at 46, a disc like its neighbours.
+  transfer: { glyph: "transfer", look: "plain", tone: "accent", discFrom: 40 },
+};
