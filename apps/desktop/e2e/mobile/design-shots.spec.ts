@@ -152,6 +152,15 @@ const SHOTS: Shot[] = [
       await p.getByTestId("page-settings").waitFor();
     },
   },
+  {
+    name: "28-shortcut-editor",
+    scenario: "fiat",
+    go: async (p) => {
+      await home(p);
+      await p.getByTestId("shortcut-edit").tap();
+      await p.getByTestId("shortcut-editor").waitFor();
+    },
+  },
 ];
 
 /** An iPhone status bar over the inset shots (the shell draws none in a browser), in the colour

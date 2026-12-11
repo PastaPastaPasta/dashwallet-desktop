@@ -198,7 +198,7 @@ describe("the line above Home's balance", () => {
 
   it("says syncing stopped when the wallet is behind and sync is not running", () => {
     for (const b of [core, zero]) {
-      expect(line(b, "stopped", false)).toBe("Syncing has stopped, balance may be out of date");
+      expect(line(b, "stopped", false)).toBe("Sync stopped");
       expect(line(b, "syncing", false)).toBe(HERO_SYNC.stopped);
     }
   });
@@ -209,8 +209,8 @@ describe("the line above Home's balance", () => {
   });
 
   it("names the starting and unreadable cases without claiming a sync", () => {
-    expect(line(core, "starting", false)).toBe("Not synced yet, balance may change");
-    expect(line(core, "unreadable", true)).toBe("Could not check syncing, balance may change");
+    expect(line(core, "starting", false)).toBe("Not synced yet");
+    expect(line(core, "unreadable", true)).toBe("Can't check sync");
   });
 
   it("keeps an unknown balance's caption, and does not say Syncing when sync is not running", () => {

@@ -21,13 +21,9 @@ export const home = {
   /** The hero's line above the balance. */
   sync: {
     syncing: "Still syncing, balance may change",
-    stopped: "Syncing has stopped, balance may be out of date",
-    /** A phone says it in the band's short pill; a tap on it opens the sync sheet with the rest. */
-    "stopped@mobile": "Sync stopped",
-    notStarted: "Not synced yet, balance may change",
-    "notStarted@mobile": "Not synced yet",
-    unreadable: "Could not check syncing, balance may change",
-    "unreadable@mobile": "Can't check sync",
+    stopped: "Sync stopped",
+    notStarted: "Not synced yet",
+    unreadable: "Can't check sync",
     unknownSyncing: "Syncing Balance",
     unknownNotSynced: "Not synced yet",
   },

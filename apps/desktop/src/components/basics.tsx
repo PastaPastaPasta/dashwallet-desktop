@@ -7,7 +7,7 @@ import type { NetworkInfo } from "../api/generated/types";
 import { useT } from "../i18n";
 import { useCompact } from "../app/layout";
 import { iconFiles, vectorMasks, VECTOR_ICONS, type IconFiles, type UsedIcon } from "./icons";
-import { VectorBadge, VectorIcon } from "./icons/vector";
+import { VectorBadge, VectorIcon, type VectorName } from "./icons/vector";
 
 export function Icon({ id, size, className }: { id: UsedIcon; size: number; className?: string }) {
   const appearance = useAppearance();
@@ -21,6 +21,17 @@ export function Icon({ id, size, className }: { id: UsedIcon; size: number; clas
   const files: IconFiles = iconFiles[id];
   const src = appearance === "dark" && files.dark ? files.dark : files.light;
   return <img className={className} src={src} width={size} height={size} alt="" aria-hidden="true" draggable={false} />;
+}
+
+/** A drawn glyph on a tinted circle (`className` sets the circle) in a window; on a phone the same
+ * destination as a disc from the vector set, like the icons above. */
+export function GlyphIcon({ vector, size, className, children }: { vector: VectorName; size: number; className: string; children: ReactNode }) {
+  if (useCompact()) return <VectorBadge name={vector} look="disc" tone="accent" size={size} className={className} />;
+  return (
+    <span className={className} aria-hidden="true">
+      <svg viewBox="0 0 24 24">{children}</svg>
+    </span>
+  );
 }
 
 /** The Dash wordmark as a template, tinted by the `.dash-logo` rule's colour. */

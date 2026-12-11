@@ -794,3 +794,19 @@
 [data-layout="compact"] .result-sent > .vbadge {
   display: none;
 }
+
+/* Home's shortcut editor: what is on Home reads quietly, the slot being filled carries the check. */
+[data-layout="compact"] .shortcut-choice-on {
+  color: var(--dw-role-text-tertiary);
+  font-size: var(--ph-footnote-size);
+}
+
+[data-layout="compact"] .shortcut-choice[aria-current="true"] .shortcut-choice-on {
+  color: var(--dw-role-accent);
+  font-size: var(--ph-headline-size);
+  font-weight: var(--ph-weight-bold);
+}
+
+[data-layout="compact"] .shortcut-edit {
+  color: var(--dw-role-text-tertiary);
+}
