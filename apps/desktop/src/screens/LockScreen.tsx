@@ -250,7 +250,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
         <h1 id="lock-title" className="lock-title">
           {welcome ? t("lock.device.welcome") : t("lock.title")}
         </h1>
-        <p className="lock-prompt" aria-live="polite" data-testid={scanned?.testId}>
+        <p className="lock-prompt" aria-live="polite" data-testid={scanned?.testId} data-generic={scanned ? undefined : ""}>
           {scanned ? t(scanned.key) : welcome ? t("lock.device.screenWith", { method }) : deviceLock ? t("lock.device.screen") : t("lock.prompt")}
         </p>
         {mixingContinues && (

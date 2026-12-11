@@ -2,14 +2,15 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureUrl, type Theme } from "../helpers";
-import { fromMore, settle, tab } from "./phone";
+import { fromMore, protectWallet, settle, tab } from "./phone";
 
 // The phone shell, Home, Activity and the shared primitives in every state they show, written as
 // PNGs for design review: DW_DESIGN_SHOTS=<dir> writes <dir>/<variant>/NN-name.png. `inset` and
 // `inset-dark` are an iPhone 17 frame (402×874) with its safe areas (top 62, bottom 34) through the
 // fixture's `&safeTop=&safeBottom=` switch, `android` and `android-dark` a Pixel frame (360×800,
 // top 38, bottom 22), each with a drawn status bar and home indicator, the size the official
-// wallets' screenshots are compared at. DW_SHOT_VARIANTS=a,b shoots only those. Without
+// wallets' screenshots are compared at; `se` an iPhone SE (375×667, top 20, no home indicator).
+// DW_SHOT_VARIANTS=a,b shoots only those. Without
 // DW_DESIGN_SHOTS the spec walks the light set.
 
 const OUT = process.env.DW_DESIGN_SHOTS;
@@ -26,13 +27,19 @@ const ALL: Variant[] = [
   { ...INSET, dir: "inset-dark", theme: "dark" },
   ANDROID,
   { ...ANDROID, dir: "android-dark", theme: "dark" },
+  { dir: "se", theme: "light", width: 375, height: 667, extra: "&device=ios&safeTop=20" },
 ];
 const VARIANTS: Variant[] = OUT ? ALL.filter((v) => !process.env.DW_SHOT_VARIANTS || process.env.DW_SHOT_VARIANTS.split(",").includes(v.dir)) : [LIGHT];
 
 /** `instant`: shoot as soon as `go` returns (a toast leaves after 1.5 s). */
-type Shot = { name: string; scenario?: string; instant?: boolean; go: (page: Page) => Promise<void> };
+type Shot = { name: string; scenario?: string; extra?: string; instant?: boolean; go: (page: Page) => Promise<void> };
 
 const home = async (p: Page) => void (await p.getByTestId("hero").waitFor());
+const toPhrase = async (p: Page) => {
+  await p.getByTestId("onboarding-create").tap();
+  await protectWallet(p);
+  await p.getByTestId("onboarding-showPhrase").waitFor();
+};
 
 const SHOTS: Shot[] = [
   { name: "01-home-new-syncing", scenario: "empty-syncing", go: home },
@@ -182,6 +189,21 @@ const SHOTS: Shot[] = [
     scenario: "locked",
     go: async (p) => void (await p.getByTestId("lock-screen").waitFor()),
   },
+  { name: "32-phrase", scenario: "no-wallet", go: toPhrase },
+  {
+    name: "33-verify",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await toPhrase(p);
+      await p.getByTestId("onboarding-written-down").check();
+      await p.getByTestId("onboarding-phrase-continue").tap();
+      await p.getByTestId("onboarding-verifyPhrase").waitFor();
+    },
+  },
+  { name: "34-restore", scenario: "no-wallet", go: async (p) => void (await p.getByTestId("onboarding-restore").tap(), await p.getByTestId("restore-input").waitFor()) },
+  { name: "35-more-join", scenario: "fiat", go: async (p) => void (await tab(p, "more"), await p.getByTestId("page-more").waitFor()) },
+  { name: "36-lock-passphrase", scenario: "fiat", extra: "&unlock=passphrase", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-field").waitFor()) },
+  { name: "37-lock-cancelled", scenario: "funded", extra: "&prompt=cancel", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-error").filter({ hasText: /./ }).waitFor()) },
 ];
 
 /** A phone's status bar and home indicator over the framed shots (the shell draws none in a
@@ -215,7 +237,7 @@ for (const v of VARIANTS) {
     for (const shot of SHOTS) {
       test(shot.name, async ({ page }, info) => {
         test.skip(!!OUT && info.project.name !== (process.env.DW_SHOT_PROJECT ?? "iphone-webkit"), "one project takes the shots");
-        await page.goto(fixtureUrl(shot.scenario ?? "funded", v.theme, v.extra));
+        await page.goto(fixtureUrl(shot.scenario ?? "funded", v.theme, v.extra + (shot.extra ?? "")));
         // A base revision without the inset switch gets the same insets the way the shell sets them.
         if (process.env.DW_INJECT_INSETS) {
           const top = /safeTop=(\d+)/.exec(v.extra)?.[1];

@@ -10,12 +10,13 @@ import { mark } from "../app/startup";
 import { navigate, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
+import { dismissJoinRow, joinRowDismissed } from "../app/homeJoinRow";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useStatusBarOver } from "../app/statusBar";
 import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, NetworkCapsule, VisuallyHidden } from "../components/basics";
-import { VectorIcon, type VectorName } from "../components/icons/vector";
+import { VectorBadge, VectorIcon, type VectorName } from "../components/icons/vector";
 import { historyEmptyCopy, listDisplay, optionalHistorySource, sourceGap, type ListArrival, type ListSource } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
 import { Sheet } from "../components/sheet";
@@ -254,11 +255,6 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
         </div>
       )}
       {home && <HeroFiat fiat={fiat} duffs={home.total} hidden={discreet} />}
-      {home && (
-        <span className="compact-only hero-hint" aria-hidden="true">
-          {toggleLabel}
-        </span>
-      )}
       {singlePending && (
         <button type="button" className="hero-pending" data-testid="hero-pending" onClick={() => setInfoPool("core")}>
           {singlePending}
@@ -358,7 +354,42 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
     if (identityCardAction(b, walletId, inputs.main, kind, card)) return;
     return defaultCardAction(kind, retry, () => moveToDashWallet(b, walletId));
   };
-  return card && <DashPayCard card={card} onAction={onAction} />;
+  const [dismissedFor, setDismissedFor] = useState<string | null>(null);
+  if (!card) return null;
+  // A phone offers joining as one row it can put away; the card stays a window's.
+  const join = card.state === "join";
+  return (
+    <>
+      <DashPayCard card={card} onAction={onAction} className={join ? "regular-only" : undefined} />
+      {join && dismissedFor !== walletId && !joinRowDismissed(walletId) && (
+        <HomeJoinRow
+          title={card.title}
+          onOpen={() => onAction("join")}
+          onDismiss={() => {
+            dismissJoinRow(walletId);
+            setDismissedFor(walletId);
+            document.querySelector<HTMLElement>('[data-testid="history-see-all"]')?.focus();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function HomeJoinRow({ title, onOpen, onDismiss }: { title: string; onOpen: () => void; onDismiss: () => void }) {
+  const tr = useT();
+  return (
+    <div className="compact-only home-join-row card-l1" data-testid="home-join-row">
+      <button type="button" className="home-join-open" data-testid="home-join-open" onClick={onOpen}>
+        <VectorBadge name="person" look="tint" tone="accent" size={32} />
+        <span className="home-join-title">{title}</span>
+        <VectorIcon name="chevronRight" size={18} className="home-join-chevron" />
+      </button>
+      <button type="button" className="home-join-dismiss" data-testid="home-join-dismiss" aria-label={tr("components.toast.dismiss")} onClick={onDismiss}>
+        <VectorIcon name="close" size={16} />
+      </button>
+    </div>
+  );
 }
 
 function BackupReminder({ walletId }: { walletId: string }) {

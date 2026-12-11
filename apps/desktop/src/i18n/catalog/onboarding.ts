@@ -18,8 +18,6 @@ export const onboarding = {
     restoreFile: "Restore from a file",
     "restoreFile@mobile": "Restore from a backup file",
     words24: "Create a 24-word recovery phrase",
-    /** A phone's welcome: what the app is for, in one line under the title. */
-    tagline: "Send and receive Dash in seconds, and pay friends by their username.",
   },
   /** A phone's step indicator in the create and restore flows. */
   progress: "Step {step} of {count}",
