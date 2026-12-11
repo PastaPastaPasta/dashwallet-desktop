@@ -10,7 +10,7 @@ import { isAppError } from "../api/backend";
 import type { NetworkInfo, ShieldedViewingKey } from "../api/generated/types";
 import { platformHoldText } from "../api/platformHold";
 import { keys, SHIELDED_SCAN_POLL_MS, useBackend, useLockStatus } from "../api/queries";
-import { ui, useSecretScreen, useUi } from "../app/ui";
+import { type Protection, ui, useSecretScreen, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { CopyValue } from "../components/detail";
 import { PassphrasePrompt } from "../components/passphrase";
@@ -120,17 +120,15 @@ function useViewingKey(walletId: string) {
 /** `received`: the notes the key would show today, change included; `null` while the wallet is still checking. */
 function ViewingKey({ state, received, labelId, onClose }: { state: ReturnType<typeof useViewingKey>; received: number | null; labelId: string; onClose: () => void }) {
   const t = useT();
-  const { model, asking, setAsking, understood, setUnderstood, returned, reset } = state;
-  const statementId = useId();
-  const working = model.lock.working || model.step === "working";
+  const { model, asking, setAsking, returned } = state;
   return (
     <section className="fundraising-part" aria-labelledby={labelId} data-testid="fundraising-key">
       <h3 id={labelId} className="card-title">
         {t(`${P}.key`)}
       </h3>
-      {model.step === "shown" && model.secret ? (
-        <ShownKey value={model.secret.key} onHide={reset} />
-      ) : !asking ? (
+      {asking || (model.step === "shown" && model.secret) ? (
+        <KeySteps state={state} received={received} onClose={onClose} />
+      ) : (
         <>
           <p className="sheet-text" data-testid="fundraising-key-hidden">
             {t(`${P}.hidden`)}
@@ -144,97 +142,152 @@ function ViewingKey({ state, received, labelId, onClose }: { state: ReturnType<t
             {t(`${P}.show`)}
           </DashButton>
         </>
-      ) : (
-        <div className="fundraising-confirm" data-testid="fundraising-confirm">
-          <p className="sheet-text">
-            <strong>{t(`${P}.statementTitle`)}</strong>
-          </p>
-          <ul id={statementId} className="fundraising-statement" data-testid="fundraising-statement">
-            <li>{t(`${P}.statement.sees`)}</li>
-            <li>{t(`${P}.statement.final`)}</li>
-            <li>{t(`${P}.statement.limits`)}</li>
-            <li>{t(`${P}.statement.change`)}</li>
-          </ul>
-          <div className="fundraising-count">
-            <div aria-live="polite">
-              {received === null ? (
-                <p className="sheet-warning" role="note" data-testid="fundraising-checking">
-                  {t(`${P}.checking`)}
-                </p>
-              ) : received > 0 ? (
-                <p className="sheet-warning" role="note" data-testid="fundraising-history">
-                  {t(`${P}.received`, { count: received })}
-                </p>
-              ) : (
-                <p className="field-hint" data-testid="fundraising-separate">
-                  {t(`${P}.separate`)}
-                </p>
-              )}
-            </div>
-            <p className="sheet-warning fundraising-count-sizer" aria-hidden="true">
-              {t(`${P}.checking`)}
-            </p>
-            <p className="sheet-warning fundraising-count-sizer" aria-hidden="true">
-              {t(`${P}.received`, { count: 999 })}
-            </p>
-            <p className="sheet-warning fundraising-count-sizer" aria-hidden="true">
-              {t(`${P}.received`, { count: 1 })}
-            </p>
-            <p className="field-hint fundraising-count-sizer" aria-hidden="true">
-              {t(`${P}.separate`)}
-            </p>
-          </div>
-          <div>
-            <DashButton
-              variant="tintedBlue"
-              size="small"
-              data-testid="fundraising-create-wallet"
-              onClick={() => {
-                onClose();
-                ui.set({ onboarding: true });
-              }}
-            >
-              {t(`${P}.createWallet`)}
-            </DashButton>
-          </div>
-          <label className="check-row">
-            <input type="checkbox" data-autofocus aria-describedby={statementId} data-testid="fundraising-understand" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
-            {t(`${P}.understand`)}
-          </label>
-          {model.encrypted ? (
-            <>
-              <p className="field-hint">{t(`${P}.needsPassphrase`)}</p>
-              <PassphrasePrompt testId="fundraising-passphrase" error={model.lock.message ?? model.error} busy={working} disabled={!understood || model.lock.blocked} submitLabel={t(`${P}.showKey`)} onSubmit={(p) => model.reveal(p)} />
-            </>
-          ) : (
-            <>
-              {model.error && (
-                <p className="form-problem" role="alert" data-testid="fundraising-key-error">
-                  {model.error}
-                </p>
-              )}
-              <div>
-                <DashButton variant="filledBlue" size="small" data-testid="fundraising-reveal" disabled={!understood || working} onClick={() => void model.reveal("")}>
-                  {working ? t(`${P}.showing`) : t(`${P}.showKey`)}
-                </DashButton>
-              </div>
-            </>
-          )}
-          <div>
-            <DashButton variant="tintedGray" size="small" data-testid="fundraising-cancel" onClick={reset}>
-              {t("common.cancel")}
-            </DashButton>
-          </div>
-        </div>
       )}
     </section>
   );
 }
 
-/** The key, once the window is kept out of screen captures. */
-function ShownKey({ value, onHide }: { value: string; onHide: () => void }) {
-  const t = useT();
+/** The confirmation and the shown key. The window's capture protection is asked for when the
+ * confirmation opens, so whether it is available is known before the key is. */
+function KeySteps({ state, received, onClose }: { state: ReturnType<typeof useViewingKey>; received: number | null; onClose: () => void }) {
   const protection = useSecretScreen();
+  const { model, reset } = state;
+  if (model.step === "shown" && model.secret) return <ShownKey value={model.secret.key} protection={protection} onHide={reset} />;
+  return <Confirm state={state} received={received} protection={protection} onClose={onClose} />;
+}
+
+function Confirm({ state, received, protection, onClose }: { state: ReturnType<typeof useViewingKey>; received: number | null; protection: Protection; onClose: () => void }) {
+  const t = useT();
+  const { model, understood, setUnderstood, reset } = state;
+  const statementId = useId();
+  const working = model.lock.working || model.step === "working";
+  const blocked = !understood || !(protection === "on" || protection === "unavailable" || protection === "failed");
+  return (
+    <div className="fundraising-confirm" data-testid="fundraising-confirm">
+      <p className="sheet-text">
+        <strong>{t(`${P}.statementTitle`)}</strong>
+      </p>
+      <ul id={statementId} className="fundraising-statement" data-testid="fundraising-statement">
+        <li>{t(`${P}.statement.sees`)}</li>
+        <li>{t(`${P}.statement.tokens`)}</li>
+        <li>{t(`${P}.statement.final`)}</li>
+        <li>{t(`${P}.statement.limits`)}</li>
+        <li>{t(`${P}.statement.change`)}</li>
+        <li>{t(`${P}.statement.public`)}</li>
+      </ul>
+      <div className="fundraising-stack">
+        <div aria-live="polite">
+          {received === null ? (
+            <p className="sheet-warning" role="note" data-testid="fundraising-checking">
+              {t(`${P}.checking`)}
+            </p>
+          ) : received > 0 ? (
+            <p className="sheet-warning" role="note" data-testid="fundraising-history">
+              {t(`${P}.received`, { count: received })}
+            </p>
+          ) : (
+            <p className="field-hint" data-testid="fundraising-separate">
+              {t(`${P}.separate`)}
+            </p>
+          )}
+        </div>
+        <p className="sheet-warning fundraising-sizer" aria-hidden="true">
+          {t(`${P}.checking`)}
+        </p>
+        <p className="sheet-warning fundraising-sizer" aria-hidden="true">
+          {t(`${P}.received`, { count: 999 })}
+        </p>
+        <p className="sheet-warning fundraising-sizer" aria-hidden="true">
+          {t(`${P}.received`, { count: 1 })}
+        </p>
+        <p className="field-hint fundraising-sizer" aria-hidden="true">
+          {t(`${P}.separate`)}
+        </p>
+      </div>
+      <div>
+        <DashButton
+          variant="tintedBlue"
+          size="small"
+          data-testid="fundraising-create-wallet"
+          onClick={() => {
+            onClose();
+            ui.set({ onboarding: true });
+          }}
+        >
+          {t(`${P}.createWallet`)}
+        </DashButton>
+      </div>
+      <label className="check-row">
+        <input type="checkbox" data-autofocus aria-describedby={statementId} data-testid="fundraising-understand" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
+        {t(`${P}.understand`)}
+      </label>
+      <ProtectionSlot protection={protection} />
+      {model.encrypted ? (
+        <>
+          <p className="field-hint">{t(`${P}.needsPassphrase`)}</p>
+          <PassphrasePrompt testId="fundraising-passphrase" error={model.lock.message ?? model.error} busy={working} disabled={blocked || model.lock.blocked} submitLabel={t(`${P}.showKey`)} onSubmit={(p) => model.reveal(p)} />
+        </>
+      ) : (
+        <>
+          {model.error && (
+            <p className="form-problem" role="alert" data-testid="fundraising-key-error">
+              {model.error}
+            </p>
+          )}
+          <div>
+            <DashButton variant="filledBlue" size="small" data-testid="fundraising-reveal" disabled={blocked || working} onClick={() => void model.reveal("")}>
+              {working ? t(`${P}.showing`) : t(`${P}.showKey`)}
+            </DashButton>
+          </div>
+        </>
+      )}
+      <div>
+        <DashButton variant="tintedGray" size="small" data-testid="fundraising-cancel" onClick={reset}>
+          {t("common.cancel")}
+        </DashButton>
+      </div>
+    </div>
+  );
+}
+
+/** Whether the window is kept out of screen captures, said before the key can be shown, in a space
+ * sized for every answer so the form below does not move when the answer arrives. */
+function ProtectionSlot({ protection }: { protection: Protection }) {
+  const t = useT();
+  return (
+    <div className="fundraising-stack" data-testid="fundraising-protection">
+      <div aria-live="polite">
+        {protection === "unavailable" ? (
+          <CaptureUnavailableNotice />
+        ) : protection === "failed" ? (
+          <p className="form-problem" role="note" data-testid="fundraising-protection-failed">
+            {t(`${P}.protection.failed`)}
+          </p>
+        ) : (
+          <p className="field-hint" data-testid={protection === "on" ? "fundraising-protection-on" : "fundraising-protection-checking"}>
+            {t(protection === "on" ? `${P}.protection.on` : `${P}.protection.checking`)}
+          </p>
+        )}
+      </div>
+      <p className="form-problem fundraising-sizer" aria-hidden="true">
+        {t("components.phrase.unavailable")}
+      </p>
+      <p className="form-problem fundraising-sizer" aria-hidden="true">
+        {t(`${P}.protection.failed`)}
+      </p>
+      <p className="field-hint fundraising-sizer" aria-hidden="true">
+        {t(`${P}.protection.on`)}
+      </p>
+      <p className="field-hint fundraising-sizer" aria-hidden="true">
+        {t(`${P}.protection.checking`)}
+      </p>
+    </div>
+  );
+}
+
+/** The key, once the window is kept out of screen captures. */
+function ShownKey({ value, protection, onHide }: { value: string; protection: Protection; onHide: () => void }) {
+  const t = useT();
   if (protection !== "on" && protection !== "unavailable") return <ProtectionPending protection={protection} />;
   return (
     <div className="fundraising-confirm" data-testid="fundraising-key-shown">

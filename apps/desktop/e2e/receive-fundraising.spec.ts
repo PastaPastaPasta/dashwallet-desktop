@@ -24,6 +24,13 @@ async function openSheet(page: Page, theme: (typeof THEMES)[number] = "light", s
   return { errors, sheet };
 }
 
+/** The smallest window the app allows (`tauri.conf.json` `minWidth`, `minHeight`). */
+const SMALLEST = { width: 920, height: 600 };
+const SIZES = [
+  { name: "", size: null },
+  { name: " at the smallest window size", size: SMALLEST },
+] as const;
+
 const reveals = (page: Page) => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "reveal_shielded_viewing_key").length);
 
 test("the fundraising address is not the Shielded receive address, and the key is not on the page until asked", async ({ page }) => {
@@ -41,16 +48,22 @@ test("showing the key takes the statement, the tick and the passphrase; Hide dro
   const { errors, sheet } = await openSheet(page);
   await sheet.getByTestId("fundraising-show-key").click();
   const statement = sheet.getByTestId("fundraising-statement");
-  await expect(statement).toContainText("It shows the amount, time and message of every payment this wallet's Shielded balance receives, at any of its addresses, past and future.");
-  await expect(statement).toContainText("It cannot be taken back.");
-  await expect(statement).toContainText("It cannot spend, and it does not show who paid, whom this wallet pays or how much it sends.");
-  await expect(statement).toContainText("It does show the change from this wallet's own shielded payments, so it shows when the wallet spends and how much it keeps.");
+  await expect(statement.getByRole("listitem")).toHaveText([
+    "It shows the amount, time and message of every payment this wallet's Shielded balance receives, at any of its addresses, past and future.",
+    "On networks with shielded tokens, it also shows the tokens this wallet receives.",
+    "It cannot be taken back.",
+    "It cannot spend, and it does not show who paid. For payments to other shielded addresses, it does not show whom this wallet pays or how much it sends.",
+    "It does show the change from this wallet's own shielded payments, so it shows when the wallet spends and how much it keeps.",
+    "Moving money out of Shielded to a Core or Platform address, or to an identity balance, is public: anyone can see where it went and the amount, and the key shows which wallet it came from.",
+  ]);
   // The fixture's Shielded balance holds three notes (a shield, a payment received and a payment's
   // change): the key would show them all.
   await expect(sheet.getByTestId("fundraising-history")).toHaveText(
-    "This wallet's Shielded balance has already received money 3 times, counting change from its own payments. The key would show all of it too. Create a separate wallet for the fundraiser.",
+    "This wallet's Shielded balance has been used before: there are 3 past payments and change amounts the key would show too. Create a separate wallet for the fundraiser.",
   );
   await expect(sheet.getByTestId("fundraising-checking")).toHaveCount(0);
+  await expect(sheet.getByTestId("fundraising-protection-on")).toHaveText("While the key is shown, this window is kept out of screenshots and screen sharing.");
+  await expect(sheet.getByTestId("protection-unavailable")).toHaveCount(0);
   const field = sheet.getByTestId("fundraising-passphrase-form").getByLabel("Passphrase");
   await expect(field).toBeDisabled();
   await sheet.getByTestId("fundraising-understand").check();
@@ -62,6 +75,40 @@ test("showing the key takes the statement, the tick and the passphrase; Hide dro
   await sheet.getByTestId("fundraising-hide-key").click();
   await expect(sheet.getByTestId("fundraising-key-hidden")).toBeVisible();
   expect(await page.content()).not.toContain(FUNDRAISING_KEY);
+  expect(errors).toEqual([]);
+});
+
+for (const { name, size } of SIZES) test(`where the window cannot be kept out of screen captures, the warning comes before Show key and the form does not move${name}`, async ({ page }) => {
+  if (size) await page.setViewportSize(size);
+  const { errors, sheet } = await openSheet(page);
+  await page.evaluate(() => {
+    window.__dwFixture!.world.captureUnavailable = true;
+  });
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("shell_sync"));
+  await sheet.getByTestId("fundraising-show-key").click();
+  const understand = sheet.getByTestId("fundraising-understand");
+  await expect(understand).toBeFocused();
+  await expect(sheet.getByTestId("fundraising-protection-checking")).toBeVisible();
+  await understand.check();
+  const field = sheet.getByTestId("fundraising-passphrase-form").getByLabel("Passphrase");
+  await expect(field).toBeDisabled();
+  const before = await field.boundingBox();
+  await release.evaluate((r) => r());
+
+  const notice = sheet.getByTestId("fundraising-confirm").getByTestId("protection-unavailable");
+  await expect(notice).toHaveText("Screenshot and screen-recording protection is not available on this platform. Write down what you need in a safe place and avoid taking screenshots.");
+  await expect(sheet.getByTestId("fundraising-protection-checking")).toHaveCount(0);
+  await expect(field).toBeEnabled();
+  expect(Math.abs((await field.boundingBox())!.y - before!.y)).toBeLessThanOrEqual(0.5);
+  expect(await page.content()).not.toContain(FUNDRAISING_KEY);
+  expect(await reveals(page)).toBe(0);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+
+  await field.fill(FIXTURE_PASSPHRASE);
+  await field.press("Enter");
+  await expect(sheet.getByTestId("fundraising-key-value")).toContainText(FUNDRAISING_KEY);
+  await expect(sheet.getByTestId("fundraising-key-shown").getByTestId("protection-unavailable")).toBeVisible();
+  await expect(sheet.getByTestId("fundraising-hide-key")).toBeFocused();
   expect(errors).toEqual([]);
 });
 
@@ -102,7 +149,8 @@ test("a wallet with no Shielded payments yet is steered to a separate wallet, an
   expect(errors).toEqual([]);
 });
 
-test("while no scan has completed the sheet says it is still checking, never 0, and shows the count once one has", async ({ page }) => {
+for (const { name, size } of SIZES) test(`while no scan has completed the sheet says it is still checking, never 0, and shows the count once one has${name}`, async ({ page }) => {
+  if (size) await page.setViewportSize(size);
   const { errors, sheet } = await openSheet(page, "light", "shielded-syncing");
   await sheet.getByTestId("fundraising-show-key").click();
   await expect(sheet.getByTestId("fundraising-checking")).toHaveText(
@@ -124,7 +172,7 @@ test("while no scan has completed the sheet says it is still checking, never 0, 
     s.receivedNotes = 1;
   });
   await expect(sheet.getByTestId("fundraising-history")).toHaveText(
-    "This wallet's Shielded balance has already received money once. The key would show it too. Create a separate wallet for the fundraiser.",
+    "This wallet's Shielded balance has been used before: there is 1 past payment the key would show too. Create a separate wallet for the fundraiser.",
     { timeout: 15_000 },
   );
   await expect(sheet.getByTestId("fundraising-checking")).toHaveCount(0);
@@ -294,6 +342,26 @@ for (const theme of THEMES) {
     await expect(sheet).toHaveCount(0);
     await fontsReady(page);
     await page.screenshot({ path: artifactPath(info, `${theme}-receive-shielded.png`) });
+    expect(errors).toEqual([]);
+  });
+
+  test(`fundraising for a wallet with no Shielded history, for the pull request (${theme})`, async ({ page }, info) => {
+    test.skip(process.env.DW_VISUAL !== "1", "screenshots with the visual run only");
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("funded", theme));
+    await page.getByTestId("hero").waitFor();
+    await page.evaluate(() => {
+      window.__dwFixture!.world.pending.shielded!.activity = [];
+    });
+    await page.getByTestId("sidebar-receive").click();
+    await page.getByTestId("shielded-receive-open").click();
+    await page.getByTestId("fundraising-open").click();
+    const sheet = page.getByTestId("fundraising");
+    await sheet.getByTestId("fundraising-show-key").click();
+    await expect(sheet.getByTestId("fundraising-separate")).toBeVisible();
+    await sheet.getByTestId("fundraising-understand").check();
+    await fontsReady(page);
+    await page.screenshot({ path: artifactPath(info, `${theme}-fundraising-no-history.png`) });
     expect(errors).toEqual([]);
   });
 

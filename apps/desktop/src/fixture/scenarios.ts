@@ -155,6 +155,8 @@ export interface World {
   invitations?: Record<string, InvitationStatus>;
   /** The last `shell_sync`: what the native menus would show. */
   shellSync: ShellSync | null;
+  /** Linux: the window cannot be kept out of screen captures, so a `shell_sync` with a secret on screen fails `app.screen_capture_unavailable`. */
+  captureUnavailable?: boolean;
   /** Txids `open_tx_in_explorer` accepted, in call order. The command takes no network. */
   explorerOpened?: string[];
   giftClaimOpened?: string;

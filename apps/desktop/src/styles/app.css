@@ -3990,20 +3990,20 @@ select.verbatim,
 
 .fundraising-part > :is(h3, p),
 .fundraising-confirm > p,
-.fundraising-count p {
+.fundraising-stack p {
   margin: 0;
 }
 
-.fundraising-count {
+.fundraising-stack {
   display: grid;
   align-items: start;
 }
 
-.fundraising-count > * {
+.fundraising-stack > * {
   grid-area: 1 / 1;
 }
 
-.fundraising-count-sizer {
+.fundraising-sizer {
   visibility: hidden;
   pointer-events: none;
 }
