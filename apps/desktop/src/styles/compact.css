@@ -31,8 +31,9 @@
   height: calc(100% - var(--keyboard-inset, 0px));
 }
 
-/* With the keyboard up the tab bar steps aside: the field and its action get the room. */
-[data-layout="compact"][style*="--keyboard-inset"] .tab-bar {
+/* With the keyboard up the tab bar steps aside: the field and its action get the room. iOS's shell
+   ends the web view at the keyboard and says so with `data-keyboard` (DevicePlugin.swift). */
+[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .tab-bar {
   display: none;
 }
 
@@ -78,7 +79,11 @@
   grid-template-rows: minmax(0, 1fr) auto;
 }
 
+/* The page is the containing block of what it positions: an absolute element with no positioned
+   ancestor (a screen reader's label in an amount) is clipped by the page's own scroll instead of
+   making the document taller than the screen, which let the top bar scroll out of sight. */
 [data-layout="compact"] .app-body > main {
+  position: relative;
   grid-area: 1 / 1;
 }
 
@@ -1019,7 +1024,7 @@
   --compact-chrome-bottom: calc(var(--dw-layout-tab-bar-height) + 1px + var(--safe-bottom));
 }
 
-[data-layout="compact"][style*="--keyboard-inset"] {
+[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) {
   --compact-chrome-bottom: 0px;
 }
 

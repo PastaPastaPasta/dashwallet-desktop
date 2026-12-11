@@ -4,6 +4,7 @@
 // until the flow ends.
 
 import { useDeviceUnlock } from "../app/useDeviceUnlock";
+import { useCompact } from "../app/layout";
 import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { errorMessage } from "../api/backend";
@@ -34,6 +35,9 @@ const BACK_STEPS: ReadonlySet<OnboardingStep> = new Set([
   "restoreOptions",
   "restoreFile",
 ]);
+/** The steps that show or take a recovery phrase: on a phone the only ones that carry the note that
+ * screenshots are not blocked (a computer's window shows it throughout). */
+const PHRASE_STEPS: ReadonlySet<OnboardingStep> = new Set(["showPhrase", "verifyPhrase", "restorePhrase"]);
 
 export function Onboarding({
   network,
@@ -74,9 +78,15 @@ export function Onboarding({
     else onCancel?.();
   });
 
-  // Each step starts on its first field, else its title, so screen readers hear the step.
+  // Each step starts on its first field, else its title, so screen readers hear the step. On a
+  // phone a text field waits for a tap: focusing it raises the keyboard over the step's choices.
   const body = useRef<HTMLElement>(null);
-  const focusStep = () => (body.current?.querySelector<HTMLElement>("[data-autofocus]") ?? body.current?.querySelector<HTMLElement>("h1"))?.focus();
+  const compactFlow = useCompact();
+  const focusStep = () => {
+    const first = body.current?.querySelector<HTMLElement>("[data-autofocus]");
+    const typed = first?.matches("input:not([type=checkbox], [type=radio]), textarea, [contenteditable]") ?? false;
+    (first && !(compactFlow && typed) ? first : body.current?.querySelector<HTMLElement>("h1"))?.focus();
+  };
   useEffect(focusStep, [step, ready, model.file?.step]);
   // A sheet over the flow (About) that closes with focus nowhere gives it back to the step.
   useEffect(() => {
@@ -114,7 +124,7 @@ export function Onboarding({
         <main className="onboarding-body" ref={body} data-testid={ready ? `onboarding-${step}` : "onboarding-preparing"}>
           {ready ? (
             <>
-              {protection === "unavailable" && <CaptureUnavailableNotice />}
+              {protection === "unavailable" && (!compactFlow || PHRASE_STEPS.has(step)) && <CaptureUnavailableNotice />}
               <Step model={model} network={network} onCancel={onCancel} onDone={onDone} restoreText={restoreText} setRestoreText={setRestoreText} />
             </>
           ) : (
@@ -787,6 +797,7 @@ function VerifyPhrase({ model }: { model: OnboardingModel }) {
 function RestoreOptions({ model }: { model: OnboardingModel }) {
   const t = useT();
   const id = useId();
+  const compact = useCompact();
   const scan = model.scanStart;
   const { birthHeight, coreCompat } = model.options;
   const [dateTouched, setDateTouched] = useState(false);
@@ -796,7 +807,8 @@ function RestoreOptions({ model }: { model: OnboardingModel }) {
       <Title>{t("onboarding.options.title")}</Title>
       <Bip39Field
         testId="restore-bip39"
-        autoFocus
+        // On a phone focus would raise the keyboard for a field few wallets use.
+        autoFocus={!compact}
         revealable
         hint={t("onboarding.options.bip39Hint")}
         value={model.bip39Passphrase}

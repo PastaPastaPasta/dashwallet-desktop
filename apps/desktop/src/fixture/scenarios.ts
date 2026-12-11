@@ -84,6 +84,8 @@ export interface World {
   /** `open_network` refuses a data folder others can change, before anything else: every open, a
    * restart's included, until a test clears it (the user changed the folder's permissions). */
   openNotPrivate?: NotPrivateData;
+  /** The shell answers `shell_sync` with `app.screen_capture_unavailable` while a secret is shown. */
+  captureUnavailable?: boolean;
   /** `open_network` fails with StorageInUse: `retryable`, once (Try again opens it); otherwise
    * every open until `restart_app`. */
   storageHeld?: { retryable: boolean };

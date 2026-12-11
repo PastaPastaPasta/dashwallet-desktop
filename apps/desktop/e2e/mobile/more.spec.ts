@@ -255,3 +255,10 @@ test("the console's command line stays pinned at the bottom", async ({ page }) =
   await expect(page.locator(".action-bar").filter({ has: line })).toHaveCSS("position", "fixed");
   await expect(page.getByTestId("tools-information")).toHaveCount(0);
 });
+
+test("Backups' import card names the phone app DashPay", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-backups");
+  await expect(page.getByTestId("settings-import-card")).toContainText("A DashPay backup");
+  await expect(page.getByTestId("settings-import-card")).not.toContainText("Desktop");
+});
