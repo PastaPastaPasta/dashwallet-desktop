@@ -632,7 +632,7 @@ proTxHash: string | null, service: string | null, denomination: number | null, s
  */
 export type CoinJoinSettings = {
 /**
- * `enablecoinjoin`, default on.
+ * `enablecoinjoin`, default on; off by default on a phone.
  */
 enabled: boolean,
 /**

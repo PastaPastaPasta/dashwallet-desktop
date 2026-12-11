@@ -40,6 +40,7 @@ import { ui } from "../app/ui";
 import { isLanguage } from "../i18n";
 import { FIXTURE_DATA_DIR, isLanguageTag } from "./settings";
 import { forgetPricesDefault } from "../fiat/consent";
+import { applyPhoneCoinJoin } from "./coinjoin";
 import { answerPrompt, applyPhone, PHONE_LOCKS, PHONE_WALLETS, PROMPT_ANSWERS, promptFor, systemPrompt, type PhoneOptions, type PromptAnswer } from "./phone";
 
 /** Present in every fixture build and in no production build (scripts/check-bundle.mjs). */
@@ -52,6 +53,8 @@ export interface FixtureOptions {
   /** The fixture phone (`device=ios|android` with `phoneLock=`, `unlock=`, `prompt=`, `promptMs=`;
    * fixture/phone.ts): its lock, the vault's kind and the system prompt's answers. */
   phone?: PhoneOptions;
+  /** `coinjoin=on|off`: a phone's CoinJoin option, which is off by default there. */
+  coinjoin?: "on" | "off";
   /** Commands that reject with a sample of the error class instead of running. */
   failures?: Partial<Record<CommandName, ErrorClass>>;
   /** Every engine command answers after this many ms (loading states). `launch_info` does not
@@ -272,6 +275,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   if (!carried) forgetPricesDefault();
   if (!carried && opts.mainnetLook) applyMainnetLook(world);
   if (!carried && opts.phone) applyPhone(world, opts.phone);
+  if (!carried && opts.phone) applyPhoneCoinJoin(world, opts.coinjoin);
   if (world.phone && opts.phone?.promptMs !== undefined) world.phone.promptMs = opts.phone.promptMs;
   if (!carried && opts.savedLanguage) world.settings.ui = { ...world.settings.ui, language: opts.savedLanguage };
   if (opts.language) world.settings.ui = { ...world.settings.ui, language: opts.language };
@@ -555,6 +559,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     wcPersistenceBlocked: wcBlocked === undefined ? undefined : wcBlocked === "yes",
     wcVerify,
     phone,
+    coinjoin: oneOf(p, "coinjoin", ["on", "off"] as const),
   };
 
 }
