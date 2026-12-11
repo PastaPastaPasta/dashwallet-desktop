@@ -1682,3 +1682,18 @@
     animation: none;
   }
 }
+
+/* One notice at a time above History: something that needs the user puts the join offer away. */
+[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .home-join-row {
+  display: none;
+}
+
+[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .page-column {
+  padding-top: var(--dw-space-s);
+}
+
+[data-layout="compact"] .page-overview .transfer-attention {
+  margin-bottom: 0;
+  padding-block: var(--dw-space-s);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+}

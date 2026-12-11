@@ -283,7 +283,9 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
               const status = platformHold.activity.isError ? "failed" : platformHold.block;
               subtitle = platformSubtitle(platformHold.activity.data, status);
             }
-            if ((row.pool === "shielded" || row.pool === "platform") && !discreet && pendingTo[row.pool] > 0) subtitle = tr("home.core.pending", { amount: fmt(pendingTo[row.pool]) });
+            const pendingAmount = (row.pool === "shielded" || row.pool === "platform") && !discreet ? pendingTo[row.pool] : 0;
+            const transferPending = pendingAmount > 0;
+            if (transferPending) subtitle = tr("home.core.pending", { amount: fmt(pendingAmount) });
             return (
               <Fragment key={row.pool}>
                 {i > 0 && <span className="breakdown-divider" aria-hidden="true" />}
@@ -296,7 +298,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
                   unitName={unit}
                   testId={`breakdown-${row.pool}`}
                   icon={POOL_ICON[row.pool]}
-                  syncing={row.pool === "shielded" && known(reading) && shieldedSyncing}
+                  syncing={row.pool === "shielded" && known(reading) && shieldedSyncing && !transferPending}
                   fiat={known(reading) && <FiatLine fiat={fiat} duffs={reading} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
                   onOpen={() => setInfoPool(row.pool)}
                   action={row.pool === "mixing" && resume.resume ? <ResumeTileAction r={resume} onRefused={() => setInfoPool("mixing")} /> : undefined}
