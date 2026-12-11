@@ -411,11 +411,13 @@ function Shell() {
   // read says so again (api/lockGate.ts). Before the first status there is nothing to show.
   const locked = useWalletGateClosed();
   // Unlocked at launch on a page other than Home (a link): its frame is ready once it has drawn.
+  // Home says so itself (Overview).
+  const atHome = useUi((s) => s.route === "home");
   useEffect(() => {
-    if (locked) return;
+    if (locked || atHome) return;
     const t = setTimeout(launchReady, 250);
     return () => clearTimeout(t);
-  }, [locked]);
+  }, [locked, atHome]);
   const lockShown = lock.data?.state === "locked";
   // The gate dropped the wallet's queries as it closed; anything a view still mounted then asked
   // for goes too, now that the views are gone.

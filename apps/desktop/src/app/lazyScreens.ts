@@ -59,7 +59,8 @@ export const AppConnectSheet = screen(() => import("../screens/dashpay/AppConnec
 export const RecoveryPhraseSheet = screen(() => import("../screens/RecoveryPhrase"), "RecoveryPhraseSheet");
 export const SavedLinksSheet = screen(() => import("../screens/SavedLinks"), "SavedLinksSheet");
 export const ForgotPassphraseSheet = screen(() => import("../screens/ForgotPassphrase"), "ForgotPassphraseSheet");
-// Shown only once an update waits for a restart.
+// Rendered from the start and shown only once an update waits for a restart: its chunk loads at the
+// first render, beside the entry chunk rather than in it.
 export const UpdateRestartNotice = screen(() => import("../screens/settings/Updates"), "UpdateRestartNotice");
 
 let preloading = false;

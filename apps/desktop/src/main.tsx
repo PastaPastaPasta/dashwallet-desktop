@@ -31,7 +31,7 @@ import { installKeyboardInset, installLayoutClass } from "./app/layout";
 import { installSystemBack } from "./app/navigation";
 import { resetRootQueries } from "./app/retryQueries";
 import { exposeSelftest, runTauriSelftest } from "./app/selftest";
-import { milestones } from "./app/startup";
+import { launchReady, milestones } from "./app/startup";
 import { startVaultLockGuard, VaultLockContext, type VaultLockGuard } from "./app/vaultLockGuard";
 import { device } from "./app/device";
 import { productName } from "./i18n/deviceCopy";
@@ -181,4 +181,5 @@ boot().catch((e) => {
   const root = document.getElementById("root")!;
   root.textContent = productName("DashPay Desktop could not start. Please restart the app.", "en", device.info.mobile);
   root.className = "boot-error";
+  launchReady();
 });
