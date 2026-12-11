@@ -4,14 +4,14 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as 
 import type { DashPayStatus, IdentitySummary, LockStatus, RegistrationStatus, SyncStatus, WalletSummary } from "../api/generated/types";
 import { useBackend, type WalletDashPayInfo } from "../api/queries";
 import { navigate, switchWallet, ui, useUi, type Route } from "../app/ui";
-import { IS_MAC, isSidebarShortcut, sidebarShortcutLive, toggleSidebar } from "../app/sidebar";
+import { IS_MAC, isNavigationShortcut, sidebarShortcutLive, toggleSidebar } from "../app/sidebar";
 import { useShownMainName } from "../dashpay/queries";
 import { namesState, type NamesState } from "../dashpay/status";
 import { walletAvatarLetter, walletDisplayName } from "../format/walletName";
 import { useT, type Translate } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { updatesModel } from "../settings/updates";
-import { DashButton, EyeIcon } from "./basics";
+import { DashButton, DashLogo, EyeIcon } from "./basics";
 import { WalletName } from "./walletName";
 import { barSync, type SyncItem } from "../format/syncItems";
 import { Avatar } from "../screens/contacts/Avatar";
@@ -31,7 +31,7 @@ const CONTACTS_ICON = (
     <path d="M4 17c.6-3 3-4.5 6-4.5s5.4 1.5 6 4.5" />
   </>
 );
-const ACTIVITY: SidebarItem = { route: "activity", icon: <path d="M3 5h2m3 0h9M3 10h2m3 0h9M3 15h2m3 0h9" /> };
+const ACTIVITY: SidebarItem = { route: "activity", icon: <path d="M3 8a7 7 0 1 1 .5 5M3 4v4h4m3-2v4l3 2" /> };
 const COINJOIN: SidebarItem = {
   route: "coinJoin",
   icon: (
@@ -59,9 +59,9 @@ const SETTINGS: SidebarItem = {
   route: "settings",
   icon: (
     <>
-      <circle cx="10" cy="10" r="2.5" />
-      <circle cx="10" cy="10" r="5.5" />
-      <path d="M10 2v2.5M10 15.5V18M2 10h2.5M15.5 10H18M4.3 4.3l1.8 1.8M13.9 13.9l1.8 1.8M4.3 15.7l1.8-1.8M13.9 6.1l1.8-1.8" />
+      <path d="M3 6h3m4 0h7M3 14h7m4 0h3" />
+      <circle cx="8" cy="6" r="2" />
+      <circle cx="12" cy="14" r="2" />
     </>
   ),
 };
@@ -102,7 +102,7 @@ export function sidebarItems(joined: boolean, explore: boolean, masternodesShown
  * waiting), Activity, CoinJoin and Explore when enabled (DASHPAY §4). */
 const badgeText = (n: number) => (n > 99 ? "99+" : String(n));
 
-export function Sidebar({ joined, requests, masternodes, explore, walletConnect }: { joined: boolean; requests: number; masternodes: { shown: boolean; badge: number }; explore: boolean; walletConnect?: boolean }) {
+export function Sidebar({ items, requests, masternodes }: { items: SidebarItem[]; requests: number; masternodes: { badge: number } }) {
   const t = useT();
   const route = useUi((s) => s.route);
   const collapsed = useUi((s) => s.sidebarCollapsed);
@@ -112,7 +112,7 @@ export function Sidebar({ joined, requests, masternodes, explore, walletConnect 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setTooltipDismissed(true);
-      if (e.defaultPrevented || !isSidebarShortcut(e, IS_MAC)) return;
+      if (e.defaultPrevented || !isNavigationShortcut(e, IS_MAC, "b")) return;
       e.preventDefault();
       if (sidebarShortcutLive(e, document)) toggleSidebar();
     };
@@ -121,7 +121,6 @@ export function Sidebar({ joined, requests, masternodes, explore, walletConnect 
   }, []);
   const shortcut = IS_MAC ? "⌘B" : "Ctrl+B";
   const toggleLabel = t(collapsed ? "shell.sidebar.expand" : "shell.sidebar.collapse", { shortcut });
-  const items = sidebarItems(joined, explore, masternodes.shown, walletConnect);
   const badges: Partial<Record<Route, number>> = { contacts: requests, masternodes: masternodes.badge };
   const item = (item: SidebarItem) => {
     const title = t(`routes.${item.route}`);
@@ -129,7 +128,7 @@ export function Sidebar({ joined, requests, masternodes, explore, walletConnect 
     const count = badges[item.route] ?? 0;
     const badge = count > 0 ? count : null;
     return (
-      <li key={item.route} className="sidebar-entry" onPointerEnter={enableTooltip}>
+      <li key={item.route} className="sidebar-entry" data-group-end={item === SWAP || undefined} onPointerEnter={enableTooltip}>
         <button
           type="button"
           className={`sidebar-item ${current ? "is-current" : ""}`}
@@ -169,6 +168,7 @@ export function Sidebar({ joined, requests, masternodes, explore, walletConnect 
             <path d="M7.5 4v12" />
           </svg>
         </button>
+        {!collapsed && <span className="sidebar-heading">{t("shell.toolbar.wallet")}</span>}
         <SidebarTooltip>{toggleLabel}</SidebarTooltip>
       </div>
       <div className="sidebar-nav" id={navId}>
@@ -240,6 +240,10 @@ export type ChipState =
   | { kind: "contest"; label: string }
   | { kind: "identity"; identity: string; username: string | null; names: NamesState }
   | null;
+
+export function hasProfile(chip: ChipState) {
+  return chip?.kind === "identity" || chip?.kind === "contest";
+}
 
 export function chipState(
   status: DashPayStatus | undefined,
@@ -481,7 +485,7 @@ function WalletSwitcher({
             );
           })}
           <div role="separator" className="wallet-menu-sep" />
-          {(chip?.kind === "identity" || chip?.kind === "contest") && (
+          {hasProfile(chip) && (
             <button
               type="button"
               role="menuitem"
@@ -540,6 +544,7 @@ function WalletSwitcher({
 }
 
 export function Toolbar({
+  finder,
   wallets,
   wallet,
   chip,
@@ -550,6 +555,7 @@ export function Toolbar({
   bellPanel,
   bellOwner,
 }: {
+  finder?: ReactNode;
   wallets: WalletSummary[];
   wallet: WalletSummary | undefined;
   chip: ChipState;
@@ -582,8 +588,10 @@ export function Toolbar({
   return (
     <header className="toolbar" data-testid="toolbar">
       <span className="toolbar-start">
+        <DashLogo className="toolbar-brand" />
         <WalletSwitcher wallets={wallets} current={wallet} chip={chip} walletDashPay={walletDashPay} />
       </span>
+      {finder}
       <span className="toolbar-actions">
         <span className="toolbar-bell" data-bell>
           <button
@@ -673,7 +681,7 @@ export function StatusBar({
   const lockText = lock && t(`shell.status.lock.${lock.state}`);
   return (
     <footer className="status-bar" data-testid="status-bar">
-      <span className="status-left">
+      <span className="status-left" data-sync={bar.button}>
         {onSync ? (
           <>
             <button

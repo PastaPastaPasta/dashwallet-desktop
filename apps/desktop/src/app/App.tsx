@@ -11,7 +11,8 @@ import { EMPTY, walletListGate, walletReadyToOpen } from "../components/emptySta
 import { EmptyState, LoadingState } from "../components/history";
 import { SwitchingCard } from "../components/networkPicker";
 import { SheetLayer, useLayeredSheet } from "../components/sheet";
-import { chipState, Sidebar, sidebarJoins, StatusBar, Toolbar } from "../components/shell";
+import { chipState, hasProfile, Sidebar, sidebarItems, sidebarJoins, StatusBar, Toolbar } from "../components/shell";
+import { PageFinder } from "../components/PageFinder";
 import { showShellToast, ToastHost } from "../components/toast";
 import { bootAgain, takeSwitchNote } from "../network/switch";
 import { ForgotPassphraseSheet } from "../screens/ForgotPassphrase";
@@ -267,7 +268,10 @@ function WalletChrome({
           </ErrorBoundary>
         )
       : undefined;
-  const joined = !sidebarJoins(dashpay.status);
+  const items = sidebarItems(!sidebarJoins(dashpay.status), explore, masternodesItem.shown, walletConnect);
+  const chip = chipState(dashpay.status, dashpay.main, registration);
+  const routes = items.map((item) => item.route);
+  if (hasProfile(chip)) routes.push("profile");
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const layerRef = useRef<HTMLDivElement | null>(null);
   const layerSet = useCallback((el: HTMLDivElement | null) => {
@@ -281,9 +285,10 @@ function WalletChrome({
       <div className="app-chrome" inert={inert}>
         <SheetLayer.Provider value={layer}>
           <Toolbar
+            finder={<PageFinder key={`${wallet?.walletId}:${route}`} routes={routes} />}
             wallets={wallets.data ?? []}
             wallet={wallet}
-            chip={chipState(dashpay.status, dashpay.main, registration)}
+            chip={chip}
             walletDashPay={walletDashPay}
             unread={unread}
             canLock={canLock}
@@ -292,7 +297,7 @@ function WalletChrome({
             bellOwner={bellOwner}
           />
           <div className="app-body">
-            <Sidebar joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} walletConnect={walletConnect} />
+            <Sidebar items={items} requests={dashpay.requests} masternodes={masternodesItem} />
             <div className="app-pages" ref={slot} />
             <StatusBar
               sync={sync.data}

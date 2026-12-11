@@ -1,6 +1,13 @@
 import type { Tree } from "../core";
 
 export const shell = {
+  finder: {
+    title: "Find a page",
+    command: "⌘K",
+    control: "Ctrl+K",
+    placeholder: "Search pages, settings and tools",
+    empty: "No matching pages",
+  },
   sidebar: {
     label: "Main",
     /** The sidebar's toggle; `shortcut` is Ctrl+B or ⌘B. */

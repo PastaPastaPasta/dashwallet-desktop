@@ -10,7 +10,9 @@ export type { Route, ToolsTab };
 export type ThemeChoice = ThemeName | null;
 
 /** Settings' tabs (U-04 D1). */
-export type SettingsTab = "general" | "security" | "wallets" | "coinjoin" | "backups" | "advanced" | "about";
+export const SETTINGS_TABS = ["general", "security", "wallets", "coinjoin", "backups", "advanced", "about"] as const;
+export type SettingsTab = (typeof SETTINGS_TABS)[number];
+export const TOOLS_TABS: ToolsTab[] = ["information", "console", "peers", "repair", "addressBook", "signVerify", "psbt", "coinSelection"];
 
 /** Pay's two ways (DASHPAY §4): to a contact, or to an address. */
 

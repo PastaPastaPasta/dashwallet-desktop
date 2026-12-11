@@ -99,6 +99,8 @@ test("D27 a wallet switch from the keyboard closes the bell; the other wallet's 
   await page.keyboard.press("Shift+Tab");
   await expect(bell(page)).toBeFocused();
   await page.keyboard.press("Shift+Tab");
+  await expect(page.getByTestId("finder-trigger")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
   await expect(picker).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");

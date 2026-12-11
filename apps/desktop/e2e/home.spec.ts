@@ -1,10 +1,34 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, openTransfer, platformMoveWhy, THEMES } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openTransfer, platformMoveWhy, SHELL_WIDTHS, THEMES } from "./helpers";
 
 /** The Home pool sections and their rows that only repeated what the sheets say. */
 const POOL_CARDS = ["shielded-card", "platform-card", "platform-card-dust", "platform-card-waiting", "platform-card-send-held", "shielded-card-pending", "shielded-card-why"];
 
 for (const theme of THEMES) {
+  test(`the balance card keeps all actions reachable when hiding balances (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-avatars", theme));
+    const balance = page.getByTestId("hero-amount");
+    const actions = page.getByTestId("shortcut-card");
+    await expect(page.getByTestId("home-frequent")).toBeVisible();
+    await fontsReady(page);
+    for (const size of Object.values(SHELL_WIDTHS)) {
+      await page.setViewportSize(size);
+      const card = (await page.getByTestId("hero-band").boundingBox())!;
+      const controls = (await actions.boundingBox())!;
+      const pools = (await page.getByTestId("hero-breakdown").boundingBox())!;
+      expect(controls.y).toBeGreaterThan(pools.y + pools.height);
+      expect(controls.y + controls.height).toBeLessThanOrEqual(card.y + card.height);
+      await expect(actions.getByRole("button")).toHaveCount(4);
+      await expect(actions).toBeInViewport({ ratio: 1 });
+      await balance.click();
+      await expect(page.getByTestId("history-hidden")).toBeVisible();
+      await expect(page.getByTestId("home-frequent")).toHaveCount(0);
+      expect(await actions.boundingBox()).toEqual(controls);
+      await balance.click();
+      await expect(page.getByTestId("home-frequent")).toBeVisible();
+    }
+  });
+
   test(`Home has no pool cards in the normal state (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme));
     await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");

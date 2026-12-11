@@ -19,6 +19,17 @@ test.skip(process.env.DW_VISUAL !== "1", "visual baselines run in the Playwright
 test.skip(({ browserName }) => browserName !== "chromium", "baselines are Chromium's");
 
 for (const theme of THEMES) {
+  test(`visual page finder ${theme}`, async ({ page }) => {
+    await show(page, "overview", theme);
+    await page.getByTestId("finder-trigger").click();
+    const search = page.getByTestId("page-finder").getByRole("combobox");
+    await expect(search).toBeFocused();
+    await expect(page).toHaveScreenshot(`${theme}-finder.png`);
+    await search.fill("coinjoin");
+    await search.press("ArrowDown");
+    await expect(page).toHaveScreenshot(`${theme}-finder-settings.png`);
+  });
+
   for (const screen of SCREENS) {
     test(`visual ${screen} ${theme}`, async ({ page }) => {
       await show(page, screen, theme);

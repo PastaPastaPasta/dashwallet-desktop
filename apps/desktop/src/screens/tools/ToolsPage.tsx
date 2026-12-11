@@ -8,7 +8,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
-import { navigate, useUi, type ToolsTab } from "../../app/ui";
+import { navigate, TOOLS_TABS, useUi, type ToolsTab } from "../../app/ui";
 import { useT } from "../../i18n";
 import { ConsoleModel, IS_MAC } from "../../tools/console";
 import { GrantModel } from "../../tools/grant";
@@ -22,8 +22,6 @@ import { PeersTab } from "./Peers";
 import { PsbtTab } from "./Psbt";
 import { RepairTab } from "./Repair";
 import { SignVerifyTab } from "./SignVerify";
-
-const TOOLS_TABS: ToolsTab[] = ["information", "console", "peers", "repair", "addressBook", "signVerify", "psbt", "coinSelection"];
 
 /** A value made once per `key`: kept while the key stays, made again when it changes. */
 function useKeyed<T>(key: string, make: () => T): T {

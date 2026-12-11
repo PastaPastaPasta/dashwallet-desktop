@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 /** Paths under src/ whose `.tsx` files take their text from the catalog, by screen area. Each area's
  * pull request fills its own list. */
 const AREAS: Record<string, string[]> = {
-  shell: ["components/shell.tsx", "components/networkPicker.tsx"],
+  shell: ["components/shell.tsx", "components/PageFinder.tsx", "components/networkPicker.tsx"],
 
   lock: ["screens/LockScreen.tsx"],
 

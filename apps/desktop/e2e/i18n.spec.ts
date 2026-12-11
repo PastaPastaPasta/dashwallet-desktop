@@ -84,6 +84,14 @@ for (const theme of THEMES) {
       test.setTimeout(120_000);
       const errors = trackPageErrors(page);
       await checkArea(page, info, theme, pseudo, { name: "settings", roots: [...SHELL, "page-settings"], open: (lang) => openSettings(page, theme, lang) });
+      await checkArea(page, info, theme, pseudo, {
+        name: "finder", roots: ["page-finder"], panes: [".finder"],
+        open: async (lang) => {
+          await openSettings(page, theme, lang);
+          await page.getByTestId("finder-trigger").click();
+          await expect(page.getByTestId("page-finder").getByRole("combobox")).toBeFocused();
+        },
+      });
       expect(errors).toEqual([]);
     });
 
