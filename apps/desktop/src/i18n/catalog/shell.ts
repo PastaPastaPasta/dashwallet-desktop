@@ -29,8 +29,6 @@ export const shell = {
       noResults: "Nothing matches “{query}”.",
       wallet: "Wallet",
       dashpay: "DashPay",
-      settings: "Settings",
-      tools: "Tools",
       lock: "Lock wallet",
       sync: "Sync status",
       discreetOn: "Show balances",

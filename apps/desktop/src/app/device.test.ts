@@ -12,6 +12,11 @@ describe("webDeviceInfo", () => {
     expect(webDeviceInfo(MAC, "")).toMatchObject({ os: "macos", mobile: false, capabilities: { systemBack: false, haptics: false } });
   });
 
+  it("takes an iPad, which reports a Mac, by its touch screen", () => {
+    expect(webDeviceInfo(MAC, "", { maxTouchPoints: 5 })).toMatchObject({ os: "ios", mobile: true });
+    expect(webDeviceInfo(MAC, "", { maxTouchPoints: 0 })).toMatchObject({ os: "macos", mobile: false });
+  });
+
   it("lets the fixture build pretend to be a phone", () => {
     expect(webDeviceInfo(MAC, "?scenario=funded&device=android")).toMatchObject({ os: "android", mobile: true });
   });

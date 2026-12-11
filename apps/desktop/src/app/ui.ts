@@ -256,7 +256,7 @@ export function navigate(route: Route, patch: Partial<UiState> = {}) {
   // Coming to Pay from elsewhere chooses its tab afresh and starts an empty form with no payee,
   // unless the caller names a contact or fills the form (openPayForm).
   const fresh = (): Partial<UiState> => (route === "pay" && ui.get().route !== "pay" ? { payPrefill: null, payRequest: null, payCoins: null, payContact: null } : {});
-  const go = () => ui.set({ route, more: false, detail: null, activityFilter: null, dexOrderId: null, ...fresh(), ...patch });
+  const go = () => ui.set({ route, more: false, payScan: false, detail: null, activityFilter: null, dexOrderId: null, ...fresh(), ...patch });
   if (!leaveGuard?.(route, go)) go();
 }
 

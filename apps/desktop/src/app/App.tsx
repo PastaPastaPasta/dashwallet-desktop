@@ -271,6 +271,7 @@ function WalletChrome({
         masternodes={masternodesItem}
         canLock={canLock}
         onLock={onLock}
+        mixingOnly={lock.data?.state === "unlockedMixingOnly"}
         syncText={barSync(sync.data, syncItems).text}
       />
     );
@@ -301,7 +302,7 @@ function WalletChrome({
               resetKeys={[route, wallet?.walletId ?? null, more]}
               fallback={({ error, componentStack, reset }) => (
                 <ScreenErrorFallback
-                  scope={`screen:${route}`}
+                  scope={more ? "screen:more" : `screen:${route}`}
                   error={error}
                   componentStack={componentStack}
                   onReload={() => {

@@ -166,14 +166,16 @@ type RichArgs<K extends Key> = [values: Params<At<typeof en, K>, ReactNode> & Re
  * stood in for a right-to-left language, so the whole message is drawn left to right. */
 function lookup(language: Language, key: string, values: Record<string, unknown>): { text: string; fallback: boolean } {
   const translated = !language.translated || language.translated.has(key) ? language.messages.get(key) : undefined;
-  if (translated !== undefined) return { text: productName(pluralForm(translated, own(values, "count"), language.tag)), fallback: false };
-  return { text: productName(pluralForm(english.get(key) ?? key, own(values, "count"), "en")), fallback: language.dir === "rtl" };
+  if (translated !== undefined) return { text: productName(pluralForm(translated, own(values, "count"), language.tag), language.tag), fallback: false };
+  return { text: productName(pluralForm(english.get(key) ?? key, own(values, "count"), "en"), "en"), fallback: language.dir === "rtl" };
 }
 
-/** The app names itself DashPay Desktop on a computer and DashPay on a phone (app/device.ts). */
+/** The app names itself DashPay Desktop on a computer and DashPay on a phone (app/device.ts). Not in
+ * Korean, whose particle after the name follows its last sound (을/를): that catalog needs its own
+ * phone strings. */
 const DESKTOP_NAME = "DashPay Desktop";
-function productName(text: string): string {
-  return device.info.mobile && text.includes(DESKTOP_NAME) ? text.replaceAll(DESKTOP_NAME, "DashPay") : text;
+function productName(text: string, tag: string): string {
+  return device.info.mobile && !tag.startsWith("ko") && text.includes(DESKTOP_NAME) ? text.replaceAll(DESKTOP_NAME, "DashPay") : text;
 }
 
 /** Left-to-right isolate (U+2066 … U+2069). */

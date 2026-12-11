@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as 
 import type { DashPayStatus, IdentitySummary, LockStatus, RegistrationStatus, SyncStatus, WalletSummary } from "../api/generated/types";
 import { useBackend, type WalletDashPayInfo } from "../api/queries";
 import { navigate, switchWallet, ui, useUi, type Route } from "../app/ui";
+import { useBackHandler } from "../app/navigation";
 import { IS_MAC, isSidebarShortcut, sidebarShortcutLive, toggleSidebar } from "../app/sidebar";
 import { useShownMainName } from "../dashpay/queries";
 import { namesState, type NamesState } from "../dashpay/status";
@@ -322,6 +323,9 @@ export function WalletSwitcher({
     setFocusTarget(target);
     setOpen(true);
   }, []);
+
+  // System back (compact layout) folds the menu first.
+  useBackHandler(open, () => close({ refocus: false }));
 
   const currentId = current?.walletId ?? null;
   const currentInfo = currentId ? walletDashPay?.get(currentId) : undefined;

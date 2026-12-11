@@ -37,7 +37,7 @@ describe("the compact stylesheet", () => {
   it("scopes every selector to the compact layout, so a regular window never matches one", () => {
     const all = selectors(CSS);
     expect(all.length).toBeGreaterThan(100);
-    expect(all.filter((s) => !s.startsWith('[data-layout="compact"]'))).toEqual([]);
+    expect(all.filter((s) => !s.startsWith('[data-layout="compact"]') && !s.startsWith(':where([data-layout="compact"])'))).toEqual([]);
   });
 
   it("keeps media queries inside that scope too", () => {

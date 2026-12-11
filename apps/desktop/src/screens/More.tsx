@@ -17,6 +17,8 @@ export interface MoreProps {
   masternodes: { shown: boolean; badge: number };
   canLock: boolean;
   onLock: () => void;
+  /** Unlocked for mixing only: More offers the full unlock the status bar offers on a desktop. */
+  mixingOnly: boolean;
   syncText: string;
 }
 
@@ -135,7 +137,7 @@ function MoreRow({ row }: { row: Row }) {
   );
 }
 
-export function MorePage({ wallet, joined, explore, walletConnect, masternodes, canLock, onLock, syncText }: MoreProps) {
+export function MorePage({ wallet, joined, explore, walletConnect, masternodes, canLock, onLock, mixingOnly, syncText }: MoreProps) {
   const t = useT();
   const discreet = useUi((s) => s.discreet);
   const [query, setQuery] = useState("");
@@ -180,6 +182,9 @@ export function MorePage({ wallet, joined, explore, walletConnect, masternodes, 
       id: "app",
       title: wallet?.name ?? t("shell.toolbar.wallet"),
       rows: [
+        ...(mixingOnly
+          ? [{ id: "unlock", title: t("shell.status.unlockFully"), hint: t("shell.status.lock.unlockedMixingOnly"), icon: ICONS.lock, tone: "orange" as const, run: () => ui.set({ dialog: "unlock" }) }]
+          : []),
         { id: "sync", title: t("shell.mobile.more.sync"), value: syncText, icon: ICONS.sync, tone: "green", run: () => ui.set({ dialog: "sync" }) },
         { id: "discreet", title: discreet ? t("shell.mobile.more.discreetOn") : t("shell.mobile.more.discreetOff"), icon: ICONS.eye, tone: "gray", run: () => ui.set({ discreet: !discreet }) },
         ...(canLock ? [{ id: "lock", title: t("shell.mobile.more.lock"), icon: ICONS.lock, tone: "gray" as const, run: onLock }] : []),

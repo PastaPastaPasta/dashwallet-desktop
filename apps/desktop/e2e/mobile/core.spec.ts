@@ -24,7 +24,7 @@ test("every tab bar target and the money button take at least a 44 pt press", as
   await openPhone(page);
   for (const id of ["tab-home", "tab-activity", "tab-money", "tab-contacts", "tab-more", "compact-bell", "toolbar-wallet-picker"]) {
     const box = (await page.getByTestId(id).boundingBox())!;
-    expect(Math.min(box.width, box.height), id).toBeGreaterThanOrEqual(40);
+    expect(Math.min(box.width, box.height), id).toBeGreaterThanOrEqual(44);
   }
   const bar = (await page.getByTestId("tab-bar").boundingBox())!;
   const viewport = page.viewportSize()!;

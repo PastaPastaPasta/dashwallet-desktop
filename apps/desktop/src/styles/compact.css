@@ -41,7 +41,7 @@
 
 /* Fields at 16 px or more where nothing sets their size: a smaller font makes iOS zoom the page on
    focus (index.html also caps the zoom, as a native app has none). A field styled larger keeps its size. */
-[data-layout="compact"] :where(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
+:where([data-layout="compact"]) :where(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
   font-size: max(var(--dw-type-callout-size), 1em);
 }
 
@@ -159,7 +159,7 @@
 
 /* The wallet switcher as the bar's leading title: avatar, name, chevron; its menu a sheet-like card. */
 [data-layout="compact"] .compact-topbar .toolbar-wallet-trigger {
-  min-height: 40px;
+  min-height: var(--compact-tap);
   max-width: 100%;
   padding-inline: var(--dw-space-xxs) var(--dw-space-s);
   font-size: var(--dw-type-headline-size);
@@ -181,7 +181,7 @@
   inset-inline: max(var(--dw-space-s), var(--safe-left)) max(var(--dw-space-s), var(--safe-right));
   top: calc(var(--safe-top) + var(--dw-layout-compact-top-bar-height));
   width: auto;
-  max-height: calc(100dvh - var(--safe-top) - var(--dw-layout-compact-top-bar-height) - var(--dw-space-xl));
+  max-height: calc(100dvh - var(--safe-top) - var(--dw-layout-compact-top-bar-height) - var(--compact-chrome-bottom) - var(--dw-space-xl));
   overflow-y: auto;
   color: var(--dw-role-text-primary);
 }
@@ -890,6 +890,10 @@
   padding-inline: var(--compact-gutter-start) var(--compact-gutter-end);
 }
 
+[data-layout="compact"]:has(.action-bar) .toast-stack {
+  bottom: calc(var(--compact-chrome-bottom) + 88px); /* above the pinned action bar */
+}
+
 [data-layout="compact"]:not(:has(.tab-bar)) .toast-stack {
   bottom: calc(var(--safe-bottom) + 88px); /* above a pinned primary action */
 }
@@ -1005,7 +1009,7 @@
   position: fixed;
   z-index: var(--z-sticky);
   inset-inline: 0;
-  bottom: var(--compact-chrome-bottom);
+  bottom: calc(var(--compact-chrome-bottom) + var(--keyboard-inset, 0px));
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1035,15 +1039,15 @@
 /* ------------------------------------------------------------------ page transitions */
 
 /* A page pushed slides in from the end, one popped from the start, a tab fades: under 250 ms. */
-[data-layout="compact"][data-nav="push"] .app-body > main {
+[data-layout="compact"][data-nav="push"] .app-body > main:not(:has(.action-bar)) {
   animation: compact-push 220ms var(--compact-ease);
 }
 
-[data-layout="compact"][data-nav="pop"] .app-body > main {
+[data-layout="compact"][data-nav="pop"] .app-body > main:not(:has(.action-bar)) {
   animation: compact-pop 220ms var(--compact-ease);
 }
 
-[data-layout="compact"][data-nav="tab"] .app-body > main {
+[data-layout="compact"][data-nav="tab"] .app-body > main:not(:has(.action-bar)) {
   animation: compact-fade 140ms ease-out;
 }
 
@@ -1061,7 +1065,7 @@
   }
 }
 
-[dir="rtl"][data-layout="compact"][data-nav] .app-body > main {
+[data-layout="compact"][dir="rtl"][data-nav] .app-body > main {
   animation-name: compact-fade;
 }
 

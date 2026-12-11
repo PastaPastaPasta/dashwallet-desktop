@@ -45,9 +45,11 @@ export interface DeviceBridge {
   scan?(): Promise<string[] | null>;
 }
 
-function osFromAgent(agent: string): DeviceOs {
+function osFromAgent(agent: string, touchPoints: number): DeviceOs {
   if (/Android/i.test(agent)) return "android";
   if (/iPhone|iPad|iPod/i.test(agent)) return "ios";
+  // iPadOS reports a Mac; only it has a touch screen.
+  if (/Macintosh/i.test(agent) && touchPoints > 1) return "ios";
   if (/Mac/i.test(agent)) return "macos";
   if (/Windows/i.test(agent)) return "windows";
   if (/Linux|X11/i.test(agent)) return "linux";
@@ -55,9 +57,9 @@ function osFromAgent(agent: string): DeviceOs {
 }
 
 /** The facts the web view itself can tell, before (or without) a native bridge. */
-export function webDeviceInfo(agent: string, search: string, nav?: Pick<Navigator, "share" | "vibrate">): DeviceInfo {
+export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<Navigator, "share" | "vibrate" | "maxTouchPoints">>): DeviceInfo {
   const forced = new URLSearchParams(search).get("device");
-  const os = forced === "ios" || forced === "android" ? forced : osFromAgent(agent);
+  const os = forced === "ios" || forced === "android" ? forced : osFromAgent(agent, nav?.maxTouchPoints ?? 0);
   const mobile = os === "ios" || os === "android";
   return {
     os,
@@ -73,9 +75,9 @@ export function webDeviceInfo(agent: string, search: string, nav?: Pick<Navigato
 }
 
 const nav = typeof navigator === "undefined" ? undefined : navigator;
-let bridge: DeviceBridge = {
-  info: webDeviceInfo(nav?.userAgent ?? "", typeof location === "undefined" ? "" : location.search, nav),
-};
+// Only the fixture build reads `?device=` (a release build is what its web view says it is).
+const search = typeof location === "undefined" || import.meta.env.MODE !== "fixture" ? "" : location.search;
+let bridge: DeviceBridge = { info: webDeviceInfo(nav?.userAgent ?? "", search, nav) };
 
 /** The native shell hands over its facts and calls (once, at start). */
 export function installDeviceBridge(next: DeviceBridge) {
