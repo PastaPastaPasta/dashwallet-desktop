@@ -47,8 +47,8 @@ test("the shortcut editor reorders by dragging a slot", async ({ page }) => {
   await page.getByTestId("shortcut-edit").tap();
   const slots = page.getByTestId("shortcut-slots");
   await slots.waitFor();
-  const from = (await box(page, "shortcut-slot-0"));
-  const to = (await box(page, "shortcut-slot-2"));
+  const from = await box(page, "shortcut-slot-0");
+  const to = await box(page, "shortcut-slot-2");
   await page.getByTestId("shortcut-slot-0").evaluate(async (el, p) => {
     const at = (x: number) => ({ bubbles: true, cancelable: true, pointerType: "touch", isPrimary: true, pointerId: 9, clientX: x, clientY: p.y });
     el.dispatchEvent(new PointerEvent("pointerdown", at(p.x0)));

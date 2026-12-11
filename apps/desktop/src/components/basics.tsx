@@ -119,7 +119,7 @@ export type Tone = "info" | "warning" | "danger";
 
 /** `quiet`: an ordinary state (InstantSend) a phone's list leaves out, where only the unusual shows. */
 export function Chip({ tone = "info", quiet = false, children }: { tone?: Tone; quiet?: boolean; children: ReactNode }) {
-  return <span className={quiet ? `chip chip-${tone} chip-quiet` : `chip chip-${tone}`}>{children}</span>;
+  return <span className={`chip chip-${tone}${quiet ? " chip-quiet" : ""}`}>{children}</span>;
 }
 
 export { DashButton, type ButtonSize, type ButtonStyle } from "./button";

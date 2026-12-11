@@ -252,8 +252,8 @@ function useSlotDrag(count: number, onDrop: (from: number, to: number) => void) 
       const s = live.current;
       if (!s || e.pointerId !== s.pointer) return;
       const dx = e.clientX - s.x;
-      if (s.over === null && Math.abs(dx) < 8) return;
       if (s.over === null) {
+        if (Math.abs(dx) < 8) return;
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
         } catch {
@@ -304,7 +304,7 @@ function ShortcutEditor({ walletId, ctx, bar, initialSlot, onClose }: { walletId
   return (
     <Sheet title={t("home.shortcuts.editor.title")} width="small" testId="shortcut-editor" onClose={onClose}>
       <p className="sheet-text">{t("home.shortcuts.editor.intro")}</p>
-      <div className="shortcut-slots" role="radiogroup" aria-label={t("home.shortcuts.editor.slots")} data-testid="shortcut-slots" data-dragging={dragging?.from ?? undefined}>
+      <div className="shortcut-slots" role="radiogroup" aria-label={t("home.shortcuts.editor.slots")} data-testid="shortcut-slots" data-dragging={dragging?.from}>
         {bar.map((id, i) => (
           <button
             key={`${i}-${id}`}

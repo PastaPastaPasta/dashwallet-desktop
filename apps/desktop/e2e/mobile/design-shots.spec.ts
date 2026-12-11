@@ -16,14 +16,16 @@ const OUT = process.env.DW_DESIGN_SHOTS;
 
 type Variant = { dir: string; theme: Theme; width: number; height: number; extra: string; frame?: "ios" | "android" };
 const LIGHT: Variant = { dir: "light", theme: "light", width: 390, height: 844, extra: "&device=ios" };
+const INSET: Variant = { dir: "inset", theme: "light", width: 402, height: 874, extra: "&device=ios&safeTop=62&safeBottom=34", frame: "ios" };
+const ANDROID: Variant = { dir: "android", theme: "light", width: 360, height: 800, extra: "&device=android&safeTop=38&safeBottom=22", frame: "android" };
 const ALL: Variant[] = [
   LIGHT,
   { ...LIGHT, dir: "dark", theme: "dark" },
   { dir: "360", theme: "light", width: 360, height: 740, extra: "&device=android&safeBottom=16" },
-  { dir: "inset", theme: "light", width: 402, height: 874, extra: "&device=ios&safeTop=62&safeBottom=34", frame: "ios" },
-  { dir: "inset-dark", theme: "dark", width: 402, height: 874, extra: "&device=ios&safeTop=62&safeBottom=34", frame: "ios" },
-  { dir: "android", theme: "light", width: 360, height: 800, extra: "&device=android&safeTop=38&safeBottom=22", frame: "android" },
-  { dir: "android-dark", theme: "dark", width: 360, height: 800, extra: "&device=android&safeTop=38&safeBottom=22", frame: "android" },
+  INSET,
+  { ...INSET, dir: "inset-dark", theme: "dark" },
+  ANDROID,
+  { ...ANDROID, dir: "android-dark", theme: "dark" },
 ];
 const VARIANTS: Variant[] = OUT ? ALL.filter((v) => !process.env.DW_SHOT_VARIANTS || process.env.DW_SHOT_VARIANTS.split(",").includes(v.dir)) : [LIGHT];
 

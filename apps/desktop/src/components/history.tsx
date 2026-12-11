@@ -97,6 +97,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const shown = shownAmount(row.amount, row.txType);
   const amount = ctx.display.brief(shown.duffs, shown.signed);
   const letters = contactLetters(row.counterparty);
+  const sent = row.amount < 0;
   const aside = decor?.party ? null : contactAside(row, title);
   const leading =
     decor?.leading ??
@@ -105,8 +106,8 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
     <>
       {leading}
       {letters !== null && !decor?.leading && (
-        <span className={`compact-only tx-row-direction is-${row.amount < 0 ? "sent" : "received"}`} aria-hidden="true">
-          <VectorIcon name={row.amount < 0 ? "send" : "receive"} size={10} stroke={3.4} />
+        <span className={`compact-only tx-row-direction is-${sent ? "sent" : "received"}`} aria-hidden="true">
+          <VectorIcon name={sent ? "send" : "receive"} size={10} stroke={3.4} />
         </span>
       )}
       <span className="tx-row-text">

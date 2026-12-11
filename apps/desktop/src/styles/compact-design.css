@@ -989,8 +989,12 @@
 /* ------------------------------------------------------------------ the shortcut card */
 
 /* Receive's green, a step deeper so the white glyph holds 3:1. */
+[data-layout="compact"] {
+  --ph-success-solid: color-mix(in srgb, var(--dw-role-success) 60%, var(--dw-role-success-text));
+}
+
 [data-layout="compact"] .vbadge.is-disc.is-success {
-  background: color-mix(in srgb, var(--dw-role-success) 60%, var(--dw-role-success-text));
+  background: var(--ph-success-solid);
 }
 
 /* Four shortcuts and no fifth column: Edit is a small pencil on the card's corner (a long press
@@ -1016,7 +1020,8 @@
   content: "";
   position: absolute;
   inset: 8px;
-  border: 0;
+  width: auto;
+  height: auto;
   border-radius: 50%;
   background: var(--dw-role-card);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--dw-role-text-primary) 18%, transparent), inset 0 0 0 var(--ph-hairline) var(--ph-bar-border);
@@ -1030,8 +1035,6 @@
 
 [data-layout="compact"] .shortcut-edit-pencil {
   position: relative;
-  width: 14px;
-  height: 14px;
 }
 
 /* ------------------------------------------------------------------ the history rows */
@@ -1064,7 +1067,7 @@
 }
 
 [data-layout="compact"] .tx-row-direction.is-received {
-  background: color-mix(in srgb, var(--dw-role-success) 60%, var(--dw-role-success-text));
+  background: var(--ph-success-solid);
 }
 
 [data-layout="compact"] .tx-row-title {
@@ -1211,12 +1214,6 @@
   border-radius: 16px; /* Material's FAB: a rounded square */
 }
 
-@media (prefers-reduced-motion: reduce) {
-  [data-layout="compact"] :is(.tab-bar-item, .hero-amount, .shortcut-edit) {
-    transition: none;
-  }
-}
-
 /* Dark: the tinted badges take a stronger wash, so they read on a dark card as on a white one. */
 [data-layout="compact"][data-theme="dark"] .vbadge.is-tint.is-accent {
   background: color-mix(in srgb, var(--dw-role-text-link) 22%, transparent);
@@ -1252,7 +1249,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-layout="compact"] .shortcut-slot {
+  [data-layout="compact"] :is(.tab-bar-item, .hero-amount, .shortcut-edit, .shortcut-slot),
+  [data-layout="compact"][data-os="ios"] .tab-bar-item,
+  [data-layout="compact"] .page-overview .hero-amount,
+  [data-layout="compact"] .shortcut-card .shortcut-edit {
     transition: none;
   }
 }

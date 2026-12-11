@@ -27,7 +27,7 @@ import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type Pool, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { firstShownRows } from "../format/tx";
@@ -73,7 +73,7 @@ const POOL_INFO = {
 
 
 /** Each pool's glyph on a phone's balance rows. */
-const POOL_ICON: Record<"core" | "mixing" | "mixed" | "shielded" | "platform", VectorName> = { core: "wallet", mixing: "shuffle", mixed: "coinJoin", shielded: "security", platform: "layers" };
+const POOL_ICON: Record<Pool, VectorName> = { core: "wallet", mixing: "shuffle", mixed: "coinJoin", shielded: "security", platform: "layers" };
 
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
 function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName }) {
@@ -195,6 +195,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   // shortened balance's every decimal is in its pool's sheet: a balance row's, or a long press on
   // the balance where Dash is the only one.
   const digits = home ? heroDigits(fmt(home.total)) : null;
+  const toggleLabel = discreet ? tr("home.hero.show") : tr("home.hero.hide");
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
   const endPress = () => {
     if (press.current) clearTimeout(press.current.timer);
@@ -221,7 +222,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
           type="button"
           className="hero-amount"
           data-testid="hero-amount"
-          title={discreet ? tr("home.hero.show") : tr("home.hero.hide")}
+          title={toggleLabel}
           onPointerDown={(e) => {
             if (!shown.shortens || e.pointerType === "mouse") return;
             const state = { fired: false, timer: setTimeout(() => {
@@ -255,7 +256,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
       {home && <HeroFiat fiat={fiat} duffs={home.total} hidden={discreet} />}
       {home && (
         <span className="compact-only hero-hint" aria-hidden="true">
-          {discreet ? tr("home.hero.show") : tr("home.hero.hide")}
+          {toggleLabel}
         </span>
       )}
       {singlePending && (
