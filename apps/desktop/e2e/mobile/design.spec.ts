@@ -224,6 +224,8 @@ test("a product in the money sheet opens its own tab of Spend & buy in one tap",
     await expect(page.getByTestId("page-explore")).toBeVisible();
     await expect(page.getByTestId("explore-tabs").getByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("compact-title")).toHaveText("Spend & buy");
+    await page.getByTestId("compact-back").tap();
+    await page.getByTestId("hero").waitFor();
   }
 });
 

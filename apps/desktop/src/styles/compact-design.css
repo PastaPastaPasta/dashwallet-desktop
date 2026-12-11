@@ -1619,20 +1619,16 @@
 /* ------------------------------------------------------------------ the money sheet's products */
 
 /* Under the four ways to move Dash, a quieter row of where to spend and buy it: tinted tiles with
-   their names, as many columns as there are products (four or five). */
+   their names, one column per product. */
 [data-layout="compact"] [data-testid="money-sheet"] .money-products {
   display: grid;
-  grid-template-columns: repeat(var(--products, 5), minmax(0, 1fr));
+  grid-template-columns: repeat(var(--products), minmax(0, 1fr));
   margin: var(--dw-space-m) 0 0;
   padding: var(--dw-space-s) var(--dw-space-xxs);
   border-radius: var(--ph-radius-card);
   background: var(--dw-role-card);
   box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
   list-style: none;
-}
-
-[data-layout="compact"] [data-testid="money-sheet"] .money-products[data-count="4"] {
-  --products: 4;
 }
 
 [data-layout="compact"] .money-product {

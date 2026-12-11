@@ -3,6 +3,7 @@
 // It stands in for the toolbar, sidebar and status bar below the compact width (app/layout.ts);
 // the screens under it are the desktop's own.
 
+import type { CSSProperties } from "react";
 import type { WalletSummary } from "../api/generated/types";
 import type { WalletDashPayInfo } from "../api/queries";
 import { device } from "../app/device";
@@ -247,7 +248,7 @@ export function MoneySheet({ walletId, network, swap, onClose }: { walletId: str
           </li>
         ))}
       </ul>
-      <ul className="money-products" role="list" aria-label={t("routes.explore")} data-count={products.length} data-testid="money-products">
+      <ul className="money-products" role="list" aria-label={t("routes.explore")} style={{ "--products": products.length } as CSSProperties} data-testid="money-products">
         {products.map((p) => (
           <li key={p.id}>
             <button type="button" className="money-product" data-testid={`money-${p.id}`} onClick={go(p.run)}>
