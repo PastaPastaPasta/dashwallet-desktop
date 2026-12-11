@@ -1078,6 +1078,12 @@
   border-radius: var(--dw-radius-card);
 }
 
+[data-layout="compact"] .received-moment-host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 /* A payment to the code: it takes the tile's place, in the tile's footprint, until the next address. */
 [data-layout="compact"] .received-moment {
   position: absolute;
@@ -1735,4 +1741,36 @@
   display: block;
   color: var(--dw-role-text-tertiary);
   font-size: var(--dw-type-footnote-size);
+}
+
+/* Tax category reads as the rows around it: the choice at the end in the value colour, a small
+   chevron after it, no field box (WebKit draws a menu button unless its appearance is cleared). */
+[data-layout="compact"] [data-testid="tx-detail"] .tx-tax-field {
+  position: relative;
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-notes-field.tx-tax-field .tx-tax-select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-inline-end: calc(var(--dw-space-l) + var(--dw-space-xxs));
+  box-shadow: none;
+  font-size: var(--dw-type-body-size);
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-tax-field::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 0;
+  top: 50%;
+  margin-top: -7px;
+  width: 14px;
+  height: 14px;
+  background: var(--dw-role-text-tertiary);
+  -webkit-mask: var(--receive-glyph-chevron) center / contain no-repeat;
+  mask: var(--receive-glyph-chevron) center / contain no-repeat;
+  pointer-events: none;
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] {
+  --receive-glyph-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
 }

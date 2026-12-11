@@ -100,12 +100,18 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
     placeholderData: (prev, prevQuery) =>
       prevQuery?.queryKey[1] === shown?.address && (typeof user === "string" || prevQuery?.queryKey[2] === null) ? prev : undefined,
   });
+  // One address per request: a tap while the automatic one is being issued does not issue a second.
+  const issuing = useRef(false);
   const newAddress = async () => {
+    if (issuing.current) return;
+    issuing.current = true;
     setProblem(null);
     try {
       setFresh(await b.nextReceiveAddress(walletId, null));
     } catch (e) {
       setProblem(hasCode(e, "gap_limit") ? t("receive.dash.gapLimit") : errorMessage(e));
+    } finally {
+      issuing.current = false;
     }
   };
   const compact = useCompact();
@@ -116,9 +122,11 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
     if (!compact || !shown) return;
     return showingPaymentsTo(walletId, shown.address, () => qrBox.current);
   }, [compact, walletId, shown]);
+  // A payment that just came, not one seen before Receive opened again.
+  const newest = paid.reduce((at, p) => Math.max(at, p.at), 0);
   useEffect(() => {
-    if (compact && paidDuffs > 0) device.haptic("success");
-  }, [compact, paidDuffs]);
+    if (compact && Date.now() - newest < RECEIVED_HOLD_MS) device.haptic("success");
+  }, [compact, newest]);
   // The engine still names the paid address once the payment has been said: a phone asks for the next
   // one, so the code on show is never one already used.
   const stuck = compact && paid.length > 0 && !fresh && current.isSuccess && !current.isFetching && current.data?.address === shown?.address;
@@ -151,7 +159,12 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
           )}
           <div ref={qrBox} className={paid.length > 0 ? "receive-qr is-used" : "receive-qr"}>
             <Qr text={uri.data} label={t("receive.qr.ofAddress", { address: shown.address })} testId="receive-qr" />
-            <CompactOnly>{paid.length > 0 && <ReceivedMoment duffs={paidDuffs} network={network} />}</CompactOnly>
+            <CompactOnly>
+              {/* Always there, so a screen reader hears the moment when it fills in. */}
+              <div className="received-moment-host" role="status">
+                {paid.length > 0 && !problem && <ReceivedMoment duffs={paidDuffs} network={network} />}
+              </div>
+            </CompactOnly>
           </div>
           {typeof user === "string" && (
             <CompactOnly>
@@ -221,7 +234,7 @@ function ReceivedMoment({ duffs, network }: { duffs: number; network: NetworkInf
   const fiat = useFiat();
   const discreet = useUi((s) => s.discreet);
   return (
-    <div className="received-moment" role="status" data-testid="receive-moment">
+    <div className="received-moment" data-testid="receive-moment">
       <svg className="received-moment-mark" viewBox="0 0 48 48" aria-hidden="true">
         <circle className="received-moment-ring" cx="24" cy="24" r="22" />
         <path className="received-moment-check" pathLength={1} d="M14.5 24.5 21 31l12.5-13" />
@@ -312,7 +325,13 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
         <>
           <AddressCopy address={address.data.address} testId="platform-receive-copy" addressTestId="platform-receive-address" />
           <div className="receive-primary">
-            <ShareButton testId="platform-receive-share" title={t("receive.platform.title")} text={address.data.address} primary />
+            {device.info.capabilities.share ? (
+              <ShareButton testId="platform-receive-share" title={t("receive.platform.title")} text={address.data.address} primary />
+            ) : (
+              <CopyDashButton variant="filledBlue" data-testid="platform-receive-copy-primary" text={address.data.address}>
+                {t("receive.copyAddress")}
+              </CopyDashButton>
+            )}
           </div>
         </>
       )}
@@ -702,8 +721,9 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
   // A phone leaves out Platform while it holds nothing and the wallet has no identity (quietPools.ts).
   const quiet = useQuietPools(walletId);
   const kinds = (["dash", "platform", "shielded"] as const).filter((p) => p === "dash" || p === pool || !quiet[p]);
-  // One kind (a phone whose wallet uses only Dash) is the page itself: no choice to show.
-  const selector = kinds.length < 2 ? null : (
+  // One kind (a phone whose wallet uses only Dash) is the page itself: no choice to show. A phone
+  // waits for the reads that decide it, so the switch never shows and then goes.
+  const selector = kinds.length < 2 || !quiet.settled ? null : (
     <div className="segmented receive-selector" role="group" aria-label={t("receive.selector.label")}>
       {kinds.map((p) => (
         <button

@@ -90,34 +90,28 @@
   display: none;
 }
 
-/* While the keypad is up the amount block tightens, so From stays in view over the keypad on a
-   360 × 740 screen: the field's label and the resting hint give way, the amount stays large. */
-[data-layout="compact"]:has(.amount-keypad) .pay-amount-main {
+/* Send keeps one layout whether the keypad is up or not, so setting a recipient (which docks the
+   keypad) moves nothing above it: the amount block is tight and the field's label is for screen
+   readers (the placeholder and the line under the field say what it takes), and that line keeps
+   its two reserved lines. From stays in view over the keypad on a 360 × 740 screen. */
+[data-layout="compact"] .pay-amount-main {
   padding-block: var(--dw-space-s) 0;
 }
 
-[data-layout="compact"]:has(.amount-keypad) .pay-amount-main .amount-entry input {
+[data-layout="compact"] .pay-amount-main .amount-entry input {
   min-height: 52px;
   line-height: 52px;
 }
 
-[data-layout="compact"]:has(.amount-keypad) .pay-amount-main > .form-field > :is(.form-field-foot, .field-hint, .field-error) {
+[data-layout="compact"] .pay-amount-main > .form-field > :is(.form-field-foot, .field-hint, .field-error) {
   min-height: 0;
 }
 
-[data-layout="compact"]:has(.amount-keypad) .pay-form {
+[data-layout="compact"] .pay-form {
   gap: var(--dw-space-xs);
 }
 
-[data-layout="compact"]:has(.amount-keypad) .pay-form .pay-recipient-feedback {
-  height: auto;
-}
-
-[data-layout="compact"]:has(.amount-keypad) .pay-form .pay-recipient-feedback .is-resting {
-  display: none;
-}
-
-[data-layout="compact"]:has(.amount-keypad) .pay-form .pay-recipient-head {
+[data-layout="compact"] .pay-form .pay-recipient-head {
   position: absolute;
   width: 1px;
   height: 1px;

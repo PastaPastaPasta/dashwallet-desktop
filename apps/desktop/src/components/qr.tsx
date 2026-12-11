@@ -3,6 +3,7 @@
 // badge: at level L it would break scanning (UX-SPEC §4.8). A phone draws `MarkedQrCode`
 // instead: the same text at level H, which leaves room for the Dash mark in its centre.
 
+import { useMemo } from "react";
 import qrcode from "qrcode-generator";
 import type { QrMatrix } from "../api/generated/types";
 
@@ -77,7 +78,10 @@ export function withMarkCleared(m: QrMatrix): QrMatrix {
 /** A payment code for another phone's camera: level H, the Dash mark in its centre, dark on white
  * in either appearance. */
 export function MarkedQrCode({ text, label, testId }: { text: string; label: string; testId?: string }) {
-  const matrix = withMarkCleared(markedMatrix(text));
+  const { matrix, path } = useMemo(() => {
+    const m = withMarkCleared(markedMatrix(text));
+    return { matrix: m, path: qrPath(m) };
+  }, [text]);
   const side = matrix.size + 2 * QUIET;
   const { from, to } = markSpan(matrix.size);
   const c = QUIET + (from + to) / 2;
@@ -87,7 +91,7 @@ export function MarkedQrCode({ text, label, testId }: { text: string; label: str
   return (
     <svg className="qr qr-marked" viewBox={`0 0 ${side} ${side}`} role="img" aria-label={label} data-testid={testId}>
       <rect className="qr-light" width={side} height={side} />
-      <path className="qr-dark" d={qrPath(matrix)} shapeRendering="crispEdges" />
+      <path className="qr-dark" d={path} shapeRendering="crispEdges" />
       <g className="qr-mark" aria-hidden="true">
         <circle cx={c} cy={c} r={r} className="qr-mark-disc" />
         <path

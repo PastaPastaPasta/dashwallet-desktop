@@ -73,7 +73,6 @@ export const receive = {
   },
   sheet: {
     title: "Request payment to {to}",
-    "title@mobile": "Payment request",
     /** A phone's one action under the request's code. */
     share: "Share request",
     /** A phone removes a request from its sheet. */

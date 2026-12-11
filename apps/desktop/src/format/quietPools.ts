@@ -20,6 +20,9 @@ export interface QuietInputs {
 export interface QuietPools {
   platform: boolean;
   shielded: boolean;
+  /** Every read behind the answer has come in (always, in a window): a screen that would drop a
+   * choice once they land can wait for this rather than show it and take it away. */
+  settled?: boolean;
 }
 
 /** The pools left out. Unknown identity or history counts as none: a zero balance hides either way
@@ -38,10 +41,16 @@ export function useQuietPools(walletId: string): QuietPools {
   // Shielded history, the read Home and Activity make; a window never asks here.
   const history = useQuery({ queryKey: keys.shieldedHistory(walletId), queryFn: () => b.shieldedHistory(walletId, 0, 200), retry: false, enabled: phone });
   const shieldedUsed = (history.data?.length ?? 0) > 0 || BigInt(pools.shieldedPendingCredits) > 0n || pools.shieldedHold !== null ? true : history.isSuccess ? false : undefined;
-  return quietPools({
-    platform: pools.platform,
-    shielded: pools.shieldedDisplay ?? pools.shielded,
-    identity: identities.data ? identities.data.length > 0 : undefined,
-    shieldedUsed,
-  }, phone);
+  const shielded = pools.shieldedDisplay ?? pools.shielded;
+  const read = (r: PoolReading) => r !== "loading";
+  const settled = !phone || (read(pools.platform) && read(shielded) && !identities.isPending && !history.isPending);
+  return {
+    ...quietPools({
+      platform: pools.platform,
+      shielded,
+      identity: identities.data ? identities.data.length > 0 : undefined,
+      shieldedUsed,
+    }, phone),
+    settled,
+  };
 }

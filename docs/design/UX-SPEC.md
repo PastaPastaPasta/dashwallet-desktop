@@ -642,7 +642,10 @@ Requested payments history  (headline)
   the buttons go icon+text on a second row.
 - QR centre badge (`dash-logo-square`, 18 % of the side) **only if** the QR is generated with ECC level
   ≥ Q; dash-qt uses level L with a 255-char URI cap (research 02 §6), where a badge would break scanning.
-  Until the engine QR call takes an ECC level, no badge.
+  Until the engine QR call takes an ECC level, no badge. Phone layout: the renderer encodes the same text
+  at level H (`MarkedQrCode`, qrcode-generator) and draws the Dash mark over a cleared centre of about a
+  fifth of the side; the engine's level-L matrix still decides whether the text fits a code at all, and a
+  unit test and a phone e2e decode the drawn code. The window keeps level L with no badge.
 - "Request payment to …" dialog = `SheetScaffold` medium with `QRCard` + `DetailList` (URI, Address,
   Amount, Label, Message, Wallet — each hidden when empty) + [Copy URI] [Copy Address] [Save Image…].
 - Watching for a payment (iOS live watcher) is M5; not in scope now.

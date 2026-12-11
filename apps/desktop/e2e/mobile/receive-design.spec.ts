@@ -77,6 +77,26 @@ test("a payment is said once, on the code, then a fresh address takes its place"
   expect(errors).toEqual([]);
 });
 
+test("an engine that still names the paid address: the phone asks for the next one itself", async ({ page }) => {
+  await openReceive(page);
+  const paid = await address(page);
+  const calls = () => page.evaluate(`window.__dwFixture.calls.filter((c) => c === "next_receive_address").length`) as Promise<number>;
+  // The payment, then an engine that keeps the paid address as its current one.
+  await page.evaluate(`window.__dwFixture.receivePayment(150000000, undefined, ${JSON.stringify(paid)}, "live")`);
+  await page.evaluate(() => {
+    const f = (window as unknown as { __dwFixture: { world: { launch: { network: { dirName: string } }; wallets: { summary: { walletId: string }; receive: { firstUnused: number } }[] }; emit(e: unknown): void } }).__dwFixture;
+    const w = f.world.wallets[0];
+    w.receive.firstUnused -= 1;
+    f.emit({ kind: "historyChanged", network: f.world.launch.network.dirName, walletId: w.summary.walletId, txids: [] });
+  });
+  await expect(page.getByTestId("receive-moment")).toBeVisible();
+  expect(await calls()).toBe(0);
+  await expect(page.getByTestId("receive-moment")).toHaveCount(0, { timeout: 15_000 });
+  expect(await calls()).toBe(1);
+  expect(await address(page)).not.toBe(paid);
+  expect(await decodeQr(page, "receive-qr")).toBe(`dash:${await address(page)}`);
+});
+
 test("a payment while another screen shows still comes as a toast", async ({ page }) => {
   await openReceive(page);
   const to = await address(page);
@@ -146,4 +166,28 @@ test("a request is a row that opens its code, Share and Remove", async ({ page }
   await expect(page.getByTestId("request-sheet")).toHaveCount(0);
   await expect(row).toHaveCount(0);
   await expect(page.getByTestId("requests-empty")).toBeVisible();
+});
+
+test("Send: setting a recipient moves nothing above the keypad; a tap right after lands on From", async ({ page }) => {
+  await phoneApis(page);
+  await openPhone(page, "fiat-testnet-dashpay");
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").waitFor();
+  await settle(page);
+  const from = page.getByTestId("pay-from-fold");
+  const amount = page.getByTestId("pay-amount");
+  const at = async () => ({ from: (await from.boundingBox())!.y, amount: (await amount.boundingBox())!.y });
+  const before = await at();
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  // At once, while the keypad docks, and once it is up: the same place.
+  expect(await at()).toEqual(before);
+  await from.tap();
+  await expect(page.getByTestId("pay-from-fold-sheet")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId("pay-from-fold-sheet")).toHaveCount(0);
+  await amount.tap();
+  await expect(page.getByTestId("amount-keypad")).toBeVisible();
+  await settle(page);
+  expect(await at()).toEqual(before);
 });

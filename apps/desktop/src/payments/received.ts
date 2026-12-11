@@ -126,9 +126,23 @@ export function showingPaymentsTo(walletId: string, address: string, el: () => E
   return () => void showing.delete(entry);
 }
 
-/** Whether every payment in `batch` is said by a screen on show now. */
+/** Whether `el` is in the visible part of the window now, not scrolled away. */
+function inView(el: Element): boolean {
+  const r = el.getBoundingClientRect();
+  return r.bottom > 0 && r.right > 0 && r.top < window.innerHeight && r.left < window.innerWidth;
+}
+
+/** Whether every payment in `batch` is said by a screen on show now, where someone can see it. */
 export function saidOnScreen(batch: readonly ReceivedPayment[]): boolean {
-  return batch.length > 0 && batch.every((p) => [...showing].some((s) => s.walletId === p.walletId && s.address === p.address && exposedNow(s.el())));
+  return (
+    batch.length > 0 &&
+    batch.every((p) =>
+      [...showing].some((s) => {
+        const el = s.el();
+        return s.walletId === p.walletId && s.address === p.address && exposedNow(el) && el !== null && inView(el);
+      }),
+    )
+  );
 }
 
 /** Calls `f` with each batch of payments as it is recorded. Returns the unsubscribe. */
