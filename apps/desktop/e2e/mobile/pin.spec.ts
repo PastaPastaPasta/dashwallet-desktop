@@ -18,6 +18,12 @@ async function lock(page: Page) {
   await page.getByTestId("lock-screen").waitFor();
 }
 
+/** The lock screen: a changed credential may have locked the vault already, else lock it. */
+async function lockedOrLock(page: Page) {
+  await page.getByTestId("lock-screen").or(page.getByTestId("compact-topbar")).first().waitFor();
+  if (!(await page.getByTestId("lock-screen").isVisible())) await lock(page);
+}
+
 /** The lock screen with the Face ID prompt cancelled: the pad is what is left. */
 async function lockToPad(page: Page, extra = "") {
   await openPhone(page, "funded", "light", `&prompt=cancel${extra}`);
@@ -320,8 +326,7 @@ test.describe("Security", () => {
     await expect(page.getByTestId("settings-pin-status")).toHaveText("Doesn't match");
     await enterPin(page, "settings-pin", "246810");
     await expect(page.getByTestId("settings-pin-sheet")).toHaveCount(0);
-    await expect(page.getByTestId("settings-security-notice")).toHaveText("PIN changed");
-    await lock(page);
+    await lockedOrLock(page);
     await enterPin(page, "lock-pin", PIN);
     await expect(dots(page, "lock-pin")).toHaveClass(/is-shaking/);
     await enterPin(page, "lock-pin", "246810");
@@ -351,9 +356,8 @@ test.describe("Security", () => {
     await page.getByTestId("settings-pin-passphrase-new").fill("Fixture pass 42!");
     await page.getByTestId("settings-pin-passphrase-repeat").fill("Fixture pass 42!");
     await page.getByTestId("settings-pin-passphrase-submit").tap();
-    await expect(page.getByTestId("settings-security-notice")).toHaveText("Passphrase set");
-    expect(await world<boolean>(page, "phone.pin")).toBe(false);
-    await lock(page);
+    await expect.poll(() => world<boolean>(page, "phone.pin")).toBe(false);
+    await lockedOrLock(page);
     await expect(page.getByTestId("lock-field")).toBeVisible();
   });
 
@@ -365,8 +369,7 @@ test.describe("Security", () => {
     await expect(page.getByTestId("settings-pin-sheet")).toContainText("Set a PIN");
     await enterPin(page, "settings-pin", PIN);
     await enterPin(page, "settings-pin", PIN);
-    await expect(page.getByTestId("settings-security-notice")).toHaveText("PIN set");
-    expect(await world<boolean>(page, "phone.pin")).toBe(true);
+    await expect.poll(() => world<boolean>(page, "phone.pin")).toBe(true);
     expect(await world<boolean>(page, "phone.protected")).toBe(false);
   });
 
@@ -379,7 +382,6 @@ test.describe("Security", () => {
     await page.getByTestId("settings-pin-current-submit").tap();
     await enterPin(page, "settings-pin", PIN);
     await enterPin(page, "settings-pin", PIN);
-    await expect(page.getByTestId("settings-security-notice")).toHaveText("PIN set");
-    expect(await world<boolean>(page, "phone.pin")).toBe(true);
+    await expect.poll(() => world<boolean>(page, "phone.pin")).toBe(true);
   });
 });

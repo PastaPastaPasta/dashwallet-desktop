@@ -181,7 +181,7 @@ const SHOTS: Shot[] = [
     scenario: "no-wallet",
     go: async (p) => {
       await p.getByTestId("onboarding-create").tap();
-      await p.getByTestId("onboarding-device-lock").waitFor();
+      await p.getByTestId("onboarding-pin-keys").waitFor();
     },
   },
   {

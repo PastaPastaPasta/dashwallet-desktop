@@ -174,6 +174,7 @@ for (const theme of THEMES) {
       await shot(page, info, theme, "09-welcome");
       await page.getByTestId("onboarding-create").tap();
       await page.getByTestId("onboarding-choosePassphrase").waitFor();
+      await page.getByTestId("onboarding-pin-advanced").locator("summary").tap();
       await page.getByTestId("onboarding-use-passphrase").tap();
       await settle(page);
       const submit = (await page.getByTestId("onboarding-passphrase-submit").boundingBox())!;
@@ -186,7 +187,7 @@ for (const theme of THEMES) {
       await fromMore(page, "settings-wallets");
       // A phone opens it from the wallet's own row.
       await page.getByTestId("settings-wallet-list").locator('[data-testid$="-phrase"]').first().tap();
-      await page.getByTestId("recovery-passphrase-device").waitFor();
+      await page.getByTestId("recovery-passphrase-pin-keys").waitFor();
       await shot(page, info, theme, "11-recovery-confirm");
       await confirmPrompt(page, "recovery-passphrase");
       await expect(page.getByTestId("recovery-words")).toBeVisible();

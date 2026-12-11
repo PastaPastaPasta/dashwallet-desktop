@@ -212,6 +212,7 @@ test("onboarding's protect step raises no keyboard, and its passphrase field wai
   await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
   await expect(page.locator("[data-testid=onboarding] h1")).toBeFocused();
   await expect(page.getByTestId("onboarding-choosePassphrase").locator("input")).toHaveCount(0);
+  await page.getByTestId("onboarding-pin-advanced").locator("summary").tap();
   await page.getByTestId("onboarding-use-passphrase").tap();
   await expect(page.getByTestId("onboarding-passphrase-new")).not.toBeFocused();
 });
