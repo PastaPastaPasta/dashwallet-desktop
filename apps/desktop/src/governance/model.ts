@@ -150,12 +150,17 @@ const fmt = (n: number) => numberFormat(formatLocale(undefined)).format(n);
 
 /** §4.25.3's clock card, from `info` (its clock plus the cycle). Times are the engine's ETAs,
  * always "about" (MG-02 D9). */
+/** Seconds per block on Dash's networks. */
+const NOMINAL_BLOCK_SECS = 150;
+
 export function clockView(info: GovernanceInfo, now: number, locale?: string): ClockView {
   const c = info.clock;
   const payout = shortDate(c.superblockEta, locale);
   const start = c.nextSuperblock - info.superblockCycle;
   const at = (height: number) => clamp(((height - start) / info.superblockCycle) * 100);
-  const spacing = (c.superblockEta - now) / Math.max(1, c.blocksToSuperblock);
+  // The blocks' pace from now to the payout's estimate; once that estimate is past (a tip that lags
+  // the clock), the nominal 2.5 minutes, so the last payout never lands after the next one.
+  const spacing = c.superblockEta > now ? (c.superblockEta - now) / Math.max(1, c.blocksToSuperblock) : NOMINAL_BLOCK_SECS;
   const lastAt = c.superblockEta - info.superblockCycle * spacing;
   const labels: [string, string, string] = [
     c.lastSuperblock > 0 ? t("masternodes.governance.clock.lastPayout", { date: shortDate(lastAt, locale) }) : t("masternodes.governance.clock.cycleStart"),

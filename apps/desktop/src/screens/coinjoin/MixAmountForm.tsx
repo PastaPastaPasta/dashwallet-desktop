@@ -10,6 +10,7 @@ import type { NetworkInfo } from "../../api/generated/types";
 import { keys, useBackend } from "../../api/queries";
 import { useUi } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
+import { AmountInput } from "../../components/AmountInput";
 import { DashButton } from "../../components/basics";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -148,19 +149,18 @@ export function MixAmountForm({
       <div className="transfer-amount-row">
         <label className="form-field">
           {tr("transfer.amountIn", { unit: shown.name })}
-          <input
+          <AmountInput
             data-testid="mix-amount-amount"
             data-autofocus
-            inputMode="decimal"
             placeholder={shown.placeholder}
             value={hidden ? mask : flow.text}
             disabled={flow.busy}
             aria-invalid={problem !== null}
             aria-describedby={`${id}-line`}
             onFocus={(e) => hidden && e.target.select()}
-            onChange={(e) => {
+            onValue={(next) => {
               setMaxProblem(null);
-              flow.setText(hidden ? e.target.value.split(mask).join("") : e.target.value);
+              flow.setText(hidden ? next.split(mask).join("") : next);
             }}
           />
         </label>

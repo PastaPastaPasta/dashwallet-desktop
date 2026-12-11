@@ -14,6 +14,7 @@ import "./styles/compact-dashpay.css";
 import "./styles/compact-money.css";
 import "./styles/compact-explore.css";
 import "./styles/compact-polish.css";
+import "./styles/compact-advanced.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useRef, useSyncExternalStore } from "react";
