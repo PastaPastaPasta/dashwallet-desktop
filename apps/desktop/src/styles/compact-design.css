@@ -1553,7 +1553,7 @@
 
 /* Three surfaces a screen can stack, named for every phone screen: the page, a sheet over it, and
    a card or group on that sheet. In light the sheet and its cards share white (shadows part them);
-   in dark each is a clear step lighter, as the OS dark themes step #000, #1C1C1E and #2C2C2E. A
+   in dark each is a clear step lighter, as the OS dark themes step black, a sheet and a cell. A
    sheet's raised cards take the third step; sheets that sit on the page colour keep page cards. */
 [data-layout="compact"] {
   --ph-surface-page: var(--dw-role-canvas);
