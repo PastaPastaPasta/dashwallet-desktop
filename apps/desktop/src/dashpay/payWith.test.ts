@@ -118,7 +118,7 @@ describe("Shielded readiness reasons (F16, F17)", () => {
     const hold = { count: 1, credits: "30000000000", duffs: 30_000_000 };
     const held = shieldedReason(readiness("noUnsettledSpend"), amount, clock, hold);
     expect(held).toBe(PAY_WITH_COPY.held);
-    expect(held).toBe("An earlier shielded payment may still go through, so part of your Shielded balance is held and can't be used yet. You can pay from Shielded once that payment goes through, or once the network shows it can no longer go through. DashPay Desktop keeps checking while it's open.");
+    expect(held).toBe("Part of your Shielded balance is held by an earlier payment that may still go through. You can pay from Shielded once it settles.");
     expect(held).not.toMatch(/try again/i);
     // A listed spend that holds nothing (a scan saw its notes spent) is still settling.
     expect(shieldedReason(readiness("noUnsettledSpend"), amount, clock, null)).toBe(PAY_WITH_COPY.unsettled);
@@ -241,18 +241,18 @@ describe("Make your username private (F19, mobile parity)", () => {
     const nothing = tip({ readiness: readiness("balance"), shieldedDuffs: 0 });
     expect(nothing.tip).toEqual({ kind: "nothing", ...PRIVACY_COPY.tip.nothing("0.03 Dash") });
     expect(nothing.tip.text).toBe(
-      "Paying privately takes at least 0.03 Dash in your Shielded balance. Funds move there in seconds, then rest a few hours before they can pay for a username.",
+      "Paying privately takes at least 0.03 Dash in Shielded. Move it there, then wait a few hours.",
     );
     const partly = tip({ readiness: readiness("balance"), shieldedDuffs: 1_000_000 });
     expect(partly.tip.title).toBe("Not enough shielded funds");
-    expect(partly.tip.text).toBe("Your Shielded balance holds 0.01 Dash of the 0.03 Dash a private registration needs. Add 0.02 Dash more, then let it rest a few hours.");
+    expect(partly.tip.text).toBe("Your Shielded balance has 0.01 Dash of the 0.03 Dash needed. Add 0.02 Dash more, then wait a few hours.");
     const resting = tip({ readiness: readiness("rested", 1_700_000_000) });
     expect(resting.tip).toMatchObject({ kind: "resting", title: "Funds are resting" });
-    expect(resting.tip.text).toBe("Your shielded funds are resting. They will be ready around T1700000000 — creating your username before then links it to where the funds came from.");
+    expect(resting.tip.text).toBe("Your Shielded funds are ready around T1700000000. Creating your username before then links it to where they came from.");
     const pool = tip({ readiness: readiness("poolSize") });
     expect(pool.tip).toMatchObject({ kind: "pool", title: "Privacy pool too small" });
     expect(pool.tip.text).toBe(
-      "The shared privacy pool holds 120 of the 250 notes a private registration needs. That count comes from everyone's shielded activity, so it grows on its own — try again later.",
+      "Not enough people use Shielded yet for a private payment (120 of 250). Try again later.",
     );
     expect(tip({ readiness: readiness("noUnsettledSpend") }).tip).toMatchObject({ kind: "wait", text: PAY_WITH_COPY.unsettled });
     expect(tip({ readiness: readiness("synced") }).tip).toMatchObject({ kind: "wait", text: PAY_WITH_COPY.syncing });

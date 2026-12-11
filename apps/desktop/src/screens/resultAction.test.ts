@@ -419,7 +419,7 @@ describe("Move mixed coins", () => {
   });
 });
 
-describe("Return to Core", () => {
+describe("Return to wallet", () => {
   const back = (state: (flow: ReturnToCoreFlow) => void) => {
     const flow = new ReturnToCoreFlow(backend as unknown as ReturnToCoreApi, WALLET);
     flow.open = true;

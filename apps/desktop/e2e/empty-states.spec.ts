@@ -222,7 +222,7 @@ for (const theme of THEMES) {
     const errors = await open(page, "empty", theme);
     await page.getByTestId("sidebar-receive").click();
     const empty = page.getByTestId("requests-empty");
-    await expect(empty).toHaveText("Requests you create show up here.");
+    await expect(empty).toHaveText("Ask for an amount with a code or a link, and see here when it's paid.");
     await expect(empty.locator("[data-art]")).toHaveCount(0);
     await checked(page, errors);
   });

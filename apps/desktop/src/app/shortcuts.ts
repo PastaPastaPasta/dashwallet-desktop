@@ -105,6 +105,15 @@ export function moveShortcut(bar: readonly ShortcutId[], slot: number, by: -1 | 
   return next;
 }
 
+/** `bar` with the shortcut at `from` taken to `to`, the ones between moving over (a drag). */
+export function moveShortcutTo(bar: readonly ShortcutId[], from: number, to: number): ShortcutId[] {
+  if (from < 0 || from >= bar.length || to < 0 || to >= bar.length) return [...bar];
+  const next = [...bar];
+  const [id] = next.splice(from, 1);
+  next.splice(to, 0, id);
+  return next;
+}
+
 /** How many wallets' bars the settings keep (dw-app `MAX_SHORTCUT_WALLETS`). */
 export const MAX_SHORTCUT_WALLETS = 256;
 

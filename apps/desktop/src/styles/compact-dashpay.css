@@ -633,11 +633,6 @@
   line-height: var(--dw-type-title2-line);
 }
 
-[data-layout="compact"] .join-intro-pitch {
-  max-width: 34ch;
-  font-size: var(--dw-type-subhead-size);
-}
-
 [data-layout="compact"] .join-features {
   align-self: stretch;
   gap: 0;

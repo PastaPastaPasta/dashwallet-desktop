@@ -80,7 +80,7 @@ export function CompactTopBar({
       {pushed ? (
         <>
           <button type="button" className="compact-icon-button compact-back" data-testid="compact-back" aria-label={t("shell.mobile.back")} onClick={() => goBack()}>
-            <VectorIcon name="back" size={24} className="compact-back-icon" stroke={2.1} />
+            <VectorIcon name={device.info.os === "android" ? "arrowBack" : "back"} size={24} className="compact-back-icon" stroke={2.1} />
           </button>
           <span className="compact-topbar-title" data-testid="compact-title">
             {sub ?? stackTitle(t, top, settingsTab, toolsTab)}
@@ -93,7 +93,7 @@ export function CompactTopBar({
             {wallets.length > 1 ? (
               <WalletSwitcher wallets={wallets} current={wallet} chip={chip} walletDashPay={walletDashPay} />
             ) : (
-              <ProfileButton wallet={wallet} chip={chip} walletDashPay={walletDashPay} />
+              top !== "more" && <ProfileButton wallet={wallet} chip={chip} walletDashPay={walletDashPay} />
             )}
           </span>
           {/* Home's band carries the brand in the middle, as the phone wallets do. */}
@@ -194,20 +194,19 @@ export function TabBar({ joined, requests, moreBadge, onMoney }: { joined: boole
 
 // ------------------------------------------------------------------ money actions
 
-type MoneyAction = { id: string; icon: VectorName; tone: "receive" | "send" | "scan" | "swap" | "transfer"; title: string; hint: string; run: () => void };
+type MoneyAction = { id: string; icon: VectorName; tone: "receive" | "send" | "scan" | "swap" | "transfer"; title: string; hint?: string; run: () => void };
 
 export function MoneySheet({ walletId, swap, onClose }: { walletId: string; swap: boolean; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
   const actions: MoneyAction[] = [
-    { id: "send", tone: "send", icon: "send", title: t("shell.mobile.money.send"), hint: t("shell.mobile.money.sendHint"), run: () => openPayForm() },
-    { id: "receive", tone: "receive", icon: "receive", title: t("shell.mobile.money.receive"), hint: t("shell.mobile.money.receiveHint"), run: () => navigate("receive") },
+    { id: "send", tone: "send", icon: "send", title: t("shell.mobile.money.send"), run: () => openPayForm() },
+    { id: "receive", tone: "receive", icon: "receive", title: t("shell.mobile.money.receive"), run: () => navigate("receive") },
     {
       id: "scan",
       tone: "scan",
       icon: "scan",
       title: t("shell.mobile.money.scan"),
-      hint: t("shell.mobile.money.scanHint"),
       run: openScanner,
     },
     {
@@ -223,7 +222,7 @@ export function MoneySheet({ walletId, swap, onClose }: { walletId: string; swap
       },
     },
     ...(swap
-      ? [{ id: "swap", tone: "swap" as const, icon: "swap" as const, title: t("shell.mobile.money.swap"), hint: t("shell.mobile.money.swapHint"), run: () => navigate("swap") }]
+      ? [{ id: "swap", tone: "swap" as const, icon: "swap" as const, title: t("shell.mobile.money.swap"), run: () => navigate("swap") }]
       : []),
   ];
   return (
@@ -245,7 +244,7 @@ export function MoneySheet({ walletId, swap, onClose }: { walletId: string; swap
               </span>
               <span className="money-action-text">
                 <span className="money-action-title">{a.title}</span>
-                <span className="money-action-hint">{a.hint}</span>
+                {a.hint && <span className="money-action-hint">{a.hint}</span>}
               </span>
             </button>
           </li>

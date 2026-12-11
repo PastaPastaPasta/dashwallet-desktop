@@ -12,6 +12,7 @@ import { navigate, ui, useUi } from "../app/ui";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { AmountText, DashButton, Icon } from "../components/basics";
+import { CompactOnly } from "../components/adaptive";
 import type { UsedIcon } from "../components/icons";
 import { LoadingState } from "../components/history";
 import { Sheet } from "../components/sheet";
@@ -26,11 +27,12 @@ import { importLegacyNotes, legacyNote, noteFits, forgetLegacyNote, MAX_NOTE_CHA
 import { defaultTaxClass, TAX_CATEGORIES, taxClassTitle, txNotesKey, useTxNotes } from "../history/taxCategory";
 import { FiatLine, timeText, useFiat } from "../fiat/rates";
 import { useDisplay } from "../format/display";
+import { heroDigits } from "../format/homeBalance";
 import { t, useT } from "../i18n";
 import { explorerUrl } from "../format/explorer";
 import { fiatText } from "../format/fiat";
 import { Avatar } from "./contacts/Avatar";
-import { contactLetters, contactName, detailDate, detailWhat, detailWho, isProblem, rowDate, shownAmount, txIcon } from "../format/tx";
+import { contactLetters, contactName, detailDate, detailWhat, detailWho, isProblem, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
 
 const confirmationsText = (n: number) => `${n} ${n === 1 ? "confirmation" : "confirmations"}`;
 
@@ -459,7 +461,7 @@ function CoinLines({ walletId, txid }: { walletId: string; txid: string }) {
 }
 
 /** Abandon and Resend (QT-091), shown only when the engine says they apply. */
-export function Actions({ walletId, txid }: { walletId: string; txid: string }) {
+export function Actions({ walletId, txid, problem = false }: { walletId: string; txid: string; problem?: boolean }) {
   const b = useBackend();
   const client = useQueryClient();
   const extras = useTxDetailExtras(walletId, txid);
@@ -468,7 +470,12 @@ export function Actions({ walletId, txid }: { walletId: string; txid: string }) 
   const [busy, setBusy] = useState(false);
   const x = extras.data;
   const walletRestored = useRestoredGate();
-  const abandon = actionOffer(!!x?.canAbandon, walletRestored);
+  const compact = useCompact();
+  // A phone does not offer Abandon on money coming in that is simply on its way (live, nothing of
+  // this wallet's spent, nothing held back): dropping it is not something a person does there. A
+  // payment that failed, is held, or left the network keeps it, as a window always does.
+  const arriving = x !== undefined && x.totalDebit === 0 && x.net > 0 && !problem && !withholds(x) && x.inMempool !== false;
+  const abandon = actionOffer(!!x?.canAbandon && !(compact && arriving), walletRestored);
   const resend = actionOffer(!!x?.canResend, walletRestored);
   useEffect(() => {
     if (confirming === "abandon" && abandon !== "offer") setConfirming(null);
@@ -642,6 +649,12 @@ function ContactFact({
   );
 }
 
+/** `text` split as Home's balance draws it, the smaller decimals without trailing zeros. */
+function phoneDigits(text: string): { major: string; minor: string } {
+  const { major, minor } = heroDigits(text);
+  return { major, minor: minor.replace(/0+$/, "") };
+}
+
 function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: NetworkInfo; walletId: string; onViewContact: () => void }) {
   const t = useT();
   const backend = useBackend();
@@ -659,6 +672,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const shown = shownAmount(amount, row?.txType ?? "other");
   const own = d.outputs.some((o) => o.isMine && o.address === counterparty);
   const display = useDisplay(network);
+  const compact = useCompact();
   const unit = display.name;
   // The DashPay contact of the record whose title and address the sheet shows (DP3-02 D24).
   const contact = contactName(row?.counterparty);
@@ -675,22 +689,28 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const stamp = !discreet && fiat.view && fiat.view.state.kind !== "off" ? row?.fiatThen : undefined;
   const confirmations = confirmationDetail(d.status);
   const recipient = row ? recipientOf({ ...row, address: counterparty }) : null;
+  // A phone draws the decimals past the second smaller, as Home's balance, and leaves off trailing zeros.
+  const exact = display.full(shown.duffs, shown.signed);
+  const digits = compact ? phoneDigits(exact) : { major: exact, minor: "" };
   return (
     <>
-      <div className="tx-detail-summary" data-testid="tx-detail-summary">
+      <div className="tx-detail-summary" data-testid="tx-detail-summary" data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
         {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : <Icon id={headerIcon} size={50} />}
         <div className="tx-detail-heading">
           <h3 className="tx-detail-title" title={what} data-testid="tx-detail-title">
             {what}
           </h3>
           {who && who !== what && (
-            <p className="tx-detail-who" title={sub ? `${who} ${sub}` : who} data-address={who === counterparty || undefined} data-testid="tx-detail-who">
+            <p className="tx-detail-who" title={sub ? `${who} ${sub}` : who} data-address={(counterparty !== null && (who === counterparty || who === shortAddress(counterparty))) || undefined} data-testid="tx-detail-who">
               <span className="tx-detail-who-name">{who}</span>
               {sub && <span className="tx-detail-who-user"> {sub}</span>}
             </p>
           )}
         </div>
-        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={display.full(shown.duffs, shown.signed)} unitName={unit} glyphFactor={0.8} />
+        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={digits.major} minor={digits.minor} unitName={unit} glyphFactor={0.8} />
+        <CompactOnly>
+          <FiatLine fiat={fiat} duffs={shown.duffs} hidden={discreet} className="tx-detail-fiat" testId="tx-detail-fiat" />
+        </CompactOnly>
         <div className="tx-detail-status">
           {stamp && <FiatThen stamp={stamp} duffs={shown.duffs} sent={amount < 0} internal={!shown.signed} locale={backend.locale} />}
           {date && (
@@ -736,9 +756,10 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         )}
         {contact && row?.counterparty && <ContactFact walletId={walletId} counterparty={row.counterparty} name={contact} sent={amount < 0} onView={onViewContact} />}
         {counterparty && (
-          <DetailRow label={amount < 0 ? "To" : "Received with"}>
+          <DetailRow label={amount < 0 ? t("activity.detail.to") : t("activity.detail.receivedWith")}>
             <CopyValue value={counterparty} label="address" truncate />
-            {own && <span className="detail-note"> (own address)</span>}
+            {/* Money in comes to an own address anyway: a phone says it only for a payment to yourself. */}
+            {own && !(compact && amount >= 0) && <span className="detail-note">{` ${t("activity.detail.ownAddress")}`}</span>}
           </DetailRow>
         )}
         {now !== null && (
@@ -754,7 +775,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         <NoteEditor key={`note-${d.txid}`} walletId={walletId} txid={d.txid} />
       </div>
       <DetailLinks txid={d.txid} kind={network.kind} />
-      <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} />
+      {!compact && <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} />}
       <details className="disclosure card-l1" data-testid="tx-detail-technical">
         <summary>Details</summary>
         <dl className="detail-list">
@@ -794,12 +815,14 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
               <span className="mono io-ref">#{o.vout}</span>
               <span>
                 {o.address ? <CopyValue value={o.address} label="address" truncate /> : "—"}
-                {o.isChange ? " (change)" : o.isMine ? " (own address)" : ""}
+                {o.isChange ? " (change)" : o.isMine ? ` ${t("activity.detail.ownAddress")}` : ""}
               </span>
               <AmountText text={display.full(o.amount)} unitName={unit} glyph={false} />
             </li>
           ))}
         </ul>
+        {/* A phone keeps Abandon and Resend with the technical details, not as a headline row. */}
+        {compact && <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} problem={isProblem(d.status)} />}
       </details>
     </>
   );

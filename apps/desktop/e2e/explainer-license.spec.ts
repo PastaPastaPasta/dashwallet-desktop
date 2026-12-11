@@ -19,8 +19,8 @@ for (const theme of THEMES) {
     await page.getByTestId("coinjoin-explainer-open").click();
     const sheet = page.getByTestId("coinjoin-explainer");
     await expect(sheet).toBeVisible();
-    await expect(sheet).toContainText("CoinJoin makes it harder to trace where your Dash came from.");
-    await expect(sheet).toContainText("Other payments can use coins that aren't mixed.");
+    await expect(sheet).toContainText("CoinJoin mixes your Dash with other people's");
+    await expect(sheet).toContainText("choose Fully mixed funds only when you send.");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await fontsReady(page);
     await sheet.screenshot({ path: artifactPath(info, `${theme}-coinjoin-explainer.png`) });

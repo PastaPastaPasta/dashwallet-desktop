@@ -116,9 +116,6 @@ export const MIX_AMOUNT_COPY = {
   get title() {
     return t("coinjoin.mixAmount.title");
   },
-  get intro() {
-    return t("coinjoin.mixAmount.intro");
-  },
   get introTransfer() {
     return t("coinjoin.mixAmount.introTransfer");
   },

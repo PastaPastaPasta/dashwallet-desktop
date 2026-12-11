@@ -17,7 +17,7 @@ import { PsbtModel, SESSION_BROADCASTS } from "../../tools/psbt";
 import { useAcrossLock } from "../../app/acrossLock";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
-import { NotYet, Outcome, ToolCard } from "./common";
+import { Outcome, ToolCard } from "./common";
 
 export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; walletId: string | null; network: NetworkInfo }) {
   const t = useT();
@@ -164,9 +164,6 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
           <Outcome ok text={model.message} testId="psbt-message" reserved />
         </ToolCard>
       )}
-      <NotYet title={t("tools.psbt.externalSignerTitle")} testId="psbt-external-signer-not-yet">
-        {t("tools.psbt.externalSignerSoon")}
-      </NotYet>
     </div>
   );
 }

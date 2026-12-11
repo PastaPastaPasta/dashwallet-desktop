@@ -41,7 +41,7 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
       // everything moves.
       await expect(page.getByTestId("platform-move-quote-total")).toHaveText("0.30000000 tDASH");
       await expect(page.getByTestId("platform-move-quote-duffs")).toHaveText("0.29998000 tDASH");
-      await expect(page.getByText("Everything on your Platform addresses moves to your Dash wallet.", { exact: false })).toHaveCount(0);
+      await expect(page.getByText("Everything on Platform moves to your Dash wallet", { exact: false })).toHaveCount(0);
       expect(await seriousAxeViolations(page)).toEqual([]);
       expect(errors).toEqual([]);
     });
@@ -66,7 +66,7 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
       await fontsReady(page);
       await page.screenshot({ path: artifactPath(info, `exit-confirm-checking-${theme}.png`) });
       await expect.soft(page.getByTestId("platform-move-exit-checking")).toHaveText("Checking for an unfinished move…", { timeout: 1500 });
-      await expect.soft(page.getByText("Everything on your Platform addresses moves", { exact: false })).toHaveCount(0, { timeout: 1500 });
+      await expect.soft(page.getByText("Everything on Platform moves", { exact: false })).toHaveCount(0, { timeout: 1500 });
       await page.evaluate((rows) => {
         const f = window.__dwFixture!;
         f.world.pending.platform!.activity = rows;
@@ -112,7 +112,7 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
-    await expect(page.getByTestId("platform-move-exit-outcome")).toHaveText("Moved to Dash wallet. The payment to tdash1kq7r3m…8p0s2a4d6f8h didn't go through, so tdash1kq7r3m…8p0s2a4d6f8h wasn't paid.");
+    await expect(page.getByTestId("platform-move-exit-outcome")).toHaveText("Moved to your Dash wallet. tdash1kq7r3m…8p0s2a4d6f8h wasn't paid.");
     expect(await calls(page, "platform_move_to_core")).toBe(1);
     expect(await page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity.find((a) => a.id === "ps-held"))).toMatchObject({ state: "failed", mayLand: false });
   });
@@ -125,7 +125,7 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("The move did not go through");
-    await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("The payment went through before the move, so tdash1kq7r3m…8p0s2a4d6f8h was paid. The move wasn't charged.");
+    await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("The payment went through first, so tdash1kq7r3m…8p0s2a4d6f8h was paid. The move wasn't charged.");
   });
 
   test("a plain move beside it is refused before any passphrase; Pay's retry stays offered", async ({ page }) => {
@@ -179,7 +179,7 @@ test.describe("A held move or contact payment from Platform: Cancel", () => {
     await page.getByTestId("platform-cancel-go").click();
     await authorize(page);
     await expect(page.getByTestId("platform-cancel-outcome")).toHaveAttribute("data-result", "lost");
-    await expect(page.getByTestId("platform-cancel-outcome")).toContainText("The move went through before the cancel, so the amount is in your Dash wallet. The cancel wasn't charged.");
+    await expect(page.getByTestId("platform-cancel-outcome")).toContainText("The move went through first, so the amount is in your Dash wallet. The cancel wasn't charged.");
   });
 
   test("an unanswered cancel says it waits for Platform", async ({ page }) => {
@@ -189,7 +189,7 @@ test.describe("A held move or contact payment from Platform: Cancel", () => {
     await page.getByTestId("platform-cancel-go").click();
     await authorize(page);
     await expect(page.getByTestId("platform-cancel-outcome")).toHaveAttribute("data-result", "pending");
-    await expect(page.getByTestId("platform-cancel-outcome")).toContainText("Cancelling. DashPay Desktop is waiting for Dash Platform to confirm which one went through.");
+    await expect(page.getByTestId("platform-cancel-outcome")).toContainText("Cancelling. Waiting to see which one went through.");
   });
 
   test("a held contact payment's Cancel names the contact, and the cancel pays no one", async ({ page }) => {
@@ -238,7 +238,7 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
       expect(await seriousAxeViolations(page)).toEqual([]);
       await moveFromDetails(page);
       await expect(page.getByTestId("platform-move-exit-send")).toHaveText(
-        "This move of 0.00015000 tDASH may still go through. Moving again uses the same Platform funds, so only one of the two can go through, and either way the amount, less fees, reaches your Dash wallet.",
+        "This move of 0.00015000 tDASH may still go through. Moving again uses the same funds, so only one goes through, and either way the amount, less fees, reaches your Dash wallet.",
       );
       expect(await calls(page, "platform_cancel")).toBe(0);
       expect(errors).toEqual([]);
@@ -266,7 +266,7 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("The move did not go through");
-    await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("The cancel went through before the move, so the amount is in your Platform balance, minus the cancel's fee. The move wasn't charged.");
+    await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("The cancel went through first, so the amount is in your Platform balance, minus its fee. The move wasn't charged.");
   });
 
   test("beside a held payment's cancel: the payment went through first, so Bob was paid", async ({ page }) => {
@@ -276,7 +276,7 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
     await expect(page.getByTestId("platform-move-exit-send")).toContainText("This cancel of 0.04000000 tDASH, and the payment to Bob Builder it cancels, may still go through.");
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("The payment went through before the move, so Bob Builder was paid. The move wasn't charged.");
+    await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("The payment went through first, so Bob Builder was paid. The move wasn't charged.");
   });
 
   test("a held cancel's re-send that Platform's rules refuse offers the move instead", async ({ page }) => {
@@ -285,7 +285,7 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
     await page.getByTestId("source-detail-cancel").click();
     await page.getByTestId("platform-cancel-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-cancel-refused")).toContainText("Dash Platform's rules have changed");
+    await expect(page.getByTestId("platform-cancel-refused")).toContainText("Dash Platform's rules changed");
     await moveFromDetails(page);
     await expect(page.getByTestId("platform-move-exit-send")).toHaveAttribute("data-exit", "cancel");
     await page.getByTestId("platform-move-go").click();
@@ -301,7 +301,7 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
     await expect(page.getByTestId("platform-move-exit-send")).toContainText("This payment of 0.00015000 tDASH to Bob Builder may still go through.");
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-exit-outcome")).toHaveText("Moved to Dash wallet. The payment to Bob Builder didn't go through, so Bob Builder wasn't paid.");
+    await expect(page.getByTestId("platform-move-exit-outcome")).toHaveText("Moved to your Dash wallet. Bob Builder wasn't paid.");
   });
 });
 
@@ -332,13 +332,13 @@ test.describe("A cancel's result, reopened after Move to Dash wallet went throug
       await page.getByTestId("transfer-continue").click();
       await page.getByTestId("platform-move-go").click();
       await authorize(page);
-      await expect(page.getByTestId("platform-move-exit-outcome")).toHaveText("Moved to Dash wallet. The cancel and the payment to Bob Builder didn't go through, so Bob Builder wasn't paid.");
+      await expect(page.getByTestId("platform-move-exit-outcome")).toHaveText("Moved to your Dash wallet. Bob Builder wasn't paid.");
       await page.getByTestId("platform-move-done").click();
       await page.getByTestId("sidebar-activity").click();
       await page.locator('button[data-txid="platform:contactPayment:cp-held"]').click();
       const result = page.getByTestId("platform-cancel-outcome");
       await expect(result).toHaveAttribute("data-result", "exited");
-      await expect(result).toContainText("Moved to Dash wallet. The cancel and the payment to Bob Builder didn't go through, so Bob Builder wasn't paid.");
+      await expect(result).toContainText("Moved to your Dash wallet. Bob Builder wasn't paid.");
       await expect(result).not.toContainText("Bob Builder was paid");
       expect(await seriousAxeViolations(page)).toEqual([]);
       expect(errors).toEqual([]);

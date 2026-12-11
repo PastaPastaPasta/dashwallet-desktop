@@ -7,6 +7,7 @@ import { useBackSuspended } from "../app/navigation";
 import { useCompact } from "../app/layout";
 import { launchReady, mark } from "../app/startup";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
 import type { LockOutcome, NetworkInfo } from "../api/generated/types";
@@ -160,8 +161,10 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   // The phone's prompt leads: its emblem, a greeting and the method's name, no field yet.
   const welcome = promptCredential !== null && !typing;
   // A phone with a biometric unlock keeps its keyboard down until the field is tapped, and so
-  // does a phone that has not yet heard whether it has one.
-  const keyboardWaits = device.info.mobile && ((biometric && !typing) || unlockPending);
+  // does a phone that has not yet heard whether it has one. On iOS the field always waits for a tap:
+  // WKWebView takes no keys into a field a script focused (no input session, no keyboard, not even
+  // a Mac's in the Simulator), while the field still reads as focused.
+  const keyboardWaits = device.info.mobile && (device.info.os === "ios" || (biometric && !typing) || unlockPending);
   // No attempt is taken during a wait, nor after eight failures; then Forgot passphrase is
   // the way on.
   const { blocked, disabled } = model;
@@ -172,6 +175,12 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     if (!blocked && !keyboardWaits) field.current?.focus();
     else if (disabled) root.current?.querySelector<HTMLElement>('[data-testid="lock-forgot"]')?.focus();
   }, [blocked, covered, disabled, keyboardWaits]);
+
+  /** "Use passphrase instead": the field, focused within the tap, the one focus iOS types into. */
+  const typePassphrase = () => {
+    flushSync(() => setTyping(true));
+    field.current?.focus();
+  };
 
   /** One attempt. */
   const unlockWith = async (secret: string): Promise<boolean> => {
@@ -254,7 +263,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
         <h1 id="lock-title" className="lock-title">
           {welcome ? t("lock.device.welcome") : t("lock.title")}
         </h1>
-        <p className="lock-prompt" aria-live="polite" data-testid={scanned?.testId}>
+        <p className="lock-prompt" aria-live="polite" data-testid={scanned?.testId} data-generic={scanned ? undefined : ""}>
           {scanned ? t(scanned.key) : welcome ? t("lock.device.screenWith", { method }) : deviceLock ? t("lock.device.screen") : t("lock.prompt")}
         </p>
         {mixingContinues && (
@@ -345,7 +354,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             </DashButton>
           )}
           {biometric && !typing && (
-            <DashButton variant="tintedWhite" data-testid="lock-use-passphrase" onClick={() => setTyping(true)}>
+            <DashButton variant="tintedWhite" data-testid="lock-use-passphrase" onClick={typePassphrase}>
               {t("lock.device.usePassphrase")}
             </DashButton>
           )}

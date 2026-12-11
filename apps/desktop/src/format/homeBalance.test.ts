@@ -36,9 +36,9 @@ describe("Home's balance", () => {
     expect(b.pools.core).toBe(4 * COIN);
     expect(b.total).toBe(9.5 * COIN);
     expect(corePools(withPending).core).toBe(3 * COIN);
-    expect(coreSubtitle(withPending, fmt, "Dash wallet")).toBe("1.00 pending · 0.50 held");
+    expect(coreSubtitle(withPending, fmt, "Dash")).toBe("1.00 pending · 0.50 held");
     expect(coreDetails(withPending, fmt)).toBe(
-      "Unconfirmed funds are included in your balance · Unproven or restore-held funds are excluded until settled",
+      "Included in your balance while it confirms · Not included until it's confirmed",
     );
 
     const withRestoreHold = { ...core, coinjoin: 0, unconfirmed: 2 * COIN, restoreHeld: 1.5 * COIN };
@@ -46,13 +46,13 @@ describe("Home's balance", () => {
     expect(r.pools.core).toBe(3.5 * COIN);
     expect(r.total).toBe(3.5 * COIN);
     expect(corePools(withRestoreHold).core).toBe(3 * COIN);
-    expect(coreSubtitle(withRestoreHold, fmt, "Dash wallet")).toBe("0.50 pending · 1.50 held");
+    expect(coreSubtitle(withRestoreHold, fmt, "Dash")).toBe("0.50 pending · 1.50 held");
 
     const onlyRestoreHold = { ...core, coinjoin: 0, unconfirmed: COIN, restoreHeld: COIN };
     const ro = homeBalance(onlyRestoreHold, 0, 0);
     expect(ro.pools.core).toBe(3 * COIN);
     expect(ro.total).toBe(3 * COIN);
-    expect(coreSubtitle(onlyRestoreHold, fmt, "Dash wallet")).toBe("1.00 held");
+    expect(coreSubtitle(onlyRestoreHold, fmt, "Dash")).toBe("1.00 held");
   });
 
   it("moves the CoinJoin pool out of Core without changing the hero total, as Mixing until a status says what is fully mixed", () => {
@@ -106,11 +106,11 @@ describe("Home's balance", () => {
   });
 
   it("names what is pending, immature and locked under the Core row", () => {
-    expect(coreSubtitle(core, fmt, "Dash wallet")).toBe("1.00 pending");
-    expect(coreDetails(core, fmt)).toBe("Unconfirmed funds are included in your balance");
+    expect(coreSubtitle(core, fmt, "Dash")).toBe("1.00 pending");
+    expect(coreDetails(core, fmt)).toBe("Included in your balance while it confirms");
     const held = { ...core, unconfirmed: 0, immature: 2 * COIN, locked: 10 * COIN };
-    expect(coreSubtitle(held, fmt, "Dash wallet")).toBe("2.00 immature · 10.00 locked");
-    expect(coreSubtitle({ ...held, immature: 0, locked: 0 }, fmt, "Dash wallet")).toBe("Dash wallet");
+    expect(coreSubtitle(held, fmt, "Dash")).toBe("2.00 immature · 10.00 locked");
+    expect(coreSubtitle({ ...held, immature: 0, locked: 0 }, fmt, "Dash")).toBe("Dash");
     expect(coreDetails(held, fmt)).toBe("2.00 immature · 10.00 locked");
   });
 
@@ -192,7 +192,7 @@ describe("the line above Home's balance", () => {
 
   it("says the balance may change while this wallet syncs, the network at the tip or not", () => {
     for (const b of [core, zero, catchingUp]) expect(line(b, "syncing", true)).toBe(HERO_SYNC.syncing);
-    expect(HERO_SYNC.syncing).toBe("Still syncing, balance may change");
+    expect(HERO_SYNC.syncing).toBe("Syncing, balance may change");
     expect(line(core, "starting", true)).toBe(HERO_SYNC.syncing);
   });
 
@@ -214,7 +214,7 @@ describe("the line above Home's balance", () => {
   });
 
   it("keeps an unknown balance's caption, and does not say Syncing when sync is not running", () => {
-    expect(line(null, "syncing", true)).toBe("Syncing Balance");
+    expect(line(null, "syncing", true)).toBe("Syncing balance");
     expect(line(null, "stopped", false)).toBe("Not synced yet");
     expect(line(null, "starting", false)).toBe("Not synced yet");
   });
@@ -228,7 +228,7 @@ describe("the line above Home's balance", () => {
     expect(line(core, "settled", true, { readFailed: true })).toBe(HERO_SYNC.unreadable);
     expect(line(core, "settled", true, { readFailed: true, quiet: true })).toBe(HERO_SYNC.unreadable);
     expect(line(zero, "settled", false, { readFailed: true })).toBe(HERO_SYNC.unreadable);
-    expect(line(null, "settled", true, { readFailed: true })).toBe("Syncing Balance");
+    expect(line(null, "settled", true, { readFailed: true })).toBe("Syncing balance");
   });
 
   describe("over time", () => {
@@ -276,7 +276,7 @@ describe("the line above Home's balance", () => {
       it("keeps an unknown balance's caption empty for the same 2 s", () => {
         expect(shown(pending(), null)).toBe("");
         wait(2_100);
-        expect(shown(pending(), null)).toBe("Syncing Balance");
+        expect(shown(pending(), null)).toBe("Syncing balance");
         expect(shown(at(), null)).toBe("");
       });
 

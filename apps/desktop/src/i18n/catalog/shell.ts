@@ -14,15 +14,11 @@ export const shell = {
     money: {
       title: "Move money",
       send: "Send",
-      sendHint: "To a contact, an address or a payment link",
       receive: "Receive",
-      receiveHint: "Show your QR code and address",
       scan: "Scan QR code",
-      scanHint: "Pay a code or add a contact with your camera",
       transfer: "Transfer",
       transferHint: "Between your Dash, Shielded and Platform balances",
       swap: "Swap",
-      swapHint: "Trade Dash for other coins",
     },
     more: {
       title: "More",
@@ -44,8 +40,7 @@ export const shell = {
       coinJoinSettings: "CoinJoin settings",
       /** The hub's folded group of power-user features. */
       advanced: "Advanced",
-      advancedHint: "CoinJoin, masternodes, tools and more",
-      /** One line under a More row whose name alone does not say what it is for. */
+      /** What a More row is for: the words search finds it by, and the line under it where its name alone would mislead. */
       hints: {
         swap: "Trade Dash for other coins",
         coinJoin: "Mix your coins for privacy",
@@ -58,12 +53,12 @@ export const shell = {
         wallets: "Add, rename and remove wallets",
         coinjoin: "Mixing rounds and amount",
         backups: "Back up, export and import",
-        advanced: "Identities and connected apps",
+        advanced: "DashPay accounts and connected apps",
         about: "Version, license and support",
         information: "Network, version and sync details",
         console: "Run wallet commands",
         peers: "Who this wallet is connected to",
-        repair: "Rescan or rebuild wallet data",
+        repair: "Find missing payments",
         addressBook: "Saved and receiving addresses",
         signVerify: "Prove you own an address",
         psbt: "Sign transactions made elsewhere",
@@ -86,8 +81,7 @@ export const shell = {
   toolbar: {
     wallet: "Wallet",
     walletNamed: "Wallet, {name}",
-    manageWallets: "Manage wallets…",
-    "manageWallets@mobile": "Manage wallets",
+    manageWallets: "Manage wallets",
     notifications: "Notifications",
     notificationsUnread: { one: "Notifications, {count} unread", other: "Notifications, {count} unread" },
     showBalance: "Show balance",
@@ -175,6 +169,6 @@ export const shell = {
     latestBlockValue: "{height} · {time}",
     chainlock: "Latest ChainLocked block",
     peers: "Connected peers",
-    stalled: { one: "No progress for {count} minute. Check your network connection, or choose Change peers in Tools ▸ Peers.", other: "No progress for {count} minutes. Check your network connection, or choose Change peers in Tools ▸ Peers." },
+    stalled: { one: "No progress for {count} minute. Check your internet connection.", other: "No progress for {count} minutes. Check your internet connection." },
   },
 } as const satisfies Tree;

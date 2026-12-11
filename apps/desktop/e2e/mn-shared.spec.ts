@@ -75,7 +75,7 @@ for (const theme of THEMES) {
     if (info.project.name === "chromium") await shot(page, "sh-setup-exit", theme);
     await page.getByTestId("sh-setup-continue").click();
     await expect(page.getByTestId("sh-setup-estimate")).toBeVisible();
-    await expect(page.getByTestId("sh-reservation-note")).toContainText("every coin chosen for it stays unavailable for other payments");
+    await expect(page.getByTestId("sh-reservation-note")).toContainText("Every coin chosen for your share stays reserved");
     if (info.project.name === "chromium") await shot(page, "sh-setup-coins", theme);
     await page.getByTestId("sh-setup-continue").click();
     await expect(page.getByTestId("sh-setup-step-invite")).toBeVisible();
@@ -191,7 +191,7 @@ for (const theme of THEMES) {
     await page.getByTestId("sh-read").click();
     await expect(page.getByTestId("sh-session")).toBeVisible();
     await expect(page.getByTestId("sh-join-button")).toBeVisible();
-    await expect(page.getByTestId("sh-reservation-note")).toContainText("every coin chosen for it stays unavailable for other payments");
+    await expect(page.getByTestId("sh-reservation-note")).toContainText("Every coin chosen for your share stays reserved");
     if (info.project.name === "chromium") await shot(page, "sh-join", theme);
     await page.getByTestId("sh-join-button").click();
     await expect(page.getByTestId("sh-copy")).toBeVisible();
@@ -274,7 +274,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("sh-abandon-button")).toHaveText("Abandon");
     await page.getByTestId("sh-abandon-button").click();
     await expect(page.getByTestId("sh-abandon")).toBeVisible();
-    await expect(page.getByTestId("sh-abandon-text")).toContainText(`paying a ${(CHARGE / 1e8).toFixed(8)} tDASH network fee`);
+    await expect(page.getByTestId("sh-abandon-text")).toContainText(`for a ${(CHARGE / 1e8).toFixed(8)} tDASH network fee`);
     await page.getByTestId("sh-abandon-passphrase").fill(FIXTURE_PASSPHRASE);
     await expect(page.getByTestId("sh-abandon-abandon"), "not until ticked").toBeDisabled();
     await page.getByTestId("sh-abandon-understand").check();
@@ -356,7 +356,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("sh-row-signedOut")).toContainText("To cancel it, choose Abandon");
     if (info.project.name === "chromium") await shot(page, "sh-signed-out-abandon", theme);
     await page.getByTestId("sh-abandon-button").click();
-    await expect(page.getByTestId("sh-abandon-text")).toContainText(`paying a ${(CHARGE / 1e8).toFixed(8)} DASH network fee`);
+    await expect(page.getByTestId("sh-abandon-text")).toContainText(`for a ${(CHARGE / 1e8).toFixed(8)} DASH network fee`);
     await page.getByTestId("sh-abandon-passphrase").fill(FIXTURE_PASSPHRASE);
     await page.getByTestId("sh-abandon-understand").check();
     if (info.project.name === "chromium") await shot(page, "sh-abandon-confirm-mainnet", theme);
@@ -607,10 +607,10 @@ test("the shared setup refuses a private server address, says why, and shows the
   await expect(page.getByTestId("sh-setup-service")).toHaveAttribute("placeholder", "IP address:19999");
   for (const [service, text] of [
     ["192.168.1.10:19999", "Use your server's public IPv4 address. 192.168.1.10 is a private address the network can't reach."],
-    ["203.0.113.7:19999", "Use your server's public IPv4 address. 203.0.113.7 is set aside for examples in documentation, so no server has it."],
+    ["203.0.113.7:19999", "Use your server's public IPv4 address. 203.0.113.7 is a documentation example."],
     ["127.0.0.1:19999", "Use your server's public IPv4 address. 127.0.0.1 is a local address the network can't reach."],
     ["1.2.3.30:9999", "9999 is the Mainnet port. This wallet is on Testnet, where masternodes use 19999."],
-    ["1.2.3.30", "Use an IPv4 address and port, written as address:port. IPv6 and Tor addresses aren't supported yet."],
+    ["1.2.3.30", "Use an IPv4 address and port, as address:port."],
   ]) {
     await page.getByTestId("sh-setup-service").fill(service);
     await page.getByTestId("sh-setup-continue").click();

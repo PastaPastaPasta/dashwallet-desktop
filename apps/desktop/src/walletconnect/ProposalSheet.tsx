@@ -132,8 +132,6 @@ export function ProposalSheet({ proposal, busy, error, onApprove, onReject, onCl
           )}
         </div>
 
-        <p className="field-hint">{t("walletconnect.proposal.signingNote")}</p>
-
         {error && (
           <p className="form-problem" role="alert" data-testid="wc-proposal-error">
             {error}

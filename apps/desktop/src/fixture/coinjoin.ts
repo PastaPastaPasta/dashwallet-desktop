@@ -75,6 +75,14 @@ const NO_PROGRESS: CoinJoinProgress = { overallPercent: 0, denominatedPercent: 0
 
 export const newCoinJoinWorld = (): CoinJoinWorld => ({ settings: { ...COINJOIN_LIMITS.defaults }, mixers: {} });
 
+/** A phone's CoinJoin is off until its user turns it on (dw-coinjoin `ENABLED_BY_DEFAULT`). A world
+ * whose wallet already mixes or holds mixed coins has had it turned on; `coinjoin=on|off` decides
+ * outright. */
+export function applyPhoneCoinJoin(world: World, forced?: "on" | "off") {
+  const used = Object.keys(world.coinjoin.mixers).length > 0 || world.wallets.some((w) => w.coins.some((c) => c.coinjoinDenominated));
+  world.coinjoin.settings = { ...world.coinjoin.settings, enabled: forced ? forced === "on" : world.coinjoin.settings.enabled && used };
+}
+
 const idleMixer = (): FixtureMixer => ({ state: "idle", stopReason: null, status: { kind: "idle" }, progress: NO_PROGRESS, sessions: [], queueSize: 0 });
 
 const fail = (code: AppError["code"], message: string, data: AppError["data"] = null): AppError => ({ code, message, data });
@@ -350,7 +358,7 @@ export function coinjoinHandlers({ wallet, grant, useGrant }: CoinJoinDeps): Han
       if (txid !== null && !recorded.includes(txid)) return [{ txid, state: "resolved" }];
       return recorded.filter((t) => txid === null || t === txid).map((t) => ({ txid: t, state: "unknown" }));
     },
-    coinjoin_limits: () => COINJOIN_LIMITS,
+    coinjoin_limits: (_, { world }) => (world.phone ? { ...COINJOIN_LIMITS, defaults: { ...COINJOIN_LIMITS.defaults, enabled: false } } : COINJOIN_LIMITS),
     coinjoin_settings: (_, { world }) => world.coinjoin.settings,
     // The engine's `invalid_argument` carries `SettingOutOfRange`'s text, naming the field.
     set_coinjoin_settings: ({ settings }, ctx) => {

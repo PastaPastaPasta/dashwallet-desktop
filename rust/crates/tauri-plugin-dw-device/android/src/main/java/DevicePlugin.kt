@@ -239,7 +239,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
         activity.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(mode)
       }
       // The renderer's canvas colours, as in the app's res/values*/colors.xml (dw_canvas).
-      activity.window.setBackgroundDrawable(ColorDrawable(if (night) 0xFF141519.toInt() else 0xFFF7F7F7.toInt()))
+      activity.window.setBackgroundDrawable(ColorDrawable(if (night) 0xFF0D0D0F.toInt() else 0xFFF7F7F7.toInt()))
       invoke.resolve()
     }
   }

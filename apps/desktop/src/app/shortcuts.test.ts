@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { available, defaultShortcuts, moveShortcut, placeShortcut, SHORTCUTS, shownShortcuts, withShortcuts, type ShortcutContext } from "./shortcuts";
+import { available, defaultShortcuts, moveShortcut, moveShortcutTo, placeShortcut, SHORTCUTS, shownShortcuts, withShortcuts, type ShortcutContext } from "./shortcuts";
 
 const base: ShortcutContext = { compact: false, explore: false, walletConnect: false, joined: false, canLock: false, shielded: false };
 const phone: ShortcutContext = { ...base, compact: true };
@@ -54,5 +54,15 @@ describe("Home's shortcuts", () => {
     expect(Object.keys(withShortcuts(full, "gone0", ["scan"], ["w"]))).toHaveLength(256);
     const pruned = withShortcuts(full, "w", ["scan"], ["w", "gone7"]);
     expect(pruned).toEqual({ w: ["scan"], gone7: ["send"] });
+  });
+});
+
+describe("moveShortcutTo", () => {
+  it("takes a shortcut to another slot, the ones between moving over", () => {
+    const bar = ["receive", "send", "scan", "transfer"] as const;
+    expect(moveShortcutTo(bar, 0, 2)).toEqual(["send", "scan", "receive", "transfer"]);
+    expect(moveShortcutTo(bar, 3, 0)).toEqual(["transfer", "receive", "send", "scan"]);
+    expect(moveShortcutTo(bar, 1, 1)).toEqual([...bar]);
+    expect(moveShortcutTo(bar, 1, 9)).toEqual([...bar]);
   });
 });

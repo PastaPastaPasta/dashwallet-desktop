@@ -321,14 +321,14 @@ describe("routes", () => {
     const empty = mainnetOff("0", 0, fmt);
     expect(platformToCoreOff(on(empty))).toBe("This version can move and send from Platform addresses on test networks only.");
     expect(platformToCoreOff(on(mainnetOff("999", 0, fmt)))).toBe(empty.text);
-    expect(platformToCoreOff(on(mainnetOff("40000000000", 0, fmt)))).toBe("0.4 DASH is on your Platform addresses. It's still yours. This version can move it to your Dash wallet on test networks only.");
+    expect(platformToCoreOff(on(mainnetOff("40000000000", 0, fmt)))).toBe("0.4 DASH is on Platform. It's still yours, but this version can only move it on test networks.");
     expect([platformChip(on(empty), "from", "platform"), platformChip(on(empty), "to", "core")]).toEqual([true, true]);
     // One held record: Move stays offered as its exit, and the line names no amount.
     const one = mainnetOff("40000000000", 1, fmt);
     expect(one).toEqual({
       held: true,
       credits: "40000000000",
-      text: "A payment or move you made earlier from your Platform balance hasn't finished, and DashPay Desktop can't tell yet whether it will go through. You can move what's on those Platform addresses to your Dash wallet instead. Only one of the two can go through, never both. If the earlier one goes through first, its recipient is paid and this move fails. If this move goes through, the earlier one doesn't, so whatever it paid for stays unpaid.",
+      text: "An earlier payment or move from Platform hasn't finished. You can move these funds to your Dash wallet instead. Only one of the two can go through: if the move does, the earlier one doesn't.",
     });
     expect(one.text).not.toMatch(/\d/);
     expect(platformToCoreOff(on(one))).toBeNull();
@@ -344,9 +344,9 @@ describe("routes", () => {
     // Rest: the credits outside what the exit's quote takes, only when there are some.
     expect(heldExitRest(one, "40000000000", fmt)).toBeNull();
     expect(heldExitRest(one, "39999999500", fmt)).toBeNull();
-    expect(heldExitRest(mainnetOff("50000000000", 1, fmt), "40000000000", fmt)).toBe("The rest of your Platform balance, 0.1 DASH, is still yours. This version can move it on test networks only.");
+    expect(heldExitRest(mainnetOff("50000000000", 1, fmt), "40000000000", fmt)).toBe("The rest of your Platform balance, 0.1 DASH, is still yours. This version can only move it on test networks.");
     // Once the hold settles, the line falls back by the balance, with no other notice.
-    expect(mainnetOff("10000000000", 0, fmt).text).toBe("0.1 DASH is on your Platform addresses. It's still yours. This version can move it to your Dash wallet on test networks only.");
+    expect(mainnetOff("10000000000", 0, fmt).text).toBe("0.1 DASH is on Platform. It's still yours, but this version can only move it on test networks.");
     expect(mainnetOff("0", 0, fmt).text).toBe(empty.text);
   });
 
@@ -1052,6 +1052,8 @@ describe("test gaps (review r1 §8)", () => {
     const quoted = <Q,>(quote: Q) => ({ kind: "quoted" as const, amount: 1, quote });
     // Dash wallet → Shielded: the lock's fee plus the pool's, in credits; you receive the credits.
     expect(feeText("coreToShielded", quoted({ duffs: 100_000, feeDuffs: 1_000, totalDuffs: 101_000, poolFeeCredits: "500000", credits: "99500000" } as ShieldQuote), fmt)).toBe("Fee about 1500 duffs · You receive about 99500 duffs");
+    // A phone: the fee as a phone says fees (a stand-in here), with no second "about".
+    expect(feeText("coreToShielded", quoted({ duffs: 100_000, feeDuffs: 1_000, totalDuffs: 101_000, poolFeeCredits: "500000", credits: "99500000" } as ShieldQuote), fmt, (d) => `< ${d} cents`)).toBe("Fee < 1500 cents · You receive about 99500 duffs");
     // Dash wallet → Platform: the lock's fee plus Platform's.
     expect(feeText("coreToPlatform", quoted({ duffs: 50_000, feeDuffs: 1_000, totalDuffs: 51_000, feeCredits: "2000000", credits: "48000000" } as PlatformFundQuote), fmt)).toBe("Fee about 3000 duffs · You receive about 48000 duffs");
     // Shielded → Dash wallet: the pool's fee and the payout's Core fee; what arrives in the Dash wallet.

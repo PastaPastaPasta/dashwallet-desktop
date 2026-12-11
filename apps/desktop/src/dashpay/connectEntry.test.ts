@@ -99,7 +99,7 @@ describe("openLinkText with only: appConnect", () => {
       [{ kind: "rejected", reason: { kind: "connect", reason: "invalid" } }, "sign-in request can't be read"],
       [{ kind: "rejected", reason: { kind: "connect", reason: "unsupported" } }, "doesn't support"],
       [{ kind: "rejected", reason: { kind: "connect", reason: "needsNewerWallet" } }, "newer version"],
-      [{ kind: "rejected", reason: { kind: "connect", reason: "busy" } }, "too many sign-in requests"],
+      [{ kind: "rejected", reason: { kind: "connect", reason: "busy" } }, "Too many sign-ins in progress"],
       [{ kind: "rejected", reason: { kind: "tooLong" } }, "too long"],
     ];
     for (const [route, expected] of cases) {
@@ -295,6 +295,6 @@ describe("Connect an app entry points and sheet rendering", () => {
     expect(html).toMatch(/data-testid="connect-app-scan-screen"[^>]*>.*?Screen</);
     expect(html).toMatch(/data-testid="connect-app-scan-image"[^>]*>.*?Image</);
     expect(html).toContain('data-testid="connect-app-no-return"');
-    expect(html).toContain("return link is dropped on purpose");
+    expect(html).toContain("switch back to the app yourself");
   });
 });

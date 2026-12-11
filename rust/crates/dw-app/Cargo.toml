@@ -157,8 +157,9 @@ dw-bip70 = { workspace = true, features = ["test-support"] }
 minisign = "0.10"
 tauri = { version = "2.13", features = ["test", "tray-icon"] }
 qrcode = { version = "0.15", default-features = false }
-# Cheap Argon2id parameters for test vaults (debug builds only, never mainnet/testnet).
-dw-vault = { workspace = true, features = ["insecure-test-kdf"] }
+# Cheap Argon2id parameters for test vaults (debug builds only, never mainnet/testnet); a vault
+# write that fails after its rename (device-unlock tests).
+dw-vault = { workspace = true, features = ["insecure-test-kdf", "fault-inject"] }
 # NetworkSession::quote_send_for_test: a quoted send with no network, for authorize_platform_send's tests.
 dw-engine = { workspace = true, features = ["test-support"] }
 # private_tempdir(): engine data roots that pass the storage permission check under any umask.

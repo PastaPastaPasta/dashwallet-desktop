@@ -216,7 +216,7 @@
 }
 
 /* The tab bar: four destinations and the money button in the middle. Its height, glyph and label
-   sizes and the selected tab's look are per-OS tokens (compact-design.css): iOS a 52 pt bar with a
+   sizes and the selected tab's look are per-OS tokens (compact-design.css): iOS a floating glass capsule with a
    tinted glyph, Android a 64 dp bar with the selected glyph in a pill. Under it, only the part of
    the inset that content must clear (--safe-bottom). */
 [data-layout="compact"] .tab-bar {
@@ -1362,4 +1362,71 @@
   font-size: var(--dw-type-body-size);
   font-variant-numeric: tabular-nums;
   text-align: center;
+}
+
+/* ------------------------------------------------------------------ InsetGroup and RoundIconButton */
+
+/* InsetGroup: rows on one card, a hairline between them from the text's start to the card's end. */
+[data-layout="compact"] .inset-group {
+  --inset-group-indent: var(--dw-space-l);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+  box-shadow: var(--dw-shadow-card);
+}
+
+[data-layout="compact"] .inset-group > :is(*, .fold-row) {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .inset-group > * + * {
+  background-image: linear-gradient(var(--dw-role-separator), var(--dw-role-separator));
+  background-position: right top;
+  background-repeat: no-repeat;
+  background-size: calc(100% - var(--inset-group-indent)) 1px;
+}
+
+[data-layout="compact"][dir="rtl"] .inset-group > * + *,
+[data-layout="compact"] [dir="rtl"] .inset-group > * + * {
+  background-position: left top;
+}
+
+/* RoundIconButton: a 28 pt disc, the press 44 pt. */
+[data-layout="compact"] .round-icon-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--compact-tap);
+  height: var(--compact-tap);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] .round-icon-button-disc {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--dw-role-neutral-tint);
+  transition: background-color 90ms ease-out;
+}
+
+[data-layout="compact"] .round-icon-button:active:not(:disabled) .round-icon-button-disc {
+  background: var(--dw-role-accent-tint-strong);
+}
+
+[data-layout="compact"] .round-icon-button svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
 }

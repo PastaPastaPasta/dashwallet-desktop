@@ -50,10 +50,10 @@ describe("transaction detail status", () => {
 });
 
 describe("the abandon confirmation", () => {
-  const OUTGOING = "Abandon this transaction? DashPay Desktop stops counting it, but it may still send it again while retries stop. For payments, unspent coins come back after retries stop and the rescan finishes. Coins used to move or consolidate mixed coins stay reserved until the move or a competing spend is locked or confirmed. To retry an abandoned move, choose Resend in Activity. The original payment can still go through. Before paying again, check that it can no longer confirm. Using different coins could pay twice.";
-  const INCOMING = "Abandon this transaction? DashPay Desktop stops counting it. If it's locked or confirmed anyway, it counts again.";
+  const OUTGOING = "Abandon this transaction? It may still go through. Before paying again, make sure it can no longer confirm, or you could pay twice.";
+  const INCOMING = "Abandon this transaction? It stops counting toward your balance. If it confirms anyway, it counts again.";
   const UNKNOWN_INPUTS =
-    "Abandon this transaction? DashPay Desktop stops counting it, but it may still send it again while retries stop. Coins used to move or consolidate mixed coins stay reserved until the move or a competing spend is locked or confirmed. To retry an abandoned move, choose Resend in Activity. If the transaction is locked or confirmed anyway, it counts again. If you sent this payment, check that it can no longer confirm before paying again. Using different coins could pay twice.";
+    "Abandon this transaction? If it confirms anyway, it counts again. If you sent this payment, make sure it can no longer confirm before paying again, or you could pay twice.";
 
   it("warns about paying twice when the wallet spent inputs", () => {
     expect(abandonQuestion({ totalDebit: 50_000_226, inputsUnresolved: false })).toBe(OUTGOING);
@@ -98,13 +98,13 @@ describe("a refused abandon", () => {
 
   it("says why a payment with a locked or confirmed later payment can't be abandoned, from the catalog", () => {
     expect(actionProblem(refused("settledDescendant", "engine text"), "abandon")).toBe(
-      "This transaction can't be abandoned because a later transaction that depends on it is already locked or confirmed.",
+      "This can't be abandoned: a later transaction that depends on it has already confirmed.",
     );
   });
 
   it("says why a payment funding an unfinished Platform transfer can't be abandoned, from the catalog", () => {
     expect(actionProblem(refused("platformFunding", "engine text"), "abandon")).toBe(
-      "This payment can't be abandoned, because it pays for a Platform transfer, identity balance top-up or username registration that hasn't finished. DashPay Desktop sends it again until that finishes.",
+      "This can't be abandoned: it pays for a Platform transfer, top-up or username that hasn't finished. DashPay Desktop keeps sending it until it does.",
     );
   });
 
@@ -112,10 +112,10 @@ describe("a refused abandon", () => {
     const unreadable = { ...refused("recordUnreadable", "engine text"), data: { kind: "txAction", refusal: "recordUnreadable", walletId: WALLET_A } };
     const savings = summary(WALLET_A, "Savings");
     expect(actionProblem(unreadable, "abandon", [savings, summary("b2".repeat(32), "Spending")])).toBe(
-      "DashPay Desktop can't read one of the transaction records in Savings, so Abandon and Remove Unconfirmed are unavailable in every wallet until it's fixed. To fix it, you'll remove Savings and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in Settings ▸ Wallet, remove Savings and restore it with Add wallet… and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove Unconfirmed in any wallet.",
+      "DashPay Desktop can't read one of the transaction records in Savings, so Abandon and Remove Unconfirmed are unavailable in every wallet until it's fixed. To fix it, you'll remove Savings and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in Settings ▸ Wallet, remove Savings and restore it with Add wallet and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove Unconfirmed in any wallet.",
     );
     expect(actionProblem(unreadable, "abandon", [savings])).toBe(
-      "DashPay Desktop can't read one of the transaction records in Savings, so Abandon and Remove Unconfirmed are unavailable until it's fixed. To fix it, you'll remove Savings and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in Settings ▸ Wallet: add another wallet (a new one is fine), remove Savings, and restore it with Add wallet… and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove Unconfirmed. You can remove the extra wallet afterwards.",
+      "DashPay Desktop can't read one of the transaction records in Savings, so Abandon and Remove Unconfirmed are unavailable until it's fixed. To fix it, you'll remove Savings and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in Settings ▸ Wallet: add another wallet (a new one is fine), remove Savings, and restore it with Add wallet and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove Unconfirmed. You can remove the extra wallet afterwards.",
     );
   });
 

@@ -9,15 +9,16 @@
 // and "Accept and pay" accepts the contact's request and pays it under one credential and one
 // lease, ended once the first broadcast returned.
 
-import { useDeviceProtected, useUnlockMethodName } from "../../app/useDeviceUnlock";
+import { AddressLine } from "../../components/AddressLine";
+import { useDeviceProtected, useDeviceProtectedUnknown, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { useCompact } from "../../app/layout";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
-import { keys, useBackend, useFeePolicy, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
+import { keys, useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
 import { AmountText, Chip, DashButton } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
@@ -60,7 +61,7 @@ import {
   type Outcome,
   type Sending,
 } from "./model";
-import type { PayAttempt } from "./form";
+import { phoneFee, type PayAttempt } from "./form";
 import type { DraftApi, DraftSpec } from "./useDraft";
 import "./paymentRequest.css";
 
@@ -138,6 +139,7 @@ export function ConfirmSheet({
   const [passphrase, setPassphrase] = useState("");
   // A device-protected wallet (docs/design/MOBILE-UNLOCK.md): Send raises the phone's prompt.
   const deviceLock = useDeviceProtected();
+  const deviceUnknown = useDeviceProtectedUnknown();
   const method = useUnlockMethodName();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -196,7 +198,6 @@ export function ConfirmSheet({
   // The fee against what the payee gets (after a subtract-fee share; the change is not in it).
   const feeWarn = payFeeWarning(estimate.fee, estimate.totalSent);
   const mixed = mixedSendNotes(coins.coins, estimate, feeWarn !== null);
-  const feePolicy = useFeePolicy();
   const toast = useActionToast(walletId);
   const normal = coins.coins !== "mixed";
   const mixing = useQuery({ queryKey: keys.coinjoinStatus(walletId), queryFn: () => b.coinjoinStatus(walletId), retry: false, enabled: normal });
@@ -214,7 +215,7 @@ export function ConfirmSheet({
     retry: false,
   });
   const policyKnown =
-    !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && (!contact?.acceptsToo || acceptQuote.isSuccess || acceptQuote.isError);
+    !deviceUnknown && !policy.isPending && (!windowNeeded || quick.isSuccess || quick.isError) && (!contact?.acceptsToo || acceptQuote.isSuccess || acceptQuote.isError);
   // Accept and pay also spends the quoted platform value. Until that quote is known, ask.
   const coveredAmount = !contact?.acceptsToo ? total : acceptQuote.isSuccess ? acceptAndPayValue(total, acceptQuote.data) : Number.MAX_SAFE_INTEGER;
   const cover = quick.isSuccess
@@ -476,11 +477,6 @@ export function ConfirmSheet({
       <DetailRow label={t("pay.confirm.usingLabel")}>{coinsText(coins)}</DetailRow>
     </>
   );
-  const fallbackFee = spec.fee.kind === "recommended" && feePolicy.data?.source === "minimumRelay" && (
-    <p className="placeholder-note" data-testid="pay-confirm-fallback-fee">
-      {t("pay.confirm.fallbackFee")}
-    </p>
-  );
 
   return (
     <Sheet title={actions.unsignedFirst ? t("pay.confirm.titleUnsigned") : t("pay.confirm.title")} width="small" testId="pay-confirm" returnFocus={returnFocus} closable={!busy || inFlight.current} onClose={onCancel}>
@@ -521,14 +517,14 @@ export function ConfirmSheet({
             many.map((r, i) => (
               <DetailRow key={r.address} label={i === 0 ? t("pay.confirm.recipients", { count: many.length }) : ""} testId={`pay-confirm-recipient-${i}`}>
                 {r.label && <span className="confirm-label verbatim">{r.label}</span>}
-                <span className="address-full">{r.address}</span>
+                <span className="address-full">{compact ? <AddressLine address={r.address} /> : r.address}</span>
                 <AmountText text={shown.exact(received[i])} unitName={unit} glyph={false} />
               </DetailRow>
             ))
           ) : (
             <DetailRow label={t("pay.confirm.payTo")} testId="pay-confirm-address">
               {recipient.label && <span className="confirm-label verbatim">{recipient.label}</span>}
-              <span className="address-full">{compact ? <AddressChunks address={recipient.address} /> : recipient.address}</span>
+              <span className="address-full">{compact ? <AddressLine address={recipient.address} /> : recipient.address}</span>
             </DetailRow>
           )}
           {contact?.acceptsToo && (
@@ -538,18 +534,34 @@ export function ConfirmSheet({
           )}
           {isContact(recipient) && recipient.note && <DetailRow label={t("pay.confirm.note")}>{recipient.note}</DetailRow>}
           <DetailRow label={t("pay.confirm.networkFee")} testId="pay-confirm-fee">
-            <AmountText text={shown.exact(estimate.fee)} unitName={unit} glyph={false} />
-            {value(estimate.fee, "pay-confirm-fee-fiat")}
+            {compact ? (
+              // A phone says the fee in money people know, and the total as its balances read; the exact
+              // fee and total are under Details.
+              <span className="confirm-phone-value" data-testid="pay-confirm-fee-fiat">
+                {phoneFee(estimate.fee, shown, discreet ? null : fiat.text)}
+              </span>
+            ) : (
+              <>
+                <AmountText text={shown.exact(estimate.fee)} unitName={unit} glyph={false} />
+                {value(estimate.fee, "pay-confirm-fee-fiat")}
+              </>
+            )}
           </DetailRow>
           {!compact && feeRows}
           {changeAddress !== null && (
             <DetailRow label={t("pay.confirm.changeTo")} testId="pay-confirm-change">
-              <span className="address-full">{changeAddress}</span>
+              <span className="address-full">{compact ? <AddressLine address={changeAddress} /> : changeAddress}</span>
               <AmountText text={shown.exact(estimate.change ?? 0)} unitName={unit} glyph={false} />
             </DetailRow>
           )}
           <DetailRow label={t("pay.confirm.total")} testId="pay-confirm-total">
-            <AmountText text={shown.exact(total)} unitName={unit} glyph={false} />
+            {compact ? (
+              <span className="confirm-phone-value" data-testid="pay-confirm-total-value">
+                {shown.brief(total) === shown.exact(total) ? `${shown.brief(total)} ${unit}` : t("pay.confirm.about", { amount: `${shown.brief(total)} ${unit}` })}
+              </span>
+            ) : (
+              <AmountText text={shown.exact(total)} unitName={unit} glyph={false} />
+            )}
             {value(total, "pay-confirm-total-fiat")}
           </DetailRow>
         </dl>
@@ -568,17 +580,20 @@ export function ConfirmSheet({
             {feeWarningText(feeWarn)}
           </p>
         )}
-        {compact ? (
-          // A phone keeps the confirm to To, the fee and the total: how the fee was set, which coins
-          // pay and the relay-fee note open under Details.
+        {compact && (
+          // A phone keeps the confirm to To, the fee and the total: how the fee was set and which
+          // coins pay open under Details.
           <PhoneDisclosure label={t("pay.confirm.details")} testId="pay-confirm-details">
             <dl className="detail-list card-l1" data-testid="pay-confirm-more-facts">
+              <DetailRow label={t("pay.confirm.exactFee")} testId="pay-confirm-fee-exact">
+                <AmountText text={shown.exact(estimate.fee)} unitName={unit} glyph={false} />
+              </DetailRow>
+              <DetailRow label={t("pay.confirm.exactTotal")} testId="pay-confirm-total-exact">
+                <AmountText text={shown.exact(total)} unitName={unit} glyph={false} />
+              </DetailRow>
               {feeRows}
             </dl>
-            {fallbackFee}
           </PhoneDisclosure>
-        ) : (
-          fallbackFee
         )}
         {many
           ? subtracting && (
@@ -753,30 +768,5 @@ export function RequestRows({ request, nowMs }: { request: RequestFacts; nowMs: 
         {expiryText(request.expiresAt, nowMs)}
       </DetailRow>
     </>
-  );
-}
-
-/** An address in groups of four, each group kept whole, so a line never ends on a stray pair of
- * characters. Copying it still gives the address with no spaces. */
-export function AddressChunks({ address }: { address: string }) {
-  const groups = address.match(/.{1,4}/g) ?? [address];
-  // The last two groups share a line, so a short last group never stands alone.
-  const tail = groups.length > 1 ? groups.splice(-2) : [];
-  const chunk = (g: string, i: number) => <span key={i} className="address-chunk">{g}</span>;
-  return (
-    <span className="address-chunks" data-testid="address-chunks">
-      {groups.map((g, i) => (
-        <Fragment key={i}>
-          {i > 0 && <wbr />}
-          {chunk(g, i)}
-        </Fragment>
-      ))}
-      {tail.length > 0 && (
-        <>
-          {groups.length > 0 && <wbr />}
-          <span className="address-tail">{tail.map(chunk)}</span>
-        </>
-      )}
-    </span>
   );
 }

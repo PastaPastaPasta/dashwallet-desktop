@@ -93,7 +93,7 @@ test.describe("Layout stability across results and loading states", () => {
     await openToolsTab(page, "psbt");
     await fontsReady(page);
 
-    const externalCard = [page.getByTestId("psbt-external-signer-not-yet")];
+    const externalCard = [page.getByTestId("psbt-load-text")];
     const beforeError = await boxesOf(externalCard);
     await page.getByTestId("psbt-paste").fill("not base64!");
     await page.getByTestId("psbt-load-text").click();
@@ -130,7 +130,7 @@ test.describe("Layout stability across results and loading states", () => {
     const before = await boxesOf(controls);
 
     await page.getByTestId("information-dashpay-sync-now").click();
-    await expect(page.getByTestId("information-dashpay-outcome")).toContainText("A DashPay pass was asked for.");
+    await expect(page.getByTestId("information-dashpay-outcome")).toContainText("Started in the background.");
     expect(await boxesOf(controls)).toEqual(before);
 
     expect(errors).toEqual([]);

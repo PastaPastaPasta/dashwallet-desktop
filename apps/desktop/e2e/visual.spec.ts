@@ -637,7 +637,7 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
         const d = window.__dwFixture!.world.dashpay.registrations.at(-1)!.draft;
         while (window.__dwFixture!.advanceRegistration(d));
       });
-      await expect(page.getByTestId("registration-lines")).toContainText("In the meantime you are reachable");
+      await expect(page.getByTestId("registration-lines")).toContainText("Until then, friends can find you as");
     },
   },
   "voting-instant-failed": {
@@ -1512,7 +1512,7 @@ for (const theme of THEMES) {
     await page.getByTestId("toolbar").waitFor();
     await page.getByTestId("sidebar-masternodes").click();
     await page.getByTestId("mn-page-more").click();
-    await page.getByRole("menuitem", { name: "Masternode keys…" }).click();
+    await page.getByRole("menuitem", { name: "Masternode keys" }).click();
     await page.getByTestId("mn-keys-role-operator").click();
     await page.getByTestId("mn-key-0-show").click();
     await page.getByTestId("mn-key-0-reveal").waitFor();

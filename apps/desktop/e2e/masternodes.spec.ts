@@ -82,7 +82,7 @@ test("list → pane → rename → copy", async ({ page }) => {
   await expect(page.getByTestId("mn-fact-service")).toHaveText("203.0.113.7:19999");
   await expect(page.getByTestId("mn-vote")).toBeEnabled();
   await page.getByTestId("mn-more").click();
-  await expect(page.getByRole("menuitem")).toHaveText(["Rename…", "Copy ProTx hash", "Copy collateral outpoint", "Release collateral…", "Service update or revoke…"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["Rename", "Copy ProTx hash", "Copy collateral outpoint", "Release collateral", "Service update or revoke"]);
   await page.getByTestId("mn-more-rename").click();
   await page.getByTestId("mn-rename-input").fill("Basement node");
   await page.getByTestId("mn-rename-save").click();
@@ -95,7 +95,7 @@ test("list → pane → rename → copy", async ({ page }) => {
   // A tracked evonode's collateral isn't resolved: no outpoint to copy.
   await row(page, CLUB).click();
   await page.getByTestId("mn-more").click();
-  await expect(page.getByRole("menuitem")).toHaveText(["Rename…", "Copy ProTx hash", "Service update or revoke…", "Add keys…", "Stop tracking"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["Rename", "Copy ProTx hash", "Service update or revoke", "Add keys", "Stop tracking"]);
   await page.keyboard.press("Escape");
   await row(page, HOME).click();
   // Vote goes to Governance, filtered to what needs a vote.
@@ -121,7 +121,7 @@ test("flagged payouts heading → See in Activity, per node and Generated", asyn
 
   await page.getByTestId("sidebar-masternodes").click();
   await expect(page.getByTestId("mn-summary-unattributed")).toBeVisible();
-  await expect(page.getByTestId("mn-summary-payouts")).toContainText("The wallet can't match these payments to a masternode.");
+  await expect(page.getByTestId("mn-summary-payouts")).toContainText("Some payouts can't be matched to a masternode");
   await page.getByTestId("mn-summary-activity").click();
   await expect(page.getByTestId("tx-route-filter")).toContainText("Coinbase income");
   const rows = page.getByTestId("tx-list").locator("[data-txid]");
@@ -230,7 +230,7 @@ test("states: empty, collateral coin, syncing, failed, watch-only", async ({ pag
   await expect(page.getByTestId("mn-empty")).toContainText("No masternodes yet");
   await expect(page.getByTestId("mn-empty-coin")).toHaveCount(0);
   await open(page, "mn-empty-coin");
-  await expect(page.getByTestId("mn-empty-coin")).toHaveText("This wallet holds a 1,000 Dash output that can be a masternode collateral.");
+  await expect(page.getByTestId("mn-empty-coin")).toHaveText("You have 1,000 Dash that can be a masternode collateral.");
   await open(page, "mn-syncing");
   await expect(page.getByTestId("mn-syncing")).toContainText("Loading the masternode list…");
   await expect(page.getByTestId("mn-list-height")).toHaveCount(0);

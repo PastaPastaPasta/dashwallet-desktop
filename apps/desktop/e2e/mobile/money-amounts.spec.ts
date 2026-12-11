@@ -34,7 +34,7 @@ async function openSend(page: Page, scenario = "fiat-testnet-dashpay") {
   await page.getByTestId("pay-amount").waitFor();
 }
 
-test("Home: balances shortened, every decimal one tap away, named Dash, with fiat on Testnet", async ({ page }) => {
+test("Home: balances shortened, a tap on the balance hides it, every decimal in its pool's sheet, named Dash, with fiat on Testnet", async ({ page }) => {
   const errors = trackPageErrors(page);
   await openPhone(page, "fiat-testnet");
   const hero = page.getByTestId("hero-amount");
@@ -42,10 +42,9 @@ test("Home: balances shortened, every decimal one tap away, named Dash, with fia
   await expect(hero).not.toContainText("32.04698287");
   await expect(page.getByTestId("hero-fiat")).toHaveText(/^\$1,5\d\d\.\d\d$/);
   await hero.tap();
-  await expect(hero).toContainText("32.04698287");
-  await expect(hero).toHaveAttribute("aria-pressed", "true");
+  await expect(hero).toContainText("••••");
   await hero.tap();
-  await expect(hero).not.toContainText("32.04698287");
+  await expect(hero).toContainText("32.04");
   const core = page.getByTestId("breakdown-core");
   await expect(core.locator(".breakdown-title")).toHaveText("Dash");
   await expect(core).toContainText("30.39");
@@ -71,15 +70,17 @@ test("Home: the dropped-payments notice is one short line with Details", async (
   await expect(page.getByTestId("dropped-notice-details")).toBeVisible();
 });
 
-test("Receive: no Platform tab while Platform holds nothing and there is no identity; a real empty list", async ({ page }) => {
+test("Receive: no Platform tab while Platform holds nothing and there is no identity; no requests, no section", async ({ page }) => {
   await phoneApis(page);
   await openPhone(page, "fiat-testnet-dash-only");
   await page.getByTestId("shortcut-receive").tap();
   await page.getByTestId("receive-qr").waitFor();
   await expect(page.getByTestId("platform-receive-toggle")).toHaveCount(0);
-  await expect(page.getByTestId("receive-select-dash")).toHaveText("Dash");
-  await expect(page.getByTestId("requests-empty")).toHaveText("Ask for an amount with a code or a link, and see here when it's paid.");
-  await expect(page.locator(".requests > .empty-state-art")).toBeVisible();
+  // Shielded unused too: Dash is the page, with no switch of one.
+  await expect(page.getByTestId("shielded-receive-open")).toHaveCount(0);
+  await expect(page.getByTestId("receive-select-dash")).toHaveCount(0);
+  await expect(page.getByTestId("requests-empty")).toBeAttached();
+  await expect(page.getByTestId("requests")).toBeHidden();
 });
 
 test("Receive: a Platform balance keeps its tab", async ({ page }) => {
@@ -104,9 +105,9 @@ test("Send: the field says what it takes; a recipient docks the keypad with the 
   await expect(page.getByTestId("pay-from-value")).toContainText("Dash");
   await key(page, "0.25");
   await expect(page.getByTestId("pay-amount-other")).toHaveText(fiatText(25_000_000, PRICE, "USD", "en-US")!);
-  await page.getByTestId("pay-available-info").tap();
-  await expect(page.getByTestId("pay-available-exact")).toHaveText("You can send 30.19698287 tDASH.");
-  await expect(page.getByTestId("pay-available-pending")).toHaveText("0.20000000 tDASH is still arriving. You can send it once it confirms.");
+  // From already shows the balance: no "available" line repeats it on a phone.
+  await expect(page.getByTestId("pay-available")).toBeHidden();
+  await expect(page.getByTestId("pay-from-fold")).toContainText("30.19 tDASH");
   expect(await horizontalOverflow(page)).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -130,20 +131,19 @@ test("Confirm: To, fee and total with fiat; the rest under Details; the address 
   await page.getByTestId("pay-continue").tap();
   await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.25");
   await expect(page.getByTestId("pay-confirm-amount")).not.toContainText("0.25000000");
-  await expect(page.getByTestId("pay-confirm-total")).toContainText("0.25000226 tDASH");
+  // The fee in money, the total as balances read; the exact fee and total under Details.
+  await expect(page.getByTestId("pay-confirm-total-value")).toHaveText("About 0.25 tDASH");
   await expect(page.getByTestId("pay-confirm-total-fiat")).toBeVisible();
-  await expect(page.getByTestId("pay-confirm-fee-fiat")).toBeVisible();
+  await expect(page.getByTestId("pay-confirm-fee-fiat")).toHaveText("< $0.01");
+  await expect(page.getByTestId("pay-confirm-total-exact")).toBeHidden();
   await expect(page.getByTestId("pay-confirm-fee-mode")).toBeHidden();
   await expect(page.locator(".confirm-question")).toBeHidden();
-  const chunks = page.getByTestId("pay-confirm-address").locator(".address-chunk");
-  await expect(chunks).toHaveCount(9);
-  await expect(chunks.last()).toHaveText("Pf");
-  expect((await page.getByTestId("pay-confirm-address").locator(".address-chunks").textContent())!).toBe(ADDRESS);
-  // No line ends on the lone last pair: it shares its line with at least one more group.
-  const tops = await page.getByTestId("pay-confirm-address").locator(".address-chunk").evaluateAll((els) => els.slice(-2).map((e) => e.getBoundingClientRect().top));
-  expect(Math.abs(tops[0] - tops[1])).toBeLessThan(2);
+  // The address is written whole: no spaces or groups are put into it.
+  await expect(page.getByTestId("pay-confirm-address").locator(".address-full")).toHaveText(ADDRESS);
   await page.getByTestId("pay-confirm-details").tap();
   await expect(page.getByTestId("pay-confirm-fee-mode")).toBeVisible();
+  await expect(page.getByTestId("pay-confirm-total-exact")).toContainText("0.25000226 tDASH");
+  await expect(page.getByTestId("pay-confirm-fee-exact")).toContainText("0.00000226 tDASH");
   // A phone's default wallet is protected by the phone's lock: no field, Send raises its prompt.
   await expect(page.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
   await expect(page.getByTestId("pay-confirm-send")).toHaveText("Send with Face ID", { timeout: 15_000 });
@@ -175,23 +175,24 @@ test("Sent: a check, the amount with fiat, a short recipient, haptics; the form 
   expect(errors).toEqual([]);
 });
 
-test("Transfer: Dash by name, one plain line, how it works behind ⓘ", async ({ page }) => {
+test("Transfer: Dash by name; From and To say it, so no intro on a phone", async ({ page }) => {
   await phoneApis(page);
   await openPhone(page, "fiat-testnet");
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-transfer").tap();
   const sheet = page.getByTestId("transfer-sheet");
-  await expect(sheet).toContainText("Move Dash into Shielded to pay privately.");
-  await expect(sheet).not.toContainText("It is locked first");
+  await expect(sheet).not.toContainText("locked");
   await expect(sheet).not.toContainText("Dash wallet");
-  await page.getByTestId("transfer-how").tap();
-  await expect(page.getByTestId("transfer-how-text")).toContainText("locked on the Dash network first");
+  await expect(page.getByTestId("transfer-how")).toBeHidden();
+  await expect(sheet.locator(".topup-form > .sheet-text").first()).toBeHidden();
 });
 
 test("the phone's new controls take at least a 44 pt press", async ({ page }) => {
   await openSend(page);
   await page.getByTestId("pay-address").fill(ADDRESS);
   await settle(page);
-  const info = (await page.getByTestId("pay-available-info").boundingBox())!;
-  expect(Math.round(Math.min(info.width, info.height))).toBeGreaterThanOrEqual(44);
+  for (const id of ["pay-max", "pay-amount-toggle", "pay-recipient-clear"]) {
+    const box = (await page.getByTestId(id).boundingBox())!;
+    expect(Math.round(Math.min(box.width, box.height)), id).toBeGreaterThanOrEqual(44);
+  }
 });

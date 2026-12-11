@@ -1,13 +1,15 @@
 // Explore (More ▸ Explore on a phone, the sidebar on a desktop): Where to Spend, Gift cards, ATMs and
 // Buy Dash, one page that adapts to the window. The merchant and ATM tabs read the directory Dash
-// Core Group publishes, downloaded only after the user agrees (ExploreGate).
+// Core Group publishes, downloaded when Explore first opens (ExploreGate).
 
 import { useEffect, useState, type ReactNode } from "react";
 import type { NetworkInfo, SyncError, WalletSummary } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
+import { InfoTip } from "../../components/InfoTip";
 import { QuestionSheet } from "../../components/sheet";
 import { useUi } from "../../app/ui";
 import { useExploreConsent, useExploreStatus, useExploreSync } from "../../explore/queries";
+import { exploreRemoved, setExploreRemoved } from "../../explore/removed";
 import { useT } from "../../i18n";
 import { Page, Tabs } from "../Routes";
 import { AtmsTab } from "./Atms";
@@ -69,8 +71,6 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
   );
 }
 
-const SIZE = "14 MB";
-
 function syncErrorKey(e: SyncError | null | undefined): `explore.errors.${SyncError | "generic"}` {
   return `explore.errors.${e ?? "generic"}`;
 }
@@ -79,8 +79,9 @@ function syncErrorKey(e: SyncError | null | undefined): `explore.errors.${SyncEr
 // hours after a successful check).
 const checkedThisRun = new Set<string>();
 
-/** The directory's states before a list can show: not agreed yet, downloading, failed; and once it
- * is here, the lists with a footer that says how old it is. */
+/** The directory's states before a list can show: downloading (it starts by itself), failed, or
+ * deleted by the user (then a button brings it back); and once it is here, the lists with a footer
+ * that says how old it is. */
 function ExploreGate({ net, children }: { net: string; children: ReactNode }) {
   const t = useT();
   const status = useExploreStatus(net);
@@ -92,6 +93,20 @@ function ExploreGate({ net, children }: { net: string; children: ReactNode }) {
     checkedThisRun.add(net);
     sync.mutate(false);
   }, [s?.consented, net]); // eslint-disable-line react-hooks/exhaustive-deps
+  const removed = !!s && !s.consented && exploreRemoved(net);
+  const start = () => {
+    setExploreRemoved(net, false);
+    consent.mutate(true, {
+      onSuccess: () => {
+        checkedThisRun.add(net);
+        sync.mutate(true);
+      },
+    });
+  };
+  const starts = !!s && !s.consented && !removed;
+  useEffect(() => {
+    if (starts && consent.isIdle) start();
+  }, [starts, net]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!s && status.isError)
     return (
@@ -107,33 +122,31 @@ function ExploreGate({ net, children }: { net: string; children: ReactNode }) {
     );
   if (!s) return <div className="explore-gate-placeholder" aria-busy="true" />;
 
-  if (!s.consented)
+  if (!s.consented && !removed && consent.isError)
+    return (
+      <section className="explore-setup card-l1" data-testid="explore-sync-failed" role="alert">
+        <h2 className="explore-setup-title">{t("explore.setup.failedTitle")}</h2>
+        <div className="explore-setup-actions">
+          <DashButton variant="filledBlue" size="large" fill data-testid="explore-retry" onClick={start}>
+            {t("explore.setup.retry")}
+          </DashButton>
+        </div>
+      </section>
+    );
+  if (!s.consented && removed)
     return (
       <section className="explore-setup card-l1" data-testid="explore-setup" aria-labelledby="explore-setup-title">
         <span className="explore-setup-art" aria-hidden="true">
           <Glyph20 className="explore-setup-glyph">{EXPLORE_ICONS.store}</Glyph20>
         </span>
         <h2 id="explore-setup-title" className="explore-setup-title">
-          {t("explore.setup.title")}
+          {t("explore.setup.title")}{" "}
+          <InfoTip label={t("common.privacy")} title={t("common.privacy")} testId="explore-setup-privacy">
+            <p className="sheet-text">{t("explore.setup.who", { host: s.sourceHost })}</p>
+          </InfoTip>
         </h2>
-        <p>{t("explore.setup.body", { size: SIZE })}</p>
-        <p className="explore-muted">{t("explore.setup.who", { host: s.sourceHost })}</p>
         <div className="explore-setup-actions">
-          <DashButton
-            variant="filledBlue"
-            size="large"
-            fill
-            data-testid="explore-agree"
-            disabled={consent.isPending}
-            onClick={() =>
-              consent.mutate(true, {
-                onSuccess: () => {
-                  checkedThisRun.add(net);
-                  sync.mutate(true);
-                },
-              })
-            }
-          >
+          <DashButton variant="filledBlue" size="large" fill data-testid="explore-agree" disabled={consent.isPending} onClick={start}>
             {t("explore.setup.agree")}
           </DashButton>
         </div>
@@ -158,7 +171,6 @@ function ExploreGate({ net, children }: { net: string; children: ReactNode }) {
       <section className="explore-setup card-l1" data-testid="explore-syncing" role="status">
         <span className="spinner explore-setup-spinner" aria-hidden="true" />
         <h2 className="explore-setup-title">{t("explore.setup.downloading")}</h2>
-        <p className="explore-muted">{t("explore.setup.downloadingHint", { size: SIZE })}</p>
         <span className="explore-progress" aria-hidden="true" />
       </section>
     );
@@ -186,7 +198,12 @@ function DirectoryFooter({ net }: { net: string }) {
   const failed = !sync.isPending && s.lastError !== null;
   return (
     <footer className="explore-footer" data-testid="explore-footer">
-      <span>{t("explore.footer.updated", { date, count })}</span>
+      <span>
+        {t("explore.footer.updated", { date, count })}{" "}
+        <InfoTip label={t("common.privacy")} title={t("common.privacy")} testId="explore-privacy">
+          <p className="sheet-text">{t("explore.setup.who", { host: s.sourceHost })}</p>
+        </InfoTip>
+      </span>
       {failed && <span className="explore-footer-warning">{t("explore.footer.staleFailed")}</span>}
       <span className="explore-footer-actions">
         <DashButton
@@ -214,6 +231,7 @@ function DirectoryFooter({ net }: { net: string }) {
           confirmTestId="explore-remove-confirm"
           onConfirm={() => {
             checkedThisRun.delete(net);
+            setExploreRemoved(net, true);
             consent.mutate(false);
           }}
           onClose={() => setConfirm(false)}

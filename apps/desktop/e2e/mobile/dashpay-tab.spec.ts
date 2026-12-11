@@ -65,7 +65,7 @@ test.describe("a contact's page", () => {
     const id = page.getByTestId("contact-detail-identity");
     // Both in one read: the contact's activity above may still be loading and move the line.
     const [text, button] = await id.evaluate((el) =>
-      [el.querySelector(".copy-value > :first-child")!, el.querySelector('button[aria-label="Copy identity"]')!].map((e) => {
+      [el.querySelector(".copy-value > :first-child")!, el.querySelector('button[aria-label="Copy DashPay ID"]')!].map((e) => {
         const r = e.getBoundingClientRect();
         return { y: r.y, height: r.height };
       }),
@@ -140,7 +140,7 @@ test.describe("the join price", () => {
     await expect(page.getByTestId("registration-offer")).toContainText("Friends find you and pay you by this name.");
     await expect(page.getByTestId("registration-fee")).toHaveText("0.03 DASH");
     await expect(page.getByTestId("registration-fee-fiat")).toHaveText(/^\$\d+\.\d\d$/);
-    await expect(page.getByTestId("registration-offer-includes")).toHaveText(/^What's left becomes your identity balance: about [\d,]+ contact requests\.$/);
+    await expect(page.getByTestId("registration-offer-includes")).toHaveText(/^What's left becomes your DashPay balance: about [\d,]+ contact requests\.$/);
     await expect(page.getByTestId("registration-network-fee")).toContainText("0.0000226 DASH");
     await expect(page.getByTestId("registration-total")).toContainText("0.0300226 DASH");
     await expect(page.getByTestId("registration-confirm-contested")).toHaveCount(0);
@@ -155,7 +155,7 @@ test.describe("the join price", () => {
     await toFee(page, "satoshi-fan");
     await expect(page.getByTestId("registration-fee")).toHaveText(/^0\.(1|2)\d* DASH$/);
     await expect(page.getByTestId("registration-confirm-contested")).toHaveText(
-      "The network votes on this name for 2 weeks; if someone else gets it, the voting fee isn't returned but your identity keeps its balance.",
+      "The network votes on this name for 2 weeks. If someone else gets it, the voting fee isn't returned.",
     );
     await expect(page.getByTestId("registration-pay")).toBeDisabled();
     await page.getByTestId("registration-accept").check();

@@ -5,15 +5,18 @@
 
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type WheelEvent } from "react";
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
+import { device } from "../app/device";
 import { launchReady, mark } from "../app/startup";
 import { navigate, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
+import { dismissJoinRow, joinRowDismissed } from "../app/homeJoinRow";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useStatusBarOver } from "../app/statusBar";
 import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, NetworkCapsule, VisuallyHidden } from "../components/basics";
+import { VectorBadge, VectorIcon, type VectorName } from "../components/icons/vector";
 import { historyEmptyCopy, listDisplay, optionalHistorySource, sourceGap, type ListArrival, type ListSource } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
 import { Sheet } from "../components/sheet";
@@ -25,7 +28,7 @@ import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type Pool, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { firstShownRows } from "../format/tx";
@@ -70,8 +73,11 @@ const POOL_INFO = {
 } as const;
 
 
+/** Each pool's glyph on a phone's balance rows. */
+const POOL_ICON: Record<Pool, VectorName> = { core: "wallet", mixing: "shuffle", mixed: "coinJoin", shielded: "security", platform: "layers" };
+
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
-function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode }) {
+function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName }) {
   const tr = useT();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
@@ -96,6 +102,7 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
       onFocus={() => setDismissed(false)}
       onPointerEnter={() => setDismissed(false)}
     >
+      <VectorIcon name={icon} size={22} className="compact-only breakdown-icon" />
       <span className="breakdown-title">{title}</span>
       {amount === null || amount === undefined ? (
         <span className="breakdown-amount">
@@ -185,9 +192,15 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const unit = shown.name;
   const home = balances && homeBalance(balances, shielded, platform, coinjoin);
   const held = balances ? heldLine(balances, fmt) : "";
-  // Where amounts are shortened (a phone), a tap on the hero shows every decimal and the eye hides it.
-  const [whole, setWhole] = useState(false);
-  const digits = home ? heroDigits(whole && !discreet ? shown.compact(home.total) : fmt(home.total)) : null;
+  // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
+  // shortened balance's every decimal is in its pool's sheet: a balance row's, or a long press on
+  // the balance where Dash is the only one.
+  const digits = home ? heroDigits(fmt(home.total)) : null;
+  const toggleLabel = discreet ? tr("home.hero.show") : tr("home.hero.hide");
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
+  const endPress = () => {
+    if (press.current) clearTimeout(press.current.timer);
+  };
   const quiet = useQuietPools(walletId);
   const rows = home ? breakdownRows(home.pools).filter((row) => !(row.pool === "platform" && quiet.platform) && !(row.pool === "shielded" && quiet.shielded)) : [];
   // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
@@ -210,9 +223,28 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
           type="button"
           className="hero-amount"
           data-testid="hero-amount"
-          title={discreet ? tr("home.hero.show") : shown.shortens ? tr(whole ? "home.hero.shorter" : "home.hero.whole") : tr("home.hero.hide")}
-          aria-pressed={shown.shortens && !discreet ? whole : undefined}
-          onClick={() => (shown.shortens && !discreet ? setWhole(!whole) : ui.set({ discreet: !discreet }))}
+          title={toggleLabel}
+          onPointerDown={(e) => {
+            if (!shown.shortens || e.pointerType === "mouse") return;
+            const state = { fired: false, timer: setTimeout(() => {
+              state.fired = true;
+              device.haptic("light");
+              setInfoPool("core");
+            }, 500) };
+            press.current = state;
+          }}
+          onPointerUp={endPress}
+          onPointerLeave={endPress}
+          onPointerCancel={endPress}
+          onContextMenu={(e) => shown.shortens && e.preventDefault()}
+          onClick={() => {
+            if (press.current?.fired) {
+              press.current = null;
+              return;
+            }
+            device.haptic("selection");
+            ui.set({ discreet: !discreet });
+          }}
         >
           <AmountText text={digits.major} minor={digits.minor} unitName={unit} title={full(home.total)} />
         </button>
@@ -256,6 +288,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
                   amount={known(reading) ? fmt(reading) : reading === "failed" ? null : undefined}
                   unitName={unit}
                   testId={`breakdown-${row.pool}`}
+                  icon={POOL_ICON[row.pool]}
                   fiat={known(reading) && <FiatLine fiat={fiat} duffs={reading} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
                   onOpen={() => setInfoPool(row.pool)}
                   action={row.pool === "mixing" && resume.resume ? <ResumeTileAction r={resume} onRefused={() => setInfoPool("mixing")} /> : undefined}
@@ -321,7 +354,42 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
     if (identityCardAction(b, walletId, inputs.main, kind, card)) return;
     return defaultCardAction(kind, retry, () => moveToDashWallet(b, walletId));
   };
-  return card && <DashPayCard card={card} onAction={onAction} />;
+  const [dismissedFor, setDismissedFor] = useState<string | null>(null);
+  if (!card) return null;
+  // A phone offers joining as one row it can put away; the card stays a window's.
+  const join = card.state === "join";
+  return (
+    <>
+      <DashPayCard card={card} onAction={onAction} className={join ? "regular-only" : undefined} />
+      {join && dismissedFor !== walletId && !joinRowDismissed(walletId) && (
+        <HomeJoinRow
+          title={card.title}
+          onOpen={() => onAction("join")}
+          onDismiss={() => {
+            dismissJoinRow(walletId);
+            setDismissedFor(walletId);
+            document.querySelector<HTMLElement>('[data-testid="history-see-all"]')?.focus();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function HomeJoinRow({ title, onOpen, onDismiss }: { title: string; onOpen: () => void; onDismiss: () => void }) {
+  const tr = useT();
+  return (
+    <div className="compact-only home-join-row card-l1" data-testid="home-join-row">
+      <button type="button" className="home-join-open" data-testid="home-join-open" onClick={onOpen}>
+        <VectorBadge name="person" look="tint" tone="accent" size={32} />
+        <span className="home-join-title">{title}</span>
+        <VectorIcon name="chevronRight" size={18} className="home-join-chevron" />
+      </button>
+      <button type="button" className="home-join-dismiss" data-testid="home-join-dismiss" aria-label={tr("components.toast.dismiss")} onClick={onDismiss}>
+        <VectorIcon name="close" size={16} />
+      </button>
+    </div>
+  );
 }
 
 function BackupReminder({ walletId }: { walletId: string }) {

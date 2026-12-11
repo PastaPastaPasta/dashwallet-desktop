@@ -10,7 +10,7 @@ describe("the splash's open failure", () => {
     const f = openFailure({ code: "storage_too_new", message: "fork schema version 2", data: null });
     expect(f.kind).toBe("message");
     if (f.kind !== "message") return;
-    expect(f.text).toContain("written by a newer version of DashPay Desktop");
+    expect(f.text).toContain("A newer version of DashPay Desktop wrote this wallet");
     expect(f.text).not.toContain("backup");
     expect(f.text).toContain("(fork schema version 2)");
     expect(f.retry).toBe(false);

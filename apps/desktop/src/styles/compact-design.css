@@ -78,7 +78,7 @@
   --ph-tab-label-active-weight: 600;
   --ph-tab-label-tracking: 0.1px;
   --ph-money-size: 46px;
-  --ph-sheet-radius: 22px;
+  --ph-sheet-radius: 30px; /* iOS 26's sheet, close to the screen's own corner */
   --ph-toast-top: calc(var(--safe-top) + var(--dw-space-xxs)); /* over the bar, as the OS's own banners */
 }
 
@@ -615,8 +615,8 @@
   font-weight: var(--ph-weight-medium);
 }
 
-/* A history still arriving shows its shape, not an illustration: three placeholder rows under a
-   quiet line, at a list's height (the hero already says the wallet is syncing). */
+/* A history still arriving shows its shape, not an illustration or words: three placeholder rows at
+   a list's height. The hero already says the wallet is syncing; the words stay for screen readers. */
 [data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) {
   display: grid;
   gap: var(--dw-space-xxs);
@@ -628,19 +628,14 @@
   display: none;
 }
 
-[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) .empty-state-title {
-  margin: 0;
-  color: var(--dw-role-text-primary);
-  font-size: var(--ph-subhead-size);
-  font-weight: var(--ph-weight-semibold);
-  line-height: var(--ph-subhead-line);
-}
-
-[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) .empty-state-message {
-  margin: 0;
-  color: var(--dw-role-text-secondary);
-  font-size: var(--ph-footnote-size);
-  line-height: var(--ph-footnote-line);
+[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) :is(.empty-state-title, .empty-state-message) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 [data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"])::after {
@@ -648,7 +643,6 @@
   content: "";
   display: block;
   height: 168px;
-  margin-top: var(--dw-space-m);
   background:
     radial-gradient(circle at 20px 28px, var(--sk) 19.5px, transparent 20px) 0 0 / 100% 56px repeat-y,
     linear-gradient(to bottom, transparent 19px, var(--sk) 19px 29px, transparent 29px) 56px 0 / 45% 56px repeat-y,
@@ -809,4 +803,813 @@
 
 [data-layout="compact"] .shortcut-edit {
   color: var(--dw-role-text-tertiary);
+}
+
+/* ================================================================== round 2: native feel */
+
+/* ------------------------------------------------------------------ the system font per OS */
+
+/* iOS reads in San Francisco and Android in Roboto, as their own apps do; Inter stays the
+   desktop's font and the fallback wherever the system's is missing (a browser on Linux). */
+[data-layout="compact"][data-os="ios"] {
+  --dw-font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  --ph-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+}
+
+[data-layout="compact"][data-os="android"] {
+  --dw-font-family: "Roboto", "Inter", system-ui, sans-serif;
+  --ph-font-display: "Roboto", "Inter", system-ui, sans-serif;
+}
+
+[data-layout="compact"] :is(.hero-amount, .top-intro-title, .history-title) {
+  font-family: var(--ph-font-display, inherit);
+}
+
+/* ------------------------------------------------------------------ Home's band */
+
+/* Depth in the brand's blue: a brighter blue at the top easing into the band's own. White text
+   stays AA over every step (4.7:1 at the very top, 6:1 at the foot); the band's small text is
+   full white, not faded, to keep it so. */
+[data-layout="compact"] {
+  --ph-hero-top: color-mix(in srgb, var(--dw-role-switch-on) 45%, var(--dw-role-hero));
+}
+
+[data-layout="compact"] .compact-topbar[data-hero] {
+  background: var(--ph-hero-top);
+}
+
+[data-layout="compact"] .page-overview .hero-band {
+  background: linear-gradient(180deg, var(--ph-hero-top), var(--dw-role-hero) 72%);
+}
+
+/* The bar's buttons on the band sit in tinted circles, as the phone wallets draw them. */
+[data-layout="compact"] .compact-topbar[data-hero] .compact-icon-button:not(.compact-profile)::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dw-role-hero-card) 16%, transparent);
+}
+
+[data-layout="compact"] .compact-topbar[data-hero] .compact-icon-button > .vicon {
+  position: relative;
+  width: 20px;
+  height: 20px;
+}
+
+[data-layout="compact"] .compact-topbar[data-hero] .compact-icon-button:active {
+  background: transparent;
+}
+
+[data-layout="compact"] .compact-topbar[data-hero] .compact-icon-button:active::before {
+  background: color-mix(in srgb, var(--dw-role-hero-card) 28%, transparent);
+}
+
+[data-layout="compact"] .page-overview .hero-amount {
+  font-weight: var(--ph-weight-semibold);
+  letter-spacing: -0.5px;
+  transition: transform 120ms var(--compact-ease);
+}
+
+[data-layout="compact"] .page-overview .hero-amount:active {
+  transform: scale(0.97);
+}
+
+[data-layout="compact"] .hero-sync {
+  background: color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent);
+}
+
+[data-layout="compact"][data-theme="dark"] .hero-sync {
+  background: color-mix(in srgb, var(--dw-role-canvas) 24%, transparent);
+}
+
+/* ------------------------------------------------------------------ the balance rows */
+
+/* Each balance a row, as the phone wallets list them: its glyph, its name with what is pending
+   under it, the amount and its fiat at the end. A hairline between rows. */
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown {
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  margin-top: var(--dw-space-m);
+  border-radius: var(--ph-radius-card);
+  background: color-mix(in srgb, var(--dw-role-hero-card) 6%, transparent);
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot) {
+  flex: none;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):not(:first-child)::before {
+  inset-block: 0 auto;
+  inset-inline: calc(var(--dw-space-l) + 22px + var(--dw-space-m)) 0;
+  border-inline-start: 0;
+  border-top: var(--ph-hairline) solid color-mix(in srgb, var(--dw-role-text-on-hero) 24%, transparent);
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell {
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: var(--dw-space-m);
+  row-gap: 0;
+  min-height: 48px;
+  padding: var(--dw-space-xs) var(--dw-space-l);
+  text-align: start;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-icon {
+  grid-row: 1 / span 2;
+  grid-column: 1;
+  opacity: 0.9;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-title {
+  grid-row: 1;
+  grid-column: 2;
+  font-size: var(--ph-subhead-size);
+  font-weight: var(--ph-weight-medium);
+  line-height: var(--ph-subhead-line);
+  letter-spacing: 0;
+  opacity: 1;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-subtitle {
+  grid-row: 2;
+  grid-column: 2;
+  font-size: var(--ph-caption-size);
+  line-height: var(--ph-caption-line);
+  opacity: 1;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-amounts,
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell > .breakdown-amount {
+  grid-row: 1 / span 2;
+  grid-column: 3;
+  align-items: flex-end;
+  text-align: end;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-amounts .amount {
+  font-size: var(--ph-subhead-size);
+  font-weight: var(--ph-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-fiat {
+  font-size: var(--ph-caption-size);
+  line-height: var(--ph-caption-line);
+  opacity: 1;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:active {
+  background: color-mix(in srgb, var(--dw-role-hero-card) 10%, transparent);
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > :first-child .breakdown-cell,
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-cell:first-child {
+  border-start-start-radius: var(--ph-radius-card);
+  border-start-end-radius: var(--ph-radius-card);
+}
+
+/* ------------------------------------------------------------------ the shortcut card */
+
+/* Receive's green, a step deeper so the white glyph holds 3:1. */
+[data-layout="compact"] {
+  --ph-success-solid: color-mix(in srgb, var(--dw-role-success) 60%, var(--dw-role-success-text));
+}
+
+[data-layout="compact"] .vbadge.is-disc.is-success {
+  background: var(--ph-success-solid);
+}
+
+/* Four shortcuts and no fifth column: Edit is a small pencil on the card's corner (a long press
+   on a shortcut opens the editor too). */
+[data-layout="compact"] .shortcut-card.is-editable {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+[data-layout="compact"] .shortcut-card .shortcut-edit {
+  position: absolute;
+  top: calc(-1 * var(--dw-space-l));
+  inset-inline-end: calc(-1 * var(--dw-space-m));
+  width: var(--compact-tap);
+  height: var(--compact-tap);
+  margin: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dw-role-text-secondary);
+}
+
+/* The visible pencil is a 28 pt circle in the middle of the 44 pt button. */
+[data-layout="compact"] .shortcut-card .shortcut-edit::before {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  width: auto;
+  height: auto;
+  border-radius: 50%;
+  background: var(--dw-role-card);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--dw-role-text-primary) 18%, transparent), inset 0 0 0 var(--ph-hairline) var(--ph-bar-border);
+}
+
+[data-layout="compact"] .shortcut-card .shortcut-edit:active {
+  background: transparent;
+  color: var(--dw-role-accent);
+  transform: scale(0.92);
+}
+
+[data-layout="compact"] .shortcut-edit-pencil {
+  position: relative;
+}
+
+/* ------------------------------------------------------------------ the history rows */
+
+/* Only what is unusual shows on a row: InstantSend is the normal case on a phone's list. */
+[data-layout="compact"] .chip-quiet {
+  display: none;
+}
+
+/* A payment with a contact: the avatar carries the direction, as a small badge on its corner. */
+[data-layout="compact"] .tx-row {
+  position: relative;
+}
+
+[data-layout="compact"] .tx-row-direction {
+  position: absolute;
+  top: calc(50% + 7px); /* on the 44 pt avatar's lower corner */
+  inset-inline-start: calc(var(--dw-space-transaction-row-horizontal) + 44px - 13px);
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--dw-role-card);
+  color: var(--dw-role-text-on-hero);
+}
+
+[data-layout="compact"] .tx-row-direction.is-sent {
+  background: var(--dw-role-accent);
+}
+
+[data-layout="compact"] .tx-row-direction.is-received {
+  background: var(--ph-success-solid);
+}
+
+[data-layout="compact"] .tx-row-title {
+  font-weight: var(--ph-weight-medium);
+}
+
+[data-layout="compact"] .tx-row-amount {
+  font-weight: var(--ph-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-layout="compact"] .tx-row:active {
+  background: var(--ph-pressed);
+}
+
+/* ------------------------------------------------------------------ dark: stepped surfaces */
+
+/* The page nearly black, cards and sheets a clear step up, as the OS dark themes are. */
+[data-layout="compact"][data-theme="dark"] {
+  --dw-role-canvas: color-mix(in srgb, var(--dw-role-card) 42%, var(--dw-c-primary-background));
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-layout="compact"]:not([data-theme="light"]) {
+    --dw-role-canvas: color-mix(in srgb, var(--dw-role-card) 42%, var(--dw-c-primary-background));
+  }
+}
+
+/* ------------------------------------------------------------------ the tab bar: iOS's glass capsule */
+
+/* iOS 26's tab bar floats: a translucent capsule over the content, which scrolls under it, the
+   money button inside it, the selected tab in a pill of its own. It sits 22 pt above the screen's
+   foot on a Face ID iPhone (the home indicator under it), 10 pt with no inset. */
+[data-layout="compact"][data-os="ios"] {
+  --ph-tab-float-bottom: max(10px, calc(var(--safe-bottom-device) - 12px));
+  --ph-tab-float-inset: max(var(--dw-space-l), calc(var(--safe-left) + var(--dw-space-s)));
+  --dw-layout-tab-bar-height: 62px;
+  --ph-tab-pad-top: 7px;
+  --ph-tab-icon: 24px;
+  --ph-tab-indicator-width: 32px;
+  --ph-tab-indicator-height: 26px;
+  --ph-glass: color-mix(in srgb, var(--dw-role-card) 92%, transparent);
+  --ph-tab-idle: var(--dw-role-text-secondary); /* AA on the glass over any page */
+  --ph-tab-active: var(--ph-tint-button-text); /* AA on the selected pill, light and dark */
+  --ph-glass-border: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
+  --ph-glass-shadow: 0 10px 30px color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent), 0 1px 3px color-mix(in srgb, var(--dw-role-text-primary) 8%, transparent);
+  --ph-tab-selected: color-mix(in srgb, var(--dw-role-text-primary) 8%, transparent);
+  --ph-money-size: 48px;
+}
+
+[data-layout="compact"][data-os="ios"][data-theme="dark"] {
+  --ph-glass: color-mix(in srgb, var(--dw-role-card) 90%, transparent);
+  --ph-glass-border: color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent);
+  --ph-glass-shadow: 0 10px 30px color-mix(in srgb, var(--dw-c-primary-background) 50%, transparent);
+  --ph-tab-selected: color-mix(in srgb, var(--dw-role-text-primary) 12%, transparent);
+}
+
+[data-layout="compact"][data-os="ios"]:has(.tab-bar) {
+  --compact-chrome-bottom: calc(var(--ph-tab-float-bottom) + var(--dw-layout-tab-bar-height) + var(--dw-space-s));
+}
+
+[data-layout="compact"][data-os="ios"]:is([style*="--keyboard-inset"], [data-keyboard]) {
+  --compact-chrome-bottom: 0px;
+}
+
+[data-layout="compact"][data-os="ios"] .tab-bar {
+  position: fixed;
+  z-index: var(--z-sticky);
+  inset-inline: var(--ph-tab-float-inset);
+  bottom: var(--ph-tab-float-bottom);
+  box-sizing: border-box;
+  height: var(--dw-layout-tab-bar-height);
+  padding: 0 var(--dw-space-xs);
+  border: var(--ph-hairline) solid var(--ph-glass-border);
+  border-radius: var(--dw-radius-capsule);
+  background: var(--ph-glass);
+  box-shadow: var(--ph-glass-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+}
+
+/* A pinned action bar or a pushed pane runs to the screen's foot behind the capsule, its content
+   ending clear of it, so nothing of the page under them shows round the floating bar. */
+[data-layout="compact"][data-os="ios"]:has(.tab-bar):not([style*="--keyboard-inset"], [data-keyboard]) .action-bar {
+  bottom: 0;
+  padding-bottom: calc(var(--compact-chrome-bottom) + var(--dw-space-xxs));
+}
+
+[data-layout="compact"][data-os="ios"]:has(.tab-bar):not([style*="--keyboard-inset"], [data-keyboard]) .pushed-pane {
+  bottom: 0;
+  padding-bottom: calc(var(--compact-chrome-bottom) + var(--dw-layout-section-gap));
+}
+
+[data-layout="compact"][data-os="ios"]:has(.tab-bar):not([style*="--keyboard-inset"], [data-keyboard]) .pushed-pane:has(.action-bar) {
+  padding-bottom: calc(var(--compact-chrome-bottom) + 50px + 2 * var(--dw-space-m) + var(--dw-layout-section-gap));
+}
+
+[data-layout="compact"][data-os="ios"] .app-body:has(> .tab-bar) > main {
+  scroll-padding-bottom: var(--compact-chrome-bottom);
+}
+
+/* The page runs under the capsule, ending clear of it. */
+[data-layout="compact"][data-os="ios"] .app-body:has(> .tab-bar) > main::after {
+  content: "";
+  display: block;
+  flex: none;
+  order: 99;
+  height: var(--compact-chrome-bottom);
+}
+
+[data-layout="compact"][data-os="ios"] .tab-bar-item {
+  justify-content: center;
+  margin: var(--dw-space-xs) 0;
+  padding-top: 0;
+  border-radius: var(--dw-radius-capsule);
+  transition: background-color 150ms var(--compact-ease), transform 120ms var(--compact-ease);
+}
+
+[data-layout="compact"][data-os="ios"] .tab-bar-item[aria-current="page"] {
+  background: var(--ph-tab-selected);
+}
+
+[data-layout="compact"][data-os="ios"] .tab-bar-item:active {
+  transform: scale(0.94);
+}
+
+[data-layout="compact"][data-os="ios"] .tab-bar-item:active .tab-bar-icon-wrap {
+  transform: none;
+}
+
+[data-layout="compact"][data-os="ios"] .tab-bar-money {
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--dw-role-accent) 40%, transparent);
+}
+
+/* ------------------------------------------------------------------ the tab bar: Android's Material bar */
+
+[data-layout="compact"][data-os="android"] {
+  --ph-bar-fill: color-mix(in srgb, var(--dw-role-accent) 5%, var(--dw-role-card));
+  --ph-bar-border: transparent;
+  --ph-tab-indicator: color-mix(in srgb, var(--dw-role-accent) 18%, transparent);
+}
+
+[data-layout="compact"][data-os="android"] .tab-bar-money {
+  border-radius: 16px; /* Material's FAB: a rounded square */
+}
+
+/* Dark: the tinted badges take a stronger wash, so they read on a dark card as on a white one. */
+[data-layout="compact"][data-theme="dark"] .vbadge.is-tint.is-accent {
+  background: color-mix(in srgb, var(--dw-role-text-link) 22%, transparent);
+}
+
+[data-layout="compact"][data-theme="dark"] .vbadge.is-tint.is-success {
+  background: color-mix(in srgb, var(--dw-role-success) 24%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-layout="compact"]:not([data-theme="light"]) .vbadge.is-tint.is-accent {
+    background: color-mix(in srgb, var(--dw-role-text-link) 22%, transparent);
+  }
+
+  [data-layout="compact"]:not([data-theme="light"]) .vbadge.is-tint.is-success {
+    background: color-mix(in srgb, var(--dw-role-success) 24%, transparent);
+  }
+}
+
+/* The editor's row of slots: a horizontal drag moves one; the slot it would land on is outlined. */
+[data-layout="compact"] .shortcut-slot {
+  position: relative;
+  touch-action: pan-y;
+  transition: transform 120ms var(--compact-ease), box-shadow 120ms var(--compact-ease);
+}
+
+[data-layout="compact"] .shortcut-slots[data-dragging] .shortcut-slot {
+  transition: none;
+}
+
+[data-layout="compact"] .shortcut-slot[data-drop] {
+  box-shadow: inset 0 0 0 2px var(--dw-role-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] :is(.tab-bar-item, .hero-amount, .shortcut-edit, .shortcut-slot),
+  [data-layout="compact"][data-os="ios"] .tab-bar-item,
+  [data-layout="compact"] .page-overview .hero-amount,
+  [data-layout="compact"] .shortcut-card .shortcut-edit {
+    transition: none;
+  }
+}
+
+/* The money sheet: its actions one grouped card on the sheet's grouped background, as the OS
+   draws an action list. */
+[data-layout="compact"] [data-testid="money-sheet"] {
+  background: var(--dw-role-canvas);
+}
+
+[data-layout="compact"] [data-testid="money-sheet"] .money-actions {
+  gap: 0;
+  overflow: hidden;
+  border-radius: var(--ph-radius-card);
+  background: var(--dw-role-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+}
+
+[data-layout="compact"] [data-testid="money-sheet"] .money-actions > li + li {
+  position: relative;
+}
+
+[data-layout="compact"] [data-testid="money-sheet"] .money-actions > li + li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: calc(var(--dw-space-m) + 40px + var(--dw-space-m)) 0;
+  border-top: var(--ph-hairline) solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] [data-testid="money-sheet"] .money-action {
+  min-height: 60px;
+  padding-inline: var(--dw-space-m);
+  border-radius: 0;
+}
+
+/* Home's DashPay card stays an offer, not a page: tighter, so History shows under it. */
+[data-layout="compact"] .page-overview .dashpay-card {
+  padding-block: var(--dw-space-m);
+  row-gap: var(--dw-space-s);
+}
+
+[data-layout="compact"] .page-overview .dashpay-card .dashpay-card-line {
+  margin: 0;
+}
+
+/* ------------------------------------------------------------------ the lock screen and onboarding */
+
+/* The lock screen and the welcome take Home's band: the same brand gradient, so the app opens on
+   the surface it shows next. */
+[data-layout="compact"] :is(.lock-screen, .onboarding[data-hero]) {
+  background: linear-gradient(180deg, var(--ph-hero-top), var(--dw-role-hero) 70%);
+}
+
+/* Protect your wallet: the emblem sits a settled distance under the progress, not floating in the
+   middle of the screen; the choices stay at the foot. */
+[data-layout="compact"] .onboarding-protect-art {
+  margin-top: clamp(var(--dw-space-xxl), 9vh, 88px);
+}
+
+/* ------------------------------------------------------------------ Home without the extra words */
+
+/* A price the wallet cannot read is said nowhere on the band: the fiat line is simply absent. */
+[data-layout="compact"] .page-overview .hero-fiat-note.is-quiet {
+  display: none;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-fiat .fiat-line {
+  opacity: 1;
+}
+
+[data-layout="compact"] .page-overview .hero-fiat:not(:has(> :not(.hero-fiat-note.is-quiet))) {
+  display: none;
+}
+
+/* History's header already opens Activity; the date heading needs no weekday beside it. */
+[data-layout="compact"] .page-overview .see-all,
+[data-layout="compact"] :is(.page-activity, .page-overview) .tx-group-weekday {
+  display: none;
+}
+
+/* The frequent contacts are their own label: avatars and names. The heading stays for screen readers. */
+[data-layout="compact"] .page-overview .home-frequent .contacts-group-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Joining DashPay, one row that can be put away: a badge, the offer, a chevron, and a close. */
+[data-layout="compact"] .home-join-row {
+  display: flex;
+  align-items: center;
+  border-radius: var(--ph-radius-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+}
+
+[data-layout="compact"] .home-join-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--dw-space-m);
+  min-width: 0;
+  min-height: 48px;
+  padding: var(--dw-space-xxs) 0 var(--dw-space-xxs) var(--dw-space-l);
+  border: 0;
+  border-radius: var(--ph-radius-card) 0 0 var(--ph-radius-card);
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  text-align: start;
+}
+
+[data-layout="compact"] .home-join-open:active {
+  background: var(--ph-pressed);
+}
+
+[data-layout="compact"] .home-join-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--ph-subhead-size);
+  font-weight: var(--ph-weight-semibold);
+  line-height: var(--ph-subhead-line);
+}
+
+[data-layout="compact"] .home-join-chevron {
+  color: var(--ph-chevron);
+}
+
+[data-layout="compact"] .home-join-dismiss {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--compact-tap);
+  height: var(--compact-tap);
+  margin-inline-end: var(--dw-space-xxs);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dw-role-text-tertiary);
+}
+
+[data-layout="compact"] .home-join-dismiss:active {
+  background: var(--ph-pressed);
+}
+
+/* ------------------------------------------------------------------ the lock screen without the extra words */
+
+/* The unlock button already says how; the prompt speaks only to screen readers, unless a scanned
+   payment has something to say. */
+[data-layout="compact"] .lock-prompt[data-generic] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Restoring is the way out, not the way in: a quiet line under the button. */
+[data-layout="compact"] .lock-links > [data-testid="lock-forgot"] {
+  font-size: var(--ph-footnote-size);
+  font-weight: var(--ph-weight-medium);
+  line-height: var(--ph-footnote-line);
+}
+
+/* ------------------------------------------------------------------ onboarding without the extra words */
+
+/* Protect: the emblem, the title and the button that names the method say it; no line repeats it.
+   Restore: the field's own label says what goes in it. */
+[data-layout="compact"] .onboarding-protect-art ~ .onboarding-text,
+[data-layout="compact"] .onboarding-body:has([data-testid="restore-input"]) > .onboarding-text:not([role]) {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ Home's first fold */
+
+/* The first history rows show above the tab bar on a 360×800 Android phone and on an iPhone SE:
+   44 pt balance rows, a compact History header (See all keeps its 44 pt press), and a day heading
+   at a list's rhythm. */
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown {
+  margin-top: var(--dw-space-s);
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell {
+  min-height: 44px;
+  padding-block: var(--dw-space-xxxs);
+}
+
+[data-layout="compact"] .page-overview .history-header {
+  min-height: 36px;
+}
+
+[data-layout="compact"] .page-overview .history-see-all {
+  margin-block: -4px;
+}
+
+[data-layout="compact"] .page-overview .tx-group-header {
+  height: auto;
+  padding-block: var(--dw-space-xxs);
+}
+
+/* A testnet capsule or the sync pill above the balance: the amount keeps its distance from them. */
+[data-layout="compact"] .hero-band > .hero:has(> .network-capsule, > .hero-sync) > .hero-amount {
+  margin-top: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .page-overview .history-header {
+  margin-bottom: 0;
+}
+
+[data-layout="compact"] .page-overview .shortcut-item {
+  padding-block: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .page-overview .page-column {
+  padding-top: calc(var(--compact-under-card) - var(--dw-space-s));
+}
+
+/* ------------------------------------------------------------------ pushed pages' top bars, one per OS */
+
+/* iOS: a round tinted back button and the page's title centred inline, as iOS 26 draws a pushed
+   page. Onboarding's Back takes the same circle. */
+[data-layout="compact"] .compact-back::before,
+[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"]::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: var(--ph-tint-button);
+}
+
+[data-layout="compact"] .compact-back:active,
+[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"],
+[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"]:active {
+  background-color: transparent;
+}
+
+[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"]::before {
+  z-index: var(--z-raised);
+  border-color: var(--ph-tint-button-text);
+}
+
+[data-layout="compact"] .compact-back:active::before,
+[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"]:active::after {
+  background: var(--ph-tint-button-pressed);
+}
+
+[data-layout="compact"] .compact-back > .vicon {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  color: var(--ph-tint-button-text);
+}
+
+[data-layout="compact"][dir="rtl"] .compact-back > .vicon {
+  transform: scaleX(-1);
+}
+
+/* Android: Material's small top app bar: an arrow with no plate, the title at the start in its
+   title-large size, a round ripple while pressed. */
+[data-layout="compact"][data-os="android"] .compact-topbar:has(> .compact-back) {
+  grid-template-columns: var(--compact-tap) minmax(0, 1fr) minmax(0, auto);
+  column-gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"][data-os="android"] .compact-topbar > .compact-back + .compact-topbar-title {
+  text-align: start;
+  font-size: calc(22rem / 16);
+  font-weight: var(--ph-weight-regular);
+  line-height: calc(28rem / 16);
+}
+
+[data-layout="compact"][data-os="android"] .compact-back::before,
+[data-layout="compact"][data-os="android"] .onboarding-header [data-testid="onboarding-back"]::after {
+  background: transparent;
+}
+
+[data-layout="compact"][data-os="android"] .compact-back:active::before,
+[data-layout="compact"][data-os="android"] .onboarding-header [data-testid="onboarding-back"]:active::after {
+  background: var(--ph-pressed);
+}
+
+[data-layout="compact"][data-os="android"] .compact-back > .vicon {
+  width: 24px;
+  height: 24px;
+  color: var(--dw-role-text-primary);
+}
+
+/* Onboarding's Back on Android: the same arrow, drawn as a shaft under the chevron. */
+[data-layout="compact"][data-os="android"] .onboarding-header [data-testid="onboarding-back"]::before {
+  border-color: var(--dw-role-text-primary);
+  transform: translate(-60%, -50%) rotate(45deg);
+}
+
+[data-layout="compact"][data-os="android"][dir="rtl"] .onboarding-header [data-testid="onboarding-back"]::before {
+  transform: translate(-40%, -50%) rotate(-45deg);
+}
+
+[data-layout="compact"][data-os="android"] .onboarding-header [data-testid="onboarding-back"] {
+  background-image: linear-gradient(var(--dw-role-text-primary), var(--dw-role-text-primary));
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 16px 2.2px;
+}
+
+/* ------------------------------------------------------------------ surface levels: page, sheet, card on a sheet */
+
+/* Three surfaces a screen can stack, named for every phone screen: the page, a sheet over it, and
+   a card or group on that sheet. In light the sheet and its cards share white (shadows part them);
+   in dark each is a clear step lighter, as the OS dark themes step black, a sheet and a cell. A
+   sheet's raised cards take the third step; sheets that sit on the page colour keep page cards. */
+[data-layout="compact"] {
+  --ph-surface-page: var(--dw-role-canvas);
+  --ph-surface-sheet: var(--dw-role-card);
+  --ph-surface-raised: var(--dw-role-card);
+}
+
+[data-layout="compact"][data-theme="dark"] {
+  --ph-surface-raised: color-mix(in srgb, var(--dw-role-text-primary) 8%, var(--dw-role-card));
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-layout="compact"]:not([data-theme="light"]) {
+    --ph-surface-raised: color-mix(in srgb, var(--dw-role-text-primary) 8%, var(--dw-role-card));
+  }
+}
+
+[data-layout="compact"][data-theme="dark"] .sheet {
+  --dw-role-card-raised: var(--ph-surface-raised);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-layout="compact"]:not([data-theme="light"]) .sheet {
+    --dw-role-card-raised: var(--ph-surface-raised);
+  }
+}
+
+[data-layout="compact"] .lock-error {
+  text-align: center;
+}
+
+/* Home's frequent contacts: one scrolling row of 44 pt avatars, not a block, so History stays on
+   the first screen. */
+[data-layout="compact"] .page-overview .home-frequent {
+  margin-bottom: var(--dw-space-xs);
+  padding-block: var(--dw-space-xxs);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+}
+
+[data-layout="compact"] .page-overview .home-frequent .pay-frequent-chips {
+  flex-wrap: nowrap;
+  gap: 0;
+  overflow-x: auto;
+  padding: 0 var(--dw-space-xxs);
+  scrollbar-width: none;
+}
+
+[data-layout="compact"] .page-overview .home-frequent .pay-frequent-chip {
+  width: 68px;
+  padding: var(--dw-space-xxs);
+  font-size: var(--ph-caption-size);
+  line-height: var(--ph-caption-line);
+}
+
+[data-layout="compact"] .page-overview .home-frequent .contact-avatar-pane {
+  width: 44px;
+  height: 44px;
+  font-size: var(--ph-callout-size);
 }

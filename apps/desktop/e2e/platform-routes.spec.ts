@@ -64,7 +64,7 @@ test.describe("Pay from Platform", () => {
     await expect(page.getByTestId("platform-send-confirm-fee-source")).not.toBeEmpty();
     await expect(page.getByTestId("platform-send-confirm-total")).toHaveText("0.01006500 tDASH");
     await expect(page.getByTestId("platform-send-retry-note")).toHaveCount(0);
-    await expect(page.getByTestId("platform-send-fee-source")).toContainText("it can be more: up to everything that address holds then (0.29000000 tDASH after this payment, plus anything sent to it later)");
+    await expect(page.getByTestId("platform-send-fee-source")).toContainText("but can be up to what that address holds (0.29000000 tDASH after this payment, plus anything sent to it later)");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("platform-send-go").click();
     await authorize(page);
@@ -149,7 +149,7 @@ test.describe("Pay from Platform", () => {
     await expect(page.getByTestId("platform-send-confirm-recipient")).toHaveText("0.39993500 tDASH");
     await expect(page.getByTestId("platform-send-confirm-total")).toHaveText("0.40000000 tDASH");
     await expect(page.getByText("Recipient gets, about")).toBeVisible();
-    await expect(page.getByTestId("platform-send-fee-from-amount")).toContainText("which may be more than the estimate");
+    await expect(page.getByTestId("platform-send-fee-from-amount")).toContainText("so the recipient gets a little less");
     await page.getByTestId("platform-send-go").click();
     await authorize(page);
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Sent");
@@ -166,10 +166,10 @@ test.describe("Pay from Platform", () => {
     await page.getByTestId("platform-send-go").click();
     await authorize(page);
     await expect(page.getByTestId("platform-send-outcome-title")).toHaveText("Waiting for Platform");
-    await expect(page.getByTestId("platform-send-outcome-text")).toContainText("Do not pay again");
+    await expect(page.getByTestId("platform-send-outcome-text")).toContainText("Don't pay again");
     await page.getByTestId("platform-send-done").click();
     await page.getByTestId("pay-address").fill(PAYEE);
-    await expect(page.getByTestId("pay-problem")).toContainText("not confirmed yet");
+    await expect(page.getByTestId("pay-problem")).toContainText("isn't confirmed yet");
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
     await page.getByTestId("sidebar-home").click();
     await page.getByTestId("hero").waitFor();
@@ -231,7 +231,7 @@ test.describe("Pay from Platform", () => {
     await page.getByTestId("platform-send-done").click();
     await page.getByTestId("pay-address").fill("tdash1sq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h");
     await page.getByTestId("platform-send-intro").waitFor();
-    await expect(page.getByTestId("pay-problem")).toContainText("Wait for it to finish, or press Retry that payment");
+    await expect(page.getByTestId("pay-problem")).toContainText("Wait for it, or retry that same payment");
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
   });
 
@@ -399,14 +399,14 @@ test.describe("Pay from Platform", () => {
     await open(page, "platform-move-failed-may-land");
     await payTo(page, PAYEE);
     await page.getByTestId("pay-amount").fill("0.01");
-    await expect(page.getByTestId("pay-problem")).toHaveText("A move to your Dash wallet may still go through. Wait for it to finish, or move again from Transfer on Home.");
+    await expect(page.getByTestId("pay-problem")).toHaveText("A move to your Dash wallet may still go through. Wait for it, or move again from Transfer.");
     await expect(page.getByTestId("platform-send-earlier")).toHaveCount(0);
   });
 
   test("a held send keeps Pay from Platform back", async ({ page }) => {
     await open(page, "platform-send-held");
     await payTo(page, PAYEE);
-    await expect(page.getByTestId("pay-problem")).toContainText("not confirmed yet");
+    await expect(page.getByTestId("pay-problem")).toContainText("isn't confirmed yet");
     await expect(page.getByTestId("platform-send-waiting-view")).toBeVisible();
   });
 
@@ -439,7 +439,7 @@ test.describe("Home", () => {
     await page.getByTestId("transfer-amount").fill("0.5");
     await page.getByTestId("transfer-continue").click();
     const confirm = page.getByTestId("platform-fund-confirm");
-    await expect(page.getByTestId("platform-fund-confirm-rows")).toContainText(/From\s*Dash wallet/);
+    await expect(page.getByTestId("platform-fund-confirm-rows")).toContainText(/From\s*Dash\s*To/);
     await expect(page.getByTestId("platform-fund-confirm-to-label")).toHaveText("Your Platform address");
     const to = page.getByTestId("platform-fund-confirm-to");
     await expect(to.locator("bdi")).toHaveAttribute("title", "tdash1k9w4v7d2n8x3c5m0q6z8r2t4y6u8p0s2a4d6f8h0");
@@ -471,7 +471,7 @@ test.describe("Home", () => {
     await authorize(page);
     await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Locked, not applied");
     await expect(page.getByTestId("platform-fund-outcome-text")).toHaveText(
-      "Your 0.50000000 tDASH is locked, but adding it to Platform stopped before it was applied. Choose Finish: it adds the same locked Dash, not more.",
+      "0.50000000 tDASH isn't added yet. Choose Finish: it adds the same Dash, not more.",
     );
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("platform-fund-outcome-finish").click();
@@ -489,7 +489,7 @@ test.describe("Home", () => {
     await page.getByTestId("platform-fund-finish").click();
     await authorize(page);
     await expect(page.getByTestId("platform-fund-refusal")).toHaveText(
-      "Your 0.50000000 tDASH is locked, but adding it to Platform stopped before it was applied. Choose Finish: it adds the same locked Dash, not more.",
+      "0.50000000 tDASH isn't added yet. Choose Finish: it adds the same Dash, not more.",
     );
     await expect(page.getByTestId("platform-fund-refused-back")).toHaveCount(0);
     expect(await seriousAxeViolations(page)).toEqual([]);
@@ -532,7 +532,7 @@ test.describe("Home", () => {
     for (const id of ["platform-fund-stuck", "platform-fund-finish", "platform-fund-unfinished", "unfinished-card", "platform-card"]) await expect(page.getByTestId(id)).toHaveCount(0);
     await openTransfer(page, "coreToPlatform");
     const row = page.getByTestId("platform-fund-stuck");
-    await expect(row).toHaveText("0.00005000 tDASH was locked to add to Platform, but it's worth less than the Platform fee, so it can't be added.");
+    await expect(row).toHaveText("0.00005000 tDASH is worth less than the Platform fee, so it can't be added.");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await expect(page.getByTestId("transfer-unavailable")).toHaveCount(0);
     await page.getByTestId("transfer-amount").fill("0.5");
@@ -556,7 +556,7 @@ test.describe("Home", () => {
     await open(page, "paddr-fund-checking");
     const row = page.getByTestId("platform-fund-checking");
     await expect(row).toContainText("Checking.");
-    await expect(row).toContainText("This amount may already be on your Platform addresses. Choose Check again to confirm it. If its amount wasn't added yet, Check again tries to add it. If it still shows Checking, try again later.");
+    await expect(row).toContainText("This may already be on Platform. Choose Check again to confirm it. If not, Check again tries to add it.");
     await expect(page.getByTestId("platform-fund-finish")).toHaveText("Check again");
     await page.getByTestId("platform-fund-finish").click();
     await authorize(page);

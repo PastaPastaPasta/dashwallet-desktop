@@ -301,7 +301,7 @@ describe("export for Dash Core", () => {
 describe("Show Folder's refusals", () => {
   const err = (code: string) => ({ code, message: code, data: null });
   it("says there is no folder yet before the first automatic backup", () => {
-    expect(folderErrorText(err("app.backup_folder_missing"))).toBe("There's no backup folder yet. DashPay Desktop creates it with the first automatic backup.");
+    expect(folderErrorText(err("app.backup_folder_missing"))).toBe("No backups yet. The first automatic backup creates the folder.");
   });
   it("points to the path's copy button when the folder exists but won't open", () => {
     expect(folderErrorText(err("app.folder_open"))).toBe("The backup folder couldn't be opened. Copy its path and open it in your file manager.");

@@ -66,8 +66,8 @@ describe("t", () => {
     const parts = build<string>("Read <b>the {doc}</b> and <link>open {n}</link>.", { doc: "terms", n: 2 }, { locale: "en", isolate: false }, (tag, c) => `[${tag}:${c.join("")}]`);
     expect(parts.join("")).toBe("Read [b:the terms] and [link:open 2].");
     expect(build<string>("<b>unclosed", {}, { locale: "en", isolate: false }, (tag, c) => `[${tag}:${c.join("")}]`).join("")).toBe("[b:unclosed]");
-    const node = t.rich("settings.privacy.usernameInRequestsHint", { wallet: createElement("strong", null, "Main") });
-    expect(text(node)).toContain("payment requests of “[bdi:[strong:Main]]” show");
+    const node = t.rich("network.confirmTitle", { network: createElement("strong", null, "Main") });
+    expect(text(node)).toBe("Switch to [bdi:[strong:Main]]?");
     expect(tokenize("a {b} <c>d</c>")).toEqual([
       { kind: "text", text: "a " },
       { kind: "param", name: "b" },

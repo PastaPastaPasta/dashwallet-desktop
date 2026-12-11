@@ -198,11 +198,10 @@ test("Home: the breakdown strip never lets one pool's amount run into the next",
   await noOverflow(page);
 });
 
-test("welcome: the value in a line, the phone's name, Create and Restore at the thumb", async ({ page }) => {
+test("welcome: the title alone, the phone's name, Create and Restore at the thumb", async ({ page }) => {
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-welcome").waitFor();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Welcome to DashPay");
-  await expect(page.getByTestId("onboarding-tagline")).toBeVisible();
   await expect(page.getByTestId("onboarding-welcome-text")).toBeHidden();
   const create = (await page.getByTestId("onboarding-create").boundingBox())!;
   expect(create.y).toBeGreaterThan(page.viewportSize()!.height / 2);

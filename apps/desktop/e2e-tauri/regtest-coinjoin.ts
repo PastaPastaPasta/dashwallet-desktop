@@ -1,6 +1,6 @@
 // U-06 acceptance (ROADMAP U-06, D12): mixing starts and stops from the UI on the real engine.
 // tauri-driver drives the production renderer on a dashd regtest chain with no masternodes, so a
-// running mixer waits for them (S5 "Paused", Core's "No Masternodes detected."); the rounds
+// running mixer waits for them (S5 "Paused", Core's "Looking for a masternode to mix with…"); the rounds
 // themselves are the regtest `coinjoin` suite's (dwd_coinjoin_client.py), on the same engine calls.
 //
 // Flow: dashd regtest, 101 blocks to its miner → dwcli makes an encrypted vault and a wallet →

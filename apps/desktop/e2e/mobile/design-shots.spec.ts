@@ -2,30 +2,44 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureUrl, type Theme } from "../helpers";
-import { fromMore, settle, tab } from "./phone";
+import { fromMore, protectWallet, settle, tab } from "./phone";
 
 // The phone shell, Home, Activity and the shared primitives in every state they show, written as
-// PNGs for design review: DW_DESIGN_SHOTS=<dir> writes <dir>/{light,dark,360,inset}/NN-name.png.
-// `inset` is an iPhone 17 frame (402×874) with its safe areas (top 62, bottom 34) through the
-// fixture's `&safeTop=&safeBottom=` switch. Without DW_DESIGN_SHOTS the spec walks the light set.
+// PNGs for design review: DW_DESIGN_SHOTS=<dir> writes <dir>/<variant>/NN-name.png. `inset` and
+// `inset-dark` are an iPhone 17 frame (402×874) with its safe areas (top 62, bottom 34) through the
+// fixture's `&safeTop=&safeBottom=` switch, `android` and `android-dark` a Pixel frame (360×800,
+// top 38, bottom 22), each with a drawn status bar and home indicator, the size the official
+// wallets' screenshots are compared at; `se` an iPhone SE (375×667, top 20, no home indicator).
+// DW_SHOT_VARIANTS=a,b shoots only those. Without
+// DW_DESIGN_SHOTS the spec walks the light set.
 
 const OUT = process.env.DW_DESIGN_SHOTS;
 
-type Variant = { dir: string; theme: Theme; width: number; height: number; extra: string };
+type Variant = { dir: string; theme: Theme; width: number; height: number; extra: string; frame?: "ios" | "android" };
 const LIGHT: Variant = { dir: "light", theme: "light", width: 390, height: 844, extra: "&device=ios" };
-const VARIANTS: Variant[] = OUT
-  ? [
-      LIGHT,
-      { ...LIGHT, dir: "dark", theme: "dark" },
-      { dir: "360", theme: "light", width: 360, height: 740, extra: "&device=android&safeBottom=16" },
-      { dir: "inset", theme: "light", width: 402, height: 874, extra: "&device=ios&safeTop=62&safeBottom=34" },
-    ]
-  : [LIGHT];
+const INSET: Variant = { dir: "inset", theme: "light", width: 402, height: 874, extra: "&device=ios&safeTop=62&safeBottom=34", frame: "ios" };
+const ANDROID: Variant = { dir: "android", theme: "light", width: 360, height: 800, extra: "&device=android&safeTop=38&safeBottom=22", frame: "android" };
+const ALL: Variant[] = [
+  LIGHT,
+  { ...LIGHT, dir: "dark", theme: "dark" },
+  { dir: "360", theme: "light", width: 360, height: 740, extra: "&device=android&safeBottom=16" },
+  INSET,
+  { ...INSET, dir: "inset-dark", theme: "dark" },
+  ANDROID,
+  { ...ANDROID, dir: "android-dark", theme: "dark" },
+  { dir: "se", theme: "light", width: 375, height: 667, extra: "&device=ios&safeTop=20" },
+];
+const VARIANTS: Variant[] = OUT ? ALL.filter((v) => !process.env.DW_SHOT_VARIANTS || process.env.DW_SHOT_VARIANTS.split(",").includes(v.dir)) : [LIGHT];
 
 /** `instant`: shoot as soon as `go` returns (a toast leaves after 1.5 s). */
-type Shot = { name: string; scenario?: string; instant?: boolean; go: (page: Page) => Promise<void> };
+type Shot = { name: string; scenario?: string; extra?: string; instant?: boolean; go: (page: Page) => Promise<void> };
 
 const home = async (p: Page) => void (await p.getByTestId("hero").waitFor());
+const toPhrase = async (p: Page) => {
+  await p.getByTestId("onboarding-create").tap();
+  await protectWallet(p);
+  await p.getByTestId("onboarding-showPhrase").waitFor();
+};
 
 const SHOTS: Shot[] = [
   { name: "01-home-new-syncing", scenario: "empty-syncing", go: home },
@@ -161,20 +175,60 @@ const SHOTS: Shot[] = [
       await p.getByTestId("shortcut-editor").waitFor();
     },
   },
+  { name: "29-welcome", scenario: "no-wallet", go: async (p) => void (await p.getByTestId("onboarding-welcome").waitFor()) },
+  {
+    name: "30-protect",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await p.getByTestId("onboarding-create").tap();
+      await p.getByTestId("onboarding-device-lock").waitFor();
+    },
+  },
+  {
+    name: "31-lock",
+    scenario: "locked",
+    go: async (p) => void (await p.getByTestId("lock-screen").waitFor()),
+  },
+  { name: "32-phrase", scenario: "no-wallet", go: toPhrase },
+  {
+    name: "33-verify",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await toPhrase(p);
+      await p.getByTestId("onboarding-written-down").check();
+      await p.getByTestId("onboarding-phrase-continue").tap();
+      await p.getByTestId("onboarding-verifyPhrase").waitFor();
+    },
+  },
+  { name: "34-restore", scenario: "no-wallet", go: async (p) => void (await p.getByTestId("onboarding-restore").tap(), await p.getByTestId("restore-input").waitFor()) },
+  { name: "35-more-join", scenario: "fiat", go: async (p) => void (await tab(p, "more"), await p.getByTestId("page-more").waitFor()) },
+  { name: "36-lock-passphrase", scenario: "fiat", extra: "&unlock=passphrase", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-field").waitFor()) },
+  { name: "37-lock-cancelled", scenario: "funded", extra: "&prompt=cancel", go: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-error").filter({ hasText: /./ }).waitFor()) },
 ];
 
-/** An iPhone status bar over the inset shots (the shell draws none in a browser), in the colour
- * the page under it asks for: white on Home's band or in the dark theme, black otherwise. */
-async function statusBar(page: Page, theme: Theme) {
-  await page.evaluate((dark) => {
+/** A phone's status bar and home indicator over the framed shots (the shell draws none in a
+ * browser), in the colour the page under it asks for: white on Home's band or in the dark theme,
+ * black otherwise. */
+async function statusBar(page: Page, theme: Theme, frame: "ios" | "android") {
+  await page.evaluate(([dark, os]) => {
     const hero = !!document.querySelector('.compact-topbar[data-hero]') && !document.querySelector('.sheet, .wallet-menu');
     const ink = hero || dark ? "#fff" : "#000";
     const bar = document.createElement("div");
     bar.setAttribute("aria-hidden", "true");
     bar.style.cssText = `position:fixed;inset:0 0 auto;height:54px;z-index:99999;pointer-events:none;display:flex;align-items:center;justify-content:space-between;padding:6px 34px 0 50px;box-sizing:border-box;color:${ink};font:600 17px/1 -apple-system,Inter,sans-serif`;
-    bar.innerHTML = `<span>9:41</span><svg width="78" height="13" viewBox="0 0 78 13" fill="${ink}"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="6" width="3" height="6" rx="1"/><rect x="10" y="3.5" width="3" height="8.5" rx="1"/><rect x="15" y="1" width="3" height="11" rx="1"/><path d="M30 3.2a8.6 8.6 0 0 1 11.6 0l-1.3 1.4a6.7 6.7 0 0 0-9 0ZM32.6 6a4.9 4.9 0 0 1 6.4 0l-1.3 1.4a3 3 0 0 0-3.8 0ZM35.8 11.6l-1.7-1.8a2.4 2.4 0 0 1 3.4 0Z"/><rect x="50" y="0.5" width="24" height="12" rx="3.5" fill="none" stroke="${ink}" stroke-opacity=".4"/><rect x="52" y="2.5" width="18" height="8" rx="2"/><rect x="75" y="4.5" width="1.6" height="4" rx=".8" fill-opacity=".4"/></svg>`;
+    if (os === "android") {
+      bar.style.height = "38px";
+      bar.style.padding = "2px 22px 0 22px";
+      bar.style.font = "500 14px/1 Roboto,Inter,sans-serif";
+    }
+    const indicator = document.createElement("div");
+    indicator.setAttribute("aria-hidden", "true");
+    const inkBottom = dark ? "#fff" : "#000";
+    indicator.style.cssText = `position:fixed;left:50%;bottom:8px;width:${os === "ios" ? 140 : 108}px;height:${os === "ios" ? 5 : 4}px;border-radius:3px;transform:translateX(-50%);z-index:99999;pointer-events:none;background:${inkBottom};opacity:.85`;
+    document.body.append(indicator);
+    bar.innerHTML = `<span>${os === "ios" ? "9:41" : "8:21"}</span><svg width="78" height="13" viewBox="0 0 78 13" fill="${ink}"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="6" width="3" height="6" rx="1"/><rect x="10" y="3.5" width="3" height="8.5" rx="1"/><rect x="15" y="1" width="3" height="11" rx="1"/><path d="M30 3.2a8.6 8.6 0 0 1 11.6 0l-1.3 1.4a6.7 6.7 0 0 0-9 0ZM32.6 6a4.9 4.9 0 0 1 6.4 0l-1.3 1.4a3 3 0 0 0-3.8 0ZM35.8 11.6l-1.7-1.8a2.4 2.4 0 0 1 3.4 0Z"/><rect x="50" y="0.5" width="24" height="12" rx="3.5" fill="none" stroke="${ink}" stroke-opacity=".4"/><rect x="52" y="2.5" width="18" height="8" rx="2"/><rect x="75" y="4.5" width="1.6" height="4" rx=".8" fill-opacity=".4"/></svg>`;
     document.body.append(bar);
-  }, theme === "dark");
+  }, [theme === "dark", frame] as const);
 }
 
 for (const v of VARIANTS) {
@@ -183,7 +237,7 @@ for (const v of VARIANTS) {
     for (const shot of SHOTS) {
       test(shot.name, async ({ page }, info) => {
         test.skip(!!OUT && info.project.name !== (process.env.DW_SHOT_PROJECT ?? "iphone-webkit"), "one project takes the shots");
-        await page.goto(fixtureUrl(shot.scenario ?? "funded", v.theme, v.extra));
+        await page.goto(fixtureUrl(shot.scenario ?? "funded", v.theme, v.extra + (shot.extra ?? "")));
         // A base revision without the inset switch gets the same insets the way the shell sets them.
         if (process.env.DW_INJECT_INSETS) {
           const top = /safeTop=(\d+)/.exec(v.extra)?.[1];
@@ -202,7 +256,7 @@ for (const v of VARIANTS) {
           await page.waitForTimeout(150);
         }
         if (OUT) {
-          if (v.dir === "inset") await statusBar(page, v.theme);
+          if (v.frame) await statusBar(page, v.theme, v.frame);
           const dir = join(OUT, v.dir);
           mkdirSync(dir, { recursive: true });
           await page.screenshot({ path: join(dir, `${shot.name}.png`) });
