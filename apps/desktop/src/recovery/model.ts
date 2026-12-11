@@ -1,7 +1,7 @@
-// Unfinished transfers on Home (engine `unfinished_transfers` / `finish_transfer`): Core → Shielded
-// and "Add from Dash wallet" locks a wallet restore read back from the chain, which Platform is not
-// known to have applied.
-// The Home card's view (which copy and actions, if any), the sheet's rows, and the model that
+// Transfers a restore found (engine `unfinished_transfers` / `finish_transfer`): Core → Shielded and
+// "Add from Dash wallet" locks a wallet restore read back from the chain, which Platform is not known
+// to have applied. They are pending on their balance row.
+// A balance sheet's view and Home's attention line (which copy and actions, if any), the Details rows, and the model that
 // finishes them: one lock under a one-duff grant, or all of them with Repair's "Finish transfers".
 // Only a proved apply finishes a lock; "checking" means it may already be in the balance.
 
@@ -33,38 +33,12 @@ export type RecoveryApi = Pick<
   | "unlockMixingOnly"
 >;
 
-/** The destinations of a set of locks: one kind, or both. */
-export type LockKinds = LockKind | "mixed";
-
-export const lockKinds = (locks: readonly { kind: LockKind }[]): LockKinds => {
-  const kinds = new Set(locks.map((l) => l.kind));
-  return kinds.size > 1 ? "mixed" : kinds.has("platformAddress") ? "platformAddress" : "shielded";
-};
-
 export const RECOVERY_COPY = {
-  get title() {
-    return t("onboarding.unfinished.title");
-  },
-  one: (amount: string, kind: LockKind = "shielded") =>
-    kind === "platformAddress" ? t("onboarding.unfinished.oneToPlatformAddress", { amount }) : t("onboarding.unfinished.oneToShielded", { amount }),
-  several: (n: number, total: string, kinds: LockKinds = "shielded") =>
-    kinds === "mixed"
-      ? t("onboarding.unfinished.severalMixed", { count: n, total })
-      : kinds === "platformAddress"
-        ? t("onboarding.unfinished.severalToPlatformAddress", { count: n, total })
-        : t("onboarding.unfinished.severalToShielded", { count: n, total }),
   get running() {
     return t("onboarding.unfinished.running");
   },
   /** Restored transfers whose check with the network got no answer: Check again is their way out. */
-  unchecked: (n: number) => t("onboarding.unfinished.unchecked", { count: n }),
-  /** While the wallet checks restored transfers with the network in the background. */
-  get verifying() {
-    return t("onboarding.unfinished.verifying");
-  },
-  /** A finish from the card that Platform proved: the lock's own amount, less the fee. */
-  added: (amount: string, kind: LockKind = "shielded") =>
-    kind === "platformAddress" ? t("onboarding.unfinished.addedPlatformAddress", { amount }) : t("onboarding.unfinished.addedShielded", { amount }),
+  unchecked: (n: number) => t("onboarding.unfinished.uncheckedLine", { count: n }),
   get finish() {
     return t("onboarding.unfinished.finish");
   },
@@ -86,10 +60,9 @@ export const RECOVERY_COPY = {
   get recover() {
     return t("onboarding.unfinished.recover");
   },
-  recoverOne: (amount: string) => t("onboarding.unfinished.recoverOne", { amount }),
-  recoverSeveral: (n: number, total: string) => t("onboarding.unfinished.recoverSeveral", { count: n, total }),
-  recoverOffOne: (amount: string) => t("onboarding.unfinished.recoverOffOne", { amount }),
-  recoverOffSeveral: (n: number, total: string) => t("onboarding.unfinished.recoverOffSeveral", { count: n, total }),
+  /** What is left on transfers to Shielded that Platform refused. */
+  leftOne: (amount: string) => t("onboarding.unfinished.leftOne", { amount }),
+  leftSeveral: (n: number, total: string) => t("onboarding.unfinished.leftSeveral", { count: n, total }),
   recoverConfirm: {
     get title() {
       return t("onboarding.unfinished.recoverConfirm.title");
@@ -104,11 +77,7 @@ export const RECOVERY_COPY = {
   },
   sheet: {
     get title() {
-      return t("onboarding.unfinished.sheet.title");
-    },
-    intro: (kinds: LockKinds = "shielded") => (kinds === "shielded" ? t("onboarding.unfinished.sheet.introShielded") : t("onboarding.unfinished.sheet.introOther")),
-    get footer() {
-      return t("onboarding.unfinished.sheet.footer");
+      return t("onboarding.unfinished.sheet.pendingTitle");
     },
     get introRecover() {
       return t("onboarding.unfinished.sheet.introRecover");
@@ -155,16 +124,6 @@ export const RECOVERY_COPY = {
 } as const;
 
 export type CardAction = "finish" | "finishAll" | "checkAgain" | "recover" | "details" | "retry" | "dismiss";
-
-export interface CardView {
-  kind: "running" | "failed" | "ready" | "verifying" | "checking" | "recoverable" | "done";
-  text: string;
-  /** The result line of the last Finish all, shown above the rest. */
-  note: string | null;
-  actions: CardAction[];
-  /** The lock "Finish" or "Recover" is for. */
-  lock: UnfinishedLock | null;
-}
 
 type Action =
   | { kind: "finish"; lock: UnfinishedLock }
@@ -214,7 +173,8 @@ export type RecoveryState =
   | { kind: "idle" }
   | { kind: "running" }
   | { kind: "failed"; error: unknown; retry: Action }
-  | { kind: "done"; text: string };
+  /** `recover`: a recover's note, which Home's Recover line says in place of its own. */
+  | { kind: "done"; text: string; recover?: boolean };
 
 /** What happened to one lock in this session. */
 export type RowResult = LockFinish;
@@ -236,66 +196,102 @@ export function failureStale(state: RecoveryState, data: UnfinishedTransfers | n
   return locks !== null && !locks.some((l) => data.locks.some((x) => lockKey(x) === lockKey(l)));
 }
 
-/** The Home card, `null` for none. It shows when the list is read and complete and holds a restored
- * lock that is ready or checking, and while a finish from the card runs, failed or reported. Its
- * Finish all (`finish_asset_locks`) tries the ready locks and the restored checking ones (Platform
- * refuses one it already used); the card's count and total name the ready ones. While
- * the engine checks restored transfers in the background (`checking`), a checking lock may not have
- * been read yet: the card says only that it is checking, with no count and no action. Once the check
- * ended, a checking lock is one the network gave no answer for. */
-export function cardView(
+/** A restore's transfers on their way, pending on their balance row: ready to finish, waiting for
+ * the network, or still being checked in the background. One whose check got no answer, and a refused
+ * one, ask for attention instead (`attentionView`). */
+export function restoredPending(data: UnfinishedTransfers | null | undefined): UnfinishedLock[] {
+  if (!data?.complete) return [];
+  return restoredOf(data).filter((l) => !partlyUsed(l) && (l.state === "ready" || l.state === "confirming" || (l.state === "checking" && data.checking)));
+}
+
+/** The balance a lock's transfer goes to. */
+export const lockPool = (kind: LockKind): "shielded" | "platform" => (kind === "platformAddress" ? "platform" : "shielded");
+
+export interface PendingView {
+  /** The restored locks to this pool. */
+  locks: UnfinishedLock[];
+  /** Those the network gave no answer for: Check again reads them. */
+  unanswered: UnfinishedLock[];
+  /** A line under them: Finishing…, a result, or a refusal. */
+  line: { text: string; problem: boolean } | null;
+  actions: CardAction[];
+  /** The lock "Finish" is for. */
+  lock: UnfinishedLock | null;
+}
+
+/** A balance's sheet: the restore's transfers to `pool` (on their way, and those the network gave no
+ * answer for), with Finish for one that is ready (Finish all for several), Check again for unanswered
+ * ones, Details where several are, and the model's state. `null` when there is nothing to say. */
+export function pendingView(
+  data: UnfinishedTransfers | null | undefined,
+  state: RecoveryState,
+  pool: "shielded" | "platform",
+  errorText: (e: unknown) => string,
+): PendingView | null {
+  const all = (data?.complete ? restoredOf(data) : []).filter((l) => lockPool(l.kind) === pool);
+  const locks = all.filter((l) => !partlyUsed(l) && (l.state === "ready" || l.state === "confirming" || l.state === "checking"));
+  const ready = locks.filter((l) => l.state === "ready");
+  const unanswered = data?.checking ? [] : locks.filter((l) => l.state === "checking");
+  const line =
+    state.kind === "running"
+      ? { text: RECOVERY_COPY.running, problem: false }
+      : state.kind === "failed" && !failureStale(state, data)
+        ? { text: errorText(state.error), problem: true }
+        : state.kind === "done"
+          ? { text: state.text, problem: false }
+          : null;
+  // Details lists every restored row of this balance, refused ones too.
+  const details: CardAction[] = all.length > 1 ? ["details"] : [];
+  if (locks.length === 0 && line === null && details.length === 0) return null;
+  const actions: CardAction[] =
+    state.kind === "running" ? [] : state.kind === "failed" && line ? ["retry", "dismiss"] : ready.length === 1 ? ["finish", ...details] : ready.length > 1 ? ["finishAll", "details"] : unanswered.length > 0 ? ["checkAgain", ...details] : details;
+  if (state.kind === "done") actions.push("dismiss");
+  return { locks, unanswered, line, actions, lock: ready.length === 1 ? ready[0] : null };
+}
+
+export interface AttentionView {
+  kind: "failed" | "checking" | "recoverable";
+  text: string;
+  action: CardAction;
+  /** The lock "Recover" is for. */
+  lock: UnfinishedLock | null;
+}
+
+/** Home's one line for a restore's transfers that need the user: a finish that failed (Retry), checks
+ * the network gave no answer for (Check again), a refused transfer with something left (Recover, or
+ * Details where several are, or on mainnet where this version does not recover). `null` for none. */
+export function attentionView(
   data: UnfinishedTransfers | null | undefined,
   state: RecoveryState,
   duffs: (d: number) => string,
   errorText: (e: unknown) => string,
   mainnet = false,
-): CardView | null {
-  if (state.kind === "running") return { kind: "running", text: RECOVERY_COPY.running, note: null, actions: [], lock: null };
-  if (state.kind === "failed" && !failureStale(state, data)) return { kind: "failed", text: errorText(state.error), note: null, actions: ["retry", "dismiss"], lock: null };
-  const note = state.kind === "done" ? state.text : null;
+): AttentionView | null {
+  if (state.kind === "failed" && !failureStale(state, data)) return { kind: "failed", text: errorText(state.error), action: "retry", lock: null };
   const restored = data?.complete ? restoredOf(data) : [];
-  const ready = restored.filter((l) => l.state === "ready");
-  const checking = restored.filter((l) => l.state === "checking");
-  const details: CardAction[] = restored.length > 1 ? ["details"] : [];
-  if (ready.length === 1) return { kind: "ready", text: RECOVERY_COPY.one(duffs(ready[0].duffs), ready[0].kind), note, actions: ["finish", ...details], lock: ready[0] };
-  if (ready.length > 1) {
-    const total = ready.reduce((n, l) => n + l.duffs, 0);
-    return { kind: "ready", text: RECOVERY_COPY.several(ready.length, duffs(total), lockKinds(ready)), note, actions: ["finishAll", "details"], lock: null };
-  }
-  if (checking.length > 0 && data?.checking) return { kind: "verifying", text: RECOVERY_COPY.verifying, note, actions: [], lock: null };
-  if (checking.length > 0) return { kind: "checking", text: RECOVERY_COPY.unchecked(checking.length), note, actions: ["checkAgain", "details"], lock: null };
+  const checking = restored.filter((l) => !partlyUsed(l) && l.state === "checking");
+  if (checking.length > 0 && !data?.checking) return { kind: "checking", text: RECOVERY_COPY.unchecked(checking.length), action: "checkAgain", lock: null };
   const recoverable = restored.filter(partlyUsed).filter((l) => l.state === "recoverable");
-  if (recoverable.length === 1) {
-    const [lock] = recoverable;
-    const amount = duffs(creditsToDuffs(lock.remainingCredits));
-    // Off on mainnet in this version: no Recover anywhere.
-    if (mainnet) return { kind: "recoverable", text: RECOVERY_COPY.recoverOffOne(amount), note, actions: details, lock: null };
-    return { kind: "recoverable", text: RECOVERY_COPY.recoverOne(amount), note, actions: ["recover", ...details], lock };
-  }
-  if (recoverable.length > 1) {
-    const total = duffs(creditsToDuffs(String(recoverable.reduce((n, l) => n + BigInt(l.remainingCredits), 0n))));
-    const text = mainnet ? RECOVERY_COPY.recoverOffSeveral(recoverable.length, total) : RECOVERY_COPY.recoverSeveral(recoverable.length, total);
-    return { kind: "recoverable", text, note, actions: ["details"], lock: null };
-  }
-  return note === null ? null : { kind: "done", text: note, note: null, actions: ["dismiss"], lock: null };
+  if (recoverable.length === 0) return null;
+  const total = duffs(creditsToDuffs(String(recoverable.reduce((n, l) => n + BigInt(l.remainingCredits), 0n))));
+  // A recover that moved nothing says why in place of the line, its Recover kept.
+  const text = state.kind === "done" && state.recover ? state.text : recoverable.length === 1 ? RECOVERY_COPY.leftOne(total) : RECOVERY_COPY.leftSeveral(recoverable.length, total);
+  // Off on mainnet in this version: no Recover anywhere.
+  const one = recoverable.length === 1 && !mainnet;
+  return { kind: "recoverable", text, action: one ? "recover" : "details", lock: one ? recoverable[0] : null };
 }
 
-/** The sheet's intro and footer lines, finishable rows' first: a refused transfer to Shielded never
- * gets the finish lines, and on mainnet no recover footer. */
+/** The sheet's lines for refused transfers to Shielded (what Platform charged, what Recover costs); a
+ * transfer on its way needs none. On mainnet no recover footer. */
 export interface SheetLine {
-  kind: "finish" | "recover";
+  kind: "recover";
   text: string;
 }
 
 export function sheetCopy(locks: readonly UnfinishedLock[], mainnet: boolean): { intros: SheetLine[]; footers: SheetLine[] } {
   const refused = locks.filter(partlyUsed);
-  const finishable = locks.filter((l) => !partlyUsed(l));
   const intros: SheetLine[] = [];
   const footers: SheetLine[] = [];
-  if (finishable.length > 0) {
-    intros.push({ kind: "finish", text: RECOVERY_COPY.sheet.intro(lockKinds(finishable)) });
-    footers.push({ kind: "finish", text: RECOVERY_COPY.sheet.footer });
-  }
   if (refused.length > 0) {
     intros.push({ kind: "recover", text: mainnet ? RECOVERY_COPY.sheet.introRecoverOff : RECOVERY_COPY.sheet.introRecover });
     if (!mainnet) footers.push({ kind: "recover", text: RECOVERY_COPY.sheet.footerRecover });
@@ -354,8 +350,6 @@ export class RecoveryModel extends Model {
   /** The recover waiting for the user's confirmation. */
   asking: RecoverAsk | null = null;
   readonly grants: GrantModel;
-  /** How the card formats an amount, for a finish's done line; set by the card. */
-  duffs: ((d: number) => string) | null = null;
   /** A Finish's call has been pending for a second. */
   readonly preparing = new Preparing(() => this.changed());
 
@@ -411,13 +405,13 @@ export class RecoveryModel extends Model {
     }
     if (quote?.kind === "finished") {
       notifySettled();
-      return this.#set({ kind: "done", text: RECOVERY_COPY.sheet.recoverFinished });
+      return this.#set({ kind: "done", text: RECOVERY_COPY.sheet.recoverFinished, recover: true });
     }
     const note: RecoverNote = quote?.kind === "tooSmall" ? { kind: "tooSmall", credits: quote.credits } : quote?.kind === "notApplied" ? refusalNote(quote.error) : { kind: "failed" };
     this.notes.set(key, note);
     // The quote may have changed what is listed (a fresh too-small value).
     if (note.kind === "tooSmall") notifySettled();
-    this.#set({ kind: "done", text: recoverNoteText(note, duffs) });
+    this.#set({ kind: "done", text: recoverNoteText(note, duffs), recover: true });
   }
 
   /** The user confirmed: the recover runs under a grant of exactly the quoted credits. */
@@ -487,9 +481,9 @@ export class RecoveryModel extends Model {
       this.results.set(lockKey(lock), { lock, result: got.value });
       if (got.value.kind === "notApplied") return { kind: "failed", error: engineError(got.value.error), retry: action };
     }
+    // An applied lock leaves the list: the balance says it, no line does.
     const only = locks.length === 1 ? this.results.get(lockKey(locks[0]))?.result : undefined;
-    if (only?.kind === "reportedUsed") return { kind: "done", text: RECOVERY_COPY.sheet.done.reportedUsed };
-    return only?.kind === "applied" && this.duffs ? { kind: "done", text: RECOVERY_COPY.added(this.duffs(locks[0].duffs), locks[0].kind) } : { kind: "idle" };
+    return only?.kind === "reportedUsed" ? { kind: "done", text: RECOVERY_COPY.sheet.done.reportedUsed } : { kind: "idle" };
   }
 
   async #recover({ lock, credits }: RecoverAsk, since: number, started: () => void, touchedPlatform: () => void): Promise<RecoveryState> {
@@ -509,11 +503,11 @@ export class RecoveryModel extends Model {
       // Checking may have gone through; a refusal before the signature did not.
       const note: RecoverNote = got.value.kind === "notApplied" ? refusalNote(got.value.error) : { kind: "checking" };
       this.notes.set(key, note);
-      return { kind: "done", text: recoverNoteText(note, String) };
+      return { kind: "done", text: recoverNoteText(note, String), recover: true };
     } catch (error) {
       const note: RecoverNote = isAppError(error) ? refusalNote(error.code) : { kind: "failed" };
       this.notes.set(key, note);
-      return { kind: "done", text: recoverNoteText(note, String) };
+      return { kind: "done", text: recoverNoteText(note, String), recover: true };
     }
   }
 

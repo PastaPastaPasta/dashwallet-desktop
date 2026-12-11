@@ -109,6 +109,10 @@ export interface PlatformWorld {
   nextSend: SendResult;
   /** What the next "Add from Dash wallet" comes to. */
   nextFund: FundResult;
+  /** An add left waiting for its proof gets it this long after (ms): it turns ready. */
+  fundProofAfterMs?: number;
+  /** When each waiting add gets its proof (ms since the epoch). */
+  fundProofDue?: Record<string, number>;
   /** What the next top-up of an identity from these addresses comes to: done, unanswered
    * (`pending`), failed by height and able to land still (`held`), or never executing (`failed`). */
   nextTopUp: "done" | "pending" | "held" | "failed";
@@ -1031,6 +1035,7 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
         return { txid, state: { kind: "applied", credits: q.credits } };
       case "proofWaiting":
         p.funds = [...p.funds, { txid, duffs, proved: false, consumptionUnknown: false, state: "confirming" }];
+        if (p.fundProofAfterMs !== undefined) p.fundProofDue = { ...p.fundProofDue, [txid]: Date.now() + p.fundProofAfterMs };
         return { txid, state: { kind: "proofWaiting" } };
       case "checking":
         p.funds = [...p.funds, { txid, duffs, proved: true, consumptionUnknown: true, state: "checking" }];
@@ -1045,7 +1050,11 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
   },
   pending_platform_funds: ({ walletId }: { walletId: string }, { world }: Ctx): PendingPlatformFund[] => {
     wallet(world, walletId);
-    return platformOf(world, "pending_platform_funds").funds;
+    const p = platformOf(world, "pending_platform_funds");
+    const due = p.fundProofDue ?? {};
+    const landed = (f: PendingPlatformFund) => f.state === "confirming" && due[f.txid] !== undefined && Date.now() >= due[f.txid];
+    if (p.funds.some(landed)) p.funds = p.funds.map((f) => (landed(f) ? { ...f, proved: true, state: "ready" } : f));
+    return p.funds;
   },
   resume_platform_fund: ({ walletId, txid, grant }: { walletId: string; txid: string; grant: string }, { world, moveStage }: Ctx): PlatformFundOutcome => {
     wallet(world, walletId);

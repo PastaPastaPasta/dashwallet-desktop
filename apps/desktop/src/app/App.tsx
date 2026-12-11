@@ -26,6 +26,7 @@ import { ForgotPassphraseSheet } from "../screens/ForgotPassphrase";
 import { LockScreen, UnlockSheet } from "../screens/LockScreen";
 import { Onboarding } from "../screens/Onboarding";
 import { Overview } from "../screens/Overview";
+import { PendingTransfersDriver } from "../screens/UnfinishedTransfersCard";
 import { PreReleaseNotice } from "../screens/PreReleaseNotice";
 import { StorageInUseScreen, StoreNotPrivateScreen, StoreRefusalScreen, StoreRestoreScreen, StoreRetryScreen } from "../screens/StoreRefusal";
 import { ReceivePage } from "../screens/Receive";
@@ -287,6 +288,8 @@ function WalletChrome({
     );
   return (
     <>
+      {/* The wallet finishes its transfers on their way, whatever screen shows. */}
+      {wallet && <PendingTransfersDriver key={wallet.walletId} walletId={wallet.walletId} />}
       {/* Behind a sheet the shell takes no focus and is hidden from assistive tech. */}
       <div className="app-chrome" inert={inert}>
         <SheetLayer.Provider value={layer}>

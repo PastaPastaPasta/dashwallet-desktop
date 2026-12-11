@@ -1,6 +1,6 @@
 // "Add from Dash wallet" (platform/fund.ts): the quote's confirmation, progress and outcome, which
-// Transfer shows after its form (TransferSheet.tsx). Home's Unfinished transfers card
-// (UnfinishedTransfersCard.tsx) lists the locks that were not applied yet.
+// Transfer shows after its form (TransferSheet.tsx). A lock not applied yet is pending on Platform's
+// balance row (UnfinishedTransfersCard.tsx).
 
 import { useId, useRef } from "react";
 import type { NetworkInfo, PendingPlatformFund, PlatformFundQuote } from "../api/generated/types";

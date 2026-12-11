@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, openTransfer, platformMoveWhy, trackPageErrors } from "./helpers";
+import { authorize, finishFromBalance, fixtureUrl, openTransfer, pendingCaption, platformMoveWhy, trackPageErrors } from "./helpers";
 
 // 0.2 X1b slice 1 on the fixture backend: Receive on Platform, and Pay ▸ To an address paying a
 // Platform address from the Platform balance (quote with the fee bound, Max, confirm, outcomes,
@@ -457,7 +457,7 @@ test.describe("Home", () => {
     await expect(page.getByTestId("platform-fund-body")).toContainText("New balance");
     await page.getByTestId("platform-fund-done").click();
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
-    await expect(page.getByTestId("platform-fund-finish")).toHaveCount(0);
+    await expect(pendingCaption(page, "platform")).not.toHaveText(/pending/);
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_fund").length)).toBe(1);
     expect(errors).toEqual([]);
   });
@@ -469,7 +469,7 @@ test.describe("Home", () => {
     await page.getByTestId("transfer-continue").click();
     await page.getByTestId("platform-fund-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Locked, not applied");
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Not added yet");
     await expect(page.getByTestId("platform-fund-outcome-text")).toHaveText(
       "0.50000000 tDASH isn't added yet. Choose Finish: it adds the same Dash, not more.",
     );
@@ -478,7 +478,7 @@ test.describe("Home", () => {
     await authorize(page);
     await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
     await page.getByTestId("platform-fund-done").click();
-    await expect(page.getByTestId("platform-fund-unfinished")).toHaveCount(0);
+    await expect(pendingCaption(page, "platform")).not.toHaveText(/pending/);
     const calls = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_fund" || c === "resume_platform_fund"));
     expect(calls).toEqual(["platform_fund", "resume_platform_fund"]);
     expect(errors).toEqual([]);
@@ -486,7 +486,7 @@ test.describe("Home", () => {
 
   test("a Finish refused before its apply offers Finish on the same lock again", async ({ page }) => {
     const errors = await open(page, "paddr-fund-resume-ended");
-    await page.getByTestId("platform-fund-finish").click();
+    await finishFromBalance(page, "platform");
     await authorize(page);
     await expect(page.getByTestId("platform-fund-refusal")).toHaveText(
       "0.50000000 tDASH isn't added yet. Choose Finish: it adds the same Dash, not more.",
@@ -497,7 +497,7 @@ test.describe("Home", () => {
     await authorize(page);
     await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
     await page.getByTestId("platform-fund-done").click();
-    await expect(page.getByTestId("platform-fund-unfinished")).toHaveCount(0);
+    await expect(pendingCaption(page, "platform")).not.toHaveText(/pending/);
     const calls = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_fund" || c === "resume_platform_fund"));
     expect(calls).toEqual(["resume_platform_fund", "resume_platform_fund"]);
     expect(errors).toEqual([]);
@@ -514,22 +514,31 @@ test.describe("Home", () => {
     expect(errors).toEqual([]);
   });
 
-  test("a lock waiting for its proof stays as Pending: Finish applies it", async ({ page }) => {
+  test("a lock waiting for its proof is pending on Platform's row, with no card and no Finish", async ({ page }) => {
     const errors = await open(page, "paddr-fund-proof-waiting");
-    await expect(page.getByTestId("platform-fund-unfinished")).toContainText("was locked to add to Platform and is not applied yet.");
-    await expect(page.getByTestId("platform-fund-finish")).toHaveText("Finish");
-    await page.getByTestId("platform-fund-finish").click();
+    await expect(pendingCaption(page, "platform")).toHaveText(/pending$/);
+    await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
+    await page.getByTestId("breakdown-platform").click();
+    await expect(page.getByTestId("pending-row")).toHaveAttribute("data-state", "pending");
+    await expect(page.getByTestId("pending-finish")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("an add ready to finish where every payment asks: the Platform sheet's Finish applies it", async ({ page }) => {
+    const errors = await open(page, "home-pending-fund-ask");
+    await expect(pendingCaption(page, "platform")).toHaveText(/pending$/);
+    await finishFromBalance(page, "platform");
     await authorize(page);
     await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
     await page.getByTestId("platform-fund-done").click();
-    await expect(page.getByTestId("platform-fund-unfinished")).toHaveCount(0);
+    await expect(pendingCaption(page, "platform")).not.toHaveText(/pending/);
     expect(errors).toEqual([]);
   });
 
   test("a lock below the Platform fee says why, has no Finish, and Add from Dash wallet still opens and quotes", async ({ page }) => {
     const errors = await open(page, "paddr-fund-too-small");
     // Nothing to do on Home: Add from Dash wallet names the lock.
-    for (const id of ["platform-fund-stuck", "platform-fund-finish", "platform-fund-unfinished", "unfinished-card", "platform-card"]) await expect(page.getByTestId(id)).toHaveCount(0);
+    for (const id of ["platform-fund-stuck", "pending-finish", "transfer-attention", "platform-card"]) await expect(page.getByTestId(id)).toHaveCount(0);
     await openTransfer(page, "coreToPlatform");
     const row = page.getByTestId("platform-fund-stuck");
     await expect(row).toHaveText("0.00005000 tDASH is worth less than the Platform fee, so it can't be added.");
@@ -552,16 +561,15 @@ test.describe("Home", () => {
     await expect(page.getByTestId("platform-fund-go")).toBeDisabled();
   });
 
-  test("a lock that may already be applied says Checking, and Check again resumes it", async ({ page }) => {
+  test("a lock that may already be applied asks on Home in one line, and Check again resumes it", async ({ page }) => {
     await open(page, "paddr-fund-checking");
-    const row = page.getByTestId("platform-fund-checking");
-    await expect(row).toContainText("Checking.");
-    await expect(row).toContainText("This may already be on Platform. Choose Check again to confirm it. If not, Check again tries to add it.");
-    await expect(page.getByTestId("platform-fund-finish")).toHaveText("Check again");
-    await page.getByTestId("platform-fund-finish").click();
+    const row = page.getByTestId("pending-checking");
+    await expect(row).toContainText(/Can't confirm 0\.50\d* tDASH reached Platform/);
+    await expect(page.getByTestId("pending-checking-action")).toHaveText("Check again");
+    await page.getByTestId("pending-checking-action").click();
     await authorize(page);
     await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
     await page.getByTestId("platform-fund-done").click();
-    await expect(page.getByTestId("platform-fund-checking")).toHaveCount(0);
+    await expect(page.getByTestId("pending-checking")).toHaveCount(0);
   });
 });
