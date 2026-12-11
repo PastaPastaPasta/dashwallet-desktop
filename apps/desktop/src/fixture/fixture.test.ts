@@ -96,6 +96,7 @@ describe("fixture backend", () => {
       "masternodes.ts",
       "names.test.ts",
       "names.ts",
+      "notes.test.ts",
       "notifications.test.ts",
       "pane.test.ts",
       "payContact.test.ts",

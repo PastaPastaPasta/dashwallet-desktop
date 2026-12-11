@@ -40,6 +40,7 @@ describe("the compact stylesheets", () => {
   it("include every area's compact-<area>.css", () => {
     expect(FILES).toContain("compact.css");
     expect(FILES).toContain("compact-core.css");
+    expect(FILES).toContain("compact-history.css");
   });
 
   it("scopes every selector to the compact layout, so a regular window never matches one", () => {

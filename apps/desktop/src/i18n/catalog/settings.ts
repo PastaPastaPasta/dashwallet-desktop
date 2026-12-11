@@ -336,9 +336,11 @@ export const settings = {
     commandLine: "Command-line options",
     commandLineWhy: "These options are not available here yet.",
     support: {
-      open: "Contact support",
-      title: "Contact support",
-      intro: "Your report includes app diagnostics. Add any relevant log export before sending.",
+      open: "Report a problem",
+      title: "Report a problem",
+      intro: "The report says which version you run, on which network, and how sync is going. It never includes addresses, transaction IDs, names, keys or balances.",
+      /** Phones hand the report to the share sheet; a computer copies it. */
+      share: "Share report",
       type: "Report type",
       issue: "Issue",
       feature: "Feature request",

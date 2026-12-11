@@ -33,6 +33,13 @@ export const lock = {
     failed: "Could not load the receive address.",
     done: "Done",
   },
+  /** Scan a payment QR code while locked; only the payment request is kept until the unlock. */
+  scanPay: {
+    button: "Scan to pay",
+    ready: "Payment ready. Unlock to review it.",
+    discard: "Discard payment",
+    notPayment: "That QR code isn’t a payment request.",
+  },
   disabled: "Too many incorrect attempts. Restore the wallet with your recovery phrase to set a new passphrase.",
   attemptsRemaining: { one: "{count} attempt remaining", other: "{count} attempts remaining" },
   wrongPassphrase: "The passphrase entered for the wallet decryption was incorrect.",

@@ -20,6 +20,7 @@ import { Sheet } from "../components/sheet";
 import { useT, type Translate } from "../i18n";
 import { LockModel } from "../onboarding/lock";
 import { useModel } from "../onboarding/model";
+import { ScanToPay, scanPrompt, type ScanToPayState } from "./LockScanToPay";
 
 /** Re-renders with `model` and clears its wait when it runs out. */
 export function useLockTimer(model: LockModel) {
@@ -125,6 +126,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const [passphrase, setPassphrase] = useState("");
   const [shown, setShown] = useState(false);
   const [mixingOnly, setMixingOnly] = useState(false);
+  const [scan, setScan] = useState<ScanToPayState>("idle");
+  const scanned = scanPrompt(scan);
   // Face ID or the fingerprint, where the device has one: it reads the passphrase from the OS
   // keystore and unlocks with it as if typed, so the lockout and every other rule still apply.
   const biometric = walletId !== null && device.info.capabilities.biometrics;
@@ -168,7 +171,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
         <h1 id="lock-title" className="lock-title">
           {t("lock.title")}
         </h1>
-        <p className="lock-prompt">{t("lock.prompt")}</p>
+        <p className="lock-prompt" aria-live="polite" data-testid={scanned?.testId}>
+          {scanned ? t(scanned.key) : t("lock.prompt")}
+        </p>
         {mixingContinues && (
           <p className="lock-prompt" role="status" data-testid="lock-mixing-continues">
             {t("lock.mixingContinues")}
@@ -234,6 +239,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             </DashButton>
           )}
           {walletId && <QuickReceiveButton walletId={walletId} />}
+          {walletId && <ScanToPay network={network} state={scan} setState={setScan} />}
         </div>
         <LockReportNotice />
       </div>

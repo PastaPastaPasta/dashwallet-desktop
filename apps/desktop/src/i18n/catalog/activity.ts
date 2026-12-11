@@ -25,6 +25,51 @@ export const activity = {
     show: { one: "Show {count} transaction", other: "Show {count} transactions" },
     showNone: "No matches",
     done: "Done",
+    /** The tax category filter (history/taxCategory.ts), in the sheet and the window's filter row. */
+    taxCategory: "Tax category",
+    allCategories: "All categories",
+  },
+  /** The private note on a transaction, kept in the wallet and its backups. */
+  note: {
+    title: "Private note",
+    placeholder: "Add a private note",
+    save: "Save note",
+    saved: "Saved in this wallet.",
+    failed: "The note couldn’t be saved. Try again.",
+    /** A note this device kept from before notes moved into the wallet, which the wallet did not take:
+     * it holds another note for the transaction, or this one is too long. Shown as it is. */
+    earlier: "Earlier note on this device",
+    removeEarlier: "Remove earlier note",
+  },
+  /** How a transaction counts for taxes. Internal: money that only moved between this wallet's own
+   * coins (mixing, a payment to yourself). */
+  tax: {
+    title: "Tax category",
+    /** The first option: the category the transaction gets by itself; {category} is one below. */
+    automatic: "Automatic ({category})",
+    income: "Income",
+    expense: "Expense",
+    transferIn: "Transfer in",
+    transferOut: "Transfer out",
+    internal: "Internal",
+    failed: "The tax category couldn’t be saved. Try again.",
+  },
+  /** Activity ▸ Export: the file's format. */
+  export: {
+    title: "Export history",
+    intro: "Exports the transactions your filters show.",
+    format: "Format",
+    core: "Dash Core CSV",
+    coreHint: "The columns Dash Core exports: date, type, label, address, amount and ID.",
+    taxReport: "Tax report",
+    taxReportHint: "Each transaction with its tax category, fee, value when it happened and your private note.",
+    taxBit: "Tax software (TaxBit CSV)",
+    taxBitHint: "Income, expenses and transfers in the universal CSV that crypto tax services import.",
+    export: "Export",
+    exported: "Exported to {path}.",
+    /** Dash Core's CSV is written by the engine, which doesn't know tax categories. */
+    coreFiltered: "Not with the tax category filter on. Clear it to export this format.",
+    failed: "The history could not be exported. {reason}",
   },
   abandon: {
     sweepResendHint: "Use Resend to finish moving these mixed coins. They stay reserved until the move or a competing spend is locked or confirmed.",

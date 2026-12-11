@@ -3792,8 +3792,8 @@ fn opus_probe_b_pre_e0_10b_data_starts_unverified_and_is_refetched() {
     // payment-lock inputs, BL-229's governance registrations, MG-06's
     // proposals, MG-04's ProTx operations, MG-04b's shared sessions and
     // standbys, MP-01's price stamps, the requests' username choice, MG-13's
-    // withdrawals and payout barriers), which such a build never had, or the
-    // runner refuses the gap below them.
+    // withdrawals and payout barriers, the transactions' notes), which such a
+    // build never had, or the runner refuses the gap below them.
     let conn = rusqlite::Connection::open(&appdb).unwrap();
     let drop_triggers: String = conn
         .query_row(
@@ -3824,6 +3824,7 @@ fn opus_probe_b_pre_e0_10b_data_starts_unverified_and_is_refetched() {
              DROP TABLE mg_proposals;
              DROP TABLE mg_proposals_kept;
              DROP TABLE tx_fiat;
+             DROP TABLE tx_notes;
              ALTER TABLE receive_requests DROP COLUMN include_username;
              DELETE FROM refinery_schema_history WHERE version >= 2026101101;
              DELETE FROM settings_kv WHERE key = 'trust.fallback_used_at';",

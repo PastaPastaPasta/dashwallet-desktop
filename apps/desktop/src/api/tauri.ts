@@ -140,6 +140,10 @@ export class IpcBackend implements Backend {
   txDetail = cmd.txDetail;
   txDetailExtras = cmd.txDetailExtras;
   setTxLabel = cmd.setTxLabel;
+  txNotes = cmd.txNotes;
+  setTxNote = cmd.setTxNote;
+  setTxTaxCategory = cmd.setTxTaxCategory;
+  importTxNotes = cmd.importTxNotes;
   abandonTransaction = cmd.abandonTransaction;
   resendTransaction = cmd.resendTransaction;
   openTxInExplorer = cmd.openTxInExplorer;
