@@ -1298,3 +1298,17 @@
 [data-layout="compact"] .page-overview .dashpay-card .dashpay-card-line {
   margin: 0;
 }
+
+/* ------------------------------------------------------------------ the lock screen and onboarding */
+
+/* The lock screen and the welcome take Home's band: the same brand gradient, so the app opens on
+   the surface it shows next. */
+[data-layout="compact"] :is(.lock-screen, .onboarding[data-hero]) {
+  background: linear-gradient(180deg, var(--ph-hero-top), var(--dw-role-hero) 70%);
+}
+
+/* Protect your wallet: the emblem sits a settled distance under the progress, not floating in the
+   middle of the screen; the choices stay at the foot. */
+[data-layout="compact"] .onboarding-protect-art {
+  margin-top: clamp(var(--dw-space-xxl), 9vh, 88px);
+}

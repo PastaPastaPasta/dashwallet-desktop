@@ -166,6 +166,20 @@ const SHOTS: Shot[] = [
       await p.getByTestId("shortcut-editor").waitFor();
     },
   },
+  { name: "29-welcome", scenario: "no-wallet", go: async (p) => void (await p.getByTestId("onboarding-welcome").waitFor()) },
+  {
+    name: "30-protect",
+    scenario: "no-wallet",
+    go: async (p) => {
+      await p.getByTestId("onboarding-create").tap();
+      await p.getByTestId("onboarding-device-lock").waitFor();
+    },
+  },
+  {
+    name: "31-lock",
+    scenario: "locked",
+    go: async (p) => void (await p.getByTestId("lock-screen").waitFor()),
+  },
 ];
 
 /** A phone's status bar and home indicator over the framed shots (the shell draws none in a
