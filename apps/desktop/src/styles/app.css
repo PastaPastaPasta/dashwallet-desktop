@@ -677,6 +677,10 @@ select.verbatim,
   overflow-wrap: anywhere;
 }
 
+.sidebar-header > .sidebar-tooltip {
+  inset-inline-start: var(--shell-rail-width);
+}
+
 .sidebar-tooltip::before {
   position: absolute;
   inset-block: 0;

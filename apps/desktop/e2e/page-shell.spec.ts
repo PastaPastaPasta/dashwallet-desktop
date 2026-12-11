@@ -271,6 +271,23 @@ test("sidebar redesign puts the panel control in the header and keeps it under t
   expect(await toggle.boundingBox()).toEqual(before);
 });
 
+test("sidebar toggle tooltip stays reachable across the gap in both panel states", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  const toggle = page.getByTestId("sidebar-toggle");
+  const tooltip = page.getByTestId("sidebar").locator('[role="tooltip"]:visible');
+  for (const collapsed of [false, true]) {
+    await setCollapsed(page, collapsed);
+    await page.mouse.move(0, 0);
+    await toggle.hover();
+    await expect(tooltip).toHaveText(collapsed ? /^Expand sidebar/ : /^Collapse sidebar/);
+    const box = (await tooltip.boundingBox())!;
+    await page.mouse.move(box.x + 4, box.y + box.height / 2, { steps: 20 });
+    await expect(tooltip).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toHaveCount(0);
+  }
+});
+
 test("sidebar redesign keeps rail icons aligned, exposes route tooltips and retains badges and selection", async ({ page }) => {
   await page.goto(fixtureUrl("dashpay-registered", "dark"));
   const sidebar = page.getByTestId("sidebar");
