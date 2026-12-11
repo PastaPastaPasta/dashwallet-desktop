@@ -150,7 +150,8 @@ export interface UiState {
   system: ThemeName;
 }
 
-/** dw-app's `UiSettings::default()`: what a missing settings file reads as. */
+/** dw-app's `UiSettings::default()` on a computer: what a missing settings file reads as until the
+ * engine answers (a phone's Auto-Lock default is settings/autoLock.ts `defaultAutoLockSecs`). */
 export const DEFAULT_PREFS: UiSettings = {
   theme: null,
   unit: "dash",

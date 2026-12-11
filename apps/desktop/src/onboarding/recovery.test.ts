@@ -38,7 +38,7 @@ describe("recovery phrase view model", () => {
     expect(model.step).toBe("confirm");
     await model.reveal("wrong");
     expect(model.step).toBe("confirm");
-    expect(model.lock.message).toBe("The passphrase entered for the wallet decryption was incorrect. 7 attempts remaining");
+    expect(model.lock.message).toBe("Wrong passphrase. 7 attempts remaining");
     expect(model.words).toEqual([]);
   });
 

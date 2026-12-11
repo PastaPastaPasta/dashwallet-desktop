@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { seriousAxeViolations } from "../axe";
 import { fontsReady, THEMES, type Theme } from "../helpers";
-import { fromMore, horizontalOverflow, openActivity, openPhone, settle, tab } from "./phone";
+import { confirmPrompt, fromMore, horizontalOverflow, openActivity, openPhone, settle, tab } from "./phone";
 
 // The phone screens side by side: fiat wherever a price shows (the `fiat` scenario is Mainnet with a
 // fresh USD price; test networks have none), the Send amount's DASH ⇄ USD switch, the review, Transfer,
@@ -124,7 +124,8 @@ for (const theme of THEMES) {
       await expect(page.getByTestId("pay-confirm-fallback-fee").or(page.getByTestId("pay-confirm-facts"))).not.toHaveCount(0);
       await shot(page, info, theme, "06-review");
       await expect(send).not.toHaveAttribute("data-countdown", /./, { timeout: 5000 });
-      await expect(send).toHaveText("Send");
+      // The fixture phone's wallet is device-protected: Send names the phone's prompt.
+      await expect(send).toHaveText("Send with Face ID");
     });
 
     test("transfer: the ends are one card; the sheet's close is Cancel", async ({ page }, info) => {
@@ -158,18 +159,22 @@ for (const theme of THEMES) {
       await expect(page.getByTestId("tx-abandon-confirm")).toBeVisible();
     });
 
-    test("welcome: one brand mark; the network a quiet choice under the buttons", async ({ page }, info) => {
+    test("welcome: one brand mark; the network a quiet choice under Advanced options", async ({ page }, info) => {
       await openPhone(page, "no-wallet", theme);
       await page.getByTestId("onboarding-welcome").waitFor();
       await expect(page.locator(".onboarding-brand")).toBeHidden();
       await settle(page);
+      await expect(page.getByTestId("onboarding-network")).toBeHidden();
+      await page.getByTestId("onboarding-advanced").locator("summary").tap();
       const restore = (await page.getByTestId("onboarding-restore").boundingBox())!;
       const network = (await page.getByTestId("onboarding-network").boundingBox())!;
       expect(network.y).toBeGreaterThan(restore.y);
       await expect(page.getByTestId("onboarding-network-mainnet")).toBeEnabled();
+      await page.getByTestId("onboarding-advanced").locator("summary").tap();
       await shot(page, info, theme, "09-welcome");
       await page.getByTestId("onboarding-create").tap();
       await page.getByTestId("onboarding-choosePassphrase").waitFor();
+      await page.getByTestId("onboarding-use-passphrase").tap();
       await settle(page);
       const submit = (await page.getByTestId("onboarding-passphrase-submit").boundingBox())!;
       expect(submit.y + submit.height).toBeGreaterThan(page.viewportSize()!.height - 120);
@@ -181,10 +186,9 @@ for (const theme of THEMES) {
       await fromMore(page, "settings-wallets");
       // A phone opens it from the wallet's own row.
       await page.getByTestId("settings-wallet-list").locator('[data-testid$="-phrase"]').first().tap();
-      const passphrase = page.getByTestId("recovery-phrase").locator("input[type=password]");
-      await passphrase.fill("demo");
+      await page.getByTestId("recovery-passphrase-device").waitFor();
       await shot(page, info, theme, "11-recovery-confirm");
-      await passphrase.press("Enter");
+      await confirmPrompt(page, "recovery-passphrase");
       await expect(page.getByTestId("recovery-words")).toBeVisible();
       await settle(page);
       const sheet = (await page.getByTestId("recovery-phrase").boundingBox())!;
@@ -243,13 +247,15 @@ for (const theme of THEMES) {
   });
 }
 
-test("testnet coins have no price: no fiat on Home, Activity or Send", async ({ page }) => {
+// The owner's call (wave 4): a phone shows prices by default and never asks; Testnet shows
+// Mainnet's price for display (fiat/consent.tsx `showsByDefault`, rates `pricedNetwork`).
+test("a phone turns prices on without asking: Testnet's Send offers the fiat switch", async ({ page }) => {
   await openPhone(page, "funded");
   await page.getByTestId("hero").waitFor();
-  await expect(page.getByTestId("hero-fiat")).toHaveCount(0);
-  await expect(page.locator(".tx-row-fiat")).toHaveCount(0);
+  await expect(page.getByTestId("rates-consent-card")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.rates.settings)).toMatchObject({ enabled: true, disclosed: true });
   await openSend(page, "funded", "light");
-  await expect(page.getByTestId("pay-amount-toggle")).toHaveCount(0);
+  await expect(page.getByTestId("pay-amount-toggle")).toBeVisible();
 });
 
 test("profile: Share hands the link to the OS share sheet", async ({ page }) => {

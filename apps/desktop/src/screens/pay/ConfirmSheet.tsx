@@ -9,6 +9,8 @@
 // and "Accept and pay" accepts the contact's request and pays it under one credential and one
 // lease, ended once the first broadcast returned.
 
+import { useDeviceProtected, useUnlockMethodName } from "../../app/useDeviceUnlock";
+import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { useCompact } from "../../app/layout";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
@@ -134,6 +136,9 @@ export function ConfirmSheet({
   const actions = contact || giftCard ? contactConfirmActions(watchOnlyKnown) : confirmActions(unsigned, watchOnlyKnown);
   const [askAnyway, setAskAnyway] = useState(false);
   const [passphrase, setPassphrase] = useState("");
+  // A device-protected wallet (docs/design/MOBILE-UNLOCK.md): Send raises the phone's prompt.
+  const deviceLock = useDeviceProtected();
+  const method = useUnlockMethodName();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [countdown, setCountdown] = useState(3);
@@ -245,7 +250,7 @@ export function ConfirmSheet({
   const inFlight = useRef(false);
   const send = async () => {
     if (inFlight.current || !actions.send || busy || shortfall !== null || !policyKnown || !waitKnown || retryAt !== null || countdown > 0) return;
-    if (prompt === "passphrase" && passphrase === "") {
+    if (prompt === "passphrase" && !deviceLock && passphrase === "") {
       setError(t("pay.confirm.needPassphrase"));
       return;
     }
@@ -269,7 +274,7 @@ export function ConfirmSheet({
     setCreatingUnsigned(false);
     setBusy(true);
     setError(null);
-    const credential: CredentialSpec = prompt === "passphrase" ? { kind: "passphrase", passphrase } : { kind: "unencrypted" };
+    const credential: CredentialSpec = prompt === "passphrase" ? { kind: "passphrase", passphrase: deviceLock ? DEVICE_CREDENTIAL : passphrase } : { kind: "unencrypted" };
     setPassphrase("");
     const refused = (e: unknown) => {
       setBusy(false);
@@ -281,7 +286,7 @@ export function ConfirmSheet({
       if (refusal.kind === "needsPassphrase") {
         attempt.release();
         setAskAnyway(true);
-        setError(t("pay.confirm.needPassphrase"));
+        setError(deviceLock ? null : t("pay.confirm.needPassphrase"));
       } else if (refusal.kind === "wrongPassphrase") {
         attempt.release();
         setError(refusal.text);
@@ -611,7 +616,8 @@ export function ConfirmSheet({
         {!policyKnown ? (
           <LoadingState testId="pay-confirm-policy" text={t("pay.confirm.checkingPolicy")} />
         ) : (
-          prompt === "passphrase" && (
+          // A device-protected wallet: no field; Send names the phone's prompt it raises.
+          prompt === "passphrase" && !deviceLock && (
             <div className="form-field">
               <label htmlFor={fieldId}>{t("pay.confirm.passphrase")}</label>
               <input
@@ -680,7 +686,11 @@ export function ConfirmSheet({
                 ? (checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending"))
                 : contact?.acceptsToo
                   ? countdown > 0 ? t("pay.confirm.acceptAndPayCountdown", { secs: String(countdown) }) : t("pay.confirm.acceptAndPay")
-                  : countdown > 0 ? t("pay.confirm.sendCountdown", { secs: String(countdown) }) : t("pay.confirm.send")}
+                  : countdown > 0
+                    ? t("pay.confirm.sendCountdown", { secs: String(countdown) })
+                    : deviceLock && prompt === "passphrase"
+                      ? t("lock.device.sendWith", { method })
+                      : t("pay.confirm.send")}
             </DashButton>
           )}
         </div>

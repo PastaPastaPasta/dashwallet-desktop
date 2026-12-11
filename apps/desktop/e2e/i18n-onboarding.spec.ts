@@ -80,7 +80,7 @@ const panesOf = (roots: string[]) => [...roots.map((id) => `[data-testid="${id}"
 
 const STATES: State[] = [
   {
-    // Mainnet's last step carries the price disclosure (fiat/consent.tsx); test networks never show it.
+    // Mainnet's last step (it no longer asks about prices: fiat/consent.tsx).
     name: "onboarding-done-mainnet-rates",
     roots: ONBOARDING,
     open: async (page, theme, lang) => {
@@ -94,7 +94,7 @@ const STATES: State[] = [
       await page.getByTestId("onboarding-passphrase-new").fill("restored pass");
       await page.getByTestId("onboarding-passphrase-repeat").fill("restored pass");
       await page.getByTestId("onboarding-passphrase-submit").click();
-      await page.getByTestId("onboarding-rates").waitFor();
+      await page.getByTestId("onboarding-done").waitFor();
     },
   },
   {

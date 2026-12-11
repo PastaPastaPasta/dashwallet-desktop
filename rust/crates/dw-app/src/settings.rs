@@ -134,7 +134,9 @@ impl Default for UiSettings {
             unit: DisplayUnit::Dash,
             decimal_digits: 2,
             autohide_balance: false,
-            auto_lock_secs: None,
+            // A phone locks after a minute by default, as the official Dash wallets do
+            // (renderer: settings/autoLock.ts `defaultAutoLockSecs`); a computer never.
+            auto_lock_secs: if cfg!(mobile) { Some(60) } else { None },
             subtract_fee_by_default: false,
             masternodes_item: MasternodesItem::Auto,
             masternodes_tab: MasternodesTab::MyMasternodes,

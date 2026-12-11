@@ -330,6 +330,15 @@ describe("the payment policy (E0-13 D11, U-03 D3)", () => {
     expect(authRefusal(err("vault.wrong_passphrase", { kind: "wrongPassphrase", failedAttempts: 1, retryAfterSecs: null }))).toMatchObject({ waitSecs: 0 });
     expect(authRefusal(err("vault.no_vault")).kind).toBe("other");
   });
+
+  it("a cancelled or failed phone prompt is a refusal the same button retries; a lost key is not", () => {
+    // Nothing was authorized, no attempt counted: the review stays and asks again (docs/design/MOBILE-UNLOCK.md).
+    for (const code of ["app.device_unlock_cancelled", "app.device_unlock_timeout", "app.device_unlock_locked_out", "app.device_unlock_failed"] as const)
+      expect(authRefusal(err(code)), code).toMatchObject({ kind: "wrongPassphrase", waitSecs: 0 });
+    expect(authRefusal(err("app.device_unlock_cancelled"))).toMatchObject({ text: "Cancelled. Nothing changed." });
+    expect(authRefusal(err("app.device_unlock_key_lost")).kind).toBe("other");
+    expect(authRefusal(err("app.device_unlock_not_protected")).kind).toBe("other");
+  });
 });
 
 describe("the confirm sheet's promise (U-03 D2)", () => {

@@ -3,15 +3,6 @@ import type { Tree } from "../core";
 export const rates = {
   disclosure:
     "Prices come from rates.ctx.com, or BitPay and DashCentral as a backup. No address, balance or transaction is sent; the requests show these services your IP address, the time, and that a Dash wallet is running.",
-  consent: {
-    onboardingOn: "Show values in {name} ({currency})",
-    onboardingHint: "{disclosure} You can change this in Settings ▸ General.",
-    cardLabel: "Prices in local currency",
-    cardTitle: "Show prices in {name}?",
-    cardText: "The wallet fetches exchange rates from CTX to show what amounts are worth in {currency}. {disclosure}",
-    turnOff: "Turn off",
-    ok: "OK",
-  },
   testOnly: "Test networks have no prices.",
   lastFailed: "Last update failed at {time}.",
   updated: "Updated {time} from {source}.",

@@ -9,10 +9,12 @@ test("Settings: the price lookups' privacy is one tap away, and the switch keeps
   await fromMore(page, "settings-general");
   const card = page.getByTestId("settings-currency");
   await expect(card).not.toContainText("rates.ctx.com");
-  await expect(page.getByTestId("settings-currency-on")).toHaveAccessibleName("Show values in local currency");
+  const on = page.getByTestId("settings-currency-on");
+  await expect(on).toHaveAccessibleName("Show values in local currency");
+  const before = await on.isChecked();
   await page.getByTestId("settings-currency-privacy").tap();
   await expect(page.getByTestId("settings-currency-privacy-sheet")).toContainText("rates.ctx.com");
-  await expect(page.getByTestId("settings-currency-on")).not.toBeChecked();
+  expect(await on.isChecked()).toBe(before);
 });
 
 test("Explore: the directory's privacy note opens from its ⓘ before the download", async ({ page }) => {

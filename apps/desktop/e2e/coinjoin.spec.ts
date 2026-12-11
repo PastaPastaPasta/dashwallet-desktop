@@ -285,7 +285,7 @@ test("auto lock while mixing locks for everything but mixing; the passphrase bri
   await page.clock.runFor(61_000);
   await expect(page.getByTestId("lock-screen")).toBeVisible();
   await expect(page.getByText("Locked automatically. Mixing continues.")).toBeVisible();
-  await expect(page.getByTestId("lock-mixing-continues")).toHaveText("Locked, mixing continues. The wallet locks fully when mixing finishes or stops.");
+  await expect(page.getByTestId("lock-mixing-continues")).toHaveText("Mixing continues while locked.");
   const mixer = () => page.evaluate(() => Object.values(window.__dwFixture!.world.coinjoin.mixers).map((m) => m.state));
   expect(await mixer()).toEqual(["mixing"]);
   await page.getByTestId("lock-field").fill("demo");

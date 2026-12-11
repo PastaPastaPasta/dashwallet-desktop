@@ -20,7 +20,6 @@ const CARDS = [
   "DroppedNoticeBanner",
   "UnfinishedTransfersCard",
   "ExportStagingBanner",
-  "RatesConsentCard",
   "BackupReminder",
   "CoinJoinCard",
 ];

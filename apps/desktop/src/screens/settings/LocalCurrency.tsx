@@ -1,6 +1,6 @@
 // Settings ▸ General ▸ Local currency (MP-01, rates-engine §1–2): the one switch, the currency
 // picker (CTX's local currencies with their names and prices) and the price status with
-// "Update now". Turning the switch on here counts as accepting the disclosure, one tap away behind its ⓘ.
+// "Update now". Prices are on by default (fiat/consent.tsx); where they come from is behind the switch's ⓘ.
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
@@ -65,7 +65,7 @@ export function LocalCurrencyCard() {
           aria-label={t("settings.currency.switchLabel")}
           checked={on}
           disabled={busy}
-          // On: the disclosure behind the ⓘ was offered, and a first currency comes from the system region.
+          // On: a first currency comes from the system region.
           onChange={(e) =>
             void save(e.target.checked ? { enabled: true, disclosed: true, currency: firstCurrency(view.settings.currency, b.regionLocale) } : { enabled: false })
           }

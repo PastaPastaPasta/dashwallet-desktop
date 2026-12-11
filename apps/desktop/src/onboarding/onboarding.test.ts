@@ -436,7 +436,7 @@ describe("onboarding view model: unlock before adding", () => {
     await model.unlockVault("wrong");
     expect(model.step).toBe("unlockVault");
     // The lock screen's policy and copy (D12): the count of attempts left.
-    expect(model.lock.message).toBe("The passphrase entered for the wallet decryption was incorrect. 7 attempts remaining");
+    expect(model.lock.message).toBe("Wrong passphrase. 7 attempts remaining");
     await model.unlockVault("right");
     expect(world.unlockCalls).toEqual([
       { passphrase: "wrong", mixingOnly: false },
@@ -827,5 +827,39 @@ describe("failureText: Close Wallet and the network close (DEC-1046)", () => {
     expect(failureText(appError("storage"))).toBe(
       "DashPay Desktop could not read or write its data folder. Check that the disk has free space, then try again or restart DashPay Desktop.",
     );
+  });
+});
+
+describe("a phone's one-screen restore", () => {
+  it("goes from the phrase to the vault choice without the options step; Back returns to the phrase", async () => {
+    const model = make(new FakeWorld());
+    await model.startRestore();
+    await model.updateRestoreText(PHRASE);
+    await model.continueRestoreWithOptions();
+    expect(model.optionsInline).toBe(true);
+    expect(model.step).toBe("choosePassphrase");
+    model.back();
+    expect(model.step).toBe("restorePhrase");
+  });
+
+  it("with a vault already open, adds the wallet straight from the phrase's screen", async () => {
+    const world = unlockedWorld();
+    const model = make(world);
+    await model.startRestore();
+    await model.updateRestoreText(PHRASE);
+    const steps: string[] = [];
+    model.subscribe(() => steps.push(model.step));
+    await model.continueRestoreWithOptions();
+    expect(steps).not.toContain("restoreOptions");
+    expect(model.step).toBe("done");
+  });
+
+  it("a desktop's Continue still opens the options step", async () => {
+    const model = make(unlockedWorld());
+    await model.startRestore();
+    await model.updateRestoreText(PHRASE);
+    model.continueRestore();
+    expect(model.optionsInline).toBe(false);
+    expect(model.step).toBe("restoreOptions");
   });
 });

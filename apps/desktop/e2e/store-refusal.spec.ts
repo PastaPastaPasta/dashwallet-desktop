@@ -211,7 +211,7 @@ test.describe("a damaged store (Q107 C1)", () => {
     expect(await restoreCalls(page)).toEqual(["recover"]);
     expect(await appExits(page)).toEqual(["restart"]);
     await expect(page.getByTestId("onboarding-welcome-text")).toHaveText(
-      "Your earlier wallet data couldn't be read, so DashPay Desktop started with a new data folder. Enter a recovery phrase to set up a wallet again.",
+      "Restore your wallet with its recovery phrase.",
     );
     await expect(page.getByTestId("store-refused")).toHaveCount(0);
 
@@ -227,7 +227,7 @@ test.describe("a damaged store (Q107 C1)", () => {
     await expect(page.getByTestId("onboarding-welcome").locator("h1")).toHaveText("Add a wallet");
     await expectRestoreOnly(page);
     await expect(page.getByTestId("onboarding-welcome-text")).toHaveText(
-      "Until DashPay Desktop has finished its first sync, you can only add a wallet from its recovery phrase. The other ways to add a wallet come back after that.",
+      "For now, you can add a wallet only from its recovery phrase.",
     );
     await restorePhrase(page, SECOND_PHRASE);
     await page.getByTestId("onboarding-open").click();
