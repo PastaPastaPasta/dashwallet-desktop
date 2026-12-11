@@ -1864,7 +1864,7 @@ const SCENARIOS = {
     const now = Math.floor(Date.now() / 1000);
     stashRoute(w.stash, { kind: "invitation", linkId: "" }, now - 3 * 86_400);
     stashRoute(w.stash, { kind: "addContact", identity: SAVED_CONTACT, username: "alice" }, now - 2 * 3600);
-    stashRoute(w.stash, { kind: "pay", uri: { address: SAVED_PAYEE, amount: 25_000_000, label: "Coffee", message: null }, username: null }, now - 5 * 60);
+    stashRoute(w.stash, { kind: "pay", uri: { address: SAVED_PAYEE, amount: 25_000_000, label: "Coffee", message: null, memo: null }, username: null }, now - 5 * 60);
     return w;
   },
   // DP5-03: an invitation in the stash (its status `World.invitations`, else valid from Bob).

@@ -171,7 +171,7 @@ describe("payment request panel", () => {
   });
 
   it("offers the link's address only after a fetch failure", () => {
-    const fallback = { address: A, amount: 15_000_000, label: null, message: null };
+    const fallback = { address: A, amount: 15_000_000, label: null, message: null, memo: null };
     const fetchFailed = panel({ kind: "failed", open: { kind: "failed", reason: { kind: "fetchFailed" }, fallback } });
     expect(fetchFailed).toContain('data-testid="pay-request-fallback"');
     expect(fetchFailed).toContain('data-testid="pay-request-retry"');

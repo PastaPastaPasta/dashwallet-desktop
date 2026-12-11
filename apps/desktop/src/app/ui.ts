@@ -23,6 +23,8 @@ export interface PayPrefill {
   message: string | null;
   /** The DashPay username the link claims for the payee, unverified. */
   username: string | null;
+  /** A link's memo for a payment to a Shielded address, whole: Pay says when it is too long. */
+  memo: string | null;
 }
 
 /** What Pay hands off to Dash DEX when the user enters a non-Dash crypto address and amount. */

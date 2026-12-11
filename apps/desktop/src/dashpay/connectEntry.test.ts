@@ -40,7 +40,7 @@ function makeApi(overrides: Partial<ConnectEntryApi> = {}): ConnectEntryApi {
     routeLink: vi.fn(async (_network: string, text: string): Promise<LinkRoute> => {
       if (text.trim() === FIXTURE_CONNECT_URI) return CONNECT_ROUTE;
       if (text.trim().startsWith("dash:")) {
-        return { kind: "pay", uri: { address: "yQ5k111111111111111111111111111111", amount: null, label: null, message: null }, username: null };
+        return { kind: "pay", uri: { address: "yQ5k111111111111111111111111111111", amount: null, label: null, message: null, memo: null }, username: null };
       }
       if (text.trim().startsWith("dashpay://connect?broken")) {
         return { kind: "rejected", reason: { kind: "connect", reason: "invalid" } };
@@ -67,7 +67,7 @@ describe("openLinkText with only: appConnect", () => {
   it("refuses non-connect links without navigating or opening them", async () => {
     ui.set({ route: "profile" });
     const routes: LinkRoute[] = [
-      { kind: "pay", uri: { address: "yQ5k111111111111111111111111111111", amount: null, label: null, message: null }, username: null },
+      { kind: "pay", uri: { address: "yQ5k111111111111111111111111111111", amount: null, label: null, message: null, memo: null }, username: null },
       { kind: "addContact", identity: "ID", username: "bob" },
       { kind: "scanQr" },
       { kind: "paymentRequest", request: { uri: "dash:?r=https://shop.example/pr", host: "shop.example" } },

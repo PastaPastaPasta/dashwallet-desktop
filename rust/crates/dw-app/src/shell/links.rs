@@ -40,6 +40,7 @@ use std::sync::{Arc, Mutex};
 use dw_engine::NetworkSession;
 use dw_engine::platform::{BearerSecret, StashedLink, StashedLinkKind};
 use dw_uri::deeplink::{DeepLink, classify_link as classify_deep_link};
+use dw_uri::keyio::{self, AddressKind};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use zeroize::Zeroizing;
@@ -1231,6 +1232,14 @@ fn payment_link(network: &str, req: dw_uri::ext::PaymentRequest) -> Result<LinkR
     let Some(address) = req.address else {
         return payment(UriRejected::Unparsable);
     };
+    // The iOS hand-off has no memo, which a shielded payee may need to
+    // credit the payment: it stays a link to a Dash address.
+    let core = crate::dto::parse_network(network)?.core_network();
+    if let AddressKind::Shielded(_) = keyio::classify_address(&address, core)
+        && let Err(e) = keyio::decode_destination(address.trim(), core)
+    {
+        return payment(UriRejected::InvalidAddress { problem: e.into() });
+    }
     // The username travels beside the URI, not in it.
     match uri::build_payment_uri(address, req.amount, req.label, req.message, None) {
         Ok(dash_uri) => pay(network, &dash_uri, req.dashpay_username),
@@ -1263,6 +1272,7 @@ mod tests {
                 amount,
                 label: label.map(Into::into),
                 message: None,
+                memo: None,
             },
             username: None,
         }
@@ -1295,6 +1305,7 @@ mod tests {
                     amount: None,
                     label: None,
                     message: None,
+                    memo: None,
                 },
                 username: Some("alice".into()),
             }
@@ -1349,6 +1360,57 @@ mod tests {
         );
         // An empty `r=` is no request.
         assert_eq!(r(&format!("dash:{ADDR}?r=")), pay_route(ADDR, None, None));
+    }
+
+    #[test]
+    fn a_link_to_a_shielded_address_opens_pay_with_its_memo() {
+        const TSHIELDED: &str =
+            "tdash1zrlpvqcgyx2rag5d5rkhq0wy69hz3q37xe54xlrreqgp8htpv3gmm2l52gznxha0fd3kq9s9zx9et";
+        let expect = LinkRoute::Pay {
+            uri: PaymentUri {
+                address: TSHIELDED.into(),
+                amount: Some(10_000_000),
+                label: None,
+                message: None,
+                memo: Some("Für Ana ❤".into()),
+            },
+            username: None,
+        };
+        let link = format!("dash:{TSHIELDED}?amount=0.1&memo=F%C3%BCr%20Ana%20%E2%9D%A4");
+        assert_eq!(route("testnet", &link).unwrap(), expect);
+        assert_eq!(route("testnet", &format!("  {link}\n")).unwrap(), expect);
+        let pay = format!("PAY:{TSHIELDED}?amount=0.1&memo=F%C3%BCr%20Ana%20%E2%9D%A4");
+        assert_eq!(route("testnet", &pay).unwrap(), expect);
+        // The window's network decides, as for a Dash address.
+        assert!(matches!(
+            route("mainnet", &link).unwrap(),
+            LinkRoute::Rejected {
+                reason: LinkRejected::Payment {
+                    reason: UriRejected::InvalidAddress { .. }
+                }
+            }
+        ));
+        // The iOS hand-off carries no memo: a shielded address there is refused.
+        assert!(matches!(
+            route(
+                "testnet",
+                &format!("dashwallet://pay={TSHIELDED}&sender=shop&amount=0.1&memo=x")
+            )
+            .unwrap(),
+            LinkRoute::Rejected {
+                reason: LinkRejected::Payment {
+                    reason: UriRejected::InvalidAddress { .. }
+                }
+            }
+        ));
+        assert_eq!(
+            route("testnet", &format!("dash:{TSHIELDED}?req-memo=x")).unwrap(),
+            LinkRoute::Rejected {
+                reason: LinkRejected::Payment {
+                    reason: UriRejected::Unparsable
+                }
+            }
+        );
     }
 
     #[test]
@@ -1486,7 +1548,7 @@ mod tests {
             serde_json::to_value(r(&format!("dash:{ADDR}?amount=1"))).unwrap(),
             serde_json::json!({
                 "kind": "pay",
-                "uri": {"address": ADDR, "amount": 100_000_000, "label": null, "message": null},
+                "uri": {"address": ADDR, "amount": 100_000_000, "label": null, "message": null, "memo": null},
                 "username": null,
             })
         );

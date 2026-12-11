@@ -2016,7 +2016,7 @@ fn launch_links_wait_for_take_links() {
         json!([
             {
                 "kind": "pay",
-                "uri": { "address": ADDR, "amount": 50_000_000, "label": "Launch", "message": null },
+                "uri": { "address": ADDR, "amount": 50_000_000, "label": "Launch", "message": null, "memo": null },
                 "username": null,
             },
         ])
