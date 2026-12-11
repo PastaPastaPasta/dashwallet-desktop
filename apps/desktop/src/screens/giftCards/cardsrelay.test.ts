@@ -70,6 +70,12 @@ describe("CardsRelay in the merchant list", () => {
     const only = pickOffersForAmount(2500, [], null, null, { ctx: false, piggy: false }, null, [premium]);
     expect(only[0]).toMatchObject({ discountBps: -150, paymentCents: 2538, signedIn: false });
     expect(pickOffersForAmount(5000, [], null, null, { ctx: false, piggy: false }, null, [fixed])).toEqual([]);
+    const bitrefill = {
+      id: "b-1", name: "Mock Dual", country: "US", currency: "USD", inStock: true, supportsDash: true,
+      packages: [], minMinor: 500, maxMinor: 10_000, stepMinor: 100, instructions: null,
+    };
+    const ranked = pickOffersForAmount(2500, [], null, null, { ctx: false, piggy: false }, bitrefill, [premium]);
+    expect(ranked.map((o) => o.provider)).toEqual(["bitrefill", "cardsrelay"]);
   });
 
   it("reads the amounts of loaded listings only", () => {
@@ -86,7 +92,8 @@ describe("CardsRelay orders", () => {
     expect(cardsrelayStatusHint(order({ txid: "ab" }))).toBe("paymentSubmitted");
     expect(cardsrelayStatusHint(order({ status: "paid" }))).toBe("processing");
     expect(cardsrelayStatusHint(order({ status: "fulfilled" }))).toBe("complete");
-    expect(cardsrelayStatusHint(order({ status: "rejected", reason: "underpaid" }))).toBe("refunding");
+    expect(cardsrelayStatusHint(order({ status: "rejected", reason: "underpaid" }))).toBe("paymentSubmitted");
+    expect(cardsrelayStatusHint(order({ status: "rejected", reason: "quoteExpired", txid: "ab" }))).toBe("paymentSubmitted");
     expect(cardsrelayStatusHint(order({ status: "rejected", reason: "refundPending" }))).toBe("refunding");
     expect(cardsrelayStatusHint(order({ status: "rejected", reason: "refunded" }))).toBe("refunded");
     expect(cardsrelayStatusHint(order({ status: "rejected", reason: "quoteExpired" }))).toBe("cancelled");

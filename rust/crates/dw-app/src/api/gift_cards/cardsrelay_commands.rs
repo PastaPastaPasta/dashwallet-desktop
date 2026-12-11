@@ -30,6 +30,10 @@ const ACCESS_SECS: u64 = 900;
 /// payment a minute before it closes.
 const QUOTE_SECS: u64 = 30 * 60;
 const QUOTE_MARGIN_SECS: u64 = 60;
+/// An expired or cancelled order CardsRelay still reads so a week after it
+/// was placed took no payment it owes for: a late payment is honoured or
+/// refunded within a day.
+const SETTLED_SECS: u64 = 7 * 24 * 3600;
 const MAX_TEXT: usize = 256;
 const BARCODE_FORMATS: &[&str] = &["code128", "code128a", "itf", "code39", "pdf417", "ean13", "upca", "qr"];
 
@@ -207,7 +211,7 @@ impl<'a> CardsRelayContext<'a> {
             return Ok(access);
         }
         let mut result = self.client.refresh_token(&saved.refresh).await;
-        if matches!(result, Err(CrError::Unreachable | CrError::Unavailable)) {
+        if matches!(result, Err(CrError::Unreachable | CrError::Unavailable | CrError::Malformed)) {
             result = self.client.refresh_token(&saved.refresh).await;
         }
         match result {
@@ -230,19 +234,36 @@ impl<'a> CardsRelayContext<'a> {
         F: FnMut(Zeroizing<String>) -> Fut,
         Fut: std::future::Future<Output = Result<T, CrError>>,
     {
-        let mut saved = self.signed_in_session().await?;
-        let access = self.resume(&saved).await?;
-        match request(access).await {
+        let saved = self.signed_in_session().await?;
+        let refused = self.resume(&saved).await?;
+        match request(refused.clone()).await {
             Err(CrError::Refused) => {}
             result => return result.map_err(CrError::into_app),
         }
-        saved.access = None;
-        self.write_session(Some(&saved)).await?;
-        let access = self.resume(&saved).await?;
+        let mut current = self
+            .read_session()
+            .await?
+            .filter(|current| current.email == saved.email)
+            .ok_or_else(|| fail(ACCESS_REFUSED))?;
+        if current.access.as_ref().is_some_and(|a| a.value.as_str() == refused.as_str()) {
+            current.access = None;
+            self.write_session(Some(&current)).await?;
+        }
+        let access = self.resume(&current).await?;
         request(access).await.map_err(CrError::into_app)
     }
 
-    async fn provider_order(&self, order_id: &str) -> Result<OrderResponse, AppError> {
+    /// CardsRelay's current read of a stored order, asked as the account
+    /// that placed it.
+    async fn provider_order(&self, stored: &StoredOrder) -> Result<OrderResponse, AppError> {
+        let email = self.signed_in_session().await?.email;
+        if email != stored.email {
+            return Err(AppError::invalid_argument(format!(
+                "This order belongs to the CardsRelay account {}. Sign in with it to see the order.",
+                stored.email
+            )));
+        }
+        let order_id = stored.view.id.as_str();
         let client = self.client;
         self.with_access(|access| async move { client.order(&access, order_id).await })
             .await
@@ -306,15 +327,19 @@ impl OrderResponse {
     /// issued with any refund for the rest sent, or the whole payment
     /// refunded. An expired or underpaid order can still be paid late or
     /// refunded, so it is not finished.
-    pub(super) fn finished(&self) -> bool {
+    pub(super) fn finished(&self, created_at: u64) -> bool {
         match order_status(&self.status) {
             CardsRelayOrderStatus::Fulfilled => self
                 .partial_refund
                 .as_ref()
                 .is_none_or(|p| p.status.eq_ignore_ascii_case("REFUNDED")),
-            CardsRelayOrderStatus::Rejected => {
-                matches!(order_reason(self.reason.as_deref()), Some(CardsRelayOrderReason::Refunded))
-            }
+            CardsRelayOrderStatus::Rejected => match order_reason(self.reason.as_deref()) {
+                Some(CardsRelayOrderReason::Refunded) => true,
+                Some(CardsRelayOrderReason::QuoteExpired | CardsRelayOrderReason::Cancelled | CardsRelayOrderReason::Other) => {
+                    now().saturating_sub(created_at) > SETTLED_SECS
+                }
+                _ => false,
+            },
             _ => false,
         }
     }
@@ -336,8 +361,8 @@ impl OrderResponse {
 }
 
 fn clean_text(raw: Option<&str>) -> Option<String> {
-    let text: String = raw?.trim().chars().filter(|c| !c.is_control()).take(MAX_TEXT).collect();
-    (!text.is_empty()).then_some(text)
+    let text: String = raw?.trim().chars().filter(|c| !c.is_control()).collect();
+    (!text.is_empty() && text.chars().count() <= MAX_TEXT).then_some(text)
 }
 
 fn card_view(card: &cardsrelay::Card) -> CardsRelayCard {
@@ -423,7 +448,7 @@ pub(super) async fn cardsrelay_check_before_prepare(
     if context.session.invoice_payment(key).await?.is_some() {
         return Err(fail("A payment was already started for this CardsRelay order."));
     }
-    let data = context.provider_order(&stored.view.id).await?;
+    let data = context.provider_order(&stored).await?;
     data.verify_quote(invoice, context.session.network().core_network())?;
     let deadline = state.gift_cards.open_quote(&key)?;
     context.check()?;
@@ -549,12 +574,13 @@ pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -
     let amounts: Vec<(String, u32)> = details
         .denominations
         .iter()
-        .filter_map(|d| cardsrelay::fiat_cents(d).filter(|c| (1..=cardsrelay::MAX_CENTS).contains(c)).map(|c| (d.clone(), c)))
+        .filter_map(|d| cardsrelay::fiat_cents(d).filter(|c| *c > 0).map(|c| (d.clone(), c)))
         .collect();
     let (values, min, max, bps) = if range {
         let bounds = (amounts.first().map(|a| a.1), amounts.get(1).map(|a| a.1));
         match bounds {
-            (Some(lo), Some(hi)) if lo <= hi => {
+            (Some(lo), Some(hi)) if lo <= hi && lo <= cardsrelay::MAX_CENTS => {
+                let hi = hi.min(cardsrelay::MAX_CENTS);
                 let bps = details
                     .savings_by_range
                     .iter()
@@ -626,6 +652,7 @@ pub(super) async fn cardsrelay_purchase(
         .await?
         .address;
     let key = idempotency_key()?;
+    let asked = tokio::time::Instant::now();
     let client = context.client;
     let (merchant, refund, key) = (merchant_id.as_str(), refund_address.as_str(), key.as_str());
     let created = context
@@ -654,7 +681,7 @@ pub(super) async fn cardsrelay_purchase(
             .payment_fiat_currency
             .as_deref()
             .is_some_and(|c| !c.eq_ignore_ascii_case("USD"))
-        || created.refund_address.as_deref().is_some_and(|a| a != refund_address)
+        || created.refund_address.as_deref() != Some(refund_address.as_str())
     {
         return Err(fail("CardsRelay returned an order that differs from the one asked for."));
     }
@@ -667,7 +694,7 @@ pub(super) async fn cardsrelay_purchase(
     let window = created
         .expires_at_secs()
         .map_or(QUOTE_SECS, |at| at.saturating_sub(created_at))
-        .min(QUOTE_SECS)
+        .min(QUOTE_SECS.saturating_sub(asked.elapsed().as_secs()))
         .saturating_sub(QUOTE_MARGIN_SECS)
         .max(30);
     let view = CardsRelayOrder {
@@ -731,7 +758,7 @@ pub(super) async fn cardsrelay_order_details(
     checked_id(&order_id)?;
     let context = CardsRelayContext::open(state, wallet_id).await?;
     let stored = context.stored_order(&order_id).await?;
-    let data = context.provider_order(&order_id).await?;
+    let data = context.provider_order(&stored).await?;
     let key = stored.invoice_key();
     let payment = context.session.invoice_payment(key).await?;
     let status = order_status(&data.status);
@@ -759,7 +786,7 @@ pub(super) async fn cardsrelay_order_details(
         .is_some_and(|invoice| data.verify_quote(invoice, network).is_ok());
     Ok(CardsRelayOrderDetails {
         invoice_verifiable,
-        finished: data.finished(),
+        finished: data.finished(view.created_at),
         cards: cards_of(&data),
         refund: data.refund.as_ref().map(|r| {
             refund_view(
@@ -792,8 +819,8 @@ pub(super) async fn cardsrelay_open_claim(
 ) -> Result<(), AppError> {
     checked_id(&order_id)?;
     let context = CardsRelayContext::open(state, wallet_id).await?;
-    context.stored_order(&order_id).await?;
-    let data = context.provider_order(&order_id).await?;
+    let stored = context.stored_order(&order_id).await?;
+    let data = context.provider_order(&stored).await?;
     let url = cards_of(&data)
         .get(card as usize)
         .and(data.cards.as_ref().and_then(|cards| cards.get(card as usize)))
@@ -812,12 +839,16 @@ pub(super) async fn cardsrelay_open_claim(
 pub(super) async fn cardsrelay_delete_order(state: &AppState, wallet_id: &str, order_id: String) -> Result<(), AppError> {
     checked_id(&order_id)?;
     let context = CardsRelayContext::open(state, wallet_id).await?;
-    let key = context.stored_order(&order_id).await?.invoice_key();
+    let stored = context.stored_order(&order_id).await?;
+    let key = stored.invoice_key();
     let Some(deletion) = state.sends.reserve_invoice_deletion(key) else {
         return Err(fail("Finish or cancel the active payment before deleting this order."));
     };
     refuse_if_paid(&context.session, key, || async {
-        context.provider_order(&order_id).await.is_ok_and(|data| data.finished())
+        context
+            .provider_order(&stored)
+            .await
+            .is_ok_and(|data| data.finished(stored.view.created_at))
     })
     .await?;
     context.check()?;
@@ -880,7 +911,7 @@ pub(super) async fn cardsrelay_broadcast(
     }
     if previous.is_none() {
         context
-            .provider_order(&order_id)
+            .provider_order(&stored)
             .await?
             .verify_quote(invoice, context.session.network().core_network())?;
     }

@@ -137,6 +137,11 @@ fn decimal_units(text: &str, max_whole: usize, decimals: usize) -> Option<u64> {
     units.checked_add(format!("{fraction:0<decimals$}").parse::<u64>().ok()?)
 }
 
+/// A field CardsRelay may send as `null`: read as its default.
+fn nullable<'de, D: serde::Deserializer<'de>, T: Default + Deserialize<'de>>(d: D) -> Result<T, D::Error> {
+    Option::<T>::deserialize(d).map(Option::unwrap_or_default)
+}
+
 pub(super) struct CardsRelay {
     client: Client,
     base: Url,
@@ -152,7 +157,7 @@ pub(super) struct TokenPair {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Delivery {
-    #[serde(rename = "type", default)]
+    #[serde(rename = "type", default, deserialize_with = "nullable")]
     pub kind: String,
 }
 
@@ -160,7 +165,7 @@ pub(super) struct Delivery {
 #[serde(rename_all = "camelCase")]
 pub(super) struct CatalogEntry {
     pub id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub name: String,
     #[serde(default)]
     pub mode: Option<String>,
@@ -168,7 +173,7 @@ pub(super) struct CatalogEntry {
     pub logo_url: Option<String>,
     #[serde(default)]
     pub currency: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub enabled: bool,
     #[serde(default)]
     pub savings_percentage: Option<i64>,
@@ -179,7 +184,7 @@ pub(super) struct CatalogEntry {
 impl CatalogEntry {
     pub fn logo_url(&self) -> Option<Url> {
         self.logo_url.as_deref().and_then(|raw| {
-            logo::CARDSRELAY.iter().find_map(|host| host.parse(raw))
+            logo::CARDSRELAY.parse(raw)
         })
     }
 
@@ -203,19 +208,19 @@ pub(super) struct Band {
 #[serde(rename_all = "camelCase")]
 pub(super) struct MerchantDetails {
     pub id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub enabled: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub denominations_type: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub denominations: Vec<String>,
     #[serde(default)]
     pub savings_percentage: Option<i64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub savings_by_denomination: HashMap<String, i64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub savings_by_range: Vec<Band>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub stock: HashMap<String, u32>,
 }
 
@@ -250,9 +255,9 @@ pub(super) struct Refund {
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct PartialRefund {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub cards_refunded: u32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub status: String,
     #[serde(default)]
     pub tx_id: Option<String>,
@@ -275,7 +280,7 @@ pub(super) struct OrderResponse {
     pub payment_fiat_currency: Option<String>,
     #[serde(default)]
     pub savings: Option<i64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub payment_urls: HashMap<String, String>,
     #[serde(default)]
     pub expires_at: Option<String>,
@@ -334,8 +339,10 @@ impl CardsRelay {
             .await
     }
 
+    /// The catalogue's entries that parse; one malformed entry is skipped.
     pub async fn catalog(&self) -> Result<Vec<CatalogEntry>, CrError> {
-        self.send(Method::GET, &["catalog"], None, None, None).await
+        let entries: Vec<Value> = self.send(Method::GET, &["catalog"], None, None, None).await?;
+        Ok(entries.into_iter().filter_map(|e| serde_json::from_value(e).ok()).collect())
     }
 
     pub async fn merchant(&self, id: &str) -> Result<MerchantDetails, CrError> {
@@ -537,7 +544,7 @@ mod tests {
             delivery: None,
         };
         assert!(entry("https://ops.cardsrelay.com/files/a.png").logo_url().is_some());
-        assert!(entry("https://cdn.reloadly.com/giftcards/a.jpeg").logo_url().is_some());
+        assert!(entry("https://cdn.reloadly.com/giftcards/a.jpeg").logo_url().is_none());
         assert!(entry("https://evil.example/files/a.png").logo_url().is_none());
         assert!(entry("http://ops.cardsrelay.com/files/a.png").logo_url().is_none());
     }

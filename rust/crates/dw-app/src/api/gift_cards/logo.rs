@@ -60,11 +60,12 @@ pub(crate) const BITREFILL: LogoHost = LogoHost {
     path: "/primg/",
 };
 
-/// CardsRelay serves its own logos and passes on its supplier's.
-pub(crate) const CARDSRELAY: &[LogoHost] = &[
-    LogoHost { scheme: "https", host: "ops.cardsrelay.com", port: None, path: "/files/" },
-    LogoHost { scheme: "https", host: "cdn.reloadly.com", port: None, path: "/giftcards/" },
-];
+pub(crate) const CARDSRELAY: LogoHost = LogoHost {
+    scheme: "https",
+    host: "ops.cardsrelay.com",
+    port: None,
+    path: "/files/",
+};
 
 impl LogoHost {
     pub(crate) fn allows(&self, url: &Url) -> bool {
@@ -293,7 +294,7 @@ enum Sources {
 /// kept from the last catalog, with an in-memory and persistent disk cache
 /// of re-encoded PNGs so icons survive restarts without re-downloading.
 pub(crate) struct Logos {
-    hosts: Vec<LogoHost>,
+    host: LogoHost,
     loaded: tokio::sync::Mutex<Sources>,
     sources: Mutex<HashMap<String, Url>>,
     cache: Mutex<HashMap<Url, Option<String>>>,
@@ -302,12 +303,8 @@ pub(crate) struct Logos {
 
 impl Logos {
     pub(crate) fn new(host: LogoHost) -> Self {
-        Self::any_of(&[host])
-    }
-
-    pub(crate) fn any_of(hosts: &[LogoHost]) -> Self {
         Self {
-            hosts: hosts.to_vec(),
+            host,
             loaded: tokio::sync::Mutex::new(Sources::Stale),
             sources: Mutex::new(HashMap::new()),
             cache: Mutex::new(HashMap::new()),
@@ -332,7 +329,7 @@ impl Logos {
 
     /// Merges additional brand logo sources without discarding earlier countries.
     pub(crate) async fn merge_sources(&self, mut sources: HashMap<String, Url>) {
-        sources.retain(|_, url| self.host_of(url).is_some());
+        sources.retain(|_, url| self.host.allows(url));
         let mut loaded = self.loaded.lock().await;
         self.sources
             .lock()
@@ -367,7 +364,7 @@ impl Logos {
 
     /// Replaces the brands' logo sources with a new catalog's.
     pub(crate) fn remember(&self, mut sources: HashMap<String, Url>) {
-        sources.retain(|_, url| self.host_of(url).is_some());
+        sources.retain(|_, url| self.host.allows(url));
         *self.sources.lock().unwrap_or_else(|p| p.into_inner()) = sources;
     }
 
@@ -405,8 +402,7 @@ impl Logos {
         if !still_allowed() {
             return None;
         }
-        let host = self.host_of(&url)?;
-        let result = fetch_png(client, host, &url).await;
+        let result = fetch_png(client, &self.host, &url).await;
         let logo = match &result {
             Ok(png) => {
                 if let Some(dir) = cache_dir {
@@ -436,10 +432,6 @@ impl Logos {
         still_allowed: impl Fn() -> bool,
     ) -> Option<String> {
         self.logo_cached(client, brand, None, still_allowed).await
-    }
-
-    fn host_of(&self, url: &Url) -> Option<&LogoHost> {
-        self.hosts.iter().find(|host| host.allows(url))
     }
 
     fn insert_cache(&self, url: Url, value: Option<String>) {

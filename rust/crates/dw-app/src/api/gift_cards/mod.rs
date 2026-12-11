@@ -130,7 +130,7 @@ impl Default for GiftCards {
             cardsrelay_production: OnceLock::new(),
             #[cfg(test)]
             cardsrelay_test: OnceLock::new(),
-            cardsrelay_logos: logo::Logos::any_of(logo::CARDSRELAY),
+            cardsrelay_logos: logo::Logos::new(logo::CARDSRELAY),
             cardsrelay_serial: tokio::sync::Mutex::new(()),
             cardsrelay_keys: Mutex::new(HashSet::new()),
         }

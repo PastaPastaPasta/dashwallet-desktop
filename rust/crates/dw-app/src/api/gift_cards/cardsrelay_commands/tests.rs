@@ -61,6 +61,12 @@ fn mock(responses: Vec<(u16, String)>) -> (Url, thread::JoinHandle<Vec<Seen>>) {
             }
             let mut request_body = vec![0; length];
             reader.read_exact(&mut request_body).unwrap();
+            let body = if body == ECHO {
+                let asked: serde_json::Value = serde_json::from_slice(&request_body).unwrap();
+                order_json("unpaid", json!({ "refundAddress": asked["refundAddress"] }))
+            } else {
+                body
+            };
             seen.push(Seen {
                 line: line.trim_end().to_owned(),
                 headers,
@@ -76,6 +82,25 @@ fn mock(responses: Vec<(u16, String)>) -> (Url, thread::JoinHandle<Vec<Seen>>) {
         seen
     });
     (url, server)
+}
+
+/// A mock answer: the created order, naming the refund address it was asked for.
+const ECHO: &str = "ECHO";
+
+fn mock_with(responses: Vec<(u16, String)>) -> (Url, thread::JoinHandle<Vec<Seen>>) {
+    mock(responses)
+}
+
+fn mock_echo_refund() -> (Url, thread::JoinHandle<Vec<Seen>>) {
+    mock(vec![(200, ECHO.into())])
+}
+
+fn receive_address(demo: &Demo, wallet: WalletId) -> String {
+    let state = demo.state();
+    block(async {
+        let (session, _) = state.session_and_epoch().await.unwrap();
+        session.current_receive_address(wallet).await.unwrap().address
+    })
 }
 
 fn uri() -> String {
@@ -109,6 +134,10 @@ fn block<T>(future: impl std::future::Future<Output = T>) -> T {
 /// access token. With `order`, it also holds one unpaid order whose quote
 /// is open.
 fn wallet(base: Url, order: bool) -> (Demo, WalletId, [u8; 32]) {
+    wallet_with(base, order, now())
+}
+
+fn wallet_with(base: Url, order: bool, created_at: u64) -> (Demo, WalletId, [u8; 32]) {
     let demo = Demo::new();
     demo.open();
     demo.ok("create_vault", json!({ "passphrase": null }));
@@ -144,8 +173,8 @@ fn wallet(base: Url, order: bool) -> (Demo, WalletId, [u8; 32]) {
                     txid: None,
                     payment_unknown: false,
                     refund_address: None,
-                    created_at: 1,
-                    expires_at: 1801,
+                    created_at,
+                    expires_at: created_at + 1800,
                 },
                 email: EMAIL.into(),
             };
@@ -183,13 +212,10 @@ fn record_payment(demo: &Demo, key: [u8; 32]) {
 
 #[test]
 fn a_purchase_names_the_refund_address_and_keeps_the_order() {
-    let (base, server) = mock(vec![ok(order_json("unpaid", json!({})))]);
+    let (base, server) = mock_echo_refund();
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
-    let receive = block(async {
-        let (session, _) = state.session_and_epoch().await.unwrap();
-        session.current_receive_address(wallet).await.unwrap().address
-    });
+    let receive = receive_address(&demo, wallet);
     let order = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock Number".into(), 2500))
         .unwrap();
     assert_eq!(order.id, ORDER_ID);
@@ -215,10 +241,10 @@ fn a_purchase_names_the_refund_address_and_keeps_the_order() {
 
 #[test]
 fn a_purchase_retries_a_lost_answer_with_the_same_key() {
-    let (base, server) = mock(vec![
+    let (base, server) = mock_with(vec![
         (503, json!({ "code": "SERVICE_UNAVAILABLE" }).to_string()),
         (409, json!({ "code": "REQUEST_IN_PROGRESS", "retryAfter": 1 }).to_string()),
-        ok(order_json("unpaid", json!({}))),
+        (200, ECHO.into()),
     ]);
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
@@ -231,13 +257,18 @@ fn a_purchase_retries_a_lost_answer_with_the_same_key() {
 
 #[test]
 fn a_purchase_refuses_an_order_that_is_not_what_was_asked() {
-    let (base, _server) = mock(vec![ok(order_json("unpaid", json!({ "refundAddress": REGTEST_ADDR })))]);
+    let (base, _server) = mock(vec![
+        ok(order_json("unpaid", json!({ "refundAddress": REGTEST_ADDR }))),
+        ok(order_json("unpaid", json!({}))),
+    ]);
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
-    let err = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000))
-        .err()
-        .unwrap();
-    assert!(err.message.contains("differs"), "{}", err.message);
+    for case in ["another refund address", "no refund address"] {
+        let err = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000))
+            .err()
+            .unwrap();
+        assert!(err.message.contains("differs"), "{case}: {}", err.message);
+    }
     assert!(block(cardsrelay_orders(&state, &wallet.to_string())).unwrap().is_empty());
 }
 
@@ -473,4 +504,84 @@ fn merchant_amounts_skip_sold_out_values_and_never_overstate_the_saving() {
     assert_eq!((m.min, m.max), (Some(500), Some(20000)));
     assert_eq!(m.discount_bps, -150, "a premium band shows as a premium");
     assert!(m.values.is_empty());
+}
+
+#[test]
+fn a_refused_token_after_a_refresh_renews_with_the_rotated_token() {
+    let (base, server) = mock(vec![
+        ok(json!({ "accessToken": "access-2", "refreshToken": "refresh-2" }).to_string()),
+        (401, json!({ "code": "AUTH_INVALID" }).to_string()),
+        ok(json!({ "accessToken": "access-3", "refreshToken": "refresh-3" }).to_string()),
+        ok(order_json("paid", json!({}))),
+    ]);
+    let (demo, wallet, _) = wallet(base, true);
+    expire_access(&demo, wallet);
+    let state = demo.state();
+    block(cardsrelay_order_details(&state, &wallet.to_string(), ORDER_ID.into())).unwrap();
+    let seen = server.join().unwrap();
+    assert_eq!(seen[0].json()["refreshToken"], "refresh");
+    assert_eq!(seen[2].json()["refreshToken"], "refresh-2", "the spent token is never presented again");
+    assert_eq!(seen[3].header("authorization"), Some("Bearer access-3"));
+    assert_eq!(stored_refresh(&demo, wallet).as_deref(), Some("refresh-3"));
+}
+
+#[test]
+fn an_unreadable_refresh_answer_is_retried_once() {
+    let (base, server) = mock(vec![
+        ok("not json".into()),
+        ok(json!({ "accessToken": "access-2", "refreshToken": "refresh-2" }).to_string()),
+    ]);
+    let (demo, wallet, _) = wallet(base, false);
+    expire_access(&demo, wallet);
+    let account = block(cardsrelay_account(&demo.state(), &wallet.to_string())).unwrap();
+    assert!(matches!(account, CardsRelayAccount::SignedIn { .. }));
+    assert_eq!(server.join().unwrap().len(), 2);
+}
+
+#[test]
+fn an_expired_order_cardsrelay_still_reads_so_a_week_on_can_be_deleted() {
+    let (base, server) = mock(vec![ok(order_json("rejected", json!({ "reason": "QUOTE_EXPIRED" })))]);
+    let (demo, wallet, key) = wallet_with(base, true, now() - SETTLED_SECS - 60);
+    record_payment(&demo, key);
+    block(cardsrelay_delete_order(&demo.state(), &wallet.to_string(), ORDER_ID.into())).unwrap();
+    assert_eq!(server.join().unwrap().len(), 1);
+    let pending = order_json("rejected", json!({ "reason": "REFUND_PENDING" }));
+    let old: OrderResponse = serde_json::from_str(&pending).unwrap();
+    assert!(!old.finished(1), "a refund still due keeps the order however old");
+}
+
+#[test]
+fn another_accounts_order_says_whose_it_is() {
+    let (base, server) = mock(Vec::new());
+    let (demo, wallet, _) = wallet(base, true);
+    let state = demo.state();
+    block(async {
+        let context = CardsRelayContext::open_wallet(&state, wallet).await.unwrap();
+        let pair = TokenPair {
+            access_token: Zeroizing::new("other".into()),
+            refresh_token: Zeroizing::new("other".into()),
+        };
+        context.save_tokens("other@example.com", &pair).await.unwrap();
+    });
+    let err = block(cardsrelay_order_details(&state, &wallet.to_string(), ORDER_ID.into())).err().unwrap();
+    assert!(err.message.contains(EMAIL), "{}", err.message);
+    assert!(server.join().unwrap().is_empty(), "nothing is asked as the wrong account");
+}
+
+#[test]
+fn a_range_above_the_card_limit_is_capped_not_dropped() {
+    let range: cardsrelay::MerchantDetails = serde_json::from_value(json!({
+        "id": "x-range", "enabled": true, "denominationsType": "range",
+        "denominations": ["5", "5000"], "savingsByRange": null, "stock": null,
+    }))
+    .unwrap();
+    let m = merchant_of(&range, "Big".into());
+    assert_eq!((m.min, m.max), (Some(500), Some(cardsrelay::MAX_CENTS)));
+}
+
+#[test]
+fn an_overlong_card_value_is_left_out_not_cut() {
+    let long = "9".repeat(MAX_TEXT + 1);
+    assert_eq!(clean_text(Some(&long)), None);
+    assert_eq!(clean_text(Some(" 1234 ")).as_deref(), Some("1234"));
 }

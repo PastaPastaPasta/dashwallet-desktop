@@ -622,10 +622,10 @@ export function pickOffersForAmount(
     });
   }
 
+  // A known saving first, then an unknown one, then a card sold above face value.
+  const tier = (o: ProviderOffer) => (o.discountBps === null ? 1 : o.discountBps < 0 ? 2 : 0);
   offers.sort((a, b) => {
-    const aKnown = a.discountBps !== null;
-    const bKnown = b.discountBps !== null;
-    if (aKnown !== bKnown) return aKnown ? -1 : 1;
+    if (tier(a) !== tier(b)) return tier(a) - tier(b);
     if (a.discountBps !== null && b.discountBps !== null && b.discountBps !== a.discountBps) {
       return b.discountBps - a.discountBps;
     }
@@ -1124,11 +1124,9 @@ export function cardsrelayStatusHint(o: CardsRelayOrder): UnifiedOrder["statusHi
     case "fulfilled":
       return "complete";
     case "rejected":
-      return o.reason === "refunded"
-        ? "refunded"
-        : o.reason === "refundPending" || o.reason === "underpaid"
-          ? "refunding"
-          : "cancelled";
+      if (o.reason === "refunded") return "refunded";
+      if (o.reason === "refundPending") return "refunding";
+      return o.reason === "underpaid" || o.txid !== null ? "paymentSubmitted" : "cancelled";
     default:
       return "unknown";
   }

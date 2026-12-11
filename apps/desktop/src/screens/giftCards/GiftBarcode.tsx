@@ -4,6 +4,8 @@ import { encodeLinear, isLinearFormat } from "./barcode";
 
 const QUIET = 10;
 const HEIGHT = 60;
+/** Whole pixels per module, so every bar keeps its exact width; 2 for long codes. */
+const modulePixels = (width: number) => (width <= 136 ? 3 : 2);
 
 /** A card's barcode for a shop's scanner: dark bars on a light ground in either appearance. A format the
  * wallet can't draw, or a value that doesn't fit it, draws nothing; the value is shown as text beside it. */
@@ -23,6 +25,8 @@ export function GiftBarcode({ value, format, label }: { value: string; format: s
     <svg
       className="qr gift-barcode"
       viewBox={`0 0 ${width} ${HEIGHT}`}
+      width={width * modulePixels(width)}
+      height={72}
       preserveAspectRatio="none"
       role="img"
       aria-label={label}
