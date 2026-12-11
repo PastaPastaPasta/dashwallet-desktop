@@ -158,6 +158,11 @@ codes! {
         ScreenCaptureUnavailable = "app.screen_capture_unavailable",
         /// The screen capture failed.
         ScreenCapture = "app.screen_capture",
+        /// This device has no such native call (`api::device`; every call
+        /// on the desktop).
+        DeviceUnsupported = "app.device_unsupported",
+        /// The OS refused or failed a native call (`api::device`).
+        Device = "app.device",
         /// `switch_network` refused: closing the network would cut what
         /// runs on it ([`ErrorData::NetworkBusy`] names it). Nothing changed.
         NetworkBusy = "app.network_busy",

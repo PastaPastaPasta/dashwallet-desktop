@@ -6,6 +6,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useUi } from "../app/ui";
+import { useKeepsKeypad } from "../components/AmountInput";
 import { DashButton } from "../components/basics";
 import { useT } from "../i18n";
 import type { Display } from "../format/display";
@@ -148,10 +149,12 @@ export function useFiatEntry(shown: Display, amount: AmountText): FiatEntry {
 /** The toggle beside an amount field: "USD" to type in fiat, the display unit to type in it again. */
 export function FiatToggle({ entry, shown, testId }: { entry: FiatEntry; shown: Display; testId: string }) {
   const tr = useT();
+  const keepsKeypad = useKeepsKeypad();
   if (!entry.toggle.shown) return null;
   const to = entry.active ? shown.name : entry.currency!;
   return (
     <DashButton
+      {...keepsKeypad}
       variant="tintedGray"
       size="small"
       className="amount-toggle"

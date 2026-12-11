@@ -151,6 +151,8 @@ export const dashpay = {
   /** The Join page. `amount` is an amount with its unit. */
   join: {
     headline: "Create username",
+    /** A phone's tab already titles the page "Join DashPay" and its pinned button says "Create username". */
+    "headline@mobile": "Pay friends by name",
     pitch: "Forget about long crypto addresses, create the username, find friends and add them to your contacts",
     features: {
       usernames: { title: "Pay to usernames", text: "No more alphanumeric addresses" },
@@ -1119,5 +1121,10 @@ export const dashpay = {
       clipboardEmpty: "Your clipboard is empty. Copy the sign-in link from the app first.",
       clipboardFailed: "DashPay Desktop couldn't read the clipboard. Paste the link into the field instead.",
     },
+  },
+  /** Phone-only labels for controls a phone adds around DashPay's screens. */
+  mobile: {
+    /** Shows the private-funding checks folded under the Join page's readiness summary. */
+    readinessDetails: "What was checked",
   },
 } as const satisfies Tree;

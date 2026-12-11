@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher shortcuts: dw-app's shell::mobile reads dashwallet://shortcut/… from the deep-link
+     intake (Receive and Send open those pages; Scan is dashwallet://scanqr). iOS has the same
+     three as UIApplicationShortcutItems (Info.ios.plist). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="receive"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_receive"
+        android:shortcutShortLabel="@string/shortcut_receive">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="dashwallet://shortcut/receive"
+            android:targetPackage="org.dash.wallet.mobile"
+            android:targetClass="org.dash.wallet.mobile.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="send"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_send"
+        android:shortcutShortLabel="@string/shortcut_send">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="dashwallet://shortcut/send"
+            android:targetPackage="org.dash.wallet.mobile"
+            android:targetClass="org.dash.wallet.mobile.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="scan"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_scan"
+        android:shortcutShortLabel="@string/shortcut_scan">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="dashwallet://shortcut/scan"
+            android:targetPackage="org.dash.wallet.mobile"
+            android:targetClass="org.dash.wallet.mobile.MainActivity" />
+    </shortcut>
+</shortcuts>

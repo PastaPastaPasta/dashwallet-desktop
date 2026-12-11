@@ -37,6 +37,8 @@ export interface CameraEnv {
   media: CameraMedia | undefined;
   /** A frame (a PNG or JPEG, base64) to its QR codes' texts; throws when there are none. */
   decode: (image: string) => Promise<string[]>;
+  /** Start on the camera facing away from the user (a phone's). */
+  rear?: boolean;
   wait?: (ms: number) => Promise<void>;
 }
 
@@ -103,6 +105,8 @@ export class CameraScanModel extends Model {
     try {
       const video: MediaTrackConstraints = { width: { ideal: 1280 }, height: { ideal: 720 } };
       if (deviceId) video.deviceId = { exact: deviceId };
+      // A phone points its back camera at a code, not its selfie camera.
+      else if (this.env.rear) video.facingMode = { ideal: "environment" };
       stream = await media.getUserMedia({ video, audio: false });
     } catch (e) {
       if (seq !== this.#seq) return;

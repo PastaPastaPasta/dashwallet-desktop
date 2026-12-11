@@ -89,7 +89,8 @@ test("send: the money button, an address and amount, review, sent", async ({ pag
   await page.getByRole("combobox", { name: "Send to" }).fill(ADDRESS);
   const amount = page.getByTestId("pay-amount");
   await amount.fill("0.25");
-  await expect(amount).toHaveAttribute("inputmode", "decimal");
+  // A phone types amounts on the app's keypad, not the OS keyboard.
+  await expect(amount).toHaveAttribute("inputmode", "none");
   await page.getByTestId("pay-fee-line").waitFor();
   const review = page.getByTestId("pay-continue");
   const box = (await review.boundingBox())!;
@@ -122,14 +123,14 @@ test("a wallet the phone's lock protects: the lock screen and Send ask through t
   expect(errors).toEqual([]);
 });
 
-test("scan opens Send with the camera sheet up", async ({ page }) => {
+test("scan opens the full-screen scanner, and back returns to where it was opened", async ({ page }) => {
   await openPhone(page);
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-scan").tap();
-  await expect(page.getByTestId("pay-scan-camera-sheet")).toBeVisible();
+  await expect(page.getByTestId("scan-screen")).toBeVisible();
   await page.goBack();
-  await expect(page.getByTestId("pay-scan-camera-sheet")).toHaveCount(0);
-  await expect(page.getByTestId("page-pay")).toBeVisible();
+  await expect(page.getByTestId("scan-screen")).toHaveCount(0);
+  await expect(page.getByTestId("page-home")).toBeVisible();
 });
 
 test("receive shows the QR code and its copy actions", async ({ page }) => {
@@ -210,5 +211,6 @@ test("Join DashPay's primary action stays pinned above the tab bar", async ({ pa
   const bar = (await page.getByTestId("tab-bar").boundingBox())!;
   const box = (await create.boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
-  expect(box.y).toBeGreaterThan(bar.y - 100);
+  // Pinned in the bar: "Have an invitation?" is the one line under it.
+  expect(box.y).toBeGreaterThan(bar.y - 150);
 });

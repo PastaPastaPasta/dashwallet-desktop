@@ -10,6 +10,9 @@ import "./styles/compact.css";
 import "./styles/compact-core.css";
 import "./styles/compact-datalist.css";
 import "./styles/compact-more.css";
+import "./styles/compact-dashpay.css";
+import "./styles/compact-money.css";
+import "./styles/compact-polish.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useRef, useSyncExternalStore } from "react";
@@ -21,6 +24,7 @@ import { BackendContext, cachedPlatformOff } from "./api/queries";
 import { inTauri, IpcBackend } from "./api/tauri";
 import { App, LaunchContext } from "./app/App";
 import { installContextMenuGuard } from "./app/contextMenuGuard";
+import { installNativeDevice } from "./app/device";
 import { installDropGuard } from "./app/dropGuard";
 import { installKeyboardInset, installLayoutClass } from "./app/layout";
 import { installSystemBack } from "./app/navigation";
@@ -114,6 +118,8 @@ async function connect(): Promise<{ backend: IpcBackend; fixturePassphrase: stri
 
 async function boot() {
   const { backend, fixturePassphrase } = await connect();
+  // The device's facts before anything reads them (layout, back, copy).
+  await installNativeDevice(inTauri());
   const launch = await backend.launchInfo();
   milestones.launchInfo = performance.now();
   await loadPrefs(backend, launch);

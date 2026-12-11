@@ -15,6 +15,8 @@ import type { Display as Shown } from "../../format/display";
 import { FiatSecondary, FiatToggle } from "../../fiat/entry";
 import { useT } from "../../i18n";
 import { GrantSheet } from "../tools/common";
+import { FoldOnPhone } from "../../components/adaptive";
+import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { FormField, type usePayAmount } from "./form";
 import { contactPayFor, fromErrorText, outcomeText, sourceLabel, totalText, type ContactPayFlow, type FromRow, type PaySource } from "./fromBalance";
 import { contactsUpdatingNotice } from "./model";
@@ -46,6 +48,8 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
       <legend className="field-label" id={`${id}-title`}>
         {t("pay.contact.from.title")}
       </legend>
+      <FoldOnPhone title={t("pay.contact.from.title")} value={chosen && <FromValue row={chosen} />} testId="pay-from-fold" disabled={disabled}>
+        {(close) => (
       <div className="pay-from-list" data-count={rows.length}>
         {rows.map((r) => {
           const picked = source === r.source;
@@ -56,7 +60,10 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
                 name={`${id}-source`}
                 checked={picked}
                 aria-describedby={r.reason !== null ? `${id}-${r.source}-reason` : r.detail ? `${id}-${r.source}-detail` : undefined}
-                onChange={() => onChange(r.source)}
+                onChange={() => {
+                  onChange(r.source);
+                  close();
+                }}
               />
               <span className="pay-from-name">{r.label}</span>
               {r.balance !== null && (
@@ -78,6 +85,8 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
           );
         })}
       </div>
+        )}
+      </FoldOnPhone>
       <div className="pay-from-said" data-testid="pay-from-said">
         {chosen && chosen.reason !== null ? (
           <span className="pay-from-note pay-with-reason" id={`${id}-${chosen.source}-reason`} data-testid={`pay-from-${chosen.source}-reason`}>
@@ -112,6 +121,20 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
   );
 }
 
+/** The picked source on the phone's From row: its name and balance. */
+function FromValue({ row }: { row: FromRow }) {
+  return (
+    <span className="pay-from-value" data-testid="pay-from-value">
+      <span className="pay-from-value-name">{row.label}</span>
+      {row.balance !== null && (
+        <span className="pay-from-value-balance">
+          <bdi dir="ltr">{row.balance}</bdi>
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** The amount from a balance: what leaves it (P13), with no "subtract fee". A contact's payment has
  * no Max; a send from Shielded passes its `max` (PayFromShielded.tsx) and its refusal as `error`. */
 export function BalanceAmount({ shown, amount, inputRef, max, error = null }: {
@@ -124,14 +147,15 @@ export function BalanceAmount({ shown, amount, inputRef, max, error = null }: {
 }) {
   const t = useT();
   const { fiat } = amount;
+  const keepsKeypad = useKeepsKeypad();
   return (
     <FormField kept label={t("pay.form.amount", { unit: fiat.unitName })} error={fiat.error ?? amount.error ?? error} hint={fiat.toggle.shown ? <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" /> : undefined}>
       {(p) => (
         <span className="amount-entry">
-          <input {...p} ref={inputRef} data-testid="pay-amount" value={fiat.value} inputMode="decimal" autoComplete="off" placeholder={fiat.placeholder} onChange={(e) => fiat.onChange(e.target.value)} />
+          <AmountInput {...p} inputRef={inputRef} data-testid="pay-amount" value={fiat.value} autoComplete="off" placeholder={fiat.placeholder} onValue={fiat.onChange} />
           <FiatToggle entry={fiat} shown={shown} testId="pay-amount-toggle" />
           {max && (
-            <DashButton variant="tintedBlue" size="small" data-testid="pay-max" aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
+            <DashButton {...keepsKeypad} variant="tintedBlue" size="small" data-testid="pay-max" aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
               {t("pay.form.max")}
             </DashButton>
           )}

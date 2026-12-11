@@ -74,6 +74,7 @@ domains!(
     shell,
     files,
     scan,
+    device,
     governance,
     masternodes,
     rates,
@@ -115,6 +116,10 @@ mod tests {
             .collect()
     }
 
+    /// The one capability that is no api module: the official barcode
+    /// scanner's own commands on Android and iOS (app/device.ts).
+    const MOBILE: &str = "mobile";
+
     /// Each domain's commands are granted in `capabilities/<domain>.json`
     /// (the self-test's in `capabilities-selftest/selftest.json`), to the
     /// main window only, and nothing else is granted: no command another
@@ -147,10 +152,16 @@ mod tests {
         for (name, cap) in caps.iter().chain(&selftest) {
             assert_eq!(cap["identifier"], name.as_str());
             assert_eq!(cap["windows"], serde_json::json!(["main"]), "{name}");
-            assert!(
-                DOMAINS.contains(&name.as_str()),
-                "capabilities/{name}.json names no api module"
-            );
+            // `mobile` grants the official barcode scanner's own commands on
+            // Android and iOS only (its Rust handle is private; app/device.ts).
+            if name == MOBILE {
+                assert_eq!(cap["platforms"], serde_json::json!(["android", "iOS"]));
+            } else {
+                assert!(
+                    DOMAINS.contains(&name.as_str()),
+                    "capabilities/{name}.json names no api module"
+                );
+            }
             let mut granted = BTreeSet::new();
             for p in cap["permissions"].as_array().unwrap() {
                 let p = p.as_str().expect("permissions are plain strings");
@@ -159,9 +170,10 @@ mod tests {
                         granted.insert(cmd.replace('-', "_"));
                     }
                     None => assert!(
-                        name == "app"
+                        (name == "app"
                             && ["core:event:allow-listen", "core:event:allow-unlisten"]
-                                .contains(&p),
+                                .contains(&p))
+                            || (name == MOBILE && p.starts_with("barcode-scanner:allow-")),
                         "{name} grants {p}"
                     ),
                 }

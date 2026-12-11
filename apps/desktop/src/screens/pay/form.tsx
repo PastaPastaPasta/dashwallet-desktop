@@ -8,6 +8,7 @@ import { errorMessage } from "../../api/backend";
 import { keys, useBackend, useBalance } from "../../api/queries";
 import { navigate, ui } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
+import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { AmountText, DashButton } from "../../components/basics";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../../fiat/entry";
 import type { useDisplay } from "../../format/display";
@@ -490,6 +491,7 @@ export function AmountFields({
 }) {
   const t = useT();
   const { fiat } = amount;
+  const keepsKeypad = useKeepsKeypad();
   return (
     <FormField
       label={t("pay.form.amount", { unit: fiat.unitName })}
@@ -498,8 +500,13 @@ export function AmountFields({
         (available !== undefined || fiat.toggle.shown) && (
           <>
             <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" />
-            {available !== undefined && t("pay.form.availableLine", { label: availableLabel(coins), amount: shown.full(available), unit: shown.name })}
-            {available !== undefined && pending > 0 && <> · {t("common.pendingAmount", { amount: shown.withUnit(pending) })}</>}
+            {available !== undefined && <span className="pay-available">{t("pay.form.availableLine", { label: availableLabel(coins), amount: shown.full(available), unit: shown.name })}</span>}
+            {available !== undefined && pending > 0 && (
+              <span className="pay-available-pending">
+                <span className="pay-available-dot"> · </span>
+                {t("common.pendingAmount", { amount: shown.withUnit(pending) })}
+              </span>
+            )}
           </>
         )
       }
@@ -512,21 +519,20 @@ export function AmountFields({
     >
       {(p) => (
         <span className="amount-entry">
-          <input
+          <AmountInput
             {...p}
-            ref={inputRef}
+            inputRef={inputRef}
             data-testid="pay-amount"
             value={fiat.value}
-            inputMode="decimal"
             autoComplete="off"
             placeholder={fiat.placeholder}
-            onChange={(e) => {
+            onValue={(text) => {
               max.clearError();
-              fiat.onChange(e.target.value);
+              fiat.onChange(text);
             }}
           />
           <FiatToggle entry={fiat} shown={shown} testId="pay-amount-toggle" />
-          <DashButton variant="tintedBlue" size="small" data-testid="pay-max" onClick={() => void max.run()} disabled={max.disabled}>
+          <DashButton {...keepsKeypad} variant="tintedBlue" size="small" data-testid="pay-max" onClick={() => void max.run()} disabled={max.disabled}>
             {t("pay.form.max")}
           </DashButton>
         </span>

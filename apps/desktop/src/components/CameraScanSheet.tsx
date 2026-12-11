@@ -99,7 +99,7 @@ export function CameraScanSheet({ testId, onClose, onCodes }: { testId: string; 
   );
 }
 
-function CameraMessage({ state, testId }: { state: CameraState; testId: string }) {
+export function CameraMessage({ state, testId }: { state: CameraState; testId: string }) {
   const t = useT();
   let title: string;
   let detail: string | null = null;

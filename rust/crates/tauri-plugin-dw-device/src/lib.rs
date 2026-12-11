@@ -32,6 +32,8 @@ pub enum Error {
     /// This build or device has no such shim (every call on the desktop).
     #[error("unsupported on this device")]
     Unsupported,
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
     #[cfg(mobile)]
     #[error(transparent)]
     Invoke(#[from] tauri::plugin::mobile::PluginInvokeError),
@@ -49,6 +51,59 @@ struct PingReply {
     value: String,
 }
 
+/// What the device has, as the native side sees it.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+pub struct NativeInfo {
+    /// A vibrator (Android) or a phone's Taptic Engine (iOS).
+    pub haptics: bool,
+    pub camera: bool,
+}
+
+/// An appearance the user chose ([`DwDevice::set_theme`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Theme {
+    Light,
+    Dark,
+}
+
+/// A file for the share sheet.
+#[derive(Debug, Clone)]
+pub struct ShareFile {
+    /// The name the target app sees; only its last component is used.
+    pub name: String,
+    pub mime_type: String,
+    pub data: Vec<u8>,
+}
+
+/// What [`DwDevice::share`] hands the share sheet.
+#[derive(Debug, Clone, Default)]
+pub struct Share {
+    pub title: Option<String>,
+    pub text: Option<String>,
+    pub url: Option<String>,
+    pub file: Option<ShareFile>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ShareArgs {
+    title: Option<String>,
+    text: Option<String>,
+    url: Option<String>,
+    path: Option<String>,
+    mime_type: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ForegroundReply {
+    active: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct ShareReply {
+    outcome: String,
+}
+
 /// The native side of the plugin.
 pub struct DwDevice<R: Runtime> {
     #[cfg(mobile)]
@@ -62,6 +117,80 @@ impl<R: Runtime> DwDevice<R> {
     pub fn ping(&self, value: &str) -> Result<String> {
         self.call::<PingReply>("ping", PingArgs { value })
             .map(|r| r.value)
+    }
+
+    /// What the device has.
+    pub fn info(&self) -> Result<NativeInfo> {
+        self.call("info", ())
+    }
+
+    /// Whether the app is in the foreground and active now (Android: the
+    /// activity is resumed; iOS: the application state is `.active`).
+    pub fn foreground(&self) -> Result<bool> {
+        self.call::<ForegroundReply>("foreground", ())
+            .map(|r| r.active)
+    }
+
+    /// The app's appearance for the native window (`None`: the system's):
+    /// Android's night mode (the window background and, from Android 12,
+    /// the launch screen on the next start), iOS's interface style.
+    pub fn set_theme(&self, theme: Option<Theme>) -> Result<()> {
+        let theme = match theme {
+            Some(Theme::Light) => "light",
+            Some(Theme::Dark) => "dark",
+            None => "system",
+        };
+        self.call::<serde_json::Value>("setTheme", serde_json::json!({ "theme": theme }))
+            .map(drop)
+    }
+
+    /// The system bars' icons: light (`true`, for a dark app) or dark.
+    pub fn set_status_bar(&self, light_icons: bool) -> Result<()> {
+        let style = if light_icons { "light" } else { "dark" };
+        self.call::<serde_json::Value>("setStatusBar", serde_json::json!({ "style": style }))
+            .map(drop)
+    }
+
+    /// Keeps the window out of screenshots and recordings (Android:
+    /// `FLAG_SECURE`), or covers it whenever the app is not active (the app
+    /// switcher's snapshot) and while the screen is captured (iOS, which
+    /// cannot block a screenshot). Returns once the window has it.
+    pub fn set_secure(&self, on: bool) -> Result<()> {
+        self.call::<serde_json::Value>("setSecure", serde_json::json!({ "on": on }))
+            .map(drop)
+    }
+
+    /// The share sheet. `true` when the user picked a target. A file is
+    /// written to the cache's `share/` directory first (the only place the
+    /// Android file provider serves), replacing what an earlier share left.
+    pub fn share(&self, share: Share, cache_dir: &std::path::Path) -> Result<bool> {
+        let mut path = None;
+        let mut mime_type = None;
+        if let Some(file) = share.file {
+            let dir = cache_dir.join("share");
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir)?;
+            let name = std::path::Path::new(&file.name)
+                .file_name()
+                .ok_or_else(|| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidInput, "no file name")
+                })?;
+            let target = dir.join(name);
+            std::fs::write(&target, &file.data)?;
+            path = Some(target.to_string_lossy().into_owned());
+            mime_type = Some(file.mime_type);
+        }
+        let reply: ShareReply = self.call(
+            "share",
+            ShareArgs {
+                title: share.title,
+                text: share.text,
+                url: share.url,
+                path,
+                mime_type,
+            },
+        )?;
+        Ok(reply.outcome == "shared")
     }
 
     /// Runs the native method `method` with `args`.

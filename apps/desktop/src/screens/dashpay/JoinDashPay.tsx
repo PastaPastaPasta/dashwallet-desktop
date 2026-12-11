@@ -14,6 +14,7 @@ import { navigate, ui, useUi } from "../../app/ui";
 import { useCoinJoinStatus, useMixingAction } from "../../coinjoin/queries";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
+import { PhoneDisclosure } from "../../components/PhoneDisclosure";
 import { Sheet } from "../../components/sheet";
 import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
 import { useNamesRead, useRegistrations, useShieldedReadiness, useStatusInputs, useUsernameQuote } from "../../dashpay/queries";
@@ -72,19 +73,21 @@ function ShieldedReadinessCard({ readiness }: { readiness: ShieldedReadiness }) 
       <p className="join-line" data-testid="join-shielded-readiness-summary">
         {ready ? tr("dashpay.join.shieldedReadiness.ready") : tr("dashpay.join.shieldedReadiness.waiting")}
       </p>
-      <ul className="join-shielded-checks" role="list">
-        {readiness.checks.map(({ check: name }) => {
-          const ok = checkState(name);
-          const copy = READINESS_COPY[name];
-          return (
-            <li key={name} className="join-shielded-check" data-testid={`join-shielded-check-${name}`} data-ready={ok}>
-              <span className="join-shielded-check-title">{copy.title}</span>{" "}
-              <span className="join-shielded-check-state">{ok ? copy.ready : copy.notReady}</span>
-            </li>
-          );
-        })}
-      </ul>
-      {readiness.poolNotes !== null && <p className="field-hint" data-testid="join-shielded-pool-notes">{tr("dashpay.join.shieldedReadiness.poolNotes", { notes: readiness.poolNotes, required: readiness.poolRequired })}</p>}
+      <PhoneDisclosure label={tr("dashpay.mobile.readinessDetails")} testId="join-shielded-details">
+        <ul className="join-shielded-checks" role="list">
+          {readiness.checks.map(({ check: name }) => {
+            const ok = checkState(name);
+            const copy = READINESS_COPY[name];
+            return (
+              <li key={name} className="join-shielded-check" data-testid={`join-shielded-check-${name}`} data-ready={ok}>
+                <span className="join-shielded-check-title">{copy.title}</span>{" "}
+                <span className="join-shielded-check-state">{ok ? copy.ready : copy.notReady}</span>
+              </li>
+            );
+          })}
+        </ul>
+        {readiness.poolNotes !== null && <p className="field-hint" data-testid="join-shielded-pool-notes">{tr("dashpay.join.shieldedReadiness.poolNotes", { notes: readiness.poolNotes, required: readiness.poolRequired })}</p>}
+      </PhoneDisclosure>
     </section>
   );
 }

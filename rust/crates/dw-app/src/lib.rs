@@ -582,6 +582,8 @@ pub(crate) fn app_builder<R: Runtime>(
                     .and_then(|root| settings::read(root).theme)
             });
             let window_size = launch.window_size;
+            #[cfg(mobile)]
+            let launch_theme_unset = theme.is_none();
             let handle = app.handle().clone();
             // No engine yet. This hook is the event loop's Ready: it has
             // already created the window, and nothing paints until it
@@ -621,6 +623,11 @@ pub(crate) fn app_builder<R: Runtime>(
                 shell::webview_health::install(&window);
             }
             startup_phase(started, "window-ready");
+            // A phone's data root is found only now: its saved appearance too.
+            #[cfg(mobile)]
+            if launch_theme_unset {
+                (state.apply_theme)(settings::read(&state.data_root).theme);
+            }
             app.manage(state);
             #[cfg(test)]
             if let Some(hook) = crate::state::take_engine_start_hook() {

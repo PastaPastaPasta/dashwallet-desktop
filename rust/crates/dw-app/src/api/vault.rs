@@ -1203,13 +1203,7 @@ commands! {
     /// finishes, stops or fails.
     #[facade("NetworkSession::auto_lock_vault")]
     fn auto_lock(state) -> LockOutcome {
-        state.walletconnect.on_vault_locked().await;
-        let result: Result<_, AppError> = async {
-            Ok(state.session().await?.auto_lock_vault().await?)
-        }
-        .await;
-        state.gift_cards.cancel_all_bitrefill_sign_ins().await;
-        Ok(result?.into())
+        auto_lock_now(&state).await
     }
 
     /// The report of the last revocation of every lease on this network
@@ -1840,6 +1834,19 @@ commands! {
         let phrase = Zeroizing::new(phrase.into_bytes());
         Ok(dw_vault::mnemonic::check(&phrase).into())
     }
+}
+
+/// `auto_lock`, for the shell too: a phone in the background locks on the
+/// renderer's Auto-Lock deadline even while its web view is paused
+/// (`shell::mobile`).
+pub(crate) async fn auto_lock_now(state: &crate::state::AppState) -> Result<LockOutcome, AppError> {
+    state.walletconnect.on_vault_locked().await;
+    let result: Result<_, AppError> = async {
+        Ok(state.session().await?.auto_lock_vault().await?)
+    }
+    .await;
+    state.gift_cards.cancel_all_bitrefill_sign_ins().await;
+    Ok(result?.into())
 }
 
 #[cfg(test)]

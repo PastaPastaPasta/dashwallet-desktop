@@ -142,6 +142,9 @@ export const settings = {
     backUp: "Back up wallet…",
     /** Shows the automatic-backup folder in the system file manager. */
     showFolder: "Show Folder",
+    /** A backup was written; `path` is its file. */
+    backedUp: "The backup was written to {path}.",
+    "backedUp@mobile": "The backup was saved. Keep it with your recovery phrase: you need its passphrase to restore it.",
     /** Show Folder before any automatic backup made the folder. */
     noFolderYet: "There's no backup folder yet. DashPay Desktop creates it with the first automatic backup.",
     /** The folder exists but no file manager opened it; its path is on the same card with a copy button. */
@@ -444,6 +447,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     spendLimit: "Spending limit",
     spendLimitHint:
       "The total payments can add up to during those 5 minutes. Touch ID, when available, checks each payment against this limit on its own, not a running total.",
+    "spendLimitHint@mobile":
+      "The total payments can add up to during those 5 minutes. Biometric unlock, when available, checks each payment against this limit on its own, not a running total.",
     /** A spending limit: `amount` is a number of DASH. */
     dash: "{amount} DASH",
     duffs: "{amount} duffs",
@@ -485,6 +490,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       "Backups and exports in {dir} are not deleted. An export for Dash Core holds private keys in plain text: delete it yourself if you no longer need it.",
     /** The folder, while its path is not known yet. */
     backupFolder: "the backup folder",
+    "backupFolder@mobile": "the app's backups",
     wipeNoList: "The list of every wallet could not be read: {reason} Nothing was deleted.",
     /** The wallets are gone but not all of the vault (D33, D45). */
     vaultKept:

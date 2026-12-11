@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { webDeviceInfo } from "./device";
+import { fromNative, webDeviceInfo } from "./device";
 
 const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
@@ -32,5 +32,33 @@ describe("webDeviceInfo", () => {
     expect(webDeviceInfo(MAC, "").capabilities).toMatchObject(desktop);
     expect(webDeviceInfo(IPHONE, "").capabilities).toMatchObject({ fileManager: false, launchAtLogin: false, selfUpdate: false });
     expect(webDeviceInfo(ANDROID, "").capabilities).toMatchObject({ fileManager: false, launchAtLogin: false, selfUpdate: false });
+  });
+
+  it("offers the screen-capture QR source on a desktop only", () => {
+    expect(webDeviceInfo(MAC, "").capabilities.screenCapture).toBe(true);
+    expect(webDeviceInfo(IPHONE, "").capabilities.screenCapture).toBe(false);
+    expect(webDeviceInfo(MAC, "?device=android").capabilities.screenCapture).toBe(false);
+  });
+});
+
+describe("fromNative", () => {
+  it("takes the shell's facts; biometrics stay off until the shell reports them", () => {
+    const info = fromNative({
+      os: "android",
+      mobile: true,
+      capabilities: {
+        haptics: true,
+        share: true,
+        nativeScan: true,
+        systemBack: true,
+        screenProtection: true,
+        notifications: true,
+        maps: true,
+        fileManager: false,
+        launchAtLogin: false,
+        selfUpdate: false,
+      },
+    });
+    expect(info).toMatchObject({ os: "android", mobile: true, capabilities: { haptics: true, screenProtection: true, fileManager: false, biometrics: false } });
   });
 });

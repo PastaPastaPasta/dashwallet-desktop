@@ -75,7 +75,8 @@ function Fee({ advanced, onChange, network }: Props) {
   const t = useT();
   const b = useBackend();
   const policy = useFeePolicy();
-  const [text, setText] = useState("");
+  // A phone's Options sheet mounts this anew each time it opens: the rate already chosen comes back.
+  const [text, setText] = useState(() => (advanced.fee.kind === "custom" && advanced.fee.duffsPerKb !== null ? full(advanced.fee.duffsPerKb, false) : ""));
   const custom = useDebounced(text.trim(), 300);
   const id = useId();
   const parsed = useQuery({ queryKey: ["parseAmount", "dash", custom], queryFn: () => b.parseAmount(custom, "dash"), enabled: custom !== "", staleTime: Infinity });

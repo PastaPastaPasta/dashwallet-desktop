@@ -36,6 +36,7 @@ export const contacts = {
   noSavedMatch: "None of your contacts match “{text}”.",
   clearSearch: "Clear search",
   search: "Search contacts or a username",
+  "search@mobile": "Name or username",
   sortBy: "Sort by",
   sort: {
     displayName: "Name",

@@ -112,7 +112,7 @@ export type AmountStyle = { "kind": "plain", plusSign: boolean, separators: Sepa
 /**
  * The binding's own refusals (`app.*`).
  */
-export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported" | "app.device_unlock_unavailable" | "app.device_unlock_cancelled" | "app.device_unlock_locked_out" | "app.device_unlock_key_lost" | "app.device_unlock_timeout" | "app.device_unlock_failed" | "app.device_unlock_not_protected" | "app.device_unlock_required" | "app.device_protected_backup";
+export type AppCode = "app.not_selftest" | "app.not_developer_build" | "app.selftest" | "app.selftest_passphrase_file" | "app.data_dir" | "app.already_running" | "app.unknown_handle" | "app.too_many_handles" | "app.screen_protection" | "app.file_dialog" | "app.file_too_large" | "app.file_read" | "app.file_write" | "app.image_unreadable" | "app.no_qr_code" | "app.screen_capture_unavailable" | "app.screen_capture" | "app.device_unsupported" | "app.device" | "app.network_busy" | "app.network_switch_failed" | "app.explorer_open" | "app.browser_open" | "app.connect_expired_granted" | "app.backup_folder_missing" | "app.folder_open" | "app.updates_unavailable" | "app.update_check" | "app.update_not_published" | "app.update_download" | "app.update_signature" | "app.update_install" | "app.update_state" | "app.update_busy" | "app.transfer_preparing" | "app.shared_send_off" | "app.shared_send_unsupported" | "app.device_unlock_unavailable" | "app.device_unlock_cancelled" | "app.device_unlock_locked_out" | "app.device_unlock_key_lost" | "app.device_unlock_timeout" | "app.device_unlock_failed" | "app.device_unlock_not_protected" | "app.device_protected_backup";
 
 /**
  * Error returned by every command.
@@ -303,6 +303,11 @@ heldUnvalued: number,
  * is offered until it is.
  */
 heldAwaiting: boolean, };
+
+/**
+ * The system bars' icons: `light` icons for a dark app, `dark` for a light one.
+ */
+export type BarStyle = "light" | "dark";
 
 /**
  * Whether the merchant acknowledged the payment.
@@ -1218,6 +1223,70 @@ addresses: AddressSync, };
 export type DeadReasonName = "inputs_spent" | "delisted" | "abandoned";
 
 /**
+ * What this build, on this device, can do. Each flag is true only when
+ * the call behind it works here.
+ */
+export type DeviceCapabilities = {
+/**
+ * `device_haptic` gives a feel.
+ */
+haptics: boolean,
+/**
+ * `device_share` opens the OS share sheet.
+ */
+share: boolean,
+/**
+ * The official barcode scanner plugin is there and the device has a
+ * camera (`plugin:barcode-scanner|scan`, from `app/device.ts` only).
+ */
+nativeScan: boolean,
+/**
+ * The OS has a back gesture or button that reaches the renderer's history.
+ */
+systemBack: boolean,
+/**
+ * `shell_sync`'s `secretShown` really keeps the screen out of
+ * screenshots, recordings and the app switcher.
+ */
+screenProtection: boolean,
+/**
+ * The OS can show the app's notifications (`device_notifications`,
+ * `device_notify`).
+ */
+notifications: boolean,
+/**
+ * `device_open_maps` opens the OS's maps app.
+ */
+maps: boolean,
+/**
+ * A file manager the app can show a folder in, and paths the user
+ * browses (a computer).
+ */
+fileManager: boolean,
+/**
+ * The app can start with the user's session.
+ */
+launchAtLogin: boolean,
+/**
+ * The app updates itself (otherwise an app store does).
+ */
+selfUpdate: boolean, };
+
+/**
+ * What `device_info` answers.
+ */
+export type DeviceInfo = { os: DeviceOs,
+/**
+ * A phone or tablet build.
+ */
+mobile: boolean, capabilities: DeviceCapabilities, };
+
+/**
+ * The OS the app runs on.
+ */
+export type DeviceOs = "macos" | "windows" | "linux" | "android" | "ios";
+
+/**
  * The text of the system prompt, in the user's language (the renderer's
  * catalog).
  */
@@ -1715,6 +1784,11 @@ maxDuffs: number,
  * Identity credits the state transitions may spend.
  */
 maxCredits: string, };
+
+/**
+ * A feel for `device_haptic`.
+ */
+export type HapticKind = "selection" | "light" | "success" | "warning" | "error";
 
 export type HeldShares = { held: number, of: number, };
 
@@ -2640,6 +2714,11 @@ export type NotPrivateReason = "groupWritable" | "otherWritable" | "otherOwner";
  * Non-fatal conditions the UI may surface.
  */
 export type NoticeCodeName = "platformContextUnavailable" | "spvError" | "uncleanShutdown" | "syncStalled" | "backupFailed" | "walletSecretNotDeleted" | "dashPayStartupIncomplete" | "dispatchRecordMissing" | "unscopedDispatch" | "dispatchJournalUnavailable" | "platformTrustMismatch" | "exportStagingDeleted" | "exportStagingNotDeleted";
+
+/**
+ * The OS's answer about notifications.
+ */
+export type NotificationPermission = "granted" | "denied" | "prompt";
 
 /**
  * A file the user opened.
@@ -4002,6 +4081,12 @@ noPlatform: boolean, };
 export type SettledByName = "abandon_tx" | "other_spend";
 
 /**
+ * What `device_share` hands the share sheet: text, a link, a file, or
+ * several of them.
+ */
+export type ShareContent = { title?: string, text?: string, url?: string, file?: ShareFile, };
+
+/**
  * One share of a registration, from the wallet's history.
  */
 export type ShareFact = { index: number,
@@ -4009,6 +4094,24 @@ export type ShareFact = { index: number,
  * Duffs.
  */
 amount: number, refundAddress: string, mine: boolean, reward: RewardDestination, };
+
+/**
+ * A file for the share sheet (a CSV, a QR image).
+ */
+export type ShareFile = {
+/**
+ * The name the receiving app sees.
+ */
+name: string, mimeType: string,
+/**
+ * The bytes, base64.
+ */
+dataBase64: string, };
+
+/**
+ * How the share sheet closed, as far as the OS tells.
+ */
+export type ShareOutcome = "shared" | "cancelled";
 
 export type ShareReturn = { shareIndex: number, amount: number, refundAddress: string | null, mine: boolean, };
 

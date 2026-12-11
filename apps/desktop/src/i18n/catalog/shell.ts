@@ -8,7 +8,7 @@ export const shell = {
       label: "Main",
       dashpay: "DashPay",
       more: "More",
-      /** The tab bar's centre button: opens Send, Receive and Scan. */
+      /** The tab bar's centre button: opens Send, Receive, Scan and Transfer. */
       money: "Send or receive",
     },
     money: {
@@ -19,6 +19,8 @@ export const shell = {
       receiveHint: "Show your QR code and address",
       scan: "Scan QR code",
       scanHint: "Pay a code or add a contact with your camera",
+      transfer: "Transfer",
+      transferHint: "Between your Dash, Shielded and Platform balances",
       swap: "Swap",
       swapHint: "Trade Dash for other coins",
     },
