@@ -17,6 +17,7 @@ import { pendingDispatchLabel } from "../transfer/dispatch";
 
 export type RowSource = "platform" | "shielded";
 export type ActivityRow = TxRow & {
+  platformFund?: PlatformActivity;
   pendingDispatch?: PendingDispatch;
   /** Earliest possible time (UNIX seconds) for an undated Shielded row. */
   notBefore?: number;
@@ -145,6 +146,7 @@ export function platformRow(a: PlatformActivity, all?: readonly PlatformActivity
     ...base(`platform:${rowKind(a, all)}:${a.id}${unknown ? SETTLED_UNKNOWN : replaced ? REPLACED : mayLand ? MAY_LAND : ""}`, statusOf(kind), a.at, paid && amount !== 0 ? -amount : amount),
     txType: internal ? "platformTransfer" : received ? "recvWithAddress" : "sendToAddress",
     category: internal ? "platform" : received ? "received" : "sent",
+    ...(isPlatformFund(a) ? { platformFund: a } : {}),
     address: internal || a.kind === "send" || a.kind === "contactPayment" ? a.to : a.address,
     ...(a.state === "pending" && !unknown && (move || a.kind === "fromCore" || a.kind === "fromShielded") ? { pendingDispatch: a.pendingDispatch ?? "queued" } : {}),
     ...(a.contact ? { counterparty: a.contact } : {}),
@@ -289,12 +291,28 @@ const newestFirst = (a: ActivityRow, b: ActivityRow) => (at(a) === at(b) ? 0 : a
 const isSyntheticWithdrawal = (r: TxRow): boolean =>
   r.txid.startsWith("shielded:withdrawal:") || r.txid.startsWith("platform:moveToCore:");
 
-/** Suppresses confirmed synthetic Shielded/Platform withdrawal rows whose matching Core
- * `platformTransfer` payout is already present in `coreRows`, so one unshield/withdrawal renders
- * as a single activity entry instead of two unsigned rows; and confirmed Shielded adds from Core
- * whose Core asset lock is there (`dedupeCoreShields`). */
-export function dedupeCoreWithdrawals(coreRows: readonly TxRow[], extra: ActivityRow[]): ActivityRow[] {
-  return dedupeCoreShields(coreRows, dedupePayouts(coreRows, extra));
+export function platformFundId(row: TxRow): string | null {
+  return row.txType === "assetLock" && !row.purpose && row.amount < 0 ? `fund-${row.txid}` : null;
+}
+
+export function isPlatformFund(record: PlatformActivity): boolean {
+  return record.kind === "fromCore" && (record.state === "done" || record.state === "pending");
+}
+
+function pairPlatformFunds(rows: ActivityRow[], extra: ActivityRow[]) {
+  const funds = new Map<string, PlatformActivity>();
+  for (const row of extra) {
+    if (row.platformFund) funds.set(row.platformFund.id, row.platformFund);
+  }
+  if (!funds.size) return { core: rows, extra };
+  const core = rows.map((row) => {
+    const id = platformFundId(row);
+    const fund = id && funds.get(id);
+    if (!fund) return row;
+    funds.delete(fund.id);
+    return { ...row, platformFund: fund };
+  });
+  return { core, extra: extra.filter((row) => !row.platformFund || funds.has(row.platformFund.id)) };
 }
 
 /** One closest-in-time pairing of `extra` rows with Core rows: drops each paired extra row. */
@@ -370,24 +388,19 @@ function dedupePayouts(coreRows: readonly TxRow[], extra: ActivityRow[]): Activi
   return dropPaired(extra, pairs);
 }
 
-/** `extra` paired with `coreRows`' payouts and locks, then filtered: a move outside the filter still
- * claims its own payout, so no other move takes it. */
-export function pairedExtra(coreRows: readonly TxRow[], extra: ActivityRow[], filter: Parameters<typeof filterExtra>[1]): ActivityRow[] {
-  return filterExtra(dedupeCoreWithdrawals(coreRows, extra), filter);
+export function activityList(rows: ActivityRow[], more: boolean, extra: ActivityRow[], filter?: SourceFilter) {
+  const paired = pairPlatformFunds(rows, extra);
+  const remaining = dedupeCoreShields(rows, dedupePayouts(rows, paired.extra));
+  const extraShown = filter ? filterExtra(remaining, filter) : remaining;
+  const oldest = more ? (rows.at(-1)?.timestamp ?? null) : null;
+  const shown = oldest === null ? extraShown : extraShown.filter((row) => at(row) >= oldest);
+  // Stable: on a tie the Core row stays first.
+  const merged = shown.length === 0 ? paired.core : [...paired.core, ...shown].sort(newestFirst);
+  return { rows: merged, extraShown };
 }
 
-/** Core's `rows` (newest first, `more`: further pages exist) with the other sources' `extra` rows
- * (already filtered: `filterExtra`) among them by date. While Core has further pages, extra rows
- * older than the oldest loaded Core row wait for them, so a row never appears above where a later
- * page puts the Core rows. Pass `dedupeWithdrawals = false` when `extra` has already passed through
- * `dedupeCoreWithdrawals` for the same `rows`. */
-export function mergeActivity(rows: ActivityRow[], more: boolean, extra: ActivityRow[], dedupeWithdrawals = true): ActivityRow[] {
-  const oldest = more ? (rows.at(-1)?.timestamp ?? null) : null;
-  // Paired before the page cut: a move past it still claims its own payout.
-  const paired = dedupeWithdrawals ? dedupeCoreWithdrawals(rows, extra) : extra;
-  const shown = oldest === null ? paired : paired.filter((r) => at(r) >= oldest);
-  // Stable: on a tie the Core row stays first.
-  return shown.length === 0 ? rows : [...rows, ...shown].sort(newestFirst);
+export function mergeActivity(rows: ActivityRow[], more: boolean, extra: ActivityRow[]): ActivityRow[] {
+  return activityList(rows, more, extra).rows;
 }
 
 const decorateSource = (row: ActivityRow): RowDecor => {
@@ -438,6 +451,14 @@ export function decorateActivityRow(
   }
   if (row.txType === "assetLock" && row.purpose?.kind === "shield") {
     return { tag: SOURCE_TAG.shielded };
+  }
+  if (row.txType === "assetLock" && row.platformFund) {
+    const transfer = { internalTransfer: true, tag: SOURCE_TAG.platform };
+    if (isProblem(row.status) || row.status.dropped) return transfer;
+    if (row.platformFund.state === "pending") {
+      return { ...transfer, title: pendingDispatchLabel(row.platformFund.pendingDispatch ?? "queued"), note: TxTitle.chipPending };
+    }
+    return row.label ? transfer : { ...transfer, title: t("transfer.outcome.movedToPlatform") };
   }
   if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && row.label === SourceRowText.unshield) {
     return { tag: SOURCE_TAG.shielded };
