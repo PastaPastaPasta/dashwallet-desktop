@@ -94,12 +94,18 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 # DP4-02 avatars: the guarded fetch (the reqwest the trusted context provider
 # already links; its TLS), URL parsing, the bounded decoder and thumbnails
 # (the image features platform-wallet's dHash builds with), the hashes.
-reqwest = { version = "0.12", default-features = false, features = ["default-tls"] }
 url = "2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 sha2 = "0.10"
 md-5 = "0.10"
 tempfile = { workspace = true }
+
+# DP4-02 avatars' reqwest (above): the platform TLS where the OS has one;
+# Android has no system OpenSSL, so rustls with its bundled roots there.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["default-tls"] }
+[target.'cfg(target_os = "android")'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 
 [target.'cfg(unix)'.dependencies]
 # The avatar cache's openat/renameat/unlinkat on its directory descriptor
