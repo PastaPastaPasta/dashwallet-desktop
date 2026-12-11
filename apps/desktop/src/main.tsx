@@ -6,6 +6,7 @@ import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
 import "./styles/tokens.generated.css";
 import "./styles/app.css";
+import "./styles/compact.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useRef, useSyncExternalStore } from "react";
@@ -18,6 +19,8 @@ import { inTauri, IpcBackend } from "./api/tauri";
 import { App, LaunchContext } from "./app/App";
 import { installContextMenuGuard } from "./app/contextMenuGuard";
 import { installDropGuard } from "./app/dropGuard";
+import { installKeyboardInset, installLayoutClass } from "./app/layout";
+import { installSystemBack } from "./app/navigation";
 import { resetRootQueries } from "./app/retryQueries";
 import { exposeSelftest, runTauriSelftest } from "./app/selftest";
 import { milestones } from "./app/startup";
@@ -112,6 +115,10 @@ async function boot() {
   if (fixturePassphrase !== null) exposeSelftest(backend, client, fixturePassphrase);
 
   installDropGuard();
+  // The compact (phone) layout and its system back (app/layout.ts, app/navigation.ts).
+  installLayoutClass();
+  installKeyboardInset();
+  installSystemBack();
   // A release build (not `vite dev`) has no default context menu outside text fields (DEC-1058 #8).
   installContextMenuGuard(import.meta.env.PROD);
   createRoot(document.getElementById("root")!, {

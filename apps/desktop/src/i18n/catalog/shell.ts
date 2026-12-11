@@ -1,6 +1,44 @@
 import type { Tree } from "../core";
 
 export const shell = {
+  /** The compact (phone) layout's shell: top bar, tab bar, the money actions and More. */
+  mobile: {
+    back: "Back",
+    tabs: {
+      label: "Main",
+      dashpay: "DashPay",
+      more: "More",
+      /** The tab bar's centre button: opens Send, Receive and Scan. */
+      money: "Send or receive",
+    },
+    money: {
+      title: "Move money",
+      send: "Send",
+      sendHint: "To a contact, an address or a payment link",
+      receive: "Receive",
+      receiveHint: "Show your QR code and address",
+      scan: "Scan QR code",
+      scanHint: "Pay a code or add a contact with your camera",
+      swap: "Swap",
+      swapHint: "Trade Dash for other coins",
+    },
+    more: {
+      title: "More",
+      search: "Search",
+      searchLabel: "Search More",
+      noResults: "Nothing matches “{query}”.",
+      wallet: "Wallet",
+      dashpay: "DashPay",
+      settings: "Settings",
+      tools: "Tools",
+      lock: "Lock wallet",
+      sync: "Sync status",
+      discreetOn: "Show balances",
+      discreetOff: "Hide balances",
+      profileJoin: "Get a username to pay friends by name",
+      profileOpen: "View and edit your profile",
+    },
+  },
   sidebar: {
     label: "Main",
     /** The sidebar's toggle; `shortcut` is Ctrl+B or ⌘B. */

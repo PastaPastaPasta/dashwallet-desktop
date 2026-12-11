@@ -5,6 +5,7 @@
 
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type WheelEvent } from "react";
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
+import { useCompact } from "../app/layout";
 import { mark } from "../app/startup";
 import { navigate, openPayForm, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
@@ -274,18 +275,21 @@ function HeroFiat({ fiat, duffs, hidden }: { fiat: Fiat; duffs: number; hidden: 
 // U-03 D16: the Home shortcut bar; Back up comes with the recovery phrase (U-02).
 // Transfer opens the sheet at Dash wallet → Shielded, or → Platform when Shielded is not active.
 // Titles are read at render, so a language change shows at once.
-const SHORTCUTS: { id: string; icon: UsedIcon; title: () => string; run: ((transfer: () => void) => void) | null; why?: () => string }[] = [
+// A phone (the compact layout) scans where the desktop backs up: Back up stays in More ▸ Settings.
+const SHORTCUTS: { id: string; icon: UsedIcon; title: () => string; run: ((transfer: () => void) => void) | null; why?: () => string; layout?: "compact" | "regular" }[] = [
   { id: "receive", icon: "shortcutReceive", title: () => t("home.shortcuts.receive"), run: () => navigate("receive") },
   { id: "send", icon: "shortcutSend", title: () => t("home.shortcuts.send"), run: () => openPayForm() },
+  { id: "scan", icon: "shortcutScanQR", title: () => t("home.shortcuts.scan"), run: () => openPayForm({ payScan: true }), layout: "compact" },
   { id: "transfer", icon: "transfer", title: () => t("transfer.shortcut"), run: (transfer) => transfer() },
-  { id: "backup", icon: "shortcutBackup", title: () => t("home.shortcuts.backup"), run: () => navigate("settings", { settingsTab: "backups" }) },
+  { id: "backup", icon: "shortcutBackup", title: () => t("home.shortcuts.backup"), run: () => navigate("settings", { settingsTab: "backups" }), layout: "regular" },
 ];
 
 function ShortcutCard({ onTransfer }: { onTransfer: () => void }) {
   const tr = useT();
+  const layout = useCompact() ? "compact" : "regular";
   return (
     <nav className="shortcut-card" aria-label={tr("home.shortcuts.label")} data-testid="shortcut-card">
-      {SHORTCUTS.map((s) => (
+      {SHORTCUTS.filter((s) => (s.layout ?? layout) === layout).map((s) => (
         <button
           key={s.id}
           type="button"

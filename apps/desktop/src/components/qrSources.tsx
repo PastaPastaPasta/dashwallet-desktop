@@ -20,6 +20,8 @@ export type QrSourcesProps = {
   /** Icons alone, each named by its tooltip and accessible name. */
   compact?: boolean;
   disabled?: boolean;
+  /** Opens the camera at once (the compact layout's Scan action led here). */
+  autoOpen?: boolean;
   onCodes: (texts: string[]) => void;
   /** Runs as the camera sheet opens: the screen drops a popup under way. */
   onCameraOpen?: () => void;
@@ -45,10 +47,10 @@ function useCameraPresent(ask: boolean): boolean {
   return present;
 }
 
-export function QrSources({ testIds, primary = false, size = "small", fill = false, compact = false, disabled = false, onCodes, onCameraOpen, onImage, screen }: QrSourcesProps) {
+export function QrSources({ testIds, primary = false, size = "small", fill = false, compact = false, disabled = false, autoOpen = false, onCodes, onCameraOpen, onImage, screen }: QrSourcesProps) {
   const t = useT();
-  const [camera, setCamera] = useState(false);
   const supported = cameraSupported();
+  const [camera, setCamera] = useState(() => autoOpen && supported);
   const present = useCameraPresent(primary && supported);
   const source = (testId: string, icon: ReactNode, label: string, onClick: () => void, filled = false, enabled = !disabled) => (
     <DashButton type="button" variant={filled ? "filledBlue" : compact ? "tintedGray" : "tintedBlue"} size={size} data-testid={testId} disabled={!enabled} title={compact ? label : undefined} onClick={onClick}>

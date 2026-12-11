@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent,
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import { useBackend } from "../../api/queries";
-import { navigate, openPaymentRequest } from "../../app/ui";
+import { navigate, openPaymentRequest, ui } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
 import { QrSources } from "../../components/qrSources";
@@ -71,6 +71,11 @@ export function RecipientField({
   };
 
   const scanMode = useScreenScanMode();
+  // The compact layout's Scan action opened Pay: its camera opens once, with the form.
+  const [autoScan] = useState(() => ui.get().payScan);
+  useEffect(() => {
+    if (autoScan) ui.set({ payScan: false });
+  }, [autoScan]);
   const scan = scanner.state;
   const imageOf = (data: DataTransfer | null) => [...(data?.files ?? [])].find((f) => f.type.startsWith("image/"));
   const dropImage = (e: DragEvent<HTMLElement>) => {
@@ -254,6 +259,7 @@ export function RecipientField({
           )}
           <QrSources
             compact
+            autoOpen={autoScan}
             testIds={{ camera: "pay-scan-camera", screen: "pay-scan-screen", screenCancel: "pay-scan-screen-cancel", image: "pay-scan-image" }}
             disabled={disabled || scanner.busy}
             onCameraOpen={() => { close(); scanner.dismiss(); }}
