@@ -188,3 +188,16 @@ test("Send: setting a recipient moves nothing above the keypad; a tap right afte
   await settle(page);
   expect(await at()).toEqual(before);
 });
+
+test("Send: the picked recipient's clear button is a round ✕ whose name is for screen readers only", async ({ page }) => {
+  await phoneApis(page);
+  await openPhone(page, "fiat-testnet-dashpay");
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  const clear = page.getByTestId("pay-recipient-clear");
+  await expect(clear).toHaveAccessibleName(/Clear recipient/);
+  expect(await clear.evaluate((e) => getComputedStyle(e).fontSize)).toBe("0px");
+  const box = (await clear.boundingBox())!;
+  expect(Math.round(box.width)).toBe(Math.round(box.height));
+});

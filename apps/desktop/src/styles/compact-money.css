@@ -118,8 +118,9 @@
 }
 
 /* Clear (or change) the picked recipient: a round ✕ on a phone, its name kept for a screen reader,
-   so the recipient keeps the row's width. */
-[data-layout="compact"] :is([data-testid="pay-recipient-clear"], [data-testid="pay-payee-change"]) {
+   so the recipient keeps the row's width. Scoped to the form so a later button-size rule does not
+   bring the label back. */
+[data-layout="compact"] .pay-form :is([data-testid="pay-recipient-clear"], [data-testid="pay-payee-change"]) {
   flex: none;
   width: var(--compact-tap);
   min-width: var(--compact-tap);
@@ -130,7 +131,7 @@
   font-size: 0;
 }
 
-[data-layout="compact"] :is([data-testid="pay-recipient-clear"], [data-testid="pay-payee-change"])::before {
+[data-layout="compact"] .pay-form :is([data-testid="pay-recipient-clear"], [data-testid="pay-payee-change"])::before {
   content: "✕";
   font-size: var(--dw-type-subhead-size);
   line-height: 1;
