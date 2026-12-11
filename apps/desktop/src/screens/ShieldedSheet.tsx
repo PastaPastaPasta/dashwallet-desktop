@@ -440,6 +440,8 @@ export function useShieldedReceiveContent(walletId: string, network: NetworkInfo
   })();
   const shown = !spendsOff && gate === "address" && !address.isError && address.data;
   return {
+    /** The address on show, for a screen that draws it its own way (a phone's Receive). */
+    address: shown ? address.data.address : null,
     text: <p className="sheet-text">{C.receive.text}</p>,
     before,
     after: shown ? (

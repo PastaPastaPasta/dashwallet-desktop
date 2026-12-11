@@ -114,6 +114,8 @@ export const TRANSFER_COPY = {
     return t("transfer.platformToCoreIntro");
   },
   fee: (fee: string, receive: string) => t("transfer.fee", { fee, receive }),
+  /** A phone's line: the fee already says how close it is ("< $0.01", "about 0.0011 DASH"). */
+  feePhone: (fee: string, receive: string) => t("transfer.feePhone", { fee, receive }),
   get quoting() {
     return t("transfer.quoting");
   },
@@ -634,13 +636,15 @@ export function coreMaxNotes(max: CoreMax | null | undefined, fmt: (d: number) =
 export type AmountRouteId = Exclude<RouteId, "platformToCore" | "coreToMixing">;
 
 /** What the fee line says for a quote of the amount (`null`: nothing yet; a refusal says its own): every
- * fee, and what arrives, so what leaves less the fees is what arrives (`reviewFigures`). */
-export function feeText(route: AmountRouteId, state: LineState<unknown>, fmt: (d: number) => string): string | null {
+ * fee, and what arrives, so what leaves less the fees is what arrives (`reviewFigures`). `phone` says
+ * the fee as a phone does (`phoneFee`, which says how close it is) and what arrives with `fmt`; a
+ * window says both with `fmt`. */
+export function feeText(route: AmountRouteId, state: LineState<unknown>, fmt: (d: number) => string, phone?: (d: number) => string): string | null {
   if (state.kind === "idle" || state.kind === "refused") return null;
   if (state.kind === "quoting") return TRANSFER_COPY.quoting;
-  const credits = (c: bigint) => fmt(Number(c / CREDITS_PER_DUFF));
+  const duffs = (c: bigint) => Number(c / CREDITS_PER_DUFF);
   const f = reviewFigures({ route, quote: state.quote } as ReviewQuote);
-  return TRANSFER_COPY.fee(credits(f.fees), credits(f.received));
+  return phone ? TRANSFER_COPY.feePhone(phone(duffs(f.fees)), fmt(duffs(f.received))) : TRANSFER_COPY.fee(fmt(duffs(f.fees)), fmt(duffs(f.received)));
 }
 
 export type TransferApi = ShieldedApi & PlatformFundApi & PlatformMoveApi & PlatformShieldApi & MixAmountApi & MoveMixedApi & ReturnToCoreApi & Pick<Backend, "shieldQuote" | "unshieldQuote" | "unshieldToPlatformQuote" | "platformFundQuote">;

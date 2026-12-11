@@ -74,7 +74,8 @@ const SHOTS: Shot[] = [
   {
     name: "08-send-available",
     go: async (p, theme) => {
-      if (BEFORE) test.skip();
+      // From shows the balance on a phone now; there is no available line or its ⓘ.
+      test.skip();
       await openSend(p, theme);
       await filled(p);
       await p.getByTestId("pay-available-info").tap();
@@ -135,7 +136,7 @@ const SHOTS: Shot[] = [
       await clip(p);
       await openPhone(p, "fiat-testnet-dash-only", theme);
       await p.getByTestId("shortcut-receive").tap();
-      await p.getByTestId("requests-empty").scrollIntoViewIfNeeded();
+      await p.locator("main").first().evaluate((m) => m.scrollTo(0, m.scrollHeight));
     },
   },
   {
@@ -151,7 +152,8 @@ const SHOTS: Shot[] = [
   {
     name: "16-transfer-how",
     go: async (p, theme) => {
-      if (BEFORE) test.skip();
+      // A phone's Transfer has no intro or ⓘ now: From and To say what moves where.
+      test.skip();
       await openPhone(p, "fiat-testnet", theme);
       await p.getByTestId("tab-money").tap();
       await p.getByTestId("money-transfer").tap();

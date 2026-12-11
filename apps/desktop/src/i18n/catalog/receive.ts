@@ -45,7 +45,6 @@ export const receive = {
   /** A payment to the code on show, said in its place on a phone. */
   moment: {
     title: "Payment received",
-    next: "A new address is on its way",
   },
   about: {
     title: "About this address",
@@ -68,7 +67,8 @@ export const receive = {
     phoneTitle: "Request an amount",
   },
   sheet: {
-    title: "Request payment to {to}",
+    /** The address is the sheet's content, not its title. */
+    title: "Payment request",
     /** A phone's one action under the request's code. */
     share: "Share request",
     /** A phone removes a request from its sheet. */
