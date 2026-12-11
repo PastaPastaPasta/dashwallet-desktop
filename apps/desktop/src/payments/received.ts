@@ -139,7 +139,7 @@ export function saidOnScreen(batch: readonly ReceivedPayment[]): boolean {
     batch.every((p) =>
       [...showing].some((s) => {
         const el = s.el();
-        return s.walletId === p.walletId && s.address === p.address && exposedNow(el) && el !== null && inView(el);
+        return s.walletId === p.walletId && s.address === p.address && el !== null && exposedNow(el) && inView(el);
       }),
     )
   );

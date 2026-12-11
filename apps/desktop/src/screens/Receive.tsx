@@ -4,7 +4,7 @@
 // tabs above both columns switch the address; payment requests are for Dash addresses only, so on
 // the other tabs the request column says what the address is for instead.
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { errorMessage, hasCode } from "../api/backend";
 import type { AddressInfo, NetworkInfo, ReceiveRequest } from "../api/generated/types";
@@ -175,22 +175,25 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
       )}
     </>,
     after: <>
-      {shown && (!current.isError || fresh) && compact && (
+      {shown && (!current.isError || fresh) && (compact ? (
         <>
           <AddressCopy address={shown.address} testId="receive-copy-address" addressTestId="receive-address" />
           {paid.length === 0 && <p className="receive-watching" data-testid="receive-watching">{t("receive.dash.watching")}</p>}
           <div className="receive-primary">
-            {device.info.capabilities.share ? (
-              <ShareButton testId="receive-share" title={t("receive.dash.title")} text={uri.data ?? shown.address} primary />
-            ) : (
-              <CopyDashButton variant="filledBlue" data-testid="receive-copy-uri" disabled={!uri.data} why={t("receive.dash.linkNotReady")} text={uri.data ?? null}>
-                {t("receive.dash.copyLink")}
-              </CopyDashButton>
-            )}
+            <ShareButton
+              testId="receive-share"
+              title={t("receive.dash.title")}
+              text={uri.data ?? shown.address}
+              primary
+              fallback={
+                <CopyDashButton variant="filledBlue" data-testid="receive-copy-uri" disabled={!uri.data} why={t("receive.dash.linkNotReady")} text={uri.data ?? null}>
+                  {t("receive.dash.copyLink")}
+                </CopyDashButton>
+              }
+            />
           </div>
         </>
-      )}
-      {shown && (!current.isError || fresh) && !compact && (
+      ) : (
         <>
           <p className="address-full" data-testid="receive-address">
             {shown.address}
@@ -208,7 +211,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
             </DashButton>
           </div>
         </>
-      )}
+      ))}
       {problem && (
         <p className="form-problem" role="alert">
           {problem}
@@ -217,7 +220,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
     </>,
     /** A phone's row under the card: another address, for a payer who should not see the last one. */
     rows: shown && (!current.isError || fresh) ? (
-      <button type="button" className="fold-row receive-row is-new-address" data-testid="receive-new-address" onClick={() => void newAddress()}>
+      <button type="button" className="fold-row is-new-address" data-testid="receive-new-address" onClick={() => void newAddress()}>
         <span className="fold-row-text">
           <span className="fold-row-title">{t("receive.dash.newAddress")}</span>
           <span className="fold-row-note">{t("receive.dash.newAddressNote")}</span>
@@ -321,21 +324,24 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
       )}
     </>,
     after: <>
-      {!address.isError && address.data && compact && (
+      {!address.isError && address.data && (compact ? (
         <>
           <AddressCopy address={address.data.address} testId="platform-receive-copy" addressTestId="platform-receive-address" />
           <div className="receive-primary">
-            {device.info.capabilities.share ? (
-              <ShareButton testId="platform-receive-share" title={t("receive.platform.title")} text={address.data.address} primary />
-            ) : (
-              <CopyDashButton variant="filledBlue" data-testid="platform-receive-copy-primary" text={address.data.address}>
-                {t("receive.copyAddress")}
-              </CopyDashButton>
-            )}
+            <ShareButton
+              testId="platform-receive-share"
+              title={t("receive.platform.title")}
+              text={address.data.address}
+              primary
+              fallback={
+                <CopyDashButton variant="filledBlue" data-testid="platform-receive-copy-primary" text={address.data.address}>
+                  {t("receive.copyAddress")}
+                </CopyDashButton>
+              }
+            />
           </div>
         </>
-      )}
-      {!address.isError && address.data && !compact && (
+      ) : (
         <>
           <p className="address-full" data-testid="platform-receive-address">
             {address.data.address}
@@ -347,7 +353,7 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
             <ShareButton testId="platform-receive-share" title={t("receive.platform.title")} text={address.data.address} />
           </div>
         </>
-      )}
+      ))}
     </>,
   };
 }
@@ -516,13 +522,18 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
           </p>
         )}
         <div className="request-share receive-primary">
-          {device.info.capabilities.share ? (
-            <ShareButton testId="request-share" title={title} text={request.uri} primary label={t("receive.sheet.share")} />
-          ) : (
-            <CopyDashButton variant="filledBlue" data-testid="request-copy-link" text={request.uri}>
-              {t("receive.sheet.copyLink")}
-            </CopyDashButton>
-          )}
+          <ShareButton
+            testId="request-share"
+            title={title}
+            text={request.uri}
+            primary
+            label={t("receive.sheet.share")}
+            fallback={
+              <CopyDashButton variant="filledBlue" data-testid="request-copy-link" text={request.uri}>
+                {t("receive.sheet.copyLink")}
+              </CopyDashButton>
+            }
+          />
         </div>
       </CompactOnly>
       <dl className="detail-list card-l1" data-testid="request-facts">
@@ -783,10 +794,10 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
   );
 }
 
-/** The OS share sheet for `text`, where the device has one (a phone); nothing elsewhere. */
-function ShareButton({ testId, title, text, primary = false, label }: { testId: string; title: string; text: string; primary?: boolean; label?: string }) {
+/** The OS share sheet for `text`, where the device has one (a phone); `fallback` elsewhere. */
+function ShareButton({ testId, title, text, primary = false, label, fallback = null }: { testId: string; title: string; text: string; primary?: boolean; label?: string; fallback?: ReactNode }) {
   const t = useT();
-  if (!device.info.capabilities.share) return null;
+  if (!device.info.capabilities.share) return <>{fallback}</>;
   return (
     <DashButton variant={primary ? "filledBlue" : "tintedBlue"} data-testid={testId} onClick={() => void device.share({ title, text })}>
       {primary && (

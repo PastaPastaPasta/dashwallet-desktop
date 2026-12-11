@@ -645,7 +645,7 @@ function ContactFact({
 }
 
 /** `text` split as Home's balance draws it, the smaller decimals without trailing zeros. */
-export function phoneDigits(text: string): { major: string; minor: string } {
+function phoneDigits(text: string): { major: string; minor: string } {
   const { major, minor } = heroDigits(text);
   return { major, minor: minor.replace(/0+$/, "") };
 }

@@ -20,9 +20,9 @@ async function phoneApis(page: Page) {
   });
 }
 
-async function openReceive(page: Page, scenario = "fiat-testnet-dash-only") {
+async function openReceive(page: Page, scenario = "fiat-testnet-dash-only", theme: "light" | "dark" = "light") {
   await phoneApis(page);
-  await openPhone(page, scenario);
+  await openPhone(page, scenario, theme);
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-receive").tap();
   await page.getByTestId("receive-qr").waitFor();
@@ -49,10 +49,7 @@ async function decodeQr(page: Page, testId: string): Promise<string | null> {
 
 for (const theme of ["light", "dark"] as const)
   test(`the code reads back as the address's payment link, Dash mark and all (${theme})`, async ({ page }) => {
-    await phoneApis(page);
-    await openPhone(page, "fiat-testnet-dash-only", theme);
-    await page.getByTestId("tab-money").tap();
-    await page.getByTestId("money-receive").tap();
+    await openReceive(page, "fiat-testnet-dash-only", theme);
     await expect(page.locator('[data-testid="receive-qr"] .qr-mark')).toHaveCount(1);
     expect(await decodeQr(page, "receive-qr")).toBe(`dash:${await address(page)}`);
   });

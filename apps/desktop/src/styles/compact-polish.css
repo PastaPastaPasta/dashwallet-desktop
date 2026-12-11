@@ -107,7 +107,7 @@
   min-height: 0;
 }
 
-[data-layout="compact"] .pay-form {
+[data-layout="compact"]:has(.amount-keypad) .pay-form {
   gap: var(--dw-space-xs);
 }
 

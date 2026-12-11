@@ -43,28 +43,45 @@ async function key(page: Page, keys: string) {
   for (const k of keys) await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
 }
 
-async function openSend(page: Page, theme: "light" | "dark", frame: Frame, clip = "") {
+async function openMoney(page: Page, theme: "light" | "dark", frame: Frame, scenario: string, clip = "") {
   await phoneApis(page, clip, frame);
-  await openPhone(page, "fiat-testnet-dashpay", theme);
+  await openPhone(page, scenario, theme);
   await page.getByTestId("tab-money").tap();
+}
+
+async function openSend(page: Page, theme: "light" | "dark", frame: Frame, clip = "") {
+  await openMoney(page, theme, frame, "fiat-testnet-dashpay", clip);
   await page.getByTestId("money-send").tap();
   await page.getByTestId("pay-address").waitFor();
 }
 
-async function filled(page: Page) {
+/** A recipient set and the keypad up. */
+async function toAmount(page: Page) {
   await page.getByTestId("pay-address").fill(ADDRESS);
   if (!(await page.getByTestId("amount-keypad").isVisible())) await page.getByTestId("pay-amount").tap();
   await expect(page.getByTestId("amount-keypad")).toBeVisible();
+}
+
+async function filled(page: Page) {
+  await toAmount(page);
   await key(page, "0.25");
   await page.getByTestId("pay-fee-line").waitFor();
 }
 
 async function openReceive(page: Page, theme: "light" | "dark", frame: Frame, scenario = "fiat-testnet-dash-only") {
-  await phoneApis(page, "", frame);
-  await openPhone(page, scenario, theme);
-  await page.getByTestId("tab-money").tap();
+  await openMoney(page, theme, frame, scenario);
   await page.getByTestId("money-receive").tap();
   await page.getByTestId("receive-qr").waitFor();
+}
+
+/** The first transaction in Activity whose row matches `amount`, its details open. */
+async function openTx(page: Page, theme: "light" | "dark", frame: Frame, amount: RegExp) {
+  await phoneApis(page, "", frame);
+  await openPhone(page, "fiat-testnet", theme);
+  await page.getByTestId("tab-activity").tap();
+  await page.getByTestId("tx-list").waitFor();
+  await page.locator("button.tx-row[data-txid]").filter({ hasText: amount }).first().tap();
+  await page.getByTestId("tx-detail-facts").waitFor();
 }
 
 async function pay(page: Page, duffs: number) {
@@ -96,24 +113,11 @@ const SHOTS: Shot[] = [
       await p.waitForTimeout(500);
     },
   },
-  {
-    name: "04-receive-kinds",
-    go: async (p, theme, frame) => {
-      await phoneApis(p, "", frame);
-      await openPhone(p, "fiat-testnet-dashpay", theme);
-      await p.getByTestId("tab-money").tap();
-      await p.getByTestId("money-receive").tap();
-      await p.getByTestId("receive-qr").waitFor();
-    },
-  },
+  { name: "04-receive-kinds", go: (p, theme, frame) => openReceive(p, theme, frame, "fiat-testnet-dashpay") },
   {
     name: "05-receive-shielded",
     go: async (p, theme, frame) => {
-      await phoneApis(p, "", frame);
-      await openPhone(p, "fiat-testnet-dashpay", theme);
-      await p.getByTestId("tab-money").tap();
-      await p.getByTestId("money-receive").tap();
-      await p.getByTestId("receive-qr").waitFor();
+      await openReceive(p, theme, frame, "fiat-testnet-dashpay");
       const open = p.getByTestId("shielded-receive-open");
       if (!(await open.isVisible())) await p.getByTestId("receive-kind-more").tap();
       await open.tap();
@@ -164,23 +168,9 @@ const SHOTS: Shot[] = [
       await p.getByTestId("requests").scrollIntoViewIfNeeded();
     },
   },
-  {
-    name: "10-receive-syncing",
-    go: async (p, theme, frame) => {
-      await phoneApis(p, "", frame);
-      await openPhone(p, "catching-up-payment", theme);
-      await p.getByTestId("tab-money").tap();
-      await p.getByTestId("money-receive").tap();
-      await p.getByTestId("receive-qr").waitFor();
-    },
-  },
+  { name: "10-receive-syncing", go: (p, theme, frame) => openReceive(p, theme, frame, "catching-up-payment") },
   { name: "20-send", go: (p, theme, frame) => openSend(p, theme, frame) },
-  {
-    name: "21-send-clipboard",
-    go: async (p, theme, frame) => {
-      await openSend(p, theme, frame, ADDRESS);
-    },
-  },
+  { name: "21-send-clipboard", go: (p, theme, frame) => openSend(p, theme, frame, ADDRESS) },
   {
     name: "22-send-search",
     go: async (p, theme, frame) => {
@@ -193,9 +183,7 @@ const SHOTS: Shot[] = [
     name: "23-send-amount",
     go: async (p, theme, frame) => {
       await openSend(p, theme, frame);
-      await p.getByTestId("pay-address").fill(ADDRESS);
-      if (!(await p.getByTestId("amount-keypad").isVisible())) await p.getByTestId("pay-amount").tap();
-      await expect(p.getByTestId("amount-keypad")).toBeVisible();
+      await toAmount(p);
     },
   },
   { name: "24-send-filled", go: async (p, theme, frame) => { await openSend(p, theme, frame); await filled(p); } },
@@ -248,9 +236,7 @@ const SHOTS: Shot[] = [
   {
     name: "30-scan",
     go: async (p, theme, frame) => {
-      await phoneApis(p, "", frame);
-      await openPhone(p, "fiat-testnet", theme);
-      await p.getByTestId("tab-money").tap();
+      await openMoney(p, theme, frame, "fiat-testnet");
       await p.getByTestId("money-scan").tap();
       await p.getByTestId("scan-screen").waitFor();
       await p.waitForTimeout(600);
@@ -259,9 +245,7 @@ const SHOTS: Shot[] = [
   {
     name: "31-scan-bad-code",
     go: async (p, theme, frame) => {
-      await phoneApis(p, "hello there", frame);
-      await openPhone(p, "fiat-testnet", theme);
-      await p.getByTestId("tab-money").tap();
+      await openMoney(p, theme, frame, "fiat-testnet", "hello there");
       await p.getByTestId("money-scan").tap();
       await p.getByTestId("scan-screen-paste").tap();
       await expect(p.getByTestId("scan-screen-status")).toHaveAttribute("role", "alert");
@@ -270,9 +254,7 @@ const SHOTS: Shot[] = [
   {
     name: "40-transfer",
     go: async (p, theme, frame) => {
-      await phoneApis(p, "", frame);
-      await openPhone(p, "fiat-testnet", theme);
-      await p.getByTestId("tab-money").tap();
+      await openMoney(p, theme, frame, "fiat-testnet");
       await p.getByTestId("money-transfer").tap();
       await p.getByTestId("transfer-sheet").waitFor();
     },
@@ -280,37 +262,15 @@ const SHOTS: Shot[] = [
   {
     name: "41-transfer-amount",
     go: async (p, theme, frame) => {
-      await phoneApis(p, "", frame);
-      await openPhone(p, "fiat-testnet", theme);
-      await p.getByTestId("tab-money").tap();
+      await openMoney(p, theme, frame, "fiat-testnet");
       await p.getByTestId("money-transfer").tap();
       await p.getByTestId("transfer-amount").tap();
       await key(p, "0.5");
       await p.waitForTimeout(600);
     },
   },
-  {
-    name: "50-tx-received",
-    go: async (p, theme, frame) => {
-      await phoneApis(p, "", frame);
-      await openPhone(p, "fiat-testnet", theme);
-      await p.getByTestId("tab-activity").tap();
-      await p.getByTestId("tx-list").waitFor();
-      await p.locator("button.tx-row[data-txid]").filter({ hasText: /\+\s?\d/ }).first().tap();
-      await p.getByTestId("tx-detail-facts").waitFor();
-    },
-  },
-  {
-    name: "51-tx-sent",
-    go: async (p, theme, frame) => {
-      await phoneApis(p, "", frame);
-      await openPhone(p, "fiat-testnet", theme);
-      await p.getByTestId("tab-activity").tap();
-      await p.getByTestId("tx-list").waitFor();
-      await p.locator("button.tx-row[data-txid]").filter({ hasText: /[-−]\s?\d/ }).first().tap();
-      await p.getByTestId("tx-detail-facts").waitFor();
-    },
-  },
+  { name: "50-tx-received", go: (p, theme, frame) => openTx(p, theme, frame, /\+\s?\d/) },
+  { name: "51-tx-sent", go: (p, theme, frame) => openTx(p, theme, frame, /[-−]\s?\d/) },
 ];
 
 const only = process.env.DW_DM_ONLY ? new RegExp(process.env.DW_DM_ONLY) : null;

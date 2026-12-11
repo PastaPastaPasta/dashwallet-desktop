@@ -1050,13 +1050,14 @@
   justify-content: center;
   width: fit-content;
   margin-inline: auto;
+  margin-top: var(--dw-space-xs);
 }
 
 /* The tile: the code's own quiet zone is its padding. A hairline and a soft shadow lift it off a
    light card; on a dark card the white tile stands alone. */
 [data-layout="compact"] .page-receive .receive-card .qr,
 [data-layout="compact"] .request-qr .qr {
-  width: var(--receive-qr-side, min(70vw, 276px));
+  width: var(--receive-qr-side, min(70vw, 276px)); /* the request sheet is outside the page */
   height: auto;
   border-radius: var(--dw-radius-card);
   box-shadow: 0 0 0 1px var(--dw-role-separator), var(--dw-shadow-floating);
@@ -1441,10 +1442,6 @@
 }
 
 /* The request: its code, the amount it asks for, Share; the facts a payer does not need give way. */
-[data-layout="compact"] .request-qr {
-  margin-top: var(--dw-space-xs);
-}
-
 [data-layout="compact"] .request-ask {
   display: flex;
   flex-direction: column;
