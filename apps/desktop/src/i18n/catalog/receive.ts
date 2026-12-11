@@ -56,9 +56,9 @@ export const receive = {
       sees: "It shows the amount, time and message of every payment this wallet's Shielded balance receives, at any of its addresses, past and future.",
       tokens: "On networks with shielded tokens, it also shows the tokens this wallet receives.",
       final: "It cannot be taken back.",
-      limits: "It cannot spend, and it does not show who paid. For payments to other shielded addresses, it does not show whom this wallet pays or how much it sends.",
+      limits: "It cannot spend. For payments from and to other shielded addresses, it does not show who paid, whom this wallet pays or how much it sends.",
       change: "It does show the change from this wallet's own shielded payments, so it shows when the wallet spends and how much it keeps.",
-      public: "Moving money out of Shielded to a Core or Platform address, or to an identity balance, is public: anyone can see where it went and the amount, and the key shows which wallet it came from.",
+      public: "Money moved into Shielded from a Core address, a Platform address or an identity balance, or out to one, is public: anyone can see where it came from or went and the amount, and the key shows it was this wallet.",
     },
     separate: "Best is a wallet made only for the fundraiser, so the key shows nothing else.",
     received: {
