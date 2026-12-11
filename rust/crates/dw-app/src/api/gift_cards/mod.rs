@@ -675,7 +675,7 @@ where
     let val: Option<serde_json::Value> = serde::Deserialize::deserialize(deserializer)?;
     Ok(val.and_then(|v| match v {
         serde_json::Value::String(s) => Some(s),
-        serde_json::Value::Number(n) => Some(n.to_string()),
+        serde_json::Value::Number(n) if n.is_u64() || n.is_i64() => Some(n.to_string()),
         _ => None,
     }))
 }

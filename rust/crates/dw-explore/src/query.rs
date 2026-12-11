@@ -707,7 +707,7 @@ impl Store {
             // an online row, the brand's phone number too (a store's stays its own).
             RowKind::Merchant => {
                 "SELECT name, COALESCE(NULLIF(TRIM(website), ''), (SELECT x.website FROM merchant x WHERE x.merchantId = merchant.merchantId AND x.active = 1 AND TRIM(x.website) <> '' LIMIT 1)) AS website,
-                        CASE WHEN type = 'online' THEN COALESCE(NULLIF(TRIM(phone), ''), (SELECT x.phone FROM merchant x WHERE x.merchantId = merchant.merchantId AND x.active = 1 AND TRIM(x.phone) <> '' ORDER BY (x.website IS NULL OR x.website = ''), x.id LIMIT 1)) ELSE phone END AS phone,
+                        CASE WHEN type = 'online' THEN COALESCE(NULLIF(TRIM(phone), ''), (SELECT x.phone FROM merchant x WHERE x.merchantId = merchant.merchantId AND x.active = 1 AND x.type <> 'physical' AND TRIM(x.phone) <> '' ORDER BY (x.website IS NULL OR x.website = ''), x.id LIMIT 1)) ELSE phone END AS phone,
                         latitude, longitude, address1, address2, address3, city, territory, type FROM merchant WHERE id = ?1 AND active = 1"
             }
             RowKind::Atm => {

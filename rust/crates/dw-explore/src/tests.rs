@@ -557,6 +557,15 @@ fn online_all_payment_and_text_filters() {
     );
     assert_eq!(cloud.website.as_deref(), Some("cloudzy.example"));
     assert!(cloud.coord.is_none());
+    let clouds: Vec<_> = (1..=64)
+        .filter_map(|id| store.contact(RowKind::Merchant, id).unwrap())
+        .filter(|c| c.name.starts_with("Cloudzy"))
+        .collect();
+    assert_eq!(clouds.len(), 2, "both online rows of the brand");
+    for c in &clouds {
+        assert_eq!(c.phone.as_deref(), Some("+1 800 555 0199"), "{}", c.name);
+        assert_eq!(c.website.as_deref(), Some("cloudzy.example"), "{}", c.name);
+    }
 
     let all = store.merchants(&query(MerchantScope::All, None)).unwrap();
     assert_eq!(all.total, 4);

@@ -613,6 +613,12 @@ mod tests {
         assert_eq!(resp.barcode_type, None);
         assert_eq!(resp.barcode_content.as_deref(), Some("6006491234"));
         assert_eq!(resp.dash_payment_uri(), Some("dash:Xabc?amount=0.1"));
+
+        for inexact in ["60064912345678901234", "1000.0"] {
+            let json = format!(r#"{{"id": "ord-4", "status": "fulfilled", "barcodeContent": {inexact}}}"#);
+            let resp: GiftCardResponse = serde_json::from_str(&json).unwrap();
+            assert_eq!(resp.barcode_content, None, "{inexact} is not drawn as a rounded number");
+        }
     }
 
     #[test]
