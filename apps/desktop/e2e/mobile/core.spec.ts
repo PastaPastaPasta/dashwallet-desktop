@@ -205,3 +205,11 @@ test("restore options do not raise the keyboard for the optional BIP39 passphras
   await expect(page.getByTestId("restore-bip39")).toBeVisible();
   await expect(page.getByTestId("restore-bip39")).not.toBeFocused();
 });
+
+test("onboarding's passphrase step does not raise the keyboard over its choices on a phone", async ({ page }) => {
+  await openPhone(page, "no-wallet");
+  await page.getByTestId("onboarding-create").tap();
+  await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
+  await expect(page.getByTestId("onboarding-passphrase-new")).not.toBeFocused();
+  await expect(page.locator("[data-testid=onboarding] h1")).toBeFocused();
+});

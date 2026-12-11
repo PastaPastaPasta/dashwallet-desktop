@@ -75,9 +75,15 @@ export function Onboarding({
     else onCancel?.();
   });
 
-  // Each step starts on its first field, else its title, so screen readers hear the step.
+  // Each step starts on its first field, else its title, so screen readers hear the step. On a
+  // phone a text field waits for a tap: focusing it raises the keyboard over the step's choices.
   const body = useRef<HTMLElement>(null);
-  const focusStep = () => (body.current?.querySelector<HTMLElement>("[data-autofocus]") ?? body.current?.querySelector<HTMLElement>("h1"))?.focus();
+  const compactFlow = useCompact();
+  const focusStep = () => {
+    const first = body.current?.querySelector<HTMLElement>("[data-autofocus]");
+    const typed = first?.matches("input:not([type=checkbox], [type=radio]), textarea, [contenteditable]") ?? false;
+    (first && !(compactFlow && typed) ? first : body.current?.querySelector<HTMLElement>("h1"))?.focus();
+  };
   useEffect(focusStep, [step, ready, model.file?.step]);
   // A sheet over the flow (About) that closes with focus nowhere gives it back to the step.
   useEffect(() => {
