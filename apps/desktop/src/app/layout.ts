@@ -112,3 +112,16 @@ export function plainSearch(target: EventTarget | null) {
   if (!target.hasAttribute("spellcheck")) target.spellcheck = false;
 }
 
+
+/** How the user last acted, as `<html data-input>`: `keyboard` after Tab or an arrow key (keys that move focus), `touch`
+ * after a tap or a click. The compact layout draws focus rings for the keyboard only. */
+export function installInputModality(win: Window = window) {
+  const root = win.document.documentElement;
+  const set = (mode: "keyboard" | "touch") => {
+    if (root.dataset.input !== mode) root.dataset.input = mode;
+  };
+  win.addEventListener("keydown", (e) => {
+    if (e.key === "Tab" || e.key.startsWith("Arrow")) set("keyboard");
+  }, true);
+  win.addEventListener("pointerdown", () => set("touch"), true);
+}

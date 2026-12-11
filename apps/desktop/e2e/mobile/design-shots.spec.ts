@@ -21,7 +21,8 @@ const VARIANTS: Variant[] = OUT
     ]
   : [{ dir: "light", theme: "light", width: 390, height: 844, extra: "&device=ios" }];
 
-type Shot = { name: string; scenario?: string; go: (page: Page) => Promise<void> };
+/** `instant`: shoot as soon as `go` returns (a toast leaves after 1.5 s). */
+type Shot = { name: string; scenario?: string; instant?: boolean; go: (page: Page) => Promise<void> };
 
 const home = async (p: Page) => void (await p.getByTestId("hero").waitFor());
 
@@ -117,6 +118,7 @@ const SHOTS: Shot[] = [
   {
     name: "24-toast",
     scenario: "fiat",
+    instant: true,
     go: async (p) => {
       await p.getByTestId("shortcut-receive").tap();
       await p.getByTestId("receive-copy-address").tap();
@@ -170,8 +172,10 @@ for (const v of VARIANTS) {
         await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
         await page.locator('[data-testid="compact-topbar"], [data-testid="onboarding"], [data-testid="lock-screen"]').first().waitFor();
         await shot.go(page);
-        await settle(page);
-        await page.waitForTimeout(150);
+        if (!shot.instant) {
+          await settle(page);
+          await page.waitForTimeout(150);
+        }
         if (OUT) {
           const dir = join(OUT, v.dir);
           mkdirSync(dir, { recursive: true });

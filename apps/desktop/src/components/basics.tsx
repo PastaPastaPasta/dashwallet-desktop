@@ -5,10 +5,19 @@ import type { CSSProperties, ReactNode } from "react";
 import { useAppearance } from "../app/theme";
 import type { NetworkInfo } from "../api/generated/types";
 import { useT } from "../i18n";
-import { iconFiles, type IconFiles, type UsedIcon } from "./icons";
+import { useCompact } from "../app/layout";
+import { iconFiles, vectorMasks, VECTOR_ICONS, type IconFiles, type UsedIcon } from "./icons";
+import { VectorBadge, VectorIcon } from "./icons/vector";
 
 export function Icon({ id, size, className }: { id: UsedIcon; size: number; className?: string }) {
   const appearance = useAppearance();
+  const compact = useCompact();
+  const vector = compact && id !== "dashCurrency" && id !== "dashLogo" ? VECTOR_ICONS[id] : null;
+  if (vector) {
+    const look = vector.discFrom !== undefined && size >= vector.discFrom ? "disc" : vector.look;
+    if (look === "plain") return <VectorIcon name={vector.glyph} size={size} className={className} />;
+    return <VectorBadge name={vector.glyph} look={look} tone={vector.tone ?? "accent"} size={size} className={className} />;
+  }
   const files: IconFiles = iconFiles[id];
   const src = appearance === "dark" && files.dark ? files.dark : files.light;
   return <img className={className} src={src} width={size} height={size} alt="" aria-hidden="true" draggable={false} />;
@@ -16,7 +25,7 @@ export function Icon({ id, size, className }: { id: UsedIcon; size: number; clas
 
 /** The Dash wordmark as a template, tinted by the `.dash-logo` rule's colour. */
 export function DashLogo({ className }: { className: string }) {
-  const style = { "--logo-url": `url("${iconFiles.dashLogo.light}")` } as CSSProperties;
+  const style = { "--logo-url": `url("${iconFiles.dashLogo.light}")`, "--logo-vector": `url("${vectorMasks.dashLogo}")` } as CSSProperties;
   return <span className={`dash-logo ${className}`} style={style} role="img" aria-label="Dash" />;
 }
 
@@ -43,7 +52,7 @@ export function EyeIcon({ hidden }: { hidden: boolean }) {
 
 /** The Dash currency glyph, a template image tinted with the text colour. */
 export function Glyph({ factor = 1 }: { factor?: number }) {
-  const style = { "--glyph-url": `url("${iconFiles.dashCurrency.light}")`, "--glyph-factor": factor } as CSSProperties;
+  const style = { "--glyph-url": `url("${iconFiles.dashCurrency.light}")`, "--glyph-vector": `url("${vectorMasks.dashCurrency}")`, "--glyph-factor": factor } as CSSProperties;
   return <span className="glyph" style={style} aria-hidden="true" />;
 }
 
